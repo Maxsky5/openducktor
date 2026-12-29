@@ -111,7 +111,6 @@ export function useAgentStudioSendTarget({
         requireSystemCommandSessionTarget(parts, selectedSessionIdentity !== null);
         if (selectedSessionIdentity) {
           assertCanPrepareSession(selectedSessionIdentity);
-          if (!isCurrentContext()) return null;
           return {
             identity: selectedSessionIdentity,
             sendOptions: {
@@ -130,17 +129,11 @@ export function useAgentStudioSendTarget({
         }
         if (!role || !launchActionId || !canStartSession || !selectionForNewSession?.runtimeKind)
           throw new Error("Select an available runtime and model before sending a message.");
-        const decision =
-          effectiveDraftMcpOverrides !== undefined
-            ? {
-                startMode: "fresh" as const,
-                selectedModel: selectionForNewSession,
-                mcpServerOverrides: effectiveDraftMcpOverrides,
-              }
-            : {
-                startMode: "fresh" as const,
-                selectedModel: selectionForNewSession,
-              };
+        const decision = {
+          startMode: "fresh" as const,
+          selectedModel: selectionForNewSession,
+          ...(effectiveDraftMcpOverrides && { mcpServerOverrides: effectiveDraftMcpOverrides }),
+        };
         const launch = await startPreparedSession({
           request: {
             taskId,

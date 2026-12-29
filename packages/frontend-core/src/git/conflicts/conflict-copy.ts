@@ -7,8 +7,6 @@ type GitConflictCopy = {
   abortLabel: string;
   abortedToastTitle: string;
   abortFailureTitle: string;
-  builderSuccessTitle: string;
-  builderFailureMessage: string;
 };
 
 const COPY_BY_OPERATION = {
@@ -19,8 +17,6 @@ const COPY_BY_OPERATION = {
     abortLabel: "Abort rebase",
     abortedToastTitle: "Rebase aborted",
     abortFailureTitle: "Could not abort rebase",
-    builderSuccessTitle: "Conflict request sent to Builder",
-    builderFailureMessage: "Could not send conflict request to Builder",
   },
   pull_rebase: {
     title: "Pull with rebase conflict detected",
@@ -29,8 +25,6 @@ const COPY_BY_OPERATION = {
     abortLabel: "Abort rebase",
     abortedToastTitle: "Rebase aborted",
     abortFailureTitle: "Could not abort rebase",
-    builderSuccessTitle: "Conflict request sent to Builder",
-    builderFailureMessage: "Could not send conflict request to Builder",
   },
   direct_merge_merge_commit: {
     title: "Direct merge conflict detected",
@@ -39,8 +33,6 @@ const COPY_BY_OPERATION = {
     abortLabel: "Abort merge",
     abortedToastTitle: "Merge aborted",
     abortFailureTitle: "Could not abort merge",
-    builderSuccessTitle: "Conflict request sent to Builder",
-    builderFailureMessage: "Could not send conflict request to Builder",
   },
   direct_merge_squash: {
     title: "Direct squash merge conflict detected",
@@ -49,8 +41,6 @@ const COPY_BY_OPERATION = {
     abortLabel: "Abort merge",
     abortedToastTitle: "Merge aborted",
     abortFailureTitle: "Could not abort merge",
-    builderSuccessTitle: "Conflict request sent to Builder",
-    builderFailureMessage: "Could not send conflict request to Builder",
   },
   direct_merge_rebase: {
     title: "Direct rebase merge conflict detected",
@@ -59,8 +49,6 @@ const COPY_BY_OPERATION = {
     abortLabel: "Abort rebase",
     abortedToastTitle: "Rebase aborted",
     abortFailureTitle: "Could not abort rebase",
-    builderSuccessTitle: "Conflict request sent to Builder",
-    builderFailureMessage: "Could not send conflict request to Builder",
   },
 } satisfies Record<GitConflictOperation, GitConflictCopy>;
 
@@ -73,13 +61,8 @@ export const getGitConflictCopy = (operation: GitConflictOperation | null): GitC
         abortLabel: "Abort unavailable",
         abortedToastTitle: "Git operation aborted",
         abortFailureTitle: "Could not abort Git operation",
-        builderSuccessTitle: "Conflict request sent to Builder",
-        builderFailureMessage: "Could not send conflict request to Builder",
       }
     : COPY_BY_OPERATION[operation];
-
-export const getGitConflictTitle = (conflict: GitConflict): string =>
-  getGitConflictCopy(conflict.operation).title;
 
 /** Why Abort cannot run: Git did not report the operation or the directory of the conflict. */
 export const CONFLICT_ABORT_UNAVAILABLE_MESSAGE =
@@ -88,16 +71,11 @@ export const CONFLICT_ABORT_UNAVAILABLE_MESSAGE =
 /** The title of a failed Git refresh after a successful abort. */
 export const CONFLICT_ABORT_REFRESH_FAILED_TITLE = "Could not refresh after abort";
 
-/** Why an agent cannot receive a conflict whose operation Git did not report. */
-export const UNIDENTIFIED_GIT_CONFLICT_ASK_BLOCKED_REASON =
-  "Git could not identify the operation. Resolve the conflicting files in your repository before continuing.";
-
-/** The output of a conflict whose operation Git did not report. */
-const UNIDENTIFIED_GIT_CONFLICT_OUTPUT =
-  "Git could not identify the operation. Resolve the conflicting files in your repository before continuing.";
-
-/** The description of a conflict whose operation Git did not report. */
-export const UNIDENTIFIED_GIT_CONFLICT_DESCRIPTION =
+/**
+ * What the user reads for a conflict whose operation Git did not report: its description, its
+ * output, and why an agent cannot receive it.
+ */
+export const UNIDENTIFIED_GIT_CONFLICT_MESSAGE =
   "Git could not identify the operation. Resolve the conflicting files in your repository before continuing.";
 
 /**
@@ -119,14 +97,14 @@ export const detectedGitConflict = ({
         currentBranch: branch,
         targetBranch: "",
         conflictedFiles,
-        output: UNIDENTIFIED_GIT_CONFLICT_OUTPUT,
+        output: UNIDENTIFIED_GIT_CONFLICT_MESSAGE,
         workingDir,
       }
     : null;
 
 /** A plain sentence that tells which operation waits on conflicts. */
 export const gitConflictDescription = (conflict: GitConflict): string => {
-  if (!conflict.operation) return UNIDENTIFIED_GIT_CONFLICT_DESCRIPTION;
+  if (!conflict.operation) return UNIDENTIFIED_GIT_CONFLICT_MESSAGE;
   const { operationLabel } = getGitConflictCopy(conflict.operation);
   const onto = conflict.targetBranch ? ` onto ${conflict.targetBranch}` : "";
   return `The ${operationLabel}${onto} is still paused on conflicts.`;

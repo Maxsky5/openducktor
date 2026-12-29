@@ -97,7 +97,6 @@ const withLegacySnapshot = <A, E>(
       );
       const copy = yield* openSqliteDrizzleConnection({
         databasePath: snapshotPath,
-        configureWal: false,
         config: { schema: legacyTaskStoreSchema },
       });
       yield* ensureLegacySchema(copy.session, snapshotPath);

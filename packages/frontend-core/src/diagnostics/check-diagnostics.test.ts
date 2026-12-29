@@ -55,20 +55,17 @@ describe("diagnostics toasts", () => {
         data: { ok: false, executablePath: null, version: null, error: "git missing" },
       }),
       taskStoreCheck: createObservedCheckFixture({
-        data: createTaskStoreCheckFixture(
-          {},
-          {
-            taskStoreOk: false,
-            taskStoreError: "task store offline",
-            repoStoreHealth: {
-              category: "database_unavailable",
-              status: "blocking",
-              isReady: false,
-              detail: "task store offline",
-              databasePath: null,
-            },
+        data: createTaskStoreCheckFixture({
+          taskStoreOk: false,
+          taskStoreError: "task store offline",
+          repoStoreHealth: {
+            category: "database_unavailable",
+            status: "blocking",
+            isReady: false,
+            detail: "task store offline",
+            databasePath: null,
           },
-        ),
+        }),
       }),
     });
     expect(issues).toEqual([

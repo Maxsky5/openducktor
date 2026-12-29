@@ -17,10 +17,7 @@ const SOURCE_SIDES = [
 /** How a box shows against the current selection. */
 export type CanvasEmphasis = "selected" | "related" | "dimmed" | "normal";
 
-export type StateNodeType = Node<
-  StateNodeData & { readonly emphasis: CanvasEmphasis; readonly connectable: boolean },
-  "state"
->;
+export type StateNodeType = Node<StateNodeData & { readonly emphasis: CanvasEmphasis }, "state">;
 
 /**
  * The boxes that the hovered or selected element links stand out, and the others fade, but stay
@@ -84,7 +81,7 @@ function StateMarker({ core, shared }: { core: boolean; shared: boolean }): Reac
 }
 
 /** A state box: tone, label, ID, problem marker, and the core or shared marker. */
-export function StateNode({ data }: NodeProps<StateNodeType>): ReactElement {
+export function StateNode({ data, isConnectable }: NodeProps<StateNodeType>): ReactElement {
   const connecting = useConnection((connection) => connection.inProgress);
   const StateIcon = stateIcon(data.stateId);
   return (
@@ -121,16 +118,16 @@ export function StateNode({ data }: NodeProps<StateNodeType>): ReactElement {
           id={side}
           type="source"
           position={position}
-          isConnectable={data.connectable}
+          isConnectable={isConnectable}
           className="workflow-state-source"
-          title={data.connectable ? "Drag onto another state to add a transition" : undefined}
+          title={isConnectable ? "Drag onto another state to add a transition" : undefined}
           aria-label={`Drag to another state to add a transition from ${data.label}`}
         />
       ))}
       <Handle
         type="target"
         position={Position.Left}
-        isConnectable={data.connectable}
+        isConnectable={isConnectable}
         isConnectableStart={false}
         className={cn("workflow-state-target", connecting && "is-connecting")}
       />

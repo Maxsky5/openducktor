@@ -51,7 +51,7 @@ const formatRuntimeProfileSignInStep = (
   runtimeKind: RuntimeKind,
   loginFolder: string | null,
 ): string | null => {
-  const folder = loginFolder?.trim() || null;
+  const folder = normalizeLoginFolder(loginFolder);
   switch (runtimeKind) {
     case "claude":
       return folder
@@ -78,11 +78,7 @@ export const formatRuntimeProfileAuthErrorMessage = (
   return trimmed ? `${base} (${trimmed})` : base;
 };
 
-export const normalizeLoginFolder = (value: string | null): string | null => {
-  if (value === null) return null;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
-};
+export const normalizeLoginFolder = (value: string | null): string | null => value?.trim() || null;
 
 export const isAbsoluteDirectoryPath = (value: string): boolean =>
   value.startsWith("/") || /^[a-zA-Z]:[\\/]/.test(value) || value.startsWith("\\\\");
@@ -126,18 +122,17 @@ export const buildProfileNonSecretLaunch = (
       | readonly (RuntimeProfileVariable | RuntimeProfileVariableInput)[]
       | undefined;
   },
-  platform: NodeJS.Platform = process.platform,
 ): ProfileNonSecretLaunch => {
-  const env = sanitizeChildProcessEnvironment(baseEnv, platform);
+  const env = sanitizeChildProcessEnvironment(baseEnv);
   for (const entry of input.environment ?? []) {
     if (!entry.secret) {
-      setEnvironmentVariable(env, entry.name, entry.value, platform);
+      setEnvironmentVariable(env, entry.name, entry.value);
     }
   }
   const loginFolderVar = RUNTIME_PROFILE_RULES[input.runtimeKind].loginFolderVariable;
   const loginFolder = normalizeLoginFolder(input.loginFolder ?? null);
   if (loginFolderVar && loginFolder !== null) {
-    setEnvironmentVariable(env, loginFolderVar, loginFolder, platform);
+    setEnvironmentVariable(env, loginFolderVar, loginFolder);
   }
   return {
     env,

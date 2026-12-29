@@ -5,6 +5,7 @@ import {
   type ElectronViewBox,
   type ElectronViewPoint,
   type ElectronViewSize,
+  sameBox,
 } from "./electron-browser-geometry";
 import type { ElectronBrowserGuest } from "./electron-browser-guest";
 import type { ElectronPageClipper } from "./electron-browser-page-clipper";
@@ -116,20 +117,14 @@ type Frame = {
   containerBounds: ElectronViewBox;
 };
 
-const sameBounds = (left: ElectronViewBox, right: ElectronViewBox): boolean =>
-  left.x === right.x &&
-  left.y === right.y &&
-  left.width === right.width &&
-  left.height === right.height;
-
 const setNativeBounds = (frame: Frame, bounds: ElectronViewBox): void => {
-  if (sameBounds(frame.nativeBounds, bounds)) return;
+  if (sameBox(frame.nativeBounds, bounds)) return;
   frame.nativeBounds = bounds;
   frame.native.setBounds(bounds);
 };
 
 const setContainerBounds = (frame: Frame, bounds: ElectronViewBox): void => {
-  if (sameBounds(frame.containerBounds, bounds)) return;
+  if (sameBox(frame.containerBounds, bounds)) return;
   frame.containerBounds = bounds;
   frame.container.setBounds(bounds);
 };
@@ -279,6 +274,7 @@ export const createElectronBrowserViewPort = (
       unplace(view);
       frames.delete(view);
       if (!view.webContents.isDestroyed()) {
+        // `close()` without `waitForBeforeUnload` ends the page without `beforeunload`.
         view.webContents.close();
       }
     },

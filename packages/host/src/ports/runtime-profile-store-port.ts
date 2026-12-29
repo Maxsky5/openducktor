@@ -43,9 +43,8 @@ export type RemovedRuntimeProfileSummary = {
 
 /** The runtime profiles of a runner, in its runner store. */
 export type RuntimeProfileStorePort = {
-  list(options?: {
-    includeRemoved?: boolean;
-  }): Effect.Effect<StoredRuntimeProfile[], RuntimeProfileStoreError>;
+  /** The profiles that the user did not remove. */
+  list(): Effect.Effect<StoredRuntimeProfile[], RuntimeProfileStoreError>;
   listRemovedSummaries(): Effect.Effect<RemovedRuntimeProfileSummary[], RuntimeProfileStoreError>;
   getById(
     id: RuntimeProfileId,

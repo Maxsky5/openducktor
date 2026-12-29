@@ -133,11 +133,7 @@ const treeRow = (path: string): Element => {
 };
 
 const clickRow = async (path: string): Promise<void> => {
-  const row = screen
-    .getByLabelText("Workspace file explorer")
-    .shadowRoot?.querySelector(`[role="treeitem"][data-item-path="${path}"]`);
-  if (!row) throw new Error(`Tree row not found: ${path}`);
-  fireEvent.click(row);
+  fireEvent.click(treeRow(path));
   await flushTree();
 };
 
@@ -165,7 +161,8 @@ describe("TaskExecutionFileExplorerPanel", () => {
       fireEvent.contextMenu(treeRow("README.md"));
       await flushTree();
       expect(screen.getByRole("menu")).toBeDefined();
-      fireEvent.keyDown(screen.getByRole("menuitem", { name: "Open with" }), { key: "ArrowRight" });
+      const openWith = await screen.findByRole("menuitem", { name: "Open with" });
+      fireEvent.keyDown(openWith, { key: "ArrowRight" });
       await flushTree();
       // The tree closes its menu on a mouse press outside its menu roots, also in a submenu.
       const app = await screen.findByRole("menuitem", { name: "VS Code" });
@@ -204,12 +201,7 @@ describe("TaskExecutionFileExplorerPanel", () => {
     renderPanel((file) => opened.push(file.relativePath));
     await flushTree();
     await clickRow("src/");
-    const row = screen
-      .getByLabelText("Workspace file explorer")
-      .shadowRoot?.querySelector('[role="treeitem"][data-item-path="README.md"]');
-    if (!row) throw new Error("Tree row not found: README.md");
-
-    fireEvent.keyDown(row, { key: "a", ctrlKey: true });
+    fireEvent.keyDown(treeRow("README.md"), { key: "a", ctrlKey: true });
     await flushTree();
 
     expect(opened).toHaveLength(1);

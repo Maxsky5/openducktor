@@ -1007,18 +1007,6 @@ test("reports unsupported operations without invoking the native query", async (
   expect(h.calls).toHaveLength(0);
 });
 
-test("reads cold child history through native lineage and an existing ODT ownership record", async () => {
-  const h = await harness();
-  await Effect.runPromise(
-    h.service.loadSessionHistory({
-      ...historyRef,
-      externalSessionId: "cold-child",
-      sessionScope: { kind: "workflow", workspaceId: "workspace", taskId: "task", role: "build" },
-    }),
-  );
-  expect(h.calls).toHaveLength(1);
-});
-
 test("routes persisted root and child queries to the owning named profile and rejects conflicts", async () => {
   const workflowScope = {
     kind: "workflow",

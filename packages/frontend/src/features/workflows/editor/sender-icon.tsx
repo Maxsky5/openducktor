@@ -27,14 +27,18 @@ export const roleIconsOf = (
 ): ReadonlyMap<string, WorkflowIcon | undefined> =>
   new Map(catalogRoles.map(({ role }) => [role.id, role.icon]));
 
+/** The label of each role of the host catalog, by role ID. */
+export const roleLabelsOf = (
+  catalogRoles: readonly WorkflowLibraryRole[],
+): ReadonlyMap<string, string> => new Map(catalogRoles.map(({ role }) => [role.id, role.label]));
+
+export type SenderLook = { readonly Icon: LucideIcon; readonly color: KindColor };
+
 /**
  * The icon and the colour of a sender, as the board and Agent Studio show who acts: a button its
  * own icon, a sender behind a role the icon of that role, such as the Builder or QA, else the icon
  * of its kind.
  */
-/** The icon and the colour that show a sender. */
-export type SenderLook = { readonly Icon: LucideIcon; readonly color: KindColor };
-
 export const senderLook = (
   sender: EventSender,
   roleIcons: ReadonlyMap<string, WorkflowIcon | undefined>,

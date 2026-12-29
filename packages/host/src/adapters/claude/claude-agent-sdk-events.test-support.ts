@@ -1,4 +1,6 @@
+import type { AgentEvent } from "@openducktor/core";
 import type { ClaudeEventSession } from "./claude-agent-sdk-event-session";
+import { handleClaudeSdkMessage } from "./claude-agent-sdk-events";
 import type { ClaudeLifecycleSession } from "./claude-agent-sdk-lifecycle";
 import type {
   ClaudeAcceptedUserMessage,
@@ -6,6 +8,8 @@ import type {
   PendingApproval,
   PendingQuestion,
 } from "./claude-agent-sdk-types";
+import { claudeSdkMessageFixture } from "./claude-agent-sdk-test-messages";
+import { modelSelection } from "./claude-agent-sdk-utils";
 
 type EventTestSession = Omit<
   ClaudeEventSession,
@@ -56,3 +60,16 @@ export const createEventTestSession = (
   toolStartedAtMsByCallId: new Map<string, number>(),
   toolDenialsByCallId: new Map(),
 });
+
+export const createEventTestHarness = <Session extends ClaudeEventSession>(session: Session) => {
+  const events: AgentEvent[] = [];
+  const send = (timestamp: string, message: Parameters<typeof claudeSdkMessageFixture>[0]) =>
+    handleClaudeSdkMessage({
+      session,
+      timestamp,
+      modelSelection,
+      emit: (event) => events.push(event),
+      message: claudeSdkMessageFixture(message),
+    });
+  return { events, send, session };
+};

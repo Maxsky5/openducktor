@@ -36,23 +36,18 @@ import { IssueReviewStep } from "./issue-import-review-step";
 import { IssueSelectionStep } from "./issue-import-selection-step";
 
 type IssueImportDialogProps = {
-  open: boolean;
   onOpenChange: (open: boolean) => void;
   workspaceId: string;
   provider: NonNullable<RepositoryGitProviderContext>;
   onCloseAutoFocus?: (event: Event) => void;
 };
 
-export function IssueImportDialog({ open, ...props }: IssueImportDialogProps): ReactElement | null {
-  return open ? <IssueImportDialogSession {...props} /> : null;
-}
-
-function IssueImportDialogSession({
+export function IssueImportDialog({
   onOpenChange,
   workspaceId,
   provider,
   onCloseAutoFocus,
-}: Omit<IssueImportDialogProps, "open">): ReactElement {
+}: IssueImportDialogProps): ReactElement {
   const openExternalUrl = useOpenExternalUrl();
   const { openSettings } = useSettingsModal();
   const [step, setStep] = useState<IssueImportStep>("select");
@@ -94,7 +89,6 @@ function IssueImportDialogSession({
     selectedItems,
     reviews,
     workspaceId,
-    providerId: provider.config.id,
     providerScope: provider.config,
     onComplete: (createdCount) => {
       onOpenChange(false);

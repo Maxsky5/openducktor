@@ -4,8 +4,6 @@ import {
   type WorkspaceRef,
   type TaskArtifactChange,
   type TaskEventCursor,
-  externalTaskSyncEventSchema,
-  type TaskCard,
   type TaskChangeSet,
   type TaskEventTaskSnapshot,
   type TaskEventStatusChange,
@@ -100,7 +98,6 @@ export type CreateTaskSyncServiceInput = Omit<
   CreateTaskSyncLoopInput,
   "syncRepoPullRequests" | "settingsConfig" | "mergeDetection"
 > & {
-  eventIdFactory?: () => string;
   acceptNotificationInput?: ((event: ExternalTaskSyncEvent) => void) | undefined;
   /** Notifies the first failure of a merged task that the pull request sync could not close. */
   notifyAutoCloseBlocked?:
@@ -134,13 +131,11 @@ const CLEANUP_OPERATIONS: ReadonlySet<TaskMutationOperation> = new Set([
   "reset-task",
 ]);
 export const createTaskSyncService = ({
-  eventIdFactory = () => crypto.randomUUID(),
   acceptNotificationInput,
   notifyAutoCloseBlocked,
   observeStatusChanges,
   openPullRequestPass,
   syncSessionPullRequests,
-  intervalMs,
   logger,
   mergeDetection,
   onBackgroundFailure,
@@ -213,11 +208,8 @@ export const createTaskSyncService = ({
     mutationFailure?: TaskServiceError,
   ): Effect.Effect<TaskEventCursor, HostOperationErrorAggregate> =>
     Effect.gen(function* () {
-      const eventValidation = externalTaskSyncEventSchema.safeParse(event);
       const result = yield* Effect.result(
-        eventValidation.success
-          ? Effect.try({ try: () => taskEventStream.publish(event), catch: (cause) => cause })
-          : Effect.fail(eventValidation.error),
+        Effect.try({ try: () => taskEventStream.publish(event), catch: (cause) => cause }),
       );
       if (result._tag === "Failure") {
         const failure: TaskEventPublicationFailure = {
@@ -246,7 +238,7 @@ export const createTaskSyncService = ({
     taskSnapshot,
   ) =>
     Effect.gen(function* () {
-      const event = buildExternalTaskCreatedEvent(eventIdFactory, workspaceId, taskSnapshot);
+      const event = buildExternalTaskCreatedEvent(workspaceId, taskSnapshot);
       acceptNotificationInput?.(event);
       const changes = { taskIds: [taskSnapshot.id], removedTaskIds: [] };
       const board = yield* Effect.result(readBoardChanges(workspaceId, changes.taskIds));
@@ -277,7 +269,7 @@ export const createTaskSyncService = ({
     artifactChanges: TaskArtifactChange[] = [],
   ): Effect.Effect<TaskEventCursor, HostOperationErrorAggregate> =>
     Effect.gen(function* () {
-      const event = buildTasksUpdatedEvent(eventIdFactory, workspaceId, changes, statusChanges);
+      const event = buildTasksUpdatedEvent(workspaceId, changes, statusChanges);
       acceptNotificationInput?.(event);
       if (operation.startsWith("agent-session-") && statusChanges.length === 0) {
         return yield* publish(event, operation, workspaceId, changes, mutationFailure);
@@ -299,7 +291,12 @@ export const createTaskSyncService = ({
         yield* publicationReporter.report(failure);
         return yield* publicationError(failure, mutationFailure);
       }
-      const taskSnapshots = taskSnapshotsForChanges(tasks.success.cards, changes);
+      const taskSnapshots = tasks.success.cards.map(({ id, title, status, workflow }) => ({
+        id,
+        title,
+        status,
+        workflow,
+      }));
       acceptNotificationInput?.({ ...event, taskSnapshots });
       return yield* publish(
         { ...event, taskSnapshots, boardChanges: { ...tasks.success, artifactChanges } },
@@ -389,7 +386,6 @@ export const createTaskSyncService = ({
     publishTasksUpdated,
     syncRepoPullRequests,
     ...createTaskSyncLoop({
-      intervalMs,
       logger,
       mergeDetection,
       onBackgroundFailure,
@@ -401,11 +397,10 @@ export const createTaskSyncService = ({
 
 const nowIso = (): string => new Date().toISOString();
 const buildExternalTaskCreatedEvent = (
-  eventIdFactory: () => string,
   workspaceId: string,
   taskSnapshot: TaskEventTaskSnapshot,
 ): ExternalTaskSyncEvent => ({
-  eventId: eventIdFactory(),
+  eventId: crypto.randomUUID(),
   kind: "external_task_created",
   workspaceId,
   taskId: taskSnapshot.id,
@@ -419,12 +414,11 @@ const buildExternalTaskCreatedEvent = (
   emittedAt: nowIso(),
 });
 const buildTasksUpdatedEvent = (
-  eventIdFactory: () => string,
   workspaceId: string,
   changes: TaskChangeSet,
   statusChanges: readonly TaskEventStatusChange[],
 ): Extract<ExternalTaskSyncEvent, { kind: "tasks_updated" }> => ({
-  eventId: eventIdFactory(),
+  eventId: crypto.randomUUID(),
   kind: "tasks_updated",
   workspaceId,
   ...changes,
@@ -433,17 +427,6 @@ const buildTasksUpdatedEvent = (
   boardChanges: null,
   emittedAt: nowIso(),
 });
-const taskSnapshotsForChanges = (
-  tasks: readonly TaskCard[],
-  changes: TaskChangeSet,
-): TaskEventTaskSnapshot[] => {
-  const changedTaskIds = new Set(changes.taskIds);
-  const removedTaskIds = new Set(changes.removedTaskIds);
-  return tasks
-    .filter((task) => changedTaskIds.has(task.id) && !removedTaskIds.has(task.id))
-    .map(({ id, title, status, workflow }) => ({ id, title, status, workflow }));
-};
-
 const publicationError = (
   failure: TaskEventPublicationFailure,
   mutationFailure?: TaskServiceError,

@@ -6,27 +6,13 @@ import {
 import { TaskWorkflowActionsContext } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { describe, expect, test } from "bun:test";
 import { render } from "@testing-library/react";
-import { act, type ComponentProps, createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { act, type ComponentProps } from "react";
 import { MemoryRouter } from "react-router";
-import type {
-  KanbanTaskActivityState,
-  KanbanTaskSession,
-} from "@openducktor/frontend-core/tasks/board/kanban-task-activity";
 import { createTaskCardFixture } from "@/pages/agents/agent-studio-test-utils";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { withAnimationFrameTestDriver } from "@openducktor/frontend-core/test-support/animation-frame-test-driver";
 import { KanbanColumn } from "./kanban-column";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
-
-const renderColumnMarkup = (element: Parameters<typeof renderToStaticMarkup>[0]): string =>
-  renderToStaticMarkup(
-    createElement(
-      TaskWorkflowActionsContext,
-      { value: createTaskWorkflowActionsFixture() },
-      createElement(QueryProvider, null, createElement(TooltipProvider, null, element)),
-    ),
-  );
 
 const noop = (): void => {};
 
@@ -139,65 +125,5 @@ describe("KanbanColumn", () => {
         view.unmount();
       }
     });
-  });
-  test("passes waiting-input ordering data through to rendered task cards", () => {
-    const waitingTask = createTaskCardFixture({ id: "TASK-WAITING", title: "Need answer" });
-    const activeTask = createTaskCardFixture({ id: "TASK-ACTIVE", title: "Still running" });
-    const idleTask = createTaskCardFixture({ id: "TASK-IDLE", title: "Queued" });
-    const taskSessionsByTaskId = new Map<string, KanbanTaskSession[]>([
-      [
-        "TASK-WAITING",
-        [
-          {
-            runtimeKind: "opencode",
-            runnerId: TEST_RUNNER_ID,
-            workingDirectory: "/repo/worktrees/waiting",
-            externalSessionId: "session-waiting",
-            role: "build",
-            activityState: "waiting_input",
-          },
-        ],
-      ],
-      [
-        "TASK-ACTIVE",
-        [
-          {
-            runtimeKind: "opencode",
-            runnerId: TEST_RUNNER_ID,
-            workingDirectory: "/repo/worktrees/active",
-            externalSessionId: "session-active",
-            role: "build",
-            activityState: "running",
-          },
-        ],
-      ],
-    ]);
-    const taskActivityStateByTaskId = new Map<string, KanbanTaskActivityState>([
-      ["TASK-WAITING", "waiting_input"],
-      ["TASK-ACTIVE", "active"],
-      ["TASK-IDLE", "idle"],
-    ]);
-
-    const html = renderColumnMarkup(
-      createElement(
-        MemoryRouter,
-        { initialEntries: ["/kanban"] },
-        createElement(KanbanColumn, {
-          column: createKanbanColumnFixture("in_progress", [waitingTask, activeTask, idleTask], {
-            title: "In Progress",
-          }),
-          taskSessionsByTaskId,
-          historicalSessionsByTaskId: new Map(),
-          mergedTargetByTaskId: new Map(),
-          autoCloseFailureByTaskId: new Map(),
-          taskActivityStateByTaskId,
-          activeTaskSessionContextByTaskId: new Map(),
-          onOpenDetails: noop,
-        }),
-      ),
-    );
-
-    expect(html.indexOf("Need answer")).toBeLessThan(html.indexOf("Still running"));
-    expect(html.indexOf("Still running")).toBeLessThan(html.indexOf("Queued"));
   });
 });

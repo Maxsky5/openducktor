@@ -3,6 +3,7 @@ import {
   HTML_PREVIEW_MAX_CONTENT_HEIGHT,
   HTML_PREVIEW_MIN_CONTENT_HEIGHT,
 } from "@openducktor/contracts";
+import { setBoundedMapEntry } from "@openducktor/core";
 
 const INITIAL_FIT_CONTENT_HEIGHT = 320;
 const MEASURED_HEIGHT_LIMIT = 200;
@@ -26,14 +27,8 @@ export const readHtmlPreviewPlaceholderHeight = (contentKey: string | undefined)
   return remembered === undefined ? INITIAL_FIT_CONTENT_HEIGHT : clampContentHeight(remembered);
 };
 
-export const rememberHtmlPreviewHeight = (key: string, height: number): void => {
-  measuredContentHeights.delete(key);
-  measuredContentHeights.set(key, height);
-  if (measuredContentHeights.size > MEASURED_HEIGHT_LIMIT) {
-    const oldest = measuredContentHeights.keys().next().value;
-    if (oldest !== undefined) measuredContentHeights.delete(oldest);
-  }
-};
+export const rememberHtmlPreviewHeight = (key: string, height: number): void =>
+  setBoundedMapEntry(measuredContentHeights, key, height, MEASURED_HEIGHT_LIMIT);
 
 type GetPreviewEnvironmentFn = () => Promise<ArtifactPreviewEnvironment>;
 const cachedPreviewEnvironments = new WeakMap<

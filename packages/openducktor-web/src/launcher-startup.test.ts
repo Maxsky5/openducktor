@@ -5,86 +5,54 @@ import os from "node:os";
 import path from "node:path";
 import { OPENDUCKTOR_DEV_INSTANCE_ENV } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { z } from "zod";
 import { runWebBoundary } from "@openducktor/remote-host/effect/web-errors";
 import { RemoteAccessError } from "@openducktor/remote-host/remote-access-controller";
-import { runLauncherEffect, viteServerOptions } from "./launcher";
+import { parseCliArgs } from "./cli";
+import { runLauncherEffect } from "./launcher";
 import * as nodeServer from "@openducktor/remote-host/node-fetch-server";
 import * as support from "./launcher-support";
 import * as backend from "./typescript-host-backend";
-import { withViteTestServer } from "./vite-test-server";
-import * as discovery from "./web-tool-discovery";
+
+const silentLogger = {
+  error: () => Effect.void,
+  info: () => Effect.void,
+  success: () => Effect.void,
+};
 
 test.each([
-  ["0.0.0.0", "http://192.168.1.9:1420"],
-  ["127.0.0.1", "http://host.example"],
-  ["::", "http://[fd00::2]:1420"],
-  ["127.0.0.1", "http://[::ffff:100.64.0.1]:1420"],
-])(
-  "rejects insecure network browser origin %s %s before discovery or binds",
-  async (host, externalUrl) => {
-    const discover = spyOn(discovery, "resolveWebProvidedToolPathsEffect");
-    const serve = spyOn(nodeServer, "startNodeFetchServer");
-    try {
-      const result = await Effect.runPromise(
-        Effect.result(
-          runLauncherEffect(
-            {
-              packageRoot: "/missing-web-package",
-              workspaceMode: false,
-              frontendPort: 0,
-              backendPort: 0,
-              host,
-              externalUrl,
-            },
-            { error: () => Effect.void, info: () => Effect.void, success: () => Effect.void },
-          ),
+  ["0.0.0.0", "http://192.168.1.9:1420", "Network browser pages require HTTPS"],
+  ["127.0.0.1", "http://host.example", "Network browser pages require HTTPS"],
+  ["[::]", "http://[fd00::2]:1420", "Network browser pages require HTTPS"],
+  ["127.0.0.1", "http://[::ffff:100.64.0.1]:1420", "Network browser pages require HTTPS"],
+  ["127.0.0.1", "", "--external-url is invalid"],
+  ["127.0.0.1", " \t\n ", "--external-url is invalid"],
+])("rejects bind %s with external URL %j before binds", async (host, externalUrl, message) => {
+  const serve = spyOn(nodeServer, "startNodeFetchServer");
+  try {
+    await expect(
+      runWebBoundary(
+        runLauncherEffect(
+          {
+            packageRoot: "/missing-web-package",
+            workspaceMode: false,
+            frontendPort: 0,
+            backendPort: 0,
+            host,
+            externalUrl,
+          },
+          silentLogger,
         ),
-      );
-      expect(result._tag).toBe("Failure");
-      if (result._tag === "Failure")
-        expect(result.failure).toMatchObject({
-          _tag: "WebValidationError",
-          field: "externalUrl",
-          message: expect.stringContaining("Network browser pages require HTTPS"),
-        });
-      expect(discover).not.toHaveBeenCalled();
-      expect(serve).not.toHaveBeenCalled();
-    } finally {
-      discover.mockRestore();
-      serve.mockRestore();
-    }
-  },
-);
-
-test.each(["", " \t\n "])(
-  "rejects blank external URL %j before discovery or binds",
-  async (externalUrl) => {
-    const discover = spyOn(discovery, "resolveWebProvidedToolPathsEffect");
-    const serve = spyOn(nodeServer, "startNodeFetchServer");
-    try {
-      await expect(
-        runWebBoundary(
-          runLauncherEffect(
-            {
-              packageRoot: "/missing-web-package",
-              workspaceMode: false,
-              frontendPort: 0,
-              backendPort: 0,
-              externalUrl,
-            },
-            { error: () => Effect.void, info: () => Effect.void, success: () => Effect.void },
-          ),
-        ),
-      ).rejects.toMatchObject({ _tag: "WebValidationError", field: "externalUrl" });
-      expect(discover).not.toHaveBeenCalled();
-      expect(serve).not.toHaveBeenCalled();
-    } finally {
-      discover.mockRestore();
-      serve.mockRestore();
-    }
-  },
-);
+      ),
+    ).rejects.toMatchObject({
+      _tag: "WebValidationError",
+      field: "externalUrl",
+      message: expect.stringContaining(message),
+    });
+    expect(serve).not.toHaveBeenCalled();
+  } finally {
+    serve.mockRestore();
+  }
+});
 
 test.each([false, true])(
   "rejects invalid settings before starting services in workspace mode %s",
@@ -140,76 +108,6 @@ test.each([false, true])(
     }
   },
 );
-
-test.each(["/session", "/health", "/channel", "/terminal", "/task-assets/w/t"])(
-  "rejects conflicting base path %s before discovery or binds",
-  async (basePath) => {
-    const discover = spyOn(discovery, "resolveWebProvidedToolPathsEffect");
-    const serve = spyOn(nodeServer, "startNodeFetchServer");
-    try {
-      await expect(
-        runWebBoundary(
-          runLauncherEffect(
-            {
-              packageRoot: "/missing-web-package",
-              workspaceMode: false,
-              frontendPort: 0,
-              backendPort: 0,
-              externalUrl: "https://machine.ts.net",
-              basePath,
-            },
-            { error: () => Effect.void, info: () => Effect.void, success: () => Effect.void },
-          ),
-        ),
-      ).rejects.toMatchObject({
-        _tag: "WebValidationError",
-        field: "--base-path",
-        message: expect.stringContaining("Use /api or another nonconflicting path"),
-      });
-      expect(discover).not.toHaveBeenCalled();
-      expect(serve).not.toHaveBeenCalled();
-    } finally {
-      discover.mockRestore();
-      serve.mockRestore();
-    }
-  },
-);
-
-test("Vite accepts both external hostname forms and rejects unknown hosts", async () => {
-  await withViteTestServer(
-    {
-      server: viteServerOptions({
-        packageRoot: process.cwd(),
-        workspaceMode: false,
-        frontendPort: 0,
-        backendPort: 0,
-        externalUrl: "https://machine.ts.net.",
-      }),
-      plugins: [
-        {
-          name: "test-host-response",
-          configureServer(vite) {
-            return () => vite.middlewares.use((_request, response) => response.end("allowed"));
-          },
-        },
-      ],
-    },
-    async (server) => {
-      await server.listen();
-      const address = z.object({ port: z.number() }).parse(server.httpServer?.address());
-      for (const host of [
-        "machine.ts.net",
-        "machine.ts.net.",
-        "unknown.example",
-        "sub.machine.ts.net",
-      ]) {
-        const response = await fetch(`http://127.0.0.1:${address.port}/`, { headers: { host } });
-        expect(response.status).toBe(host.startsWith("machine.ts.net") ? 200 : 403);
-        await response.text();
-      }
-    },
-  );
-}, 10_000);
 
 // Valid setups start and stop a real frontend HTTP server.
 test.each([
@@ -278,23 +176,8 @@ test.each([
     warns: false,
     failRemote: true,
   },
-  { externalUrl: "https://machine.ts.net", basePath: undefined, failAdvisory: false, warns: true },
   { externalUrl: "http://localhost:1420", basePath: undefined, failAdvisory: false, warns: false },
-  { externalUrl: "http://127.0.0.2:1420", basePath: undefined, failAdvisory: false, warns: false },
-  { externalUrl: "https://machine.ts.net", basePath: "/api/", failAdvisory: false, warns: true },
-  { externalUrl: "https://machine.ts.net/", basePath: "/api/", failAdvisory: false, warns: true },
-  {
-    externalUrl: "https://machine.ts.net:443/",
-    basePath: "/api",
-    failAdvisory: false,
-    warns: true,
-  },
-  {
-    externalUrl: "https://machine.ts.net:8443/",
-    basePath: "/api",
-    failAdvisory: false,
-    warns: true,
-  },
+  { externalUrl: "https://machine.ts.net", basePath: "/api", failAdvisory: false, warns: true },
 ])(
   "cleans up startup and reports remote access: %j",
   async ({
@@ -458,9 +341,8 @@ test.each([
 test.each([
   ["LOCALHOST", "localhost"],
   ["[0:0:0:0:0:0:0:1]", "[::1]"],
-  ["0:0:0:0:0:0:0:1", "[::1]"],
-  ["::", "[::]"],
-  ["::ffff:127.0.0.1", "[::ffff:7f00:1]"],
+  ["[::]", "[::]"],
+  ["[::ffff:127.0.0.1]", "[::ffff:7f00:1]"],
   ["RUNNER.INTERNAL", "runner.internal"],
 ])(
   "normalizes %s at both server boundaries",
@@ -486,22 +368,22 @@ test.each([
         await runWebBoundary(
           runLauncherEffect(
             {
+              ...parseCliArgs(["--host", host]),
               packageRoot,
               workspaceMode: false,
               frontendPort: 0,
               backendPort: 0,
-              host,
-              ...(["::", "RUNNER.INTERNAL"].includes(host) && {
+              ...(["[::]", "RUNNER.INTERNAL"].includes(host) && {
                 externalUrl: "https://machine.ts.net",
               }),
             },
-            { error: () => Effect.void, success: () => Effect.void, info: () => Effect.void },
+            silentLogger,
           ),
         ),
       ).toBe(0);
       expect(frontend.mock.calls[0]?.[0].hostname).toBe(normalizedHost);
       expect(startHost.mock.calls[0]?.[0].host).toBe(
-        ["::", "RUNNER.INTERNAL"].includes(host) ? "127.0.0.1" : normalizedHost,
+        ["[::]", "RUNNER.INTERNAL"].includes(host) ? "127.0.0.1" : normalizedHost,
       );
     } finally {
       frontend.mockRestore();

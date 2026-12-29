@@ -39,7 +39,7 @@ export const filesystem: FilesystemPort = {
   parent: (path) => (path === "/" ? null : posix.dirname(path)),
 };
 
-export const makePty = (supportsOutputPause = true, hasChildProcesses = true) => {
+export const makePty = (hasChildProcesses = true) => {
   const operations: string[] = [];
   const startDirectories: string[] = [];
   const launches: TerminalPtyLaunchPlan[] = [];
@@ -52,7 +52,6 @@ export const makePty = (supportsOutputPause = true, hasChildProcesses = true) =>
       launches.push(plan);
       handlers = nextHandlers;
       return Effect.succeed({
-        supportsOutputPause,
         hasChildProcesses: () =>
           Effect.sync(() => {
             operations.push("inspect-children");
@@ -195,25 +194,6 @@ export const makeService = async (
     service: await Effect.runPromise(createTerminalService(serviceInput)),
   };
 };
-
-export const workspaceSessionRecord = (
-  id: string,
-  executionTarget: WorkspaceSession["executionTarget"],
-): WorkspaceSession => ({
-  id,
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "opencode",
-  externalSessionId: null,
-  executionTarget,
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: null,
-  manualTitle: null,
-  targetBranch: null,
-  createdAt: 1,
-  updatedAt: 1,
-  archivedAt: null,
-});
 
 export const workspaceTerminalDependencies = (records: Map<string, WorkspaceSession>) => ({
   settings: {

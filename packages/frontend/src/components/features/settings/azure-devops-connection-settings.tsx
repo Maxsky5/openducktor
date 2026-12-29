@@ -1,21 +1,10 @@
-import {
-  Building2,
-  Check,
-  Copy,
-  ExternalLink,
-  KeyRound,
-  LoaderCircle,
-  LogIn,
-  UserRound,
-} from "lucide-react";
+import { Building2, ExternalLink, KeyRound, LoaderCircle, LogIn, UserRound } from "lucide-react";
 import { type MouseEvent, type ReactElement, useState } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { useOpenExternalUrl } from "@/lib/open-external-url";
-import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
+import { useOpenExternalUrlOrToast } from "@/lib/open-external-url";
+import { DeviceCodeBox, ErrorNote } from "./provider-connection-parts";
 import type { AzureDevOpsGitProviderFormController } from "./use-azure-devops-git-provider-form";
 
 type AzureDevOpsConnectionController = Pick<
@@ -36,12 +25,7 @@ type AzureDevOpsConnectionController = Pick<
   | "setPat"
   | "startSignIn"
   | "updatesReady"
-> & {
-  connectionInput: Pick<
-    NonNullable<AzureDevOpsGitProviderFormController["connectionInput"]>,
-    "repository"
-  > | null;
-};
+>;
 
 type AzureDevOpsConnectionSettingsProps = {
   controller: AzureDevOpsConnectionController;
@@ -74,14 +58,7 @@ export function AzureDevOpsConnectionSettings({
         onSaveSettings={onSaveSettings}
       />
 
-      {controller.actionError ? (
-        <p
-          role="alert"
-          className="min-w-0 break-words rounded-md border border-destructive-border bg-destructive-surface p-3 text-xs text-destructive-surface-foreground"
-        >
-          {controller.actionError}
-        </p>
-      ) : null}
+      {controller.actionError ? <ErrorNote>{controller.actionError}</ErrorNote> : null}
     </section>
   );
 }
@@ -90,10 +67,7 @@ function ConnectionStatePanel({
   controller,
   disabled,
   onSaveSettings,
-}: Pick<
-  AzureDevOpsConnectionSettingsProps,
-  "controller" | "disabled" | "onSaveSettings"
->): ReactElement {
+}: AzureDevOpsConnectionSettingsProps): ReactElement {
   if (!controller.canManageConnection) {
     return <UnsavedConnection disabled={disabled} onSaveSettings={onSaveSettings} />;
   }
@@ -112,12 +86,7 @@ function ConnectionStatePanel({
       </section>
     );
   }
-  return (
-    <ManagedConnection
-      controller={controller}
-      disabled={disabled || !controller.canManageConnection}
-    />
-  );
+  return <ManagedConnection controller={controller} disabled={disabled} />;
 }
 
 function UnsavedConnection({
@@ -174,15 +143,13 @@ function ManagedConnection({
   disabled,
 }: Pick<AzureDevOpsConnectionSettingsProps, "controller" | "disabled">): ReactElement {
   const {
-    connectionInput,
     connectionReadFailed,
     connectionState,
     disconnect,
     isMutatingConnection,
     retryConnectionRead,
   } = controller;
-  const canDisconnect =
-    connectionInput !== null && (connectionState.status === "connected" || connectionReadFailed);
+  const canDisconnect = connectionState.status === "connected" || connectionReadFailed;
   const showConnectionActions =
     !connectionReadFailed &&
     (connectionState.status !== "connected" || connectionState.account === null);
@@ -223,7 +190,7 @@ function ManagedConnection({
       </div>
       {showConnectionActions ? (
         <AzureDevOpsConnectionActions
-          controller={{ ...controller, canConnect: connectionInput !== null }}
+          controller={{ ...controller, canConnect: controller.canManageConnection }}
           disabled={disabled}
         />
       ) : null}
@@ -425,20 +392,12 @@ function PendingMicrosoftSignIn({
   cancelDisabled,
   onCancel,
 }: PendingMicrosoftSignInProps): ReactElement {
-  const { copied, copyToClipboard } = useCopyToClipboard({
-    successMessage: "Sign-in code copied",
-    errorLogContext: "AzureDevOpsConnectionSettings.copyDeviceCode",
-  });
   const { userCode, verificationUri } = deviceCode;
-  const openExternalUrl = useOpenExternalUrl();
+  const openUrl = useOpenExternalUrlOrToast();
   const openSignIn = (event: MouseEvent<HTMLAnchorElement>): void => {
     event.preventDefault();
     if (disabled) return;
-    void openExternalUrl(verificationUri).catch((cause) => {
-      toast.error("Failed to open Microsoft sign-in", {
-        description: errorMessage(cause),
-      });
-    });
+    openUrl(verificationUri, "Failed to open Microsoft sign-in");
   };
 
   return (
@@ -466,24 +425,11 @@ function PendingMicrosoftSignIn({
         </Button>
       </div>
 
-      <div className="flex min-w-0 flex-col gap-3 rounded-md border border-border bg-well-30 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0 space-y-1">
-          <p className="text-xs text-muted-foreground">One-time code</p>
-          <p className="break-all font-mono text-base font-semibold tracking-wide text-foreground">
-            {userCode}
-          </p>
-        </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={disabled}
-          onClick={() => void copyToClipboard(userCode)}
-        >
-          {copied ? <Check data-icon="inline-start" /> : <Copy data-icon="inline-start" />}
-          {copied ? "Copied" : "Copy code"}
-        </Button>
-      </div>
+      <DeviceCodeBox
+        userCode={userCode}
+        disabled={disabled}
+        errorLogContext="AzureDevOpsConnectionSettings.copyDeviceCode"
+      />
 
       <div className="flex justify-end">
         <Button

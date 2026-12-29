@@ -26,19 +26,7 @@ for (const syntax of [bash, diff, javascript, json, jsx, markdown, rust, tsx, ty
   refractor.register(syntax);
 }
 
-export type CodeLanguage =
-  | "bash"
-  | "diff"
-  | "javascript"
-  | "json"
-  | "jsx"
-  | "markdown"
-  | "rust"
-  | "tsx"
-  | "typescript"
-  | "yaml";
-
-const CODE_LANGUAGES: ReadonlySet<string> = new Set<CodeLanguage>([
+const CODE_LANGUAGES = [
   "bash",
   "diff",
   "javascript",
@@ -49,7 +37,9 @@ const CODE_LANGUAGES: ReadonlySet<string> = new Set<CodeLanguage>([
   "tsx",
   "typescript",
   "yaml",
-]);
+] as const;
+export type CodeLanguage = (typeof CODE_LANGUAGES)[number];
+const CODE_LANGUAGE_NAMES: ReadonlySet<string> = new Set(CODE_LANGUAGES);
 
 // The desktop aliases.
 const LANGUAGE_ALIASES = new Map<string, CodeLanguage>([
@@ -86,7 +76,7 @@ const FILE_EXTENSION_LANGUAGES = new Map<string, CodeLanguage>([
   ["zsh", "bash"],
 ]);
 
-const isCodeLanguage = (value: string): value is CodeLanguage => CODE_LANGUAGES.has(value);
+const isCodeLanguage = (value: string): value is CodeLanguage => CODE_LANGUAGE_NAMES.has(value);
 
 /**
  * The supported language of a fence info string or language name, such as `ts title="a.ts"`.
@@ -143,7 +133,6 @@ export type OneHighlightedLine = readonly OneToken[];
 type HighlightedLines<Tone extends string> = {
   readonly language: CodeLanguage | null;
   readonly lineCount: number;
-  lineText(index: number): string;
   /** The tokens of one line. The first call for a line highlights its chunk. */
   line(index: number): readonly { readonly text: string; readonly tone: Tone }[];
 };
@@ -298,7 +287,6 @@ const createHighlightedCode = <Tone extends string>(
   return {
     language,
     lineCount: texts.length,
-    lineText: (index) => texts[index] ?? "",
     line: (index) => {
       if (index < 0 || index >= texts.length) return EMPTY_LINE;
       const chunkIndex = Math.floor(index / HIGHLIGHT_CHUNK_LINES);

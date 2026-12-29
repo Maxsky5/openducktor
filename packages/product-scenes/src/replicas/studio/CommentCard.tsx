@@ -21,7 +21,6 @@ type CommentCardProps = {
   comment: CiComment;
   /** The time of the last read of the pull request, for the relative time. */
   now: string;
-  hidden?: boolean;
 };
 
 type SuggestionProps = { patch: string; position: number; total: number };
@@ -87,13 +86,12 @@ function ThreadRow({ comment }: { comment: CiComment }): ReactElement | null {
   );
 }
 
-export function CommentCard({ comment, now, hidden = false }: CommentCardProps): ReactElement {
+export function CommentCard({ comment, now }: CommentCardProps): ReactElement {
   const open = comment.resolved !== true;
   const outcome = comment.outcome && REVIEW_OUTCOMES[comment.outcome];
   return (
     <article
       className="cc-card"
-      hidden={hidden}
       data-comment={comment.id}
       data-bot={flag(comment.bot)}
       data-resolved={flag(comment.resolved === true)}

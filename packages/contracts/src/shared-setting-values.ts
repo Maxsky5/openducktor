@@ -27,7 +27,7 @@ import {
   type SharedSettingTarget,
 } from "./shared-setting-key-schemas";
 import {
-  SHARED_SETTING_FIELDS,
+  sharedScalarSettingValue,
   type SharedRepoSettingsFile,
   type SharedSettingField,
   type SharedWorkflowSettings,
@@ -233,11 +233,11 @@ const withKey = <Value>(
   return Object.keys(next).length === 0 ? undefined : next;
 };
 
-/** The file without the fields that hold undefined. */
-const withoutUndefined = (file: SharedRepoSettingsFile): SharedRepoSettingsFile => {
-  const next = { ...file };
-  // SAFETY: Object.keys of a copy of the file lists only fields of the file.
-  for (const field of Object.keys(next) as (keyof SharedRepoSettingsFile)[])
+/** A copy without the fields that hold undefined. */
+const withoutUndefined = <Fields extends object>(fields: Fields): Fields => {
+  const next = { ...fields };
+  // SAFETY: Object.keys of a copy lists only fields of `Fields`.
+  for (const field of Object.keys(next) as (keyof Fields)[])
     if (next[field] === undefined) delete next[field];
   return next;
 };
@@ -245,7 +245,7 @@ const withoutUndefined = (file: SharedRepoSettingsFile): SharedRepoSettingsFile 
 /** The optional text fields of a model that a settings form keeps as empty text. */
 const OPTIONAL_MODEL_FIELDS = ["variant", "profileId", "speed"] as const;
 
-const isModelSetting = (name: SharedSettingName) =>
+export const isModelSetting = (name: SharedSettingName) =>
   name === "defaultModel" || name === "namingModel" || name === "agentDefaults";
 
 /**
@@ -311,13 +311,10 @@ export const withSharedSettingFileValue = (
     workflowSettings: withKey(
       file.workflowSettings,
       workflowId,
-      hasSettings ? withoutUndefinedSettings(settings) : undefined,
+      hasSettings ? withoutUndefined(settings) : undefined,
     ),
   });
 };
-
-const withoutUndefinedSettings = (settings: SharedWorkflowSettings): SharedWorkflowSettings =>
-  Object.fromEntries(Object.entries(settings).filter(([, entries]) => entries !== undefined));
 
 type SharedConfig = Pick<RepoConfig, SharedSettingField>;
 
@@ -328,8 +325,7 @@ export const sharedSettingConfigValue = (
 ): SharedSettingValue | undefined => {
   if (target.name === "actions") return config.actions.items.find(({ id }) => id === target.entry);
   if ("entry" in target) return config[target.name][target.entry];
-  if (target.name === "beforeWorktreeRemoval") return config.hooks.beforeWorktreeRemoval;
-  return config[SHARED_SETTING_FIELDS[target.name]];
+  return sharedScalarSettingValue(config, target.name);
 };
 
 /** The config with `value` for a shared setting, or without it when `value` is undefined. */

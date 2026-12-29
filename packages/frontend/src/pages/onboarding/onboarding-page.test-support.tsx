@@ -1,3 +1,4 @@
+import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
 import {
   TEST_RUNNER_ID,
   testRunnersList,
@@ -21,15 +22,14 @@ import { createTestClientConnection } from "@openducktor/frontend-core/test-supp
 import { RuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { WorkspaceStateContext } from "@/state/app-state-contexts";
 import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
-import {
-  NotificationContext,
-  type NotificationContextValue,
-} from "@/state/notifications/notification-context";
+import { NotificationContext } from "@/state/notifications/notification-context";
 import { runtimeDefinitionsQueryOptions } from "@openducktor/frontend-core/queries/runtime";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import {
   createHostRuntimeStatusContextValue,
   createSettingsSnapshotFixture,
+  createWorkspaceStateFixture,
+  createNotificationContextFixture,
 } from "@/test-utils/shared-test-fixtures";
 import type { WorkspaceStateContextValue } from "@/types/state-slices";
 import { OnboardingPage } from "./onboarding-page";
@@ -42,30 +42,7 @@ export const runtimeDefinitions = [
   ANTIGRAVITY_RUNTIME_DESCRIPTOR,
 ];
 
-const notificationContextValue = {
-  deliveryFailure: null,
-  getCapability: async () => ({
-    platform: "browser" as const,
-    supported: true,
-    permission: "prompt" as const,
-    canGuaranteeSilent: true,
-    canOpenSystemSettings: false,
-  }),
-  requestPermission: async () => {
-    throw new Error("Unexpected notification permission request.");
-  },
-  openSystemSettings: async () => {},
-  previewCue: async () => {},
-  testInApp: async () => {},
-  testOs: async () => ({ status: "shown" as const }),
-  registerNavigator: () => () => {},
-  sessionStartNotifications: {
-    publishSessionStarted: () => {},
-    publishSessionError: async () => true,
-    markInAppFeedbackHandled: () => {},
-    reportFailure: () => {},
-  },
-} satisfies NotificationContextValue;
+const notificationContextValue = createNotificationContextFixture();
 
 export const createCheck = (
   runtimes: AgentRuntimes,
@@ -145,51 +122,19 @@ export const createOnboardingTestHarness = () => {
     if (prefillDefinitions) {
       queryClient.setQueryData(runtimeDefinitionsQueryOptions().queryKey, runtimeDefinitions);
     }
-    const workspaceState = {
-      isSwitchingWorkspace: false,
-      closedWorkspaces: [],
-      incompleteRemovals: [],
-      closeWorkspace: async () => {},
-      removeWorkspace: async () => {},
-      reopenWorkspace: async () => {},
-      resolveWorkspacePath: async () => ({ kind: "new" }),
-      isLoadingBranches: false,
-      isSwitchingBranch: false,
-      branchSyncDegraded: false,
+    const workspaceState = createWorkspaceStateFixture({
       workspaces: [],
       activeWorkspace: null,
-      branches: [],
-      activeBranch: null,
-      commitWorkspaceProviderSetup: async () => {
-        throw new Error("Not used");
-      },
-      selectWorkspace: mock(async () => {}),
-      reorderWorkspaces: mock(async () => {}),
-      refreshBranches: mock(async () => {}),
-      switchBranch: mock(async () => {}),
-      loadRepoSettings: mock(async () => {
-        throw new Error("Not used");
-      }),
-      detectGithubRepository: mock(async () => null),
-      previewSettingsSnapshotRuntime: async () => ({ impact: null }),
       saveSettingsSnapshot,
-      saveAgentModelFavorites: mock(async () => []),
-    } satisfies WorkspaceStateContextValue;
+    });
 
-    const runtimeContextValue = {
+    const runtimeContextValue = createRuntimeDefinitionsContextValue({
       runtimeDefinitions,
       availableRuntimeDefinitions: [],
       agentRuntimes: runtimes,
-      isLoadingRuntimeDefinitions: false,
-      runtimeDefinitionsError: null,
       refreshRuntimeDefinitions: async () => runtimeDefinitions,
-      isLoadingRuntimeSettings: false,
-      runtimeSettingsError: null,
-      hasRuntimeSettingsSnapshot: true,
-      refreshRuntimeSettings: async () => {},
       loadRepoRuntimeCatalog: async () => ({}),
-      loadRepoRuntimeFileSearch: async () => [],
-    };
+    });
     const view = render(
       <ClientConnectionProvider connection={connection}>
         <ThemeProvider>
@@ -240,8 +185,4 @@ export const runtimeSection = (label: string): HTMLElement => {
   return section;
 };
 
-export const opencodeSection = (): HTMLElement => {
-  const section = screen.getByRole("heading", { name: "OpenCode" }).closest("section");
-  if (!section) throw new Error("OpenCode section is missing");
-  return section;
-};
+export const opencodeSection = (): HTMLElement => runtimeSection("OpenCode");

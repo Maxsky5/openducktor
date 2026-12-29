@@ -50,7 +50,6 @@ export const buildDiagnosticsPanelModel = (
       hasCriticalIssues: issues.length > 0,
       hasSetupIssues: !!runnerReason || workspace.setupWarning !== null,
     }),
-    criticalReasons: issues.map((issue) => issue.message),
     hasHostBlockingFailure: hostState.reasons.length > 0,
     hasWorkspaceBlockingFailure: workspace.reasons.length > 0,
   };
@@ -235,7 +234,6 @@ export type DiagnosticsPanelModel = {
   workspace: DiagnosticsWorkspaceModel;
   isSummaryChecking: boolean;
   summaryState: DiagnosticsSummary;
-  criticalReasons: string[];
   hasHostBlockingFailure: boolean;
   hasWorkspaceBlockingFailure: boolean;
 };
@@ -252,14 +250,7 @@ export type BuildDiagnosticsPanelModelInput = {
   runtimeDefinitionsError: string | null;
   runtimeStatus: Pick<
     HostRuntimeStatusContextValue,
-    | "snapshot"
-    | "statusByKind"
-    | "statusByProfileId"
-    | "profilesById"
-    | "isCurrent"
-    | "isLoading"
-    | "readError"
-    | "streamError"
+    "snapshot" | "statusByKind" | "isLoading" | "readError" | "streamError"
   >;
   pathCheck: ObservedCheck<PathCheck>;
   gitCheck: ObservedCheck<GitCheck>;

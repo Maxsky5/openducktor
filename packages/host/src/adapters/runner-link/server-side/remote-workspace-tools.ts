@@ -1,19 +1,9 @@
 import { Effect } from "effect";
 import type { QueueAttachments } from "../../../ports/queue-attachment-port";
 import type { RunnerPort } from "../../../ports/runner-port";
-import {
-  createRemoteLocalAttachments,
-  type RemoteLocalAttachments,
-} from "./remote-local-attachments";
-import { createRemoteTerminalPort, type RemoteTerminalPort } from "./remote-terminal-port";
+import { createRemoteLocalAttachments } from "./remote-local-attachments";
+import { createRemoteTerminalPort } from "./remote-terminal-port";
 import { runnerCaller } from "../link-caller";
-
-/** The terminals and the local attachments of the runner for the server. */
-export type ServerWorkspaceToolLink = {
-  readonly terminals: RemoteTerminalPort;
-  readonly attachments: RemoteLocalAttachments;
-  readonly queueAttachments: QueueAttachments;
-};
 
 /** The attachment files of the saved message queues, which the runner keeps with its staged files. */
 const createRemoteQueueAttachments = (runner: RunnerPort): QueueAttachments => {
@@ -36,7 +26,8 @@ const createRemoteQueueAttachments = (runner: RunnerPort): QueueAttachments => {
   };
 };
 
-export const createServerWorkspaceToolLink = (runner: RunnerPort): ServerWorkspaceToolLink => ({
+/** The terminals and the local attachments of the runner for the server. */
+export const createServerWorkspaceToolLink = (runner: RunnerPort) => ({
   terminals: createRemoteTerminalPort(runner),
   attachments: createRemoteLocalAttachments(runner),
   queueAttachments: createRemoteQueueAttachments(runner),

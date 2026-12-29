@@ -29,6 +29,7 @@ import {
   TARGET,
   TASK_IDENTITY,
 } from "./sample";
+import "../../replicas/shell/AppWindow.css";
 import "./view.css";
 
 function ApproveMergedStock(): ReactElement {
@@ -56,7 +57,7 @@ export function ApproveMergedView(props: SceneViewProps): ReactElement {
       stock={<ApproveMergedStock />}
     >
       <Replica className="am-stage">
-        <div className="am-window">
+        <div className="app-window am-window">
           <BoardHead />
           <Board board={BOARD} />
           <ToastStack />

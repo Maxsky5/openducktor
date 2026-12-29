@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { describe, expect, test } from "bun:test";
 import type { AgentSessionRecord } from "@openducktor/contracts";
 import type {
   WorkspaceSessionLiveFacts,
@@ -10,20 +10,10 @@ import { createTaskCardFixture } from "@/test-utils/shared-test-fixtures";
 import type { AgentSessionActivityState } from "@openducktor/frontend-core/types/agent-session-activity";
 import { buildPaletteTaskView } from "./command-palette-task-model";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import { agentSessionRecordFixture } from "@openducktor/frontend-core/test-support/agent-session-record-fixture";
 
-const record = (
-  externalSessionId: string,
-  role: AgentSessionRecord["role"],
-  startedAt: string,
-): AgentSessionRecord => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId,
-  role,
-  startedAt,
-  runtimeKind: "opencode",
-  workingDirectory: "/repo/worktree",
-  selectedModel: null,
-});
+const record = (externalSessionId: string, role: AgentSessionRecord["role"], startedAt: string) =>
+  agentSessionRecordFixture(externalSessionId, { role, startedAt });
 
 const liveState = (
   activity: ReadonlyArray<[AgentSessionRecord, AgentSessionActivityState, string?]>,
@@ -133,7 +123,6 @@ describe("command palette task model", () => {
     });
 
     expect(view.open).toEqual({ kind: "details" });
-    expect(view.nextStep).toBe("build_start");
   });
 
   test("waits for the saved sessions before it opens or runs anything", () => {
@@ -150,7 +139,6 @@ describe("command palette task model", () => {
 
     expect(loading.open).toBeNull();
     expect(loading.sessionsNote).toBe("Loading sessions…");
-    expect(loading.nextStep).toBeNull();
     expect(failed.open).toBeNull();
     expect(failed.sessionsNote).toBe("Sessions could not load: Host offline");
     expect(failed.actions.map((action) => action.key)).toEqual([
@@ -163,7 +151,7 @@ describe("command palette task model", () => {
     ]);
   });
 
-  test("opens the details of a closed task and offers no session or next step", () => {
+  test("opens the details of a closed task and offers no session", () => {
     const view = buildPaletteTaskView({
       task: createTaskCardFixture({ status: "closed" }),
       sessions: ready([record("build-1", "build", "2026-03-04T00:00:00.000Z")]),
@@ -171,7 +159,6 @@ describe("command palette task model", () => {
     });
 
     expect(view.open).toEqual({ kind: "details" });
-    expect(view.nextStep).toBeNull();
     expect(view.actions.map((action) => action.key)).toEqual([
       "edit",
       "details",

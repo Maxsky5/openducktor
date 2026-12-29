@@ -209,8 +209,8 @@ export const formatYamlFields = (
   return copy.toString();
 };
 
-export const parseYamlFields = (text: string, label: string, merge = false): JsonObject =>
-  yamlFields(parseYaml(text, label, merge));
+export const parseYamlFields = (text: string, label: string): JsonObject =>
+  yamlFields(parseYaml(text, label));
 
 export const renderMarkdownDocument = (input: {
   previous: Document | null;

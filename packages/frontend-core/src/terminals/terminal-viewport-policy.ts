@@ -1,8 +1,4 @@
-import type {
-  TerminalFailure,
-  TerminalLifecycle,
-  TerminalServerMessage,
-} from "@openducktor/contracts";
+import type { TerminalLifecycle, TerminalServerMessage } from "@openducktor/contracts";
 
 export const createTerminalViewportActivator = ({
   fit,
@@ -133,10 +129,10 @@ export const terminalExitText = (
 export const handleTerminalMetadataFrame = (
   message: TerminalServerMessage,
   handlers: {
-    onAttention: (message: string | null) => void;
+    onAttention: (message: string) => void;
     onLifecycle: (lifecycle: TerminalLifecycle, exit: string | null) => void;
     onTitle: (title: string) => void;
-    onForgotten: (message: string, failure: TerminalFailure | null) => void;
+    onForgotten: (message: string) => void;
     onFailure: (message: string) => void;
   },
 ): message is Exclude<TerminalServerMessage, { type: "output" | "screen_restore" }> => {
@@ -160,12 +156,12 @@ export const handleTerminalMetadataFrame = (
     return true;
   }
   if (message.type === "terminal_forgotten") {
-    handlers.onForgotten("This terminal is no longer available from the host.", null);
+    handlers.onForgotten("This terminal is no longer available from the host.");
     return true;
   }
   if (message.type === "protocol_error") {
     if (message.failure.code === "terminal_forgotten") {
-      handlers.onForgotten(message.failure.message, message.failure);
+      handlers.onForgotten(message.failure.message);
       return true;
     }
     handlers.onFailure(message.failure.message);

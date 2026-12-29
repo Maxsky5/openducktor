@@ -247,7 +247,6 @@ export const createRemoteWorkInterface = (
     if (connection.expiry) clearTimeout(connection.expiry);
     connection.expiry = null;
     const detach = () => {
-      signal.removeEventListener("abort", detach);
       connection.activeStreams -= 1;
       // A released connection already sent its notice.
       if (connections.get(id) !== connection) return;
@@ -275,15 +274,7 @@ export const createRemoteWorkInterface = (
   ): Effect.Effect<RemoteNegotiationResult> =>
     options.admission.run(
       Effect.gen(function* () {
-        if (closed)
-          return {
-            status: "rejected",
-            failure: remoteFailure(
-              "remote_disabled",
-              "Remote access is disabled.",
-              "Ask the host operator to enable remote access.",
-            ),
-          };
+        if (closed) return { status: "rejected", failure: remoteAccessDisabled() };
         if (!hello.supportedProtocolVersions.includes(REMOTE_PROTOCOL_VERSION)) {
           let updateSide: RemoteFailure["updateSide"] = "both";
           if (hello.supportedProtocolVersions.every((version) => version > REMOTE_PROTOCOL_VERSION))
@@ -308,20 +299,17 @@ export const createRemoteWorkInterface = (
         }
         const missing = hello.requiredCapabilities.filter((name) => !capabilities.includes(name));
         if (missing.length) {
-          const legacyTerminal = missing.every((name) => name === "terminal.v2");
           return {
             status: "rejected",
             failure: {
               ...remoteFailure(
                 "capability_missing",
                 `Required capabilities are unavailable: ${missing.join(", ")}.`,
-                legacyTerminal
-                  ? "Update the client to a release that supports terminal.v3."
-                  : "Update the host or use supported capabilities.",
+                "Update the host or use supported capabilities.",
               ),
               host: descriptor,
               client: remoteClientHelloSchema.strip().parse(hello),
-              updateSide: legacyTerminal ? "client" : "host",
+              updateSide: "host",
               missingCapabilities: missing.map((name) => ({
                 name,
                 reason: "This host does not implement this capability.",
@@ -490,19 +478,12 @@ export const createRemoteWorkInterface = (
           ...cors,
           "access-control-allow-headers": `content-type, authorization, ${REMOTE_CONNECTION_HEADER}`,
           "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
-          // Custom headers make each command preflight. Browsers reuse a preflight for 10 minutes.
+          // Connection requests and resource reads with custom headers need a preflight. Browsers
+          // reuse it for 10 minutes.
           "access-control-max-age": "600",
         },
       });
-    if (closed)
-      return remoteFailureResponse(
-        remoteFailure(
-          "remote_disabled",
-          "Remote access is disabled.",
-          "Ask the host operator to enable remote access.",
-        ),
-        cors,
-      );
+    if (closed) return remoteFailureResponse(remoteAccessDisabled(), cors);
     const url = new URL(request.url);
     const route = stripMountPath(url.pathname, mountPath);
     url.pathname = route;
@@ -531,7 +512,7 @@ export const createRemoteWorkInterface = (
               result.failure,
               "Registration refused. Check the token and the runner ID.",
             );
-          return remoteJson(result.success, 201);
+          return remoteJson(result.success, 201, {});
         }
         if (
           request.method !== "GET" ||
@@ -558,7 +539,6 @@ export const createRemoteWorkInterface = (
           return new Response(null, { status: 403 });
         return await mediaPreviews.serve(request, route);
       }
-      const routed = new Request(url, request);
       const socketProtocol =
         request.method === "GET" ? HOST_SOCKET_PROTOCOLS.get(route) : undefined;
       const protocols = socketProtocol === undefined ? [] : offeredSubprotocols(request);
@@ -614,8 +594,7 @@ export const createRemoteWorkInterface = (
       armExpiry(id, connection);
       server.bindResponseLifetime(connection.abort.signal);
       const signal = AbortSignal.any([request.signal, connection.abort.signal]);
-      // Node transfers the routed body here. Only the scoped request can read it after this point.
-      const scoped = new Request(routed, { signal });
+      const scoped = new Request(url, { method: request.method, headers: request.headers, signal });
       if (socketProtocol !== undefined) {
         if (
           protocols.length !== 3 ||
@@ -729,7 +708,6 @@ export const createRemoteWorkInterface = (
   return {
     handle,
     close,
-    descriptor,
     revokeClient: (clientId: string) => {
       for (const [id, connection] of connections)
         if (connection.clientId === clientId) release(id, false);
@@ -738,12 +716,14 @@ export const createRemoteWorkInterface = (
   };
 };
 
-const remoteJson = <const Payload>(
-  payload: Payload,
-  status = 200,
-  headers: HeadersInit = {},
-): Response =>
-  new Response(JSON.stringify(payload ?? null), {
+const remoteAccessDisabled = (): RemoteFailure =>
+  remoteFailure(
+    "remote_disabled",
+    "Remote access is disabled.",
+    "Ask the host operator to enable remote access.",
+  );
+const remoteJson = <Payload>(payload: Payload, status: number, headers: HeadersInit): Response =>
+  new Response(JSON.stringify(payload), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
@@ -751,7 +731,7 @@ const remoteJson = <const Payload>(
       ...headers,
     },
   });
-const remoteFailureResponse = (failure: RemoteFailure, headers: HeadersInit = {}): Response => {
+const remoteFailureResponse = (failure: RemoteFailure, headers: HeadersInit): Response => {
   let status = 409;
   if (failure.code === "protocol_mismatch") status = 426;
   else if (failure.code === "invalid_protocol") status = 400;

@@ -16,11 +16,10 @@ export const REQUEST_LABELS = {
 } as const;
 
 type RequestCardProps = {
+  /** The kind is also the hook that a scene uses to find the card. */
   kind: "permission" | "question";
   description: string;
   status: ReactNode;
-  /** The hook that a scene uses to find the card. */
-  request?: string;
   /** The state of the request that the parts of the card show, such as a question that submits. */
   state?: string | undefined;
   /** The rows under the body, such as the submit progress. */
@@ -33,7 +32,6 @@ export function RequestCard({
   kind,
   description,
   status,
-  request,
   state,
   feedback,
   hidden,
@@ -45,7 +43,7 @@ export function RequestCard({
       className="mob-request"
       data-kind={kind}
       hidden={hidden}
-      data-request={request}
+      data-request={kind}
       data-request-state={state}
     >
       <div className="mob-request-head">
@@ -73,16 +71,13 @@ export function ReplyButton({
   label,
   variant,
   reply,
-  icon,
 }: {
   label: ReactNode;
   variant: ReplyVariant;
   reply?: string;
-  icon?: ReactNode;
 }): ReactElement {
   return (
     <span className="mob-reply" data-variant={variant} data-reply={reply}>
-      {icon}
       {label}
     </span>
   );

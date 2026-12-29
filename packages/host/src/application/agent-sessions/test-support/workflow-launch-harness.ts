@@ -1,5 +1,5 @@
+import { createTestLiveStateService } from "../../../test-support/live-state-service";
 import { assignedTaskPlacement } from "../../../test-support/task-placement-test-double";
-import { unbatchedPublications } from "../../../test-support/live-publication-test-double";
 import { createMachinePathsTestDouble } from "../../../test-support/worktree-bases";
 import { inMemoryQueuePersistence } from "./in-memory-queue-persistence";
 import { createTestRunnerPorts } from "../../../test-support/test-runner-ports";
@@ -65,19 +65,15 @@ import {
   createWorktreeGates,
 } from "../../tasks/worktrees/task-session-lifecycle-coordinator";
 import { createAgentSessionCommandService } from "../agent-session-command-service";
-import { createAgentSessionLiveStateService } from "../agent-session-live-state-service";
-import { createLiveSessionAdapterRegistry } from "../../../adapters/agent-sessions/live-session-adapter-registry";
 import { createWorkflowLaunchService } from "../workflow-launch-service";
 import type { AutomaticWorkflowLaunchRequest } from "../workflow-launch-types";
+import { liveSessionSnapshot } from "../../../test-support/live-session-fixture";
 
 /** An automatic request whose start check the harness adds. */
 export type AutomaticLaunchInput = Omit<AutomaticWorkflowLaunchRequest, "policy"> & {
   policy: Omit<AutomaticWorkflowLaunchRequest["policy"], "startCheck">;
 };
-import type {
-  AgentSessionControlGoalInput,
-  AgentSessionSendOptions,
-} from "../../../ports/agent-session-live-adapter-port";
+import type { AgentSessionControlGoalInput } from "../../../ports/agent-session-live-adapter-port";
 import {
   AgentSessionMessageAcceptedError,
   AgentSessionMessageRejectedError,
@@ -85,14 +81,24 @@ import {
 } from "../../../ports/agent-session-send-error";
 import { HostOperationError, HostValidationError } from "../../../effect/host-errors";
 import { taskCardFixture } from "../../../test-support/task-card-fixture";
-import { toSettingsSnapshot } from "../../workspaces/workspace-settings-model";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
-import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
 import { serviceOnTestRunner } from "../../../test-support/test-runner";
 
 const unexpected = (operation: string) => () =>
   Effect.die(new Error(`Unexpected ${operation} in the workflow launch harness.`));
+
+/** A gate that reports when an effect reaches it. */
+export const pausePoint = async () => {
+  const entered = await Effect.runPromise(Deferred.make<void>());
+  const release = await Effect.runPromise(Deferred.make<void>());
+  return {
+    entered,
+    release,
+    pause: Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release))),
+    open: Deferred.succeed(release, undefined),
+  };
+};
 
 export const createLaunchHarness = async (
   runtimeKind: RuntimeKind = "codex",
@@ -148,7 +154,6 @@ export const createLaunchHarness = async (
   });
   const settings = createDefaultGlobalConfig();
   const readGlobalConfig = mock(() => Effect.succeed(settings));
-  const getSettingsSnapshot = mock(() => Effect.succeed(toSettingsSnapshot(settings)));
   let provider: import("@openducktor/contracts").RepositoryGitProviderContext = null;
   let providerFailure = false;
   const sendEntered = await Effect.runPromise(Deferred.make<void>());
@@ -159,7 +164,6 @@ export const createLaunchHarness = async (
     resumes: string[] = [],
     stops: string[] = [];
   const sends: AgentSessionControlSendInput[] = [];
-  const sendOptions: Array<AgentSessionSendOptions | undefined> = [];
   const goalCommands: AgentSessionControlGoalInput[] = [];
   const publications: string[] = [];
   const appliedEvents: string[] = [];
@@ -168,9 +172,6 @@ export const createLaunchHarness = async (
   const envelopes: unknown[] = [];
   let catalogLoads = 0;
   let catalogSpeedAvailability: import("@openducktor/contracts").AgentSpeedAvailability | undefined;
-  let modelSpeedLevels: import("@openducktor/contracts").AgentSpeedLevel[] = [
-    { id: "fast", label: "Fast" },
-  ];
   let sendFailure: "rejected" | "uncertain" | "accepted" | null = null;
   let publishFailure = false;
   let saveFailure = false;
@@ -185,15 +186,11 @@ export const createLaunchHarness = async (
     workingDirectory: string,
     externalSessionId: string,
     title: string,
-  ): AgentSessionLiveSnapshot => ({
-    ref: { runnerId, workspaceId, runtimeKind, workingDirectory, externalSessionId },
-    activity: "idle",
-    title,
-    startedAt: timestamp,
-    pendingApprovals: [],
-    pendingQuestions: [],
-    contextUsage: null,
-  });
+  ) =>
+    liveSessionSnapshot(
+      { runnerId, workspaceId, runtimeKind, workingDirectory, externalSessionId },
+      { title },
+    );
   const adapterProfileId = gates.runtimeProfileId ?? runtimeKind;
   const adapter = createAgentSessionRuntimeAdapterTestDouble(
     { runtimeId: "runtime", runtimeKind, runtimeProfileId: adapterProfileId },
@@ -285,7 +282,6 @@ export const createLaunchHarness = async (
               cause instanceof HostValidationError ? cause : failure(String(cause)),
           });
           sends.push(input);
-          sendOptions.push(options);
           if (live.get(agentSessionRefKey(input))?.activity === "running")
             return yield* new AgentSessionBusyError({
               message: "The session is still working.",
@@ -357,14 +353,10 @@ export const createLaunchHarness = async (
     runInBackground: (effect) => background.push(effect),
     now: () => timestamp,
   });
-  const runtime = createAgentSessionLiveStateService({
+  const runtime = createTestLiveStateService({
     readModelPreferences: (_, id) => Effect.succeed(gates.modelPreferences ?? { name: id }),
-    processStartAdmission: createInMemoryProcessStartAdmission(),
-    batchPublications: unbatchedPublications,
-    adapterRegistry: createLiveSessionAdapterRegistry(),
     runtimeAdmission,
     publish: (event) => envelopes.push(event),
-    faultLog: () => Effect.void,
   });
   await Effect.runPromise(runtime.registerRuntimeAdapter(adapter));
   const taskReader = createTaskStoreTestDouble({
@@ -485,7 +477,6 @@ export const createLaunchHarness = async (
       );
     },
     getLocalRepoConfigByRepoPath: () => Effect.succeed(config),
-    getSettingsSnapshot,
   });
   const git = createGitPortTestDouble({
     canonicalizePath: (path) => Effect.succeed(path),
@@ -576,8 +567,6 @@ export const createLaunchHarness = async (
     naming: disabledNamingService,
     taskWorkflows,
     taskStore: taskReader,
-    gitPort: git,
-    settingsConfig,
     workspaceSettingsService: workspaceSettings,
     runtimeRegistry: registry,
     runtimeDefinitionsService: { listRuntimeDefinitions: () => [descriptor] },
@@ -684,7 +673,7 @@ export const createLaunchHarness = async (
                   modelName: "Model",
                   aliases: ["model-alias"],
                   variants: ["medium", "high"],
-                  speedLevels: modelSpeedLevels,
+                  speedLevels: [{ id: "fast", label: "Fast" }],
                 },
                 {
                   id: "provider/other",
@@ -847,14 +836,12 @@ export const createLaunchHarness = async (
     },
     runtime,
     records,
-    runtimeAdmission,
     live,
     starts,
     forks,
     resumes,
     stops,
     sends,
-    sendOptions,
     goalCommands,
     publications,
     appliedEvents,
@@ -862,7 +849,7 @@ export const createLaunchHarness = async (
     deletedBranches,
     envelopes,
     settings,
-    settingsReads: { global: readGlobalConfig, snapshot: getSettingsSnapshot },
+    settingsReads: { global: readGlobalConfig },
     config,
     catalogLoads: () => catalogLoads,
     catalogLoadInputs,
@@ -879,9 +866,6 @@ export const createLaunchHarness = async (
     },
     setCatalogSpeedAvailability: (value: typeof catalogSpeedAvailability) => {
       catalogSpeedAvailability = value;
-    },
-    setModelSpeedLevels: (value: typeof modelSpeedLevels) => {
-      modelSpeedLevels = value;
     },
     setPromptOverrides: (value: typeof config.promptOverrides) => {
       config = { ...config, promptOverrides: value };

@@ -23,7 +23,6 @@ export const taskMergeCheckFailureSchema = z.object({
   message: z.string(),
   failedAt: z.string(),
 });
-export type TaskMergeCheckFailure = z.infer<typeof taskMergeCheckFailureSchema>;
 
 /** The merge detection state of one candidate task. */
 export const taskMergeStatusSchema = z.object({
@@ -59,4 +58,3 @@ export const taskMergeStatusSnapshotSchema = z.object({
 export type TaskMergeStatusSnapshot = z.infer<typeof taskMergeStatusSnapshotSchema>;
 
 export const taskMergeStatusRequestSchema = workspaceRefSchema;
-export type TaskMergeStatusRequest = z.infer<typeof taskMergeStatusRequestSchema>;

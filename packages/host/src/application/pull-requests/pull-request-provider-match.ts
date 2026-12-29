@@ -5,11 +5,9 @@ import { HostValidationError, type HostValidationErrorAggregate } from "../../ef
 export const requirePullRequestProviderMatch = ({
   configuredProviderId,
   linkedProviderId,
-  field = "pullRequest.providerId",
 }: {
   configuredProviderId: GitProviderId;
   linkedProviderId: string;
-  field?: string;
 }): Effect.Effect<void, HostValidationErrorAggregate> => {
   if (linkedProviderId === configuredProviderId) {
     return Effect.void;
@@ -17,7 +15,7 @@ export const requirePullRequestProviderMatch = ({
 
   return Effect.fail(
     new HostValidationError({
-      field,
+      field: "pullRequest.providerId",
       message: `Pull request provider '${linkedProviderId}' does not match configured provider '${configuredProviderId}'.`,
       details: { linkedProviderId, configuredProviderId },
     }),

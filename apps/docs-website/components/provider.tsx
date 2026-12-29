@@ -6,23 +6,7 @@ import { AppearanceProvider } from "./appearance";
 import { IntentLink } from "./intent-link";
 import { SEARCH_TAP } from "./search-tap";
 
-type SearchDialogModule = typeof import("./search-dialog");
-
-let searchDialog: Promise<SearchDialogModule> | undefined;
-
-/**
- * Loads the search dialog and its index client once. A load that fails leaves no promise, so the
- * next attempt loads the dialog again.
- */
-function loadSearchDialog(): Promise<SearchDialogModule> {
-  if (searchDialog) return searchDialog;
-  const load = import("./search-dialog");
-  searchDialog = load;
-  load.catch(() => {
-    searchDialog = undefined;
-  });
-  return load;
-}
+const loadSearchDialog = () => import("./search-dialog");
 
 /** The search dialog loads when the reader opens search for the first time. */
 const LazySearchDialog = lazy(loadSearchDialog);
@@ -46,7 +30,8 @@ function useSearchWarmUp(): void {
     const warmUp = (event: Event): void => {
       if (!(event.target instanceof Element) || !event.target.closest(SEARCH_BUTTON)) return;
       listeners.abort();
-      void loadSearchDialog();
+      // When the load fails, the search opening loads the dialog again and shows the failure.
+      loadSearchDialog().catch(() => {});
     };
     document.addEventListener("pointerover", warmUp, { passive: true, signal: listeners.signal });
     document.addEventListener("focusin", warmUp, { signal: listeners.signal });

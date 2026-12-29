@@ -1,19 +1,9 @@
 import { defineRule } from "@oxlint/plugins";
 import type { ESTree } from "@oxlint/plugins";
 
-type StyleSheetFunction = ESTree.ArrowFunctionExpression | ESTree.Function;
+import { isStyleSheetCreate } from "../style-sheet-create.ts";
 
-function isStyleSheetCreate(node: ESTree.CallExpression): boolean {
-  const { callee } = node;
-  return (
-    callee.type === "MemberExpression" &&
-    !callee.computed &&
-    callee.object.type === "Identifier" &&
-    callee.object.name === "StyleSheet" &&
-    callee.property.type === "Identifier" &&
-    callee.property.name === "create"
-  );
-}
+type StyleSheetFunction = ESTree.ArrowFunctionExpression | ESTree.Function;
 
 function styleSheetFunction(node: ESTree.CallExpression): StyleSheetFunction | null {
   const [argument] = node.arguments;

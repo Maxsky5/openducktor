@@ -1,4 +1,6 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { afterEach, describe, expect, jest, mock, test } from "bun:test";
+import { createLiveSessionSnapshot } from "@openducktor/frontend-core/test-support/agent-session-live-fixture";
 import {
   BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
   RUNTIME_DESCRIPTORS_BY_KIND,
@@ -56,16 +58,12 @@ const ref = {
   runtimeKind: "codex" as const,
   externalSessionId: "root",
 };
-const session = (overrides: Partial<AgentSessionLiveSnapshot> = {}): AgentSessionLiveSnapshot => ({
-  ref,
-  activity: "idle",
-  title: "Ship sign in",
-  startedAt: new Date(NOW - 3600000).toISOString(),
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-  ...overrides,
-});
+const session = (overrides: Partial<AgentSessionLiveSnapshot> = {}): AgentSessionLiveSnapshot =>
+  createLiveSessionSnapshot(ref, {
+    title: "Ship sign in",
+    startedAt: new Date(NOW - 3600000).toISOString(),
+    ...overrides,
+  });
 const question = {
   requestId: "question-1",
   requestInstanceId: "instance-1",
@@ -86,7 +84,6 @@ const fixtureEntry = () => {
     priority: 1,
     issueType: "feature",
     status: "in_progress",
-    labels: ["auth"],
     description: "Sign in with a social account.",
     pullRequest: {
       providerId: "github",
@@ -470,16 +467,7 @@ describe("Sidebar session previews", () => {
       runtimeCatalogQueryKeys.catalog({ ...ref, workingDirectory: "/repos/beta" }),
       createRuntimeCatalogFixture({
         models: {
-          models: [
-            {
-              id: "openai/gpt-5.4",
-              providerId: "openai",
-              providerName: "OpenAI",
-              modelId: "gpt-5.4",
-              modelName: "GPT-5.4",
-              variants: ["high"],
-            },
-          ],
+          models: [catalogModel("openai", "OpenAI", "gpt-5.4", "GPT-5.4", { variants: ["high"] })],
           defaultModelsByProvider: {},
         },
       }),
@@ -582,14 +570,11 @@ describe("Sidebar session previews", () => {
     expect(within(preview).getByText("In progress")).toBeTruthy();
     expect(within(preview).getByText("P1")).toBeTruthy();
     expect(within(preview).getByText("Feature")).toBeTruthy();
-    expect(within(preview).queryByLabelText("Task labels")).toBeNull();
-    expect(within(preview).queryByText("auth")).toBeNull();
     expect(within(preview).queryByRole("button", { name: "Archive session" })).toBeNull();
     const header = preview.querySelector("header")!;
     expect(within(header).getByRole("button", { name: /PR #134/ })).toBeTruthy();
     expect(within(header).getByRole("button", { name: "Copy task ID" })).toBeTruthy();
     expect(within(preview).queryByText("Sign in with a social account.")).toBeNull();
-    expect(within(preview).queryByText(/AI QA (required|optional)/)).toBeNull();
     expect(await within(preview).findByText("openai/GPT-5.5 · xhigh")).toBeTruthy();
     await act(async () =>
       emit({
@@ -647,7 +632,6 @@ describe("Sidebar session previews", () => {
       );
       expect(within(preview).queryByLabelText("Role lane")).toBeNull();
       expect(within(preview).queryByText("Private role instructions")).toBeNull();
-      expect(within(preview).queryByText(/AI QA (required|optional)/)).toBeNull();
     },
   );
 

@@ -14,41 +14,7 @@ export type TerminalSelectionPosition = Readonly<{
 
 export type TerminalSelectionMode = "linear" | "rectangular";
 
-export type TerminalSelectionRows = Readonly<{
-  firstRow: number;
-  lastRow: number;
-}>;
-
-const isNonNegativeInteger = (value: number): boolean => Number.isSafeInteger(value) && value >= 0;
 const isPositiveInteger = (value: number): boolean => Number.isSafeInteger(value) && value >= 1;
-
-/**
- * Converts zero-based xterm buffer coordinates to inclusive one-based displayed rows.
- * Linear selections ending at column zero of a later row end on the previous displayed row;
- * rectangular selections include both endpoint rows.
- */
-const resolveTerminalSelectionRows = (
-  position: TerminalSelectionPosition,
-  mode: TerminalSelectionMode,
-): TerminalSelectionRows | null => {
-  const { start, end } = position;
-  if (
-    !isNonNegativeInteger(start.x) ||
-    !isNonNegativeInteger(start.y) ||
-    !isNonNegativeInteger(end.x) ||
-    !isNonNegativeInteger(end.y)
-  ) {
-    return null;
-  }
-  if (end.y < start.y) return null;
-  if (start.y === end.y && start.x === end.x) return null;
-  const firstRow = start.y + 1;
-  let lastRow = end.y + 1;
-  if (mode === "linear" && end.y > start.y && end.x === 0) {
-    lastRow = end.y;
-  }
-  return { firstRow, lastRow };
-};
 
 export const isValidTerminalExcerpt = (excerpt: TerminalExcerpt): boolean =>
   excerpt.text.length > 0 &&
@@ -56,7 +22,10 @@ export const isValidTerminalExcerpt = (excerpt: TerminalExcerpt): boolean =>
   isPositiveInteger(excerpt.lastRow) &&
   excerpt.firstRow <= excerpt.lastRow;
 
-/** Captures a frozen terminal excerpt from the exact xterm copy string and selection bounds. */
+/**
+ * Captures a frozen terminal excerpt from the exact xterm copy string and selection bounds. It
+ * converts zero-based xterm buffer coordinates to inclusive one-based displayed rows.
+ */
 export const captureTerminalSelectionExcerpt = ({
   terminalName,
   text,
@@ -69,12 +38,13 @@ export const captureTerminalSelectionExcerpt = ({
   mode: TerminalSelectionMode;
 }): TerminalExcerpt | null => {
   if (text.length === 0 || !position) return null;
-  const rows = resolveTerminalSelectionRows(position, mode);
-  if (!rows) return null;
+  const { start, end } = position;
+  // A linear selection that ends at column zero of a later row ends on the previous displayed row.
+  const endsBeforeRow = mode === "linear" && end.y > start.y && end.x === 0;
   return Object.freeze({
     terminalName,
-    firstRow: rows.firstRow,
-    lastRow: rows.lastRow,
+    firstRow: start.y + 1,
+    lastRow: endsBeforeRow ? end.y : end.y + 1,
     text,
   });
 };

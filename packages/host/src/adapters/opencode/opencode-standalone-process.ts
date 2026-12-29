@@ -26,13 +26,15 @@ import {
   HostValidationError,
   toHostOperationError,
 } from "../../effect/host-errors";
-import { createRuntimeLaunch } from "../../infrastructure/process/runtime-launch";
+import {
+  createRuntimeLaunch,
+  runtimeSpawnOptions,
+} from "../../infrastructure/process/runtime-launch";
 import { resolveOpenCodeNpmShim } from "./opencode-npm-shim";
 import {
-  shouldStartDetachedProcessGroup,
+  describeProcessExit,
   terminateProcessTree,
   waitForChildProcessClose,
-  type ProcessTreePlatform,
   type ProcessTreeTerminator,
 } from "../../infrastructure/process/process-tree";
 import { RuntimeExecutableIncompatibleError } from "../../ports/runtime-executable-probe-port";
@@ -97,7 +99,6 @@ export type OpenCodeStandaloneOptions = {
   readEnv?: () => NodeJS.ProcessEnv;
   arguments?: readonly string[];
   redact?: (text: string) => string;
-  platform?: ProcessTreePlatform;
   processTreeTerminator?: ProcessTreeTerminator;
   spawnProcess?: (
     command: string,
@@ -105,8 +106,12 @@ export type OpenCodeStandaloneOptions = {
     options: SpawnOptionsWithStdioTuple<StdioPipe, StdioPipe, StdioPipe>,
   ) => StandaloneChild;
   startupTimeoutMs?: number;
-  stopTimeoutMs?: number;
 };
+/** The options that a caller can give when the runtime profile decides the launch settings. */
+export type OpenCodeProcessOptions = Omit<
+  OpenCodeStandaloneOptions,
+  "readEnv" | "arguments" | "redact"
+>;
 export type OpenCodeStandaloneProcess = {
   waitReady: Effect.Effect<
     OpenCodeRuntimeConnection,
@@ -114,7 +119,7 @@ export type OpenCodeStandaloneProcess = {
   >;
   isClosed: () => boolean;
   closeDescription: () => string | null;
-  onClose: (listener: () => void) => () => void;
+  onClose: (listener: () => void) => void;
   stop: Effect.Effect<void, HostOperationErrorAggregate>;
 };
 
@@ -128,7 +133,7 @@ export const acquireOpenCodeStandalone = (
 ): Effect.Effect<OpenCodeStandaloneProcess, HostOperationErrorAggregate> =>
   Effect.try({
     try: () => {
-      const platform = input.platform ?? process.platform;
+      const { platform } = process;
       const password = randomBytes(32).toString("base64url");
       const env = { ...(input.readEnv ?? (() => process.env))() };
       deleteEnvironmentVariable(env, "OPENCODE_SERVER_PASSWORD", platform);
@@ -141,14 +146,11 @@ export const acquireOpenCodeStandalone = (
         platform,
         resolveOpenCodeNpmShim,
       );
-      const child = (input.spawnProcess ?? spawn)(launch.command, launch.args, {
-        cwd: input.workingDirectory,
-        detached: shouldStartDetachedProcessGroup(platform),
-        env: launch.env,
-        stdio: ["pipe", "pipe", "pipe"],
-        windowsHide: launch.windowsHide,
-        windowsVerbatimArguments: launch.windowsVerbatimArguments,
-      });
+      const child = (input.spawnProcess ?? spawn)(
+        launch.command,
+        launch.args,
+        runtimeSpawnOptions(launch, input.workingDirectory, platform),
+      );
       let closed = false;
       let description: string | null = null;
       let stderr = "";
@@ -163,12 +165,11 @@ export const acquireOpenCodeStandalone = (
             Buffer.from(`opencode:${password}`).toString("base64"),
             "[credential removed]",
           );
-      let resolveReady: (endpoint: string) => void;
-      let rejectReady: (cause: unknown) => void;
-      const readiness = new Promise<string>((resolve, reject) => {
-        resolveReady = resolve;
-        rejectReady = reject;
-      });
+      const {
+        promise: readiness,
+        resolve: resolveReady,
+        reject: rejectReady,
+      } = Promise.withResolvers<string>();
       // The resource can be acquired before the caller starts waiting.
       readiness.catch(() => undefined);
       child.stdin.on("error", (cause) => rejectReady(cause));
@@ -218,9 +219,7 @@ export const acquireOpenCodeStandalone = (
       child.once("error", (cause) => rejectReady(cause));
       child.once("close", (code, signal) => {
         closed = true;
-        description = signal
-          ? `process exited from signal ${signal}`
-          : `process exited with code ${code}`;
+        description = describeProcessExit(code, signal);
         rejectReady(new Error(`OpenCode stopped before it was ready: ${stderr || description}`));
         for (const listener of listeners) listener();
       });
@@ -237,9 +236,6 @@ export const acquireOpenCodeStandalone = (
         onClose: (listener: () => void) => {
           listeners.add(listener);
           if (closed) listener();
-          return () => {
-            listeners.delete(listener);
-          };
         },
         waitReady: Effect.tryPromise({
           try: async (signal) => {
@@ -291,7 +287,7 @@ export const acquireOpenCodeStandalone = (
             label: "Owned OpenCode V2 runtime",
             isClosed: () => closed,
             waitForExit: (timeoutMs) => waitForChildProcessClose(child, () => closed, timeoutMs),
-            stopTimeoutMs: input.stopTimeoutMs ?? 3_000,
+            stopTimeoutMs: 3_000,
           }).pipe(
             Effect.mapError((cause) => toHostOperationError(cause, "opencodeStandalone.stop")),
             Effect.tap(() =>

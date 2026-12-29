@@ -277,7 +277,7 @@ export function RunnerRepositories({ runner, busy }: RunnerProps) {
                 <SettingsRow
                   key={workspaceId}
                   title={workspaceName}
-                  leading={<WorkspaceTile workspace={workspace} />}
+                  leading={<WorkspaceTile workspace={workspace} size="md" />}
                   detail={
                     linked &&
                     (folder || online) && (

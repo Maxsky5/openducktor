@@ -94,13 +94,6 @@ const AMBIENT_REFRESH_MS = 5_000;
 
 const AGENT_STUDIO_PATH = "/sessions";
 
-/** A window that opens without a flyout to start from sits beside the rail, near the bottom. */
-const defaultFloatingRect = (): FloatingWindowRect => {
-  const width = 576;
-  const height = Math.min(480, window.innerHeight - 96);
-  return { x: 88, y: Math.max(8, window.innerHeight - height - 56), width, height };
-};
-
 // Actions exist only for a connected checkout with process access.
 const ActionsContext = createContext<ProcessesActions | null>(null);
 const RailContext = createContext<ProcessesRail | null>(null);
@@ -135,7 +128,7 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
   const canOpen = !!runnerId && localRunner?.runnerId === runnerId;
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"flyout" | "floating">("flyout");
-  const [floatingRect, setFloatingRect] = useState(defaultFloatingRect);
+  const [floatingRect, setFloatingRect] = useState<FloatingWindowRect | null>(null);
   const view: ProcessesView = runner && open ? mode : "closed";
   const focus = useMemo(
     () =>
@@ -208,7 +201,7 @@ export function ProcessesProvider({ children }: PropsWithChildren): ReactElement
   );
   const viewState = useMemo(() => ({ view, focus }), [view, focus]);
   const placement = useMemo(
-    () => ({ rect: floatingRect, setRect: setFloatingRect }),
+    () => (floatingRect ? { rect: floatingRect, setRect: setFloatingRect } : null),
     [floatingRect],
   );
   return (

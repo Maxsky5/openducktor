@@ -36,6 +36,7 @@ import {
   repoConfigQueryOptions,
   toRepoSettingsInput,
 } from "@openducktor/frontend-core/queries/workspace";
+import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { useSelectedCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { type WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
@@ -59,7 +60,6 @@ import {
   resolveChatOwner,
   taskFeedbackTarget,
   type WorkOwnerFeedbackTarget,
-  workOwnerTitle,
 } from "./work-owner-model";
 import { type WorkOwnerRef, workOwnerRefKey } from "./work-owner-params";
 import { useTaskOwnerResolution, useWorkspaceListRead } from "./use-task-owner-resolution";
@@ -382,7 +382,7 @@ function TaskOwnerSource({
         checkoutState: checkout
           ? null
           : toOwnerState(checkoutUnavailable(owner.workspace, runner), retry),
-        title: workOwnerTitle(owner),
+        title: owner.task.title,
         task: owner.task,
         record: null,
         commentOwner: owner.commentOwner,
@@ -468,7 +468,7 @@ function ChatOwnerSource({
       checkout={checkout}
       record={owner.record}
       commentOwner={owner.commentOwner}
-      title={workOwnerTitle(owner)}
+      title={workspaceSessionTitle(owner.record)}
     >
       {children}
     </ChatGitSource>

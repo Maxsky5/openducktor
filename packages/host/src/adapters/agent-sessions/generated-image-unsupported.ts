@@ -11,26 +11,16 @@ export const unsupportedGeneratedImageSource = (input: AgentGeneratedImageReadIn
     }),
   );
 
+const unsupportedPreview = () =>
+  Effect.fail(
+    new HostValidationError({
+      field: "runtimeKind",
+      message: "This runtime does not support generated image previews.",
+    }),
+  );
+
 export const unsupportedGeneratedImageOperations = {
-  beginGeneratedImageBatch: () =>
-    Effect.fail(
-      new HostValidationError({
-        field: "runtimeKind",
-        message: "This runtime does not support generated image previews.",
-      }),
-    ),
-  releaseGeneratedImageBatch: () =>
-    Effect.fail(
-      new HostValidationError({
-        field: "runtimeKind",
-        message: "This runtime does not support generated image previews.",
-      }),
-    ),
-  describeGeneratedImages: () =>
-    Effect.fail(
-      new HostValidationError({
-        field: "runtimeKind",
-        message: "This runtime does not support generated image previews.",
-      }),
-    ),
+  beginGeneratedImageBatch: unsupportedPreview,
+  releaseGeneratedImageBatch: unsupportedPreview,
+  describeGeneratedImages: unsupportedPreview,
 };

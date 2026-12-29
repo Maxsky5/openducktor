@@ -125,15 +125,6 @@ describe("CodexAppServerAdapter managed MCP binding", () => {
     expect(workflowA["mcp_servers.openducktor.http_headers"]["x-odt-workspace-id"]).not.toBe(
       workflowB["mcp_servers.openducktor.http_headers"]["x-odt-workspace-id"],
     );
-    await adapter.releaseRuntime("runtime-live");
-  });
-
-  test("never sends the process-wide env_vars forwarding or a parent MCP table", async () => {
-    const transport = new RecordingTransport("runtime-live", false);
-    const { adapter } = createHarness({ transportFactory: () => transport });
-
-    await adapter.startSession(codexStartSessionInput());
-
     const [start] = threadConfigs(transport);
     expect(Object.keys(start?.config ?? {}).sort()).toEqual([
       "features.step_model_switching",

@@ -28,31 +28,21 @@ const hasInlineResultContentImages = (resultContent: ToolMessageMeta["resultCont
           extractRasterDataUriMime(item.file.uri) !== null),
   ) ?? false;
 
-type ScopedPartId = {
-  messageId: string;
-  partKey: string;
-};
-
 type ToolStatus = "pending" | "running" | "completed" | "error";
 
-const parseScopedPartId = (id: string, prefix: string): ScopedPartId | null => {
+/** Returns null when the message part or the part id is empty. */
+const toolScopedMessageId = (id: string): string | null => {
+  const prefix = "tool:";
   if (!id.startsWith(prefix)) {
     return null;
   }
 
   const scopedId = id.slice(prefix.length);
   const separatorIndex = scopedId.lastIndexOf(":");
-  if (separatorIndex <= 0 || separatorIndex >= scopedId.length - 1) {
-    return null;
-  }
-
-  return {
-    messageId: scopedId.slice(0, separatorIndex),
-    partKey: scopedId.slice(separatorIndex + 1),
-  };
+  return separatorIndex > 0 && separatorIndex < scopedId.length - 1
+    ? scopedId.slice(0, separatorIndex)
+    : null;
 };
-
-const parseToolScopedPartId = (id: string) => parseScopedPartId(id, "tool:");
 
 const isTerminalToolStatus = (status: ToolStatus) => status === "completed" || status === "error";
 
@@ -73,19 +63,9 @@ const trimToolCallId = (callId: string | undefined): string => callId?.trim() ??
 const shouldPreserveCurrentToolMessage = (
   loadedStatus: ToolStatus,
   currentStatus: ToolStatus,
-): boolean => {
-  const loadedTerminal = isTerminalToolStatus(loadedStatus);
-  const currentTerminal = isTerminalToolStatus(currentStatus);
-
-  if (loadedTerminal !== currentTerminal) {
-    return currentTerminal;
-  }
-  if (!loadedTerminal && !currentTerminal) {
-    return toolStatusRank(currentStatus) >= toolStatusRank(loadedStatus);
-  }
-
-  return false;
-};
+): boolean =>
+  !isTerminalToolStatus(loadedStatus) &&
+  toolStatusRank(currentStatus) >= toolStatusRank(loadedStatus);
 
 const preserveCurrentToolWithLoadedIdentity = (
   loadedMessage: AgentChatMessage,
@@ -95,8 +75,8 @@ const preserveCurrentToolWithLoadedIdentity = (
     return currentMessage;
   }
 
-  const scopedId = parseToolScopedPartId(loadedMessage.id);
-  if (scopedId === null) {
+  const messageId = toolScopedMessageId(loadedMessage.id);
+  if (messageId === null) {
     return currentMessage;
   }
 
@@ -104,7 +84,7 @@ const preserveCurrentToolWithLoadedIdentity = (
   const currentCallId = trimToolCallId(currentMessage.meta.callId);
   const canonicalCallId = loadedCallId || currentCallId;
   const idInput: Parameters<typeof toToolMessageId>[0] = {
-    messageId: scopedId.messageId,
+    messageId,
     partId: loadedMessage.meta.partId,
   };
   if (canonicalCallId) {
@@ -259,13 +239,8 @@ export const matchesLoadedTool = (
     return loadedCallId === candidateCallId;
   }
 
-  const loadedScopedId = parseToolScopedPartId(loadedMessage.id);
-  const candidateScopedId = parseToolScopedPartId(candidate.id);
-  if (
-    loadedScopedId === null ||
-    candidateScopedId === null ||
-    loadedScopedId.messageId !== candidateScopedId.messageId
-  ) {
+  const loadedMessageId = toolScopedMessageId(loadedMessage.id);
+  if (loadedMessageId === null || loadedMessageId !== toolScopedMessageId(candidate.id)) {
     return false;
   }
 
@@ -285,9 +260,9 @@ export const toolMessageMatchKeys = (message: AgentChatMessage): ToolMessageMatc
   if (message.meta?.kind !== "tool") {
     return null;
   }
-  const scopedId = parseToolScopedPartId(message.id);
+  const messageId = toolScopedMessageId(message.id);
   return {
     callId: trimToolCallId(message.meta.callId),
-    partKey: scopedId === null ? null : `${scopedId.messageId}\u0000${message.meta.partId}`,
+    partKey: messageId === null ? null : `${messageId}\u0000${message.meta.partId}`,
   };
 };

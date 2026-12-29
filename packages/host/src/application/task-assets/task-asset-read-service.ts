@@ -83,21 +83,8 @@ const serveError = (
   });
 
 const contentDisposition = (originalName: string): string => {
-  const wellFormedName = Array.from(originalName, (character) => {
-    const codePoint = character.codePointAt(0) ?? 0;
-    return character.length === 1 && codePoint >= 0xd800 && codePoint <= 0xdfff
-      ? "\uFFFD"
-      : character;
-  }).join("");
-  const asciiName = Array.from(wellFormedName)
-    .map((character) => {
-      const codePoint = character.codePointAt(0) ?? 0;
-      const unsafe =
-        codePoint < 0x20 || codePoint > 0x7e || character === '"' || character === "\\";
-      return unsafe ? "_" : character;
-    })
-    .join("")
-    .slice(0, 255);
+  const wellFormedName = originalName.toWellFormed();
+  const asciiName = wellFormedName.replace(/[^\x20-\x7e]|["\\]/gu, "_").slice(0, 255);
   const safeName = asciiName || "image";
   return `inline; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(wellFormedName)}`;
 };
@@ -250,34 +237,19 @@ export const createTaskAssetReadService = (input: {
         yield* input
           .resolveWorkspaceId(renderContext.workspaceId)
           .pipe(Effect.mapError((cause) => mapWorkspaceError(cause, renderContext, assetIds)));
-        const registeredAssets = yield* Effect.forEach(assetIds, (assetId) => {
+        const missingAssetIds: string[] = [];
+        const registeredAssets: { context: TaskAssetRenderContext; record: TaskAssetRecord }[] = [];
+        for (const assetId of assetIds) {
           const context = { ...renderContext, assetId };
-          return getRegisteredAsset(context).pipe(
-            Effect.map((record) => ({ assetId, context, record })),
-          );
-        });
-        const missingAssetIds = registeredAssets
-          .filter((entry) => entry.record === null)
-          .map((entry) => entry.assetId);
+          const record = yield* getRegisteredAsset(context);
+          if (record) registeredAssets.push({ context, record });
+          else missingAssetIds.push(assetId);
+        }
         if (missingAssetIds.length > 0) {
           return { kind: "missing" as const, assetIds: missingAssetIds };
         }
-        const validatedAssets = yield* Effect.forEach(registeredAssets, (entry) =>
-          Effect.gen(function* () {
-            const record = entry.record;
-            if (!record) {
-              return yield* serveError(
-                "read_registry",
-                "Task asset registry entry disappeared.",
-                entry.context,
-                "database",
-              );
-            }
-            return {
-              assetId: entry.assetId,
-              ...(yield* validateRegisteredAsset(entry.context, record)),
-            };
-          }),
+        const validatedAssets = yield* Effect.forEach(registeredAssets, ({ context, record }) =>
+          validateRegisteredAsset(context, record),
         );
         const requestedBytes = validatedAssets.reduce(
           (total, entry) => total + entry.record.byteSize,
@@ -290,29 +262,18 @@ export const createTaskAssetReadService = (input: {
             maxBytes: ODT_READ_TASK_ASSETS_MAX_TOTAL_BYTES,
           };
         }
-        const readAssets = yield* Effect.forEach(validatedAssets, (entry) =>
-          readRegisteredAsset(entry.context, entry.record, entry.mediaType).pipe(
-            Effect.map((asset) => ({ assetId: entry.assetId, asset })),
-          ),
-        );
-        const missingDurableAssetIds = readAssets
-          .filter((entry) => entry.asset === null)
-          .map((entry) => entry.assetId);
+        const missingDurableAssetIds: string[] = [];
+        const assets: { assetId: string; asset: TaskAssetReadResult }[] = [];
+        for (const { context, record, mediaType } of validatedAssets) {
+          const { assetId } = context;
+          const asset = yield* readRegisteredAsset(context, record, mediaType);
+          if (asset) assets.push({ assetId, asset });
+          else missingDurableAssetIds.push(assetId);
+        }
         if (missingDurableAssetIds.length > 0) {
           return { kind: "missing" as const, assetIds: missingDurableAssetIds };
         }
-        const availableAssets = readAssets.filter(
-          (
-            entry,
-          ): entry is {
-            assetId: string;
-            asset: TaskAssetReadResult;
-          } => entry.asset !== null,
-        );
-        return {
-          kind: "available" as const,
-          assets: availableAssets,
-        };
+        return { kind: "available" as const, assets };
       });
     },
   };

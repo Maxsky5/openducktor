@@ -1,6 +1,8 @@
 import { createAgentSessionCollection, getAgentSession } from "../../agent-session-collection";
 import { expect, test } from "bun:test";
+import { createLiveSessionSnapshot } from "../../../test-support/agent-session-live-fixture";
 import type { AgentSessionLiveSnapshot } from "@openducktor/contracts";
+import { toAgentSessionIdentity } from "../../../lib/agent-session-identity";
 import { createAgentSessionFixture } from "../../../test-support/shared-test-fixtures";
 import type { AgentSessionState } from "../../../types/agent-orchestrator";
 import {
@@ -9,7 +11,6 @@ import {
   markSessionHistoryUnverified,
   settleUnverifiedSessionHistory,
 } from "./session-history-freshness";
-import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 const approval = (requestId: string) => ({
   requestId,
@@ -30,23 +31,11 @@ const unverified = (overrides: Partial<AgentSessionState> = {}): AgentSessionSta
 const liveSnapshot = (
   session: AgentSessionState,
   overrides: Partial<AgentSessionLiveSnapshot> = {},
-): AgentSessionLiveSnapshot => ({
-  ref: {
-    runnerId: TEST_RUNNER_ID,
-    workspaceId: "workspace-1",
-    runtimeKind: session.runtimeKind,
-    workingDirectory: session.workingDirectory,
-    externalSessionId: session.externalSessionId,
-  },
-  activity: "idle",
-  title: "Builder",
-  startedAt: session.startedAt,
-  executionEpisodeId: "episode-1",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-  ...overrides,
-});
+): AgentSessionLiveSnapshot =>
+  createLiveSessionSnapshot(
+    { ...toAgentSessionIdentity(session), workspaceId: "workspace-1" },
+    { startedAt: session.startedAt, executionEpisodeId: "episode-1", ...overrides },
+  );
 
 const settledState = (
   session: AgentSessionState,

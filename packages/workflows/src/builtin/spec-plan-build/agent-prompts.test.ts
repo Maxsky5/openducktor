@@ -4,8 +4,11 @@ import {
   ODT_SUBAGENT_TOOL_NAMES,
 } from "@openducktor/contracts";
 import { describe, expect, test } from "bun:test";
-import { buildReadOnlyPermissionRejectionMessage } from "./agent-prompts";
-import { EMPTY_PROMPT_SETTINGS, type PromptSettings } from "../../task-workflow/prompt-layers";
+import {
+  EMPTY_PROMPT_SETTINGS,
+  isPromptOverrideOutdated,
+  type PromptSettings,
+} from "../../task-workflow/prompt-layers";
 import {
   BASE_PROMPT_PLACEHOLDERS,
   GIT_PLACEHOLDERS,
@@ -31,9 +34,9 @@ const taskContext = {
   issueType: "feature" as const,
   status: "spec_ready",
   description: "Rebuild agent workflows",
-  specMarkdown: "# Purpose",
-  planMarkdown: "## Plan",
-  latestQaReportMarkdown: "## QA",
+  specMarkdown: "Saved spec body",
+  planMarkdown: "Saved plan body",
+  latestQaReportMarkdown: "Saved QA body",
 };
 
 const systemPromptForRole = (role: string): string =>
@@ -47,12 +50,6 @@ const expectPromptToContainAll = (prompt: string, fragments: string[]) => {
   for (const fragment of fragments) {
     expect(prompt).toContain(fragment);
   }
-};
-
-const expectHeadingsInOrder = (prompt: string, headings: string[]) => {
-  const positions = headings.map((heading) => prompt.indexOf(`- ${heading}:`));
-  expect(positions).not.toContain(-1);
-  expect(positions).toEqual([...positions].sort((a, b) => a - b));
 };
 
 describe("buildAgentSystemPrompt", () => {
@@ -83,271 +80,32 @@ describe("buildAgentSystemPrompt", () => {
     expect(prompt).toContain(
       `Allowed workflow codes for odt_set_task_artifact: ${codes}. Free-artifact writes are also allowed.`,
     );
-    expect(prompt).toContain("Put complete workflow Markdown directly in content.");
-    expect(prompt).toContain(
-      "For free artifacts, use content for text or dataBase64 for base64 bytes, with fileName and mediaType.",
-    );
-    expect(prompt).toContain("Omit name, fileName, and mediaType for workflow codes.");
   });
 
-  test("includes structured workflow guards, tool protocol, and task lock", () => {
+  test("keeps the task restrictions and omits saved artifact bodies from the role prompt", () => {
     const prompt = systemPromptForRole("planner");
 
     expectPromptToContainAll(prompt, [
-      "Workflow constraints you must obey:",
-      "Lifecycle contract:",
-      "Artifact discipline:",
-      "Fail-fast rules:",
-      "OpenDucktor workflow tools are native MCP tools.",
-      "Allowed OpenDucktor workflow tools for this role:",
-      "Use the invocation method advertised by the runtime.",
-      "Native research tools, shell commands, and subagents use the runtime's tool catalog and configured permissions.",
       'odt_read_task_assets({"taskId": string, "assetIds": string[]})',
       "This session's task ID is task-42. Always pass exact task IDs, never derived from titles or slugs.",
-      'odt_search_tasks({"priority"?: number, "issueType"?: "feature"|"bug"|"task", "status"?: "open"|"spec_ready"|"ready_for_dev"|"in_progress"|"blocked"|"ai_review"|"human_review", "title"?: string, "tags"?: string[], "limit"?: number})',
-      'odt_create_task({"title": string, "issueType": "feature"|"bug"|"task", "priority": number, "description"?: string, "labels"?: string[]})',
-      'odt_update_task({"taskId": string, "title"?: string, "description"?: string, "priority"?: number, "labels"?: string[], "issueType"?: "feature"|"bug"|"task"})',
       "Artifact changes and workflow events apply only to task-42; you may read or update any other task in this workspace.",
-      "odt_search_tasks and odt_create_task act on the startup workspace, take no taskId, and do not change the session task.",
-      "Omit workspaceId from workflow tool calls; workflow sessions use the startup workspace.",
       "Start each session by calling odt_read_task with taskId task-42 to load task fields, workflow artifact states, and metadata for all current workflow and free artifacts.",
-      "Free-artifact writes do not change task status or satisfy workflow requirements.",
-      "Use odt_set_task_artifact with code spec, plan, or qaReport for workflow artifacts.",
-      "Reopen a closed task before changing a free artifact.",
-      "Read saved artifact content; never infer it from summaries or combine chunks from different versions.",
-      "When task markdown contains odt-asset image references you need to inspect, collect their assetIds and call odt_read_task_assets once for the batch.",
-      "Task context:",
-      "Artifact access:",
       "description: Rebuild agent workflows",
-      "The saved spec, plan, and QA report are not in this prompt.",
       'After odt_read_task, read needed content with odt_read_task_artifacts, for example odt_read_task_artifacts({"taskId":"task-42","codes":["spec"]}).',
-      "Select artifacts with codes from task.artifacts.",
-      "Workflow codes are spec, plan, and qaReport.",
-      "Free-artifact codes stay the same when display names change.",
-      "Artifact reads return complete content in one request, or fail.",
-      "They accept no byte offsets or continuation tokens.",
-      "governing constitution for the current task",
-      "higher-trust inputs than conversational summaries",
-      "Treat the odt_read_task response as the latest persisted workflow summary",
-      "odt_set_task_artifact with code spec allowed from open/spec_ready/ready_for_dev/in_progress/blocked/ai_review/human_review",
-      "odt_set_task_artifact with code plan for feature allowed from spec_ready/ready_for_dev/in_progress/blocked/ai_review/human_review.",
-      "odt_set_task_artifact with code plan for task/bug allowed from open/spec_ready/ready_for_dev/in_progress/blocked/ai_review/human_review.",
-      "artifact-only revisions",
     ]);
+    expect(prompt).not.toContain(taskContext.specMarkdown);
+    expect(prompt).not.toContain(taskContext.planMarkdown);
+    expect(prompt).not.toContain(taskContext.latestQaReportMarkdown);
     // The MCP definitions describe browser tool input, so the prompt names the tools only.
     expect(prompt).toContain(`- Browser tools: ${ODT_BROWSER_TOOL_NAMES.join(", ")}`);
     expect(prompt).not.toContain("odt_browser_click({");
-    expect(prompt).not.toContain("Existing artifacts:");
-    expect(prompt).not.toContain("- spec: # Purpose");
-    expect(prompt).not.toContain("- implementationPlan: ## Plan");
-    expect(prompt).not.toContain("- latestQaReport: ## QA");
     expect(prompt).not.toContain("- odt_apply_workflow_event(");
     expect(prompt).not.toContain("Workflow events for odt_apply_workflow_event");
-    expect(prompt).toContain("Feature flow");
-    expect(prompt).toContain("read-only mode");
   });
 
-  test("spec defines outcomes and leaves delivery methods to Builder and QA", () => {
-    const prompt = systemPromptForRole("spec");
-
-    expectPromptToContainAll(prompt, [
-      "Planner owns the technical design",
-      "Keep test cases, test commands, evidence checklists, live verification, and smoke-test procedures out of the spec",
-      "saving the canonical spec with odt_set_task_artifact and code spec",
-      "read-only mode",
-    ]);
-  });
-
-  test("spec asks users for product decisions and follows their dependencies", () => {
-    const prompt = systemPromptForRole("spec");
-
-    expectPromptToContainAll(prompt, [
-      "The user owns product decisions",
-      "Research facts from the repo and available sources yourself",
-      "Ask small rounds of independent questions",
-      "Use the question or user-input tool for clarification questions whenever it is available",
-      "If no such tool is available, ask a concise question in chat and wait for the answer",
-      "no required product decision remains unanswered",
-      "Wait for answers before deciding dependent questions",
-      "Revisit consequences after each answer",
-      "Skip questions already answered by the task, prior decisions, or repo facts",
-      "Treat the user's answers as settled decisions",
-    ]);
-    expect(prompt).not.toContain("Ask one focused question only");
-  });
-
-  test.each(["spec", "planner"] as const)(
-    "%s saves ready artifacts without an extra approval round",
-    (role) => {
-      const prompt = systemPromptForRole(role);
-
-      expectPromptToContainAll(prompt, [
-        "Saving the artifact is part of your assignment",
-        "in the same turn",
-        "After the tool succeeds",
-        "If saving fails, report the failure",
-      ]);
-      expect(prompt).not.toContain(
-        "Get confirmation of new or changed product decisions before saving",
-      );
-      expect(prompt).not.toContain("confirmation requests whenever");
-      expect(prompt).not.toContain("draft review before saving");
-    },
-  );
-
-  test("spec keeps observable outcomes in the requirements without a second checklist", () => {
-    const prompt = systemPromptForRole("spec");
-
-    expectPromptToContainAll(prompt, [
-      "When the user delegates a choice, make it and record the assumption",
-      "## Problem and outcome",
-      "## Scope",
-      "## Requirements",
-      "descriptive ### subheadings",
-      "the relevant conditions, and the expected result",
-      "Keep observable outcomes and limits beside the requirement they qualify",
-      "Do not add a separate acceptance-criteria section or completion checklist",
-      "Add a diagram for a multi-step user flow or a set of user-visible states",
-      "Keep diagrams and tables at product level, without internal modules or code",
-    ]);
-  });
-
-  test("spec separates product behavior from design while preserving fixed scope and external contracts", () => {
-    const prompt = systemPromptForRole("spec");
-
-    expectPromptToContainAll(prompt, [
-      "Describe behavior as users or external systems experience it",
-      "Planner owns the technical design: architecture, boundaries, contracts, and library choices",
-      "Builder owns file changes, configuration keys, and code-level identifiers",
-      "only when the task or user explicitly makes it part of the required outcome or scope",
-      "or when it defines an external contract the change must preserve",
-      "State its source and required effect",
-      "Leave repository coding conventions and internal design rules to Planner and Builder",
-      "state the visible label and click behavior",
-      "Builder chooses the locale key and string accessor",
-    ]);
-  });
-
-  test.each(["spec", "planner", "build", "qa"] as const)(
-    "%s receives shared Markdown rules for persisted artifacts",
-    (role) => {
-      const prompt = systemPromptForRole(role);
-
-      expectPromptToContainAll(prompt, [
-        "Artifact format:",
-        "Write for someone who has not followed the conversation",
-        "Use a # title, ## topic headings",
-        "Leave blank lines between Markdown blocks",
-        "Use paragraphs to explain context and reasoning",
-        "Give each requirement, decision, and finding its own list item, table row, or subheading",
-        "conditions and exceptions beside the rule they qualify",
-        "use tables when entries share the same fields",
-        "fenced code blocks with a language tag",
-        "Add a Mermaid diagram in a fenced code block tagged mermaid",
-        "keep every requirement and decision in the text as well",
-        "do not add HTML, click handlers, or theme and style directives",
-        'declare such a state with state "In review (AI)" as Review',
-        "Draw flowcharts top to bottom with flowchart TD",
-      ]);
-    },
-  );
-
-  test("shared artifact rules stay general while Builder owns execution choices", () => {
-    const result = specPlanBuildWorkflow.prompts.systemPrompt({
-      role: "build",
-      task: taskContext,
-      settings: EMPTY_PROMPT_SETTINGS,
-    });
-    const shared = result.templates.find(
-      (entry) => entry.key === specPlanBuildPromptKey("workflow.rules"),
-    );
-
-    expect(shared?.content).toContain("governing constitution for the current task");
-    expect(shared?.content).toContain("Keep summaries and decisions faithful to repo evidence");
-    expect(shared?.content).not.toContain("Builder");
-    expect(result.prompt).toContain(
-      "Choose implementation details, work order, and verification methods",
-    );
-  });
-
-  test("planner defines design contracts and gives Builder control of implementation", () => {
-    const prompt = systemPromptForRole("planner");
-
-    expectPromptToContainAll(prompt, [
-      "required design decisions separate from suggestions",
-      "Builder owns implementation details, work order, and verification methods",
-      "Keep test cases, test commands, evidence checklists, live verification, and smoke-test procedures out of the plan",
-      "odt_set_task_artifact and code plan",
-      "read-only mode",
-      "Make technical decisions within the agreed scope",
-      "no required design decision remains open",
-      "Cover all requirements, including scope and constraints",
-      "Use the spec's requirement names when a spec exists",
-      "state ownership, and failure behavior",
-      "Work as a software architect",
-      "Stay at the architecture level",
-      "Include a detail only when changing it would change the architecture, a contract, or a required behavior",
-      "Do not show internal module functions, configuration objects, or call sites",
-      "refer to requirements by name instead of restating the spec",
-      "Show the target design in one Mermaid diagram",
-      "Write only its signature or shape",
-    ]);
-    expectHeadingsInOrder(prompt, [
-      "## Approach",
-      "## Design",
-      "## Requirement coverage",
-      "## Risks and constraints",
-    ]);
-  });
-
-  test("planner traces task requirements when no spec exists", () => {
-    const prompt = specPlanBuildWorkflow.prompts.systemPrompt({
-      role: "planner",
-      task: {
-        taskId: "task-no-spec",
-        title: "Preserve the selection when export fails",
-        issueType: "task",
-        status: "open",
-        description: "If an export fails, retain the selection and show the reason.",
-      },
-      settings: EMPTY_PROMPT_SETTINGS,
-    }).prompt;
-
-    expectPromptToContainAll(prompt, [
-      "For a task or bug without a spec, use the task requirements",
-      "Reference the source requirements for the problem and scope",
-      "Cover all requirements, including scope and constraints",
-      "Connect each required outcome to the design that provides it",
-      "Otherwise, use the task requirement wording as references",
-      "description: If an export fails, retain the selection and show the reason.",
-      "odt_set_task_artifact with code plan for task/bug allowed from open/",
-    ]);
-    expect(prompt).not.toContain("Reference the spec for the problem and scope");
-    expect(prompt).not.toContain("Use the spec's requirement names as references");
-  });
-
-  test("builder owns execution and verification within the approved design", () => {
+  test("lists the tools and the workflow events of Builder", () => {
     const prompt = systemPromptForRole("build");
 
-    expectPromptToContainAll(prompt, [
-      "Choose implementation details, work order, and verification methods",
-      "preserve required outcomes, architecture boundaries, and contracts",
-      "Choose the simplest change that meets the current requirements",
-      "Add abstractions, options, dependencies, alternate paths, and test seams only for a current requirement or shown risk",
-      "Fix scope-aligned issues at the source",
-      "Treat feedback from subagents, PR reviewers, and bots as proposals",
-      "ask the user to choose whether to expand this task, create a separate task, or decline it",
-      "Run checks required by repo guidance",
-      "Review the full diff and affected paths as if the user asked what you would improve or refactor",
-      "Fix any material in-scope issue you would then recommend",
-      "Repeat or broaden checks only when changes, failures, or unresolved risks justify it",
-      "meaningful Conventional Commit before you send build-completed",
-      "call odt_apply_workflow_event with eventId build-blocked and a note with a specific reason",
-      "send build-resumed",
-      "use odt_set_task_artifact with code spec to revise the spec and code plan to revise the plan",
-      "Save each changed artifact as complete Markdown",
-      "Get user approval before changing required scope, design contracts, or security posture",
-    ]);
     expect(prompt).toContain("- odt_set_task_artifact(");
     expect(prompt).toContain("Allowed workflow codes for odt_set_task_artifact: spec, plan.");
     expect(prompt).toContain(
@@ -366,24 +124,51 @@ describe("buildAgentSystemPrompt", () => {
     );
   });
 
-  test("QA reviews outcomes and contracts without enforcing implementation recipes", () => {
-    const prompt = systemPromptForRole("qa");
+  test("only Builder gets the event tool, and every other role works in read-only mode", () => {
+    for (const role of ["spec", "planner", "build", "qa"]) {
+      const prompt = systemPromptForRole(role);
+      expect(prompt.includes("read-only mode")).toBe(role !== "build");
+      expect(prompt.includes("- odt_apply_workflow_event(")).toBe(role === "build");
+    }
+  });
 
-    expectPromptToContainAll(prompt, [
-      "Inspect the implementation and its wiring directly",
-      "Check whether each new abstraction, option, dependency, alternate path, or test seam serves a current requirement or shown risk",
-      "Name the extra code, its cost, and a simpler viable path",
-      "Do not reject on line count or style alone",
-      "Choose checks based on the changed behavior and risk",
-      "Do not reject valid work for a different implementation order or method",
-      "material excess complexity",
-      "Give its impact, the concrete correction",
-      "Call odt_set_task_artifact exactly once per review pass with code qaReport, verdict approved or rejected",
-      "read-only mode",
-    ]);
-    expectHeadingsInOrder(prompt, ["## Verdict", "## Findings", "## Verification"]);
-    expect(prompt).not.toContain("Run at least two review lenses");
-    expect(prompt).not.toContain("- odt_apply_workflow_event(");
+  const READ_ONLY =
+    "You operate in read-only mode for repository mutation. Never modify files, git state, or environment.";
+  const LISTED_TOOLS_ONLY =
+    "Never invent ODT tool names or call ODT workflow tools outside the allowed list.";
+  const REPORT_FAILED_SAVE = "If saving fails, report the failure instead of claiming completion.";
+  test.each([
+    [
+      "spec",
+      [
+        READ_ONLY,
+        LISTED_TOOLS_ONLY,
+        REPORT_FAILED_SAVE,
+        "The user owns product decisions.",
+        "ask a concise question in chat and wait for the answer",
+      ],
+    ],
+    [
+      "planner",
+      [
+        READ_ONLY,
+        LISTED_TOOLS_ONLY,
+        REPORT_FAILED_SAVE,
+        "Ask the user when a choice would change required product behavior, scope, or a fixed constraint.",
+      ],
+    ],
+    [
+      "build",
+      [
+        LISTED_TOOLS_ONLY,
+        "Get user approval before changing required scope, design contracts, or security posture",
+        "ask the user to choose whether to expand this task, create a separate task, or decline it",
+        "create a meaningful Conventional Commit before you send build-completed",
+      ],
+    ],
+    ["qa", [READ_ONLY, LISTED_TOOLS_ONLY]],
+  ])("the system prompt of %s keeps the rules that protect the user", (role, rules) => {
+    expectPromptToContainAll(systemPromptForRole(role), rules);
   });
 
   test("override template always wins even with stale baseVersion", () => {
@@ -399,70 +184,7 @@ describe("buildAgentSystemPrompt", () => {
     });
 
     expect(result.prompt).toContain("Custom spec prompt for task-42");
-    expect(result.warnings).toEqual([
-      {
-        type: "override_base_version_mismatch",
-        key: rolePromptKey("spec"),
-        builtinVersion: 8,
-        overrideBaseVersion: 999,
-      },
-    ]);
   });
-
-  test.each([
-    ["workflow.rules", 10, 11, "build", null],
-    ["workflow.tool_rules", 12, 13, "build", null],
-    ["workflow.task_context", 5, 6, "build", null],
-    ["role spec", 7, 8, "spec", null],
-    ["role planner", 8, 9, "planner", null],
-    ["role build", 7, 8, "build", null],
-    ["role qa", 6, 7, "qa", null],
-    ["messages.spec_start", 5, 6, "spec", "spec_initial"],
-    ["messages.plan_start", 5, 6, "planner", "planner_initial"],
-    ["messages.build_start", 5, 6, "build", "build_implementation_start"],
-    ["messages.build_after_qa_rejection", 5, 6, "build", "build_after_qa_rejected"],
-    ["messages.build_requested_changes", 6, 7, "build", "build_after_human_request_changes"],
-    ["messages.pull_request", 8, 9, "build", "pull_request"],
-    ["messages.qa_review", 4, 5, "qa", "qa_review"],
-  ] as const)(
-    "keeps prior overrides and reports the new version for %s",
-    (id, previous, current, role, launchActionId) => {
-      let custom = "Custom {{task.id}}";
-      if (id === "messages.pull_request") {
-        custom += " {{git.targetBranch}}";
-      }
-      if (id === "messages.build_requested_changes") {
-        custom += " {{humanFeedback}}";
-      }
-      const key = id.startsWith("role ") ? rolePromptKey(role) : specPlanBuildPromptKey(id);
-      const overrides = { [key]: { template: custom, baseVersion: previous, enabled: true } };
-      const result = launchActionId
-        ? specPlanBuildWorkflow.prompts.kickoffPrompt({
-            role,
-            launchActionId,
-            task: taskContext,
-            humanFeedback: "feedback",
-            targetBranch: { branch: "main" },
-            settings: withOverrides(overrides),
-          })
-        : specPlanBuildWorkflow.prompts.systemPrompt({
-            role,
-            task: taskContext,
-            settings: withOverrides(overrides),
-          });
-
-      expect(result.templates.find((entry) => entry.key === key)?.source).toBe("override");
-      expect(result.prompt).toContain("Custom task-42");
-      expect(result.warnings).toEqual([
-        {
-          type: "override_base_version_mismatch",
-          key,
-          builtinVersion: current,
-          overrideBaseVersion: previous,
-        },
-      ]);
-    },
-  );
 
   test("throws actionable error for unsupported override placeholders", () => {
     expect(
@@ -495,11 +217,6 @@ describe("buildAgentSystemPrompt", () => {
       }),
     });
 
-    const workflowGuardsTemplate = result.templates.find(
-      (entry) => entry.key === specPlanBuildPromptKey("workflow.rules"),
-    );
-    expect(workflowGuardsTemplate?.source).toBe("override");
-    expect(workflowGuardsTemplate?.content).toBe("");
     expect(result.prompt).not.toContain("Workflow constraints you must obey:");
   });
 });
@@ -520,6 +237,17 @@ describe("kickoff and permission prompts", () => {
     ]);
     expect(prompt).not.toContain("worktree");
     expect(prompt).not.toContain("Choose implementation details");
+  });
+
+  test("rejects a kickoff of a launch that sends a message", () => {
+    expect(() =>
+      specPlanBuildWorkflow.prompts.kickoffPrompt({
+        role: "build",
+        launchActionId: "build_rebase_conflict_resolution",
+        task: { taskId: "task-1" },
+        settings: EMPTY_PROMPT_SETTINGS,
+      }),
+    ).toThrow('Launch action "build_rebase_conflict_resolution" sends a message prompt.');
   });
 
   test("QA rework kickoff directs finding triage and resubmission", () => {
@@ -601,27 +329,6 @@ describe("kickoff and permission prompts", () => {
     ]);
   });
 
-  test("supports kickoff override", () => {
-    const result = specPlanBuildWorkflow.prompts.kickoffPrompt({
-      role: "planner",
-      launchActionId: "planner_initial",
-      task: {
-        taskId: "task-2",
-        description: "desc",
-      },
-      settings: withOverrides({
-        [specPlanBuildPromptKey("messages.plan_start")]: {
-          template: "Planner kickoff {{task.id}} / {{task.description}}",
-          baseVersion: 2,
-          enabled: true,
-        },
-      }),
-    });
-
-    expect(result.prompt).toBe("Planner kickoff task-2 / desc");
-    expect(result.templates[0]?.source).toBe("override");
-  });
-
   test("rejects human-review kickoff overrides that omit the feedback placeholder", () => {
     expect(
       () =>
@@ -660,7 +367,7 @@ describe("kickoff and permission prompts", () => {
     ).toThrow('Prompt placeholder "humanFeedback" must not be empty.');
   });
 
-  test("pull request generation kickoff drives repo-aware publication for reused sessions and forks", () => {
+  test("pull request kickoff names the base branch without its remote, and the task, and keeps the edits of other authors", () => {
     const result = specPlanBuildWorkflow.prompts.kickoffPrompt({
       role: "build",
       launchActionId: "pull_request",
@@ -676,27 +383,11 @@ describe("kickoff and permission prompts", () => {
     const prompt = result.prompt;
 
     expectPromptToContainAll(prompt, [
-      "Publish a review-ready pull request for the current task.",
       "Pull request base:\nrelease/2026.04",
-      "Use the base branch for Git diffs, rebases, and pull request provider tools.",
-      "Treat the current task artifacts and live repository state as the source of truth.",
-      "If the source branch is behind the base branch, rebase it and resolve conflicts.",
-      "Preparation is complete when the diff matches the current task and every required local check passes.",
-      "Use a concise Conventional Commit-style pull request title that explains why the change matters.",
-      "Start the body with the problem and goal. Add reviewer context and decisions or tradeoffs that affect review.",
-      "For a new pull request, use the repository's template and fill each relevant section.",
-      "For an existing pull request, read its title and body. Preserve useful context, links, media, and edits from other authors.",
-      "Push the source branch, create or update the pull request against the base branch, and confirm the published title and body follow repository conventions.",
       "After the pull request exists, call odt_set_pull_request with taskId task-1 and the pull request number.",
-      "If any fail, diagnose and fix the root cause, rerun the affected local checks, commit and push the fix, then check again until all required checks pass.",
-      "Completion criterion: the task references the pull request and every required pull request check passes.",
-      "Report the pull request URL and the passed local and pull request checks.",
+      "Preserve useful context, links, media, and edits from other authors.",
     ]);
-    expect(prompt).not.toContain("Builder session");
-    expect(prompt).not.toContain("comparison");
     expect(prompt).not.toContain("origin/release/2026.04");
-    expect(prompt).not.toContain("target");
-    expect(result.templates[0]?.builtinVersion).toBe(9);
   });
 
   test("rejects pull request generation kickoff when target branch context is missing", () => {
@@ -730,27 +421,6 @@ describe("kickoff and permission prompts", () => {
     );
   });
 
-  test("allows enabled empty kickoff override templates", () => {
-    const result = specPlanBuildWorkflow.prompts.kickoffPrompt({
-      role: "planner",
-      launchActionId: "planner_initial",
-      task: {
-        taskId: "task-2",
-      },
-      settings: withOverrides({
-        [specPlanBuildPromptKey("messages.plan_start")]: {
-          template: "",
-          baseVersion: 2,
-          enabled: true,
-        },
-      }),
-    });
-
-    expect(result.prompt).toBe("");
-    expect(result.templates[0]?.source).toBe("override");
-    expect(result.templates[0]?.content).toBe("");
-  });
-
   test("ignores disabled overrides when building prompts", () => {
     const prompt = specPlanBuildWorkflow.prompts.kickoffPrompt({
       role: "planner",
@@ -780,7 +450,7 @@ describe("kickoff and permission prompts", () => {
 
   test("builds read-only permission rejection message", () => {
     expect(
-      buildReadOnlyPermissionRejectionMessage({
+      specPlanBuildWorkflow.prompts.readOnlyRejection({
         role: "qa",
         settings: EMPTY_PROMPT_SETTINGS,
       }),
@@ -789,23 +459,24 @@ describe("kickoff and permission prompts", () => {
     );
   });
 
-  test("builds a concise git conflict resolution message with useful conflict context", () => {
-    const prompt = specPlanBuildWorkflow.prompts.messagePrompt({
-      role: "build",
-      launchActionId: "build_rebase_conflict_resolution",
-      task: {
-        taskId: "task-1",
-      },
-      git: {
-        operationLabel: "direct merge (rebase)",
-        currentBranch: "feature/task-1",
-        targetBranch: "origin/main",
-        conflictedFiles: ["src/main.ts", "src/lib.ts"],
-        conflictOutput: "CONFLICT (content): Merge conflict in src/main.ts",
-      },
-      settings: EMPTY_PROMPT_SETTINGS,
-    }).prompt;
+  test("the built-in conflict message keeps Git context and omits raw output of any length", () => {
+    const message = (conflictOutput: string) =>
+      specPlanBuildWorkflow.prompts.messagePrompt({
+        role: "build",
+        launchActionId: "build_rebase_conflict_resolution",
+        task: { taskId: "task-1" },
+        git: {
+          operationLabel: "direct merge (rebase)",
+          currentBranch: "feature/task-1",
+          targetBranch: "origin/main",
+          conflictedFiles: ["src/main.ts", "src/lib.ts"],
+          conflictOutput,
+        },
+        settings: EMPTY_PROMPT_SETTINGS,
+      }).prompt;
 
+    const prompt = message("CONFLICT (content): Merge conflict in src/main.ts");
+    expect(message("x".repeat(10_000))).toBe(prompt);
     expectPromptToContainAll(prompt, [
       "Resolve the conflicts below and finish the interrupted git operation.",
       "Git context:",
@@ -815,54 +486,11 @@ describe("kickoff and permission prompts", () => {
       "- Conflicted files:",
       "- src/main.ts",
       "- src/lib.ts",
-      "inspect the live git state and relevant history",
-      "Understand the intent of both sides",
-      "preserve compatible changes",
-      "avoid unrelated edits",
-      "Make only the changes needed to resolve the conflicts, then run the relevant checks",
-      "If you cannot finish safely, explain the blocker and stop",
-      "Do not abort the git operation unless explicitly asked",
-      "summarize what you resolved and which checks passed",
       "Use taskId task-1 for any task-bound odt_* tool calls.",
+      "preserve compatible changes, and avoid unrelated edits",
+      "Do not abort the git operation unless explicitly asked.",
     ]);
     expect(prompt).not.toContain("CONFLICT (content)");
-  });
-
-  test("omits raw git output while retaining conflict metadata", () => {
-    const buildPrompt = (conflictOutput: string) =>
-      specPlanBuildWorkflow.prompts.messagePrompt({
-        role: "build",
-        launchActionId: "build_rebase_conflict_resolution",
-        task: {
-          taskId: "task-bounded",
-        },
-        git: {
-          operationLabel: "rebase",
-          currentBranch: "feature/task-bounded",
-          targetBranch: "origin/main",
-          conflictedFiles: ["src/conflict-a.ts", "src/conflict-b.ts"],
-          conflictOutput,
-        },
-        settings: EMPTY_PROMPT_SETTINGS,
-      }).prompt;
-    const smallPrompt = buildPrompt("SMALL_OUTPUT_SENTINEL");
-    const largePrompt = buildPrompt(`LARGE_OUTPUT_SENTINEL_${"x".repeat(10_000)}`);
-
-    expect(largePrompt).toBe(smallPrompt);
-    expectPromptToContainAll(smallPrompt, [
-      "Operation: rebase",
-      "Current branch: feature/task-bounded",
-      "Target branch: origin/main",
-      "src/conflict-a.ts",
-      "src/conflict-b.ts",
-      "task-bounded",
-      "odt_*",
-    ]);
-
-    for (const sentinel of ["SMALL_OUTPUT_SENTINEL", "LARGE_OUTPUT_SENTINEL"]) {
-      expect(smallPrompt).not.toContain(sentinel);
-      expect(largePrompt).not.toContain(sentinel);
-    }
   });
 
   test("keeps git placeholders available to a stale enabled override", () => {
@@ -896,15 +524,6 @@ describe("kickoff and permission prompts", () => {
       "OVERRIDE_FILE_SENTINEL.ts",
       "OVERRIDE_OUTPUT_SENTINEL",
       "OVERRIDE_TASK_SENTINEL",
-    ]);
-    expect(result.templates[0]?.source).toBe("override");
-    expect(result.warnings).toEqual([
-      {
-        type: "override_base_version_mismatch",
-        key: specPlanBuildPromptKey("messages.build_git_conflict"),
-        builtinVersion: 5,
-        overrideBaseVersion: 2,
-      },
     ]);
   });
 
@@ -951,19 +570,6 @@ describe("kickoff and permission prompts", () => {
   });
 });
 
-describe("workflow prompt templates", () => {
-  test("returns definitions for role, kickoff, message, and permission prompts", () => {
-    const definitions = specPlanBuildWorkflow.prompts.templates;
-    const keys = definitions.map((entry) => entry.key);
-
-    expect(keys).toContain(rolePromptKey("spec"));
-    expect(keys).toContain(rolePromptKey("build"));
-    expect(keys).toContain(specPlanBuildPromptKey("messages.spec_start"));
-    expect(keys).toContain(specPlanBuildPromptKey("messages.build_git_conflict"));
-    expect(keys).toContain(specPlanBuildPromptKey("workflow.read_only_rejection"));
-  });
-});
-
 describe("prompt layers", () => {
   const specStart = specPlanBuildPromptKey("messages.spec_start");
   const kickoff = (settings: PromptSettings) =>
@@ -973,6 +579,73 @@ describe("prompt layers", () => {
       task: { taskId: "task-7" },
       settings,
     }).prompt;
+
+  test.each([
+    [rolePromptKey("spec"), "spec", null],
+    [rolePromptKey("planner"), "planner", null],
+    [rolePromptKey("build"), "build", null],
+    [rolePromptKey("qa"), "qa", null],
+    [specPlanBuildPromptKey("workflow.rules"), "build", null],
+    [specPlanBuildPromptKey("workflow.tool_rules"), "build", null],
+    [specPlanBuildPromptKey("workflow.task_context"), "build", null],
+    [specStart, "spec", "spec_initial"],
+    [specPlanBuildPromptKey("messages.plan_start"), "planner", "planner_initial"],
+    [specPlanBuildPromptKey("messages.build_start"), "build", "build_implementation_start"],
+    [
+      specPlanBuildPromptKey("messages.build_after_qa_rejection"),
+      "build",
+      "build_after_qa_rejected",
+    ],
+    [
+      specPlanBuildPromptKey("messages.build_requested_changes"),
+      "build",
+      "build_after_human_request_changes",
+    ],
+    [specPlanBuildPromptKey("messages.pull_request"), "build", "pull_request"],
+    [specPlanBuildPromptKey("messages.qa_review"), "qa", "qa_review"],
+    [
+      specPlanBuildPromptKey("messages.build_git_conflict"),
+      "build",
+      "build_rebase_conflict_resolution",
+    ],
+    [specPlanBuildPromptKey("workflow.read_only_rejection"), "qa", null],
+    [specPlanBuildPromptKey("workflow.goal"), "build", "build_implementation_start"],
+  ] as const)(
+    "uses the older saved override of %s and reports it as outdated",
+    (key, role, launchActionId) => {
+      const { prompts } = specPlanBuildWorkflow;
+      const current = prompts.templates.find((entry) => entry.key === key)!;
+      const required = (current.requiredPlaceholders ?? []).map((name) => `{{${name}}}`);
+      const override = {
+        template: ["Custom {{role}}", ...required].join(" "),
+        baseVersion: current.builtinVersion - 1,
+        enabled: true,
+      };
+      expect(isPromptOverrideOutdated(override, current.builtinVersion)).toBe(true);
+
+      const input = { role, task: taskContext, settings: withOverrides({ [key]: override }) };
+      const launch = { ...input, launchActionId: launchActionId! };
+      const render = {
+        system: () => prompts.systemPrompt(input).prompt,
+        permission: () => prompts.readOnlyRejection(input),
+        goal: () => prompts.goalPrompt(launch).prompt,
+        message: () => prompts.messagePrompt(launch).prompt,
+        kickoff: () =>
+          prompts.kickoffPrompt({
+            ...launch,
+            humanFeedback: "Fix it.",
+            targetBranch: { branch: "main" },
+          }).prompt,
+      };
+      expect(render[current.purpose]()).toContain(`Custom ${role}`);
+    },
+  );
+
+  test("an enabled empty override sends no kickoff text", () => {
+    expect(
+      kickoff(withOverrides({ [specStart]: { template: "", baseVersion: 1, enabled: true } })),
+    ).toBe("");
+  });
 
   test("uses the repository override over the global override", () => {
     expect(

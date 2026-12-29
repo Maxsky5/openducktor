@@ -170,22 +170,9 @@ function CompletedImage({
     return <GeneratedImagePlaceholder alt={alt} loading={false} recyclingKey={imageKey} />;
   }
   if (plan.kind === "metadata") {
-    const input: GeneratedImageMetadataInput = {
-      runnerId: plan.ref.runnerId,
-      ref: plan.ref,
-      itemId: plan.itemId,
-    };
-    if (plan.turnId !== undefined) input.turnId = plan.turnId;
-    return <SavedImage input={input} alt={alt} imageKey={imageKey} />;
+    return <SavedImage input={plan.input} alt={alt} imageKey={imageKey} />;
   }
-  const input: AgentGeneratedImageReadInput = {
-    runnerId: plan.ref.runnerId,
-    ref: plan.ref,
-    itemId: plan.itemId,
-    revision: plan.revision,
-  };
-  if (plan.turnId !== undefined) input.turnId = plan.turnId;
-  return <LoadedImage input={input} alt={alt} imageKey={imageKey} enabled />;
+  return <LoadedImage input={plan.input} alt={alt} imageKey={imageKey} enabled />;
 }
 
 /** The runtime saved the image file. Its metadata names the revision to read. */

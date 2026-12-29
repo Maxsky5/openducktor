@@ -1,6 +1,7 @@
+import type { IssueType } from "@openducktor/contracts";
 import { workflowOptions } from "@openducktor/frontend-core/tasks/create/workflow-options";
 import type { WorkflowTrackStation } from "@openducktor/frontend-core/tasks/create/workflow-track";
-import type { CatalogWorkflow, WorkflowIssueTypeId as IssueType } from "@openducktor/workflows";
+import type { CatalogWorkflow } from "@openducktor/workflows";
 import { memo, type ReactElement, useMemo } from "react";
 import { View, type ViewStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";

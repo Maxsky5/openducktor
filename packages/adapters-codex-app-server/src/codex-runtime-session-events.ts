@@ -34,7 +34,6 @@ import {
   type CodexUserMessageEcho,
   type CodexExpectedEcho,
   type CompletedAgentMessage,
-  emitCodexUserMessage,
   expectCodexUserMessageEcho,
   handleCodexPendingNotifications,
 } from "./codex-app-server-streaming";
@@ -60,6 +59,7 @@ import {
 import type { CodexRuntimeNotification } from "./codex-runtime-event-schema";
 import type { CodexSessionEventBus } from "./codex-session-event-bus";
 import { codexSessionRef } from "./codex-session-ref";
+import { CodexThreadStates } from "./codex-thread-states";
 import { CodexTurnEnds } from "./codex-turn-ends";
 import { CodexSubagentLifecycleProjector } from "./codex-subagent-lifecycle-projector";
 import type { CodexSubagentProfile, CodexSubagentScope } from "./codex-subagent-profile";
@@ -80,18 +80,16 @@ import type {
   CodexAppServerEventSubscriber,
   CodexNotificationRecord,
   CodexRuntimeEventQueueFailureHandler,
-  CodexServerRequestRecord,
   CodexSessionContextUsage,
   CodexSessionState,
   CodexUserInput,
 } from "./types";
 
-type CodexRuntimeSessionEventsDepsBase = {
+type CodexRuntimeSessionEventsDeps = {
   prepareImageGenerations?: CodexAppServerAdapterOptions["prepareImageGenerations"];
   respondServerRequest: CodexAppServerAdapterOptions["respondServerRequest"];
   resolveWorkflowRolePolicy: CodexAppServerAdapterOptions["resolveWorkflowRolePolicy"];
   onLiveSessionMutation?: (mutation: CodexRuntimeLiveSessionMutation) => void | Promise<void>;
-  onCatalogInvalidated?: CodexAppServerAdapterOptions["onCatalogInvalidated"];
   sessions: CodexSessionLookup;
   activeTurnsBySessionId: Map<string, ActiveCodexTurn>;
   sessionEvents: CodexSessionEventBus;
@@ -104,28 +102,8 @@ type CodexRuntimeSessionEventsDepsBase = {
     scope: CodexSubagentScope,
   ): Promise<CodexSubagentProfile>;
   deniedActions: CodexDeniedActionsAdapterDeps;
-  updateThreadStatus(runtimeId: string, threadId: string, status: CodexThreadStatusSnapshot): void;
-};
-
-type CodexRuntimeSessionEventsStreamingDeps = CodexRuntimeSessionEventsDepsBase & {
   subscribeEvents: CodexAppServerEventSubscriber;
   onRuntimeEventQueueFailure: CodexRuntimeEventQueueFailureHandler;
-};
-
-type CodexRuntimeSessionEventsRequestOnlyDeps = CodexRuntimeSessionEventsDepsBase & {
-  subscribeEvents?: undefined;
-  onRuntimeEventQueueFailure?: never;
-};
-
-type CodexRuntimeSessionEventsDeps =
-  | CodexRuntimeSessionEventsStreamingDeps
-  | CodexRuntimeSessionEventsRequestOnlyDeps;
-
-type CodexServerRequestEnvelope = {
-  request: CodexServerRequestRecord;
-  receivedAt: string;
-  retainedSession: CodexSessionState;
-  targetSession: CodexSessionState;
 };
 
 type CodexRuntimeStreamEventSessionOwner = {
@@ -164,17 +142,6 @@ const receivedAtMsFromRuntimeStreamEvent = (receivedAt: string): number => {
   return receivedAtMs;
 };
 
-const serverRequestFromRuntimeEvent = (
-  event: Extract<CodexRuntimeStreamEvent, { kind: "server_request" }>,
-  retainedSession: CodexSessionState,
-  targetSession: CodexSessionState,
-): CodexServerRequestEnvelope => ({
-  request: event.message,
-  receivedAt: event.receivedAt,
-  retainedSession,
-  targetSession,
-});
-
 const isServerRequestStreamEvent = (event: CodexRuntimeStreamEvent): boolean =>
   event.kind === "server_request" ||
   (event.kind === "fault" && event.sourceKind === "server_request");
@@ -199,20 +166,15 @@ const routedSession = (
 export class CodexRuntimeSessionEvents {
   private readonly liveImages: CodexLiveImagePreparation;
   private readonly imageGenerations = new CodexImageGenerationState();
-  private readonly handledStreamRequestKeysByRuntimeId = new Map<
-    string,
-    Map<string, Set<string>>
-  >();
+  private readonly handledRequestKeys = new CodexThreadStates<Set<string>>();
   private readonly syntheticUserMessageEchoesByThreadId = new Map<string, CodexUserMessageEcho[]>();
   private readonly completedAgentMessagesByTurnKey = new Map<string, CompletedAgentMessage>();
   private readonly tokenUsageByTurnKey = new Map<string, CodexTokenUsageTotals>();
   private readonly modelByTurnKey = new Map<string, AgentModelSelection>();
-  private readonly startedItemTimestampsByRuntimeId = new Map<
-    string,
-    Map<string, Map<string, number>>
-  >();
+  /** The start times of the running items of each thread, by item ID. */
+  private readonly startedItemTimestamps = new CodexThreadStates<Map<string, number>>();
   private readonly latestTodosBySessionId = new Map<string, AgentSessionTodoItem[]>();
-  private readonly threadDiffsByRuntimeId = new Map<string, Map<string, CodexThreadDiffState>>();
+  private readonly threadDiffs = new CodexThreadStates<CodexThreadDiffState>();
   private readonly runtimeEventProcessingByRuntimeId = new Map<string, Promise<void>>();
   readonly resumeReplay: CodexResumeReplay;
   private readonly runtimeEventGenerationByRuntimeId = new Map<string, symbol>();
@@ -242,8 +204,8 @@ export class CodexRuntimeSessionEvents {
     CodexGoalState,
     "goal" | "mayBeActive" | "revision" | "beginActivation" | "acceptActivation"
   > = this.goalState;
-  /** The user messages of the current turn of each session, by runtime and thread. */
-  private readonly turnMessageIdsByRuntimeId = new Map<string, Map<string, string[]>>();
+  /** The user messages of the current turn of each session. */
+  private readonly turnMessageIds = new CodexThreadStates<string[]>();
   /** The latest account usage snapshot of each runtime. */
   private readonly rateLimitsByRuntimeId = new Map<string, CodexAppServerRateLimitSnapshot>();
 
@@ -281,11 +243,7 @@ export class CodexRuntimeSessionEvents {
         this.emitSessionEvent(externalSessionId, event),
     });
     deps.subagents.onSnapshotChanged((route) => {
-      const runtimeId =
-        route.runtimeId ?? deps.sessions.get(route.parentExternalSessionId)?.runtimeId;
-      if (runtimeId) {
-        this.markSnapshotChanged(runtimeId, route.childExternalSessionId);
-      }
+      this.markSnapshotChanged(route.runtimeId, route.childExternalSessionId);
     });
     deps.subagents.onRouteLearned((route) => {
       this.applyLearnedSubagentRoute(route);
@@ -293,12 +251,7 @@ export class CodexRuntimeSessionEvents {
   }
 
   ensureRuntimeEventSubscription(runtimeId: string): Promise<void> {
-    const { subscribeEvents, onRuntimeEventQueueFailure } = this.deps;
-    if (!subscribeEvents) {
-      throw new Error(
-        `Cannot observe Codex runtime '${runtimeId}' because live event subscription is unavailable.`,
-      );
-    }
+    const { onRuntimeEventQueueFailure } = this.deps;
     let generation = this.runtimeEventGenerationByRuntimeId.get(runtimeId);
     if (!generation) {
       generation = Symbol(runtimeId);
@@ -312,14 +265,6 @@ export class CodexRuntimeSessionEvents {
     );
   }
 
-  stopRuntimeEventSubscription(runtimeId: string): void {
-    try {
-      this.runtimeEventSubscriptions.stop(runtimeId);
-    } finally {
-      this.contextUsage.clearRuntime(runtimeId);
-    }
-  }
-
   clearRuntime(runtimeId: string): void {
     this.liveItemUpdates.finishAll(runtimeId);
     this.deniedActions.clearRuntime(runtimeId);
@@ -331,19 +276,20 @@ export class CodexRuntimeSessionEvents {
     this.goalState.clearRuntime(runtimeId);
     this.textAnswers.clearRuntime(runtimeId);
     this.assetEvents.clearRuntime(runtimeId);
-    this.turnMessageIdsByRuntimeId.delete(runtimeId);
+    this.turnMessageIds.clearRuntime(runtimeId);
     this.rateLimitsByRuntimeId.delete(runtimeId);
     this.liveImages.cancel(runtimeId);
     this.imageGenerations.clearRuntime(runtimeId);
     this.runtimeEventGenerationByRuntimeId.delete(runtimeId);
     this.runtimeEventProcessingByRuntimeId.delete(runtimeId);
     try {
-      this.stopRuntimeEventSubscription(runtimeId);
+      this.runtimeEventSubscriptions.stop(runtimeId);
     } finally {
+      this.contextUsage.clearRuntime(runtimeId);
       this.subagentLifecycle.clearRuntime(runtimeId);
-      this.clearStartedItemTimestampsForRuntime(runtimeId);
-      this.handledStreamRequestKeysByRuntimeId.delete(runtimeId);
-      this.threadDiffsByRuntimeId.delete(runtimeId);
+      this.startedItemTimestamps.clearRuntime(runtimeId);
+      this.handledRequestKeys.clearRuntime(runtimeId);
+      this.threadDiffs.clearRuntime(runtimeId);
       this.activeMutationByRuntimeId.delete(runtimeId);
     }
   }
@@ -353,15 +299,7 @@ export class CodexRuntimeSessionEvents {
     threadId: string,
     requestId: CodexAppServerRequestId,
   ): void {
-    const handledRequestKeysByThreadId = this.handledStreamRequestKeysByRuntimeId.get(runtimeId);
-    const handledRequestKeys = handledRequestKeysByThreadId?.get(threadId);
-    handledRequestKeys?.delete(codexServerRequestKey(requestId));
-    if (handledRequestKeys?.size === 0) {
-      handledRequestKeysByThreadId?.delete(threadId);
-    }
-    if (handledRequestKeysByThreadId?.size === 0) {
-      this.handledStreamRequestKeysByRuntimeId.delete(runtimeId);
-    }
+    this.handledRequestKeys.get(runtimeId, threadId)?.delete(codexServerRequestKey(requestId));
   }
 
   latestContextUsage(runtimeId: string, threadId: string): CodexSessionContextUsage | null {
@@ -418,7 +356,7 @@ export class CodexRuntimeSessionEvents {
   private enqueueLiveUpdate(runtimeId: string, update: () => void): void {
     const { onRuntimeEventQueueFailure } = this.deps;
     const generation = this.runtimeEventGenerationByRuntimeId.get(runtimeId);
-    if (!onRuntimeEventQueueFailure || !generation) return;
+    if (!generation) return;
     this.enqueueRuntimeWork(
       runtimeId,
       generation,
@@ -536,40 +474,8 @@ export class CodexRuntimeSessionEvents {
       if (!this.runtimeStreamEventCanDeliver(event.runtimeId, generation, owner)) {
         return;
       }
-      const deliveries: Array<{ label: string; run: () => void | Promise<void> }> = [];
-      if (mutation.catalogInvalidated && this.deps.onCatalogInvalidated) {
-        deliveries.push({
-          label: "catalog invalidation",
-          run: () =>
-            this.deps.onCatalogInvalidated?.({ runtimeId: event.runtimeId, catalog: "skills" }),
-        });
-      }
-      if (this.deps.onLiveSessionMutation && !isEmptyMutation(mutation)) {
-        deliveries.push({
-          label: "live session mutation",
-          run: () => this.deps.onLiveSessionMutation?.(mutation),
-        });
-      }
-      const deliveryResults = await Promise.allSettled(
-        deliveries.map(({ run }) => Promise.resolve().then(run)),
-      );
-      const failures = deliveryResults.flatMap((result, index) =>
-        result.status === "rejected"
-          ? [{ label: deliveries[index]?.label ?? "unknown delivery", error: result.reason }]
-          : [],
-      );
-      if (failures.length === 1) {
-        throw failures[0]?.error;
-      }
-      if (failures.length > 1) {
-        const aggregate = new AggregateError(
-          failures.map(({ error }) => error),
-          `Codex runtime '${event.runtimeId}' delivery failed: ${failures
-            .map(({ label, error }) => `${label}: ${this.errorMessage(error)}`)
-            .join("; ")}.`,
-        );
-        throw aggregate;
-      }
+      if (isEmptyMutation(mutation)) return;
+      await this.deps.onLiveSessionMutation?.(mutation);
     });
   }
 
@@ -594,12 +500,8 @@ export class CodexRuntimeSessionEvents {
     return this.latestTodosBySessionId.get(externalSessionId);
   }
 
-  rememberTodos(externalSessionId: string, todos: AgentSessionTodoItem[]): void {
-    this.latestTodosBySessionId.set(externalSessionId, todos);
-  }
-
   sessionDiff(runtimeId: string, threadId: string, turnId?: string): string {
-    const threadDiff = this.threadDiffsByRuntimeId.get(runtimeId)?.get(threadId);
+    const threadDiff = this.threadDiffs.get(runtimeId, threadId);
     const selectedTurnId = turnId ?? threadDiff?.latestTurnId;
     const diff = selectedTurnId ? threadDiff?.byTurnId.get(selectedTurnId) : undefined;
     if (diff === undefined) {
@@ -616,10 +518,7 @@ export class CodexRuntimeSessionEvents {
       this.goalState.forgetThread(runtimeId, externalSessionId);
       this.turnEnds.clear(runtimeId, externalSessionId);
     }
-    for (const [messageRuntimeId, messageIds] of this.turnMessageIdsByRuntimeId) {
-      if (runtimeId === undefined || runtimeId === messageRuntimeId)
-        messageIds.delete(externalSessionId);
-    }
+    this.turnMessageIds.delete(runtimeId, externalSessionId);
     this.liveImages.cancel(runtimeId, externalSessionId);
     this.imageGenerations.clearSession(externalSessionId, runtimeId);
     const routedDescendantThreadIds =
@@ -635,13 +534,13 @@ export class CodexRuntimeSessionEvents {
     this.deniedActions.clearThread(runtimeId, externalSessionId);
     if (runtimeId !== undefined) {
       const ancestorIds = this.threadAndAncestorIds(runtimeId, externalSessionId).slice(1);
-      this.clearStartedItemTimestampsForSession(runtimeId, externalSessionId);
+      this.startedItemTimestamps.delete(runtimeId, externalSessionId);
       this.liveItemUpdates.finishAll(runtimeId, externalSessionId);
       for (const threadId of routedDescendantThreadIds) {
         this.liveImages.cancel(runtimeId, threadId);
         this.imageGenerations.clearSession(threadId, runtimeId);
         this.deniedActions.clearThread(runtimeId, threadId);
-        this.clearStartedItemTimestampsForSession(runtimeId, threadId);
+        this.startedItemTimestamps.delete(runtimeId, threadId);
         this.liveItemUpdates.finishAll(runtimeId, threadId);
       }
       // The ancestors cannot confirm the end of the unresolved work of the released threads.
@@ -652,10 +551,10 @@ export class CodexRuntimeSessionEvents {
       if (lost)
         for (const ancestorId of ancestorIds) this.markSnapshotChanged(runtimeId, ancestorId);
     }
-    this.clearHandledStreamRequestKeys(externalSessionId, runtimeId);
+    this.handledRequestKeys.delete(runtimeId, externalSessionId);
     this.syntheticUserMessageEchoesByThreadId.delete(externalSessionId);
     this.latestTodosBySessionId.delete(externalSessionId);
-    this.clearSessionDiffs(externalSessionId, runtimeId);
+    this.threadDiffs.delete(runtimeId, externalSessionId);
     this.contextUsage.clearSession(externalSessionId, runtimeId);
     this.clearTurnScopedMap(this.completedAgentMessagesByTurnKey, externalSessionId);
     this.clearTurnScopedMap(this.tokenUsageByTurnKey, externalSessionId);
@@ -708,10 +607,6 @@ export class CodexRuntimeSessionEvents {
     }
     if (activeTurn.model)
       this.modelByTurnKey.set(codexTurnKey(activeTurn.session.threadId, turnId), activeTurn.model);
-  }
-
-  bindPendingInputToActiveTurn(externalSessionId: string, activeTurn: ActiveCodexTurn): void {
-    this.deps.pendingInput.bindActiveTurn(externalSessionId, activeTurn);
   }
 
   /** The background terminals of the runtime. */
@@ -908,7 +803,7 @@ export class CodexRuntimeSessionEvents {
     // A full resume includes unfinished items instead of sending item/started for them.
     const generation = this.runtimeEventGenerationByRuntimeId.get(runtimeId);
     const { onRuntimeEventQueueFailure } = this.deps;
-    if (!generation || !onRuntimeEventQueueFailure) return;
+    if (!generation) return;
     const receivedAt = new Date().toISOString();
     const unfinished = turn.items.filter(
       (item) => item.startedAtMs != null && item.completedAtMs == null,
@@ -989,10 +884,10 @@ export class CodexRuntimeSessionEvents {
   }
 
   private takeTurnMessageIds(session: CodexSessionState): string[] {
-    const messageIds = this.turnMessageIdsByRuntimeId.get(session.runtimeId);
-    const turnMessageIds = messageIds?.get(session.threadId) ?? [];
-    messageIds?.delete(session.threadId);
-    return turnMessageIds;
+    const { runtimeId, threadId } = session;
+    const messageIds = this.turnMessageIds.get(runtimeId, threadId) ?? [];
+    this.turnMessageIds.delete(runtimeId, threadId);
+    return messageIds;
   }
 
   setSessionLiveStatus(session: CodexSessionState, liveStatus: CodexThreadStatusSnapshot): void {
@@ -1002,7 +897,6 @@ export class CodexRuntimeSessionEvents {
       ...session.summary,
       status: agentSessionStatusFromActivity(liveStatus.classification),
     };
-    this.deps.updateThreadStatus(session.runtimeId, session.threadId, liveStatus);
   }
 
   async continueTurnAfterPendingInput(activeTurn: ActiveCodexTurn): Promise<void> {
@@ -1028,22 +922,21 @@ export class CodexRuntimeSessionEvents {
   }
 
   emitUserMessage(event: AcceptedAgentUserMessage): AcceptedAgentUserMessage {
-    return emitCodexUserMessage(this.streamingContext(), event);
+    this.emitSessionEvent(event.externalSessionId, event);
+    return event;
   }
 
   private applyLearnedSubagentRoute(route: CodexSubagentRoute): void {
     const parentSession = this.deps.sessions.get(route.parentExternalSessionId);
     if (parentSession) parentSession.withoutSubagents = false;
-    const runtimeId = route.runtimeId ?? parentSession?.runtimeId;
-    if (runtimeId) {
-      this.markSnapshotChanged(runtimeId, route.childExternalSessionId);
-      for (const descendant of this.deps.subagents.descendantRoutesForParent(
-        route.childExternalSessionId,
-        runtimeId,
-        () => true,
-      )) {
-        this.markSnapshotChanged(runtimeId, descendant.childExternalSessionId);
-      }
+    const { runtimeId } = route;
+    this.markSnapshotChanged(runtimeId, route.childExternalSessionId);
+    for (const descendant of this.deps.subagents.descendantRoutesForParent(
+      route.childExternalSessionId,
+      runtimeId,
+      () => true,
+    )) {
+      this.markSnapshotChanged(runtimeId, descendant.childExternalSessionId);
     }
     try {
       this.applyRouteToPendingInput(route);
@@ -1055,12 +948,10 @@ export class CodexRuntimeSessionEvents {
 
   private applyRouteToPendingInput(route: CodexSubagentRoute): void {
     const parentSession = this.deps.sessions.get(route.parentExternalSessionId);
-    if (route.runtimeId && parentSession && parentSession.runtimeId !== route.runtimeId) {
-      this.emitCrossRuntimeRouteError(
-        route.runtimeId,
-        route.childExternalSessionId,
-        parentSession.runtimeId,
+    if (parentSession && parentSession.runtimeId !== route.runtimeId) {
+      this.emitSessionError(
         parentSession.threadId,
+        `Cannot route Codex server request for thread '${route.childExternalSessionId}' because the known session or subagent route belongs to runtime '${parentSession.runtimeId}', not '${route.runtimeId}'.`,
       );
       return;
     }
@@ -1151,7 +1042,7 @@ export class CodexRuntimeSessionEvents {
       this.markSnapshotChanged(event.runtimeId, threadId);
     }
     if (notification?.method === "serverRequest/resolved") {
-      this.handleServerRequestResolvedNotification(event.runtimeId, notification);
+      this.resolvePendingServerRequest(threadId, notification.params.requestId, event.runtimeId);
       return;
     }
     // Codex drops the pending requests of a thread without a notice when a turn starts, and those
@@ -1223,53 +1114,22 @@ export class CodexRuntimeSessionEvents {
     turnId: string,
     diff: string,
   ): void {
-    let threadDiffs = this.threadDiffsByRuntimeId.get(runtimeId);
-    if (!threadDiffs) {
-      threadDiffs = new Map();
-      this.threadDiffsByRuntimeId.set(runtimeId, threadDiffs);
-    }
-    const threadDiff = threadDiffs.get(threadId) ?? {
+    const threadDiff = this.threadDiffs.ensure(runtimeId, threadId, () => ({
       latestTurnId: turnId,
-      byTurnId: new Map<string, string>(),
-    };
+      byTurnId: new Map(),
+    }));
     threadDiff.latestTurnId = turnId;
     threadDiff.byTurnId.set(turnId, diff);
-    threadDiffs.set(threadId, threadDiff);
-  }
-
-  private clearSessionDiffs(threadId: string, runtimeId?: string): void {
-    const runtimeIds = runtimeId ? [runtimeId] : [...this.threadDiffsByRuntimeId.keys()];
-    for (const currentRuntimeId of runtimeIds) {
-      const threadDiffs = this.threadDiffsByRuntimeId.get(currentRuntimeId);
-      threadDiffs?.delete(threadId);
-      if (threadDiffs?.size === 0) {
-        this.threadDiffsByRuntimeId.delete(currentRuntimeId);
-      }
-    }
-  }
-
-  private handleServerRequestResolvedNotification(
-    runtimeId: string,
-    notification: Extract<CodexNotificationRecord, { method: "serverRequest/resolved" }>,
-  ): void {
-    this.resolvePendingServerRequest(
-      notification.params.threadId,
-      notification.params.requestId,
-      runtimeId,
-    );
   }
 
   private resolvePendingServerRequest(
     threadId: string,
     requestId: CodexAppServerRequestId,
-    runtimeId?: string,
-  ): boolean {
-    if (!runtimeId) {
-      return false;
-    }
+    runtimeId: string,
+  ): void {
     const pending = this.deps.pendingInput.nativeRequest(runtimeId, threadId, requestId);
     if (!pending) {
-      return false;
+      return;
     }
     const { entry } = pending;
     const route = entry.route ?? this.deps.subagents.routeForChild(threadId, entry.runtimeId);
@@ -1289,28 +1149,17 @@ export class CodexRuntimeSessionEvents {
     }
     const activeTurn =
       pending.kind === "approval"
-        ? this.deps.pendingInput.resolveApproval(entry.request.requestId, entry.runtimeId)
-        : this.deps.pendingInput.resolveQuestion(entry.request.requestId, entry.runtimeId);
+        ? this.deps.pendingInput.approvals.resolve(entry.request.requestId, entry.runtimeId)
+        : this.deps.pendingInput.questions.resolve(entry.request.requestId, entry.runtimeId);
     const type = pending.kind === "approval" ? "approval_resolved" : "question_resolved";
     const owner = this.resolveRuntimeStreamEventSessionOwner(threadId, runtimeId);
     if (owner) {
-      if (type === "approval_resolved") {
-        this.emitRoutedRequestEvent(owner.targetSession, {
-          ...eventBase,
-          type: "approval_resolved",
-        });
-      } else {
-        this.emitRoutedRequestEvent(owner.targetSession, {
-          ...eventBase,
-          type: "question_resolved",
-        });
-      }
+      this.emitRoutedRequestEvent(owner.targetSession, { ...eventBase, type });
     }
     if (activeTurn && !activeTurn.isTurnSettled()) {
       void this.continueTurnAfterPendingInput(activeTurn);
     }
     this.forgetHandledServerRequest(entry.runtimeId, entry.threadId, requestId);
-    return true;
   }
 
   private emitRuntimeStreamEventError(
@@ -1340,14 +1189,6 @@ export class CodexRuntimeSessionEvents {
     return this.resolveRuntimeStreamEventSessionOwner(threadId, event.runtimeId);
   }
 
-  private retainedRuntimeStreamEventOwner(
-    owner: CodexRuntimeStreamEventSessionOwner,
-  ): CodexRuntimeStreamEventSessionOwner | undefined {
-    return this.deps.sessions.get(owner.retainedSession.threadId) === owner.retainedSession
-      ? owner
-      : undefined;
-  }
-
   private runtimeStreamEventCanDeliver(
     runtimeId: string,
     generation: symbol,
@@ -1356,7 +1197,7 @@ export class CodexRuntimeSessionEvents {
     if (this.runtimeEventGenerationByRuntimeId.get(runtimeId) !== generation) {
       return false;
     }
-    return !owner || this.retainedRuntimeStreamEventOwner(owner) !== undefined;
+    return !owner || this.isRetainedSession(owner.retainedSession);
   }
 
   private resolveRuntimeStreamEventSessionOwner(
@@ -1378,21 +1219,6 @@ export class CodexRuntimeSessionEvents {
         ? routedSession(owner.retainedSession, targetExternalSessionId)
         : owner.retainedSession,
     };
-  }
-
-  private emitCrossRuntimeRouteError(
-    runtimeId: string,
-    threadId: string,
-    ownerRuntimeId: string,
-    targetExternalSessionId?: string,
-  ): void {
-    if (!targetExternalSessionId) {
-      return;
-    }
-    this.emitSessionError(
-      targetExternalSessionId,
-      `Cannot route Codex server request for thread '${threadId}' because the known session or subagent route belongs to runtime '${ownerRuntimeId}', not '${runtimeId}'.`,
-    );
   }
 
   private emitUnroutableRuntimeServerRequest(
@@ -1430,11 +1256,8 @@ export class CodexRuntimeSessionEvents {
 
   private async processRuntimeStreamEventForSession(
     owner: CodexRuntimeStreamEventSessionOwner,
-    event: CodexRuntimeStreamEvent,
+    event: Exclude<CodexRuntimeStreamEvent, { kind: "fault" }>,
   ): Promise<void> {
-    if (event.kind === "fault") {
-      throw new Error(event.message);
-    }
     if (event.kind === "notification") {
       if (event.message.method === "item/autoApprovalReview/completed") {
         await this.deniedActions.applyAutoApprovalReview(
@@ -1474,57 +1297,30 @@ export class CodexRuntimeSessionEvents {
       );
       return;
     }
-    await this.processServerRequestsForSession(owner.retainedSession, [
-      serverRequestFromRuntimeEvent(event, owner.retainedSession, owner.targetSession),
-    ]);
+    await this.processServerRequest(owner, event);
   }
 
-  private async processServerRequestsForSession(
-    session: CodexSessionState,
-    requests: CodexServerRequestEnvelope[],
-    handledRequestKeysOverride?: Set<string>,
-  ): Promise<boolean> {
-    const activeTurn = this.deps.activeTurnsBySessionId.get(session.threadId);
-    let hasPendingInput = false;
-    const requestsByOwnerThreadId = new Map<string, CodexServerRequestEnvelope[]>();
-    for (const request of requests) {
-      const ownerThreadId = codexServerRequestThreadId(request.request) ?? session.threadId;
-      const ownerRequests = requestsByOwnerThreadId.get(ownerThreadId) ?? [];
-      ownerRequests.push(request);
-      requestsByOwnerThreadId.set(ownerThreadId, ownerRequests);
-    }
-    for (const [ownerThreadId, ownerRequests] of requestsByOwnerThreadId) {
-      const handledRequestKeysByThreadId =
-        this.handledStreamRequestKeysByRuntimeId.get(session.runtimeId) ?? new Map();
-      const existingHandledRequestKeys = handledRequestKeysByThreadId.get(ownerThreadId);
-      const handledRequestKeys =
-        existingHandledRequestKeys ??
-        (ownerThreadId === session.threadId
-          ? (handledRequestKeysOverride ?? activeTurn?.handledRequestKeys)
-          : undefined) ??
-        new Set<string>();
-      handledRequestKeysByThreadId.set(ownerThreadId, handledRequestKeys);
-      this.handledStreamRequestKeysByRuntimeId.set(session.runtimeId, handledRequestKeysByThreadId);
-      hasPendingInput =
-        (await this.handleServerRequests(handledRequestKeys, ownerRequests)) || hasPendingInput;
-    }
+  private async processServerRequest(
+    { retainedSession, targetSession }: CodexRuntimeStreamEventSessionOwner,
+    event: Extract<CodexRuntimeStreamEvent, { kind: "server_request" }>,
+  ): Promise<void> {
+    const { runtimeId, threadId } = retainedSession;
+    const activeTurn = this.deps.activeTurnsBySessionId.get(threadId);
+    const handledRequestKeys = this.handledRequestKeys.ensure(
+      runtimeId,
+      codexServerRequestThreadId(event.message) ?? threadId,
+      () => new Set(),
+    );
+    const hasPendingInput = await handleCodexServerRequest(
+      this.serverRequestContext(),
+      retainedSession,
+      event.message,
+      handledRequestKeys,
+      receivedAtMsFromRuntimeStreamEvent(event.receivedAt),
+      targetSession,
+    );
     if (hasPendingInput && activeTurn && !activeTurn.isTurnSettled()) {
-      this.bindPendingInputToActiveTurn(session.threadId, activeTurn);
-    }
-    return hasPendingInput;
-  }
-
-  private clearHandledStreamRequestKeys(externalSessionId: string, runtimeId?: string): void {
-    const runtimeIds = runtimeId
-      ? [runtimeId]
-      : [...this.handledStreamRequestKeysByRuntimeId.keys()];
-    for (const currentRuntimeId of runtimeIds) {
-      const handledRequestKeysByThreadId =
-        this.handledStreamRequestKeysByRuntimeId.get(currentRuntimeId);
-      handledRequestKeysByThreadId?.delete(externalSessionId);
-      if (handledRequestKeysByThreadId?.size === 0) {
-        this.handledStreamRequestKeysByRuntimeId.delete(currentRuntimeId);
-      }
+      this.deps.pendingInput.bindActiveTurn(threadId, activeTurn);
     }
   }
 
@@ -1541,24 +1337,6 @@ export class CodexRuntimeSessionEvents {
     }
   }
 
-  private async handleServerRequests(
-    handledRequestKeys: Set<string>,
-    requests: CodexServerRequestEnvelope[],
-  ): Promise<boolean> {
-    let hasPendingInput = false;
-    for (const { request, receivedAt, retainedSession, targetSession } of requests) {
-      hasPendingInput =
-        (await this.handleServerRequest(
-          retainedSession,
-          targetSession,
-          request,
-          handledRequestKeys,
-          receivedAtMsFromRuntimeStreamEvent(receivedAt),
-        )) || hasPendingInput;
-    }
-    return hasPendingInput;
-  }
-
   private streamingContext(scopedSession?: CodexSessionState): CodexStreamingContext {
     return {
       liveItemUpdates: this.liveItemUpdates,
@@ -1570,21 +1348,6 @@ export class CodexRuntimeSessionEvents {
       latestTodosBySessionId: this.latestTodosBySessionId,
       eventMapperPipeline: this.eventMapperPipeline,
       asyncQuestions: this.deps.asyncQuestions,
-      runtimeIdForThread: (threadId) => {
-        if (scopedSession) {
-          return scopedSession.runtimeId;
-        }
-        const directSession = this.deps.sessions.get(threadId);
-        if (directSession) {
-          return directSession.runtimeId;
-        }
-        for (const session of this.deps.sessions.values()) {
-          if (this.deps.subagents.routeForChild(threadId, session.runtimeId)) {
-            return session.runtimeId;
-          }
-        }
-        return undefined;
-      },
       startImageGenerationTurn: (session, turnId, timestamp) => {
         this.imageGenerations.startTurn(session.runtimeId, session.threadId, turnId, timestamp);
         this.emitSessionEventForSession(session, {
@@ -1638,17 +1401,9 @@ export class CodexRuntimeSessionEvents {
     itemId: string,
     startedAtMs: number,
   ): void {
-    let timestampsByThreadId = this.startedItemTimestampsByRuntimeId.get(runtimeId);
-    if (!timestampsByThreadId) {
-      timestampsByThreadId = new Map();
-      this.startedItemTimestampsByRuntimeId.set(runtimeId, timestampsByThreadId);
-    }
-    let timestampsByItemId = timestampsByThreadId.get(threadId);
-    if (!timestampsByItemId) {
-      timestampsByItemId = new Map();
-      timestampsByThreadId.set(threadId, timestampsByItemId);
-    }
-    timestampsByItemId.set(itemId, startedAtMs);
+    this.startedItemTimestamps
+      .ensure(runtimeId, threadId, () => new Map())
+      .set(itemId, startedAtMs);
   }
 
   private takeStartedItemTimestamp(
@@ -1656,59 +1411,20 @@ export class CodexRuntimeSessionEvents {
     threadId: string,
     itemId: string,
   ): number | undefined {
-    const timestampsByThreadId = this.startedItemTimestampsByRuntimeId.get(runtimeId);
-    const timestampsByItemId = timestampsByThreadId?.get(threadId);
+    const timestampsByItemId = this.startedItemTimestamps.get(runtimeId, threadId);
     const startedAtMs = timestampsByItemId?.get(itemId);
     if (!timestampsByItemId?.delete(itemId)) {
       return undefined;
     }
     if (timestampsByItemId.size === 0) {
-      timestampsByThreadId?.delete(threadId);
-    }
-    if (timestampsByThreadId?.size === 0) {
-      this.startedItemTimestampsByRuntimeId.delete(runtimeId);
+      this.startedItemTimestamps.delete(runtimeId, threadId);
     }
     return startedAtMs;
   }
 
-  private clearStartedItemTimestampsForSession(runtimeId: string, threadId: string): void {
-    const timestampsByThreadId = this.startedItemTimestampsByRuntimeId.get(runtimeId);
-    timestampsByThreadId?.delete(threadId);
-    if (timestampsByThreadId?.size === 0) {
-      this.startedItemTimestampsByRuntimeId.delete(runtimeId);
-    }
-  }
-
-  private clearStartedItemTimestampsForRuntime(runtimeId: string): void {
-    this.startedItemTimestampsByRuntimeId.delete(runtimeId);
-  }
-
-  private async handleServerRequest(
-    session: CodexSessionState,
-    targetSession: CodexSessionState,
-    rawRequest: CodexServerRequestRecord,
-    handledRequestKeys: Set<string>,
-    requestReceivedAtMs?: number,
-  ): Promise<boolean> {
-    return handleCodexServerRequest(
-      this.serverRequestContext(),
-      session,
-      rawRequest,
-      handledRequestKeys,
-      requestReceivedAtMs,
-      targetSession,
-    );
-  }
-
   private serverRequestContext(): CodexServerRequestHandlerContext {
-    const respondServerRequest = this.deps.respondServerRequest;
-    if (!respondServerRequest) {
-      throw new Error(
-        "Cannot handle Codex live input because server-request replies are unavailable.",
-      );
-    }
     return {
-      respondServerRequest,
+      respondServerRequest: this.deps.respondServerRequest,
       resolveWorkflowRolePolicy: this.deps.resolveWorkflowRolePolicy,
       pendingInput: this.deps.pendingInput,
       activeTurnsBySessionId: this.deps.activeTurnsBySessionId,
@@ -1716,8 +1432,6 @@ export class CodexRuntimeSessionEvents {
       sessionForThreadId: (threadId) => this.deps.sessions.get(threadId),
       bindActiveTurnId: (activeTurn, turnId, startedAtMs) =>
         this.bindActiveTurnId(activeTurn, turnId, startedAtMs),
-      emitSessionEvent: (externalSessionId, event) =>
-        this.emitSessionEvent(externalSessionId, event),
       emitRetainedSessionFailure: (session, message) => {
         if (this.deps.sessions.get(session.threadId) === session) {
           this.emitRuntimeSessionFailure(session, message);
@@ -1894,15 +1608,9 @@ export class CodexRuntimeSessionEvents {
         : event,
     );
     if (sessionEvent.type === "user_message" && this.isRetainedSession(session)) {
-      let messageIds = this.turnMessageIdsByRuntimeId.get(session.runtimeId);
-      if (!messageIds) {
-        messageIds = new Map();
-        this.turnMessageIdsByRuntimeId.set(session.runtimeId, messageIds);
-      }
-      messageIds.set(session.threadId, [
-        ...(messageIds.get(session.threadId) ?? []),
-        sessionEvent.messageId,
-      ]);
+      this.turnMessageIds
+        .ensure(session.runtimeId, session.threadId, () => [])
+        .push(sessionEvent.messageId);
     }
     if (isAgentSessionTranscriptEventType(sessionEvent.type)) {
       this.activeMutationByRuntimeId

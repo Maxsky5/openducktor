@@ -11,9 +11,6 @@ import type { CitationNavigator } from "@/features/chat-citations/citation-navig
 import { CitationQuote } from "@/features/chat-citations/citation-quote";
 import type { FeedbackItem } from "./feedback-item";
 
-/** A popover shows up to this many quote lines before it folds the quote. */
-const QUOTE_LINES = 6;
-
 /**
  * Where a passage comment shows. In the chat, it shows its quote, and Show in source when the chat
  * has a navigator. At its source, the passage shows just above it.
@@ -31,10 +28,7 @@ export const sentPassageItem = (citation: SentChatCitation, place: PassagePlace)
     subtitle: null,
     chipText: citationChipText(citation),
     comment: citation.comment,
-    details:
-      place.at === "chat" ? (
-        <CitationQuote markdown={citation.markdown} foldedLines={QUOTE_LINES} />
-      ) : null,
+    details: place.at === "chat" ? <CitationQuote markdown={citation.markdown} /> : null,
     pending: null,
     source: navigator
       ? {

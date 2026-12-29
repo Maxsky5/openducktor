@@ -28,7 +28,6 @@ import {
   showPendingPassages,
 } from "@/features/chat-citations/citation-highlights";
 import type { CitationSourceRegistry } from "@/features/chat-citations/citation-source-registry";
-import { cn } from "@/lib/utils";
 import { FeedbackItemCard } from "./feedback-item";
 import { AT_SOURCE, pendingPassageItem, sentPassageItem } from "./passage-feedback";
 
@@ -176,8 +175,8 @@ const caretAt = (x: number, y: number): { node: Node; offset: number } | null =>
 
 /**
  * The comments on the passages of one surface, such as a transcript or the Artifacts tab. Each
- * passage with a pending comment keeps a soft mark and a pin at its end. A sent comment that the
- * user opened shows at a pin too, with its details open. A click on a pin opens the comment.
+ * passage with a pending comment keeps a soft mark and a pin in the gutter at its first line. A sent
+ * comment that the user opened shows at a pin too, with its details open. A click on a pin opens the comment.
  */
 export const PassageCommentLayer = memo(function PassageCommentLayer(
   props: PassageCommentLayerProps,
@@ -375,9 +374,7 @@ function PassagePin({
         <button
           type="button"
           aria-label={`${label}: show it`}
-          className={cn(
-            "absolute z-10 inline-flex items-center justify-center rounded-full bg-[var(--citation-accent)] text-background transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          )}
+          className="absolute z-10 inline-flex items-center justify-center rounded-full bg-[var(--citation-accent)] text-background transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           style={{ top: place.top, left: place.left, width: PIN_SIZE_PX, height: PIN_SIZE_PX }}
           data-testid="passage-comment-pin"
         >

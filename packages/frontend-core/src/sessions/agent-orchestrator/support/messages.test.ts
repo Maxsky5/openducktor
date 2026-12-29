@@ -1,17 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import {
   createSessionMessagesFixture,
+  imageUserMessage,
   type SessionMessagesFixtureInput,
   sessionMessageAt,
   sessionMessagesToArray,
 } from "../../../test-support/session-message-test-helpers";
 import type { AgentChatMessage } from "../../../types/agent-orchestrator";
 import {
-  appendSessionMessage,
   areSessionMessagesSameRevision,
   createSessionMessagesState,
   findFirstChangedSessionMessageIndex,
-  findLastToolSessionMessage,
   getSessionMessageAt,
   getSessionMessageCount,
   isFinalAssistantChatMessage,
@@ -22,37 +21,6 @@ import {
 const createSession = (messages: SessionMessagesFixtureInput) => ({
   externalSessionId: "session-1",
   messages: createSessionMessagesFixture("session-1", messages),
-});
-
-const imageUserMessage = ({
-  id,
-  image,
-  timestamp,
-}: {
-  id: string;
-  image: "a" | "b";
-  timestamp: string;
-}): AgentChatMessage & { role: "user" } => ({
-  id,
-  role: "user",
-  content: "Inspect this image",
-  timestamp,
-  meta: {
-    kind: "user",
-    state: "read",
-    parts: [
-      { kind: "text", text: "Inspect this image" },
-      {
-        kind: "attachment",
-        attachment: {
-          id: `${id}-attachment`,
-          kind: "image",
-          name: `image-${image}.png`,
-          path: `/tmp/image-${image}.png`,
-        },
-      },
-    ],
-  },
 });
 
 describe("agent-orchestrator/support/messages", () => {
@@ -225,19 +193,6 @@ describe("agent-orchestrator/support/messages", () => {
       "runtime-user-1",
       "codex-user-session-1-2",
     ]);
-  });
-
-  test("appends messages while preserving indexed lookups", () => {
-    const messages: AgentChatMessage[] = [];
-    const appended = appendSessionMessage(createSession(messages), {
-      id: "system-1",
-      role: "system",
-      content: "Started",
-      timestamp: "2026-02-22T08:00:00.000Z",
-    });
-
-    expect(getSessionMessageCount(createSession(appended))).toBe(1);
-    expect(findLastToolSessionMessage(createSession(appended))).toBeUndefined();
   });
 
   test("rejects messages owned by another session", () => {

@@ -8,6 +8,7 @@ import {
 import { Effect } from "effect";
 import { z } from "zod";
 import { errorMessage, HostOperationError } from "../../effect/host-errors";
+import { hasErrorCode } from "../filesystem/filesystem-error-code";
 import { isLiveFinalAssistantStopReason } from "./claude-agent-sdk-history-assistant";
 import type { ClaudeHistoryMessage } from "./claude-agent-sdk-history-messages";
 import { readHistoryToolResults } from "./claude-agent-sdk-history-support";
@@ -32,7 +33,6 @@ type ReadFailure = HostOperationError | AgentRuntimeQueryError;
 type ChildFile = { agentId: string; path: string };
 type Completion = { complete: boolean; responsePreview: string | undefined };
 const emptyCompletion: Completion = { complete: false, responsePreview: undefined };
-const fileErrorSchema = z.object({ code: z.string() });
 const sidecarSchema = z.object({
   toolUseId: z.string().optional(),
   parentAgentId: z.string().optional(),
@@ -43,10 +43,6 @@ const assistantSchema = z.object({
     .array(z.object({ type: z.string().optional(), text: z.string().optional() }))
     .optional(),
 });
-const isMissing = (cause: unknown): boolean => {
-  const parsed = fileErrorSchema.safeParse(cause);
-  return parsed.success && parsed.data.code === "ENOENT";
-};
 const isMissingTranscript = (cause: ReadFailure): boolean =>
   cause instanceof AgentRuntimeQueryError &&
   cause.code === "request_failed" &&
@@ -100,7 +96,6 @@ export const createClaudeTranscriptSubagentReader = (
   messages: readonly ClaudeHistoryMessage[],
 ) => {
   let childFiles: ChildFile[] | undefined;
-  const completions = new Map<string, Completion>();
   const listChildren = (): Effect.Effect<ChildFile[], HostOperationError> =>
     Effect.gen(function* () {
       if (childFiles) return childFiles;
@@ -129,7 +124,7 @@ export const createClaudeTranscriptSubagentReader = (
           try {
             await lstat(directory);
           } catch (cause) {
-            if (isMissing(cause)) return files;
+            if (hasErrorCode(cause, "ENOENT")) return files;
             throw cause;
           }
           await visit(directory);
@@ -155,8 +150,6 @@ export const createClaudeTranscriptSubagentReader = (
     });
   const readCompletion = (file: ChildFile): Effect.Effect<Completion, ReadFailure> =>
     Effect.gen(function* () {
-      const cached = completions.get(file.path);
-      if (cached) return cached;
       const records: ClaudeProtocolObject[] = [];
       yield* scanClaudeTranscript(
         file.path,
@@ -180,9 +173,7 @@ export const createClaudeTranscriptSubagentReader = (
           }),
         catch: (cause) => sourceError(file.path, cause),
       });
-      const completion = lastConversationCompletion(records, selected);
-      completions.set(file.path, completion);
-      return completion;
+      return lastConversationCompletion(records, selected);
     });
   return {
     correlations: (

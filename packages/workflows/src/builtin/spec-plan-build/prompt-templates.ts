@@ -2,7 +2,10 @@ import type { PromptTemplate as TaskPromptTemplate } from "../../task-workflow/t
 import { bulletSection, joinBlocks, lineSection } from "../prompt-blocks";
 import type { SpecPlanBuildPromptId } from "./ids";
 
-export type SpecPlanBuildPromptTemplate = TaskPromptTemplate & { id: SpecPlanBuildPromptId };
+type SpecPlanBuildPromptTemplate = Omit<TaskPromptTemplate, "id"> & {
+  label: string;
+  description: string;
+};
 
 export const GIT_CONFLICT_INSTRUCTIONS = [
   "Resolve the conflicts below and finish the interrupted git operation.",
@@ -14,7 +17,8 @@ export const GIT_CONFLICT_INSTRUCTIONS = [
 /** The prompts of the Spec, Plan, Build workflow, by their workflow prompt ID. */
 export const SPEC_PLAN_BUILD_PROMPT_TEMPLATES = {
   "workflow.rules": {
-    id: "workflow.rules",
+    label: "Workflow Guards",
+    description: "Shared lifecycle rules, canonical task documents, and repo guidance.",
     purpose: "system",
     builtinVersion: 11,
     template: joinBlocks(
@@ -55,7 +59,8 @@ export const SPEC_PLAN_BUILD_PROMPT_TEMPLATES = {
     ),
   },
   "workflow.tool_rules": {
-    id: "workflow.tool_rules",
+    label: "Tool Protocol",
+    description: "Shared ODT tool permissions, task lock, artifact reads, and clarification rules.",
     purpose: "system",
     builtinVersion: 13,
     template: joinBlocks(
@@ -86,7 +91,8 @@ export const SPEC_PLAN_BUILD_PROMPT_TEMPLATES = {
     ),
   },
   "workflow.task_context": {
-    id: "workflow.task_context",
+    label: "Task Context",
+    description: "Task snapshot and access rules for current workflow documents.",
     purpose: "system",
     builtinVersion: 6,
     template: joinBlocks(
@@ -112,35 +118,44 @@ export const SPEC_PLAN_BUILD_PROMPT_TEMPLATES = {
     ),
   },
   "messages.spec_start": {
-    id: "messages.spec_start",
+    label: "Spec Kickoff",
+    description:
+      "Requests a saved specification. Asks questions only for unresolved product decisions.",
     purpose: "kickoff",
     builtinVersion: 6,
     template:
       "Write the specification for this task and save it with odt_set_task_artifact and code spec. Use taskId {{task.id}} for every task-bound odt_* tool call.",
   },
   "messages.plan_start": {
-    id: "messages.plan_start",
+    label: "Planner Kickoff",
+    description: "Requests a saved implementation plan.",
     purpose: "kickoff",
     builtinVersion: 6,
     template:
       "Write the implementation plan for this task and save it with odt_set_task_artifact and code plan. Use taskId {{task.id}} for every task-bound odt_* tool call.",
   },
   "messages.build_start": {
-    id: "messages.build_start",
+    label: "Builder Kickoff",
+    description:
+      "Starts implementation with control over work order and checks within the approved design.",
     purpose: "kickoff",
     builtinVersion: 6,
     template:
       "Implement this task and submit the completed change with odt_apply_workflow_event with eventId build-completed. Use taskId {{task.id}} for every task-bound odt_* tool call.",
   },
   "messages.build_after_qa_rejection": {
-    id: "messages.build_after_qa_rejection",
+    label: "Builder Kickoff After QA Rejection",
+    description:
+      "Starts review of QA findings, root-cause fixes, and checks for the affected behavior.",
     purpose: "kickoff",
     builtinVersion: 6,
     template:
       "Address the latest QA rejection for this task. Check each finding against the current code. Fix valid in-scope issues and explain why you decline any other finding. Submit the completed change with odt_apply_workflow_event with eventId build-completed. Use taskId {{task.id}} for every task-bound odt_* tool call.",
   },
   "messages.build_requested_changes": {
-    id: "messages.build_requested_changes",
+    label: "Builder Kickoff After Human Changes",
+    description:
+      "Starts work on the requested changes while preserving required outcomes and design contracts.",
     purpose: "kickoff",
     builtinVersion: 7,
     requiredPlaceholders: ["humanFeedback"],
@@ -148,7 +163,9 @@ export const SPEC_PLAN_BUILD_PROMPT_TEMPLATES = {
       "Address the requested changes for this task.\n\nRequested changes from human review:\n{{humanFeedback}}\n\nSubmit the completed change with odt_apply_workflow_event with eventId build-completed. Use taskId {{task.id}} for every task-bound odt_* tool call.",
   },
   "workflow.goal": {
-    id: "workflow.goal",
+    label: "Goal Writer",
+    description:
+      "Tells a model how to write the goal of a Goal mode launch from the task material.",
     purpose: "goal",
     builtinVersion: 1,
     template: [
@@ -171,7 +188,9 @@ export const SPEC_PLAN_BUILD_PROMPT_TEMPLATES = {
     ].join("\n"),
   },
   "messages.pull_request": {
-    id: "messages.pull_request",
+    label: "Pull Request Generation Kickoff",
+    description:
+      "Starts pull request creation or updates with required checks and task association.",
     purpose: "kickoff",
     builtinVersion: 9,
     requiredPlaceholders: ["git.targetBranch"],
@@ -204,14 +223,17 @@ export const SPEC_PLAN_BUILD_PROMPT_TEMPLATES = {
     ),
   },
   "messages.qa_review": {
-    id: "messages.qa_review",
+    label: "QA Kickoff",
+    description: "Starts review of required outcomes, contracts, and material risks.",
     purpose: "kickoff",
     builtinVersion: 5,
     template:
       "Review this task's implementation and submit one QA report with exactly one odt_set_task_artifact call using code qaReport and verdict approved or rejected. Use taskId {{task.id}} for every task-bound odt_* tool call.",
   },
   "messages.build_git_conflict": {
-    id: "messages.build_git_conflict",
+    label: "Builder Git Conflict Message",
+    description:
+      "Reusable in-session message sent to Builder when a git operation stops on conflicts and must be resolved safely.",
     purpose: "message",
     builtinVersion: 5,
     template: joinBlocks(
@@ -227,7 +249,9 @@ export const SPEC_PLAN_BUILD_PROMPT_TEMPLATES = {
     ),
   },
   "workflow.read_only_rejection": {
-    id: "workflow.read_only_rejection",
+    label: "Read-Only Permission Rejection",
+    description:
+      "Template used to reject mutating tool requests from read-only roles (spec, planner, qa).",
     purpose: "permission",
     builtinVersion: 2,
     template:

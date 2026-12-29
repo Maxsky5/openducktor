@@ -1,11 +1,5 @@
 export const formatTokenCompact = (value: number | null | undefined): string | null => {
-  if (
-    value === null ||
-    value === undefined ||
-    Number.isNaN(value) ||
-    !Number.isFinite(value) ||
-    value <= 0
-  ) {
+  if (value === null || value === undefined || !Number.isFinite(value) || value <= 0) {
     return null;
   }
 
@@ -29,13 +23,7 @@ export const formatTokenCompact = (value: number | null | undefined): string | n
 const EXACT_TOKEN_FORMATTER = new Intl.NumberFormat("en-US");
 
 export const formatTokenExact = (value: number | null | undefined): string | null => {
-  if (
-    value === null ||
-    value === undefined ||
-    Number.isNaN(value) ||
-    !Number.isFinite(value) ||
-    value < 0
-  ) {
+  if (value === null || value === undefined || !Number.isFinite(value) || value < 0) {
     return null;
   }
   return EXACT_TOKEN_FORMATTER.format(Math.round(value));

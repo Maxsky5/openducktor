@@ -14,7 +14,12 @@ import { must } from "../src/motion/dom";
 import { gsap } from "../src/motion/gsap";
 import { mountScene, type SceneHandle, stepForward } from "../src/motion/mount";
 import { type KeyLabels, MAC_KEYS, PC_KEYS } from "../src/replicas/keys";
-import { type LoopSceneName, SCENES, type SceneOptions } from "../src/registry";
+import {
+  type LoopSceneName,
+  SCENES,
+  type SceneOptions,
+  type SceneWithOptions,
+} from "../src/registry";
 import { type SceneViewLoaders, VIEWS } from "../src/views";
 import { startFilm } from "./film";
 import { startPreview } from "./preview";
@@ -60,64 +65,14 @@ function pixels(name: string): number {
   return value;
 }
 
-/** The options of each loop scene. */
-type OptionsByScene = { [Name in LoopSceneName]: SceneOptions<Name> };
+/** The options of the loop scenes. A scene that is not here takes no options. */
+type OptionsByScene = Partial<{ [Name in LoopSceneName]: SceneOptions<Name> }> & {
+  [Name in SceneWithOptions]: SceneOptions<Name>;
+};
 
-/** The options of each scene. The website gives the same options. */
+/** The options of each scene that takes options. The website gives the same options. */
 function optionsOf(version: string): OptionsByScene {
-  return {
-    hero: { version },
-    palette: { version },
-    runtimes: {},
-    autopilot: {},
-    chat: {},
-    mcp: {},
-    prompts: {},
-    actions: {},
-    local: {},
-    composer: {},
-    queue: {},
-    question: {},
-    terminal: {},
-    browser: {},
-    annotate: {},
-    "agent-browser": {},
-    "new-session": {},
-    fork: {},
-    "import-session": {},
-    "ci-checks": {},
-    "pr-comments": {},
-    "git-conflict": {},
-    "mobile-pair": {},
-    "mobile-needs-you": {},
-    "mobile-question": {},
-    "mobile-steer": {},
-    "mobile-diff-comment": {},
-    "mobile-start-builder": {},
-    "mobile-approve": {},
-    "mobile-pull-request": {},
-    "goal-mode": {},
-    "goal-command": {},
-    artifacts: {},
-    gitlab: {},
-    "approve-merged": {},
-    "keyboard-shortcuts": {},
-    processes: {},
-    usage: {},
-    "workflow-editor": {},
-    anywhere: {},
-    delegate: {},
-    "side-chat": {},
-    handoff: {},
-    "file-tabs": {},
-    "terminal-output": {},
-    "html-preview": {},
-    cite: {},
-    "agent-assets": {},
-    "team-share": {},
-    "workflow-designer": {},
-    snooze: {},
-  };
+  return { hero: { version }, palette: { version } };
 }
 
 /** Renders the static view of the scene in `parent` and returns the root of the scene. */
@@ -173,7 +128,7 @@ async function startScene(): Promise<Mounted> {
   const width = pixels("width");
   const height = pixels("height");
   const theme = choice("theme", THEMES, "light");
-  const options = optionsOf(param("version", rootPackage.version))[name];
+  const options = optionsOf(param("version", rootPackage.version))[name] ?? {};
   // A narrower stage, such as `stage=390`, shows the phone layout of a scene in a preview.
   const stage = query.has("stage") ? pixels("stage") : undefined;
   const design = stage ? { width: stage, height: height - 2 * MARGIN * height } : SCENES[name].size;

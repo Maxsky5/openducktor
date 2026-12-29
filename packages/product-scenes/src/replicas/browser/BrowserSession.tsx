@@ -36,7 +36,8 @@ import { Tooltip } from "../ui/Tooltip";
 import { Browser } from "./Browser";
 import { BrowserTab } from "./BrowserTab";
 import type { Notebook, PageVersion } from "./FieldnotesPage";
-import type { BrowserAccess } from "./model";
+import type { BrowserOwner } from "./model";
+import "../shell/AppWindow.css";
 import "../studio/BottomPanel.css";
 import "./BrowserSession.css";
 
@@ -48,7 +49,7 @@ type BrowserSessionProps = {
   /** Annotate is on in the static frame. */
   annotate?: boolean;
   /** Who opened the browser tab. A user tab is shared with agents in the static frame. */
-  owner?: BrowserAccess["owner"];
+  owner?: BrowserOwner;
   /** The chat column content. */
   children: ReactNode;
 };
@@ -61,7 +62,6 @@ export function BrowserSession({
   owner = "user",
   children,
 }: BrowserSessionProps): ReactElement {
-  const access: BrowserAccess = owner === "agent" ? { owner } : { owner, shared: true };
   return (
     <Replica
       className="app-window bs-window"
@@ -78,7 +78,7 @@ export function BrowserSession({
         {/* The separator sits between the chat and the panel, as in session-panel-split.tsx, so
             the panel does not clip its grip. */}
         <ResizeHandle orientation="vertical" className="bs-handle" />
-        <div className="bs-panel" data-session-panel="">
+        <div className="bs-panel">
           <PanelTabs
             fadeStart
             showEnd
@@ -94,7 +94,7 @@ export function BrowserSession({
             <PanelTab id="new" label={NEW_TAB_LABEL} hidden>
               <LayoutGrid />
             </PanelTab>
-            <BrowserTab label={tabLabel} access={access} />
+            <BrowserTab label={tabLabel} owner={owner} />
           </PanelTabs>
           <div className="bs-body" data-panel-body="">
             <div className="bs-view" hidden data-tab-view="diffs">
@@ -112,7 +112,7 @@ export function BrowserSession({
                 notebook={notebook}
                 version={version}
                 annotate={annotate}
-                access={access}
+                owner={owner}
               />
             </div>
           </div>

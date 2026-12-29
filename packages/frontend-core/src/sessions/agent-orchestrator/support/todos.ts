@@ -2,33 +2,22 @@ import {
   agentSessionTodoPayloadListSchema,
   agentToolDataSchema,
   type AgentToolData,
+  parseJsonWith,
 } from "@openducktor/contracts";
 import { z } from "zod";
 import { type AgentSessionTodoItem, normalizeAgentSessionTodoList } from "@openducktor/core";
 
-const todoJsonValueSchema = z.json();
 const todoOutputListSchema = agentSessionTodoPayloadListSchema();
 const todoInputListSchema = agentSessionTodoPayloadListSchema({ allowStringEntries: true });
 
 export const parseTodosFromToolOutput = (
   output: string | undefined,
 ): AgentSessionTodoItem[] | null => {
-  if (!output || output.trim().length === 0) {
-    return null;
-  }
-  try {
-    const parsed = todoJsonValueSchema.parse(JSON.parse(output));
-    if (Array.isArray(parsed)) {
-      return normalizeAgentSessionTodoList(todoOutputListSchema.parse(parsed));
-    }
-    const record = agentToolDataSchema.safeParse(parsed);
-    if (record.success && Array.isArray(record.data.todos)) {
-      return normalizeAgentSessionTodoList(todoOutputListSchema.parse(record.data.todos));
-    }
-    return null;
-  } catch {
-    return null;
-  }
+  const parsed = parseJsonWith(z.json(), output);
+  const todos = Array.isArray(parsed) ? parsed : agentToolDataSchema.safeParse(parsed).data?.todos;
+  return Array.isArray(todos)
+    ? normalizeAgentSessionTodoList(todoOutputListSchema.parse(todos))
+    : null;
 };
 
 export const parseTodosFromToolInput = (
@@ -55,28 +44,10 @@ export const mergeTodoListPreservingOrder = (
   previous: AgentSessionTodoItem[],
   incoming: AgentSessionTodoItem[],
 ): AgentSessionTodoItem[] => {
-  if (incoming.length === 0) {
-    return [];
-  }
-  const deduped = new Map<string, AgentSessionTodoItem>();
-  for (const todo of incoming) {
-    deduped.set(todo.id, todo);
-  }
-  const normalizedIncoming = [...deduped.values()];
+  const deduped = new Map(incoming.map((todo) => [todo.id, todo]));
   const previousOrder = new Map(previous.map((todo, index) => [todo.id, index]));
+  const orderOf = (todo: AgentSessionTodoItem): number =>
+    previousOrder.get(todo.id) ?? previous.length;
 
-  return normalizedIncoming.toSorted((a, b) => {
-    const aIndex = previousOrder.get(a.id);
-    const bIndex = previousOrder.get(b.id);
-    if (aIndex !== undefined && bIndex !== undefined) {
-      return aIndex - bIndex;
-    }
-    if (aIndex !== undefined) {
-      return -1;
-    }
-    if (bIndex !== undefined) {
-      return 1;
-    }
-    return 0;
-  });
+  return [...deduped.values()].toSorted((a, b) => orderOf(a) - orderOf(b));
 };

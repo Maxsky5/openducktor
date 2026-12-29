@@ -10,6 +10,7 @@ import {
   readStringProp,
 } from "./claude-agent-sdk-utils";
 import type { ClaudeDecodedToolResult, ClaudeDecodedToolUse } from "./claude-agent-sdk-tool-shapes";
+import { parseJsonWith } from "@openducktor/contracts";
 
 type SubagentStreamPart = Extract<AgentStreamPart, { kind: "subagent" }>;
 type ClaudeTaskStatus =
@@ -138,23 +139,15 @@ export const readClaudeTaskStopTaskId = (
   if (structuredTaskId) {
     return structuredTaskId;
   }
-  try {
-    const parsed = claudeProtocolObjectSchema.safeParse(JSON.parse(resultText));
-    return parsed.success ? readStringProp(parsed.data, "task_id") : undefined;
-  } catch {
-    return undefined;
-  }
+  const result = parseJsonWith(claudeProtocolObjectSchema, resultText);
+  return result ? readStringProp(result, "task_id") : undefined;
 };
 
 export const resolveClaudeSubagentToolUseId = (
   taskIdsByToolUseId: ReadonlyMap<string, string>,
   agentIdsByToolUseId: ReadonlyMap<string, string> | undefined,
   taskId: string,
-  toolUseId: string | undefined,
 ): string | undefined => {
-  if (toolUseId) {
-    return toolUseId;
-  }
   for (const [candidateToolUseId, candidateTaskId] of taskIdsByToolUseId) {
     if (candidateTaskId === taskId) {
       return candidateToolUseId;

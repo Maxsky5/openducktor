@@ -26,8 +26,5 @@
       background: var(--warning-surface);
       color: var(--warning-surface-foreground);
     }
-    .ui-badge[hidden] {
-      display: none;
-    }
   }
 }

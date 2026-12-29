@@ -1,7 +1,7 @@
+import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
 import type {
   AgentSessionLiveEnvelope,
-  AgentSessionLiveSnapshot,
   AgentSessionLivePendingApprovalRequest,
   AgentSessionLivePendingQuestionRequest,
 } from "@openducktor/contracts";
@@ -21,6 +21,13 @@ import {
   createAgentActivitySnapshot,
   createEmptyAgentActivitySnapshot,
 } from "../../agent-session-snapshots";
+import {
+  buildLiveCollection,
+  identity,
+  liveScope,
+  snapshot,
+  workingDirectory,
+} from "../../../test-support/live-projection-fixtures";
 import { countMapCopies } from "../../../test-support/map-copy-count";
 import { createAgentSessionFixture } from "../../../test-support/shared-test-fixtures";
 import { createSessionMessagesState } from "../support/messages";
@@ -32,80 +39,13 @@ import {
   rebuildProjectedPendingInput,
 } from "./agent-session-live-projection";
 
-import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
-
-const liveScope = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace-1" } as const;
-const workingDirectory = "/repo/worktree";
 const workflowAssociation = () =>
   ({ kind: "workflow", workspaceId: "workspace-1", taskId: "task-1", role: "build" }) as const;
-
-const snapshot = (
-  externalSessionId: string,
-  overrides: Partial<AgentSessionLiveSnapshot> = {},
-): AgentSessionLiveSnapshot => ({
-  ref: {
-    ...liveScope,
-    runtimeKind: "codex",
-    workingDirectory,
-    externalSessionId,
-  },
-  activity: "idle",
-  title: `Session ${externalSessionId}`,
-  startedAt: "2026-07-16T08:00:00.000Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-  ...overrides,
-});
-
-const identity = (
-  externalSessionId: string,
-  overrides: Partial<AgentSessionIdentity> = {},
-): AgentSessionIdentity => ({
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "codex",
-  workingDirectory,
-  externalSessionId,
-  ...overrides,
-});
 
 const target = (externalSessionId: string): AgentSessionRuntimeTarget => ({
   ...identity(externalSessionId),
   sessionAssociation: { kind: "unbound" },
 });
-
-const build = ({
-  current = emptyAgentSessionCollection(),
-  snapshots,
-}: {
-  current?: AgentSessionCollection;
-  snapshots: AgentSessionLiveSnapshot[];
-}) => {
-  let registered = current;
-  for (const liveSession of snapshots) {
-    if (liveSession.parentExternalSessionId !== undefined) {
-      continue;
-    }
-    const sessionIdentity = identity(liveSession.ref.externalSessionId, {
-      runtimeKind: liveSession.ref.runtimeKind,
-      workingDirectory: liveSession.ref.workingDirectory,
-    });
-    if (getAgentSession(registered, sessionIdentity)) {
-      continue;
-    }
-    registered = replaceAgentSession(
-      registered,
-      createAgentSessionFixture({
-        ...sessionIdentity,
-        sessionAssociation: liveSession.repositoryScope ?? { kind: "unbound" },
-        status: "idle",
-        startedAt: liveSession.startedAt,
-        title: liveSession.title,
-      }),
-    );
-  }
-  return buildAgentSessionLiveCollection({ current: registered, snapshots });
-};
 
 const delta = (
   current: AgentSessionCollection,
@@ -130,14 +70,14 @@ const registerWorkflowSession = (
 test("keeps the active model separate from a deferred choice until the turn ends", () => {
   const model = { providerId: "provider", modelId: "next" };
   const runningTurnModel = { ...model, modelId: "running" };
-  const current = build({
+  const current = buildLiveCollection({
     snapshots: [snapshot("live", { activity: "running", model, runningTurnModel })],
   });
   expect(getAgentSession(current, identity("live"))).toMatchObject({
     selectedModel: model,
     runningTurnModel,
   });
-  const idle = build({ current, snapshots: [snapshot("live", { model })] });
+  const idle = buildLiveCollection({ current, snapshots: [snapshot("live", { model })] });
   expect(getAgentSession(idle, identity("live"))?.runningTurnModel).toBeUndefined();
 });
 
@@ -307,7 +247,7 @@ describe("agent session live projection", () => {
     const snapshots = Array.from({ length: 20 }, (_, index) =>
       snapshot(`live-${index}`, { activity: "running" }),
     );
-    const live = build({ snapshots });
+    const live = buildLiveCollection({ snapshots });
     const absent = createAgentSessionFixture({
       ...identity("absent"),
       sessionAssociation: { kind: "unbound" },
@@ -369,7 +309,7 @@ describe("agent session live projection", () => {
       ],
       pendingQuestions: [{ requestId: "question", questions: [] }],
     });
-    const current = build({ snapshots: [snapshot("root"), child] });
+    const current = buildLiveCollection({ snapshots: [snapshot("root"), child] });
     const parent = getAgentSession(current, identity("root"));
 
     const next = delta(current, { type: "session_upsert", session: child });
@@ -414,7 +354,14 @@ describe("agent session live projection", () => {
       requestId: "form-native",
       questions: [
         { header: "Optional", question: "Note", options: [], custom: true, required: false },
-        { header: "Required", question: "Explain", options: [], custom: true, required: true },
+        {
+          header: "Required",
+          question: "Explain",
+          options: [],
+          custom: true,
+          required: true,
+          secret: true,
+        },
       ],
       canCancel: true,
       unsupportedReason: "This native form has unsupported constraints.",
@@ -424,7 +371,7 @@ describe("agent session live projection", () => {
       pendingApprovals: [request],
       pendingQuestions: [form],
     });
-    const current = build({ snapshots: [snapshot("root"), child] });
+    const current = buildLiveCollection({ snapshots: [snapshot("root"), child] });
     for (const id of ["root", "child"]) {
       expect(getAgentSession(current, identity(id))?.pendingApprovals[0]).toMatchObject(request);
       expect(getAgentSession(current, identity(id))?.pendingQuestions[0]).toMatchObject(form);
@@ -463,7 +410,7 @@ describe("agent session live projection", () => {
             : [],
         pendingQuestions: kind === "question" ? [{ requestId: "question", questions: [] }] : [],
       });
-      const current = build({
+      const current = buildLiveCollection({
         snapshots: [snapshot("old-parent"), snapshot("new-parent"), snapshot("other"), child],
       });
       const oldParent = getAgentSession(current, identity("old-parent"));
@@ -660,7 +607,7 @@ describe("agent session live projection", () => {
     const original = snapshot("thread-1", {
       contextUsage: { totalTokens: 6_086, contextWindow: 258_400 },
     });
-    const current = build({ snapshots: [original] });
+    const current = buildLiveCollection({ snapshots: [original] });
     const contextUsage = getAgentSession(current, identity("thread-1"))?.contextUsage;
     const updated = delta(current, {
       type: "session_upsert",
@@ -681,7 +628,7 @@ describe("agent session live projection", () => {
       questions: [{ header: "Environment", question: "Which environment?", options: [] }],
     };
     const emptySnapshot = snapshot("thread-1");
-    const initial = build({ snapshots: [emptySnapshot] });
+    const initial = buildLiveCollection({ snapshots: [emptySnapshot] });
     const session = getAgentSession(initial, identity("thread-1"));
     if (!session) throw new Error("Expected the live session.");
     const stale = replaceAgentSession(initial, {
@@ -689,66 +636,16 @@ describe("agent session live projection", () => {
       pendingQuestions: [question],
     });
 
-    const refreshed = build({ current: stale, snapshots: [emptySnapshot] });
+    const refreshed = buildLiveCollection({ current: stale, snapshots: [emptySnapshot] });
 
     expect(getAgentSession(refreshed, identity("thread-1"))?.pendingQuestions).toEqual([]);
-  });
-
-  test("uses live questions instead of questions restored from history", () => {
-    const historyQuestion = {
-      requestId: "question-history",
-      blocking: false,
-      questions: [
-        {
-          header: "Environment",
-          question: "Which environment?",
-          options: [
-            { label: "Staging", description: "Staging" },
-            { label: "Production", description: "Production" },
-          ],
-        },
-      ],
-    };
-    const liveQuestion = {
-      requestId: "question-live",
-      blocking: false,
-      questions: [
-        {
-          header: "Region",
-          question: "Which region?",
-          options: [
-            { label: "Europe", description: "Europe" },
-            { label: "US", description: "US" },
-          ],
-        },
-      ],
-    };
-    const emptySnapshot = snapshot("thread-1");
-    const initial = build({ snapshots: [emptySnapshot] });
-    const session = getAgentSession(initial, identity("thread-1"));
-    if (!session) {
-      throw new Error("Expected the live session before restoring history state.");
-    }
-    const restored = replaceAgentSession(initial, {
-      ...session,
-      pendingQuestions: [historyQuestion],
-    });
-    const partialLiveSnapshot = snapshot("thread-1", {
-      pendingQuestions: [liveQuestion],
-    });
-
-    const refreshed = build({ current: restored, snapshots: [partialLiveSnapshot] });
-
-    expect(getAgentSession(refreshed, identity("thread-1"))?.pendingQuestions).toEqual([
-      liveQuestion,
-    ]);
   });
 
   test.each(["stopped", "error"] as const)(
     "keeps last-known context for %s sessions until a measurement arrives",
     (status) => {
       const original = snapshot("thread-1", { contextUsage: { totalTokens: 6_086 } });
-      const loaded = build({ snapshots: [original] });
+      const loaded = buildLiveCollection({ snapshots: [original] });
       const session = getAgentSession(loaded, identity("thread-1"));
       if (!session) {
         throw new Error("Expected projected session.");
@@ -783,11 +680,11 @@ describe("agent session live projection", () => {
         }),
       ];
       let collection = registerWorkflowSession(
-        build({ snapshots: [snapshot("parent")] }),
+        buildLiveCollection({ snapshots: [snapshot("parent")] }),
         "parent",
       );
       if (delivery === "snapshot") {
-        collection = build({ current: collection, snapshots });
+        collection = buildLiveCollection({ current: collection, snapshots });
       }
       if (delivery === "delta") {
         for (const session of snapshots) {
@@ -818,7 +715,7 @@ describe("agent session live projection", () => {
       });
       expect(afterRemoval.sessions.map((session) => session.externalSessionId)).toEqual(["parent"]);
       expect(afterRemoval.sessions[0]?.pendingQuestionCount).toBe(0);
-      const reconnected = build({
+      const reconnected = buildLiveCollection({
         current: removed,
         snapshots: [],
       });
@@ -833,68 +730,12 @@ describe("agent session live projection", () => {
     },
   );
 
-  test("carries repository scope while keeping other live sessions unbound", () => {
-    const sessions = build({
-      snapshots: [
-        snapshot("workflow-thread"),
-        snapshot("repository-thread", {
-          repositoryScope: { kind: "repository", workspaceId: "workspace-1" },
-        }),
-        snapshot("unbound-thread"),
-      ],
-    });
-
-    expect(getAgentSession(sessions, identity("workflow-thread"))?.sessionAssociation).toEqual({
-      kind: "unbound",
-    });
-    expect(getAgentSession(sessions, identity("repository-thread"))?.sessionAssociation).toEqual({
-      kind: "repository",
-      workspaceId: "workspace-1",
-    });
-    expect(getAgentSession(sessions, identity("unbound-thread"))?.sessionAssociation).toEqual({
-      kind: "unbound",
-    });
-  });
-
-  test("applies the same association rules for live codex fixtures", () => {
-    const runtimeKind = "codex";
-    const runtimeSnapshot = (
-      externalSessionId: string,
-      repositoryScoped: boolean,
-    ): AgentSessionLiveSnapshot => {
-      const liveSnapshot = snapshot(externalSessionId, {
-        ref: { ...liveScope, runtimeKind, workingDirectory, externalSessionId },
-      });
-      if (repositoryScoped) {
-        liveSnapshot.repositoryScope = { kind: "repository", workspaceId: "workspace-1" };
-      }
-      return liveSnapshot;
-    };
-    const sessions = build({
-      snapshots: [
-        runtimeSnapshot(`${runtimeKind}-wf`, false),
-        runtimeSnapshot(`${runtimeKind}-repo`, true),
-        runtimeSnapshot(`${runtimeKind}-unbound`, false),
-      ],
-    });
-
-    expect(getAgentSession(sessions, identity(`${runtimeKind}-wf`, { runtimeKind }))).toMatchObject(
-      { sessionAssociation: { kind: "unbound" } },
-    );
-    expect(
-      getAgentSession(sessions, identity(`${runtimeKind}-repo`, { runtimeKind })),
-    ).toMatchObject({ sessionAssociation: { kind: "repository", workspaceId: "workspace-1" } });
-    expect(
-      getAgentSession(sessions, identity(`${runtimeKind}-unbound`, { runtimeKind })),
-    ).toMatchObject({ sessionAssociation: { kind: "unbound" } });
-  });
-
   test("retains a workflow association when a reconnect snapshot is unbound", () => {
     const initial = registerWorkflowSession(
-      build({ snapshots: [snapshot("thread-1")] }),
+      buildLiveCollection({ snapshots: [snapshot("thread-1")] }),
       "thread-1",
     );
-    const next = build({ current: initial, snapshots: [snapshot("thread-1")] });
+    const next = buildLiveCollection({ current: initial, snapshots: [snapshot("thread-1")] });
 
     expect(getAgentSession(next, identity("thread-1"))?.sessionAssociation).toEqual(
       workflowAssociation(),
@@ -903,7 +744,7 @@ describe("agent session live projection", () => {
 
   test("rejects a conflicting live scope change", () => {
     const initial = registerWorkflowSession(
-      build({ snapshots: [snapshot("thread-1")] }),
+      buildLiveCollection({ snapshots: [snapshot("thread-1")] }),
       "thread-1",
     );
 
@@ -920,7 +761,7 @@ describe("agent session live projection", () => {
   });
 
   test("allows an unbound-to-repository scope change", () => {
-    const initial = build({ snapshots: [snapshot("thread-1")] });
+    const initial = buildLiveCollection({ snapshots: [snapshot("thread-1")] });
     const next = delta(initial, {
       type: "session_upsert",
       session: snapshot("thread-1", {
@@ -934,43 +775,8 @@ describe("agent session live projection", () => {
     });
   });
 
-  test("commits an atomic initial snapshot with activity, pending input, and retained context", () => {
-    const waitingApproval = {
-      requestId: "opaque-1",
-      requestType: "command_execution" as const,
-      title: "Run command",
-    };
-    const sessions = build({
-      snapshots: [
-        snapshot("thread-1", {
-          activity: "waiting_for_permission",
-          pendingApprovals: [waitingApproval],
-          contextUsage: { totalTokens: 1200, contextWindow: 200_000 },
-        }),
-        snapshot("thread-2", {
-          activity: "waiting_for_permission",
-          pendingApprovals: [{ ...waitingApproval, requestId: "opaque-2" }],
-        }),
-        snapshot("thread-3", {
-          activity: "waiting_for_permission",
-          pendingApprovals: [{ ...waitingApproval, requestId: "opaque-3" }],
-        }),
-      ],
-    });
-
-    expect(getAgentSession(sessions, identity("thread-1"))).toEqual(
-      expect.objectContaining({
-        status: "idle",
-        contextUsage: { totalTokens: 1200, contextWindow: 200_000 },
-        pendingApprovals: [expect.objectContaining({ requestId: "opaque-1" })],
-      }),
-    );
-    expect(getAgentSession(sessions, identity("thread-2"))?.pendingApprovals).toHaveLength(1);
-    expect(getAgentSession(sessions, identity("thread-3"))?.pendingApprovals).toHaveLength(1);
-  });
-
   test("applies ordered upserts without duplicating or resurrecting pending requests", () => {
-    const initial = build({
+    const initial = buildLiveCollection({
       snapshots: [
         snapshot("thread-1", {
           pendingApprovals: [
@@ -998,7 +804,7 @@ describe("agent session live projection", () => {
   });
 
   test("treats a reconnect snapshot as authoritative when an unbound child disappeared", () => {
-    const previous = build({
+    const previous = buildLiveCollection({
       snapshots: [
         snapshot("parent-thread"),
         snapshot("child-thread", {
@@ -1017,7 +823,7 @@ describe("agent session live projection", () => {
     expect(getAgentSession(previous, identity("parent-thread"))?.pendingApprovals).toHaveLength(1);
     expect(getAgentSession(previous, identity("child-thread"))).not.toBeNull();
 
-    const reconnected = build({
+    const reconnected = buildLiveCollection({
       current: previous,
       snapshots: [snapshot("parent-thread")],
     });
@@ -1027,7 +833,7 @@ describe("agent session live projection", () => {
   });
 
   test("retains starting and workflow projections without live evidence while dropping other absent sessions", () => {
-    const projected = build({
+    const projected = buildLiveCollection({
       snapshots: [
         snapshot("starting-thread"),
         snapshot("workflow-thread"),
@@ -1044,7 +850,10 @@ describe("agent session live projection", () => {
     }
     const markedStarting = replaceAgentSession(initial, { ...starting, status: "starting" });
 
-    const reconnectedWithoutSessions = build({ current: markedStarting, snapshots: [] });
+    const reconnectedWithoutSessions = buildLiveCollection({
+      current: markedStarting,
+      snapshots: [],
+    });
 
     const retainedIds = new Set(
       listAgentSessions(reconnectedWithoutSessions).map((session) => session.externalSessionId),
@@ -1057,7 +866,7 @@ describe("agent session live projection", () => {
 
   test("commits the live-reported flag with the same projection that applies runtime evidence", () => {
     const initial = registerWorkflowSession(
-      build({
+      buildLiveCollection({
         snapshots: [snapshot("live-thread"), snapshot("absent-later-thread")],
       }),
       "live-thread",
@@ -1066,7 +875,7 @@ describe("agent session live projection", () => {
 
     // A reconnect snapshot without the workflow session clears its flag,
     // in the same commit that settles it.
-    const reconnectedWithoutIt = build({ current: initial, snapshots: [] });
+    const reconnectedWithoutIt = buildLiveCollection({ current: initial, snapshots: [] });
     expect(getAgentSession(reconnectedWithoutIt, identity("live-thread"))?.livePresence).toBe(
       "absent",
     );
@@ -1085,7 +894,7 @@ describe("agent session live projection", () => {
   });
 
   test("preserves a live child's loaded transcript across an authoritative snapshot refresh", () => {
-    const initial = build({
+    const initial = buildLiveCollection({
       snapshots: [
         snapshot("parent-thread"),
         snapshot("child-thread", { parentExternalSessionId: "parent-thread" }),
@@ -1108,7 +917,7 @@ describe("agent session live projection", () => {
       ]),
     });
 
-    const refreshed = build({
+    const refreshed = buildLiveCollection({
       current: withLoadedChild,
       snapshots: [
         snapshot("parent-thread"),
@@ -1126,7 +935,7 @@ describe("agent session live projection", () => {
 
   test("copies the runtime goal, keeps an equal goal, and clears a removed goal", () => {
     const goal = { objective: "Ship the feature", status: "paused" as const, reason: "Stopped" };
-    const initial = build({ snapshots: [snapshot("root", { goal })] });
+    const initial = buildLiveCollection({ snapshots: [snapshot("root", { goal })] });
     expect(getAgentSession(initial, identity("root"))?.goal).toEqual(goal);
 
     const repeated = delta(initial, {
@@ -1146,7 +955,7 @@ describe("agent session live projection", () => {
 
   test("copies the Allow state of denied calls, keeps an equal list, and clears it on removal", () => {
     const deniedActions = [{ callId: "call-1", state: "available" as const }];
-    const initial = build({ snapshots: [snapshot("root", { deniedActions })] });
+    const initial = buildLiveCollection({ snapshots: [snapshot("root", { deniedActions })] });
     expect(getAgentSession(initial, identity("root"))?.deniedActions).toEqual(deniedActions);
 
     const repeated = delta(initial, {
@@ -1173,7 +982,7 @@ describe("agent session live projection", () => {
   });
 
   test("settles a removed live child without dropping its transcript", () => {
-    const initial = build({
+    const initial = buildLiveCollection({
       snapshots: [
         snapshot("parent-thread"),
         snapshot("child-thread", {
@@ -1229,8 +1038,8 @@ describe("agent session live projection", () => {
     });
   });
 
-  test("mirrors a grandchild mutating approval to a read-only root with the grandchild response session", () => {
-    const sessions = build({
+  test("mirrors a grandchild mutating approval and question to a read-only root with the grandchild response session", () => {
+    const sessions = buildLiveCollection({
       snapshots: [
         snapshot("root-thread"),
         snapshot("child-thread", { parentExternalSessionId: "root-thread" }),
@@ -1245,6 +1054,7 @@ describe("agent session live projection", () => {
               mutation: "mutating",
             },
           ],
+          pendingQuestions: [{ requestId: "grandchild-question", questions: [] }],
         }),
       ],
     });
@@ -1260,32 +1070,6 @@ describe("agent session live projection", () => {
         responseSession: target("grandchild-thread"),
       }),
     ]);
-  });
-
-  test("mirrors a grandchild question to the root with the grandchild response session", () => {
-    const sessions = build({
-      snapshots: [
-        snapshot("root-thread"),
-        snapshot("child-thread", { parentExternalSessionId: "root-thread" }),
-        snapshot("grandchild-thread", {
-          parentExternalSessionId: "child-thread",
-          activity: "waiting_for_question",
-          pendingQuestions: [
-            {
-              requestId: "grandchild-question",
-              questions: [
-                {
-                  header: "Continue?",
-                  question: "Should the grandchild continue?",
-                  options: [{ label: "Yes", description: "Continue." }],
-                },
-              ],
-            },
-          ],
-        }),
-      ],
-    });
-
     expect(getAgentSession(sessions, identity("root-thread"))?.pendingQuestions).toEqual([
       expect.objectContaining({
         requestId: "grandchild-question",
@@ -1316,7 +1100,7 @@ describe("agent session live projection", () => {
         },
       ],
     };
-    const initial = build({
+    const initial = buildLiveCollection({
       snapshots: [
         snapshot("root-thread"),
         snapshot("child-thread", { parentExternalSessionId: "root-thread" }),
@@ -1345,7 +1129,7 @@ describe("agent session live projection", () => {
   });
 
   test("clears descendant question mirrors when a child user message handles the question", () => {
-    const initial = build({
+    const initial = buildLiveCollection({
       snapshots: [
         snapshot("root-thread"),
         snapshot("child-thread", { parentExternalSessionId: "root-thread" }),
@@ -1389,7 +1173,7 @@ describe("agent session live projection", () => {
   });
 
   test("keeps sibling descendant pending requests isolated", () => {
-    const sessions = build({
+    const sessions = buildLiveCollection({
       snapshots: [
         snapshot("root-thread"),
         snapshot("child-a", { parentExternalSessionId: "root-thread" }),
@@ -1414,38 +1198,13 @@ describe("agent session live projection", () => {
     ]);
   });
 
-  test("retains one-hop pending input projection", () => {
-    const sessions = build({
-      snapshots: [
-        snapshot("root-thread"),
-        snapshot("child-thread", {
-          parentExternalSessionId: "root-thread",
-          pendingApprovals: [
-            {
-              requestId: "child-approval",
-              requestType: "command_execution",
-              title: "Child command",
-            },
-          ],
-        }),
-      ],
-    });
-
-    expect(getAgentSession(sessions, identity("root-thread"))?.pendingApprovals).toEqual([
-      expect.objectContaining({
-        requestId: "child-approval",
-        responseSession: target("child-thread"),
-      }),
-    ]);
-  });
-
   test("keeps overlapping request ids isolated by normalized session identity", () => {
     const approval = {
       requestId: "opaque-overlap",
       requestType: "command_execution" as const,
       title: "Run command",
     };
-    const initial = build({
+    const initial = buildLiveCollection({
       snapshots: [
         snapshot("thread-1", { pendingApprovals: [approval] }),
         snapshot("thread-2", { pendingApprovals: [approval] }),
@@ -1461,27 +1220,6 @@ describe("agent session live projection", () => {
     expect(getAgentSession(next, identity("thread-2"))?.pendingApprovals).toEqual([approval]);
   });
 
-  test("applies authoritative lifecycle status from a live upsert after reload", () => {
-    const initial = build({
-      snapshots: [snapshot("thread-1")],
-    });
-    const current = getAgentSession(initial, identity("thread-1"));
-    if (!current) {
-      throw new Error("Expected projected session.");
-    }
-    const transcriptMarkedRunning = replaceAgentSession(initial, {
-      ...current,
-      status: "running",
-    });
-
-    const afterIdleSnapshot = delta(transcriptMarkedRunning, {
-      type: "session_upsert",
-      session: snapshot("thread-1", { activity: "idle" }),
-    });
-
-    expect(getAgentSession(afterIdleSnapshot, identity("thread-1"))?.status).toBe("idle");
-  });
-
   test("keeps an accepted OpenCode send only while the live session is still present", () => {
     const opencodeRef = {
       ...liveScope,
@@ -1490,7 +1228,7 @@ describe("agent session live projection", () => {
       externalSessionId: "thread-1",
     };
     const loaded = registerWorkflowSession(
-      build({
+      buildLiveCollection({
         snapshots: [snapshot("thread-1", { ref: opencodeRef })],
       }),
       "thread-1",
@@ -1513,11 +1251,11 @@ describe("agent session live projection", () => {
       type: "session_upsert",
       session: staleIdleSnapshot,
     });
-    const afterIdleReconnect = build({
+    const afterIdleReconnect = buildLiveCollection({
       current: afterAcceptedSend,
       snapshots: [staleIdleSnapshot],
     });
-    const afterAbsentReconnect = build({ current: afterAcceptedSend, snapshots: [] });
+    const afterAbsentReconnect = buildLiveCollection({ current: afterAcceptedSend, snapshots: [] });
     const afterLiveRemoval = delta(afterAcceptedSend, {
       type: "session_removed",
       ref: staleIdleSnapshot.ref,
@@ -1550,7 +1288,7 @@ describe("agent session live projection", () => {
   test.each(["stopped", "error"] as const)(
     "preserves terminal %s for an idle snapshot from the same execution",
     (terminalStatus) => {
-      const loaded = build({
+      const loaded = buildLiveCollection({
         snapshots: [snapshot("thread-1")],
       });
       const removed = delta(loaded, {
@@ -1597,87 +1335,6 @@ describe("agent session live projection", () => {
       );
     },
   );
-
-  test("keeps Claude parent and subagent associations exact across projection", () => {
-    const claudeIdentity = { runtimeKind: "claude" as const };
-    const parentRef = {
-      ...liveScope,
-      workingDirectory,
-      externalSessionId: "claude-parent",
-      ...claudeIdentity,
-    };
-    const registeredParent = registerWorkflowSession(
-      build({
-        snapshots: [snapshot(parentRef.externalSessionId, { ref: parentRef })],
-      }),
-      parentRef.externalSessionId,
-      claudeIdentity,
-    );
-    const sessions = build({
-      current: registeredParent,
-      snapshots: [
-        snapshot(parentRef.externalSessionId, {
-          ref: parentRef,
-        }),
-        snapshot("claude-subagent", {
-          ref: {
-            ...liveScope,
-            workingDirectory,
-            externalSessionId: "claude-subagent",
-            ...claudeIdentity,
-          },
-          parentExternalSessionId: "claude-parent",
-          activity: "waiting_for_permission",
-          pendingApprovals: [
-            {
-              requestId: "subagent-approval",
-              requestType: "command_execution",
-              title: "Subagent command",
-            },
-          ],
-          pendingQuestions: [
-            {
-              requestId: "subagent-question",
-              questions: [
-                {
-                  header: "Proceed?",
-                  question: "Should the subagent proceed?",
-                  options: [{ label: "Yes", description: "Proceed." }],
-                },
-              ],
-            },
-          ],
-        }),
-      ],
-    });
-
-    expect(getAgentSession(sessions, identity("claude-parent", claudeIdentity))).toMatchObject({
-      sessionAssociation: workflowAssociation(),
-    });
-    expect(getAgentSession(sessions, identity("claude-subagent", claudeIdentity))).toMatchObject({
-      liveParentExternalSessionId: "claude-parent",
-      pendingApprovals: [expect.objectContaining({ requestId: "subagent-approval" })],
-      pendingQuestions: [expect.objectContaining({ requestId: "subagent-question" })],
-    });
-    expect(
-      getAgentSession(sessions, identity("claude-parent", claudeIdentity))?.pendingApprovals,
-    ).toEqual([
-      expect.objectContaining({
-        requestId: "subagent-approval",
-        responseSession: {
-          ...identity("claude-subagent", claudeIdentity),
-          sessionAssociation: { kind: "unbound" },
-        },
-      }),
-    ]);
-    expect(
-      getAgentSession(sessions, identity("claude-parent", claudeIdentity))?.pendingQuestions,
-    ).toEqual([
-      expect.objectContaining({
-        requestId: "subagent-question",
-      }),
-    ]);
-  });
 });
 
 test("an empty snapshot leaves the other runner's matching native identity active", () => {

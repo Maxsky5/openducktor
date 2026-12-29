@@ -1,5 +1,5 @@
 import type { RuntimeApprovalReplyOutcome } from "@openducktor/contracts";
-import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { useRuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { pendingInputIdentity } from "@openducktor/frontend-core/lib/pending-input-identity";
 import { approvalRejectScope } from "@openducktor/frontend-core/sessions/pending-input/agent-session-approval-card-model";
 import { buildQuestionCardKey } from "@openducktor/frontend-core/sessions/pending-input/agent-session-question-keys";
@@ -52,7 +52,7 @@ function PendingInputList({ focus, scrollRef }: PendingInputProps): ReactElement
   const { identity, sessionKey, sessionScope } = target;
   const { pendingApprovals, pendingQuestions } = useAgentSessionVisiblePendingInput(identity);
   const { replyAgentApproval, answerAgentQuestion } = useAgentOperationsContext();
-  const { allRuntimeDefinitions } = useRuntimeAvailabilityContext();
+  const { runtimeDefinitions } = useRuntimeDefinitionsContext();
   const gate = useCommandGate();
   const canReply = interaction.canInteract && gate.open;
   const settling = interaction.settling;
@@ -61,28 +61,23 @@ function PendingInputList({ focus, scrollRef }: PendingInputProps): ReactElement
   const runtimeSupportedReplyOutcomes = useMemo(
     () =>
       resolveAgentChatRuntimePresentation({
-        runtimeDefinitions: allRuntimeDefinitions,
+        runtimeDefinitions,
         runtimeKind: identity.runtimeKind,
       }).supportedApprovalReplyOutcomes,
-    [allRuntimeDefinitions, identity.runtimeKind],
+    [runtimeDefinitions, identity.runtimeKind],
   );
 
-  const approvalIds = useMemo(
-    () => pendingApprovals.map((request) => request.requestId),
-    [pendingApprovals],
-  );
-  const failures = useReplyFailures(approvalIds);
+  const failures = useReplyFailures();
   const { record, clear } = failures;
   const replyWithOutcome = useCallback(
     async (
       session: AgentSessionIdentity,
       request: AgentApprovalRequest,
       outcome: RuntimeApprovalReplyOutcome,
-      message?: string,
     ): Promise<void> => {
       clear(request.requestId);
       try {
-        await replyAgentApproval(session, request, outcome, message);
+        await replyAgentApproval(session, request, outcome);
       } catch (cause) {
         record(request.requestId, cause, "Reply not sent");
         throw cause;

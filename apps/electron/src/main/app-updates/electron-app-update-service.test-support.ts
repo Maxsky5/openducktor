@@ -24,8 +24,6 @@ export class FakeUpdaterAdapter implements ElectronAppUpdaterAdapter {
   disposeCalls = 0;
   downloadCalls = 0;
   installCalls: Array<{ isForceRunAfter: boolean | undefined; isSilent: boolean | undefined }> = [];
-  nativeInstallListeners = 0;
-  nativeQuitAndInstallCalls = 0;
   onDownload: (() => void | Promise<void>) | null = null;
   onPrepareInstall: (() => void | Promise<void>) | null = null;
   prepareInstallCalls = 0;
@@ -87,14 +85,14 @@ export class FakeUpdaterAdapter implements ElectronAppUpdaterAdapter {
     await this.onPrepareInstall?.();
     return async () => {
       this.installCalls.push({ isSilent: false, isForceRunAfter: true });
-      this.nativeInstallListeners += 1;
     };
   }
-
-  emitNativeUpdateDownloaded(): void {
-    this.nativeQuitAndInstallCalls += this.nativeInstallListeners;
-  }
 }
+
+export const availableUpdate = (version = "0.4.3"): ElectronUpdaterCheckResult => ({
+  isUpdateAvailable: true,
+  updateInfo: { version },
+});
 
 export const fixedNow = "2026-07-08T22:00:00.000Z";
 
@@ -190,15 +188,10 @@ export const createService = (
   } = {},
 ) => {
   const adapter = overrides.adapter ?? new FakeUpdaterAdapter();
-  const installDownloadedUpdate =
-    overrides.installDownloadedUpdate ??
-    (async (installHandoff) => {
-      await installHandoff();
-    });
   const service = createElectronAppUpdateService({
     adapter,
     currentVersion: "0.4.2",
-    installDownloadedUpdate,
+    installDownloadedUpdate: (installHandoff) => installHandoff(),
     isPackaged: true,
     logger: {
       error: mock(() => {}),
@@ -212,5 +205,18 @@ export const createService = (
     resourcesPath: "/Applications/OpenDucktor.app/Contents/Resources",
     ...overrides,
   });
+  return { adapter, service };
+};
+
+/** A service that found an update and downloaded it. */
+export const createDownloadedService = async (
+  overrides: Parameters<typeof createService>[0] = {},
+  version = "0.4.3",
+) => {
+  const { adapter, service } = createService(overrides);
+  adapter.nextCheckResult = availableUpdate(version);
+  adapter.nextDownloadResult = Promise.resolve({ version });
+  await service.check({ initiator: "settings" });
+  await service.download();
   return { adapter, service };
 };

@@ -38,41 +38,13 @@ export type WorkflowHumanStepProjection = WorkflowStepProjectionFields & {
 
 export type WorkflowStepProjection = WorkflowAgentStepProjection | WorkflowHumanStepProjection;
 
-/** The ID types of one workflow definition. A definition with enum IDs gives typed results. */
-export type WorkflowIds = {
-  state: string;
-  event: string;
-  action: string;
-  step: string;
-  role: string;
-  signal: string;
-  launchAction: string;
-};
-
-type WorkflowEventDecisionFields<Ids extends WorkflowIds> = WorkflowIdentity & {
-  eventId: Ids["event"];
-};
-
-export type WorkflowDecision<Ids extends WorkflowIds = WorkflowIds> =
-  | (WorkflowEventDecisionFields<Ids> & {
-      kind: "denied";
-      state: Ids["state"];
-      reason: "terminal_state" | "source_state";
-    })
-  | (WorkflowEventDecisionFields<Ids> & {
-      kind: "denied";
-      state: Ids["state"];
-      reason: "guard";
-      guardId: string;
-    })
-  | (WorkflowEventDecisionFields<Ids> & {
-      kind: "unchanged";
-      state: Ids["state"];
-    })
-  | (WorkflowEventDecisionFields<Ids> & {
+export type WorkflowDecision =
+  | { kind: "denied"; reason: "terminal_state" | "source_state" }
+  | { kind: "denied"; reason: "guard"; guardId: string }
+  | { kind: "unchanged" }
+  | {
       kind: "transition";
-      from: Ids["state"];
-      to: Ids["state"];
-      signal?: Ids["signal"];
-      sourceRole?: Ids["role"];
-    });
+      to: string;
+      signal?: string;
+      sourceRole?: string;
+    };

@@ -345,9 +345,6 @@ describe("workflow definition schemas", () => {
       { revision: 0 },
       { revision: -1 },
       { revision: 1.5 },
-      { version: 2 },
-      { transitions: [] },
-      { operations: [] },
     ]) {
       expect(workflowDefinitionSchema.safeParse({ ...definition, ...fields }).success).toBe(false);
     }

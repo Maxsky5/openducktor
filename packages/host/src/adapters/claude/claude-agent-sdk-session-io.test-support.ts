@@ -7,6 +7,7 @@ import type {
   SDKMessage,
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+import type { SendAgentUserMessageInput } from "@openducktor/core";
 import { Effect } from "effect";
 import type { HostOperationErrorAggregate } from "../../effect/host-errors";
 import { AsyncInputQueue } from "./claude-agent-sdk-queue";
@@ -141,39 +142,7 @@ const defaultInitializationResponse = (): SDKControlInitializeResponse => ({
   account: {},
 });
 
-type ClaudeQueryControlMethods = Pick<
-  Query,
-  | "accountInfo"
-  | "applyFlagSettings"
-  | "backgroundTasks"
-  | "close"
-  | "getContextUsage"
-  | "initializationResult"
-  | "interrupt"
-  | "mcpServerStatus"
-  | "readFile"
-  | "readMcpResource"
-  | "reconnectMcpServer"
-  | "reinitialize"
-  | "reloadOutputStyles"
-  | "reloadPlugins"
-  | "reloadSkills"
-  | "rewindFiles"
-  | "seedReadState"
-  | "setMaxThinkingTokens"
-  | "setMcpPermissionModeOverride"
-  | "setMcpServers"
-  | "setModel"
-  | "setPermissionMode"
-  | "stopTask"
-  | "streamInput"
-  | "supportedAgents"
-  | "supportedCommands"
-  | "supportedModels"
-  | "toggleMcpServer"
-  | "updateSettings"
-  | "usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET"
->;
+type ClaudeQueryControlMethods = Omit<Query, keyof AsyncGenerator<SDKMessage, void>>;
 
 const unusedQueryControl = async (): Promise<never> => {
   throw new Error("Claude query control is not configured for this test.");
@@ -223,10 +192,7 @@ export const claudeQueryWithMessages = (messages: SDKMessage[]): ClaudeSession["
   );
 
 export const openClaudeQueryWithMessages = (messages: SDKMessage[]) => {
-  let release!: () => void;
-  const openStream = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: openStream, resolve: release } = Promise.withResolvers<void>();
   const query = Object.assign(
     (async function* (): AsyncGenerator<SDKMessage> {
       yield* messages;
@@ -259,3 +225,18 @@ export const waitForTimers = async (): Promise<void> => {
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
   await Promise.resolve();
 };
+
+export const messageInput = (
+  overrides: Partial<Pick<SendAgentUserMessageInput, "delivery" | "parts" | "systemPrompt">> = {},
+): SendAgentUserMessageInput => ({
+  externalSessionId: "session-1",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
+  runtimeKind: "claude",
+  workingDirectory: "/repo",
+  runtimePolicy: { kind: "claude" },
+  sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
+  delivery: "new_turn",
+  parts: [{ kind: "text", text: "Continue" }],
+  ...overrides,
+});

@@ -6,48 +6,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import { z } from "zod";
 import { createClaudeSessionMetadataAdapter } from "./claude-session-metadata-adapter";
-
-const runMetadata = async (config: string, ...args: string[]): Promise<string> => {
-  const child = Bun.spawn(
-    [
-      process.execPath,
-      join(import.meta.dir, "test-support", "claude-session-metadata.ts"),
-      ...args,
-    ],
-    {
-      env: { ...process.env, CLAUDE_CONFIG_DIR: config },
-      stdout: "pipe",
-      stderr: "pipe",
-      timeout: 4_000,
-      killSignal: "SIGKILL",
-    },
-  );
-  try {
-    const [code, output, error] = await Promise.all([
-      child.exited,
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-    ]);
-    expect({ code, error }).toEqual({ code: 0, error: "" });
-    return output.trim();
-  } finally {
-    child.kill();
-    await child.exited;
-  }
-};
-
-test("reads a native fork's original directory after both worktrees are removed and the host restarts", async () => {
-  const config = await mkdtemp(join(tmpdir(), "claude-session-metadata-"));
-  try {
-    const saved = z
-      .object({ externalSessionId: z.string(), workingDirectory: z.string() })
-      .parse(JSON.parse(await runMetadata(config, "prepare-fork")));
-    const workingDirectory = JSON.parse(await runMetadata(config, "read", saved.externalSessionId));
-    expect(workingDirectory).toBe(saved.workingDirectory);
-  } finally {
-    await rm(config, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-  }
-});
+import { runBunChild } from "./test-support/run-bun-child";
 
 let config = "";
 beforeEach(async () => {
@@ -55,6 +14,19 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await rm(config, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
+
+const runMetadata = (...args: string[]): Promise<string> =>
+  runBunChild([join(import.meta.dir, "test-support", "claude-session-metadata.ts"), ...args], {
+    env: { ...process.env, CLAUDE_CONFIG_DIR: config },
+  });
+
+test("reads a native fork's original directory after both worktrees are removed and the host restarts", async () => {
+  const saved = z
+    .object({ externalSessionId: z.string(), workingDirectory: z.string() })
+    .parse(JSON.parse(await runMetadata("prepare-fork")));
+  const workingDirectory = JSON.parse(await runMetadata("read", saved.externalSessionId));
+  expect(workingDirectory).toBe(saved.workingDirectory);
 });
 
 const writeTranscript = async (folder: string, id: string, rows: readonly object[]) => {

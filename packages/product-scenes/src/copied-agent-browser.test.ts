@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { AGENT_BADGE } from "./sample/browser";
-import { type BrowserCall, CALL_ORDER, CALLS } from "./scenes/agent-browser/sample";
+import { type BrowserCall, CALLS } from "./scenes/agent-browser/sample";
 import { importProduct } from "./test-support/product-source";
 
 const CHAT = "packages/frontend/src/components/features/agents/agent-chat";
@@ -16,9 +16,8 @@ const { PANEL_TAB_BADGE_LABELS } = await importProduct<{
 
 describe("the agent browser copied from the app", () => {
   test("each Browser card shows the title that the app gives to its call", () => {
-    for (const name of CALL_ORDER) {
-      const call: BrowserCall = CALLS[name];
-      expect(call.title).toBe(browserToolTitle(call.action, call.input));
+    for (const [action, call] of Object.entries<BrowserCall>(CALLS)) {
+      expect(call.title).toBe(browserToolTitle(action, call.input));
     }
   });
 

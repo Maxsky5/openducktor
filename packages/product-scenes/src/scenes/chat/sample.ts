@@ -2,7 +2,6 @@
 // templates. The view renders the templates, and the timeline clones them by name. The prompts,
 // tasks, and model are fictional.
 import type { NavEntry } from "../../replicas/shell/nav";
-import type { StartupStep } from "../../replicas/studio/StartupProgress";
 import { NAV_SESSIONS } from "../../sample/nav";
 import { catFile } from "../../sample/calls";
 import type { Session } from "../../sample/sessions";
@@ -100,17 +99,6 @@ export const BUILDER = NAV_SESSIONS["menu-build"];
 
 /** The origin of the startup notification of the Builder: the workspace and the task. */
 export const ORIGIN = `${WORKSPACE} · ${taskId(MENU_TASK.id)}`;
-
-/**
- * The startup steps of the Builder: a new task worktree on a new branch from the remote target
- * origin/main, without copied files or worktree actions. The worktree and the upstream steps have
- * details.
- */
-export const STEPS: readonly StartupStep[] = [
-  { id: "checkout", label: "Create task worktree", details: true },
-  { id: "upstream", label: "Set branch upstream", details: true },
-  { id: "session", label: "Start session", details: false },
-];
 
 /** The task details and the start dialog of the Builder. */
 export type ChatTemplate = "sheet" | "builder-dialog";

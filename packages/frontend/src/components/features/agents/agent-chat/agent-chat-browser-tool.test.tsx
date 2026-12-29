@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { LocalImageReadResult } from "@openducktor/contracts";
+import type { HostClient } from "@openducktor/host-client";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -18,12 +19,12 @@ const screenshotCall: ToolMeta = {
   output: "Screenshot of the visible page. Saved to file:///tmp/shot.png.",
 };
 
-const renderCall = (localImageRead: () => Promise<LocalImageReadResult>) =>
+const renderCall = (localImageRead: HostClient["localImageRead"], meta = screenshotCall) =>
   render(
     <QueryProvider connection={createTestClientConnection({ client: { localImageRead } })}>
       <BrowserToolMessage
         runnerId={TEST_RUNNER_ID}
-        meta={screenshotCall}
+        meta={meta}
         action="screenshot"
         messageTimestamp="2026-10-21T20:00:00.000Z"
         timeLabel="20:00"
@@ -118,20 +119,10 @@ describe("BrowserToolMessage", () => {
       });
     });
 
-    const view = render(
-      <QueryProvider connection={createTestClientConnection({ client: { localImageRead } })}>
-        <BrowserToolMessage
-          runnerId={TEST_RUNNER_ID}
-          meta={{
-            ...screenshotCall,
-            output: "Saved to file:///tmp/missing.png. Saved to file:///tmp/good.png.",
-          }}
-          action="screenshot"
-          messageTimestamp="2026-10-21T20:00:00.000Z"
-          timeLabel="20:00"
-        />
-      </QueryProvider>,
-    );
+    const view = renderCall(localImageRead, {
+      ...screenshotCall,
+      output: "Saved to file:///tmp/missing.png. Saved to file:///tmp/good.png.",
+    });
     try {
       const strip = screen.getByRole("region", { name: "Browser screenshots" });
       expect((await within(strip).findByRole("alert")).textContent).toContain(
@@ -166,17 +157,10 @@ describe("BrowserToolMessage", () => {
       ok: false,
       error: { code: "ODT_TOOL_EXECUTION_ERROR", message: "The tab is closed. Open a new tab." },
     });
-    const view = render(
-      <QueryProvider connection={createTestClientConnection()}>
-        <BrowserToolMessage
-          runnerId={TEST_RUNNER_ID}
-          meta={{ ...failedCall, status: "error", error: envelope }}
-          action="screenshot"
-          messageTimestamp="2026-10-21T20:00:00.000Z"
-          timeLabel="20:00"
-        />
-      </QueryProvider>,
-    );
+    const localImageRead = mock(async (): Promise<LocalImageReadResult> => {
+      throw new Error("A failed call has no image to read.");
+    });
+    const view = renderCall(localImageRead, { ...failedCall, status: "error", error: envelope });
     try {
       expect(screen.getByText("The tab is closed. Open a new tab.")).toBeTruthy();
       expect(view.container.textContent).not.toContain("ODT_TOOL_EXECUTION_ERROR");

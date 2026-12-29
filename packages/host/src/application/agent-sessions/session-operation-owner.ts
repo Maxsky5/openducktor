@@ -26,6 +26,16 @@ type Operation = {
   observation: SessionOperationObservation;
   preparation: Record<"model" | "reattach", SessionOperationObservation["nativeOutcome"]>;
 };
+/** Runs a guard, or a commit behind a guard, and reports its failure as a validation error. */
+const attemptCurrent = <A>(run: () => A) =>
+  Effect.try({
+    try: run,
+    catch: (cause) =>
+      cause instanceof HostValidationError
+        ? cause
+        : new HostValidationError({ field: "operation", message: errorMessage(cause), cause }),
+  });
+
 export const createSessionOperationOwner = (deps: {
   resolveRoot: (
     ref: AgentSessionLiveRef & { sessionScope?: AgentMessageTarget["sessionScope"] | undefined },
@@ -162,17 +172,7 @@ export const createSessionOperationOwner = (deps: {
           session.active = operation;
           let work: Effect.Effect<A, E | HostError, R> = Effect.uninterruptibleMask((restore) =>
             Effect.gen(function* () {
-              yield* Effect.try({
-                try: operation.assertCurrent,
-                catch: (cause) =>
-                  cause instanceof HostValidationError
-                    ? cause
-                    : new HostValidationError({
-                        field: "operation",
-                        message: errorMessage(cause),
-                        cause,
-                      }),
-              });
+              yield* attemptCurrent(operation.assertCurrent);
               if (kind === "submission" || kind === "continue" || kind === "reattach")
                 yield* deps.guardWork?.(root) ?? Effect.void;
               yield* publish(operation);
@@ -361,19 +361,9 @@ export const createSessionOperationOwner = (deps: {
       }),
     commit: <A>(commit: () => A) =>
       Effect.flatMap(current, (operation) =>
-        Effect.try({
-          try: () => {
-            operation?.assertCurrent();
-            return commit();
-          },
-          catch: (cause) =>
-            cause instanceof HostValidationError
-              ? cause
-              : new HostValidationError({
-                  field: "operation",
-                  message: errorMessage(cause),
-                  cause,
-                }),
+        attemptCurrent(() => {
+          operation?.assertCurrent();
+          return commit();
         }),
       ),
     requireStopSettled: (ref: AgentSessionLiveRef) =>

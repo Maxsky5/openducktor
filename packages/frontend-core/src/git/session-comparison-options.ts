@@ -32,12 +32,14 @@ export function sessionComparisonOptions(
   } = {},
 ): SelectOption[] {
   const selection = targetBranchSelectionValueOrEmpty(target);
-  const label = target ? canonicalTargetBranch(target) : selection;
-  const included = selection
+  const included = target
     ? [
         {
           value: selection,
-          label: selection === UPSTREAM_TARGET_BRANCH ? "Tracked upstream" : label,
+          label:
+            selection === UPSTREAM_TARGET_BRANCH
+              ? "Tracked upstream"
+              : canonicalTargetBranch(target),
           secondaryLabel: "selected",
         },
       ]

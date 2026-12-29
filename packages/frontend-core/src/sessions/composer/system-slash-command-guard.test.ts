@@ -3,7 +3,10 @@ import {
   GOAL_SLASH_COMMAND,
   MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
 } from "@openducktor/contracts";
-import type { AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
+import {
+  type AgentChatComposerDraft,
+  createComposerAttachment,
+} from "../../drafts/agent-chat-composer-draft";
 import {
   newSessionDraftBlockedReason,
   requireNewSessionCommandAllowed,
@@ -72,6 +75,14 @@ describe("new session command rules", () => {
       attachments: [],
     };
     expect(newSessionDraftBlockedReason(compactDraft, GOALS)).toContain("/compact");
+  });
+
+  test("counts an attachment that is not staged yet", () => {
+    const draft = {
+      ...pickedGoal("finish tests"),
+      attachments: [createComposerAttachment({ name: "a.png", kind: "image" })],
+    };
+    expect(newSessionDraftBlockedReason(draft, GOALS)).toContain("attachment");
   });
 
   test("allows ordinary text without goals", () => {

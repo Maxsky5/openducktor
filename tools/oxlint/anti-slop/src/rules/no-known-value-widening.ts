@@ -3,19 +3,30 @@ import { defineRule } from "@oxlint/plugins";
 import {
 	classifyWideningTarget,
 	createTypeEnvironment,
-	isKnownEvidenceExpression,
 	type TypeEnvironment,
 	type WideningTarget,
 } from "../shared/dictionary-types.ts";
+import { resolveVariable } from "../shared/scope.ts";
 
-import type { ESTree, Scope, SourceCode, Variable } from "@oxlint/plugins";
+import type { ESTree, SourceCode, Variable } from "@oxlint/plugins";
 
 type FunctionExpression = ESTree.ArrowFunctionExpression | ESTree.Function;
+
+const KNOWN_VALUE_KINDS: ReadonlySet<string> = new Set([
+	"ArrayExpression",
+	"ArrowFunctionExpression",
+	"ClassExpression",
+	"FunctionExpression",
+	"Literal",
+	"NewExpression",
+	"ObjectExpression",
+	"TemplateLiteral",
+	"UnaryExpression",
+]);
 
 function unwrapExpression(expression: ESTree.Expression): ESTree.Expression {
 	let current = expression;
 	while (
-		current.type === "ParenthesizedExpression" ||
 		current.type === "TSAsExpression" ||
 		current.type === "TSSatisfiesExpression" ||
 		current.type === "TSTypeAssertion" ||
@@ -24,19 +35,6 @@ function unwrapExpression(expression: ESTree.Expression): ESTree.Expression {
 		current = current.expression;
 	}
 	return current;
-}
-
-function resolveVariable(
-	sourceCode: SourceCode,
-	identifier: ESTree.IdentifierReference,
-): Variable | null {
-	let scope: Scope | null = sourceCode.getScope(identifier);
-	while (scope !== null) {
-		const variable = scope.set.get(identifier.name);
-		if (variable !== undefined) return variable;
-		scope = scope.upper;
-	}
-	return null;
 }
 
 function variableDeclarator(variable: Variable): ESTree.VariableDeclarator | null {
@@ -60,8 +58,8 @@ function hasKnownEvidence(
 	expression: ESTree.Expression,
 	visitedVariables = new Set<Variable>(),
 ): boolean {
-	if (isKnownEvidenceExpression(expression)) return true;
 	const unwrapped = unwrapExpression(expression);
+	if (KNOWN_VALUE_KINDS.has(unwrapped.type)) return true;
 	if (unwrapped.type !== "Identifier") return false;
 	const variable = resolveVariable(sourceCode, unwrapped);
 	if (variable === null || visitedVariables.has(variable)) return false;
@@ -75,15 +73,6 @@ function hasKnownEvidence(
 	}
 	visitedVariables.add(variable);
 	return hasKnownEvidence(sourceCode, declarator.init, visitedVariables);
-}
-
-function annotationTarget(
-	annotation: ESTree.TSTypeAnnotation | null | undefined,
-	environment: TypeEnvironment,
-): WideningTarget | null {
-	return annotation === null || annotation === undefined
-		? null
-		: classifyWideningTarget(annotation.typeAnnotation, environment);
 }
 
 function enclosingFunction(node: ESTree.Node): FunctionExpression | null {
@@ -123,7 +112,7 @@ function isEmptyObjectExpression(expression: ESTree.Expression): boolean {
 }
 
 function isDictionaryAccumulatorTarget(destination: WideningTarget): boolean {
-	return destination.kind === "open dictionary" || destination.kind === "generic container";
+	return destination === "open dictionary" || destination === "generic container";
 }
 
 function hasParentAssertion(node: ESTree.Node): boolean {
@@ -162,12 +151,32 @@ export const noKnownValueWideningRule = defineRule({
 			context.report({
 				node: expression,
 				messageId: "widening",
-				data: { subject, target: destination.kind },
+				data: { subject, target: destination },
 			});
 		};
 
 		const targetFromAnnotation = (annotation: ESTree.TSTypeAnnotation | null | undefined) =>
-			environment === null ? null : annotationTarget(annotation, environment);
+			environment === null || annotation === null || annotation === undefined
+				? null
+				: classifyWideningTarget(annotation.typeAnnotation, environment);
+
+		const checkProperty = (node: ESTree.PropertyDefinition | ESTree.AccessorProperty) => {
+			if (node.value === null) return;
+			reportFlow(
+				node.value,
+				targetFromAnnotation(node.typeAnnotation),
+				`property \`${sourceKeyName(context.sourceCode, node.key)}\``,
+			);
+		};
+
+		const checkAssertion = (node: ESTree.TSAsExpression | ESTree.TSTypeAssertion) => {
+			if (environment === null || hasParentAssertion(node)) return;
+			reportFlow(
+				node.expression,
+				classifyWideningTarget(node.typeAnnotation, environment),
+				"assertion",
+			);
+		};
 
 		return {
 			Program(node) {
@@ -181,22 +190,8 @@ export const noKnownValueWideningRule = defineRule({
 					`binding \`${node.id.name}\``,
 				);
 			},
-			PropertyDefinition(node) {
-				if (node.value === null) return;
-				reportFlow(
-					node.value,
-					targetFromAnnotation(node.typeAnnotation),
-					`property \`${sourceKeyName(context.sourceCode, node.key)}\``,
-				);
-			},
-			AccessorProperty(node) {
-				if (node.value === null) return;
-				reportFlow(
-					node.value,
-					targetFromAnnotation(node.typeAnnotation),
-					`property \`${sourceKeyName(context.sourceCode, node.key)}\``,
-				);
-			},
+			PropertyDefinition: checkProperty,
+			AccessorProperty: checkProperty,
 			AssignmentExpression(node) {
 				if (node.operator !== "=" || node.left.type !== "Identifier") return;
 				const variable = resolveVariable(context.sourceCode, node.left);
@@ -226,22 +221,8 @@ export const noKnownValueWideningRule = defineRule({
 					`return value of \`${functionName(context.sourceCode, node)}\``,
 				);
 			},
-			TSAsExpression(node) {
-				if (environment === null || hasParentAssertion(node)) return;
-				reportFlow(
-					node.expression,
-					classifyWideningTarget(node.typeAnnotation, environment),
-					"assertion",
-				);
-			},
-			TSTypeAssertion(node) {
-				if (environment === null || hasParentAssertion(node)) return;
-				reportFlow(
-					node.expression,
-					classifyWideningTarget(node.typeAnnotation, environment),
-					"assertion",
-				);
-			},
+			TSAsExpression: checkAssertion,
+			TSTypeAssertion: checkAssertion,
 		};
 	},
 });

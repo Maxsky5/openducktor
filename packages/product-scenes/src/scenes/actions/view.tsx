@@ -26,7 +26,7 @@ export function ActionsView(props: SceneViewProps): ReactElement {
         frame={FRAME}
         keys={props.keys}
         panels={{ diffs: <GitPanel files={BUILD_FILES} ahead={1} /> }}
-        openIn={<OpenInMenu tool={OPEN_IN_DEFAULT} appIcon menu />}
+        openIn={<OpenInMenu tool={OPEN_IN_DEFAULT} menu />}
         bottom={<BottomPanel terminals={["web", "api"]} active="api" />}
       >
         <Transcript sessions={storySessions([{ id: "build", turns: 1 }])} shown="build" />

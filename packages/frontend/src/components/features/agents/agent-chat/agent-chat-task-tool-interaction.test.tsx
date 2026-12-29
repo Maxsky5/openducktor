@@ -1,30 +1,17 @@
-import { checkoutBinding } from "@openducktor/contracts";
-import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
 import { expect, test } from "bun:test";
 import { fireEvent, render, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
-import type { ReactNode } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createTaskCardFixture } from "@/pages/agents/agent-studio-test-utils";
 import {
   ActiveWorkspaceContext,
   TaskSnapshotContext,
 } from "@openducktor/frontend-core/app-state/app-state-contexts";
-import { WorkspaceStateContext } from "@/state/app-state-contexts";
-import type { WorkspaceStateContextValue } from "@/types/state-slices";
 import { createMessageCardElement } from "./agent-chat-message-card-test-harness";
-import { WorkspaceActivityContext } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
-import { createWorkspaceActivityObserverStub as createActivityStub } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
-import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
-
-/** The sheet links to the workflow of the task and shows its live role lane. */
-const RouterWithActivity = ({ children }: { children: ReactNode }) => (
-  <MemoryRouter>
-    <WorkspaceActivityContext.Provider value={createActivityStub()}>
-      {children}
-    </WorkspaceActivityContext.Provider>
-  </MemoryRouter>
-);
+import {
+  createPublicTaskSummaryFixture,
+  createWorkspaceRecordFixture,
+} from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import { RouterWithActivity } from "@/test-utils/router-with-activity";
 
 const task = createTaskCardFixture({
   id: "created-task",
@@ -33,97 +20,32 @@ const task = createTaskCardFixture({
 });
 
 function renderTaskCard() {
-  const workspace: WorkspaceStateContextValue = {
-    isSwitchingWorkspace: false,
-    isLoadingBranches: false,
-    isSwitchingBranch: false,
-    branchSyncDegraded: false,
-    workspaces: [],
-    closedWorkspaces: [],
-    incompleteRemovals: [],
-    branches: [],
-    activeBranch: null,
-    activeWorkspace: {
-      workspaceId: "workspace-a",
-      workspaceName: "Workspace A",
-      abbreviation: null,
-      tileColor: null,
-      isActive: true,
-      checkouts: [
-        checkoutBinding({
-          ...testWorkspaceRecordCheckout("/repo-a"),
-          defaultWorktreeBasePath: "/tmp/worktrees",
-          effectiveWorktreeBasePath: "/tmp/worktrees",
-        }),
-      ],
-    },
-    commitWorkspaceProviderSetup: async () => {
-      throw new Error("Not used");
-    },
-    selectWorkspace: async () => {},
-    closeWorkspace: async () => {},
-    removeWorkspace: async () => {},
-    reopenWorkspace: async () => {},
-    resolveWorkspacePath: async () => {
-      throw new Error("Unexpected path resolution");
-    },
-    reorderWorkspaces: async () => {},
-    refreshBranches: async () => {},
-    switchBranch: async () => {},
-    loadRepoSettings: async () => {
-      throw new Error("Unexpected settings read");
-    },
-    detectGithubRepository: async () => null,
-    previewSettingsSnapshotRuntime: async () => ({ impact: null }),
-    saveSettingsSnapshot: async () => savedSettingsResult(),
-    saveAgentModelFavorites: async () => {
-      throw new Error("Unexpected model mutation");
-    },
-  };
-  // The detail sheet links to the workflow of the task, so the chat has a router.
+  const activeWorkspace = createWorkspaceRecordFixture({ workspaceId: "workspace-a" });
   return render(
     <QueryProvider>
-      <WorkspaceStateContext value={workspace}>
-        <ActiveWorkspaceContext
-          value={{ activeWorkspace: workspace.activeWorkspace, setActiveWorkspace: () => {} }}
-        >
-          <TaskSnapshotContext value={{ tasks: [task], isLoadingTasks: false }}>
-            {createMessageCardElement({
-              message: {
-                id: "created-message",
-                role: "tool",
-                content: "",
-                timestamp: "2026-09-08T10:00:00.000Z",
-                meta: {
-                  kind: "tool",
-                  partId: "p1",
-                  callId: "c1",
-                  tool: "odt_create_task",
-                  toolType: "generic",
-                  status: "completed",
-                  output: JSON.stringify({
-                    task: {
-                      id: task.id,
-                      title: task.title,
-                      status: "open",
-                      priority: 2,
-                      issueType: "task",
-                      labels: [],
-                      createdAt: "2026-09-08T10:00:00.000Z",
-                      updatedAt: "2026-09-08T10:00:00.000Z",
-                      workflowArtifacts: {
-                        spec: { present: false },
-                        plan: { present: false },
-                        qaReport: { present: false },
-                      },
-                    },
-                  }),
-                },
+      <ActiveWorkspaceContext value={{ activeWorkspace, setActiveWorkspace: () => {} }}>
+        <TaskSnapshotContext value={{ tasks: [task], isLoadingTasks: false }}>
+          {createMessageCardElement({
+            message: {
+              id: "created-message",
+              role: "tool",
+              content: "",
+              timestamp: "2026-09-08T10:00:00.000Z",
+              meta: {
+                kind: "tool",
+                partId: "p1",
+                callId: "c1",
+                tool: "odt_create_task",
+                toolType: "generic",
+                status: "completed",
+                output: JSON.stringify({
+                  task: createPublicTaskSummaryFixture({ id: task.id, title: task.title }),
+                }),
               },
-            })}
-          </TaskSnapshotContext>
-        </ActiveWorkspaceContext>
-      </WorkspaceStateContext>
+            },
+          })}
+        </TaskSnapshotContext>
+      </ActiveWorkspaceContext>
     </QueryProvider>,
     { wrapper: RouterWithActivity },
   );

@@ -7,13 +7,11 @@ const root = document.documentElement;
 afterEach(() => {
   root.classList.remove("dark", "unrelated-class");
   root.style.removeProperty("--chat-background");
-  root.style.removeProperty("--background");
 });
 
 describe("useHtmlPreviewTheme", () => {
-  test("reads the dark transcript surface and falls back to the base background", () => {
+  test("reads the transcript surface of the dark and the light theme", () => {
     root.classList.add("dark");
-    root.style.setProperty("--background", "#111114");
     root.style.setProperty("--chat-background", "#0b0b0f");
 
     const dark = renderHook(() => useHtmlPreviewTheme());
@@ -24,8 +22,7 @@ describe("useHtmlPreviewTheme", () => {
     dark.unmount();
 
     root.classList.remove("dark");
-    root.style.removeProperty("--chat-background");
-    root.style.setProperty("--background", "#fafafa");
+    root.style.setProperty("--chat-background", "#fafafa");
 
     const light = renderHook(() => useHtmlPreviewTheme());
     expect(light.result.current.surface).toEqual({

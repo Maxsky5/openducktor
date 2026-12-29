@@ -7,20 +7,19 @@ import type {
 } from "../../ports/worktree-file-port";
 import { removeWorktreeAndFilesystemPath } from "./worktree-removal";
 
-type CleanupResolution = ResolvedPathWithinRoot & { cleanupPath: string };
 const cleanupResolution = (
   canonicalPath: string,
-  kind: CleanupResolution["kind"],
+  kind: ResolvedPathWithinRoot["kind"],
   cleanupPath = canonicalPath,
   isSymlink = false,
-): CleanupResolution => ({ canonicalPath, cleanupPath, isSymlink, kind });
+): ResolvedPathWithinRoot => ({ canonicalPath, cleanupPath, isSymlink, kind });
 type CleanupHarnessInput = {
   isRegistered?: (worktreePath: string) => boolean;
   pathExists?: () => boolean;
   pathIsWithinRoot?: (root: string, candidate: string) => boolean;
   removePathError?: HostOperationError;
   removalError?: Error;
-  resolvedPaths: CleanupResolution[];
+  resolvedPaths: ResolvedPathWithinRoot[];
 };
 const createCleanupHarness = ({
   isRegistered = () => false,
@@ -122,10 +121,7 @@ describe("removeWorktreeAndFilesystemPath", () => {
     const harness = createCleanupHarness({
       isRegistered: (worktreePath) => worktreePath === "/real/worktrees/task-1",
       removalError,
-      resolvedPaths: [
-        cleanupResolution("/real/worktrees/task-1", "descendant"),
-        cleanupResolution("/real/worktrees/task-1", "descendant"),
-      ],
+      resolvedPaths: [cleanupResolution("/real/worktrees/task-1", "descendant")],
     });
     const error = await getForcedRemovalError(harness, "/managed/worktrees/task-1");
     expect(error).toMatchObject({ cause: removalError });
@@ -167,19 +163,34 @@ describe("removeWorktreeAndFilesystemPath", () => {
     else expect(error).toMatchObject({ cause: removalError });
     expect(harness.calls.includes(`removePathIfPresent:${worktreePath}`)).toBe(finishes);
   });
-  test("rejects a managed symlink alias before calling Git", async () => {
-    const symlinkPath = "/managed/worktrees/task-link";
-    const canonicalPath = "/managed/worktrees/task-target";
+  test.each([
+    {
+      name: "a managed symlink alias",
+      symlinkPath: "/managed/worktrees/task-link",
+      canonicalPath: "/managed/worktrees/task-target",
+      kind: "descendant",
+    },
+    {
+      name: "a registered managed symlink to an outside target",
+      symlinkPath: "/managed/worktrees/task-link",
+      canonicalPath: "/outside/task-1",
+      kind: "outside",
+    },
+    {
+      name: "a registered outside final symlink",
+      symlinkPath: "/outside/task-link",
+      canonicalPath: "/outside/task-1",
+      kind: "outside",
+    },
+  ] as const)("rejects $name before calling Git", async ({ symlinkPath, canonicalPath, kind }) => {
     const harness = createCleanupHarness({
       isRegistered: (worktreePath) => worktreePath === canonicalPath,
-      resolvedPaths: [cleanupResolution(canonicalPath, "descendant", symlinkPath, true)],
+      resolvedPaths: [cleanupResolution(canonicalPath, kind, symlinkPath, true)],
     });
     await expect(removeForcedWorktree(harness, symlinkPath)).rejects.toThrow(
       "outside managed roots",
     );
-    expect(harness.calls).not.toContain(`removeWorktree:/repo|${symlinkPath}|true`);
-    expect(harness.calls).not.toContain(`removePathIfPresent:${symlinkPath}`);
-    expect(harness.calls).not.toContain(`removePathIfPresent:${canonicalPath}`);
+    expect(harness.calls).toEqual([]);
   });
   test("does not remove a missing path whose symlinked parent resolves outside the managed root", async () => {
     const removalError = new Error("worktree removal race");
@@ -187,10 +198,7 @@ describe("removeWorktreeAndFilesystemPath", () => {
       pathExists: () => false,
       pathIsWithinRoot: (root, candidate) => candidate.startsWith(`${root}/`),
       removalError,
-      resolvedPaths: [
-        cleanupResolution("/outside/task-1", "outside"),
-        cleanupResolution("/outside/task-1", "outside"),
-      ],
+      resolvedPaths: [cleanupResolution("/outside/task-1", "outside")],
     });
     const error = await getForcedRemovalError(harness, "/managed/worktrees/runtime-link/task-1");
     expect(error).toMatchObject({ cause: removalError });
@@ -202,10 +210,7 @@ describe("removeWorktreeAndFilesystemPath", () => {
     const harness = createCleanupHarness({
       pathExists: () => false,
       removalError: new Error("worktree removal race"),
-      resolvedPaths: [
-        cleanupResolution("/real/worktrees/task-1", "descendant"),
-        cleanupResolution("/real/worktrees/task-1", "descendant"),
-      ],
+      resolvedPaths: [cleanupResolution("/real/worktrees/task-1", "descendant")],
     });
     await expect(
       removeForcedWorktree(harness, "/real/worktrees/task-1", "/configured/worktrees"),
@@ -220,10 +225,7 @@ describe("removeWorktreeAndFilesystemPath", () => {
     const harness = createCleanupHarness({
       removePathError: finalCleanupError,
       removalError: new Error("worktree removal race"),
-      resolvedPaths: [
-        cleanupResolution("/managed/worktrees/task-1", "descendant"),
-        cleanupResolution("/managed/worktrees/task-1", "descendant"),
-      ],
+      resolvedPaths: [cleanupResolution("/managed/worktrees/task-1", "descendant")],
     });
     const error = await getForcedRemovalError(harness, "/managed/worktrees/task-1");
     expect(error).toMatchObject({
@@ -235,36 +237,12 @@ describe("removeWorktreeAndFilesystemPath", () => {
   test("reports a stranded existing path outside managed roots", async () => {
     const harness = createCleanupHarness({
       removalError: new Error("worktree removal race"),
-      resolvedPaths: [
-        cleanupResolution("/outside/task-1", "outside"),
-        cleanupResolution("/outside/task-1", "outside"),
-      ],
+      resolvedPaths: [cleanupResolution("/outside/task-1", "outside")],
     });
     await expect(getForcedRemovalError(harness, "/outside/task-1")).resolves.toMatchObject({
       message: expect.stringContaining("outside managed roots"),
     });
     expect(harness.calls).not.toContain("removePathIfPresent:/outside/task-1");
-  });
-  test("removes a registered worktree outside managed roots without filesystem cleanup", async () => {
-    const outsidePath = "/outside/task-1";
-    let pathExistsCalls = 0;
-    const harness = createCleanupHarness({
-      isRegistered: (worktreePath) => worktreePath === outsidePath,
-      pathExists: () => {
-        pathExistsCalls += 1;
-        return pathExistsCalls === 1;
-      },
-      resolvedPaths: [
-        cleanupResolution(outsidePath, "outside"),
-        cleanupResolution(outsidePath, "outside"),
-      ],
-    });
-
-    await expect(removeForcedWorktree(harness, outsidePath)).resolves.toBe(true);
-    expect(harness.calls).toEqual([
-      `isRegisteredWorktree:/repo|${outsidePath}`,
-      `removeWorktree:/repo|${outsidePath}|true`,
-    ]);
   });
   test("removes a registered outside worktree through its canonical creation path", async () => {
     const aliasPath = "/outside-alias/task-1";
@@ -276,10 +254,7 @@ describe("removeWorktreeAndFilesystemPath", () => {
         pathExistsCalls += 1;
         return pathExistsCalls === 1;
       },
-      resolvedPaths: [
-        cleanupResolution(canonicalPath, "outside"),
-        cleanupResolution(canonicalPath, "outside"),
-      ],
+      resolvedPaths: [cleanupResolution(canonicalPath, "outside")],
     });
 
     await expect(removeForcedWorktree(harness, aliasPath)).resolves.toBe(true);
@@ -288,29 +263,12 @@ describe("removeWorktreeAndFilesystemPath", () => {
       `removeWorktree:/repo|${canonicalPath}|true`,
     ]);
   });
-  test("rejects a registered outside final symlink before calling Git", async () => {
-    const symlinkPath = "/outside/task-link";
-    const canonicalPath = "/outside/task-1";
-    const harness = createCleanupHarness({
-      isRegistered: (worktreePath) => worktreePath === canonicalPath,
-      resolvedPaths: [cleanupResolution(canonicalPath, "outside", symlinkPath, true)],
-    });
-
-    await expect(removeForcedWorktree(harness, symlinkPath)).rejects.toThrow(
-      "outside managed roots",
-    );
-    expect(harness.calls).not.toContain(`removeWorktree:/repo|${canonicalPath}|true`);
-    expect(harness.calls).not.toContain(`removePathIfPresent:${symlinkPath}`);
-  });
   test("propagates the removal error when a missing outside identity is unproved", async () => {
     const removalError = new Error("worktree removal race");
     const harness = createCleanupHarness({
       pathExists: () => false,
       removalError,
-      resolvedPaths: [
-        cleanupResolution("/legacy/task-1", "outside"),
-        cleanupResolution("/legacy/task-1", "outside"),
-      ],
+      resolvedPaths: [cleanupResolution("/legacy/task-1", "outside")],
     });
     const error = await getForcedRemovalError(harness, "/legacy/task-1");
     expect(error).toMatchObject({ cause: removalError });
@@ -320,10 +278,7 @@ describe("removeWorktreeAndFilesystemPath", () => {
     const harness = createCleanupHarness({
       isRegistered: (worktreePath) => worktreePath === "/managed/worktrees",
       pathIsWithinRoot: (root, candidate) => root === candidate,
-      resolvedPaths: [
-        cleanupResolution("/managed/worktrees", "outside"),
-        cleanupResolution("/managed/worktrees", "outside"),
-      ],
+      resolvedPaths: [cleanupResolution("/managed/worktrees", "outside")],
     });
     await expect(removeForcedWorktree(harness, "/managed/worktrees")).rejects.toThrow(
       "outside managed roots",
@@ -335,28 +290,13 @@ describe("removeWorktreeAndFilesystemPath", () => {
     const harness = createCleanupHarness({
       isRegistered: (worktreePath) => worktreePath === "/managed",
       pathIsWithinRoot: (root, candidate) => candidate === root || candidate.startsWith(`${root}/`),
-      resolvedPaths: [
-        cleanupResolution("/managed", "outside"),
-        cleanupResolution("/managed", "outside"),
-      ],
+      resolvedPaths: [cleanupResolution("/managed", "outside")],
     });
     await expect(removeForcedWorktree(harness, "/managed")).rejects.toThrow(
       "outside managed roots",
     );
     expect(harness.calls).not.toContain("removeWorktree:/repo|/managed|true");
     expect(harness.calls).not.toContain("removePathIfPresent:/managed");
-  });
-  test("rejects a registered managed symlink to an outside target before calling Git", async () => {
-    const symlinkPath = "/managed/worktrees/task-link";
-    const harness = createCleanupHarness({
-      isRegistered: (worktreePath) => worktreePath === "/outside/task-1",
-      resolvedPaths: [cleanupResolution("/outside/task-1", "outside", symlinkPath, true)],
-    });
-    await expect(removeForcedWorktree(harness, symlinkPath)).rejects.toThrow(
-      "outside managed roots",
-    );
-    expect(harness.calls).not.toContain(`removeWorktree:/repo|${symlinkPath}|true`);
-    expect(harness.calls).not.toContain(`removePathIfPresent:${symlinkPath}`);
   });
   test("does not remove a path when its canonical identity changes during Git cleanup", async () => {
     const removalError = new Error("worktree removal race");
@@ -381,10 +321,7 @@ describe("removeWorktreeAndFilesystemPath", () => {
         pathExistsCalls += 1;
         return pathExistsCalls === 1;
       },
-      resolvedPaths: [
-        cleanupResolution(cleanupPath, "descendant"),
-        cleanupResolution(cleanupPath, "descendant"),
-      ],
+      resolvedPaths: [cleanupResolution(cleanupPath, "descendant")],
     });
     await expect(removeForcedWorktree(harness, cleanupPath)).resolves.toBe(true);
     expect(harness.calls).toContain(`removePathIfPresent:${cleanupPath}`);
@@ -438,10 +375,7 @@ describe("removeWorktreeAndFilesystemPath", () => {
     const harness = createCleanupHarness({
       pathExists: () => false,
       removalError: new Error("worktree removal race"),
-      resolvedPaths: [
-        cleanupResolution(outsidePath, "outside"),
-        cleanupResolution(outsidePath, "outside"),
-      ],
+      resolvedPaths: [cleanupResolution(outsidePath, "outside")],
     });
     await expect(
       removeForcedWorktree(harness, outsidePath, "/managed/worktrees", "skip"),

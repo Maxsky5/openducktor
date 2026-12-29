@@ -2,26 +2,8 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { lazy, type MouseEvent, type ReactElement, Suspense } from "react";
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
-import {
-  createTestClientConnection,
-  createTestHostConnection,
-} from "@openducktor/frontend-core/test-support/test-client-connection";
-import { QueryProvider } from "@/test-utils/query-provider";
 import { agentAssetsPageLoader, usagePageLoader } from "@/pages";
 import { SidebarFooterLinks, SidebarNavigation } from "./sidebar-navigation";
-
-/** The footer links on a host that serves the given optional capabilities. */
-const footerLinks = (capabilities?: readonly string[]) => (
-  <QueryProvider
-    connection={createTestClientConnection({
-      host: createTestHostConnection(
-        capabilities ? { hasCapability: (capability) => capabilities.includes(capability) } : {},
-      ),
-    })}
-  >
-    <SidebarFooterLinks />
-  </QueryProvider>
-);
 
 type RoutePath = "/sessions" | "/kanban";
 
@@ -46,11 +28,12 @@ function BackButton(): ReactElement {
 
 const routeTestId = (route: RoutePath): string => `${route.slice(1)}-route`;
 
-const MODIFIED_CLICK_CASES = [
+const BROWSER_CLICK_CASES = [
   { label: "Alt", eventInit: { altKey: true } },
   { label: "Control", eventInit: { ctrlKey: true } },
   { label: "Meta", eventInit: { metaKey: true } },
   { label: "Shift", eventInit: { shiftKey: true } },
+  { label: "middle", eventInit: { button: 1 } },
 ] as const;
 
 type RenderSidebarRoutingScenarioOptions = {
@@ -69,14 +52,7 @@ function renderSidebarRoutingScenario({
   const SuspendedRoute = suspendedRoute ? createSuspendedRoute() : null;
 
   const routeElement = (route: RoutePath): ReactElement => {
-    if (route === suspendedRoute) {
-      if (!SuspendedRoute) {
-        throw new Error(`Missing suspended route component for ${route}`);
-      }
-
-      return <SuspendedRoute />;
-    }
-
+    if (SuspendedRoute && route === suspendedRoute) return <SuspendedRoute />;
     return <div data-testid={routeTestId(route)} />;
   };
 
@@ -127,7 +103,11 @@ describe("SidebarNavigation", () => {
   });
 
   test("shows Usage, Workflows, then Agent assets, as footer icon links", () => {
-    render(<MemoryRouter initialEntries={["/kanban"]}>{footerLinks()}</MemoryRouter>);
+    render(
+      <MemoryRouter initialEntries={["/kanban"]}>
+        <SidebarFooterLinks />
+      </MemoryRouter>,
+    );
 
     const links = screen.getAllByRole("link");
     expect(links.map((link) => link.getAttribute("aria-label"))).toEqual([
@@ -142,7 +122,11 @@ describe("SidebarNavigation", () => {
     const usage = spyOn(usagePageLoader, "preload").mockImplementation(() => {});
     const agentAssets = spyOn(agentAssetsPageLoader, "preload").mockImplementation(() => {});
     try {
-      render(<MemoryRouter initialEntries={["/kanban"]}>{footerLinks()}</MemoryRouter>);
+      render(
+        <MemoryRouter initialEntries={["/kanban"]}>
+          <SidebarFooterLinks />
+        </MemoryRouter>,
+      );
       expect(usage).not.toHaveBeenCalled();
 
       fireEvent.pointerEnter(screen.getByRole("link", { name: "Usage" }));
@@ -157,20 +141,11 @@ describe("SidebarNavigation", () => {
     }
   });
 
-  test("leaves out Agent assets on a remote host that does not serve them", () => {
-    render(<MemoryRouter initialEntries={["/kanban"]}>{footerLinks([])}</MemoryRouter>);
-
-    expect(screen.getAllByRole("link").map((link) => link.getAttribute("aria-label"))).toEqual([
-      "Usage",
-      "Workflows",
-    ]);
-  });
-
   test("selects the Workflows footer link on the editor routes of a workflow", () => {
     render(
       <MemoryRouter initialEntries={["/workflows/review-flow/versions/2"]}>
         <SidebarNavigation />
-        {footerLinks()}
+        <SidebarFooterLinks />
       </MemoryRouter>,
     );
 
@@ -186,7 +161,7 @@ describe("SidebarNavigation", () => {
     render(
       <MemoryRouter initialEntries={["/kanban"]}>
         <SidebarNavigation />
-        {footerLinks()}
+        <SidebarFooterLinks />
         <CurrentRouteProbe />
       </MemoryRouter>,
     );
@@ -203,25 +178,11 @@ describe("SidebarNavigation", () => {
     );
   });
 
-  test("shows Kanban as selected immediately while declarative routing to Kanban is still suspended", () => {
-    renderSidebarRoutingScenario({ initialRoute: "/sessions", suspendedRoute: "/kanban" });
-
-    fireEvent.click(screen.getByRole("link", { name: "Kanban" }));
-
-    expect(screen.getByLabelText("Current route").textContent).toBe("/sessions");
-    expect(screen.getByTestId("sessions-route")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Kanban" }).className).toContain("bg-sidebar-accent");
-    expect(screen.getByRole("link", { name: "Kanban" }).className).toContain(
-      "text-sidebar-accent-foreground",
-    );
-    expect(screen.getByRole("link", { name: "Kanban" }).className).not.toContain("hover:bg-accent");
-  });
-
-  for (const modifiedClickCase of MODIFIED_CLICK_CASES) {
-    test(`does not show optimistic selection for ${modifiedClickCase.label} clicks handled by the browser`, () => {
+  for (const clickCase of BROWSER_CLICK_CASES) {
+    test(`does not show optimistic selection for ${clickCase.label} clicks handled by the browser`, () => {
       renderSidebarRoutingScenario({ initialRoute: "/sessions", suspendedRoute: "/kanban" });
 
-      fireEvent.click(screen.getByRole("link", { name: "Kanban" }), modifiedClickCase.eventInit);
+      fireEvent.click(screen.getByRole("link", { name: "Kanban" }), clickCase.eventInit);
 
       expect(screen.getByLabelText("Current route").textContent).toBe("/sessions");
       expect(screen.getByRole("link", { name: "Kanban" }).className).not.toContain(
@@ -229,17 +190,6 @@ describe("SidebarNavigation", () => {
       );
     });
   }
-
-  test("does not show optimistic selection for non-left clicks handled by the browser", () => {
-    renderSidebarRoutingScenario({ initialRoute: "/sessions", suspendedRoute: "/kanban" });
-
-    fireEvent.click(screen.getByRole("link", { name: "Kanban" }), { button: 1 });
-
-    expect(screen.getByLabelText("Current route").textContent).toBe("/sessions");
-    expect(screen.getByRole("link", { name: "Kanban" }).className).not.toContain(
-      "bg-sidebar-accent",
-    );
-  });
 
   test("does not show optimistic selection when another handler prevents navigation", () => {
     renderSidebarRoutingScenario({

@@ -23,7 +23,6 @@ type UseAgentChatRowWindowInput = {
   rows: AgentChatTranscriptRow[];
   turnAnchors: AgentChatTurnAnchor[];
   displayedSessionKey: string | null;
-  shouldResetForTranscriptLoad: boolean;
   isFollowingLatestWindow: () => boolean;
   messagesContainerRef: RefObject<HTMLDivElement | null>;
 };
@@ -89,22 +88,19 @@ type ExpandAfterOptions = {
 
 const MAX_MOUNTED_ROW_COUNT = AGENT_CHAT_ROW_WINDOW_SIZE * 3;
 
-const latestWindowStart = (rowCount: number, rowLimit = AGENT_CHAT_ROW_WINDOW_SIZE): number =>
-  Math.max(0, rowCount - rowLimit);
-
-const clampStart = (startRow: number, rowCount: number): number =>
-  Math.max(0, Math.min(startRow, rowCount));
-
-const clampEnd = (endRowExclusive: number, rowCount: number): number =>
-  Math.max(0, Math.min(endRowExclusive, rowCount));
+const clampRowIndex = (row: number, rowCount: number): number =>
+  Math.max(0, Math.min(row, rowCount));
 
 const latestRange = (rowCount: number, rowLimit = AGENT_CHAT_ROW_WINDOW_SIZE): RowRange => ({
-  startRow: latestWindowStart(rowCount, rowLimit),
+  startRow: Math.max(0, rowCount - rowLimit),
   endRowExclusive: rowCount,
 });
 
-const readLatestRowLimit = (mode: WindowMode): number =>
-  mode.kind === "latest" ? mode.rowLimit : mode.latestRowLimit;
+/** The row limit of the latest window of a session. Another session starts with one page. */
+const readLatestRowLimit = (mode: WindowMode, sessionKey: string | null): number => {
+  if (mode.sessionKey !== sessionKey) return AGENT_CHAT_ROW_WINDOW_SIZE;
+  return mode.kind === "latest" ? mode.rowLimit : mode.latestRowLimit;
+};
 
 const growRowLimit = (rowLimit: number): number =>
   Math.min(MAX_MOUNTED_ROW_COUNT, rowLimit + AGENT_CHAT_ROW_WINDOW_SIZE);
@@ -127,8 +123,8 @@ const rangeAround = (rowIndex: number, rowCount: number): RowRange => {
 };
 
 const clampRange = (range: RowRange, rowCount: number): RowRange => {
-  const startRow = clampStart(range.startRow, rowCount);
-  const endRowExclusive = Math.max(startRow, clampEnd(range.endRowExclusive, rowCount));
+  const startRow = clampRowIndex(range.startRow, rowCount);
+  const endRowExclusive = Math.max(startRow, clampRowIndex(range.endRowExclusive, rowCount));
   return { startRow, endRowExclusive };
 };
 
@@ -302,7 +298,6 @@ export function useAgentChatRowWindow({
   rows,
   turnAnchors,
   displayedSessionKey,
-  shouldResetForTranscriptLoad,
   isFollowingLatestWindow,
   messagesContainerRef,
 }: UseAgentChatRowWindowInput): UseAgentChatRowWindowResult {
@@ -324,7 +319,7 @@ export function useAgentChatRowWindow({
   );
   const isFullTranscriptVisible =
     effectiveStartRow === 0 && effectiveEndRowExclusive === rows.length;
-  const latestInputsRef = useRef({ rows, displayedSessionKey, shouldResetForTranscriptLoad });
+  const latestInputsRef = useRef({ rows, displayedSessionKey });
   const modeRef = useRef(resolved.mode);
   const rangeRef = useRef(effectiveRange);
   // A row that stays mounted while rows mount or unmount above it, to keep it in place.
@@ -356,10 +351,10 @@ export function useAgentChatRowWindow({
 
   // Keep imperative handlers current after each committed window.
   useLayoutEffect(() => {
-    latestInputsRef.current = { rows, displayedSessionKey, shouldResetForTranscriptLoad };
+    latestInputsRef.current = { rows, displayedSessionKey };
     modeRef.current = resolved.mode;
     rangeRef.current = effectiveRange;
-  }, [displayedSessionKey, effectiveRange, resolved.mode, rows, shouldResetForTranscriptLoad]);
+  }, [displayedSessionKey, effectiveRange, resolved.mode, rows]);
 
   const setRange = useCallback(
     (nextRange: RowRange) => {
@@ -370,10 +365,7 @@ export function useAgentChatRowWindow({
       setMode((current) => {
         const nextFollowOnAppend =
           isFollowingLatestWindow() && next.range.endRowExclusive === currentRows.length;
-        const nextLatestRowLimit =
-          current.sessionKey === currentSessionKey
-            ? readLatestRowLimit(current)
-            : AGENT_CHAT_ROW_WINDOW_SIZE;
+        const nextLatestRowLimit = readLatestRowLimit(current, currentSessionKey);
         if (
           current.kind === "anchored" &&
           current.sessionKey === next.sessionKey &&
@@ -404,16 +396,10 @@ export function useAgentChatRowWindow({
 
   const selectLatestRowWindow = useCallback(() => {
     const { rows: currentRows, displayedSessionKey: currentSessionKey } = latestInputsRef.current;
-    const rowLimit =
-      modeRef.current.sessionKey === currentSessionKey
-        ? readLatestRowLimit(modeRef.current)
-        : AGENT_CHAT_ROW_WINDOW_SIZE;
+    const rowLimit = readLatestRowLimit(modeRef.current, currentSessionKey);
     rangeRef.current = latestRange(currentRows.length, rowLimit);
     setMode((current) => {
-      const nextRowLimit =
-        current.sessionKey === currentSessionKey
-          ? readLatestRowLimit(current)
-          : AGENT_CHAT_ROW_WINDOW_SIZE;
+      const nextRowLimit = readLatestRowLimit(current, currentSessionKey);
       return current.kind === "latest" &&
         current.sessionKey === currentSessionKey &&
         current.rowLimit === nextRowLimit
@@ -422,36 +408,7 @@ export function useAgentChatRowWindow({
     });
   }, []);
 
-  const anchorCurrentRowWindow = useCallback(() => {
-    const { rows: currentRows, displayedSessionKey: currentSessionKey } = latestInputsRef.current;
-    const currentRange = clampRange(rangeRef.current, currentRows.length);
-    const next = sessionRowRange(currentSessionKey, currentRange, currentRows);
-    setMode((current) => {
-      const nextLatestRowLimit =
-        current.sessionKey === currentSessionKey
-          ? readLatestRowLimit(current)
-          : AGENT_CHAT_ROW_WINDOW_SIZE;
-      if (
-        current.kind === "anchored" &&
-        current.sessionKey === currentSessionKey &&
-        !current.followOnAppend &&
-        areRangesEqual(current.range, next.range) &&
-        current.firstRowKey === next.firstRowKey &&
-        current.lastRowKey === next.lastRowKey &&
-        current.rowCount === currentRows.length &&
-        current.latestRowLimit === nextLatestRowLimit
-      ) {
-        return current;
-      }
-      return {
-        kind: "anchored",
-        ...next,
-        rowCount: currentRows.length,
-        followOnAppend: false,
-        latestRowLimit: nextLatestRowLimit,
-      };
-    });
-  }, []);
+  const anchorCurrentRowWindow = useCallback(() => setRange(rangeRef.current), [setRange]);
 
   const followLatestOnAppend = useCallback(() => {
     const { rows: currentRows, displayedSessionKey: currentSessionKey } = latestInputsRef.current;
@@ -613,12 +570,8 @@ export function useAgentChatRowWindow({
 
     shouldTrimBottomAfterPrependRef.current = false;
     const currentRange = rangeRef.current;
-    if (rowCountForRange(currentRange) <= MAX_MOUNTED_ROW_COUNT) {
-      return;
-    }
-
     const rowsToTrim = trimRowCount(currentRange);
-    if (rowsToTrim <= 0) return;
+    if (rowsToTrim === 0) return;
 
     setRange({
       startRow: currentRange.startRow,
@@ -631,33 +584,13 @@ export function useAgentChatRowWindow({
 
     shouldTrimTopAfterAppendRef.current = false;
     const currentRange = rangeRef.current;
-    if (rowCountForRange(currentRange) <= MAX_MOUNTED_ROW_COUNT) {
-      return;
-    }
-
     const rowsToTrim = trimRowCount(currentRange);
-    if (rowsToTrim <= 0) return;
+    if (rowsToTrim === 0) return;
 
     const startRow = currentRange.startRow + rowsToTrim;
     anchorRow(latestInputsRef.current.rows[startRow]?.key);
     setRange({ startRow, endRowExclusive: currentRange.endRowExclusive });
   });
-
-  const growLatestRowWindow = useCallback(() => {
-    const currentRange = rangeRef.current;
-    if (currentRange.startRow === 0) return false;
-    if (rowCountForRange(currentRange) >= MAX_MOUNTED_ROW_COUNT) return false;
-
-    if (!pendingRowAnchorRef.current) {
-      anchorRow(latestInputsRef.current.rows[currentRange.startRow]?.key);
-    }
-    setMode((current) => {
-      if (current.kind !== "latest") return current;
-      const nextRowLimit = growRowLimit(current.rowLimit);
-      return nextRowLimit === current.rowLimit ? current : { ...current, rowLimit: nextRowLimit };
-    });
-    return true;
-  }, [anchorRow]);
 
   const fillViewport = useEffectEvent(() => {
     const currentRange = rangeRef.current;
@@ -671,16 +604,23 @@ export function useAgentChatRowWindow({
     if (height <= 0 || scrollHeight <= 0) return;
     if (scrollHeight - height > CHAT_TURN_REVEAL_EDGE_THRESHOLD_PX) return;
 
-    if (currentRange.startRow > 0) {
-      if (modeRef.current.kind === "latest") {
-        growLatestRowWindow();
-        return;
-      }
+    if (currentRange.startRow === 0) {
+      expandAfter({ trimTopAfterAppend: false });
+      return;
+    }
+    if (modeRef.current.kind !== "latest") {
       expandBefore({ trimBottomAfterPrepend: false });
       return;
     }
 
-    expandAfter({ trimTopAfterAppend: false });
+    if (!pendingRowAnchorRef.current) {
+      anchorRow(latestInputsRef.current.rows[currentRange.startRow]?.key);
+    }
+    setMode((current) =>
+      current.kind === "latest"
+        ? { ...current, rowLimit: growRowLimit(current.rowLimit) }
+        : current,
+    );
   });
   // Before the latest window crosses its row limit and evicts its first row, expand the limit
   // whenever evicting that row would underfill the viewport and trigger a 1-frame collapse.

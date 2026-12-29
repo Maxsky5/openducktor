@@ -1,20 +1,20 @@
 import { testSyncTargets } from "../../../test-support/task-sync-targets";
 import { savedRepoSettingsReads } from "../../../test-support/repo-settings-test-doubles";
-import { specPlanBuildReference } from "@openducktor/workflows/test-support";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { cp, mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import {
-  type TaskCard,
-  type TaskMergeStatus,
-  type TaskMergeStatusSnapshot,
-} from "@openducktor/contracts";
+import { type TaskMergeStatus, type TaskMergeStatusSnapshot } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createFilesystemAdapter } from "../../../adapters/filesystem/filesystem-adapter";
 import { createGitCliAdapter } from "../../../adapters/git/git-cli-adapter";
 import { gitFixtureCommand, gitFixtureEnv } from "../../../test-support/git-repository-fixture";
+import type { TaskMergeCandidate } from "../../../ports/task-repository-ports";
+import {
+  workspaceCheckoutFixture,
+  workspaceRecordFixture,
+} from "../../../test-support/workspace-record-fixture";
 import { removeTestDirectory } from "../../../test-support/temp-directory";
 import { createRemoteFetchService } from "../../git/remote-fetch-service";
 import { createTaskMergeDetectionService } from "./task-merge-detection-service";
@@ -44,33 +44,11 @@ const run = (cwd: string, ...args: string[]) =>
     },
   ).trim();
 
-const taskCard = (id: string): TaskCard => ({
+const mergeCandidate = (id: string): TaskMergeCandidate => ({
   id,
-  title: id,
-  description: "",
   status: "human_review",
-  priority: 2,
-  issueType: "task",
-  removeWorktreeOnClose: null,
-  pendingRunnerId: null,
   runnerId: null,
-  workflow: specPlanBuildReference(),
-  workflowSteps: [],
-  availableActions: [],
-  labels: [],
-  artifactSummary: {
-    spec: { present: false },
-    plan: { present: false },
-    qaReport: { present: false },
-  },
-  agentWorkflows: {
-    spec: { required: false, canSkip: true, available: false, completed: false },
-    planner: { required: false, canSkip: true, available: false, completed: false },
-    build: { required: true, canSkip: false, available: false, completed: false },
-    qa: { required: true, canSkip: false, available: false, completed: false },
-  },
-  updatedAt: "2026-10-01T00:00:00.000Z",
-  createdAt: "2026-10-01T00:00:00.000Z",
+  pendingRunnerId: null,
 });
 
 let templateRoot: string;
@@ -84,7 +62,7 @@ const commitFile = async (cwd: string, name: string, content: string) => {
   run(cwd, "commit", "-m", `change ${name}`);
 };
 
-const createService = (tasks: TaskCard[]) => {
+const createService = (tasks: TaskMergeCandidate[]) => {
   const gitPort = createGitCliAdapter({
     resolveCommand: () => Effect.succeed(gitFixtureCommand),
     readEnv: () => gitFixtureEnv,
@@ -123,25 +101,9 @@ const createService = (tasks: TaskCard[]) => {
         Effect.succeed({
           catalogRevision: 0,
           openWorkspaces: [
-            {
-              workspaceId: "repo",
-              workspaceName: "Repo",
-              abbreviation: null,
-              tileColor: null,
-              isActive: true,
-              checkouts: [
-                {
-                  runnerId: TEST_RUNNER_ID,
-                  checkout: {
-                    repoPath: repo,
-                    hasConfig: true,
-                    configuredWorktreeBasePath: null,
-                    defaultWorktreeBasePath: null,
-                    effectiveWorktreeBasePath: null,
-                  },
-                },
-              ],
-            },
+            workspaceRecordFixture({
+              checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: workspaceCheckoutFixture(repo) }],
+            }),
           ],
           closedWorkspaces: [],
           incompleteRemovals: [],
@@ -221,8 +183,8 @@ describe("merge detection with real Git", () => {
     run(empty, "merge", "--ff-only", "merged-main");
 
     const tasks = [
-      ...["t-merge", "t-ff", "t-squash", "t-rebase", "t-open", "t-empty"].map(taskCard),
-      { ...taskCard("t-cherry"), targetBranch: { remote: "origin", branch: "release" } },
+      ...["t-merge", "t-ff", "t-squash", "t-rebase", "t-open", "t-empty"].map(mergeCandidate),
+      { ...mergeCandidate("t-cherry"), targetBranch: { remote: "origin", branch: "release" } },
     ];
     const { service, snapshots, logs } = createService(tasks);
     const first = await Effect.runPromise(service.runPass({ workspaceId: "repo" }));
@@ -254,7 +216,7 @@ describe("merge detection with real Git", () => {
     // `git gc` expires old reflog entries in the same way, and leaves empty reflog files.
     run(repo, "reflog", "expire", "--expire=now", "--all");
 
-    const expired = createService(["t-idle", "t-squash", "t-open"].map(taskCard));
+    const expired = createService(["t-idle", "t-squash", "t-open"].map(mergeCandidate));
     const snapshot = await Effect.runPromise(expired.service.runPass({ workspaceId: "repo" }));
 
     expect(expired.logs).toEqual([]);
@@ -295,7 +257,7 @@ describe("merge detection with real Git", () => {
     run(repo, "push", "origin", "main");
 
     const { service, logs } = createService(
-      ["t-reset", "t-partial", "t-pick", "t-restore"].map(taskCard),
+      ["t-reset", "t-partial", "t-pick", "t-restore"].map(mergeCandidate),
     );
     const snapshot = await Effect.runPromise(service.runPass({ workspaceId: "repo" }));
 
@@ -328,7 +290,7 @@ describe("merge detection with real Git", () => {
     run(repo, "push", "origin", "main");
     run(repo, "branch", "--force", "odt/t-forward", "origin/main");
 
-    const { service, logs } = createService(["t-rebase", "t-forward"].map(taskCard));
+    const { service, logs } = createService(["t-rebase", "t-forward"].map(mergeCandidate));
     const snapshot = await Effect.runPromise(service.runPass({ workspaceId: "repo" }));
 
     expect(logs).toEqual([]);
@@ -343,7 +305,7 @@ describe("merge detection with real Git", () => {
     run(repo, "checkout", "-b", "odt/t-open", "origin/main");
     await commitFile(repo, "t-open.txt", "open\n");
     run(repo, "checkout", "main");
-    const { service, logs } = createService([taskCard("t-open")]);
+    const { service, logs } = createService([mergeCandidate("t-open")]);
     const first = await Effect.runPromise(service.runPass({ workspaceId: "repo" }));
     expect(first.tasks[0]?.result.kind).toBe("not_merged");
 

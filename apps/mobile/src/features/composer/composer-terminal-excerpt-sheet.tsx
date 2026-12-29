@@ -1,7 +1,5 @@
 import {
-  isPlainUnifiedDiff,
-  parseTerminalLines,
-  readDiffLineTone,
+  parseTerminalPreviewLines,
   type TerminalTextSegment,
   terminalColorValue,
 } from "@openducktor/frontend-core/sessions/messages/terminal-text";
@@ -58,19 +56,7 @@ export function TerminalExcerptLogSheet({
 
 function TerminalExcerptLogSheetBody({ excerpt }: { excerpt: TerminalExcerpt }): ReactElement {
   const previewText = useMemo(() => previewTextForLines(excerpt), [excerpt]);
-  const lines = useMemo(() => {
-    const isDiff = isPlainUnifiedDiff(previewText);
-    return parseTerminalLines(previewText).map((segments) => {
-      if (!isDiff) return segments;
-      const lineText = segments.map((segment) => segment.text).join("");
-      const tone = readDiffLineTone(lineText);
-      if (!tone) return segments;
-      return segments.map((segment) => ({
-        ...segment,
-        fg: { kind: "tone" as const, tone, bright: false },
-      }));
-    });
-  }, [previewText]);
+  const lines = useMemo(() => parseTerminalPreviewLines(previewText), [previewText]);
   const name = formatTerminalExcerptName(excerpt.terminalName);
   const range = formatTerminalExcerptRowRange(excerpt.firstRow, excerpt.lastRow);
 

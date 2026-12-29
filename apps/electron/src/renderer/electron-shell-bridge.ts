@@ -34,9 +34,7 @@ export function withElectronNativeTheme(
       await applyTheme(themePreferenceSchema.unwrap().parse(theme));
     },
   };
-  // The host client methods are not enumerable, so a spread would drop them.
-  // SAFETY: The prototype is `client`, so the object has every host client method.
-  return Object.assign(Object.create(client) as HostClient, themed);
+  return { ...client, ...themed };
 }
 
 export class ElectronPreloadBridgeUnavailableError extends Error {
@@ -134,10 +132,7 @@ export const createElectronShellBridge = (): ShellBridge => {
       check: (input) => electronApi.appUpdates.check(input),
       download: () => electronApi.appUpdates.download(),
       install: () => electronApi.appUpdates.install(),
-      subscribeState: async (listener) =>
-        electronApi.appUpdates.subscribe((state) => {
-          listener(state);
-        }),
+      subscribeState: async (listener) => electronApi.appUpdates.subscribe(listener),
     },
     openExternalUrl: (url) => electronApi.openExternalUrl(url),
     resolveMediaSource: async (streamId) => {

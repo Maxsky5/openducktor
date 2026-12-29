@@ -1,5 +1,6 @@
 import { expect } from "bun:test";
 import {
+  seedTestRunner,
   TEST_RUNNER_ID,
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
@@ -7,16 +8,12 @@ import {
   agentRoleDefinitionSchema,
   type RepoSharedSettingsReview,
   type WorkflowLibrary,
-  type WorkflowLibraryInputs,
   type WorkflowAvailability,
-  type WorkflowImportPreview,
-  type WorkflowPublishResult,
-  type WorkflowRepositoryVersions,
-  type WorkflowTaskMoveGroup,
   type WorkflowTaskUse,
   type WorkspaceRecord,
   type WorkspaceRef,
 } from "@openducktor/contracts";
+import type { HostClient } from "@openducktor/host-client";
 import { createWorkspaceRecordFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import {
   createTestClientConnection,
@@ -41,6 +38,7 @@ import { AppToaster } from "@/components/layout/app-toaster";
 import { SettingsModalContext } from "@/components/features/settings/settings-modal-context";
 import type { SettingsModalOpenRequest } from "@/components/features/settings/use-settings-modal-requests";
 import { WorkflowsPage } from "./workflows-page";
+import type { RepositoryWorkflowFile } from "@/features/workflows/library/repository/workflow-repository-model";
 
 export const builtinRole = BUILTIN_ROLES[0]!;
 
@@ -142,18 +140,15 @@ export const otherRepoUse: WorkflowTaskUse = {
   closedTaskCount: 1,
 };
 
-/** The workspace of the fixture. */
-const FIXTURE_SCOPE: WorkspaceRef = { workspaceId: "workspace-1" };
-
 /** The repository folder of each workspace of the fixture. */
 const repoPathOf = (scope: WorkspaceRef): string =>
   scope.workspaceId === "workspace-2" ? "/team" : "/repo";
 
 /** The review of the shared files of a workspace: no settings file, and `workflows`. */
 const repositoryReview = (
-  workflows: RepoSharedSettingsReview["workflows"] = [],
-  trust: RepoSharedSettingsReview["trust"] = "trusted",
-  scope: WorkspaceRef = FIXTURE_SCOPE,
+  workflows: RepoSharedSettingsReview["workflows"],
+  trust: RepoSharedSettingsReview["trust"],
+  scope: WorkspaceRef,
 ): RepoSharedSettingsReview => ({
   workspaceId: scope.workspaceId,
   runnerId: TEST_RUNNER_ID,
@@ -183,26 +178,21 @@ const repositoryReview = (
   inactive: [],
 });
 
-/** The host commands of the shared workflow files of the checkouts. */
-export type RepositoryCommands = {
-  workspaceGetSharedRepoSettings?: (scope: WorkspaceRef) => Promise<RepoSharedSettingsReview>;
-  /** The revisions of the published versions, which tell older and changed files apart. */
-  workflowRepositoryVersions?: (
-    input: WorkflowLibraryInputs["workflow_repository_versions"],
-  ) => Promise<WorkflowRepositoryVersions>;
-  workflowImportPreview?: (
-    input: WorkflowLibraryInputs["workflow_import_preview"],
-  ) => Promise<WorkflowImportPreview>;
-  workflowImportCommit?: (
-    input: WorkflowLibraryInputs["workflow_import_commit"],
-  ) => Promise<{ workflowId: string }>;
-  workflowRepositorySave?: (
-    input: WorkflowLibraryInputs["workflow_repository_save"],
-  ) => Promise<{ path: string; revision: string }>;
-  workflowRepositoryRemove?: (
-    input: WorkflowLibraryInputs["workflow_repository_remove"],
-  ) => Promise<void>;
-};
+/**
+ * The host commands of the shared workflow files of the checkouts. `workflowRepositoryVersions`
+ * gives the revisions of the published versions, which tell older and changed files apart.
+ */
+export type RepositoryCommands = Partial<
+  Pick<
+    HostClient,
+    | "workspaceGetSharedRepoSettings"
+    | "workflowRepositoryVersions"
+    | "workflowImportPreview"
+    | "workflowImportCommit"
+    | "workflowRepositorySave"
+    | "workflowRepositoryRemove"
+  >
+>;
 
 /** The path of the page, so a test sees where an action leads. */
 function LocationProbe() {
@@ -227,7 +217,6 @@ export const renderPage = ({
   workflowActions = createTaskWorkflowActionsFixture(),
   selectWorkspace = async () => {},
   workspaces,
-  sharedFiles = false,
   repository = {},
   openSettings = () => {},
   withToaster = false,
@@ -236,24 +225,15 @@ export const renderPage = ({
   repository?: RepositoryCommands;
   openSettings?: (request?: SettingsModalOpenRequest) => void;
   withWorkspace: boolean;
-  /**
-   * True for a host that reads and writes the shared files of a checkout. Off by default, as on an
-   * older remote host, so the other page tests read no repository.
-   */
-  sharedFiles?: boolean;
   builtinOnly?: boolean;
-  workflowAvailabilitySet?: (
-    input: WorkflowLibraryInputs["workflow_availability_set"],
-  ) => Promise<void>;
-  workflowDefaultSet?: (input: WorkflowLibraryInputs["workflow_default_set"]) => Promise<void>;
-  workflowPublish?: (
-    input: WorkflowLibraryInputs["workflow_publish"],
-  ) => Promise<WorkflowPublishResult>;
-  workflowTaskMovesGet?: () => Promise<WorkflowTaskMoveGroup[]>;
+  workflowAvailabilitySet?: HostClient["workflowAvailabilitySet"];
+  workflowDefaultSet?: HostClient["workflowDefaultSet"];
+  workflowPublish?: HostClient["workflowPublish"];
+  workflowTaskMovesGet?: HostClient["workflowTaskMovesGet"];
   libraryOptions?: Parameters<typeof library>[0];
   /** The tasks that use the published workflow. */
   taskUse?: WorkflowTaskUse;
-  workflowTaskUseGet?: () => Promise<WorkflowTaskUse>;
+  workflowTaskUseGet?: HostClient["workflowTaskUseGet"];
   /** The host deletes a workflow only when this resolves. */
   deleteHeld?: Promise<void>;
   tasksState?: ReturnType<typeof createTasksStateFixture>;
@@ -268,7 +248,6 @@ export const renderPage = ({
   const deleted = new Set<string>();
   const connection = createTestClientConnection({
     host: createTestHostConnection({
-      hasCapability: () => sharedFiles,
       client: {
         workflowLibraryList: async () => {
           const value = library(libraryOptions);
@@ -316,6 +295,7 @@ export const renderPage = ({
   void connection.queryClient.ensureQueryData(workflowCatalogQueryOptions());
   for (const workflowId of ["idea", "review-flow"])
     void connection.queryClient.ensureQueryData(workflowDocumentQueryOptions(workflowId, null));
+  seedTestRunner(connection.queryClient);
   const overrides: Parameters<typeof createWorkspaceStateFixture>[0] = withWorkspace
     ? { selectWorkspace }
     : { activeWorkspace: null };
@@ -365,8 +345,6 @@ export const closeMenu = () =>
 
 // The shared workflow files of two repositories: "OpenDucktor" and "Team repo".
 
-export type WorkflowFile = RepoSharedSettingsReview["workflows"][number];
-
 export const mine = { workspaceId: "workspace-1" };
 export const team = { workspaceId: "workspace-2" };
 const workspaces = [
@@ -384,7 +362,7 @@ const workspaces = [
 ];
 
 /** The file of review flow with a revision: `rev-2` and `rev-1` are its published versions. */
-export const reviewFlowFile = (revision: string): WorkflowFile => ({
+export const reviewFlowFile = (revision: string): RepositoryWorkflowFile => ({
   state: "valid",
   path: ".openducktor/workflows/review-flow.workflow.yaml",
   authoredWorkflowId: "review-flow",
@@ -401,7 +379,7 @@ export const publishedVersions = async () => [
   { version: 1, revision: "rev-1" },
 ];
 
-export const teammateFile: WorkflowFile = {
+export const teammateFile: RepositoryWorkflowFile = {
   state: "valid",
   path: ".openducktor/workflows/bug-flow.workflow.yaml",
   authoredWorkflowId: "bug-flow",
@@ -412,7 +390,7 @@ export const teammateFile: WorkflowFile = {
   roles: [],
 };
 
-export const brokenFile: WorkflowFile = {
+export const brokenFile: RepositoryWorkflowFile = {
   state: "invalid",
   path: ".openducktor/workflows/broken.workflow.yaml",
   text: "not: [a workflow",
@@ -426,28 +404,18 @@ export const brokenFile: WorkflowFile = {
 
 /** The team repository has `files`, and the other repository has none. */
 export const teamFiles =
-  (files: WorkflowFile[], trust: RepoSharedSettingsReview["trust"] = "trusted") =>
+  (files: RepositoryWorkflowFile[], trust: RepoSharedSettingsReview["trust"] = "trusted") =>
   async (scope: WorkspaceRef) =>
     repositoryReview(scope.workspaceId === team.workspaceId ? files : [], trust, scope);
 
 export const renderRepositories = (
   repository: RepositoryCommands,
   options: Partial<Parameters<typeof renderPage>[0]> = {},
-) => renderPage({ withWorkspace: true, sharedFiles: true, workspaces, repository, ...options });
+) => renderPage({ withWorkspace: true, workspaces, repository, ...options });
 
 export const openRepositories = async (name: string) => {
   fireEvent.click(
     await screen.findByRole("button", { name: new RegExp(`^Repositories of ${name}`) }),
   );
   return screen.findByRole("dialog");
-};
-
-/**
- * Clicks a control that closes the list or the dialog. Radix gives the focus back to the trigger
- * in a timer, and the trigger opens its tooltip after the tooltip delay. The wait ends when the
- * tooltip shows, so each of these updates runs in act.
- */
-export const clickAndSettle = async (target: HTMLElement) => {
-  fireEvent.click(target);
-  await screen.findByRole("tooltip");
 };

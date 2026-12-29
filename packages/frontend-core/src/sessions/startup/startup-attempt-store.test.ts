@@ -11,6 +11,7 @@ import { createStartupAttemptStore, type StartupPresentation } from "./startup-a
 import { HostInvokeError } from "@openducktor/host-client";
 import { canOpenStartupSession } from "./startup-navigation";
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixtures";
 
 const origin = {
   workspaceId: "workspace",
@@ -32,21 +33,12 @@ const progress = (
   ownership: { state: "unknown" },
   ...extra,
 });
-const savedRecord = (): WorkspaceSession => ({
-  id: "saved",
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "codex",
-  externalSessionId: "native",
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-  selectedModel: null,
-  roleSnapshot: null,
-  generatedTitle: null,
-  manualTitle: null,
-  targetBranch: null,
-  createdAt: 1,
-  updatedAt: 1,
-  archivedAt: null,
-});
+const savedRecord = (): WorkspaceSession =>
+  workspaceSessionRecord("saved", {
+    externalSessionId: "native",
+    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
+    generatedTitle: null,
+  });
 const preparedProgress = (
   context: StartupOperationContext,
   revision: number,
@@ -75,10 +67,7 @@ const harness = (
   presentation: StartupPresentation = "dialog",
 ) => {
   let listener: StartupProgressListener | null = null;
-  let admit!: () => void;
-  const admission = new Promise<void>((resolve) => {
-    admit = resolve;
-  });
+  const { promise: admission, resolve: admit } = Promise.withResolvers<void>();
   const store = createStartupAttemptStore(
     createTestHostConnection({
       subscribeStartupProgress: async (next) => {
@@ -105,14 +94,10 @@ const harness = (
 test("registers feedback before dispatch and keeps command order across a background transfer", async () => {
   const { store, id, admit } = harness();
   let dispatched = false;
-  const first = store.operation(
-    id,
-    async (context) => {
-      dispatched = true;
-      return { startupProgress: progress(context, 2, { phase: "completed" }) };
-    },
-    { final: false },
-  );
+  const first = store.operation(id, async (context) => {
+    dispatched = true;
+    return { startupProgress: progress(context, 2, { phase: "completed" }) };
+  });
   expect(store.getAttempt(id)?.status.phase).toBe("submitting");
   expect(dispatched).toBe(false);
   admit();
@@ -301,7 +286,7 @@ test("a closed toast of a pending start hides until the start ends or returns in
   store.dispose();
 });
 
-test("a hidden toast shows again when its start fails without confirmation", async () => {
+test("a hidden toast shows again when its start fails without confirmation, and then closes for good", async () => {
   const { store, id, admit } = harness(undefined, "notification");
   const command = store.operation(id, async (context) => ({
     startupProgress: progress(context, 1),
@@ -316,17 +301,6 @@ test("a hidden toast shows again when its start fails without confirmation", asy
     confirmation: "unconfirmed",
   });
   expect(store.getAttempt(id)?.toastHidden).toBeUndefined();
-  store.dispose();
-});
-
-test("a closed toast of a start that failed without confirmation closes for good", async () => {
-  const { store, id, admit } = harness(undefined, "notification");
-  const command = store.operation(id, async (context) => ({
-    startupProgress: progress(context, 1),
-  }));
-  admit();
-  await command;
-  store.fail(id, "The reply was lost.", false);
   store.dismiss(id);
   expect(store.getAttempt(id)).toBeNull();
   store.dispose();

@@ -22,8 +22,6 @@ export const createComposerAutofocusState = (): ComposerAutofocusState => ({
   waitAnchor: null,
 });
 
-const clearComposerAutofocusState = (): ComposerAutofocusState => createComposerAutofocusState();
-
 const completeComposerAutofocusState = (state: ComposerAutofocusState): ComposerAutofocusState => ({
   ...state,
   pendingAutofocusSessionKey: null,
@@ -39,12 +37,9 @@ export const didFocusStayOnWaitAnchor = (
     return true;
   }
 
-  const documentBody = globalThis.document?.body ?? null;
-
   return (
-    activeElement === waitAnchor ||
-    (documentBody !== null && waitAnchor !== documentBody && waitAnchor.contains(activeElement)) ||
-    activeElement === documentBody
+    activeElement === document.body ||
+    (waitAnchor !== document.body && waitAnchor.contains(activeElement))
   );
 };
 
@@ -56,7 +51,7 @@ export const resolveComposerAutofocus = (
     snapshot;
   if (!displayedSessionKey) {
     return {
-      nextState: clearComposerAutofocusState(),
+      nextState: createComposerAutofocusState(),
       shouldFocus: false,
     };
   }

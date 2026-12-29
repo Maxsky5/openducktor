@@ -5,7 +5,11 @@ import {
   type RuntimeKind,
   type RuntimeProfileId,
 } from "@openducktor/contracts";
-import type { AgentModelCatalog, AgentModelSelection } from "../types/agent-orchestrator";
+import type {
+  AgentModelCatalog,
+  AgentModelDescriptor,
+  AgentModelSelection,
+} from "../types/agent-orchestrator";
 import {
   findCatalogModel,
   findMatchingCatalogSpeed,
@@ -137,27 +141,6 @@ export const isSameSelection = (
   );
 };
 
-export const resolvePreferredModelSelection = ({
-  catalog,
-  preferredSelection,
-  fallbackSelection,
-}: {
-  catalog: AgentModelCatalog | null;
-  preferredSelection: AgentModelSelection | null;
-  fallbackSelection: AgentModelSelection | null;
-}): AgentModelSelection | null => {
-  if (catalog && preferredSelection && isCatalogModelDisabled(catalog, preferredSelection))
-    return null;
-  const normalizedPreferred = coerceVisibleSelectionToCatalog(catalog, preferredSelection);
-  if (normalizedPreferred) {
-    return normalizedPreferred;
-  }
-  if (fallbackSelection) {
-    return coerceVisibleSelectionToCatalog(catalog, fallbackSelection);
-  }
-  return pickDefaultVisibleSelectionForCatalog(catalog);
-};
-
 export const resolveInitialModelSelection = ({
   catalog,
   defaultSelection,
@@ -176,8 +159,7 @@ export const resolveInitialModelSelection = ({
   }
 
   const targetProfileId = resolveRuntimeProfileId(runtimeKind, runtimeProfileId);
-  const matchesTargetProfile = (selection: AgentModelSelection | null): boolean => {
-    if (!selection) return false;
+  const matchesTargetProfile = (selection: AgentModelSelection): boolean => {
     if (selection.runtimeKind && selection.runtimeKind !== runtimeKind) return false;
     return resolveRuntimeProfileId(runtimeKind, selection.runtimeProfileId) === targetProfileId;
   };
@@ -202,12 +184,8 @@ export const resolveInitialModelSelection = ({
     isCatalogModelDisabled(runtimeCatalog, requestedSelection)
   )
     return null;
-  const normalizedRequested = runtimeCatalog
-    ? coerceVisibleSelectionToCatalog(runtimeCatalog, requestedSelection)
-    : requestedSelection;
-  const normalizedDefault = runtimeCatalog
-    ? coerceVisibleSelectionToCatalog(runtimeCatalog, runtimeDefault)
-    : runtimeDefault;
+  const normalizedRequested = coerceVisibleSelectionToCatalog(runtimeCatalog, requestedSelection);
+  const normalizedDefault = coerceVisibleSelectionToCatalog(runtimeCatalog, runtimeDefault);
 
   const selected = normalizedRequested ?? normalizedDefault;
   if (selected) {
@@ -287,20 +265,12 @@ export const resolveModelSelectionForPair = ({
   const selection = resolveModelSelectionForModelChange({
     catalog,
     currentSelection: runtimeSelection,
-    modelKey: `${model.providerId}/${model.modelId}`,
+    model,
     runtimeKind: value.runtimeKind,
     runtimeProfileId: value.runtimeProfileId,
     preferredVariant: value.variant ?? currentSelection?.variant,
     preferredSpeed: selectionSpeedPreference(currentCatalog, currentSelection),
   });
-  if (
-    !selection ||
-    selection.runtimeKind !== value.runtimeKind ||
-    selection.providerId !== value.providerId ||
-    selection.modelId !== value.modelId
-  ) {
-    return null;
-  }
 
   return { selection, model };
 };
@@ -337,31 +307,20 @@ export const resolveModelSelectionForProfileChange = ({
 export const resolveModelSelectionForModelChange = ({
   catalog,
   currentSelection,
-  modelKey,
+  model,
   runtimeKind,
   runtimeProfileId,
   preferredVariant,
   preferredSpeed,
 }: {
-  catalog: AgentModelCatalog | null;
+  catalog: AgentModelCatalog;
   currentSelection: AgentModelSelection | null;
-  modelKey: string;
+  model: AgentModelDescriptor;
   runtimeKind: RuntimeKind;
   runtimeProfileId?: RuntimeProfileId | undefined;
   preferredVariant: string | undefined;
   preferredSpeed: SpeedPreference | undefined;
-}): AgentModelSelection | null => {
-  if (!catalog || (catalog.runtime?.kind && catalog.runtime.kind !== runtimeKind)) {
-    return currentSelection;
-  }
-
-  const model = catalog.models.find(
-    (entry) => entry.id === modelKey || `${entry.providerId}/${entry.modelId}` === modelKey,
-  );
-  if (!model) {
-    return currentSelection;
-  }
-
+}): AgentModelSelection => {
   const variant = normalizeCatalogVariant(model, preferredVariant);
   const profileId = normalizeVisibleCatalogProfileId(
     catalog,

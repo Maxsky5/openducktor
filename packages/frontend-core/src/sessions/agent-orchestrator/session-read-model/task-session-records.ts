@@ -1,12 +1,8 @@
 import type { AgentSessionRecord, WorkspaceRef } from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
-import {
-  agentSessionQueryKeys,
-  normalizeAgentSessionTaskIds,
-} from "../../../queries/agent-sessions";
+import { agentSessionQueryKeys } from "../../../queries/agent-sessions";
 import type { PersistedTaskSessionRecord } from "../support/persistence";
 import type { LoadedWorkflowSessionRecords } from "./agent-session-workflow-records";
-import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
 export type TaskSessionRecords = {
   workspaceId: string;
@@ -24,32 +20,28 @@ export const toLoadedWorkflowSessionRecords = (
 });
 
 export const toTaskSessionRecords = (
-  tasks: Pick<TaskCard, "id">[],
+  taskIds: string[],
   recordsByTaskId: TaskSessionRecordsByTaskId,
   workspaceId: string,
 ): TaskSessionRecords => {
   const records: PersistedTaskSessionRecord[] = [];
-  for (const task of tasks) {
-    for (const record of recordsByTaskId[task.id] ?? []) {
-      records.push({ workspaceId, taskId: task.id, record });
+  for (const taskId of taskIds) {
+    for (const record of recordsByTaskId[taskId] ?? []) {
+      records.push({ workspaceId, taskId, record });
     }
   }
 
-  return {
-    workspaceId,
-    taskIds: tasks.map((task) => task.id),
-    records,
-  };
+  return { workspaceId, taskIds, records };
 };
 
+/** The cached records of every task, or null when one task has none. `taskIds` are normalized. */
 export const readCachedTaskSessionRecords = (
   queryClient: QueryClient,
   scope: WorkspaceRef,
   taskIds: string[],
 ): TaskSessionRecords | null => {
-  const normalizedTaskIds = normalizeAgentSessionTaskIds(taskIds);
   const recordsByTaskId: TaskSessionRecordsByTaskId = {};
-  for (const taskId of normalizedTaskIds) {
+  for (const taskId of taskIds) {
     // One read for each task: each session change reads every task of the workspace.
     const state = queryClient.getQueryState<AgentSessionRecord[]>(
       agentSessionQueryKeys.list(scope, taskId),
@@ -59,9 +51,5 @@ export const readCachedTaskSessionRecords = (
     }
     recordsByTaskId[taskId] = state.data;
   }
-  return toTaskSessionRecords(
-    normalizedTaskIds.map((id) => ({ id })),
-    recordsByTaskId,
-    scope.workspaceId,
-  );
+  return toTaskSessionRecords(taskIds, recordsByTaskId, scope.workspaceId);
 };

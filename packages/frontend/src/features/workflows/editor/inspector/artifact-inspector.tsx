@@ -8,7 +8,7 @@ import { ItemList } from "./item-list";
 import { SelectField } from "./reference-fields";
 import { IdField, OptionalTextField, TextField } from "./text-fields";
 import { useInspector } from "./inspector-context";
-import { InspectorSection } from "./inspector-section";
+import { PanelCard } from "./panel-card";
 import { MoreRules } from "./more-rules";
 import { hasProblemUnder } from "./problem-paths";
 import { useElementEdit } from "./use-element-edit";
@@ -28,7 +28,7 @@ export function ArtifactInspector({
 
   return (
     <>
-      <InspectorSection>
+      <PanelCard>
         <TextField
           label="Name"
           path={["label"]}
@@ -75,10 +75,10 @@ export function ArtifactInspector({
             />
           </>
         ) : null}
-      </InspectorSection>
+      </PanelCard>
 
       {artifact.kind === "review" ? (
-        <InspectorSection title="Verdicts" Icon={CheckCheck} color="rose">
+        <PanelCard title="Verdicts" Icon={CheckCheck} color="rose">
           <ItemList<WorkflowArtifactVerdict>
             path={["verdicts"]}
             items={artifact.verdicts}
@@ -130,7 +130,7 @@ export function ArtifactInspector({
               </>
             )}
           />
-        </InspectorSection>
+        </PanelCard>
       ) : null}
 
       <MoreRules title="Advanced" active={hasProblemUnder(problemPaths, ["id"])} roots={["id"]}>

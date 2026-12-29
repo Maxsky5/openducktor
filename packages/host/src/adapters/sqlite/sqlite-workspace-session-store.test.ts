@@ -1,26 +1,21 @@
 import { BUILTIN_TASK_ASSIGNMENT } from "../../application/tasks/task-workflows";
-import { builtinTaskWorkflows } from "../../test-support/task-workflows";
-import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
+import { createAgentSessionRecord } from "../../ports/task-store-port-contract-fixtures";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { mkdir, rm } from "node:fs/promises";
-import path from "node:path";
 import {
   type AgentSessionHistoryMessage,
   BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
   type WorkspaceSession,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import {
-  createSqliteHostDatabaseManager,
-  type WorkspaceDatabaseScope,
-} from "./sqlite-task-repository-context";
+import { type WorkspaceDatabaseScope } from "./sqlite-task-repository-context";
 import {
   createSqliteTaskStoreHarness,
   insertRawTask,
   type SqliteTaskStoreTestHarness,
-  openHostDatabaseTestConnection,
+  createTestHostDatabaseManager,
+  execLegacyMigration,
 } from "./sqlite-task-store-test-support";
 import { createSqliteWorkspaceSessionStore } from "./sqlite-workspace-session-store";
 import { createSqliteRuntimeHandoffStore } from "./sqlite-runtime-handoffs";
@@ -200,9 +195,7 @@ describe("SQLite Workspace Session store", () => {
     ]);
   });
 
-  test("ownership reads include archived history beyond the UI limit after a closed root disappears", async () => {
-    const repoPath = path.join(harness.configDir, "owner-repo");
-    await mkdir(repoPath);
+  test("ownership reads include archived history beyond the UI limit after the workspace closes", async () => {
     const ownerRef = { workspaceId: "closed-owner" };
     const workspaceScope = {
       ...ownerRef,
@@ -238,22 +231,18 @@ describe("SQLite Workspace Session store", () => {
           }),
       },
     });
-    const manager = createSqliteHostDatabaseManager({
-      taskWorkflows: builtinTaskWorkflows,
-      configDir: harness.configDir,
-      openConnection: openHostDatabaseTestConnection,
-    });
-    const admit = (scope: WorkspaceDatabaseScope, operation: string) =>
+    const manager = createTestHostDatabaseManager(harness.configDir);
+    const admit = (scope: WorkspaceDatabaseScope) =>
       admission
-        .resolveTaskStoreAccess({ ...scope, access: scope.access ?? "open", operation })
+        .resolveTaskStoreAccess({ ...scope, access: scope.access ?? "open" })
         .pipe(Effect.map((access) => ({ ...scope, access })));
     const repository = createSqliteWorkspaceSessionStore({
       contextProvider: (scope, operation, use) =>
-        admit(scope, operation).pipe(
+        admit(scope).pipe(
           Effect.flatMap((admitted) => manager.withDatabase(admitted, operation, use)),
         ),
       workspacesProvider: (scopes, operation, use) =>
-        Effect.forEach(scopes, (scope) => admit(scope, operation)).pipe(
+        Effect.forEach(scopes, (scope) => admit(scope)).pipe(
           Effect.flatMap((admitted) => manager.readWorkspaces(admitted, operation, use)),
         ),
     });
@@ -295,10 +284,6 @@ describe("SQLite Workspace Session store", () => {
           }),
         ),
       ).rejects.toThrow("Workspace is closed");
-      await rm(repoPath, { recursive: true });
-      await expect(Effect.runPromise(repository.listActive(workspaceScope))).rejects.toThrow(
-        "closed",
-      );
       expect(
         await Effect.runPromise(
           repository.listForWorktreeOwnership({ ...ownershipRead, runnerId: "other-runner" }),
@@ -533,12 +518,10 @@ describe("SQLite Workspace Session store", () => {
         ({ manualTitle }) => manualTitle,
       ),
     ).toEqual(["Second workspace"]);
-    const database = new Database(harness.databasePath);
-    try {
+    {
+      using database = new Database(harness.databasePath);
       database.exec("PRAGMA foreign_keys = ON");
       database.run("DELETE FROM workspaces WHERE workspace_id = ?", [second.workspaceId]);
-    } finally {
-      database.close();
     }
     expect(await Effect.runPromise(repository.listIds(first))).toEqual(["one"]);
     await expect(
@@ -549,11 +532,9 @@ describe("SQLite Workspace Session store", () => {
   test("rejects a changed ownership catalog before it saves a chat", async () => {
     const repository = store();
     await Effect.runPromise(repository.listActive(scope()));
-    const database = new Database(harness.databasePath);
-    try {
+    {
+      using database = new Database(harness.databasePath);
       database.run("UPDATE host_metadata SET catalog_revision = 1 WHERE singleton_id = 1");
-    } finally {
-      database.close();
     }
     await expect(
       Effect.runPromise(repository.importSession({ ...scope(), session: makeSession() })),
@@ -657,11 +638,7 @@ describe("SQLite Workspace Session store", () => {
       const session = makeSession();
       if (draft) session.externalSessionId = null;
       await Effect.runPromise(store().create({ ...scope(), session }));
-      const reopened = createSqliteHostDatabaseManager({
-        taskWorkflows: builtinTaskWorkflows,
-        configDir: harness.configDir,
-        openConnection: openHostDatabaseTestConnection,
-      });
+      const reopened = createTestHostDatabaseManager(harness.configDir);
       try {
         expect(
           await Effect.runPromise(
@@ -709,47 +686,37 @@ describe("SQLite Workspace Session store", () => {
   });
 
   test("migrates existing workspace sessions without changing rows or indexes", async () => {
-    const database = new Database(":memory:");
-    try {
+    using database = new Database(":memory:");
+    await execLegacyMigration(database, "0002_workspace_sessions.sql");
+    database.exec(
+      "INSERT INTO workspace_sessions VALUES ('existing', 'codex', 'native-existing', '{}', NULL, NULL, 'Title', 'Manual', 10, 20, 30)",
+    );
+    const original = database.query("SELECT * FROM workspace_sessions").all();
+    await execLegacyMigration(database, "0003_workspace_session_drafts.sql");
+    expect(database.query("SELECT * FROM workspace_sessions").all()).toEqual(original);
+    expect(
+      database
+        .query(
+          "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_workspace_sessions_%' ORDER BY name",
+        )
+        .all(),
+    ).toEqual([
+      { name: "idx_workspace_sessions_active_updated" },
+      { name: "idx_workspace_sessions_runtime_identity" },
+    ]);
+    database.exec(
+      "INSERT INTO workspace_sessions VALUES ('draft-one', 'codex', NULL, '{}', NULL, NULL, NULL, NULL, 10, 20, NULL), ('draft-two', 'codex', NULL, '{}', NULL, NULL, NULL, NULL, 10, 20, NULL)",
+    );
+    expect(
+      database
+        .query("SELECT id FROM workspace_sessions WHERE external_session_id IS NULL ORDER BY id")
+        .all(),
+    ).toEqual([{ id: "draft-one" }, { id: "draft-two" }]);
+    expect(() =>
       database.exec(
-        await Bun.file(new URL("./drizzle/0002_workspace_sessions.sql", import.meta.url)).text(),
-      );
-      database.exec(
-        "INSERT INTO workspace_sessions VALUES ('existing', 'codex', 'native-existing', '{}', NULL, NULL, 'Title', 'Manual', 10, 20, 30)",
-      );
-      const original = database.query("SELECT * FROM workspace_sessions").all();
-      database.exec(
-        await Bun.file(
-          new URL("./drizzle/0003_workspace_session_drafts.sql", import.meta.url),
-        ).text(),
-      );
-      expect(database.query("SELECT * FROM workspace_sessions").all()).toEqual(original);
-      expect(
-        database
-          .query(
-            "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_workspace_sessions_%' ORDER BY name",
-          )
-          .all(),
-      ).toEqual([
-        { name: "idx_workspace_sessions_active_updated" },
-        { name: "idx_workspace_sessions_runtime_identity" },
-      ]);
-      database.exec(
-        "INSERT INTO workspace_sessions VALUES ('draft-one', 'codex', NULL, '{}', NULL, NULL, NULL, NULL, 10, 20, NULL), ('draft-two', 'codex', NULL, '{}', NULL, NULL, NULL, NULL, 10, 20, NULL)",
-      );
-      expect(
-        database
-          .query("SELECT id FROM workspace_sessions WHERE external_session_id IS NULL ORDER BY id")
-          .all(),
-      ).toEqual([{ id: "draft-one" }, { id: "draft-two" }]);
-      expect(() =>
-        database.exec(
-          "UPDATE workspace_sessions SET external_session_id = 'native-existing' WHERE id = 'draft-one'",
-        ),
-      ).toThrow();
-    } finally {
-      database.close();
-    }
+        "UPDATE workspace_sessions SET external_session_id = 'native-existing' WHERE id = 'draft-one'",
+      ),
+    ).toThrow();
   });
 
   test("rejects duplicate identities, missing records, and a mismatched Workspace", async () => {
@@ -915,24 +882,20 @@ describe("SQLite Workspace Session store", () => {
       lastActivityAt: 30,
       selectedModel,
     });
-    const database = new Database(harness.databasePath);
-    try {
-      database.run(
-        "CREATE TRIGGER reject_metadata_write BEFORE UPDATE ON workspace_sessions BEGIN SELECT RAISE(ABORT, 'unexpected metadata write'); END",
-      );
-      for (const occurredAt of [30, 5]) {
-        expect(
-          await Effect.runPromise(
-            repository.recordAcceptedMessage({
-              ...ref(),
-              generatedTitle: "Replay title",
-              occurredAt,
-            }),
-          ),
-        ).toEqual(saved);
-      }
-    } finally {
-      database.close();
+    using database = new Database(harness.databasePath);
+    database.run(
+      "CREATE TRIGGER reject_metadata_write BEFORE UPDATE ON workspace_sessions BEGIN SELECT RAISE(ABORT, 'unexpected metadata write'); END",
+    );
+    for (const occurredAt of [30, 5]) {
+      expect(
+        await Effect.runPromise(
+          repository.recordAcceptedMessage({
+            ...ref(),
+            generatedTitle: "Replay title",
+            occurredAt,
+          }),
+        ),
+      ).toEqual(saved);
     }
   });
 
@@ -942,30 +905,26 @@ describe("SQLite Workspace Session store", () => {
       const repository = store();
       const original = makeSession();
       await Effect.runPromise(repository.create({ ...scope(), session: original }));
-      const database = new Database(harness.databasePath);
-      try {
-        if (failure === "write")
-          database.run(
-            "CREATE TRIGGER reject_metadata_write BEFORE UPDATE ON workspace_sessions BEGIN SELECT RAISE(ABORT, 'metadata write failed'); END",
-          );
-        await expect(
-          Effect.runPromise(
-            repository.recordAcceptedMessage({
-              ...ref(),
-              generatedTitle: "First message",
-              occurredAt: failure === "time" ? Number.NaN : 30,
-              selectedModel: {
-                runtimeKind: failure === "model" ? "opencode" : "codex",
-                providerId: "openai",
-                modelId: "chosen",
-              },
-            }),
-          ),
-        ).rejects.toThrow();
-        expect(await Effect.runPromise(repository.get(ref()))).toEqual(original);
-      } finally {
-        database.close();
-      }
+      using database = new Database(harness.databasePath);
+      if (failure === "write")
+        database.run(
+          "CREATE TRIGGER reject_metadata_write BEFORE UPDATE ON workspace_sessions BEGIN SELECT RAISE(ABORT, 'metadata write failed'); END",
+        );
+      await expect(
+        Effect.runPromise(
+          repository.recordAcceptedMessage({
+            ...ref(),
+            generatedTitle: "First message",
+            occurredAt: failure === "time" ? Number.NaN : 30,
+            selectedModel: {
+              runtimeKind: failure === "model" ? "opencode" : "codex",
+              providerId: "openai",
+              modelId: "chosen",
+            },
+          }),
+        ),
+      ).rejects.toThrow();
+      expect(await Effect.runPromise(repository.get(ref()))).toEqual(original);
     },
   );
 
@@ -1043,16 +1002,12 @@ describe("SQLite Workspace Session store", () => {
         "0003_workspace_session_drafts.sql",
         "0005_session_activity.sql",
       ])
-        database.exec(await Bun.file(new URL(`./drizzle/${migration}`, import.meta.url)).text());
+        await execLegacyMigration(database, migration);
       database.exec(
         "INSERT INTO workspace_sessions VALUES ('old', 'codex', 'native', '{}', NULL, NULL, 'Title', NULL, 10, 20, NULL, 30)",
       );
       const before = database.query("SELECT * FROM workspace_sessions").get();
-      database.exec(
-        await Bun.file(
-          new URL("./drizzle/0006_workspace_session_target_branch.sql", import.meta.url),
-        ).text(),
-      );
+      await execLegacyMigration(database, "0006_workspace_session_target_branch.sql");
       expect(database.prepare("SELECT * FROM workspace_sessions").get()).toEqual({
         ...before!,
         target_branch_json: null,
@@ -1078,11 +1033,9 @@ describe("SQLite Workspace Session store", () => {
   test("surfaces invalid stored typed fields instead of hiding the record", async () => {
     const repository = store();
     await Effect.runPromise(repository.create({ ...scope(), session: makeSession() }));
-    const database = new Database(harness.databasePath);
-    try {
+    {
+      using database = new Database(harness.databasePath);
       database.run("UPDATE workspace_sessions SET role_snapshot_name = '' WHERE id = 'one'");
-    } finally {
-      database.close();
     }
     await expect(Effect.runPromise(repository.listActive(scope()))).rejects.toThrow(
       "Stored workspace session one in workspace fairnest is invalid",

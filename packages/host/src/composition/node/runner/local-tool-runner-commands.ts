@@ -19,7 +19,6 @@ import { createWorkspaceProcessCommandHandlers } from "../../../interface/comman
 import type { FilesystemPort } from "../../../ports/filesystem-port";
 import type { MachineGitPort } from "../../../ports/git-port";
 import type { ServerRequestPort } from "../../../ports/server-request-port";
-import type { MachinePathsPort } from "../../../ports/machine-paths-port";
 import type { WorktreeBasesPort } from "../../../ports/worktree-bases-port";
 import type { TaskBranchClaimsPort } from "../../../ports/task-branch-claims-port";
 import type { NodeHostDefaultPorts } from "./node-machine-ports";
@@ -48,7 +47,6 @@ export const createLocalToolRunnerCommandHandlers = (
   }: {
     git: MachineGitPort;
     filesystem: FilesystemPort;
-    paths: MachinePathsPort;
     worktreeBases: WorktreeBasesPort;
     localTools: NodeRunnerLocalTools;
     store: RunnerLocalCheckouts["store"] &

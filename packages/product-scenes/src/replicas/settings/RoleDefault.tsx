@@ -8,13 +8,13 @@ import type { ModelChoice } from "../../sample/models";
 import { flag } from "../flag";
 import { ModelTrigger } from "../models/ModelTrigger";
 import { Button } from "../ui/Button";
+import { ROLE_LABELS } from "../vocabulary";
 import { SharingControl } from "./SharedModels";
 import "./RoleDefault.css";
 
 /** The default of one role of the built-in workflow. */
 export type RoleDefaultData = {
   role: "spec" | "planner" | "build" | "qa";
-  label: string;
   /** The default of the role. Null shows Use workspace default. */
   value: ModelChoice | null;
 };
@@ -22,7 +22,6 @@ export type RoleDefaultData = {
 /** One role row: flex-col gap-2 rounded-lg border border-border/80 bg-muted/20 p-3. */
 export function RoleDefault({
   role,
-  label,
   value,
   picker,
 }: RoleDefaultData & {
@@ -32,7 +31,7 @@ export function RoleDefault({
   return (
     <div className="rd-row" data-role={role}>
       <div className="rd-head">
-        <p>{label}</p>
+        <p>{ROLE_LABELS[role]}</p>
         <span className="model-card-actions">
           <SharingControl status="local" data-disabled={flag(value === null)} />
           <Button

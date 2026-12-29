@@ -8,16 +8,8 @@ import {
   CdpProtocolError,
   type BrowserEnginePort,
 } from "../../ports/browser-engine-port";
-import { cdpPayloadSchema, targetInfoResultSchema } from "../../ports/browser-cdp-schemas";
+import { type CdpClientMessage, targetInfoResultSchema } from "../../ports/browser-cdp-schemas";
 import { BrowserServiceError } from "./browser-service-error";
-
-export const cdpClientMessageSchema = z.object({
-  id: z.number().int(),
-  method: z.string().min(1),
-  params: cdpPayloadSchema.optional(),
-  sessionId: z.string().optional(),
-});
-type CdpClientMessage = z.infer<typeof cdpClientMessageSchema>;
 
 type CdpProxyClientKind = "agent" | "devtools";
 

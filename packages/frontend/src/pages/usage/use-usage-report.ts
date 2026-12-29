@@ -83,15 +83,12 @@ export const reconcileUsageSelection = (
   selectedSource: SelectedUsageSource | null,
   configuredRuntimes: readonly RuntimeKind[],
   authoritativeSources: readonly UsageSource[] | undefined,
-  fallbackSources: readonly UsageSource[],
 ): ReconciledUsageSelection => {
   if (selectedSource !== null) {
     if (!configuredRuntimes.includes(selectedSource.runtimeKind)) {
       return { runtime: null, sourceId: null };
     }
-    const eligibleSources = authoritativeSources ?? fallbackSources;
-    const hasSourceInventory = authoritativeSources !== undefined || fallbackSources.length > 0;
-    if (hasSourceInventory && !eligibleSources.some((source) => source.id === selectedSource.id)) {
+    if (authoritativeSources && !authoritativeSources.some(({ id }) => id === selectedSource.id)) {
       return { runtime: null, sourceId: null };
     }
     return { runtime: selectedSource.runtimeKind, sourceId: selectedSource.id };
@@ -118,7 +115,6 @@ const useUsageRefresh = ({
   range,
   selectedRuntime,
   selectedSource,
-  fallbackSources,
   refreshRuntimeSettings,
   refetchReport,
 }: {
@@ -128,7 +124,6 @@ const useUsageRefresh = ({
   range: UsageRangeInput;
   selectedRuntime: RuntimeKind | null;
   selectedSource: SelectedUsageSource | null;
-  fallbackSources: readonly UsageSource[];
   refreshRuntimeSettings: () => Promise<UsageScope | void>;
   refetchReport: () => void;
 }) => {
@@ -170,7 +165,6 @@ const useUsageRefresh = ({
             selectedSource,
             nextRuntimes,
             next?.sources,
-            nextScopeKey === sourceScopeKey ? fallbackSources : EMPTY_SOURCES,
           );
           markUsageReportRefresh(
             queryClient,
@@ -273,7 +267,6 @@ export const useUsageReport = (): UsageReportState => {
     selectedSource,
     configuredRuntimes,
     hostUsageSources,
-    EMPTY_SOURCES,
   );
   const selectedRuntime = reconciledSelection.runtime;
   const selectedSourceId = reconciledSelection.sourceId;
@@ -321,7 +314,6 @@ export const useUsageReport = (): UsageReportState => {
       range,
       selectedRuntime,
       selectedSource,
-      fallbackSources: reportSources ?? EMPTY_SOURCES,
       refreshRuntimeSettings,
       refetchReport: () => void query.refetch(),
     });

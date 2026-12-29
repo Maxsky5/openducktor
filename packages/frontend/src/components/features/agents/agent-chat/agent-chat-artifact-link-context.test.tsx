@@ -42,6 +42,26 @@ const createCollection = (): TaskArtifactCollection => ({
   ],
 });
 
+const taskOwner = (showArtifact: ChatArtifactLinkOwner["showArtifact"]): ChatArtifactLinkOwner => ({
+  workspaceId: "workspace-1",
+  taskId: "task-1",
+  ownerKey: "session-1",
+  showArtifact,
+});
+
+/** Reads the owner at each render, so a rerender can show another owner. */
+const renderLinkAction = (
+  connection: ReturnType<typeof createTestClientConnection>,
+  readOwner: () => ChatArtifactLinkOwner,
+) =>
+  renderHook(useChatArtifactLinkAction, {
+    wrapper: ({ children }: PropsWithChildren) => (
+      <QueryProvider connection={connection}>
+        <ChatArtifactLinkProvider owner={readOwner()}>{children}</ChatArtifactLinkProvider>
+      </QueryProvider>
+    ),
+  });
+
 for (const cached of [true, false]) {
   test(`artifact links resolve the exact code without edit permission; cached=${cached}`, async () => {
     const list = mock(async () => createCollection());
@@ -54,22 +74,7 @@ for (const cached of [true, false]) {
       );
     }
     const showArtifact = mock<ChatArtifactLinkOwner["showArtifact"]>(() => {});
-    const view = renderHook(useChatArtifactLinkAction, {
-      wrapper: ({ children }: PropsWithChildren) => (
-        <QueryProvider connection={connection}>
-          <ChatArtifactLinkProvider
-            owner={{
-              workspaceId: "workspace-1",
-              taskId: "task-1",
-              ownerKey: "session-1",
-              showArtifact,
-            }}
-          >
-            {children}
-          </ChatArtifactLinkProvider>
-        </QueryProvider>
-      ),
-    });
+    const view = renderLinkAction(connection, () => taskOwner(showArtifact));
     try {
       expect(list).not.toHaveBeenCalled();
       await act(async () =>
@@ -102,22 +107,7 @@ for (const failure of ["task-mismatch", "removed", "read-failed"] as const) {
       );
     }
     const showArtifact = mock<ChatArtifactLinkOwner["showArtifact"]>(() => {});
-    const view = renderHook(useChatArtifactLinkAction, {
-      wrapper: ({ children }: PropsWithChildren) => (
-        <QueryProvider connection={connection}>
-          <ChatArtifactLinkProvider
-            owner={{
-              workspaceId: "workspace-1",
-              taskId: "task-1",
-              ownerKey: "session-1",
-              showArtifact,
-            }}
-          >
-            {children}
-          </ChatArtifactLinkProvider>
-        </QueryProvider>
-      ),
-    });
+    const view = renderLinkAction(connection, () => taskOwner(showArtifact));
     try {
       let error: unknown;
       await act(async () => {
@@ -155,19 +145,8 @@ for (const departure of ["session", "task", "workspace", "close"] as const) {
       });
       const client = connection.queryClient;
       const showArtifact = mock<ChatArtifactLinkOwner["showArtifact"]>(() => {});
-      let owner: ChatArtifactLinkOwner = {
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        ownerKey: "session-1",
-        showArtifact,
-      };
-      const view = renderHook(useChatArtifactLinkAction, {
-        wrapper: ({ children }: PropsWithChildren) => (
-          <QueryProvider connection={connection}>
-            <ChatArtifactLinkProvider owner={owner}>{children}</ChatArtifactLinkProvider>
-          </QueryProvider>
-        ),
-      });
+      let owner = taskOwner(showArtifact);
+      const view = renderLinkAction(connection, () => owner);
       try {
         const open = view.result.current?.({
           taskId: "task-1",
@@ -200,22 +179,7 @@ test("a workflow artifact link opens its code without a read", async () => {
   const list = mock(async () => createCollection());
   const connection = createTestClientConnection({ client: { taskArtifactsList: list } });
   const showArtifact = mock<ChatArtifactLinkOwner["showArtifact"]>(() => {});
-  const view = renderHook(useChatArtifactLinkAction, {
-    wrapper: ({ children }: PropsWithChildren) => (
-      <QueryProvider connection={connection}>
-        <ChatArtifactLinkProvider
-          owner={{
-            workspaceId: "workspace-1",
-            taskId: "task-1",
-            ownerKey: "session-1",
-            showArtifact,
-          }}
-        >
-          {children}
-        </ChatArtifactLinkProvider>
-      </QueryProvider>
-    ),
-  });
+  const view = renderLinkAction(connection, () => taskOwner(showArtifact));
   try {
     await act(async () =>
       view.result.current?.({ taskId: "task-1", code: "plan", classification: "workflow" }),
@@ -244,22 +208,7 @@ test("a pending artifact read uses the current panel action for the same owner",
   const previousAction = mock<ChatArtifactLinkOwner["showArtifact"]>(() => {});
   const currentAction = mock<ChatArtifactLinkOwner["showArtifact"]>(() => {});
   let showArtifact = previousAction;
-  const view = renderHook(useChatArtifactLinkAction, {
-    wrapper: ({ children }: PropsWithChildren) => (
-      <QueryProvider connection={connection}>
-        <ChatArtifactLinkProvider
-          owner={{
-            workspaceId: "workspace-1",
-            taskId: "task-1",
-            ownerKey: "session-1",
-            showArtifact,
-          }}
-        >
-          {children}
-        </ChatArtifactLinkProvider>
-      </QueryProvider>
-    ),
-  });
+  const view = renderLinkAction(connection, () => taskOwner(showArtifact));
   try {
     const open = view.result.current?.({ taskId: "task-1", code: "notes", classification: "free" });
     showArtifact = currentAction;

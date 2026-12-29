@@ -1,4 +1,4 @@
-import type { OnTaskCommitted } from "@openducktor/frontend-core/tasks/workflow/task-workflow-continuation";
+import type { TaskCard as WireTaskCard } from "@openducktor/contracts";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import type { CloseTaskOptions } from "@openducktor/frontend-core/types/task-close";
 import {
@@ -30,7 +30,6 @@ import { TaskConfirmView } from "./task-confirm-view";
  */
 export type TaskConfirmationRequest = {
   id: number;
-  onCommitted?: OnTaskCommitted | undefined;
   taskId: string;
   action: Exclude<TaskConfirmationAction, "reset_implementation">;
 };
@@ -93,17 +92,15 @@ function RequestedCloseConfirm({
     initiallyOpen: true,
     run,
     onSucceeded: () => onSucceeded(request),
-    onCommitted: request.onCommitted,
   });
   return <TaskCloseConfirm dialog={dialog} onDismiss={() => onClosed(request.id)} />;
 }
 
-function RequestedTaskConfirm<Result>({
+function RequestedTaskConfirm({
   request,
   action,
   tasks,
   runAction,
-  onCommitted,
   onClosed,
   onStarted,
   onSucceeded,
@@ -111,8 +108,7 @@ function RequestedTaskConfirm<Result>({
 }: Omit<TaskConfirmationsProps, "request"> & {
   request: TaskConfirmationRequest;
   action: TaskConfirmAction;
-  runAction: (taskId: string) => Promise<Result>;
-  onCommitted?: ((result: Result) => Promise<void>) | undefined;
+  runAction: (taskId: string) => Promise<WireTaskCard | void>;
 }): ReactElement {
   const task = useLastKnownTask(tasks, request.taskId);
   const run = useMemo(
@@ -132,12 +128,11 @@ function RequestedTaskConfirm<Result>({
     initiallyOpen: true,
     run,
     onSucceeded: () => onSucceeded(request),
-    onCommitted,
   });
   // Keep the confirmed impact while the command changes task data. A failed command shows the
   // current impact.
   const [confirmed, setConfirmed] = useState<typeof dialog.impact | null>(null);
-  const { error, errorOutcomeUnknown } = dialog.operation;
+  const { error } = dialog.operation;
   const impact = confirmed && error === null ? confirmed : dialog.impact;
   const subject = { id: request.taskId, title: task?.title ?? null };
   const copy =
@@ -151,8 +146,8 @@ function RequestedTaskConfirm<Result>({
       copy={copy}
       confirm={confirm}
       isPending={dialog.operation.isPending}
-      loading={impact.isLoading || impact.isLoadingStopImpact}
-      failure={error ? toFlowFailure(error, errorOutcomeUnknown, FAILURE_TITLES[action]) : null}
+      loading={impact.isLoading}
+      failure={error ? toFlowFailure(error, false, FAILURE_TITLES[action]) : null}
       icon={CONFIRM_ICONS[action]}
       onCancel={dialog.onCancel}
       onDismiss={() => onClosed(request.id)}
@@ -177,13 +172,9 @@ export function ResetImplementationConfirmation({
       visible={model.open}
       copy={copy}
       confirm={confirm}
-      isPending={model.isSubmitting}
+      isPending={false}
       loading={model.isLoadingImpact}
-      failure={
-        model.errorMessage
-          ? toFlowFailure(model.errorMessage, model.errorOutcomeUnknown, "Reset failed")
-          : null
-      }
+      failure={model.errorMessage ? toFlowFailure(model.errorMessage, false, "Reset failed") : null}
       icon="rotate-ccw"
       onCancel={model.onCancel}
       onConfirm={model.onConfirm}
@@ -202,23 +193,13 @@ export function TaskConfirmations(props: TaskConfirmationsProps): ReactElement |
   if (request.action === "close") {
     return <RequestedCloseConfirm key={request.id} {...props} request={request} />;
   }
-  // Delete returns no task, and a reset returns the task that its continuation needs.
-  return request.action === "delete" ? (
+  return (
     <RequestedTaskConfirm
       key={request.id}
       {...props}
       request={request}
       action={request.action}
-      runAction={deleteTask}
-    />
-  ) : (
-    <RequestedTaskConfirm
-      key={request.id}
-      {...props}
-      request={request}
-      action={request.action}
-      runAction={resetTask}
-      onCommitted={request.onCommitted}
+      runAction={request.action === "delete" ? deleteTask : resetTask}
     />
   );
 }

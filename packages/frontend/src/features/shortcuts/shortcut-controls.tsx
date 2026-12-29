@@ -63,7 +63,6 @@ export function ShortcutHint({
 export function ShortcutButton({
   shortcutId,
   title,
-  children,
   ...props
 }: ComponentProps<typeof Button> & { shortcutId: ShortcutActionId | undefined }) {
   const actionTitle =
@@ -73,11 +72,7 @@ export function ShortcutButton({
     actionTitle,
     !props.disabled && props["aria-disabled"] !== true && props["aria-disabled"] !== "true",
   );
-  return (
-    <Button {...props} title={effectiveTitle}>
-      {children}
-    </Button>
-  );
+  return <Button {...props} title={effectiveTitle} />;
 }
 
 export function ShortcutMenuItem({

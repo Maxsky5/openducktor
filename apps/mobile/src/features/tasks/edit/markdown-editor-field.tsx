@@ -4,17 +4,9 @@ import { StyleSheet } from "react-native-unistyles";
 import { MarkdownView, type TaskImageContext } from "@/rich-content/markdown/markdown-view";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { multilineInputType } from "@/theme/tokens";
-import { haptics } from "@/ui/haptics";
 import { Text } from "@/ui/text";
 import { UncontrolledTextInput } from "@/ui/uncontrolled-text-input";
-import { FieldBox, FormField, ViewSwitch } from "./form-parts";
-
-type EditorMode = "write" | "preview";
-
-const MODES = [
-  { value: "write", label: "Write", icon: "file-pen-line" },
-  { value: "preview", label: "Preview", icon: "eye" },
-] as const;
+import { type EditorView, FieldBox, FormField, ViewSwitch } from "./form-parts";
 
 /**
  * The task description as the desktop description editor: a view switch above an outlined box.
@@ -51,22 +43,12 @@ export function MarkdownEditorField({
   footer?: ReactNode;
 }): ReactElement {
   const theme = useAppTheme();
-  const [mode, setMode] = useState<EditorMode>("write");
+  const [mode, setMode] = useState<EditorView>("write");
   const [focused, setFocused] = useState(false);
   return (
     <FormField
       label={label}
-      trailing={
-        <ViewSwitch
-          label={`${label} view`}
-          options={MODES}
-          value={mode}
-          onChange={(next) => {
-            haptics.selection();
-            setMode(next);
-          }}
-        />
-      }
+      trailing={<ViewSwitch label={`${label} view`} value={mode} onChange={setMode} />}
     >
       <FieldBox focused={focused && mode === "write"} style={styles.box}>
         {mode === "write" ? (

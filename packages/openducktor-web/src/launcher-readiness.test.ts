@@ -8,7 +8,7 @@ test.each([
   { failure: "session", message: "status 401" },
   { failure: "health-redirect", message: "fetch failed" },
   { failure: "session-redirect", message: "fetch failed" },
-  { failure: "timeout", message: "aborted" },
+  { failure: "timeout", message: "The operation timed out." },
   { failure: "refused", message: "fetch failed" },
 ])(
   "direct readiness rejects $failure",

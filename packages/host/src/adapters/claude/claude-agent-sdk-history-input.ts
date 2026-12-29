@@ -97,7 +97,6 @@ export const createClaudeHistoryInputProjector = (options: {
       : null;
 
   return (entry: ClaudeHistoryMessage, timestamp: string): ClaudeHistoryInputProjection => {
-    const entryValue = entry;
     const queuedText = readClaudeQueueEntry(entry);
     if (queuedText) {
       pendingQueueEntry = { text: queuedText, timestamp };
@@ -105,11 +104,11 @@ export const createClaudeHistoryInputProjector = (options: {
     }
 
     if (entry.type === "system") {
-      const subtype = readStringProp(entryValue, "subtype");
+      const subtype = readStringProp(entry, "subtype");
       if (subtype !== "local_command" && subtype !== "local_command_output") {
         return notHandled;
       }
-      const content = readStringProp(entryValue, "content") ?? "";
+      const content = readStringProp(entry, "content") ?? "";
       const messageId = entry.uuid ?? `claude-${subtype}:${timestamp}`;
       const command = readClaudeCommandEnvelope(content);
       if (command) {
@@ -158,7 +157,7 @@ export const createClaudeHistoryInputProjector = (options: {
     }
 
     // A compact summary can be nested, so handle it before the nested-entry filter.
-    const promptId = readStringProp(entryValue, "promptId");
+    const promptId = readStringProp(entry, "promptId");
     if (entry.isCompactSummary === true) {
       if (promptId) {
         compactPromptIds.add(promptId);
@@ -169,12 +168,12 @@ export const createClaudeHistoryInputProjector = (options: {
     if (
       (entry.parent_tool_use_id && !options.includeNestedEntries) ||
       isClaudeMetaHistoryMessage(entry) ||
-      !isClaudeHumanUserMessage(entryValue)
+      !isClaudeHumanUserMessage(entry)
     ) {
       return handledWithoutMessage;
     }
 
-    const entryMessage = parseClaudeHistoryConversationEntry(entryValue).message;
+    const entryMessage = parseClaudeHistoryConversationEntry(entry).message;
     if (
       readHistoryToolResults(entry).length > 0 &&
       readClaudeHistoryDisplayParts(entry.uuid, entryMessage).length === 0

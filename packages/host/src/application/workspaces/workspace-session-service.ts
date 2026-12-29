@@ -31,11 +31,8 @@ import {
 import { Effect } from "effect";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
-import { runtimeTitleWithManualTitle } from "../../domain/workspace-sessions/workspace-session-title";
-import {
-  repositoryScopeForSession,
-  resolveWorkspaceSessionSystemPrompt,
-} from "../../domain/workspace-sessions/workspace-session-role";
+import { runtimeTitle } from "../../domain/workspace-sessions/workspace-session-title";
+import { repositoryScopeForSession } from "../../domain/workspace-sessions/workspace-session-role";
 import type { AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
 import type { createWorkspaceSessionOperationGate } from "./workspace-session-operation-gate";
@@ -89,27 +86,21 @@ export const createWorkspaceSessionService = (
         Effect.flatMap((started) => {
           if (started.runtimeSession) return Effect.succeed(started);
           const session = started.session;
-          return scopeFor(input.workspaceId).pipe(
-            Effect.flatMap(() =>
-              live.resumeSession({
-                runnerId: session.runnerId,
-                workspaceId: input.workspaceId,
-                runtimeKind: session.runtimeKind,
-                workingDirectory: session.executionTarget.workingDirectory,
-                externalSessionId: session.externalSessionId!,
-                sessionScope: repositoryScopeForSession(
-                  input.workspaceId,
-                  session.roleSnapshot?.id,
-                ),
-                resumeMode: "reattach",
-                model: session.selectedModel ?? undefined,
-                systemPrompt: resolveWorkspaceSessionSystemPrompt(session.roleSnapshot),
-              }),
-            ),
-            Effect.flatMap((runtimeSession) =>
-              recordFor(input).pipe(Effect.map(({ session }) => ({ session, runtimeSession }))),
-            ),
-          );
+          return live
+            .resumeSession({
+              runnerId: session.runnerId,
+              workspaceId: input.workspaceId,
+              runtimeKind: session.runtimeKind,
+              workingDirectory: session.executionTarget.workingDirectory,
+              externalSessionId: session.externalSessionId!,
+              sessionScope: repositoryScopeForSession(input.workspaceId, session.roleSnapshot?.id),
+              resumeMode: "reattach",
+            })
+            .pipe(
+              Effect.flatMap((runtimeSession) =>
+                recordFor(input).pipe(Effect.map(({ session }) => ({ session, runtimeSession }))),
+              ),
+            );
         }),
       ),
     setDraftModel: (
@@ -196,53 +187,32 @@ export const createWorkspaceSessionService = (
             Effect.gen(function* () {
               const { ref, session } = yield* recordFor(input);
               if (session.archivedAt !== null)
-                return yield* Effect.fail(
-                  new HostValidationError({
-                    message: "Restore this Workspace Session before renaming it.",
-                    field: "sessionId",
-                  }),
-                );
-              const nextTitle = runtimeTitleWithManualTitle(session, input.manualTitle);
+                return yield* new HostValidationError({
+                  message: "Restore this Workspace Session before renaming it.",
+                  field: "sessionId",
+                });
+              const nextTitle = runtimeTitle({ ...session, manualTitle: input.manualTitle });
               if (session.externalSessionId !== null && nextTitle === null) {
-                return yield* Effect.fail(
-                  new HostValidationError({
-                    message:
-                      "This session has no generated title. Send a message first, or enter a name.",
-                    field: "manualTitle",
-                  }),
-                );
+                return yield* new HostValidationError({
+                  message:
+                    "This session has no generated title. Send a message first, or enter a name.",
+                  field: "manualTitle",
+                });
               }
-              const plannedRename = planNativeRename(session, nextTitle, {
+              const plannedRename = planNativeRename({ ref, session }, nextTitle, {
                 resendUnchanged: true,
               });
               // Codex may write the native name before it reports a failed rename.
               // Keep the saved title so the next attach or rename can try again.
-              const saved = yield* Effect.result(
-                store.rename({ ...ref, manualTitle: input.manualTitle }),
-              );
-              if (saved._tag === "Failure") return yield* Effect.fail(saved.failure);
-              if (plannedRename === null) return saved.success;
+              const saved = yield* store.rename({ ...ref, manualTitle: input.manualTitle });
+              if (plannedRename === null) return saved;
               if (
                 syncsTitleAfterTurn(session.runtimeKind) &&
-                dependencies.isTitleSyncPending({
-                  runnerId: session.runnerId,
-                  workspaceId: ref.workspaceId,
-                  runtimeKind: session.runtimeKind,
-                  externalSessionId: plannedRename.externalSessionId,
-                  workingDirectory: session.executionTarget.workingDirectory,
-                })
+                dependencies.isTitleSyncPending(plannedRename)
               )
-                return saved.success;
-              const renamed = yield* Effect.result(
-                live.updateSessionTitle({
-                  runnerId: session.runnerId,
-                  workspaceId: ref.workspaceId,
-                  runtimeKind: session.runtimeKind,
-                  workingDirectory: session.executionTarget.workingDirectory,
-                  ...plannedRename,
-                }),
-              );
-              if (renamed._tag === "Success") return saved.success;
+                return saved;
+              const renamed = yield* Effect.result(live.updateSessionTitle(plannedRename));
+              if (renamed._tag === "Success") return saved;
               if (session.runtimeKind === "codex") {
                 return yield* new HostOperationError({
                   operation: "workspaceSession.rename",
@@ -254,18 +224,16 @@ export const createWorkspaceSessionService = (
                 store.setPersistedTitle({ ...ref, manualTitle: session.manualTitle }),
               );
               if (restored._tag === "Failure") {
-                return yield* Effect.fail(
-                  new HostOperationError({
-                    operation: "workspaceSession.rename.persist",
-                    message: `${renamed.failure.message} Restoring the saved title also failed: ${restored.failure.message}`,
-                    cause: { runtimeFailure: renamed.failure, storeFailure: restored.failure },
-                    details: {
-                      ref,
-                      runtimeFailure: renamed.failure,
-                      storeFailure: restored.failure,
-                    },
-                  }),
-                );
+                return yield* new HostOperationError({
+                  operation: "workspaceSession.rename.persist",
+                  message: `${renamed.failure.message} Restoring the saved title also failed: ${restored.failure.message}`,
+                  cause: { runtimeFailure: renamed.failure, storeFailure: restored.failure },
+                  details: {
+                    ref,
+                    runtimeFailure: renamed.failure,
+                    storeFailure: restored.failure,
+                  },
+                });
               }
               return yield* Effect.fail(renamed.failure);
             }),
@@ -329,10 +297,6 @@ export const createWorkspaceSessionService = (
 
 export type WorkspaceSessionService = ReturnType<typeof createWorkspaceSessionService>;
 
-const hasRemovedWorktree = (
-  session: WorkspaceSession,
-): session is WorkspaceSession & {
-  executionTarget: Extract<WorkspaceSession["executionTarget"], { kind: "local_worktree" }>;
-} =>
+const hasRemovedWorktree = (session: WorkspaceSession) =>
   session.executionTarget.kind === "local_worktree" &&
   session.executionTarget.worktreeState === "removed";

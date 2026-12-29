@@ -12,12 +12,9 @@ import {
 import { commandDefinition } from "@/features/shortcuts/catalogue";
 import { resolvePageCommand } from "@/features/shortcuts/command-resolution";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
-import {
-  TEST_RUNNER_ID,
-  testWorkspaceRecordCheckouts,
-} from "@openducktor/frontend-core/test-support/runner-fixture";
-import { describe, expect, spyOn, test } from "bun:test";
-import { toast } from "sonner";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
+import { describe, expect, test } from "bun:test";
 import {
   settingsSnapshotSchema,
   type SystemOpenInToolId,
@@ -25,6 +22,7 @@ import {
 } from "@openducktor/contracts";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import { act, use } from "react";
+import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { WorkspaceSessionHistoryDialog } from "./workspace-session-history-dialog";
@@ -32,21 +30,30 @@ import { WorkspaceSessionHeader } from "./workspace-session-header";
 
 setupTestingLibraryFakeTimers();
 
-const record = (): WorkspaceSession => ({
-  runnerId: TEST_RUNNER_ID,
-  id: "session-1",
-  runtimeKind: "codex",
-  externalSessionId: "native-1",
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-  roleSnapshot: { id: "role", name: "Reviewer", systemPrompt: "Review the code." },
-  selectedModel: null,
-  generatedTitle: "Generated title",
-  manualTitle: "My session",
-  targetBranch: null,
-  createdAt: 1000,
-  updatedAt: 1000,
-  archivedAt: null,
-});
+const record = (): WorkspaceSession =>
+  workspaceSessionRecord("session-1", {
+    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
+    roleSnapshot: { id: "role", name: "Reviewer", systemPrompt: "Review the code." },
+    generatedTitle: "Generated title",
+    manualTitle: "My session",
+  });
+
+const header = (connection: ClientConnection, session = record()) => (
+  <QueryProvider connection={connection}>
+    <WorkspaceSessionHeader
+      workspace={{
+        workspaceId: "A",
+        workspaceName: "Workspace",
+        checkouts: testWorkspaceRecordCheckouts("/repo"),
+      }}
+      record={session}
+      repoActions={null}
+      viewControls={null}
+      onArchive={() => {}}
+      isArchiving={false}
+    />
+  </QueryProvider>
+);
 
 describe("Workspace Session metadata UI", () => {
   test.each([
@@ -81,22 +88,7 @@ describe("Workspace Session metadata UI", () => {
           },
         },
       });
-      const view = render(
-        <QueryProvider connection={connection}>
-          <WorkspaceSessionHeader
-            workspace={{
-              workspaceId: "A",
-              workspaceName: "Workspace",
-              checkouts: testWorkspaceRecordCheckouts("/repo"),
-            }}
-            record={session}
-            repoActions={null}
-            viewControls={null}
-            onArchive={() => {}}
-            isArchiving={false}
-          />
-        </QueryProvider>,
-      );
+      const view = render(header(connection, session));
       try {
         const target = kind === "local_repo_root" ? "repository root" : "workspace worktree";
         const open = await view.findByRole(
@@ -120,28 +112,12 @@ describe("Workspace Session metadata UI", () => {
   );
 
   test("the top bar shows the linked pull request only when the session has one", () => {
-    const workspace = {
-      workspaceId: "A",
-      workspaceName: "Workspace",
-      checkouts: testWorkspaceRecordCheckouts("/repo"),
-    };
-    const header = (session: WorkspaceSession) => (
-      <QueryProvider connection={createTestClientConnection()}>
-        <WorkspaceSessionHeader
-          workspace={workspace}
-          record={session}
-          repoActions={null}
-          viewControls={null}
-          onArchive={() => {}}
-          isArchiving={false}
-        />
-      </QueryProvider>
-    );
-    const view = render(header(record()));
+    const connection = createTestClientConnection();
+    const view = render(header(connection));
     try {
       expect(view.queryByRole("button", { name: /^PR #/ })).toBeNull();
       view.rerender(
-        header({
+        header(connection, {
           ...record(),
           pullRequest: {
             providerId: "github",
@@ -169,26 +145,8 @@ describe("Workspace Session metadata UI", () => {
         },
       },
     });
-    const view = render(
-      <QueryProvider connection={connection}>
-        <WorkspaceSessionHeader
-          repoActions={null}
-          viewControls={null}
-          onArchive={() => {}}
-          isArchiving={false}
-          workspace={{
-            workspaceId: "A",
-            workspaceName: "Workspace",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          }}
-          record={record()}
-        />
-      </QueryProvider>,
-    );
+    const view = render(header(connection));
     try {
-      const heading = view.getByRole("heading", { name: "My session" });
-      fireEvent.click(heading);
-      expect(view.queryByRole("textbox")).toBeNull();
       const actions = view.getByRole("button", { name: "Session actions" });
       fireEvent.click(actions);
       fireEvent.click(await view.findByRole("button", { name: "Rename" }, { timeout: 800 }));
@@ -219,22 +177,7 @@ describe("Workspace Session metadata UI", () => {
         },
       },
     });
-    const view = render(
-      <QueryProvider connection={connection}>
-        <WorkspaceSessionHeader
-          repoActions={null}
-          viewControls={null}
-          onArchive={() => {}}
-          isArchiving={false}
-          workspace={{
-            workspaceId: "A",
-            workspaceName: "Workspace",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          }}
-          record={record()}
-        />
-      </QueryProvider>,
-    );
+    const view = render(header(connection));
     try {
       fireEvent.click(view.getByRole("button", { name: "Session actions" }));
       fireEvent.click(await view.findByRole("button", { name: "Rename" }, { timeout: 800 }));
@@ -379,54 +322,6 @@ describe("Workspace Session metadata UI", () => {
     }
   });
 
-  test("History keeps the archived row and reports a failed restore", async () => {
-    let reads = 0;
-    const failure = spyOn(toast, "error").mockReturnValue("failure");
-    const connection = createTestClientConnection({
-      client: {
-        workspaceSessionListArchived: async () => {
-          reads += 1;
-          return [{ ...record(), archivedAt: 2000 }];
-        },
-        workspaceSessionRestore: async () => {
-          throw new Error("Worktree directory is missing.");
-        },
-      },
-    });
-    const view = render(
-      <QueryProvider connection={connection}>
-        <WorkspaceSessionHistoryDialog
-          workspace={{
-            workspaceId: "A",
-            workspaceName: "Workspace",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          }}
-          onOpenSession={() => {}}
-          onClose={() => {}}
-        />
-      </QueryProvider>,
-    );
-    try {
-      fireEvent.click(
-        await view.findByRole("button", { name: "Restore My session" }, { timeout: 800 }),
-      );
-      await waitFor(
-        () =>
-          expect(failure).toHaveBeenCalledWith('Could not restore "My session"', {
-            description: "Worktree directory is missing.",
-          }),
-        { timeout: 800 },
-      );
-      expect(reads).toBe(1);
-      expect(
-        view.getByRole("button", { name: "Restore My session" }).hasAttribute("disabled"),
-      ).toBe(false);
-    } finally {
-      failure.mockRestore();
-      view.unmount();
-    }
-  });
-
   test("a failed rename retains the draft and permits a second save", async () => {
     const saved: string[] = [];
     const connection = createTestClientConnection({
@@ -438,24 +333,8 @@ describe("Workspace Session metadata UI", () => {
         },
       },
     });
-    const view = render(
-      <QueryProvider connection={connection}>
-        <WorkspaceSessionHeader
-          repoActions={null}
-          viewControls={null}
-          onArchive={() => {}}
-          isArchiving={false}
-          workspace={{
-            workspaceId: "A",
-            workspaceName: "Workspace",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          }}
-          record={record()}
-        />
-      </QueryProvider>,
-    );
+    const view = render(header(connection));
     try {
-      expect(view.queryByRole("textbox", { name: "Session title" })).toBeNull();
       fireEvent.click(view.getByRole("button", { name: "Session actions" }));
       fireEvent.click(await view.findByRole("button", { name: "Rename" }, { timeout: 800 }));
       expect(

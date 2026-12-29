@@ -2,32 +2,26 @@ import { taskSessionFileContext } from "../shell/task-session-file-context";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { ToolTabKind } from "@/features/session-panels";
 import type { TaskExecutionSelectedFile } from "@/components/features/agents/task-execution-file-explorer-model";
+import * as pullRequestReviewQueries from "@openducktor/frontend-core/queries/pull-request-review";
+import { useAgentsPageRightPanelModel } from "./use-agents-page-right-panel-model";
 import { createSessionPanelFixture } from "@/test-utils/session-panel-fixtures";
 import type { PullRequest } from "@openducktor/contracts";
 import { QueryObserver } from "@tanstack/react-query";
 import { repositoryGitProviderContextQueryOptions } from "@openducktor/frontend-core/queries/git-provider-context";
 import { createGitProviderContextFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
-import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { createClientQueryClient } from "@openducktor/frontend-core/connection/client-query-client";
 import * as gitFileRefresh from "@openducktor/frontend-core/git/refresh/git-file-refresh";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import {
-  type AgentSessionSummary,
-  toAgentSessionSummary,
-} from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import {
   filesystemQueryKeys,
   workspaceFileTreeQueryOptions,
 } from "@openducktor/frontend-core/queries/filesystem";
 import { toInlineCommentDraftOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
-import type {
-  AgentSessionIdentity,
-  AgentSessionState,
-} from "@openducktor/frontend-core/types/agent-orchestrator";
+import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import {
-  createAgentSessionFixture,
   createHookHarness,
   createTaskCardFixture,
+  createSelectedSession,
 } from "../agent-studio-test-utils";
 import {
   createBuildToolsSnapshotFixture,
@@ -40,27 +34,16 @@ import {
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 
-type UseAgentsPageRightPanelModel =
-  (typeof import("./use-agents-page-right-panel-model"))["useAgentsPageRightPanelModel"];
-type PullRequestReviewQueriesModule =
-  typeof import("@openducktor/frontend-core/queries/pull-request-review");
-type HookArgs = Parameters<UseAgentsPageRightPanelModel>[0];
+type HookArgs = Parameters<typeof useAgentsPageRightPanelModel>[0];
 
-let useAgentsPageRightPanelModel: UseAgentsPageRightPanelModel;
-const realPullRequestReviewQueries: PullRequestReviewQueriesModule =
-  await import("@openducktor/frontend-core/queries/pull-request-review");
-let testSpies: Array<{ mockRestore(): void }> = [];
+let prefetchSpy: ReturnType<typeof spyPrefetch>;
+const spyPrefetch = () =>
+  spyOn(pullRequestReviewQueries, "prefetchPullRequestReviewContextFromQuery").mockImplementation(
+    async () => {},
+  );
 
 type BuildToolsSnapshot = HookArgs["buildTools"]["buildToolsSnapshot"];
 
-type PrefetchPullRequestReviewContext =
-  PullRequestReviewQueriesModule["prefetchPullRequestReviewContextFromQuery"];
-const prefetchPullRequestReviewContextMock = mock(
-  async (
-    _queryClient: Parameters<PrefetchPullRequestReviewContext>[0],
-    _input: Parameters<PrefetchPullRequestReviewContext>[1],
-  ) => {},
-);
 /** Runs the file reads that the caller adds, as the coordinator does. */
 const refreshWorktreeMock = mock<BuildToolsSnapshot["refreshWorktree"]>(async (mode, withFiles) => {
   await withFiles?.(mode, async () => {});
@@ -80,107 +63,32 @@ const createSnapshot = (): BuildToolsSnapshot =>
 
 const buildToolsSnapshotState = { current: createSnapshot() };
 
-type SelectedViewOverrides = Partial<HookArgs["selectedView"]> & {
-  loadedSession?: AgentSessionState | null;
+const createSelectedView = ({
+  selectedSessionIdentity = {
+    runnerId: TEST_RUNNER_ID,
+    externalSessionId: "session-1",
+    runtimeKind: "opencode",
+    workingDirectory: "/repo",
+  },
+  ...overrides
+}: Partial<Pick<HookArgs["selectedView"], "taskId" | "selectedTask">> & {
   selectedSessionIdentity?: AgentSessionIdentity | null;
-  selectedSessionActivityState?: HookArgs["selectedView"]["selectedSession"]["activityState"];
-  selectedSessionSummary?: AgentSessionSummary | null;
-};
-
-const createSelectedSession = (
-  overrides: Partial<HookArgs["selectedView"]["selectedSession"]> = {},
-): HookArgs["selectedView"]["selectedSession"] => ({
-  preparation: { ready: true, error: null },
-  identity: null,
-  activityState: null,
-  selectedModel: null,
-  loadedSession: null,
-  runtimeData: {
-    modelCatalog: null,
-    todos: [],
-    isLoadingModelCatalog: false,
-    catalogError: null,
-    todosError: null,
-    runtimePolicyError: null,
-    contextError: null,
-  },
-  runtimeReadiness: {
-    state: "ready",
-    message: null,
-    isLoadingChecks: false,
-    refreshChecks: async () => {},
-  },
-  transcriptState: { kind: "visible" },
-  sessionAuxiliaryError: null,
+} = {}): HookArgs["selectedView"] => ({
+  role: "build",
+  taskId: "task-1",
+  selectedTask: createTaskCardFixture({ id: "task-1" }),
+  selectedSession: createSelectedSession({ identity: selectedSessionIdentity }),
   ...overrides,
 });
 
-const createSelectedView = (overrides: SelectedViewOverrides = {}): HookArgs["selectedView"] => {
-  const {
-    loadedSession: loadedSessionOverride,
-    selectedSessionIdentity: selectedSessionIdentityOverride,
-    selectedSessionSummary: selectedSessionSummaryOverride,
-    role = "build",
-    ...viewOverrides
-  } = overrides;
-  const defaultSession = createAgentSessionFixture({
-    sessionAssociation: {
-      kind: "workflow",
-      workspaceId: "workspace-1",
-      taskId: "task-1",
-      role: "build",
-    },
-    status: "running",
-    workingDirectory: "/repo",
-  });
-  const loadedSession =
-    "loadedSession" in overrides ? (loadedSessionOverride ?? null) : defaultSession;
-  const selectedSessionSummary =
-    "selectedSessionSummary" in overrides
-      ? (selectedSessionSummaryOverride ?? null)
-      : loadedSession
-        ? toAgentSessionSummary(loadedSession)
-        : null;
-  const selectedSessionIdentity =
-    "selectedSessionIdentity" in overrides
-      ? (selectedSessionIdentityOverride ?? null)
-      : (selectedSessionSummary ?? (loadedSession ? toAgentSessionIdentity(loadedSession) : null));
-  const selectedSessionActivityState =
-    "selectedSessionActivityState" in overrides
-      ? (overrides.selectedSessionActivityState ?? null)
-      : (selectedSessionSummary?.activityState ?? null);
-
-  return {
-    role,
-    taskId: "task-1",
-    selectedTask: createTaskCardFixture({ id: "task-1" }),
-    selectedSession: createSelectedSession({
-      identity: selectedSessionIdentity,
-      activityState: selectedSessionActivityState,
-      loadedSession,
-    }),
-    ...viewOverrides,
-  };
-};
-
-beforeEach(async () => {
-  prefetchPullRequestReviewContextMock.mockClear();
+beforeEach(() => {
+  prefetchSpy = spyPrefetch();
   refreshWorktreeMock.mockClear();
   buildToolsSnapshotState.current = createSnapshot();
-
-  testSpies = [
-    spyOn(
-      realPullRequestReviewQueries,
-      "prefetchPullRequestReviewContextFromQuery",
-    ).mockImplementation(prefetchPullRequestReviewContextMock),
-  ];
-
-  ({ useAgentsPageRightPanelModel } = await import("./use-agents-page-right-panel-model"));
 });
 
 afterEach(() => {
-  for (const testSpy of testSpies) testSpy.mockRestore();
-  testSpies = [];
+  prefetchSpy.mockRestore();
 });
 
 const DEFAULT_TABS: ToolTabKind[] = ["document", "diffs", "files"];
@@ -361,9 +269,9 @@ describe("useAgentsPageRightPanelModel", () => {
 
     await harness.mount();
 
-    expect(prefetchPullRequestReviewContextMock).toHaveBeenCalledTimes(1);
-    expect(prefetchPullRequestReviewContextMock.mock.calls[0]?.[0]).toBe(queryClient);
-    expect(prefetchPullRequestReviewContextMock.mock.calls[0]?.[1]).toEqual({
+    expect(prefetchSpy).toHaveBeenCalledTimes(1);
+    expect(prefetchSpy.mock.calls[0]?.[0]).toBe(queryClient);
+    expect(prefetchSpy.mock.calls[0]?.[1]).toEqual({
       workspaceId: "workspace-repo",
       taskId: "task-1",
       pullRequest: { providerId: "github", number: 42 },
@@ -587,7 +495,7 @@ describe("useAgentsPageRightPanelModel", () => {
 
     await harness.mount();
 
-    expect(prefetchPullRequestReviewContextMock).not.toHaveBeenCalled();
+    expect(prefetchSpy).not.toHaveBeenCalled();
 
     await harness.unmount();
   });
@@ -610,7 +518,7 @@ describe("useAgentsPageRightPanelModel", () => {
 
     await harness.mount();
 
-    expect(prefetchPullRequestReviewContextMock).not.toHaveBeenCalled();
+    expect(prefetchSpy).not.toHaveBeenCalled();
     expect(harness.getLatest().toolsModel.ciChecksModel).toMatchObject({
       queryInput: null,
       unavailableReason: readError,

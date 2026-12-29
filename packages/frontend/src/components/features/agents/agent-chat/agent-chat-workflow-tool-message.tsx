@@ -2,7 +2,7 @@ import type { OdtToolName } from "@openducktor/contracts";
 import type { ReactElement, ReactNode } from "react";
 import { PullRequestLink } from "@/components/features/pull-request-link";
 import { cn } from "@/lib/utils";
-import { getToolDuration } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model";
+import { getToolDuration } from "@openducktor/frontend-core/sessions/messages/tool-duration";
 import {
   getWorkflowToolPhase,
   type WorkflowToolPhase,

@@ -11,6 +11,7 @@ import {
   claudeHistoryMessagesFixture,
   claudeSdkMessageFixture,
 } from "./claude-agent-sdk-test-messages";
+import { modelSelection } from "./claude-agent-sdk-utils";
 
 const timestamp = "2026-06-25T20:00:00.000Z";
 const readSdkState = (session: Pick<ReturnType<typeof createEventTestSession>, "sdkState">) =>
@@ -219,11 +220,7 @@ describe("Claude local slash commands", () => {
           content: [{ type: "text", text: "Context usage: 42%" }],
         },
       }),
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
+      modelSelection,
       session,
       timestamp,
     });
@@ -244,11 +241,7 @@ describe("Claude local slash commands", () => {
         session_id: "session-1",
         content: "Context usage: 42%",
       }),
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
+      modelSelection,
       session: createEventTestSession(),
       timestamp,
     });
@@ -281,11 +274,7 @@ describe("Claude local slash commands", () => {
         session_id: "session-1",
         content: "Context usage: 42%",
       }),
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
+      modelSelection,
       session,
       timestamp,
     });
@@ -303,11 +292,7 @@ describe("Claude local slash commands", () => {
         stop_reason: null,
         usage: { input_tokens: 0, output_tokens: 0 },
       }),
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
+      modelSelection,
       session,
       timestamp,
     });
@@ -320,11 +305,7 @@ describe("Claude local slash commands", () => {
         uuid: "7c7f4710-b8e9-4f07-8f19-1ee126274b46",
         session_id: "session-1",
       }),
-      modelSelection: (model) => ({
-        providerId: "claude",
-        modelId: model,
-        runtimeKind: "claude",
-      }),
+      modelSelection,
       session,
       timestamp,
     });

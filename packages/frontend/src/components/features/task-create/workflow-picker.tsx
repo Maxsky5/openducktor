@@ -1,4 +1,5 @@
-import type { CatalogWorkflow, WorkflowIssueTypeId as IssueType } from "@openducktor/workflows";
+import type { IssueType } from "@openducktor/contracts";
+import type { CatalogWorkflow } from "@openducktor/workflows";
 import { workflowOptions } from "@openducktor/frontend-core/tasks/create/workflow-options";
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
 import { type ReactElement, useId } from "react";

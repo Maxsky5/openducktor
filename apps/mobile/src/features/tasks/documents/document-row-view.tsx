@@ -9,7 +9,6 @@ import {
   type TaskImageContext,
 } from "@/rich-content/markdown/markdown-view";
 import { useAppTheme } from "@/theme/app-theme-context";
-import { Badge } from "@/ui/badge";
 import { CollapseChevron } from "@/ui/collapse-chevron";
 import { haptics } from "@/ui/haptics";
 import { Icon } from "@/ui/icon";
@@ -61,7 +60,6 @@ export const DocumentRowView = memo(function DocumentRowView({
               >
                 {row.title}
               </Text>
-              {row.badge ? <Badge label={row.badge.label} tone={row.badge.tone} /> : null}
               <CollapseChevron collapsed={collapsed} colorValue={theme.desktop.mutedForeground} />
             </Touchable>
             {paragraph && !collapsed ? (
@@ -82,11 +80,7 @@ export const DocumentRowView = memo(function DocumentRowView({
         <View style={styles.column}>
           <View style={styles.state}>
             <View style={styles.stateBox}>
-              <Text
-                variant="subhead"
-                selectable={row.state === "error"}
-                style={row.state === "error" ? styles.errorText : styles.mutedText}
-              >
+              <Text variant="subhead" style={styles.mutedText}>
                 {row.message}
               </Text>
             </View>
@@ -181,7 +175,6 @@ const styles = StyleSheet.create((theme) => ({
     backgroundColor: theme.desktop.muted,
   },
   mutedText: { color: theme.desktop.mutedForeground },
-  errorText: { color: theme.desktop.destructive },
   cardHeader: {
     overflow: "hidden",
     marginTop: theme.space.md,

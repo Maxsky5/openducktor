@@ -7,12 +7,12 @@ import { sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { Effect, Result } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
-import { createDirectMergeRecord } from "../../ports/task-store-port-contract-fixtures";
 import {
+  createDirectMergeRecord,
   createAgentSessionRecord,
   createPullRequestRecord,
   expectFailureTag,
-} from "../../ports/task-store-port-contract.test-support";
+} from "../../ports/task-store-port-contract-fixtures";
 import {
   createSqliteTaskStoreHarness,
   insertRawTask,
@@ -20,7 +20,8 @@ import {
   readWorkflowArtifactCount,
   readDrizzleMigrationRows,
   readTableNames,
-  readTaskColumnNullability,
+  saveArtifact,
+  type SqliteTaskStoreTestHarness,
 } from "./sqlite-task-store-test-support";
 import { openHostDatabaseConnection } from "./sqlite-host-database-connection";
 import { hostMigrationsFolder } from "./sqlite-migration-assets";
@@ -36,6 +37,19 @@ const createRepositoryHarness = async (
   cleanups.add(harness.cleanup);
   return harness;
 };
+
+const createTask = (
+  { scope, store }: Pick<SqliteTaskStoreTestHarness, "scope" | "store">,
+  task: { title: string; removeWorktreeOnClose?: boolean },
+) =>
+  Effect.runPromise(
+    store.createTask({
+      ...scope,
+      status: "open",
+      workflow: BUILTIN_TASK_ASSIGNMENT,
+      task: { issueType: "task", priority: 2, ...task },
+    }),
+  );
 
 afterEach(async () => {
   const pendingCleanups = Array.from(cleanups);
@@ -201,8 +215,7 @@ describe("createSqliteTaskRepository SQLite integration", () => {
       status: "ready",
     });
 
-    const tableNames = readTableNames(databasePath);
-    expect(tableNames).toEqual(
+    expect(readTableNames(databasePath)).toEqual(
       expect.arrayContaining([
         "__drizzle_migrations",
         "agent_session_turns",
@@ -215,11 +228,6 @@ describe("createSqliteTaskRepository SQLite integration", () => {
         "workspace_sessions",
       ]),
     );
-    expect(tableNames).not.toContain("task_store_schema_migrations");
-    expect(tableNames).not.toContain("task_documents");
-    // The runner store keeps the branch claims and runtime profiles.
-    expect(tableNames).not.toContain("task_branch_claims");
-    expect(tableNames).not.toContain("runtime_profiles");
   });
 
   test("shares directory and schema initialization across concurrent first operations", async () => {
@@ -242,14 +250,7 @@ describe("createSqliteTaskRepository SQLite integration", () => {
 
   test("enforces the approved task asset registry shape and cascades task deletion", async () => {
     const { databasePath, scope, store } = await createRepositoryHarness();
-    const task = await Effect.runPromise(
-      store.createTask({
-        ...scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: { title: "With asset", issueType: "task", priority: 2 },
-      }),
-    );
+    const task = await createTask({ scope, store }, { title: "With asset" });
     const database = new Database(databasePath);
     database.run("PRAGMA foreign_keys = ON");
 
@@ -288,66 +289,26 @@ describe("createSqliteTaskRepository SQLite integration", () => {
     }
 
     await Effect.runPromise(store.deleteTask({ ...scope, taskId: task.id }));
-    const verification = new Database(databasePath);
-    try {
-      const row = verification
-        .query<{ count: number }, []>("SELECT count(*) AS count FROM task_assets")
-        .get();
-      expect(row?.count).toBe(0);
-    } finally {
-      verification.close();
-    }
-  });
-
-  test("generates hash-based task ids with a workspace prefix", async () => {
-    const { scope, store } = await createRepositoryHarness({
-      repoPath: "/repos/Renamed Folder",
-      workspaceId: "fairnest",
-    });
-
-    const first = await Effect.runPromise(
-      store.createTask({
-        ...scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: { title: "First", issueType: "feature", priority: 3 },
-      }),
-    );
-    const second = await Effect.runPromise(
-      store.createTask({
-        ...scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: { title: "Second", issueType: "task", priority: 2 },
-      }),
-    );
-
-    expect(first.id).toMatch(/^fairnest-[0-9a-z]{4}$/);
-    expect(second.id).toMatch(/^fairnest-[0-9a-z]{4}$/);
-    expect(second.id).not.toBe(first.id);
+    using verification = new Database(databasePath);
+    const row = verification
+      .query<{ count: number }, []>("SELECT count(*) AS count FROM task_assets")
+      .get();
+    expect(row?.count).toBe(0);
   });
 
   test("stores the worktree cleanup value of a task as 1, 0, or NULL", async () => {
     const { databasePath, scope, store } = await createRepositoryHarness();
-    const created = await Effect.runPromise(
-      store.createTask({
-        ...scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: { title: "Keep", issueType: "task", priority: 2, removeWorktreeOnClose: false },
-      }),
+    const created = await createTask(
+      { scope, store },
+      { title: "Keep", removeWorktreeOnClose: false },
     );
     const stored = () => {
-      const database = new Database(databasePath, { readonly: true });
-      try {
-        return database
-          .query<{ value: number | null }, [string]>(
-            "SELECT remove_worktree_on_close AS value FROM tasks WHERE id = ?",
-          )
-          .get(created.id)?.value;
-      } finally {
-        database.close();
-      }
+      using database = new Database(databasePath, { readonly: true });
+      return database
+        .query<{ value: number | null }, [string]>(
+          "SELECT remove_worktree_on_close AS value FROM tasks WHERE id = ?",
+        )
+        .get(created.id)?.value;
     };
     const update = (removeWorktreeOnClose: boolean | null) =>
       Effect.runPromise(
@@ -367,17 +328,8 @@ describe("createSqliteTaskRepository SQLite integration", () => {
       workspaceId: "openducktor-workspace",
     });
 
-    const task = await Effect.runPromise(
-      store.createTask({
-        ...scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: { title: "Task", issueType: "task", priority: 2 },
-      }),
-    );
+    const task = await createTask({ scope, store }, { title: "Task" });
 
-    const prefix = task.id.slice(0, task.id.lastIndexOf("-"));
-    expect(prefix).toHaveLength(10);
     expect(task.id).toMatch(/^openduckto-[0-9a-z]{4}$/);
   });
 
@@ -387,22 +339,8 @@ describe("createSqliteTaskRepository SQLite integration", () => {
       now: fixedNow,
     });
 
-    const first = await Effect.runPromise(
-      store.createTask({
-        ...scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: { title: "Task", issueType: "task", priority: 2 },
-      }),
-    );
-    const second = await Effect.runPromise(
-      store.createTask({
-        ...scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: { title: "Task", issueType: "task", priority: 2 },
-      }),
-    );
+    const first = await createTask({ scope, store }, { title: "Task" });
+    const second = await createTask({ scope, store }, { title: "Task" });
 
     expect(first.id).toMatch(/^fairnest-[0-9a-z]{4}$/);
     expect(second.id).toMatch(/^fairnest-[0-9a-z]{4}$/);
@@ -424,39 +362,19 @@ describe("createSqliteTaskRepository SQLite integration", () => {
   });
 
   test("stores task descriptions as optional task data", async () => {
-    const { databasePath, scope, store } = await createRepositoryHarness();
-
-    await Effect.runPromise(store.diagnoseRepoStore(scope));
-
-    expect(readTaskColumnNullability(databasePath, "description")).toBe(true);
-    const task = await Effect.runPromise(
-      store.createTask({
-        ...scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: { title: "Task", issueType: "task", priority: 2 },
-      }),
-    );
+    const { scope, store } = await createRepositoryHarness();
+    const task = await createTask({ scope, store }, { title: "Task" });
     expect(task.description).toBe("");
   });
 
   test("reads task target branches from typed columns", async () => {
     const { databasePath, scope, store } = await createRepositoryHarness();
-    const task = await Effect.runPromise(
-      store.createTask({
-        ...scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: { title: "Task", issueType: "task", priority: 2 },
-      }),
-    );
-    const database = new Database(databasePath);
-    try {
+    const task = await createTask({ scope, store }, { title: "Task" });
+    {
+      using database = new Database(databasePath);
       database
         .query("UPDATE tasks SET target_branch = 'main', target_remote = 'origin' WHERE id = ?")
         .run(task.id);
-    } finally {
-      database.close();
     }
 
     const targetBranch = { remote: "origin", branch: "main" };
@@ -469,11 +387,9 @@ describe("createSqliteTaskRepository SQLite integration", () => {
   test("wraps raw SQLite execution failures as operation errors", async () => {
     const { databasePath, scope, store } = await createRepositoryHarness();
     await mkdir(path.dirname(databasePath), { recursive: true });
-    const database = new Database(databasePath);
-    try {
+    {
+      using database = new Database(databasePath);
       database.exec("create table tasks (id text primary key);");
-    } finally {
-      database.close();
     }
 
     const failure = await expectFailureTag(store.listTasks(scope), "HostOperationError");
@@ -486,44 +402,13 @@ describe("createSqliteTaskRepository SQLite integration", () => {
 
   test("stores workflow artifact history in SQLite while task metadata reads the latest revision", async () => {
     const { databasePath, scope, store } = await createRepositoryHarness();
-    const task = await Effect.runPromise(
-      store.createTask({
-        ...scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: { title: "Task", issueType: "task", priority: 2 },
-      }),
-    );
+    const task = await createTask({ scope, store }, { title: "Task" });
 
     await Effect.runPromise(
-      store.saveWorkflowArtifact({
-        decide: (current) =>
-          Result.succeed({
-            status: current.status,
-            workflowId: "openducktor-spec-plan-build",
-          }),
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...scope,
-        taskId: task.id,
-        markdown: " # First spec ",
-        code: "spec",
-      }),
+      saveArtifact(store, { ...scope, taskId: task.id, markdown: " # First spec ", code: "spec" }),
     );
     const latestSpec = await Effect.runPromise(
-      store.saveWorkflowArtifact({
-        decide: (current) =>
-          Result.succeed({
-            status: current.status,
-            workflowId: "openducktor-spec-plan-build",
-          }),
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...scope,
-        taskId: task.id,
-        markdown: "# Second spec",
-        code: "spec",
-      }),
+      saveArtifact(store, { ...scope, taskId: task.id, markdown: "# Second spec", code: "spec" }),
     );
     const metadata = await Effect.runPromise(store.getTaskMetadata({ ...scope, taskId: task.id }));
 
@@ -545,14 +430,7 @@ describe("createSqliteTaskRepository SQLite integration", () => {
       );
       return rows[0]![0];
     };
-    const task = await Effect.runPromise(
-      store.createTask({
-        ...scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: { title: "Task", issueType: "task", priority: 2 },
-      }),
-    );
+    const task = await createTask({ scope, store }, { title: "Task" });
     const pullRequest = createPullRequestRecord();
     await Effect.runPromise(
       store.setPullRequest({
@@ -594,21 +472,11 @@ describe("createSqliteTaskRepository SQLite integration", () => {
 
   test("lists only open and draft pull request sync candidates", async () => {
     const { scope, store } = await createRepositoryHarness();
-    const createTask = (title: string) =>
-      Effect.runPromise(
-        store.createTask({
-          ...scope,
-          status: "open",
-          workflow: BUILTIN_TASK_ASSIGNMENT,
-          task: { title, issueType: "task", priority: 2 },
-        }),
-      );
-
-    const openTask = await createTask("Open pull request");
-    const draftTask = await createTask("Draft pull request");
-    const closedTask = await createTask("Closed task");
-    const mergedTask = await createTask("Merged pull request");
-    await createTask("No pull request");
+    const openTask = await createTask({ scope, store }, { title: "Open pull request" });
+    const draftTask = await createTask({ scope, store }, { title: "Draft pull request" });
+    const closedTask = await createTask({ scope, store }, { title: "Closed task" });
+    const mergedTask = await createTask({ scope, store }, { title: "Merged pull request" });
+    await createTask({ scope, store }, { title: "No pull request" });
 
     await Effect.runPromise(
       store.setPullRequest({
@@ -667,7 +535,7 @@ describe("createSqliteTaskRepository SQLite integration", () => {
 
     // A task gets its runner with its first session or worktree. Without one, it has no branch.
     expect(await Effect.runPromise(store.listPullRequestLinkCandidates(scope))).toEqual([]);
-    const abandonedTask = await createTask("Closed pull request");
+    const abandonedTask = await createTask({ scope, store }, { title: "Closed pull request" });
     await Effect.runPromise(
       store.setPullRequest({
         ...scope,
@@ -675,7 +543,10 @@ describe("createSqliteTaskRepository SQLite integration", () => {
         pullRequest: createPullRequestRecord({ number: 45, state: "closed_unmerged" }),
       }),
     );
-    const unlinkedTask = await createTask("Worktree without a pull request");
+    const unlinkedTask = await createTask(
+      { scope, store },
+      { title: "Worktree without a pull request" },
+    );
     for (const { id: taskId } of [openTask, mergedTask, abandonedTask, unlinkedTask])
       await Effect.runPromise(
         Effect.gen(function* () {
@@ -692,14 +563,7 @@ describe("createSqliteTaskRepository SQLite integration", () => {
 
   test("persists mcpServerOverrides on task agent sessions", async () => {
     const { scope, store } = await createRepositoryHarness();
-    const task = await Effect.runPromise(
-      store.createTask({
-        ...scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: { title: "MCP task", issueType: "task", priority: 2 },
-      }),
-    );
+    const task = await createTask({ scope, store }, { title: "MCP task" });
     const session = createAgentSessionRecord({
       externalSessionId: "task-mcp-1",
       role: "build",

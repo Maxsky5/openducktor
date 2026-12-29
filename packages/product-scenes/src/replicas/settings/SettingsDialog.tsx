@@ -14,7 +14,6 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]["label"];
 /** The words of the dialog: settings-dialog.tsx and settings-modal-footer.tsx. */
 export const SETTINGS_TEXT = {
   title: "Settings",
-  description: "Manage your agents, workspaces and app preferences.",
   cancel: "Cancel",
   save: "Save settings",
   saving: "Saving…",
@@ -29,7 +28,7 @@ type SettingsDialogProps = {
 
 export function SettingsHeader({ children }: { children?: ReactNode }): ReactElement {
   return (
-    <div className="set-dialog-head" aria-description={SETTINGS_TEXT.description}>
+    <div className="set-dialog-head">
       <b>{SETTINGS_TEXT.title}</b>
       {children}
       <span className="set-close">

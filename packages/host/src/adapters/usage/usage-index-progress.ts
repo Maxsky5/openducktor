@@ -81,9 +81,9 @@ export const createUsageProgressTracker = (
     for (const state of own) {
       if (state.job.format === "opencode") {
         const sessions = state.inside?.sessions ?? null;
-        if (sessions?.total == null) total = null;
+        if (sessions === null) total = null;
         else if (total !== null) total += sessions.total;
-        read += state.finished && sessions?.total != null ? sessions.total : (sessions?.done ?? 0);
+        read += (state.finished ? sessions?.total : sessions?.done) ?? 0;
       } else if (state.session === undefined) total = null;
       else
         fileSessions.set(

@@ -7,14 +7,14 @@ The package holds the animated copies of the product UI. The website, the app to
 | Path | Holds |
 |---|---|
 | `src/replicas/<area>/` | Stateless React components of one product area, their stylesheets, and their controllers |
-| `src/scenes/<name>/` | `view.tsx`, `view.css`, `timeline.ts`, and `sample.ts` of one scene |
+| `src/scenes/<name>/` | `view.tsx`, `timeline.ts`, and `sample.ts` of one scene, and `view.css` when the view has rules of its own |
 | `src/motion/` | GSAP setup, players, the mount with a handle, the pause control of the page, and the play state on the root of a view. Only the page players watch the play zone of a view |
 | `src/frame/` | `SceneFrame`, the root, stage, and stock of every scene, and `Stock`, one template |
 | `src/test-support/` | The helpers of the tests: `importProduct` and `readProduct`, which the `copied-*` tests use to compare a replica with the product source from the repository root, and the IntersectionObserver of the player tests |
 | `src/registry.ts` | Scene names, sizes, and lazy timeline loaders. It loads no React and no text |
 | `src/views.ts` | Lazy view loaders for the React entry |
 | `src/astro/` | `Scene.astro`, its static view and timeline maps of the website scenes, and its page script |
-| `src/react/Scene.tsx` | `<Scene name theme keys framed options />` and `preloadScene` for a React host that controls when a scene plays |
+| `src/react/create-scene-player.tsx`, `src/react/tour.ts` | `<Scene name theme keys framed options />` and `preloadScene` for a React host that controls when a scene plays, and their instance for the scenes of the app tour |
 | `src/react/PageScene.tsx`, `src/react/ScenePlayer.tsx`, `src/react/page-views.ts` | `<PageScene name theme keys options failure stylesheet />` for a page that a React server renders, such as the documentation, its client player, and its static view map of every scene |
 | `styles/` | Layer order, reset of the host base styles, generated theme, Tailwind palette values, replica base, state rules, and the generated stylesheets of `PageScene` in `page/` |
 | `src/films/` | The films: long videos that put scenes of the package together. See [Films](#films) |
@@ -65,7 +65,7 @@ Build these parts from their replicas. Do not copy their markup, their styles, o
 
 ## Add a scene
 
-1. Create `src/scenes/<name>/` with `view.tsx`, `view.css`, `timeline.ts` (exports `build`), and `sample.ts`. The view renders the static frame, and the timeline builds each run from it.
+1. Create `src/scenes/<name>/` with `view.tsx`, `timeline.ts` (exports `build`), and `sample.ts`, and with `view.css` when the view has rules of its own. The view renders the static frame, and the timeline builds each run from it.
 2. Add the entry to `SCENES` in `src/registry.ts` and to `VIEWS` in `src/views.ts`.
 3. For a scene of the website, add the view to `ASTRO_VIEWS` and the timeline to `ASTRO_TIMELINES` or `ASTRO_CHAPTERS` in `src/astro/`. `PAGE_VIEWS` in `src/react/page-views.ts` gets the view from `ASTRO_VIEWS`.
 4. For a scene that only the documentation shows, add the view to `PAGE_VIEWS` in `src/react/page-views.ts` only. The Astro maps do not hold it, so the website loads none of its styles and none of its timeline.
@@ -116,7 +116,6 @@ A film puts scenes of the package together in one long video, for social media a
 
 | Export | Holds |
 |---|---|
-| `./react` | The React `Scene` and `preloadScene` |
 | `./react/tour` | The React player and preload function for the hero and palette scenes of the app tour |
 | `./react/page` | The React `PageScene` for a page that a React server renders |
 | `./astro` | `Scene.astro` for an Astro page. It renders only the scenes in `ASTRO_VIEWS` |
@@ -125,6 +124,7 @@ A film puts scenes of the package together in one long video, for social media a
 | `./keys` | The key labels of macOS (`MAC_KEYS`) and of Windows and Linux (`PC_KEYS`) |
 | `./motion/preference` | The reduced motion query, the pause control of the page, and the check that a view is near the screen |
 | `./motion/state` | `PLAYER_ROOT`, the root of a view that a page player plays, and `MOTION_STATE`, the values of its `data-motion`: `running` while the view plays, and `paused` out of its play zone or while the visitor pauses motion. A root without `data-motion` has no player that plays it |
+| `./motion/dom` | The typed queries of the scenes, which fail loudly when the markup changed. It has no GSAP, so a page without scenes can use it |
 | `./motion/gsap`, `./motion/player`, `./motion/once`, `./motion/text`, `./motion/tokens` | GSAP, the page players with their play zones, and the motion helpers that site animations share with the scenes |
 | `./sample/tasks`, `./sample/workspace`, `./sample/chats` | The data of the sample story: the tasks, the workspaces, the task ids, and the session titles. The app tour builds its pictures from them. These modules hold data only and load no React |
 | `./vocabulary` | The words of the product that the replicas show, such as `LANE_TITLES`, the titles of the board lanes. A test checks the lane titles against the built-in workflow. The module holds data only and loads no React |

@@ -36,7 +36,7 @@ export const createSessionModelPreparation = ({
 }: {
   policyFor: (scope: AgentSessionScope) => AgentSessionOperationPolicy;
   owner: ReturnType<typeof createSessionOperationOwner>;
-  runtime: Pick<AgentSessionLiveStateService, "updateSessionModel" | "read">;
+  runtime: Pick<AgentSessionLiveStateService, "updateSessionModel">;
   turnPreparation: ReturnType<typeof createSessionTurnPreparation>;
 } & Pick<
   ReturnType<typeof createSessionCommandReadiness>,
@@ -62,54 +62,38 @@ export const createSessionModelPreparation = ({
       yield* assertCurrent;
       const waiter = Deferred.makeUnsafe<void, HostError>();
       waiters.set(key, { ref, waiter });
-      const { runnerId, workspaceId, runtimeKind, workingDirectory, externalSessionId } = ref;
-      yield* runtime
-        .read({ runnerId, workspaceId, runtimeKind, workingDirectory, externalSessionId })
-        .pipe(
-          Effect.flatMap((live) => {
-            if (live.type !== "live")
-              return new HostValidationError({
-                field: "externalSessionId",
-                message: "The session is not attached. Reopen it before changing its settings.",
-              });
-            if (live.session.statusUnavailableReason)
-              return new HostOperationError({
-                operation: "session.prepare-model",
-                message: live.session.statusUnavailableReason,
-              });
-            return readyForSettings(live.session) ? Effect.void : Deferred.await(waiter);
-          }),
-          Effect.andThen(assertCurrent),
-          Effect.ensuring(Effect.sync(() => waiters.delete(key))),
-        );
-    });
-  const cancel = (ref: AgentSessionLiveRef): void => {
-    const waiter = waiters.get(agentSessionRefKey(ref))?.waiter;
-    if (waiter)
-      Deferred.doneUnsafe(
-        waiter,
-        Exit.fail(
-          new HostValidationError({
-            field: "model",
-            message:
-              "Stop canceled the pending settings change. Select the settings again when the session is idle.",
-          }),
-        ),
+      yield* readAvailableSession(ref).pipe(
+        Effect.flatMap((live) => {
+          if (live.type !== "live")
+            return new HostValidationError({
+              field: "externalSessionId",
+              message: "The session is not attached. Reopen it before changing its settings.",
+            });
+          return readyForSettings(live.session) ? Effect.void : Deferred.await(waiter);
+        }),
+        Effect.andThen(assertCurrent),
+        Effect.ensuring(Effect.sync(() => waiters.delete(key))),
       );
+    });
+  const failWaiter = (ref: AgentSessionLiveRef, error: HostError): void => {
+    const waiter = waiters.get(agentSessionRefKey(ref))?.waiter;
+    if (waiter) Deferred.doneUnsafe(waiter, Exit.fail(error));
   };
+  const cancel = (ref: AgentSessionLiveRef): void =>
+    failWaiter(
+      ref,
+      new HostValidationError({
+        field: "model",
+        message:
+          "Stop canceled the pending settings change. Select the settings again when the session is idle.",
+      }),
+    );
   const observe = (change: AgentSessionLiveEnvelope): void => {
     if (change.type === "fault" && change.statusUnavailable && change.ref) {
-      const waiter = waiters.get(agentSessionRefKey(change.ref))?.waiter;
-      if (waiter)
-        Deferred.doneUnsafe(
-          waiter,
-          Exit.fail(
-            new HostOperationError({
-              operation: "session.prepare-model",
-              message: change.message,
-            }),
-          ),
-        );
+      failWaiter(
+        change.ref,
+        new HostOperationError({ operation: "session.prepare-model", message: change.message }),
+      );
       return;
     }
     if (change.type === "snapshot") {
@@ -124,32 +108,29 @@ export const createSessionModelPreparation = ({
       }
       return;
     }
-    if (change.type !== "session_upsert" && change.type !== "session_removed") return;
-    const ref = change.type === "session_upsert" ? change.session.ref : change.ref;
-    const waiter = waiters.get(agentSessionRefKey(ref))?.waiter;
-    if (!waiter) return;
     if (change.type === "session_removed") {
-      Deferred.doneUnsafe(
-        waiter,
-        Exit.fail(
-          new HostValidationError({
-            field: "externalSessionId",
-            message: "The session stopped before its settings could change. Reopen it and retry.",
-          }),
-        ),
+      failWaiter(
+        change.ref,
+        new HostValidationError({
+          field: "externalSessionId",
+          message: "The session stopped before its settings could change. Reopen it and retry.",
+        }),
       );
-    } else if (change.session.statusUnavailableReason) {
-      Deferred.doneUnsafe(
-        waiter,
-        Exit.fail(
-          new HostOperationError({
-            operation: "session.prepare-model",
-            message: change.session.statusUnavailableReason,
-          }),
-        ),
+      return;
+    }
+    if (change.type !== "session_upsert") return;
+    const { session } = change;
+    if (session.statusUnavailableReason)
+      failWaiter(
+        session.ref,
+        new HostOperationError({
+          operation: "session.prepare-model",
+          message: session.statusUnavailableReason,
+        }),
       );
-    } else if (readyForSettings(change.session)) {
-      Deferred.doneUnsafe(waiter, Exit.void);
+    else if (readyForSettings(session)) {
+      const waiter = waiters.get(agentSessionRefKey(session.ref))?.waiter;
+      if (waiter) Deferred.doneUnsafe(waiter, Exit.void);
     }
   };
   const continuationModel = (
@@ -279,7 +260,6 @@ export const createSessionModelPreparation = ({
           input,
           "model",
           Effect.gen(function* () {
-            yield* readAvailableSession(input);
             yield* waitUntilReady(input);
             yield* policy.run(input, "model", change);
           }),

@@ -23,20 +23,7 @@ for (const owner of [
   test.each(["accepted", "rejected"] as const)(
     `${owner.kind} drops missing drafts when Send returns %s and keeps later drafts`,
     async (outcome) => {
-      const values = new Map<string, string>();
-      const storage = {
-        get length() {
-          return values.size;
-        },
-        key: (index: number) => Array.from(values.keys())[index] ?? null,
-        getItem: (key: string) => values.get(key) ?? null,
-        setItem: (key: string, value: string) => {
-          values.set(key, value);
-        },
-        removeItem: (key: string) => {
-          values.delete(key);
-        },
-      };
+      const storage = createMemoryClientStorage();
       const ownerKey = toInlineCommentDraftOwnerKey(owner);
       const otherOwnerKey = toInlineCommentDraftOwnerKey({ ...owner, workspaceId: "workspace-2" });
       if (ownerKey === null || otherOwnerKey === null) throw new Error("Expected comment owners.");

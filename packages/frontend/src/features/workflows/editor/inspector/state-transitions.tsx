@@ -19,6 +19,7 @@ import type { ReactElement } from "react";
 import { AddTransitionButton } from "../panels/add-transition-button";
 import { useInspector } from "./inspector-context";
 import { FIELD_LABEL_CLASS } from "./field-shell";
+import { roleLabelsOf } from "../sender-icon";
 
 type Row = {
   readonly key: WorkflowElementKey;
@@ -98,7 +99,7 @@ export function StateTransitions({ state }: { state: WorkflowStateDefinition }):
   const { document, readOnly, catalogRoles } = useInspector();
   const definition = document.definition;
   const senders = eventSenders(definition);
-  const roleLabels = new Map(catalogRoles.map(({ role }) => [role.id, role.label]));
+  const roleLabels = roleLabelsOf(catalogRoles);
   // The route under each row tells rows with the same name apart.
   const names = eventRowNames(definition, roleLabels);
   const rowOf = (event: (typeof definition.events)[number]): Row => ({

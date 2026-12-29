@@ -1,4 +1,3 @@
-import { AsyncResource } from "node:async_hooks";
 import { Worker } from "node:worker_threads";
 import { Effect } from "effect";
 import { siblingWorkerUrl } from "../../infrastructure/sibling-worker-url";
@@ -74,17 +73,15 @@ export const exchangeImageWorkerMessage = (
     }
     const { worker } = channel;
     const id = channel.nextId++;
-    const task = new AsyncResource("OpenDucktorImageWorkerRequest");
     const cleanup = () => {
       worker.off("message", message);
       worker.off("error", error);
       worker.off("exit", exit);
       worker.off("messageerror", messageError);
-      task.emitDestroy();
     };
     const finish = (result: Effect.Effect<GeneratedImageWorkerResponse, HostError>) => {
       cleanup();
-      task.runInAsyncScope(resume, undefined, result);
+      resume(result);
     };
     const error = (cause: unknown) =>
       finish(Effect.fail(imageWorkerFailure(itemId, "worker", cause)));

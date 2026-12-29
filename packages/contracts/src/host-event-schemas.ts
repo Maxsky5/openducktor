@@ -36,25 +36,6 @@ export type WorkflowDraftWrite = {
   readonly draftUpdatedAtMs: number;
 };
 
-export const HOST_EVENT_CHANNELS = [
-  "openducktor://runners-changed",
-  "openducktor://model-favorites-changed",
-  "openducktor://session-startup-progress",
-  "openducktor://background-operation-progress",
-  "openducktor://run-event",
-  "openducktor://agent-session-live-event",
-  "openducktor://workspace-session-updated",
-  "openducktor://azure-devops-connection-updated",
-  "openducktor://workspace-provider-setup-updated",
-  "openducktor://runtime-changed",
-  "openducktor://browser-event",
-  "openducktor://task-merge-status-updated",
-  "openducktor://usage-index-progress",
-  "openducktor://workflow-library-changed",
-] as const;
-
-export type HostEventChannel = (typeof HOST_EVENT_CHANNELS)[number];
-
 export const hostEventEnvelopeSchema = z.discriminatedUnion("channel", [
   z.strictObject({
     channel: z.literal("openducktor://runners-changed"),
@@ -134,6 +115,7 @@ export const hostEventEnvelopeSchema = z.discriminatedUnion("channel", [
 ]);
 
 export type HostEventEnvelope = z.output<typeof hostEventEnvelopeSchema>;
+export type HostEventChannel = HostEventEnvelope["channel"];
 export type HostEventWireEnvelope = z.input<typeof hostEventEnvelopeSchema>;
 export type HostEventEnvelopeFor<Channel extends HostEventChannel> = Extract<
   HostEventEnvelope,
@@ -219,7 +201,9 @@ export const hostEventStreamEventName = (envelope: HostEventEnvelope): string =>
   }
 };
 
-const hostEventChannelSet = new Set<string>(HOST_EVENT_CHANNELS);
+const hostEventChannelSet = new Set<string>(
+  hostEventEnvelopeSchema.options.map((option) => option.shape.channel.value),
+);
 
 export const isHostEventChannel = (value: string): value is HostEventChannel =>
   hostEventChannelSet.has(value);

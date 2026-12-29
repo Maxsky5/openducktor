@@ -2,29 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, posix } from "node:path";
+import { join } from "node:path";
 import { Effect } from "effect";
 import { createTerminalLaunchEnvironment } from "../../infrastructure/terminals/terminal-launch-environment";
-import type { FilesystemPort } from "../../ports/filesystem-port";
 import {
   createTerminalLaunchPolicy,
   type TerminalLaunchEnvironmentPort,
 } from "./terminal-launch-policy";
-
-const filesystem: FilesystemPort = {
-  homeDirectory: () => "/home/user",
-  canonicalize: (path: string) => Effect.succeed(`/canonical${path}`),
-  readDirectory: () => Effect.succeed([]),
-  readFileBytes: () => Effect.succeed(new Uint8Array()),
-  readFileSnapshot: () => Effect.die("not used"),
-  replaceFileBytes: () => Effect.die("not used"),
-  stat: () => Effect.succeed({ isDirectory: true }),
-  exists: () => Effect.succeed(true),
-  join: posix.join,
-  relative: posix.relative,
-  extension: posix.extname,
-  parent: (path) => (path === "/" ? null : posix.dirname(path)),
-};
+import { filesystem } from "./test-support/terminal-service-harness";
 
 const createFakeShell = async (): Promise<{ root: string; shellPath: string }> => {
   const root = await mkdtemp(join(tmpdir(), "odt-terminal-launch-policy-"));
@@ -68,31 +53,6 @@ describe("terminal launch policy", () => {
     }
   });
 
-  test("rejects a non-directory and does not select another path", async () => {
-    const { root, shellPath } = await createFakeShell();
-    try {
-      const nonDirectory = { ...filesystem, stat: () => Effect.succeed({ isDirectory: false }) };
-      const failure = await Effect.runPromise(
-        Effect.flip(
-          createTerminalLaunchPolicy({
-            filesystem: nonDirectory,
-            environment: createTerminalLaunchEnvironment({
-              readEnv: () => ({ SHELL: shellPath }),
-              platform: "darwin",
-            }),
-          }).shell(
-            { runnerId: TEST_RUNNER_ID, workingDir: "/file", context: {} },
-            { columns: 80, rows: 24 },
-          ),
-        ),
-      );
-
-      expect(failure.code).toBe("working_directory_not_directory");
-    } finally {
-      await rm(root, { force: true, recursive: true });
-    }
-  });
-
   const shell = { shell: "/bin/zsh", args: ["-l"], env: { TERM: "xterm" } };
   const environment: TerminalLaunchEnvironmentPort = {
     shell: () => Effect.succeed(shell),
@@ -102,6 +62,20 @@ describe("terminal launch policy", () => {
         command: { shell: "/bin/zsh", args: ["-ilc", commandLines.join("\n")], env: {} },
       }),
   };
+
+  test("rejects a non-directory and does not select another path", async () => {
+    const nonDirectory = { ...filesystem, stat: () => Effect.succeed({ isDirectory: false }) };
+    const failure = await Effect.runPromise(
+      Effect.flip(
+        createTerminalLaunchPolicy({ filesystem: nonDirectory, environment }).shell(
+          { runnerId: TEST_RUNNER_ID, workingDir: "/file", context: {} },
+          { columns: 80, rows: 24 },
+        ),
+      ),
+    );
+
+    expect(failure.code).toBe("working_directory_not_directory");
+  });
 
   test("plans the command and the shell after it in the same directory and grid", async () => {
     const plans = await Effect.runPromise(

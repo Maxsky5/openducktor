@@ -1,28 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cleanDirectory, markExecutable, runCommand } from "./index";
+import { markExecutable, runCommand } from "./index";
 
 describe("build tools", () => {
-  it("removes a directory tree", async () => {
-    const baseDirectory = await mkdtemp(join(tmpdir(), "openducktor-build-tools-"));
-    const targetDirectory = join(baseDirectory, "dist");
-
-    try {
-      await mkdir(join(targetDirectory, "nested"), { recursive: true });
-      await writeFile(join(targetDirectory, "nested", "file.txt"), "content");
-
-      await cleanDirectory(targetDirectory);
-
-      expect(await readdir(baseDirectory)).toEqual([]);
-    } finally {
-      await rm(baseDirectory, { force: true, recursive: true });
-    }
-    // Real disk I/O in the temp directory. It usually takes under 15 ms, but on the Windows CI
-    // runner the temp directory can stall for more than a second.
-  }, 5_000);
-
   it("marks files executable on POSIX platforms", async () => {
     const baseDirectory = await mkdtemp(join(tmpdir(), "openducktor-build-tools-"));
     const filePath = join(baseDirectory, "tool");
@@ -127,17 +109,13 @@ describe("build tools", () => {
   }, 5_000);
 
   it("reports the failing build step label and exit code", async () => {
-    const error = await runCommand({
-      command: [process.execPath, "--no-env-file", "-e", "process.exit(7)"],
-      cwd: process.cwd(),
-      label: "Failing command",
-    }).catch((cause: unknown): Error =>
-      cause instanceof Error ? cause : new Error(String(cause), { cause }),
-    );
-
-    expect(error).toBeInstanceOf(Error);
-    if (!(error instanceof Error)) throw error;
-    expect(error.message).toBe("Failing command failed with exit code 7.");
+    await expect(
+      runCommand({
+        command: [process.execPath, "--no-env-file", "-e", "process.exit(7)"],
+        cwd: process.cwd(),
+        label: "Failing command",
+      }),
+    ).rejects.toThrow("Failing command failed with exit code 7.");
     // The failure comes from a real subprocess.
   }, 5_000);
 });

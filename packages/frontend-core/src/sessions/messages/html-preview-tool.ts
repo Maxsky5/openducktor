@@ -1,15 +1,14 @@
-import { ODT_HTML_PREVIEW_TOOL_NAME, odtPublishHtmlResultSchema } from "@openducktor/contracts";
+import {
+  ODT_HTML_PREVIEW_TOOL_NAME,
+  type OdtPublishHtmlResult,
+  odtPublishHtmlResultSchema,
+} from "@openducktor/contracts";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import { readOdtToolName } from "./odt-tool-call";
-import { getToolLifecyclePhase } from "./tool-lifecycle";
-import { parseToolOutput } from "./tool-output-utils";
+import { parseCompletedToolOutput } from "./tool-output-utils";
 
 /** A completed `odt_publish_html` call that the transcript shows as a titled preview. */
-export type HtmlPreviewToolCall = {
-  previewId: string;
-  title: string;
-  byteSize: number;
-};
+export type HtmlPreviewToolCall = OdtPublishHtmlResult["htmlPreview"];
 
 /**
  * The published preview reference of a tool part, or null for another call. A failed publication,
@@ -20,12 +19,5 @@ export type HtmlPreviewToolCall = {
  */
 export const readHtmlPreviewToolCall = (meta: ToolMeta): HtmlPreviewToolCall | null => {
   if (readOdtToolName(meta.tool) !== ODT_HTML_PREVIEW_TOOL_NAME) return null;
-  if (getToolLifecyclePhase(meta) !== "completed") return null;
-  const result = parseToolOutput(odtPublishHtmlResultSchema, meta.output);
-  if (!result) return null;
-  return {
-    previewId: result.htmlPreview.previewId,
-    title: result.htmlPreview.title,
-    byteSize: result.htmlPreview.byteSize,
-  };
+  return parseCompletedToolOutput(odtPublishHtmlResultSchema, meta)?.htmlPreview ?? null;
 };

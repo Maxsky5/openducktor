@@ -59,14 +59,5 @@ export const useOrchestratorSessionState = ({
     };
   }, [sessionStore, sessionTurnState]);
 
-  return useMemo(
-    () => ({
-      sessionStore,
-      taskRef,
-      currentWorkspaceIdRef,
-      repoEpochRef,
-      sessionTurnState,
-    }),
-    [sessionStore, sessionTurnState],
-  );
+  return { sessionStore, taskRef, currentWorkspaceIdRef, repoEpochRef, sessionTurnState };
 };

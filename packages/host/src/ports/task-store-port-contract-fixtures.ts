@@ -1,33 +1,14 @@
 import { TEST_RUNNER_ID } from "../test-support/runner-id";
 import { expect } from "bun:test";
 import type { AgentSessionRecord, DirectMergeRecord, PullRequest } from "@openducktor/contracts";
-import { Cause, Effect, Exit } from "effect";
-import { z } from "zod";
-
-const firstFailure = async <A, E>(effect: Effect.Effect<A, E>): Promise<E> => {
-  const exit = await Effect.runPromiseExit(effect);
-  if (!Exit.isFailure(exit)) {
-    throw new Error("Expected Effect failure.");
-  }
-  const failureOption = Cause.findErrorOption(exit.cause);
-  if (failureOption._tag !== "Some") {
-    throw new Error("Expected Effect failure cause.");
-  }
-  return failureOption.value;
-};
-
-const failureTagSchema = z.object({ _tag: z.string() }).passthrough();
-
-const readTag = (
-  result: z.ZodSafeParseResult<z.output<typeof failureTagSchema>>,
-): string | undefined => (result.success ? result.data._tag : undefined);
+import { Effect } from "effect";
 
 export const expectFailureTag = async <A, E>(
   effect: Effect.Effect<A, E>,
   expectedTag: string,
 ): Promise<E> => {
-  const failure = await firstFailure(effect);
-  expect(readTag(failureTagSchema.safeParse(failure))).toBe(expectedTag);
+  const failure = await Effect.runPromise(Effect.flip(effect));
+  expect(failure).toHaveProperty("_tag", expectedTag);
   return failure;
 };
 

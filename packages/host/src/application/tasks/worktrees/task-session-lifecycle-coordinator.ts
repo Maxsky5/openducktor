@@ -58,10 +58,7 @@ export const createWorktreeGates = () => {
   };
 };
 
-/**
- * The task and workspace lifecycle locks of the server, with the worktree gates of the runner.
- * `gates` defaults to the gates of this process.
- */
+/** The task and workspace lifecycle locks of the server, with the worktree gates of the runner. */
 export const createTaskSessionLifecycleCoordinator = (gates: WorktreeGates) => {
   // Independent sessions can run together. Task and workspace changes need exclusive access.
   type Access = "exclusive" | "session";

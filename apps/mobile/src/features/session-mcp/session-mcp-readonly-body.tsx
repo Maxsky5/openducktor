@@ -69,7 +69,6 @@ export function ReadOnlySessionMcpBody({
           }}
           loadingLabel="Loading live MCP servers"
           errorTitle="Live MCP servers did not load"
-          note={null}
           isEmpty={liveData?.availability === "live" && liveData.servers.length === 0}
           emptyMessage="This runtime reported no user MCP servers for this session."
         >
@@ -122,7 +121,6 @@ export function ReadOnlySessionMcpBody({
           }}
           loadingLabel="Loading configured MCP servers"
           errorTitle="MCP servers did not load"
-          note={null}
           isEmpty={staticServers.length === 0}
           emptyMessage="No MCP servers are configured for this runtime."
         >

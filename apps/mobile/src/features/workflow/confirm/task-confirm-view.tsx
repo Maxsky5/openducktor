@@ -110,7 +110,7 @@ export function TaskConfirmView({ copy, ...frame }: TaskConfirmViewProps): React
     <TaskConfirmFrame
       {...frame}
       title={copy.title}
-      tone={copy.tone}
+      tone="destructive"
       intro={
         <>
           <Text variant="subhead" tone="secondary">

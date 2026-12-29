@@ -1,4 +1,5 @@
-import type { TerminalSummary, TerminalCreateResponse } from "@openducktor/contracts";
+import type { TerminalSummary } from "@openducktor/contracts";
+import type { TerminalBridge } from "@openducktor/frontend-core/terminals/terminal-bridge";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import type { HostClient } from "@openducktor/host-client";
 import { render } from "@testing-library/react";
@@ -15,59 +16,51 @@ import type { TerminalSessionsModel } from "@openducktor/frontend-core/terminals
 import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createUnavailableShellBridge } from "@/lib/shell-bridge";
+import { ShellPlatformContext } from "@/lib/shell-platform";
 import { useAgentStudioTerminals } from "./use-agent-studio-terminals";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { terminalSummaryFixture } from "@openducktor/frontend-core/test-support/terminal-summary-fixture";
 
-export const summaryForTask = (taskId: string): TerminalSummary => ({
-  terminalId: `terminal-${taskId}`,
-  label: "Shell 1",
-  context: { workspaceId: "workspace-1", taskId },
-  initialWorkingDir: `/repo/worktrees/${taskId}`,
-  createdAt: "2026-07-13T00:00:00.000Z",
-  lifecycle: "running",
-  exit: null,
-  startedBy: "user",
-});
+export const summaryForTask = (taskId: string): TerminalSummary =>
+  terminalSummaryFixture(`terminal-${taskId}`, {
+    label: "Shell 1",
+    context: { workspaceId: "workspace-1", taskId },
+    initialWorkingDir: `/repo/worktrees/${taskId}`,
+  });
 
 export const requireTab = (tab: TerminalTab | undefined): TerminalTab => {
   if (!tab) throw new Error("Expected a terminal tab.");
   return tab;
 };
 
-type AgentStudioTerminalDependencies = NonNullable<Parameters<typeof useAgentStudioTerminals>[1]>;
-
-/**
- * The fake host of a terminal test. The harness gives the host reads to the test connection, and
- * the terminal commands and the terminal bridge to the hook.
- */
-export type TerminalTestDependencies = {
-  hostClient: AgentStudioTerminalDependencies["hostClient"] &
-    Pick<HostClient, "systemGetPlatform" | "taskWorktreeGet" | "terminalList">;
-  terminalBridge: AgentStudioTerminalDependencies["terminalBridge"];
+/** The fake host commands and the fake terminal bridge of a terminal test. */
+type TerminalTestDependencies = {
+  hostClient: Partial<HostClient> & Pick<HostClient, "terminalList">;
+  terminalBridge: TerminalBridge;
 };
 
-export const createTerminalTestDependencies = (): TerminalTestDependencies => {
-  const unavailable = createUnavailableShellBridge();
-  return {
-    hostClient: {
-      ...unavailable.client,
-      systemGetPlatform: async () => "darwin",
-      terminalList: async ({ filter }) => {
-        const taskId = filter.kind === "task" ? filter.taskId : "unassociated";
-        return { hostInstanceId: "host-1", revision: 1, terminals: [summaryForTask(taskId)] };
-      },
-      taskWorktreeGet: async (_workspace, taskId) => ({
-        workingDirectory: `/repo/worktrees/${taskId}`,
-      }),
+export const createTerminalTestDependencies = (
+  hostClient: Partial<HostClient> = {},
+  terminalBridge: TerminalBridge = {
+    connect: async (_onFrame, onStateChange) => {
+      onStateChange("connected");
+      return { send: async () => undefined, close: () => undefined };
     },
-    terminalBridge: {
-      connect: async (_onFrame, onStateChange) => {
-        onStateChange("connected");
-        return { send: async () => undefined, close: () => undefined };
-      },
+  },
+): TerminalTestDependencies => ({
+  hostClient: {
+    systemGetPlatform: async () => "darwin",
+    terminalList: async ({ filter }) => {
+      const taskId = filter.kind === "task" ? filter.taskId : "unassociated";
+      return { hostInstanceId: "host-1", revision: 1, terminals: [summaryForTask(taskId)] };
     },
-  };
-};
+    taskWorktreeGet: async (_workspace, taskId) => ({
+      workingDirectory: `/repo/worktrees/${taskId}`,
+    }),
+    ...hostClient,
+  },
+  terminalBridge,
+});
 
 const WITHOUT_CI_CHECKS: ReadonlySet<ToolTabKind> = new Set(["ci_checks"]);
 
@@ -89,14 +82,8 @@ export function renderTaskTerminalPanels(
   dependencies: TerminalTestDependencies,
   initial: Partial<HarnessProps> = {},
 ) {
-  const { systemGetPlatform, taskWorktreeGet, terminalList, ...commands } = dependencies.hostClient;
-  const connection = createTestClientConnection({
-    client: { systemGetPlatform, taskWorktreeGet, terminalList },
-  });
-  const hookDependencies: AgentStudioTerminalDependencies = {
-    hostClient: commands,
-    terminalBridge: dependencies.terminalBridge,
-  };
+  const connection = createTestClientConnection({ client: dependencies.hostClient });
+  const shell = { ...createUnavailableShellBridge(), terminals: dependencies.terminalBridge };
   let latest: TaskTerminalPanels | null = null;
   let props: HarnessProps = {
     workspaceId: `workspace-${globalThis.crypto.randomUUID()}`,
@@ -117,7 +104,7 @@ export function renderTaskTerminalPanels(
       [workspaceId],
     );
     const task = useMemo(() => ({ runnerId: null, updatedAt: taskVersion }), [taskVersion]);
-    const terminals = useAgentStudioTerminals({ workspace, taskId, task }, hookDependencies);
+    const terminals = useAgentStudioTerminals({ workspace, taskId, task });
     const owner = useMemo(
       () => ({ kind: "task" as const, workspaceId, taskId }),
       [taskId, workspaceId],
@@ -140,23 +127,25 @@ export function renderTaskTerminalPanels(
     return children ? <>{children(result)}</> : null;
   }
   const element = () => (
-    <QueryProvider connection={connection}>
-      <SessionTerminalHost viewIds={props.mountedTaskIds}>
-        {props.mountedTaskIds.map((taskId) => (
-          <SessionViewContext
-            key={taskId}
-            value={{ id: taskId, isActive: taskId === props.taskId }}
-          >
-            <div
-              style={{ display: taskId === props.taskId ? undefined : "none" }}
-              inert={taskId !== props.taskId}
+    <ShellPlatformContext value={shell}>
+      <QueryProvider connection={connection}>
+        <SessionTerminalHost viewIds={props.mountedTaskIds}>
+          {props.mountedTaskIds.map((taskId) => (
+            <SessionViewContext
+              key={taskId}
+              value={{ id: taskId, isActive: taskId === props.taskId }}
             >
-              <Harness {...props} taskId={taskId} active={taskId === props.taskId} />
-            </div>
-          </SessionViewContext>
-        ))}
-      </SessionTerminalHost>
-    </QueryProvider>
+              <div
+                style={{ display: taskId === props.taskId ? undefined : "none" }}
+                inert={taskId !== props.taskId}
+              >
+                <Harness {...props} taskId={taskId} active={taskId === props.taskId} />
+              </div>
+            </SessionViewContext>
+          ))}
+        </SessionTerminalHost>
+      </QueryProvider>
+    </ShellPlatformContext>
   );
   const view = render(element());
   const get = (): TaskTerminalPanels => {
@@ -196,13 +185,3 @@ export const bottomEntryId = (panels: SessionPanelsModel, terminalId: string): s
   if (!tab) throw new Error(`Expected a bottom tab for ${terminalId}.`);
   return tab.id;
 };
-
-export const createdTerminal = (
-  summary: TerminalSummary,
-  terminals = [summary],
-  revision = 2,
-): TerminalCreateResponse => ({
-  ref: { runnerId: TEST_RUNNER_ID, terminalId: summary.terminalId },
-  summary,
-  list: { hostInstanceId: "host-1", revision, terminals },
-});

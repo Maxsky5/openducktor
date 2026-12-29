@@ -1,4 +1,5 @@
-import { formatSuggestionPatch } from "../../suggestion-patch";
+import { extractSuggestions, formatSuggestionPatch } from "../../suggestion-patch";
+
 type GithubReviewCommentContentInput = {
   body: string;
   diffHunk: string | null;
@@ -16,7 +17,6 @@ type GithubReviewCommentContent = {
   suggestionWarning: string | null;
 };
 
-const GITHUB_SUGGESTION_BLOCK = /^```suggestion[^\r\n]*\r?\n([\s\S]*?)^```[ \t]*\r?$/gmu;
 const DIFF_HUNK_HEADER = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/u;
 
 const selectedRightSideLines = (
@@ -56,58 +56,28 @@ const selectedRightSideLines = (
   return selectedLines;
 };
 
-const buildSuggestionPatch = (
-  diffHunk: string,
-  startLine: number,
-  endLine: number,
-  replacement: string,
-): string | null => {
-  const currentLines = selectedRightSideLines(diffHunk, startLine, endLine);
-  if (!currentLines) {
-    return null;
-  }
-  return formatSuggestionPatch(startLine, currentLines, replacement);
-};
-
 export const parseGithubReviewCommentContent = ({
   body,
   diffHunk,
   lineRanges,
 }: GithubReviewCommentContentInput): GithubReviewCommentContent => {
-  const replacements: string[] = [];
-  const markdownBody = body
-    .replace(GITHUB_SUGGESTION_BLOCK, (_block, replacement: string) => {
-      replacements.push(replacement.replace(/\r?\n$/u, ""));
-      return "";
-    })
-    .replace(/\n{3,}/gu, "\n\n")
-    .trim();
+  const { body: markdownBody, blocks } = extractSuggestions(body);
 
-  if (replacements.length === 0) {
+  if (blocks.length === 0) {
     return { body: markdownBody, suggestionPatches: [], suggestionWarning: null };
   }
   if (!diffHunk || lineRanges.length === 0) {
     return { body: body.trim(), suggestionPatches: [], suggestionWarning: null };
   }
 
-  for (const lineRange of lineRanges) {
-    const suggestionPatches: string[] = [];
-    for (const replacement of replacements) {
-      const suggestionPatch = buildSuggestionPatch(
-        diffHunk,
-        lineRange.startLine,
-        lineRange.endLine,
-        replacement,
-      );
-      if (!suggestionPatch) {
-        break;
-      }
-      suggestionPatches.push(suggestionPatch);
-    }
-    if (suggestionPatches.length === replacements.length) {
+  for (const { startLine, endLine } of lineRanges) {
+    const currentLines = selectedRightSideLines(diffHunk, startLine, endLine);
+    if (currentLines) {
       return {
         body: markdownBody,
-        suggestionPatches,
+        suggestionPatches: blocks.map(({ replacement }) =>
+          formatSuggestionPatch(startLine, currentLines, replacement),
+        ),
         suggestionWarning: null,
       };
     }

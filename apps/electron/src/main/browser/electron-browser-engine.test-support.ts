@@ -43,10 +43,6 @@ export class FakeDebugger extends EventEmitter {
     this.attached = true;
   }
 
-  isAttached(): boolean {
-    return this.attached;
-  }
-
   sendCommand(method: string, params?: CdpPayload, sessionId?: string): Promise<CdpPayload> {
     this.sent.push({ method, params, sessionId });
     if (method === "Target.getTargetInfo") {
@@ -187,10 +183,7 @@ export class FakeGuest extends EventEmitter implements ElectronBrowserGuest {
     this.backgroundThrottling = allowed;
   }
 
-  ignoreMenuShortcuts = false;
-  setIgnoreMenuShortcuts(ignore: boolean): void {
-    this.ignoreMenuShortcuts = ignore;
-  }
+  setIgnoreMenuShortcuts(): void {}
 
   close(): void {
     this.closed += 1;
@@ -206,11 +199,6 @@ export class FakeGuest extends EventEmitter implements ElectronBrowserGuest {
 
   setWindowOpenHandler(handler: (details: GuestWindowOpenDetails) => GuestWindowOpenResponse) {
     this.windowOpenHandler = handler;
-  }
-
-  navigate(url: string): void {
-    this.url = url;
-    this.emit("did-navigate", { preventDefault() {} }, url);
   }
 }
 
@@ -244,10 +232,7 @@ export class FakePopupWindow implements ElectronPopupWindow {
 
 /** One page view that the engine created through the port. */
 class FakeView implements ElectronBrowserView {
-  constructor(
-    readonly partition: string,
-    readonly webContents: FakeGuest,
-  ) {}
+  constructor(readonly webContents: FakeGuest) {}
 }
 
 /** The view port of a test: it records each placement instead of showing a window. */
@@ -280,7 +265,7 @@ class FakeViewPort implements ElectronBrowserViewPort {
 
   create(partition: string): ElectronBrowserView {
     const guest = new FakeGuest(this.nextId(), this.partitionSession(partition));
-    const view = new FakeView(partition, guest);
+    const view = new FakeView(guest);
     this.views.push(view);
     return view;
   }
@@ -352,8 +337,6 @@ export type EngineHarness = {
   revealed: string[];
   /** Each pan that the engine sent to a window. */
   pans: Array<{ windowId: number; tabId: string; pan: ElectronViewPoint }>;
-  failures: string[];
-  sessions: Map<string, FakePartitionSession>;
   workspaceSession: FakePartitionSession;
   /** The most recent page view. */
   view(): FakeView;
@@ -363,11 +346,10 @@ export type EngineHarness = {
 };
 
 /** An engine with one loaded OpenDucktor window and a view port that records placements. */
-export const createEngineHarness = (devToolsUrl: string | null = null): EngineHarness => {
+export const createEngineHarness = (): EngineHarness => {
   const events: BrowserEngineEvent[] = [];
   const revealed: string[] = [];
   const pans: EngineHarness["pans"] = [];
-  const failures: string[] = [];
   const sessions = new Map<string, FakePartitionSession>();
   let nextId = 1;
   let nextGuestId = 1_000;
@@ -388,13 +370,13 @@ export const createEngineHarness = (devToolsUrl: string | null = null): EngineHa
     downloadsDirectory: () => "/downloads",
     fileExists: () => false,
     showItemInFolder: (filePath) => revealed.push(filePath),
-    devToolsFrontendUrl: () => devToolsUrl,
+    devToolsFrontendUrl: () => null,
     decodePng: () => {
       throw new Error("The engine harness has no images. Test page screenshots on their own.");
     },
     sendPan: (windowId, tabId, pan) => pans.push({ windowId, tabId, pan }),
     newId: () => `00000000-0000-4000-8000-${String(nextId++).padStart(12, "0")}`,
-    reportFailure: (operation) => failures.push(operation),
+    reportFailure: () => {},
   });
   engine.subscribe((event) => events.push(event));
   engine.addMainWindow(MAIN_WINDOW_ID);
@@ -415,8 +397,6 @@ export const createEngineHarness = (devToolsUrl: string | null = null): EngineHa
     events,
     revealed,
     pans,
-    failures,
-    sessions,
     workspaceSession,
     view,
     page,

@@ -7,6 +7,7 @@ import {
   settleAgentImageGeneration,
   type AgentImageGenerationSettlement,
 } from "@openducktor/core";
+import { CodexThreadStates } from "./codex-thread-states";
 
 export type CodexImageGenerationEnd = (
   | { scope: "turn"; turnId: string; reason: AgentImageGenerationSettlement }
@@ -18,7 +19,7 @@ type ThreadImages = {
   latestStartTimestamp?: string;
 };
 export class CodexImageGenerationState {
-  private readonly runtimes = new Map<string, Map<string, ThreadImages>>();
+  private readonly threads = new CodexThreadStates<ThreadImages>();
 
   upsert(
     runtimeId: string,
@@ -47,7 +48,7 @@ export class CodexImageGenerationState {
         occurredAt,
         itemsAtReadStart.get(itemKey(part)),
       );
-      return this.runtimes.get(runtimeId)?.get(threadId) === owner
+      return this.threads.get(runtimeId, threadId) === owner
         ? image
         : settleAgentImageGeneration(image, "runtime_failure");
     };
@@ -106,29 +107,15 @@ export class CodexImageGenerationState {
   }
 
   clearSession(threadId: string, runtimeId?: string): void {
-    for (const [id, threads] of this.runtimes) {
-      if (runtimeId !== undefined && id !== runtimeId) continue;
-      threads.delete(threadId);
-      if (threads.size === 0) this.runtimes.delete(id);
-    }
+    this.threads.delete(runtimeId, threadId);
   }
 
   clearRuntime(runtimeId: string): void {
-    this.runtimes.delete(runtimeId);
+    this.threads.clearRuntime(runtimeId);
   }
 
   private thread(runtimeId: string, threadId: string): ThreadImages {
-    let threads = this.runtimes.get(runtimeId);
-    if (!threads) {
-      threads = new Map();
-      this.runtimes.set(runtimeId, threads);
-    }
-    let state = threads.get(threadId);
-    if (!state) {
-      state = { items: new Map(), lifecycle: {} };
-      threads.set(threadId, state);
-    }
-    return state;
+    return this.threads.ensure(runtimeId, threadId, () => ({ items: new Map(), lifecycle: {} }));
   }
 
   private update(

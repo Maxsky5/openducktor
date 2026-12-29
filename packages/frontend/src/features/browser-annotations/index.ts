@@ -3,7 +3,6 @@ export { BrowserAnnotationList } from "./browser-annotation-list";
 export {
   type BrowserAnnotation,
   type BrowserAnnotationChanges,
-  toBrowserAnnotationOwnerKey,
   useBrowserAnnotationStore,
   useBrowserAnnotations,
 } from "./browser-annotation-store";

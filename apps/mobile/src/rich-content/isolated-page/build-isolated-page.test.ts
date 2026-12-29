@@ -54,8 +54,7 @@ const fixtureDirectory = async (): Promise<string> => {
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
   await mkdir(path.join(directory, "src", "shared"), { recursive: true });
   await mkdir(path.join(directory, "src", "fonts"), { recursive: true });
-  await writeFile(path.join(directory, "src", "fonts", "Demo.woff2"), new Uint8Array([1, 2, 3]));
-  await writeFile(path.join(directory, "src", "fonts", "Demo.woff"), new Uint8Array([4, 5, 6]));
+  await writeFile(path.join(directory, "src", "fonts", "Demo.ttf"), new Uint8Array([1, 2, 3]));
   await writeFile(
     path.join(directory, "src", "shared", "text.ts"),
     'export const closing = "</script><!-- x";\n',
@@ -66,7 +65,7 @@ const fixtureDirectory = async (): Promise<string> => {
   );
   await writeFile(
     path.join(directory, "src", "demo.css"),
-    '@font-face{font-family:Demo;src:url(fonts/Demo.woff2) format("woff2"),url(fonts/Demo.woff) format("woff")}\nbody{font-family:Demo}\n',
+    '@font-face{font-family:Demo;src:url("fonts/Demo.ttf") format("truetype")}\nbody{font-family:Demo}\n',
   );
   return directory;
 };
@@ -80,9 +79,8 @@ describe("buildIsolatedPages", () => {
     const html = await readFile(path.join(output, "demo.html"), "utf8");
     expectSelfContained(html);
     expect(styleText(html)).toContain(
-      `src:url(data:font/woff2;base64,${Buffer.from([1, 2, 3]).toString("base64")})`,
+      `src:url(data:font/ttf;base64,${Buffer.from([1, 2, 3]).toString("base64")})`,
     );
-    expect(styleText(html)).not.toContain("font/woff;");
     // Text in the script cannot close the script element or open an HTML comment.
     expect(html.match(/<\/script/giu)).toHaveLength(1);
     expect(html).not.toContain("<!--");

@@ -1,6 +1,7 @@
 import { CancelledError } from "@tanstack/react-query";
 import { isConnectionFailure } from "../../lib/command-outcome";
 import { errorMessage } from "../../lib/errors";
+import { createListeners } from "../../lib/listeners";
 import type { GitDiffRefreshMode } from "../contracts";
 import type { GitPanelReads } from "../reads/use-git-panel-reads";
 import { startEarlyRead } from "./early-read";
@@ -18,7 +19,6 @@ export type GitRefreshComparison = {
 };
 
 /** The steps of one render. Each step uses the query keys of that render. */
-/** The reads come from the panel reads of the same render. */
 export type GitRefreshSteps = Pick<
   GitPanelReads,
   "readLocal" | "readComparison" | "readInBackground" | "markStale"
@@ -104,7 +104,7 @@ export class GitRefreshCoordinator {
   /** Counts the times that the view left its context. A branch change stays in the visit. */
   #visit = 0;
   readonly #waiters = new Set<(view: GitRefreshView | null) => void>();
-  readonly #listeners = new Set<() => void>();
+  readonly #listeners = createListeners();
   readonly #manualRuns = new Map<string, ManualRun>();
   #hostConnected = true;
   // Counts the reconnects that `setHostConnected` reported.
@@ -128,12 +128,7 @@ export class GitRefreshCoordinator {
     for (const waiter of this.#waiters) waiter(view);
   }
 
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => {
-      this.#listeners.delete(listener);
-    };
-  };
+  readonly subscribe = this.#listeners.subscribe;
 
   manualState(key: string): ManualRefreshState {
     return this.#manualRuns.get(key)?.state ?? IDLE;
@@ -174,7 +169,7 @@ export class GitRefreshCoordinator {
       reconnects: this.#reconnects,
     };
     this.#manualRuns.set(key, run);
-    this.#notify();
+    this.#listeners.notify();
     run.promise = this.#settleManual(
       run,
       withFiles("hard", () => this.#runManual(view, run)),
@@ -195,11 +190,11 @@ export class GitRefreshCoordinator {
     // The reads of the run waited for the reconnect, so its lost connection is already over.
     if (run.lostConnection && run.reconnects !== this.#reconnects) {
       this.#manualRuns.delete(run.key);
-      this.#notify();
+      this.#listeners.notify();
       return;
     }
     run.state = { isRefreshing: false, error };
-    this.#notify();
+    this.#listeners.notify();
   }
 
   /**
@@ -217,7 +212,7 @@ export class GitRefreshCoordinator {
       this.#manualRuns.delete(key);
       cleared = true;
     }
-    if (cleared) this.#notify();
+    if (cleared) this.#listeners.notify();
   }
 
   async #runManual(view: GitRefreshView, run: ManualRun): Promise<void> {
@@ -423,7 +418,7 @@ export class GitRefreshCoordinator {
     const key = manualRefreshKey(view);
     if (this.#manualRuns.get(key) !== failed) return;
     this.#manualRuns.delete(key);
-    this.#notify();
+    this.#listeners.notify();
   }
 
   #move(run: ManualRun, key: string): void {
@@ -431,7 +426,7 @@ export class GitRefreshCoordinator {
     if (this.#manualRuns.get(run.key) === run) this.#manualRuns.delete(run.key);
     run.key = key;
     this.#manualRuns.set(key, run);
-    this.#notify();
+    this.#listeners.notify();
   }
 
   /** True while the view shows the context of `view`, in the visit of `run` when it has one. */
@@ -444,9 +439,5 @@ export class GitRefreshCoordinator {
       current.branchKey === view.branchKey &&
       (run?.visit == null || run.visit === this.#visit)
     );
-  }
-
-  #notify(): void {
-    for (const listener of this.#listeners) listener();
   }
 }

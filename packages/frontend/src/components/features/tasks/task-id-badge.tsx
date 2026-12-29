@@ -1,6 +1,6 @@
 import { Check, Copy } from "lucide-react";
 import { ShortcutText } from "@/features/shortcuts/shortcut-controls";
-import { memo, type ReactElement, useCallback } from "react";
+import { memo, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
@@ -13,8 +13,6 @@ type TaskIdBadgeProps = {
   shortcutAvailable?: boolean;
 };
 
-const getTaskIdDescription = (value: string): string => value;
-
 function TaskIdBadgeComponent({
   taskId,
   className,
@@ -22,18 +20,9 @@ function TaskIdBadgeComponent({
   shortcutAvailable = false,
 }: TaskIdBadgeProps): ReactElement {
   const { copied, copyToClipboard } = useCopyToClipboard({
-    getSuccessDescription: getTaskIdDescription,
+    getSuccessDescription: (value) => value,
     errorLogContext: "TaskIdBadge",
   });
-
-  const handleCopy = useCallback(
-    (e: React.MouseEvent) => {
-      e.stopPropagation();
-      e.preventDefault();
-      void copyToClipboard(taskId);
-    },
-    [copyToClipboard, taskId],
-  );
 
   return (
     <div className={cn("inline-flex items-center gap-1", className)}>
@@ -53,7 +42,11 @@ function TaskIdBadgeComponent({
                 iconOnly ? "size-6" : "size-4",
                 "text-muted-foreground hover:bg-muted hover:text-foreground",
               )}
-              onClick={handleCopy}
+              onClick={(event) => {
+                event.stopPropagation();
+                event.preventDefault();
+                void copyToClipboard(taskId);
+              }}
               aria-label="Copy task ID"
             >
               {copied ? (

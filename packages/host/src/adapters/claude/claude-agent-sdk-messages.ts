@@ -13,6 +13,7 @@ type ClaudeMessageContent = Exclude<SDKUserMessage["message"]["content"], string
 type ClaudeMessageContentBlock = ClaudeMessageContent[number];
 type ClaudeDocumentBlock = Extract<ClaudeMessageContentBlock, { type: "document" }>;
 type ClaudeImageBlock = Extract<ClaudeMessageContentBlock, { type: "image" }>;
+type ClaudePromptPart = Exclude<AgentUserMessagePart, { kind: "attachment" }>;
 type ClaudeMessageUuid = NonNullable<SDKUserMessage["uuid"]>;
 
 const CLAUDE_MESSAGE_UUID_PATTERN =
@@ -20,16 +21,6 @@ const CLAUDE_MESSAGE_UUID_PATTERN =
 
 export const isClaudeMessageUuid = (value: string): value is ClaudeMessageUuid =>
   CLAUDE_MESSAGE_UUID_PATTERN.test(value);
-
-// Claude expands slash commands from streaming content blocks. A bare string is
-// accepted by the type but reaches the model as ordinary prompt text.
-const toClaudeMessage = (text: string): SDKUserMessage => {
-  const message: SDKUserMessage["message"] = {
-    role: "user",
-    content: [{ type: "text", text }],
-  };
-  return { type: "user", message, parent_tool_use_id: null };
-};
 
 const SUPPORTED_CLAUDE_IMAGE_MIMES = new Set<string>([
   "image/jpeg",
@@ -151,14 +142,7 @@ const toClaudeAttachmentBlock = async (
     });
   });
 
-  if (attachment.kind === "image") {
-    if (!isClaudeSupportedImageMime(mime)) {
-      throw new HostValidationError({
-        field: "parts",
-        message: `Claude image attachment '${attachment.name}' resolved to non-image MIME type '${mime}'.`,
-        details: { attachmentId: attachment.id, mime },
-      });
-    }
+  if (isClaudeSupportedImageMime(mime)) {
     return {
       block: {
         type: "image",
@@ -186,23 +170,6 @@ const toClaudeAttachmentBlock = async (
   };
 };
 
-const claudePartLabel = (part: AgentUserMessagePart): string => {
-  switch (part.kind) {
-    case "text":
-      return "text";
-    case "slash_command":
-      return "slash command";
-    case "file_reference":
-      return part.file.kind === "directory" ? "folder reference" : "file reference";
-    case "skill_mention":
-      return "skill mention";
-    case "subagent_reference":
-      return "subagent reference";
-    case "attachment":
-      return `${part.attachment.kind} attachment`;
-  }
-};
-
 const SIMPLE_CLAUDE_FILE_REFERENCE_PATTERN = /^[^\s@"\\]+$/u;
 
 const encodeClaudeFileReference = (path: string): string => {
@@ -212,10 +179,7 @@ const encodeClaudeFileReference = (path: string): string => {
   return `@"${path.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 };
 
-const appendClaudePromptPart = (
-  text: string,
-  part: Exclude<AgentUserMessagePart, { kind: "attachment" }>,
-): string => {
+const appendClaudePromptPart = (text: string, part: ClaudePromptPart): string => {
   switch (part.kind) {
     case "text":
       return text + part.text;
@@ -243,7 +207,7 @@ const appendClaudePromptPart = (
   }
 };
 
-export const encodeClaudePromptTextWithSourceRanges = (parts: AgentUserMessagePart[]) => {
+export const encodeClaudePromptTextWithSourceRanges = (parts: ClaudePromptPart[]) => {
   let text = "";
   let previousPart: AgentUserMessagePart | null = null;
   const sourceTextByPartIndex: (AgentUserMessageSourceText | undefined)[] = Array.from({
@@ -251,14 +215,6 @@ export const encodeClaudePromptTextWithSourceRanges = (parts: AgentUserMessagePa
   });
 
   for (const [index, part] of parts.entries()) {
-    if (part.kind === "attachment") {
-      throw new HostValidationError({
-        field: "parts",
-        message: `Claude Agent SDK runtime cannot encode ${claudePartLabel(part)} prompt parts. Send plain text, a slash command, a skill mention, or a file reference.`,
-        details: { partKind: part.kind },
-      });
-    }
-
     if (shouldInsertSyntheticSpaceBeforePart(previousPart, part)) {
       text += " ";
     }
@@ -275,26 +231,14 @@ export const encodeClaudePromptTextWithSourceRanges = (parts: AgentUserMessagePa
     previousPart = part;
   }
 
-  return {
-    text,
-    sourceTextByPartIndex,
-  } satisfies {
-    text: string;
-    sourceTextByPartIndex: readonly (AgentUserMessageSourceText | undefined)[];
-  };
+  return { text, sourceTextByPartIndex };
 };
 
-export const encodeClaudePromptText = (parts: AgentUserMessagePart[]): string =>
-  encodeClaudePromptTextWithSourceRanges(parts).text;
-
+// Claude expands slash commands from streaming content blocks. A bare string is
+// accepted by the type but reaches the model as ordinary prompt text.
 export const toClaudeMessageFromParts = async (
   parts: AgentUserMessagePart[],
 ): Promise<SDKUserMessage> => {
-  const hasAttachments = parts.some((part) => part.kind === "attachment");
-  if (!hasAttachments) {
-    return toClaudeMessage(encodeClaudePromptText(parts));
-  }
-
   const content: ClaudeMessageContent = [];
   let attachmentBytes = 0;
   let text = "";

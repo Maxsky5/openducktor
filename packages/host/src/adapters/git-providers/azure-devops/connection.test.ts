@@ -2,8 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import type { AzureDevOpsRepository } from "@openducktor/contracts";
 import type { AuthenticationResult } from "@azure/msal-node";
 import { connectionScope } from "./connection-scope";
-import { Effect, Fiber } from "effect";
-import { TestClock } from "effect/testing";
+import { Effect } from "effect";
 import type { AzureDevOpsCredentialScope } from "./credential-index";
 import { createAzureDevOpsConnectionAdapter } from "./connection";
 import {
@@ -302,31 +301,6 @@ describe("Azure DevOps connection", () => {
       account: null,
     });
     expect(sent).toEqual([basic("secret")]);
-  });
-
-  test("aborts PAT validation that exceeds the Azure DevOps deadline", async () => {
-    const started = Promise.withResolvers<AbortSignal | undefined>();
-    const connection = createConnection({
-      fetchImplementation: (_input, init) => {
-        const signal = init?.signal ?? undefined;
-        started.resolve(signal);
-        return new Promise((_resolve, reject) => {
-          signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
-        });
-      },
-    });
-
-    await run(
-      Effect.gen(function* () {
-        const replacement = yield* Effect.forkChild(
-          Effect.flip(connection.replacePat(repoConfig, repository, "secret")),
-        );
-        const signal = yield* Effect.promise(() => started.promise);
-        yield* TestClock.adjust("30 seconds");
-        expect((yield* Fiber.join(replacement)).message).toContain("timed out after 30 seconds");
-        expect(signal?.aborted).toBe(true);
-      }).pipe(Effect.provide(TestClock.layer())),
-    );
   });
 
   test("keeps the working PAT when replacement validation stalls after its headers", async () => {

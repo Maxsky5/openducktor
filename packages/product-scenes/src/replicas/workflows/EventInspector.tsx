@@ -38,14 +38,12 @@ export type InspectedEvent = {
 type EventInspectorProps = {
   event: InspectedEvent;
   states: readonly CanvasState[];
-  /** A board button sends the transition. */
-  triggered: boolean;
 };
 
-export function EventInspector({ event, states, triggered }: EventInspectorProps): ReactElement {
+export function EventInspector({ event, states }: EventInspectorProps): ReactElement {
   const text = EVENT_INSPECTOR_TEXT;
   return (
-    <div className="wfe-inspector" data-inspector="event" data-triggered={flag(triggered)}>
+    <div className="wfe-inspector" data-inspector="event" data-triggered="">
       <InspectorHeader
         Icon={Spline}
         color="sky"
@@ -59,7 +57,7 @@ export function EventInspector({ event, states, triggered }: EventInspectorProps
         }
       />
       <div className="wfe-ins-body">
-        <ElementProblems message={event.problem} hidden={triggered} />
+        <ElementProblems message={event.problem} hidden />
         <PanelCard>
           <Field label={text.name}>
             <QuietInput value={event.name} />
@@ -94,7 +92,7 @@ export function EventInspector({ event, states, triggered }: EventInspectorProps
         <PanelCard title={text.triggers} Icon={Zap} color="amber">
           <div className="wfe-senders">
             <div className="wfe-buttons">
-              <span className="wfe-sender" data-trigger-row="" hidden={!triggered}>
+              <span className="wfe-sender" data-trigger-row="">
                 <IconTile Icon={MousePointerClick} color="amber" size="sm" />
                 <span className="wfe-sender-text">
                   <b>{event.name}</b>

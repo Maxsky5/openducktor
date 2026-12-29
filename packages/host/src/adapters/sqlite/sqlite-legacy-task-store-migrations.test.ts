@@ -29,7 +29,6 @@ const normalizeLegacyStore = (databasePath: string, deleteTaskId?: string) =>
         const connection = yield* openSqliteDrizzleConnection({
           databasePath,
           config: { schema: legacyTaskStoreSchema },
-          configureWal: false,
         });
         yield* ensureLegacySchema(connection.session, databasePath);
         if (deleteTaskId)
@@ -55,45 +54,33 @@ const insertLegacyWorkflowArtifact = (
   kind: "spec" | "implementation_plan" | "qa_report",
   verdict: string | null = null,
 ) => {
-  const database = new Database(databasePath);
-  try {
-    database.run(
-      `insert into tasks_artifacts (
+  using database = new Database(databasePath);
+  database.run(
+    `insert into tasks_artifacts (
           artifact_id, task_id, classification, workflow_kind, revision, name, markdown, format, verdict
         ) values (?, ?, 'workflow', ?, 1, 'Artifact', '# Artifact', 'plain_text', ?)`,
-      [`workflow:${taskId}:${kind}`, taskId, kind, verdict],
-    );
-  } finally {
-    database.close();
-  }
+    [`workflow:${taskId}:${kind}`, taskId, kind, verdict],
+  );
 };
 const insertLegacySpec = (databasePath: string, taskId: string) =>
   insertLegacyWorkflowArtifact(databasePath, taskId, "spec");
 
 const readWorkflowArtifactRows = (databasePath: string) => {
-  const database = new Database(databasePath, { readonly: true });
-  try {
-    return database
-      .query(
-        "select artifact_id, code, verdict from tasks_artifacts where classification = 'workflow' order by code",
-      )
-      .all();
-  } finally {
-    database.close();
-  }
+  using database = new Database(databasePath, { readonly: true });
+  return database
+    .query(
+      "select artifact_id, code, verdict from tasks_artifacts where classification = 'workflow' order by code",
+    )
+    .all();
 };
 
 const readLegacyWorkflowArtifactCount = (databasePath: string, taskId: string, code: string) => {
-  const database = new Database(databasePath, { readonly: true });
-  try {
-    return database
-      .query(
-        "select artifact_id from tasks_artifacts where task_id = ? and classification = 'workflow' and code = ?",
-      )
-      .all(taskId, code).length;
-  } finally {
-    database.close();
-  }
+  using database = new Database(databasePath, { readonly: true });
+  return database
+    .query(
+      "select artifact_id from tasks_artifacts where task_id = ? and classification = 'workflow' and code = ?",
+    )
+    .all(taskId, code).length;
 };
 
 describe("generic task workflow migration", () => {
@@ -161,61 +148,47 @@ describe("legacy migration history", () => {
 
     await normalizeLegacyStore(databasePath);
 
-    const database = new Database(databasePath, { readonly: true });
-    try {
-      expect(
-        database
-          .query("select hash, created_at from __drizzle_migrations order by created_at")
-          .all(),
-      ).toEqual(
-        readMigrationFiles({ migrationsFolder: legacyMigrationsFolder }).map((migration) => ({
-          hash: migration.hash,
-          created_at: migration.folderMillis,
-        })),
-      );
-    } finally {
-      database.close();
-    }
+    using database = new Database(databasePath, { readonly: true });
+    expect(
+      database.query("select hash, created_at from __drizzle_migrations order by created_at").all(),
+    ).toEqual(
+      readMigrationFiles({ migrationsFolder: legacyMigrationsFolder }).map((migration) => ({
+        hash: migration.hash,
+        created_at: migration.folderMillis,
+      })),
+    );
   });
 
   // main added `0007_session_speed` (1791412497201) in f2f11b879 and deleted it in 05f51b065.
   test("accepts a main history that holds a deleted migration", async () => {
     const databasePath = await createLegacyHarness();
     await createLegacyTaskStore(databasePath, 6);
-    const database = new Database(databasePath);
-    try {
+    {
+      using database = new Database(databasePath);
       database.run("INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)", [
         "e7c7def63565ea65",
         1791412497201,
       ]);
-    } finally {
-      database.close();
     }
 
     await normalizeLegacyStore(databasePath);
 
-    const migrated = new Database(databasePath, { readonly: true });
-    try {
-      expect(migrated.query("select count(*) as count from __drizzle_migrations").get()).toEqual({
-        count: readMigrationFiles({ migrationsFolder: legacyMigrationsFolder }).length + 1,
-      });
-    } finally {
-      migrated.close();
-    }
+    using migrated = new Database(databasePath, { readonly: true });
+    expect(migrated.query("select count(*) as count from __drizzle_migrations").get()).toEqual({
+      count: readMigrationFiles({ migrationsFolder: legacyMigrationsFolder }).length + 1,
+    });
   });
 
   test("rejects a history newer than every known migration", async () => {
     const databasePath = await createLegacyHarness();
     await createLegacyTaskStore(databasePath, 11);
     const newest = readMigrationFiles({ migrationsFolder: legacyMigrationsFolder }).at(-1);
-    const database = new Database(databasePath);
-    try {
+    {
+      using database = new Database(databasePath);
       database.run("INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)", [
         "newer",
         (newest?.folderMillis ?? 0) + 1,
       ]);
-    } finally {
-      database.close();
     }
 
     await expect(normalizeLegacyStore(databasePath)).rejects.toThrow(
@@ -225,11 +198,9 @@ describe("legacy migration history", () => {
 
   test("rejects a database that has tables but no migration history", async () => {
     const databasePath = await createLegacyHarness();
-    const database = new Database(databasePath);
-    try {
+    {
+      using database = new Database(databasePath);
       database.exec("create table tasks (id text primary key)");
-    } finally {
-      database.close();
     }
 
     await expect(normalizeLegacyStore(databasePath)).rejects.toThrow(

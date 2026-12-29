@@ -1,8 +1,4 @@
-import {
-  taskGitConflictLaunch,
-  type PromptSettings,
-  type ResolvedTaskCard as TaskCard,
-} from "@openducktor/workflows";
+import { taskGitConflictLaunch, type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { useCallback } from "react";
 import type { GitConflict } from "../contracts";
 import { SessionStartWorkflowError } from "../../sessions/start/session-start-orchestration";
@@ -81,7 +77,6 @@ type UseGitConflictResolutionArgs = {
   startConflictResolutionSession: (
     input: StartGitConflictResolutionSessionInput,
   ) => Promise<SessionStartWorkflowResult | undefined>;
-  loadPromptSettings?: ((workspaceId: string) => Promise<PromptSettings>) | undefined;
 };
 
 type UseGitConflictResolutionResult = {
@@ -96,16 +91,8 @@ type UseGitConflictResolutionResult = {
 export function useGitConflictResolution({
   workspaceId,
   startConflictResolutionSession,
-  loadPromptSettings: suppliedLoadPromptSettings,
 }: UseGitConflictResolutionArgs): UseGitConflictResolutionResult {
   const queryClient = useQueryClient();
-  const loadSettings = useCallback(
-    (id: string, runnerId: string | null) =>
-      suppliedLoadPromptSettings
-        ? suppliedLoadPromptSettings(id)
-        : loadPromptSettings(id, queryClient, runnerId),
-    [queryClient, suppliedLoadPromptSettings],
-  );
   const handleResolveGitConflict = useCallback(
     async (
       conflict: GitConflict,
@@ -135,13 +122,13 @@ export function useGitConflictResolution({
         taskContext.currentViewSession,
       );
 
-      const promptSettings = await loadSettings(workspaceId, task.runnerId);
+      const promptSettings = await loadPromptSettings(workspaceId, queryClient, task.runnerId);
       assertCurrent?.();
       const git = conflictRequestContext(conflict);
       const message = buildTaskConflictPrompt({
         conflict,
         taskId: taskContext.taskId,
-        task: taskContext.task,
+        task,
         settings: promptSettings,
       });
 
@@ -180,13 +167,11 @@ export function useGitConflictResolution({
       taskContext.onOpenSession(session);
       if (session.postStartMessageReceipt) return session.postStartMessageReceipt;
       if (session.postStartActionError) throw session.postStartActionError;
-      if (!session.postStartMessageReceipt)
-        throw new Error(
-          "The Builder started, but no conflict message was accepted. Send the request again from the conflict tools.",
-        );
-      return session.postStartMessageReceipt;
+      throw new Error(
+        "The Builder started, but no conflict message was accepted. Send the request again from the conflict tools.",
+      );
     },
-    [loadSettings, startConflictResolutionSession, workspaceId],
+    [queryClient, startConflictResolutionSession, workspaceId],
   );
 
   return {

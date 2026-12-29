@@ -8,51 +8,18 @@ import {
 } from "@openducktor/core";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import {
+  codexModelListFixture,
   codexSessionRuntimeRef,
   codexThreadFixture,
   codexThreadStartResultFixture,
   codexTurnFixture,
+  createAdapterWithTransport,
   defaultCodexEffectivePolicy,
   expectedThreadConfig,
-  makeRuntimeSummary,
-  testManagedMcpServer,
-  testWorkflowRolePolicy,
 } from "./codex-app-server-adapter.test-harness";
-import { CodexAppServerAdapter } from "./index";
-import type {
-  CodexAppServerRequestResult,
-  CodexAppServerAdapterOptions,
-  CodexAppServerThreadStatus,
-  CodexJsonRpcTransport,
-} from "./types";
+import type { CodexAppServerAdapterOptions, CodexAppServerThreadStatus } from "./types";
 
 type RecordedCall = { method: string; params: unknown };
-
-const modelCatalogResult = (): CodexAppServerRequestResult => ({
-  data: [
-    {
-      id: "gpt-5",
-      additionalSpeedTiers: [],
-      availabilityNux: null,
-      model: "gpt-5",
-      displayName: "GPT-5",
-      description: "GPT-5 model",
-      hidden: false,
-      supportedReasoningEfforts: [{ reasoningEffort: "medium", description: "Balanced reasoning" }],
-      defaultReasoningEffort: "medium",
-      defaultServiceTier: null,
-      inputModalities: ["text"],
-      modelSpecialty: null,
-      multiAgentVersion: null,
-      serviceTiers: [],
-      supportsPersonality: true,
-      isDefault: true,
-      upgrade: null,
-      upgradeInfo: null,
-    },
-  ],
-  nextCursor: null,
-});
 
 const createContinuationAdapter = ({
   threadStatus,
@@ -60,6 +27,7 @@ const createContinuationAdapter = ({
   latestTurnStatus,
   cwd = "/repo",
   threadId = "thread-1",
+  threadReadError,
   turnStartError,
   continuationTurnStatus = "inProgress",
   threadSetNameError,
@@ -70,6 +38,7 @@ const createContinuationAdapter = ({
   latestTurnStatus: "completed" | "failed" | "inProgress" | "interrupted";
   cwd?: string;
   threadId?: string;
+  threadReadError?: Error;
   turnStartError?: Error;
   continuationTurnStatus?: "failed" | "inProgress" | "interrupted";
   threadSetNameError?: () => Error | undefined;
@@ -77,27 +46,19 @@ const createContinuationAdapter = ({
 }) => {
   const calls: RecordedCall[] = [];
   let resumeCount = 0;
-  const adapter = new CodexAppServerAdapter({
-    resolveWorkflowRolePolicy: testWorkflowRolePolicy,
-    resolveManagedMcpServer: testManagedMcpServer,
-    directoriesMatch,
-    runtime: makeRuntimeSummary("runtime-live"),
-    transportFactory: (): CodexJsonRpcTransport => ({
+  const adapter = createAdapterWithTransport(
+    {
       async request({ method, params }) {
         calls.push({ method, params });
         switch (method) {
-          case "initialize":
-            return {
-              codexHome: "/tmp/codex-home",
-              platformFamily: "unix",
-              platformOs: "macos",
-              userAgent: "codex_cli_rs/0.149.0-test",
-            };
           case "model/list":
-            return modelCatalogResult();
+            return codexModelListFixture();
           case "configRequirements/read":
             return { requirements: null };
           case "thread/read":
+            if (threadReadError) {
+              throw threadReadError;
+            }
             return { thread: codexThreadFixture({ id: threadId, cwd, status: threadStatus }) };
           case "thread/turns/list":
             return {
@@ -139,10 +100,9 @@ const createContinuationAdapter = ({
             return {};
         }
       },
-    }),
-    subscribeEvents: () => () => {},
-    respondServerRequest: async () => {},
-  });
+    },
+    { directoriesMatch },
+  );
   return { adapter, calls };
 };
 
@@ -169,7 +129,7 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
     await expect(adapter.continueInterruptedTurn(continuationInput())).rejects.toMatchObject({
       reason: "identity_mismatch",
       message: cause.message,
-      resumeCause: cause,
+      cause,
     });
     expect(methodsOf(calls)).not.toContain("thread/resume");
     expect(methodsOf(calls)).not.toContain("turn/start");
@@ -183,7 +143,7 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
     });
     await expect(adapter.continueInterruptedTurn(continuationInput())).rejects.toMatchObject({
       nativeOutcome: "not_issued",
-      resumeCause: { name: "AgentSessionTurnActiveError" },
+      cause: { name: "AgentSessionTurnActiveError" },
     });
     expect(methodsOf(calls)).not.toContain("turn/start");
   });
@@ -512,36 +472,12 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
   });
 
   test("reports a missing thread as session_not_found without starting a turn", async () => {
-    const calls: RecordedCall[] = [];
-    const adapter = new CodexAppServerAdapter({
-      resolveWorkflowRolePolicy: testWorkflowRolePolicy,
-      resolveManagedMcpServer: testManagedMcpServer,
-      directoriesMatch: async (left, right) => left === right,
-      runtime: makeRuntimeSummary("runtime-live"),
-      transportFactory: (): CodexJsonRpcTransport => ({
-        async request({ method, params }) {
-          calls.push({ method, params });
-          switch (method) {
-            case "initialize":
-              return {
-                codexHome: "/tmp/codex-home",
-                platformFamily: "unix",
-                platformOs: "macos",
-                userAgent: "codex_cli_rs/0.149.0-test",
-              };
-            case "model/list":
-              return modelCatalogResult();
-            case "thread/read":
-              throw new Error(
-                "Codex app-server request thread/read failed for runtime runtime-live: thread not loaded: thread-1",
-              );
-            default:
-              return {};
-          }
-        },
-      }),
-      subscribeEvents: () => () => {},
-      respondServerRequest: async () => {},
+    const { adapter, calls } = createContinuationAdapter({
+      threadStatus: { type: "idle" },
+      latestTurnStatus: "interrupted",
+      threadReadError: new Error(
+        "Codex app-server request thread/read failed for runtime runtime-live: thread not loaded: thread-1",
+      ),
     });
 
     await expect(adapter.continueInterruptedTurn(continuationInput())).rejects.toMatchObject({
@@ -553,34 +489,10 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
   });
 
   test("reports a failed probe without starting a turn", async () => {
-    const calls: RecordedCall[] = [];
-    const adapter = new CodexAppServerAdapter({
-      resolveWorkflowRolePolicy: testWorkflowRolePolicy,
-      resolveManagedMcpServer: testManagedMcpServer,
-      directoriesMatch: async (left, right) => left === right,
-      runtime: makeRuntimeSummary("runtime-live"),
-      transportFactory: (): CodexJsonRpcTransport => ({
-        async request({ method, params }) {
-          calls.push({ method, params });
-          switch (method) {
-            case "initialize":
-              return {
-                codexHome: "/tmp/codex-home",
-                platformFamily: "unix",
-                platformOs: "macos",
-                userAgent: "codex_cli_rs/0.149.0-test",
-              };
-            case "model/list":
-              return modelCatalogResult();
-            case "thread/read":
-              throw new Error("thread store unavailable");
-            default:
-              return {};
-          }
-        },
-      }),
-      subscribeEvents: () => () => {},
-      respondServerRequest: async () => {},
+    const { adapter, calls } = createContinuationAdapter({
+      threadStatus: { type: "idle" },
+      latestTurnStatus: "interrupted",
+      threadReadError: new Error("thread store unavailable"),
     });
 
     await expect(adapter.continueInterruptedTurn(continuationInput())).rejects.toMatchObject({

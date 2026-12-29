@@ -10,7 +10,6 @@ import {
   isCommandRunning,
   isLiveTerminal,
   markTerminalCloseFailed,
-  markTerminalOverflowed,
   settleCommandRun,
   type TerminalSession,
 } from "./terminal-session";
@@ -25,23 +24,14 @@ export const terminalFailure = (
   message: string,
   terminalId?: string,
   cause?: unknown,
-): TerminalServiceError => {
-  const fields = {
+): TerminalServiceError =>
+  new TerminalServiceError({
     code,
     operation,
     message,
-  };
-  if (terminalId && cause !== undefined) {
-    return new TerminalServiceError({ ...fields, terminalId, cause });
-  }
-  if (terminalId) {
-    return new TerminalServiceError({ ...fields, terminalId });
-  }
-  if (cause !== undefined) {
-    return new TerminalServiceError({ ...fields, cause });
-  }
-  return new TerminalServiceError(fields);
-};
+    ...(terminalId && { terminalId }),
+    ...(cause !== undefined && { cause }),
+  });
 
 export const terminalOperationFailure = (
   cause: unknown,
@@ -101,6 +91,20 @@ export const createTerminalSessionLifecycle = ({
     emitLifecycle(session);
   };
 
+  const forgetSession = (session: TerminalSession): void => {
+    forgetTerminalSession(session);
+    applyStreamEvents(
+      session,
+      session.output.publish({
+        version: TERMINAL_PROTOCOL_VERSION,
+        type: "terminal_forgotten",
+        ...session.ref,
+      }),
+    );
+    sessions.delete(session.summary.terminalId);
+    metadata.remove(session.summary);
+  };
+
   const pruneExited = (): void => {
     const cutoff = now().getTime() - TERMINAL_LIMITS.exitedRetentionMs;
     const exited = [...sessions.values()]
@@ -114,19 +118,7 @@ export const createTerminalSessionLifecycle = ({
       0,
       Math.max(0, exited.length - TERMINAL_LIMITS.retainedExited),
     );
-    for (const session of new Set([...expired, ...overCapacity])) {
-      forgetTerminalSession(session);
-      applyStreamEvents(
-        session,
-        session.output.publish({
-          version: TERMINAL_PROTOCOL_VERSION,
-          type: "terminal_forgotten",
-          ...session.ref,
-        }),
-      );
-      sessions.delete(session.summary.terminalId);
-      metadata.remove(session.summary);
-    }
+    for (const session of new Set([...expired, ...overCapacity])) forgetSession(session);
   };
 
   const handleExit = (
@@ -147,7 +139,7 @@ export const createTerminalSessionLifecycle = ({
   };
 
   function terminateForOverflow(session: TerminalSession): void {
-    if (!markTerminalOverflowed(session)) return;
+    if (!session.output.markOverflowed()) return;
     applyStreamEvents(
       session,
       session.output.publish({
@@ -260,23 +252,13 @@ export const createTerminalSessionLifecycle = ({
             session.runningCommand = null;
             metadata.changed(session);
           }
-          settleCommandRun(session, (outputTail) => ({ type: "failed", message, outputTail }));
+          settleCommandRun(session, { type: "failed", message });
           return yield* Effect.fail(
             terminalFailure("close_failed", "close", message, terminalId, result.failure),
           );
         }
       }
-      applyStreamEvents(
-        session,
-        session.output.publish({
-          version: TERMINAL_PROTOCOL_VERSION,
-          type: "terminal_forgotten",
-          ...session.ref,
-        }),
-      );
-      forgetTerminalSession(session);
-      sessions.delete(terminalId);
-      metadata.remove(session.summary);
+      forgetSession(session);
     }).pipe(session.operations.run);
 
   const closeSessions = (

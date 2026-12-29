@@ -331,6 +331,10 @@ const endpointSchema = (allowLoopback: boolean) =>
     });
 export const remoteEndpointSchema = endpointSchema(false);
 export const serverEndpointSchema = endpointSchema(true);
+/** A host for a URL. An IPv6 address gets its brackets. */
+export const formatHost = (host: string): string =>
+  host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+
 const remoteAccessFieldsSchema = z
   .object({
     listenHost: z
@@ -338,8 +342,7 @@ const remoteAccessFieldsSchema = z
       .min(1)
       .refine((value) => {
         try {
-          const host = value.includes(":") && !value.startsWith("[") ? `[${value}]` : value;
-          const url = new URL(`http://${host}`);
+          const url = new URL(`http://${formatHost(value)}`);
           return url.href === `http://${url.hostname}/`;
         } catch {
           return false;
@@ -376,11 +379,7 @@ const accessInput = (endpoint: typeof remoteEndpointSchema) =>
           });
         return;
       }
-      const host =
-        input.listenHost.includes(":") && !input.listenHost.startsWith("[")
-          ? `[${input.listenHost}]`
-          : input.listenHost;
-      if (!endpoint.safeParse(`http://${host}`).success) {
+      if (!endpoint.safeParse(`http://${formatHost(input.listenHost)}`).success) {
         context.addIssue({
           code: "custom",
           path: ["listenHost"],

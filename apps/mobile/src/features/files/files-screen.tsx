@@ -42,10 +42,9 @@ import {
   hasDirectory,
   searchFileRows,
 } from "./file-tree-model";
+import { nameOf } from "./file-path-parts";
 import { fileScopeOf } from "./file-scope";
 import { useScreenInView } from "@/navigation/use-screen-in-view";
-
-const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1) || path;
 
 /**
  * The Files view: one folder of the task worktree or chat directory. A folder opens as its own
@@ -132,7 +131,7 @@ function FilesContent({
   const searchOptions = useHeaderSearchOptions();
   const searchPlaceholder = directory
     ? `Search in ${nameOf(directory)}`
-    : `Search ${index.fileCount} Files`;
+    : `Search ${index.files.length} Files`;
   const options = useMemo(() => {
     const next: NativeStackNavigationOptions = {
       title: directory ? nameOf(directory) : "Files",
@@ -413,14 +412,13 @@ function FilePreview({
     <FileViewer
       key={selectedPath}
       target={{ runnerId, file: { rootPath, relativePath: selectedPath }, scope }}
-      showsPath
       onClose={onClose}
     />
   );
 }
 
 const NO_ENTRIES: never[] = [];
-const keyOf = (row: FileTreeRow): string => row.key;
+const keyOf = (row: FileTreeRow): string => row.path;
 // A search result has a second line with its folder.
 const typeOf = (row: FileTreeRow): string => (row.directory === null ? row.kind : "result");
 

@@ -31,6 +31,15 @@ const renderMarkdown = (markdown: string): Element => {
   return body;
 };
 
+/** The selector of a selection that holds the whole `selected` node. */
+const selectorOf = (root: Element, selected = root) => {
+  const citation = readCitationText(root);
+  const range = document.createRange();
+  range.selectNodeContents(selected);
+  const { start, end } = readRangeOffsets(citation, range);
+  return createCitationSelector(citation.text, start, end);
+};
+
 describe("readCitationText", () => {
   test("leaves out UI chrome and maps ranges both ways", () => {
     const root = document.createElement("div");
@@ -83,14 +92,8 @@ describe("a file link with a short label in a selection", () => {
   test("cites the passage with the path label of the Markdown", () => {
     const markdown = "Read [src/auth.ts](src/auth.ts) now.";
     const paragraph = renderMarkdown(markdown).querySelector("p")!;
-    const range = document.createRange();
-    range.selectNodeContents(paragraph);
 
-    const citation = readCitationText(paragraph);
-    const { start, end } = readRangeOffsets(citation, range);
-    const selector = createCitationSelector(citation.text, start, end);
-
-    expect(citeMarkdownPassage(markdown, selector!)?.markdown).toBe(markdown);
+    expect(citeMarkdownPassage(markdown, selectorOf(paragraph)!)?.markdown).toBe(markdown);
   });
 
   test("marks a cited passage with the link", () => {
@@ -105,14 +108,8 @@ describe("a selection of a whole paragraph", () => {
   for (const markdown of ["Before <b>bold</b> after.", "Read this[^1] now.\n\n[^1]: The note."]) {
     test(`cites the passage of ${JSON.stringify(markdown)}`, () => {
       const paragraph = renderMarkdown(markdown).querySelector("p")!;
-      const range = document.createRange();
-      range.selectNodeContents(paragraph);
 
-      const citation = readCitationText(paragraph);
-      const { start, end } = readRangeOffsets(citation, range);
-      const selector = createCitationSelector(citation.text, start, end);
-
-      expect(citeMarkdownPassage(markdown, selector!)).not.toBeNull();
+      expect(citeMarkdownPassage(markdown, selectorOf(paragraph)!)).not.toBeNull();
     });
   }
 });
@@ -131,13 +128,8 @@ describe("a selection across the note of a code highlighter that did not load", 
     const body = document.createElement("div");
     body.innerHTML = `${pre("<pre><code>const a = 1;</code></pre>")}<p>After.</p>`;
     document.body.append(body);
-    const citation = readCitationText(body);
-    const range = document.createRange();
-    range.selectNodeContents(body);
-    const { start, end } = readRangeOffsets(citation, range);
 
-    const selector = createCitationSelector(citation.text, start, end);
-    expect(citeMarkdownPassage(markdown, selector!)?.markdown).toBe(markdown);
+    expect(citeMarkdownPassage(markdown, selectorOf(body)!)?.markdown).toBe(markdown);
     body.remove();
   });
 });
@@ -151,13 +143,8 @@ describe("a selection across a Mermaid diagram", () => {
       const markdown = `Before.\n\n\`\`\`mermaid\n${diagram}\n\`\`\`\n\nAfter.`;
       const body = renderMarkdown(markdown);
       await waitFor(() => expect(body.querySelector(drawn)).not.toBeNull());
-      const citation = readCitationText(body);
-      const range = document.createRange();
-      range.selectNodeContents(body);
-      const { start, end } = readRangeOffsets(citation, range);
 
-      const selector = createCitationSelector(citation.text, start, end);
-      expect(citeMarkdownPassage(markdown, selector!)?.markdown).toBe(markdown);
+      expect(citeMarkdownPassage(markdown, selectorOf(body)!)?.markdown).toBe(markdown);
     });
   }
 });
@@ -167,11 +154,7 @@ describe("a selection in a footnote", () => {
     const markdown = "Read this[^1] now.\n\n[^1]: The note.";
     const body = renderMarkdown(markdown);
     const note = [...body.querySelectorAll("p")].find((p) => p.textContent?.includes("The note"))!;
-    const citation = readCitationText(body);
-    const range = document.createRange();
-    range.selectNodeContents(note);
-    const { start, end } = readRangeOffsets(citation, range);
-    const cited = citeMarkdownPassage(markdown, createCitationSelector(citation.text, start, end)!);
+    const cited = citeMarkdownPassage(markdown, selectorOf(body, note)!);
 
     const quote = render(<MarkdownRenderer markdown={cited!.markdown} variant="compact" />, {
       wrapper: QueryProvider,
@@ -237,13 +220,8 @@ describe("a selection across an image that loads or cannot load", () => {
       );
       await view.findByText(status);
       const body = view.container.querySelector(".markdown-body")!;
-      const citation = readCitationText(body);
-      const range = document.createRange();
-      range.selectNodeContents(body);
-      const { start, end } = readRangeOffsets(citation, range);
 
-      const selector = createCitationSelector(citation.text, start, end);
-      expect(citeMarkdownPassage(markdown, selector!)?.markdown).toBe(markdown);
+      expect(citeMarkdownPassage(markdown, selectorOf(body)!)?.markdown).toBe(markdown);
     });
   }
 });

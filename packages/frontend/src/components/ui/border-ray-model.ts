@@ -6,10 +6,12 @@ export type BorderRaySize = {
 };
 
 export const BORDER_RAY_DEFAULT_LENGTH_RATIO = 0.15;
-export const BORDER_RAY_DEFAULT_LENGTH_MIN = 50;
-export const BORDER_RAY_DEFAULT_LENGTH_MAX = 320;
-export const BORDER_RAY_DEFAULT_TURN_DURATION_MS = 3000;
+export const BORDER_RAY_LENGTH_MIN = 50;
+export const BORDER_RAY_LENGTH_MAX = 320;
+export const BORDER_RAY_TURN_DURATION_MS = 3000;
 export const BORDER_RAY_DEFAULT_STROKE_WIDTH = 4.4;
+/** Moves the path one pixel outside the middle of the host border. */
+const PATH_INSET_OFFSET = -1;
 
 export const DEFAULT_BORDER_RAY_SIZE: BorderRaySize = {
   width: 680,
@@ -21,10 +23,8 @@ export const DEFAULT_BORDER_RAY_SIZE: BorderRaySize = {
 export function computeBorderRayLength(
   perimeter: number,
   ratio = BORDER_RAY_DEFAULT_LENGTH_RATIO,
-  min = BORDER_RAY_DEFAULT_LENGTH_MIN,
-  max = BORDER_RAY_DEFAULT_LENGTH_MAX,
 ): number {
-  return Math.min(Math.max(perimeter * ratio, min), max);
+  return Math.min(Math.max(perimeter * ratio, BORDER_RAY_LENGTH_MIN), BORDER_RAY_LENGTH_MAX);
 }
 
 type BorderRayEdge = "top" | "right" | "bottom" | "left";
@@ -58,11 +58,8 @@ type BorderRayGeometry = {
 };
 
 type BorderRayOptions = {
-  insetOffset: number;
   strokeWidth: number;
   rayLengthRatio: number;
-  rayLengthMin: number;
-  rayLengthMax: number;
 };
 
 type Point = { x: number; y: number };
@@ -139,7 +136,7 @@ export function computeBorderRayGeometry(
   const half = stroke / 2;
   const width = Math.max(size.width, 1);
   const height = Math.max(size.height, 1);
-  const inset = Math.max(size.borderWidth / 2, 0.5) + options.insetOffset;
+  const inset = Math.max(size.borderWidth / 2, 0.5) + PATH_INSET_OFFSET;
   const pathWidth = Math.max(width - inset * 2, 1);
   const pathHeight = Math.max(height - inset * 2, 1);
   const radius = Math.max(0, Math.min(size.radius - inset, pathWidth / 2, pathHeight / 2));
@@ -147,15 +144,7 @@ export function computeBorderRayGeometry(
   // The bars move along the sides of the path box, so a turn covers the box perimeter.
   const travel = 2 * (pathWidth + pathHeight);
   // A ray that is at most half a turn long leaves each edge before its bar jumps back.
-  const length = Math.min(
-    computeBorderRayLength(
-      perimeter,
-      options.rayLengthRatio,
-      options.rayLengthMin,
-      options.rayLengthMax,
-    ),
-    travel / 2,
-  );
+  const length = Math.min(computeBorderRayLength(perimeter, options.rayLengthRatio), travel / 2);
   const margin = Math.ceil(Math.max(0, half - inset)) + 1;
   const layerWidth = width + margin * 2;
   const layerHeight = height + margin * 2;

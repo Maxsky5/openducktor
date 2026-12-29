@@ -15,19 +15,13 @@ import {
   HostValidationError,
   toHostOperationError,
 } from "../../../effect/host-errors";
-import type { GitPort } from "../../../ports/git-port";
 import type { RuntimeRegistryCallsPort } from "../../../ports/runtime-registry-port";
-import type { SettingsConfigPort } from "../../../ports/settings-config-port";
 import type { TaskStorePort, TaskRecord } from "../../../ports/task-repository-ports";
 import type { TaskWorkflowResolver } from "../../../ports/task-workflow-port";
 import type { WorktreeStartPort } from "../../../ports/worktree-start-port";
 import { taskWorktreeStartPointCandidates } from "../support/task-branches";
 import type { RuntimeDefinitionsService } from "../../runtimes/runtime-definitions-service";
 import type { WorkspaceSettingsService } from "../../workspaces/workspace-settings-service";
-import {
-  requireBuildStartDependencies,
-  requireDependencies,
-} from "../support/required-task-dependencies";
 import { validateTaskSessionWorkflowAvailable } from "../support/task-session-workflow-validation";
 import { requireNoUnpublishedDirectMerge } from "../support/direct-merge-block";
 import { requireTaskEvent, requireWorkflowRole } from "../support/task-workflow-events";
@@ -67,14 +61,12 @@ export type TaskSessionStartPreparationService = ReturnType<
 >;
 
 export type TaskSessionStartPreparationDependencies = {
-  gitPort?: GitPort;
   taskStore: TaskStorePort;
   placement: Pick<import("./task-placement").TaskPlacementCoordinator, "prepare">;
   taskWorkflows: TaskWorkflowResolver;
-  settingsConfig?: SettingsConfigPort;
-  workspaceSettingsService?: WorkspaceSettingsService;
-  runtimeDefinitionsService?: RuntimeDefinitionsService;
-  runtimeRegistry?: RuntimeRegistryCallsPort;
+  workspaceSettingsService: WorkspaceSettingsService;
+  runtimeDefinitionsService: RuntimeDefinitionsService;
+  runtimeRegistry: RuntimeRegistryCallsPort;
   /** The coarse steps of a new task worktree, which run on the runner. */
   worktreeStart: WorktreeStartPort;
   taskSessionLifecycleCoordinator: TaskSessionLifecycleCoordinator;
@@ -83,11 +75,9 @@ export type TaskSessionStartPreparationDependencies = {
 };
 
 export const createTaskSessionStartPreparationService = ({
-  gitPort,
   taskStore,
   placement,
   taskWorkflows,
-  settingsConfig,
   workspaceSettingsService,
   runtimeDefinitionsService,
   runtimeRegistry,
@@ -95,17 +85,6 @@ export const createTaskSessionStartPreparationService = ({
   taskSessionLifecycleCoordinator,
   naming,
 }: TaskSessionStartPreparationDependencies) => {
-  const requireStartDependencies = () =>
-    requireDependencies(() =>
-      requireBuildStartDependencies(
-        gitPort,
-        runtimeDefinitionsService,
-        runtimeRegistry,
-        settingsConfig,
-        workspaceSettingsService,
-      ),
-    );
-
   /** The settings of a new task worktree. A reused worktree needs no shared setting. */
   const requireNewWorktreeSettings = (repoSettings: RepoSettingsRead, task: TaskRecord) =>
     requireShared(repoSettings, taskWorktreeSetupSettings(task));
@@ -119,7 +98,6 @@ export const createTaskSessionStartPreparationService = ({
       input: TaskSessionStartPreparationInput & { repoSettings: RepoSettingsRead },
     ): Effect.Effect<void, TaskServiceError> {
       return Effect.gen(function* () {
-        yield* requireStartDependencies();
         // The runner resolves the task worktree. A target directory must be that worktree.
         const target = yield* worktreeStart.resolveTaskTarget({
           workspaceId: input.workspaceId,
@@ -140,23 +118,22 @@ export const createTaskSessionStartPreparationService = ({
     ): Effect.Effect<PreparedTaskSessionStart, TaskServiceError> {
       return Effect.gen(function* () {
         const { runtimeKind, taskId, role } = input;
-        const dependencies = yield* requireStartDependencies();
         // The caller holds the task lifecycle, so the task stays the same during the preparation.
         const task = yield* taskStore.getTask({ workspaceId: input.workspaceId, taskId });
         const selectedId = yield* selectedRunnerId;
         yield* checkTaskPlacement(task, selectedId);
         const workflow = taskWorkflows.forTask(task);
         const descriptor = yield* resolveRuntimeDescriptorForTaskSession(
-          dependencies.runtimeDefinitionsService,
+          runtimeDefinitionsService,
           runtimeKind,
           yield* requireWorkflowRole(workflow, role),
         );
         // Fail before worktree setup when the shared runtime of this profile cannot accept work.
-        yield* dependencies.runtimeRegistry.requireReady(input.runtimeProfileId ?? descriptor.kind);
+        yield* runtimeRegistry.requireReady(input.runtimeProfileId ?? descriptor.kind);
         // A reused worktree needs no shared setting. Only a new worktree needs its setup settings.
         const repoSettings =
           input.repoSettings ??
-          (yield* dependencies.workspaceSettingsService.readRepoSettings({
+          (yield* workspaceSettingsService.readRepoSettings({
             workspaceId: input.workspaceId,
           }));
         const repoConfig = repoSettings.local;
@@ -298,7 +275,7 @@ export const createTaskSessionStartPreparationService = ({
       });
     },
     complete(
-      prepared: PreparedTaskSessionStart,
+      prepared: Pick<PreparedTaskSessionStart, "workspaceId" | "task" | "role" | "preparedStatus">,
       /** Commits the start event inside the task mutation that publishes it. */
       applyStartEvent: (input: {
         workspaceId: string;

@@ -12,8 +12,8 @@ import { Effect, Exit, FiberSet, Scope } from "effect";
 import {
   acceptedMessageInput,
   type AcceptedUserInput,
-  buildWorkspaceSessionTitle,
   runtimeTitle,
+  shortenWorkspaceSessionTitle,
 } from "../../domain/workspace-sessions/workspace-session-title";
 import {
   repositoryScopeForSession,
@@ -194,7 +194,7 @@ export const createWorkspaceSessionRuntimePersistence = ({
     Effect.sync(() => {
       const input: Parameters<WorkspaceSessionStorePort["recordAcceptedMessage"]>[0] = {
         ...known.ref,
-        generatedTitle: buildWorkspaceSessionTitle(accepted),
+        generatedTitle: shortenWorkspaceSessionTitle(accepted.text),
         occurredAt: accepted.occurredAt,
       };
       // Only a runtime that takes a title at once renames on an accepted message.
@@ -205,18 +205,7 @@ export const createWorkspaceSessionRuntimePersistence = ({
         ...known.session,
         generatedTitle: storedGeneratedTitle,
       });
-      const plannedRename = planNativeRename(known.session, nextTitle);
-      const runtimeRename =
-        plannedRename === null
-          ? null
-          : {
-              ...plannedRename,
-              runnerId: known.session.runnerId,
-              workspaceId: known.ref.workspaceId,
-              runtimeKind: known.session.runtimeKind,
-              workingDirectory: known.session.executionTarget.workingDirectory,
-            };
-      return { input, runtimeRename };
+      return { input, runtimeRename: planNativeRename(known, nextTitle) };
     });
   const renameRuntimeTitle = (
     input: AgentSessionControlUpdateTitleInput,
@@ -288,7 +277,6 @@ export const createWorkspaceSessionRuntimePersistence = ({
     sessionTitleGate,
     titleSync,
     renameRuntimeTitle,
-    storeEffect,
   });
   const recordAcceptedInput = (runtimeRef: ScopedAgentSessionRef, accepted: AcceptedUserInput) =>
     Effect.gen(function* () {
@@ -413,7 +401,6 @@ export const createWorkspaceSessionRuntimePersistence = ({
           known,
           sessionMcp,
           store,
-          storeEffect,
           publishUpdated,
           markCodexTitlePending: () => {
             if (titleSync.get(agentSessionRefKey(prepared)) !== "queued") {

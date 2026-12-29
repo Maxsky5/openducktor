@@ -6,10 +6,12 @@ import { createNodeTaskAssetFilePort } from "../../../adapters/task-assets/files
 import { createSqliteTaskAssetRegistry } from "../../../adapters/sqlite/sqlite-task-asset-registry";
 import { createSqliteTaskStoreHarness } from "../../../adapters/sqlite/sqlite-task-store-test-support";
 import { TaskAssetError } from "../../../effect/task-asset-error";
+import type { TaskStorePort } from "../../../ports/task-repository-ports";
 import { createTaskAssetAwareTaskStore } from "../task-asset-aware-task-store";
+import type { TaskAssetAwareMutationDependencies } from "../task-asset-aware-task-store-support";
 import { createTaskAssetStagingService } from "../task-asset-staging-service";
 
-export const PNG_BASE64 =
+const PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const cleanups = new Set<() => Promise<void>>();
 
@@ -29,15 +31,25 @@ export const createHarness = async () => {
   const registry = createSqliteTaskAssetRegistry({
     contextProvider: sqlite.contextProvider,
   });
-  const store = createTaskAssetAwareTaskStore({
-    inner: sqlite.store,
+  /** A store with the ports of the harness, except the ports that a test replaces. */
+  const createStore = (overrides: Partial<TaskAssetAwareMutationDependencies> = {}) =>
+    createTaskAssetAwareTaskStore({
+      inner: sqlite.store,
+      filePort,
+      registry,
+      persistence: registry,
+      staging,
+      ...overrides,
+    });
+  return {
+    ...sqlite,
+    innerStore: sqlite.store,
     filePort,
     registry,
-    persistence: registry,
     staging,
-    resolveWorkspaceId: () => Effect.succeed("fairnest"),
-  });
-  return { ...sqlite, innerStore: sqlite.store, filePort, registry, staging, store };
+    createStore,
+    store: createStore(),
+  };
 };
 
 export const injectedTaskAssetError = ({
@@ -68,9 +80,11 @@ export const injectedTaskAssetError = ({
   return new TaskAssetError(failure);
 };
 
-export const createTaskWithAsset = async (harness: Awaited<ReturnType<typeof createHarness>>) => {
-  const staged = await Effect.runPromise(
-    harness.staging.stage({
+type Harness = Awaited<ReturnType<typeof createHarness>>;
+
+export const stageAsset = ({ staging }: Harness) =>
+  Effect.runPromise(
+    staging.stage({
       workspaceId: "fairnest",
       scope: "description",
       originalName: "owned.png",
@@ -78,22 +92,27 @@ export const createTaskWithAsset = async (harness: Awaited<ReturnType<typeof cre
       bytesBase64: PNG_BASE64,
     }),
   );
-  const description = `![image](odt-asset:${staged.assetId})`;
-  const task = await Effect.runPromise(
-    harness.store.createTask({
-      ...harness.scope,
-      status: "open",
-      workflow: BUILTIN_TASK_ASSIGNMENT,
-      task: {
-        title: "Asset owner",
-        issueType: "task",
-        priority: 2,
-        description,
-      },
-      descriptionAssets: { stagedAssetIds: [staged.assetId] },
-    }),
-  );
-  return { staged, task, description };
+
+/** The input of a new task whose description shows the staged asset. */
+export const assetTaskInput = ({ scope }: Harness, assetId: string, title = "Asset owner") =>
+  ({
+    ...scope,
+    status: "open",
+    workflow: BUILTIN_TASK_ASSIGNMENT,
+    task: {
+      title,
+      issueType: "task",
+      priority: 2,
+      description: `![image](odt-asset:${assetId})`,
+    },
+    descriptionAssets: { stagedAssetIds: [assetId] },
+  }) satisfies Parameters<TaskStorePort["createTask"]>[0];
+
+export const createTaskWithAsset = async (harness: Harness) => {
+  const staged = await stageAsset(harness);
+  const input = assetTaskInput(harness, staged.assetId);
+  const task = await Effect.runPromise(harness.store.createTask(input));
+  return { staged, task, description: input.task.description };
 };
 
 export const captureTaskAssetError = async <A>(effect: Effect.Effect<A, unknown>) => {

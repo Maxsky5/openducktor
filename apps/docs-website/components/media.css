@@ -130,19 +130,8 @@
   color: var(--color-fd-muted-foreground);
 }
 
-.docs-shot-small {
-  max-width: 24rem;
-  margin-inline: auto;
-}
-
 .docs-shot-row .docs-shot-small {
   flex: 1 1 16rem;
-  margin-inline: 0;
-}
-
-.docs-shot-tall {
-  max-width: 36rem;
-  margin-inline: auto;
 }
 
 .docs-shot-phone {
@@ -187,13 +176,6 @@
   }
 }
 
-.docs-shot figcaption {
-  margin-top: 0.625rem;
-  color: var(--color-fd-muted-foreground);
-  font-size: 0.875rem;
-  text-align: center;
-}
-
 /* The icon buttons of a screenshot, each with its icon as the app shows it. */
 .docs-icon-list {
   display: grid;
@@ -218,7 +200,6 @@
 }
 
 .docs-icon-list-body > strong {
-  color: var(--color-fd-foreground);
   font-weight: 600;
 }
 
@@ -255,8 +236,7 @@
     margin-block: 1.5rem;
   }
 
-  .docs-beside > .docs-shot,
-  .docs-beside > .docs-annotated-stage {
+  .docs-beside > .docs-shot {
     margin: 0;
   }
 

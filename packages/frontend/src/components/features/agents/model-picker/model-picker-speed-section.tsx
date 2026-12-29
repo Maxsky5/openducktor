@@ -20,11 +20,9 @@ import { cn } from "@/lib/utils";
 import { useModelPickerFocus } from "./model-picker-focus-context";
 import { OptionList } from "./model-picker-option-list";
 import type { ModelPickerSpeedOptions } from "./model-picker-types";
-import {
-  StepTrackSlider,
-  type StepTrackSliderFill,
-  type StepTrackSliderStop,
-} from "./step-track-slider";
+import type { SelectOption } from "@openducktor/frontend-core/lib/select-option";
+import type { StepTrackFill } from "./step-track-animator";
+import { StepTrackSlider } from "./step-track-slider";
 import "./step-track-slider.css";
 
 const SPEED_TONE_STYLES = {
@@ -40,9 +38,7 @@ const SPEED_TONE_STYLES = {
     fill: { from: "#8b5cf6", to: "#6d28d9", tick: "#c4b5fd" },
     thumbColor: "#7c3aed",
   },
-} satisfies Record<ModelSpeedTone, { fill: StepTrackSliderFill; thumbColor: string }>;
-
-type SpeedControlMode = "hidden" | "loading" | "retry" | "unavailable" | "slider" | "list";
+} satisfies Record<ModelSpeedTone, { fill: StepTrackFill; thumbColor: string }>;
 
 type SpeedSectionModel =
   | { mode: "hidden" }
@@ -105,7 +101,7 @@ const resolveSpeedSectionModel = ({
   };
 };
 
-const renderSpeedThumbIcon = (stop: StepTrackSliderStop): ReactElement => {
+const renderSpeedThumbIcon = (stop: SelectOption): ReactElement => {
   const Icon = stop.value === STANDARD_SPEED ? ZapOff : Zap;
   return (
     <Icon
@@ -182,7 +178,7 @@ function SpeedSliderRow({
   registerSpeedFocusNode,
 }: {
   control: SpeedControlModel;
-  listedStops: readonly StepTrackSliderStop[];
+  listedStops: readonly SelectOption[];
   alertId: string;
   shake: ShakeController;
   registerSpeedFocusNode: (element: HTMLElement | null) => void;
@@ -214,11 +210,7 @@ function SpeedSliderRow({
             disabled={control.disabled || control.pending}
             busy={control.pending}
             renderThumbIcon={renderSpeedThumbIcon}
-            onChange={(next) => {
-              if (next !== control.choice) {
-                return control.onChange(next);
-              }
-            }}
+            onChange={control.onChange}
           />
         </div>
       </div>
@@ -240,7 +232,7 @@ function SpeedFallbackList({
   registerSpeedFocusNode,
 }: {
   control: SpeedControlModel;
-  listedStops: readonly StepTrackSliderStop[];
+  listedStops: readonly SelectOption[];
   alertId: string;
   shake: ShakeController;
   registerSpeedFocusNode: (element: HTMLElement | null) => void;
@@ -304,20 +296,13 @@ function SpeedFallbackList({
             }),
           ]}
           selectedValue={control.choice}
-          onSelect={(next) => {
-            if (next !== control.choice) {
-              control.onChange(next);
-            }
-          }}
+          onSelect={control.onChange}
         />
       </div>
       <SpeedAlert alertId={alertId} message={alertMessage} isError={Boolean(control.error)} />
     </div>
   );
 }
-
-const isInteractiveSpeedMode = (mode: SpeedControlMode): boolean =>
-  mode === "slider" || mode === "list" || mode === "retry";
 
 export function ModelPickerSpeedSection({
   speedOptions,
@@ -333,7 +318,7 @@ export function ModelPickerSpeedSection({
   const shake = useShakeOnError(speedOptions.control?.error);
   const model = resolveSpeedSectionModel({ speedOptions, runtime, isSpeedOnly });
   const control = model.mode === "slider" || model.mode === "list" ? model.control : null;
-  const listedStops = useMemo<readonly StepTrackSliderStop[]>(() => {
+  const listedStops = useMemo<readonly SelectOption[]>(() => {
     if (!control) return [];
     const blocked = control.blockedReason !== undefined;
     return [
@@ -349,7 +334,7 @@ export function ModelPickerSpeedSection({
   const sectionRef = useRef<HTMLElement | null>(null);
   const focusControlRef = useRef<HTMLElement | null>(null);
   const hadFocusRef = useRef(false);
-  const previousModeRef = useRef<SpeedControlMode>(model.mode);
+  const previousModeRef = useRef(model.mode);
 
   const registerSpeedFocusNode = useCallback(
     (node: HTMLElement | null) => {
@@ -382,10 +367,7 @@ export function ModelPickerSpeedSection({
       onSpeedSectionHidden();
       return;
     }
-    const target = isInteractiveSpeedMode(model.mode)
-      ? (focusControlRef.current ?? sectionRef.current)
-      : sectionRef.current;
-    target?.focus();
+    (focusControlRef.current ?? sectionRef.current)?.focus();
   }, [model.mode, onSpeedSectionHidden]);
 
   if (model.mode === "hidden") return null;

@@ -6,7 +6,7 @@ import type {
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
 import type { SessionNotificationOccurrence } from "./session-notification-builder";
-import { pendingInputIdentity } from "./pending-input-identity";
+import { pendingInputIdentity } from "@openducktor/core";
 
 export type Projection = {
   association: AgentSessionScope | null;

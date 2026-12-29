@@ -1,7 +1,4 @@
-import { unexpectedSessionImport } from "../../test-support/session-import-test-doubles";
-import { unexpectedTextGeneration } from "../../test-support/text-generation-test-doubles";
-import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
-import { unexpectedRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
+import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
 import { AgentSessionLiveRegistration } from "../../ports/agent-session-live-adapter-port";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
@@ -11,8 +8,7 @@ import { RUNTIME_DESCRIPTORS_BY_KIND, type RuntimeInstanceSummary } from "@opend
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { HostOperationError } from "../../effect/host-errors";
-import { terminateProcessTree } from "../../infrastructure/process/process-tree";
-import type { AgentSessionLiveAdapterPort } from "../../ports/agent-session-live-adapter-port";
+import { processIsAlive, terminateProcessTree } from "../../infrastructure/process/process-tree";
 import type { RuntimeLiveSessionLifecyclePort } from "../../ports/runtime-live-session-lifecycle-port";
 import type { RuntimeStartInput } from "../../ports/runtime-registry-port";
 import type { SystemCommandPort } from "../../ports/system-command-port";
@@ -22,6 +18,7 @@ import type { OpenCodeRuntimeConnection } from "@openducktor/adapters-opencode-s
 import { createFakeOpenCodeV2 } from "../../test-support/opencode-v2-standalone";
 import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
 import { removeTestDirectory } from "../../test-support/temp-directory";
+import { waitFor } from "../../test-support/wait-for";
 import { createSystemCommandRunner } from "../system/system-command-runner";
 import { createToolDiscoveryAdapter } from "../system/tool-discovery";
 import type { OpenCodeLiveSessionObserver } from "../agent-sessions/opencode-live-session-adapter";
@@ -42,7 +39,6 @@ type OpenCodeRuntimeStarterTestInput = Omit<
   Partial<
     Pick<
       OpenCodeRuntimeStarterInput,
-      | "liveSessionLifecycle"
       | "prepareLiveSessionAdapter"
       | "runtimeProfileService"
       | "launchDirectory"
@@ -51,11 +47,14 @@ type OpenCodeRuntimeStarterTestInput = Omit<
       | "onConnectionClosed"
     >
   > & {
+    liveSessionLifecycle?: Partial<RuntimeLiveSessionLifecyclePort>;
+    /** The environment of the default profile service and tool discovery. */
+    readEnv?: () => NodeJS.ProcessEnv;
     systemCommands?: SystemCommandPort;
   };
 type OwnedCleanup = Parameters<RuntimeStartInput["ownCleanup"]>[0];
 const startInput = (
-  configuredExecutablePath: string,
+  executablePath: string,
   onRuntimeExit: (message: string) => void = () => undefined,
   onRuntimeCleanupFailed: (cause: string) => void = () => undefined,
   ownedCleanups: OwnedCleanup[] = [],
@@ -66,13 +65,12 @@ const startInput = (
     runtimeKind: "opencode",
     name: "OpenCode",
     enabled: true,
-    executablePath: configuredExecutablePath,
+    executablePath,
     loginFolder: null,
     arguments: [],
     environment: [],
   },
   descriptor: RUNTIME_DESCRIPTORS_BY_KIND.opencode,
-  configuredExecutablePath,
   ownCleanup: (cleanup: OwnedCleanup) => {
     ownedCleanups.push(cleanup);
   },
@@ -111,7 +109,7 @@ const createOpenCodeRuntimeStarter = (input: OpenCodeRuntimeStarterTestInput) =>
     toolDiscoveryInput.readEnv = readEnv;
   }
   const effectiveToolDiscovery = toolDiscovery ?? createToolDiscoveryAdapter(toolDiscoveryInput);
-  const runtimeStarterInput: Parameters<typeof createEffectOpenCodeRuntimeStarter>[0] = {
+  return createEffectOpenCodeRuntimeStarter({
     // Fresh fake-runtime wrappers took up to 2,004 ms to become ready on macOS.
     startupTimeoutMs: 4_000,
     onConnectionReady: () => {},
@@ -119,7 +117,7 @@ const createOpenCodeRuntimeStarter = (input: OpenCodeRuntimeStarterTestInput) =>
     onConnectionClosed: () => {},
     launchDirectory: launchDirectory ?? tmpdir(),
     toolDiscovery: effectiveToolDiscovery,
-    liveSessionLifecycle: liveSessionLifecycle ?? defaultLifecycle,
+    liveSessionLifecycle: { ...defaultLifecycle, ...liveSessionLifecycle },
     runtimeProfileService:
       runtimeProfileService ?? createTestRuntimeProfileService(readEnv ? { readEnv } : undefined),
     prepareLiveSessionAdapter:
@@ -131,11 +129,7 @@ const createOpenCodeRuntimeStarter = (input: OpenCodeRuntimeStarterTestInput) =>
           discard: () => Effect.void,
         })),
     ...starterInput,
-  };
-  if (readEnv !== undefined) {
-    runtimeStarterInput.readEnv = readEnv;
-  }
-  return createEffectOpenCodeRuntimeStarter(runtimeStarterInput);
+  });
 };
 const createSystemCommands = (): SystemCommandPort => ({
   resolveCommandPath(command) {
@@ -151,26 +145,7 @@ const createSystemCommands = (): SystemCommandPort => ({
 
 const createFakeToolDiscovery = (
   paths: Partial<Record<ToolDiscoveryId, string>>,
-): ToolDiscoveryPort => ({
-  discoverTool(toolId) {
-    return this.resolveTool(toolId);
-  },
-  resolveTool(toolId) {
-    const path = paths[toolId];
-    return path === undefined
-      ? Effect.die(new Error(`Missing fake tool path for ${toolId}`))
-      : Effect.succeed({
-          displayLabel: "Test tool",
-          path,
-          sourceCategory: "provided_path",
-        });
-  },
-  resolveToolPath(toolId) {
-    const path = paths[toolId];
-    return path === undefined
-      ? Effect.die(new Error(`Missing fake tool path for ${toolId}`))
-      : Effect.succeed(path);
-  },
+): Pick<ToolDiscoveryPort, "validateToolPath"> => ({
   validateToolPath(toolId, executablePath) {
     const expectedPath = paths[toolId];
     return expectedPath === executablePath
@@ -183,32 +158,12 @@ const createFakeToolDiscovery = (
   },
 });
 
-const processIsAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-const waitFor = async (predicate: () => boolean, timeoutMs = 1_000): Promise<void> => {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (predicate()) {
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error("Timed out waiting for condition.");
-};
-
 const PROCESS_CLEANUP_TIMEOUT_MS = 3_000;
 const PROCESS_START_TIMEOUT_MS = 3_000;
 
 const waitForProcessExit = async (pid: number, timeoutMs: number): Promise<boolean> => {
   try {
-    await waitFor(() => !processIsAlive(pid), timeoutMs);
+    await waitFor(() => !processIsAlive(pid), { timeoutMs });
     return true;
   } catch {
     return false;
@@ -216,41 +171,13 @@ const waitForProcessExit = async (pid: number, timeoutMs: number): Promise<boole
 };
 
 const forceStopProcessTree = (pid: number) =>
-  process.platform === "win32"
-    ? terminateProcessTree({
-        pid,
-        label: `test process tree ${pid}`,
-        isClosed: () => !processIsAlive(pid),
-        waitForExit: (timeoutMs) =>
-          Effect.tryPromise({
-            try: () => waitForProcessExit(pid, timeoutMs),
-            catch: (cause) =>
-              new HostOperationError({
-                operation: "test.forceStopProcessTree",
-                message: cause instanceof Error ? cause.message : String(cause),
-                cause,
-              }),
-          }),
-        stopTimeoutMs: 2_000,
-      })
-    : Effect.tryPromise({
-        try: async () => {
-          try {
-            process.kill(pid, "SIGKILL");
-          } catch (cause) {
-            if (!(cause instanceof Error && "code" in cause && cause.code === "ESRCH")) {
-              throw cause;
-            }
-          }
-          await waitFor(() => !processIsAlive(pid), 2_000);
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.forceStopProcessTree",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause,
-          }),
-      });
+  terminateProcessTree({
+    pid,
+    label: `test process tree ${pid}`,
+    isClosed: () => !processIsAlive(pid),
+    waitForExit: (timeoutMs) => Effect.promise(() => waitForProcessExit(pid, timeoutMs)),
+    stopTimeoutMs: 2_000,
+  });
 
 const createFakeOpenCode = async (
   root: string,
@@ -342,32 +269,15 @@ const crashFakeRuntime = async (connection: OpenCodeRuntimeConnection) => {
   expect(result.ok).toBe(true);
 };
 
-const createLiveAdapter = (runtime: RuntimeInstanceSummary): AgentSessionLiveAdapterPort => ({
-  queries: unexpectedRuntimeQueries,
-  sessionImport: unexpectedSessionImport,
-  textGeneration: unexpectedTextGeneration,
-  agentAssets: unexpectedAgentAssets(),
-  supportsSessionControl: false,
-  beginGeneratedImageBatch: () => Effect.die(new Error("Unexpected beginGeneratedImageBatch")),
-  releaseGeneratedImageBatch: () => Effect.die(new Error("Unexpected releaseGeneratedImageBatch")),
-  describeGeneratedImages: () => Effect.die(new Error("Unexpected describeGeneratedImages")),
-  resolveGeneratedImageSource: () => Effect.die(new Error("Unexpected generated image read")),
-  binding: new AgentSessionLiveRegistration(
+const createLiveAdapter = (runtime: RuntimeInstanceSummary) =>
+  createAgentSessionRuntimeAdapterTestDouble(
     {
       runtimeId: runtime.runtimeId,
       runtimeKind: runtime.kind,
       runtimeProfileId: runtime.runtimeProfileId ?? runtime.kind,
     },
-    (mutation) => Effect.map(mutation, ({ value }) => value),
-  ),
-  listSnapshots: () => Effect.succeed([]),
-  readSnapshot: (ref) => Effect.succeed({ type: "missing", ref }),
-  loadContext: () => Effect.succeed(null),
-  resolvePendingApproval: () => Effect.die(new Error("unexpected pending approval resolution")),
-  replyApproval: () => Effect.void,
-  replyQuestion: () => Effect.void,
-  releaseRuntime: () => Effect.succeed([]),
-});
+    {},
+  );
 
 describe("createOpenCodeRuntimeStarter", () => {
   test("starts one shared OpenCode runtime without workspace binding and stops it", async () => {
@@ -381,7 +291,6 @@ describe("createOpenCodeRuntimeStarter", () => {
         environmentCapturePath,
       });
       const starter = createOpenCodeRuntimeStarter({
-        systemCommands: createSystemCommands(),
         readEnv: () => ({
           // CI sets test switches such as ODT_OS_SECURE_STORE_TESTS. Keep only the ODT names below.
           ...Object.fromEntries(
@@ -403,8 +312,6 @@ describe("createOpenCodeRuntimeStarter", () => {
         }),
         launchDirectory,
         toolDiscovery: createFakeToolDiscovery({ opencode: opencodeBinary }),
-        // The fake child can start slowly while the full suite runs in parallel.
-        startupTimeoutMs: 4_000,
         now: () => new Date("2026-05-10T10:00:00.000Z"),
         runtimeId: () => "runtime-1",
       });
@@ -423,21 +330,17 @@ describe("createOpenCodeRuntimeStarter", () => {
         startedAt: "2026-05-10T10:00:00.000Z",
         descriptor: RUNTIME_DESCRIPTORS_BY_KIND.opencode,
       });
-      expect(handle.configuredExecutablePath).toBe(opencodeBinary);
       expect(handle.effectiveExecutablePath).toBe(opencodeBinary);
       const { cwd, ...environment } = JSON.parse(await readFile(environmentCapturePath, "utf8"));
       await Effect.runPromise(handle.stop());
       expect(environment).toEqual({
         password: null,
         username: null,
-        configContent: expect.any(String),
+        configContent:
+          '{ // Native JSONC.\n "logLevel":"WARN", "plugins":["native-plugin", "-removed-native-plugin"],\n}',
         odtNames: [],
         noProxy: ["corp.example,127.0.0.1:4100", "corp.example,127.0.0.1:4100"],
       });
-      expect(environment.configContent).toBe(
-        '{ // Native JSONC.\n "logLevel":"WARN", "plugins":["native-plugin", "-removed-native-plugin"],\n}',
-      );
-      expect(environment.configContent).not.toContain("authentication");
       // Compare resolved paths: Windows can report the short 8.3 name, macOS the /private path.
       expect(await realpath(cwd)).toBe(await realpath(launchDirectory));
       expect(await Effect.runPromise(handle.stop())).toBeUndefined();
@@ -453,7 +356,7 @@ describe("createOpenCodeRuntimeStarter", () => {
       const opencodeBinary = await createFakeOpenCode(root);
       const order: string[] = [];
       const releasedRuntimeIds: string[] = [];
-      const lifecycle: RuntimeLiveSessionLifecyclePort = {
+      const lifecycle: Partial<RuntimeLiveSessionLifecyclePort> = {
         registerRuntimeAdapter: (adapter) =>
           Effect.sync(() => {
             order.push(`register:${adapter.binding.runtimeId}`);
@@ -463,13 +366,8 @@ describe("createOpenCodeRuntimeStarter", () => {
             releasedRuntimeIds.push(runtimeId);
             return [];
           }),
-        createRuntimeRegistration: (binding) =>
-          new AgentSessionLiveRegistration(binding, (mutation) =>
-            Effect.map(mutation, (result) => result.value),
-          ),
       };
       const starter = createOpenCodeRuntimeStarter({
-        systemCommands: createSystemCommands(),
         toolDiscovery: createFakeToolDiscovery({ opencode: opencodeBinary }),
         liveSessionLifecycle: lifecycle,
         prepareLiveSessionAdapter: (runtime) =>
@@ -484,9 +382,6 @@ describe("createOpenCodeRuntimeStarter", () => {
               discard: () => Effect.void,
             };
           }),
-        // The fake child can start slowly while the full suite runs in parallel.
-        startupTimeoutMs: 4_000,
-        // The fake child must start before the test stops its process tree on Windows.
         runtimeId: () => "runtime-live-order",
       });
 
@@ -512,7 +407,6 @@ describe("createOpenCodeRuntimeStarter", () => {
     try {
       const opencodeBinary = await createFakeOpenCode(root);
       const starter = createOpenCodeRuntimeStarter({
-        systemCommands: createSystemCommands(),
         toolDiscovery: createFakeToolDiscovery({ opencode: opencodeBinary }),
         prepareLiveSessionAdapter: () =>
           Effect.sync(() => preparing.resolve()).pipe(Effect.andThen(Effect.never)),
@@ -556,7 +450,6 @@ describe("createOpenCodeRuntimeStarter", () => {
     const ownedCleanups: OwnedCleanup[] = [];
     try {
       const starter = createOpenCodeRuntimeStarter({
-        systemCommands: createSystemCommands(),
         toolDiscovery: createFakeToolDiscovery({ opencode: fixture.executablePath }),
       });
 
@@ -620,7 +513,7 @@ describe("createOpenCodeRuntimeStarter", () => {
               yield* Effect.promise(() => acquired.promise);
               // Wait until the fixture has spawned its descendant before advancing the deadline.
               yield* Effect.promise(() =>
-                waitFor(() => existsSync(childPidPath), PROCESS_START_TIMEOUT_MS),
+                waitFor(() => existsSync(childPidPath), { timeoutMs: PROCESS_START_TIMEOUT_MS }),
               );
               const pid = Number(yield* Effect.promise(() => readFile(childPidPath, "utf8")));
               expect(pid).toBeGreaterThan(0);
@@ -648,7 +541,7 @@ describe("createOpenCodeRuntimeStarter", () => {
 
       const timedOutPid = childPid;
       if (timedOutPid === null) throw new Error("The fake OpenCode child did not start.");
-      await waitFor(() => !processIsAlive(timedOutPid), PROCESS_CLEANUP_TIMEOUT_MS);
+      await waitFor(() => !processIsAlive(timedOutPid), { timeoutMs: PROCESS_CLEANUP_TIMEOUT_MS });
     } finally {
       if (childPid !== null && processIsAlive(childPid)) process.kill(childPid, "SIGKILL");
       await removeTestDirectory(root);
@@ -662,30 +555,18 @@ describe("createOpenCodeRuntimeStarter", () => {
       const connected = Promise.withResolvers<OpenCodeRuntimeConnection>();
       const released = Promise.withResolvers<void>();
       const releasedRuntimeIds: string[] = [];
-      const lifecycle: RuntimeLiveSessionLifecyclePort = {
-        registerRuntimeAdapter: () => Effect.void,
+      const lifecycle: Partial<RuntimeLiveSessionLifecyclePort> = {
         releaseRuntime: (runtimeId) =>
           Effect.sync(() => {
             releasedRuntimeIds.push(runtimeId);
             released.resolve();
             return [];
           }),
-        createRuntimeRegistration: (binding) =>
-          new AgentSessionLiveRegistration(binding, (mutation) =>
-            Effect.map(mutation, (result) => result.value),
-          ),
       };
       const starter = createOpenCodeRuntimeStarter({
-        systemCommands: createSystemCommands(),
         toolDiscovery: createFakeToolDiscovery({ opencode: opencodeBinary }),
         liveSessionLifecycle: lifecycle,
         onConnectionReady: connected.resolve,
-        prepareLiveSessionAdapter: (runtime) =>
-          Effect.succeed({
-            adapter: createLiveAdapter(runtime),
-            startForwarding: () => Effect.void,
-            discard: () => Effect.void,
-          }),
         runtimeId: () => "runtime-unexpected-close",
       });
 
@@ -716,8 +597,7 @@ describe("createOpenCodeRuntimeStarter", () => {
       const opencodeBinary = await createFakeOpenCode(root);
       const connected = Promise.withResolvers<OpenCodeRuntimeConnection>();
       let releaseAttempts = 0;
-      const lifecycle: RuntimeLiveSessionLifecyclePort = {
-        registerRuntimeAdapter: () => Effect.void,
+      const lifecycle: Partial<RuntimeLiveSessionLifecyclePort> = {
         releaseRuntime: () =>
           Effect.suspend(() => {
             releaseAttempts += 1;
@@ -727,22 +607,11 @@ describe("createOpenCodeRuntimeStarter", () => {
                 )
               : Effect.succeed([]);
           }),
-        createRuntimeRegistration: (binding) =>
-          new AgentSessionLiveRegistration(binding, (mutation) =>
-            Effect.map(mutation, (result) => result.value),
-          ),
       };
       const starter = createOpenCodeRuntimeStarter({
-        systemCommands: createSystemCommands(),
         toolDiscovery: createFakeToolDiscovery({ opencode: opencodeBinary }),
         liveSessionLifecycle: lifecycle,
         onConnectionReady: connected.resolve,
-        prepareLiveSessionAdapter: (runtime) =>
-          Effect.succeed({
-            adapter: createLiveAdapter(runtime),
-            startForwarding: () => Effect.void,
-            discard: () => Effect.void,
-          }),
         runtimeId: () => "runtime-crash-cleanup",
       });
 
@@ -780,19 +649,13 @@ describe("createOpenCodeRuntimeStarter", () => {
       const releasedRuntimeIds: string[] = [];
       let observer: OpenCodeLiveSessionObserver | null = null;
       const starter = createOpenCodeRuntimeStarter({
-        systemCommands: createSystemCommands(),
         toolDiscovery: createFakeToolDiscovery({ opencode: opencodeBinary }),
         liveSessionLifecycle: {
-          registerRuntimeAdapter: () => Effect.void,
           releaseRuntime: (runtimeId) =>
             Effect.sync(() => {
               releasedRuntimeIds.push(runtimeId);
               return [];
             }),
-          createRuntimeRegistration: (binding) =>
-            new AgentSessionLiveRegistration(binding, (mutation) =>
-              Effect.map(mutation, (result) => result.value),
-            ),
         },
         onConnectionReady: connected.resolve,
         prepareLiveSessionAdapter: (runtime, liveObserver) =>
@@ -818,7 +681,9 @@ describe("createOpenCodeRuntimeStarter", () => {
       expect(exits).toEqual(["OpenCode live event observation failed: connection lost"]);
 
       await crashFakeRuntime(await connected.promise);
-      await waitFor(() => releasedRuntimeIds.length === 1, PROCESS_CLEANUP_TIMEOUT_MS);
+      await waitFor(() => releasedRuntimeIds.length === 1, {
+        timeoutMs: PROCESS_CLEANUP_TIMEOUT_MS,
+      });
       expect(exits).toHaveLength(1);
       await Effect.runPromise(handle.stop());
       expect(exits).toHaveLength(1);
@@ -833,7 +698,6 @@ describe("createOpenCodeRuntimeStarter", () => {
       const opencodeBinary = await createFakeOpenCode(root);
       let observer: OpenCodeLiveSessionObserver | null = null;
       const starter = createOpenCodeRuntimeStarter({
-        systemCommands: createSystemCommands(),
         toolDiscovery: createFakeToolDiscovery({ opencode: opencodeBinary }),
         prepareLiveSessionAdapter: (runtime, liveObserver) =>
           Effect.sync(() => {
@@ -869,7 +733,6 @@ describe("createOpenCodeRuntimeStarter", () => {
       const opencodeBinary = await createFakeOpenCode(root);
       let discardCalls = 0;
       const starter = createOpenCodeRuntimeStarter({
-        systemCommands: createSystemCommands(),
         toolDiscovery: createFakeToolDiscovery({ opencode: opencodeBinary }),
         liveSessionLifecycle: {
           registerRuntimeAdapter: () =>
@@ -878,11 +741,6 @@ describe("createOpenCodeRuntimeStarter", () => {
                 operation: "test.register-live-adapter",
                 message: "live registration failed",
               }),
-            ),
-          releaseRuntime: () => Effect.succeed([]),
-          createRuntimeRegistration: (binding) =>
-            new AgentSessionLiveRegistration(binding, (mutation) =>
-              Effect.map(mutation, (result) => result.value),
             ),
         },
         prepareLiveSessionAdapter: (runtime) =>
@@ -918,7 +776,7 @@ describe("createOpenCodeRuntimeStarter", () => {
       const opencodeBinary = await createFakeOpenCode(root);
       const registeredRuntimeIds = new Set<string>();
       const releasedRuntimeIds: string[] = [];
-      const lifecycle: RuntimeLiveSessionLifecyclePort = {
+      const lifecycle: Partial<RuntimeLiveSessionLifecyclePort> = {
         registerRuntimeAdapter: (adapter) =>
           Effect.sync(() => {
             registeredRuntimeIds.add(adapter.binding.runtimeId);
@@ -929,13 +787,8 @@ describe("createOpenCodeRuntimeStarter", () => {
             releasedRuntimeIds.push(runtimeId);
             return [];
           }),
-        createRuntimeRegistration: (binding) =>
-          new AgentSessionLiveRegistration(binding, (mutation) =>
-            Effect.map(mutation, (result) => result.value),
-          ),
       };
       const starter = createOpenCodeRuntimeStarter({
-        systemCommands: createSystemCommands(),
         toolDiscovery: createFakeToolDiscovery({ opencode: opencodeBinary }),
         liveSessionLifecycle: lifecycle,
         prepareLiveSessionAdapter: (runtime) =>
@@ -975,7 +828,6 @@ describe("createOpenCodeRuntimeStarter", () => {
       const childPidPath = join(root, "child.pid");
       const opencodeBinary = await createFakeOpenCode(root, { childPidPath });
       const starter = createOpenCodeRuntimeStarter({
-        systemCommands: createSystemCommands(),
         toolDiscovery: createFakeToolDiscovery({ opencode: opencodeBinary }),
         runtimeId: () => "runtime-tree",
       });
@@ -984,13 +836,13 @@ describe("createOpenCodeRuntimeStarter", () => {
       const handle = await Effect.runPromise(
         starter.startRuntime(startInput(opencodeBinary, (message) => exits.push(message))),
       );
-      await waitFor(() => existsSync(childPidPath), PROCESS_START_TIMEOUT_MS);
+      await waitFor(() => existsSync(childPidPath), { timeoutMs: PROCESS_START_TIMEOUT_MS });
       childPid = Number(await readFile(childPidPath, "utf8"));
       expect(processIsAlive(childPid)).toBe(true);
 
       await Effect.runPromise(handle.stop());
       const stoppedPid = childPid;
-      await waitFor(() => !processIsAlive(stoppedPid), PROCESS_CLEANUP_TIMEOUT_MS);
+      await waitFor(() => !processIsAlive(stoppedPid), { timeoutMs: PROCESS_CLEANUP_TIMEOUT_MS });
       expect(exits).toEqual([]);
     } finally {
       if (childPid !== null && processIsAlive(childPid)) {
@@ -1008,20 +860,14 @@ describe("createOpenCodeRuntimeStarter", () => {
       let terminations = 0;
       const releases: string[] = [];
       const starter = createOpenCodeRuntimeStarter({
-        systemCommands: createSystemCommands(),
         toolDiscovery: createFakeToolDiscovery({ opencode: opencodeBinary }),
         runtimeId: () => "runtime-retry",
         liveSessionLifecycle: {
-          registerRuntimeAdapter: () => Effect.void,
           releaseRuntime: (runtimeId) =>
             Effect.sync(() => {
               releases.push(runtimeId);
               return [];
             }),
-          createRuntimeRegistration: (binding) =>
-            new AgentSessionLiveRegistration(binding, (mutation) =>
-              Effect.map(mutation, (result) => result.value),
-            ),
         },
         processTreeTerminator: (input) => {
           runtimePid = input.pid;
@@ -1045,7 +891,7 @@ describe("createOpenCodeRuntimeStarter", () => {
       expect(processIsAlive(pid)).toBe(true);
 
       await Effect.runPromise(handle.stop());
-      await waitFor(() => !processIsAlive(pid), PROCESS_CLEANUP_TIMEOUT_MS);
+      await waitFor(() => !processIsAlive(pid), { timeoutMs: PROCESS_CLEANUP_TIMEOUT_MS });
       expect(terminations).toBe(2);
       expect(releases).toEqual(["runtime-retry"]);
     } finally {
@@ -1062,7 +908,6 @@ describe("createOpenCodeRuntimeStarter", () => {
     try {
       const opencodeBinary = await createFakeOpenCode(root, { silent: true });
       const starter = createOpenCodeRuntimeStarter({
-        systemCommands: createSystemCommands(),
         toolDiscovery: createFakeToolDiscovery({ opencode: opencodeBinary }),
         startupTimeoutMs: 20,
         processTreeTerminator: ({ pid }) => {

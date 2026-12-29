@@ -9,7 +9,8 @@ type GitConflictActionsProps = {
   abortTestId: string;
   askBuilderTestId: string;
   size?: "default" | "sm" | "lg" | "icon";
-  className?: string;
+  /** Puts the buttons on more rows when they do not fit. */
+  wrap?: boolean;
 };
 
 export const GitConflictActions = memo(function GitConflictActions({
@@ -17,11 +18,11 @@ export const GitConflictActions = memo(function GitConflictActions({
   abortTestId,
   askBuilderTestId,
   size = "sm",
-  className,
+  wrap = false,
 }: GitConflictActionsProps): ReactElement {
   return (
     <div className="flex min-w-0 max-w-full flex-col items-end gap-2">
-      <div className={cn("min-w-0 max-w-full", className)}>
+      <div className={cn("flex min-w-0 max-w-full items-center gap-2", wrap && "flex-wrap")}>
         <Button
           type="button"
           variant="outline"

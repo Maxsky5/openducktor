@@ -10,7 +10,6 @@ import {
   decodeTerminalProtocolFrame,
   encodeTerminalProtocolFrame,
   TERMINAL_PROTOCOL_VERSION,
-  type TerminalSummary,
 } from "@openducktor/contracts";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { terminalQueryKeys } from "@openducktor/frontend-core/queries/terminals";
@@ -25,6 +24,7 @@ import {
   SessionViewContext,
   SessionViewShownContext,
 } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
+import { terminalSummaryFixture } from "@openducktor/frontend-core/test-support/terminal-summary-fixture";
 
 // The terminal layer loads the viewport lazily. A load here keeps the xterm import out of the time
 // limit of the first test that shows a terminal.
@@ -37,21 +37,14 @@ const tab: TerminalTab = {
   awaitingLifecycleSync: false,
   error: null,
   requestState: "ready",
-  summary: {
-    terminalId: "shell",
-    label: "Shell",
-    context: { workspaceId: "repo", taskId: "task" },
-    initialWorkingDir: "/repo",
-    createdAt: "2026-10-18T00:00:00.000Z",
-    lifecycle: "running",
-    exit: null,
-    startedBy: "user",
-  },
+  summary: terminalSummaryFixture("shell", { context: { workspaceId: "repo", taskId: "task" } }),
 };
 
-test("task views share one viewport from the first shown frame through eviction and panel closure", () => {
-  const model = createSessionPanelFixture({
+/** A bottom panel whose one tab is the terminal. */
+const terminalPanel = (tabIdBase = "bottom-panel") =>
+  createSessionPanelFixture({
     panel: "bottom",
+    tabIdBase,
     tabs: [{ id: tab.tabId, kind: "terminal", terminal: tab }],
     selectedTabId: tab.tabId,
     terminals: createTerminalSessionsFixture({ scopeKey }),
@@ -60,6 +53,9 @@ test("task views share one viewport from the first shown frame through eviction 
     ],
     activeTerminalKey: "terminal",
   });
+
+test("task views share one viewport from the first shown frame through eviction and panel closure", () => {
+  const model = terminalPanel();
   const content = (
     ids: string[],
     active: string,
@@ -108,14 +104,7 @@ test("task views share one viewport from the first shown frame through eviction 
 });
 
 test("a surface update that keeps its terminals does not render the host again", () => {
-  const model = createSessionPanelFixture({
-    selectedTabId: tab.tabId,
-    terminals: createTerminalSessionsFixture({ scopeKey }),
-    terminalMounts: [
-      { key: "terminal", scopeKey, runnerId: TEST_RUNNER_ID, tab, value: tab.tabId },
-    ],
-    activeTerminalKey: "terminal",
-  });
+  const model = terminalPanel();
   let renderAgain = () => {};
   function View() {
     const [, setRenders] = useState(0);
@@ -145,16 +134,7 @@ test("a surface update that keeps its terminals does not render the host again",
 });
 
 test("a panel render with the same terminals does not render its terminals again", () => {
-  const model = createSessionPanelFixture({
-    panel: "bottom",
-    tabs: [{ id: tab.tabId, kind: "terminal", terminal: tab }],
-    selectedTabId: tab.tabId,
-    terminals: createTerminalSessionsFixture({ scopeKey }),
-    terminalMounts: [
-      { key: "terminal", scopeKey, runnerId: TEST_RUNNER_ID, tab, value: tab.tabId },
-    ],
-    activeTerminalKey: "terminal",
-  });
+  const model = terminalPanel();
   let renderAgain = () => {};
   function View() {
     const [renders, setRenders] = useState(0);
@@ -185,19 +165,7 @@ test("a panel render with the same terminals does not render its terminals again
 });
 
 test("a terminal tab and its moved content link to each other in each kept view", () => {
-  const panelOf = (tabIdBase: string) =>
-    createSessionPanelFixture({
-      panel: "bottom",
-      tabIdBase,
-      tabs: [{ id: tab.tabId, kind: "terminal", terminal: tab }],
-      selectedTabId: tab.tabId,
-      terminals: createTerminalSessionsFixture({ scopeKey }),
-      terminalMounts: [
-        { key: "terminal", scopeKey, runnerId: TEST_RUNNER_ID, tab, value: tab.tabId },
-      ],
-      activeTerminalKey: "terminal",
-    });
-  const panels = { planner: panelOf("planner-panel"), build: panelOf("build-panel") };
+  const panels = { planner: terminalPanel("planner-panel"), build: terminalPanel("build-panel") };
   const content = (active: keyof typeof panels) => (
     <QueryProvider>
       <SessionTerminalHost viewIds={["planner", "build"]}>
@@ -270,16 +238,7 @@ test.each(["discovered", "created", "stale-failed", "evict-created"] as const)(
       workingDirectory: "/repo",
       workingDirectoryError: "Missing directory",
     };
-    const summary: TerminalSummary = {
-      terminalId: "shell",
-      label: "Shell",
-      context: scope.context,
-      initialWorkingDir: "/repo",
-      createdAt: "2026-10-18T00:00:00.000Z",
-      lifecycle: "running",
-      exit: null,
-      startedBy: "user",
-    };
+    const summary = terminalSummaryFixture("shell", { context: scope.context });
     let summaries = mode.includes("created") ? [] : [summary];
     let failDiscovery = false;
     const sentTypes: string[] = [];
@@ -345,10 +304,7 @@ test.each(["discovered", "created", "stale-failed", "evict-created"] as const)(
       return result;
     };
     function Conversation({ id }: { id: Role }) {
-      const terminals = useTerminals(
-        { scope, isScopeLoading: false },
-        { hostClient: connection.host.client, terminalBridge },
-      );
+      const terminals = useTerminals({ scope, isScopeLoading: false }, { terminalBridge });
       models.set(id, terminals);
       const panels = useSessionPanels({ owner, selectionKey: id, terminals });
       return <SessionTerminalSurface model={panels.bottom} />;

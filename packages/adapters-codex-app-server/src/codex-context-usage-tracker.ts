@@ -1,26 +1,16 @@
 import { extractCodexTokenUsageTotals } from "./codex-app-server-transcript";
+import { CodexThreadStates } from "./codex-thread-states";
 import type { CodexNotificationRecord, CodexSessionContextUsage } from "./types";
-import { z } from "zod";
-
-const contextUsageKey = (runtimeId: string, threadId: string): string =>
-  JSON.stringify([runtimeId, threadId]);
-
-const contextUsageKeySchema = z.tuple([z.string(), z.string()]);
-const parseContextUsageKey = (key: string): [string, string] =>
-  contextUsageKeySchema.parse(JSON.parse(key));
 
 export class CodexContextUsageTracker {
-  private readonly latestByKey = new Map<string, CodexSessionContextUsage>();
+  private readonly latestByThread = new CodexThreadStates<CodexSessionContextUsage>();
 
   initializeFreshThread(runtimeId: string, threadId: string): void {
-    const key = contextUsageKey(runtimeId, threadId);
-    if (!this.latestByKey.has(key)) {
-      this.latestByKey.set(key, { totalTokens: 0 });
-    }
+    this.latestByThread.ensure(runtimeId, threadId, () => ({ totalTokens: 0 }));
   }
 
   latest(runtimeId: string, threadId: string): CodexSessionContextUsage | null {
-    return this.latestByKey.get(contextUsageKey(runtimeId, threadId)) ?? null;
+    return this.latestByThread.get(runtimeId, threadId) ?? null;
   }
 
   observeNotification(runtimeId: string, notification: CodexNotificationRecord): void {
@@ -34,23 +24,14 @@ export class CodexContextUsageTracker {
         `Codex context usage notification for thread '${threadId}' has invalid token usage.`,
       );
     }
-    this.latestByKey.set(contextUsageKey(runtimeId, threadId), usage);
+    this.latestByThread.set(runtimeId, threadId, usage);
   }
 
   clearRuntime(runtimeId: string): void {
-    for (const [key] of this.latestByKey) {
-      if (parseContextUsageKey(key)[0] === runtimeId) {
-        this.latestByKey.delete(key);
-      }
-    }
+    this.latestByThread.clearRuntime(runtimeId);
   }
 
   clearSession(threadId: string, runtimeId?: string): void {
-    for (const [key] of this.latestByKey) {
-      const [retainedRuntimeId, retainedThreadId] = parseContextUsageKey(key);
-      if (retainedThreadId === threadId && (!runtimeId || retainedRuntimeId === runtimeId)) {
-        this.latestByKey.delete(key);
-      }
-    }
+    this.latestByThread.delete(runtimeId, threadId);
   }
 }

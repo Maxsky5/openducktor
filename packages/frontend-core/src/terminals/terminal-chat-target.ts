@@ -4,6 +4,7 @@ import {
   type AgentChatComposerFocusTarget,
   insertTerminalExcerptInDraft,
 } from "../drafts/agent-chat-composer-draft";
+import { fnv1a32 } from "../lib/fnv1a";
 import type { TerminalExcerpt } from "./terminal-excerpt";
 
 export type TerminalChatTarget = Readonly<{
@@ -18,22 +19,13 @@ export type TerminalChatDraftWriter = Readonly<{
   ) => boolean;
 }>;
 
-const fnv1a32 = (input: string, seed: number): string => {
-  let hash = seed >>> 0;
-  for (let index = 0; index < input.length; index += 1) {
-    hash ^= input.charCodeAt(index);
-    hash = Math.imul(hash, 16_777_619) >>> 0;
-  }
-  return hash.toString(16).padStart(8, "0");
-};
-
 /**
  * Derives a compact, deterministic binding key for a terminal-to-chat destination so WebView and
  * desktop adapters never pass unbounded raw storage keys across channels.
  */
 export const createTerminalChatBindingKey = (parts: readonly string[]): string => {
   const joined = parts.map((part) => `${part.length}:${part}`).join("|");
-  return `chat-${fnv1a32(joined, 0x811c9dc5)}-${fnv1a32(joined, 0x9e3779b1)}`;
+  return `chat-${fnv1a32(joined)}-${fnv1a32(joined, 0x9e3779b1)}`;
 };
 
 /**

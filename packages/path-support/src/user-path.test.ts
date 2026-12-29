@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { normalizeUserPathInput, resolveNormalizedUserPath, resolveUserPath } from "./user-path";
 
+const joinHomePath = (homeDir: string, relativePath: string) => `${homeDir}::${relativePath}`;
+
 describe("user path helpers", () => {
   test("normalizes whitespace and quoted empty values", () => {
     expect(normalizeUserPathInput(`  "~/project"  `)).toBe("~/project");
@@ -13,20 +15,15 @@ describe("user path helpers", () => {
     expect(
       resolveNormalizedUserPath("~/project", {
         homeDir: "/home/dev",
-        joinHomePath: (homeDir, relativePath) => `${homeDir}::${relativePath}`,
+        joinHomePath,
       }),
     ).toBe("/home/dev::project");
-  });
-
-  test("requires caller-owned joining for home-relative paths", () => {
-    expect(() => resolveUserPath("~/project", { homeDir: "/home/dev" })).toThrow(
-      "Path joining is required to resolve a home-relative path.",
-    );
   });
 
   test("does not resolve the home directory for non-home paths", () => {
     expect(
       resolveNormalizedUserPath("./project", {
+        joinHomePath,
         resolveHomeDir: () => {
           throw new Error("home should not be resolved");
         },
@@ -34,7 +31,7 @@ describe("user path helpers", () => {
     ).toBe("./project");
   });
 
-  test("resolves bare home without path joining", () => {
-    expect(resolveUserPath("~", { homeDir: "/home/dev" })).toBe("/home/dev");
+  test("resolves bare home to the home directory", () => {
+    expect(resolveUserPath("~", { homeDir: "/home/dev", joinHomePath })).toBe("/home/dev");
   });
 });

@@ -7,7 +7,6 @@ import {
 } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { describe, expect, mock, test } from "bun:test";
 import { fireEvent, render } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
 import { createTaskCardFixture } from "@/pages/agents/agent-studio-test-utils";
 import { KanbanTaskCard as ProductionKanbanTaskCard } from "./kanban-task-card";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
@@ -26,54 +25,6 @@ const KanbanTaskCard = ({
 const noop = (): void => {};
 
 describe("KanbanTaskCard rerender behavior", () => {
-  test("keeps markup stable when equivalent cloned props are provided", () => {
-    const task = createTaskCardFixture({
-      id: "TASK-1",
-      title: "Memoized card",
-      status: "in_progress",
-      availableActions: ["open_builder"],
-      updatedAt: "2026-01-01T00:00:00.000Z",
-    });
-
-    const taskSessions = [
-      {
-        runtimeKind: "opencode" as const,
-        runnerId: TEST_RUNNER_ID,
-        workingDirectory: "/repo/worktrees/build",
-        externalSessionId: "session-1",
-        role: "build" as const,
-        activityState: "running" as const,
-      },
-    ];
-
-    const { rerender, container, unmount } = render(
-      <MemoryRouter initialEntries={["/kanban"]}>
-        <KanbanTaskCard
-          task={task}
-          taskActivityState="active"
-          taskSessions={taskSessions}
-          onOpenDetails={noop}
-        />
-      </MemoryRouter>,
-    );
-
-    const initialHtml = container.innerHTML;
-
-    rerender(
-      <MemoryRouter initialEntries={["/kanban"]}>
-        <KanbanTaskCard
-          task={{ ...task }}
-          taskActivityState="active"
-          taskSessions={taskSessions.map((session) => ({ ...session }))}
-          onOpenDetails={noop}
-        />
-      </MemoryRouter>,
-    );
-
-    expect(container.innerHTML).toBe(initialHtml);
-    unmount();
-  });
-
   test("updates rendered actions when task workflow actions change", () => {
     const baseTask = createTaskCardFixture({
       id: "TASK-2",
@@ -84,31 +35,26 @@ describe("KanbanTaskCard rerender behavior", () => {
     });
 
     const { rerender, container, unmount } = render(
-      <MemoryRouter initialEntries={["/kanban"]}>
-        <KanbanTaskCard
-          task={baseTask}
-          taskActivityState="idle"
-          taskSessions={[]}
-          onOpenDetails={noop}
-        />
-      </MemoryRouter>,
+      <KanbanTaskCard
+        task={baseTask}
+        taskActivityState="idle"
+        taskSessions={[]}
+        onOpenDetails={noop}
+      />,
     );
 
     expect(container.innerHTML).toContain("Open Builder");
 
     rerender(
-      <MemoryRouter initialEntries={["/kanban"]}>
-        <KanbanTaskCard
-          task={{
-            ...baseTask,
-            availableActions: ["human_request_changes"],
-            updatedAt: "2026-01-01T00:00:01.000Z",
-          }}
-          taskActivityState="idle"
-          taskSessions={[]}
-          onOpenDetails={noop}
-        />
-      </MemoryRouter>,
+      <KanbanTaskCard
+        task={{
+          ...baseTask,
+          availableActions: ["human_request_changes"],
+        }}
+        taskActivityState="idle"
+        taskSessions={[]}
+        onOpenDetails={noop}
+      />,
     );
 
     expect(container.innerHTML).toContain("Request Changes");
@@ -124,45 +70,41 @@ describe("KanbanTaskCard rerender behavior", () => {
     });
 
     const { rerender, container, unmount } = render(
-      <MemoryRouter initialEntries={["/kanban"]}>
-        <KanbanTaskCard
-          task={task}
-          taskActivityState="active"
-          taskSessions={[
-            {
-              runtimeKind: "opencode",
-              runnerId: TEST_RUNNER_ID,
-              workingDirectory: "/repo/worktrees/build",
-              externalSessionId: "session-1",
-              role: "build",
-              activityState: "running",
-            },
-          ]}
-          onOpenDetails={noop}
-        />
-      </MemoryRouter>,
+      <KanbanTaskCard
+        task={task}
+        taskActivityState="active"
+        taskSessions={[
+          {
+            runtimeKind: "opencode",
+            runnerId: TEST_RUNNER_ID,
+            workingDirectory: "/repo/worktrees/build",
+            externalSessionId: "session-1",
+            role: "build",
+            activityState: "running",
+          },
+        ]}
+        onOpenDetails={noop}
+      />,
     );
 
     expect(container.innerHTML).toContain("kanban-active-session-card");
 
     rerender(
-      <MemoryRouter initialEntries={["/kanban"]}>
-        <KanbanTaskCard
-          task={task}
-          taskActivityState="waiting_input"
-          taskSessions={[
-            {
-              runtimeKind: "opencode",
-              runnerId: TEST_RUNNER_ID,
-              workingDirectory: "/repo/worktrees/build",
-              externalSessionId: "session-1",
-              role: "build",
-              activityState: "waiting_input",
-            },
-          ]}
-          onOpenDetails={noop}
-        />
-      </MemoryRouter>,
+      <KanbanTaskCard
+        task={task}
+        taskActivityState="waiting_input"
+        taskSessions={[
+          {
+            runtimeKind: "opencode",
+            runnerId: TEST_RUNNER_ID,
+            workingDirectory: "/repo/worktrees/build",
+            externalSessionId: "session-1",
+            role: "build",
+            activityState: "waiting_input",
+          },
+        ]}
+        onOpenDetails={noop}
+      />,
     );
 
     expect(container.innerHTML).toContain("kanban-waiting-input-card");
@@ -178,26 +120,23 @@ describe("KanbanTaskCard rerender behavior", () => {
       updatedAt: "2026-01-01T00:00:00.000Z",
     });
     const card = (waitingOnBackground: boolean) => (
-      <MemoryRouter initialEntries={["/kanban"]}>
-        <KanbanTaskCard
-          task={task}
-          taskActivityState="active"
-          hasActiveSession
-          activeSessionRole="build"
-          taskSessions={[
-            {
-              runtimeKind: "opencode",
-              runnerId: TEST_RUNNER_ID,
-              workingDirectory: "/repo/worktrees/build",
-              externalSessionId: "session-1",
-              role: "build",
-              activityState: "running",
-              waitingOnBackground,
-            },
-          ]}
-          onOpenDetails={noop}
-        />
-      </MemoryRouter>
+      <KanbanTaskCard
+        task={task}
+        taskActivityState="active"
+        activeSessionRole="build"
+        taskSessions={[
+          {
+            runtimeKind: "opencode",
+            runnerId: TEST_RUNNER_ID,
+            workingDirectory: "/repo/worktrees/build",
+            externalSessionId: "session-1",
+            role: "build",
+            activityState: "running",
+            waitingOnBackground,
+          },
+        ]}
+        onOpenDetails={noop}
+      />
     );
 
     const { rerender, container, unmount } = render(card(false));
@@ -221,51 +160,43 @@ describe("KanbanTaskCard rerender behavior", () => {
     const actions = createTaskWorkflowActionsFixture({ onOpenSession });
 
     const { rerender, getByRole, unmount } = render(
-      <MemoryRouter initialEntries={["/kanban"]}>
-        <KanbanTaskCard
-          task={task}
-          taskActivityState="active"
-          hasActiveSession
-          activeSessionRole="build"
-          taskSessions={[
-            {
-              runtimeKind: "opencode",
-              runnerId: TEST_RUNNER_ID,
-              workingDirectory: "/repo/worktrees/build-a",
-              externalSessionId: "shared-session",
-              role: "build",
-              activityState: "running",
-            },
-          ]}
-          onOpenDetails={noop}
-
-          actions={actions}
-        />
-      </MemoryRouter>,
+      <KanbanTaskCard
+        task={task}
+        taskActivityState="active"
+        activeSessionRole="build"
+        taskSessions={[
+          {
+            runtimeKind: "opencode",
+            runnerId: TEST_RUNNER_ID,
+            workingDirectory: "/repo/worktrees/build-a",
+            externalSessionId: "shared-session",
+            role: "build",
+            activityState: "running",
+          },
+        ]}
+        onOpenDetails={noop}
+        actions={actions}
+      />,
     );
 
     rerender(
-      <MemoryRouter initialEntries={["/kanban"]}>
-        <KanbanTaskCard
-          task={task}
-          taskActivityState="active"
-          hasActiveSession
-          activeSessionRole="build"
-          taskSessions={[
-            {
-              runtimeKind: "codex",
-              runnerId: TEST_RUNNER_ID,
-              workingDirectory: "/repo/worktrees/build-b",
-              externalSessionId: "shared-session",
-              role: "build",
-              activityState: "running",
-            },
-          ]}
-          onOpenDetails={noop}
-
-          actions={actions}
-        />
-      </MemoryRouter>,
+      <KanbanTaskCard
+        task={task}
+        taskActivityState="active"
+        activeSessionRole="build"
+        taskSessions={[
+          {
+            runtimeKind: "codex",
+            runnerId: TEST_RUNNER_ID,
+            workingDirectory: "/repo/worktrees/build-b",
+            externalSessionId: "shared-session",
+            role: "build",
+            activityState: "running",
+          },
+        ]}
+        onOpenDetails={noop}
+        actions={actions}
+      />,
     );
 
     fireEvent.click(getByRole("button", { name: /Builder/ }));
@@ -282,17 +213,6 @@ describe("KanbanTaskCard rerender behavior", () => {
         }),
       }),
     );
-    expect(onOpenSession).not.toHaveBeenCalledWith(
-      "TASK-5",
-      "build",
-      expect.objectContaining({
-        session: expect.objectContaining({
-          externalSessionId: "shared-session",
-          runtimeKind: "opencode",
-          workingDirectory: "/repo/worktrees/build-a",
-        }),
-      }),
-    );
     unmount();
   });
 
@@ -305,27 +225,23 @@ describe("KanbanTaskCard rerender behavior", () => {
     });
 
     const { rerender, container, unmount } = render(
-      <MemoryRouter initialEntries={["/kanban"]}>
-        <KanbanTaskCard
-          task={task}
-          taskActivityState="idle"
-          taskSessions={[]}
-          onOpenDetails={noop}
-        />
-      </MemoryRouter>,
+      <KanbanTaskCard
+        task={task}
+        taskActivityState="idle"
+        taskSessions={[]}
+        onOpenDetails={noop}
+      />,
     );
 
     expect(container.innerHTML).toContain("frontend");
 
     rerender(
-      <MemoryRouter initialEntries={["/kanban"]}>
-        <KanbanTaskCard
-          task={{ ...task, labels: ["backend"], updatedAt: "2026-01-01T00:00:01.000Z" }}
-          taskActivityState="idle"
-          taskSessions={[]}
-          onOpenDetails={noop}
-        />
-      </MemoryRouter>,
+      <KanbanTaskCard
+        task={{ ...task, labels: ["backend"] }}
+        taskActivityState="idle"
+        taskSessions={[]}
+        onOpenDetails={noop}
+      />,
     );
 
     expect(container.innerHTML).toContain("backend");

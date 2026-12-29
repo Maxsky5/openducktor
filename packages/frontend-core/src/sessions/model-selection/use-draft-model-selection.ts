@@ -54,26 +54,6 @@ const draftModelSelectionReducer = (
   };
 };
 
-const resolveDraftSelectionBeforeCatalog = ({
-  defaultSelection,
-  hasStoredDraftSelection,
-  isAwaitingDefaultSelection,
-  storedDraftSelection,
-}: {
-  defaultSelection: AgentModelSelection | null;
-  hasStoredDraftSelection: boolean;
-  isAwaitingDefaultSelection: boolean;
-  storedDraftSelection: AgentModelSelection | null;
-}): AgentModelSelection | null => {
-  if (hasStoredDraftSelection) {
-    return storedDraftSelection;
-  }
-  if (isAwaitingDefaultSelection) {
-    return null;
-  }
-  return defaultSelection;
-};
-
 export const useDraftModelSelectionState = ({
   contextKey,
   defaultSelection,
@@ -95,14 +75,12 @@ export const useDraftModelSelectionState = ({
   }, [contextKey]);
   const currentDraftState = draftStateForContext(draftState, contextKey);
   const storedDraftSelection = currentDraftState.draftSelections[selectionKey];
-  const hasStoredDraftSelection = storedDraftSelection !== undefined;
-  const isAwaitingDefaultSelection = Boolean(contextKey) && !isDefaultSelectionReady;
-  const draftSelection = resolveDraftSelectionBeforeCatalog({
-    defaultSelection,
-    hasStoredDraftSelection,
-    isAwaitingDefaultSelection,
-    storedDraftSelection: storedDraftSelection ?? null,
-  });
+  const draftSelection =
+    storedDraftSelection !== undefined
+      ? storedDraftSelection
+      : contextKey && !isDefaultSelectionReady
+        ? null
+        : defaultSelection;
 
   const applyDraftSelection = useCallback(
     (selection: AgentModelSelection | null): void => {

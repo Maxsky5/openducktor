@@ -1,10 +1,6 @@
 import { describe, expect, mock, onTestFinished, spyOn, test } from "bun:test";
 import type { AgentMessageSubmitMode } from "@openducktor/contracts";
-import type {
-  AgentSkillReference,
-  AgentSlashCommand,
-  AgentSubagentReference,
-} from "@openducktor/core";
+import type { AgentSkillReference, AgentSlashCommand } from "@openducktor/core";
 import {
   type AgentChatComposerDraft,
   createFileReferenceSegment,
@@ -21,7 +17,7 @@ import { isApplePlatform } from "@/lib/device-platform";
 import { buildFileSearchResult } from "./agent-chat-test-fixtures";
 import type {
   ReferenceMenuState,
-  SkillMenuState,
+  TextMenuState,
 } from "./use-agent-chat-composer-editor-autocomplete";
 import type { ReferenceMenuItem } from "@openducktor/frontend-core/sessions/composer/composer-autocomplete-filters";
 import type {
@@ -35,7 +31,7 @@ type KeyDownTestSetupOverrides = {
   sourceDraft?: AgentChatComposerDraft;
   activeSelection?: ActiveTextSelection | null;
   referenceMenuState?: ReferenceMenuState | null;
-  skillMenuState?: SkillMenuState | null;
+  skillMenuState?: TextMenuState | null;
   slashMenuState?: {
     query: string;
     textSegmentId: string;
@@ -46,7 +42,6 @@ type KeyDownTestSetupOverrides = {
   filteredSkills?: AgentSkillReference[];
   referenceMenuItems?: ReferenceMenuItem[];
   activeSlashIndex?: number;
-  activeSkillIndex?: number;
   activeReferenceIndex?: number;
   pullRequestMenu?: Partial<PullRequestMenuKeyboard>;
   disabled?: boolean;
@@ -60,9 +55,7 @@ type KeyDownTestSetupOverrides = {
   repairedSelection?: ActiveTextSelection | null;
   selectedTextRange?: ActiveTextSelectionRange | null;
   lineBreakTarget?: TextSelectionTarget | null;
-  selectComposerContents?: boolean;
   isComposerContentFullySelected?: boolean;
-  applyEditResult?: boolean;
   promptRecall?: AgentChatComposerPromptRecall;
   prediction?: ComposerPredictionKeyboard;
 };
@@ -134,17 +127,14 @@ const createKeyDownTestSetup = (overrides: KeyDownTestSetupOverrides = {}) => {
     resolveSelectionTargetForLineBreak: mock(() => lineBreakTarget),
     focusTextSegmentWithMemory: mock(() => true),
   };
-  const selectComposerContents = mock(() => overrides.selectComposerContents ?? true);
+  const selectComposerContents = mock(() => true);
   const isComposerContentFullySelected = mock(
     () => overrides.isComposerContentFullySelected ?? false,
   );
   const moveActiveReferenceIndex = mock(() => false);
   const moveActiveSlashIndex = mock(() => false);
   const moveActiveSkillIndex = mock(() => false);
-  const closeSlashMenu = mock(() => {});
-  const closeReferenceMenu = mock(() => {});
-  const closeSkillMenu = mock(() => {});
-  const closePullRequestMenu = mock(() => {});
+  const closeMenus = mock(() => {});
   const pullRequestMenu = {
     state: null,
     items: [],
@@ -160,28 +150,20 @@ const createKeyDownTestSetup = (overrides: KeyDownTestSetupOverrides = {}) => {
   const selectSlashCommand = mock(() => {});
   const selectSkillReference = mock(() => {});
   const selectReference = mock(() => {});
-  const applyEditResult = mock(() => overrides.applyEditResult ?? true);
+  const applyEditResult = mock(() => true);
 
   return {
     event,
     selection,
-    moveActiveReferenceIndex,
-    moveActiveSlashIndex,
-    moveActiveSkillIndex,
-    closeSlashMenu,
-    closeReferenceMenu,
-    closeSkillMenu,
-    closePullRequestMenu,
+    closeMenus,
     pullRequestMenu,
     onSend,
     clearComposerContents,
+    selectComposerContents,
     insertNewlineAtSelectionTarget,
     selectSlashCommand,
-    selectSkillReference,
     selectReference,
     applyEditResult,
-    selectComposerContents,
-    isComposerContentFullySelected,
     handled: () => {
       const args: Parameters<typeof handleComposerEditorKeyDown>[0] = {
         event,
@@ -200,15 +182,12 @@ const createKeyDownTestSetup = (overrides: KeyDownTestSetupOverrides = {}) => {
         filteredSkills: overrides.filteredSkills ?? [],
         referenceMenuItems: overrides.referenceMenuItems ?? [],
         activeSlashIndex: overrides.activeSlashIndex ?? 0,
-        activeSkillIndex: overrides.activeSkillIndex ?? 0,
+        activeSkillIndex: 0,
         activeReferenceIndex: overrides.activeReferenceIndex ?? 0,
         moveActiveReferenceIndex,
         moveActiveSlashIndex,
         moveActiveSkillIndex,
-        closeSlashMenu,
-        closeReferenceMenu,
-        closeSkillMenu,
-        closePullRequestMenu,
+        closeMenus,
         pullRequestMenu,
         onSend,
         clearComposerContents,
@@ -407,46 +386,6 @@ describe("agent-chat-composer-editor-keydown", () => {
     expect(setup.onSend).not.toHaveBeenCalled();
   });
 
-  test("prefers subagent selection over file selection when subagent rows are active", () => {
-    const subagent: AgentSubagentReference = {
-      id: "reviewer",
-      name: "reviewer",
-      label: "Reviewer",
-    };
-    const result = buildFileSearchResult({ path: "src/a.ts", name: "a.ts" });
-    const setup = createKeyDownTestSetup({
-      referenceMenuState: {
-        query: "rev",
-        textSegmentId: "segment-1",
-        rangeStart: 0,
-        rangeEnd: 4,
-        results: [result],
-        isLoading: false,
-        error: null,
-      },
-      referenceMenuItems: [
-        {
-          kind: "subagent",
-          id: `subagent:${subagent.id}`,
-          subagent,
-        },
-        {
-          kind: "file",
-          id: `file:${result.id}`,
-          result,
-        },
-      ],
-      activeReferenceIndex: 0,
-    });
-
-    expect(setup.handled()).toBe(true);
-    expect(setup.event.preventDefault).toHaveBeenCalledTimes(1);
-    expect(setup.selectReference).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "subagent", subagent }),
-    );
-    expect(setup.onSend).not.toHaveBeenCalled();
-  });
-
   test("captures enter when the reference menu has no selectable rows", () => {
     const setup = createKeyDownTestSetup({
       referenceMenuState: {
@@ -532,9 +471,7 @@ describe("agent-chat-composer-editor-keydown", () => {
     expect(setup.applyEditResult).toHaveBeenCalledWith(
       expect.objectContaining({ focusTarget: expect.any(Object), draft: expect.any(Object) }),
     );
-    expect(setup.closeSlashMenu).toHaveBeenCalledTimes(1);
-    expect(setup.closeReferenceMenu).toHaveBeenCalledTimes(1);
-    expect(setup.closeSkillMenu).toHaveBeenCalledTimes(1);
+    expect(setup.closeMenus).toHaveBeenCalledTimes(1);
   });
 
   test("removes a newly inserted trailing line break before browser DOM mutation", () => {
@@ -562,8 +499,7 @@ describe("agent-chat-composer-editor-keydown", () => {
         offset: 5,
       },
     });
-    expect(setup.closeSlashMenu).toHaveBeenCalledTimes(1);
-    expect(setup.closeReferenceMenu).toHaveBeenCalledTimes(1);
+    expect(setup.closeMenus).toHaveBeenCalledTimes(1);
   });
 
   test("does not remove a trailing line break on command backspace", () => {
@@ -617,8 +553,7 @@ describe("agent-chat-composer-editor-keydown", () => {
           offset: 6,
         },
       });
-      expect(setup.closeSlashMenu).toHaveBeenCalledTimes(1);
-      expect(setup.closeReferenceMenu).toHaveBeenCalledTimes(1);
+      expect(setup.closeMenus).toHaveBeenCalledTimes(1);
     },
   );
 
@@ -660,8 +595,7 @@ describe("agent-chat-composer-editor-keydown", () => {
         offset: 6,
       },
     });
-    expect(setup.closeSlashMenu).toHaveBeenCalledTimes(1);
-    expect(setup.closeReferenceMenu).toHaveBeenCalledTimes(1);
+    expect(setup.closeMenus).toHaveBeenCalledTimes(1);
   });
 
   test("removes current line text with command backspace before browser DOM mutation", () => {
@@ -690,8 +624,7 @@ describe("agent-chat-composer-editor-keydown", () => {
         offset: 6,
       },
     });
-    expect(setup.closeSlashMenu).toHaveBeenCalledTimes(1);
-    expect(setup.closeReferenceMenu).toHaveBeenCalledTimes(1);
+    expect(setup.closeMenus).toHaveBeenCalledTimes(1);
   });
 
   test("removes file chips on the current line with command backspace", () => {

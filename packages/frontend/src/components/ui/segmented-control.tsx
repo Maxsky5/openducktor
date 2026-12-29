@@ -1,12 +1,49 @@
+import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
-import {
-  type SegmentedControlItemClassNameOptions,
-  type SegmentedControlRootVariantProps,
-  segmentedControlItemClassName,
-  segmentedControlRootClassName,
-} from "./segmented-control-classnames";
+import { cn } from "@/lib/utils";
 
-type SegmentedControlRootProps = React.ComponentProps<"div"> & SegmentedControlRootVariantProps;
+const segmentedControlRootVariants = cva("inline-flex items-center bg-segmented-track p-1", {
+  variants: {
+    size: {
+      sm: "h-9 gap-1",
+      md: "h-10 gap-2 rounded-lg",
+      lg: "min-h-11 gap-2 rounded-xl bg-segmented-track/70",
+    },
+  },
+  defaultVariants: {
+    size: "md",
+  },
+});
+
+const segmentedControlItemVariants = cva(
+  "inline-flex items-center justify-center font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+  {
+    variants: {
+      grow: {
+        fill: "flex-1",
+        hug: "",
+      },
+      size: {
+        xs: "h-6 rounded-md px-2 text-[11px]",
+        sm: "h-7 rounded-sm px-3 text-xs",
+        md: "h-8 rounded-md px-3 text-sm",
+        lg: "h-9 rounded-lg px-3 text-sm",
+      },
+      active: {
+        true: "bg-selected-control text-selected-control-foreground shadow-sm hover:bg-selected-control/90",
+        false: "text-muted-foreground hover:bg-background hover:text-foreground",
+      },
+    },
+    defaultVariants: {
+      grow: "fill",
+      size: "md",
+      active: false,
+    },
+  },
+);
+
+type SegmentedControlRootProps = React.ComponentProps<"div"> &
+  VariantProps<typeof segmentedControlRootVariants>;
 
 export function SegmentedControlRoot({
   className,
@@ -15,19 +52,18 @@ export function SegmentedControlRoot({
   ...props
 }: SegmentedControlRootProps) {
   return (
-    <div role={role} className={segmentedControlRootClassName({ size, className })} {...props} />
+    <div role={role} className={cn(segmentedControlRootVariants({ size }), className)} {...props} />
   );
 }
 
 type SegmentedControlItemProps = React.ComponentProps<"button"> &
-  Omit<SegmentedControlItemClassNameOptions, "className" | "active"> & {
+  Omit<VariantProps<typeof segmentedControlItemVariants>, "active"> & {
     active: boolean;
+    inactiveClassName?: string | undefined;
   };
 
 export function SegmentedControlItem({
   active,
-  "aria-pressed": ariaPressed,
-  "aria-selected": ariaSelected,
   className,
   inactiveClassName,
   grow,
@@ -36,23 +72,16 @@ export function SegmentedControlItem({
   type = "button",
   ...props
 }: SegmentedControlItemProps) {
-  const activeStateProps =
-    role === "tab"
-      ? { "aria-selected": ariaSelected ?? active }
-      : { "aria-pressed": ariaPressed ?? active };
-
   return (
     <button
       type={type}
       role={role}
-      className={segmentedControlItemClassName({
-        active,
-        grow,
-        size,
-        inactiveClassName,
+      className={cn(
+        segmentedControlItemVariants({ grow, size, active }),
+        !active && inactiveClassName,
         className,
-      })}
-      {...activeStateProps}
+      )}
+      {...(role === "tab" ? { "aria-selected": active } : { "aria-pressed": active })}
       {...props}
     />
   );

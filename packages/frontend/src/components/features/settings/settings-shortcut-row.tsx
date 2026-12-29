@@ -51,7 +51,6 @@ export function ShortcutKeycaps({
 export type ShortcutRowEditor =
   | {
       state: "recording";
-      preparing: boolean;
       /** Modifiers held now, shown live so the recorder visibly listens. */
       held: readonly string[];
       /** A key pressed without a modifier, which cannot be a shortcut. */

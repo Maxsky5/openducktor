@@ -80,9 +80,7 @@ export const compactAgentSessionRecord = (
     delete compacted.mcpServerOverrides;
   }
 
-  const parsed = agentSessionRecordSchema.safeParse({
-    ...compacted,
-  });
+  const parsed = agentSessionRecordSchema.safeParse(compacted);
 
   if (parsed.success) {
     return { success: true, session: parsed.data };

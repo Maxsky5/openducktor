@@ -12,12 +12,13 @@ import {
 import { STATE_BOX_HEIGHT, STATE_BOX_WIDTH } from "../model/canvas-layout";
 import { contentBounds } from "./canvas-viewport";
 import type { Box } from "./canvas-geometry";
-import { edgeLabelText } from "./edge-labels";
+import { edgeLabelText, lineSelection } from "./edge-labels";
 import { type EdgeRoute, type RoutedLink, routeLinks } from "./edge-routes";
 import type { EventEdgeType } from "./event-edge";
 import { createItemKeeper, createValueKeeper } from "./kept-values";
 import { revealTarget } from "./reveal-target";
 import type { CanvasEmphasis, StateNodeType } from "./state-node";
+import { roleLabelsOf } from "../sender-icon";
 
 /** An arrowhead of about 8px at any line width. */
 const marker = (color: string) => ({
@@ -49,12 +50,6 @@ const routedContent = (
   routes: ReadonlyMap<string, EdgeRoute>,
 ): Box | null =>
   contentBounds([...boxes.values(), ...[...routes.values()].map(({ extent }) => extent)]);
-
-/** The keys of the transitions and the button that a line draws. */
-const lineKeys = (data: CanvasEdge["data"]) => [
-  ...data.eventIds.map((eventId) => elementKey("event", eventId)),
-  ...(data.actionId === null ? [] : [elementKey("action", data.actionId)]),
-];
 
 /**
  * The lines of the arrows that the entry of the selection folds. They take the look of the
@@ -163,7 +158,6 @@ export const useCanvasElements = (dragging: Readonly<Record<string, XYPosition>>
             ariaLabel: `${node.data.label} state`,
             data: {
               ...node.data,
-              connectable: !readOnly,
               emphasis: emphasisOf(highlight, highlight.states.has(node.id), selectionKey === key),
             },
           };
@@ -173,7 +167,7 @@ export const useCanvasElements = (dragging: Readonly<Record<string, XYPosition>>
   );
   const boxes = useMemo(() => boxesAt(positions), [positions]);
   const texts = useMemo(() => {
-    const roleLabels = new Map(catalogRoles.map(({ role }) => [role.id, role.label]));
+    const roleLabels = roleLabelsOf(catalogRoles);
     return new Map(graph.edges.map(({ id, data }) => [id, edgeLabelText(data, roleLabels)]));
   }, [graph.edges, catalogRoles]);
   const links = useMemo(
@@ -223,12 +217,13 @@ export const useCanvasElements = (dragging: Readonly<Record<string, XYPosition>>
         graph.edges.flatMap((edge): EventEdgeType[] => {
           const route = routes.get(edge.id);
           if (!route) return [];
-          const keys = lineKeys(edge.data);
+          const key = lineSelection(edge.data);
+          const selected = key !== null && key === selectionKey;
           const emphasis = emphasisOf(
             highlight,
-            edge.data.eventIds.some((eventId) => highlight.events.has(eventId)),
+            edge.data.eventId !== null && highlight.events.has(edge.data.eventId),
             // The hovered line stands out as the selected one does.
-            keys.some((key) => key === selectionKey || key === hoverKey),
+            selected || (key !== null && key === hoverKey),
           );
           const emphasized = emphasis === "selected" || emphasis === "related";
           const text = texts.get(edge.id)!;
@@ -247,7 +242,7 @@ export const useCanvasElements = (dragging: Readonly<Record<string, XYPosition>>
                 emphasis,
                 route,
                 text,
-                selected: selectionKey !== null && keys.includes(selectionKey),
+                selected,
               },
             },
           ];
@@ -258,7 +253,7 @@ export const useCanvasElements = (dragging: Readonly<Record<string, XYPosition>>
   const allEdges = useMemo(() => {
     if (folded.length === 0) return edges;
     const entry = graph.edges.find(
-      ({ data }) => data.kind === "entry" && lineKeys(data).some((key) => key === selectionKey),
+      ({ data }) => data.kind === "entry" && lineSelection(data) === selectionKey,
     );
     const text = entry ? texts.get(entry.id)! : "";
     return [...edges, ...foldedEdges(folded, entry, foldedRoutes, text)];

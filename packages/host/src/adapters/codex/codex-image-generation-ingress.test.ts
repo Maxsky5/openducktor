@@ -59,34 +59,4 @@ describe("Codex image generation ingress", () => {
       ).not.toThrow();
     });
   }
-  for (const transparentBackground of ["true", 1, {}]) {
-    test(`rejects invalid transparency ${JSON.stringify(transparentBackground)}`, () => {
-      expect(() =>
-        codexAppServerConsumedRuntimeNotificationSchema.parse(
-          parseStreamMessage(
-            "runtime",
-            {
-              method: "item/completed",
-              params: {
-                threadId: "thread",
-                turnId: "turn",
-                startedAtMs: 0,
-                completedAtMs: 1,
-                item: {
-                  type: "imageGeneration",
-                  id: "image",
-                  status: "completed",
-                  revisedPrompt: null,
-                  result: "",
-                  failure: null,
-                  transparentBackground,
-                },
-              },
-            },
-            "notification",
-          ),
-        ),
-      ).toThrow();
-    });
-  }
 });

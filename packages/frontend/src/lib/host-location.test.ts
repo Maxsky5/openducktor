@@ -5,14 +5,10 @@ afterEach(() => localStorage.removeItem("openducktor:host-selection"));
 
 test("restores the saved host when the browser opens without a host in its URL", () => {
   localStorage.setItem("openducktor:host-selection", "https://saved-host.test");
-  try {
-    expect(readHostTarget(new URL("https://app.openducktor.dev/"), false)).toEqual({
-      kind: "remote",
-      endpoint: "https://saved-host.test",
-    });
-  } finally {
-    localStorage.removeItem("openducktor:host-selection");
-  }
+  expect(readHostTarget(new URL("https://app.openducktor.dev/"), false)).toEqual({
+    kind: "remote",
+    endpoint: "https://saved-host.test",
+  });
 });
 
 test("local shells keep their default and standalone clients open the host picker", () => {

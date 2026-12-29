@@ -10,7 +10,7 @@ import { createTerminalTheme } from "./terminal-xterm-options";
 
 export type TerminalBinding = {
   terminal: Terminal;
-  fitAddon: Pick<FitAddon, "fit" | "proposeDimensions">;
+  fitAddon: Pick<FitAddon, "fit">;
   /** Queues binary output in parser chunks while GPU rendering is active. */
   write(payload: Uint8Array, parsed: () => void): void;
   dispose(): void;
@@ -124,34 +124,27 @@ export const createTerminalBinding = (
     if (!disposed) resources.terminal.options.theme = createTerminalTheme(container);
   });
   try {
-    try {
-      disposeRenderer = createTerminalRenderer(resources.terminal, (cause) => {
-        webglActive = false;
-        reportRendererFailure(cause);
-      });
-      webglActive = true;
-    } catch (cause) {
-      // Failed GPU initialization can leave listeners in this emulator's services.
-      // No output has entered the binding yet, so replace it with a clean standard terminal.
-      resources.terminal.dispose();
-      resources = createTerminalResources(container, options, openExternalUrl);
-      reportRendererFailure(
-        new Error(
-          `Terminal graphics acceleration is unavailable: ${errorMessage(cause)} Output remains available with the standard renderer. Check graphics acceleration in your browser or restart OpenDucktor.`,
-          { cause },
-        ),
-      );
-    }
-    themeObserver.observe(container.ownerDocument.documentElement, {
-      attributes: true,
-      attributeFilter: ["class", "style"],
+    disposeRenderer = createTerminalRenderer(resources.terminal, (cause) => {
+      webglActive = false;
+      reportRendererFailure(cause);
     });
+    webglActive = true;
   } catch (cause) {
-    themeObserver.disconnect();
-    disposeRenderer?.();
+    // Failed GPU initialization can leave listeners in this emulator's services.
+    // No output has entered the binding yet, so replace it with a clean standard terminal.
     resources.terminal.dispose();
-    throw cause;
+    resources = createTerminalResources(container, options, openExternalUrl);
+    reportRendererFailure(
+      new Error(
+        `Terminal graphics acceleration is unavailable: ${errorMessage(cause)} Output remains available with the standard renderer. Check graphics acceleration in your browser or restart OpenDucktor.`,
+        { cause },
+      ),
+    );
   }
+  themeObserver.observe(container.ownerDocument.documentElement, {
+    attributes: true,
+    attributeFilter: ["class", "style"],
+  });
   const { terminal, fitAddon, links } = resources;
 
   return {
@@ -172,10 +165,10 @@ export const createTerminalBinding = (
       }
     },
     fitAddon: {
-      proposeDimensions: () => fitAddon.proposeDimensions(),
       fit: () => {
         if (disposed || container.clientWidth <= 0 || container.clientHeight <= 0) return;
         const dimensions = fitAddon.proposeDimensions();
+        // FitAddon clamps a collapsed panel to 2x1, which can erase screen output.
         if (!dimensions || dimensions.cols <= 2 || dimensions.rows <= 1) return;
         if (!Number.isFinite(dimensions.cols) || !Number.isFinite(dimensions.rows)) return;
         if (terminal.cols === dimensions.cols && terminal.rows === dimensions.rows) return;

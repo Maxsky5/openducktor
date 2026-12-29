@@ -14,6 +14,7 @@ import {
   RuntimePolicyInfo,
   RuntimePolicyRoleOverrides,
 } from "./settings-runtime-policy-layout";
+import { WorkflowSettingsStatus } from "./workflow-settings-status";
 
 /** The names and descriptions of the modes. The first three are the Antigravity modes. */
 const MODE_DISPLAY = {
@@ -140,12 +141,7 @@ function AntigravityRoleOverrides({
   onOverrideChange: (role: AgentRole, mode: AntigravityMode | undefined) => void;
 }): ReactElement {
   const workflows = useWorkflowSettings();
-  if (!workflows.data || workflows.error)
-    return (
-      <p role={workflows.error ? "alert" : "status"}>
-        {workflows.error?.message ?? "Loading workflow roles..."}
-      </p>
-    );
+  if (!workflows.data || workflows.error) return <WorkflowSettingsStatus error={workflows.error} />;
   return (
     <div className="divide-y divide-border rounded-md border border-border">
       {workflows.data.roles.map(({ role, label, definition }) => {

@@ -28,19 +28,6 @@ import {
   visibleAttentionReasons,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-entry-labels";
 
-function AttentionBadge({ label, className }: { label: string; className?: string }): ReactElement {
-  return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center rounded-md border border-warning-border bg-warning-surface px-1.5 py-0.5 text-[11px] font-medium leading-none text-warning-muted",
-        className,
-      )}
-    >
-      {label}
-    </span>
-  );
-}
-
 /** Keep requests visible without repeating the task's blocked status badge. */
 export function AttentionBadges({ entry }: { entry: SessionNavigationEntry }): ReactElement | null {
   const reasons = visibleAttentionReasons(entry);
@@ -48,7 +35,12 @@ export function AttentionBadges({ entry }: { entry: SessionNavigationEntry }): R
   return (
     <span className="flex shrink-0 items-center gap-1">
       {reasons.map((reason) => (
-        <AttentionBadge key={reason} label={ATTENTION_REASON_LABELS[reason]} />
+        <span
+          key={reason}
+          className="inline-flex shrink-0 items-center rounded-md border border-warning-border bg-warning-surface px-1.5 py-0.5 text-[11px] font-medium leading-none text-warning-muted"
+        >
+          {ATTENTION_REASON_LABELS[reason]}
+        </span>
       ))}
     </span>
   );
@@ -100,33 +92,18 @@ export function SessionEntryRuntimeIcon({
 /** A failure or lost status stays visible beside the entry. */
 export function SessionEntryIssueIcon({
   entry,
-  className,
 }: {
   entry: SessionNavigationEntry;
-  className?: string;
 }): ReactElement | null {
   if (entry.fault) {
-    return (
-      <TriangleAlert
-        className={cn("size-3.5 shrink-0 text-warning-accent", className)}
-        aria-hidden="true"
-      />
-    );
+    return <TriangleAlert className="size-3.5 shrink-0 text-warning-accent" aria-hidden="true" />;
   }
   if (entry.status.kind === "settled" && entry.status.failed) {
-    return (
-      <CircleAlert
-        className={cn("size-3.5 shrink-0 text-destructive", className)}
-        aria-hidden="true"
-      />
-    );
+    return <CircleAlert className="size-3.5 shrink-0 text-destructive" aria-hidden="true" />;
   }
   if (entry.status.kind === "unavailable") {
     return (
-      <CircleAlert
-        className={cn("size-3.5 shrink-0 text-sidebar-muted-foreground", className)}
-        aria-hidden="true"
-      />
+      <CircleAlert className="size-3.5 shrink-0 text-sidebar-muted-foreground" aria-hidden="true" />
     );
   }
   return null;

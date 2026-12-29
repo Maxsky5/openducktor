@@ -43,7 +43,6 @@ export function PermissionRow({
   const fieldError = (field: string) => issues.find((issue) => issue.path[0] === field)?.message;
   const selectorError = fieldError("permission");
   const patternError = fieldError("pattern");
-  const actionError = fieldError("action");
   return (
     <div
       id={id}
@@ -116,7 +115,6 @@ export function PermissionRow({
             options={ACTION_OPTIONS}
             disabled={disabled}
             triggerAriaLabelledBy={`${id}-action-label`}
-            {...(actionError ? { triggerAriaDescribedBy: `${id}-action-error` } : {})}
             onValueChange={(action) => {
               const parsedAction = openCodePermissionRuleSchema.shape.action.parse(action);
               onChange({ ...rule, action: parsedAction });
@@ -133,11 +131,6 @@ export function PermissionRow({
         selectorError={selectorError}
         patternError={patternError}
       />
-      {actionError ? (
-        <p id={`${id}-action-error`} className="text-xs text-destructive">
-          {actionError}
-        </p>
-      ) : null}
     </div>
   );
 }

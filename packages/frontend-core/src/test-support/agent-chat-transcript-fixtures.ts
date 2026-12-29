@@ -1,4 +1,3 @@
-import { TEST_RUNNER_ID } from "./runner-fixture";
 import type { AgentModelSelection } from "@openducktor/core";
 import { createSessionMessagesState } from "../sessions/agent-orchestrator/support/messages";
 import {
@@ -10,10 +9,21 @@ import type {
   AgentApprovalRequest,
   AgentChatMessage,
   AgentQuestionRequest,
-  AgentSessionState,
 } from "../types/agent-orchestrator";
+import type { ToolMeta } from "../sessions/messages/agent-chat-message-card-model.types";
 import type { AgentChatTranscriptSession } from "../sessions/transcript/agent-chat-transcript.types";
 import { toAgentChatTranscriptSession } from "../sessions/transcript/agent-chat-transcript-session";
+
+/** The meta of a completed shell command call. */
+export const createToolMeta = (overrides: Partial<ToolMeta> = {}): ToolMeta => ({
+  kind: "tool",
+  partId: "part-1",
+  callId: "call-1",
+  tool: "bash",
+  toolType: "bash",
+  status: "completed",
+  ...overrides,
+});
 
 /** Transcript fixtures that the transcript, message, and pending input tests share. */
 export const baseSelection: AgentModelSelection = {
@@ -40,25 +50,13 @@ const baseMessage: AgentChatMessage = {
   },
 };
 
-const baseSession: AgentSessionState = {
-  runnerId: TEST_RUNNER_ID,
+const baseSession: AgentSessionFixtureOverrides = {
   externalSessionId: TEST_EXTERNAL_SESSION_IDS.chatDefault,
-  sessionAssociation: {
-    kind: "workflow",
-    workspaceId: "workspace-1",
-    taskId: "task-1",
-    role: "spec",
-  },
-  runtimeKind: "opencode",
   status: "running",
-  runtimeStatusMessage: null,
   startedAt: "2026-02-20T10:00:30.000Z",
   workingDirectory: "/repo",
-  livePresence: "unobserved",
   historyLoadState: "not_requested",
   messages: createSessionMessagesState(TEST_EXTERNAL_SESSION_IDS.chatDefault, [baseMessage]),
-  pendingApprovals: [],
-  pendingQuestions: [],
   selectedModel: baseSelection,
 };
 

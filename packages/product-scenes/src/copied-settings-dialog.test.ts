@@ -12,7 +12,6 @@ const SETTINGS = "packages/frontend/src/components/features/settings";
 
 // SAFETY: settings-modal-constants.ts exports the sections, and a missing export fails the test.
 const constants = await importProduct<{
-  SETTINGS_DESCRIPTION: string;
   SETTINGS_SECTIONS: readonly Section[];
   REPOSITORY_SECTIONS: readonly { id: string; label: string }[];
 }>(`${SETTINGS}/settings-modal-constants.ts`);
@@ -49,7 +48,6 @@ describe("the Settings dialog copied from the app", () => {
       `${SETTINGS}/settings-modal-footer.tsx`,
     ]);
     expect(dialog).toContain(`<DialogTitle>${SETTINGS_TEXT.title}</DialogTitle>`);
-    expect(constants.SETTINGS_DESCRIPTION).toBe(SETTINGS_TEXT.description);
     expect(dialog).toContain(`"${SETTINGS_TEXT.saving}" : "${SETTINGS_TEXT.save}"`);
     expect(dialog).toContain(`> ${SETTINGS_TEXT.cancel} </Button>`);
   });

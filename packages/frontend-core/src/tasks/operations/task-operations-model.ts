@@ -15,8 +15,6 @@ export const workspaceLabel = (queryClient: QueryClient, workspaceId: string): s
     .getQueryData<WorkspaceRecord[]>(workspaceQueryKeys.list())
     ?.find((workspace) => workspace.workspaceId === workspaceId)?.workspaceName ?? workspaceId;
 
-export const toNormalizedTitle = (title: string): string => title.trim();
-
 export const toUpdateSuccessDescription = (taskId: string, patch: TaskUpdatePatch): string => {
   const nextTitle = patch.title?.trim();
   return nextTitle && nextTitle.length > 0 ? nextTitle : taskId;

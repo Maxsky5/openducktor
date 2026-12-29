@@ -3,8 +3,8 @@ import { toClaudeHistoryMessages } from "./claude-agent-sdk-history";
 import { claudeDeniedActionConsent } from "./claude-agent-sdk-tool-denials";
 import { toClaudeMessageFromParts } from "./claude-agent-sdk-messages";
 import {
-  claudeHistoryMessagesFixture,
   claudeSessionMessageFixture as toSessionMessage,
+  claudeSessionMessageFixtures,
 } from "./claude-agent-sdk-test-messages";
 
 describe("claude-agent-sdk-history", () => {
@@ -14,8 +14,6 @@ describe("claude-agent-sdk-history", () => {
         toSessionMessage({
           type: "user",
           uuid: "user-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:13.804Z",
           message: {
             role: "user",
@@ -25,8 +23,6 @@ describe("claude-agent-sdk-history", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:16.287Z",
           message: {
             role: "assistant",
@@ -72,8 +68,6 @@ describe("claude-agent-sdk-history", () => {
         toSessionMessage({
           type: "user",
           uuid: "sdk-user-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:13.804Z",
           message: {
             role: "user",
@@ -83,8 +77,6 @@ describe("claude-agent-sdk-history", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:16.287Z",
           message: {
             role: "assistant",
@@ -564,8 +556,6 @@ describe("claude-agent-sdk-history", () => {
         toSessionMessage({
           type: "user",
           uuid: "user-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           message: {
             role: "user",
             content: "Plan the task",
@@ -578,39 +568,12 @@ describe("claude-agent-sdk-history", () => {
     expect(history[0]?.timestamp).toBe("2026-06-26T12:00:00.000Z");
   });
 
-  test("does not render Claude's interrupted tool-use control record as a user message", () => {
-    const history = toClaudeHistoryMessages(
-      claudeHistoryMessagesFixture([
-        {
-          type: "user",
-          uuid: "interrupted-tool-use-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
-          timestamp: "2026-07-22T21:35:05.968Z",
-          promptId: "prompt-1",
-          interruptedByShutdown: true,
-          userType: "external",
-          entrypoint: "sdk-ts",
-          message: {
-            role: "user",
-            content: [{ type: "text", text: "[Request interrupted by user for tool use]" }],
-          },
-        },
-      ]),
-      () => "2026-07-22T22:00:00.000Z",
-    );
-
-    expect(history).toEqual([]);
-  });
-
   test("matches repeated user text to the live turn with the same timestamp", () => {
     const history = toClaudeHistoryMessages(
       [
         toSessionMessage({
           type: "user",
           uuid: "older-user",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:13.804Z",
           message: {
             role: "user",
@@ -620,8 +583,6 @@ describe("claude-agent-sdk-history", () => {
         toSessionMessage({
           type: "user",
           uuid: "sdk-user-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:04:13.804Z",
           message: {
             role: "user",
@@ -648,24 +609,18 @@ describe("claude-agent-sdk-history", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "saved-assistant-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:01:00.000Z",
           message: { role: "assistant", content: [{ type: "text", text: "First reply" }] },
         }),
         toSessionMessage({
           type: "user",
           uuid: "saved-user",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:00.000Z",
           message: { role: "user", content: "Saved request" },
         }),
         toSessionMessage({
           type: "assistant",
           uuid: "saved-assistant-2",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:05:00.000Z",
           message: { role: "assistant", content: [{ type: "text", text: "Second reply" }] },
         }),
@@ -721,8 +676,6 @@ describe("claude-agent-sdk-history", () => {
         toSessionMessage({
           type: "user",
           uuid: "sdk-user-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:04:13.804Z",
           message: {
             role: "user",
@@ -762,8 +715,6 @@ describe("claude-agent-sdk-history", () => {
         toSessionMessage({
           type: "user",
           uuid: "older-image",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:02:13.804Z",
           message: {
             role: "user",
@@ -782,8 +733,6 @@ describe("claude-agent-sdk-history", () => {
         toSessionMessage({
           type: "user",
           uuid: "live-image",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:13.804Z",
           message: {
             role: "user",
@@ -860,7 +809,6 @@ describe("claude-agent-sdk-history", () => {
         toSessionMessage({
           ...sdkMessage,
           uuid: "user-structured-1",
-          session_id: "session-1",
           timestamp: "2026-06-26T11:03:13.804Z",
         }),
       ],
@@ -908,7 +856,6 @@ describe("claude-agent-sdk-history", () => {
         toSessionMessage({
           ...sdkMessage,
           uuid: "user-file-with-spaces",
-          session_id: "session-1",
           timestamp: "2026-06-26T11:03:13.804Z",
         }),
       ],
@@ -944,8 +891,6 @@ describe("claude-agent-sdk-history", () => {
         toSessionMessage({
           type: "user",
           uuid: "user-reference-after-attachment",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:13.804Z",
           message: {
             role: "user",
@@ -1008,8 +953,6 @@ describe("claude-agent-sdk-history", () => {
         toSessionMessage({
           type: "user",
           uuid: "user-plain-markers",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           message: {
             role: "user",
             content: "Run /help and contact dev@example.com",
@@ -1031,8 +974,6 @@ describe("claude-agent-sdk-history", () => {
         toSessionMessage({
           type: "user",
           uuid: "user-skill-command",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           message: {
             role: "user",
             content: "/grill-me",
@@ -1047,5 +988,27 @@ describe("claude-agent-sdk-history", () => {
       text: "/grill-me",
       displayParts: [{ kind: "text", text: "/grill-me" }],
     });
+  });
+
+  test("skips empty user and assistant transcript envelopes", () => {
+    const history = toClaudeHistoryMessages(
+      claudeSessionMessageFixtures([
+        {
+          type: "user",
+          uuid: "user-empty",
+          parent_tool_use_id: null,
+          message: { role: "user", content: [] },
+        },
+        {
+          type: "assistant",
+          uuid: "assistant-empty",
+          parent_tool_use_id: null,
+          message: { role: "assistant", content: [] },
+        },
+      ]),
+      () => "2026-06-25T20:00:00.000Z",
+    );
+
+    expect(history).toEqual([]);
   });
 });

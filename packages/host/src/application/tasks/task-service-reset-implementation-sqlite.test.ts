@@ -1,4 +1,7 @@
-import { createExistingPathsFilesystemTestDouble } from "../../test-support/service-test-doubles";
+import {
+  createExistingPathsFilesystemTestDouble,
+  noTaskSessionsGuard,
+} from "../../test-support/service-test-doubles";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { workflowDefinitionSchema } from "@openducktor/contracts";
 import { BUILTIN_ROLES, createTaskWorkflow, specPlanBuildWorkflow } from "@openducktor/workflows";
@@ -48,8 +51,7 @@ const service = () =>
     settingsConfig: createBuildSettingsConfig(harness.repoPath),
     filesystem: createExistingPathsFilesystemTestDouble(new Set([harness.repoPath])),
     taskActivityGuard: {
-      countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
-      ensureNoUnresolvedHandoff: () => Effect.void,
+      ...noTaskSessionsGuard,
       cleanupTaskSessions: () =>
         Effect.promise(async () => {
           await options.onSessionCleanup?.();
@@ -178,6 +180,30 @@ describe("reset implementation with the SQLite task store", () => {
 
     expect(task.status).toBe("open");
     expect(await storedState(taskId)).toEqual({ artifacts: [], sessionRoles: [] });
+  });
+
+  test("changes nothing for a planner handoff that the host refuses to stop", async () => {
+    const { id } = await Effect.runPromise(
+      service().createTask({
+        workspaceId: harness.workspaceId,
+        task: { title: "Handoff in progress", issueType: "task", priority: 2 },
+      }),
+    );
+    // The planner works in the repository, so the reset has no session to stop.
+    await linkSession(id, "planner");
+    await moveTo(id, "in_progress");
+    options = {
+      onSessionCleanup: async () => {
+        throw new Error("The task has an unresolved runtime handoff.");
+      },
+    };
+
+    await expect(resetImplementation(id)).rejects.toThrow("unresolved runtime handoff");
+
+    const task = await Effect.runPromise(
+      harness.store.getTask({ workspaceId: harness.workspaceId, taskId: id }),
+    );
+    expect(task.status).toBe("in_progress");
   });
 });
 

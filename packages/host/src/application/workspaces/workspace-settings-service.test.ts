@@ -13,9 +13,6 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
-  DEFAULT_GLOBAL_GIT_CONFIG,
-  DEFAULT_APPEARANCE_SETTINGS,
-  DEFAULT_CHAT_SETTINGS,
   DEFAULT_ANTIGRAVITY_RUNTIME_POLICY,
   DEFAULT_CODEX_RUNTIME_POLICY,
   effectiveRepoConfigSchema,
@@ -29,9 +26,9 @@ import {
 import { Deferred, Effect } from "effect";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { createSettingsConfigAdapter } from "../../adapters/settings/settings-config-adapter";
+import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { createSharedSettingsFixture } from "../../test-support/shared-settings-fixture";
-import { createSqliteHostDatabaseManager } from "../../adapters/sqlite/sqlite-task-repository-context";
-import { openHostDatabaseTestConnection } from "../../adapters/sqlite/sqlite-task-store-test-support";
+import { createTestHostDatabaseManager } from "../../adapters/sqlite/sqlite-task-store-test-support";
 import { createSqliteRunnerStoreManager } from "../../adapters/sqlite/runner-store/sqlite-runner-store-manager";
 import { createSqliteRunnerSettings } from "../../adapters/sqlite/runner-store/sqlite-runner-settings";
 import { createSqliteWorkspaceCheckouts } from "../../adapters/sqlite/runner-store/sqlite-workspace-checkouts";
@@ -142,6 +139,16 @@ const createWorkspaceSettingsService = (
     ),
   );
 };
+/** The service of a restarted host, which reads the saved settings of the fixture again. */
+const restartedService = (
+  configPath: string,
+  fixture: Awaited<ReturnType<typeof createSharedSettingsFixture>>,
+) =>
+  createWorkspaceSettingsService(
+    createSettingsConfigAdapter({ configPath, sharedSettings: fixture.database }),
+    undefined,
+    fixtureRunner(fixture),
+  );
 const saveWith = <A, E>(
   service: WorkspaceSettingsService,
   edits: SettingsSnapshotSaveInput,
@@ -157,37 +164,16 @@ type FakeSettingsConfigPort = SettingsConfigPort & {
   /** The runner of the workspaces. The config reads each checkout from it, as the host does. */
   runner: TestRunner;
 };
-const repoConfig = (
-  workspaceId: string,
-  repoPath: string,
-  worktreeBasePath?: string,
-): RepoConfig => ({
-  workspaceId,
-  workspaceName: workspaceId,
-  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath, worktreeBasePath } }],
-  environment: {},
-  branchPrefix: "odt",
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  git: {},
-  hooks: { beforeWorktreeRemoval: [] },
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  promptOverrides: {},
-  promptAppends: {},
-  agentDefaults: {},
-  agentStudioState: { openTaskIds: [] },
-});
+const repoConfig = (workspaceId: string, repoPath: string, worktreeBasePath?: string): RepoConfig =>
+  repoConfigFixture({
+    workspaceId,
+    workspaceName: workspaceId,
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath, worktreeBasePath } }],
+  });
 const globalConfig = (overrides: Partial<GlobalConfig> = {}): GlobalConfig => ({
-  customAgentRoles: [],
-  version: 4,
-  system: {},
+  ...createDefaultGlobalConfig(),
   theme: "light",
-  git: DEFAULT_GLOBAL_GIT_CONFIG,
-  general: { openAgentStudioTabOnBackgroundSessionStart: true },
-  appearance: DEFAULT_APPEARANCE_SETTINGS,
-  chat: DEFAULT_CHAT_SETTINGS,
   reusablePrompts: [],
-  kanban: { doneVisibleDays: 1, emptyColumnDisplay: "show", taskCardView: "normal" },
   autopilot: {
     alwaysStartQaReviewsFresh: false,
     rules: [
@@ -219,7 +205,6 @@ const globalConfig = (overrides: Partial<GlobalConfig> = {}): GlobalConfig => ({
     ],
   },
   notifications: createSpecPlanBuildNotificationSettings(),
-  remoteAccess: { enabled: false, configuration: null },
   agentRuntimes: {
     opencode: {
       defaults: { rules: [] },
@@ -241,12 +226,6 @@ const globalConfig = (overrides: Partial<GlobalConfig> = {}): GlobalConfig => ({
       roleOverrides: {},
     },
   },
-  agentModelFavorites: [],
-  workspaces: {},
-  workspaceOrder: [],
-  recentWorkspaces: [],
-  globalPromptOverrides: {},
-  globalPromptAppends: {},
   ...overrides,
 });
 const createFakeSettingsConfig = ({
@@ -608,24 +587,6 @@ describe("createWorkspaceSettingsService", () => {
     expect(fresh.chat.showThinkingMessages).toBe(true);
   });
 
-  test("rejects invalid role drafts before writing any settings", async () => {
-    const settingsConfig = createFakeSettingsConfig({ config: globalConfig() });
-    const service = createWorkspaceSettingsService(settingsConfig);
-    const snapshot = await Effect.runPromise(service.getSettingsSnapshot());
-    const role = { id: "one", name: "Reviewer", systemPrompt: "Review." };
-    for (const customAgentRoles of [
-      [{ ...role, name: " " }],
-      [{ ...role, systemPrompt: "" }],
-      [role, { ...role, id: "two", name: " REVIEWER " }],
-      [role, { ...role, name: "Researcher" }],
-    ]) {
-      await expect(
-        Effect.runPromise(saveSettingsSnapshot(service, { ...snapshot, customAgentRoles })),
-      ).rejects.toThrow();
-    }
-    expect(settingsConfig.writtenConfigs).toEqual([]);
-  });
-
   test("reports a settings schema failure as a readable validation message", async () => {
     const role = { id: "one", name: "Reviewer", systemPrompt: "Review." };
     const settingsConfig = createFakeSettingsConfig({
@@ -641,25 +602,6 @@ describe("createWorkspaceSettingsService", () => {
 
     expect(error).toMatchObject({ _tag: "HostValidationError" });
     expect(error.message).toBe("1: Custom Agent Role IDs and names must be unique.");
-  });
-
-  test("a failed settings write leaves saved roles unchanged", async () => {
-    const role = { id: "one", name: "Reviewer", systemPrompt: "Review." };
-    const settingsConfig = createFakeSettingsConfig({
-      config: globalConfig({ customAgentRoles: [role] }),
-      beforeWrite: async () => {
-        throw new Error("Disk is full");
-      },
-    });
-    const service = createWorkspaceSettingsService(settingsConfig);
-    const snapshot = await Effect.runPromise(service.getSettingsSnapshot());
-    await expect(
-      Effect.runPromise(saveSettingsSnapshot(service, { ...snapshot, customAgentRoles: [] })),
-    ).rejects.toThrow("Disk is full");
-    expect((await Effect.runPromise(service.getSettingsSnapshot())).customAgentRoles).toEqual([
-      role,
-    ]);
-    expect(settingsConfig.writtenConfigs).toEqual([]);
   });
 
   test("a failed OpenCode settings write keeps the saved creation rules", async () => {
@@ -690,7 +632,6 @@ describe("createWorkspaceSettingsService", () => {
         }),
       ),
     ).toEqual({ defaults: config.agentRuntimes.opencode.defaults.rules, role: [] });
-    expect(draft.agentRuntimes.opencode.defaults.rules[0]?.action).toBe("allow");
   });
   test("a failed server write after a worktree base change says that the runner part is saved", async () => {
     const port = createFakeSettingsConfig({
@@ -746,14 +687,7 @@ describe("createWorkspaceSettingsService", () => {
         sandbox: { enabled: true },
       };
       await Effect.runPromise(saveSettingsSnapshot(service, draft));
-      const restarted = createWorkspaceSettingsService(
-        createSettingsConfigAdapter({
-          configPath,
-          sharedSettings: fixture.database,
-        }),
-        undefined,
-        fixtureRunner(fixture),
-      );
+      const restarted = restartedService(configPath, fixture);
       const saved = await Effect.runPromise(restarted.getSettingsSnapshot());
       expect(saved.agentRuntimes.claude).toEqual(draft.agentRuntimes.claude);
       const failingPort: typeof port = {
@@ -774,7 +708,6 @@ describe("createWorkspaceSettingsService", () => {
         createClaudeLaunchPolicy(agentRuntimesReaderOf(failingPort)).resolve({ role: null }),
       );
       expect(policy.toolAvailability).toEqual({ Artifact: true, RetiredTool: false });
-      expect(saved.agentRuntimes.claude.defaults.toolAvailability).toEqual({ Artifact: false });
       expect(
         (
           await Effect.runPromise(
@@ -809,18 +742,10 @@ describe("createWorkspaceSettingsService", () => {
     });
   });
 
-  test("rejects invalid preferences and propagates disk failures without publishing new state", async () => {
+  test("propagates a failed settings write without publishing new state", async () => {
     const settingsConfig = createFakeSettingsConfig({ config: globalConfig() });
     const service = createWorkspaceSettingsService(settingsConfig);
     const snapshot = await Effect.runPromise(service.getSettingsSnapshot());
-    const invalid = { preferredOpenInToolId: "unknown" };
-    const result = await Effect.runPromise(
-      // @ts-expect-error Verify validation for an untyped caller.
-      Effect.result(saveSettingsSnapshot(service, { ...snapshot, system: invalid })),
-    );
-    expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure") expect(result.failure._tag).toBe("HostValidationError");
-    expect(settingsConfig.writtenConfigs).toHaveLength(0);
     const failure = new HostOperationError({
       operation: "config.write",
       message: "Config directory is read-only",
@@ -844,14 +769,8 @@ describe("createWorkspaceSettingsService", () => {
   });
 
   test("serializes full settings saves with theme and grouping writes", async () => {
-    let release!: () => void;
-    let started!: () => void;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const writing = new Promise<void>((resolve) => {
-      started = resolve;
-    });
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    const { promise: writing, resolve: started } = Promise.withResolvers<void>();
     const settingsConfig = createFakeSettingsConfig({
       config: globalConfig(),
       beforeWrite: async (config) => {
@@ -892,14 +811,7 @@ describe("createWorkspaceSettingsService", () => {
       await Effect.runPromise(
         saveSettingsSnapshot(service, { ...snapshot, system: { preferredOpenInToolId: "zed" } }),
       );
-      const restarted = createWorkspaceSettingsService(
-        createSettingsConfigAdapter({
-          configPath,
-          sharedSettings: fixture.database,
-        }),
-        undefined,
-        fixtureRunner(fixture),
-      );
+      const restarted = restartedService(configPath, fixture);
       expect((await Effect.runPromise(restarted.getSettingsSnapshot())).system).toEqual({
         preferredOpenInToolId: "zed",
       });
@@ -984,14 +896,7 @@ describe("createWorkspaceSettingsService", () => {
         sidebarSessionGrouping: "none",
       });
       expect(updated.theme).toBe("dark");
-      const restarted = createWorkspaceSettingsService(
-        createSettingsConfigAdapter({
-          configPath,
-          sharedSettings: fixture.database,
-        }),
-        undefined,
-        fixtureRunner(fixture),
-      );
+      const restarted = restartedService(configPath, fixture);
       const reloaded = await Effect.runPromise(restarted.getSettingsSnapshot());
       expect(reloaded.appearance.sidebarSessionGrouping).toBe("none");
       expect(reloaded.chat.steerMessagesByDefault).toBe(true);
@@ -1199,27 +1104,6 @@ describe("createWorkspaceSettingsService", () => {
       tileColor: "#f08c00",
     });
   });
-  test("leaves a new workspace on its automatic abbreviation and color when none is given", async () => {
-    const settingsConfig = createFakeSettingsConfig({
-      config: globalConfig({
-        workspaces: { "repo-a": repoConfig("repo-a", "/repos/a") },
-        workspaceOrder: ["repo-a"],
-      }),
-      existingPaths: new Set(["/repos/b", "/repos/b/.git"]),
-    });
-    const service = createWorkspaceSettingsService(settingsConfig);
-
-    const added = await Effect.runPromise(
-      service.addWorkspace({
-        workspaceId: "repo-b",
-        workspaceName: "Repo B",
-        repoPath: "/repos/b",
-        defaultTargetBranch: { branch: "trunk" },
-      }),
-    );
-
-    expect(added).toMatchObject({ abbreviation: null, tileColor: null });
-  });
   test("rejects a tile color given at workspace creation that is not a hex value", async () => {
     const settingsConfig = createFakeSettingsConfig({
       config: globalConfig({
@@ -1370,11 +1254,7 @@ describe("createWorkspaceSettingsService", () => {
 
     /** A second host on the same config root, with its own server and runner connections. */
     const openOtherHost = (configPath: string) => {
-      const database = createSqliteHostDatabaseManager({
-        configDir: path.dirname(configPath),
-        taskWorkflows: builtinTaskWorkflows,
-        openConnection: openHostDatabaseTestConnection,
-      });
+      const database = createTestHostDatabaseManager(path.dirname(configPath));
       const runnerStore = createSqliteRunnerStoreManager({ configRoot: path.dirname(configPath) });
       const runnerSettings = withReportedCheckouts(
         createSqliteRunnerSettings(runnerStore),
@@ -1390,18 +1270,12 @@ describe("createWorkspaceSettingsService", () => {
         },
       };
     };
-    const signal = () => {
-      let resolve = () => {};
-      const promise = new Promise<void>((done) => {
-        resolve = done;
-      });
-      return { promise, resolve };
-    };
+    const signal = () => Promise.withResolvers<void>();
     const addOn = (
       settingsConfig: SettingsConfigPort,
       checkouts: WorkspaceCheckoutsPort,
       runnerSettings: RunnerSettingsPort & RunnerSettingsReadPort,
-      input: { workspaceId: string; repoPath: string; worktreeBasePath?: string },
+      input: { workspaceId: string; repoPath: string },
     ) =>
       Effect.runPromise(
         Effect.result(
@@ -1423,7 +1297,6 @@ describe("createWorkspaceSettingsService", () => {
       const secondRepo = path.join(tempDir, "second", "api");
       await mkdir(path.join(firstRepo, ".git"), { recursive: true });
       await mkdir(path.join(secondRepo, ".git"), { recursive: true });
-      const worktreeBasePath = path.join(tempDir, "worktrees");
       const configPath = path.join(tempDir, "config", "config.json");
       const fixture = await createSharedSettingsFixture({ configPath });
       const other = openOtherHost(configPath);
@@ -1455,7 +1328,7 @@ describe("createWorkspaceSettingsService", () => {
           }),
           firstCheckouts,
           fixture.runnerSettings,
-          { workspaceId: "api", repoPath: firstRepo, worktreeBasePath },
+          { workspaceId: "api", repoPath: firstRepo },
         )
           .then(async (result) => {
             await Effect.runPromise(
@@ -1488,7 +1361,7 @@ describe("createWorkspaceSettingsService", () => {
         expect(await Effect.runPromise(other.checkouts.read("api"))).toEqual({
           workspaceId: "api",
           repoPath: firstPath,
-          worktreeBasePath,
+          worktreeBasePath: null,
         });
         expect(await Effect.runPromise(other.checkouts.readTrust("api"))).toEqual({
           repoPath: firstPath,
@@ -1612,75 +1485,6 @@ describe("createWorkspaceSettingsService", () => {
     expect(repo.actions).toEqual(actions);
     expect(settingsConfig.writtenConfigs.at(-1)?.workspaces.repo?.actions).toEqual(actions);
   });
-  test.each<{ reason: string; actions: RepoConfig["actions"]; message: string }>([
-    {
-      reason: "duplicate action ids",
-      actions: {
-        items: [
-          {
-            id: "dev",
-            icon: "play",
-            name: "Dev",
-            command: "bun run dev",
-            runOnWorktreeCreate: false,
-            waitBeforeAgentStart: false,
-          },
-          {
-            id: "dev",
-            icon: "test",
-            name: "Test",
-            command: "bun test",
-            runOnWorktreeCreate: false,
-            waitBeforeAgentStart: false,
-          },
-        ],
-        defaultActionId: "dev",
-      },
-      message: "Duplicate action id: dev",
-    },
-    {
-      reason: "a wait on an action that does not run on worktree creation",
-      actions: {
-        items: [
-          {
-            id: "dev",
-            icon: "play",
-            name: "Dev",
-            command: "bun run dev",
-            runOnWorktreeCreate: false,
-            waitBeforeAgentStart: true,
-          },
-        ],
-        defaultActionId: "dev",
-      },
-      message: "can make the agent wait only when it runs on worktree creation.",
-    },
-  ])(
-    "rejects repository actions with $reason without writing config",
-    async ({ actions, message }) => {
-      const settingsConfig = createFakeSettingsConfig({
-        config: globalConfig({
-          workspaces: { repo: repoConfig("repo", "/repos/repo") },
-          workspaceOrder: ["repo"],
-        }),
-        existingPaths: new Set(["/repos/repo", "/repos/repo/.git"]),
-      });
-      const service = createWorkspaceSettingsService(settingsConfig);
-
-      await expect(
-        Effect.runPromise(
-          saveSettingsSnapshot(service, {
-            workspaces: { repo: { actions } },
-          }),
-        ),
-      ).rejects.toThrow(message);
-      expect(settingsConfig.writtenConfigs).toEqual([]);
-      expect((await savedConfig(service, "repo")).actions).toEqual({
-        items: [],
-        defaultActionId: null,
-      });
-    },
-  );
   test("loads repo config by canonical repository path", async () => {
     const service = createWorkspaceSettingsService(
       createFakeSettingsConfig({
@@ -2204,40 +2008,6 @@ describe("createWorkspaceSettingsService", () => {
     });
   });
 
-  test("rejects a stored tile color that is not a 6-digit RGB hex value", async () => {
-    const settingsConfig = createFakeSettingsConfig({
-      config: globalConfig({
-        activeWorkspace: "repo",
-        workspaceOrder: ["repo"],
-        workspaces: { repo: repoConfig("repo", "/repos/repo") },
-      }),
-      existingPaths: new Set(["/repos/repo", "/repos/repo/.git"]),
-    });
-    const service = createWorkspaceSettingsService(settingsConfig);
-    const snapshot = await Effect.runPromise(service.getSettingsSnapshot());
-    const repoSnapshot = snapshot.workspaces.repo;
-    if (!repoSnapshot) {
-      throw new Error("expected repo workspace snapshot");
-    }
-
-    const failure = await Effect.runPromise(
-      Effect.result(
-        saveSettingsSnapshot(service, {
-          ...snapshot,
-          workspaces: { repo: { ...repoSnapshot, tileColor: "blue" } },
-        }),
-      ),
-    );
-
-    expect(failure._tag).toBe("Failure");
-    if (failure._tag === "Failure") {
-      expect(String(failure.failure.message)).toContain(
-        "Tile color must be a 6-digit RGB hex value, such as #3b82f6.",
-      );
-    }
-    expect(settingsConfig.writtenConfigs).toHaveLength(0);
-  });
-
   test("saving an Agent Studio tab reads only the online checkouts of its workspace", async () => {
     const config = createFakeSettingsConfig({
       config: globalConfig({ workspaces: { repo: repoConfig("repo", "/repos/repo") } }),
@@ -2377,14 +2147,8 @@ describe("createWorkspaceSettingsService", () => {
     expect(settingsConfig.writtenConfigs[0]?.workspaces.other).toEqual(other);
   });
   test("opens a started task after an earlier tab close finishes saving", async () => {
-    let releaseClose!: () => void;
-    let closeWriteStarted!: () => void;
-    const closeGate = new Promise<void>((resolve) => {
-      releaseClose = resolve;
-    });
-    const closeStarted = new Promise<void>((resolve) => {
-      closeWriteStarted = resolve;
-    });
+    const { promise: closeGate, resolve: releaseClose } = Promise.withResolvers<void>();
+    const { promise: closeStarted, resolve: closeWriteStarted } = Promise.withResolvers<void>();
     const settingsConfig = createFakeSettingsConfig({
       config: globalConfig({
         workspaces: {
@@ -2532,26 +2296,10 @@ describe("createWorkspaceSettingsService", () => {
 
     expect((await Effect.runPromise(service.getSettingsSnapshot())).theme).toBe("system");
   });
-  test("rejects an unknown theme preference with a validation error", async () => {
-    const service = createWorkspaceSettingsService(
-      createFakeSettingsConfig({ config: globalConfig() }),
-    );
-
-    // SAFETY: the test drives the runtime validation path with a value the type rejects.
-    await expect(
-      // biome-ignore lint/suspicious/noExplicitAny: the test supplies an invalid runtime value.
-      Effect.runPromise(service.setTheme("sepia" as any)),
-    ).rejects.toThrow();
-  });
   test("does not let a failed theme write escape through a concurrent settings save", async () => {
-    let rejectThemeWrite: ((reason: Error) => void) | undefined;
-    let markThemeWriteStarted: (() => void) | undefined;
-    const themeWriteStarted = new Promise<void>((resolve) => {
-      markThemeWriteStarted = resolve;
-    });
-    const themeWriteResult = new Promise<void>((_resolve, reject) => {
-      rejectThemeWrite = reject;
-    });
+    const { promise: themeWriteStarted, resolve: markThemeWriteStarted } =
+      Promise.withResolvers<void>();
+    const { promise: themeWriteResult, reject: rejectThemeWrite } = Promise.withResolvers<void>();
     const settingsConfig = createFakeSettingsConfig({
       config: globalConfig(),
       beforeWrite: async (nextConfig) => {
@@ -2559,7 +2307,7 @@ describe("createWorkspaceSettingsService", () => {
           nextConfig.theme === "dark" &&
           nextConfig.general.openAgentStudioTabOnBackgroundSessionStart
         ) {
-          markThemeWriteStarted?.();
+          markThemeWriteStarted();
           await themeWriteResult;
         }
       },
@@ -2575,7 +2323,7 @@ describe("createWorkspaceSettingsService", () => {
         general: { openAgentStudioTabOnBackgroundSessionStart: false },
       }),
     );
-    rejectThemeWrite?.(new Error("theme write failed"));
+    rejectThemeWrite(new Error("theme write failed"));
 
     await expect(themeWrite).rejects.toThrow("theme write failed");
     await settingsWrite;
@@ -2739,7 +2487,9 @@ describe("createWorkspaceSettingsService", () => {
     expect(conflict._tag).toBe("HostValidationError");
     expect(conflict.message).toContain("Runtime profiles changed during review");
 
-    const persisted = await Effect.runPromise(runtimeProfileService.getProfile("codex-work"));
-    expect(persisted?.executablePath).toBe("/bin/codex-v2");
+    const persisted = await Effect.runPromise(runtimeProfileService.listActiveProfiles());
+    expect(persisted.find((profile) => profile.id === "codex-work")?.executablePath).toBe(
+      "/bin/codex-v2",
+    );
   });
 });

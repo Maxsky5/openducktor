@@ -12,24 +12,15 @@ export const THEME_PREFERENCE_LABELS = {
 
 const DARK_APPEARANCE_QUERY = "(prefers-color-scheme: dark)";
 
-const systemAppearanceQuery = (): MediaQueryList | null => {
-  if (globalThis.matchMedia === undefined) {
-    return null;
-  }
-
-  return globalThis.matchMedia(DARK_APPEARANCE_QUERY);
-};
+const systemAppearanceQuery = (): MediaQueryList => globalThis.matchMedia(DARK_APPEARANCE_QUERY);
 
 export const readSystemAppearance = (): ThemeAppearance =>
-  systemAppearanceQuery()?.matches === true ? "dark" : "light";
+  systemAppearanceQuery().matches ? "dark" : "light";
 
 export const subscribeToSystemAppearance = (
   onChange: (appearance: ThemeAppearance) => void,
 ): (() => void) => {
   const query = systemAppearanceQuery();
-  if (query === null) {
-    return () => {};
-  }
 
   const handleChange = (event: MediaQueryListEvent): void => {
     onChange(event.matches ? "dark" : "light");

@@ -9,8 +9,6 @@ import type {
 } from "../../../ports/git-port";
 import type { OwnCommit } from "../../../ports/task-merge-git-port";
 
-export type { OwnCommit };
-
 /**
  * Whether the target tip holds the work of a task branch. A merge commit, a fast-forward, a rebase
  * merge, and a squash merge all count.

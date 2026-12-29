@@ -3,11 +3,9 @@ import type {
   AgentChatUserMessageAnchor,
 } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import {
-  ODT_SEND_SESSION_MESSAGE_TOOL_NAME,
-  ODT_WAIT_SESSION_REPLY_TOOL_NAME,
-} from "@openducktor/contracts";
-import { readOdtToolName } from "@openducktor/frontend-core/sessions/messages/odt-tool-call";
-import { readSessionSendId } from "@openducktor/frontend-core/sessions/messages/session-tool-call";
+  type AgentExchangeItem,
+  readAgentExchange,
+} from "@openducktor/frontend-core/sessions/transcript/agent-exchange";
 import {
   countFailedCalls,
   type EarlierCalls,
@@ -52,9 +50,6 @@ export type ToolRunWindowRows = {
   layoutKey: string;
 };
 
-const NO_RUNS: ReadonlyMap<string, ToolRun> = new Map();
-const NO_RUN_KEYS: ReadonlySet<string> = new Set();
-
 /** Gives the row window the first row of each tool run in place of all the calls of the run. */
 export const buildToolRunWindowRows = (
   rows: AgentChatTranscriptRow[],
@@ -79,13 +74,13 @@ export const buildToolRunWindowRows = (
     if (run.rows.length > 1) layout.push(`${shown.length}:${run.rows.length - 1}`);
     shown.push(first);
   });
-  if (runs.size === 0) {
-    return { rows, runs: NO_RUNS, settledRunKeys: NO_RUN_KEYS, layoutKey: "" };
-  }
   // Runs of one call hide no row, so the window shows the rows of the transcript.
-  return layout.length === 0
-    ? { rows, runs, settledRunKeys, layoutKey: "" }
-    : { rows: shown, runs, settledRunKeys, layoutKey: layout.join(",") };
+  return {
+    rows: layout.length === 0 ? rows : shown,
+    runs,
+    settledRunKeys,
+    layoutKey: layout.join(","),
+  };
 };
 
 // The last folded anchors of each list of anchors. A new call changes the layout of its run, but
@@ -137,14 +132,6 @@ export type ToolRunItem = {
 } & EarlierCalls &
   ToolRunSummary;
 
-/** A message that this agent sent to another agent and the wait for its reply, as one item. */
-export type AgentExchangeItem = {
-  kind: "agent_exchange";
-  key: string;
-  send: AgentChatTranscriptRow & { kind: "message" };
-  wait: AgentChatTranscriptRow & { kind: "message" };
-};
-
 export type AgentChatTurnItem =
   | { kind: "row"; key: string; row: AgentChatTranscriptRow }
   | ToolRunItem
@@ -190,36 +177,6 @@ const readToolRunItem = (
   return item;
 };
 
-/** The send ID of a session tool call of this kind that did not fail, or null for other rows. */
-const readExchangeSendId = (
-  row: AgentChatTranscriptRow,
-  tool: typeof ODT_SEND_SESSION_MESSAGE_TOOL_NAME | typeof ODT_WAIT_SESSION_REPLY_TOOL_NAME,
-): string | null => {
-  if (row.kind !== "message") return null;
-  const meta = row.message.meta;
-  if (meta?.kind !== "tool" || meta.status === "error" || meta.denial) return null;
-  return readOdtToolName(meta.tool) === tool ? readSessionSendId(meta) : null;
-};
-
-// An exchange keeps its item while its two rows do not change, so its group compares it at once.
-const knownExchanges = new WeakMap<AgentChatTranscriptRow, AgentExchangeItem>();
-
-const readExchangeItem = (
-  send: AgentChatTranscriptRow & { kind: "message" },
-  wait: AgentChatTranscriptRow & { kind: "message" },
-): AgentExchangeItem => {
-  const previous = knownExchanges.get(send);
-  if (previous && previous.wait === wait) return previous;
-  const item: AgentExchangeItem = {
-    kind: "agent_exchange",
-    key: `${send.key}:agent-exchange`,
-    send,
-    wait,
-  };
-  knownExchanges.set(send, item);
-  return item;
-};
-
 /**
  * Joins a send to another agent and the wait that follows it for the same message into one item,
  * so the transcript shows them as one conversation.
@@ -230,14 +187,9 @@ const joinAgentExchanges = (items: AgentChatTurnItem[]): AgentChatTurnItem[] => 
     const item = items[index];
     const next = items[index + 1];
     if (item?.kind === "row" && next?.kind === "row") {
-      const sendId = readExchangeSendId(item.row, ODT_SEND_SESSION_MESSAGE_TOOL_NAME);
-      if (
-        sendId !== null &&
-        item.row.kind === "message" &&
-        next.row.kind === "message" &&
-        readExchangeSendId(next.row, ODT_WAIT_SESSION_REPLY_TOOL_NAME) === sendId
-      ) {
-        joined.push(readExchangeItem(item.row, next.row));
+      const exchange = readAgentExchange(item.row, next.row);
+      if (exchange) {
+        joined.push(exchange);
         index += 1;
         continue;
       }

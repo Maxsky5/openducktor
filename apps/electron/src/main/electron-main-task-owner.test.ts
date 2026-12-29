@@ -7,42 +7,33 @@ test("detached task owner reports the first failure and drains all admitted work
   const reported: unknown[] = [];
   let rejectFirst: (cause: unknown) => void = () => {};
   let resolveSecond: () => void = () => {};
-  let markFirstStarted: () => void = () => {};
-  const firstStarted = new Promise<void>((resolve) => {
-    markFirstStarted = resolve;
-  });
-  let markSecondStarted: () => void = () => {};
-  const secondStarted = new Promise<void>((resolve) => {
-    markSecondStarted = resolve;
-  });
-  let markFailureReported: () => void = () => {};
-  const failureReported = new Promise<void>((resolve) => {
-    markFailureReported = resolve;
-  });
+  const firstStart = Promise.withResolvers<void>();
+  const secondStart = Promise.withResolvers<void>();
+  const failureReport = Promise.withResolvers<void>();
   const owner = createElectronDetachedTaskOwner((cause) => {
     reported.push(cause);
-    markFailureReported();
+    failureReport.resolve();
   });
 
   owner.run(
     () =>
       new Promise<void>((_resolve, reject) => {
         rejectFirst = reject;
-        markFirstStarted();
+        firstStart.resolve();
       }),
   );
   owner.run(
     () =>
       new Promise<void>((resolve) => {
         resolveSecond = resolve;
-        markSecondStarted();
+        secondStart.resolve();
       }),
   );
   const drain = owner.drain();
-  await Promise.all([firstStarted, secondStarted]);
+  await Promise.all([firstStart.promise, secondStart.promise]);
 
   rejectFirst(firstFailure);
-  await failureReported;
+  await failureReport.promise;
   expect(reported).toEqual([firstFailure]);
 
   resolveSecond();
@@ -52,10 +43,7 @@ test("detached task owner reports the first failure and drains all admitted work
 test("detached task owner closes admission when draining begins", async () => {
   const reported: unknown[] = [];
   let releaseAdmitted: () => void = () => {};
-  let markAdmittedStarted: () => void = () => {};
-  const admittedStarted = new Promise<void>((resolve) => {
-    markAdmittedStarted = resolve;
-  });
+  const admittedStart = Promise.withResolvers<void>();
   const owner = createElectronDetachedTaskOwner((cause) => reported.push(cause));
   let lateTaskStarted = false;
 
@@ -63,10 +51,10 @@ test("detached task owner closes admission when draining begins", async () => {
     () =>
       new Promise<void>((resolve) => {
         releaseAdmitted = resolve;
-        markAdmittedStarted();
+        admittedStart.resolve();
       }),
   );
-  await admittedStarted;
+  await admittedStart.promise;
   const drain = owner.drain();
 
   owner.run(() => {

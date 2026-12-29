@@ -8,10 +8,9 @@ export const NESTED_EMPTY_ROLLOUT_MESSAGE =
 
 export const codexRpcRequestError = (
   method: CodexJsonRpcRequest["method"],
-  code: number,
   message: string,
 ): Error =>
   Object.assign(new Error(`Codex app-server request ${method} failed: ${message}`), {
-    cause: { code, message },
+    cause: { code: -32603, message },
     details: { method },
   });

@@ -8,6 +8,7 @@ import { readClaudeConfigDirOverride } from "../../domain/runtimes/runtime-direc
 import { redactError } from "../../domain/runtimes/secret-redaction";
 import { siblingWorkerUrl } from "../../infrastructure/sibling-worker-url";
 import {
+  claudeSdkHelperMethods,
   invokeDirectClaudeSdkHelper,
   type ClaudeSdkHelperMethod,
   type ClaudeSdkHelperReply,
@@ -23,27 +24,17 @@ export type ManagedClaudeSdkHelpers = ClaudeSdkHelpers & {
   readonly dispose: () => Promise<void>;
 };
 
-const HELPER_METHODS = [
-  "listSessions",
-  "getSessionInfo",
-  "getSessionMessages",
-  "forkSession",
-  "deleteSession",
-  "renameSession",
-  "resolveSettings",
-] as const satisfies readonly ClaudeSdkHelperMethod[];
-
 const mapHelpers = (
   invoke: (
     method: ClaudeSdkHelperMethod,
     args: ClaudeSdkHelperRequest["args"],
   ) => Promise<ClaudeSdkHelperResult>,
 ): ClaudeSdkHelpers => {
-  const entries = HELPER_METHODS.map(
+  const entries = claudeSdkHelperMethods.map(
     (method) =>
       [method, (...args: ClaudeSdkHelperRequest["args"]) => invoke(method, args)] as const,
   );
-  // SAFETY: `HELPER_METHODS` covers every key of `ClaudeSdkHelpers`, and each wrapper forwards exact method arguments and return types.
+  // SAFETY: `claudeSdkHelperMethods` covers every key of `ClaudeSdkHelpers`, and each wrapper forwards exact method arguments and return types.
   return Object.fromEntries(entries) as ClaudeSdkHelpers;
 };
 
@@ -150,9 +141,7 @@ export const createClaudeSdkHelperClient = (options: {
     });
     nextWorker.on("exit", (code) => {
       if (worker === nextWorker) worker = null;
-      if (pending.size > 0) {
-        rejectAll(new Error(`Claude SDK helper worker exited with code ${code}.`));
-      }
+      rejectAll(new Error(`Claude SDK helper worker exited with code ${code}.`));
     });
     worker = nextWorker;
     return nextWorker;
@@ -163,13 +152,7 @@ export const createClaudeSdkHelperClient = (options: {
     args: ClaudeSdkHelperRequest["args"],
   ): Promise<ClaudeSdkHelperResult> =>
     new Promise((resolve, reject) => {
-      let activeWorker: HelperWorker;
-      try {
-        activeWorker = ensureWorker();
-      } catch (cause) {
-        reject(cause instanceof Error ? cause : new Error(String(cause)));
-        return;
-      }
+      const activeWorker = ensureWorker();
       const id = nextId++;
       pending.set(id, {
         resolve: (reply) => resolve(reply.result),

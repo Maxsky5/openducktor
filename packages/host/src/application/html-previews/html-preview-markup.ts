@@ -1,3 +1,5 @@
+import { blankHtmlTemplates } from "@openducktor/core";
+
 // A tag name ends at whitespace, `/`, or `>`, so `<style-guide>` is not a `<style>` element. A
 // quoted attribute value can hold `>`, as in `<style media="(width > 400px)">`.
 const STYLE_ELEMENT = String.raw`<style(?=[\s/>]|$)(?:[^>"']|"[^"]*(?:"|$)|'[^']*(?:'|$))*(?:>|$)([\s\S]*?)(?:<\/style\s*>|$)`;
@@ -9,7 +11,6 @@ const NON_MARKUP_BLOCK = new RegExp(
   String.raw`${STYLE_ELEMENT}|<!--[\s\S]*?(?:-->|$)|<(script|textarea|title|xmp|iframe|noembed|noframes|noscript)(?=[\s/>]|$)[\s\S]*?(?:<\/\2\s*>|$)|<plaintext(?=[\s/>]|$)[\s\S]*$`,
   "gi",
 );
-const TEMPLATE_TAG = /<(\/?)template(?:\s[^>]*)?\/?>/gi;
 const HTML_START_TAG = /<[a-z][a-z0-9:-]*(?:\s+(?:[^"'>]|"[^"]*"|'[^']*')*)?>/dgi;
 type HtmlTagAttribute = {
   name: string;
@@ -24,26 +25,7 @@ const maskHtmlNonMarkup = (html: string): string => {
     styleBody === undefined ? blank(match) : match,
   );
   // Template tags in CSS text are not markup.
-  const outsideStyles = masked.replaceAll(HTML_STYLE_ELEMENT, blank);
-  const parts: string[] = [];
-  let depth = 0;
-  let start = 0;
-  let at = 0;
-  for (const match of outsideStyles.matchAll(TEMPLATE_TAG)) {
-    if (!match[1]) {
-      if (depth++ === 0) start = match.index;
-    } else if (depth > 0 && --depth === 0) {
-      const end = match.index + match[0].length;
-      parts.push(masked.slice(at, start), " ".repeat(end - start));
-      at = end;
-    }
-  }
-  if (depth > 0) {
-    parts.push(masked.slice(at, start), " ".repeat(masked.length - start));
-    at = masked.length;
-  }
-  parts.push(masked.slice(at));
-  return parts.join("");
+  return blankHtmlTemplates(masked, masked.replaceAll(HTML_STYLE_ELEMENT, blank));
 };
 
 /**

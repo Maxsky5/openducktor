@@ -1,5 +1,5 @@
 import { preferredMessageTimestamp } from "./message-timestamp";
-import { settleImageGenerationMessage } from "./image-generation-settlement";
+import { settleImageGenerationMessage, type ImageOwner } from "./image-generation-settlement";
 import type { AgentImageGenerationPart } from "@openducktor/contracts";
 import { mergeAgentImageGeneration } from "@openducktor/core";
 import type { AgentChatMessage, AgentSessionState } from "../../../types/agent-orchestrator";
@@ -18,15 +18,7 @@ export const createImageGenerationMessage = (
 });
 
 export const upsertImageGenerationMessage = (
-  owner: Pick<
-    AgentSessionState,
-    | "externalSessionId"
-    | "messages"
-    | "imageGenerationEnd"
-    | "imageGenerationFailureTimestamp"
-    | "imageGenerationTurnEnds"
-    | "imageGenerationTurnStarts"
-  >,
+  owner: ImageOwner,
   part: AgentImageGenerationPart,
   timestamp: string,
 ): AgentSessionState["messages"] => {
@@ -36,14 +28,5 @@ export const upsertImageGenerationMessage = (
     message.meta = mergeAgentImageGeneration(current.meta, part, "live");
     message.timestamp = preferredMessageTimestamp(current, message).timestamp;
   }
-  return upsertSessionMessage(
-    owner,
-    settleImageGenerationMessage(
-      message,
-      owner.imageGenerationEnd,
-      owner.imageGenerationTurnEnds,
-      owner.imageGenerationTurnStarts,
-      owner.imageGenerationFailureTimestamp,
-    ),
-  );
+  return upsertSessionMessage(owner, settleImageGenerationMessage(message, owner));
 };

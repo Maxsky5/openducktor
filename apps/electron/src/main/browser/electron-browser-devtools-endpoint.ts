@@ -7,9 +7,9 @@ import type {
   BrowserDevToolsPeer,
   BrowserServiceError,
 } from "@openducktor/host";
+import { listenOnTcpPort } from "@openducktor/remote-host/listen-on-tcp-port";
 import { Effect, Exit } from "effect";
 import { type RawData, WebSocket, WebSocketServer } from "ws";
-import { z } from "zod";
 import { ElectronOperationError, errorMessage } from "../../effect/electron-errors";
 import { DEVTOOLS_FRONTEND_ORIGIN } from "./electron-browser-policy";
 
@@ -17,7 +17,6 @@ const LOOPBACK_HOST = "127.0.0.1";
 const MAX_MESSAGE_BYTES = 32 * 1024 * 1024;
 /** A DevTools frontend that falls this far behind loses its connection. */
 const MAX_BUFFERED_BYTES = 64 * 1024 * 1024;
-const tcpAddressSchema = z.object({ port: z.number().int().positive() });
 
 export type DevToolsConnector = {
   connectDevTools(
@@ -155,56 +154,41 @@ export const createElectronDevToolsEndpoint = (input: DevToolsEndpointInput) => 
   return {
     /** Starts listening on an ephemeral loopback port. */
     start: (connector: DevToolsConnector): Effect.Effect<void, ElectronOperationError> =>
-      Effect.callback<void, ElectronOperationError>((resume) => {
-        const webSockets = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
-        const httpServer = createServer((_request, response) => {
-          response.writeHead(404).end();
-        });
-        httpServer.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
-          const tabId = readDevToolsUpgradeTab(
-            { url: request.url, origin: request.headers.origin },
-            secret,
-          );
-          if (tabId === null) {
-            refuseUpgrade(socket, "403 Forbidden");
-            return;
-          }
-          if (!input.hasLiveTab(tabId)) {
-            refuseUpgrade(socket, "404 Not Found");
-            return;
-          }
-          webSockets.handleUpgrade(request, socket, head, (webSocket) =>
-            connectSocket(connector, webSocket, tabId),
-          );
-        });
-        httpServer.once("error", (cause) =>
-          resume(
-            Effect.fail(
-              new ElectronOperationError({
-                operation: "electron.browser.devtools.listen",
-                message: `The DevTools endpoint could not start: ${errorMessage(cause)}`,
-                cause,
-              }),
-            ),
-          ),
-        );
-        httpServer.listen(0, LOOPBACK_HOST, () => {
-          const address = tcpAddressSchema.safeParse(httpServer.address());
-          if (!address.success) {
-            resume(
-              Effect.fail(
-                new ElectronOperationError({
-                  operation: "electron.browser.devtools.listen",
-                  message: "The DevTools endpoint has no TCP port.",
-                }),
-              ),
+      Effect.tryPromise({
+        try: async () => {
+          const webSockets = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
+          const httpServer = createServer((_request, response) => {
+            response.writeHead(404).end();
+          });
+          httpServer.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+            const tabId = readDevToolsUpgradeTab(
+              { url: request.url, origin: request.headers.origin },
+              secret,
             );
-            return;
-          }
+            if (tabId === null) {
+              refuseUpgrade(socket, "403 Forbidden");
+              return;
+            }
+            if (!input.hasLiveTab(tabId)) {
+              refuseUpgrade(socket, "404 Not Found");
+              return;
+            }
+            webSockets.handleUpgrade(request, socket, head, (webSocket) =>
+              connectSocket(connector, webSocket, tabId),
+            );
+          });
+          port = await listenOnTcpPort(httpServer, 0, LOOPBACK_HOST);
           server = httpServer;
-          port = address.data.port;
-          resume(Effect.void);
-        });
+          httpServer.on("error", (cause) =>
+            input.reportFailure("electron.browser.devtools.server", cause),
+          );
+        },
+        catch: (cause) =>
+          new ElectronOperationError({
+            operation: "electron.browser.devtools.listen",
+            message: `The DevTools endpoint could not start: ${errorMessage(cause)}`,
+            cause,
+          }),
       }),
     /** The frontend URL of a tab, or `null` while the endpoint is not running. */
     frontendUrl: (tabId: string): string | null =>

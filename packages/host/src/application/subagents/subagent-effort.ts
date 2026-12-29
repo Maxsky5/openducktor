@@ -21,6 +21,10 @@ export const createSubagentEffortCheck =
     Effect.gen(function* () {
       if (model.variant !== undefined) return;
       const { runtimeKind, runtimeProfileId } = model;
+      const unreadable = () =>
+        invalidSubagent(
+          `Cannot read the efforts of “${model.modelId}”. Check its profile in Settings > Agent runtimes, then try again.`,
+        );
       const { models } = yield* queries
         .loadRuntimeCatalog({
           runnerId: parent.runnerId,
@@ -30,17 +34,8 @@ export const createSubagentEffortCheck =
           runtimeKind,
           runtimeProfileId,
         })
-        .pipe(
-          Effect.mapError(() =>
-            invalidSubagent(
-              `Cannot read the efforts of “${model.modelId}”. Check its profile in Settings > Agent runtimes, then try again.`,
-            ),
-          ),
-        );
-      if (models?.status !== "available")
-        return yield* invalidSubagent(
-          `Cannot read the efforts of “${model.modelId}”. Check its profile in Settings > Agent runtimes, then try again.`,
-        );
+        .pipe(Effect.mapError(unreadable));
+      if (models?.status !== "available") return yield* unreadable();
       const problem = missingEffortProblem(models.catalog, model);
       if (problem) return yield* invalidSubagent(problem);
     });

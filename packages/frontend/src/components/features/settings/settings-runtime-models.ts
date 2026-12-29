@@ -33,12 +33,10 @@ function groupModels(
   disabledModels: RuntimeProfileSettings["disabledModels"],
 ): ProviderGroup[] {
   if (!catalog) return [];
-  const providers = new Map<string, AgentModelDescriptor[]>();
-  for (const model of [...catalog.models, ...(catalog.disabledEntries ?? [])]) {
-    const group = providers.get(model.providerId);
-    if (group) group.push(model);
-    else providers.set(model.providerId, [model]);
-  }
+  const providers = Map.groupBy(
+    [...catalog.models, ...(catalog.disabledEntries ?? [])],
+    (model) => model.providerId,
+  );
   const exclusions = new Map(disabledModels?.map((row) => [row.providerId, row.modelIds]));
   const groups: ProviderGroup[] = [];
   for (const [providerId, models] of providers) {

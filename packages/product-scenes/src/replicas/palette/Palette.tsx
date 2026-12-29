@@ -50,7 +50,7 @@ export function Palette({ keys, destructive = true }: PaletteProps): ReactElemen
           <span className="pal-search">
             <Search />
           </span>
-          <span className="pal-chip" data-pal-chip="">
+          <span className="pal-chip">
             <span className="pal-back">
               <ArrowLeft />
             </span>

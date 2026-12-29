@@ -1,7 +1,10 @@
 import type { AgentUserMessageDisplayPart } from "@openducktor/core";
 import type { AgentChatMessage, SessionMessagesState } from "../../../types/agent-orchestrator";
 import { applyMessageTimestamp, haveSameMessageTimestamp } from "./message-timestamp";
-import { sessionMessageTimestampInsertionIndex } from "./message-timestamp-ordering";
+import {
+  messageTimestampMs,
+  sessionMessageTimestampInsertionIndex,
+} from "./message-timestamp-ordering";
 import { awaitsRuntime, laterUserMessageState } from "../../messages/user-message-state";
 
 type MessageRole = AgentChatMessage["role"];
@@ -46,13 +49,9 @@ type AncestorChange = {
   minChangedIndex: number;
 };
 
-type TrackedMessageAncestors = {
-  directParentRef: WeakRef<SessionMessagesState> | null;
-  directChangedIndex: number;
+type SessionMessagesMetadata = {
+  /** The first entry is the direct parent. */
   ancestors: readonly AncestorChange[];
-};
-
-type SessionMessagesMetadata = TrackedMessageAncestors & {
   hasHostOperation: boolean | null;
   hasUnresolvedSessionError: boolean | null;
 };
@@ -63,12 +62,13 @@ const buildTrackedAncestors = (
   previous: SessionMessagesState,
   previousMeta: SessionMessagesMetadata | undefined,
   changedIndex: number,
-): TrackedMessageAncestors => {
+): readonly AncestorChange[] => {
   if (changedIndex < 0) {
-    return { directParentRef: null, directChangedIndex: -1, ancestors: [] };
+    return [];
   }
-  const directParentRef = new WeakRef(previous);
-  const ancestors: AncestorChange[] = [{ ref: directParentRef, minChangedIndex: changedIndex }];
+  const ancestors: AncestorChange[] = [
+    { ref: new WeakRef(previous), minChangedIndex: changedIndex },
+  ];
   if (previousMeta) {
     for (const entry of previousMeta.ancestors) {
       if (ancestors.length >= MAX_TRACKED_ANCESTORS) break;
@@ -79,7 +79,7 @@ const buildTrackedAncestors = (
       });
     }
   }
-  return { directParentRef, directChangedIndex: changedIndex, ancestors };
+  return ancestors;
 };
 
 const sessionMessagesMetadata = new WeakMap<SessionMessagesState, SessionMessagesMetadata>();
@@ -111,28 +111,13 @@ export const getSessionMessagesNoticeFlags = (
       hasUnresolvedSessionError: existing.hasUnresolvedSessionError,
     };
   }
-  let hasHostOperation = false;
-  let hasUnresolvedSessionError = false;
-  for (let index = 0; index < state.items.length; index += 1) {
-    const message = state.items[index];
-    if (!message) continue;
-    if (!hasHostOperation && isHostOperationMessage(message)) {
-      hasHostOperation = true;
-    }
-    if (!hasUnresolvedSessionError && isUnresolvedSessionErrorMessage(message)) {
-      hasUnresolvedSessionError = true;
-    }
-    if (hasHostOperation && hasUnresolvedSessionError) {
-      break;
-    }
-  }
+  const hasHostOperation = state.items.some(isHostOperationMessage);
+  const hasUnresolvedSessionError = state.items.some(isUnresolvedSessionErrorMessage);
   if (existing) {
     existing.hasHostOperation = hasHostOperation;
     existing.hasUnresolvedSessionError = hasUnresolvedSessionError;
   } else {
     sessionMessagesMetadata.set(state, {
-      directParentRef: null,
-      directChangedIndex: -1,
       ancestors: [],
       hasHostOperation,
       hasUnresolvedSessionError,
@@ -144,10 +129,9 @@ export const getSessionMessagesNoticeFlags = (
 export const getSessionMessagesSingleChange = (
   state: SessionMessagesState,
 ): { parent: SessionMessagesState; index: number } | null => {
-  const meta = sessionMessagesMetadata.get(state);
-  const parent = meta?.directParentRef?.deref();
-  if (!parent || !meta || meta.directChangedIndex < 0) return null;
-  return { parent, index: meta.directChangedIndex };
+  const direct = sessionMessagesMetadata.get(state)?.ancestors[0];
+  const parent = direct?.ref.deref();
+  return direct && parent ? { parent, index: direct.minChangedIndex } : null;
 };
 
 export const recordDerivedSessionMessagesSingleChange = (
@@ -155,13 +139,8 @@ export const recordDerivedSessionMessagesSingleChange = (
   next: SessionMessagesState,
   changedIndex: number,
 ): void => {
-  const tracked = buildTrackedAncestors(
-    previous,
-    sessionMessagesMetadata.get(previous),
-    changedIndex,
-  );
   sessionMessagesMetadata.set(next, {
-    ...tracked,
+    ancestors: buildTrackedAncestors(previous, sessionMessagesMetadata.get(previous), changedIndex),
     hasHostOperation: null,
     hasUnresolvedSessionError: null,
   });
@@ -200,64 +179,38 @@ const createDerivedState = (
     version: previous.version + 1,
   };
   const previousMeta = sessionMessagesMetadata.get(previous);
-  let hasHostOperation: boolean | null = null;
-  let hasUnresolvedSessionError: boolean | null = null;
-  if (change?.addedOrUpdated) {
-    const msgHostOp = isHostOperationMessage(change.addedOrUpdated);
-    const msgUnresolved = isUnresolvedSessionErrorMessage(change.addedOrUpdated);
-    if (msgHostOp) {
-      hasHostOperation = true;
-    } else if (previousMeta?.hasHostOperation === false) {
-      hasHostOperation = false;
-    } else if (!change.isInPlaceReplace && previousMeta?.hasHostOperation === true) {
-      hasHostOperation = true;
-    }
-    if (msgUnresolved) {
-      hasUnresolvedSessionError = true;
-    } else if (previousMeta?.hasUnresolvedSessionError === false) {
-      hasUnresolvedSessionError = false;
-    } else if (!change.isInPlaceReplace && previousMeta?.hasUnresolvedSessionError === true) {
-      hasUnresolvedSessionError = true;
-    }
-  }
-  const tracked = buildTrackedAncestors(previous, previousMeta, change ? change.changedIndex : -1);
+  const carryNoticeFlag = (
+    isNotice: (message: AgentChatMessage) => boolean,
+    previousFlag: boolean | null | undefined,
+  ): boolean | null => {
+    if (!change?.addedOrUpdated) return null;
+    if (isNotice(change.addedOrUpdated)) return true;
+    // The replaced message can be the only notice.
+    if (previousFlag && change.isInPlaceReplace) return null;
+    return previousFlag ?? null;
+  };
   sessionMessagesMetadata.set(next, {
-    ...tracked,
-    hasHostOperation,
-    hasUnresolvedSessionError,
+    ancestors: buildTrackedAncestors(previous, previousMeta, change?.changedIndex ?? -1),
+    hasHostOperation: carryNoticeFlag(isHostOperationMessage, previousMeta?.hasHostOperation),
+    hasUnresolvedSessionError: carryNoticeFlag(
+      isUnresolvedSessionErrorMessage,
+      previousMeta?.hasUnresolvedSessionError,
+    ),
   });
   return next;
 };
 
-const findMessageIndexById = (owner: SessionMessageOwner, messageId: string): number => {
-  const messages = getMessageData(owner);
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    if (messages[index]?.id === messageId) {
-      return index;
-    }
-  }
-
-  return -1;
-};
+const findMessageIndexById = (owner: SessionMessageOwner, messageId: string): number =>
+  getMessageData(owner).findLastIndex((message) => message.id === messageId);
 
 const findLastMessageIndexByRole = (
   owner: SessionMessageOwner,
   role: MessageRole,
   predicate?: (message: AgentChatMessage, index: number) => boolean,
-): number => {
-  const messages = getMessageData(owner);
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (!message || message.role !== role) {
-      continue;
-    }
-    if (!predicate || predicate(message, index)) {
-      return index;
-    }
-  }
-
-  return -1;
-};
+): number =>
+  getMessageData(owner).findLastIndex(
+    (message, index) => message.role === role && (!predicate || predicate(message, index)),
+  );
 
 const CODEX_SYNTHETIC_USER_MESSAGE_CONFIRMATION_WINDOW_MS = 10_000;
 
@@ -291,11 +244,6 @@ export const haveSameUserMessageAttachmentIdentity = (
 const isCodexSyntheticUserMessageId = (messageId: string): boolean =>
   messageId.startsWith("codex-user-");
 
-const timestampMs = (timestamp: string): number | null => {
-  const parsed = Date.parse(timestamp);
-  return Number.isNaN(parsed) ? null : parsed;
-};
-
 const confirmsCodexSyntheticUserMessage = (
   existing: AgentChatMessage,
   incoming: AgentChatMessage & { role: "user" },
@@ -310,8 +258,8 @@ const confirmsCodexSyntheticUserMessage = (
     return false;
   }
 
-  const existingTimestampMs = timestampMs(existing.timestamp);
-  const incomingTimestampMs = timestampMs(incoming.timestamp);
+  const existingTimestampMs = messageTimestampMs(existing);
+  const incomingTimestampMs = messageTimestampMs(incoming);
   if (existingTimestampMs === null || incomingTimestampMs === null) {
     return false;
   }
@@ -383,13 +331,7 @@ export const forEachSessionMessage = (
   owner: SessionMessageOwner,
   visitor: (message: AgentChatMessage, index: number) => void,
 ): void => {
-  const messages = getMessageData(owner);
-  for (let index = 0; index < messages.length; index += 1) {
-    const message = messages[index];
-    if (message) {
-      visitor(message, index);
-    }
-  }
+  forEachSessionMessageFrom(owner, 0, visitor);
 };
 
 export const forEachSessionMessageFrom = (
@@ -409,16 +351,7 @@ export const forEachSessionMessageFrom = (
 export const someSessionMessage = (
   owner: SessionMessageOwner,
   predicate: (message: AgentChatMessage, index: number) => boolean,
-): boolean => {
-  const messages = getMessageData(owner);
-  for (let index = 0; index < messages.length; index += 1) {
-    const message = messages[index];
-    if (message && predicate(message, index)) {
-      return true;
-    }
-  }
-  return false;
-};
+): boolean => getMessageData(owner).some(predicate);
 
 export const findSessionMessageById = (
   owner: SessionMessageOwner,
@@ -518,20 +451,8 @@ export const upsertSessionMessage = (
   message: AgentChatMessage,
 ): SessionMessagesState => {
   const previous = getSessionState(owner);
-  const lastIndex = previous.items.length - 1;
-  if (lastIndex >= 0 && previous.items[lastIndex]?.id === message.id) {
-    return mergeAtIndex(previous, lastIndex, message);
-  }
-
   const index = findMessageIndexById(owner, message.id);
-  if (index < 0) {
-    return createDerivedState(previous, [...previous.items, message], {
-      changedIndex: previous.items.length,
-      addedOrUpdated: message,
-    });
-  }
-
-  return mergeAtIndex(previous, index, message);
+  return index < 0 ? appendSessionMessage(owner, message) : mergeAtIndex(previous, index, message);
 };
 
 export const replaceSessionMessageById = (
@@ -567,22 +488,17 @@ export const upsertUserSessionMessage = (
     return mergeAtIndex(previous, equivalentIndex, message);
   }
 
-  return createDerivedState(previous, [...previous.items, message], {
-    changedIndex: previous.items.length,
-    addedOrUpdated: message,
-  });
+  return appendSessionMessage(owner, message);
 };
 
 const insertSessionMessageByTimestamp = (
-  previous: SessionMessagesState,
+  owner: SessionMessageOwner,
   message: AgentChatMessage,
 ): SessionMessagesState => {
+  const previous = getSessionState(owner);
   const insertionIndex = sessionMessageTimestampInsertionIndex(previous.items, message);
   if (insertionIndex === previous.items.length) {
-    return createDerivedState(previous, [...previous.items, message], {
-      changedIndex: previous.items.length,
-      addedOrUpdated: message,
-    });
+    return appendSessionMessage(owner, message);
   }
 
   const nextMessages = previous.items.slice();
@@ -600,7 +516,7 @@ export const upsertSessionMessageByTimestamp = (
     return mergeAtIndex(previous, index, message);
   }
 
-  return insertSessionMessageByTimestamp(previous, message);
+  return insertSessionMessageByTimestamp(owner, message);
 };
 
 export const sessionMessageSourceId = (message: AgentChatMessage): string => {
@@ -652,26 +568,18 @@ export const findFirstChangedSessionMessageIndex = (
     return 0;
   }
 
-  const sharedLength = Math.min(previousData.length, nextData.length);
-  let changedTailIndex = sharedLength - 1;
-  while (changedTailIndex >= 0) {
-    if (previousData[changedTailIndex] !== nextData[changedTailIndex]) {
-      break;
-    }
-    changedTailIndex -= 1;
+  let index = previousData.length - 1;
+  while (index >= 0 && previousData[index] === nextData[index]) {
+    index -= 1;
+  }
+  if (index < 0) {
+    return nextData.length > previousData.length ? previousData.length : -1;
   }
 
-  if (changedTailIndex >= 0) {
-    while (changedTailIndex > 0) {
-      if (previousData[changedTailIndex - 1] === nextData[changedTailIndex - 1]) {
-        break;
-      }
-      changedTailIndex -= 1;
-    }
-    return changedTailIndex;
+  while (index > 0 && previousData[index - 1] !== nextData[index - 1]) {
+    index -= 1;
   }
-
-  return nextData.length > previousData.length ? previousData.length : -1;
+  return index;
 };
 
 function mergeAtIndex(

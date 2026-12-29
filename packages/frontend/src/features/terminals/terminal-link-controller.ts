@@ -47,7 +47,6 @@ export const createLinkController = ({
   let provider: HttpLinkProvider | null = null;
   let hovered: LinkTarget | null = null;
   let press: LinkPress | null = null;
-  let blockClick = false;
   let clickBlockTimer: number | null = null;
   let disposed = false;
   const subscriptions: IDisposable[] = [];
@@ -93,9 +92,8 @@ export const createLinkController = ({
   /** True while the program in the terminal reads mouse input, so a plain click is its own. */
   const tracksMouse = (): boolean => terminal?.modes.mouseTrackingMode !== "none";
 
-  const setPointer = (event?: Pick<KeyboardEvent, "ctrlKey" | "metaKey">): void => {
-    const show =
-      hovered !== null && event !== undefined && (hasOpenKey(event, platform) || !tracksMouse());
+  const setPointer = (event: Pick<KeyboardEvent, "ctrlKey" | "metaKey">): void => {
+    const show = hovered !== null && (hasOpenKey(event, platform) || !tracksMouse());
     container.classList.toggle(LINK_POINTER_CLASS, show);
   };
 
@@ -125,11 +123,7 @@ export const createLinkController = ({
     if (!terminal || !provider) return null;
     const position = readPointerCell(terminal, event);
     if (!position) return null;
-    if (
-      hovered?.source === "osc" &&
-      rangeHasCell(hovered.range, position, terminal.cols) &&
-      checkHttpUrl(hovered.url)
-    ) {
+    if (hovered?.source === "osc" && rangeHasCell(hovered.range, position, terminal.cols)) {
       return hovered;
     }
     if (terminal.element?.querySelector(".xterm-screen.xterm-cursor-pointer")) return null;
@@ -210,15 +204,12 @@ export const createLinkController = ({
   const handleMouseUp = (event: MouseEvent): void => {
     if (!press || event.button !== 0) return;
     const completedPress = press;
-    press = null;
-    stopDragWatch();
+    endPress();
     if (completedPress.modified) {
       stopEvent(event);
-      blockClick = true;
       startClickBlock();
       if (clickBlockTimer !== null) view.clearTimeout(clickBlockTimer);
       clickBlockTimer = view.setTimeout(() => {
-        blockClick = false;
         clickBlockTimer = null;
         stopClickBlock();
       }, 0);
@@ -236,8 +227,6 @@ export const createLinkController = ({
   };
 
   const handleClick = (event: MouseEvent): void => {
-    if (!blockClick) return;
-    blockClick = false;
     if (clickBlockTimer !== null) view.clearTimeout(clickBlockTimer);
     clickBlockTimer = null;
     stopClickBlock();
@@ -279,7 +268,6 @@ export const createLinkController = ({
   return {
     linkHandler,
     activate: (activeTerminal) => {
-      if (disposed) throw new Error("Cannot activate a disposed terminal link controller.");
       terminal = activeTerminal;
       container.classList.add(LINKS_ENABLED_CLASS);
       provider = createHttpLinkProvider(activeTerminal, {
@@ -305,10 +293,7 @@ export const createLinkController = ({
       clickBlockTimer = null;
       reset();
       container.classList.remove(LINKS_ENABLED_CLASS);
-      press = null;
-      hovered = null;
-      stopDragWatch();
-      stopKeyWatchIfIdle();
+      endPress();
       stopClickBlock();
       for (const subscription of subscriptions.splice(0)) subscription.dispose();
       container.removeEventListener("mousedown", handleMouseDown, true);
@@ -334,8 +319,6 @@ function readPointerCell(
   if (!screen || terminal.cols < 1 || terminal.rows < 1) return null;
   const rect = screen.getBoundingClientRect();
   if (
-    rect.width <= 0 ||
-    rect.height <= 0 ||
     event.clientX < rect.left ||
     event.clientX >= rect.right ||
     event.clientY < rect.top ||

@@ -20,22 +20,6 @@ export type ClaudeBackgroundAgentLaunch = {
 
 const taskNotificationContentSchema = z.string();
 
-const readXmlElement = (xml: string, name: string): string | undefined => {
-  const openingTag = `<${name}>`;
-  const closingTag = `</${name}>`;
-  const valueStart = xml.indexOf(openingTag);
-  if (valueStart < 0) {
-    return undefined;
-  }
-  const contentStart = valueStart + openingTag.length;
-  const valueEnd = xml.indexOf(closingTag, contentStart);
-  if (valueEnd < 0) {
-    return undefined;
-  }
-  const value = xml.slice(contentStart, valueEnd).trim();
-  return value.length > 0 ? value : undefined;
-};
-
 const readXmlElements = (xml: string, name: string): string[] => {
   const values: string[] = [];
   const openingTag = `<${name}>`;
@@ -59,6 +43,9 @@ const readXmlElements = (xml: string, name: string): string[] => {
   }
   return values;
 };
+
+const readXmlElement = (xml: string, name: string): string | undefined =>
+  readXmlElements(xml, name)[0];
 
 /** The text of a task notification. Claude queues it when the task ends, then delivers a copy. */
 export const readClaudeTaskNotificationText = (entry: ClaudeHistoryMessage): string | null => {

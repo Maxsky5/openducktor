@@ -2,9 +2,9 @@ import { Effect } from "effect";
 import { z } from "zod";
 import { type BrowserRuntimeConfig, configureBrowserRuntimeConfig } from "./browser-config";
 import {
-  errorMessage,
   runWebBoundary,
   WebDependencyError,
+  webDependencyFailure,
   WebValidationError,
 } from "@openducktor/remote-host/effect/web-errors";
 
@@ -22,14 +22,7 @@ const loadBrowserRuntimeConfigEffect = (
   Effect.gen(function* () {
     const response = yield* Effect.tryPromise({
       try: () => fetchImpl(RUNTIME_CONFIG_PATH, { cache: "no-store" }),
-      catch: (cause) =>
-        new WebDependencyError({
-          dependency: "browser-runtime-config",
-          operation: "fetch",
-          message: errorMessage(cause),
-          cause,
-          details: { path: RUNTIME_CONFIG_PATH },
-        }),
+      catch: webDependencyFailure("browser-runtime-config", "fetch", { path: RUNTIME_CONFIG_PATH }),
     });
     if (!response.ok) {
       return yield* new WebDependencyError({

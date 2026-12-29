@@ -6,6 +6,7 @@ import {
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
 import type { HtmlPreviewFilePort } from "../../ports/html-preview-file-port";
+import { matchesAscii, matchesBytes } from "../attachments/image-dimensions";
 import {
   type LocalImageReference,
   scanLocalImageReferences,
@@ -15,15 +16,6 @@ import { spliceText } from "./html-preview-markup";
 const utf8Decoder = new TextDecoder("utf-8");
 
 const formatMib = (bytes: number): string => `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
-
-const bytesToBase64 = (bytes: Uint8Array): string => {
-  const chunkSize = 0x8000;
-  const parts: string[] = [];
-  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-    parts.push(String.fromCharCode(...bytes.subarray(offset, offset + chunkSize)));
-  }
-  return btoa(parts.join(""));
-};
 
 const after = (text: string, token: string, from: number): number => {
   const at = text.indexOf(token, from);
@@ -60,39 +52,21 @@ const hasSvgRoot = (text: string): boolean => {
   return false;
 };
 
-const hasAsciiAt = (bytes: Uint8Array, offset: number, ascii: string): boolean => {
-  if (bytes.length < offset + ascii.length) return false;
-  for (let index = 0; index < ascii.length; index += 1) {
-    if (bytes[offset + index] !== ascii.charCodeAt(index)) return false;
-  }
-  return true;
-};
-
 const isImageBytes = (bytes: Uint8Array, ext: string): boolean => {
   if (ext === ".svg") {
     return hasSvgRoot(utf8Decoder.decode(bytes.subarray(0, 4096)));
   }
-  const isPng =
-    bytes.length >= 4 &&
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47;
+  const isPng = matchesBytes(bytes, 0, [0x89, 0x50, 0x4e, 0x47]);
   const isJpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
-  const isGif = hasAsciiAt(bytes, 0, "GIF8");
-  const isIco =
-    bytes.length >= 4 && bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 1 && bytes[3] === 0;
-  const isBmp =
-    hasAsciiAt(bytes, 0, "BM") &&
-    bytes.length >= 10 &&
-    bytes[6] === 0 &&
-    bytes[7] === 0 &&
-    bytes[8] === 0 &&
-    bytes[9] === 0;
-  const isWebp = hasAsciiAt(bytes, 0, "RIFF") && hasAsciiAt(bytes, 8, "WEBP");
+  const isGif = matchesAscii(bytes, 0, "GIF8");
+  const isIco = matchesBytes(bytes, 0, [0, 0, 1, 0]);
+  const isBmp = matchesAscii(bytes, 0, "BM") && matchesBytes(bytes, 6, [0, 0, 0, 0]);
+  const isWebp = matchesAscii(bytes, 0, "RIFF") && matchesAscii(bytes, 8, "WEBP");
   const isAvif =
-    hasAsciiAt(bytes, 4, "ftyp") &&
-    (hasAsciiAt(bytes, 8, "avif") || hasAsciiAt(bytes, 8, "avis") || hasAsciiAt(bytes, 8, "mif1"));
+    matchesAscii(bytes, 4, "ftyp") &&
+    (matchesAscii(bytes, 8, "avif") ||
+      matchesAscii(bytes, 8, "avis") ||
+      matchesAscii(bytes, 8, "mif1"));
   return isPng || isJpeg || isGif || isIco || isBmp || isWebp || isAvif;
 };
 
@@ -190,7 +164,7 @@ export const inlineLocalHtmlPreviewImages = (
         return {
           kind: "ok",
           refPath,
-          dataUri: `data:${mimeType};base64,${bytesToBase64(opened.bytes)}${fragment}`,
+          dataUri: `data:${mimeType};base64,${Buffer.from(opened.bytes).toString("base64")}${fragment}`,
         };
       });
 
@@ -214,8 +188,6 @@ export const inlineLocalHtmlPreviewImages = (
         message: `Could not inline local image(s): ${invalidImages.join(", ")}. Make sure each referenced path points to a readable image file outside the OpenDucktor config directory, or use a full HTTPS URL or a data: URI.`,
       });
     }
-
-    if (dataUris.size === 0) return html;
 
     return spliceText(
       html,

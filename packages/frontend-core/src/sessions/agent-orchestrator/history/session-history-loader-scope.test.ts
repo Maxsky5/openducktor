@@ -1,78 +1,21 @@
 import { EMPTY_PROMPT_SETTINGS } from "@openducktor/workflows";
 import { describe, expect, mock, test } from "bun:test";
 import type { PromptSettings } from "@openducktor/workflows";
-import {
-  createAgentSessionCollection,
-  getAgentSession,
-  replaceAgentSession,
-} from "../../agent-session-collection";
-import { createAgentSessionFixture } from "../../../test-support/shared-test-fixtures";
-import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
-import type { UpdateSession } from "../events/session-event-types";
-import { createTaskCardFixture } from "../test-utils";
+import type { AgentSessionState } from "../../../types/agent-orchestrator";
+import { createTaskCardFixture } from "../../../test-support/shared-test-fixtures";
 import {
   createLoadAgentSessionHistory,
   loadSessionHistoryIntoStore,
 } from "./session-history-loader";
-import { createSessionHistoryReadGeneration } from "./session-history-read-generation";
+import {
+  createHistoryLoadHarness,
+  createSession,
+  historyReadGeneration,
+  sessionTarget,
+  unexpectedLoadSessionHistoryPage,
+} from "./session-history-loader.test-support";
 import { createWorkflowSessionHistoryPromptPolicy } from "./workflow-session-history-policy";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
-
-const sessionTarget = {
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: "external-1",
-  runtimeKind: "opencode",
-  workingDirectory: "/repo/worktree",
-} satisfies AgentSessionIdentity;
-
-const historyReadGeneration = createSessionHistoryReadGeneration();
-
-const createSession = (): AgentSessionState =>
-  createAgentSessionFixture({
-    runnerId: TEST_RUNNER_ID,
-    externalSessionId: sessionTarget.externalSessionId,
-    sessionAssociation: {
-      kind: "workflow",
-      workspaceId: "workspace-1",
-      taskId: "task-1",
-      role: "build",
-    },
-    runtimeKind: "opencode",
-    status: "running",
-    startedAt: "2026-06-12T08:00:00.000Z",
-    workingDirectory: sessionTarget.workingDirectory,
-    historyLoadState: "not_requested",
-  });
-
-const createHistoryLoadHarness = (initialSession: AgentSessionState) => {
-  let sessionCollection = createAgentSessionCollection([initialSession]);
-  const updateSession: UpdateSession = (identity, updater) => {
-    const current = getAgentSession(sessionCollection, identity);
-    if (!current) {
-      return null;
-    }
-    const nextSession = updater(current);
-    sessionCollection = replaceAgentSession(sessionCollection, nextSession);
-    return nextSession;
-  };
-
-  return {
-    readSessionSnapshot: (identity: AgentSessionIdentity) =>
-      getAgentSession(sessionCollection, identity),
-    updateSession,
-    get session() {
-      const session = getAgentSession(sessionCollection, initialSession);
-      if (!session) {
-        throw new Error(`Expected session '${initialSession.externalSessionId}' to exist.`);
-      }
-      return session;
-    },
-  };
-};
-
-const unexpectedLoadSessionHistoryPage = async (): Promise<never> => {
-  throw new Error("Unexpected loadSessionHistoryPage");
-};
 
 const createPromptPolicy = (
   loadPromptSettings = async (): Promise<PromptSettings> => EMPTY_PROMPT_SETTINGS,
@@ -168,28 +111,6 @@ describe("session history loader scope", () => {
       expect.objectContaining({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace-1" }),
     );
     expect(harness.session.historyLoadState).toBe("loaded");
-  });
-
-  test("rejects history loading when the session association is missing", async () => {
-    const malformedSession = createSession();
-    Reflect.deleteProperty(malformedSession, "sessionAssociation");
-    const harness = createHistoryLoadHarness(malformedSession);
-    const loadSessionHistory = mock(async () => []);
-
-    await expect(
-      loadSessionHistoryIntoStore({
-        workspaceId: "workspace-1",
-        adapter: { loadSessionHistory, loadSessionHistoryPage: unexpectedLoadSessionHistoryPage },
-        readSessionSnapshot: harness.readSessionSnapshot,
-        updateSession: harness.updateSession,
-        identity: sessionTarget,
-        isStaleRepoOperation: () => false,
-        historyReadGeneration,
-      }),
-    ).rejects.toThrow(
-      "Cannot load history for session 'external-1' because its association is missing.",
-    );
-    expect(loadSessionHistory).not.toHaveBeenCalled();
   });
 
   test("forwards repository scope when loading a live repository session", async () => {

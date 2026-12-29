@@ -1,8 +1,9 @@
 import type { WorkspaceRef } from "@openducktor/contracts";
 import { useQueryClient } from "@tanstack/react-query";
-import { type MutableRefObject, useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { TaskRefreshOptions } from "../../app-state/app-state-contexts";
 import { getProductionTaskViewSync } from "../../queries/task-view-sync";
+import type { TaskToastDedupeRef } from "./task-refresh-controller";
 import { getTaskReadLoadingState } from "./task-read-loading-state";
 import { useTaskQueryReadModel } from "./use-task-query-read-model";
 import { useTaskRefreshFlow } from "./use-task-refresh-flow";
@@ -12,19 +13,12 @@ type UseTaskReadFlowArgs = {
   activeWorkspaceId: string | null;
 };
 
-type TaskToastDedupeRef = MutableRefObject<{
-  workspaceId: string;
-  description: string;
-} | null>;
-
 export type UseTaskReadFlowResult = {
   tasks: TaskCard[];
   tasksAreCurrent: boolean;
   isForegroundLoadingTasks: boolean;
   isRefreshingTasksInBackground: boolean;
-  isLoadingTasks: boolean;
-  setIsLoadingTasks: (value: boolean) => void;
-  clearTaskReadState: () => void;
+  clearTaskData: () => void;
   refreshTaskData: (scope: WorkspaceRef, taskIdOrIds?: string | string[]) => Promise<void>;
   loadWorkspaceTasks: (scope: WorkspaceRef) => Promise<void>;
   refreshTasksWithOptions: (options?: TaskRefreshOptions) => Promise<void>;
@@ -34,14 +28,8 @@ export type UseTaskReadFlowResult = {
 export function useTaskReadFlow({ activeWorkspaceId }: UseTaskReadFlowArgs): UseTaskReadFlowResult {
   const queryClient = useQueryClient();
   const taskViewSync = useMemo(() => getProductionTaskViewSync(queryClient), [queryClient]);
-  const lastTaskRefreshToastRef = useRef<{
-    workspaceId: string;
-    description: string;
-  } | null>(null);
-  const lastTaskLoadErrorToastRef = useRef<{
-    workspaceId: string;
-    description: string;
-  } | null>(null);
+  const lastTaskRefreshToastRef = useRef<TaskToastDedupeRef["current"]>(null);
+  const lastTaskLoadErrorToastRef = useRef<TaskToastDedupeRef["current"]>(null);
 
   const refreshTaskData = useCallback(
     async (scope: WorkspaceRef, taskIdOrIds?: string | string[]) => {
@@ -76,7 +64,7 @@ export function useTaskReadFlow({ activeWorkspaceId }: UseTaskReadFlowArgs): Use
     lastTaskLoadErrorToastRef,
   });
 
-  const clearTaskReadState = useCallback(() => {
+  const clearTaskData = useCallback(() => {
     resetManualLoading();
     lastTaskRefreshToastRef.current = null;
   }, [resetManualLoading]);
@@ -93,8 +81,7 @@ export function useTaskReadFlow({ activeWorkspaceId }: UseTaskReadFlowArgs): Use
   return {
     tasks: readModel.tasks,
     ...loadingState,
-    setIsLoadingTasks: refreshFlow.setIsLoadingTasks,
-    clearTaskReadState,
+    clearTaskData,
     refreshTaskData,
     loadWorkspaceTasks: taskViewSync.loadWorkspace,
     refreshTasksWithOptions: refreshFlow.refreshTasksWithOptions,

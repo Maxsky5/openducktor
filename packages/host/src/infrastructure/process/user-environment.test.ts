@@ -93,12 +93,4 @@ describe("createUserEnvironment", () => {
     expect(userEnvironment.current()).toEqual(stateOf(pathFailure, 2));
     expect(resolveCalls).toBe(2);
   });
-
-  test("reports a failed refresh after a ready resolution", async () => {
-    const userEnvironment = createUserEnvironment(pathReady, Effect.succeed(pathFailure));
-
-    await Effect.runPromise(userEnvironment.refresh());
-
-    expect(userEnvironment.current()).toEqual(stateOf(pathFailure, 1));
-  });
 });

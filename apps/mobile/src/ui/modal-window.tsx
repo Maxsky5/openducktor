@@ -25,8 +25,11 @@ import { useModalPresence } from "./use-modal-presence";
 
 type ModalWindowProps = Omit<ModalProps, "visible" | "onShow"> & {
   visible: boolean;
-  onShow?: (() => void) | undefined;
 };
+
+const ENTERING = FadeIn.duration(motion.base)
+  .easing(motion.easeOutCurve)
+  .reduceMotion(ReduceMotion.System);
 
 const SheetWindowHost =
   Platform.OS === "ios" ? requireNativeView<ViewProps>("OpenDucktorSheetHost") : View;
@@ -62,7 +65,7 @@ function IosModalWindow({
   children,
   ...props
 }: ModalWindowProps & { separateIOSWindow?: boolean | undefined }): ReactElement | null {
-  const { mounted, cycle, exited } = useModalPresence(visible, { onDismiss });
+  const { mounted, cycle, exited } = useModalPresence(visible, onDismiss);
   // Keep closed modals unmounted so idle sheets on a screen hold no native Modal or SafeAreaProvider.
   if (!mounted) return null;
   const Host = separateIOSWindow ? SheetWindowHost : View;
@@ -88,7 +91,6 @@ function IosModalWindow({
 
 function AndroidModalWindow({
   visible,
-  onShow,
   onDismiss,
   onRequestClose,
   children,
@@ -96,18 +98,7 @@ function AndroidModalWindow({
 }: ModalWindowProps): ReactElement | null {
   const theme = useAppTheme();
   const [popoverWindow] = useState(createAndroidPopoverWindow);
-  const { mounted, cycle, entered, exited } = useModalPresence(visible, { onShow, onDismiss });
-  const entering = useMemo(
-    () =>
-      FadeIn.duration(motion.base)
-        .easing(motion.easeOutCurve)
-        .reduceMotion(ReduceMotion.System)
-        .withCallback((finished) => {
-          "worklet";
-          if (finished) scheduleOnRN(entered, cycle);
-        }),
-    [cycle, entered],
-  );
+  const { mounted, cycle, exited } = useModalPresence(visible, onDismiss);
   const exiting = useMemo(
     () =>
       FadeOut.duration(motion.fast)
@@ -138,7 +129,7 @@ function AndroidModalWindow({
             <Animated.View
               key={cycle}
               collapsable={false}
-              entering={entering}
+              entering={ENTERING}
               exiting={exiting}
               style={styles.fill}
             >

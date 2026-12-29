@@ -1,6 +1,6 @@
-import { RUNTIME_DESCRIPTORS_BY_KIND, type RuntimeKind } from "@openducktor/contracts";
+import type { RuntimeKind } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { type HostError, HostResourceError, HostValidationError } from "../../effect/host-errors";
+import { type HostError, HostValidationError } from "../../effect/host-errors";
 import {
   buildOpenDucktorMcpBridgeEnvironment,
   type OpenDucktorMcpBridgeConnection,
@@ -8,7 +8,7 @@ import {
 } from "./openducktor-mcp-environment";
 
 /** The MCP host bridge that gives the runtimes of a workspace its connection. */
-export type McpBridgeConnectionSource = {
+type McpBridgeConnectionSource = {
   ensureConnection(input: {
     workspaceId: string;
   }): Effect.Effect<OpenDucktorMcpBridgeConnection, HostError>;
@@ -24,24 +24,16 @@ export type OpenDucktorMcpServerConfigResolver = (
   workspaceId: string,
 ) => Effect.Effect<OpenDucktorMcpServerConfig, HostError>;
 
-export const createOpenDucktorMcpServerConfigResolver = ({
-  resolveBridge,
-  runtimeKind,
-}: {
-  resolveBridge: () => McpBridgeConnectionSource | undefined;
-  runtimeKind: RuntimeKind;
-}): OpenDucktorMcpServerConfigResolver => {
-  const runtimeName = RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind].label;
-  return (workspaceId) =>
+export const createOpenDucktorMcpServerConfigResolver =
+  ({
+    bridge,
+    runtimeKind,
+  }: {
+    bridge: McpBridgeConnectionSource;
+    runtimeKind: RuntimeKind;
+  }): OpenDucktorMcpServerConfigResolver =>
+  (workspaceId) =>
     Effect.gen(function* () {
-      const bridge = resolveBridge();
-      if (!bridge) {
-        return yield* new HostResourceError({
-          resource: "mcp-host-bridge",
-          operation: "openducktorMcpServerConfig.resolve",
-          message: `${runtimeName} workflow tools require the OpenDucktor MCP host bridge. Check the MCP bridge in Diagnostics.`,
-        });
-      }
       const connection = yield* bridge.ensureConnection({ workspaceId });
       const environment = yield* Effect.try({
         try: () => buildOpenDucktorMcpBridgeEnvironment(connection, runtimeKind),
@@ -52,4 +44,3 @@ export const createOpenDucktorMcpServerConfigResolver = ({
       });
       return { environment };
     });
-};

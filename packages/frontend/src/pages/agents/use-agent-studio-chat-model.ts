@@ -16,6 +16,7 @@ import {
   TASK_CLOSED_STATE,
   type ChatSettings,
   type RuntimeDescriptor,
+  type SessionMcpServerOverrides,
 } from "@openducktor/contracts";
 import type { AgentModelSelection, AgentRole } from "@openducktor/core";
 import { useMemo } from "react";
@@ -70,10 +71,8 @@ export type AgentStudioChatSessionActionsContext = {
   isSessionWorking: boolean;
   isWaitingInput: boolean;
   messageDelivery: AgentChatSend;
-  draftMcpOverrides?: import("@openducktor/contracts").SessionMcpServerOverrides | undefined;
-  onChangeDraftMcpOverrides?: (
-    overrides: import("@openducktor/contracts").SessionMcpServerOverrides | undefined,
-  ) => void;
+  draftMcpOverrides?: SessionMcpServerOverrides | undefined;
+  onChangeDraftMcpOverrides?: (overrides: SessionMcpServerOverrides | undefined) => void;
   /** The session mention scope that the composer and the send share. */
   sessionMentionScope: SessionMentionScope | null;
   canUseKickoffPrompt: boolean;
@@ -95,22 +94,18 @@ export type AgentStudioChatModelSelectionContext = {
   selectedModelSelection: AgentModelSelection | null;
   speed: AgentChatModel["composer"]["speed"];
   selectedModelDescriptor?: AgentChatModel["composer"]["selectedModelDescriptor"];
-  supportsProfiles?: boolean;
   supportsAttachments: boolean;
   supportsSlashCommands: boolean;
   supportsFileSearch: boolean;
   supportsSkillReferences: boolean;
   supportsSubagentReferences: boolean;
-  slashCommandCatalog: AgentChatModel["composer"]["slashCommandCatalog"];
   slashCommands: AgentChatModel["composer"]["slashCommands"];
   slashCommandsError: string | null;
   isSlashCommandsLoading: boolean;
   isMcpPromptsLoading: boolean;
-  skillCatalog: AgentChatModel["composer"]["skillCatalog"];
   skills: AgentChatModel["composer"]["skills"];
   skillsError: string | null;
   isSkillsLoading: boolean;
-  subagentCatalog: AgentChatModel["composer"]["subagentCatalog"];
   subagents: AgentChatModel["composer"]["subagents"];
   subagentsError: string | null;
   isSubagentsLoading: boolean;
@@ -141,23 +136,6 @@ type UseAgentStudioChatModelArgs = {
   composer: AgentStudioChatComposerContext;
 };
 
-const toChatContextUsage = (
-  selectedSessionContextUsage: AgentStudioContextUsage,
-): AgentChatModel["composer"]["contextUsage"] => {
-  if (selectedSessionContextUsage === null) {
-    return null;
-  }
-
-  const contextUsage: NonNullable<AgentChatModel["composer"]["contextUsage"]> = {
-    totalTokens: selectedSessionContextUsage.totalTokens,
-    contextWindow: selectedSessionContextUsage.contextWindow,
-  };
-  if (selectedSessionContextUsage.outputLimit !== undefined) {
-    contextUsage.outputLimit = selectedSessionContextUsage.outputLimit;
-  }
-  return contextUsage;
-};
-
 function useAgentStudioHandoffTranscript({
   workspace,
   taskId,
@@ -169,9 +147,7 @@ function useAgentStudioHandoffTranscript({
   taskId: string;
   role: string | null;
   rawTranscriptSession: ReturnType<typeof toAgentStudioTranscriptSession>;
-  selectedSessionIdentity:
-    | import("@openducktor/frontend-core/types/agent-orchestrator").AgentSessionIdentity
-    | null;
+  selectedSessionIdentity: AgentSessionIdentity | null;
 }) {
   const handoff = useTaskRuntimeHandoff(
     workspace && taskId && role
@@ -357,10 +333,6 @@ export function useAgentStudioChatModel({
   const sessionAccentColor = resolveAgentSessionAccentColor({
     runtimeKind: selectedSessionIdentity?.runtimeKind ?? null,
   });
-  const chatContextUsage = useMemo(
-    () => toChatContextUsage(modelSelection.selectedSessionContextUsage),
-    [modelSelection.selectedSessionContextUsage],
-  );
   const selectedSessionTranscriptState = selectedSessionState.transcriptState;
   const selectedSessionAuxiliaryError = selectedSessionState.sessionAuxiliaryError;
   const runtimeReadiness = selectedSessionState.runtimeReadiness;
@@ -375,16 +347,16 @@ export function useAgentStudioChatModel({
       toAgentStudioTranscriptTarget({
         identity: stableSelectedSessionIdentity,
         runtimeProfileId: selectedSessionState.loadedSession?.runtimeProfileId,
-        workspaceId: activeWorkspace?.workspaceId ?? null,
+        workspaceId,
         taskId: selectedSession.taskId,
         role: selectedSession.role,
       }),
     [
-      activeWorkspace?.workspaceId,
       selectedSession.role,
       selectedSession.taskId,
       selectedSessionState.loadedSession?.runtimeProfileId,
       stableSelectedSessionIdentity,
+      workspaceId,
     ],
   );
   const chatDrafts = useClientConnection().drafts.chat;
@@ -577,26 +549,22 @@ export function useAgentStudioChatModel({
       commentOwnerKey: pendingSendContext.commentOwnerKey,
       onSend: pendingSendContext.onSend,
       isStarting: sessionActions.isStarting,
-      contextUsage: chatContextUsage,
+      contextUsage: modelSelection.selectedSessionContextUsage,
       selectedModelSelection: modelSelection.selectedModelSelection,
       speed: modelSelection.speed,
       selectedModelDescriptor: modelSelection.selectedModelDescriptor,
-      supportsProfiles: modelSelection.supportsProfiles ?? true,
       supportsAttachments: modelSelection.supportsAttachments,
       supportsSlashCommands: modelSelection.supportsSlashCommands,
       supportsFileSearch: modelSelection.supportsFileSearch,
       supportsSkillReferences: modelSelection.supportsSkillReferences,
       supportsSubagentReferences: modelSelection.supportsSubagentReferences,
-      slashCommandCatalog: modelSelection.slashCommandCatalog,
       slashCommands: modelSelection.slashCommands,
       slashCommandsError: modelSelection.slashCommandsError,
       isSlashCommandsLoading: modelSelection.isSlashCommandsLoading,
       isMcpPromptsLoading: modelSelection.isMcpPromptsLoading,
-      skillCatalog: modelSelection.skillCatalog,
       skills: modelSelection.skills,
       skillsError: modelSelection.skillsError,
       isSkillsLoading: modelSelection.isSkillsLoading,
-      subagentCatalog: modelSelection.subagentCatalog,
       subagents: modelSelection.subagents,
       subagentsError: modelSelection.subagentsError,
       isSubagentsLoading: modelSelection.isSubagentsLoading,
@@ -617,7 +585,6 @@ export function useAgentStudioChatModel({
     return config;
   }, [
     composerPrediction,
-    chatContextUsage,
     composerDraftScope,
     historicalRuntimeReason,
     taskClosed,
@@ -641,19 +608,16 @@ export function useAgentStudioChatModel({
     sessionMentionScope,
     modelSelection.selectedModelDescriptor,
     modelSelection.selectedModelSelection,
+    modelSelection.selectedSessionContextUsage,
     modelSelection.speed,
-    modelSelection.slashCommandCatalog,
     modelSelection.slashCommands,
     modelSelection.slashCommandsError,
-    modelSelection.skillCatalog,
     modelSelection.skills,
     modelSelection.skillsError,
-    modelSelection.subagentCatalog,
     modelSelection.subagents,
     modelSelection.subagentsError,
     modelSelection.supportsFileSearch,
     modelSelection.supportsAttachments,
-    modelSelection.supportsProfiles,
     modelSelection.supportsSkillReferences,
     modelSelection.supportsSlashCommands,
     modelSelection.supportsSubagentReferences,
@@ -680,17 +644,12 @@ export function useAgentStudioChatModel({
   ]);
 
   const forkScope = useMemo(
-    () =>
-      resolveTaskSessionForkScope(
-        activeWorkspace?.workspaceId ?? null,
-        selectedSession.taskId,
-        selectedSession.role,
-      ),
-    [activeWorkspace?.workspaceId, selectedSession.role, selectedSession.taskId],
+    () => resolveTaskSessionForkScope(workspaceId, selectedSession.taskId, selectedSession.role),
+    [workspaceId, selectedSession.role, selectedSession.taskId],
   );
   const fork = useTaskSessionFork({
     runtimeProfileId: selectedSessionState.loadedSession?.runtimeProfileId,
-    workspaceId: activeWorkspace?.workspaceId ?? null,
+    workspaceId,
     identity: selectedSessionIdentity,
     scope: forkScope,
     disabledReason: sessionForkDisabledReason({

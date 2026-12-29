@@ -14,7 +14,7 @@ import {
 } from "@openducktor/contracts";
 import { getAgentSession } from "../../agent-session-collection";
 import { applyAgentSessionLiveDelta } from "../session-read-model/agent-session-live-projection";
-import { applyLoadedSessionHistory } from "../support/session-history-chat-messages";
+import { applyLoadedSessionHistory } from "../support/session-history-page-messages";
 import { createSessionTurnState } from "../support/session-turn-state";
 import {
   buildSession,
@@ -59,7 +59,6 @@ export const createCodexImageSessionHarness = async (runtimeIds = ["runtime-live
     {
       feedback: createFeedbackFake(),
       readSession: (identity) => getAgentSession(sessionsRef.current, identity),
-      ensureSession: (_identity, create) => create(),
       updateSession,
       updateSessionTodos: () => {},
       sessionTurnState: createSessionTurnState(),
@@ -111,13 +110,6 @@ export const createCodexImageSessionHarness = async (runtimeIds = ["runtime-live
       request: async (request) => {
         const threadId = imageSessionRef(runtimeId).externalSessionId;
         switch (request.method) {
-          case "initialize":
-            return {
-              codexHome: "/tmp/codex-home",
-              platformFamily: "unix",
-              platformOs: "macos",
-              userAgent: "codex_cli_rs/test",
-            };
           case "model/list":
             return parseCodexAppServerRequestResult("model/list", imageModelList());
           case "thread/start":
@@ -169,6 +161,9 @@ export const createCodexImageSessionHarness = async (runtimeIds = ["runtime-live
         resolveManagedMcpServer: options.resolveManagedMcpServer,
         directoriesMatch: options.directoriesMatch,
         transportFactory: options.transportFactory,
+        subscribeEvents: () => () => {},
+        onRuntimeEventQueueFailure: () => undefined,
+        respondServerRequest: options.respondServerRequest,
       }),
     ]),
   );

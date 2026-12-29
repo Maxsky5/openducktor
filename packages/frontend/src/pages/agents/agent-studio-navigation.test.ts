@@ -68,28 +68,4 @@ describe("agent-studio-navigation", () => {
       role: "planner",
     });
   });
-
-  test("keeps URL task and session authority", () => {
-    expect(
-      restoreNavigationFromWorkspaceState(
-        {
-          taskId: "task-url",
-          sessionExternalId: "native",
-          role: "qa",
-        },
-        {
-          openTaskIds: ["task-saved"],
-          activeTask: {
-            taskId: "task-saved",
-            role: "planner",
-            externalSessionId: "session-saved",
-          },
-        },
-      ),
-    ).toEqual({
-      taskId: "task-url",
-      sessionExternalId: "native",
-      role: "qa",
-    });
-  });
 });

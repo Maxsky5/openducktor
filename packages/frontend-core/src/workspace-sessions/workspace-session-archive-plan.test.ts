@@ -53,7 +53,6 @@ describe("canArchiveWorkspaceSession", () => {
         removeWorktree: true,
         preview: settled(),
         isArchiving: false,
-        checking: false,
       }),
     ).toBe(true);
     expect(
@@ -62,7 +61,6 @@ describe("canArchiveWorkspaceSession", () => {
         removeWorktree: false,
         preview: settled(),
         isArchiving: true,
-        checking: false,
       }),
     ).toBe(false);
   });
@@ -74,7 +72,6 @@ describe("canArchiveWorkspaceSession", () => {
         removeWorktree,
         preview,
         isArchiving: false,
-        checking: preview.isFetching,
       });
     expect(decide(true, pending)).toBe(false);
     expect(decide(true, { ...settled(), isFetching: true })).toBe(false);
@@ -90,7 +87,6 @@ describe("canArchiveWorkspaceSession", () => {
         removeWorktree: false,
         preview: pending,
         isArchiving: false,
-        checking: true,
       }),
     ).toBe(false);
   });

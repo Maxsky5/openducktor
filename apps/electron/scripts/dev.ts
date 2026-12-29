@@ -3,28 +3,27 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { sign, type SignOptions } from "@electron/osx-sign";
+import { runCommand } from "@openducktor/build-tools";
 import {
   ALLOW_PRODUCTION_CONFIG_FLAG,
   admitConfigDirScope,
   resolveDevelopmentInstanceId,
 } from "@openducktor/host";
 import { Effect, Exit } from "effect";
-import { z } from "zod";
 import {
   createElectronRendererDevServerEffect,
   type ElectronRendererDevServer,
 } from "../src/development/electron-renderer-dev-server";
 import { runElectronEffect } from "../src/effect/electron-boundary";
-import {
-  resolveRendererDevPortEffect,
-  resolveRendererDevPort as resolveRendererDevPortFromConfig,
-} from "../src/effect/electron-config";
+import { resolveRendererDevPortEffect } from "../src/effect/electron-config";
 import {
   causeToElectronBoundaryError,
   ElectronOperationError,
   type ElectronOperationErrorAggregate,
   type ElectronValidationErrorAggregate,
+  electronOperationFailure,
   errorMessage,
+  nodeErrorCode,
   toElectronOperationError,
 } from "../src/effect/electron-errors";
 import { copyElectronSqliteMigrationsEffect, copyProcessNativeModuleEffect } from "./build";
@@ -51,13 +50,13 @@ const MACOS_DEV_BUNDLE_IDENTIFIER_PREFIX = "com.openducktor.app.dev";
 const MACOS_DEV_ICON_FILE_NAME = "openducktor-dev-rounded.icns";
 const ELECTRON_RESTART_DEBOUNCE_MS = 100;
 const ELECTRON_STOP_TIMEOUT_MS = 30_000;
-const nodeErrorSchema = z.object({ code: z.string() });
 
 type DevFileOperationDetails = { readonly targetPath: string };
-type ElectronDevCommandErrorDetails = { readonly command: string[]; readonly label: string };
+type DevCommand = readonly [string, ...string[]];
+type ElectronDevCommandErrorDetails = { readonly command: DevCommand; readonly label: string };
 type ElectronNodeErrorDetails = { readonly code: string | null };
 
-export const ELECTRON_RESTART_WATCH_ROOTS = [
+const ELECTRON_RESTART_WATCH_ROOTS = [
   path.join(packageRoot, "src/main"),
   path.join(packageRoot, "src/preload"),
   path.join(packageRoot, "src/shared"),
@@ -82,20 +81,10 @@ const sleep = (durationMs: number): Promise<void> =>
 
 const runStepEffect = (
   label: string,
-  command: string[],
+  command: DevCommand,
 ): Effect.Effect<void, ElectronOperationError<ElectronDevCommandErrorDetails>> =>
   Effect.tryPromise({
-    try: async () => {
-      const process = Bun.spawn(command, {
-        cwd: packageRoot,
-        stdout: "inherit",
-        stderr: "inherit",
-      });
-      const exitCode = await process.exited;
-      if (exitCode !== 0) {
-        throw new Error(`${label} failed with exit code ${exitCode}.`);
-      }
-    },
+    try: () => runCommand({ command, cwd: packageRoot, label }),
     catch: (cause) =>
       new ElectronOperationError({
         operation: "electron.dev.run-step",
@@ -104,11 +93,6 @@ const runStepEffect = (
         details: { command, label },
       }),
   });
-
-const nodeErrorCode = (cause: unknown): string | null => {
-  const parsedCause = nodeErrorSchema.safeParse(cause);
-  return parsedCause.success ? parsedCause.data.code : null;
-};
 
 const readFileIfExistsEffect = (
   filePath: string,
@@ -185,54 +169,25 @@ const fileSignatureEffect = (
         size: metadata.size,
       };
     },
-    catch: (cause) =>
-      new ElectronOperationError({
-        operation: "electron.dev.file-signature",
-        message: errorMessage(cause),
-        path: filePath,
-        cause,
-      }),
+    catch: electronOperationFailure("electron.dev.file-signature", filePath),
   });
 
-const normalizePath = (filePath: string): string => path.resolve(filePath);
-
 const isWithinDirectory = (directory: string, candidate: string): boolean => {
-  const relative = path.relative(normalizePath(directory), normalizePath(candidate));
+  const relative = path.relative(directory, candidate);
   return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
-};
-
-export const resolveRendererDevPort = (rawPort: string | undefined): number => {
-  return resolveRendererDevPortFromConfig(rawPort, "electron.dev.resolve-renderer-dev-port");
 };
 
 export const shouldEnableRemoteDebugging = (argv: readonly string[]): boolean =>
   argv.includes("--cdp");
 
-export const shouldRestartElectronForChange = (
-  filePath: string,
-  watchRoots: readonly string[] = ELECTRON_RESTART_WATCH_ROOTS,
-): boolean =>
+export const shouldRestartElectronForChange = (filePath: string): boolean =>
   ELECTRON_RESTART_EXTENSIONS.has(path.extname(filePath)) &&
-  watchRoots.some((root) => isWithinDirectory(root, filePath));
+  ELECTRON_RESTART_WATCH_ROOTS.some((root) => isWithinDirectory(root, filePath));
 
-export const resolveMacosAppBundlePath = (electronExecutablePath: string): string | null => {
-  const appBundleMarker = "/Contents/MacOS/";
-  const markerIndex = electronExecutablePath.lastIndexOf(appBundleMarker);
-  if (markerIndex === -1) {
-    return null;
-  }
-
+export const resolveMacosAppBundlePath = (electronExecutablePath: string): string => {
+  const markerIndex = electronExecutablePath.lastIndexOf("/Contents/MacOS/");
   const appBundlePath = electronExecutablePath.slice(0, markerIndex);
-  if (!appBundlePath.endsWith(".app")) {
-    return null;
-  }
-
-  return appBundlePath;
-};
-
-export const resolveRequiredMacosAppBundlePath = (electronExecutablePath: string): string => {
-  const sourceAppPath = resolveMacosAppBundlePath(electronExecutablePath);
-  if (!sourceAppPath) {
+  if (markerIndex === -1 || !appBundlePath.endsWith(".app")) {
     throw new ElectronOperationError({
       operation: "electron.dev.resolve-macos-app-bundle",
       message: `Electron macOS dev executable is not inside an app bundle: ${electronExecutablePath}`,
@@ -240,13 +195,10 @@ export const resolveRequiredMacosAppBundlePath = (electronExecutablePath: string
     });
   }
 
-  return sourceAppPath;
+  return appBundlePath;
 };
 
-const resolveMacosDevAppPath = (): string =>
-  path.join(packageRoot, ".electron-dev", `${APPLICATION_NAME}.app`);
-
-export const resolveMacosDevExecutablePath = (devAppPath: string, executableName: string): string =>
+const resolveMacosDevExecutablePath = (devAppPath: string, executableName: string): string =>
   path.posix.join(devAppPath, "Contents", "MacOS", executableName);
 
 export const resolveMacosDevBundleIdentifier = (developmentInstanceId: string): string =>
@@ -260,7 +212,7 @@ export const macosDevSignOptions = (devAppPath: string): SignOptions => ({
   platform: "darwin",
 });
 
-export const macosDevAppRegistrationCommand = (devAppPath: string): string[] => [
+const macosDevAppRegistrationCommand = (devAppPath: string): DevCommand => [
   "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
   "-f",
   devAppPath,
@@ -293,27 +245,15 @@ const runDevFileOperationEffect = (
   details?: DevFileOperationDetails,
 ): Effect.Effect<void, ElectronOperationError<DevFileOperationDetails>> =>
   Effect.tryPromise({
-    try: async () => {
-      await action();
-    },
-    catch: (cause) => {
-      const message = errorMessage(cause);
-      if (details === undefined) {
-        return new ElectronOperationError<DevFileOperationDetails>({
-          operation,
-          message,
-          path: filePath,
-          cause,
-        });
-      }
-      return new ElectronOperationError<DevFileOperationDetails>({
+    try: action,
+    catch: (cause) =>
+      new ElectronOperationError<DevFileOperationDetails>({
         operation,
-        message,
+        message: errorMessage(cause),
         path: filePath,
         cause,
-        details,
-      });
-    },
+        ...(details && { details }),
+      }),
   });
 
 const replacePlistStringEffect = (
@@ -367,24 +307,19 @@ const buildMacosDevAppSignatureEffect = ({
     )}\n`;
   });
 
-const resolveRequiredMacosAppBundlePathEffect = (
-  sourceExecutablePath: string,
-): Effect.Effect<string, ElectronOperationErrorAggregate> =>
-  Effect.try({
-    try: () => resolveRequiredMacosAppBundlePath(sourceExecutablePath),
-    catch: (cause) => toElectronOperationError(cause, "electron.dev.resolve-macos-app-bundle"),
-  });
-
 const prepareMacosDevElectronBundleEffect = (
   sourceExecutablePath: string,
   developmentInstanceId: string,
 ): Effect.Effect<string, ElectronOperationErrorAggregate> =>
   Effect.gen(function* () {
-    const sourceAppPath = yield* resolveRequiredMacosAppBundlePathEffect(sourceExecutablePath);
+    const sourceAppPath = yield* Effect.try({
+      try: () => resolveMacosAppBundlePath(sourceExecutablePath),
+      catch: (cause) => toElectronOperationError(cause, "electron.dev.resolve-macos-app-bundle"),
+    });
     const bundleIdentifier = resolveMacosDevBundleIdentifier(developmentInstanceId);
 
     const devRoot = path.join(packageRoot, ".electron-dev");
-    const devAppPath = resolveMacosDevAppPath();
+    const devAppPath = path.join(devRoot, `${APPLICATION_NAME}.app`);
     const executableName = path.basename(sourceExecutablePath);
     const devExecutablePath = resolveMacosDevExecutablePath(devAppPath, executableName);
     const iconPath = path.join(packageRoot, "resources", "icon.icns");
@@ -479,7 +414,7 @@ const resolveElectronDevExecutablePathEffect = (
     );
   });
 
-export const electronDevServerLogLines = (
+const electronDevServerLogLines = (
   developmentInstanceId: string,
   rendererDevUrl: string,
 ): string[] => [
@@ -571,12 +506,7 @@ export const stopElectronEffect = (
         }
       }
     },
-    catch: (cause) =>
-      new ElectronOperationError({
-        operation: "electron.dev.stop-electron",
-        message: errorMessage(cause),
-        cause,
-      }),
+    catch: electronOperationFailure("electron.dev.stop-electron"),
   });
 
 type StartElectronProcess = (
@@ -645,22 +575,13 @@ export const runElectronDevLifecycleEffect = ({
     }: {
       keepExitHandler: boolean;
     }): void => {
-      const retainedProcessHandlers: Array<{
-        event: ElectronDevProcessEvent;
-        listener: () => void;
-      }> = [];
-      while (registeredProcessHandlers.length > 0) {
-        const registered = registeredProcessHandlers.pop();
-        if (!registered) {
-          continue;
-        }
+      for (const registered of registeredProcessHandlers.splice(0).reverse()) {
         if (keepExitHandler && registered.event === "exit") {
-          retainedProcessHandlers.push(registered);
-          continue;
+          registeredProcessHandlers.push(registered);
+        } else {
+          processHandlers.off(registered.event, registered.listener);
         }
-        processHandlers.off(registered.event, registered.listener);
       }
-      registeredProcessHandlers.push(...retainedProcessHandlers.reverse());
     };
 
     const settle = (
@@ -719,9 +640,7 @@ export const runElectronDevLifecycleEffect = ({
         }
         yield* stopElectronEffect(electron);
         yield* renderer.close();
-        yield* Effect.sync(() => {
-          settle(Effect.succeed(exitCode));
-        });
+        settle(Effect.succeed(exitCode));
       });
 
     const runShutdown = (exitCode: number): Promise<void> => {
@@ -796,19 +715,14 @@ export const runElectronDevLifecycleEffect = ({
         }
         const cdpPort = yield* Effect.tryPromise({
           try: () => portWait.promise,
-          catch: (cause) =>
-            new ElectronOperationError({
-              operation: "electron.dev.wait-for-cdp-port",
-              message: errorMessage(cause),
-              cause,
-            }),
+          catch: electronOperationFailure("electron.dev.wait-for-cdp-port"),
         });
         if (generation !== launchGeneration || shutdownStarted || settled) {
           return;
         }
         if (cdpPort === null) {
           const exitCodeBeforePublish = portWait.exitCodeBeforePublish;
-          if (exitCodeBeforePublish !== null && !shutdownStarted && !settled) {
+          if (exitCodeBeforePublish !== null) {
             return yield* Effect.fail(
               toElectronOperationError(
                 new Error(
@@ -821,15 +735,8 @@ export const runElectronDevLifecycleEffect = ({
           return;
         }
         devToolsPortWait = null;
-        yield* Effect.sync(() => {
-          console.log(electronDebugEndpointLogLine(cdpPort));
-        });
-        if (
-          generation === launchGeneration &&
-          !shutdownStarted &&
-          electron === null &&
-          pendingElectronExitCode !== null
-        ) {
+        console.log(electronDebugEndpointLogLine(cdpPort));
+        if (electron === null && pendingElectronExitCode !== null) {
           void runShutdown(pendingElectronExitCode);
         }
       });
@@ -858,9 +765,7 @@ export const runElectronDevLifecycleEffect = ({
             }),
           );
           if (Exit.isFailure(restartExit)) {
-            yield* Effect.sync(() => {
-              restarting = false;
-            });
+            restarting = false;
             return yield* Effect.fail(
               toElectronOperationError(
                 causeToElectronBoundaryError(restartExit.cause),
@@ -872,9 +777,7 @@ export const runElectronDevLifecycleEffect = ({
             break;
           }
         }
-        yield* Effect.sync(() => {
-          restarting = false;
-        });
+        restarting = false;
         if (!shutdownStarted && electron === null && pendingElectronExitCode !== null) {
           void runShutdown(pendingElectronExitCode);
         }
@@ -907,12 +810,7 @@ export const runElectronDevLifecycleEffect = ({
           renderer.watcher.on("change", handleWatchedFileChange);
           renderer.watcher.on("unlink", handleWatchedFileChange);
         },
-        catch: (cause) =>
-          new ElectronOperationError({
-            operation: "electron.dev.register-watcher",
-            message: errorMessage(cause),
-            cause,
-          }),
+        catch: electronOperationFailure("electron.dev.register-watcher"),
       });
 
     const registerProcessHandlersEffect = (): Effect.Effect<void, never> =>
@@ -954,27 +852,21 @@ export const runElectronDevLifecycleEffect = ({
 
         const stopExit = yield* Effect.exit(stopElectronEffect(electron));
         if (Exit.isFailure(stopExit)) {
-          yield* Effect.sync(() => {
-            console.error(
-              "[electron:dev] Electron shutdown after lifecycle interruption failed.",
-              causeToElectronBoundaryError(stopExit.cause),
-            );
-          });
+          console.error(
+            "[electron:dev] Electron shutdown after lifecycle interruption failed.",
+            causeToElectronBoundaryError(stopExit.cause),
+          );
         }
 
         const closeExit = yield* Effect.exit(renderer.close());
         if (Exit.isFailure(closeExit)) {
-          yield* Effect.sync(() => {
-            console.error(
-              "[electron:dev] Renderer shutdown after lifecycle interruption failed.",
-              causeToElectronBoundaryError(closeExit.cause),
-            );
-          });
+          console.error(
+            "[electron:dev] Renderer shutdown after lifecycle interruption failed.",
+            causeToElectronBoundaryError(closeExit.cause),
+          );
         }
 
-        yield* Effect.sync(() => {
-          removeRegisteredProcessHandlers({ keepExitHandler: false });
-        });
+        removeRegisteredProcessHandlers({ keepExitHandler: false });
       });
 
     runLifecycleTask(
@@ -1004,14 +896,8 @@ export const mainEffect = (): Effect.Effect<
       "electron.dev.resolve-renderer-dev-port",
     );
     const developmentInstanceId = yield* Effect.try({
-      try: () => resolveDevelopmentInstanceId("electron", workspaceRoot),
-      catch: (cause) =>
-        new ElectronOperationError({
-          operation: "electron.dev.resolve-development-instance",
-          message: errorMessage(cause),
-          cause,
-          path: workspaceRoot,
-        }),
+      try: () => resolveDevelopmentInstanceId(workspaceRoot),
+      catch: electronOperationFailure("electron.dev.resolve-development-instance", workspaceRoot),
     });
     const electronExecutablePath =
       yield* resolveElectronDevExecutablePathEffect(developmentInstanceId);
@@ -1019,43 +905,37 @@ export const mainEffect = (): Effect.Effect<
       packageRoot,
       port: rendererPort,
     });
-    return yield* Effect.gen(function* () {
-      const lifecycleExit = yield* Effect.exit(
-        Effect.gen(function* () {
-          yield* Effect.sync(() => {
-            for (const line of electronDevServerLogLines(developmentInstanceId, renderer.url)) {
-              console.log(line);
-            }
-          });
-          return yield* runElectronDevLifecycleEffect({
-            electronExecutablePath,
-            remoteDebugging: shouldEnableRemoteDebugging(process.argv),
-            renderer,
-            startElectronProcess: (url, executable, debugging) =>
-              startElectron(url, executable, debugging, allowProductionConfig),
-          });
-        }),
-      );
-      if (Exit.isSuccess(lifecycleExit)) {
-        return lifecycleExit.value;
-      }
-
-      const closeExit = yield* Effect.exit(renderer.close());
-      if (Exit.isFailure(closeExit)) {
-        yield* Effect.sync(() => {
-          console.error(
-            "[electron:dev] Renderer shutdown after lifecycle failure failed.",
-            causeToElectronBoundaryError(closeExit.cause),
-          );
+    const lifecycleExit = yield* Effect.exit(
+      Effect.gen(function* () {
+        for (const line of electronDevServerLogLines(developmentInstanceId, renderer.url)) {
+          console.log(line);
+        }
+        return yield* runElectronDevLifecycleEffect({
+          electronExecutablePath,
+          remoteDebugging: shouldEnableRemoteDebugging(process.argv),
+          renderer,
+          startElectronProcess: (url, executable, debugging) =>
+            startElectron(url, executable, debugging, allowProductionConfig),
         });
-      }
-      return yield* Effect.fail(
-        toElectronOperationError(
-          causeToElectronBoundaryError(lifecycleExit.cause),
-          "electron.dev.main",
-        ),
+      }),
+    );
+    if (Exit.isSuccess(lifecycleExit)) {
+      return lifecycleExit.value;
+    }
+
+    const closeExit = yield* Effect.exit(renderer.close());
+    if (Exit.isFailure(closeExit)) {
+      console.error(
+        "[electron:dev] Renderer shutdown after lifecycle failure failed.",
+        causeToElectronBoundaryError(closeExit.cause),
       );
-    });
+    }
+    return yield* Effect.fail(
+      toElectronOperationError(
+        causeToElectronBoundaryError(lifecycleExit.cause),
+        "electron.dev.main",
+      ),
+    );
   });
 
 if (import.meta.main) {

@@ -21,7 +21,7 @@ import {
 } from "react";
 import { blurFocusedField } from "@/ui/keyboard-dismiss";
 import { useSessionTarget } from "./session-target";
-import { useSessionSelector } from "./use-session-selector";
+import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 
 export type SubagentViewTarget = AgentSessionTranscriptTarget & { title?: string };
 type Child =

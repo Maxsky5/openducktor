@@ -1,7 +1,7 @@
 /** The label box of a line. `event-edge.tsx` draws labels with these sizes on one line. */
 const LABEL_MIN_WIDTH = 64;
 /** A longer label ends with an ellipsis, and its tooltip shows the whole text. */
-export const LABEL_MAX_WIDTH = 260;
+const LABEL_MAX_WIDTH = 260;
 /** An entry label holds the source count too, and has the room at the left of its box. */
 export const ENTRY_LABEL_MAX_WIDTH = 320;
 const LABEL_HEIGHT = 26;

@@ -100,7 +100,6 @@ export const summaryText = (report: UsageReport, metric: UsageMetric): string =>
  * shows the noun after the share.
  */
 export type RuntimeLine = {
-  runtime: RuntimeKind;
   value: string;
   sessions: string;
   share: string;
@@ -116,7 +115,6 @@ export const runtimeLine = (
 ): RuntimeLine => {
   const value = runtimeTotal(usage, metric);
   return {
-    runtime: usage.runtime,
     value: formatMetric(value, metric),
     sessions: formatCountOf(usage.sessions, "session"),
     share: formatShare(value / reportTotal(report, metric)),

@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import {
   checkoutForRunner,
   type AgentSessionRecord,
@@ -6,7 +7,6 @@ import {
 import type { TaskPlacement } from "../../connection/runner-selection";
 import { normalizePathForComparison } from "@openducktor/path-support";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
 import { useActiveWorkspaceContext } from "../../app-state/app-state-contexts";
 import { agentSessionListQueryOptions } from "../../queries/agent-sessions";
 import { taskWorktreeQueryOptions } from "../../queries/build-runtime";
@@ -16,7 +16,6 @@ import { runningTerminalCount } from "./task-cleanup-impact-model";
 
 export type TaskCleanupImpact = {
   hasCanonicalWorktree: boolean;
-  hasManagedSessionCleanup: boolean;
   managedWorktreeCount: number;
   legacyWorktreeCount: number;
   impactError: string | null;
@@ -40,48 +39,12 @@ type TaskWorktreeImpactQuerySnapshot = {
 
 const EMPTY_CLEANUP_IMPACT: TaskCleanupImpact = {
   hasCanonicalWorktree: false,
-  hasManagedSessionCleanup: false,
   managedWorktreeCount: 0,
   legacyWorktreeCount: 0,
   impactError: null,
   isLoadingImpact: false,
   terminalCount: 0,
 };
-
-export const getManagedTaskCleanupImpact = (
-  repoPath: string,
-  sessions: AgentSessionRecord[],
-): TaskCleanupImpact => {
-  const normalizedRepoPath = normalizePathForComparison(repoPath);
-  const managedWorktrees = new Set<string>();
-
-  for (const session of sessions) {
-    const normalizedWorkingDirectory = normalizePathForComparison(session.workingDirectory);
-    if (
-      normalizedWorkingDirectory.length === 0 ||
-      normalizedWorkingDirectory === normalizedRepoPath
-    ) {
-      continue;
-    }
-
-    managedWorktrees.add(normalizedWorkingDirectory);
-  }
-
-  return {
-    hasCanonicalWorktree: false,
-    hasManagedSessionCleanup: managedWorktrees.size > 0,
-    managedWorktreeCount: managedWorktrees.size,
-    legacyWorktreeCount: managedWorktrees.size,
-    impactError: null,
-    isLoadingImpact: false,
-    terminalCount: 0,
-  };
-};
-
-export const getManagedTaskCleanupImpactFromTasks = (
-  repoPath: string,
-  taskSessions: AgentSessionRecord[][],
-): TaskCleanupImpact => getManagedTaskCleanupImpact(repoPath, taskSessions.flat());
 
 export const TASK_CLEANUP_IMPACT_ERROR_MESSAGE = "Unable to load linked worktree cleanup impact.";
 
@@ -99,15 +62,7 @@ export const getTaskCleanupImpactFromSessionQueries = (
     (query) => query.error != null,
   );
   if (failedQuery) {
-    return {
-      hasCanonicalWorktree: false,
-      hasManagedSessionCleanup: false,
-      managedWorktreeCount: 0,
-      legacyWorktreeCount: 0,
-      impactError: TASK_CLEANUP_IMPACT_ERROR_MESSAGE,
-      isLoadingImpact: false,
-      terminalCount: 0,
-    };
+    return { ...EMPTY_CLEANUP_IMPACT, impactError: TASK_CLEANUP_IMPACT_ERROR_MESSAGE };
   }
 
   if (
@@ -121,10 +76,6 @@ export const getTaskCleanupImpactFromSessionQueries = (
     };
   }
 
-  const sessionImpact = getManagedTaskCleanupImpactFromTasks(
-    repoPath,
-    taskSessionQueries.map((query) => query.data ?? []),
-  );
   const managedPaths = new Set<string>();
   const canonicalPaths = new Set<string>();
   const legacyWorktreePaths = new Set<string>();
@@ -149,9 +100,8 @@ export const getTaskCleanupImpactFromSessionQueries = (
     }
   }
   return {
-    ...sessionImpact,
+    ...EMPTY_CLEANUP_IMPACT,
     hasCanonicalWorktree: canonicalPaths.size > 0,
-    hasManagedSessionCleanup: managedPaths.size > 0,
     managedWorktreeCount: managedPaths.size,
     legacyWorktreeCount: legacyWorktreePaths.size,
   };
@@ -247,7 +197,6 @@ export function useTaskCleanupImpact(
         indices.map((i) => taskWorktreeQueries[i]!),
       );
       sessionImpact.hasCanonicalWorktree ||= group.hasCanonicalWorktree;
-      sessionImpact.hasManagedSessionCleanup ||= group.hasManagedSessionCleanup;
       sessionImpact.isLoadingImpact ||= group.isLoadingImpact;
       sessionImpact.impactError ??= group.impactError;
       sessionImpact.managedWorktreeCount += group.managedWorktreeCount;

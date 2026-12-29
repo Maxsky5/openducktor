@@ -54,7 +54,7 @@ export function resetProfileModelCatalogs(
  * A new runtime profile generation cannot serve reads cached from the old one.
  * Catalog and external-import queries match by exact profile so restarting one profile
  * never cancels or refetches another profile's catalog. Session-level reads (history, todos,
- * context) match by runtime kind as before.
+ * context) match by runtime kind.
  */
 export const invalidateRuntimeProfileQueries = async (
   queryClient: QueryClient,

@@ -68,13 +68,11 @@ export const build: SceneBuilder = (scene) => {
     usage.hidden = false;
   });
   const shown = page.open(opened + 0.05);
-  scene.mark("report", shown);
 
   // 2. The pointer moves under the chart and up onto the busiest day. The crosshair and the
   //    tooltip show while the pointer is over the chart.
   const under = hand.point(onDay(BELOW), shown + LOOK, 0.8);
   const inspected = hand.point(onDay(IN_BANDS), under, 0.45);
-  scene.mark("inspect", inspected);
 
   // 3. The pointer leaves the chart upward, and the visitor selects Cost. The page renders the
   //    cost at once.
@@ -82,13 +80,11 @@ export const build: SceneBuilder = (scene) => {
   const chosen = hand.click(() => page.tab("cost"), left + 0.05, 0.6);
   page.choose("cost", chosen + 0.05);
   chart.measure(chosen + 0.05, "cost");
-  scene.mark("cost", chosen);
 
   // 4. The visitor points at the busiest day again: the tooltip gives its cost. Then the pointer
   //    leaves the chart downward, and the tooltip closes.
   const back = hand.point(onDay(ABOVE), chosen + 0.4, 0.55);
   const costed = hand.point(onDay(IN_BANDS), back, 0.4);
-  scene.mark("cost-day", costed);
   const gone = hand.point(onDay(BELOW), costed + READ_COST, 0.45);
   chart.measure(shown, "tokens");
   chart.follow(hand, shown, gone);

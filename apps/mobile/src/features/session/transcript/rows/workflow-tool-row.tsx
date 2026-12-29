@@ -19,7 +19,6 @@ import type { OdtToolName } from "@openducktor/contracts";
 import { memo, type ReactElement, type ReactNode, useMemo } from "react";
 import { type StyleProp, View, type ViewStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { workflowDocumentKey } from "@/features/tasks/artifacts/artifact-list-model";
 import { PullRequestLinkButton } from "@/features/workflow/pull-requests/pull-request-link-button";
 import type { HostDocumentKey } from "@/features/tasks/documents/document-rows";
 import { useToolTaskWorkflow } from "../use-tool-task-workflow";
@@ -140,7 +139,6 @@ export const WorkflowToolRow = memo(function WorkflowToolRow({
 }): ReactElement {
   const theme = useAppTheme();
   const { onOpenDocument, openFullView } = useTranscriptRows();
-  const openDocument = document ? onOpenDocument : null;
   const phase = getWorkflowToolPhase(meta);
   const statusLabel = workflowToolStatusLabel(phase);
   const active = isWorkflowToolActive(phase);
@@ -149,8 +147,11 @@ export const WorkflowToolRow = memo(function WorkflowToolRow({
   const pill = familyColors(theme, PILL_FAMILIES[phase]);
   const toolCard = readWorkflowToolCard({ meta, odtTool, displayName });
   const openButton =
-    document && openDocument && phase === "completed" ? (
-      <OpenDocumentButton document={document} onPress={() => openDocument(document)} />
+    document && onOpenDocument && phase === "completed" ? (
+      <OpenButton
+        accessibilityLabel={`Open document ${document}`}
+        onPress={() => onOpenDocument(document)}
+      />
     ) : null;
   // The first header line is as tall as the tallest control on it, so all its items share one
   // center line.
@@ -276,6 +277,7 @@ export const ArtifactToolRow = memo(function ArtifactToolRow({
   messageTimestamp: string;
   timeLabel: string;
 }): ReactElement {
+  const { onOpenArtifact } = useTranscriptRows();
   const rawCall = useMemo(
     () => (operation === "set" ? readArtifactToolCall(meta) : null),
     [meta, operation],
@@ -305,16 +307,13 @@ export const ArtifactToolRow = memo(function ArtifactToolRow({
         meta={meta}
         displayName={call.title}
         icon={HEADING_ICONS[call.heading]}
-        document={
-          call.heading === "free" ||
-          !call.code ||
-          !workflow.task?.taskWorkflow.definition.artifacts.some(({ id }) => id === call.code)
-            ? null
-            : workflowDocumentKey(call.code)
-        }
+        document={call.code && workflow.task?.taskWorkflow.artifact(call.code) ? call.code : null}
         action={
           saved?.classification === "free" ? (
-            <OpenArtifactButton name={saved.name} taskId={saved.taskId} code={saved.code} />
+            <OpenButton
+              accessibilityLabel={`Open ${saved.name}`}
+              onPress={() => onOpenArtifact(saved.taskId, saved.code)}
+            />
           ) : null
         }
       />
@@ -329,36 +328,12 @@ export const ArtifactToolRow = memo(function ArtifactToolRow({
   );
 });
 
-/** Opens a saved file in its artifact view, as the desktop Open button of the call. */
-function OpenArtifactButton({
-  name,
-  taskId,
-  code,
-}: {
-  name: string;
-  taskId: string;
-  code: string;
-}): ReactElement {
-  const { onOpenArtifact } = useTranscriptRows();
-  return (
-    <Button
-      label="Open"
-      icon="eye"
-      variant="outline"
-      size="sm"
-      accessibilityLabel={`Open ${name}`}
-      onPress={() => onOpenArtifact(taskId, code)}
-    />
-  );
-}
-
-/** The short labels of the Open button, which shares its row with the tool name. */
-/** Opens the saved document with the eye of a preview, as the other buttons of the app. */
-function OpenDocumentButton({
-  document,
+/** Opens what the call saved with the eye of a preview, as the other buttons of the app. */
+function OpenButton({
+  accessibilityLabel,
   onPress,
 }: {
-  document: HostDocumentKey;
+  accessibilityLabel: string;
   onPress: () => void;
 }): ReactElement {
   return (
@@ -367,7 +342,7 @@ function OpenDocumentButton({
       icon="eye"
       variant="outline"
       size="sm"
-      accessibilityLabel={`Open document ${document}`}
+      accessibilityLabel={accessibilityLabel}
       onPress={onPress}
     />
   );

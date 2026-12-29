@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { loadDraftFile } from "@openducktor/frontend-core/drafts/draft-files";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import type { AgentAttachmentKind } from "@openducktor/core";
 import type { AgentChatComposerAttachment } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { Image } from "expo-image";
 import { memo, type ReactElement } from "react";
@@ -15,14 +14,7 @@ import { withAlpha } from "@/theme/color-alpha";
 import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
-import { ATTACHMENT_KIND_ICONS } from "./composer-attachments";
-
-const KIND_LABELS = {
-  image: "Image",
-  audio: "Audio",
-  video: "Video",
-  pdf: "PDF",
-} satisfies Record<AgentAttachmentKind, string>;
+import { ATTACHMENT_KIND_ICONS, ATTACHMENT_KIND_LABELS } from "./composer-attachments";
 
 /**
  * The attachments of a draft as the desktop draft attachment chips: an outlined card with a
@@ -95,7 +87,10 @@ const AttachmentChip = memo(function AttachmentChip({
     <View
       style={[styles.chip, thumbnail ? styles.previewChip : null]}
       accessible
-      accessibilityLabel={[`${KIND_LABELS[attachment.kind]} attachment ${attachment.name}`, problem]
+      accessibilityLabel={[
+        `${ATTACHMENT_KIND_LABELS[attachment.kind]} attachment ${attachment.name}`,
+        problem,
+      ]
         .filter(Boolean)
         .join(". ")}
       accessibilityActions={editable ? [{ name: "delete", label: "Remove" }] : []}

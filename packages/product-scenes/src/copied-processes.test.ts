@@ -10,7 +10,6 @@ import {
   AFTER_STOP,
   BEFORE_STOP,
   ON_BOARD,
-  REPOSITORY_CHECKOUT,
   SERVER,
   TASK,
   TASK_CHECKOUT,
@@ -247,7 +246,6 @@ describe("the Processes view copied from the app", () => {
     expect(
       shown(listOf(false), null).map((entry) => replicaOf(entry, TASK_CHECKOUT, null)),
     ).toEqual([...ON_BOARD]);
-    expect(BEFORE_STOP.at(-1)).toBe(REPOSITORY_CHECKOUT);
   });
 
   test("the toolbar, the badge, and the ports of the task count as the app does", () => {

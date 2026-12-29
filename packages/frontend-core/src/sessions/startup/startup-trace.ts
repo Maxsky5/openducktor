@@ -3,25 +3,7 @@ import { terminalCommandSucceeded } from "../../terminals/terminal-command-resul
 import type { StartupAttempt } from "./startup-attempt-store";
 import { startupIsPending } from "./startup-navigation";
 
-const INTERNAL_BOOKKEEPING_STEP_IDS = new Set([
-  "request",
-  "checks",
-  "save",
-  "bind",
-  "publish",
-  "handoff",
-  "workflow",
-  "waiting",
-]);
-
-const USER_FACING_STEP_IDS = new Set([
-  "naming",
-  "checkout",
-  "upstream",
-  "copies",
-  "prepare",
-  "instruction",
-]);
+const USER_FACING_STEP_IDS = new Set(["naming", "checkout", "upstream", "prepare"]);
 
 const CLEANUP_STEP_IDS = new Set(["cleanup", "stop-session"]);
 
@@ -78,7 +60,6 @@ function stepHasResourceAttention(step: StartupStep): boolean {
 function isPrimaryTraceStep(attempt: StartupAttempt, step: StartupStep): boolean {
   if (CLEANUP_STEP_IDS.has(step.id)) return false;
   if (startupStepHasFailure(step) || startupStepHasWarning(step)) return true;
-  if (INTERNAL_BOOKKEEPING_STEP_IDS.has(step.id)) return false;
   if (step.action) return true;
   if (step.id === "copies") return step.details.length > 0;
   if (step.id === "instruction") return attempt.instructionRequired || step.state !== "pending";

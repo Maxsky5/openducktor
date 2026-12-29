@@ -6,6 +6,7 @@ import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-se
 import { runtimeReadinessTargetForRuntime } from "@openducktor/frontend-core/lib/runtime-readiness";
 import { useRuntimeReadiness } from "@openducktor/frontend-core/lib/use-runtime-readiness";
 import { useRuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { useAgentOperationsContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import {
   useAgentSession,
   useAgentSessionVisiblePendingInput,
@@ -19,6 +20,7 @@ import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/se
 import { useAgentChatSurfaceModel } from "../use-agent-chat-surface-model";
 import { deriveRuntimeTranscriptSurfaceState } from "@openducktor/frontend-core/sessions/readonly-transcript/runtime-transcript-surface-state";
 import { useRuntimeTranscriptInteractions } from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-interactions";
+import { useRuntimeTranscriptNoticeActions } from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-notice-actions";
 import { useRuntimeTranscriptSessionHistory } from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-session-history";
 
 const EMPTY_TODOS = Object.freeze(new Array<AgentSessionTodoItem>());
@@ -51,7 +53,6 @@ export function useSessionTranscriptSurfaceModel({
       target?.runtimeProfileId,
     ),
   });
-  const { refreshChecks: refreshRuntimeChecks } = runtimeReadiness;
 
   const sessionHistory = useRuntimeTranscriptSessionHistory({
     isOpen,
@@ -60,14 +61,15 @@ export function useSessionTranscriptSurfaceModel({
     runtimeReadinessState: runtimeReadiness.state,
     liveSession,
   });
+  const { replyAgentApproval, answerAgentQuestion } = useAgentOperationsContext();
   const transcriptInteractions = useRuntimeTranscriptInteractions({
     target,
     hasLiveSession: sessionHistory.interactionSession !== null,
     pendingApprovalRequests: visiblePendingInput.pendingApprovals,
     pendingQuestionRequests: visiblePendingInput.pendingQuestions,
     isRuntimeReady: runtimeReadiness.state === "ready",
-    replyAgentApproval: sessionHistory.replyAgentApproval,
-    answerAgentQuestion: sessionHistory.answerAgentQuestion,
+    replyAgentApproval: replyAgentApproval,
+    answerAgentQuestion: answerAgentQuestion,
     sessionScope: target?.sessionScope ?? null,
   });
 
@@ -90,48 +92,8 @@ export function useSessionTranscriptSurfaceModel({
     runtimeRef,
     loadRuntimeCatalog: loadRepoRuntimeCatalog,
   });
-  const runtimeBlockedAction = useMemo(
-    () => ({
-      label: "Recheck",
-      onAction: () => {
-        void refreshRuntimeChecks();
-      },
-      disabled: runtimeReadiness.isLoadingChecks,
-      isPending: runtimeReadiness.isLoadingChecks,
-    }),
-    [refreshRuntimeChecks, runtimeReadiness.isLoadingChecks],
-  );
-  const failedTranscriptAction = useMemo(
-    () =>
-      sessionHistory.retryHistory
-        ? {
-            label: "Retry",
-            onAction: sessionHistory.retryHistory,
-            disabled: sessionHistory.isRetryingHistory,
-            isPending: sessionHistory.isRetryingHistory,
-          }
-        : null,
-    [sessionHistory.isRetryingHistory, sessionHistory.retryHistory],
-  );
-  const failedCatalogSurfaceAction = useMemo(
-    () =>
-      sessionHistory.retrySkills
-        ? {
-            label: "Retry",
-            onAction: sessionHistory.retrySkills,
-            disabled: sessionHistory.isRetryingSkills,
-            isPending: sessionHistory.isRetryingSkills,
-          }
-        : null,
-    [sessionHistory.isRetryingSkills, sessionHistory.retrySkills],
-  );
-  const catalogSurfaceFailure = useMemo(
-    () =>
-      sessionHistory.skillSurfaceError === null
-        ? null
-        : { message: sessionHistory.skillSurfaceError, action: failedCatalogSurfaceAction },
-    [failedCatalogSurfaceAction, sessionHistory.skillSurfaceError],
-  );
+  const { runtimeBlockedAction, failedTranscriptAction, catalogSurfaceFailure } =
+    useRuntimeTranscriptNoticeActions(sessionHistory, runtimeReadiness);
   const chatReadiness = useMemo(
     () =>
       deriveAgentChatReadiness({
@@ -187,7 +149,7 @@ export function useSessionTranscriptSurfaceModel({
     ],
   );
 
-  const model = useAgentChatSurfaceModel({
+  return useAgentChatSurfaceModel({
     modelCatalog: modelCatalog.catalog,
     transcript,
     chatSettings,
@@ -195,13 +157,11 @@ export function useSessionTranscriptSurfaceModel({
     interactionEnabled: chatReadiness.interactionEnabled,
     runtimePresentation,
     emptyState: transcriptSurfaceState.emptyState,
-    pendingApprovalRequests: transcriptInteractions.pendingApprovalRequests,
-    pendingQuestionRequests: transcriptInteractions.pendingQuestionRequests,
+    pendingApprovalRequests: visiblePendingInput.pendingApprovals,
+    pendingQuestionRequests: visiblePendingInput.pendingQuestions,
     todos: EMPTY_TODOS,
     pendingQuestions: transcriptInteractions.pendingQuestions,
     approvals: transcriptInteractions.approvals,
     onLoadEarlierHistory: sessionHistory.loadEarlierHistory,
   });
-
-  return model;
 }

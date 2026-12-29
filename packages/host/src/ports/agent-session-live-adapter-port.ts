@@ -195,7 +195,6 @@ type AgentSessionLiveAdapterBase = {
   ) => Effect.Effect<
     {
       owner: AgentSessionLiveRef;
-      root: AgentSessionLiveRef;
       request: import("@openducktor/contracts").AgentSessionLivePendingApprovalRequest;
     },
     HostError
@@ -224,7 +223,7 @@ type AgentSessionLiveAdapterBase = {
     roots?: AgentSessionAuthorizedRoot[],
   ) => Effect.Effect<void, HostError>;
   /**
-   * Resolves the caller binding ID that a runtime gives its managed MCP process to the session
+   * Resolves the caller binding ID that a runtime gives its managed MCP server to the session
    * that holds it. Only a runtime that cannot name the calling session in a call has it.
    */
   readonly resolveCallerBinding?: (
@@ -352,15 +351,12 @@ export type AgentSessionControlAdapterPort = {
 
 export type AgentSessionRuntimeAdapterPort = AgentSessionLiveAdapterBase &
   AgentSessionControlAdapterPort & {
-    readonly supportsSessionControl: true;
     readonly sideChatFork: (
       source: SideChatForkSource,
     ) => Effect.Effect<SideChatNativeFork | null, HostError>;
   };
 
-export type AgentSessionLiveAdapterPort =
-  | (AgentSessionLiveAdapterBase & { readonly supportsSessionControl: false })
-  | AgentSessionRuntimeAdapterPort;
+export type AgentSessionLiveAdapterPort = AgentSessionRuntimeAdapterPort;
 
 export type AgentSessionLiveAdapterRegistryPort = {
   readonly register: (adapter: AgentSessionLiveAdapterPort) => Effect.Effect<void, HostError>;
@@ -369,7 +365,4 @@ export type AgentSessionLiveAdapterRegistryPort = {
   readonly resolveForScope: (
     scope: AgentSessionLiveAdapterScope,
   ) => Effect.Effect<AgentSessionLiveAdapterPort, HostError>;
-  readonly resolveControlForScope: (
-    scope: AgentSessionLiveAdapterScope,
-  ) => Effect.Effect<AgentSessionRuntimeAdapterPort, HostError>;
 };

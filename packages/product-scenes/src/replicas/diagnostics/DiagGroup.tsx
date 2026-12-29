@@ -1,5 +1,4 @@
-// DiagnosticsGroup and DiagnosticsCard of diagnostics-card.tsx: the label and the scope of a group
-// over its cards. Each card has a title row, and its checks are rows that dividers separate.
+// DiagnosticsGroup of diagnostics-card.tsx: the label and the scope of a group over its cards.
 import type { ReactElement, ReactNode } from "react";
 import "./DiagGroup.css";
 

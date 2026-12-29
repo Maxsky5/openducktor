@@ -10,22 +10,15 @@ import {
   startWorkspaceSessionRuntime,
 } from "./launch-workspace-session";
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixtures";
 
-const createRecord = (): WorkspaceSession => ({
-  id: "saved",
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "codex",
-  externalSessionId: "native",
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-  selectedModel: null,
-  roleSnapshot: null,
-  generatedTitle: null,
-  manualTitle: "Old title",
-  targetBranch: null,
-  createdAt: 1000,
-  updatedAt: 1000,
-  archivedAt: null,
-});
+const createRecord = () =>
+  workspaceSessionRecord("saved", {
+    externalSessionId: "native",
+    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
+    generatedTitle: null,
+    manualTitle: "Old title",
+  });
 
 test.each([false, true])(
   "a delayed launch preserves metadata and native input with command receipt: %s",

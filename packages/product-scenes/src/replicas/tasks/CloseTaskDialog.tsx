@@ -20,6 +20,7 @@ import type { ReactElement } from "react";
 import { Button } from "../ui/Button";
 import { Switch } from "../ui/Switch";
 import "../studio/StartDialog.css";
+import "../studio/SessionDialog.css";
 import "./CloseTaskDialog.css";
 
 /** The words of the dialog. */
@@ -110,8 +111,8 @@ function CloseContent({ target }: { target: string }): ReactElement {
 export function CloseTaskDialog({ task, target }: CloseTaskDialogProps): ReactElement {
   const text = CLOSE_TASK_DIALOG_TEXT;
   return (
-    <div className="st-overlay ctd-overlay" hidden data-close-dialog="">
-      <div className="ctd-dialog" data-dialog-box="">
+    <div className="st-overlay sc-overlay ctd-overlay" hidden data-close-dialog="">
+      <div className="sc-dialog ctd-dialog" data-dialog-box="">
         <div className="ctd-head">
           <div className="ctd-heading">
             <span className="ctd-icon">

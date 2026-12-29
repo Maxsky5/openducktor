@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { SideChat, WorkspaceSession, WorkspaceRef } from "@openducktor/contracts";
+import type { SideChat, WorkspaceRef } from "@openducktor/contracts";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { Effect, Result } from "effect";
-import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
+import { createAgentSessionRecord } from "../../ports/task-store-port-contract-fixtures";
 import { createSqliteRuntimeHandoffStore } from "./sqlite-runtime-handoffs";
 import { createSqliteSideChatStore } from "./sqlite-side-chat-store";
 import { createSqliteTaskRepository } from "./sqlite-task-repository";
@@ -12,6 +12,7 @@ import {
   type SqliteTaskStoreTestHarness,
 } from "./sqlite-task-store-test-support";
 import { createSqliteWorkspaceSessionStore } from "./sqlite-workspace-session-store";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixture";
 
 const run = Effect.runPromise;
 const otherRunnerId = "00000000-0000-4000-8000-000000000002";
@@ -43,21 +44,12 @@ describe("saved side chats", () => {
   test("keeps a unique launch receipt per parent and restores a nested workspace session with the same permissions", async () => {
     const { scope, chats, side, ownershipScope, handoffs } = setup();
     const parent = { ...scope, kind: "workspace_session" as const, sessionId: "parent" };
-    const original: WorkspaceSession = {
-      id: "parent",
-      runnerId: TEST_RUNNER_ID,
+    const original = workspaceSessionRecord("parent", {
       runtimeKind: "codex",
       externalSessionId: "parent-native",
-      roleSnapshot: null,
-      executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-      selectedModel: null,
-      targetBranch: null,
       manualTitle: "Parent",
-      generatedTitle: null,
-      archivedAt: null,
-      createdAt: 1,
       updatedAt: 2,
-    };
+    });
     await run(chats.create({ ...scope, ownershipScope, session: original }));
     const launch = (id: string, owner = parent) => ({
       id,
@@ -147,26 +139,18 @@ describe("saved side chats", () => {
     const parent = { ...scope, kind: "workspace_session" as const, sessionId: "parent" };
     const child = { ...parent, sessionId: "child" };
     const ref = { ...scope, id: "side" };
-    const session: WorkspaceSession = {
-      id: "parent",
-      runnerId: TEST_RUNNER_ID,
+    const session = workspaceSessionRecord("parent", {
       runtimeKind: "codex",
       externalSessionId: "parent-native",
-      roleSnapshot: null,
       executionTarget: {
         kind: "local_worktree",
         workingDirectory: "/repo/work",
         branchName: "fix",
         worktreeState: "present",
       },
-      selectedModel: null,
-      targetBranch: null,
-      manualTitle: null,
       generatedTitle: "Parent",
-      archivedAt: null,
-      createdAt: 1,
       updatedAt: 2,
-    };
+    });
     await run(chats.create({ ...scope, ownershipScope, session }));
     const source = {
       runtimeKind: "codex" as const,

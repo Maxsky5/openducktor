@@ -100,11 +100,7 @@ function BrowserDevToolsSlot({
           <X className="size-3.5" aria-hidden="true" />
         </Button>
       </div>
-      <div
-        ref={setSlot}
-        className="relative min-h-0 flex-1 overflow-hidden"
-        data-browser-slot={key}
-      >
+      <div ref={setSlot} className="relative min-h-0 flex-1 overflow-hidden">
         {url.error ? (
           <p
             role="alert"

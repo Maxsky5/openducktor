@@ -1,5 +1,4 @@
 import type { SessionHistoryPaginationState } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { useRecyclingState } from "@shopify/flash-list";
 import { type ReactElement, use } from "react";
 import { StyleSheet as NativeStyleSheet, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -29,11 +28,6 @@ export function TranscriptTopEdge(): ReactElement {
   const paginationControl = use(TranscriptPaginationContext);
   const showStartup = shown && startupAttemptId !== null;
   const showPagination = shown && paginationControl !== null;
-  const paginationKey = showPagination
-    ? `${paginationControl.pagination.hasEarlier}:${paginationControl.pagination.loadingEarlier}:${paginationControl.pagination.earlierError ?? ""}`
-    : "";
-  // Notify FlashList to re-measure the top edge cell in the same frame when pagination status changes.
-  useRecyclingState(paginationKey, [paginationKey]);
   if (!showStartup && !notice && !showPagination) return TOP_SPACE;
   return (
     <View>

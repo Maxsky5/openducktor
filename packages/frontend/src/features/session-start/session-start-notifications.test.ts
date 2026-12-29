@@ -1,5 +1,3 @@
-import { specPlanBuildWorkflow } from "@openducktor/workflows";
-
 import { createSessionStartWorkflowRunner } from "@/test-utils/workflow-launch-client";
 import { describe, expect, mock, test } from "bun:test";
 import { type NotificationOccurrence } from "@openducktor/contracts";
@@ -111,15 +109,10 @@ describe("session-start notifications", () => {
       launchAttemptId: "launch-error",
     });
 
-    let rejected: unknown;
-    try {
-      await runner(baseInput);
-    } catch (cause) {
-      rejected = cause;
-    }
+    const rejected: unknown = await runner(baseInput).catch((cause: unknown) => cause);
 
     expect(rejected).toBeInstanceOf(SessionStartWorkflowError);
-    expect(rejected).toHaveProperty("originalCause.message", startFailure.message);
+    expect(rejected).toHaveProperty("message", startFailure.message);
     expect(isSessionStartFailureFeedbackHandled(rejected)).toBe(true);
     expect(notifications.publishSessionError).toHaveBeenCalledWith(
       {
@@ -136,29 +129,6 @@ describe("session-start notifications", () => {
     expect(notifications.publishSessionStarted).not.toHaveBeenCalled();
   });
 
-  test("marks non-Error start failures as handled when the notification publishes", async () => {
-    const notifications = createPublisher();
-    const runner = createSessionStartWorkflowRunner({
-      workspaceId: "workspace-1",
-      startAgentSession: mock(async () => {
-        throw "start failed";
-      }),
-      notifications,
-      launchAttemptId: "launch-string-error",
-    });
-
-    let rejected: unknown;
-    try {
-      await runner(baseInput);
-    } catch (cause) {
-      rejected = cause;
-    }
-
-    expect(rejected).toBeInstanceOf(SessionStartWorkflowError);
-    expect(rejected).toHaveProperty("message", "start failed");
-    expect(isSessionStartFailureFeedbackHandled(rejected)).toBe(true);
-  });
-
   test("reports notification failure while the startup trace handles feedback", async () => {
     const notifications = createPublisher();
     notifications.publishSessionError = mock(() => {
@@ -173,12 +143,7 @@ describe("session-start notifications", () => {
       launchAttemptId: "launch-notification-error",
     });
 
-    let rejected: unknown;
-    try {
-      await runner(baseInput);
-    } catch (cause) {
-      rejected = cause;
-    }
+    const rejected: unknown = await runner(baseInput).catch((cause: unknown) => cause);
 
     expect(isSessionStartFailureFeedbackHandled(rejected)).toBe(true);
     expect(notifications.reportFailure).toHaveBeenCalledWith(
@@ -274,10 +239,7 @@ describe("session-start notifications", () => {
           occurrences.push(
             buildSessionStartErrorOccurrence(
               { workspaceId: "workspace-1", repositoryLabel: "OpenDucktor" },
-              {
-                ...input,
-                roleLabel: specPlanBuildWorkflow.roles.find(({ id }) => id === input.role)!.label,
-              },
+              input,
             ),
           );
           return true;

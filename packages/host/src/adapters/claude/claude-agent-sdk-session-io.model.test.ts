@@ -1,4 +1,3 @@
-import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, mock, test } from "bun:test";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { AsyncInputQueue } from "./claude-agent-sdk-queue";
@@ -6,14 +5,9 @@ import { applyClaudeSessionModel, sendClaudeUserMessage } from "./claude-agent-s
 import {
   createClaudeQueryFixture,
   createClaudeSession,
+  messageInput,
 } from "./claude-agent-sdk-session-io.test-support";
 import type { ClaudeSession } from "./claude-agent-sdk-types";
-
-const claudeRepoScope = {
-  runnerId: TEST_RUNNER_ID,
-  workspaceId: "repo",
-  runtimeKind: "claude",
-} as const;
 
 const MESSAGE_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -29,10 +23,7 @@ describe("Claude session I/O model changes", () => {
         runtimeKind: "claude",
         variant: "high",
       },
-      query: createClaudeQueryFixture({
-        applyFlagSettings,
-        setModel: mock(async (_model?: string) => {}),
-      }),
+      query: createClaudeQueryFixture({ applyFlagSettings }),
     });
 
     await applyClaudeSessionModel(session, {
@@ -57,16 +48,10 @@ describe("Claude session I/O model changes", () => {
       now: () => "2026-06-25T20:00:00.000Z",
       randomId: () => MESSAGE_ID,
       emit: () => {},
-      messageInput: {
-        externalSessionId: "session-1",
-        ...claudeRepoScope,
-        workingDirectory: "/repo",
-        runtimePolicy: { kind: "claude" },
-        delivery: "new_turn",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
+      messageInput: messageInput({
         systemPrompt: "Replacement prompt",
         parts: [{ kind: "text", text: "hello" }],
-      },
+      }),
     });
 
     expect(session.input).toBe(originalInput);
@@ -102,15 +87,7 @@ describe("Claude session I/O model changes", () => {
       now: () => "2026-06-25T20:00:00.000Z",
       randomId: () => MESSAGE_ID,
       emit: () => {},
-      messageInput: {
-        externalSessionId: "session-1",
-        ...claudeRepoScope,
-        workingDirectory: "/repo",
-        runtimePolicy: { kind: "claude" },
-        delivery: "new_turn",
-        sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        parts: [{ kind: "text", text: "hello" }],
-      },
+      messageInput: messageInput({ parts: [{ kind: "text", text: "hello" }] }),
     });
     expect(await sending).toMatchObject({ model, message: "hello" });
     expect(session.model).toEqual(model);
@@ -156,27 +133,13 @@ describe("Claude session I/O model changes", () => {
   });
 
   test("reports the native send only after the message enters the SDK input queue", async () => {
-    const messageInput = {
-      externalSessionId: "session-1",
-      ...claudeRepoScope,
-      workingDirectory: "/repo",
-      runtimePolicy: { kind: "claude" as const },
-      sessionScope: {
-        kind: "workflow" as const,
-        workspaceId: "repo",
-        taskId: "task-1",
-        role: "build" as const,
-      },
-      parts: [{ kind: "text" as const, text: "hello" }],
-      delivery: "new_turn" as const,
-    };
     const send = (queue: AsyncInputQueue<SDKUserMessage>, onSent: () => void) =>
       sendClaudeUserMessage({
         session: createClaudeSession({ activity: "idle", queue }),
         now: () => "2026-06-25T20:00:00.000Z",
         randomId: () => MESSAGE_ID,
         emit: () => {},
-        messageInput,
+        messageInput: messageInput({ parts: [{ kind: "text", text: "hello" }] }),
         onSent,
       });
     const sent: string[] = [];

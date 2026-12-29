@@ -22,7 +22,6 @@ type HistoryProgressTracker = {
   recordEvent: (envelope: AgentSessionLiveEnvelope) => void;
 };
 
-/** The live stream of one workspace on one runner. */
 export type SessionHistoryFreshnessTracker = {
   getVersion: (workspaceId: string, identity: AgentSessionIdentity) => SessionHistoryVersion | null;
   isCurrent: (

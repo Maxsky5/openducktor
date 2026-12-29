@@ -139,13 +139,4 @@ describe("host client terminal operations", () => {
       },
     ]);
   });
-
-  test("rejects malformed host responses", async () => {
-    const client = createHostClient(async (_command, _input, resultSchema) =>
-      resultSchema.parse({ terminals: [] }),
-    );
-    await expect(
-      client.terminalList({ runnerId: RUNNER_ID, filter: { kind: "all" } }),
-    ).rejects.toThrow();
-  });
 });

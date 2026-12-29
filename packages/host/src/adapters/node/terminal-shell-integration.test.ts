@@ -62,7 +62,7 @@ for (const [name, config] of [
           ? join(root, "shell's config")
           : root;
       const historyPath = join(
-        config === "custom history" ? root : dotdir,
+        dotdir,
         config === "custom history" ? "saved commands" : ".zsh_history",
       );
       const args = config === "non-login" ? ["-i"] : ["-l", "-i"];

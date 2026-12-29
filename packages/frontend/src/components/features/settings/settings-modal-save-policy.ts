@@ -3,46 +3,10 @@ import {
   type RuntimeKind,
   type SettingsSnapshot,
 } from "@openducktor/contracts";
-import type { DirtySections } from "./use-settings-modal-dirty-state";
-
-const DIRTY_SECTION_KEYS = [
-  "customAgentRoles",
-  "general",
-  "appearance",
-  "chat",
-  "notifications",
-  "reusablePrompts",
-  "globalGit",
-  "agentRuntimes",
-  "kanban",
-  "autopilot",
-  "globalPrompts",
-  "repoSettings",
-] as const satisfies readonly (keyof DirtySections)[];
-
-export const hasAnyDirtySections = (dirtySections: DirtySections): boolean =>
-  DIRTY_SECTION_KEYS.some((section) => Boolean(dirtySections[section]));
-
-export const buildPromptValidationSaveError = (totalErrorCount: number): string => {
-  const suffix = totalErrorCount > 1 ? "s" : "";
-  return `Fix ${totalErrorCount} prompt placeholder error${suffix} before saving.`;
-};
+import { plural } from "@openducktor/frontend-core/lib/plural";
 
 export const buildCopyPathSaveError = (count: number): string =>
-  `Fix ${count} path${count > 1 ? "s" : ""} in Files copied to worktrees before saving.`;
-
-export const buildReusablePromptValidationSaveError = (totalErrorCount: number): string => {
-  const suffix = totalErrorCount > 1 ? "s" : "";
-  return `Fix ${totalErrorCount} reusable prompt field error${suffix} before saving.`;
-};
-
-export const buildRuntimeAvailabilitySaveError = (totalErrorCount: number): string => {
-  const suffix = totalErrorCount > 1 ? "s" : "";
-  return `Fix ${totalErrorCount} runtime executable error${suffix} before saving.`;
-};
-
-export const buildCodexDangerousSettingsSaveError = (): string =>
-  "Confirm the Codex safety acknowledgement before saving.";
+  `Fix ${plural(count, "path")} in Files copied to worktrees before saving.`;
 
 export const validateGitProviderDrafts = (
   snapshotDraft: SettingsSnapshot | null,
@@ -73,24 +37,21 @@ export const validateGitProviderDrafts = (
 export type SettingsSaveValidation = {
   openCodePermissions: readonly string[];
   gitProvider: {
-    hasErrors: boolean;
     errorCount: number;
     invalidWorkspaceIds: string[];
     selectedWorkspaceId: string | null;
   };
-  customAgentRoles: { hasErrors: boolean; errorCount: number };
+  customAgentRoles: { errorCount: number };
   /** The invalid paths of Files copied to worktrees. */
   worktreeCopyPaths: { errorCount: number };
-  prompt: { hasErrors: boolean; errorCount: number };
-  reusablePrompts: { hasErrors: boolean; errorCount: number };
+  prompt: { errorCount: number };
+  reusablePrompts: { errorCount: number };
   runtimeRequest: { isPending: boolean; error: string | null };
   runtimeAvailability: {
-    hasErrors: boolean;
     errorCount: number;
     invalidKind: RuntimeKind | null;
   };
   runtimeProfiles?: {
-    hasErrors: boolean;
     errorCount: number;
     firstError: string | null;
     firstInvalidKind: RuntimeKind | null;
@@ -121,7 +82,7 @@ export const getSettingsSaveBlocker = (
       "opencode",
     );
   }
-  if (validation.gitProvider.hasErrors) {
+  if (validation.gitProvider.errorCount > 0) {
     const count = validation.gitProvider.errorCount;
     const workspaceSummary = validation.gitProvider.invalidWorkspaceIds
       .map((workspaceId) =>
@@ -131,24 +92,22 @@ export const getSettingsSaveBlocker = (
       )
       .join(", ");
     return saveBlocker(
-      `Fix ${count} Git provider field error${count > 1 ? "s" : ""}${workspaceSummary ? ` in ${workspaceSummary}` : ""} before saving.`,
+      `Fix ${plural(count, "Git provider field error")}${workspaceSummary ? ` in ${workspaceSummary}` : ""} before saving.`,
     );
   }
-  if (validation.customAgentRoles.hasErrors) {
+  if (validation.customAgentRoles.errorCount > 0) {
     const count = validation.customAgentRoles.errorCount;
-    return saveBlocker(
-      `Fix ${count} custom role field error${count > 1 ? "s" : ""} before saving.`,
-    );
+    return saveBlocker(`Fix ${plural(count, "custom role field error")} before saving.`);
   }
   const copyPathErrorCount = validation.worktreeCopyPaths.errorCount;
   if (copyPathErrorCount > 0) return saveBlocker(buildCopyPathSaveError(copyPathErrorCount));
-  if (validation.prompt.hasErrors) {
-    return saveBlocker(buildPromptValidationSaveError(validation.prompt.errorCount));
+  if (validation.prompt.errorCount > 0) {
+    const count = validation.prompt.errorCount;
+    return saveBlocker(`Fix ${plural(count, "prompt placeholder error")} before saving.`);
   }
-  if (validation.reusablePrompts.hasErrors) {
-    return saveBlocker(
-      buildReusablePromptValidationSaveError(validation.reusablePrompts.errorCount),
-    );
+  if (validation.reusablePrompts.errorCount > 0) {
+    const count = validation.reusablePrompts.errorCount;
+    return saveBlocker(`Fix ${plural(count, "reusable prompt field error")} before saving.`);
   }
   if (validation.runtimeRequest.error) {
     return saveBlocker(`Runtime configuration check failed: ${validation.runtimeRequest.error}`);
@@ -156,16 +115,17 @@ export const getSettingsSaveBlocker = (
   if (validation.runtimeRequest.isPending) {
     return saveBlocker("Wait for runtime configuration checks to finish before saving.");
   }
-  if (validation.runtimeProfiles?.hasErrors) {
+  if (validation.runtimeProfiles && validation.runtimeProfiles.errorCount > 0) {
     return saveBlocker(
       validation.runtimeProfiles.firstError ?? "Fix runtime profile errors before saving.",
       validation.runtimeProfiles.firstInvalidKind,
     );
   }
-  if (validation.runtimeAvailability.hasErrors) {
+  if (validation.runtimeAvailability.errorCount > 0) {
+    const { errorCount, invalidKind } = validation.runtimeAvailability;
     return saveBlocker(
-      buildRuntimeAvailabilitySaveError(validation.runtimeAvailability.errorCount),
-      validation.runtimeAvailability.invalidKind,
+      `Fix ${plural(errorCount, "runtime executable error")} before saving.`,
+      invalidKind,
     );
   }
   if (validation.claude?.error)
@@ -173,7 +133,7 @@ export const getSettingsSaveBlocker = (
   if (validation.claude?.unacknowledged)
     return saveBlocker("Confirm the Claude safety acknowledgement before saving.", "claude");
   if (validation.hasUnacknowledgedCodexDangerousSettings) {
-    return saveBlocker(buildCodexDangerousSettingsSaveError());
+    return saveBlocker("Confirm the Codex safety acknowledgement before saving.");
   }
   return null;
 };

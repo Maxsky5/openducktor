@@ -53,9 +53,9 @@ describe("discoverUsageSources", () => {
       expect(discovery.sources.map((source) => [source.runtime, source.path])).toEqual([
         ["codex", rollout],
       ]);
-      expect(discovery.unreadableRuntimes).toEqual(["codex"]);
+      expect(discovery.unreadableSources).toEqual([{ id: "codex", runtime: "codex" }]);
       expect(discovery.unreadablePaths).toEqual([archived]);
-      expect(discovery.withoutHistory).toEqual(["claude", "opencode"]);
+      expect(discovery.withoutHistorySources).toEqual(["claude", "opencode"]);
     },
   );
 });
@@ -89,7 +89,7 @@ describe("discoverUsageSources fingerprints", () => {
       },
     ]);
     expect(other.sources).toEqual([]);
-    expect(other.withoutHistory).toEqual(["claude"]);
+    expect(other.withoutHistorySources).toEqual(["claude"]);
   });
 });
 

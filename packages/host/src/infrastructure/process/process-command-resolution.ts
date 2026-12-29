@@ -3,7 +3,7 @@ import { access, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { Effect } from "effect";
 import { toHostPathStatError } from "../../effect/host-errors";
-import { pathEnvironmentValue } from "./process-environment";
+import { pathDelimiterForPlatform, pathEnvironmentValue } from "./process-environment";
 
 const WINDOWS_DEFAULT_PATHEXT = [".EXE", ".CMD", ".BAT", ".COM"];
 const WINDOWS_RUNNABLE_EXTENSIONS = new Set(WINDOWS_DEFAULT_PATHEXT);
@@ -14,9 +14,6 @@ export type ProcessCommandResolutionOptions = {
   searchPath?: readonly string[];
 };
 
-const pathDelimiterForPlatform = (platform: NodeJS.Platform): string =>
-  platform === "win32" ? ";" : ":";
-
 const commandHasPath = (command: string): boolean =>
   command.includes("/") || command.includes("\\");
 
@@ -26,9 +23,6 @@ const normalizeWindowsExtension = (entry: string): string => {
   const trimmed = entry.trim();
   return (trimmed.startsWith(".") ? trimmed : `.${trimmed}`).toUpperCase();
 };
-
-const isWindowsRunnableExtension = (extension: string): boolean =>
-  extension.length > 0 && WINDOWS_RUNNABLE_EXTENSIONS.has(extension.toUpperCase());
 
 const windowsPathExt = (env: NodeJS.ProcessEnv): string[] => {
   const configured = env.PATHEXT;
@@ -53,7 +47,7 @@ const commandFileNames = (
   platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv,
 ): string[] => {
-  if (platform !== "win32" || hasCommandExtension(command) || commandHasPath(command)) {
+  if (platform !== "win32" || hasCommandExtension(command)) {
     return [command];
   }
 
@@ -73,7 +67,7 @@ export const isExecutableCommandFile = (
       return false;
     }
     if (platform === "win32") {
-      return isWindowsRunnableExtension(extname(candidate));
+      return WINDOWS_RUNNABLE_EXTENSIONS.has(extname(candidate).toUpperCase());
     }
 
     yield* Effect.tryPromise({

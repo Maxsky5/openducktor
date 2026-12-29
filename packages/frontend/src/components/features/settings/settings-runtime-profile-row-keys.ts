@@ -18,9 +18,6 @@ export const useStableRowKeys = (length: number, prefix: string) => {
         rowKey: ref.current.keys[index] ?? `${prefix}-ext-${index}`,
         index,
       })),
-    appendKey: () => {
-      ref.current.keys.push(`${prefix}-${ref.current.nextId++}`);
-    },
     removeKeyAt: (index: number) => {
       ref.current.keys.splice(index, 1);
     },

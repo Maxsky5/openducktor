@@ -18,8 +18,6 @@ export type CodeBlockProps = {
   /** A fence info string or language name. An unknown language shows plain text. */
   language?: string | null | undefined;
   showLineNumbers?: boolean | undefined;
-  /** The number of the first line, when the code starts in the middle of a file. */
-  firstLineNumber?: number | undefined;
   /** Shows the copy button. The code goes to the clipboard only when the user presses it. */
   copyable?: boolean | undefined;
   /** Shows the code without highlighting, as the desktop chat and a fence that still streams. */
@@ -44,7 +42,6 @@ export const CodeBlock = memo(function CodeBlock({
   fullCode = code,
   language,
   showLineNumbers = false,
-  firstLineNumber = 1,
   copyable = true,
   plain = false,
   streaming = false,
@@ -65,10 +62,8 @@ export const CodeBlock = memo(function CodeBlock({
   const lineNumbers = useMemo(() => {
     if (!showLineNumbers) return null;
     const lineCount = highlighted?.lineCount ?? code.split("\n").length;
-    return Array.from({ length: lineCount }, (_, index) => String(index + firstLineNumber)).join(
-      "\n",
-    );
-  }, [code, firstLineNumber, highlighted, showLineNumbers]);
+    return Array.from({ length: lineCount }, (_, index) => String(index + 1)).join("\n");
+  }, [code, highlighted, showLineNumbers]);
   const sections = useMemo(
     () =>
       Platform.OS === "android" && streaming && plain && !showLineNumbers

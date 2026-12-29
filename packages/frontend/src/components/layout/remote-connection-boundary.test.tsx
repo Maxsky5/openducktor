@@ -1,7 +1,6 @@
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import { expect, jest, mock, test } from "bun:test";
 import { act } from "react";
-import { toast } from "sonner";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { RemoteConnectionError, type RemoteConnectionState } from "@openducktor/host-client/remote";
 import type { RemoteFailure } from "@openducktor/contracts";
@@ -91,17 +90,12 @@ test("a retry that reports pairing_refused leaves feedback to the pairing form",
       <button type="button">Send work</button>
     </RemoteConnectionBoundary>,
   );
-  try {
-    const button = view.getByRole("button", { name: "Retry connection" });
-    if (!(button instanceof HTMLButtonElement)) throw new Error("Expected a retry button.");
-    fireEvent.click(button);
-    await waitFor(() => expect(button.disabled).toBe(false), { timeout: 750 });
-    expect(retry).toHaveBeenCalledTimes(1);
-    expect(view.queryByText("Could not reconnect to host") === null).toBe(true);
-  } finally {
-    view.unmount();
-    toast.dismiss("host-connection-retry");
-  }
+  const button = view.getByRole("button", { name: "Retry connection" });
+  if (!(button instanceof HTMLButtonElement)) throw new Error("Expected a retry button.");
+  fireEvent.click(button);
+  await waitFor(() => expect(button.disabled).toBe(false), { timeout: 750 });
+  expect(retry).toHaveBeenCalledTimes(1);
+  expect(view.queryByText("Could not reconnect to host") === null).toBe(true);
 });
 
 test("keeps a failed retry busy for 500 ms and reports it outside blocked work", async () => {
@@ -140,30 +134,25 @@ test("keeps a failed retry busy for 500 ms and reports it outside blocked work",
       <button type="button">Send work</button>
     </RemoteConnectionBoundary>,
   );
-  try {
-    const button = view.getByRole("button", { name: "Retry connection" });
-    if (!(button instanceof HTMLButtonElement)) throw new Error("Expected a retry button.");
-    await act(async () => fireEvent.click(button));
-    expect(view.getByRole("button", { name: "Retrying…" })).toBe(button);
-    expect(button.disabled).toBe(true);
-    fireEvent.click(button);
-    expect(retry).toHaveBeenCalledTimes(1);
-    expect(view.queryByText("Could not reconnect to host")).toBeNull();
-    await act(async () => {
-      jest.advanceTimersByTime(499);
-    });
-    expect(button.disabled).toBe(true);
-    await act(async () => {
-      jest.advanceTimersByTime(1);
-    });
-    expect(button.disabled).toBe(false);
-    const notification = await view.findByText("Could not reconnect to host");
-    expect(notification.closest("[inert]")).toBeNull();
-    expect(view.getByText("Send work").parentElement?.hasAttribute("inert")).toBe(true);
-  } finally {
-    view.unmount();
-    toast.dismiss("host-connection-retry");
-  }
+  const button = view.getByRole("button", { name: "Retry connection" });
+  if (!(button instanceof HTMLButtonElement)) throw new Error("Expected a retry button.");
+  await act(async () => fireEvent.click(button));
+  expect(view.getByRole("button", { name: "Retrying…" })).toBe(button);
+  expect(button.disabled).toBe(true);
+  fireEvent.click(button);
+  expect(retry).toHaveBeenCalledTimes(1);
+  expect(view.queryByText("Could not reconnect to host")).toBeNull();
+  await act(async () => {
+    jest.advanceTimersByTime(499);
+  });
+  expect(button.disabled).toBe(true);
+  await act(async () => {
+    jest.advanceTimersByTime(1);
+  });
+  expect(button.disabled).toBe(false);
+  const notification = await view.findByText("Could not reconnect to host");
+  expect(notification.closest("[inert]")).toBeNull();
+  expect(view.getByText("Send work").parentElement?.hasAttribute("inert")).toBe(true);
 });
 
 test("keeps the lost connection dialog stable while automatic attempts run", async () => {

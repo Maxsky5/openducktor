@@ -3,30 +3,21 @@
 import { all, must } from "../../motion/dom";
 
 export type Captions = {
-  /** Shows the caption `id` from `at`. Returns the time when its last part shows. */
-  show: (id: string, at: number) => number;
-  /** Hides the caption `id` from `at`. Returns the time when it is gone. */
-  hide: (id: string, at: number, duration?: number) => number;
+  /** Shows the caption `id` from `at`. */
+  show: (id: string, at: number) => void;
+  /** Hides the caption `id` from `at`. */
+  hide: (id: string, at: number) => void;
 };
+
+/** Seconds that a caption takes to go. */
+const HIDE = 0.4;
 
 export function captionTrack(timeline: gsap.core.Timeline, root: HTMLElement): Captions {
   const of = (id: string): HTMLElement => must(root, `[data-caption="${id}"]`);
   /** The time span of each caption, so two captions never show together. */
   const spans = new Map<string, { from: number; to: number }>();
 
-  const checkOverlap = (id: string): void => {
-    const span = spans.get(id);
-    if (!span) return;
-    for (const [other, { from, to }] of spans) {
-      if (other !== id && span.from < to && from < span.to) {
-        throw new Error(
-          `The caption ${id} shows from ${span.from.toFixed(2)} s to ${span.to.toFixed(2)} s, while ${other} shows from ${from.toFixed(2)} s to ${to.toFixed(2)} s.`,
-        );
-      }
-    }
-  };
-
-  const show = (id: string, at: number): number => {
+  const show = (id: string, at: number): void => {
     spans.set(id, { from: at, to: Number.POSITIVE_INFINITY });
     const caption = of(id);
     const kicker = must(caption, "[data-kicker]");
@@ -46,16 +37,20 @@ export function captionTrack(timeline: gsap.core.Timeline, root: HTMLElement): C
     );
     const subAt = at + 0.3 + words.length * 0.05;
     timeline.to(sub, { autoAlpha: 1, y: 0, duration: 0.6, ease: "power3.out" }, subAt);
-    return subAt + 0.6;
   };
 
-  const hide = (id: string, at: number, duration = 0.4): number => {
+  const hide = (id: string, at: number): void => {
     const span = spans.get(id);
     if (!span) throw new Error(`The caption ${id} hides before it shows.`);
-    span.to = at + duration;
-    checkOverlap(id);
-    timeline.to(of(id), { autoAlpha: 0, y: -12, duration, ease: "power2.in" }, at);
-    return at + duration;
+    span.to = at + HIDE;
+    for (const [other, { from, to }] of spans) {
+      if (other !== id && span.from < to && from < span.to) {
+        throw new Error(
+          `The caption ${id} shows from ${span.from.toFixed(2)} s to ${span.to.toFixed(2)} s, while ${other} shows from ${from.toFixed(2)} s to ${to.toFixed(2)} s.`,
+        );
+      }
+    }
+    timeline.to(of(id), { autoAlpha: 0, y: -12, duration: HIDE, ease: "power2.in" }, at);
   };
 
   return { show, hide };

@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { expect, mock, test } from "bun:test";
 import {
   TEST_RUNNER_ID,
@@ -52,6 +53,7 @@ import {
   createWorkspaceStateFixture,
 } from "@/test-utils/shared-test-fixtures";
 import { WorkspaceSessionDraftView } from "./workspace-session-draft-view";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 
 const REPO_PATH = "/repo";
 
@@ -75,16 +77,7 @@ const BRANCHES: GitBranch[] = [
 const MODEL_CATALOG = createRuntimeCatalogFixture({
   models: {
     runtime: CODEX_RUNTIME_DESCRIPTOR,
-    models: [
-      {
-        id: "openai/gpt-5",
-        providerId: "openai",
-        providerName: "OpenAI",
-        modelId: "gpt-5",
-        modelName: "GPT-5",
-        variants: ["high"],
-      },
-    ],
+    models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", { variants: ["high"] })],
     defaultModelsByProvider: { openai: "gpt-5" },
     profiles: [],
   },
@@ -141,7 +134,7 @@ function setup(
   seedTestRunner(connection.queryClient);
   const sessions = createAgentSessionsStore();
   const draft = connection.drafts.newWorkspaceSessions.createDraft(workspace.workspaceId);
-  const saved: Array<{ record: WorkspaceSession; attemptId: string }> = [];
+  const saved: WorkspaceSession[] = [];
   let discarded = 0;
   let setCheckouts: (checkouts: (typeof workspace)["checkouts"]) => void = () => {};
   const ReadyRuntimeStatus = ({ children }: PropsWithChildren) => (
@@ -171,8 +164,8 @@ function setup(
             switchedTo.push(workspaceId);
           }}
           onSwitchRunner={(apply) => apply()}
-          onSavedRecord={(record, attemptId) => {
-            saved.push({ record, attemptId });
+          onSavedRecord={(record) => {
+            saved.push(record);
           }}
         />
       </>
@@ -501,21 +494,13 @@ test("switches workspace from the inline workspace picker when multiple workspac
   }
 });
 
-const SAVED_RECORD: WorkspaceSession = {
-  runnerId: TEST_RUNNER_ID,
-  id: "saved-session-1",
-  runtimeKind: "codex",
+const SAVED_RECORD: WorkspaceSession = workspaceSessionRecord("saved-session-1", {
   externalSessionId: "native-1",
   executionTarget: { kind: "local_repo_root", workingDirectory: REPO_PATH },
-  roleSnapshot: null,
   selectedModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
   generatedTitle: "Inspect draft launch",
-  manualTitle: null,
   targetBranch: { remote: "origin", branch: "main" },
-  createdAt: 1000,
-  updatedAt: 1000,
-  archivedAt: null,
-};
+});
 
 /** Types the first message of the draft and clicks Send. */
 async function sendFirstMessage(view: ReturnType<typeof render>, text: string): Promise<void> {
@@ -602,7 +587,7 @@ test("submits deferred workspace_session_launch and hands off on host save", asy
     expect(requests[0]?.draftId).toBe(h.draft.id);
     expect(requests[0]?.location).toBe("local_repo_root");
     await waitFor(() => expect(h.saved).toHaveLength(1), { timeout: 400 });
-    expect(h.saved[0]?.record.id).toBe(SAVED_RECORD.id);
+    expect(h.saved[0]?.id).toBe(SAVED_RECORD.id);
     expect(h.connection.drafts.newWorkspaceSessions.getDraft(h.draft.id)).toBeNull();
   } finally {
     view.unmount();
@@ -783,10 +768,8 @@ test("reopening a failed draft whose attempt is in notification restores inline 
       },
       { timeout: 400 },
     );
-    const editButton = await view.findByRole("button", { name: "Edit choices" }, { timeout: 400 });
+    await view.findByRole("button", { name: "Edit choices" }, { timeout: 400 });
     const retryButton = await view.findByRole("button", { name: "Retry" }, { timeout: 400 });
-    expect(editButton).toBeDefined();
-    expect(retryButton).toBeDefined();
     fireEvent.click(retryButton);
     await waitFor(() => expect(retried).toBe(1), { timeout: 400 });
   } finally {

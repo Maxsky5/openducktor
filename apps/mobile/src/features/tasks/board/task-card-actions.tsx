@@ -1,4 +1,3 @@
-import type { WorkflowIcon } from "@openducktor/contracts";
 import { AGENT_SESSION_BACKGROUND_DESCRIPTION } from "@openducktor/frontend-core/lib/agent-session-activity-state";
 import type { ReactElement } from "react";
 import { ActivityIndicator, View } from "react-native";
@@ -27,7 +26,6 @@ const PRIMARY_SLOP = {
 
 type Appearance = TaskCardPrimary["appearance"];
 
-/** The text and icon color of each card action style. */
 // The cards of a board render many actions, so each picks a plain style entry instead of a
 // stylesheet variant, which runs native code on each render.
 const CONTROL_STYLES = {
@@ -35,7 +33,7 @@ const CONTROL_STYLES = {
   outline: "outlineControl",
   destructive: "destructiveControl",
   running: "runningControl",
-  waiting: "waitingControl",
+  waiting_input: "waitingControl",
   background: "backgroundControl",
 } as const satisfies Record<Appearance, string>;
 
@@ -46,39 +44,14 @@ const foregroundColor = (theme: AppTheme, appearance: Appearance): string =>
     outline: theme.desktop.boardActionSecondaryForeground,
     destructive: theme.desktop.destructiveForeground,
     running: theme.desktop.runningChipForeground,
-    waiting: theme.desktop.attentionForeground,
+    waiting_input: theme.desktop.attentionForeground,
     background: theme.desktop.pendingMuted,
   })[appearance];
 
-/**
- * The chip of a live session, in the colors of the same state in the workflow rail: the sky tint
- * of a running session, the attention colors of a session that waits for input, or the violet tint
- * of a session that waits on background tasks.
- */
-const liveColors = (theme: AppTheme, state: TaskCardSessionState) => {
-  const d = theme.desktop;
-  switch (state) {
-    case "waiting_input":
-      return { surface: d.attention, border: d.attentionBorder, text: d.attentionForeground };
-    case "background":
-      return { surface: d.pendingTint, border: d.pendingBorder, text: d.pendingMuted };
-    case "running":
-      return { surface: d.runningChip, border: d.runningChipBorder, text: d.runningChipForeground };
-  }
-};
-
-/** The plain text styles of an action and of a live chip. Boards render many cards. */
+/** The plain text style of an action and of a live chip. Boards render many cards. */
 const foregroundStyles = themeStyleCache((theme, appearance: Appearance) => ({
   color: foregroundColor(theme, appearance),
 }));
-const liveStyles = themeStyleCache((theme, state: TaskCardSessionState) => {
-  const colors = liveColors(theme, state);
-  return {
-    chip: { backgroundColor: colors.surface, borderColor: colors.border },
-    text: { color: colors.text },
-  };
-});
-
 /**
  * The next workflow action of a card as a compact desktop button: violet for the next step,
  * outlined for other starts, rose for a reset. The control of a live session is the desktop
@@ -157,7 +130,7 @@ export function CardPrimaryAction({
       style={control}
     >
       {role ? (
-        <ActionRoleIcon role={role} appearance={appearance} />
+        <RoleIcon hint={role} size={14} color={foreground.color} />
       ) : (
         <Icon name={primary.icon} size={14} colorStyle={foreground} />
       )}
@@ -211,45 +184,21 @@ export function CardMenuButton({
  */
 export function LiveSessionChip({ session }: { session: TaskCardLiveSession }): ReactElement {
   const { state } = session;
-  const live = liveStyles(useAppTheme(), state);
+  const foreground = foregroundStyles(useAppTheme(), state);
   return (
     <View
       accessible
       accessibilityLabel={session.label}
       pointerEvents="none"
-      style={[styles.live, live.chip]}
+      style={[styles.live, styles[CONTROL_STYLES[state]]]}
     >
-      <LiveRoleIcon role={session.iconHint} state={state} />
-      <Text variant="caption2" style={[styles.shrink, live.text]}>
+      <RoleIcon hint={session.iconHint} size={12} color={foreground.color} />
+      <Text variant="caption2" style={[styles.shrink, foreground]}>
         {session.label}
       </Text>
       <LiveStateMark state={state} />
     </View>
   );
-}
-
-/** The role icon of a card action. A theme change renders only this icon again. */
-function ActionRoleIcon({
-  role,
-  appearance,
-}: {
-  role: WorkflowIcon | undefined;
-  appearance: Appearance;
-}): ReactElement {
-  const theme = useAppTheme();
-  return <RoleIcon hint={role} size={14} color={foregroundColor(theme, appearance)} />;
-}
-
-/** The role icon of a live session chip. A theme change renders only this icon again. */
-function LiveRoleIcon({
-  role,
-  state,
-}: {
-  role?: WorkflowIcon | undefined;
-  state: TaskCardSessionState;
-}): ReactElement {
-  const theme = useAppTheme();
-  return <RoleIcon hint={role} size={12} color={liveColors(theme, state).text} />;
 }
 
 /** The end mark of a live session chip: an alert, a still hourglass, or a spinner. */

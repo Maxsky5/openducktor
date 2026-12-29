@@ -4,13 +4,9 @@ import { deriveToolPreview } from "./tool-preview";
 import { resolveOpencodeToolStrategy } from "./tool-strategy-catalog";
 
 describe("OpenCode tool strategy catalog", () => {
-  test("marks normalized task tools as subagent stream parts", () => {
+  test("normalizes the names of task tools", () => {
     for (const toolName of ["task", "delegate", "functions.task", " Functions.Delegate "]) {
-      expect(resolveOpencodeToolStrategy(toolName).streamPartKind, toolName).toBe("subagent");
-    }
-
-    for (const toolName of ["bash", "custom_runtime_tool"]) {
-      expect(resolveOpencodeToolStrategy(toolName).streamPartKind, toolName).toBe("tool");
+      expect(resolveOpencodeToolStrategy(toolName).previewStrategy, toolName).toBe("task");
     }
   });
 
@@ -108,18 +104,12 @@ describe("OpenCode tool strategy catalog", () => {
     }
   });
 
-  test("preserves the shorter preview limit only for the literal bash tool", () => {
+  test("limits a preview to 160 characters", () => {
     const command = "x".repeat(200);
 
-    expect(deriveToolPreview({ tool: "bash", rawInput: { command } })).toBe(
-      `${"x".repeat(120)}...`,
+    expect(deriveToolPreview({ tool: "shell", rawInput: { command } })).toBe(
+      `${"x".repeat(160)}...`,
     );
-
-    for (const tool of ["shell", "exec", "command"]) {
-      expect(deriveToolPreview({ tool, rawInput: { command } }), tool).toBe(
-        `${"x".repeat(160)}...`,
-      );
-    }
   });
 
   test("keeps exact webfetch parsing separate from prefixed webfetch tools", () => {

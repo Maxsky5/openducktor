@@ -44,34 +44,20 @@ export const COMMENTABLE_PATCH = "@@ -1,2 +1,3 @@\n before\n-old\n+selected one\
 
 export const preloaderMock = mock((_props: { patch: string; filePath: string }) => null);
 
-const fileViewerMock = mock(
-  ({ content, filePath }: { content: string; filePath: string; className?: string }) => (
-    <div data-testid="pierre-file-viewer" data-content={content} data-file-path={filePath}>
-      {content}
-    </div>
-  ),
-);
-
 export const viewerMock = mock(
   ({
     diffStyle,
-    filePath,
-    diffIndicators,
     heightMode,
-    hunkSeparators,
-    lineOverflow,
+    filePath,
     onLineSelectionEnd,
     lineAnnotations,
     renderAnnotation,
   }: {
     hunkActions?: readonly PierreHunkAction[] | undefined;
     hunkActionsDisabledReason?: string | null;
+    heightMode?: string;
     diffStyle?: string;
     filePath: string;
-    diffIndicators?: string;
-    heightMode?: string;
-    lineOverflow?: string;
-    hunkSeparators?: string;
     onLineSelectionEnd?:
       | ((
           selection: {
@@ -100,11 +86,8 @@ export const viewerMock = mock(
     <div>
       <div
         data-testid="pierre-diff-viewer"
-        data-diff-indicators={diffIndicators ?? ""}
         data-diff-style={diffStyle ?? ""}
         data-height-mode={heightMode ?? ""}
-        data-hunk-separators={hunkSeparators ?? ""}
-        data-line-overflow={lineOverflow ?? ""}
       >
         {filePath}
       </div>
@@ -162,12 +145,6 @@ export function setupFileDiffListTests(): void {
           type: viewerMock,
         }),
       ),
-      spyOn(pierreDiffViewerModule, "PierreFileViewer").mockImplementation(
-        Object.assign(fileViewerMock, {
-          $$typeof: pierreDiffViewerModule.PierreFileViewer.$$typeof,
-          type: fileViewerMock,
-        }),
-      ),
     ];
   });
 
@@ -177,7 +154,6 @@ export function setupFileDiffListTests(): void {
     cleanup();
     preloaderMock.mockClear();
     viewerMock.mockClear();
-    fileViewerMock.mockClear();
     await testConnection?.dispose();
     testConnection = null;
   });

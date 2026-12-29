@@ -79,7 +79,7 @@ const agentUserMessageSourceTextSchema = z
   })
   .strict();
 
-const inferredAgentUserMessageDisplayPartSchema = z.discriminatedUnion("kind", [
+export const agentUserMessageDisplayPartSchema = z.discriminatedUnion("kind", [
   z
     .object({
       kind: z.literal("text"),
@@ -115,7 +115,6 @@ const inferredAgentUserMessageDisplayPartSchema = z.discriminatedUnion("kind", [
     })
     .strict(),
 ]);
-export const agentUserMessageDisplayPartSchema = inferredAgentUserMessageDisplayPartSchema;
 export type AgentTranscriptUserMessageDisplayPart = z.infer<
   typeof agentUserMessageDisplayPartSchema
 >;
@@ -165,7 +164,6 @@ export const agentOmittedToolImageSchema = z
     mimeType: z.string().min(1),
   })
   .strict();
-export type AgentOmittedToolImage = z.infer<typeof agentOmittedToolImageSchema>;
 
 export const agentComputerUseSchema = z
   .object({
@@ -249,7 +247,7 @@ export const agentToolPartSchema = z
   .strict();
 export type AgentToolPart = z.infer<typeof agentToolPartSchema>;
 
-const inferredAgentStreamPartSchema = z.discriminatedUnion("kind", [
+export const agentStreamPartSchema = z.discriminatedUnion("kind", [
   agentImageGenerationPartSchema,
   z
     .object({
@@ -304,7 +302,6 @@ const inferredAgentStreamPartSchema = z.discriminatedUnion("kind", [
     })
     .strict(),
 ]);
-export const agentStreamPartSchema = inferredAgentStreamPartSchema;
 export type AgentTranscriptStreamPart = z.infer<typeof agentStreamPartSchema>;
 
 const agentSessionStatusSchema = z.discriminatedUnion("type", [
@@ -326,9 +323,8 @@ const agentSessionStatusSchema = z.discriminatedUnion("type", [
 ]);
 export type AgentTranscriptSessionStatus = z.infer<typeof agentSessionStatusSchema>;
 
-const transcriptPendingApprovalRequestFields = {
-  requestId: z.string(),
-  requestInstanceId: z.string().optional(),
+/** The fields of a pending approval that the transcript and the live state share. */
+export const agentPendingApprovalRequestFields = {
   requestType: runtimeApprovalRequestTypeSchema,
   title: z.string(),
   summary: z.string().optional(),
@@ -358,7 +354,6 @@ const transcriptPendingApprovalRequestFields = {
     .optional(),
   mutation: z.enum(["mutating", "read_only", "unknown"]).optional(),
   supportedReplyOutcomes: z.array(runtimeApprovalReplyOutcomeSchema).optional(),
-  metadata: agentToolDataSchema.optional(),
   persistentGrant: projectApprovalGrantSchema.optional(),
   /**
    * A reject of this request also cancels the other pending requests of the same group, such as
@@ -366,6 +361,12 @@ const transcriptPendingApprovalRequestFields = {
    */
   rejectGroupId: z.string().trim().min(1).optional(),
 } satisfies ZodSchemaFields;
+const transcriptPendingApprovalRequestFields = {
+  ...agentPendingApprovalRequestFields,
+  requestId: z.string(),
+  requestInstanceId: z.string().optional(),
+  metadata: agentToolDataSchema.optional(),
+};
 const inferredTranscriptPendingApprovalRequestSchema = z
   .object(transcriptPendingApprovalRequestFields)
   .strict();
@@ -373,11 +374,8 @@ export type AgentTranscriptPendingApprovalRequest = z.infer<
   typeof inferredTranscriptPendingApprovalRequestSchema
 >;
 
-const inferredTranscriptPendingQuestionRequestSchema = z
-  .object(agentSessionPendingQuestionRequestFields)
-  .strict();
 export type AgentTranscriptPendingQuestionRequest = z.infer<
-  typeof inferredTranscriptPendingQuestionRequestSchema
+  typeof agentSessionPendingQuestionRequestSchema
 >;
 const eventBaseFields = {
   externalSessionId: z.string(),
@@ -452,7 +450,7 @@ const agentSessionTurnFinishedEventSchema = transcriptEventSchema({
 });
 export type AgentSessionTurnFinishedEvent = z.infer<typeof agentSessionTurnFinishedEventSchema>;
 
-const inferredAgentRuntimeEventSchema = z.discriminatedUnion("type", [
+export const agentRuntimeEventSchema = z.discriminatedUnion("type", [
   agentSessionTurnFinishedEventSchema,
   transcriptEventSchema({
     type: z.literal("session_policy_notice"),
@@ -598,31 +596,9 @@ const inferredAgentRuntimeEventSchema = z.discriminatedUnion("type", [
     message: z.string(),
   }),
 ]);
-export const agentRuntimeEventSchema = inferredAgentRuntimeEventSchema;
 export type AgentRuntimeEvent = z.infer<typeof agentRuntimeEventSchema>;
 
-export type AgentSessionTranscriptEventType =
-  | "session_policy_notice"
-  | "session_started"
-  | "assistant_delta"
-  | "assistant_message"
-  | "transcript_retracted"
-  | "user_message"
-  | "assistant_part"
-  | "image_generation_turn_started"
-  | "image_generation_settled"
-  | "session_todos_updated"
-  | "session_compaction_started"
-  | "session_compacted"
-  | "mcp_reconnect_started"
-  | "session_status"
-  | "turn_error"
-  | "session_error"
-  | "session_turn_finished"
-  | "session_idle"
-  | "session_finished";
-
-const agentSessionTranscriptEventTypes: ReadonlySet<string> = new Set([
+const agentSessionTranscriptEventTypeValues = [
   "session_policy_notice",
   "session_started",
   "assistant_delta",
@@ -642,10 +618,16 @@ const agentSessionTranscriptEventTypes: ReadonlySet<string> = new Set([
   "session_turn_finished",
   "session_idle",
   "session_finished",
-]);
+] as const satisfies readonly AgentRuntimeEvent["type"][];
+export type AgentSessionTranscriptEventType =
+  (typeof agentSessionTranscriptEventTypeValues)[number];
+
+const agentSessionTranscriptEventTypes: ReadonlySet<string> = new Set(
+  agentSessionTranscriptEventTypeValues,
+);
 
 export const isAgentSessionTranscriptEventType = (
-  type: AgentRuntimeEvent["type"] | string,
+  type: string,
 ): type is AgentSessionTranscriptEventType => agentSessionTranscriptEventTypes.has(type);
 
 export type AgentSessionTranscriptEvent = Extract<

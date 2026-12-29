@@ -193,4 +193,3 @@ export const runnerLinkErrorSchema = z.object({
   hostErrorClass: z.string().min(1).optional(),
   hostErrorFields: z.record(z.string(), z.json()),
 });
-export type RunnerLinkError = z.infer<typeof runnerLinkErrorSchema>;

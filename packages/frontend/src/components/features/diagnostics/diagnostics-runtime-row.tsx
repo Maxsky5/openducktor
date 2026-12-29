@@ -23,13 +23,7 @@ function RuntimeAction({ entry }: { entry: DiagnosticsRuntimeEntryModel }): Reac
         />
       );
     case "open_settings":
-      return (
-        <SettingsModal
-          triggerLabel="Settings"
-          triggerSize="sm"
-          deepLink={{ kind: "runtime", runtimeKind: entry.kind }}
-        />
-      );
+      return <SettingsModal deepLink={{ kind: "runtime", runtimeKind: entry.kind }} />;
   }
 }
 
@@ -40,12 +34,11 @@ export function DiagnosticsRuntimeRow({
   entry: DiagnosticsRuntimeEntryModel;
 }): ReactElement {
   const isDisabled = entry.status.health === "neutral";
-  const testId =
-    entry.runtimeProfileId === entry.kind
-      ? `diagnostics-runtime-${entry.kind}`
-      : `diagnostics-runtime-${entry.runtimeProfileId}`;
   return (
-    <li className="@container space-y-2.5 px-4 py-3" data-testid={testId}>
+    <li
+      className="@container space-y-2.5 px-4 py-3"
+      data-testid={`diagnostics-runtime-${entry.runtimeProfileId}`}
+    >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <DiagnosticsIconTile muted={isDisabled}>
           <AgentRuntimeIcon runtimeKind={entry.kind} className="size-4.5" />

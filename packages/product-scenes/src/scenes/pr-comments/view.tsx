@@ -22,7 +22,6 @@ import { WorkflowCard } from "../../replicas/transcript/WorkflowCard";
 import { signature } from "../../sample/sessions";
 import { BUILDER_PR_SESSION, CI_CHECKS, PR_TITLE } from "../../sample/studio";
 import { APPLIED, ASK, COMMENTS, NOW, PR_NUMBER, READY, RUNS, UPDATED } from "./sample";
-import "../../replicas/studio/PanelTabs.css";
 import "./view.css";
 
 /**

@@ -99,20 +99,8 @@ const readElectronLocalAttachmentPreviewRequestPath = (requestUrl: string): stri
     });
   }
 
-  const encodedPath = parsedUrl.pathname.startsWith("/")
-    ? parsedUrl.pathname.slice(1)
-    : parsedUrl.pathname;
-  if (encodedPath.length === 0) {
-    throw new ElectronValidationError({
-      operation: "electron.preview.validate-url-path",
-      message: "Local attachment preview path must be a non-empty string.",
-      field: "path",
-      details: { requestUrl },
-    });
-  }
-
   try {
-    return readLocalAttachmentPreviewPath(decodeURIComponent(encodedPath));
+    return readLocalAttachmentPreviewPath(decodeURIComponent(parsedUrl.pathname.slice(1)));
   } catch (error) {
     if (error instanceof URIError) {
       throw new ElectronValidationError({

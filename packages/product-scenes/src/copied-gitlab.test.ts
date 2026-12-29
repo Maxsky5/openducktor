@@ -70,6 +70,7 @@ const cardSource = (
       "gitlab-editor-card.tsx",
       "gitlab-provider-fields.tsx",
       "gitlab-account-panel.tsx",
+      "provider-connection-parts.tsx",
       "settings-modal-sidebars.tsx",
     ].map((file) => readProduct(`${SETTINGS}/${file}`)),
   )

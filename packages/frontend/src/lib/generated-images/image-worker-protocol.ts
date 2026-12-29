@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 export type ImageWorkerRequest = {
-  kind: "decode";
   base64: string;
   byteLength: number;
   mime: string;

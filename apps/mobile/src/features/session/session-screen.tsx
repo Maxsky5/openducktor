@@ -69,7 +69,10 @@ import {
   type SessionHandoffOwner,
   useSessionHandoffEditability,
 } from "@openducktor/frontend-core/sessions/send/use-session-handoff-editability";
-import { shallowEqual, useSessionSelector } from "./use-session-selector";
+import {
+  shallowEqual,
+  useSessionSelector,
+} from "@openducktor/frontend-core/sessions/use-session-selector";
 
 const SESSION_TITLE = "Session";
 
@@ -379,10 +382,11 @@ function SessionTargetResolver({
       acceptedLink?.to.runtimeProfileId ??
       (ownerRecord.kind === "chat" ? ownerRecord.record.runtimeProfileId : undefined) ??
       sessionProfileId;
-    const resolvedTarget: SessionTarget = {
+    return {
       workspace,
       checkout,
       identity: displayIdentity,
+      runtimeProfileId,
       sessionKey: agentSessionIdentityKey(displayIdentity),
       readOnly: readOnly || isReadOnlyByHandoff,
       owner: ownerRecord,
@@ -391,10 +395,6 @@ function SessionTargetResolver({
       sessionScope: transcriptScope ?? resolution.sessionScope,
       workOwner,
     };
-    if (runtimeProfileId) {
-      resolvedTarget.runtimeProfileId = runtimeProfileId;
-    }
-    return resolvedTarget;
   }, [
     acceptedIdentities,
     acceptedLink,

@@ -1,4 +1,13 @@
-import { workflowArtifactId, type TaskArtifactChange } from "@openducktor/contracts";
+import {
+  workflowArtifactId,
+  type TaskArtifactChange,
+  type TaskChangeSet,
+} from "@openducktor/contracts";
+
+export const changeForTask = (taskId: string): TaskChangeSet => ({
+  taskIds: [taskId],
+  removedTaskIds: [],
+});
 
 export const workflowArtifactChange = (
   taskId: string,

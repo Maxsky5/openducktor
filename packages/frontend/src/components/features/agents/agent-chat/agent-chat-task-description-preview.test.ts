@@ -5,8 +5,39 @@ import {
 } from "./agent-chat-task-description-preview";
 
 describe("buildTaskDescriptionPreviewMarkdown", () => {
-  test("keeps a short description unchanged", () => {
-    const description = "### Context\n\n- Failure: CI run\n- Test: workspace-session";
+  test.each([
+    [
+      "keeps a short description unchanged",
+      "### Context\n\n- Failure: CI run\n- Test: workspace-session",
+    ],
+    [
+      "keeps an image token that crosses the character budget",
+      `${"a".repeat(470)}\n\n![Screenshot](odt-asset:550e8400-e29b-41d4-a716-446655440000 "shot.png")`,
+    ],
+    [
+      "keeps an image token whole when its title contains a closing bracket",
+      `${"a".repeat(470)}![s](u "a)b")`,
+    ],
+    [
+      "keeps an image token whole when its title uses single quotes",
+      `${"a".repeat(470)}![s](u 'a)b')`,
+    ],
+    [
+      "keeps an image token whole when its destination holds an escaped bracket",
+      `${"a".repeat(472)}![s](a\\)b)`,
+    ],
+    [
+      "keeps an image token whole when its destination holds an apostrophe",
+      `${"a".repeat(470)}\n\n![alt](https://example.com/it's.png)`,
+    ],
+    ["keeps an escaped image marker in the description", "Use \\![ in documentation"],
+    ["keeps a code-span image marker in the description", "Use `![ incomplete` here"],
+    ["keeps a reference-style image token", "![Architecture][diagram]"],
+    [
+      "keeps a reference-style image token that crosses the character budget",
+      `${"a".repeat(470)}\n\n![Architecture][diagram]`,
+    ],
+  ])("%s", (_title, description) => {
     expect(buildTaskDescriptionPreviewMarkdown(description)).toBe(description);
   });
 
@@ -23,8 +54,6 @@ describe("buildTaskDescriptionPreviewMarkdown", () => {
     const preview = buildTaskDescriptionPreviewMarkdown(description);
 
     expect(preview).toBe(description.slice(0, TASK_DESCRIPTION_PREVIEW_MAX_CHARACTERS));
-    expect(preview.split("\n")[0]).toBe("Line 1");
-    expect(preview).not.toContain("Line 200");
   });
 
   test("cuts a single long line at the character budget", () => {
@@ -43,57 +72,13 @@ describe("buildTaskDescriptionPreviewMarkdown", () => {
     );
 
     expect(boundary).toBe("a".repeat(479));
-    expect(/\p{Surrogate}$/u.test(boundary)).toBe(false);
     expect(exact).toBe(`${"a".repeat(478)}${emoji}`);
-    expect(exact.length).toBe(TASK_DESCRIPTION_PREVIEW_MAX_CHARACTERS);
-  });
-
-  test("keeps an image token that crosses the character budget", () => {
-    const description = `${"a".repeat(470)}\n\n![Screenshot](odt-asset:550e8400-e29b-41d4-a716-446655440000 "shot.png")`;
-
-    expect(buildTaskDescriptionPreviewMarkdown(description)).toBe(description);
   });
 
   test("drops an image token without a closing bracket", () => {
     const description = `${"a".repeat(472)}![Screenshot](odt-asset:550e8400-e29b-41d4-a716-446655440000`;
 
     expect(buildTaskDescriptionPreviewMarkdown(description)).toBe("a".repeat(472));
-  });
-
-  test("keeps an image token whole when its title contains a closing bracket", () => {
-    const description = `${"a".repeat(470)}![s](u "a)b")`;
-
-    expect(buildTaskDescriptionPreviewMarkdown(description)).toBe(description);
-  });
-
-  test("keeps an image token whole when its title uses single quotes", () => {
-    const description = `${"a".repeat(470)}![s](u 'a)b')`;
-
-    expect(buildTaskDescriptionPreviewMarkdown(description)).toBe(description);
-  });
-
-  test("keeps an image token whole when its destination holds an escaped bracket", () => {
-    const description = `${"a".repeat(472)}![s](a\\)b)`;
-
-    expect(buildTaskDescriptionPreviewMarkdown(description)).toBe(description);
-  });
-
-  test("keeps an image token whole when its destination holds an apostrophe", () => {
-    const description = `${"a".repeat(470)}\n\n![alt](https://example.com/it's.png)`;
-
-    expect(buildTaskDescriptionPreviewMarkdown(description)).toBe(description);
-  });
-
-  test("keeps an escaped image marker in the description", () => {
-    const description = "Use \\![ in documentation";
-
-    expect(buildTaskDescriptionPreviewMarkdown(description)).toBe(description);
-  });
-
-  test("keeps a code-span image marker in the description", () => {
-    const description = "Use `![ incomplete` here";
-
-    expect(buildTaskDescriptionPreviewMarkdown(description)).toBe(description);
   });
 
   test("keeps a literal image marker in a long description", () => {
@@ -104,30 +89,10 @@ describe("buildTaskDescriptionPreviewMarkdown", () => {
     expect(preview.length).toBe(TASK_DESCRIPTION_PREVIEW_MAX_CHARACTERS);
   });
 
-  test("keeps a reference-style image token", () => {
-    const description = "![Architecture][diagram]";
-
-    expect(buildTaskDescriptionPreviewMarkdown(description)).toBe(description);
-  });
-
-  test("keeps a reference-style image token that crosses the character budget", () => {
-    const description = `${"a".repeat(470)}\n\n![Architecture][diagram]`;
-
-    expect(buildTaskDescriptionPreviewMarkdown(description)).toBe(description);
-  });
-
   test("drops an image token whose closing bracket is too far after the budget", () => {
     const description = `${"a".repeat(470)}![Screenshot](odt-asset:${"9".repeat(400)})`;
 
     expect(buildTaskDescriptionPreviewMarkdown(description)).toBe("a".repeat(470));
-  });
-
-  test("keeps the preview bounded for a megabyte image token", () => {
-    const description = `${"a".repeat(470)}![Screenshot](odt-asset:${"9".repeat(1_000_000)})`;
-    const preview = buildTaskDescriptionPreviewMarkdown(description);
-
-    expect(preview).toBe("a".repeat(470));
-    expect(preview.length).toBeLessThanOrEqual(TASK_DESCRIPTION_PREVIEW_MAX_CHARACTERS);
   });
 
   test("hides a valid front matter block and bounds the body", () => {

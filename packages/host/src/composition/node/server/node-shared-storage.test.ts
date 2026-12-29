@@ -28,7 +28,6 @@ const noToolDiscovery = Effect.die("Current settings need no tool discovery.");
 const userPath = { environment: { PATH: "/usr/bin" }, error: null };
 const toolDiscovery: ToolDiscoveryPort = {
   discoverTool: () => noToolDiscovery,
-  resolveTool: () => noToolDiscovery,
   resolveToolPath: () => noToolDiscovery,
   validateToolPath: () => noToolDiscovery,
 };

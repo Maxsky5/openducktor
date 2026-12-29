@@ -136,10 +136,8 @@ class FakeLockManager {
     }
   }
 
-  heldCount(name?: string): number {
-    return this.requests.filter(
-      (request) => request.active && (name === undefined || request.name === name),
-    ).length;
+  heldCount(name: string): number {
+    return this.requests.filter((request) => request.active && request.name === name).length;
   }
 
   private drain(name: string): void {
@@ -337,6 +335,20 @@ const occurrence: NotificationOccurrence = {
   navigationTarget: { type: "kanban_task", workspaceId: "workspace-1", taskId: "task-1" },
 };
 
+/** An unfocused tab. Each call makes a new focus window. */
+const createCoordinator = (
+  locks: FakeLockManager,
+  hub: FakeBroadcastHub,
+  overrides: Parameters<typeof createBrowserNotificationCoordinator>[0] = {},
+) =>
+  createBrowserNotificationCoordinator({
+    createChannel: () => hub.createChannel(),
+    locks,
+    focusDocument: { hasFocus: () => false },
+    focusWindow: new FakeFocusWindow(),
+    ...overrides,
+  });
+
 describe("browser notification coordinator", () => {
   test("different hosts deliver equal occurrence IDs and track focus separately", async () => {
     const locks = new FakeLockManager();
@@ -447,9 +459,7 @@ describe("browser notification coordinator", () => {
     const locks = new FakeLockManager();
     const focusWindow = new FakeFocusWindow();
     let focused = false;
-    const coordinator = createBrowserNotificationCoordinator({
-      createChannel: () => new FakeBroadcastHub().createChannel(),
-      locks,
+    const coordinator = createCoordinator(locks, new FakeBroadcastHub(), {
       focusDocument: { hasFocus: () => focused },
       focusWindow,
     });
@@ -472,9 +482,7 @@ describe("browser notification coordinator", () => {
     const locks = new FakeLockManager();
     const focusWindow = new FakeFocusWindow();
     let focused = true;
-    const coordinator = createBrowserNotificationCoordinator({
-      createChannel: () => new FakeBroadcastHub().createChannel(),
-      locks,
+    const coordinator = createCoordinator(locks, new FakeBroadcastHub(), {
       focusDocument: { hasFocus: () => focused },
       focusWindow,
     });
@@ -496,19 +504,11 @@ describe("browser notification coordinator", () => {
     async (outcome) => {
       const locks = new FakeLockManager();
       const hub = new FakeBroadcastHub();
-      const owner = createBrowserNotificationCoordinator({
-        createChannel: () => hub.createChannel(),
-        locks,
-        focusDocument: { hasFocus: () => false },
-        focusWindow: new FakeFocusWindow(),
-        tabId: "owner",
-      });
+      const owner = createCoordinator(locks, hub, { tabId: "owner" });
       await waitFor(() => owner.isExternalDeliveryOwner());
       const remoteWindow = new FakeFocusWindow();
       let focused = false;
-      const remote = createBrowserNotificationCoordinator({
-        createChannel: () => hub.createChannel(),
-        locks,
+      const remote = createCoordinator(locks, hub, {
         focusDocument: { hasFocus: () => focused },
         focusWindow: remoteWindow,
         tabId: "remote",
@@ -544,12 +544,7 @@ describe("browser notification coordinator", () => {
   test("rejects a pending publication when owner selection fails", async () => {
     const locks = new FakeLockManager(true);
     locks.rejectNextRequest(EXTERNAL_DELIVERY_LOCK_NAME, new Error("Owner lock failed."));
-    const coordinator = createBrowserNotificationCoordinator({
-      createChannel: () => new FakeBroadcastHub().createChannel(),
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
-    });
+    const coordinator = createCoordinator(locks, new FakeBroadcastHub());
     const publication = coordinator
       .publishOccurrence(occurrence, settings)
       .catch((cause: unknown) => cause);
@@ -566,12 +561,7 @@ describe("browser notification coordinator", () => {
 
   test("rejects a pending publication when disposed before selection", async () => {
     const locks = new FakeLockManager(true);
-    const coordinator = createBrowserNotificationCoordinator({
-      createChannel: () => new FakeBroadcastHub().createChannel(),
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
-    });
+    const coordinator = createCoordinator(locks, new FakeBroadcastHub());
     const publication = coordinator
       .publishOccurrence(occurrence, settings)
       .catch((cause: unknown) => cause);
@@ -589,34 +579,16 @@ describe("browser notification coordinator", () => {
     let ownerChannel!: FakeBroadcastChannel;
     let firstPublisherChannel!: FakeBroadcastChannel;
     let secondPublisherChannel!: FakeBroadcastChannel;
-    const owner = createBrowserNotificationCoordinator({
-      createChannel: () => {
-        ownerChannel = hub.createChannel();
-        return ownerChannel;
-      },
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
+    const owner = createCoordinator(locks, hub, {
+      createChannel: () => (ownerChannel = hub.createChannel()),
       tabId: "owner",
     });
-    const firstPublisher = createBrowserNotificationCoordinator({
-      createChannel: () => {
-        firstPublisherChannel = hub.createChannel();
-        return firstPublisherChannel;
-      },
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
+    const firstPublisher = createCoordinator(locks, hub, {
+      createChannel: () => (firstPublisherChannel = hub.createChannel()),
       tabId: "publisher-a",
     });
-    const secondPublisher = createBrowserNotificationCoordinator({
-      createChannel: () => {
-        secondPublisherChannel = hub.createChannel();
-        return secondPublisherChannel;
-      },
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
+    const secondPublisher = createCoordinator(locks, hub, {
+      createChannel: () => (secondPublisherChannel = hub.createChannel()),
       tabId: "publisher-b",
     });
     await waitFor(() => owner.isExternalDeliveryOwner());
@@ -649,18 +621,8 @@ describe("browser notification coordinator", () => {
   test("delivers an occurrence once when leadership starts after publication", async () => {
     const locks = new FakeLockManager(true);
     const hub = new FakeBroadcastHub();
-    const first = createBrowserNotificationCoordinator({
-      createChannel: () => hub.createChannel(),
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
-    });
-    const second = createBrowserNotificationCoordinator({
-      createChannel: () => hub.createChannel(),
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
-    });
+    const first = createCoordinator(locks, hub);
+    const second = createCoordinator(locks, hub);
     const received: NotificationOccurrence[] = [];
     const receivedSettings: NotificationSettings[] = [];
     first.subscribeOccurrences((value, settingsSnapshot) => {
@@ -687,18 +649,8 @@ describe("browser notification coordinator", () => {
   test("replays an occurrence published during owner handoff", async () => {
     const locks = new FakeLockManager();
     const hub = new FakeBroadcastHub();
-    const first = createBrowserNotificationCoordinator({
-      createChannel: () => hub.createChannel(),
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
-    });
-    const second = createBrowserNotificationCoordinator({
-      createChannel: () => hub.createChannel(),
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
-    });
+    const first = createCoordinator(locks, hub);
+    const second = createCoordinator(locks, hub);
     await waitFor(() => first.isExternalDeliveryOwner());
     const received: NotificationOccurrence[] = [];
     second.subscribeOccurrences((value) => {
@@ -721,23 +673,11 @@ describe("browser notification coordinator", () => {
     const hub = new FakeBroadcastHub(false);
     let firstChannel!: FakeBroadcastChannel;
     let secondChannel!: FakeBroadcastChannel;
-    const firstCoordinator = createBrowserNotificationCoordinator({
-      createChannel: () => {
-        firstChannel = hub.createChannel();
-        return firstChannel;
-      },
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
+    const firstCoordinator = createCoordinator(locks, hub, {
+      createChannel: () => (firstChannel = hub.createChannel()),
     });
-    const secondCoordinator = createBrowserNotificationCoordinator({
-      createChannel: () => {
-        secondChannel = hub.createChannel();
-        return secondChannel;
-      },
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
+    const secondCoordinator = createCoordinator(locks, hub, {
+      createChannel: () => (secondChannel = hub.createChannel()),
     });
     const firstBridge = createBrowserNotificationBridge({
       NativeNotification: null,
@@ -749,10 +689,7 @@ describe("browser notification coordinator", () => {
       coordinator: secondCoordinator,
       focusWindow: () => {},
     });
-    let releaseDelivery = (): void => {};
-    const pendingDelivery = new Promise<void>((resolve) => {
-      releaseDelivery = resolve;
-    });
+    const { promise: pendingDelivery, resolve: releaseDelivery } = Promise.withResolvers<void>();
     const showOsNotification = mock(async () => pendingDelivery);
     const playSound = mock(async () => pendingDelivery);
     const dispatches: Promise<void>[] = [];
@@ -793,25 +730,11 @@ describe("browser notification coordinator", () => {
     const locks = new FakeLockManager();
     const hub = new FakeBroadcastHub(false);
     let ownerChannel!: FakeBroadcastChannel;
-    let recipientChannel!: FakeBroadcastChannel;
-    const owner = createBrowserNotificationCoordinator({
-      createChannel: () => {
-        ownerChannel = hub.createChannel();
-        return ownerChannel;
-      },
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
+    const owner = createCoordinator(locks, hub, {
+      createChannel: () => (ownerChannel = hub.createChannel()),
       tabId: "owner",
     });
-    const recipient = createBrowserNotificationCoordinator({
-      createChannel: () => {
-        recipientChannel = hub.createChannel();
-        return recipientChannel;
-      },
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
+    const recipient = createCoordinator(locks, hub, {
       tabId: "recipient",
     });
     let claims = 0;
@@ -833,7 +756,6 @@ describe("browser notification coordinator", () => {
     );
     await waitFor(() => claims === 1);
 
-    expect(claims).toBe(1);
     owner.dispose();
   });
 
@@ -843,34 +765,16 @@ describe("browser notification coordinator", () => {
     let firstChannel!: FakeBroadcastChannel;
     let nextOwnerChannel!: FakeBroadcastChannel;
     let publisherChannel!: FakeBroadcastChannel;
-    const firstCoordinator = createBrowserNotificationCoordinator({
-      createChannel: () => {
-        firstChannel = hub.createChannel();
-        return firstChannel;
-      },
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
+    const firstCoordinator = createCoordinator(locks, hub, {
+      createChannel: () => (firstChannel = hub.createChannel()),
       tabId: "first",
     });
-    const nextOwnerCoordinator = createBrowserNotificationCoordinator({
-      createChannel: () => {
-        nextOwnerChannel = hub.createChannel();
-        return nextOwnerChannel;
-      },
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
+    const nextOwnerCoordinator = createCoordinator(locks, hub, {
+      createChannel: () => (nextOwnerChannel = hub.createChannel()),
       tabId: "next-owner",
     });
-    const publisherCoordinator = createBrowserNotificationCoordinator({
-      createChannel: () => {
-        publisherChannel = hub.createChannel();
-        return publisherChannel;
-      },
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
+    const publisherCoordinator = createCoordinator(locks, hub, {
+      createChannel: () => (publisherChannel = hub.createChannel()),
       tabId: "publisher",
     });
     const firstBridge = createBrowserNotificationBridge({
@@ -888,10 +792,7 @@ describe("browser notification coordinator", () => {
       coordinator: publisherCoordinator,
       focusWindow: () => {},
     });
-    let releaseDelivery = (): void => {};
-    const pendingDelivery = new Promise<void>((resolve) => {
-      releaseDelivery = resolve;
-    });
+    const { promise: pendingDelivery, resolve: releaseDelivery } = Promise.withResolvers<void>();
     const showOsNotification = mock(async () => pendingDelivery);
     const playSound = mock(async () => pendingDelivery);
     const dispatches: Promise<void>[] = [];
@@ -943,34 +844,16 @@ describe("browser notification coordinator", () => {
     let joiningChannel: FakeBroadcastChannel | undefined;
     const joiningTabLockName = `${TAB_LOCK_NAME_PREFIX}joining`;
     locks.defer(joiningTabLockName);
-    const ownerCoordinator = createBrowserNotificationCoordinator({
-      createChannel: () => {
-        ownerChannel = hub.createChannel();
-        return ownerChannel;
-      },
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
+    const ownerCoordinator = createCoordinator(locks, hub, {
+      createChannel: () => (ownerChannel = hub.createChannel()),
       tabId: "owner",
     });
-    const publisherCoordinator = createBrowserNotificationCoordinator({
-      createChannel: () => {
-        publisherChannel = hub.createChannel();
-        return publisherChannel;
-      },
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
+    const publisherCoordinator = createCoordinator(locks, hub, {
+      createChannel: () => (publisherChannel = hub.createChannel()),
       tabId: "publisher",
     });
-    const joiningCoordinator = createBrowserNotificationCoordinator({
-      createChannel: () => {
-        joiningChannel = hub.createChannel();
-        return joiningChannel;
-      },
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
+    const joiningCoordinator = createCoordinator(locks, hub, {
+      createChannel: () => (joiningChannel = hub.createChannel()),
       tabId: "joining",
     });
     const ownerBridge = createBrowserNotificationBridge({
@@ -1030,18 +913,8 @@ describe("browser notification coordinator", () => {
   test("recovers from a lock snapshot failure on the next successful claim", async () => {
     const locks = new FakeLockManager();
     const hub = new FakeBroadcastHub();
-    const owner = createBrowserNotificationCoordinator({
-      createChannel: () => hub.createChannel(),
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
-    });
-    const publisher = createBrowserNotificationCoordinator({
-      createChannel: () => hub.createChannel(),
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
-    });
+    const owner = createCoordinator(locks, hub);
+    const publisher = createCoordinator(locks, hub);
     let claimFailure: unknown;
     let deliveries = 0;
     owner.subscribeOccurrences((value) => {
@@ -1082,18 +955,8 @@ describe("browser notification coordinator", () => {
     const locks = new FakeLockManager();
     locks.rejectNextRequest(APP_FOCUS_LOCK_NAME, new Error("Focus lock failed."));
     const hub = new FakeBroadcastHub();
-    const owner = createBrowserNotificationCoordinator({
-      createChannel: () => hub.createChannel(),
-      locks,
-      focusDocument: { hasFocus: () => true },
-      focusWindow: new FakeFocusWindow(),
-    });
-    const publisher = createBrowserNotificationCoordinator({
-      createChannel: () => hub.createChannel(),
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
-    });
+    const owner = createCoordinator(locks, hub, { focusDocument: { hasFocus: () => true } });
+    const publisher = createCoordinator(locks, hub);
     let deliveries = 0;
     owner.subscribeOccurrences((value) => {
       void owner.claimExternalDelivery(value.occurrenceId).then((externalOwner) => {
@@ -1121,18 +984,8 @@ describe("browser notification coordinator", () => {
   test("uses one live external delivery lock for many occurrences", async () => {
     const locks = new FakeLockManager();
     const hub = new FakeBroadcastHub();
-    const owner = createBrowserNotificationCoordinator({
-      createChannel: () => hub.createChannel(),
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
-    });
-    const publisher = createBrowserNotificationCoordinator({
-      createChannel: () => hub.createChannel(),
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
-    });
+    const owner = createCoordinator(locks, hub);
+    const publisher = createCoordinator(locks, hub);
     const received: NotificationOccurrence[] = [];
     owner.subscribeOccurrences((value) => {
       void owner.claimExternalDelivery(value.occurrenceId).then((externalOwner) => {
@@ -1152,7 +1005,6 @@ describe("browser notification coordinator", () => {
     }
     await waitFor(() => received.length === 100);
 
-    expect(received).toHaveLength(100);
     expect(locks.heldCount(EXTERNAL_DELIVERY_LOCK_NAME)).toBe(1);
     owner.dispose();
     publisher.dispose();
@@ -1163,18 +1015,11 @@ describe("browser notification coordinator", () => {
     const hub = new FakeBroadcastHub();
     let focused = true;
     const focusWindow = new FakeFocusWindow();
-    const first = createBrowserNotificationCoordinator({
-      createChannel: () => hub.createChannel(),
-      locks,
+    const first = createCoordinator(locks, hub, {
       focusDocument: { hasFocus: () => focused },
       focusWindow,
     });
-    const second = createBrowserNotificationCoordinator({
-      createChannel: () => hub.createChannel(),
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
-    });
+    const second = createCoordinator(locks, hub);
 
     await waitForAsync(() => second.isAnyTabFocused());
     expect(await second.isAnyTabFocused()).toBe(true);
@@ -1192,13 +1037,7 @@ describe("browser notification coordinator", () => {
 test("keeps the same occurrence pending after a failed lock query", async () => {
   const hub = new FakeBroadcastHub();
   const locks = new FakeLockManager();
-  const owner = createBrowserNotificationCoordinator({
-    createChannel: () => hub.createChannel(),
-    locks,
-    focusDocument: { hasFocus: () => false },
-    focusWindow: new FakeFocusWindow(),
-    tabId: "owner",
-  });
+  const owner = createCoordinator(locks, hub, { tabId: "owner" });
   await waitFor(() => owner.isExternalDeliveryOwner());
   await owner.publishOccurrence(occurrence, settings);
   locks.rejectNextQuery(new Error("Query failed"));
@@ -1217,18 +1056,12 @@ test.each([false, true])(
     const locks = new FakeLockManager();
     let ownerChannel!: FakeBroadcastChannel;
     let peerChannel!: FakeBroadcastChannel;
-    const owner = createBrowserNotificationCoordinator({
+    const owner = createCoordinator(locks, hub, {
       createChannel: () => (ownerChannel = hub.createChannel()),
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
       tabId: "owner",
     });
-    const peer = createBrowserNotificationCoordinator({
+    const peer = createCoordinator(locks, hub, {
       createChannel: () => (peerChannel = hub.createChannel()),
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
       tabId: "peer",
     });
     const originalSetTimeout = globalThis.setTimeout;
@@ -1287,18 +1120,12 @@ test("rolls back a partially propagated claim before a new owner replays it", as
   const locks = new FakeLockManager();
   let ownerChannel!: FakeBroadcastChannel;
   let peerChannel!: FakeBroadcastChannel;
-  const owner = createBrowserNotificationCoordinator({
+  const owner = createCoordinator(locks, hub, {
     createChannel: () => (ownerChannel = hub.createChannel()),
-    locks,
-    focusDocument: { hasFocus: () => false },
-    focusWindow: new FakeFocusWindow(),
     tabId: "owner",
   });
-  const peer = createBrowserNotificationCoordinator({
+  const peer = createCoordinator(locks, hub, {
     createChannel: () => (peerChannel = hub.createChannel()),
-    locks,
-    focusDocument: { hasFocus: () => false },
-    focusWindow: new FakeFocusWindow(),
     tabId: "peer",
   });
   await waitFor(
@@ -1334,7 +1161,7 @@ test.each(["completed", "pending", "released"] as const)(
     let ownerChannel!: FakeBroadcastChannel;
     let peerChannel!: FakeBroadcastChannel;
     let lateChannel!: FakeBroadcastChannel;
-    const owner = createBrowserNotificationCoordinator({
+    const owner = createCoordinator(locks, hub, {
       createChannel: () => (ownerChannel = hub.createChannel()),
       locks: {
         query: () => locks.query(),
@@ -1347,15 +1174,10 @@ test.each(["completed", "pending", "released"] as const)(
           return locks.request(name, options, callback);
         },
       },
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
       tabId: "owner",
     });
-    const peer = createBrowserNotificationCoordinator({
+    const peer = createCoordinator(locks, hub, {
       createChannel: () => (peerChannel = hub.createChannel()),
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
       tabId: "peer",
     });
     await waitFor(() => owner.isExternalDeliveryOwner() && hub.channels.size === 2);
@@ -1369,11 +1191,8 @@ test.each(["completed", "pending", "released"] as const)(
       await hub.flushNext(ownerChannel, "external_delivery_claim_ack");
       expect(await claimResult).toBe(true);
     }
-    const late = createBrowserNotificationCoordinator({
+    const late = createCoordinator(locks, hub, {
       createChannel: () => (lateChannel = hub.createChannel()),
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
       tabId: "late",
     });
     await waitFor(() => hub.channels.size === 3);
@@ -1408,19 +1227,10 @@ test("applies a claim from a repeated selection before returning the cached sele
   const hub = new FakeBroadcastHub();
   const locks = new FakeLockManager();
   let peerChannel!: FakeBroadcastChannel;
-  const owner = createBrowserNotificationCoordinator({
-    createChannel: () => hub.createChannel(),
-    locks,
-    focusDocument: { hasFocus: () => false },
-    focusWindow: new FakeFocusWindow(),
-    tabId: "owner",
-  });
+  const owner = createCoordinator(locks, hub, { tabId: "owner" });
   await waitFor(() => owner.isExternalDeliveryOwner());
-  const peer = createBrowserNotificationCoordinator({
+  const peer = createCoordinator(locks, hub, {
     createChannel: () => (peerChannel = hub.createChannel()),
-    locks,
-    focusDocument: { hasFocus: () => false },
-    focusWindow: new FakeFocusWindow(),
     tabId: "peer",
   });
   await waitFor(() => hub.channels.size === 2);
@@ -1444,18 +1254,12 @@ test.each(["selection", "timeout", "dispose"] as const)(
     const locks = new FakeLockManager();
     let ownerChannel!: FakeBroadcastChannel;
     let peerChannel!: FakeBroadcastChannel;
-    const owner = createBrowserNotificationCoordinator({
+    const owner = createCoordinator(locks, hub, {
       createChannel: () => (ownerChannel = hub.createChannel()),
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
       tabId: "owner",
     });
-    const peer = createBrowserNotificationCoordinator({
+    const peer = createCoordinator(locks, hub, {
       createChannel: () => (peerChannel = hub.createChannel()),
-      locks,
-      focusDocument: { hasFocus: () => false },
-      focusWindow: new FakeFocusWindow(),
       tabId: "peer",
     });
     const originalSetTimeout = globalThis.setTimeout;

@@ -99,6 +99,28 @@ describe("runner settings", () => {
     await run(
       settings.commitSettings({
         checkouts: [],
+        defaults: {},
+        plan: {
+          create: [],
+          update: [
+            {
+              id: "claude",
+              runtimeKind: "claude",
+              name: "Main login",
+              enabled: true,
+              executablePath: "/bin/claude",
+              loginFolder: null,
+              arguments: [],
+              environment: [],
+            },
+          ],
+          remove: [],
+        },
+      }),
+    );
+    await run(
+      settings.commitSettings({
+        checkouts: [],
         defaults: { claude: { enabled: false, executablePath: "/opt/claude" } },
       }),
     );
@@ -106,6 +128,8 @@ describe("runner settings", () => {
     expect([...(await run(settings.readValues())).runtimes]).toEqual([
       ["claude", { enabled: false, executablePath: "/opt/claude" }],
     ]);
+    const profiles = createSqliteRuntimeProfileStore({ runnerStore: fixture.store });
+    expect((await run(profiles.getById("claude")))?.name).toBe("Main login");
   });
 
   test("saves the checkouts in the commit", async () => {

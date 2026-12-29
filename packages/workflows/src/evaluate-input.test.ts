@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { publicationDefinition, publicationInput } from "../test-support/publication-workflow";
-import { createWorkflow, WorkflowEvaluationError } from "./evaluate";
+import { createWorkflow } from "./evaluate";
 
 describe("workflow input validation", () => {
   test.each([
@@ -89,14 +89,7 @@ describe("workflow input validation", () => {
       () => workflow.isEventAvailable(publicationInput("open"), "missing"),
       () => workflow.decide(publicationInput("open"), "missing"),
     ]) {
-      try {
-        query();
-        throw new Error("Expected an unknown event error.");
-      } catch (error) {
-        expect(error).toBeInstanceOf(WorkflowEvaluationError);
-        if (!(error instanceof WorkflowEvaluationError)) throw error;
-        expect(error.code).toBe("unknown_event");
-      }
+      expect(query).toThrow(expect.objectContaining({ code: "unknown_event" }));
     }
   });
 });

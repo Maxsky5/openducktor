@@ -141,10 +141,7 @@ test.each([
 ] satisfies Array<{ name: string; changes: Partial<Input> }>)(
   "$name permits a new retry and keeps its error when an old history retry fails",
   async ({ changes }) => {
-    let rejectHistory = (_cause: Error) => {};
-    const history = new Promise<null>((_resolve, reject) => {
-      rejectHistory = reject;
-    });
+    const { promise: history, reject: rejectHistory } = Promise.withResolvers<null>();
     const reloadReadModel = mock((): void => {
       throw new Error("Observation retry denied");
     });

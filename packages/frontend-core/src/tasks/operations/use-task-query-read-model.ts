@@ -1,18 +1,16 @@
 import type { WorkspaceRef } from "@openducktor/contracts";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { type MutableRefObject, useEffect } from "react";
+import { useEffect } from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
 import { summarizeTaskLoadError } from "../task-load-errors";
 import { repoTaskDataQueryOptions, taskQueryKeys, type RepoTaskData } from "../../queries/tasks";
 import { settingsSnapshotQueryOptions } from "../../queries/workspace";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import type { TaskToastDedupeRef } from "./task-refresh-controller";
 
 type UseTaskQueryReadModelArgs = {
   activeWorkspaceId: string | null;
-  lastTaskLoadErrorToastRef: MutableRefObject<{
-    workspaceId: string;
-    description: string;
-  } | null>;
+  lastTaskLoadErrorToastRef: TaskToastDedupeRef;
 };
 
 export type TaskQueryReadModel = {
@@ -43,11 +41,7 @@ export function useTaskQueryReadModel({
   });
 
   useEffect(() => {
-    const taskLoadError = settingsSnapshotQuery.isError
-      ? settingsSnapshotQuery.error
-      : repoTaskDataQuery.isError
-        ? repoTaskDataQuery.error
-        : null;
+    const taskLoadError = settingsSnapshotQuery.error ?? repoTaskDataQuery.error;
 
     if (!taskLoadError || !activeWorkspaceId) {
       if (!taskLoadError) {
@@ -69,9 +63,7 @@ export function useTaskQueryReadModel({
     feedback,
     lastTaskLoadErrorToastRef,
     repoTaskDataQuery.error,
-    repoTaskDataQuery.isError,
     settingsSnapshotQuery.error,
-    settingsSnapshotQuery.isError,
   ]);
 
   return taskQueryReadModel({

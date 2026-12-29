@@ -15,6 +15,7 @@ import type { ReactElement } from "react";
 import { WORKSPACE } from "../../sample/workspace";
 import { flag } from "../flag";
 import { foldedGroups, type NavEntry, type NavGroupId, navGroupViews } from "../shell/nav";
+import { SegmentedControl } from "./FormRows";
 import { SessionsHeader } from "./MobileHeader";
 import { MobileScreen } from "./MobileScreen";
 import { SessionRow } from "./SessionRow";
@@ -35,27 +36,23 @@ const GROUP_ICONS = {
 function ScopeSwitch(): ReactElement {
   return (
     <div className="mob-scope">
-      <span className="mob-scope-track">
-        <span className="mob-scope-option">{WORKSPACE}</span>
-        <span className="mob-scope-option" data-selected="">
-          All workspaces
-        </span>
-      </span>
+      <SegmentedControl
+        options={[
+          { value: "workspace", label: WORKSPACE },
+          { value: "all", label: "All workspaces" },
+        ]}
+        selected="all"
+      />
     </div>
   );
 }
 
-type SessionsTabProps = {
-  entries: readonly NavEntry[];
-  hidden?: boolean | undefined;
-};
-
-export function SessionsTab({ entries, hidden }: SessionsTabProps): ReactElement {
+export function SessionsTab({ entries }: { entries: readonly NavEntry[] }): ReactElement {
   const views = navGroupViews(entries);
   const folded = foldedGroups({ scope: "all", entries });
   const needsYou = views.find((view) => view.group === "needs_you")?.count ?? 0;
   return (
-    <MobileScreen id="sessions" background="sidebar" hidden={hidden}>
+    <MobileScreen id="sessions" background="sidebar">
       <SessionsHeader />
       <div className="mob-list" data-list="">
         <ScopeSwitch />

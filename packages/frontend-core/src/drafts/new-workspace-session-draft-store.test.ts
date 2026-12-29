@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { createMemoryClientStorage, type ClientStorage } from "../platform/client-storage";
 import { createTestClientConnection } from "../test-support/test-client-connection";
 import { draftToSerializedText } from "./agent-chat-composer-message-parts";
-import { createModelMentionSegment, createEmptyComposerDraft } from "./agent-chat-composer-draft";
+import { createModelMentionSegment } from "./agent-chat-composer-draft";
 import { createAgentChatDraftStore } from "./agent-chat-draft-store";
 import {
   createNewWorkspaceSessionDraftStore,
@@ -416,7 +416,6 @@ describe("NewWorkspaceSessionDraftStore", () => {
     expect(
       storage.getItem(toNewWorkspaceSessionDraftStorageKey("ws-removed", removed.id)),
     ).toBeNull();
-    expect(createEmptyComposerDraft().segments).toHaveLength(1);
   });
 
   test("attachDraftView tolerates StrictMode remounts and workspace switches", async () => {

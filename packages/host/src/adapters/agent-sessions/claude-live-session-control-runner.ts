@@ -27,7 +27,6 @@ import type {
 
 type SummaryOptions = {
   readonly sessionScope?: RuntimeSessionScope;
-  readonly parentExternalSessionId?: string;
   readonly keepActivity?: boolean;
   readonly provenance?: AgentSessionLiveAdapterChange["provenance"];
 };
@@ -43,17 +42,11 @@ export const createClaudeControlRunner = ({
   coordinator: { runNativeControl, runSessionClosure, runSessionControl },
   commit,
   applyControlSummary,
-  reportProjectionFailure,
   removeSession,
 }: {
   coordinator: EventCoordinator;
   commit: CommitMutation;
   applyControlSummary: ReturnType<typeof createClaudeLiveSessionState>["applyControlSummary"];
-  reportProjectionFailure: (
-    operation: string,
-    scope: RunnerWorkspaceRef,
-    failure: HostError,
-  ) => Effect.Effect<void, HostError>;
   removeSession: ReturnType<typeof createClaudeLiveSessionState>["removeSession"];
 }) => {
   const retainSummary = (
@@ -67,14 +60,7 @@ export const createClaudeControlRunner = ({
       return {
         value: summary,
         admittedRoot: options.sessionScope
-          ? toStartedSessionRoot(
-              {
-                runnerId: scope.runnerId,
-                workspaceId: scope.workspaceId,
-                sessionScope: options.sessionScope,
-              },
-              summary,
-            )
+          ? toStartedSessionRoot({ ...scope, sessionScope: options.sessionScope }, summary)
           : undefined,
         changes: options.provenance === "baseline" ? baselineLiveSessionChanges(changes) : changes,
       };
@@ -121,29 +107,13 @@ export const createClaudeControlRunner = ({
         commitTitleUpdate(
           result,
           (summary) => retainSummary(operation, scope, summary, { keepActivity: true }),
-          (failure) => reportProjectionFailure(operation, scope, failure),
+          (failure) =>
+            commit(`${operation}.report-projection-failure`, () => ({
+              value: undefined,
+              changes: [{ type: "fault", ...scope, operation, message: failure.message }],
+            })),
         ),
       );
     },
   };
 };
-
-export const createClaudeProjectionFailureReporter =
-  (dependencies: { commit: CommitMutation }) =>
-  (
-    operation: string,
-    { runnerId, workspaceId }: RunnerWorkspaceRef,
-    failure: HostError,
-  ): Effect.Effect<void, HostError> =>
-    dependencies.commit(`${operation}.report-projection-failure`, () => ({
-      value: undefined,
-      changes: [
-        {
-          type: "fault",
-          runnerId,
-          workspaceId,
-          operation,
-          message: failure.message,
-        },
-      ],
-    }));

@@ -41,7 +41,7 @@ export const useTaskSessionRecords = ({
     }
     // Each list that was read, in task order. When every list is read, these are all records.
     const records = toTaskSessionRecords(
-      sessionLists.loadedTaskIds.map((id) => ({ id })),
+      sessionLists.loadedTaskIds,
       sessionLists.data,
       workspaceId,
     );

@@ -10,9 +10,12 @@ import type {
 import type { HostConnection } from "../../connection/host-connection";
 import { HostInvokeError } from "@openducktor/host-client";
 import type { AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
+import { createListeners } from "../../lib/listeners";
 import type { SessionNavigationTarget } from "../navigation/session-navigation-target";
 import {
   canOpenStartupSession,
+  isExpiredNotification,
+  startupInstructionDelivered,
   startupIsPending,
   startupNavigationTarget,
   startupPhaseEnded,
@@ -60,7 +63,6 @@ export type StartupAttempt = {
 type AttemptEntry = {
   attempt: StartupAttempt;
   operationIds: string[];
-  finalOperationId: string | null;
   completedOperationId: string | null;
   adoption: Promise<boolean> | null;
   warning: string | undefined;
@@ -88,14 +90,14 @@ export const createStartupAttemptStore = (
 ) => {
   const entries = new Map<string, AttemptEntry>();
   const inlineViewCounts = new Map<string, number>();
-  const listeners = new Set<() => void>();
+  const listeners = createListeners();
   let snapshot: readonly StartupAttempt[] = [];
   let disposed = false;
   let subscription: Promise<() => void> | null = null;
   let unsubscribe: (() => void) | null = null;
   const publish = () => {
     snapshot = [...entries.values()].map((entry) => entry.attempt);
-    for (const listener of listeners) listener();
+    listeners.notify();
   };
   const update = (id: string, change: (current: StartupAttempt) => StartupAttempt) => {
     const entry = entries.get(id);
@@ -170,21 +172,17 @@ export const createStartupAttemptStore = (
       entry.savedOperationIndex = operationIndex;
       notifyWorkspaceOwnershipSaved(entry, ownership);
     }
-    const final = progress.context.operationId === entry.finalOperationId;
     const latestOperation = progress.context.operationId === entry.operationIds.at(-1);
     let phase: StartupAttemptStatus["phase"] = entry.attempt.status.phase;
     // The explicit message retry owns its status across later launch-action results.
-    if (!entry.instructionRetryOwned) {
-      if (latestOperation && progress.phase !== "completed") phase = progress.phase;
-      else if (latestOperation && phase === "submitting" && progress.phase === "completed")
-        phase = "running";
+    if (!entry.instructionRetryOwned && latestOperation) {
+      if (progress.phase !== "completed") phase = progress.phase;
+      else if (phase === "submitting") phase = "running";
     }
     const failure = progress.steps.find((step) => step.state === "failed")?.failure;
     const navigationTarget = startupNavigationTarget(entry.attempt, ownership);
     const instruction =
-      entry.instructionRetryOwned ||
-      (entry.attempt.instruction &&
-        ["accepted", "queued"].includes(entry.attempt.instruction.state))
+      entry.instructionRetryOwned || startupInstructionDelivered(entry.attempt.instruction)
         ? entry.attempt.instruction
         : (progress.instruction ?? entry.attempt.instruction);
     update(entry.attempt.id, (attempt) => ({
@@ -195,7 +193,7 @@ export const createStartupAttemptStore = (
         ...attempt.status,
         phase,
         confirmation:
-          final && !entry.instructionRetryOwned ? "current" : attempt.status.confirmation,
+          latestOperation && !entry.instructionRetryOwned ? "current" : attempt.status.confirmation,
       },
       ...(latestOperation && progress.prepared && { prepared: progress.prepared }),
       ...(navigationTarget && { navigationTarget }),
@@ -204,13 +202,13 @@ export const createStartupAttemptStore = (
         latestOperation &&
         failure && { error: `${failure.message} ${failure.nextAction}` }),
     }));
-    if (final && ownership.state === "saved" && progress.prepared) {
+    if (latestOperation && ownership.state === "saved" && progress.prepared) {
       entry.adoption ??= preparation.adopt(progress).then(
         () => true,
         (cause: unknown) => {
           if (
             entries.get(entry.attempt.id) === entry &&
-            entry.finalOperationId === progress.context.operationId
+            entry.operationIds.at(-1) === progress.context.operationId
           )
             update(entry.attempt.id, (attempt) => ({
               ...attempt,
@@ -228,7 +226,7 @@ export const createStartupAttemptStore = (
         );
         if (
           current !== entry ||
-          current.finalOperationId !== progress.context.operationId ||
+          current.operationIds.at(-1) !== progress.context.operationId ||
           latest?.revision !== progress.revision
         )
           return;
@@ -243,8 +241,7 @@ export const createStartupAttemptStore = (
         if (
           progress.phase === "completed" &&
           (!current.attempt.instructionRequired ||
-            (current.attempt.instruction &&
-              ["accepted", "queued"].includes(current.attempt.instruction.state)))
+            startupInstructionDelivered(current.attempt.instruction))
         )
           update(current.attempt.id, (attempt) => readyAttempt(attempt, current.warning));
       });
@@ -262,7 +259,7 @@ export const createStartupAttemptStore = (
             publish();
           } else if (event.missedEventNames.includes("startup")) {
             for (const entry of entries.values()) {
-              if (["ready", "failed", "canceled"].includes(entry.attempt.status.phase)) continue;
+              if (startupPhaseEnded(entry.attempt)) continue;
               entry.attempt = {
                 ...entry.attempt,
                 status: { ...entry.attempt.status, confirmation: "unconfirmed" },
@@ -286,12 +283,7 @@ export const createStartupAttemptStore = (
     return subscription.then(() => undefined);
   };
   return {
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     getSnapshot: () => snapshot,
     getAttempt: (id: string) => entries.get(id)?.attempt ?? null,
     isReadyForHandoff(id: string): boolean {
@@ -299,7 +291,6 @@ export const createStartupAttemptStore = (
       return (
         entry !== undefined &&
         entry.completedOperationId !== null &&
-        entry.completedOperationId === entry.finalOperationId &&
         entry.attempt.status.phase === "ready" &&
         entry.attempt.status.confirmation === "current" &&
         entry.attempt.prepared !== undefined &&
@@ -332,7 +323,6 @@ export const createStartupAttemptStore = (
       entries.set(id, {
         attempt: initialTarget ? { ...baseAttempt, navigationTarget: initialTarget } : baseAttempt,
         operationIds: [],
-        finalOperationId: null,
         completedOperationId: null,
         adoption: null,
         warning: undefined,
@@ -345,10 +335,7 @@ export const createStartupAttemptStore = (
     async operation<T extends { startupProgress?: StartupOperationSnapshot | undefined }>(
       id: string,
       perform: (context: StartupOperationContext) => Promise<T>,
-      {
-        final = true,
-        beforeDispatch,
-      }: { final?: boolean; beforeDispatch?: () => Promise<void> } = {},
+      { beforeDispatch }: { beforeDispatch?: () => Promise<void> } = {},
     ): Promise<T> {
       const entry = entries.get(id);
       if (!entry || disposed) throw new Error("The session start is no longer available.");
@@ -358,7 +345,6 @@ export const createStartupAttemptStore = (
       entry.warning = undefined;
       entry.instructionRetryOwned = false;
       entry.operationIds.push(context.operationId);
-      if (final) entry.finalOperationId = context.operationId;
       update(id, (attempt) => {
         const { error: _error, recoveryActions: _actions, ...rest } = attempt;
         return {
@@ -386,9 +372,7 @@ export const createStartupAttemptStore = (
         if (progress) accept(progress);
         if (entries.get(id) !== entry || disposed) throw cause;
         update(id, (attempt) =>
-          !progress &&
-          attempt.status.confirmation === "current" &&
-          ["ready", "failed", "canceled"].includes(attempt.status.phase)
+          !progress && attempt.status.confirmation === "current" && startupPhaseEnded(attempt)
             ? attempt
             : {
                 ...attempt,
@@ -424,9 +408,10 @@ export const createStartupAttemptStore = (
     async complete(id: string, options?: { preparedOnly?: boolean }): Promise<void> {
       const entry = entries.get(id);
       if (!entry) return;
-      const operationId = entry.finalOperationId;
+      const operationId = entry.operationIds.at(-1);
       const adopted = entry.adoption ? await entry.adoption : true;
-      if (entries.get(id) !== entry || entry.finalOperationId !== operationId || !adopted) return;
+      if (entries.get(id) !== entry || entry.operationIds.at(-1) !== operationId || !adopted)
+        return;
       update(id, (attempt) => {
         if (
           attempt.ownership.state !== "saved" ||
@@ -450,10 +435,10 @@ export const createStartupAttemptStore = (
         if (
           !options?.preparedOnly &&
           attempt.instructionRequired &&
-          (!attempt.instruction || !["accepted", "queued"].includes(attempt.instruction.state))
+          !startupInstructionDelivered(attempt.instruction)
         )
           return attempt;
-        entry.completedOperationId = entry.finalOperationId;
+        entry.completedOperationId = operationId ?? null;
         return readyAttempt(attempt, entry.warning);
       });
     },
@@ -566,14 +551,7 @@ export const createStartupAttemptStore = (
     },
     release,
     expireSuccess(now = Date.now()) {
-      for (const attempt of snapshot)
-        if (
-          attempt.presentation === "notification" &&
-          attempt.status.phase === "ready" &&
-          attempt.status.successExpiresAt !== undefined &&
-          attempt.status.successExpiresAt <= now
-        )
-          release(attempt.id);
+      for (const attempt of snapshot) if (isExpiredNotification(attempt, now)) release(attempt.id);
     },
     dispose() {
       disposed = true;

@@ -1,12 +1,11 @@
+import { compareAgentSessionRecency } from "@openducktor/frontend-core/lib/agent-session-options";
 import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
 import type { AgentSessionSummary } from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { AgentSessionReadModelLoadState } from "@openducktor/frontend-core/types/agent-session-read-model";
 import {
   type AgentStudioRouteSessionResolution,
-  groupSessionsByTaskId,
   resolveAgentStudioRouteSession,
-  resolveAgentStudioSessionSelection,
 } from "./agents-page-selection";
 import {
   AGENT_STUDIO_QUERY_KEYS,
@@ -36,11 +35,6 @@ type AgentStudioNavigationViewSelection = {
 
 export type AgentStudioNavigationState = {
   routeSessionResolution: AgentStudioRouteSessionResolution;
-  selectedSessionFromRoute: AgentSessionSummary | null;
-  taskId: string;
-  selectedTask: TaskCard | null;
-  sessionsForTask: AgentSessionSummary[];
-  resolvedRouteSession: AgentSessionSummary | null;
   view: AgentStudioNavigationViewSelection;
   queryUpdate: AgentStudioQueryUpdate | null;
 };
@@ -53,7 +47,6 @@ export type ResolveAgentStudioNavigationStateArgs = {
   sessions: AgentSessionSummary[];
   taskIdParam: string;
   sessionExternalIdParam: string | null;
-  hasExplicitRoleParam: boolean;
   roleFromQuery: AgentRole | null;
   selectionState: AgentStudioSelectionState;
 };
@@ -66,12 +59,9 @@ export const resolveAgentStudioNavigationState = ({
   sessions,
   taskIdParam,
   sessionExternalIdParam,
-  hasExplicitRoleParam,
   roleFromQuery,
   selectionState,
 }: ResolveAgentStudioNavigationStateArgs): AgentStudioNavigationState => {
-  const tasksById = new Map(tasks.map((task) => [task.id, task]));
-  const sessionsByTaskId = groupSessionsByTaskId(sessions);
   const routeSessionResolution = resolveAgentStudioRouteSession({
     isWorkspaceRestorePending,
     isLoadingTasks,
@@ -85,88 +75,25 @@ export const resolveAgentStudioNavigationState = ({
         ? selectionState.sessionIdentity
         : null,
   });
-  const selectedSessionFromRoute =
-    routeSessionResolution.kind === "found" ? routeSessionResolution.session : null;
-  const taskId = selectionState.taskId;
-  const selectedTask = taskId ? (tasksById.get(taskId) ?? null) : null;
-  const sessionsForTask = taskId ? (sessionsByTaskId.get(taskId) ?? []) : [];
-  const routeTaskId = taskIdParam;
-  const resolvedRouteSession = resolveRouteSession({
-    isWorkspaceRestorePending,
-    tasksById,
-    sessionsByTaskId,
-    routeTaskId,
-    sessionExternalIdParam,
-    routeSessionResolution,
-    hasExplicitRoleParam,
-    roleFromQuery,
-  });
+  const { taskId } = selectionState;
   const view = resolveNavigationViewSelection({
     routeSessionResolution,
     selectionState,
-    selectedTask,
-    sessionsForTask,
+    selectedTask: taskId ? (tasks.find((task) => task.id === taskId) ?? null) : null,
+    sessionsForTask: taskId
+      ? sessions.filter((session) => session.taskId === taskId).toSorted(compareAgentSessionRecency)
+      : [],
   });
   const queryUpdate = resolveNavigationQueryUpdate({
     isWorkspaceRestorePending,
     taskIdParam,
     sessionExternalIdParam,
     routeSessionResolution,
-    resolvedSession: resolvedRouteSession,
     roleFromQuery,
     selectionState,
-    hasExplicitRoleParam,
   });
 
-  return {
-    routeSessionResolution,
-    selectedSessionFromRoute,
-    taskId,
-    selectedTask,
-    sessionsForTask,
-    resolvedRouteSession,
-    view,
-    queryUpdate,
-  };
-};
-
-const resolveRouteSession = ({
-  isWorkspaceRestorePending,
-  tasksById,
-  sessionsByTaskId,
-  routeTaskId,
-  sessionExternalIdParam,
-  routeSessionResolution,
-  hasExplicitRoleParam,
-  roleFromQuery,
-}: {
-  isWorkspaceRestorePending: boolean;
-  tasksById: Map<string, TaskCard>;
-  sessionsByTaskId: Map<string, AgentSessionSummary[]>;
-  routeTaskId: string;
-  sessionExternalIdParam: string | null;
-  routeSessionResolution: AgentStudioRouteSessionResolution;
-  hasExplicitRoleParam: boolean;
-  roleFromQuery: AgentRole | null;
-}): AgentSessionSummary | null => {
-  if (isWorkspaceRestorePending) {
-    return null;
-  }
-
-  if (sessionExternalIdParam) {
-    return routeSessionResolution.kind === "found" ? routeSessionResolution.session : null;
-  }
-
-  const routeSelectedTask = routeTaskId ? (tasksById.get(routeTaskId) ?? null) : null;
-  const routeSessionsForTask = routeTaskId ? (sessionsByTaskId.get(routeTaskId) ?? []) : [];
-  return resolveAgentStudioSessionSelection({
-    sessionsForTask: routeSessionsForTask,
-    sessionExternalId: null,
-    hasExplicitRoleParam,
-    roleFromQuery,
-    selectedTask: routeSelectedTask,
-    sessionlessRole: roleFromQuery,
-  }).sessionSummary;
+  return { routeSessionResolution, view, queryUpdate };
 };
 
 const resolveNavigationViewSelection = ({
@@ -199,76 +126,25 @@ const resolveNavigationViewSelection = ({
   };
 };
 
+/** Repairs the role in the address when the route session has another role. */
 const resolveNavigationQueryUpdate = ({
-  isWorkspaceRestorePending,
-  taskIdParam,
-  sessionExternalIdParam,
   routeSessionResolution,
-  resolvedSession,
-  roleFromQuery,
   selectionState,
-  hasExplicitRoleParam,
+  ...route
 }: {
   isWorkspaceRestorePending: boolean;
   taskIdParam: string;
   sessionExternalIdParam: string | null;
+  roleFromQuery: AgentRole | null;
   routeSessionResolution: AgentStudioRouteSessionResolution;
-  resolvedSession: AgentSessionSummary | null;
-  roleFromQuery: AgentRole | null;
   selectionState: AgentStudioSelectionState;
-  hasExplicitRoleParam: boolean;
 }): AgentStudioQueryUpdate | null => {
-  if (
-    isWorkspaceRestorePending ||
-    hasLocalSelectionAheadOfRoute({
-      isWorkspaceRestorePending,
-      taskIdParam,
-      sessionExternalIdParam,
-      hasExplicitRoleParam,
-      roleFromQuery,
-      selectionState,
-    })
-  ) {
-    return null;
-  }
-
-  const sessionFromQuery =
-    routeSessionResolution.kind === "found" ? routeSessionResolution.session : null;
-
-  const updates: AgentStudioQueryUpdate = {};
-
-  if (sessionExternalIdParam && sessionFromQuery && resolvedSession) {
-    if (roleFromQuery !== resolvedSession.role) {
-      updates[AGENT_STUDIO_QUERY_KEYS.agent] = resolvedSession.role;
-    }
-  }
-
-  return Object.keys(updates).length === 0 ? null : updates;
-};
-
-const hasLocalSelectionAheadOfRoute = ({
-  isWorkspaceRestorePending,
-  taskIdParam,
-  sessionExternalIdParam,
-  hasExplicitRoleParam,
-  roleFromQuery,
-  selectionState,
-}: {
-  isWorkspaceRestorePending: boolean;
-  taskIdParam: string;
-  sessionExternalIdParam: string | null;
-  hasExplicitRoleParam: boolean;
-  roleFromQuery: AgentRole | null;
-  selectionState: AgentStudioSelectionState;
-}): boolean => {
-  const routeSelection = createAgentStudioRouteSelectionState({
-    isWorkspaceRestorePending,
-    taskIdParam,
-    sessionExternalIdParam,
-    hasExplicitRoleParam,
-    roleFromQuery,
-  });
-  return (
-    agentStudioSelectionQueryKey(selectionState) !== agentStudioSelectionQueryKey(routeSelection)
-  );
+  if (routeSessionResolution.kind !== "found") return null;
+  const { role } = routeSessionResolution.session;
+  // A local selection that the address does not show yet writes its own address.
+  const isSelectionAheadOfRoute =
+    agentStudioSelectionQueryKey(selectionState) !==
+    agentStudioSelectionQueryKey(createAgentStudioRouteSelectionState(route));
+  if (role === route.roleFromQuery || isSelectionAheadOfRoute) return null;
+  return { [AGENT_STUDIO_QUERY_KEYS.agent]: role };
 };

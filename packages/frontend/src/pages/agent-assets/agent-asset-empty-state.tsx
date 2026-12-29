@@ -1,6 +1,5 @@
 import type { AgentAssetKind, RuntimeKind } from "@openducktor/contracts";
 import {
-  Blocks,
   Bot,
   type LucideIcon,
   Plus,
@@ -147,17 +146,6 @@ export function AgentAssetLoadFailed({
         Try again
       </Button>
     </EmptyStateFrame>
-  );
-}
-
-/** The page of a remote host that does not serve agent assets yet. */
-export function AgentAssetsUnavailable(): ReactElement {
-  return (
-    <EmptyStateFrame
-      Icon={Blocks}
-      title="This host has no agent assets yet"
-      hint="Update OpenDucktor on the host to manage its skills, subagents, and MCP servers here."
-    />
   );
 }
 

@@ -10,7 +10,6 @@ import {
   type ElectronPreviewDevicePermissionHandler,
   type ElectronPreviewPermissionCheckHandler,
   type ElectronPreviewPermissionRequestHandler,
-  isTrustedRendererOrigin,
   registerElectronHtmlPreviewProtocol,
 } from "./electron-html-preview-protocol";
 
@@ -136,22 +135,15 @@ describe("Electron renderer permissions", () => {
       return granted;
     };
 
-    expect(isTrustedRendererOrigin("http://localhost:5173/sessions", devUrl)).toBe(true);
-    expect(isTrustedRendererOrigin(`${ELECTRON_HTML_PREVIEW_PROTOCOL}://bootstrap`, devUrl)).toBe(
-      false,
-    );
-    expect(
-      isTrustedRendererOrigin(`${ELECTRON_ARTIFACT_PREVIEW_PROTOCOL}://bootstrap`, devUrl),
-    ).toBe(false);
-    expect(isTrustedRendererOrigin("about:srcdoc", devUrl)).toBe(false);
-    expect(isTrustedRendererOrigin("blob:null/worker", devUrl)).toBe(false);
-    expect(isTrustedRendererOrigin("data:text/html,<script>", devUrl)).toBe(false);
-    expect(isTrustedRendererOrigin("null", devUrl)).toBe(false);
-    expect(isTrustedRendererOrigin("", devUrl)).toBe(false);
-
     expect(ask({ requestingUrl: "http://localhost:5173/", isMainFrame: true })).toBe(true);
     expect(ask({ requestingUrl: "http://localhost:5173/", isMainFrame: false })).toBe(false);
     expect(ask({ requestingUrl: ELECTRON_HTML_PREVIEW_URL, isMainFrame: true })).toBe(false);
+    expect(
+      ask({
+        requestingUrl: `${ELECTRON_ARTIFACT_PREVIEW_PROTOCOL}://bootstrap`,
+        isMainFrame: true,
+      }),
+    ).toBe(false);
     expect(ask({ requestingUrl: "", isMainFrame: true })).toBe(false);
     expect(ask({ requestingUrl: "blob:null/123", isMainFrame: true })).toBe(false);
     expect(ask({ requestingUrl: "data:text/html,hi", isMainFrame: true })).toBe(false);

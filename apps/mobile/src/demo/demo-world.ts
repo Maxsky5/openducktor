@@ -86,8 +86,8 @@ export type DemoWorld = {
   readonly resources: DemoResources;
   /** The custom agent roles of the New Session sheet. */
   readonly customRoles: CustomAgentRole[];
-  /** Set once the session engine exists. */
-  sessions: DemoTaskSessionHooks;
+  /** The task store calls these from its handlers, after the session engine exists. */
+  readonly sessions: DemoTaskSessionHooks;
   /** The tasks whose session waits for its worktree setup. A worktree reset waits for them. */
   readonly startingTasks: Set<DemoTask>;
   /** The PR numbers that the demo gives out. */

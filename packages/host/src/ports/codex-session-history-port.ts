@@ -2,7 +2,7 @@ import type { Effect } from "effect";
 import type {
   CodexAppServerThreadTurnsListParams,
   CodexAppServerThreadTurnsListResponse,
-} from "./codex-app-server-protocol";
+} from "@openducktor/contracts";
 import type { CodexSessionHistoryError } from "./codex-session-history-error";
 
 type CodexSessionHistoryPageInput = {

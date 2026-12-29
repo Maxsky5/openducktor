@@ -6,7 +6,8 @@ import { z, type JSONType } from "zod";
 import { parseJson } from "../../effect/json";
 import type { TaskAssetQuarantine } from "../../ports/task-asset-file-port";
 import type { TaskAssetFileChanges } from "./filesystem-task-asset-file-safety";
-import { existingStat, isMissing } from "./filesystem-task-asset-fs";
+import { existingStat } from "../filesystem/existing-stat";
+import { hasErrorCode } from "../filesystem/filesystem-error-code";
 
 export type QuarantineManifest = TaskAssetQuarantine & { version: 1 };
 
@@ -81,7 +82,7 @@ export const createTaskAssetQuarantineFiles = ({
     }
     const entries = await readdir(quarantineRoot, { withFileTypes: true }).catch(
       (cause: unknown) => {
-        if (isMissing(cause)) {
+        if (hasErrorCode(cause, "ENOENT")) {
           return [];
         }
         throw cause;
@@ -104,7 +105,7 @@ export const createTaskAssetQuarantineFiles = ({
       try {
         childNames = await readdir(entryPath);
       } catch (cause) {
-        if (ignoreMissingEntries && isMissing(cause)) {
+        if (ignoreMissingEntries && hasErrorCode(cause, "ENOENT")) {
           continue;
         }
         throw cause;
@@ -169,7 +170,7 @@ export const createTaskAssetQuarantineFiles = ({
         try {
           await fileChanges.move(root(quarantineId), destinationPath);
         } catch (cause) {
-          if (!isMissing(cause)) {
+          if (!hasErrorCode(cause, "ENOENT")) {
             throw cause;
           }
           continue;

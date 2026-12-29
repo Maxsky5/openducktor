@@ -5,14 +5,11 @@ import { branchOwnershipSettings, cleanupSettings } from "../../workspaces/share
 import { Effect } from "effect";
 import { hasCheckableTaskBranch, localBranchName, targetBranchName } from "../../../domain/task";
 import { HostValidationError } from "../../../effect/host-errors";
-import { requireDependencies } from "../support/required-task-dependencies";
 import {
   findTaskBranch,
   listLocalBranchTips,
   relatedTaskBranchTips,
-  taskCheckout,
 } from "../support/task-branch-tips";
-import { requireTaskWorktreeDependencies } from "../support/task-cleanup-dependencies";
 import { requireCheckout } from "../../../domain/workspace-checkout";
 import {
   appendTaskCleanupProgress,
@@ -41,36 +38,32 @@ export const createTaskWorktreeUseCases = (
           mergeCandidate: false,
           branchOid: null,
         };
-      const dependencies = yield* requireDependencies(() =>
-        requireTaskWorktreeDependencies("task_worktree_cleanup_impact_get", services),
-      );
-      const { workspaceSettingsService: settings } = dependencies;
+      const { gitPort, workspaceSettingsService } = services;
       const [metadata, repoSettings] = yield* Effect.all(
-        [taskStore.getTaskMetadata(input), settings.readRepoSettings(input)],
+        [taskStore.getTaskMetadata(input), workspaceSettingsService.readRepoSettings(input)],
         { concurrency: "unbounded" },
       );
       const repoConfig = yield* requireShared(repoSettings, branchOwnershipSettings([task]));
-      const effectiveRepoPath = yield* canonicalCheckoutPath(dependencies.gitPort, repoConfig);
+      const effectiveRepoPath = yield* canonicalCheckoutPath(gitPort, repoConfig);
       // Merge detection finds the task branch from the same canonical path, which the runner
       // resolves with the branch claims of the task in one operation.
       const { worktreePath, branchClaims } = yield* taskCleanup.readTaskCheckout({
         workspaceId: input.workspaceId,
         taskId: task.id,
       });
-      const checkout = taskCheckout(
-        worktreePath,
-        { id: task.id, branchClaims },
-        targetBranchName(task, repoConfig.defaultTargetBranch),
-      );
-      const taskWorktreePath = checkout.worktreePath;
       const relatedTips = relatedTaskBranchTips(
-        yield* listLocalBranchTips(dependencies.gitPort, effectiveRepoPath),
+        yield* listLocalBranchTips(gitPort, effectiveRepoPath),
         repoConfig.branchPrefix,
-        checkout,
+        {
+          taskId: task.id,
+          branchClaims,
+          worktreePath,
+          targetBranch: targetBranchName(task, repoConfig.defaultTargetBranch),
+        },
       );
       // Count the same worktrees that a close and a worktree removal remove.
       const removed = yield* collectRemovedWorktrees(
-        { ...dependencies, taskCleanup },
+        { taskCleanup },
         "remove_worktree",
         repoConfig,
         effectiveRepoPath,
@@ -83,8 +76,8 @@ export const createTaskWorktreeUseCases = (
           },
         ],
       );
-      const changes = yield* readExistingWorktreeChanges(dependencies.gitPort, removed);
-      const taskBranch = findTaskBranch(relatedTips, taskWorktreePath);
+      const changes = yield* readExistingWorktreeChanges(gitPort, removed);
+      const taskBranch = findTaskBranch(relatedTips, worktreePath);
       return {
         ...changes,
         branchNames: relatedTips.map((tip) => localBranchName(tip.ref)).sort(),
@@ -119,11 +112,9 @@ export const createTaskWorktreeUseCases = (
         });
       }
       if (!taskCleanupRunner(task)) return;
-      const dependencies = yield* requireDependencies(() =>
-        requireTaskWorktreeDependencies("task_worktree_remove", services),
-      );
+      const { workspaceSettingsService } = services;
       const repoConfig = yield* requireShared(
-        yield* dependencies.workspaceSettingsService.readRepoSettings(input),
+        yield* workspaceSettingsService.readRepoSettings(input),
         cleanupSettings([task]),
       );
       const { repoPath: checkoutRepoPath } = yield* requireCheckout(repoConfig);
@@ -132,12 +123,7 @@ export const createTaskWorktreeUseCases = (
         [taskId],
         "remove task worktree",
       );
-      if (taskActivityGuard) {
-        yield* taskActivityGuard.ensureNoUnresolvedHandoff({
-          workspaceId: input.workspaceId,
-          taskId,
-        });
-      }
+      yield* taskActivityGuard.ensureNoUnresolvedHandoff({ workspaceId, taskId });
       const metadata = yield* taskStore.getTaskMetadata(input);
       const plan = yield* planTaskCleanup(
         {
@@ -161,15 +147,8 @@ export const createTaskWorktreeUseCases = (
         { taskCleanup, terminalService },
         { plan, progress, operation: "task_worktree_remove" },
       ).pipe(
-        Effect.catch((error) =>
-          Effect.fail(
-            appendTaskCleanupProgress(error, {
-              operation: "task_worktree_remove",
-              removedWorktrees: progress.removedWorktrees,
-              deletedBranches: progress.deletedBranches,
-              completedSteps: progress.completedSteps,
-            }),
-          ),
+        Effect.mapError((error) =>
+          appendTaskCleanupProgress(error, { operation: "task_worktree_remove", ...progress }),
         ),
       );
     }).pipe(Effect.scoped);

@@ -32,13 +32,13 @@ import {
   buildChangesItems,
   type ChangedFileItem,
   type ChangesListItem,
-  changedFileDiffs,
   changedFileKey,
   type ChangedFileGroup,
   changesNotices,
   changesScopeStatus,
   changesTotals,
   type CollapsibleGroup,
+  findChangedFileDiff,
   groupDiffScope,
   parseChangedFileKey,
 } from "./changes-model";
@@ -113,16 +113,15 @@ const useExpandedFileDiffs = (
   view: ChangesViewState,
   items: readonly ChangesListItem[],
 ) => {
-  const diffs = useMemo(() => changedFileDiffs(diffData, view.scope), [diffData, view.scope]);
   const prepared = useMemo(() => {
     const byKey = new Map<string, PreparedFileDiff>();
     for (const item of items) {
       if (item.kind !== "file" || !view.expandedFiles.has(item.key)) continue;
-      const diff = diffs.get(item.key);
+      const diff = findChangedFileDiff(diffData, item.group, item.path);
       if (diff) byKey.set(item.key, prepareFileDiff(diff, item.group));
     }
     return byKey;
-  }, [diffs, items, view.expandedFiles]);
+  }, [diffData, items, view.expandedFiles]);
   const preparedList = useMemo(() => [...prepared.values()], [prepared]);
   useWarmDiffSyntax(preparedList);
   const commentFiles = useMemo(() => {

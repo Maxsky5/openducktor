@@ -8,12 +8,11 @@ import { parseBrowserUrl } from "./browser-url-rules";
  * iframe. The web runner preview proxy adds the script to each page of a dev server on the host.
  */
 export const BROWSER_FRAME_MESSAGE_MARK = "openducktorFrame";
-/** The field of an app message that names a command for the frame script. */
 export const BROWSER_FRAME_SHORTCUT_RULES_FIELD = "openducktorShortcutRules";
+/** The field of an app message that names a command for the frame script. */
 export const BROWSER_FRAME_COMMAND_FIELD = "openducktorFrameCommand";
 
-const BROWSER_FRAME_COMMANDS = ["back", "forward", "reload", "stop"] as const;
-export type BrowserFrameCommand = (typeof BROWSER_FRAME_COMMANDS)[number];
+export type BrowserFrameCommand = "back" | "forward" | "reload" | "stop";
 
 const frameMark = { [BROWSER_FRAME_MESSAGE_MARK]: z.literal(1) };
 
@@ -41,15 +40,11 @@ export const browserFrameMessageSchema = z.discriminatedUnion("type", [
 export type BrowserFrameMessage = z.infer<typeof browserFrameMessageSchema>;
 
 /** True for `localhost`, `.localhost` names, and loopback addresses: the pages of the host itself. */
-const isLoopbackBrowserHost = (hostname: string): boolean => {
-  const host = hostname.toLowerCase();
-  return (
-    host === "localhost" ||
-    host.endsWith(".localhost") ||
-    host === "[::1]" ||
-    /^127(\.\d{1,3}){3}$/.test(host)
-  );
-};
+const isLoopbackBrowserHost = (hostname: string): boolean =>
+  hostname === "localhost" ||
+  hostname.endsWith(".localhost") ||
+  hostname === "[::1]" ||
+  /^127(\.\d{1,3}){3}$/.test(hostname);
 
 /** True for an `http` or `https` URL of the host itself, which a preview frame can show. */
 export const isBrowserFrameUrl = (url: string): boolean => {

@@ -55,7 +55,6 @@ export type GitLocalChangesViewProps = {
   onViewFile: ((filePath: string) => void) | null;
   collapsedGroups: readonly GitChangeGroup[];
   onToggleGroup: (group: GitChangeGroup) => void;
-  preloadLimit: number;
   changeDisabledReason: string | null;
   changingKey: string | null;
   onChange: ((intent: GitChangeIntent) => void) | null;
@@ -77,7 +76,6 @@ export const GitLocalChangesView = memo(function GitLocalChangesView({
   onViewFile,
   collapsedGroups,
   onToggleGroup,
-  preloadLimit,
   changeDisabledReason,
   changingKey,
   onChange,
@@ -131,7 +129,6 @@ export const GitLocalChangesView = memo(function GitLocalChangesView({
         expandedFiles={expandedFiles}
         onToggleFile={onToggleFile}
         onViewFile={onViewFile}
-        preloadLimit={preloadLimit}
         changeDisabledReason={changeDisabledReason}
         changingKey={changingKey}
         onChange={onChange}
@@ -281,16 +278,8 @@ function useLocalSearch(sections: GroupSection[], query: string) {
 
 type LocalGroupSectionProps = Omit<
   GitLocalChangesViewProps,
-  | "collapsedGroups"
-  | "expandedFiles"
-  | "search"
-  | "listStates"
-  | "subjectKey"
-  | "localChanges"
-  | "setDiffStyle"
-  | "onViewModeChange"
+  "collapsedGroups" | "search" | "listStates" | "localChanges" | "setDiffStyle" | "onViewModeChange"
 > & {
-  subjectKey: string;
   listState: FileListState;
   section: GroupSection;
   /** The files of the group that the search shows. */
@@ -298,7 +287,6 @@ type LocalGroupSectionProps = Omit<
   collapsed: boolean;
   commentsByFile: ReadonlyMap<string, InlineCommentDraft[]>;
   conflictedFiles: ReadonlySet<string>;
-  expandedFiles: ReadonlySet<string>;
 };
 
 function LocalGroupSection({
@@ -317,7 +305,6 @@ function LocalGroupSection({
   expandedFiles,
   onToggleFile,
   onViewFile,
-  preloadLimit,
   changeDisabledReason,
   changingKey,
   onChange,
@@ -392,7 +379,6 @@ function LocalGroupSection({
               expandedFiles={groupExpandedFiles}
               onToggleFile={toggleFile}
               onViewFile={onViewFile}
-              preloadLimit={preloadLimit}
               rowActions={rowActions}
               changingKey={changingKey}
             />

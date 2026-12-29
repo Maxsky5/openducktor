@@ -2,15 +2,13 @@ import {
   createExistingPathsFilesystemTestDouble,
   noWorktreeOwners,
 } from "../../test-support/service-test-doubles";
-import { builtinTaskWorkflows } from "../../test-support/task-workflows";
+import type { GitMergeMethod } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { z } from "zod";
-import { createDefaultGlobalConfig } from "../../config/global-config";
 import { HostOperationError } from "../../effect/host-errors";
 import { TaskMutationProgressFailure } from "./task-mutation-progress-failure";
 import {
   createAgentSessionRecord,
-  createApprovalSystemCommands,
   createBuildSettingsConfig,
   createBuildStartWorktreeFiles,
   createBuildWorkspaceSettingsService,
@@ -19,61 +17,49 @@ import {
   createTaskService,
   createTaskServiceWithMutationProgress,
   extendGitPort,
-  extendSettingsConfigPort,
   type TaskStorePort,
   task,
 } from "./test-support/task-workflow-harness";
 import type { TaskCompletionProgress } from "./task-completion-state";
+import type { DirectMergeInput } from "./task-inputs";
+
+/** The ports of a service that merges task-1 of /repo from its worktree. */
+const directMergePorts = (calls: unknown[]) => ({
+  settingsConfig: createBuildSettingsConfig(),
+  filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo", "/worktrees/repo/task-1"])),
+  taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
+  worktreeOwners: noWorktreeOwners,
+  worktreeFiles: createBuildStartWorktreeFiles(calls),
+  workspaceSettingsService: createBuildWorkspaceSettingsService({
+    workspaceId: "repo",
+    repoPath: "/repo",
+    hooks: { beforeWorktreeRemoval: [] },
+  }),
+});
+
+const directMergeInput = (
+  taskStatus: string,
+  mergeMethod: GitMergeMethod = "merge_commit",
+): DirectMergeInput => ({
+  workspaceId: "repo",
+  taskId: "task-1",
+  input: {
+    removeWorktree: true,
+    mergeMethod,
+    expected: {
+      taskStatus,
+      sourceBranch: "odt/task-1",
+      targetBranch: { remote: "origin", branch: "main" },
+    },
+  },
+});
 
 describe("createTaskService direct merge", () => {
-  test("requires worktree files before starting a local direct merge", async () => {
-    const calls: unknown[] = [];
-    const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      gitPort: createDirectMergeGitPort({ calls }),
-      settingsConfig: createBuildSettingsConfig(),
-      filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
-      systemCommands: createApprovalSystemCommands(),
-      taskStore: {} satisfies TaskStorePort,
-      taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
-      workspaceSettingsService: createBuildWorkspaceSettingsService({
-        workspaceId: "repo",
-        repoPath: "/repo",
-        hooks: { beforeWorktreeRemoval: [] },
-        defaultTargetBranch: { branch: "main" },
-      }),
-    });
-
-    const error = await Effect.runPromise(
-      service
-        .directMerge({
-          workspaceId: "repo",
-          taskId: "task-1",
-          input: {
-            removeWorktree: true,
-            mergeMethod: "merge_commit",
-            expected: {
-              taskStatus: "ai_review",
-              sourceBranch: "odt/task-1",
-              targetBranch: { branch: "main" },
-            },
-          },
-        })
-        .pipe(Effect.flip),
-    );
-
-    expect(error).toMatchObject({
-      _tag: "HostDependencyError",
-      message: "Worktree file port is required for task_direct_merge.",
-    });
-    expect(calls).toMatchObject([]);
-  });
   test("rejects a repeated direct merge before Git work or task writes", async () => {
     const calls: unknown[] = [];
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
+      ...directMergePorts(calls),
       gitPort: createDirectMergeGitPort({ calls }),
-      settingsConfig: createBuildSettingsConfig(),
       filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
       taskStore: {
         listTasks: () => Effect.succeed([task({ status: "human_review" })]),
@@ -88,34 +74,10 @@ describe("createTaskService direct merge", () => {
               mergedAt: "2026-05-10T00:00:00.000Z",
             },
           }),
-        setDirectMerge: () => Effect.die("must not replace the recorded merge"),
-        transitionTask: () => Effect.die("must not change task status"),
       },
-      taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
-      worktreeOwners: noWorktreeOwners,
-      worktreeFiles: createBuildStartWorktreeFiles(calls),
-      workspaceSettingsService: createBuildWorkspaceSettingsService({
-        workspaceId: "repo",
-        repoPath: "/repo",
-        hooks: { beforeWorktreeRemoval: [] },
-      }),
     });
     const result = await Effect.runPromise(
-      Effect.result(
-        service.directMerge({
-          workspaceId: "repo",
-          taskId: "task-1",
-          input: {
-            removeWorktree: true,
-            mergeMethod: "merge_commit",
-            expected: {
-              taskStatus: "human_review",
-              sourceBranch: "odt/task-1",
-              targetBranch: { remote: "origin", branch: "main" },
-            },
-          },
-        }),
-      ),
+      Effect.result(service.directMerge(directMergeInput("human_review"))),
     );
     expect(result).toMatchObject({
       _tag: "Failure",
@@ -154,10 +116,9 @@ describe("createTaskService direct merge", () => {
           return true;
         });
       },
-      transitionTask: () => Effect.die(new Error("a publish target keeps the task state")),
     };
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
+      ...directMergePorts(calls),
       gitProviderResolver: {
         resolve: () => Effect.die(new Error("direct merge must not resolve a Git provider")),
         resolveConfigured: () =>
@@ -171,18 +132,11 @@ describe("createTaskService direct merge", () => {
           },
         }),
         {
-          getWorktreeStatusSummaryData(workingDir, targetBranch, diffScope) {
-            return Effect.sync(() => {
-              calls.push({ type: "summary", workingDir, targetBranch, diffScope });
-              return {
-                currentBranch: { name: "odt/task-1", detached: false },
-                fileStatuses: [],
-                fileStatusCounts: { total: 0, staged: 0, unstaged: 0 },
-                targetAheadBehind: { ahead: 1, behind: 0 },
-                upstreamAheadBehind: { outcome: "untracked", ahead: 1 },
-              };
-            });
-          },
+          getStatus: (workingDir) =>
+            Effect.sync(() => {
+              calls.push({ type: "status", workingDir });
+              return [];
+            }),
           suggestedSquashCommitMessage(workingDir, sourceBranch, targetBranch) {
             return Effect.sync(() => {
               calls.push({ type: "suggestedSquash", workingDir, sourceBranch, targetBranch });
@@ -200,45 +154,10 @@ describe("createTaskService direct merge", () => {
           },
         },
       ),
-      filesystem: createExistingPathsFilesystemTestDouble(
-        new Set(["/repo", "/worktrees/repo/task-1"]),
-      ),
-      settingsConfig: extendSettingsConfigPort(createBuildSettingsConfig(), {
-        readConfig() {
-          return Effect.sync(() => {
-            calls.push({ type: "readConfig" });
-            return {
-              ...createDefaultGlobalConfig(),
-            };
-          });
-        },
-      }),
       taskStore,
-      taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
-      worktreeOwners: noWorktreeOwners,
-      worktreeFiles: createBuildStartWorktreeFiles(calls),
-      workspaceSettingsService: createBuildWorkspaceSettingsService({
-        workspaceId: "repo",
-        repoPath: "/repo",
-        hooks: { beforeWorktreeRemoval: [] },
-      }),
     });
     await expect(
-      Effect.runPromise(
-        service.directMerge({
-          workspaceId: "repo",
-          taskId: "task-1",
-          input: {
-            removeWorktree: true,
-            mergeMethod: "merge_commit",
-            expected: {
-              taskStatus: "ai_review",
-              sourceBranch: "odt/task-1",
-              targetBranch: { remote: "origin", branch: "main" },
-            },
-          },
-        }),
-      ),
+      Effect.runPromise(service.directMerge(directMergeInput("ai_review"))),
     ).resolves.toMatchObject({
       outcome: "completed",
       task: { id: "task-1", status: "ai_review" },
@@ -246,13 +165,10 @@ describe("createTaskService direct merge", () => {
     expect(calls).toMatchObject([
       { type: "list", input: { workspaceId: "repo" } },
       { type: "metadata", input: { workspaceId: "repo", taskId: "task-1" } },
-      { type: "readConfig" },
       { type: "currentBranch", workingDir: "/worktrees/repo/task-1" },
       {
-        type: "summary",
+        type: "status",
         workingDir: "/worktrees/repo/task-1",
-        targetBranch: "origin/main",
-        diffScope: "uncommitted",
       },
       {
         type: "suggestedSquash",
@@ -310,14 +226,11 @@ describe("createTaskService direct merge", () => {
       };
       const calls: unknown[] = [];
       const service = createTaskServiceWithMutationProgress({
-        taskWorkflows: builtinTaskWorkflows,
+        ...directMergePorts(calls),
         publishCompletion: (observation) =>
           Effect.gen(function* () {
             observations.push(observation);
-            if (
-              failedStage === "publish_always" ||
-              (failedStage === "publish" && observations.length === 1)
-            )
+            if (failedStage === "publish_always" || observations.length === 1)
               return yield* failure;
           }),
         gitPort: extendGitPort(
@@ -328,14 +241,6 @@ describe("createTaskService direct merge", () => {
             },
           }),
           {
-            getWorktreeStatusSummaryData: () =>
-              Effect.succeed({
-                currentBranch: { name: "odt/task-1", detached: false },
-                fileStatuses: [],
-                fileStatusCounts: { total: 0, staged: 0, unstaged: 0 },
-                targetAheadBehind: { ahead: 1, behind: 0 },
-                upstreamAheadBehind: { outcome: "untracked", ahead: 1 },
-              }),
             suggestedSquashCommitMessage: () => Effect.succeed("Direct merge task"),
             mergeBranch: () =>
               Effect.sync(() => {
@@ -344,43 +249,11 @@ describe("createTaskService direct merge", () => {
               }),
           },
         ),
-        filesystem: createExistingPathsFilesystemTestDouble(
-          new Set(["/repo", "/worktrees/repo/task-1"]),
-        ),
-        settingsConfig: extendSettingsConfigPort(createBuildSettingsConfig(), {
-          readConfig: () =>
-            Effect.succeed({
-              ...createDefaultGlobalConfig(),
-            }),
-        }),
-        systemCommands: createApprovalSystemCommands(),
         taskStore,
-        taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
-        worktreeOwners: noWorktreeOwners,
-        worktreeFiles: createBuildStartWorktreeFiles(calls),
-        workspaceSettingsService: createBuildWorkspaceSettingsService({
-          workspaceId: "repo",
-          repoPath: "/repo",
-          hooks: { beforeWorktreeRemoval: [] },
-        }),
       });
 
       const result = await Effect.runPromise(
-        service
-          .directMerge({
-            workspaceId: "repo",
-            taskId: "task-1",
-            input: {
-              removeWorktree: true,
-              mergeMethod: "merge_commit",
-              expected: {
-                taskStatus: "ai_review",
-                sourceBranch: "odt/task-1",
-                targetBranch: { remote: "origin", branch: "main" },
-              },
-            },
-          })
-          .pipe(Effect.flip),
+        service.directMerge(directMergeInput("ai_review")).pipe(Effect.flip),
       );
 
       if (!(result instanceof TaskMutationProgressFailure)) {
@@ -402,36 +275,17 @@ describe("createTaskService direct merge", () => {
   test("returns direct merge conflicts without recording metadata", async () => {
     const calls: unknown[] = [];
     const taskStore: TaskStorePort = {
-      listTasks(input) {
-        return Effect.sync(() => {
-          calls.push({ type: "list", input });
-          return [task({ status: "human_review" })];
-        });
-      },
-      getTaskMetadata(input) {
-        return Effect.sync(() => {
-          calls.push({ type: "metadata", input });
-          return {
-            artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-            agentSessions: [],
-          };
-        });
-      },
-      setDirectMerge() {
-        return Effect.sync(() => {
-          throw new Error("should not set direct merge");
-        });
-      },
-      transitionTask() {
-        return Effect.sync(() => {
-          throw new Error("should not transition");
-        });
-      },
+      listTasks: () => Effect.succeed([task({ status: "human_review" })]),
+      getTaskMetadata: () =>
+        Effect.succeed({
+          artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
+          agentSessions: [],
+        }),
     };
     await expect(
       Effect.runPromise(
         createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
+          ...directMergePorts(calls),
           gitPort: extendGitPort(
             createDirectMergeGitPort({
               calls,
@@ -440,68 +294,17 @@ describe("createTaskService direct merge", () => {
               },
             }),
             {
-              getWorktreeStatusSummaryData() {
-                return Effect.sync(() => {
-                  return {
-                    currentBranch: { name: "odt/task-1", detached: false },
-                    fileStatuses: [],
-                    fileStatusCounts: { total: 0, staged: 0, unstaged: 0 },
-                    targetAheadBehind: { ahead: 1, behind: 0 },
-                    upstreamAheadBehind: { outcome: "untracked", ahead: 1 },
-                  };
-                });
-              },
-              suggestedSquashCommitMessage() {
-                return Effect.sync(() => {
-                  return undefined;
-                });
-              },
-              mergeBranch() {
-                return Effect.sync(() => {
-                  return {
-                    outcome: "conflicts",
-                    conflictedFiles: ["src/main.ts"],
-                    output: "conflict",
-                  };
-                });
-              },
+              suggestedSquashCommitMessage: () => Effect.succeed(undefined),
+              mergeBranch: () =>
+                Effect.succeed({
+                  outcome: "conflicts",
+                  conflictedFiles: ["src/main.ts"],
+                  output: "conflict",
+                }),
             },
           ),
-          filesystem: createExistingPathsFilesystemTestDouble(
-            new Set(["/repo", "/worktrees/repo/task-1"]),
-          ),
-          settingsConfig: extendSettingsConfigPort(createBuildSettingsConfig(), {
-            readConfig() {
-              return Effect.sync(() => {
-                return {
-                  ...createDefaultGlobalConfig(),
-                };
-              });
-            },
-          }),
-          systemCommands: createApprovalSystemCommands(),
           taskStore,
-          taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
-          worktreeOwners: noWorktreeOwners,
-          worktreeFiles: createBuildStartWorktreeFiles(calls),
-          workspaceSettingsService: createBuildWorkspaceSettingsService({
-            workspaceId: "repo",
-            repoPath: "/repo",
-            hooks: { beforeWorktreeRemoval: [] },
-          }),
-        }).directMerge({
-          workspaceId: "repo",
-          taskId: "task-1",
-          input: {
-            removeWorktree: true,
-            mergeMethod: "rebase",
-            expected: {
-              taskStatus: "human_review",
-              sourceBranch: "odt/task-1",
-              targetBranch: { remote: "origin", branch: "main" },
-            },
-          },
-        }),
+        }).directMerge(directMergeInput("human_review", "rebase")),
       ),
     ).resolves.toEqual({
       outcome: "conflicts",
@@ -519,9 +322,6 @@ describe("createTaskService direct merge", () => {
     const calls: unknown[] = [];
     const closedTask = task({ status: "closed" });
     const buildSession = createAgentSessionRecord({
-      externalSessionId: "session-1",
-      role: "build",
-      startedAt: "2026-05-10T10:00:00.000Z",
       workingDirectory: "/worktrees/repo/task-1",
     });
     const taskStore: TaskStorePort = {
@@ -554,7 +354,7 @@ describe("createTaskService direct merge", () => {
       },
     };
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
+      ...directMergePorts(calls),
       taskActivityGuard: {
         countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
         ensureNoUnresolvedHandoff: () => Effect.void,
@@ -584,19 +384,7 @@ describe("createTaskService direct merge", () => {
         aheadBehind: { "/repo|origin/main": { ahead: 0, behind: 0 } },
         ancestorResults: { "/repo|odt/task-1|main": false },
       }),
-      settingsConfig: createBuildSettingsConfig(),
-      filesystem: createExistingPathsFilesystemTestDouble(
-        new Set(["/repo", "/worktrees/repo/task-1"]),
-      ),
       taskStore,
-      taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
-      worktreeOwners: noWorktreeOwners,
-      worktreeFiles: createBuildStartWorktreeFiles(calls),
-      workspaceSettingsService: createBuildWorkspaceSettingsService({
-        workspaceId: "repo",
-        repoPath: "/repo",
-        hooks: { beforeWorktreeRemoval: [] },
-      }),
     });
     await expect(
       Effect.runPromise(
@@ -661,7 +449,7 @@ describe("createTaskService direct merge", () => {
       },
     };
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
+      ...directMergePorts(calls),
       taskActivityGuard: {
         countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
         ensureNoUnresolvedHandoff: () => Effect.void,
@@ -682,19 +470,7 @@ describe("createTaskService direct merge", () => {
         aheadBehind: { "/repo|origin/main": { ahead: 0, behind: 0 } },
         ancestorResults: { "/repo|odt/task-1|main": false },
       }),
-      settingsConfig: createBuildSettingsConfig(),
-      filesystem: createExistingPathsFilesystemTestDouble(
-        new Set(["/repo", "/worktrees/repo/task-1"]),
-      ),
       taskStore,
-      taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
-      worktreeOwners: noWorktreeOwners,
-      worktreeFiles: createBuildStartWorktreeFiles(calls),
-      workspaceSettingsService: createBuildWorkspaceSettingsService({
-        workspaceId: "repo",
-        repoPath: "/repo",
-        hooks: { beforeWorktreeRemoval: [] },
-      }),
     });
     const input = { taskId: "task-1" };
     const removeWorktreeCallSchema = z.object({ type: z.literal("removeWorktree") }).passthrough();
@@ -726,35 +502,22 @@ describe("createTaskService direct merge", () => {
   test("requires publication consent before completing an unsynchronized merge", async () => {
     const calls: unknown[] = [];
     const taskStore: TaskStorePort = {
-      listTasks() {
-        return Effect.sync(() => {
-          return [task({ status: "human_review" })];
-        });
-      },
-      getTaskMetadata() {
-        return Effect.sync(() => {
-          return {
-            artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-            directMerge: {
-              method: "merge_commit",
-              sourceBranch: "odt/task-1",
-              targetBranch: { remote: "origin", branch: "main" },
-              mergedAt: "2026-05-10T11:00:00.000Z",
-            },
-            agentSessions: [],
-          };
-        });
-      },
-      transitionTask() {
-        return Effect.sync(() => {
-          throw new Error("should not transition");
-        });
-      },
+      listTasks: () => Effect.succeed([task({ status: "human_review" })]),
+      getTaskMetadata: () =>
+        Effect.succeed({
+          artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
+          directMerge: {
+            method: "merge_commit",
+            sourceBranch: "odt/task-1",
+            targetBranch: { remote: "origin", branch: "main" },
+            mergedAt: "2026-05-10T11:00:00.000Z",
+          },
+          agentSessions: [],
+        }),
     };
     await expect(
       Effect.runPromise(
         createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
           gitPort: {
             ...createDirectMergeGitPort({
               calls,
@@ -785,29 +548,16 @@ describe("createTaskService direct merge", () => {
   });
   test("rejects direct merge completion without recorded direct merge metadata", async () => {
     const taskStore: TaskStorePort = {
-      listTasks() {
-        return Effect.sync(() => {
-          return [task({ status: "human_review" })];
-        });
-      },
-      getTaskMetadata() {
-        return Effect.sync(() => {
-          return {
-            artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-            agentSessions: [],
-          };
-        });
-      },
-      transitionTask() {
-        return Effect.sync(() => {
-          throw new Error("should not transition");
-        });
-      },
+      listTasks: () => Effect.succeed([task({ status: "human_review" })]),
+      getTaskMetadata: () =>
+        Effect.succeed({
+          artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
+          agentSessions: [],
+        }),
     };
     await expect(
       Effect.runPromise(
         createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
           gitPort: createDirectMergeGitPort({ calls: [] }),
           settingsConfig: createBuildSettingsConfig(),
           filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),

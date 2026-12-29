@@ -3,7 +3,7 @@ import { createServer, request as httpRequest, type Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
-import { type BrowserPreviewProxies, createBrowserPreviewProxies } from "./browser-preview-proxy";
+import { createBrowserPreviewProxies } from "./browser-preview-proxy";
 
 const APP_ORIGIN = "http://localhost:5555";
 
@@ -362,9 +362,7 @@ describe("browser preview proxy", () => {
     const closed = createServer();
     const port = await listen(closed);
     await new Promise<void>((resolve) => closed.close(() => resolve()));
-    const previews: BrowserPreviewProxies = createBrowserPreviewProxies({
-      reportFailure: () => {},
-    });
+    const previews = createBrowserPreviewProxies({ reportFailure: () => {} });
     cleanups.push(() => previews.close());
     const origin = await previews.originFor({
       target: `http://localhost:${port}/`,

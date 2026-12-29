@@ -5,10 +5,12 @@ import { Deferred, Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { BrowserAutomationError } from "../../ports/browser-automation-port";
 import type { BrowserEngineEvent } from "../../ports/browser-engine-port";
-import type { BrowserSavedTab } from "../../ports/browser-tab-store-port";
 import { createBrowserPageSessionTestDouble } from "../../test-support/browser-page-session-test-double";
 import {
+  automationPageDouble,
   createBrowserServiceHarness,
+  openInput,
+  savedTab,
   tabId,
   taskOwner,
   waitUntil,
@@ -28,29 +30,12 @@ const startLiveTab = async (
     ...options,
     engine: { ...options.engine, openSession: () => Effect.succeed(page.session) },
   });
-  await run(
-    harness.service.openTab({
-      runnerId: TEST_RUNNER_ID,
-      owner: taskOwner,
-      tabId: tabId(1),
-      address: "http://localhost:3000/",
-    }),
-  );
+  await run(harness.service.openTab(openInput(taskOwner, 1, "http://localhost:3000/")));
   const summary = () =>
     Effect.runSync(harness.service.listTabs()).find((tab) => tab.tabId === tabId(1));
   harness.engine.emit({ type: "tab_attached", tabId: tabId(1) });
   await waitUntil(() => summary()?.live === true);
   return { harness, page, summary };
-};
-
-/** An agent tab of an earlier run. Its first agent action gives it a page. */
-const savedAgentTab: BrowserSavedTab = {
-  tabId: tabId(1),
-  owner: taskOwner,
-  url: "http://localhost:3000/",
-  title: "App",
-  createdBy: "agent",
-  shared: false,
 };
 
 /** A permission request that records every answer, also an answer after its end. */
@@ -88,14 +73,7 @@ describe("browser service with a live page", () => {
       version: 1,
       sites: { "https://old.example": { camera: "granted" } },
     });
-    await run(
-      harness.service.openTab({
-        runnerId: TEST_RUNNER_ID,
-        owner: taskOwner,
-        tabId: tabId(1),
-        address: null,
-      }),
-    );
+    await run(harness.service.openTab(openInput(taskOwner, 1)));
     const request = permissionRequest("https://old.example");
 
     harness.engine.emit(request.event);
@@ -277,7 +255,7 @@ describe("browser service with a live page", () => {
     const page = createBrowserPageSessionTestDouble("http://localhost:3000/");
     const harness = createBrowserServiceHarness({
       engine: { openSession: () => Effect.succeed(page.session) },
-      savedTabs: [savedAgentTab],
+      savedTabs: [savedTab()],
     });
     const listed = await run(harness.service.runAgentTool(taskOwner, "odt_browser_list", {}));
     expect(JSON.stringify(listed.content)).toContain("saved, starts when you use it");
@@ -301,27 +279,15 @@ describe("browser service with a live page", () => {
   test("an agent action does not start while a dialog blocks the page", async () => {
     const page = createBrowserPageSessionTestDouble("http://localhost:3000/");
     let snapshots = 0;
-    const unused = () => Effect.die(new Error("The test does not use this page call."));
     const harness = createBrowserServiceHarness({
       engine: { openSession: () => Effect.succeed(page.session) },
       automation: {
         connect: () =>
-          Effect.succeed({
-            snapshot: () => Effect.sync(() => `snapshot ${++snapshots}`),
-            elementPoint: unused,
-            click: unused,
-            hover: unused,
-            fill: unused,
-            press: unused,
-            selectOptions: unused,
-            scrollIntoView: unused,
-            scrollBy: unused,
-            screenshot: unused,
-            waitFor: unused,
-            close: () => Effect.void,
-          }),
+          Effect.succeed(
+            automationPageDouble({ snapshot: () => Effect.sync(() => `snapshot ${++snapshots}`) }),
+          ),
       },
-      savedTabs: [savedAgentTab],
+      savedTabs: [savedTab()],
     });
     const snapshot = () =>
       harness.service.runAgentTool(taskOwner, "odt_browser_snapshot", { tabId: tabId(1) });
@@ -355,30 +321,20 @@ describe("browser service with a live page", () => {
 
   test("a text wait that reaches its limit tells the agent which text counts", async () => {
     const page = createBrowserPageSessionTestDouble("http://localhost:3000/");
-    const unused = () => Effect.die(new Error("The test does not use this page call."));
     const harness = createBrowserServiceHarness({
       engine: { openSession: () => Effect.succeed(page.session) },
       automation: {
         connect: () =>
-          Effect.succeed({
-            snapshot: unused,
-            elementPoint: unused,
-            click: unused,
-            hover: unused,
-            fill: unused,
-            press: unused,
-            selectOptions: unused,
-            scrollIntoView: unused,
-            scrollBy: unused,
-            screenshot: unused,
-            waitFor: () =>
-              Effect.fail(
-                new BrowserAutomationError({ kind: "timeout", message: "Wait timed out." }),
-              ),
-            close: () => Effect.void,
-          }),
+          Effect.succeed(
+            automationPageDouble({
+              waitFor: () =>
+                Effect.fail(
+                  new BrowserAutomationError({ kind: "timeout", message: "Wait timed out." }),
+                ),
+            }),
+          ),
       },
-      savedTabs: [savedAgentTab],
+      savedTabs: [savedTab()],
     });
     const wait = (condition: { text: string } | { url: string }) =>
       run(
@@ -408,27 +364,17 @@ describe("browser service with a live page", () => {
   test("saves each agent screenshot and names its file in the result, so a reply can show it", async () => {
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
     const page = createBrowserPageSessionTestDouble("http://localhost:3000/");
-    const unused = () => Effect.die(new Error("The test does not use this page call."));
     const harness = createBrowserServiceHarness({
       engine: { openSession: () => Effect.succeed(page.session) },
       automation: {
         connect: () =>
-          Effect.succeed({
-            snapshot: unused,
-            elementPoint: unused,
-            click: unused,
-            hover: unused,
-            fill: unused,
-            press: unused,
-            selectOptions: unused,
-            scrollIntoView: unused,
-            scrollBy: unused,
-            screenshot: () => Effect.succeed(png),
-            waitFor: unused,
-            close: () => Effect.void,
-          }),
+          Effect.succeed(
+            automationPageDouble({
+              screenshot: () => Effect.succeed(png),
+            }),
+          ),
       },
-      savedTabs: [savedAgentTab],
+      savedTabs: [savedTab()],
     });
 
     const call = run(

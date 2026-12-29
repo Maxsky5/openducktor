@@ -7,7 +7,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TooltipButton } from "../../tooltip-button";
 import { WORKSPACE_TILE_ON_CARD } from "../workflow-list-grid";
 import { SaveInRepositories } from "./save-in-repositories";
@@ -81,58 +81,53 @@ function RepositoryTilesTrigger({
   const hidden = workspaces.length - SHOWN_TILES;
   const marks = markTexts(summary);
   return (
-    <TooltipProvider>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              aria-label={cellLabel(name, summary, published)}
-              className="flex h-7 min-w-0 items-center gap-1 justify-self-start rounded-md px-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent data-[state=open]:text-foreground"
-            >
-              {workspaces.slice(0, SHOWN_TILES).map((workspace) => (
-                <WorkspaceTile
-                  key={checkoutKey(workspace)}
-                  workspace={workspace}
-                  size="xs"
-                  className={WORKSPACE_TILE_ON_CARD}
-                />
-              ))}
-              {hidden > 0 ? (
-                <span className="pl-0.5 text-xs font-medium tabular-nums">+{hidden}</span>
-              ) : null}
-              {olderCount > 0 ? (
-                <CircleArrowUp
-                  aria-hidden="true"
-                  className="ml-0.5 size-3.5 shrink-0 text-warning-muted"
-                />
-              ) : null}
-              {changedCount > 0 ? (
-                <FilePen
-                  aria-hidden="true"
-                  className="ml-0.5 size-3.5 shrink-0 text-review-muted"
-                />
-              ) : null}
-              {problemCount > 0 ? (
-                <TriangleAlert
-                  aria-hidden="true"
-                  className="size-3.5 shrink-0 text-destructive-muted"
-                />
-              ) : null}
-              <ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />
-            </button>
-          </PopoverTrigger>
-        </TooltipTrigger>
-        <TooltipContent side="top" className="flex flex-col gap-0.5">
-          <span>{published ? "Save in repositories" : UNPUBLISHED_REASON}</span>
-          {marks.map((mark) => (
-            <span key={mark} className="opacity-80">
-              {capitalized(mark)}
-            </span>
-          ))}
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label={cellLabel(name, summary, published)}
+            className="flex h-7 min-w-0 items-center gap-1 justify-self-start rounded-md px-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent data-[state=open]:text-foreground"
+          >
+            {workspaces.slice(0, SHOWN_TILES).map((workspace) => (
+              <WorkspaceTile
+                key={checkoutKey(workspace)}
+                workspace={workspace}
+                size="xs"
+                className={WORKSPACE_TILE_ON_CARD}
+              />
+            ))}
+            {hidden > 0 ? (
+              <span className="pl-0.5 text-xs font-medium tabular-nums">+{hidden}</span>
+            ) : null}
+            {olderCount > 0 ? (
+              <CircleArrowUp
+                aria-hidden="true"
+                className="ml-0.5 size-3.5 shrink-0 text-warning-muted"
+              />
+            ) : null}
+            {changedCount > 0 ? (
+              <FilePen aria-hidden="true" className="ml-0.5 size-3.5 shrink-0 text-review-muted" />
+            ) : null}
+            {problemCount > 0 ? (
+              <TriangleAlert
+                aria-hidden="true"
+                className="size-3.5 shrink-0 text-destructive-muted"
+              />
+            ) : null}
+            <ChevronDown aria-hidden="true" className="size-3.5 shrink-0" />
+          </button>
+        </PopoverTrigger>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="flex flex-col gap-0.5">
+        <span>{published ? "Save in repositories" : UNPUBLISHED_REASON}</span>
+        {marks.map((mark) => (
+          <span key={mark} className="opacity-80">
+            {capitalized(mark)}
+          </span>
+        ))}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -221,18 +216,16 @@ export function WorkflowRepositoriesCell({
   const version = entry.latestVersion;
   if (version === null && summary.workspaces.length === 0 && !summary.reading)
     return (
-      <TooltipProvider>
-        <TooltipButton
-          label={saveLabelOf(entry.name)}
-          tooltip={UNPUBLISHED_REASON}
-          disabled
-          variant="outline"
-          size="xs"
-          className={SAVE_BUTTON_CLASS}
-        >
-          <SaveButtonContent />
-        </TooltipButton>
-      </TooltipProvider>
+      <TooltipButton
+        label={saveLabelOf(entry.name)}
+        tooltip={UNPUBLISHED_REASON}
+        disabled
+        variant="outline"
+        size="xs"
+        className={SAVE_BUTTON_CLASS}
+      >
+        <SaveButtonContent />
+      </TooltipButton>
     );
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
@@ -265,19 +258,6 @@ export function WorkflowRepositoriesCell({
         )}
       </PopoverContent>
     </Popover>
-  );
-}
-
-/** The problem of a workflow file that tasks cannot use, as a line under its row. */
-export function WorkflowFileProblem({
-  problem,
-}: {
-  problem: { readonly message: string; readonly nextAction: string };
-}): ReactElement {
-  return (
-    <p className="col-span-full text-xs text-destructive-muted">
-      {problem.message} {problem.nextAction}
-    </p>
   );
 }
 

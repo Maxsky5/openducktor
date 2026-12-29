@@ -14,7 +14,6 @@ import {
 
 const workspace = (repoPath: string, isActive = false): WorkspaceRecord => ({
   ...syncWorkspace(repoPath, repoPath.slice(1)),
-  workspaceName: repoPath.slice(1),
   isActive,
 });
 
@@ -297,12 +296,6 @@ describe("task mutation gate and pull request sync", () => {
         taskService: {
           repoPullRequestSyncDetailed: () => Effect.die("Unexpected task pull request sync"),
         },
-        openPullRequestPass: () =>
-          Effect.succeed({
-            ran: false,
-            reason: "not_configured",
-            message: "Configure a Git provider.",
-          }),
         workspaceSettingsService: { listWorkspaces: () => Effect.succeed([workspace("/repo")]) },
       });
       await Effect.runPromise(
@@ -783,7 +776,6 @@ describe("task mutation gate and pull request sync", () => {
           const failureReported = yield* Deferred.make<HostOperationError>();
           const service = createTaskSyncServiceForTest({
             eventBus,
-            intervalMs: 0,
             logger: {
               error: (message) =>
                 Effect.gen(function* () {
@@ -859,7 +851,6 @@ describe("task mutation gate and pull request sync", () => {
         const stopStarted = yield* Deferred.make<void>();
         const service = createTaskSyncServiceForTest({
           eventBus,
-          intervalMs: 0,
           logger: {
             error: () =>
               Effect.gen(function* () {
@@ -927,7 +918,6 @@ describe("task mutation gate and pull request sync", () => {
         const syncFinished = yield* Deferred.make<void>();
         const service = createTaskSyncServiceForTest({
           eventBus,
-          intervalMs: 1,
           taskService: {
             repoPullRequestSyncDetailed({ workspaceId }) {
               return Effect.uninterruptible(

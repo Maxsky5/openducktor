@@ -1,27 +1,19 @@
-import type {
-  ChatSettings,
-  RepositoryGitProviderContext,
-  RuntimeDescriptor,
-} from "@openducktor/contracts";
+import type { RepositoryGitProviderContext, RuntimeDescriptor } from "@openducktor/contracts";
+import { useWorkspaceStateContext } from "@/state/app-state-contexts";
 import { useMemo } from "react";
 import { useAgentSessionReadModelStateContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import { deriveSessionlessTaskTranscriptState } from "@openducktor/frontend-core/sessions/agent-orchestrator/transcript/session-transcript-state";
 import { resolvePullRequestReviewAvailability } from "@openducktor/frontend-core/review/pull-request-review-availability";
-import type { SessionStartModalModel } from "@openducktor/frontend-core/sessions/start/session-start-modal-model";
 import type { AgentStudioTaskQuickAction } from "@openducktor/frontend-core/sessions/start/agent-studio-quick-actions";
 import { useMergedTaskTarget } from "@openducktor/frontend-core/tasks/board/use-merged-task-targets";
-import type { HumanReviewFeedbackModalModel } from "@openducktor/frontend-core/tasks/workflow/human-review-feedback-types";
 import type { RunSessionStartWorkflow } from "@openducktor/frontend-core/sessions/start/session-start-orchestration";
-import { useWorkspaceStateContext } from "@/state/app-state-contexts";
 import { useAgentModelFavorites } from "@openducktor/frontend-core/sessions/model-selection/use-agent-model-favorites";
 import type { AgentOperationsContextValue, RepoSettingsInput } from "@/types/state-slices";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
-import type { TaskArtifactsProps } from "@/components/features/task-artifacts/task-artifacts";
 import { roleOptionsForTask } from "@/lib/agent-role-presentation";
 import { buildRoleLabelByRole } from "./agents-page-view-model";
 import { useAgentStudioChatComposer } from "./chat-composer/use-agent-studio-chat-composer";
 import type { AgentStudioQueryUpdate as QueryUpdate } from "./query-sync/agent-studio-navigation";
-import type { AgentStudioSelectedSessionContext } from "./selected-session/selected-session-context";
 import { buildAgentStudioSelectedSessionContext } from "./selected-session/selected-session-context";
 import type { SelectAgentStudioSelection } from "./shell/agent-studio-selection-state";
 import { useAgentStudioChatSettings } from "@openducktor/frontend-core/sessions/composer/use-agent-studio-chat-settings";
@@ -68,104 +60,6 @@ type UseAgentStudioOrchestrationControllerArgs = {
   actions: AgentStudioOrchestrationActionsContext;
 };
 
-type UseAgentStudioOrchestrationControllerResult = {
-  repoSettings: RepoSettingsInput | null;
-  chatSettingsLoadError: Error | null;
-  retryChatSettingsLoad: () => void;
-  humanReviewFeedbackModal: HumanReviewFeedbackModalModel | null;
-  sessionStartModal: SessionStartModalModel | null;
-  agentStudioHeaderModel: ReturnType<typeof useAgentStudioPageModels>["agentStudioHeaderModel"];
-  sessionMcpControl: ReturnType<typeof useAgentStudioPageModels>["sessionMcpControl"];
-  /** The page shell adds this action to the header while the git actions report a conflict. */
-  gitConflictQuickAction: AgentStudioSelectedSessionContext["workflow"]["gitConflictQuickAction"];
-  taskExecutionDocumentPanelModel: ReturnType<
-    typeof useAgentStudioPageModels
-  >["taskExecutionDocumentPanelModel"];
-  agentChatModel: ReturnType<typeof useAgentStudioPageModels>["agentChatModel"];
-  pullRequestReview: ReturnType<typeof resolvePullRequestReviewAvailability>;
-  startSessionRequest: ReturnType<typeof useAgentStudioSessionActions>["startSessionRequest"];
-};
-
-type AgentStudioPageModelsSessionActionsContext = Parameters<
-  typeof useAgentStudioPageModels
->[0]["sessionActions"];
-
-type AgentStudioPageModelsModelSelectionContext = Pick<
-  ReturnType<typeof useAgentStudioChatComposer>,
-  | "selectedModelSelection"
-  | "speed"
-  | "selectedModelDescriptor"
-  | "supportsProfiles"
-  | "supportsAttachments"
-  | "supportsSlashCommands"
-  | "supportsFileSearch"
-  | "supportsSkillReferences"
-  | "supportsSubagentReferences"
-  | "slashCommandCatalog"
-  | "slashCommands"
-  | "slashCommandsError"
-  | "isSlashCommandsLoading"
-  | "isMcpPromptsLoading"
-  | "skillCatalog"
-  | "skills"
-  | "skillsError"
-  | "isSkillsLoading"
-  | "subagentCatalog"
-  | "subagents"
-  | "subagentsError"
-  | "isSubagentsLoading"
-  | "retrySlashCommands"
-  | "retrySkills"
-  | "retrySubagents"
-  | "onCatalogMenuOpen"
-  | "searchFiles"
-  | "agentProfileOptions"
-  | "modelPicker"
-  | "variantOptions"
-  | "selectedSessionContextUsage"
-  | "handleSelectAgentProfile"
-  | "handleSelectVariant"
->;
-
-type BuildAgentStudioPageModelsArgsInput = {
-  selectedSession: AgentStudioSelectedSessionContext;
-  sessionActions: AgentStudioPageModelsSessionActionsContext;
-  modelSelection: AgentStudioPageModelsModelSelectionContext;
-  chatSettings: ChatSettings | null;
-  runtimeDefinitions: RuntimeDescriptor[];
-  composer: AgentStudioOrchestrationComposerContext;
-};
-
-export const buildAgentStudioPageModelsArgs = ({
-  selectedSession,
-  sessionActions,
-  modelSelection,
-  chatSettings,
-  runtimeDefinitions,
-  composer,
-}: BuildAgentStudioPageModelsArgsInput): Parameters<typeof useAgentStudioPageModels>[0] => {
-  const {
-    handleSelectAgentProfile,
-    handleSelectVariant,
-    agentProfileOptions,
-    ...restOfModelSelection
-  } = modelSelection;
-
-  return {
-    selectedSession,
-    sessionActions,
-    chatSettings,
-    runtimeDefinitions,
-    modelSelection: {
-      ...restOfModelSelection,
-      agentOptions: agentProfileOptions,
-      onSelectAgent: handleSelectAgentProfile,
-      onSelectVariant: handleSelectVariant,
-    },
-    composer,
-  };
-};
-
 export function useAgentStudioOrchestrationController({
   sideChats,
   activeWorkspaceId,
@@ -178,7 +72,7 @@ export function useAgentStudioOrchestrationController({
   selection,
   composer,
   actions,
-}: UseAgentStudioOrchestrationControllerArgs): UseAgentStudioOrchestrationControllerResult {
+}: UseAgentStudioOrchestrationControllerArgs) {
   const { activeWorkspace, saveAgentModelFavorites } = useWorkspaceStateContext();
   const agentModelFavoriteState = useAgentModelFavorites({
     runnerId: workspaceCheckout?.runnerId ?? null,
@@ -207,45 +101,7 @@ export function useAgentStudioOrchestrationController({
   const { chatSettings, reusablePrompts, chatSettingsLoadError, retryChatSettingsLoad } =
     useAgentStudioChatSettings({ workspaceName });
 
-  const {
-    runtimeReadiness,
-    selectionForNewSession,
-    selectedModelSelection,
-    speed,
-    speedBlockedReason,
-    selectedModelDescriptor,
-    isSelectionCatalogLoading,
-    supportsProfiles,
-    supportsAttachments,
-    supportsSlashCommands,
-    supportsFileSearch,
-    supportsSkillReferences,
-    supportsSubagentReferences,
-    slashCommandCatalog,
-    slashCommands,
-    slashCommandsError,
-    isSlashCommandsLoading,
-    isMcpPromptsLoading,
-    skillCatalog,
-    skills,
-    skillsError,
-    isSkillsLoading,
-    subagentCatalog,
-    subagents,
-    subagentsError,
-    isSubagentsLoading,
-    retrySlashCommands,
-    retrySkills,
-    retrySubagents,
-    onCatalogMenuOpen,
-    searchFiles,
-    agentProfileOptions,
-    modelPicker,
-    variantOptions,
-    selectedSessionContextUsage,
-    handleSelectAgentProfile,
-    handleSelectVariant,
-  } = useAgentStudioChatComposer({
+  const chatComposer = useAgentStudioChatComposer({
     sideChats,
     workspaceCheckout,
     selectedSession: view.selectedSession,
@@ -255,6 +111,7 @@ export function useAgentStudioOrchestrationController({
     favoriteState: agentModelFavoriteState,
     updateAgentSessionModel,
   });
+  const { runtimeReadiness } = chatComposer;
   const selectedSession = useMemo(
     () =>
       view.selectedSession.identity === null &&
@@ -279,37 +136,7 @@ export function useAgentStudioOrchestrationController({
   );
   const agentStudioReady = selectedSession.runtimeReadiness.state === "ready";
 
-  const {
-    isStarting,
-    sessionStartModal,
-    humanReviewFeedbackModal,
-    startSessionRequest,
-    isSubmittingQuestionByRequestId,
-    isSubmittingApprovalByRequestId,
-    approvalReplyErrorByRequestId,
-    isSessionWorking,
-    isWaitingInput,
-    messageDelivery,
-    draftMcpOverrides,
-    onChangeDraftMcpOverrides,
-    sessionMentionScope,
-    canUseKickoffPrompt,
-    kickoffLabel,
-    canStopSession,
-    canResumeSession,
-    isResumingSession,
-    resumeSessionError,
-    persistentResumeError,
-    onResumeSession,
-    onCancelAutoResume,
-    startLaunchKickoff,
-    onSubmitQuestionAnswers,
-    onReplyApproval,
-    handleWorkflowStepSelect,
-    handleSessionSelectionChange,
-    handlePrepareMessageFirstSession,
-    handleQuickAction,
-  } = useAgentStudioSessionActions({
+  const sessionActions = useAgentStudioSessionActions({
     activeWorkspaceId,
     workspace: activeWorkspace,
     taskId: view.taskId,
@@ -317,16 +144,16 @@ export function useAgentStudioOrchestrationController({
     launchActionId: view.launchActionId,
     selectedSession,
     runtimeDefinitions,
-    selectedModelDescriptor,
-    isSelectionCatalogLoading,
-    speedBlockedReason,
-    supportsAttachments,
+    selectedModelDescriptor: chatComposer.selectedModelDescriptor,
+    isSelectionCatalogLoading: chatComposer.isSelectionCatalogLoading,
+    speedBlockedReason: chatComposer.speedBlockedReason,
+    supportsAttachments: chatComposer.supportsAttachments,
     sessionsForTask: view.sessionsForTask,
     selectedTask: view.selectedTask,
     agentStudioReady,
     assertCanPrepareSession: actions.assertCanPrepareSession,
     isActiveTaskReady: view.isTaskReady,
-    selectionForNewSession,
+    selectionForNewSession: chatComposer.selectionForNewSession,
     reusablePrompts,
     runSessionStartWorkflow,
     sendAgentMessage,
@@ -339,8 +166,8 @@ export function useAgentStudioOrchestrationController({
   });
 
   const handoffModelPicker = useHandoffModelPicker(
-    modelPicker,
-    messageDelivery.handoff,
+    chatComposer.modelPicker,
+    sessionActions.messageDelivery.handoff,
     workspaceCheckout,
   );
   const roleLabelByRole = useMemo(
@@ -360,11 +187,11 @@ export function useAgentStudioOrchestrationController({
         sessionsForTask: view.sessionsForTask,
         selectedSession,
         sessionActions: {
-          onSubmitQuestionAnswers,
-          isSubmittingQuestionByRequestId,
-          isSubmittingApprovalByRequestId,
-          approvalReplyErrorByRequestId,
-          onReplyApproval,
+          onSubmitQuestionAnswers: sessionActions.onSubmitQuestionAnswers,
+          isSubmittingQuestionByRequestId: sessionActions.isSubmittingQuestionByRequestId,
+          isSubmittingApprovalByRequestId: sessionActions.isSubmittingApprovalByRequestId,
+          approvalReplyErrorByRequestId: sessionActions.approvalReplyErrorByRequestId,
+          onReplyApproval: sessionActions.onReplyApproval,
         },
         roleLabelByRole,
         gitProviderContext,
@@ -372,108 +199,53 @@ export function useAgentStudioOrchestrationController({
         mergedTarget,
       }),
     [
-      approvalReplyErrorByRequestId,
       gitProviderContext,
       gitProviderReadError,
       mergedTarget,
-      isSubmittingApprovalByRequestId,
-      isSubmittingQuestionByRequestId,
-      onReplyApproval,
-      onSubmitQuestionAnswers,
       roleLabelByRole,
       selectedSession,
+      sessionActions.approvalReplyErrorByRequestId,
+      sessionActions.isSubmittingApprovalByRequestId,
+      sessionActions.isSubmittingQuestionByRequestId,
+      sessionActions.onReplyApproval,
+      sessionActions.onSubmitQuestionAnswers,
       view,
     ],
   );
 
-  const pageModelsArgs = buildAgentStudioPageModelsArgs({
-    selectedSession: selectedSessionContext,
-    sessionActions: {
-      openTaskDetails: actions.openTaskDetails,
-      runTaskQuickAction: actions.runTaskQuickAction,
-      isStarting,
-      isSessionWorking,
-      isWaitingInput,
-      messageDelivery,
-      draftMcpOverrides,
-      onChangeDraftMcpOverrides,
-      sessionMentionScope,
-      canUseKickoffPrompt,
-      kickoffLabel,
-      canStopSession,
-      canResumeSession,
-      isResumingSession,
-      resumeSessionError,
-      persistentResumeError,
-      onResumeSession,
-      onCancelAutoResume,
-      startLaunchKickoff,
-      sendAgentMessage: actions.sendAgentMessage,
-      handleWorkflowStepSelect,
-      handleSessionSelectionChange,
-      handlePrepareMessageFirstSession,
-      handleQuickAction,
-      stopAgentSession,
-      loadAgentSessionHistory: actions.loadAgentSessionHistory,
-    },
-    modelSelection: {
-      selectedModelSelection,
-      speed,
-      selectedModelDescriptor,
-      supportsProfiles: supportsProfiles ?? true,
-      supportsAttachments,
-      supportsSlashCommands,
-      supportsFileSearch,
-      supportsSkillReferences,
-      supportsSubagentReferences,
-      slashCommandCatalog,
-      slashCommands,
-      slashCommandsError,
-      isSlashCommandsLoading,
-      isMcpPromptsLoading,
-      skillCatalog,
-      skills,
-      skillsError,
-      isSkillsLoading,
-      subagentCatalog,
-      subagents,
-      subagentsError,
-      isSubagentsLoading,
-      retrySlashCommands,
-      retrySkills,
-      retrySubagents,
-      onCatalogMenuOpen,
-      searchFiles,
-      agentProfileOptions,
-      modelPicker: handoffModelPicker,
-      variantOptions,
-      selectedSessionContextUsage,
-      handleSelectAgentProfile,
-      handleSelectVariant,
-    },
-    chatSettings,
-    runtimeDefinitions,
-    composer,
-  });
-
-  const selectedTaskArtifactSummary = view.selectedTask?.artifactSummary;
-  const artifactScope = useMemo<TaskArtifactsProps | null>(() => {
+  const artifactSummary = view.selectedTask?.artifactSummary;
+  const artifactScope = useMemo(() => {
     if (!activeWorkspaceId || !view.taskId) return null;
-    if (selectedTaskArtifactSummary === undefined) {
-      return { workspaceId: activeWorkspaceId, taskId: view.taskId };
-    }
-    return {
-      workspaceId: activeWorkspaceId,
-      taskId: view.taskId,
-      artifactSummary: selectedTaskArtifactSummary,
-    };
-  }, [activeWorkspaceId, selectedTaskArtifactSummary, view.taskId]);
+    const scope = { workspaceId: activeWorkspaceId, taskId: view.taskId };
+    return artifactSummary ? { ...scope, artifactSummary } : scope;
+  }, [activeWorkspaceId, artifactSummary, view.taskId]);
   const {
     agentStudioHeaderModel,
     sessionMcpControl,
     taskExecutionDocumentPanelModel,
     agentChatModel,
-  } = useAgentStudioPageModels({ ...pageModelsArgs, artifactScope });
+  } = useAgentStudioPageModels({
+    artifactScope,
+    selectedSession: selectedSessionContext,
+    sessionActions: {
+      ...sessionActions,
+      openTaskDetails: actions.openTaskDetails,
+      runTaskQuickAction: actions.runTaskQuickAction,
+      sendAgentMessage,
+      stopAgentSession,
+      loadAgentSessionHistory: actions.loadAgentSessionHistory,
+    },
+    modelSelection: {
+      ...chatComposer,
+      modelPicker: handoffModelPicker,
+      agentOptions: chatComposer.agentProfileOptions,
+      onSelectAgent: chatComposer.handleSelectAgentProfile,
+      onSelectVariant: chatComposer.handleSelectVariant,
+    },
+    chatSettings,
+    runtimeDefinitions,
+    composer,
+  });
 
   const linkedPullRequest = view.selectedTask?.pullRequest;
   const pullRequestReview = useMemo(
@@ -487,18 +259,18 @@ export function useAgentStudioOrchestrationController({
   );
 
   return {
-    repoSettings,
     chatSettingsLoadError,
     retryChatSettingsLoad,
-    humanReviewFeedbackModal,
-    sessionStartModal,
+    humanReviewFeedbackModal: sessionActions.humanReviewFeedbackModal,
+    sessionStartModal: sessionActions.sessionStartModal,
     agentStudioHeaderModel,
     sessionMcpControl,
+    /** The page shell adds this action to the header while the git actions report a conflict. */
     gitConflictQuickAction: selectedSessionContext.workflow.gitConflictQuickAction,
     taskExecutionDocumentPanelModel,
     agentChatModel,
     pullRequestReview,
-    startSessionRequest,
+    startSessionRequest: sessionActions.startSessionRequest,
   };
 }
 import { useHandoffModelPicker } from "@/components/features/agents/agent-chat/use-handoff-model-picker";

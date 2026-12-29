@@ -8,12 +8,6 @@ import {
 import type { SessionTargetOptions } from "../board/session-target-resolution";
 import type { TaskWorkflowContinuation } from "./task-workflow-continuation";
 
-/**
- * A workflow action that asks for confirmation before its host command. Close Task and Reset Task
- * are core task actions, so they open their confirmations without a workflow action.
- */
-export type TaskActionConfirmation = "reset_implementation";
-
 /** The client operation of a workflow action. Each client runs it with its own controls. */
 export type TaskActionDestination =
   | { kind: "launch"; launchActionId: string }
@@ -23,12 +17,11 @@ export type TaskActionDestination =
   | { kind: "no_session"; role: string }
   | { kind: "approve" }
   | { kind: "feedback"; eventId: string; continuation?: TaskWorkflowContinuation | undefined }
-  | {
-      kind: "confirm";
-      action: TaskActionConfirmation;
-      eventId: string;
-      continuation?: TaskWorkflowContinuation | undefined;
-    };
+  /**
+   * The confirmation of a worktree reset. Close Task and Reset Task are core task actions, so they
+   * open their confirmations without a workflow action.
+   */
+  | { kind: "confirm"; eventId: string; continuation?: TaskWorkflowContinuation | undefined };
 
 /** The sessions that a surface can open for a role. */
 export type SessionOptionsOf = (role: string) => SessionTargetOptions | undefined;
@@ -59,32 +52,27 @@ export const resolveTaskActionDestination = (
     ? { workflow: task.workflow, launchActionIds: command.launchActionIds }
     : undefined;
   if (command.effects.some(({ id }) => id === "worktree.reset"))
-    return {
-      kind: "confirm",
-      action: "reset_implementation",
-      eventId: command.eventId,
-      continuation,
-    };
+    return { kind: "confirm", eventId: command.eventId, continuation };
   if (command.collectsFeedback) return { kind: "feedback", eventId: command.eventId, continuation };
   return { kind: "event", eventId: command.eventId, launchActionIds: command.launchActionIds };
 };
 
 /**
- * What the client does for an event action before its host command: confirm the worktree reset,
- * collect human feedback, or nothing. Other actions give null.
+ * True for an event action whose form collects human feedback before its host command. An event
+ * that resets the worktree asks for confirmation instead.
  */
-export const eventActionStep = (
+export const eventCollectsFeedback = (
   workflow: TaskWorkflow,
   actionId: TaskWorkflowAction,
-): "confirm" | "feedback" | "none" | null => {
+): boolean => {
   const action = workflow.action(actionId);
-  if (action.kind !== "event") return null;
-  if (workflow.worktreeReset(action.eventId)) return "confirm";
-  return (action.launchActionIds ?? []).some(
-    (id) => workflow.launchAction(id).context === "human_feedback",
-  )
-    ? "feedback"
-    : "none";
+  return (
+    action.kind === "event" &&
+    !workflow.worktreeReset(action.eventId) &&
+    (action.launchActionIds ?? []).some(
+      (id) => workflow.launchAction(id).context === "human_feedback",
+    )
+  );
 };
 
 /**
@@ -106,12 +94,4 @@ export const availableWorktreeResetAction = (
 export const taskActionSendsCommand = (
   task: ResolvedTaskCard,
   action: TaskWorkflowAction,
-): boolean => {
-  if (task.taskWorkflow.viewActionRole(action)) return false;
-  const declaration = task.taskWorkflow.action(action);
-  return !(
-    declaration.kind === "view" &&
-    declaration.stepId === undefined &&
-    (declaration.target ?? "task_details") === "task_details"
-  );
-};
+): boolean => task.taskWorkflow.action(action).kind !== "view";

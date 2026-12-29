@@ -17,14 +17,6 @@ export const COMMAND_SESSION = {
 /** The agent profile of the session. */
 export const AGENT = "build";
 
-/** The /goal command of OpenDucktor: GOAL_SLASH_COMMAND of slash-command-schemas.ts. */
-export const GOAL_COMMAND = {
-  trigger: "goal",
-  source: "system",
-  description: "Keep working until the objective is met",
-  hint: "<objective> | pause | resume | clear",
-} as const;
-
 /** The slash query that the visitor types to find /goal. */
 export const QUERY = "/go";
 

@@ -25,7 +25,7 @@ import {
 } from "../demo-runs";
 import type { DemoRunScript } from "../demo-script";
 import type { DemoSession, DemoSessionEngine } from "../demo-sessions";
-import { taskRecord } from "../demo-tasks";
+import { type DemoTaskStore, taskRecord } from "../demo-tasks";
 import type { DemoTerminalAction, DemoTerminalLine, DemoTerminals } from "../demo-terminals";
 import {
   DEMO_RUNNER_ID,
@@ -113,7 +113,7 @@ const runtimeOf = (model: AgentSessionModelSelection): RuntimeKind =>
 export type DemoSeedModules = {
   world: DemoWorld;
   engine: DemoSessionEngine;
-  outcomes: DemoRoleOutcomes;
+  outcomes: DemoRoleOutcomes & Pick<DemoTaskStore, "ensureWorktree">;
   terminals: DemoTerminals;
 };
 
@@ -270,7 +270,7 @@ export const seedDemo = ({ world, engine, outcomes, terminals }: DemoSeedModules
     endedMinutesAgo: number,
   ): DemoSession => {
     // Every agent session of a task works in the task worktree, as on a host.
-    const checkout = outcomesWithWorktree(workspace, task);
+    const checkout = outcomes.ensureWorktree(workspace, task.record.id).checkout;
     const session = engine.create({
       externalSessionId: `${runtimeOf(model)}-seed-${sessionNumber++}`,
       workspace,
@@ -291,22 +291,6 @@ export const seedDemo = ({ world, engine, outcomes, terminals }: DemoSeedModules
       endedMinutesAgo,
     );
     return session;
-  };
-
-  const outcomesWithWorktree = (workspace: DemoWorkspace, task: DemoTask) => {
-    if (!task.worktree) {
-      const slug = task.record.title
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "")
-        .slice(0, 32);
-      task.worktree = {
-        workingDirectory: `${workspace.worktreeRoot}/${task.record.id}`,
-        branch: `odt/${task.record.id}-${slug}`,
-      };
-      workspace.repository.addWorktree(task.worktree);
-    }
-    return workspace.repository.checkout(task.worktree.workingDirectory);
   };
 
   const chat = (
@@ -364,6 +348,22 @@ export const seedDemo = ({ world, engine, outcomes, terminals }: DemoSeedModules
       startedAtMs: createdAt,
       quiet: true,
     });
+  };
+
+  /** A chat with one prompt in the main checkout. */
+  const playPromptChat = (
+    workspace: DemoWorkspace,
+    input: Parameters<typeof chat>[1] & { prompt: string },
+  ) => {
+    const session = chat(workspace, input);
+    const checkout = workspace.repository.checkout(workspace.repository.repoPath);
+    play(
+      session,
+      input.prompt,
+      promptRun({ workspace, checkout, outcomes }, input.prompt),
+      input.hoursAgo * 60,
+    );
+    engine.goLive(session);
   };
 
   // Fieldnotes --------------------------------------------------------------------------------
@@ -437,7 +437,7 @@ export const seedDemo = ({ world, engine, outcomes, terminals }: DemoSeedModules
     hoursAgo: 4,
   });
   // The Builder of the blocked task stopped on a decision that the user must make.
-  const blockedCheckout = outcomesWithWorktree(fieldnotes, blocked);
+  const blockedCheckout = outcomes.ensureWorktree(fieldnotes, blocked.record.id).checkout;
   const blockedBuilder = engine.create({
     externalSessionId: `opencode-seed-${sessionNumber++}`,
     workspace: fieldnotes,
@@ -528,7 +528,7 @@ export const seedDemo = ({ world, engine, outcomes, terminals }: DemoSeedModules
 
   // The Builder of the export task waits for a permission answer, with an uncommitted change.
   const exportBuilder = taskSession(fieldnotes, exportMarkdown, "build", MODELS.vega, 30);
-  const exportCheckout = outcomesWithWorktree(fieldnotes, exportMarkdown);
+  const exportCheckout = outcomes.ensureWorktree(fieldnotes, exportMarkdown.record.id).checkout;
   exportCheckout.uncommitted.set("src/export/markdown.ts", {
     kind: "text",
     text: `import type { Note } from "../notes/notebook";
@@ -554,7 +554,8 @@ export function exportMarkdown(notes: readonly Note[]): Map<string, string> {
     workspace: fieldnotes,
     owner: { kind: "task", taskId: emptyNotebook.record.id, role: "build" },
     runtimeKind: "claude",
-    workingDirectory: outcomesWithWorktree(fieldnotes, emptyNotebook).workingDirectory,
+    workingDirectory: outcomes.ensureWorktree(fieldnotes, emptyNotebook.record.id).checkout
+      .workingDirectory,
     title: `Builder: ${emptyNotebook.record.title}`,
     model: MODELS.lyra,
     startedAtMs: now - 12 * MINUTE,
@@ -746,46 +747,20 @@ export function copyTags(tags: readonly Tag[], noteId: string): Tag[] {
   }
   engine.goLive(tagsChat);
 
-  const releaseChat = chat(fieldnotes, {
+  playPromptChat(fieldnotes, {
     title: "Plan the 2.0 release notes",
+    prompt: "What should the 2.0 release notes say?",
     model: MODELS.vega,
     archived: true,
     hoursAgo: 40,
   });
-  play(
-    releaseChat,
-    "What should the 2.0 release notes say?",
-    promptRun(
-      {
-        workspace: fieldnotes,
-        checkout: fieldnotes.repository.checkout(fieldnotes.repository.repoPath),
-        outcomes,
-      },
-      "What should the 2.0 release notes say?",
-    ),
-    40 * 60,
-  );
-  engine.goLive(releaseChat);
 
-  const searchChat = chat(fieldnotes, {
+  playPromptChat(fieldnotes, {
     title: "How does search rank notes?",
+    prompt: "How does search rank notes?",
     model: MODELS.astra,
     hoursAgo: 6,
   });
-  play(
-    searchChat,
-    "How does search rank notes?",
-    promptRun(
-      {
-        workspace: fieldnotes,
-        checkout: fieldnotes.repository.checkout(fieldnotes.repository.repoPath),
-        outcomes,
-      },
-      "How does search rank notes?",
-    ),
-    6 * 60,
-  );
-  engine.goLive(searchChat);
 
   // One terminal of the shortcut task with earlier output.
   if (shortcut.worktree)
@@ -804,7 +779,7 @@ export function copyTags(tags: readonly Tag[], noteId: string): Tag[] {
       createdAt: at(50 * MINUTE),
     });
 
-  fieldnotes.issues = issues(fieldnotes, now);
+  fieldnotes.issues = issues(now);
 
   // Fable API and design system -----------------------------------------------------------------
 
@@ -834,25 +809,12 @@ export function copyTags(tags: readonly Tag[], noteId: string): Tag[] {
     documents: ["spec", "plan", "qaReport"],
     hoursAgo: 30,
   });
-  const fableChat = chat(fable, {
+  playPromptChat(fable, {
     title: "Which routes need auth?",
+    prompt: "Which routes need auth?",
     model: MODELS.vega,
     hoursAgo: 10,
   });
-  play(
-    fableChat,
-    "Which routes need auth?",
-    promptRun(
-      {
-        workspace: fable,
-        checkout: fable.repository.checkout(fable.repository.repoPath),
-        outcomes,
-      },
-      "Which routes need auth?",
-    ),
-    10 * 60,
-  );
-  engine.goLive(fableChat);
 
   const design = addWorkspace("design-system", designSystemFiles(), false);
   addTask(design, storyTaskId("b2v9", "design-system"), {
@@ -875,7 +837,7 @@ export function copyTags(tags: readonly Tag[], noteId: string): Tag[] {
 };
 
 /** The fictional GitHub issues of the Fieldnotes repository. */
-const issues = (workspace: DemoWorkspace, now: number): SourceIssue[] => {
+const issues = (now: number): SourceIssue[] => {
   const repository = "fieldnotes-demo/fieldnotes";
   const issue = (
     number: number,
@@ -896,7 +858,6 @@ const issues = (workspace: DemoWorkspace, now: number): SourceIssue[] => {
     tags,
     revision: `r${number}`,
   });
-  void workspace;
   return [
     issue(
       41,

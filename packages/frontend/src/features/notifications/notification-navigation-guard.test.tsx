@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
-import type { NotificationNavigationTarget, WorkspaceRecord } from "@openducktor/contracts";
+import type { NotificationNavigationTarget } from "@openducktor/contracts";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -10,12 +10,13 @@ import { SettingsModalProvider } from "@/components/features/settings/settings-m
 import { WorkspacePreviewTransitionGuardProvider } from "@/components/layout/workspace-preview-transition-guard";
 import { DirtyFileTabs } from "@/test-utils/dirty-file-tabs";
 import { WorkspaceStateContext } from "@/state/app-state-contexts";
+import { NotificationContext } from "@/state/notifications/notification-context";
 import {
-  NotificationContext,
-  type NotificationContextValue,
-} from "@/state/notifications/notification-context";
-import type { WorkspaceStateContextValue } from "@/types/state-slices";
-import { createWireTaskCardFixture } from "@/test-utils/shared-test-fixtures";
+  createWireTaskCardFixture,
+  createNotificationContextFixture,
+  createWorkspaceRecordFixture,
+  createWorkspaceStateFixture,
+} from "@/test-utils/shared-test-fixtures";
 import { NotificationNavigationRegistrar } from "./notification-navigation";
 import {
   type WorkspaceDialogRequest,
@@ -31,81 +32,23 @@ const renderRegistrar = (
   const openWorkspaceDialog = mock((_request: WorkspaceDialogRequest) => {});
   let navigateToNotification: ((target: NotificationNavigationTarget) => Promise<void>) | undefined;
 
-  const workspace = {
+  const workspace = createWorkspaceRecordFixture({
     workspaceId: "second",
     workspaceName: "Second",
-    abbreviation: null,
-    tileColor: null,
-    iconDataUrl: undefined,
     isActive: false,
     checkouts: testWorkspaceRecordCheckouts("/second"),
-  } satisfies WorkspaceRecord;
-  const workspaceState = {
+  });
+  const workspaceState = createWorkspaceStateFixture({
     activeWorkspace: null,
     workspaces: [workspace],
-    branches: [],
-    activeBranch: null,
-    isSwitchingWorkspace: false,
-    closedWorkspaces: [],
-    incompleteRemovals: [],
-    closeWorkspace: async () => {},
-    removeWorkspace: async () => {},
-    reopenWorkspace: async () => {},
-    resolveWorkspacePath: async () => ({ kind: "new" as const }),
-    isLoadingBranches: false,
-    isSwitchingBranch: false,
-    branchSyncDegraded: false,
-    commitWorkspaceProviderSetup: async () => {
-      throw new Error("Not used");
-    },
     selectWorkspace,
-    reorderWorkspaces: async () => {},
-    refreshBranches: async () => {},
-    switchBranch: async () => {},
-    loadRepoSettings: async () => {
-      throw new Error("Not used in this test");
-    },
-    detectGithubRepository: async () => null,
-    previewSettingsSnapshotRuntime: async () => ({ impact: null }),
-    saveSettingsSnapshot: async () => ({
-      type: "saved" as const,
-      shared: "saved" as const,
-      preferences: "saved" as const,
-      workspaces: [],
-      runtimeApplications: [],
-      refreshError: null,
-    }),
-    saveAgentModelFavorites: async () => {
-      throw new Error("Not used in this test");
-    },
-  } satisfies WorkspaceStateContextValue;
-  const notificationContext = {
-    deliveryFailure: null,
-    getCapability: async () => ({
-      platform: "unavailable" as const,
-      supported: false,
-      permission: "not_applicable" as const,
-      canGuaranteeSilent: false,
-      canOpenSystemSettings: false,
-    }),
-    requestPermission: async () => {
-      throw new Error("Unexpected notification permission request.");
-    },
-    openSystemSettings: async () => {},
-    previewCue: async () => {},
-    testInApp: async () => {},
-    testOs: async () => ({ status: "shown" as const }),
-    registerNavigator: (navigator: NonNullable<typeof navigateToNotification>) => {
+  });
+  const notificationContext = createNotificationContextFixture({
+    registerNavigator: (navigator) => {
       navigateToNotification = navigator;
       return () => (navigateToNotification = undefined);
     },
-    sessionStartNotifications: {
-      publishSessionStarted: () => {},
-      publishSessionError: async () => true,
-      markInAppFeedbackHandled: () => {},
-      reportFailure: () => {},
-    },
-  } satisfies NotificationContextValue;
+  });
 
   const view = render(
     <MemoryRouter initialEntries={["/sessions?workspace=first&kind=workspace&session=first"]}>

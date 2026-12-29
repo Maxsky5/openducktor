@@ -11,7 +11,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { type SceneTheme, viewElement } from "../frame/SceneFrame";
 import { type KeyLabels, MAC_KEYS } from "../replicas/keys";
-import type { SceneName, SceneOptionsProp } from "../registry";
+import type { SceneName, SceneOptionsProp, SceneWithOptions } from "../registry";
 import { PAGE_VIEWS } from "./page-views";
 import { ScenePlayer } from "./ScenePlayer";
 
@@ -23,11 +23,6 @@ type PageScenePropsOf<Name extends SceneName> = {
   /** The keys that the scene shows. The default is the macOS keys. */
   keys?: KeyLabels;
 } & SceneOptionsProp<Name>;
-
-/** The scenes that take options from their host. */
-type SceneWithOptions = {
-  [Name in SceneName]: SceneOptionsProp<Name> extends { options: unknown } ? Name : never;
-}[SceneName];
 
 /**
  * The props of one page scene. The scenes without options share one member, so a host can pass

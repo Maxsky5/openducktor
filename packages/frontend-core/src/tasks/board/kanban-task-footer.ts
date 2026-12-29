@@ -12,7 +12,7 @@ import {
   CLOSE_TASK_ACTION,
   type CoreTaskAction,
 } from "../workflow/core-task-actions";
-import { eventActionStep } from "../workflow/task-action-destination";
+import { eventCollectsFeedback } from "../workflow/task-action-destination";
 import { isAgentSessionActivityActive } from "../../lib/agent-session-activity-state";
 import type { KanbanTaskActivityState, KanbanTaskSession } from "./kanban-task-activity";
 import {
@@ -53,7 +53,6 @@ export type WorkflowPendingState = {
   isSessionStarting: boolean;
   approvingTaskId: string | null;
   requestingChangesTaskId: string | null;
-  resettingImplementationTaskId: string | null;
 };
 
 const NO_RECORDS: readonly AgentSessionRecord[] = [];
@@ -132,14 +131,10 @@ export const getTaskFooter = ({
     const { kind } = task.taskWorkflow.action(action);
     if (kind === "session") return pendingState?.isSessionStarting ?? false;
     if (kind === "approval") return pendingState?.approvingTaskId === task.id;
-    switch (eventActionStep(task.taskWorkflow, action)) {
-      case "feedback":
-        return pendingState?.requestingChangesTaskId === task.id;
-      case "confirm":
-        return pendingState?.resettingImplementationTaskId === task.id;
-      default:
-        return false;
-    }
+    return (
+      pendingState?.requestingChangesTaskId === task.id &&
+      eventCollectsFeedback(task.taskWorkflow, action)
+    );
   });
   const waitsForInput =
     primaryActiveSession?.activityState === "waiting_input" ||

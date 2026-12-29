@@ -15,7 +15,6 @@ import { useRequiredContext } from "../../app-state/app-state-contexts";
 import {
   handoffLinkIdentities,
   matchesAgentSessionIdentity,
-  toAgentSessionIdentity,
 } from "../../lib/agent-session-identity";
 import { agentSessionQueryKeys } from "../../queries/agent-sessions";
 import { observeTimedSnoozeWakes } from "../../queries/session-snoozes";
@@ -57,8 +56,8 @@ function snoozedChatReadKey(client: QueryClient, chat: AgentChatRef): string | n
   );
   if (!first) return null;
   const last = first.handoff?.links.at(-1);
-  const active = last ? handoffLinkIdentities(last).to : toAgentSessionIdentity(first);
-  return sessionReadStateKey(chat.workspaceId, toAgentSessionIdentity(active));
+  const active = last ? handoffLinkIdentities(last).to : first;
+  return sessionReadStateKey(chat.workspaceId, active);
 }
 
 /**
@@ -117,10 +116,8 @@ export const useSessionUnreadKey = (key: string | null): boolean => {
   return useSyncExternalStore(store.subscribe, isUnread, isUnread);
 };
 
-export const useSetSessionUnreadKey = (): ((key: string, unread: boolean) => void) => {
-  const store = useRequiredContext(SessionReadStateContext, "useSetSessionUnreadKey");
-  return useCallback((key, unread) => store.setUnread(key, unread), [store]);
-};
+export const useSetSessionUnreadKey = (): SessionReadStateStore["setUnread"] =>
+  useRequiredContext(SessionReadStateContext, "useSetSessionUnreadKey").setUnread;
 
 /** Watch task metadata even when the sidebar has no row for the task. */
 export const useWatchSessionBlockers = ({ taskBlocks }: SessionNavigationModel): void => {

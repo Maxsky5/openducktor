@@ -47,8 +47,6 @@
     "anti-slop/no-known-value-widening": "error",
     "anti-slop/no-module-mocking": "error",
     "anti-slop/no-object-parameters": "error",
-    "anti-slop/no-reflect-apply": "error",
-    "anti-slop/no-reflect-get": "error",
     "anti-slop/no-runtime-typeof": "error",
     "anti-slop/no-shape-in-symbol-names": "error",
     "anti-slop/no-test-imports-in-scripts": "error",
@@ -58,6 +56,19 @@
     "anti-slop/no-unsafe-dictionary-type": "error",
     "anti-slop/no-widen-then-assert": "error",
     "anti-slop/require-safety-comment-for-type-assertion": "error",
+    "no-restricted-properties": [
+      "error",
+      {
+        "object": "Reflect",
+        "property": "apply",
+        "message": "Replace `Reflect.apply` with a typed function call. Model dynamic dispatch behind a named interface."
+      },
+      {
+        "object": "Reflect",
+        "property": "get",
+        "message": "Replace `Reflect.get` with typed property access. Parse dynamic input into a named domain type before reading it."
+      }
+    ],
     "lint-gaps/no-descriptor-setter-return": "warn",
     "lint-gaps/no-length-check-before-loop": "warn",
     "lint-gaps/no-unread-accumulators": "warn",
@@ -85,14 +96,7 @@
     {
       "files": ["packages/host/src/**/*.ts"],
       "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 500,
-            "skipBlankLines": false,
-            "skipComments": false
-          }
-        ],
+        "max-lines": ["error", 500],
         "architecture/restricted-file-paths": [
           "error",
           {
@@ -117,19 +121,11 @@
     {
       "files": ["packages/host/src/**/use-cases/**/*.ts", "packages/host/src/**/*use-case*.ts"],
       "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 200,
-            "skipBlankLines": false,
-            "skipComments": false
-          }
-        ]
+        "max-lines": ["error", 200]
       }
     },
     {
       "files": [
-        "packages/host/src/application/**/*.ts",
         "packages/host/src/domain/**/*.ts",
         "packages/host/src/interface/**/*.ts",
         "packages/host/src/ports/**/*.ts"
@@ -146,10 +142,6 @@
               {
                 "group": ["**/adapters/**", "**/infrastructure/**"],
                 "message": "Host inner-layer files must not import adapters or infrastructure. Use a port."
-              },
-              {
-                "group": ["@openducktor/node-support"],
-                "message": "Host inner-layer files must not import Node-only support packages. Use a port."
               }
             ]
           }
@@ -170,10 +162,6 @@
               {
                 "group": ["**/adapters/**", "**/infrastructure/**"],
                 "message": "Host inner-layer files must not import adapters or infrastructure. Use a port."
-              },
-              {
-                "group": ["@openducktor/node-support"],
-                "message": "Host inner-layer files must not import Node-only support packages. Use a port."
               },
               {
                 "group": ["**/runner-steps", "**/runner-steps/**"],
@@ -204,10 +192,6 @@
                 "message": "Runner link handlers must not import adapters or infrastructure. Use a port."
               },
               {
-                "group": ["@openducktor/node-support"],
-                "message": "Host inner-layer files must not import Node-only support packages. Use a port."
-              },
-              {
                 "group": ["../server", "../server/**", "**/runner-link/server/**"],
                 "message": "The runner handlers of the runner link must not import the server handlers. Reach the server through the server request port."
               }
@@ -234,10 +218,6 @@
               {
                 "group": ["**/adapters/**", "**/infrastructure/**"],
                 "message": "Runner link handlers must not import adapters or infrastructure. Use a port."
-              },
-              {
-                "group": ["@openducktor/node-support"],
-                "message": "Host inner-layer files must not import Node-only support packages. Use a port."
               },
               {
                 "group": ["../runner", "../runner/**", "**/runner-link/runner/**"],
@@ -438,11 +418,7 @@
       }
     },
     {
-      "files": [
-        "packages/host/src/**/*.test.ts",
-        "packages/host/src/**/*.spec.ts",
-        "packages/host/src/**/test-support/**"
-      ],
+      "files": ["packages/host/src/**/*.test.ts", "packages/host/src/**/test-support/**"],
       "rules": {
         "max-lines": "off",
         "no-restricted-imports": "off",
@@ -452,14 +428,7 @@
     {
       "files": ["packages/runtime-orchestration/src/**/*.ts"],
       "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 500,
-            "skipBlankLines": false,
-            "skipComments": false
-          }
-        ],
+        "max-lines": ["error", 500],
         "no-restricted-imports": [
           "error",
           {
@@ -474,7 +443,6 @@
                   "@openducktor/host/*",
                   "@openducktor/frontend",
                   "@openducktor/frontend/*",
-                  "@openducktor/node-support",
                   "**/adapters/**",
                   "**/infrastructure/**"
                 ],
@@ -494,14 +462,7 @@
     {
       "files": ["packages/product-scenes/**/*.ts", "packages/product-scenes/**/*.tsx"],
       "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 400,
-            "skipBlankLines": false,
-            "skipComments": false
-          }
-        ]
+        "max-lines": ["error", 400]
       }
     },
     {
@@ -786,6 +747,16 @@
       "rules": {
         "no-restricted-properties": [
           "error",
+          {
+            "object": "Reflect",
+            "property": "apply",
+            "message": "Replace `Reflect.apply` with a typed function call. Model dynamic dispatch behind a named interface."
+          },
+          {
+            "object": "Reflect",
+            "property": "get",
+            "message": "Replace `Reflect.get` with typed property access. Parse dynamic input into a named domain type before reading it."
+          },
           {
             "object": "Intl",
             "property": "ListFormat",

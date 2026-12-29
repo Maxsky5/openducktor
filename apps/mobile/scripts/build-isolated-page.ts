@@ -27,56 +27,18 @@ export const PAGE_SOURCE_DIRECTORY = path.join(
 );
 const PAGE_OUTPUT_DIRECTORY = path.join(MOBILE_ROOT, "assets/pages");
 
-const FONT_MEDIA_TYPES = new Map([
-  ["woff2", "font/woff2"],
-  ["woff", "font/woff"],
-  ["ttf", "font/ttf"],
-  ["otf", "font/otf"],
-]);
-
-const fontExtension = (url: string): string =>
-  (url.split(/[?#]/, 1)[0] ?? "").split(".").at(-1)?.toLowerCase() ?? "";
-
-/**
- * Replaces each `@font-face` source list with one inline font: the woff2 source when the list
- * has one, because every supported WebView reads woff2.
- */
+/** Replaces each TrueType font URL of a style sheet with the font itself. */
 const inlineFontSources = async (css: string, directory: string): Promise<string> => {
-  const fonts = [...css.matchAll(/src:([^;}]+)/g)].flatMap(([declaration, list = ""]) => {
-    const sources = [
-      ...list.matchAll(
-        /url\(\s*["']?([^"')]+)["']?\s*\)(?:\s*format\(\s*["']?[^"')]+["']?\s*\))?/g,
-      ),
-    ];
-    const chosen = sources.find(([, url = ""]) => fontExtension(url) === "woff2") ?? sources[0];
-    const url = chosen?.[1];
-    if (url === undefined || url.startsWith("data:")) return [];
-    const mediaType = FONT_MEDIA_TYPES.get(fontExtension(url));
-    if (mediaType === undefined) {
-      throw new Error(`The page CSS uses the font ${url}, which is not woff2, woff, ttf, or otf.`);
-    }
-    return [{ declaration, url, mediaType }];
-  });
-  const inlined = await Promise.all(
-    fonts.map(async (font) => ({
-      ...font,
-      bytes: await readFile(path.resolve(directory, font.url.split(/[?#]/, 1)[0] ?? font.url)),
+  const fonts = await Promise.all(
+    [...css.matchAll(/url\("([^"]+\.ttf)"\)/g)].map(async ([source, url = ""]) => ({
+      source,
+      data: await readFile(path.resolve(directory, url), "base64"),
     })),
   );
-  let result = css;
-  for (const { declaration, url, mediaType, bytes } of inlined) {
-    const format =
-      mediaType === "font/ttf"
-        ? "truetype"
-        : mediaType === "font/otf"
-          ? "opentype"
-          : fontExtension(url);
-    result = result.replace(
-      declaration,
-      `src:url(data:${mediaType};base64,${bytes.toString("base64")}) format("${format}")`,
-    );
-  }
-  return result;
+  return fonts.reduce(
+    (result, { source, data }) => result.replace(source, `url(data:font/ttf;base64,${data})`),
+    css,
+  );
 };
 
 /**
@@ -140,9 +102,6 @@ export const buildIsolatedPage = async (entry: string): Promise<string> => {
     // Bun reports the real paths of the files that it loads.
     plugins: [inlineFontsPlugin(path.dirname(await realpath(entry)))],
   });
-  if (!result.success) {
-    throw new Error(`The page ${entry} did not build:\n${result.logs.map(String).join("\n")}`);
-  }
   const scripts = result.outputs.filter((output) => output.path.endsWith(".js"));
   const styles = result.outputs.filter((output) => output.path.endsWith(".css"));
   if (scripts.length !== 1 || scripts.length + styles.length !== result.outputs.length) {

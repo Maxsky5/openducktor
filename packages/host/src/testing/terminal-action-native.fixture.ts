@@ -91,6 +91,7 @@ const stop = engine.observeActivity((message) => {
 const fixture = {
   root,
   shell,
+  launchEnvironment,
   engine,
   activities,
   outputs,
@@ -302,8 +303,7 @@ async function checkState() {
   assert.ok(!outputs.get("state")!.includes("VALUE=#"));
   assert.ok(!outputs.get("state")!.includes("\r\nNEVER\r\n"));
   await write("state", 'printf "AFTER=%s:%s\\n" "$PWD" "$ODT_VALUE"\r');
-  const directory = target;
-  await wait(() => outputs.get("state")!.includes(`AFTER=${directory}:kept\r\n`));
+  await wait(() => outputs.get("state")!.includes(`AFTER=${target}:kept\r\n`));
   await write("state", 'printf "COMMENTS=%s\\n" "$options[interactivecomments]"\r');
   await wait(() => outputs.get("state")!.includes("COMMENTS=off\r\n"));
   await exitShell("state");

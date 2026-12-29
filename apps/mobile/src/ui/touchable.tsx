@@ -58,8 +58,6 @@ export type TouchableProps = Pick<
   /** Extra screen reader actions, such as the actions of a row menu. Activate presses. */
   accessibilityActions?: readonly AccessibilityActionInfo[] | undefined;
   onAccessibilityAction?: ((event: AccessibilityActionEvent) => void) | undefined;
-  testID?: string | undefined;
-  nativeID?: string | undefined;
   children: ReactNode;
 };
 
@@ -130,8 +128,6 @@ export function Touchable({
   hitSlop,
   accessibilityActions = NO_ACTIONS,
   onAccessibilityAction,
-  testID,
-  nativeID,
   children,
   ...accessibility
 }: TouchableProps): ReactElement {
@@ -196,8 +192,6 @@ export function Touchable({
         disabled={disabled}
         dimmed={dimmed}
         hitSlop={hitSlop}
-        testID={testID}
-        nativeID={nativeID}
         accessibilityState={resolvedAccessibilityState}
         accessibilityActions={resolvedAccessibilityActions}
         onAccessibilityAction={handleAccessibilityAction}
@@ -222,8 +216,6 @@ export function Touchable({
       accessibilityState={resolvedAccessibilityState}
       accessibilityActions={resolvedAccessibilityActions}
       onAccessibilityAction={handleAccessibilityAction}
-      testID={testID}
-      nativeID={nativeID}
       disabled={disabled}
       hitSlop={hitSlop}
       touchSoundDisabled

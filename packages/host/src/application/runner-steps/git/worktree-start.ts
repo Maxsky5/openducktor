@@ -1,7 +1,7 @@
 import { missingCheckout } from "../../../domain/workspace-checkout";
 import { createSerialGate } from "../../../effect/serial-gate";
 import { Effect, Fiber, Result } from "effect";
-import type { HostError } from "../../../effect/host-errors";
+import { type HostError, toHostOperationError } from "../../../effect/host-errors";
 import type { MachineGitPort } from "../../../ports/git-port";
 import type { FilesystemPort } from "../../../ports/filesystem-port";
 import type { RunnerTaskBranchClaimsPort } from "../../../ports/task-branch-claims-port";
@@ -15,11 +15,7 @@ import type {
 } from "../../../ports/worktree-start-port";
 import type { WorktreeActionRun, WorktreeActionRunner } from "../../actions/worktree-action-runner";
 import { readBranchRefNames } from "../../naming/branch-naming";
-import {
-  prepareTaskWorktree,
-  rollbackFailureAsHostError,
-  rollbackTaskWorktree,
-} from "../tasks/task-worktree-preparation";
+import { prepareTaskWorktree, rollbackTaskWorktree } from "../tasks/task-worktree-preparation";
 import { validateExistingGitTaskWorktree } from "../../tasks/support/task-worktree-start";
 import {
   resolveUniqueManagedWorktreeName,
@@ -46,8 +42,6 @@ export type WorktreeStartMachinePorts = {
     | "prepareWorktreeAliasRemoval"
     | "removePathIfPresent"
     | "countLeftoverFiles"
-    | "resolvePathWithinRoot"
-    | "resolveWorktreePath"
     | "resolvePathWithinRoot"
     | "resolveWorktreePath"
     | "resolveWorktreeRemovalPath"
@@ -226,15 +220,16 @@ export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWo
         ),
       ),
     rollbackTask: (input) =>
-      locations
-        .taskWorktree(input.workspaceId, input.taskId)
-        .pipe(
-          Effect.flatMap(({ worktreeBase, worktreePath }) =>
-            rollbackTaskWorktree(ports, { ...input, worktreeBase, worktreePath }).pipe(
-              Effect.mapError(rollbackFailureAsHostError),
+      locations.taskWorktree(input.workspaceId, input.taskId).pipe(
+        Effect.flatMap(({ worktreeBase, worktreePath }) =>
+          rollbackTaskWorktree(ports, { ...input, worktreeBase, worktreePath }).pipe(
+            // The runner link keeps a host error.
+            Effect.mapError((failure) =>
+              toHostOperationError(failure, "worktreeStart.rollbackTask"),
             ),
           ),
         ),
+      ),
     inspectWorkspaceRepository: ({ workspaceId, repoPath, newWorktree }) =>
       Effect.gen(function* () {
         const canonicalRepoPath = yield* git.canonicalizePath(repoPath);

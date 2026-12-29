@@ -1,7 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 
-type ActivityCountByKey = Record<string, number>;
-
 type AsyncActivityHandle = {
   add: (key: string) => void;
   finish: () => void;
@@ -17,39 +15,12 @@ export type AsyncActivityTracker = {
   begin: (key: string) => AsyncActivityHandle;
 };
 
-const incrementActivityCount = (current: ActivityCountByKey, key: string) =>
-  ({
-    ...current,
-    [key]: (current[key] ?? 0) + 1,
-  }) satisfies ActivityCountByKey;
-
-const decrementActivityCount = (current: ActivityCountByKey, key: string) => {
-  const currentCount = current[key];
-  if (!currentCount) {
-    return current satisfies ActivityCountByKey;
-  }
-
-  if (currentCount === 1) {
-    const next = { ...current };
-    delete next[key];
-    return next satisfies ActivityCountByKey;
-  }
-
-  return {
-    ...current,
-    [key]: currentCount - 1,
-  } satisfies ActivityCountByKey;
-};
-
 export const useAsyncActivityTracker = (): AsyncActivityTracker => {
-  const [activeCountByKey, setActiveCountByKey] = useState<ActivityCountByKey>({});
+  const [activeKeys, setActiveKeys] = useState<ReadonlySet<string>>(() => new Set());
   // Several handles can track one key, so a key stays in flight until its last handle finishes.
   const inFlightCountByKeyRef = useRef<Map<string, number>>(new Map());
 
-  const isActive = useCallback(
-    (key: string): boolean => (activeCountByKey[key] ?? 0) > 0,
-    [activeCountByKey],
-  );
+  const isActive = useCallback((key: string): boolean => activeKeys.has(key), [activeKeys]);
   const hasInFlight = useCallback(
     (key: string): boolean => inFlightCountByKeyRef.current.has(key),
     [],
@@ -67,7 +38,7 @@ export const useAsyncActivityTracker = (): AsyncActivityTracker => {
       trackedKeys.add(key);
       const inFlight = inFlightCountByKeyRef.current;
       inFlight.set(key, (inFlight.get(key) ?? 0) + 1);
-      setActiveCountByKey((current) => incrementActivityCount(current, key));
+      setActiveKeys(new Set(inFlight.keys()));
     };
 
     add(key);
@@ -86,13 +57,7 @@ export const useAsyncActivityTracker = (): AsyncActivityTracker => {
           if (count > 1) inFlight.set(key, count - 1);
           else inFlight.delete(key);
         }
-        setActiveCountByKey((current) => {
-          let next = current;
-          for (const key of trackedKeys) {
-            next = decrementActivityCount(next, key);
-          }
-          return next;
-        });
+        setActiveKeys(new Set(inFlight.keys()));
       },
     };
   }, []);

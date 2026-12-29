@@ -99,15 +99,6 @@ export const codexApprovalResponseForRequest = ({
             : "approved",
       };
     case CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_COMMAND_EXECUTION_REQUEST_APPROVAL:
-      if (!approved) {
-        return { decision: "decline" };
-      }
-      return {
-        decision:
-          outcome === "approve_session" || outcome === "approve_always"
-            ? "acceptForSession"
-            : "accept",
-      };
     case CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_FILE_CHANGE_REQUEST_APPROVAL:
       if (!approved) {
         return { decision: "decline" };

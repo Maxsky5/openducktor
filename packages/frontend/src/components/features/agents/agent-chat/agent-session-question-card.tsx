@@ -7,6 +7,7 @@ import { QuestionSummaryTab } from "./agent-session-question-summary-tab";
 import { QuestionTabs } from "./agent-session-question-tabs";
 import { QuestionTab } from "./agent-session-question-tab";
 import { useQuestionDraft } from "@openducktor/frontend-core/sessions/pending-input/use-agent-session-question-draft";
+import { errorMessageFromUnknown } from "@openducktor/frontend-core/sessions/readonly-transcript/runtime-transcript-error";
 import { RequestCardHeader } from "./request-card-header";
 import { questionAnsweredStatus } from "@openducktor/frontend-core/sessions/pending-input/pending-input-labels";
 import { useRequestCardCollapse } from "./use-request-card-collapse";
@@ -36,7 +37,6 @@ export function AgentSessionQuestionCard({
     setSubmitError,
     normalizedDraft,
     answeredCount,
-    requiredCount,
     isComplete,
     hasMultipleQuestions,
     isSummaryTab,
@@ -56,12 +56,7 @@ export function AgentSessionQuestionCard({
 
   const firstQuestion = request.questions[0];
   const description = firstQuestion?.header.trim() || firstQuestion?.question;
-  const nextQuestionIndex =
-    hasMultipleQuestions &&
-    activeQuestionIndex >= 0 &&
-    activeQuestionIndex + 1 < request.questions.length
-      ? activeQuestionIndex + 1
-      : null;
+  const hasNext = activeQuestionIndex >= 0 && activeQuestionIndex + 1 < request.questions.length;
 
   let panel: ReactElement | null = null;
   if (request.unsupportedReason) {
@@ -104,7 +99,7 @@ export function AgentSessionQuestionCard({
           kind="question"
           description={description}
           isSubagent={request.source?.kind === "subagent"}
-          status={questionAnsweredStatus(answeredCount, requiredCount)}
+          status={questionAnsweredStatus(answeredCount, request.questions.length)}
           isExpanded={isExpanded}
           triggerRef={triggerRef}
         />
@@ -138,27 +133,17 @@ export function AgentSessionQuestionCard({
             onCancel={() => {
               clearSubmitError();
               void onSubmit(request.requestId, []).catch((error) =>
-                setSubmitError(
-                  error instanceof Error ? error.message : "Failed to cancel the form.",
-                ),
+                setSubmitError(errorMessageFromUnknown(error, "Failed to cancel the form.")),
               );
             }}
             onReset={resetDraft}
-            onNext={
-              nextQuestionIndex === null
-                ? undefined
-                : () => setActiveTabId(String(nextQuestionIndex))
-            }
+            onNext={hasNext ? () => setActiveTabId(String(activeQuestionIndex + 1)) : undefined}
             onSubmit={() => {
               clearSubmitError();
               const answers = buildAnswers();
-              void onSubmit(request.requestId, answers).catch((error) => {
-                const description =
-                  error instanceof Error && error.message.trim().length > 0
-                    ? error.message
-                    : "Failed to submit answers.";
-                setSubmitError(description);
-              });
+              void onSubmit(request.requestId, answers).catch((error) =>
+                setSubmitError(errorMessageFromUnknown(error, "Failed to submit answers.")),
+              );
             }}
           />
         </CollapsibleContent>

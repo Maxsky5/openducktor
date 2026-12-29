@@ -10,10 +10,8 @@ import {
   notificationOsCapabilityQueryOptions,
   notificationQueryKeys,
 } from "@openducktor/frontend-core/queries/notifications";
+import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useNotificationContext } from "./notification-context";
-
-const errorMessage = (cause: unknown): string =>
-  cause instanceof Error ? cause.message : String(cause);
 
 /** The label of the settings button that sends a test OS notification and asks for permission. */
 export const TEST_SYSTEM_NOTIFICATION_LABEL = "Test system notification";

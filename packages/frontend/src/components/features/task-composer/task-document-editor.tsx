@@ -15,6 +15,7 @@ import { humanDate } from "@openducktor/frontend-core/tasks/presentation/task-di
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
 import { cn } from "@/lib/utils";
 import type { DocumentEditorView } from "@openducktor/frontend-core/tasks/create/task-composer-types";
+import { buildCopyPreview } from "@/lib/copy-preview";
 import { useMinimumLoader } from "@openducktor/frontend-core/lib/use-minimum-loader";
 
 type TaskDocumentEditorProps = {
@@ -45,18 +46,10 @@ const VIEW_OPTIONS: Array<{
 
 const PANEL_MIN_HEIGHT_CLASS = "min-h-[52vh]";
 const PANEL_SCROLL_VIEWPORT_CLASS = "max-h-[52vh] overflow-y-auto";
-const PREVIEW_COPY_LENGTH = 50;
-
-function buildPreviewCopyDescription(markdown: string): string {
-  if (markdown.length <= PREVIEW_COPY_LENGTH) {
-    return markdown;
-  }
-  return `${markdown.slice(0, PREVIEW_COPY_LENGTH)}...`;
-}
 
 function TaskDocumentPreviewCopyButton({ markdown }: { markdown: string }): ReactElement {
   const { copied, copyToClipboard } = useCopyToClipboard({
-    getSuccessDescription: buildPreviewCopyDescription,
+    getSuccessDescription: buildCopyPreview,
     errorLogContext: "TaskDocumentEditor",
   });
 

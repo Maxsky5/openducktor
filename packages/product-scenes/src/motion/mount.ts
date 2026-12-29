@@ -2,9 +2,8 @@
 // motion, and it gives its host the controls of the loop. The app tour and a frame renderer use
 // it. A page that needs no handle uses `mountLoop`. This module watches no play zone, so the host
 // decides when the scene plays.
-import { gsap } from "./gsap";
 import { createLoop, type Loop } from "./loop";
-import { MOTION_QUERY } from "./preference";
+import { whileMotionAllowed } from "./player";
 import type { SceneBuilder } from "./scene";
 import { motionState } from "./state";
 
@@ -50,7 +49,6 @@ export function mountScene<Template extends string>(
   root: HTMLElement,
   build: SceneBuilder<Template>,
 ): SceneHandle {
-  const media = gsap.matchMedia();
   let playing = false;
   let loop: Loop | undefined;
   let timeline: gsap.core.Timeline | undefined;
@@ -70,14 +68,9 @@ export function mountScene<Template extends string>(
     return timeline;
   };
 
-  media.add(MOTION_QUERY, (context) => {
-    // GSAP runs each callback of an animation in the context of that animation. Out of the media
-    // context, each run of the loop and each step of a scene do not add their animations to it.
-    // The cleanup below kills them.
-    context.ignore(() => {
-      loop = startLoop();
-      update();
-    });
+  const stop = whileMotionAllowed(() => {
+    loop = startLoop();
+    update();
     return () => {
       loop?.stop();
       loop = undefined;
@@ -105,6 +98,6 @@ export function mountScene<Template extends string>(
       stepForward(run.time(), time, (at) => run.time(at));
     },
     duration: () => current().duration(),
-    stop: () => media.revert(),
+    stop,
   };
 }

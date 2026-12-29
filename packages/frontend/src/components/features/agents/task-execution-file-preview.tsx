@@ -10,13 +10,11 @@ import type {
 } from "@openducktor/contracts";
 import { type FileContents, getFiletypeFromFileName } from "@pierre/diffs";
 import type { EditorFocus } from "@/types/editor-focus";
-import { cn } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
-import { Check, CodeXml, Eye, LoaderCircle, X } from "lucide-react";
+import { Check, CodeXml, Eye, LoaderCircle } from "lucide-react";
 import {
   memo,
   type ReactElement,
-  type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
   useCallback,
   useEffect,
@@ -48,7 +46,6 @@ import {
 import { useWorkerPool } from "./task-execution-file-preview-pierre";
 import { FilePreviewBody, type FilePreviewSnapshot } from "./task-execution-file-preview-body";
 import { useTaskExecutionFileEditor } from "./use-task-execution-file-editor";
-import { FileDiscardDialog } from "@/features/file-tabs/file-discard-dialog";
 import type { FileEditorStore } from "./file-preview/file-editor-state";
 import type { TakeFocusOnOpen } from "./task-execution-file-code-view";
 import { isMarkdownFile } from "@openducktor/frontend-core/lib/markdown-file";
@@ -59,31 +56,11 @@ import {
   fileReadScope,
 } from "@/features/file-actions/file-action-target";
 
-/** The question about unsaved edits before an action of the owner of the view. */
-export type FilePreviewLeave = {
-  hasPendingDiscard: boolean;
-  onKeepEditing: () => void;
-  onDiscard: () => void;
-};
-
-/** A view whose owner selects its file and asks about unsaved edits itself. */
-export type TaskExecutionSelectedFilePreviewModel = {
-  selectedFile: TaskExecutionSelectedFile | null;
-  preservePreviousSnapshot: boolean;
-  onClose: () => void;
-  leave: FilePreviewLeave;
-};
-
 type TaskExecutionSelectedFilePreviewProps = {
   /** The runner that reads and saves the file. */
   runnerId: RunnerId;
-  selectedFile: TaskExecutionSelectedFile | null;
   /** The view shows the old file until the next file is ready. */
-  preservePreviousSnapshot: boolean;
-  /** Without it, the view has no close button, and Escape does not close it. */
-  onClose?: (() => void) | undefined;
-  /** Without it, the owner asks about unsaved edits outside the view. */
-  leave?: FilePreviewLeave | undefined;
+  selectedFile: TaskExecutionSelectedFile;
   onFileSaved(): void;
   branch?: string | null;
   requireBranch?: boolean;
@@ -97,22 +74,12 @@ type TaskExecutionSelectedFilePreviewProps = {
    * owner reads the leave policy from it.
    */
   store: FileEditorStore;
-  /**
-   * Moves keyboard focus into the view for each new request. Without it, the editor takes focus
-   * when it opens.
-   */
-  focus?: { request: number; onDone: () => void } | undefined;
-  /** The surface of the view. A panel tab gives the panel surface. */
-  surface?: "card" | "panel";
+  /** Moves keyboard focus into the view for each new request. */
+  focus: { request: number; onDone: () => void };
 };
-
-const SURFACE_CLASS = { card: "bg-card", panel: "bg-panel" } as const;
 
 export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelectedFilePreview({
   selectedFile,
-  preservePreviousSnapshot,
-  onClose,
-  leave,
   onFileSaved,
   branch = null,
   requireBranch = false,
@@ -121,9 +88,8 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
   isActive = true,
   store,
   focus,
-  surface = "card",
   runnerId,
-}: TaskExecutionSelectedFilePreviewProps): ReactElement | null {
+}: TaskExecutionSelectedFilePreviewProps): ReactElement {
   // The last ready file, which the view keeps while the next file loads.
   const [retainedSnapshot, setRetainedSnapshot] = useState<FilePreviewSnapshot | null>(null);
   const root = useRef<HTMLElement>(null);
@@ -142,7 +108,7 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
     isLoading: isFileLoading,
   } = query;
   const currentSnapshot = useMemo<FilePreviewSnapshot | null>(() => {
-    if (!selectedFile || !resultBelongsToSelectedFile(fileData, selectedFile)) {
+    if (!resultBelongsToSelectedFile(fileData, selectedFile)) {
       return null;
     }
     return createFilePreviewSnapshot(selectedFile, fileData);
@@ -159,15 +125,14 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
     runnerId,
     selectedFile,
     readyResult: readyTextResult,
-    branch: selectedFile?.access === "local" ? null : branch,
-    requireBranch: selectedFile?.access === "local" ? false : requireBranch,
+    branch: selectedFile.access === "local" ? null : branch,
+    requireBranch: selectedFile.access === "local" ? false : requireBranch,
     scope: fileScope,
     archiveDraftRef,
     workspaceSession,
     store,
     onFileSaved,
   });
-  const hasPendingDiscard = leave?.hasPendingDiscard ?? false;
   const currentEditorSnapshot = useMemo(
     () =>
       createEditorSnapshot({
@@ -198,7 +163,6 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
     currentEditorSnapshot,
     currentSnapshot,
     retainedSnapshot,
-    preservePreviousSnapshot,
     isFileFetching,
     isCurrentSnapshotReady,
     editor,
@@ -207,10 +171,6 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
     fileError,
   });
   useLayoutEffect(() => {
-    if (!selectedFile) {
-      setRetainedSnapshot(null);
-      return;
-    }
     if (isCurrentSnapshotReady && currentSnapshot) {
       setRetainedSnapshot((previous) => {
         if (
@@ -223,7 +183,7 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
         return currentSnapshot;
       });
     }
-  }, [currentSnapshot, isCurrentSnapshotReady, selectedFile]);
+  }, [currentSnapshot, isCurrentSnapshotReady]);
 
   const htmlView = useHtmlFileView(hasActiveEditorSession ? selectedFile : null);
   const takeFocusOnOpen = useFocusRequest({
@@ -236,13 +196,6 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
     snapshot: visibleSnapshot,
     root,
     editorRef,
-  });
-
-  const handlePreviewShortcut = useFilePreviewShortcut({
-    editor,
-    hasActiveEditorSession,
-    hasPendingDiscard,
-    onClose,
   });
 
   const saveState = resolveFilePreviewSaveState({
@@ -270,20 +223,20 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
     workspaceSession,
     save: editor.save,
   });
-  if (!actionTarget) {
-    return null;
-  }
-
   const displayPath = taskExecutionFileDisplayPath(actionTarget.file);
   return (
     <ShortcutScope owners={[shortcutOwner]}>
       <section
         ref={root}
         tabIndex={-1}
-        className={cn("flex h-full min-h-0 flex-col outline-none", SURFACE_CLASS[surface])}
+        className="flex h-full min-h-0 flex-col outline-none bg-panel"
         aria-label="Selected file preview"
         aria-busy={isSwitchingFiles}
-        onKeyDown={handlePreviewShortcut}
+        onKeyDown={(event) => {
+          if (event.key.toLowerCase() !== "s" || !(event.metaKey || event.ctrlKey)) return;
+          event.preventDefault();
+          if (saveState === "dirty") void editor.save();
+        }}
       >
         <FilePreviewHeader
           actionTarget={actionTarget}
@@ -292,7 +245,6 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
           onHtmlModeChange={htmlView.changeMode}
           saveState={saveState}
           onSave={saveFile}
-          onClose={onClose}
         />
         <FileErrorBanner
           saveError={editor.saveError}
@@ -310,12 +262,10 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
             editable={hasActiveEditorSession}
             active={isActive && !isSwitchingFiles}
             previewHtml={htmlView.previewHtml}
-            hasPendingDiscard={hasPendingDiscard}
             editorRef={editorRef}
             takeFocusOnOpen={takeFocusOnOpen}
           />
         </div>
-        <FilePreviewLeaveDialog leave={leave} editorRef={editorRef} />
         <FileConflictReviewDialog
           result={editor.conflictReview}
           onClose={editor.closeConflictReview}
@@ -329,12 +279,12 @@ export const TaskExecutionSelectedFilePreview = memo(function TaskExecutionSelec
 
 function useSelectedFileQuery(
   runnerId: RunnerId,
-  selectedFile: TaskExecutionSelectedFile | null,
+  selectedFile: TaskExecutionSelectedFile,
   workspaceSession: WorkspaceSessionRefInput | undefined,
   isActive: boolean,
 ) {
   // An explicitly opened local file is outside the chat directory.
-  const access = selectedFile?.access;
+  const { access } = selectedFile;
   const fileScope = useMemo(
     (): WorkspaceFileScope | undefined => fileReadScope(access, workspaceSession),
     [access, workspaceSession],
@@ -342,12 +292,12 @@ function useSelectedFileQuery(
   const query = useQuery({
     ...workspaceFilePreviewQueryOptions(
       runnerId,
-      selectedFile?.rootPath ?? "__inactive_file_preview__",
-      selectedFile?.relativePath ?? "__inactive_file_preview__",
+      selectedFile.rootPath,
+      selectedFile.relativePath,
       fileScope,
       { mediaPreview: true },
     ),
-    enabled: selectedFile !== null && isActive,
+    enabled: isActive,
   });
   return { fileScope, query };
 }
@@ -366,25 +316,6 @@ function useHtmlFileView(selectedFile: TaskExecutionSelectedFile | null) {
     mode: htmlFile ? mode : null,
     changeMode: (next: "source" | "preview") => setPreviewId(next === "preview" ? htmlFile : null),
   } as const;
-}
-
-/** The question about unsaved edits of an owner that asks inside the view. */
-function FilePreviewLeaveDialog({
-  leave,
-  editorRef,
-}: {
-  leave: FilePreviewLeave | undefined;
-  editorRef: RefObject<EditorFocus | null>;
-}): ReactElement | null {
-  if (!leave) return null;
-  return (
-    <FileDiscardDialog
-      open={leave.hasPendingDiscard}
-      onKeepEditing={leave.onKeepEditing}
-      onDiscard={leave.onDiscard}
-      onReturnFocus={() => editorRef.current?.focus({ preventScroll: true })}
-    />
-  );
 }
 
 /**
@@ -416,14 +347,13 @@ function useFocusRequest({
   root: RefObject<HTMLElement | null>;
   editorRef: RefObject<EditorFocus | null>;
 }): TakeFocusOnOpen {
-  const request = focus?.request ?? 0;
-  const onDone = focus?.onDone;
+  const { request, onDone } = focus;
   const isContentReady = !isLoading && !isSwitchingFiles && (message !== null || snapshot !== null);
   const expectsEditor = !previewHtml && message === null && snapshot?.result.kind === "text";
   const pending = useRef(false);
   useEffect(() => {
     pending.current = false;
-    if (request === 0 || !onDone || !isActive || !isContentReady) return;
+    if (request === 0 || !isActive || !isContentReady) return;
     const editor = editorRef.current;
     if (editor && expectsEditor) {
       editor.focus({ preventScroll: true });
@@ -440,12 +370,10 @@ function useFocusRequest({
     latestFocus.current = focus;
   });
   // Stable, so the editor options of the code view keep their identity.
-  return useCallback<TakeFocusOnOpen>((editor) => {
-    const current = latestFocus.current;
-    if (!current) return editor === "code";
+  return useCallback<TakeFocusOnOpen>(() => {
     if (!pending.current) return false;
     pending.current = false;
-    current.onDone();
+    latestFocus.current.onDone();
     return true;
   }, []);
 }
@@ -624,15 +552,14 @@ function useFileHeaderInputs({
   save,
 }: {
   runnerId: RunnerId;
-  selectedFile: TaskExecutionSelectedFile | null;
+  selectedFile: TaskExecutionSelectedFile;
   shownFile: TaskExecutionSelectedFile | undefined;
   workspaceSession: WorkspaceSessionRefInput | undefined;
   save: () => Promise<void>;
 }) {
-  // No selected file shows no view, also while a previous file is still on screen.
-  const file = selectedFile && (shownFile ?? selectedFile);
+  const file = shownFile ?? selectedFile;
   const actionTarget = useMemo(
-    () => (file ? fileActionTarget(runnerId, file, workspaceSession) : null),
+    () => fileActionTarget(runnerId, file, workspaceSession),
     [file, runnerId, workspaceSession],
   );
   const saveFile = useCallback(() => void save(), [save]);
@@ -646,7 +573,6 @@ function FilePreviewHeader({
   relativePath,
   saveState,
   onSave,
-  onClose,
 }: {
   actionTarget: FileActionTarget;
   htmlMode: "source" | "preview" | null;
@@ -654,7 +580,6 @@ function FilePreviewHeader({
   relativePath: string;
   saveState: FilePreviewSaveState;
   onSave: () => void;
-  onClose: (() => void) | undefined;
 }): ReactElement {
   const isAvailable = saveState !== "unavailable";
   const showsUnsavedIndicator = isAvailable && saveState !== "clean";
@@ -715,18 +640,6 @@ function FilePreviewHeader({
         </ToggleTabs>
       )}
       <FileHeaderActions target={actionTarget} save={save} />
-      {onClose ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-7 shrink-0"
-          aria-label="Close file preview"
-          onClick={onClose}
-        >
-          <X className="size-3.5" />
-        </Button>
-      ) : null}
     </div>
   );
 }
@@ -774,15 +687,9 @@ function FileErrorBanner({
 
 const resultBelongsToSelectedFile = (
   result: WorkspaceTextFileReadResult | undefined,
-  selectedFile: TaskExecutionSelectedFile | null,
-): result is WorkspaceTextFileReadResult => {
-  if (!result || !selectedFile) {
-    return false;
-  }
-  return (
-    result.rootPath === selectedFile.rootPath && result.relativePath === selectedFile.relativePath
-  );
-};
+  selectedFile: TaskExecutionSelectedFile,
+): result is WorkspaceTextFileReadResult =>
+  result?.rootPath === selectedFile.rootPath && result.relativePath === selectedFile.relativePath;
 
 type FilePreviewPresentation = {
   visibleSnapshot: FilePreviewSnapshot | null;
@@ -799,7 +706,6 @@ function resolveFilePreviewPresentation({
   currentEditorSnapshot,
   currentSnapshot,
   retainedSnapshot,
-  preservePreviousSnapshot,
   isFileFetching,
   isCurrentSnapshotReady,
   editor,
@@ -807,11 +713,10 @@ function resolveFilePreviewPresentation({
   isFileLoading,
   fileError,
 }: {
-  selectedFile: TaskExecutionSelectedFile | null;
+  selectedFile: TaskExecutionSelectedFile;
   currentEditorSnapshot: FilePreviewSnapshot | null;
   currentSnapshot: FilePreviewSnapshot | null;
   retainedSnapshot: FilePreviewSnapshot | null;
-  preservePreviousSnapshot: boolean;
   isFileFetching: boolean;
   isCurrentSnapshotReady: boolean;
   editor: Pick<ReturnType<typeof useTaskExecutionFileEditor>, "session" | "isDirty" | "isSaving">;
@@ -819,10 +724,8 @@ function resolveFilePreviewPresentation({
   isFileLoading: boolean;
   fileError: unknown;
 }): FilePreviewPresentation {
-  const visibleSnapshot =
-    currentEditorSnapshot ?? (preservePreviousSnapshot ? retainedSnapshot : null);
+  const visibleSnapshot = currentEditorSnapshot ?? retainedSnapshot;
   const isSwitchingFiles =
-    selectedFile !== null &&
     visibleSnapshot !== null &&
     (visibleSnapshot.selectedFile.rootPath !== selectedFile.rootPath ||
       visibleSnapshot.selectedFile.relativePath !== selectedFile.relativePath ||
@@ -871,17 +774,13 @@ function createEditorSnapshot({
   readyCurrentSnapshot,
   isEditorAttached,
 }: {
-  selectedFile: TaskExecutionSelectedFile | null;
+  selectedFile: TaskExecutionSelectedFile;
   editor: Pick<ReturnType<typeof useTaskExecutionFileEditor>, "session" | "isDirty" | "isSaving">;
   isFileError: boolean;
   readyCurrentSnapshot: FilePreviewSnapshot | null;
   isEditorAttached: boolean;
 }): FilePreviewSnapshot | null {
-  if (
-    !selectedFile ||
-    !editor.session ||
-    editor.session.id !== taskExecutionSelectedFileKey(selectedFile)
-  ) {
+  if (editor.session?.id !== taskExecutionSelectedFileKey(selectedFile)) {
     return readyCurrentSnapshot;
   }
   const mustKeepDraft = editor.isDirty || editor.isSaving;
@@ -896,41 +795,4 @@ function createEditorSnapshot({
   if (opensDraft) return createFilePreviewSnapshot(selectedFile, source, draftTextKey(source));
   const result = isEditorAttached || isMarkdownFile(selectedFile.relativePath) ? source : baseline;
   return createFilePreviewSnapshot(selectedFile, result);
-}
-
-function useFilePreviewShortcut({
-  editor,
-  hasActiveEditorSession,
-  hasPendingDiscard,
-  onClose,
-}: {
-  editor: Pick<
-    ReturnType<typeof useTaskExecutionFileEditor>,
-    "hasStaleConflict" | "isDirty" | "isSaving" | "save"
-  >;
-  hasActiveEditorSession: boolean;
-  hasPendingDiscard: boolean;
-  onClose: (() => void) | undefined;
-}): (event: ReactKeyboardEvent<HTMLElement>) => void {
-  const { hasStaleConflict, isDirty, isSaving, save } = editor;
-  return useCallback(
-    (event: ReactKeyboardEvent<HTMLElement>) => {
-      const isSave = event.key.toLowerCase() === "s" && (event.metaKey || event.ctrlKey);
-      if (isSave) {
-        event.preventDefault();
-        if (hasPendingDiscard) return;
-        const canSave = hasActiveEditorSession && isDirty && !isSaving && !hasStaleConflict;
-        if (canSave) {
-          void save();
-        }
-        return;
-      }
-      if (!onClose || event.key !== "Escape" || event.defaultPrevented || hasPendingDiscard) {
-        return;
-      }
-      event.preventDefault();
-      onClose();
-    },
-    [hasStaleConflict, hasActiveEditorSession, hasPendingDiscard, isDirty, isSaving, onClose, save],
-  );
 }

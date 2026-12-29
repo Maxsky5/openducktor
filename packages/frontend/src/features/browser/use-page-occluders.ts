@@ -1,5 +1,8 @@
 import { useSyncExternalStore } from "react";
-import { registerBrowserLayoutObserver } from "./browser-layout-tracker";
+import {
+  type BrowserLayoutObserverHandle,
+  registerBrowserLayoutObserver,
+} from "./browser-layout-tracker";
 import "./page-occluders.css";
 
 /** One open host overlay, in viewport pixels. */
@@ -29,8 +32,7 @@ const listeners = new Set<() => void>();
 let observer: MutationObserver | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let elementAttributeObserver: MutationObserver | null = null;
-let observedResizeElements = new Set<Element>();
-let layoutTracker: { wake: () => void; dispose: () => void } | null = null;
+let layoutTracker: BrowserLayoutObserverHandle | null = null;
 
 const boxOf = (element: Element): PageOccluderBox => {
   const rect = element.getBoundingClientRect();
@@ -59,83 +61,50 @@ const readVisibleOccluderBoxes = (elements: readonly Element[]): readonly PageOc
 
 const wakeOccluders = (): void => {
   if (occluderElements.length === 0) return;
-  ensureLayoutTracker().wake();
+  layoutTracker ??= registerBrowserLayoutObserver(measureOccluders);
+  layoutTracker.wake();
 };
 
 const measureOccluders = (): boolean => {
   const next = readVisibleOccluderBoxes(occluderElements);
-  const changed = !sameBoxes(occluders, next);
-  if (changed) {
-    occluders = next;
-  }
-  if (next.length === 0 && occluderElements.length === 0) {
-    releaseLayoutTracker();
-  }
-  if (changed) {
-    for (const listener of listeners) listener();
-  }
-  return changed;
-};
-
-const ensureLayoutTracker = (): { wake: () => void; dispose: () => void } => {
-  if (!layoutTracker) {
-    layoutTracker = registerBrowserLayoutObserver(measureOccluders);
-  }
-  return layoutTracker;
-};
-
-const releaseLayoutTracker = (): void => {
-  if (!layoutTracker) return;
-  layoutTracker.dispose();
-  layoutTracker = null;
+  if (sameBoxes(occluders, next)) return false;
+  occluders = next;
+  for (const listener of listeners) listener();
+  return true;
 };
 
 const syncElementObservers = (): void => {
   if (occluderElements.length === 0) {
     resizeObserver?.disconnect();
     resizeObserver = null;
-    observedResizeElements.clear();
     elementAttributeObserver?.disconnect();
     elementAttributeObserver = null;
-    releaseLayoutTracker();
+    layoutTracker?.dispose();
+    layoutTracker = null;
     return;
   }
 
-  const ResizeObserverCtor = globalThis.ResizeObserver;
-  if (ResizeObserverCtor) {
-    if (!resizeObserver) {
-      resizeObserver = new ResizeObserverCtor(wakeOccluders);
-    }
-    const nextSet = new Set(occluderElements);
-    for (const element of observedResizeElements) {
-      if (!nextSet.has(element)) resizeObserver.unobserve(element);
-    }
-    for (const element of nextSet) {
-      if (!observedResizeElements.has(element)) resizeObserver.observe(element);
-    }
-    observedResizeElements = nextSet;
-  }
+  resizeObserver?.disconnect();
+  resizeObserver = new ResizeObserver(wakeOccluders);
+  for (const element of occluderElements) resizeObserver.observe(element);
 
   // Watch style/class/visibility mutations on each open overlay and its ancestor wrappers
   // (such as Radix Popper transform wrappers) so non-resizing repositions and visibility toggles
   // wake measurement immediately.
-  const MutationObserverCtor = globalThis.MutationObserver;
-  if (MutationObserverCtor) {
-    elementAttributeObserver?.disconnect();
-    elementAttributeObserver = new MutationObserverCtor(wakeOccluders);
-    const observedAncestors = new Set<Element>();
-    for (const element of occluderElements) {
-      let current: Element | null = element;
-      while (current && current !== document.documentElement) {
-        if (!observedAncestors.has(current)) {
-          observedAncestors.add(current);
-          elementAttributeObserver.observe(current, {
-            attributes: true,
-            attributeFilter: TRACKED_OCCLUDER_ATTRIBUTES,
-          });
-        }
-        current = current.parentElement;
+  elementAttributeObserver?.disconnect();
+  elementAttributeObserver = new MutationObserver(wakeOccluders);
+  const observedAncestors = new Set<Element>();
+  for (const element of occluderElements) {
+    let current: Element | null = element;
+    while (current && current !== document.documentElement) {
+      if (!observedAncestors.has(current)) {
+        observedAncestors.add(current);
+        elementAttributeObserver.observe(current, {
+          attributes: true,
+          attributeFilter: TRACKED_OCCLUDER_ATTRIBUTES,
+        });
       }
+      current = current.parentElement;
     }
   }
 };
@@ -154,9 +123,7 @@ const refreshOccluders = (): void => {
   occluderElements = Array.from(document.querySelectorAll(OCCLUDER_SELECTOR));
   syncElementObservers();
   measureOccluders();
-  if (occluderElements.length > 0) {
-    ensureLayoutTracker().wake();
-  }
+  wakeOccluders();
 };
 
 const containsOccluder = (node: Node): boolean =>
@@ -207,13 +174,8 @@ const subscribe = (listener: () => void): (() => void) => {
     if (listeners.size === 0) {
       observer?.disconnect();
       observer = null;
-      resizeObserver?.disconnect();
-      resizeObserver = null;
-      elementAttributeObserver?.disconnect();
-      elementAttributeObserver = null;
-      observedResizeElements.clear();
-      releaseLayoutTracker();
       occluderElements = [];
+      syncElementObservers();
       occluders = NO_PAGE_OCCLUDERS;
     }
   };

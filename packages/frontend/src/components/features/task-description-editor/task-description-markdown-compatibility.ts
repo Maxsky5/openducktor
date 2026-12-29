@@ -4,8 +4,7 @@ import remarkParse from "remark-parse";
 import type { Root, RootContent } from "mdast";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
-import { normalizeTaskListBlockMath } from "./task-description-task-list-math";
-import { splitTaskDescriptionFrontMatter } from "@openducktor/frontend-core/tasks/description/task-description-front-matter";
+import { normalizeTaskListBlockMath, sourceForNode } from "./task-description-task-list-math";
 
 export type VisualMarkdownCompatibility =
   | { compatible: true }
@@ -56,12 +55,6 @@ const UNSUPPORTED_NODE_REASONS = new Map<string, string>([
   ],
 ]);
 
-const sourceForNode = (body: string, node: Root | RootContent): string => {
-  const start = node.position?.start.offset;
-  const end = node.position?.end.offset;
-  return start === undefined || end === undefined ? "" : body.slice(start, end);
-};
-
 const parseCanonicalRendererMarkdown = (body: string) => {
   const processor = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
   const tree = processor.parse(body);
@@ -69,18 +62,11 @@ const parseCanonicalRendererMarkdown = (body: string) => {
   return tree;
 };
 
-const canonicalRendererSemanticTree = (
-  body: string,
-): ReturnType<typeof parseCanonicalRendererMarkdown> => {
-  return JSON.parse(
-    JSON.stringify(parseCanonicalRendererMarkdown(body), (key, nestedValue) => {
-      if (key === "position" || key === "spread") {
-        return undefined;
-      }
-      return nestedValue;
-    }),
+/** The meaning of the text as JSON, without the source positions and the list spacing. */
+const canonicalRendererSemantics = (body: string): string =>
+  JSON.stringify(parseCanonicalRendererMarkdown(body), (key, nestedValue) =>
+    key === "position" || key === "spread" ? undefined : nestedValue,
   );
-};
 
 export type MarkdownMathSemantic = {
   kind: "block" | "inline";
@@ -129,10 +115,10 @@ export const hasEquivalentCanonicalRendererSemantics = (
   originalBody: string,
   canonicalBody: string,
 ): boolean =>
-  JSON.stringify(canonicalRendererSemanticTree(originalBody)) ===
-  JSON.stringify(canonicalRendererSemanticTree(canonicalBody));
+  canonicalRendererSemantics(originalBody) === canonicalRendererSemantics(canonicalBody);
 
-const findUnsupportedSyntax = (body: string): string | undefined => {
+/** Why Visual mode cannot keep the text, or undefined when each node is supported. */
+export const findUnsupportedSyntax = (body: string): string | undefined => {
   const tree = parseCanonicalRendererMarkdown(body);
   let reason: string | undefined;
 
@@ -171,21 +157,4 @@ const findUnsupportedSyntax = (body: string): string | undefined => {
   });
 
   return reason;
-};
-
-export const assessVisualMarkdownSyntaxCompatibility = (
-  markdown: string,
-): VisualMarkdownCompatibility => {
-  const frontMatter = splitTaskDescriptionFrontMatter(markdown);
-  if (frontMatter.kind === "malformed") {
-    return {
-      compatible: false,
-      reason: `Close the leading ${frontMatter.syntax} front matter with a ${frontMatter.closingDelimiter} line before using Visual mode.`,
-    };
-  }
-
-  const unsupportedReason = findUnsupportedSyntax(frontMatter.body);
-  return unsupportedReason === undefined
-    ? { compatible: true }
-    : { compatible: false, reason: unsupportedReason };
 };

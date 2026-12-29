@@ -37,6 +37,7 @@ import {
   AgentChatMessageQueuePauseNotice,
 } from "./agent-chat-message-queue";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { mockVisible } from "@/test-utils/visible-element";
 
 const render = (element: ReactNode) => renderView(element, { wrapper: QueryProvider });
 
@@ -395,12 +396,7 @@ describe("AgentChatMessageQueue", () => {
     );
     const view = render(notice(true));
     const button = screen.getByRole("button", { name: /Resume queue/ });
-    const rects = spyOn(button, "getClientRects").mockReturnValue({
-      0: new DOMRect(),
-      length: 1,
-      item: () => new DOMRect(),
-      [Symbol.iterator]: () => [new DOMRect()][Symbol.iterator](),
-    });
+    const rects = mockVisible(button);
     const command = () =>
       resolvePageCommand(
         [...commands.values()],

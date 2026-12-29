@@ -179,10 +179,6 @@
       width: calc(14 * var(--u));
       height: calc(14 * var(--u));
     }
-  }
-}
-@layer replica {
-  :where(.stage) {
     /* A draft: the typed text replaces the placeholder, and Send opens. */
     .mob-composer-typed {
       color: var(--foreground);

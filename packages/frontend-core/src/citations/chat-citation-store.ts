@@ -84,13 +84,9 @@ const toPersisted = ({
 
 export const createChatCitationStore = ({
   storage,
-  reportPersistenceError = (error) => {
-    console.error(error);
-  },
   scheduleTask: schedule = scheduleTask,
 }: {
   storage: ClientStorage;
-  reportPersistenceError?: (error: Error) => void;
   scheduleTask?: ScheduleTask;
 }): ChatCitationStoreApi => {
   let nextId = 0;
@@ -108,7 +104,7 @@ export const createChatCitationStore = ({
     schedule,
     readItems: (ownerKey) => readOwner(ownerKey).map(toPersisted),
     setWarning: (ownerKey, warning) => setOwnerWarning(store, ownerKey, warning),
-    reportError: reportPersistenceError,
+    reportError: (error) => console.error(error),
     messages: {
       tooLarge: "The cited passages are too large to save.",
       saveFailed: "Could not save cited passages.",
@@ -214,7 +210,7 @@ export const createChatCitationStore = ({
         try {
           moveLegacyChatCitations({ storage, owner });
         } catch (error) {
-          reportPersistenceError(error instanceof Error ? error : new Error(String(error)));
+          console.error(error);
         }
       }
       const restored = persistence.read(ownerKey);

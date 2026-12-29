@@ -1,7 +1,6 @@
 import { taskIssueType } from "@openducktor/workflows";
 import { isReviewRejectedTask, type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { TASK_PULL_REQUEST_ACTION_LABELS } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
-import { toDisplayTaskLabels } from "@openducktor/frontend-core/tasks/presentation/task-labels";
 import { memo, type ReactElement, type ReactNode } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -100,7 +99,7 @@ export const TaskSummary = memo(function TaskSummary({
 }): ReactElement {
   const theme = useAppTheme();
   const copyTaskId = useCopyTaskId();
-  const labels = toDisplayTaskLabels(task.labels);
+  const { labels } = task;
   return (
     <View style={styles.root}>
       <View style={styles.titleRow}>

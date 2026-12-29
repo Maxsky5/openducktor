@@ -130,16 +130,19 @@ export class TerminalSessionOutput {
     const previous = this.attachments.get(input.attachmentId);
     this.attachments.set(input.attachmentId, attachment);
     try {
-      this.publishTo(attachment, {
-        version: TERMINAL_PROTOCOL_VERSION,
-        type: "snapshot",
-        ...this.ref,
-        earliestRetainedSequence: this.earliestRetainedSequence,
-        snapshotSequenceEnd: this.sequence,
-        lifecycle: summary.lifecycle,
-        title: summary.label,
-        complete: requested >= this.earliestRetainedSequence,
-      });
+      attachment.sink(
+        {
+          version: TERMINAL_PROTOCOL_VERSION,
+          type: "snapshot",
+          ...this.ref,
+          earliestRetainedSequence: this.earliestRetainedSequence,
+          snapshotSequenceEnd: this.sequence,
+          lifecycle: summary.lifecycle,
+          title: summary.label,
+          complete: requested >= this.earliestRetainedSequence,
+        },
+        EMPTY_PAYLOAD,
+      );
       return this.flush(attachment, handle);
     } catch (cause) {
       if (previous) this.attachments.set(input.attachmentId, previous);
@@ -328,21 +331,13 @@ export class TerminalSessionOutput {
     return chunk;
   }
 
-  private publishTo(
-    attachment: TerminalAttachment,
-    message: TerminalServerMessage,
-    payload: Uint8Array = EMPTY_PAYLOAD,
-  ): void {
-    attachment.sink(message, payload);
-  }
-
   private tryPublish(
     attachment: TerminalAttachment,
     message: TerminalServerMessage,
     payload: Uint8Array = EMPTY_PAYLOAD,
   ): TerminalDeliveryResult {
     try {
-      this.publishTo(attachment, message, payload);
+      attachment.sink(message, payload);
       return { delivered: true, events: [] };
     } catch {
       this.attachments.delete(attachment.attachmentId);
@@ -355,7 +350,6 @@ export class TerminalSessionOutput {
 
   private requestPause(handle: TerminalProducerHandle | null): TerminalOutputEvents {
     if (this.paused || !handle) return [];
-    if (!handle.supportsOutputPause) return event("overflow");
     this.paused = true;
     return event("pause_requested");
   }
@@ -395,7 +389,7 @@ export class TerminalSessionOutput {
       attachment.pendingBytes >= TERMINAL_LIMITS.pendingOutputBytes
         ? this.requestPause(handle)
         : [];
-    return { delivered: true, events: mergeEvents(published.events, pressure) };
+    return { delivered: true, events: pressure };
   }
 
   private flush(
@@ -414,7 +408,7 @@ export class TerminalSessionOutput {
           return events;
         }
         const message = cause instanceof Error ? cause.message : String(cause);
-        const failed = this.tryPublish(attachment, {
+        this.tryPublish(attachment, {
           version: TERMINAL_PROTOCOL_VERSION,
           type: "protocol_error",
           ...this.ref,
@@ -425,10 +419,7 @@ export class TerminalSessionOutput {
           },
         });
         this.attachments.delete(attachment.attachmentId);
-        return mergeEvents(
-          failed.events,
-          this.attachments.size === 0 ? event("attachments_empty") : [],
-        );
+        return this.attachments.size === 0 ? event("attachments_empty") : [];
       }
       this.screenFlushPending = false;
       const published = this.tryPublish(
@@ -444,8 +435,7 @@ export class TerminalSessionOutput {
         },
         snapshot.payload,
       );
-      events = mergeEvents(events, published.events);
-      if (!published.delivered) return events;
+      if (!published.delivered) return published.events;
       attachment.deliveredSequence = this.sequence;
       attachment.acknowledgedSequence = this.sequence;
       attachment.restoredSequence = this.sequence;

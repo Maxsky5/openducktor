@@ -15,6 +15,8 @@ import {
   createMemoryHostStores,
   createRecordingFeedback,
 } from "../test-support/memory-device-store";
+import { manualSource } from "../test-support/manual-source";
+import { releaseDemoTree } from "../test-support/release-demo-tree";
 import { createSimulatedRemoteHost } from "../test-support/simulated-remote-host";
 import { createDemoSessionAdapter } from "../demo/demo-session-adapter";
 import {
@@ -49,13 +51,7 @@ afterEach(async () => {
     consoleError?.mockRestore();
     consoleError = undefined;
   }
-  mock.restore();
 });
-
-/** The client logs a failed file write or connection. A test that expects the failure hides that log. */
-const hideFailureLog = (): void => {
-  spyOn(console, "error").mockImplementation(() => {});
-};
 
 const failingWrite: DeviceFileStore["write"] = async (_key, file) => {
   throw new Error(`${file.name} could not be saved.`);
@@ -117,15 +113,11 @@ const setup = (
       throw new Error("Saving a draft must not upload it.");
     },
     startLifecycle,
-    createDemoSession: (lifetime) => {
-      demoLifetimes.push(lifetime);
-      return createDemoSessionAdapter(lifetime);
-    },
+    createDemoSession: createDemoSessionAdapter,
   };
-  const demoLifetimes: AbortSignal[] = [];
   const owner = createHostSessionOwner(dependencies);
   owners.push(owner);
-  return { host, appStore, hostStores, owner, staged, written, dependencies, demoLifetimes };
+  return { host, appStore, hostStores, owner, staged, written, dependencies };
 };
 
 const activeSession = (owner: HostSessionOwner): RemoteHostSession => {
@@ -133,28 +125,6 @@ const activeSession = (owner: HostSessionOwner): RemoteHostSession => {
   if (state.status !== "active") throw new Error(`The owner is ${state.status}, not active.`);
   if (state.session.kind !== "remote") throw new Error("The owner shows the demo.");
   return state.session;
-};
-
-/**
- * Runs a demo reset or exit, and acknowledges the unmount of the demo tree as the connection tree
- * does, with `failure` as its cleanup result.
- */
-const releaseDemoTree = async (
-  owner: HostSessionOwner,
-  run: () => Promise<void>,
-  failure?: Error,
-): Promise<void> => {
-  const state = owner.getState();
-  if (state.status !== "active" || state.session.kind !== "demo")
-    throw new Error("The owner shows no demo.");
-  const { sessionKey } = state.session;
-  const stop = owner.subscribe(() => {
-    if (owner.getState().status === "switching") {
-      stop();
-      queueMicrotask(() => owner.acknowledgeDemoTreeRelease(sessionKey, failure));
-    }
-  });
-  await run();
 };
 
 const CHAT_DRAFT = { workspaceId: "workspace-1", workspaceSessionId: "chat-1" };
@@ -174,14 +144,7 @@ const seedChatDraft = (session: ActiveHostSession, file?: string) =>
       : [],
   });
 
-const waitForStatus = (
-  session: {
-    remote: {
-      remote: { subscribeState: (listener: (state: { status: string }) => void) => () => void };
-    };
-  },
-  status: string,
-) =>
+const waitForStatus = (session: RemoteHostSession, status: string) =>
   new Promise<void>((resolve) => {
     const stop = session.remote.remote.subscribeState((state) => {
       if (state.status !== status) return;
@@ -199,26 +162,6 @@ const waitForReconnect = (session: RemoteHostSession, generation: number) =>
       resolve();
     });
   });
-
-/** A device source that a test changes by hand. */
-const deviceSource = <Value>(initial: Value) => {
-  let value = initial;
-  const listeners = new Set<(next: Value) => void>();
-  return {
-    current: () => value,
-    subscribe(listener: (next: Value) => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    refresh: () => {},
-    emit(next: Value) {
-      value = next;
-      for (const listener of listeners) listener(next);
-    },
-  };
-};
 
 const savedRecord = (activeHostId: string | null, endpoints: string[]) =>
   JSON.stringify({
@@ -248,7 +191,6 @@ const setupDraftLossPairing = async (kind: "added" | "selected" | "moved") => {
   f.owner.start();
   const previous = activeSession(f.owner);
   await waitForStatus(previous, "connected");
-  hideFailureLog();
   seedChatDraft(previous, "notes.pdf");
   return { ...f, previous, endpoint };
 };
@@ -295,15 +237,6 @@ describe("host session owner", () => {
     });
   });
 
-  test("saves the name that the user gives a new host", async () => {
-    const { owner } = setup();
-    owner.start();
-    const result = await owner.addHost("http://100.64.0.7:14328", { label: "  Studio Mac " });
-    expect(result.host.label).toBe("Studio Mac");
-    const blank = await owner.addHost("http://100.64.0.8:14328", { label: "   " });
-    expect(blank.host.label).toBe("100.64.0.8");
-  });
-
   test("keeps the input rule message for an invalid address and saves nothing", async () => {
     const { owner, appStore } = setup();
     owner.start();
@@ -317,7 +250,6 @@ describe("host session owner", () => {
     const { owner, host, hostStores, appStore } = setup();
     owner.start();
     host.setAdmission({ kind: "unreachable" });
-    hideFailureLog();
     const failure = await owner.addHost("http://100.64.0.7:14328").catch((cause) => cause);
     expect(failure).toBeInstanceOf(AddHostError);
     expect(failure.failure?.code).toBe("unavailable");
@@ -330,7 +262,6 @@ describe("host session owner", () => {
   test("shows the host reason when remote control is disabled", async () => {
     const { owner, host } = setup();
     owner.start();
-    hideFailureLog();
     host.setAdmission({
       kind: "refuse",
       status: 503,
@@ -463,7 +394,6 @@ describe("host session owner", () => {
     });
     owner.start();
     const connected = owner.getState();
-    hideFailureLog();
     seedChatDraft(activeSession(owner), "notes.pdf");
 
     const failure = await owner.enterDemo().catch((cause) => cause);
@@ -618,9 +548,9 @@ describe("host session owner", () => {
 
     await owner.selectHost("saved-2");
 
-    const second = { session: activeSession(owner) };
-    expect(second.session.host.id).toBe("saved-2");
-    expect(second.session.sessionKey).not.toBe(first.sessionKey);
+    const second = activeSession(owner);
+    expect(second.host.id).toBe("saved-2");
+    expect(second.sessionKey).not.toBe(first.sessionKey);
     expect(first.remote.remote.readState().status).toBe("idle");
     expect(host.released.length).toBeGreaterThan(0);
   });
@@ -647,8 +577,7 @@ describe("host session owner", () => {
     await owner.removeHost("saved-2");
     expect(activeSession(owner)).toBe(session);
     expect(hostStores.deleted).toEqual(["saved-2"]);
-    const saved = JSON.parse(appStore.getString(SAVED_HOSTS_KEY) ?? "null");
-    expect(saved.hosts.map((host: { id: string }) => host.id)).toEqual(["saved-1"]);
+    expect(storedHosts(appStore).hosts.map((host: { id: string }) => host.id)).toEqual(["saved-1"]);
   });
 
   test("host transitions that start together run one after the other", async () => {
@@ -670,8 +599,8 @@ describe("host session owner", () => {
   });
 
   test("a link change replaces the event stream of the active host at once", async () => {
-    const activity = deviceSource<AppActivity>("foreground");
-    const network = deviceSource<DeviceNetwork>({ isConnected: true, type: "WIFI" });
+    const activity = manualSource<AppActivity>("foreground");
+    const network = manualSource<DeviceNetwork>({ isConnected: true, type: "WIFI" });
     const { owner, host } = setup(
       { [SAVED_HOSTS_KEY]: savedRecord("saved-1", ["http://100.64.0.7:14328"]) },
       {

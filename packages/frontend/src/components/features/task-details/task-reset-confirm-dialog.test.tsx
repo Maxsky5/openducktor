@@ -2,31 +2,34 @@ import { worktreeOwnersRead } from "@openducktor/frontend-core/test-support/work
 import { describe, expect, test } from "bun:test";
 import { render, screen } from "@testing-library/react";
 import { TaskResetConfirmDialog } from "./task-reset-confirm-dialog";
+import type { TaskConfirmImpact } from "@openducktor/frontend-core/tasks/details/task-confirm-dialog-types";
+
+const renderDialog = (impact: Partial<TaskConfirmImpact>) =>
+  render(
+    <TaskResetConfirmDialog
+      open
+      onOpenChange={() => {}}
+      onCancel={() => {}}
+      onConfirm={() => {}}
+      task={{ id: "TASK-123", title: "Fix login" }}
+      impact={{
+        isLoading: false,
+        managedWorktreeCount: 0,
+        leftoverFileCount: 0,
+        terminalCount: 0,
+        worktreeOwners: worktreeOwnersRead(),
+        activeSessionCount: 0,
+        activeSessionCountError: null,
+        error: null,
+        ...impact,
+      }}
+      operation={{ isPending: false, error: null }}
+    />,
+  );
 
 describe("TaskResetConfirmDialog", () => {
   test("explains the full destructive reset scope", () => {
-    render(
-      <TaskResetConfirmDialog
-        open
-        onOpenChange={() => {}}
-        onCancel={() => {}}
-        onConfirm={() => {}}
-        task={{ id: "TASK-123", title: "Fix login" }}
-        impact={{
-          isLoading: false,
-          isLoadingStopImpact: false,
-          hasManagedSessionCleanup: true,
-          managedWorktreeCount: 2,
-          leftoverFileCount: 0,
-          terminalCount: 2,
-          worktreeOwners: worktreeOwnersRead(),
-          activeSessionCount: 1,
-          activeSessionCountError: null,
-          error: null,
-        }}
-        operation={{ isPending: false, error: null, errorOutcomeUnknown: false }}
-      />,
-    );
+    renderDialog({ managedWorktreeCount: 2, terminalCount: 2, activeSessionCount: 1 });
 
     expect(screen.getByRole("heading", { name: "Reset task" })).toBeDefined();
     expect(screen.getByText(/Move this task back to the start of its workflow/i)).toBeDefined();
@@ -39,56 +42,14 @@ describe("TaskResetConfirmDialog", () => {
   });
 
   test("hides submit while cleanup impact is loading", () => {
-    render(
-      <TaskResetConfirmDialog
-        open
-        onOpenChange={() => {}}
-        onCancel={() => {}}
-        onConfirm={() => {}}
-        task={{ id: "TASK-123", title: "Fix login" }}
-        impact={{
-          isLoading: true,
-          isLoadingStopImpact: false,
-          hasManagedSessionCleanup: false,
-          managedWorktreeCount: 0,
-          leftoverFileCount: 0,
-          terminalCount: 0,
-          worktreeOwners: worktreeOwnersRead(),
-          activeSessionCount: 0,
-          activeSessionCountError: null,
-          error: null,
-        }}
-        operation={{ isPending: false, error: null, errorOutcomeUnknown: false }}
-      />,
-    );
+    renderDialog({ isLoading: true });
 
     expect(screen.getByRole("status")).toBeDefined();
     expect(screen.queryByRole("button", { name: "Reset task" })).toBeNull();
   });
 
   test("shows the preview failure and keeps confirm disabled while it is unresolved", () => {
-    render(
-      <TaskResetConfirmDialog
-        open
-        onOpenChange={() => {}}
-        onCancel={() => {}}
-        onConfirm={() => {}}
-        task={{ id: "TASK-123", title: "Fix login" }}
-        impact={{
-          isLoading: false,
-          isLoadingStopImpact: false,
-          hasManagedSessionCleanup: false,
-          managedWorktreeCount: 0,
-          leftoverFileCount: 0,
-          terminalCount: 0,
-          worktreeOwners: worktreeOwnersRead(),
-          activeSessionCount: null,
-          activeSessionCountError: "host unavailable",
-          error: null,
-        }}
-        operation={{ isPending: false, error: null, errorOutcomeUnknown: false }}
-      />,
-    );
+    renderDialog({ activeSessionCount: null, activeSessionCountError: "host unavailable" });
 
     expect(screen.getByText(/Could not check running sessions: host unavailable/)).toBeDefined();
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Reset task" }).disabled).toBe(

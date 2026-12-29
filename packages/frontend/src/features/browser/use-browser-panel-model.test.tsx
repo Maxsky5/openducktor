@@ -12,6 +12,7 @@ import { QueryProvider } from "@/test-utils/query-provider";
 import {
   browserTabIdFixture,
   createBrowserTabSummaryFixture,
+  createElectronBrowserBridgeFixture,
 } from "@/test-utils/session-panel-fixtures";
 import { BrowserRuntimeProvider } from "./browser-runtime";
 import { useBrowserPanelModel } from "./use-browser-panel-model";
@@ -40,17 +41,7 @@ const renderModel = () => {
   });
   const shellPlatform = createShellBridgeFixture({
     bridge: {
-      browser: {
-        surface: "electron",
-        setPan: async () => {},
-        subscribePan: () => () => {},
-        zoomFactor: () => 1,
-        connect: async () => ({ send: async () => {}, close: () => {} }),
-        setSurface: async () => {},
-        focusPage: async () => {},
-        capturePage: async () => "data:image/png;base64,",
-        pickFiles: async () => [],
-      },
+      browser: createElectronBrowserBridgeFixture(),
     },
   });
   // Two views of one task, as with kept role views.

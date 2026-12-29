@@ -61,56 +61,53 @@ const SUBAGENT = {
 };
 
 describe("applyComposerDraftEdit", () => {
-  test("inserts subagent references from an @query range and serializes them", () => {
+  test.each([
+    {
+      text: "ask @rev now",
+      rangeEnd: 8,
+      edit: { type: "insert_subagent_reference" as const, subagent: SUBAGENT },
+      chip: { kind: "subagent_reference", subagent: SUBAGENT },
+      serialized: "ask @reviewer now",
+    },
+    {
+      text: "use $rev now",
+      rangeEnd: 8,
+      edit: { type: "insert_skill_reference" as const, skill: SKILL },
+      chip: { kind: "skill_mention", skill: SKILL },
+      serialized: "use $review now",
+    },
+    {
+      text: "see @src/ma now",
+      rangeEnd: 11,
+      edit: { type: "insert_file_reference" as const, file: FILE },
+      chip: { kind: "file_reference", file: FILE },
+      serialized: "see @src/main.ts now",
+    },
+  ])("replaces the query in '$text' with a chip", ({ text, rangeEnd, edit, chip, serialized }) => {
     const draft: AgentChatComposerDraft = {
-      segments: [createTextSegment("ask @rev now", "text-1")],
+      segments: [createTextSegment(text, "text-1")],
       attachments: [],
     };
 
     const result = applyComposerDraftEdit(draft, {
-      type: "insert_subagent_reference",
+      ...edit,
       textSegmentId: "text-1",
       rangeStart: 4,
-      rangeEnd: 8,
-      subagent: SUBAGENT,
+      rangeEnd,
     });
 
-    expect(result?.draft.segments).toEqual([
-      expect.objectContaining({ id: "text-1", kind: "text", text: "ask " }),
-      expect.objectContaining({ kind: "subagent_reference", subagent: SUBAGENT }),
-      expect.objectContaining({ kind: "text", text: " now" }),
-    ]);
-    expect(result?.focusTarget).toEqual({
-      segmentId: expect.any(String),
-      offset: 0,
+    expect(result).toEqual({
+      draft: {
+        segments: [
+          expect.objectContaining({ id: "text-1", kind: "text", text: text.slice(0, 4) }),
+          expect.objectContaining(chip),
+          expect.objectContaining({ kind: "text", text: " now" }),
+        ],
+        attachments: [],
+      },
+      focusTarget: { segmentId: expect.any(String), offset: 0 },
     });
-    expect(draftToSerializedText(result?.draft ?? draft)).toBe("ask @reviewer now");
-  });
-
-  test("inserts skill references in the middle of text and serializes them", () => {
-    const draft: AgentChatComposerDraft = {
-      segments: [createTextSegment("use $rev now", "text-1")],
-      attachments: [],
-    };
-
-    const result = applyComposerDraftEdit(draft, {
-      type: "insert_skill_reference",
-      textSegmentId: "text-1",
-      rangeStart: 4,
-      rangeEnd: 8,
-      skill: SKILL,
-    });
-
-    expect(result?.draft.segments).toEqual([
-      expect.objectContaining({ id: "text-1", kind: "text", text: "use " }),
-      expect.objectContaining({ kind: "skill_mention", skill: SKILL }),
-      expect.objectContaining({ kind: "text", text: " now" }),
-    ]);
-    expect(result?.focusTarget).toEqual({
-      segmentId: expect.any(String),
-      offset: 0,
-    });
-    expect(draftToSerializedText(result?.draft ?? draft)).toBe("use $review now");
+    expect(draftToSerializedText(result?.draft ?? draft)).toBe(serialized);
   });
 
   test("inserts a newline into a text segment and returns a focus target", () => {
@@ -137,19 +134,23 @@ describe("applyComposerDraftEdit", () => {
     });
   });
 
-  test("removes a slash command and merges adjacent text segments", () => {
+  test.each([
+    createSlashCommandSegment(COMMAND, "chip-1"),
+    createFileReferenceSegment(FILE, "chip-1"),
+    createSubagentReferenceSegment(SUBAGENT, "chip-1"),
+  ])("removes a $kind chip and merges adjacent text segments", (chip) => {
     const draft: AgentChatComposerDraft = {
       segments: [
         createTextSegment("before ", "text-before"),
-        createSlashCommandSegment(COMMAND, "slash-1"),
+        chip,
         createTextSegment(" after", "text-after"),
       ],
       attachments: [],
     };
 
     const result = applyComposerDraftEdit(draft, {
-      type: "remove_slash_command",
-      segmentId: "slash-1",
+      type: "remove_chip",
+      segmentId: "chip-1",
     });
 
     expect(result).toEqual({
@@ -236,36 +237,6 @@ describe("applyComposerDraftEdit", () => {
     expect(readSkillTriggerMatchForDraft(draft, "text-1", 15)).toBeNull();
   });
 
-  test("replaces an @query range with a file reference chip", () => {
-    const draft: AgentChatComposerDraft = {
-      segments: [createTextSegment("see @src/ma now", "text-1")],
-      attachments: [],
-    };
-
-    const result = applyComposerDraftEdit(draft, {
-      type: "insert_file_reference",
-      textSegmentId: "text-1",
-      rangeStart: 4,
-      rangeEnd: 11,
-      file: FILE,
-    });
-
-    expect(result).toEqual({
-      draft: {
-        segments: [
-          expect.objectContaining({ id: "text-1", kind: "text", text: "see " }),
-          expect.objectContaining({ kind: "file_reference", file: FILE }),
-          expect.objectContaining({ kind: "text", text: " now" }),
-        ],
-        attachments: [],
-      },
-      focusTarget: {
-        segmentId: expect.any(String),
-        offset: 0,
-      },
-    });
-  });
-
   test("rejects invalid text replacement ranges", () => {
     const draft: AgentChatComposerDraft = {
       segments: [createTextSegment("use $review", "text-1")],
@@ -290,35 +261,6 @@ describe("applyComposerDraftEdit", () => {
         skill: SKILL,
       }),
     ).toBeNull();
-  });
-
-  test("removes a file reference and merges adjacent text segments", () => {
-    const draft: AgentChatComposerDraft = {
-      segments: [
-        createTextSegment("before ", "text-before"),
-        createFileReferenceSegment(FILE, "file-1"),
-        createTextSegment(" after", "text-after"),
-      ],
-      attachments: [],
-    };
-
-    const result = applyComposerDraftEdit(draft, {
-      type: "remove_file_reference",
-      segmentId: "file-1",
-    });
-
-    expect(result).toEqual({
-      draft: {
-        segments: [
-          expect.objectContaining({ id: "text-before", kind: "text", text: "before  after" }),
-        ],
-        attachments: [],
-      },
-      focusTarget: {
-        segmentId: "text-before",
-        offset: 7,
-      },
-    });
   });
 
   test("removes a selected range spanning a file reference", () => {
@@ -347,35 +289,6 @@ describe("applyComposerDraftEdit", () => {
       focusTarget: {
         segmentId: "text-before",
         offset: 6,
-      },
-    });
-  });
-
-  test("removes a subagent reference and merges adjacent text segments", () => {
-    const draft: AgentChatComposerDraft = {
-      segments: [
-        createTextSegment("before ", "text-before"),
-        createSubagentReferenceSegment(SUBAGENT, "subagent-1"),
-        createTextSegment(" after", "text-after"),
-      ],
-      attachments: [],
-    };
-
-    const result = applyComposerDraftEdit(draft, {
-      type: "remove_subagent_reference",
-      segmentId: "subagent-1",
-    });
-
-    expect(result).toEqual({
-      draft: {
-        segments: [
-          expect.objectContaining({ id: "text-before", kind: "text", text: "before  after" }),
-        ],
-        attachments: [],
-      },
-      focusTarget: {
-        segmentId: "text-before",
-        offset: 7,
       },
     });
   });
@@ -580,7 +493,7 @@ describe("pull request references", () => {
       segments: [createTextSegment("a ", "before"), chip, createTextSegment(" b", "after")],
     });
     const result = applyComposerDraftEdit(draft, {
-      type: "remove_pull_request_reference",
+      type: "remove_chip",
       segmentId: "chip",
     });
     expect(draftToSerializedText(result?.draft ?? draft)).toBe("a  b");

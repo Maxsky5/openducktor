@@ -14,6 +14,7 @@ import {
   taskWorkflowDescriptor,
   workflowReferenceKey,
 } from "../src/workflow-catalog";
+import { template } from "./review-task-workflow";
 
 /** The catalog form of the roles that the workflows bind, once each, in first-use order. */
 export const workflowRoleCatalog = (
@@ -216,30 +217,14 @@ const publishingWorkflow = (prefix: "alpha" | "beta") => {
     launchOrder: [],
   };
   const templates = [
-    {
-      id: "workflow.rules",
-      purpose: "system" as const,
-      builtinVersion: 1,
-      template: `${prefix} rules.`,
-    },
-    {
-      id: "workflow.tool_rules",
-      purpose: "system" as const,
-      builtinVersion: 1,
-      template: `Tools:\n{{role.allowedTools}}`,
-    },
-    {
-      id: "workflow.task_context",
-      purpose: "system" as const,
-      builtinVersion: 1,
-      template: `${prefix} task {{task.id}}: {{task.title}}`,
-    },
-    {
-      id: "workflow.read_only_rejection",
-      purpose: "permission" as const,
-      builtinVersion: 1,
-      template: `${prefix}: the {{role}} cannot change files.`,
-    },
+    template("workflow.rules", "system", `${prefix} rules.`),
+    template("workflow.tool_rules", "system", "Tools:\n{{role.allowedTools}}"),
+    template("workflow.task_context", "system", `${prefix} task {{task.id}}: {{task.title}}`),
+    template(
+      "workflow.read_only_rejection",
+      "permission",
+      `${prefix}: the {{role}} cannot change files.`,
+    ),
   ];
   const systemPrompt = (role: string) => ({
     builtinVersion: 1,
@@ -265,12 +250,9 @@ const publishingWorkflow = (prefix: "alpha" | "beta") => {
       systemPrompt: systemPrompt(editor),
     },
   ];
-  const kickoffs = ["write_start", "write_revise", "edit_review", "pull_request"].map((action) => ({
-    id: `messages.${action}`,
-    purpose: "kickoff" as const,
-    builtinVersion: 1,
-    template: `${prefix}: ${action} for {{task.id}}.`,
-  }));
+  const kickoffs = ["write_start", "write_revise", "edit_review", "pull_request"].map((action) =>
+    template(`messages.${action}`, "kickoff", `${prefix}: ${action} for {{task.id}}.`),
+  );
   return createTaskWorkflow(definition, [...templates, ...kickoffs], roles);
 };
 

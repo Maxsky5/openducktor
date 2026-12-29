@@ -20,8 +20,8 @@ export type TranscriptFollowState = {
   /** True when content changed while the reader was away from the bottom. */
   readonly hasNewActivity: boolean;
   /**
-   * Names the content that the reader saw when the state last changed: rows, last row, and
-   * message revision. Changes at the bottom keep the previous key.
+   * Names the content that the reader saw when the state last changed. Each change that is not a
+   * pure prepend has a new key. Changes at the bottom keep the previous key.
    */
   readonly contentKey: string | null;
 };
@@ -100,17 +100,6 @@ export const reduceTranscriptFollow = (
   }
 };
 
-/** Names the transcript content, so a change shows as new activity. */
-export const transcriptContentKey = ({
-  rowCount,
-  lastRowKey,
-  messagesVersion,
-}: {
-  rowCount: number;
-  lastRowKey: string | null;
-  messagesVersion: number;
-}): string => `${rowCount}\0${messagesVersion}\0${lastRowKey === null ? "" : `k:${lastRowKey}`}`;
-
 /**
  * True when `nextRows` differs from `previousRows` only by prepending earlier history rows
  * (leaving every tail row unchanged by reference), or when both lists have identical row
@@ -130,11 +119,5 @@ export const isPureTranscriptPrepend = <Row extends { readonly key: string }>(
   for (let index = previousRows.length - 2; index >= 1; index -= 1) {
     if (previousRows[index] !== nextRows[offset + index]) return false;
   }
-  if (offset === 0) {
-    return previousRows[0] === nextRows[0];
-  }
-  if (previousRows.length === 1) {
-    return previousRows[0] === nextRows[offset];
-  }
-  return true;
+  return offset > 0 || previousRows[0] === nextRows[0];
 };

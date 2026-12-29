@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
-  TERMINAL_ID_MAX_LENGTH,
   terminalCloseRequestSchema,
   terminalCloseResponseSchema,
-  terminalIdSchema,
   terminalLaunchSpecSchema,
   terminalListFilterSchema,
   terminalPreparePathInputRequestSchema,
@@ -14,13 +12,6 @@ import {
 const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
 
 describe("terminal schemas", () => {
-  test("bounds opaque terminal ids", () => {
-    expect(terminalIdSchema.parse("a".repeat(TERMINAL_ID_MAX_LENGTH))).toHaveLength(
-      TERMINAL_ID_MAX_LENGTH,
-    );
-    expect(() => terminalIdSchema.parse("a".repeat(TERMINAL_ID_MAX_LENGTH + 1))).toThrow();
-  });
-
   test("requires a nonblank initial directory and explicit context", () => {
     expect(
       terminalLaunchSpecSchema.parse({ runnerId: RUNNER_ID, workingDir: "/repo", context: {} }),

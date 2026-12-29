@@ -19,7 +19,6 @@ import { z } from "zod";
 import {
   errorMessage,
   type HostOperationErrorAggregate,
-  HostOperationError,
   HostValidationError,
 } from "../../effect/host-errors";
 import { readTogether, type TogetherReads } from "../../effect/read-together";
@@ -44,32 +43,45 @@ const readCursor = (
   providerId: string,
   scope: string,
   search: string,
-): Pick<Cursor, "page" | "snapshot"> => {
-  if (!value) return { page: 1 };
+): Effect.Effect<Pick<Cursor, "page" | "snapshot">, HostValidationError> => {
+  if (!value) return Effect.succeed({ page: 1 });
   try {
-    const parsed = cursorSchema.safeParse(
-      JSON.parse(Buffer.from(value, "base64url").toString("utf8")),
-    );
-    const cursor = parsed.success ? parsed.data : null;
+    const cursor = cursorSchema.parse(JSON.parse(Buffer.from(value, "base64url").toString("utf8")));
     if (
-      cursor?.providerId === providerId &&
+      cursor.providerId === providerId &&
       cursor.scope === scope &&
       cursor.search === search &&
-      Number.isSafeInteger(cursor.page) &&
       cursor.page > 1 &&
       cursor.page <= (providerId === "github" ? 50 : 1_000) &&
       (providerId !== "azure_devops" || Boolean(cursor.snapshot))
     )
-      return { page: cursor.page, snapshot: cursor.snapshot };
+      return Effect.succeed({ page: cursor.page, snapshot: cursor.snapshot });
   } catch {
     /* Invalid cursors have the same user action. */
   }
-  throw new HostValidationError({
-    field: "cursor",
-    message:
-      "This Issue page is no longer valid for the current repository or search. Start from the first page.",
-  });
+  return Effect.fail(
+    new HostValidationError({
+      field: "cursor",
+      message:
+        "This Issue page is no longer valid for the current repository or search. Start from the first page.",
+    }),
+  );
 };
+
+const requireOwnItem = (
+  item: SourceIssue,
+  sourceId: string,
+  reader: IssueReaderPort,
+  scope: string,
+): Effect.Effect<void, HostValidationError> =>
+  item.sourceId === sourceId && item.scope === scope && item.providerId === reader.providerId
+    ? Effect.void
+    : Effect.fail(
+        new HostValidationError({
+          field: "sourceId",
+          message: "The source item is outside the configured repository. Refresh the list.",
+        }),
+      );
 
 /** The items of one import that the provider reads at the same time. */
 const ITEM_READS_TOGETHER = 6;
@@ -172,7 +184,8 @@ export const createIssueImportService = ({
     sourceIds: string[],
   ) =>
     Effect.gen(function* () {
-      if (reader.providerId !== "github" || sourceIds.length === 0) return;
+      // Only the GitHub reader has scopes of an older form.
+      if (!reader.resolveLegacyScope || sourceIds.length === 0) return;
       const oldScopes = yield* store.findSourceScopes({
         workspaceId: workspace.workspaceId,
         providerId: reader.providerId,
@@ -180,12 +193,6 @@ export const createIssueImportService = ({
         sourceIds,
       });
       if (oldScopes.length === 0) return;
-      if (!reader.resolveLegacyScope) {
-        return yield* new HostOperationError({
-          operation: "github.issues.reconcileSourceScopes",
-          message: "GitHub Issue links cannot be checked. Update OpenDucktor and retry.",
-        });
-      }
       for (const oldScope of oldScopes) {
         if ((yield* reader.resolveLegacyScope(repoConfig, oldScope)) !== scope) continue;
         yield* store.replaceSourceScope({
@@ -260,16 +267,7 @@ export const createIssueImportService = ({
       return Effect.gen(function* () {
         const { repoConfig, reader, scope } = yield* resolve(input);
         const item = yield* reader.get({ repoConfig, scope, sourceId: input.sourceId });
-        if (
-          item.sourceId !== input.sourceId ||
-          item.scope !== scope ||
-          item.providerId !== reader.providerId
-        ) {
-          return yield* new HostValidationError({
-            field: "sourceId",
-            message: "The source item is outside the configured repository. Refresh the list.",
-          });
-        }
+        yield* requireOwnItem(item, input.sourceId, reader, scope);
         yield* reconcileSourceScopes(input, repoConfig, reader, scope, [input.sourceId]);
         const linked = yield* store.findLinkedTaskIds({
           workspaceId: input.workspaceId,
@@ -290,13 +288,7 @@ export const createIssueImportService = ({
             message: "This Git provider does not support Issue search. Clear the search and retry.",
           });
         }
-        const cursor = yield* Effect.try({
-          try: () => readCursor(input.cursor, reader.providerId, scope, search),
-          catch: (cause) =>
-            cause instanceof HostValidationError
-              ? cause
-              : new HostValidationError({ field: "cursor", message: String(cause) }),
-        });
+        const cursor = yield* readCursor(input.cursor, reader.providerId, scope, search);
         const readerInput: Parameters<IssueReaderPort["list"]>[0] = {
           repoConfig,
           scope,
@@ -383,17 +375,7 @@ export const createIssueImportService = ({
           const outcome = yield* Effect.result(
             Effect.gen(function* () {
               const source = yield* read;
-              if (
-                source.sourceId !== review.sourceId ||
-                source.providerId !== reader.providerId ||
-                source.scope !== scope
-              ) {
-                return yield* new HostValidationError({
-                  field: "sourceId",
-                  message:
-                    "The source item is outside the configured repository. Refresh the list.",
-                });
-              }
+              yield* requireOwnItem(source, review.sourceId, reader, scope);
               if (source.revision !== review.revision) {
                 return yield* new HostValidationError({
                   field: "revision",

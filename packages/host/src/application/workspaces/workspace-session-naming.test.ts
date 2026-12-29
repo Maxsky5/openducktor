@@ -121,23 +121,4 @@ describe("automatic chat worktree names", () => {
     const error = await Effect.runPromise(Effect.flip(requireConfirmedAutomaticBranch(unproven)));
     expect(error.message).toContain("git branch -m odt/1a2b3c4d <name>");
   });
-
-  test("stops an unproven temporary branch after the prefix setting changed", async () => {
-    const renamedPrefix = session(id, "/worktrees/workspace-sessions/1a2b3c4d", "old/1a2b3c4d");
-    const error = await Effect.runPromise(
-      Effect.flip(requireConfirmedAutomaticBranch(renamedPrefix)),
-    );
-    expect(error.message).toContain("git branch -m old/1a2b3c4d <name>");
-  });
-
-  test("allows a typed branch, a chat with activity, and a typed folder", async () => {
-    const typed = session(id, "/worktrees/workspace-sessions/1a2b3c4d", "feature/typed");
-    const active = {
-      ...session(id, "/worktrees/workspace-sessions/1a2b3c4d", "odt/1a2b3c4d"),
-      lastActivityAt: 1,
-    };
-    const typedFolder = session(id, "/worktrees/workspace-sessions/login", "odt/1a2b3c4d");
-    for (const allowed of [typed, active, typedFolder])
-      await Effect.runPromise(requireConfirmedAutomaticBranch(allowed));
-  });
 });

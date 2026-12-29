@@ -1,4 +1,9 @@
-import { checkoutBinding, type WorkspaceRecord } from "@openducktor/contracts";
+import {
+  checkoutBinding,
+  type WorkspaceCatalog,
+  type WorkspaceRecord,
+} from "@openducktor/contracts";
+import { act } from "react";
 import { createTestHostConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import type { HostClient } from "@openducktor/host-client";
 import { testWorkspaceRecordCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
@@ -19,56 +24,37 @@ export const workspace = (repoPath: string, isActive = false): WorkspaceRecord =
   ],
 });
 
+export const workspaceCatalog = (overrides: Partial<WorkspaceCatalog> = {}): WorkspaceCatalog => ({
+  catalogRevision: 0,
+  openWorkspaces: [],
+  closedWorkspaces: [],
+  incompleteRemovals: [],
+  ...overrides,
+});
+
 /** A host client that a test changes command by command. Other commands fail. */
-export const createWorkspaceHostClient = (): HostClient =>
+export const createWorkspaceHostClient = (overrides: Partial<HostClient> = {}): HostClient =>
   Object.assign(createTestHostConnection().client, {
     workspaceList: async () => [],
-    workspaceProviderSetupCommit: async () => {
-      throw new Error("Not used");
-    },
     workspaceSelect: async (workspaceId: string) => workspace(`/${workspaceId}`, true),
-    workspaceCatalogGet: async () => ({
-      catalogRevision: 0,
-      openWorkspaces: [],
-      closedWorkspaces: [],
-      incompleteRemovals: [],
-    }),
-    workspaceClose: async (workspaceId: string) => ({
-      catalogRevision: 0,
-      openWorkspaces: [],
-      closedWorkspaces: [workspace(`/${workspaceId}`)],
-      incompleteRemovals: [],
-    }),
-    workspaceReopen: async (workspaceId: string) => ({
-      catalogRevision: 0,
-      openWorkspaces: [workspace(`/${workspaceId}`, true)],
-      closedWorkspaces: [],
-      incompleteRemovals: [],
-    }),
+    workspaceCatalogGet: async () => workspaceCatalog(),
+    workspaceClose: async (workspaceId: string) =>
+      workspaceCatalog({ closedWorkspaces: [workspace(`/${workspaceId}`)] }),
+    workspaceReopen: async (workspaceId: string) =>
+      workspaceCatalog({ openWorkspaces: [workspace(`/${workspaceId}`, true)] }),
     workspaceRemove: async () => ({
-      catalog: {
-        catalogRevision: 0,
-        openWorkspaces: [],
-        closedWorkspaces: [],
-        incompleteRemovals: [],
-      },
+      catalog: workspaceCatalog(),
       removedWorktrees: [],
     }),
     workspaceResolvePath: async () => ({ kind: "new" }),
     workspaceReorder: async (workspaceOrder: string[]) =>
       workspaceOrder.map((workspaceId) => workspace(`/${workspaceId}`)),
-    gitGetCurrentBranch: async () => {
-      throw new Error("gitGetCurrentBranch not configured");
-    },
-    gitGetBranches: async () => {
-      throw new Error("gitGetBranches not configured");
-    },
-    gitSwitchBranch: async () => {
-      throw new Error("gitSwitchBranch not configured");
-    },
+    ...overrides,
   } satisfies Partial<HostClient>);
 
 export const flush = async (): Promise<void> => {
-  await Promise.resolve();
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await act(async () => {
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 };

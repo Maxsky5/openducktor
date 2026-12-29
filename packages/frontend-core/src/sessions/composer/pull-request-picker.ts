@@ -38,8 +38,7 @@ export type PullRequestPickerState =
     }
   | { kind: "setup_required" }
   | { kind: "provider_unavailable"; reason: string }
-  | { kind: "read_failed"; message: string; retry: () => void }
-  | { kind: "host_outdated" };
+  | { kind: "read_failed"; message: string; retry: () => void };
 
 export const PULL_REQUEST_PICKER_TEXT = {
   loading: "Searching pull requests…",
@@ -47,7 +46,6 @@ export const PULL_REQUEST_PICKER_TEXT = {
   openSettings: "Open Settings",
   retry: "Retry",
   recentOnly: "The search covers recent pull requests only.",
-  hostOutdated: "Update OpenDucktor on the host computer to reference pull requests.",
 } as const;
 
 /**
@@ -57,7 +55,6 @@ export const PULL_REQUEST_PICKER_TEXT = {
 export const classifyPullRequestQuery = (query: string): PullRequestSearchQuery | null => {
   if (query.length === 0) return { kind: "recent" };
   if (/^\d+$/u.test(query)) {
-    // A number that no pull request can have finds nothing, as an unknown number does.
     const number = Number(query);
     return number >= 1 && number <= PULL_REQUEST_NUMBER_MAX ? { kind: "number", number } : null;
   }
@@ -104,8 +101,6 @@ export const pullRequestPickerNoticeText = (state: PullRequestPickerState): stri
       return state.reason;
     case "read_failed":
       return state.message;
-    case "host_outdated":
-      return PULL_REQUEST_PICKER_TEXT.hostOutdated;
   }
 };
 
@@ -176,7 +171,7 @@ const searchPickerState = (
 };
 
 /**
- * The picker state of a host that can search pull requests. `searchStarted` is false while the
+ * The picker state of a query. `searchStarted` is false while the
  * typed query waits for its debounce, so a state never belongs to an older query.
  */
 export const pullRequestPickerState = ({

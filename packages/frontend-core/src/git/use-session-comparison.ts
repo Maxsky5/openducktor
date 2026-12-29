@@ -1,8 +1,4 @@
-import {
-  type GitComparisonTarget,
-  type GitTargetBranch,
-  UPSTREAM_TARGET_BRANCH,
-} from "@openducktor/contracts";
+import type { GitComparisonTarget, GitTargetBranch } from "@openducktor/contracts";
 import {
   type QueryClient,
   useQuery,
@@ -144,8 +140,7 @@ function comparisonRefreshStep(
   if (!checkable || repo === null || workingDirectory === null || target === null) {
     return null;
   }
-  const targetBranch =
-    target.branch === UPSTREAM_TARGET_BRANCH ? target.branch : targetBranchSelectionValue(target);
+  const targetBranch = targetBranchSelectionValue(target);
   return {
     // Fetch also updates the current branch's upstream when the comparison target is fixed.
     fetchKey: JSON.stringify([

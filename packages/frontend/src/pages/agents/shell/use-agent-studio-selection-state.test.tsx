@@ -37,8 +37,7 @@ const baseProps = (overrides: Partial<HookProps> = {}): HookProps => ({
   isWorkspaceRestorePending: false,
   taskIdParam: "task-1",
   sessionExternalIdParam: null,
-  hasExplicitRoleParam: false,
-  roleFromQuery: "spec",
+  roleFromQuery: null,
   scheduleQueryUpdate: () => {},
   requestContextTransition: (applyTransition) => applyTransition(),
   ...overrides,
@@ -86,7 +85,7 @@ describe("useAgentStudioSelectionState", () => {
     });
     const h = createSharedHookHarness(
       useAgentStudioSelectionState,
-      baseProps({ hasExplicitRoleParam: true, roleFromQuery: "spec" }),
+      baseProps({ roleFromQuery: "spec" }),
       { connection },
     );
     try {
@@ -189,7 +188,6 @@ describe("useAgentStudioSelectionState", () => {
         agentStudioState: null,
         isLoadingAgentStudioState: true,
         agentStudioStateError: null,
-        retryAgentStudioStateLoad: () => {},
         locationKey: search,
         navigationType: "REPLACE",
         searchParams: new URLSearchParams(search),
@@ -238,7 +236,6 @@ describe("useAgentStudioSelectionState", () => {
         agentStudioState: null,
         isLoadingAgentStudioState: true,
         agentStudioStateError: null,
-        retryAgentStudioStateLoad: () => {},
         locationKey: workspaceId,
         navigationType: "PUSH",
         searchParams: new URLSearchParams(
@@ -307,7 +304,6 @@ describe("useAgentStudioSelectionState", () => {
     await harness.update(
       baseProps({
         taskIdParam: "task-3",
-        hasExplicitRoleParam: true,
         roleFromQuery: "qa",
         scheduleQueryUpdate,
         requestContextTransition,
@@ -342,7 +338,6 @@ describe("useAgentStudioSelectionState", () => {
     await harness.update(
       baseProps({
         taskIdParam: "task-3",
-        hasExplicitRoleParam: true,
         roleFromQuery: "qa",
         scheduleQueryUpdate,
         requestContextTransition,
@@ -444,7 +439,6 @@ describe("useAgentStudioSelectionState", () => {
       baseProps({
         sessionExternalIdParam: session.externalSessionId,
         routeSessionIdentity: toAgentStudioSessionSelection(session).sessionIdentity,
-        hasExplicitRoleParam: true,
         roleFromQuery: session.role,
         scheduleQueryUpdate,
       }),
@@ -474,7 +468,6 @@ describe("useAgentStudioSelectionState", () => {
       baseProps({
         sessionExternalIdParam: session.externalSessionId,
         routeSessionIdentity: toAgentStudioSessionSelection(session).sessionIdentity,
-        hasExplicitRoleParam: true,
         roleFromQuery: session.role,
         scheduleQueryUpdate,
       }),
@@ -584,55 +577,6 @@ describe("useAgentStudioSelectionState", () => {
     ]);
   });
 
-  test("keeps the displayed task until its requested address commits", async () => {
-    const harness = createHookHarness(baseProps());
-
-    await harness.mount();
-    await harness.run((state) => {
-      state.selectAgentStudioSelection(taskSelectionFixture("task-2"));
-    });
-
-    expect(harness.getLatest().selection).toEqual(taskSelectionFixture("task-1"));
-
-    await harness.update(baseProps());
-
-    expect(harness.getLatest().selection).toEqual(taskSelectionFixture("task-1"));
-
-    await harness.update(baseProps({ taskIdParam: "task-2" }));
-
-    expect(harness.getLatest().selection).toEqual(taskSelectionFixture("task-2"));
-
-    await harness.unmount();
-  });
-
-  test("lets external route navigation replace a local selection", async () => {
-    const harness = createHookHarness(baseProps());
-
-    await harness.mount();
-    await harness.run((state) => {
-      state.selectAgentStudioSelection(taskSelectionFixture("task-2"));
-    });
-
-    await harness.update(
-      baseProps({
-        taskIdParam: "task-3",
-        hasExplicitRoleParam: true,
-        roleFromQuery: "qa",
-      }),
-    );
-
-    expect(harness.getLatest().selection).toEqual({
-      taskId: "task-3",
-      sessionExternalId: null,
-      sessionIdentity: null,
-      role: "qa",
-      hasExplicitRoleSelection: true,
-      keepSessionless: false,
-    });
-
-    await harness.unmount();
-  });
-
   test("keeps prepared message-first role sessionless until the route changes elsewhere", async () => {
     const harness = createHookHarness(baseProps());
 
@@ -656,13 +600,10 @@ describe("useAgentStudioSelectionState", () => {
       baseProps({
         sessionExternalIdParam: session.externalSessionId,
         routeSessionIdentity: session,
-        hasExplicitRoleParam: true,
         roleFromQuery: "build",
       }),
     );
-    await harness.update(
-      baseProps({ hasExplicitRoleParam: true, roleFromQuery: "build", keepSessionlessParam: true }),
-    );
+    await harness.update(baseProps({ roleFromQuery: "build", keepSessionlessParam: true }));
 
     expect(harness.getLatest().selection).toEqual(
       toAgentStudioSessionlessRoleSelection({
@@ -671,7 +612,7 @@ describe("useAgentStudioSelectionState", () => {
       }),
     );
 
-    await harness.update(baseProps({ hasExplicitRoleParam: true, roleFromQuery: "build" }));
+    await harness.update(baseProps({ roleFromQuery: "build" }));
     expect(harness.getLatest().selection.keepSessionless).toBe(false);
 
     await harness.unmount();

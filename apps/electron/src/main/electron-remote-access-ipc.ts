@@ -31,10 +31,8 @@ const remoteAccessRequestSchema = z.discriminatedUnion("action", [
 /** The request that the preload bridge sends. The handler parses it before use. */
 type RemoteAccessIpcRequest = z.input<typeof remoteAccessRequestSchema>;
 
-/** The reply of a remote access operation. */
 type RemoteAccessIpcReply = RemoteAccessState | RemoteAccessNetwork[];
 
-/** Runs one remote access operation of the local operator. */
 export const createRemoteAccessIpcHandler =
   (controller: RemoteAccessOperator, isShutdown: () => boolean) =>
   async (raw: RemoteAccessIpcRequest): Promise<RemoteAccessIpcReply> => {

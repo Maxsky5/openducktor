@@ -12,21 +12,17 @@ export type WorkspaceQuarantineFiles = {
 export const removeWorkspaceTaskAssetData = async ({
   durableRoot,
   legacyQuarantineFiles,
-  ownedStagingRoot,
   ownerState,
-  quarantineFiles,
   quarantineFilesForRoot,
   workspaceId,
 }: {
   durableRoot: string;
   legacyQuarantineFiles: WorkspaceQuarantineFiles;
-  ownedStagingRoot: string;
   ownerState: {
     listAll(): Promise<TaskAssetFileOwner[]>;
     quarantineRootFor(instanceId: string): string;
     stagingRoot: string;
   };
-  quarantineFiles: WorkspaceQuarantineFiles;
   quarantineFilesForRoot: (
     quarantineRoot: string,
     reservedDirectoryNames: readonly string[],
@@ -38,17 +34,13 @@ export const removeWorkspaceTaskAssetData = async ({
   }
   const owners = await ownerState.listAll();
   await rm(path.join(durableRoot, workspaceId), { force: true, recursive: true });
-  for (const stagingDirectory of [
-    path.join(ownedStagingRoot, workspaceId),
-    ...owners.map((owner) =>
-      path.join(ownerState.stagingRoot, "instances", owner.instanceId, workspaceId),
-    ),
-  ]) {
-    await rm(stagingDirectory, { force: true, recursive: true });
-  }
+  for (const { instanceId } of owners)
+    await rm(path.join(ownerState.stagingRoot, "instances", instanceId, workspaceId), {
+      force: true,
+      recursive: true,
+    });
   for (const files of [
     legacyQuarantineFiles,
-    quarantineFiles,
     ...owners.map((owner) =>
       quarantineFilesForRoot(ownerState.quarantineRootFor(owner.instanceId), []),
     ),

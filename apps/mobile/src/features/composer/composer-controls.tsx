@@ -22,14 +22,12 @@ import { Touchable } from "@/ui/touchable";
 export const QuietIconControl = memo(function QuietIconControl({
   icon,
   accessibilityLabel,
-  accessibilityHint,
   disabled = false,
   command = false,
   onPress,
 }: {
   icon: IconName;
   accessibilityLabel: string;
-  accessibilityHint?: string | undefined;
   disabled?: boolean | undefined;
   command?: boolean | undefined;
   onPress: () => void;
@@ -45,7 +43,6 @@ export const QuietIconControl = memo(function QuietIconControl({
       hitSlop={touchSlop(28)}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: inactive }}
       style={styles.quietIcon}
     >
@@ -79,7 +76,6 @@ export const QuietSelector = memo(function QuietSelector({
   accessibilityHint,
   disabled,
   onPress,
-  fixed = false,
 }: {
   leading: ReactNode;
   /** The OpenCode profile shown before the model name; truncates after the model name. */
@@ -93,8 +89,6 @@ export const QuietSelector = memo(function QuietSelector({
   accessibilityHint: string;
   disabled: boolean;
   onPress: () => void;
-  /** True for a short value, such as the effort, that keeps its width while others shrink. */
-  fixed?: boolean | undefined;
 }): ReactElement {
   const theme = useAppTheme();
   const speedIconColor = resolveSpeedIconColor(theme, speedTone);
@@ -108,7 +102,7 @@ export const QuietSelector = memo(function QuietSelector({
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled }}
-      containerStyle={fixed ? styles.selectorFixed : styles.selectorArea}
+      containerStyle={styles.selectorArea}
       style={styles.selector}
     >
       {leading}
@@ -323,7 +317,6 @@ const styles = StyleSheet.create((theme) => ({
     borderCurve: "continuous",
   },
   selectorArea: { flex: 1, minWidth: 0 },
-  selectorFixed: { flexShrink: 0 },
   // The controls that hold text keep their desktop height as a minimum, so they grow with the
   // system text size.
   selector: {

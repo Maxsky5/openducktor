@@ -45,18 +45,12 @@
     }
     .st-q-page {
       display: grid;
-      justify-items: start;
       gap: calc(8 * var(--u));
-    }
-    .st-q-page > * {
-      justify-self: stretch;
     }
     .st-q-page > .st-q-tab.other {
       justify-self: start;
       height: calc(24 * var(--u));
-      border-color: var(--input);
       color: var(--foreground);
-      font-size: calc(11 * var(--u));
     }
     .st-q-tab[data-answered] .open {
       display: none;

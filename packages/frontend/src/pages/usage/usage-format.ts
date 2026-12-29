@@ -295,82 +295,65 @@ export const formatUsageSourceLabel = (
   return `${baseLabel} · ${source.runtimeProfileNames.join(", ")}`;
 };
 
-const USAGE_RUNTIME_ORDER = new Map(USAGE_RUNTIMES.map((runtime, index) => [runtime, index]));
-
 /** Orders usage sources by fixed runtime order, then alphabetically by profile names. */
 export const orderUsageSources = (sources: readonly UsageSource[]): UsageSource[] =>
-  sources
-    .filter((source) => USAGE_RUNTIME_ORDER.has(source.runtimeKind))
-    .toSorted((left, right) => {
-      const diff =
-        (USAGE_RUNTIME_ORDER.get(left.runtimeKind) ?? Number.MAX_SAFE_INTEGER) -
-        (USAGE_RUNTIME_ORDER.get(right.runtimeKind) ?? Number.MAX_SAFE_INTEGER);
-      if (diff !== 0) return diff;
-      return left.runtimeProfileNames
-        .join(", ")
-        .localeCompare(right.runtimeProfileNames.join(", "));
-    });
+  sources.toSorted(
+    (left, right) =>
+      USAGE_RUNTIMES.indexOf(left.runtimeKind) - USAGE_RUNTIMES.indexOf(right.runtimeKind) ||
+      left.runtimeProfileNames.join(", ").localeCompare(right.runtimeProfileNames.join(", ")),
+  );
 
-export const usageSeriesColor = (runtime: RuntimeKind, indexWithinKind: number): string => {
+const usageSeriesColor = (runtime: RuntimeKind, indexWithinKind: number): string => {
   const base = USAGE_RUNTIME_COLORS[runtime];
   if (indexWithinKind === 0) return base;
   const mixPercent = Math.max(40, 74 - (indexWithinKind - 1) * 14);
   return `color-mix(in srgb, ${base} ${mixPercent}%, var(--foreground))`;
 };
 
-export const hasMultipleUsageSourcesForAnyRuntime = (
-  sources: readonly UsageSource[] | undefined,
-): boolean => {
-  if (!sources || sources.length <= 1) return false;
-  const counts = new Map<RuntimeKind, number>();
-  for (const source of sources) {
-    const next = (counts.get(source.runtimeKind) ?? 0) + 1;
-    if (next >= 2) return true;
-    counts.set(source.runtimeKind, next);
-  }
-  return false;
+export const hasMultipleUsageSourcesForAnyRuntime = (sources: readonly UsageSource[]): boolean =>
+  new Set(sources.map((source) => source.runtimeKind)).size < sources.length;
+
+export const runtimeToSeriesItem = (runtime: RuntimeKind): UsageSeriesItem => ({
+  id: runtime,
+  runtime,
+  label: USAGE_RUNTIME_LABELS[runtime],
+  color: USAGE_RUNTIME_COLORS[runtime],
+  isSource: false,
+});
+
+/** The series of the shown sources, in display order. A label depends on all sources of the host. */
+export const sourcesToSeriesItems = (
+  shownSources: readonly UsageSource[],
+  allSources: readonly UsageSource[],
+): UsageSeriesItem[] => {
+  const indexByKind = new Map<RuntimeKind, number>();
+  return orderUsageSources(shownSources).map((source) => {
+    const index = indexByKind.get(source.runtimeKind) ?? 0;
+    indexByKind.set(source.runtimeKind, index + 1);
+    return {
+      id: source.id,
+      runtime: source.runtimeKind,
+      label: formatUsageSourceLabel(source, allSources),
+      color: usageSeriesColor(source.runtimeKind, index),
+      isSource: true,
+    };
+  });
 };
 
 /** Ordered series of a report: usage sources when multiple sources exist for any runtime, else runtimes. */
-export const reportSeries = (report: UsageReport): UsageSeriesItem[] => {
-  const sources = report.sources;
-  const bySource = report.bySource;
+export const reportSeries = ({ sources, bySource, byRuntime }: UsageReport): UsageSeriesItem[] => {
   if (sources && bySource && bySource.length > 0 && hasMultipleUsageSourcesForAnyRuntime(sources)) {
     const presentIds = new Set(bySource.map((entry) => entry.source));
-    const indexByKind = new Map<RuntimeKind, number>();
-    const items = orderUsageSources(sources.filter((source) => presentIds.has(source.id))).map(
-      (source): UsageSeriesItem => {
-        const idx = indexByKind.get(source.runtimeKind) ?? 0;
-        indexByKind.set(source.runtimeKind, idx + 1);
-        return {
-          id: source.id,
-          runtime: source.runtimeKind,
-          label: formatUsageSourceLabel(source, sources),
-          color: usageSeriesColor(source.runtimeKind, idx),
-          isSource: true,
-        };
-      },
+    return sourcesToSeriesItems(
+      sources.filter((source) => presentIds.has(source.id)),
+      sources,
     );
-    if (items.length > 0) return items;
   }
-  return reportRuntimes(report.byRuntime).map((runtime) => ({
-    id: runtime,
-    runtime,
-    label: USAGE_RUNTIME_LABELS[runtime],
-    color: USAGE_RUNTIME_COLORS[runtime],
-    isSource: false,
-  }));
+  return reportRuntimes(byRuntime).map(runtimeToSeriesItem);
 };
 
 /** One series part of a period: its figure, or null without usage, and the value to show. */
-export type PeriodPart = {
-  id: string;
-  runtime: RuntimeKind;
-  label: string;
-  color: string;
-  figure: UsageFigure | null;
-  value: number | null;
-};
+export type PeriodPart = UsageSeriesItem & { figure: UsageFigure | null; value: number | null };
 
 /**
  * The total of a period over the series: the sum of the shown values. The total is partial
@@ -383,14 +366,6 @@ export type PeriodTotal = {
   gaps: FigureGap[];
   parts: PeriodPart[];
 };
-
-const runtimeToSeriesItem = (runtime: RuntimeKind): UsageSeriesItem => ({
-  id: runtime,
-  runtime,
-  label: USAGE_RUNTIME_LABELS[runtime],
-  color: USAGE_RUNTIME_COLORS[runtime],
-  isSource: false,
-});
 
 /** The total of a period over the given series in a metric. */
 export const periodSeriesTotal = (
@@ -408,28 +383,12 @@ export const periodSeriesTotal = (
   const parts = series.map((item): PeriodPart => {
     const figure = item.isSource ? sourceFigures.get(item.id) : runtimeFigures.get(item.runtime);
     // A series without usage in the period has a confirmed zero.
-    if (!figure) {
-      return {
-        id: item.id,
-        runtime: item.runtime,
-        label: item.label,
-        color: item.color,
-        figure: null,
-        value: 0,
-      };
-    }
+    if (!figure) return { ...item, figure: null, value: 0 };
     const shown = shownValue(figure, metric);
     if (shown === null || !figure.complete) partial = true;
     value += shown ?? 0;
     for (const gap of figureGaps(figure, metric)) gaps.add(gap);
-    return {
-      id: item.id,
-      runtime: item.runtime,
-      label: item.label,
-      color: item.color,
-      figure,
-      value: shown,
-    };
+    return { ...item, figure, value: shown };
   });
   return { value, partial, gaps: GAP_ORDER.filter((gap) => gaps.has(gap)), parts };
 };
@@ -442,10 +401,7 @@ export const periodTotal = (
 ): PeriodTotal => periodSeriesTotal(period, runtimes.map(runtimeToSeriesItem), metric);
 
 /** A date at midnight UTC, so formats with the UTC zone show the calendar date itself. */
-export const dateOf = (isoDate: string): Date => {
-  const [year, month, day] = isoDate.split("-").map(Number);
-  return new Date(Date.UTC(year ?? 1970, (month ?? 1) - 1, day ?? 1));
-};
+export const dateOf = (isoDate: string): Date => new Date(isoDate);
 
 const dayFormat = new Intl.DateTimeFormat("en-US", {
   month: "short",

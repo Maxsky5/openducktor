@@ -18,7 +18,7 @@ import type {
   SessionPartEvent,
   SessionToolPartEventContext,
 } from "./session-event-types";
-import { eventTimestampMs, hasMeaningfulToolInput } from "./session-helpers";
+import { eventTimestampMs } from "./session-helpers";
 
 type ToolPart = Extract<SessionPart, { kind: "tool" }>;
 type ToolPartStatus = ToolPart["status"];
@@ -29,7 +29,6 @@ type PrepareCurrent = (current: AgentSessionState) => AgentSessionState;
 type ToolTimingMeta = {
   observedStartedAtMs?: number;
   observedEndedAtMs?: number;
-  inputReadyAtMs?: number;
 };
 
 const resolveTodoUpdateFromTool = (
@@ -47,35 +46,17 @@ const composeToolTimingMeta = (
   existingToolMeta: ToolMeta | null,
   observedEventTimestampMs: number,
   status: ToolPartStatus,
-  input: ToolInput | undefined,
 ): ToolTimingMeta => {
-  const observedStartedAtMs =
-    existingToolMeta?.observedStartedAtMs !== undefined
-      ? existingToolMeta.observedStartedAtMs
-      : observedEventTimestampMs;
+  const observedStartedAtMs = existingToolMeta?.observedStartedAtMs ?? observedEventTimestampMs;
   const observedEndedAtMs =
     status === "completed" || status === "error" ? observedEventTimestampMs : undefined;
-  const inputReadyAtMs =
-    existingToolMeta?.inputReadyAtMs !== undefined
-      ? existingToolMeta.inputReadyAtMs
-      : hasMeaningfulToolInput(input)
-        ? observedEventTimestampMs
-        : undefined;
 
   const timingMeta: ToolTimingMeta = { observedStartedAtMs };
   if (observedEndedAtMs !== undefined) {
     timingMeta.observedEndedAtMs = observedEndedAtMs;
   }
-  if (inputReadyAtMs !== undefined) {
-    timingMeta.inputReadyAtMs = inputReadyAtMs;
-  }
   return timingMeta;
 };
-
-const preserveExistingToolValue = <T>(
-  incoming: T | undefined,
-  existing: T | undefined,
-): T | undefined => (incoming !== undefined ? incoming : existing);
 
 const composeToolPartSessionUpdate = ({
   current,
@@ -111,10 +92,9 @@ const composeToolPartSessionUpdate = ({
   );
   const existing = findSessionMessageById(prepared, messageId);
   const existingToolMeta = existing?.meta?.kind === "tool" ? existing.meta : null;
-  const resolvedInput = preserveExistingToolValue(input, existingToolMeta?.input);
-  const resolvedOutput = preserveExistingToolValue(output, existingToolMeta?.output);
-  const resolvedError =
-    status === "error" ? preserveExistingToolValue(error, existingToolMeta?.error) : undefined;
+  const resolvedInput = input ?? existingToolMeta?.input;
+  const resolvedOutput = output ?? existingToolMeta?.output;
+  const resolvedError = status === "error" ? (error ?? existingToolMeta?.error) : undefined;
   const resolvedPart: ToolPart = { ...part };
   if (part.fileDiffs === undefined && existingToolMeta?.fileDiffs !== undefined) {
     resolvedPart.fileDiffs = existingToolMeta.fileDiffs;
@@ -144,12 +124,7 @@ const composeToolPartSessionUpdate = ({
   if (omitted?.input && input === undefined) stillOmitted.input = true;
   if (omitted?.output && output === undefined) stillOmitted.output = true;
   if (stillOmitted.input || stillOmitted.output) resolvedPart.detailsOmitted = stillOmitted;
-  const timingMeta = composeToolTimingMeta(
-    existingToolMeta,
-    observedEventTimestampMs,
-    status,
-    resolvedInput,
-  );
+  const timingMeta = composeToolTimingMeta(existingToolMeta, observedEventTimestampMs, status);
 
   return {
     ...prepared,
@@ -175,9 +150,8 @@ export const handleToolPart = (
   const error = normalizeToolText(part.error);
   const observedEventTimestampMs = eventTimestampMs(event.timestamp);
   const todoUpdateFromTool = resolveTodoUpdateFromTool(part, input, output);
-  const activeSession = context.store.readSession(context.session.identity);
 
-  if (todoUpdateFromTool && activeSession) {
+  if (todoUpdateFromTool) {
     context.todos.updateSessionTodos(
       { ...context.session.identity, workspaceId: context.session.workspaceId },
       (todos) => mergeTodoListPreservingOrder(todos, todoUpdateFromTool),

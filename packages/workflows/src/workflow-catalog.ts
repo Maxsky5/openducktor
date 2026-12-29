@@ -2,7 +2,6 @@ import {
   TASK_CLOSED_STATE,
   TASK_OPEN_STATE,
   type AgentRoleDefinition,
-  workflowCatalogSchema,
   workflowDefinitionSchema,
   type BoardTaskOrder,
   type WorkflowBoardDefinition,
@@ -174,9 +173,8 @@ const withBundledRoles = (
   ...new Map([...roles, ...bundledRoles].map((role) => [role.id, role])).values(),
 ];
 
-/** Parses, compiles, and checks a host catalog. */
-export const compileWorkflowCatalog = (source: WorkflowCatalog): CompiledWorkflowCatalog => {
-  const catalog = workflowCatalogSchema.parse(source);
+/** Compiles and checks a host catalog. */
+export const compileWorkflowCatalog = (catalog: WorkflowCatalog): CompiledWorkflowCatalog => {
   // The host catalog has the latest definition of each bundled role, for clients that drop the
   // bundled roles. A version keeps its own definitions.
   const workflows = catalog.workflows.map(

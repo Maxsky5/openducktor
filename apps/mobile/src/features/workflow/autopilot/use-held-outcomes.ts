@@ -17,7 +17,6 @@ import {
   autopilotStateQueryOptions,
 } from "@openducktor/frontend-core/queries/autopilot";
 import { useAgentOperationsContext } from "@openducktor/frontend-core/sessions/session-contexts";
-import { toAgentUserMessageParts } from "@openducktor/frontend-core/sessions/start/session-start-workflow";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { heldOutcomeRecoveriesOf } from "./held-outcome-recoveries";
@@ -36,7 +35,6 @@ export type HeldOutcomes = {
   /** Why Autopilot cannot evaluate task changes, for all workspaces of the host. */
   failure: string | null;
   error: string | null;
-  isLoading: boolean;
   retry: (outcomeId: string) => void;
   reload: () => void;
 };
@@ -108,7 +106,7 @@ export function useHeldOutcomes(workspaceId: string, taskId: string): HeldOutcom
       void retryAutopilotRecovery(recovery, {
         claimRecovery: (input) => host.client.autopilotRecoveryClaim(input),
         sendMessage: (session, instruction) =>
-          sendAgentMessage(session, toAgentUserMessageParts(instruction), {
+          sendAgentMessage(session, instruction, {
             preserveTextWhitespace: true,
           }),
         isWorkspaceSelected: (id) => activeWorkspaceIdRef.current === id,
@@ -164,7 +162,6 @@ export function useHeldOutcomes(workspaceId: string, taskId: string): HeldOutcom
     items,
     failure: query.data?.failure ?? null,
     error: query.error ? errorMessage(query.error) : null,
-    isLoading: query.isPending,
     retry,
     reload,
   };

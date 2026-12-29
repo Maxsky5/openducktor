@@ -38,7 +38,6 @@ export const createRendererClientCleanup = (input: {
       input.onDestroyed?.(senderId);
       detach();
     });
-    // A new document ends the clients of the old document.
     sender.on("did-navigate", detach);
   };
 };

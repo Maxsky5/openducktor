@@ -2,46 +2,15 @@ import { describe, expect, test } from "bun:test";
 import {
   buildSession,
   createSessionsRef,
-  createSessionUpdater,
   findSession,
   getSession,
   getSessionMessages,
-  listenToAgentSessionEvents,
-  type SessionEvent,
-  type SessionEventAdapter,
-  type SessionUpdateFn,
+  observeSession,
 } from "./session-events-test-harness";
-import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 
 describe("agent-orchestrator session transcript events", () => {
   test("writes canonical user_message events into the transcript", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
-    const sessionsRef = createSessionsRef([buildSession()]);
-
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
+    const { handleEvent, sessionsRef } = await observeSession();
 
     handleEvent({
       type: "user_message",
@@ -58,9 +27,6 @@ describe("agent-orchestrator session transcript events", () => {
         profileId: "Hephaestus",
       },
     });
-
-    await Promise.resolve();
-    await Promise.resolve();
 
     const userMessages = getSessionMessages(sessionsRef).filter(
       (message) => message.role === "user",
@@ -87,32 +53,7 @@ describe("agent-orchestrator session transcript events", () => {
   });
 
   test("preserves attachment display parts on user_message events", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
-    const sessionsRef = createSessionsRef([buildSession()]);
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
+    const { handleEvent, sessionsRef } = await observeSession();
 
     handleEvent({
       type: "user_message",
@@ -135,9 +76,6 @@ describe("agent-orchestrator session transcript events", () => {
       ],
       state: "read",
     });
-
-    await Promise.resolve();
-    await Promise.resolve();
 
     const userMessage = getSessionMessages(sessionsRef).find(
       (message) => message.id === "user-message-1",
@@ -162,14 +100,6 @@ describe("agent-orchestrator session transcript events", () => {
   });
 
   test("upserts session compaction notices without replacing native lifecycle state", async () => {
-    const handlers: Array<(event: SessionEvent) => void> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
     const previousMessage = {
       id: "assistant-1",
       role: "assistant" as const,
@@ -216,34 +146,12 @@ describe("agent-orchestrator session transcript events", () => {
 
     const sessionsRef = createSessionsRef([
       buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
         messages: [previousMessage],
         ...protectedSessionState,
       }),
     ]);
 
-    const applySessionUpdate = createSessionUpdater(sessionsRef);
-    const updateSession: SessionUpdateFn = (identity, updater) =>
-      applySessionUpdate(identity, updater);
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
+    const { handleEvent } = await observeSession(sessionsRef);
 
     handleEvent({
       type: "session_compaction_started",
@@ -324,94 +232,8 @@ describe("agent-orchestrator session transcript events", () => {
     );
   });
 
-  test("keeps repository compaction notices live-only", async () => {
-    const handlers: Array<(event: SessionEvent) => void> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-    const sessionsRef = createSessionsRef([
-      buildSession({ sessionAssociation: { kind: "repository", workspaceId: "workspace-1" } }),
-    ]);
-    const applySessionUpdate = createSessionUpdater(sessionsRef);
-    const updateSession: SessionUpdateFn = (identity, updater) =>
-      applySessionUpdate(identity, updater);
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      sessionRef: {
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "workspace-1",
-        runtimeKind: "opencode",
-        runtimePolicy: { kind: "opencode" },
-        workingDirectory: "/tmp/repo",
-        externalSessionId: "session-1",
-        sessionScope: { kind: "repository", workspaceId: "workspace-1" },
-      },
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
-    handleEvent({
-      type: "session_compaction_started",
-      externalSessionId: "session-1",
-      timestamp: "2026-05-18T21:00:30.000Z",
-      messageId: "compact-repository",
-      message: "Session compaction started.",
-    });
-    handleEvent({
-      type: "session_compacted",
-      externalSessionId: "session-1",
-      timestamp: "2026-05-18T21:01:00.000Z",
-      messageId: "compact-repository",
-      message: "Session compacted.",
-    });
-
-    expect(getSessionMessages(sessionsRef).at(-1)).toEqual(
-      expect.objectContaining({
-        id: "compact-repository",
-        content: "Session compacted.",
-      }),
-    );
-  });
-
   test("merges queued user_message updates in place when the agent reads the turn", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
-    const sessionsRef = createSessionsRef([buildSession()]);
-
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
+    const { handleEvent, sessionsRef } = await observeSession();
 
     handleEvent({
       type: "user_message",

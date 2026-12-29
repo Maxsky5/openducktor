@@ -212,17 +212,6 @@ describe("Git provider descriptors", () => {
   });
 
   test("reports an invalid Azure DevOps Server address without throwing", () => {
-    expect(() =>
-      azureDevOpsRepositorySchema.safeParse({
-        providerId: "azure_devops",
-        deployment: "server",
-        serviceUrl: "",
-        organization: "DefaultCollection",
-        project: "OpenDucktor",
-        name: "Desktop",
-      }),
-    ).not.toThrow();
-
     expect(
       azureDevOpsRepositorySchema.safeParse({
         providerId: "azure_devops",

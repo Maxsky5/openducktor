@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { describe, expect, test } from "bun:test";
 import { testWorkspaceCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
@@ -334,16 +335,7 @@ describe("composerModelText", () => {
   test("shows OpenCode profile label and falls back to profile ID when unlisted", () => {
     const opencodeCatalog: AgentModelCatalog = {
       runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-      models: [
-        {
-          id: "openai/gpt-5",
-          providerId: "openai",
-          providerName: "OpenAI",
-          modelId: "gpt-5",
-          modelName: "GPT-5",
-          variants: ["high"],
-        },
-      ],
+      models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", { variants: ["high"] })],
       profiles: [{ id: "build", name: "build", label: "Builder", mode: "primary" }],
       defaultModelsByProvider: {},
     };
@@ -379,18 +371,13 @@ describe("composerModelText", () => {
     const codexCatalog: AgentModelCatalog = {
       runtime: CODEX_RUNTIME_DESCRIPTOR,
       models: [
-        {
-          id: "openai/gpt-5",
-          providerId: "openai",
-          providerName: "OpenAI",
-          modelId: "gpt-5",
-          modelName: "GPT-5",
+        catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", {
           variants: ["high"],
           speedLevels: [
             { id: "fast", label: "Fast" },
             { id: "ultrafast", label: "Ultrafast" },
           ],
-        },
+        }),
       ],
       defaultModelsByProvider: {},
     };

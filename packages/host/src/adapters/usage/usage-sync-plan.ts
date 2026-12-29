@@ -1,4 +1,3 @@
-import type { RuntimeKind } from "@openducktor/contracts";
 import type { UsageSourceRow } from "./usage-index-sources";
 import { type DiskSource, isInsideAny, usageSourceWork } from "./usage-source-discovery";
 import type { UsageParseJob } from "./usage-worker-protocol";
@@ -20,19 +19,17 @@ const sameFingerprint = (source: DiskSource, stored: UsageSourceRow): boolean =>
 
 /**
  * Decides what a read changes in the index. It parses each source that is new or changed, and
- * removes each stored source that left the disk. Only the sources of the selected runtimes
+ * removes each stored source that left the disk. Only the files of the selected sources
  * count: the others wait for a read that includes them.
  */
 export const planUsageSync = ({
-  runtimes,
   sourceIds,
   onDisk,
   unreadablePaths,
   stored,
   sinceMs,
 }: {
-  runtimes: readonly RuntimeKind[];
-  sourceIds?: readonly string[];
+  sourceIds: readonly string[];
   onDisk: readonly DiskSource[];
   /** Folders and files that the host could not read. Their stored sources stay. */
   unreadablePaths: readonly string[];
@@ -40,9 +37,7 @@ export const planUsageSync = ({
   /** The start instant of the range, or null for all history. */
   sinceMs: number | null;
 }): UsageSyncPlan => {
-  const selected = sourceIds
-    ? stored.filter((row) => sourceIds.includes(row.usageSourceId))
-    : stored.filter((row) => runtimes.includes(row.runtime));
+  const selected = stored.filter((row) => sourceIds.includes(row.usageSourceId));
   const diskPaths = new Set(onDisk.map((source) => source.path));
   const storedByPath = new Map(selected.map((row) => [row.path, row]));
   const jobs: UsageSyncPlan["jobs"] = [];
@@ -65,13 +60,8 @@ export const planUsageSync = ({
       source.fingerprint.modifiedAtMs < sinceMs
     )
       continue;
-    const { runtime, usageSourceId, path, format, fingerprint } = source;
     jobs.push({
-      runtime,
-      usageSourceId,
-      path,
-      format,
-      fingerprint,
+      ...source,
       previous: previous
         ? {
             fingerprint: previous.fingerprint,

@@ -32,7 +32,7 @@ export const codexAppServerCommandActionSchema = z.discriminatedUnion("type", [
   }),
 ]);
 
-export const codexAppServerLegacyParsedCommandSchema = z.discriminatedUnion("type", [
+const codexAppServerLegacyParsedCommandSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("read"),
     cmd: z.string(),
@@ -108,10 +108,6 @@ export const codexAppServerNetworkPolicyAmendmentSchema = z.object({
 
 export const codexAppServerCurrentTimeReadParamsSchema = z.object({
   threadId: z.string(),
-});
-
-export const codexAppServerCurrentTimeReadResponseSchema = z.object({
-  currentTimeAt: codexInt64Schema,
 });
 
 const mcpElicitationSchemaDescription = {
@@ -295,43 +291,10 @@ export type CodexAppServerCommandAction = z.output<typeof codexAppServerCommandA
 export type CodexAppServerCommandExecutionApprovalDecision = z.output<
   typeof codexAppServerCommandExecutionApprovalDecisionSchema
 >;
-export type CodexAppServerCommandExecutionRequestApprovalParams = z.output<
-  typeof codexAppServerCommandExecutionRequestApprovalParamsSchema
->;
-export type CodexAppServerCurrentTimeReadParams = z.output<
-  typeof codexAppServerCurrentTimeReadParamsSchema
->;
-export type CodexAppServerCurrentTimeReadResponse = z.output<
-  typeof codexAppServerCurrentTimeReadResponseSchema
->;
-export type CodexAppServerExecCommandApprovalParams = z.output<
-  typeof codexAppServerExecCommandApprovalParamsSchema
->;
-export type CodexAppServerFileSystemPath = z.output<typeof codexAppServerFileSystemPathSchema>;
-export type CodexAppServerFileSystemSandboxEntry = z.output<
-  typeof codexAppServerFileSystemSandboxEntrySchema
->;
-export type CodexAppServerFileSystemSpecialPath = z.output<
-  typeof codexAppServerFileSystemSpecialPathSchema
->;
+export type CodexAppServerCurrentTimeReadResponse = { currentTimeAt: number };
 export type CodexAppServerLegacyParsedCommand = z.output<
   typeof codexAppServerLegacyParsedCommandSchema
 >;
-export type CodexAppServerMcpElicitationPrimitiveSchema = z.output<
-  typeof codexAppServerMcpElicitationPrimitiveSchema
->;
-export type CodexAppServerMcpServerElicitationRequestParams = z.output<
-  typeof codexAppServerMcpServerElicitationRequestParamsSchema
->;
-export type CodexAppServerNetworkApprovalContext = z.output<
-  typeof codexAppServerNetworkApprovalContextSchema
->;
 export type CodexAppServerNetworkPolicyAmendment = z.output<
   typeof codexAppServerNetworkPolicyAmendmentSchema
->;
-export type CodexAppServerPermissionsRequestApprovalParams = z.output<
-  typeof codexAppServerPermissionsRequestApprovalParamsSchema
->;
-export type CodexAppServerRequestPermissionProfile = z.output<
-  typeof codexAppServerRequestPermissionProfileSchema
 >;

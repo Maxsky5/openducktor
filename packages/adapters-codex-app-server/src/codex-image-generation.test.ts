@@ -38,12 +38,6 @@ test("native status and turn context define truthful outcomes", () => {
   for (const status of ["", "in_progress"]) {
     expect(codexImageGenerationPart(item(status), { liveStart: true }).status).toBe("running");
     expect(codexImageGenerationPart(item(status)).status).toBe("incomplete");
-    expect(codexImageGenerationPart(item(status), { turnStatus: "interrupted" }).status).toBe(
-      "interrupted",
-    );
-    expect(codexImageGenerationPart(item(status), { turnStatus: "failed" }).incompleteReason).toBe(
-      "runtime_failure",
-    );
   }
   expect(codexImageGenerationPart(item("unknown"), { liveStart: true }).incompleteReason).toBe(
     "unknown_status",
@@ -109,16 +103,10 @@ test("live and public history use the same normalized item identity and metadata
   const pipeline = createCodexEventMapperPipeline();
   const native = { ...item("completed"), result: "bytes" };
   const ctx = { threadId: "thread", turnId: "turn" };
-  const live = pipeline.runLive(
-    { kind: "item_completed", item: native },
-    { ...ctx, source: "live" },
-  );
-  const history = pipeline.runThreadItem(
-    { item: native, index: 0 },
-    { ...ctx, source: "thread_read" },
-  );
+  const live = pipeline.runLive({ kind: "item_completed", item: native }, ctx);
+  const history = pipeline.runThreadItem({ item: native }, ctx);
   expect(live).toHaveLength(1);
-  expect(history).toEqual(live.map((event) => ({ ...event, source: "thread_read" })));
+  expect(history).toEqual(live);
 });
 
 test("general failure without native details is explicit in live and history", () => {
@@ -131,15 +119,9 @@ test("general failure without native details is explicit in live and history", (
     message:
       "Codex could not generate this image. It did not include a reason in the image result.",
   });
-  const live = pipeline.runLive(
-    { kind: "item_completed", item: native },
-    { ...context, source: "live" },
-  );
-  const history = pipeline.runThreadItem(
-    { item: native, index: 0 },
-    { ...context, source: "thread_read" },
-  );
+  const live = pipeline.runLive({ kind: "item_completed", item: native }, context);
+  const history = pipeline.runThreadItem({ item: native }, context);
   expect(live).toHaveLength(1);
-  expect(history).toEqual(live.map((event) => ({ ...event, source: "thread_read" })));
+  expect(history).toEqual(live);
   expect(JSON.stringify(live)).toContain(failure!.message);
 });

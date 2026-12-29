@@ -67,19 +67,13 @@ export function TerminalLayer({
   tabIdBase,
   chatTarget = null,
 }: TerminalLayerProps): ReactElement {
-  const currentScopeKey = useRef(terminals.scopeKey);
   const retryCreateRef = useRef(terminals.onRetryCreate);
   useLayoutEffect(() => {
-    currentScopeKey.current = terminals.scopeKey;
     retryCreateRef.current = terminals.onRetryCreate;
-  }, [terminals.onRetryCreate, terminals.scopeKey]);
-  const retryTerminalCreation = useCallback(
-    (ownerScopeKey: string, tabId: string, actionId: string | null): void => {
-      if (ownerScopeKey !== currentScopeKey.current) return;
-      retryCreateRef.current(ownerScopeKey, tabId, actionId);
-    },
-    [],
-  );
+  }, [terminals.onRetryCreate]);
+  const retryTerminalCreation = useCallback((ownerScopeKey: string, tabId: string): void => {
+    retryCreateRef.current(ownerScopeKey, tabId);
+  }, []);
   const hasActiveTerminal = activeKey !== null && mounts.some((mount) => mount.key === activeKey);
   return (
     <div
@@ -255,7 +249,7 @@ const TerminalViewport = memo(function TerminalViewport({
           <Button
             type="button"
             variant="outline"
-            onClick={() => onRetryCreate(scopeKey, tab.tabId, tab.actionId)}
+            onClick={() => onRetryCreate(scopeKey, tab.tabId)}
           >
             Retry terminal creation
           </Button>
@@ -263,21 +257,8 @@ const TerminalViewport = memo(function TerminalViewport({
       </div>
     );
   }
-  if (!tab.terminalId) {
-    return (
-      <div
-        data-testid="terminal-starting-surface"
-        className="h-full min-h-0 bg-(--terminal-panel)"
-      />
-    );
-  }
-  if (!controller) {
-    return (
-      <div
-        data-testid="terminal-unavailable-surface"
-        className="h-full min-h-0 bg-(--terminal-panel)"
-      />
-    );
+  if (!tab.terminalId || !controller) {
+    return <div className="h-full min-h-0 bg-(--terminal-panel)" />;
   }
   return (
     <div className="flex h-full min-h-0 flex-col">

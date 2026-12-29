@@ -3,6 +3,7 @@ import type { SessionInboxUser, SkillInfo } from "@opencode/client";
 import type { AgentSessionScope } from "@openducktor/contracts";
 import { readPreparedCatalogFixture } from "./opencode-v2-live.test-support";
 import {
+  acceptedPrompt,
   createController,
   cursorPage,
   noContent,
@@ -107,7 +108,6 @@ describe("OpenCode V2 skill references", () => {
         ],
       };
       const { controller, requests } = createController(({ url, method }) => {
-        if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
         if (method === "PATCH" || method === "PUT" || url.pathname.endsWith("/command"))
           return noContent();
         if (url.pathname === "/api/session/ses_saved")
@@ -115,15 +115,7 @@ describe("OpenCode V2 skill references", () => {
         if (url.pathname.endsWith("/instructions/entries")) return response([]);
         if (url.pathname.endsWith("/message"))
           return cursorPage([{ id: "msg_skills", type: "user", time: { created: 8 }, ...payload }]);
-        if (url.pathname.endsWith("/prompt"))
-          return response({
-            id: "msg_skills",
-            sessionID: ref.externalSessionId,
-            type: "user",
-            payload,
-            delivery: "prompt",
-            time: { created: 8 },
-          });
+        if (url.pathname.endsWith("/prompt")) return acceptedPrompt({ id: "msg_skills", payload });
         throw new Error(`Unexpected skill request ${method} ${url.pathname}`);
       });
       const input = {

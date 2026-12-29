@@ -1,40 +1,13 @@
 import { BUILTIN_TASK_ASSIGNMENT } from "../tasks/task-workflows";
 import { describe, expect, test } from "bun:test";
 import { Deferred, Effect, Exit, Fiber, Scheduler, Result } from "effect";
-import { createTaskAssetAwareTaskStore } from "./task-asset-aware-task-store";
-import {
-  createHarness,
-  createTaskWithAsset,
-  PNG_BASE64,
-} from "./test-support/task-asset-aware-task-store";
+import { createHarness, createTaskWithAsset } from "./test-support/task-asset-aware-task-store";
 
 describe("asset-aware task store lifecycle", () => {
   test("promotes staged assets on create and removes obsolete assets only after update", async () => {
-    const { filePort, registry, scope, staging, store } = await createHarness();
-    const staged = await Effect.runPromise(
-      staging.stage({
-        workspaceId: "fairnest",
-        scope: "description",
-        originalName: "diagram.png",
-        declaredMediaType: "image/png",
-        bytesBase64: PNG_BASE64,
-      }),
-    );
-    const description = `![Architecture](odt-asset:${staged.assetId})`;
-    const task = await Effect.runPromise(
-      store.createTask({
-        ...scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: {
-          title: "With image",
-          issueType: "task",
-          priority: 2,
-          description,
-        },
-        descriptionAssets: { stagedAssetIds: [staged.assetId] },
-      }),
-    );
+    const harness = await createHarness();
+    const { filePort, registry, scope, store } = harness;
+    const { staged, task, description } = await createTaskWithAsset(harness);
 
     expect(task.description).toBe(description);
     expect(
@@ -69,30 +42,9 @@ describe("asset-aware task store lifecycle", () => {
   });
 
   test("keeps an existing asset when its image changes to reference syntax", async () => {
-    const { filePort, registry, scope, staging, store } = await createHarness();
-    const staged = await Effect.runPromise(
-      staging.stage({
-        workspaceId: "fairnest",
-        scope: "description",
-        originalName: "diagram.png",
-        declaredMediaType: "image/png",
-        bytesBase64: PNG_BASE64,
-      }),
-    );
-    const task = await Effect.runPromise(
-      store.createTask({
-        ...scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: {
-          title: "Referenced image",
-          issueType: "task",
-          priority: 2,
-          description: `![Architecture](odt-asset:${staged.assetId})`,
-        },
-        descriptionAssets: { stagedAssetIds: [staged.assetId] },
-      }),
-    );
+    const harness = await createHarness();
+    const { filePort, registry, scope, store } = harness;
+    const { staged, task } = await createTaskWithAsset(harness);
     const referencedDescription = [
       "![Architecture][diagram]",
       "",
@@ -126,7 +78,8 @@ describe("asset-aware task store lifecycle", () => {
   });
 
   test("rejects unbacked and foreign-task logical references", async () => {
-    const { scope, staging, store } = await createHarness();
+    const harness = await createHarness();
+    const { scope, store } = harness;
     const forged = "550e8400-e29b-41d4-a716-446655440000";
 
     await expect(
@@ -145,29 +98,7 @@ describe("asset-aware task store lifecycle", () => {
       ),
     ).rejects.toThrow("supplied staged asset");
 
-    const staged = await Effect.runPromise(
-      staging.stage({
-        workspaceId: "fairnest",
-        scope: "description",
-        originalName: "owned.png",
-        declaredMediaType: "image/png",
-        bytesBase64: PNG_BASE64,
-      }),
-    );
-    const owner = await Effect.runPromise(
-      store.createTask({
-        ...scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: {
-          title: "Owner",
-          issueType: "task",
-          priority: 2,
-          description: `![owned](odt-asset:${staged.assetId})`,
-        },
-        descriptionAssets: { stagedAssetIds: [staged.assetId] },
-      }),
-    );
+    const { staged, task: owner } = await createTaskWithAsset(harness);
     const other = await Effect.runPromise(
       store.createTask({
         ...scope,
@@ -197,30 +128,9 @@ describe("asset-aware task store lifecycle", () => {
   });
 
   test("retains assets on close and removes files and registry rows on delete", async () => {
-    const { filePort, registry, scope, staging, store } = await createHarness();
-    const staged = await Effect.runPromise(
-      staging.stage({
-        workspaceId: "fairnest",
-        scope: "description",
-        originalName: "retained.png",
-        declaredMediaType: "image/png",
-        bytesBase64: PNG_BASE64,
-      }),
-    );
-    const task = await Effect.runPromise(
-      store.createTask({
-        ...scope,
-        status: "open",
-        workflow: BUILTIN_TASK_ASSIGNMENT,
-        task: {
-          title: "Lifecycle",
-          issueType: "task",
-          priority: 2,
-          description: `![image](odt-asset:${staged.assetId})`,
-        },
-        descriptionAssets: { stagedAssetIds: [staged.assetId] },
-      }),
-    );
+    const harness = await createHarness();
+    const { filePort, registry, scope, store } = harness;
+    const { staged, task } = await createTaskWithAsset(harness);
 
     await Effect.runPromise(
       store.transitionTask({
@@ -263,7 +173,7 @@ describe("asset-aware task store lifecycle", () => {
     const bothUpdatesEntered = Deferred.makeUnsafe<void>();
     const releaseUpdates = Deferred.makeUnsafe<void>();
     let enteredUpdates = 0;
-    const store = createTaskAssetAwareTaskStore({
+    const store = harness.createStore({
       inner: {
         ...harness.innerStore,
         updateTask: (input) =>
@@ -279,11 +189,6 @@ describe("asset-aware task store lifecycle", () => {
             Effect.andThen(harness.innerStore.deleteTask(input)),
           ),
       },
-      filePort: harness.filePort,
-      registry: harness.registry,
-      persistence: null,
-      staging: harness.staging,
-      resolveWorkspaceId: () => Effect.succeed("fairnest"),
     });
     const update = (title: string) =>
       Effect.runFork(store.updateTask({ ...harness.scope, taskId: task.id, patch: { title } }));
@@ -314,7 +219,7 @@ describe("asset-aware task store lifecycle", () => {
     const events: string[] = [];
     const quarantined = Deferred.makeUnsafe<void>();
     const releaseDelete = Deferred.makeUnsafe<void>();
-    const store = createTaskAssetAwareTaskStore({
+    const store = harness.createStore({
       inner: {
         ...harness.innerStore,
         deleteTask: (input) =>
@@ -339,10 +244,6 @@ describe("asset-aware task store lifecycle", () => {
             .purgeQuarantine(quarantineId)
             .pipe(Effect.tap(() => Effect.sync(() => events.push("purged")))),
       },
-      registry: harness.registry,
-      persistence: harness.registry,
-      staging: harness.staging,
-      resolveWorkspaceId: () => Effect.succeed("fairnest"),
     });
 
     const deletion = Effect.runFork(store.deleteTask({ ...harness.scope, taskId: task.id }));
@@ -382,17 +283,15 @@ describe("asset-aware task store lifecycle", () => {
         task: { title: "Task", issueType: "task", priority: 2 },
       }),
     );
-    const store = createTaskAssetAwareTaskStore({
+    const store = harness.createStore({
       inner: {
         ...harness.innerStore,
         deleteTask: () => Effect.succeed(false),
         updateTask: () => Effect.succeed(task),
       },
-      filePort: harness.filePort,
-      registry: harness.registry,
-      persistence: null,
-      staging: harness.staging,
-      resolveWorkspaceId: () => Effect.succeed("fairnest"),
+      filePort: { ...harness.filePort, quarantineTaskDirectory: () => Effect.succeed(null) },
+      // The sweep needs only the lock, so its deletes read no database and no file.
+      registry: { ...harness.registry, listAssets: () => Effect.succeed([]) },
     });
     let interrupted = 0;
     const YIELD_BUDGET = 256;

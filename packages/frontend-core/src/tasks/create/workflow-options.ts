@@ -1,4 +1,5 @@
-import type { CatalogWorkflow, WorkflowIssueTypeId as IssueType } from "@openducktor/workflows";
+import type { IssueType } from "@openducktor/contracts";
+import type { CatalogWorkflow } from "@openducktor/workflows";
 import { isRepositoryWorkflow } from "../presentation/workflow-version-label";
 import { workflowTrack, type WorkflowTrack } from "./workflow-track";
 

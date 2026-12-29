@@ -7,8 +7,8 @@ import {
 import { extractToolCallImages } from "@openducktor/frontend-core/sessions/messages/tool-images";
 import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { type QueryClient, QueryClientContext, QueryObserver } from "@tanstack/react-query";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { type QueryClient, QueryObserver, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { localImageQueryKeys, localImageQueryOptions } from "@/state/queries/local-images";
 import { AGENT_CHAT_ROW_WINDOW_SIZE } from "./agent-chat-row-windows";
 import type { ToolRunWindowRows } from "./agent-chat-tool-run-layout";
@@ -50,12 +50,7 @@ const extractMessageLocalImagePaths = (
       paths.push(screenshotPath);
     }
   } else if (message.role === "assistant" && message.content.includes("![")) {
-    MARKDOWN_IMAGE_DESTINATION.lastIndex = 0;
-    for (
-      let match = MARKDOWN_IMAGE_DESTINATION.exec(message.content);
-      match !== null;
-      match = MARKDOWN_IMAGE_DESTINATION.exec(message.content)
-    ) {
+    for (const match of message.content.matchAll(MARKDOWN_IMAGE_DESTINATION)) {
       const destination = match[1] ?? match[2];
       if (!destination) continue;
       const resolved = resolveLocalImageFilePath(destination, workingDirectory);
@@ -158,13 +153,13 @@ export function useTranscriptLocalImagesPrefetch({
   workingDirectory: string | null;
   loadKey: string | null;
 }): TranscriptLocalImagesPrefetch {
-  const queryClient = useContext(QueryClientContext);
+  const queryClient = useQueryClient();
   const [settledLoadKey, setSettledLoadKey] = useState<string | null>(null);
 
   const tailStart = Math.max(0, windowRows.rows.length - AGENT_CHAT_ROW_WINDOW_SIZE);
   const tailPaths = useMemo(
     () =>
-      runnerId && queryClient
+      runnerId
         ? collectUniquePaths(
             windowRows,
             tailStart,
@@ -173,11 +168,11 @@ export function useTranscriptLocalImagesPrefetch({
             MAX_GATED_TAIL_IMAGES,
           )
         : EMPTY_PATHS,
-    [runnerId, queryClient, tailStart, windowRows, workingDirectory],
+    [runnerId, tailStart, windowRows, workingDirectory],
   );
 
   const earlierPaths = useMemo(() => {
-    if (!runnerId || !queryClient || tailStart === 0) return EMPTY_PATHS;
+    if (!runnerId || tailStart === 0) return EMPTY_PATHS;
     const budget = MAX_SESSION_PREFETCH_IMAGES - tailPaths.length;
     if (budget <= 0) return EMPTY_PATHS;
     return collectUniquePaths(
@@ -188,14 +183,12 @@ export function useTranscriptLocalImagesPrefetch({
       budget,
       new Set(tailPaths),
     );
-  }, [runnerId, queryClient, tailPaths, tailStart, windowRows, workingDirectory]);
+  }, [runnerId, tailPaths, tailStart, windowRows, workingDirectory]);
 
   const uncachedTail =
     loadKey !== null &&
     settledLoadKey !== loadKey &&
     runnerId !== null &&
-    queryClient !== undefined &&
-    tailPaths.length > 0 &&
     uncachedImages(queryClient, runnerId, tailPaths).length > 0;
 
   // Latch the gate closed once a load key renders rows without waiting, so later streamed images
@@ -219,7 +212,7 @@ export function useTranscriptLocalImagesPrefetch({
   // Rows that stream in rebuild the path lists, so the reads stay until the chat closes.
   const readsRef = useRef(new Map<string, ImageRead>());
   useEffect(() => {
-    if (!queryClient || !runnerId || loadKey === null) return;
+    if (!runnerId || loadKey === null) return;
     const reads = readsRef.current;
     return () => {
       for (const read of reads.values()) read.leave();
@@ -228,7 +221,7 @@ export function useTranscriptLocalImagesPrefetch({
   }, [runnerId, loadKey, queryClient]);
 
   useEffect(() => {
-    if (!queryClient || !runnerId || loadKey === null) return;
+    if (!runnerId || loadKey === null) return;
     let stopped = false;
     const read = async (path: string): Promise<void> => {
       // A mounted image can settle a path while it waits for its turn here.

@@ -15,16 +15,27 @@ type AppUpdateStateWithAvailableVersion = AppUpdateState & { availableVersion: s
 const availableVersionFromState = (state: AppUpdateState | undefined): string | undefined =>
   state && "availableVersion" in state ? state.availableVersion : undefined;
 
-const checkInitiatorFromState = (
-  state: AppUpdateState | undefined,
-): AppUpdateCheckInitiator | undefined =>
-  state && "checkInitiator" in state ? state.checkInitiator : undefined;
+const checkInitiatorFromState = (state: AppUpdateState): AppUpdateCheckInitiator | undefined =>
+  "checkInitiator" in state ? state.checkInitiator : undefined;
 
-const checkedAtFromState = (state: AppUpdateState | undefined): string | undefined =>
+export const checkedAtFromState = (state: AppUpdateState | undefined): string | undefined =>
   state && "checkedAt" in state ? state.checkedAt : undefined;
 
-const progressPercentFromState = (state: AppUpdateState | undefined): number | undefined =>
-  state && "progressPercent" in state ? state.progressPercent : undefined;
+/** The check that led to a state, for the next state. */
+const checkContext = (
+  state: AppUpdateState,
+): Pick<ErrorAppUpdateState, "checkInitiator" | "checkedAt"> => {
+  const context: Pick<ErrorAppUpdateState, "checkInitiator" | "checkedAt"> = {};
+  const checkInitiator = checkInitiatorFromState(state);
+  if (checkInitiator) {
+    context.checkInitiator = checkInitiator;
+  }
+  const checkedAt = checkedAtFromState(state);
+  if (checkedAt) {
+    context.checkedAt = checkedAt;
+  }
+  return context;
+};
 
 const errorCauseName = (cause: unknown): string | undefined =>
   cause instanceof Error ? cause.name : undefined;
@@ -32,13 +43,11 @@ const errorCauseName = (cause: unknown): string | undefined =>
 export const createUpdateError = ({
   cause,
   code,
-  details,
   message,
   operation,
 }: {
   cause?: unknown;
   code: AppUpdateErrorCode;
-  details?: AppUpdateError["details"];
   message: string;
   operation: AppUpdateOperation;
 }): AppUpdateError => {
@@ -50,9 +59,6 @@ export const createUpdateError = ({
   };
   if (causeName) {
     error.causeName = causeName;
-  }
-  if (details !== undefined) {
-    error.details = details;
   }
   return error;
 };
@@ -72,18 +78,8 @@ export const createDisabledUpdateState = ({
   disabledReason: reason,
 });
 
-export const markDisabledManualCheck = (
-  state: DisabledAppUpdateState,
-  initiator: AppUpdateCheckInitiator,
-  checkedAt: string,
-): AppUpdateState => ({
-  ...state,
-  checkInitiator: initiator,
-  checkedAt,
-});
-
-export const markErrorManualCheck = (
-  state: ErrorAppUpdateState,
+export const markManualCheck = (
+  state: DisabledAppUpdateState | ErrorAppUpdateState,
   initiator: AppUpdateCheckInitiator,
   checkedAt: string,
 ): AppUpdateState => ({
@@ -127,19 +123,13 @@ export const markAvailable = ({
   checkedAt: string;
   currentVersion: string;
   previousState: AppUpdateState;
-}): Extract<AppUpdateState, { status: "available" }> => {
-  const state: Extract<AppUpdateState, { status: "available" }> = {
-    status: "available",
-    currentVersion,
-    availableVersion,
-    checkedAt,
-  };
-  const checkInitiator = checkInitiatorFromState(previousState);
-  if (checkInitiator) {
-    state.checkInitiator = checkInitiator;
-  }
-  return state;
-};
+}): Extract<AppUpdateState, { status: "available" }> => ({
+  ...checkContext(previousState),
+  status: "available",
+  currentVersion,
+  availableVersion,
+  checkedAt,
+});
 
 export const markUpToDate = ({
   checkedAt,
@@ -149,18 +139,12 @@ export const markUpToDate = ({
   checkedAt: string;
   currentVersion: string;
   previousState: AppUpdateState;
-}): AppUpdateState => {
-  const state: Extract<AppUpdateState, { status: "upToDate" }> = {
-    status: "upToDate",
-    currentVersion,
-    checkedAt,
-  };
-  const checkInitiator = checkInitiatorFromState(previousState);
-  if (checkInitiator) {
-    state.checkInitiator = checkInitiator;
-  }
-  return state;
-};
+}): AppUpdateState => ({
+  ...checkContext(previousState),
+  status: "upToDate",
+  currentVersion,
+  checkedAt,
+});
 
 const clampProgressPercent = (percent: number): number => Math.max(0, Math.min(100, percent));
 
@@ -172,23 +156,13 @@ export const markDownloading = ({
   availableVersion: string;
   currentVersion: string;
   previousState: AppUpdateStateWithAvailableVersion;
-}): AppUpdateState => {
-  const state: Extract<AppUpdateState, { status: "downloading" }> = {
-    status: "downloading",
-    currentVersion,
-    availableVersion,
-    progressPercent: progressPercentFromState(previousState) ?? 0,
-  };
-  const checkInitiator = checkInitiatorFromState(previousState);
-  if (checkInitiator) {
-    state.checkInitiator = checkInitiator;
-  }
-  const checkedAt = checkedAtFromState(previousState);
-  if (checkedAt) {
-    state.checkedAt = checkedAt;
-  }
-  return state;
-};
+}): AppUpdateState => ({
+  ...checkContext(previousState),
+  status: "downloading",
+  currentVersion,
+  availableVersion,
+  progressPercent: 0,
+});
 
 export const markDownloadProgress = ({
   currentVersion,
@@ -198,23 +172,13 @@ export const markDownloadProgress = ({
   currentVersion: string;
   percent: number;
   previousState: DownloadingAppUpdateState;
-}): AppUpdateState => {
-  const state: Extract<AppUpdateState, { status: "downloading" }> = {
-    status: "downloading",
-    currentVersion,
-    availableVersion: previousState.availableVersion,
-    progressPercent: clampProgressPercent(percent),
-  };
-  const checkInitiator = checkInitiatorFromState(previousState);
-  if (checkInitiator) {
-    state.checkInitiator = checkInitiator;
-  }
-  const checkedAt = checkedAtFromState(previousState);
-  if (checkedAt) {
-    state.checkedAt = checkedAt;
-  }
-  return state;
-};
+}): AppUpdateState => ({
+  ...checkContext(previousState),
+  status: "downloading",
+  currentVersion,
+  availableVersion: previousState.availableVersion,
+  progressPercent: clampProgressPercent(percent),
+});
 
 export const markDownloaded = ({
   availableVersion,
@@ -224,23 +188,13 @@ export const markDownloaded = ({
   availableVersion: string;
   currentVersion: string;
   previousState: AppUpdateStateWithAvailableVersion;
-}): AppUpdateState => {
-  const state: Extract<AppUpdateState, { status: "downloaded" }> = {
-    status: "downloaded",
-    currentVersion,
-    availableVersion,
-    progressPercent: 100,
-  };
-  const checkInitiator = checkInitiatorFromState(previousState);
-  if (checkInitiator) {
-    state.checkInitiator = checkInitiator;
-  }
-  const checkedAt = checkedAtFromState(previousState);
-  if (checkedAt) {
-    state.checkedAt = checkedAt;
-  }
-  return state;
-};
+}): AppUpdateState => ({
+  ...checkContext(previousState),
+  status: "downloaded",
+  currentVersion,
+  availableVersion,
+  progressPercent: 100,
+});
 
 export const markDownloadedInstallRequested = (
   previousState: DownloadedAppUpdateState,
@@ -270,7 +224,6 @@ export const updateErrorCodeForOperation = (
 };
 
 export const markUpdateError = ({
-  availableVersion,
   checkedAt,
   code,
   cause,
@@ -279,8 +232,7 @@ export const markUpdateError = ({
   operation,
   previousState,
 }: {
-  availableVersion?: string;
-  checkedAt?: string;
+  checkedAt?: string | undefined;
   code: AppUpdateErrorCode;
   cause?: unknown;
   currentVersion: string;
@@ -288,15 +240,15 @@ export const markUpdateError = ({
   operation: AppUpdateOperation;
   previousState: AppUpdateState;
 }): AppUpdateState => {
-  const resolvedAvailableVersion = availableVersion ?? availableVersionFromState(previousState);
+  const availableVersion = availableVersionFromState(previousState);
   const checkInitiator = checkInitiatorFromState(previousState);
   const state: Extract<AppUpdateState, { status: "error" }> = {
     status: "error",
     currentVersion,
     error: createUpdateError({ cause, code, message, operation }),
   };
-  if (resolvedAvailableVersion) {
-    state.availableVersion = resolvedAvailableVersion;
+  if (availableVersion) {
+    state.availableVersion = availableVersion;
   }
   if (checkInitiator) {
     state.checkInitiator = checkInitiator;

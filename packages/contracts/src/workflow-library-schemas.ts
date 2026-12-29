@@ -37,7 +37,6 @@ export const workflowPromptPurposeSchema = z.enum([
   "permission",
   "goal",
 ]);
-export type WorkflowPromptPurpose = z.infer<typeof workflowPromptPurposeSchema>;
 
 /** A workflow prompt of a document. A version adds the built-in version of each prompt. */
 export const workflowPromptSchema = z.strictObject({
@@ -208,7 +207,6 @@ export const workflowTaskMoveGroupSchema = z.strictObject({
 export type WorkflowTaskMoveGroup = z.infer<typeof workflowTaskMoveGroupSchema>;
 export const workflowTaskMoveGroupsSchema = z.array(workflowTaskMoveGroupSchema);
 
-/** The tasks of one repository that use a workflow, closed tasks included. */
 /** The open tasks of a workflow in one repository, each with its type and state in its version. */
 export const workflowTaskGroupSchema = z.strictObject({
   workspaceId: z.string().min(1),

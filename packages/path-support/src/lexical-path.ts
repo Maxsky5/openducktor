@@ -35,7 +35,6 @@ const toLexicalPath = (
   { preserveLeadingParents }: { preserveLeadingParents: boolean },
 ): LexicalPath => {
   const trimmed = value.trim();
-  const hasTrailingSeparator = /[\\/]$/.test(trimmed);
   const leadingSeparatorRoot = /^[\\/]/.test(trimmed);
   const windowsDrivePath = WINDOWS_DRIVE_PATH_PATTERN.test(trimmed);
   const segments: string[] = [];
@@ -55,12 +54,8 @@ const toLexicalPath = (
     segments.push(segment);
   }
   const joined = segments.join("/");
-  const sourceWasDriveAbsolute = WINDOWS_DRIVE_ABSOLUTE_PATH_PATTERN.test(trimmed);
   const isWindowsDriveRoot =
-    windowsDrivePath &&
-    segments.length === 1 &&
-    /^[A-Za-z]:$/.test(segments[0] ?? "") &&
-    (hasTrailingSeparator || sourceWasDriveAbsolute);
+    segments.length === 1 && WINDOWS_DRIVE_ABSOLUTE_PATH_PATTERN.test(trimmed);
   const path = leadingSeparatorRoot ? `/${joined}` : isWindowsDriveRoot ? `${joined}/` : joined;
   return {
     path,

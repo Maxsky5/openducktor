@@ -14,13 +14,7 @@ export function useWorkspaceChatSettings({ hasWorkspace }: { hasWorkspace: boole
     select: readChatSettingsFromSnapshot,
   });
 
-  const retryChatSettingsLoad = useCallback((): void => {
-    if (!hasWorkspace) {
-      return;
-    }
-
-    void refetch();
-  }, [hasWorkspace, refetch]);
+  const retryChatSettingsLoad = useCallback(() => void refetch(), [refetch]);
 
   return {
     chatSettings: hasWorkspace ? (chatSettings ?? null) : null,

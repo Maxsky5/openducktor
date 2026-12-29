@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 import {
   TEST_RUNNER_ID,
@@ -47,16 +48,7 @@ export const DESIGNER_WORKSPACE = createWorkspaceRecordFixture({
 const MODEL_CATALOG = createRuntimeCatalogFixture({
   models: {
     runtime: CODEX_RUNTIME_DESCRIPTOR,
-    models: [
-      {
-        id: "openai/gpt-5",
-        providerId: "openai",
-        providerName: "OpenAI",
-        modelId: "gpt-5",
-        modelName: "GPT-5",
-        variants: [],
-      },
-    ],
+    models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT-5")],
     defaultModelsByProvider: { openai: "gpt-5" },
     profiles: [],
   },
@@ -123,7 +115,7 @@ export const renderDesignerChat = (
                           <SettingsModalProvider>
                             <WorkspacePreviewTransitionGuardProvider>
                               {children}
-                              <WorkflowDesignerChat isShown />
+                              <WorkflowDesignerChat isShown toolbarSlot={document.body} />
                             </WorkspacePreviewTransitionGuardProvider>
                           </SettingsModalProvider>
                         </AgentOperationsContext>

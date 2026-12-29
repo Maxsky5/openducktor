@@ -47,17 +47,17 @@ export function FreeArtifactControls({
   const [expanded, setExpanded] = useState(false);
   const [modalSnapshot, setModalSnapshot] = useState<TaskArtifactContent | null>(null);
   const modalPresence = useDialogPresence(expanded);
+  const expand = () => {
+    if (!content) return;
+    setModalSnapshot(content);
+    setExpanded(true);
+  };
   const contentOwner = useLocalShortcuts(
     expandTrigger,
     [
       {
         id: "content-open" as const,
-        run: () => {
-          if (content) {
-            setModalSnapshot(content);
-            setExpanded(true);
-          }
-        },
+        run: expand,
         disabledReason: content ? null : "Load the artifact first.",
       },
     ],
@@ -82,99 +82,89 @@ export function FreeArtifactControls({
   });
   return (
     <ShortcutScope owners={[contentOwner, actionOwner]}>
-      <>
-        {content?.artifact.classification === "free" ? (
-          <>
-            <DownloadButton
-              artifact={content.artifact}
-              bytes={content.bytes}
-              disabled={content.artifact.revision !== artifact.revision}
-            />
-            <ToolButton
-              ref={expandTrigger}
-              shortcutId="content-open"
-              label="Expand"
-              onClick={() => {
-                setModalSnapshot(content);
-                setExpanded(true);
-              }}
-            >
-              <Expand aria-hidden="true" />
-            </ToolButton>
-          </>
-        ) : null}
-        {canManage ? (
-          <Popover
-            open={menuOpen}
-            onOpenChange={(open) => {
-              opensDialog.current = false;
-              setMenuOpen(open);
+      {content?.artifact.classification === "free" ? (
+        <>
+          <DownloadButton
+            artifact={content.artifact}
+            bytes={content.bytes}
+            disabled={content.artifact.revision !== artifact.revision}
+          />
+          <ToolButton ref={expandTrigger} shortcutId="content-open" label="Expand" onClick={expand}>
+            <Expand aria-hidden="true" />
+          </ToolButton>
+        </>
+      ) : null}
+      {canManage ? (
+        <Popover
+          open={menuOpen}
+          onOpenChange={(open) => {
+            opensDialog.current = false;
+            setMenuOpen(open);
+          }}
+        >
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <PopoverTrigger asChild>
+                <Button
+                  ref={menuTrigger}
+                  variant="ghost"
+                  size="icon"
+                  className="size-7"
+                  aria-label="Artifact actions"
+                >
+                  <Ellipsis aria-hidden="true" />
+                </Button>
+              </PopoverTrigger>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">Artifact actions</TooltipContent>
+          </Tooltip>
+          <PopoverContent
+            ref={menuRef}
+            align="end"
+            aria-label="Artifact actions"
+            className="w-44 p-1.5"
+            onCloseAutoFocus={(event) => {
+              if (opensDialog.current) event.preventDefault();
             }}
           >
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <PopoverTrigger asChild>
-                  <Button
-                    ref={menuTrigger}
-                    variant="ghost"
-                    size="icon"
-                    className="size-7"
-                    aria-label="Artifact actions"
-                  >
-                    <Ellipsis aria-hidden="true" />
-                  </Button>
-                </PopoverTrigger>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">Artifact actions</TooltipContent>
-            </Tooltip>
-            <PopoverContent
-              ref={menuRef}
-              align="end"
-              aria-label="Artifact actions"
-              className="w-44 p-1.5"
-              onCloseAutoFocus={(event) => {
-                if (opensDialog.current) event.preventDefault();
-              }}
-            >
-              {(
-                [
-                  { kind: "rename", label: "Rename", Icon: Pencil },
-                  { kind: "replace", label: "Replace content", Icon: RefreshCw },
-                  { kind: "delete", label: "Delete", Icon: Trash2 },
-                ] as const
-              ).map(({ kind, label, Icon }) => (
-                <ShortcutButton
-                  shortcutId={`artifact-${kind}`}
-                  key={kind}
-                  type="button"
-                  variant={kind === "delete" ? "destructiveGhost" : "ghost"}
-                  size="sm"
-                  className={`w-full justify-start ${MENU_ITEM_FOCUS_CLASS_NAME}`}
-                  onClick={(event) => {
-                    opensDialog.current = true;
-                    setMenuOpen(false);
-                    onAction({ kind, artifact }, menuTrigger.current ?? event.currentTarget);
-                  }}
-                >
-                  <Icon aria-hidden="true" />
-                  {label}
-                </ShortcutButton>
-              ))}
-            </PopoverContent>
-          </Popover>
-        ) : null}
-        {modalPresence && modalSnapshot ? (
-          <TaskArtifactPreviewDialog
-            content={modalSnapshot}
-            open={expanded}
-            onOpenChange={setExpanded}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              expandTrigger.current?.focus();
-            }}
-          />
-        ) : null}
-      </>
+            {(
+              [
+                { kind: "rename", label: "Rename", Icon: Pencil },
+                { kind: "replace", label: "Replace content", Icon: RefreshCw },
+                { kind: "delete", label: "Delete", Icon: Trash2 },
+              ] as const
+            ).map(({ kind, label, Icon }) => (
+              <ShortcutButton
+                shortcutId={`artifact-${kind}`}
+                key={kind}
+                type="button"
+                variant={kind === "delete" ? "destructiveGhost" : "ghost"}
+                size="sm"
+                className={`w-full justify-start ${MENU_ITEM_FOCUS_CLASS_NAME}`}
+                onClick={(event) => {
+                  opensDialog.current = true;
+                  setMenuOpen(false);
+                  onAction({ kind, artifact }, menuTrigger.current ?? event.currentTarget);
+                }}
+              >
+                <Icon aria-hidden="true" />
+                {label}
+              </ShortcutButton>
+            ))}
+          </PopoverContent>
+        </Popover>
+      ) : null}
+      {modalPresence && modalSnapshot ? (
+        <TaskArtifactPreviewDialog
+          content={modalSnapshot}
+          open={expanded}
+          onOpenChange={setExpanded}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            expandTrigger.current?.focus();
+          }}
+        />
+      ) : null}
     </ShortcutScope>
   );
 }
@@ -217,17 +207,17 @@ export function WorkflowArtifactControls({
     ],
     "[data-artifact-view]",
   );
+  const expand = () => {
+    if (markdown === undefined) return;
+    setModalSnapshot({ title: name, markdown });
+    setExpanded(true);
+  };
   const contentOwner = useLocalShortcuts(
     expandTrigger,
     [
       {
         id: "content-open" as const,
-        run: () => {
-          if (markdown !== undefined) {
-            setModalSnapshot({ title: name, markdown });
-            setExpanded(true);
-          }
-        },
+        run: expand,
         disabledReason: markdown === undefined ? "Load the artifact first." : null,
       },
     ],
@@ -235,53 +225,43 @@ export function WorkflowArtifactControls({
   );
   return (
     <ShortcutScope owners={[editOwner, contentOwner]}>
-      <>
-        {editSection && workflowActions ? (
-          <ToolButton
-            ref={editTrigger}
-            shortcutId="artifact-edit"
-            label="Edit"
-            onClick={() => workflowActions.onEdit(taskId, { artifactCode: editSection })}
-          >
-            <Pencil aria-hidden="true" />
-          </ToolButton>
-        ) : null}
-        {markdown !== undefined ? (
-          <>
-            <DocumentCopyButton
-              markdown={markdown}
-              dataTestId="copy-artifact-content"
-              errorLogContext="TaskArtifacts"
-              tooltipSide="bottom"
-              className="border-transparent bg-transparent text-foreground hover:bg-accent/60"
-            />
-            <ToolButton
-              ref={expandTrigger}
-              shortcutId="content-open"
-              label="Expand"
-              onClick={() => {
-                setModalSnapshot({ title: name, markdown });
-                setExpanded(true);
-              }}
-            >
-              <Expand aria-hidden="true" />
-            </ToolButton>
-          </>
-        ) : null}
-        {modalPresence && modalSnapshot ? (
-          <MarkdownPreviewModal
-            open={expanded}
-            onOpenChange={setExpanded}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              expandTrigger.current?.focus();
-            }}
-            title={modalSnapshot.title}
-            markdown={modalSnapshot.markdown}
-            {...(taskAssetContext ? { taskAssetContext } : {})}
+      {editSection && workflowActions ? (
+        <ToolButton
+          ref={editTrigger}
+          shortcutId="artifact-edit"
+          label="Edit"
+          onClick={() => workflowActions.onEdit(taskId, { artifactCode: editSection })}
+        >
+          <Pencil aria-hidden="true" />
+        </ToolButton>
+      ) : null}
+      {markdown !== undefined ? (
+        <>
+          <DocumentCopyButton
+            markdown={markdown}
+            dataTestId="copy-artifact-content"
+            errorLogContext="TaskArtifacts"
+            tooltipSide="bottom"
+            className="border-transparent bg-transparent text-foreground hover:bg-accent/60"
           />
-        ) : null}
-      </>
+          <ToolButton ref={expandTrigger} shortcutId="content-open" label="Expand" onClick={expand}>
+            <Expand aria-hidden="true" />
+          </ToolButton>
+        </>
+      ) : null}
+      {modalPresence && modalSnapshot ? (
+        <MarkdownPreviewModal
+          open={expanded}
+          onOpenChange={setExpanded}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            expandTrigger.current?.focus();
+          }}
+          title={modalSnapshot.title}
+          markdown={modalSnapshot.markdown}
+          {...(taskAssetContext ? { taskAssetContext } : {})}
+        />
+      ) : null}
     </ShortcutScope>
   );
 }

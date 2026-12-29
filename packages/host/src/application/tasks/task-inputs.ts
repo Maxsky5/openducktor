@@ -10,19 +10,17 @@ import type {
   TaskUpdatePatch,
 } from "@openducktor/contracts";
 
-export type RepoPathInput = WorkspaceRef;
-
-export type TaskIdInput = RepoPathInput & {
+export type TaskIdInput = WorkspaceRef & {
   taskId: string;
 };
 
-export type ListTasksInput = RepoPathInput & {
+export type ListTasksInput = WorkspaceRef & {
   doneVisibleDays?: number;
   /** Read these tasks for a committed change event. */
   taskIds?: readonly string[];
 };
 
-export type ListAgentSessionsForTasksInput = RepoPathInput & {
+export type ListAgentSessionsForTasksInput = WorkspaceRef & {
   taskIds: string[];
 };
 
@@ -63,12 +61,10 @@ export type DirectMergeInput = TaskIdInput & {
   input: TaskDirectMergeInput;
 };
 
-export type CreateTaskUseCaseInput = RepoPathInput & {
+export type CreateTaskUseCaseInput = WorkspaceRef & {
   task: TaskCreateInput;
   descriptionAssets?: TaskAssetDescriptionMutation;
 };
-
-export type DeleteTaskInput = TaskIdInput;
 
 export type UpdateTaskInput = TaskIdInput & {
   patch: TaskUpdatePatch;

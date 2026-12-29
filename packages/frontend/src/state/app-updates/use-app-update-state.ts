@@ -5,6 +5,7 @@ import type {
   AppUpdateState,
 } from "@openducktor/contracts";
 import { useCallback, useEffect, useState } from "react";
+import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useShellPlatform } from "@/lib/shell-platform";
 
 const unavailableState = (message: string, operation: AppUpdateOperation): AppUpdateState => ({
@@ -16,9 +17,6 @@ const unavailableState = (message: string, operation: AppUpdateOperation): AppUp
     operation,
   },
 });
-
-const errorMessage = (cause: unknown): string =>
-  cause instanceof Error ? cause.message : String(cause);
 
 type AppUpdateAction = "check" | "download" | "install";
 
@@ -35,14 +33,12 @@ export type AppUpdateStateController = {
   download(): Promise<AppUpdateCommandResult | null>;
   hasReceivedStateEvent: boolean;
   install(): Promise<AppUpdateCommandResult | null>;
-  isLoadingInitialState: boolean;
   state: AppUpdateState | null;
 };
 
 export function useAppUpdateState(): AppUpdateStateController {
   const { appUpdates } = useShellPlatform();
   const [state, setState] = useState<AppUpdateState | null>(null);
-  const [isLoadingInitialState, setIsLoadingInitialState] = useState(true);
   const [actionInFlight, setActionInFlight] = useState<AppUpdateAction | null>(null);
   const [commandError, setCommandError] = useState<AppUpdateCommandError | null>(null);
   const [hasReceivedStateEvent, setHasReceivedStateEvent] = useState(false);
@@ -69,16 +65,11 @@ export function useAppUpdateState(): AppUpdateStateController {
 
         const nextState = await appUpdates.getState();
         if (!disposed && !receivedSubscribedState) {
-          setCommandError(null);
           setState(nextState);
         }
       } catch (cause) {
         if (!disposed) {
           setState(unavailableState(errorMessage(cause), "initialize"));
-        }
-      } finally {
-        if (!disposed) {
-          setIsLoadingInitialState(false);
         }
       }
     };
@@ -94,26 +85,17 @@ export function useAppUpdateState(): AppUpdateStateController {
   const runAction = useCallback(
     async (
       action: AppUpdateAction,
-      operation: AppUpdateOperation,
       command: () => Promise<AppUpdateCommandResult>,
     ): Promise<AppUpdateCommandResult | null> => {
       setActionInFlight(action);
       setCommandError(null);
       try {
         const result = await command();
-        if (result.accepted) {
-          setCommandError(null);
-        } else {
-          setCommandError({
-            code: result.rejection.code,
-            message: result.rejection.message,
-            operation: result.rejection.operation,
-          });
-        }
+        if (!result.accepted) setCommandError(result.rejection);
         setState(result.state);
         return result;
       } catch (cause) {
-        setCommandError({ message: errorMessage(cause), operation });
+        setCommandError({ message: errorMessage(cause), operation: action });
         return null;
       } finally {
         setActionInFlight(null);
@@ -124,13 +106,11 @@ export function useAppUpdateState(): AppUpdateStateController {
 
   return {
     actionInFlight,
-    checkFromSettings: () =>
-      runAction("check", "check", () => appUpdates.check({ initiator: "settings" })),
+    checkFromSettings: () => runAction("check", () => appUpdates.check({ initiator: "settings" })),
     commandError,
-    download: () => runAction("download", "download", () => appUpdates.download()),
+    download: () => runAction("download", () => appUpdates.download()),
     hasReceivedStateEvent,
-    install: () => runAction("install", "install", () => appUpdates.install()),
-    isLoadingInitialState,
+    install: () => runAction("install", () => appUpdates.install()),
     state,
   };
 }

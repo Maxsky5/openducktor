@@ -9,7 +9,6 @@ import {
 } from "@openducktor/frontend-core/sessions/session-view/subagent-activity";
 import {
   isActiveSubagentRowState,
-  subagentPendingCount,
   subagentTitle,
 } from "@openducktor/frontend-core/sessions/session-view/subagent-list";
 import type {
@@ -64,7 +63,8 @@ const STATUS_TONES = {
 
 /**
  * One Subagent with its status, task, and pending input. `session` is its Subagent session, and
- * `pendingInputCount` counts the pending approvals and questions of that session.
+ * `pendingInputCount` counts the pending approvals and questions of that session. The caller
+ * resolves the count.
  */
 export const describeSubagent = (
   meta: SubagentMeta,
@@ -81,7 +81,7 @@ export const describeSubagent = (
     summary,
     error: readSubagentError(meta) ?? null,
     durationMs: readSubagentDurationMs(meta),
-    pendingInputCount: subagentPendingCount(meta, pendingInputCount),
+    pendingInputCount,
     mode: meta.executionMode ?? null,
     session,
   };

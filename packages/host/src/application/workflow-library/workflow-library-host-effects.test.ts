@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { syncWorkspace } from "../tasks/sync/task-sync-service.test-support";
 import { createRunningTaskSessionsReader } from "./workflow-library-host-effects";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 
 const ref = (externalSessionId: string) => ({
   runnerId: TEST_RUNNER_ID,
@@ -13,18 +14,8 @@ const ref = (externalSessionId: string) => ({
   externalSessionId,
 });
 
-const snapshot = (
-  externalSessionId: string,
-  activity: AgentSessionLiveSnapshot["activity"],
-): AgentSessionLiveSnapshot => ({
-  ref: ref(externalSessionId),
-  activity,
-  title: externalSessionId,
-  startedAt: "2026-11-08T10:00:00.000Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-});
+const snapshot = (externalSessionId: string, activity: AgentSessionLiveSnapshot["activity"]) =>
+  liveSessionSnapshot(ref(externalSessionId), { activity });
 
 describe("createRunningTaskSessionsReader", () => {
   test("lists the task sessions that work, not the idle ones that the host still holds", async () => {

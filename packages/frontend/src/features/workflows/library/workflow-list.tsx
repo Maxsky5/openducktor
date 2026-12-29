@@ -37,6 +37,8 @@ import {
   type WorkflowRepositories,
 } from "./repository/workflow-repository-context";
 import { filterWorkflowRows } from "./repository/workflow-repository-model";
+import { readiness } from "../editor/panels/readiness";
+import type { ProblemLevel } from "../editor/model/canvas-graph";
 
 export type WorkflowRowCommands = {
   /** Opens a row dialog. The `opener` takes the focus back when the dialog closes. */
@@ -52,28 +54,17 @@ export type WorkflowRowCommands = {
 /** Publish as an icon in a narrow table. */
 const NARROW_PUBLISH = "@max-[60rem]/workflow-table:size-8 @max-[60rem]/workflow-table:px-0";
 
-const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
-
 /** Publish shows while a custom workflow has a draft. Problems in the draft stop it. */
 const publishState = (entry: WorkflowLibraryEntry): "hidden" | "blocked" | "ready" => {
   if (entry.source !== "custom" || !entry.draft) return "hidden";
   return entry.draft.problemCount > 0 ? "blocked" : "ready";
 };
 
-/** What the draft check says, in the colour of its result. */
-const draftReadiness = ({
-  problemCount,
-  warningCount,
-}: NonNullable<WorkflowLibraryEntry["draft"]>) => {
-  if (problemCount > 0)
-    return {
-      text: `${plural(problemCount, "problem")} to fix`,
-      className: "text-destructive-muted",
-    };
-  if (warningCount > 0)
-    return { text: `${warningCount} to check`, className: "text-warning-muted" };
-  return { text: "Ready to publish", className: "text-muted-foreground" };
-};
+/** The colour of the worst problem that the draft check found. */
+const CHECK_CLASSES = {
+  error: "text-destructive-muted",
+  warning: "text-warning-muted",
+} satisfies Record<ProblemLevel, string>;
 
 /** The name of a workflow and its board columns in order. */
 const NameCell = memo(function NameCell({
@@ -145,16 +136,26 @@ const StatusCell = memo(function StatusCell({
     hasDraft: entry.draft !== null,
     latestVersion: entry.latestVersion,
   });
-  const readiness = entry.draft ? draftReadiness(entry.draft) : null;
+  const check = entry.draft
+    ? readiness({
+        errorCount: entry.draft.problemCount,
+        warningCount: entry.draft.warningCount,
+        hasDraft: true,
+      })
+    : null;
   return (
     // The pill and the line under it fit the height of the name and its board columns.
     <div className="flex min-w-0 flex-col items-start gap-0.5">
       <StatusPill status={pill} />
-      {version || readiness ? (
+      {version || check ? (
         <span className="text-xs leading-3.5 text-muted-foreground">
           {version}
-          {version && readiness ? " · " : null}
-          {readiness ? <span className={readiness.className}>{readiness.text}</span> : null}
+          {version && check ? " · " : null}
+          {check ? (
+            <span className={check.level ? CHECK_CLASSES[check.level] : undefined}>
+              {check.title}
+            </span>
+          ) : null}
         </span>
       ) : null}
     </div>

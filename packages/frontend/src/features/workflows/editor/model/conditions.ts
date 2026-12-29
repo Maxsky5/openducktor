@@ -110,7 +110,7 @@ export const conditionOfKind = (
 };
 
 /** "A", "A or B", "A, B, or C". */
-const joined = (items: readonly string[], word: "and" | "or"): string =>
+export const joined = (items: readonly string[], word: "and" | "or"): string =>
   items.length <= 2
     ? items.join(` ${word} `)
     : `${items.slice(0, -1).join(", ")}, ${word} ${items.at(-1)}`;

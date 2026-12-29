@@ -11,6 +11,7 @@ import {
 } from "../../test-support/runtime-hook-harness";
 import { createFeedbackFake } from "../../test-support/feedback-fake";
 import {
+  catalogModel,
   createTaskCardFixture,
   createRuntimeCatalogFixture,
 } from "../../test-support/shared-test-fixtures";
@@ -18,7 +19,6 @@ import { createTestClientConnection } from "../../test-support/test-client-conne
 import { createStartupLiveSourceFake } from "../../test-support/startup-live-source-fake";
 import {
   buildSessionStartModalDecision,
-  requireSourceSessionRuntimeKind,
   useSessionStartModalRunner,
 } from "./use-session-start-modal-runner";
 import { assertRuntimeSupportsSelectedStartMode } from "./session-start-validation";
@@ -47,14 +47,9 @@ const SELECTED_MODEL: AgentModelSelection = {
 const CATALOG: AgentModelCatalog = {
   runtime: OPENCODE_RUNTIME_DESCRIPTOR,
   models: [
-    {
-      id: "anthropic/claude-sonnet",
-      providerId: "anthropic",
-      providerName: "Anthropic",
-      modelId: "claude-sonnet",
-      modelName: "Claude Sonnet",
+    catalogModel("anthropic", "Anthropic", "claude-sonnet", "Claude Sonnet", {
       variants: ["high"],
-    },
+    }),
   ],
   defaultModelsByProvider: { anthropic: "claude-sonnet" },
   profiles: [{ name: "build-agent", mode: "primary", hidden: false }],
@@ -74,7 +69,6 @@ const sourceOption = (externalSessionId: string, runtimeKind: RuntimeKind = "ope
   sourceSession: sourceSession(externalSessionId, runtimeKind),
   label: "Reusable session",
   description: "Reusable session",
-  runtimeKind,
   selectedModel: null,
 });
 
@@ -91,6 +85,36 @@ const FORKLESS_RUNTIME: RuntimeDescriptor = {
     },
   },
 };
+
+const START_REQUEST = {
+  taskWorkflow: specPlanBuildWorkflow,
+  taskId: "TASK-1",
+  role: "build",
+  launchActionId: "build_implementation_start",
+  postStartAction: "kickoff",
+  selectedModel: SELECTED_MODEL,
+} as const;
+
+const RUNNER_PROPS: Parameters<typeof useSessionStartModalRunner>[0] = {
+  workspace: testLaunchWorkspace("/repo"),
+};
+
+const createRunnerHarness = (
+  props: Partial<typeof RUNNER_PROPS> = {},
+  connection?: ReturnType<typeof createTestClientConnection>,
+) =>
+  createHookHarness(
+    useSessionStartModalRunner,
+    { ...RUNNER_PROPS, ...props },
+    {
+      ...(connection && { connection }),
+      runtimeDefinitionsContext: createRuntimeDefinitionsContextValue({
+        runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
+        availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
+        loadRepoRuntimeCatalog: async () => runtimeCatalogFixture,
+      }),
+    },
+  );
 
 describe("buildSessionStartModalDecision", () => {
   test("builds a fresh decision with the selected model and no source session", () => {
@@ -180,34 +204,6 @@ describe("buildSessionStartModalDecision", () => {
     });
   });
 
-  test("keeps existing guard behavior for missing selected model and source session", () => {
-    expect(() =>
-      buildSessionStartModalDecision({
-        input: {
-          startMode: "fresh",
-          sourceSessionOptionValue: null,
-        },
-        existingSessionOptions: [],
-        requestContext: REQUEST_CONTEXT,
-        selectedModel: null,
-      }),
-    ).toThrow(
-      "Starting a build pull_request session for TASK-1 requires an explicit model selection.",
-    );
-
-    expect(() =>
-      buildSessionStartModalDecision({
-        input: {
-          startMode: "reuse",
-          sourceSessionOptionValue: null,
-        },
-        existingSessionOptions: [],
-        requestContext: REQUEST_CONTEXT,
-        selectedModel: SELECTED_MODEL,
-      }),
-    ).toThrow("Starting a build pull_request session for TASK-1 requires a source session.");
-  });
-
   test("keeps required guard errors ahead of invalid target branch parsing", () => {
     expect(() =>
       buildSessionStartModalDecision({
@@ -269,33 +265,12 @@ describe("buildSessionStartModalDecision", () => {
 
 describe("useSessionStartModalRunner", () => {
   test("settles cancellation without waiting for another React commit", async () => {
-    const harness = createHookHarness(
-      useSessionStartModalRunner,
-      {
-        workspace: testLaunchWorkspace("/repo"),
-      },
-      {
-        runtimeDefinitionsContext: createRuntimeDefinitionsContextValue({
-          runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-          availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-          loadRepoRuntimeCatalog: async () => runtimeCatalogFixture,
-        }),
-      },
-    );
-    const request = {
-      source: "agent_studio",
-      taskWorkflow: specPlanBuildWorkflow,
-      taskId: "TASK-1",
-      role: "build",
-      launchActionId: "build_implementation_start",
-      postStartAction: "kickoff",
-      selectedModel: SELECTED_MODEL,
-    } as const;
+    const harness = createRunnerHarness();
     let callerPromise!: Promise<string | undefined>;
 
     await harness.mount();
     await harness.run((runner) => {
-      callerPromise = runner.runSessionStartRequest(request, async () => "started");
+      callerPromise = runner.runSessionStartRequest(START_REQUEST, async () => "started");
     });
     await harness.waitFor((runner) => runner.sessionStartModal != null);
 
@@ -314,33 +289,12 @@ describe("useSessionStartModalRunner", () => {
   });
 
   test("runs the confirmed request and then closes the modal", async () => {
-    const harness = createHookHarness(
-      useSessionStartModalRunner,
-      {
-        workspace: testLaunchWorkspace("/repo"),
-      },
-      {
-        runtimeDefinitionsContext: createRuntimeDefinitionsContextValue({
-          runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-          availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-          loadRepoRuntimeCatalog: async () => runtimeCatalogFixture,
-        }),
-      },
-    );
-    const request = {
-      source: "agent_studio",
-      taskWorkflow: specPlanBuildWorkflow,
-      taskId: "TASK-1",
-      role: "build",
-      launchActionId: "build_implementation_start",
-      postStartAction: "kickoff",
-      selectedModel: SELECTED_MODEL,
-    } as const;
+    const harness = createRunnerHarness();
     let callerPromise!: Promise<string | undefined>;
 
     await harness.mount();
     await harness.run((runner) => {
-      callerPromise = runner.runSessionStartRequest(request, async () => "started");
+      callerPromise = runner.runSessionStartRequest(START_REQUEST, async () => "started");
     });
     await harness.waitFor(
       (runner) =>
@@ -378,34 +332,12 @@ describe("useSessionStartModalRunner failures", () => {
           gitGetBranches: async () => [],
         },
       });
-      const harness = createHookHarness(
-        useSessionStartModalRunner,
-        {
-          workspace: testLaunchWorkspace("/repo"),
-        },
-        {
-          connection,
-          runtimeDefinitionsContext: createRuntimeDefinitionsContextValue({
-            runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-            availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-            loadRepoRuntimeCatalog: async () => runtimeCatalogFixture,
-          }),
-        },
-      );
-      const request = {
-        source: "agent_studio",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-1",
-        role: "build",
-        launchActionId: "build_implementation_start",
-        postStartAction: "kickoff",
-        selectedModel: SELECTED_MODEL,
-      } as const;
+      const harness = createRunnerHarness({}, connection);
 
       await harness.mount();
       try {
         await harness.run((runner) => {
-          void runner.runSessionStartRequest(request, async () => {
+          void runner.runSessionStartRequest(START_REQUEST, async () => {
             throw new Error("The host refused the start.");
           });
         });
@@ -471,19 +403,9 @@ test.each([
     },
   });
   const live = createStartupLiveSourceFake(connection.queryClient);
-  const harness = createHookHarness(
-    useSessionStartModalRunner,
-    {
-      workspace: testLaunchWorkspace("/repo", "workspace"),
-    },
-    {
-      connection,
-      runtimeDefinitionsContext: createRuntimeDefinitionsContextValue({
-        runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-        availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-        loadRepoRuntimeCatalog: async () => runtimeCatalogFixture,
-      }),
-    },
+  const harness = createRunnerHarness(
+    { workspace: testLaunchWorkspace("/repo", "workspace") },
+    connection,
   );
   const record = {
     ...sourceSession("started"),
@@ -533,15 +455,7 @@ test.each([
   try {
     await harness.run((runner) => {
       callerPromise = runner.runSessionStartRequest(
-        {
-          source: "agent_studio",
-          taskWorkflow: specPlanBuildWorkflow,
-          taskId: "TASK-1",
-          role: "build",
-          launchActionId: "build_implementation_start",
-          postStartAction: "none",
-          selectedModel: SELECTED_MODEL,
-        },
+        { ...START_REQUEST, postStartAction: "none" },
         execute,
       );
       void callerPromise.then((result) => {
@@ -624,7 +538,6 @@ describe("assertRuntimeSupportsSelectedStartMode", () => {
         launchActionId: "pull_request",
         role: "build",
         runtimeDescriptor: FORKLESS_RUNTIME,
-        runtimeKind: FORKLESS_RUNTIME.kind,
         startMode: "reuse",
         taskId: "TASK-1",
       }),
@@ -638,7 +551,6 @@ describe("assertRuntimeSupportsSelectedStartMode", () => {
         launchActionId: "pull_request",
         role: "build",
         runtimeDescriptor: FORKLESS_RUNTIME,
-        runtimeKind: FORKLESS_RUNTIME.kind,
         startMode: "fork",
         taskId: "TASK-1",
       }),
@@ -654,7 +566,6 @@ describe("assertRuntimeSupportsSelectedStartMode", () => {
         launchActionId: "build_implementation_start",
         role: "build",
         runtimeDescriptor: null,
-        runtimeKind: "opencode",
         startMode: "fresh",
         taskId: "TASK-2",
       }),
@@ -662,77 +573,26 @@ describe("assertRuntimeSupportsSelectedStartMode", () => {
       "Starting a build build_implementation_start session for TASK-2 requires a runtime that supports fresh session starts.",
     );
   });
-
-  test("uses the source option runtime kind before selected model runtime kind", () => {
-    expect(
-      requireSourceSessionRuntimeKind({
-        ...sourceOption("session-1"),
-        label: "Reusable session",
-        description: "Reusable session with runtime",
-      }),
-    ).toBe("opencode");
-  });
-
-  test("fails fast when a reusable session has no runtime kind", () => {
-    expect(() =>
-      requireSourceSessionRuntimeKind({
-        ...sourceOption("session-2"),
-        runtimeKind: null,
-        sourceSession: {
-          externalSessionId: "session-2",
-          // @ts-expect-error This negative test verifies fail-fast handling of malformed persisted data.
-          runtimeKind: null,
-          workingDirectory: "/repo/worktree",
-        },
-        label: "Missing runtime session",
-        description: "Reusable session without runtime",
-      }),
-    ).toThrow("Reusable session is missing a runtime kind.");
-  });
 });
 
 test("ignores replaced requests and confirmation holds a synchronous lease", async () => {
-  let finishStart!: () => void;
-  const startPending = new Promise<void>((resolve) => {
-    finishStart = resolve;
-  });
+  const { promise: startPending, resolve: finishStart } = Promise.withResolvers<void>();
   const execute = mock(async () => {
     await startPending;
     return "started";
   });
-  const harness = createHookHarness(
-    useSessionStartModalRunner,
-    {
-      workspace: testLaunchWorkspace("/repo"),
-    },
-    {
-      runtimeDefinitionsContext: createRuntimeDefinitionsContextValue({
-        runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-        availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-        loadRepoRuntimeCatalog: async () => runtimeCatalogFixture,
-      }),
-    },
-  );
-  const request = {
-    taskWorkflow: specPlanBuildWorkflow,
-    source: "agent_studio",
-    taskId: "TASK-1",
-    role: "build",
-    launchActionId: "build_implementation_start",
-    postStartAction: "kickoff",
-    selectedModel: SELECTED_MODEL,
-  } as const;
+  const harness = createRunnerHarness();
   await harness.mount();
   let oldResult!: Promise<string | undefined>;
   let currentResult!: Promise<string | undefined>;
   await harness.run((runner) => {
     oldResult = runner.runSessionStartRequest(
       {
-        ...request,
+        ...START_REQUEST,
         kickoff: {
           workspaceId: null,
           task: createTaskCardFixture({ id: "TASK-1" }),
-          request: { ...request, kickoffPrompt: "old prompt" },
+          request: { ...START_REQUEST, kickoffPrompt: "old prompt" },
         },
       },
       execute,
@@ -742,11 +602,11 @@ test("ignores replaced requests and confirmation holds a synchronous lease", asy
   await harness.run((runner) => {
     currentResult = runner.runSessionStartRequest(
       {
-        ...request,
+        ...START_REQUEST,
         kickoff: {
           workspaceId: null,
           task: createTaskCardFixture({ id: "TASK-1" }),
-          request: { ...request, kickoffPrompt: "current prompt" },
+          request: { ...START_REQUEST, kickoffPrompt: "current prompt" },
         },
       },
       execute,
@@ -787,29 +647,8 @@ test("blocks confirmation while prompt settings load and uses the current branch
     client: { workspaceGetRepoConfig: async () => settings.promise },
   });
   const execute = mock(async () => "started");
-  const harness = createHookHarness(
-    useSessionStartModalRunner,
-    {
-      workspace: testLaunchWorkspace("/repo"),
-    },
-    {
-      connection,
-      runtimeDefinitionsContext: createRuntimeDefinitionsContextValue({
-        runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-        availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-        loadRepoRuntimeCatalog: async () => runtimeCatalogFixture,
-      }),
-    },
-  );
-  const request = {
-    taskWorkflow: specPlanBuildWorkflow,
-    source: "agent_studio",
-    taskId: "TASK-1",
-    role: "build",
-    launchActionId: "pull_request",
-    postStartAction: "kickoff",
-    selectedModel: SELECTED_MODEL,
-  } as const;
+  const harness = createRunnerHarness({}, connection);
+  const request = { ...START_REQUEST, launchActionId: "pull_request" } as const;
   const config = effectiveRepoConfigFixture({
     workspaceId: "a",
     workspaceName: "A",
@@ -829,8 +668,8 @@ test("blocks confirmation while prompt settings load and uses the current branch
     });
     await harness.waitFor((runner) => runner.sessionStartModal?.isKickoffPromptLoading === true);
     await harness.run((runner) => {
-      runner.sessionStartModal?.onSelectTargetBranch?.("refs/remotes/origin/one");
-      runner.sessionStartModal?.onSelectTargetBranch?.("refs/remotes/origin/two");
+      runner.sessionStartModal?.onSelectTargetBranch("refs/remotes/origin/one");
+      runner.sessionStartModal?.onSelectTargetBranch("refs/remotes/origin/two");
       runner.sessionStartModal?.onConfirm({
         startMode: "fresh",
         sourceSessionOptionValue: null,
@@ -845,7 +684,7 @@ test("blocks confirmation while prompt settings load and uses the current branch
     );
     expect(harness.getLatest().sessionStartModal?.kickoffPromptError).toBeNull();
     await harness.run((runner) =>
-      runner.sessionStartModal?.onSelectTargetBranch?.("refs/remotes/origin/one"),
+      runner.sessionStartModal?.onSelectTargetBranch("refs/remotes/origin/one"),
     );
     expect(harness.getLatest().sessionStartModal?.kickoffPrompt).toContain(
       "Pull request base:\none",
@@ -860,14 +699,8 @@ test("blocks confirmation while prompt settings load and uses the current branch
 
 for (const changedScope of ["task", "workspace", "role"] as const) {
   test(`confirmation in another ${changedScope} retains its own pending state`, async () => {
-    let finishA!: () => void;
-    let finishB!: () => void;
-    const pendingA = new Promise<void>((resolve) => {
-      finishA = resolve;
-    });
-    const pendingB = new Promise<void>((resolve) => {
-      finishB = resolve;
-    });
+    const { promise: pendingA, resolve: finishA } = Promise.withResolvers<void>();
+    const { promise: pendingB, resolve: finishB } = Promise.withResolvers<void>();
     const executeA = mock(async () => {
       await pendingA;
       return "A";
@@ -876,26 +709,8 @@ for (const changedScope of ["task", "workspace", "role"] as const) {
       await pendingB;
       return "B";
     });
-    const props = {
-      workspace: testLaunchWorkspace("/repo"),
-      scopeKey: "/repo:TASK-1:build",
-    };
-    const harness = createHookHarness(useSessionStartModalRunner, props, {
-      runtimeDefinitionsContext: createRuntimeDefinitionsContextValue({
-        runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-        availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-        loadRepoRuntimeCatalog: async () => runtimeCatalogFixture,
-      }),
-    });
-    const request = {
-      source: "agent_studio",
-      taskWorkflow: specPlanBuildWorkflow,
-      taskId: "TASK-1",
-      role: "build",
-      launchActionId: "build_implementation_start",
-      postStartAction: "none",
-      selectedModel: SELECTED_MODEL,
-    } as const;
+    const harness = createRunnerHarness({ scopeKey: "/repo:TASK-1:build" });
+    const request = { ...START_REQUEST, postStartAction: "none" } as const;
     const input = {
       startMode: "fresh",
       sourceSessionOptionValue: null,
@@ -921,7 +736,7 @@ for (const changedScope of ["task", "workspace", "role"] as const) {
       expect(executeA).toHaveBeenCalledTimes(1);
       expect(harness.getLatest().isSessionStarting).toBe(true);
       await harness.update({
-        ...props,
+        ...RUNNER_PROPS,
         workspace:
           changedScope === "workspace"
             ? testLaunchWorkspace("/other", "workspace-2")
@@ -1017,31 +832,15 @@ test.each(["submit", "continue"] as const)(
         };
       },
     );
-    const harness = createHookHarness(
-      useSessionStartModalRunner,
+    const harness = createRunnerHarness(
       {
         workspace: testLaunchWorkspace("/repo", "workspace"),
         scopeKey: "workspace",
         onBackgroundTransfer,
       },
-      {
-        connection,
-        runtimeDefinitionsContext: createRuntimeDefinitionsContextValue({
-          runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-          availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-          loadRepoRuntimeCatalog: async () => runtimeCatalogFixture,
-        }),
-      },
+      connection,
     );
-    const request = {
-      source: "task_action",
-      taskWorkflow: specPlanBuildWorkflow,
-      taskId: "TASK-1",
-      role: "build",
-      launchActionId: "build_implementation_start",
-      postStartAction: "none",
-      selectedModel: SELECTED_MODEL,
-    } as const;
+    const request = { ...START_REQUEST, postStartAction: "none" } as const;
     const input = {
       startMode: "fresh",
       sourceSessionOptionValue: null,

@@ -1,6 +1,6 @@
-import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
 import type { AgentModelSelection } from "@openducktor/core";
+import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 import { useCallback, useMemo } from "react";
 import {
   buildModelPickerSelectionPolicy,
@@ -17,12 +17,11 @@ import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-st
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
 import { useAgentModelFavorites } from "@openducktor/frontend-core/sessions/model-selection/use-agent-model-favorites";
 import { useRefreshStaleRuntimeCatalog } from "@openducktor/frontend-core/queries/use-runtime-catalog-query";
-import { useWorkspaceSessionCreateModel } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-session-create-model";
+import type { useWorkspaceSessionCreateModel } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-session-create-model";
 import {
   projectWorkspaceModelResources,
   type SessionModelTarget,
 } from "./workspace-session-model-resources";
-import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 
 /** The props of the model picker, with the favorites of the host. */
 function useModelPickerProps({
@@ -94,19 +93,6 @@ export function useCreateModelPickerProps(
   return useMemo(() => ({ ...model, modelPicker }), [model, modelPicker]);
 }
 
-/** The model picker of a new chat, with the repository Default Model. */
-export function useWorkspaceSessionCreateModelPicker(
-  checkout: WorkspaceCheckoutRef,
-  defaultSelection: AgentModelSelection | null,
-  controlled?: {
-    selection: AgentModelSelection | null;
-    onSelectionChange: (selection: AgentModelSelection | null) => void;
-  },
-) {
-  const model = useWorkspaceSessionCreateModel(checkout, defaultSelection, controlled);
-  return useCreateModelPickerProps(model);
-}
-
 /** The model picker of a chat, with the model selection policies of its session. */
 export function useWorkspaceSessionModelPicker(workspaceId: string, session: SessionModelTarget) {
   const { availableRuntimeDefinitions, allRuntimeDefinitions, loadRepoRuntimeCatalog } =
@@ -124,14 +110,7 @@ export function useWorkspaceSessionModelPicker(workspaceId: string, session: Ses
       ),
     [allRuntimeDefinitions, availableRuntimeDefinitions, profiles, session],
   );
-  const {
-    catalog,
-    runtimes,
-    runtimeKind,
-    sessionRuntimeKind,
-    sessionRuntimeProfileId,
-    supportsProfiles,
-  } = projected;
+  const { catalog, runtimes, runtimeKind, sessionRuntimeKind, sessionRuntimeProfileId } = projected;
   const actions = useModelSelectionActions({
     loadedSessionIdentity: session.identity,
     loadedSessionProfileId: sessionRuntimeProfileId,
@@ -184,12 +163,9 @@ export function useWorkspaceSessionModelPicker(workspaceId: string, session: Ses
   });
   return {
     selection,
-    catalog,
-    supportsProfiles,
     ...options,
     ...actions,
     modelPicker,
     speed,
-    onCatalogSelectorOpen,
   };
 }

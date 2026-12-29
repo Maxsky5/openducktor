@@ -6,140 +6,48 @@ import {
   COMPOSER_EDITOR_MIN_HEIGHT_PX,
   computeComposerEditorLayout,
   resizeComposerEditorElement,
-  resizeComposerTextareaElement,
   useAgentChatLayout,
 } from "./use-agent-chat-layout";
 
-type TextareaResizeTarget = Parameters<typeof resizeComposerTextareaElement>[0];
 type EditorResizeTarget = Parameters<typeof resizeComposerEditorElement>[0];
-type ResizeStyle = TextareaResizeTarget["style"];
-type ResizeStyleState = {
-  height: string;
-  overflowY: "auto" | "hidden";
-};
 
-const createTextareaElement = ({
-  height,
-  scrollHeight,
-  value,
-}: {
-  height: number;
-  scrollHeight: number;
-  value: string;
-}): HTMLTextAreaElement => {
-  const textarea = document.createElement("textarea");
-  textarea.style.height = `${height}px`;
-  textarea.style.overflowY = "hidden";
-  textarea.value = value;
-  textarea.getBoundingClientRect = () => new DOMRect(0, 0, 0, height);
-  Object.defineProperty(textarea, "scrollHeight", {
-    configurable: true,
-    value: scrollHeight,
-    writable: true,
-  });
-  return textarea;
+const createEditorElement = (contentHeight: number): HTMLDivElement => {
+  const editor = document.createElement("div");
+  editor.getBoundingClientRect = () => new DOMRect(0, 0, 0, contentHeight);
+  return editor;
 };
 
 describe("use-agent-chat-layout helpers", () => {
-  test("clamps textarea layout to minimum height", () => {
+  test("clamps the editor layout to minimum height", () => {
     expect(computeComposerEditorLayout(10)).toEqual({
       heightPx: COMPOSER_EDITOR_MIN_HEIGHT_PX,
       overflowY: "hidden",
     });
   });
 
-  test("clamps textarea layout to maximum height and enables overflow", () => {
+  test("clamps the editor layout to maximum height and enables overflow", () => {
     expect(computeComposerEditorLayout(COMPOSER_EDITOR_MAX_HEIGHT_PX + 120)).toEqual({
       heightPx: COMPOSER_EDITOR_MAX_HEIGHT_PX,
       overflowY: "auto",
     });
   });
 
-  test("resizeComposerTextareaElement avoids transient collapse when the target height is unchanged", () => {
-    const styleState = {
-      height: "40px",
-      overflowY: "hidden" as const,
-    };
-    const textarea: TextareaResizeTarget = {
+  test("resizeComposerEditorElement raises a short editor to the minimum height", () => {
+    const style = { height: "40px", overflowY: "hidden" };
+    const editor: EditorResizeTarget = {
       getBoundingClientRect: () => ({ height: 40 }),
       scrollHeight: 40,
-      style: styleState,
-      textContent: null,
-      value: "draft",
-    };
-
-    resizeComposerTextareaElement(textarea);
-
-    expect(styleState.height).toBe("44px");
-    expect(styleState.overflowY).toBe("hidden");
-  });
-
-  test("resizeComposerTextareaElement keeps multiline height stable when the layout is unchanged", () => {
-    const styleState: ResizeStyleState = {
-      height: "120px",
-      overflowY: "hidden",
-    };
-    const assignedHeights: string[] = [];
-    const assignedOverflowValues: Array<"auto" | "hidden"> = [];
-    const style: ResizeStyle = {
-      get height() {
-        return styleState.height;
-      },
-      set height(value: string) {
-        assignedHeights.push(value);
-        styleState.height = value;
-      },
-      get overflowY() {
-        return styleState.overflowY;
-      },
-      set overflowY(value: string) {
-        if (value !== "auto" && value !== "hidden") {
-          throw new Error(`Unexpected overflow value: ${value}`);
-        }
-        assignedOverflowValues.push(value);
-        styleState.overflowY = value;
-      },
-    };
-
-    const textarea: TextareaResizeTarget = {
-      getBoundingClientRect: () => ({ height: 120 }),
       style,
-      textContent: null,
-      value: "line one\nline two",
-      get scrollHeight() {
-        return 120;
-      },
+      textContent: "draft",
     };
 
-    resizeComposerTextareaElement(textarea);
+    resizeComposerEditorElement(editor, COMPOSER_EDITOR_MIN_HEIGHT_PX);
 
-    expect(assignedHeights).toEqual(["auto", "120px"]);
-    expect(assignedOverflowValues).toEqual([]);
+    expect(style).toEqual({ height: "44px", overflowY: "hidden" });
   });
 
-  test("resizeComposerEditorElement detects native multiline growth from the last synced height", () => {
-    const styleState: ResizeStyleState = {
-      height: "",
-      overflowY: "hidden",
-    };
-    const style: ResizeStyle = {
-      get height() {
-        return styleState.height;
-      },
-      set height(value: string) {
-        styleState.height = value;
-      },
-      get overflowY() {
-        return styleState.overflowY;
-      },
-      set overflowY(value: string) {
-        if (value !== "auto" && value !== "hidden") {
-          throw new Error(`Unexpected overflow value: ${value}`);
-        }
-        styleState.overflowY = value;
-      },
-    };
-
+  test("resizeComposerEditorElement keeps multiline height stable when the layout is unchanged", () => {
+    const style = { height: "120px", overflowY: "hidden" };
     const editor: EditorResizeTarget = {
       getBoundingClientRect: () => ({ height: 120 }),
       scrollHeight: 120,
@@ -147,9 +55,23 @@ describe("use-agent-chat-layout helpers", () => {
       textContent: "line one\nline two",
     };
 
-    resizeComposerEditorElement(editor, undefined, COMPOSER_EDITOR_MIN_HEIGHT_PX);
+    resizeComposerEditorElement(editor, COMPOSER_EDITOR_MIN_HEIGHT_PX);
 
-    expect(styleState.height).toBe("120px");
+    expect(style).toEqual({ height: "120px", overflowY: "hidden" });
+  });
+
+  test("resizeComposerEditorElement detects native multiline growth from the last synced height", () => {
+    const style = { height: "", overflowY: "hidden" };
+    const editor: EditorResizeTarget = {
+      getBoundingClientRect: () => ({ height: 120 }),
+      scrollHeight: 120,
+      style,
+      textContent: "line one\nline two",
+    };
+
+    resizeComposerEditorElement(editor, COMPOSER_EDITOR_MIN_HEIGHT_PX);
+
+    expect(style.height).toBe("120px");
   });
 
   test("resizeComposerEditorElement keeps the fraction of a pixel of its rendered lines", () => {
@@ -163,196 +85,109 @@ describe("use-agent-chat-layout helpers", () => {
       textContent: "Can you review the current changes?",
     };
 
-    resizeComposerEditorElement(editor, undefined, COMPOSER_EDITOR_MIN_HEIGHT_PX);
+    resizeComposerEditorElement(editor, COMPOSER_EDITOR_MIN_HEIGHT_PX);
 
     expect(style).toEqual({ height: "45.48px", overflowY: "hidden" });
   });
 
-  test("resizeComposerTextareaElement shrinks when content height decreases", () => {
-    const styleState: ResizeStyleState = {
-      height: "120px",
-      overflowY: "hidden",
-    };
-    const style: ResizeStyle = {
-      get height() {
-        return styleState.height;
-      },
-      set height(value: string) {
-        styleState.height = value;
-      },
-      get overflowY() {
-        return styleState.overflowY;
-      },
-      set overflowY(value: string) {
-        if (value !== "auto" && value !== "hidden") {
-          throw new Error(`Unexpected overflow value: ${value}`);
-        }
-        styleState.overflowY = value;
-      },
-    };
-
-    const textarea: TextareaResizeTarget = {
-      getBoundingClientRect: () => ({ height: 120 }),
+  test("resizeComposerEditorElement shrinks when content height decreases", () => {
+    const style = { height: "120px", overflowY: "hidden" };
+    const editor: EditorResizeTarget = {
+      getBoundingClientRect: () => ({
+        height: style.height === "auto" ? COMPOSER_EDITOR_MIN_HEIGHT_PX : 120,
+      }),
+      scrollHeight: COMPOSER_EDITOR_MIN_HEIGHT_PX,
       style,
-      textContent: null,
-      value: "short",
-      get scrollHeight() {
-        return styleState.height === "auto" ? COMPOSER_EDITOR_MIN_HEIGHT_PX : 120;
-      },
+      textContent: "short",
     };
 
-    resizeComposerTextareaElement(textarea);
+    resizeComposerEditorElement(editor, COMPOSER_EDITOR_MIN_HEIGHT_PX);
 
-    expect(styleState.height).toBe(`${COMPOSER_EDITOR_MIN_HEIGHT_PX}px`);
+    expect(style.height).toBe(`${COMPOSER_EDITOR_MIN_HEIGHT_PX}px`);
   });
 
-  test("resizeComposerTextareaElement skips no-op writes for single-line drafts already at min height", () => {
-    const styleState: ResizeStyleState = {
-      height: "",
-      overflowY: "hidden",
-    };
-    const assignedHeights: string[] = [];
-    const style: ResizeStyle = {
-      get height() {
-        return styleState.height;
-      },
-      set height(value: string) {
-        assignedHeights.push(value);
-        styleState.height = value;
-      },
-      get overflowY() {
-        return styleState.overflowY;
-      },
-      set overflowY(value: string) {
-        if (value !== "auto" && value !== "hidden") {
-          throw new Error(`Unexpected overflow value: ${value}`);
-        }
-        styleState.overflowY = value;
-      },
-    };
-
-    const textarea: TextareaResizeTarget = {
+  test("resizeComposerEditorElement sets no height for a single-line draft already at min height", () => {
+    const style = { height: "", overflowY: "hidden" };
+    const editor: EditorResizeTarget = {
       getBoundingClientRect: () => ({ height: COMPOSER_EDITOR_MIN_HEIGHT_PX }),
+      scrollHeight: COMPOSER_EDITOR_MIN_HEIGHT_PX,
       style,
-      textContent: null,
-      value: "draft",
-      get scrollHeight() {
-        return COMPOSER_EDITOR_MIN_HEIGHT_PX;
-      },
+      textContent: "draft",
     };
 
-    resizeComposerTextareaElement(textarea);
+    resizeComposerEditorElement(editor, COMPOSER_EDITOR_MIN_HEIGHT_PX);
 
-    expect(assignedHeights).toEqual(["auto", ""]);
-    expect(styleState.height).toBe("");
+    expect(style.height).toBe("");
   });
 
-  test("resizeComposerTextareaElement clamps empty drafts to minimum height", () => {
-    const styleState: ResizeStyleState = {
-      height: "220px",
-      overflowY: "auto",
-    };
-    const textarea: TextareaResizeTarget = {
+  test("resizeComposerEditorElement clamps empty drafts to minimum height", () => {
+    const style = { height: "220px", overflowY: "auto" };
+    const editor: EditorResizeTarget = {
       getBoundingClientRect: () => ({ height: 220 }),
       scrollHeight: 220,
-      style: styleState,
-      textContent: null,
-      value: "",
+      style,
+      textContent: "",
     };
 
-    resizeComposerTextareaElement(textarea);
+    resizeComposerEditorElement(editor, COMPOSER_EDITOR_MIN_HEIGHT_PX);
 
-    expect(styleState.height).toBe("44px");
-    expect(styleState.overflowY).toBe("hidden");
+    expect(style).toEqual({ height: "44px", overflowY: "hidden" });
   });
 
-  test("returns stable refs for the layout hook", async () => {
-    const harness = createSharedHookHarness(
-      ({ displayedSessionKey, input }: { displayedSessionKey: string | null; input: string }) => {
-        return useAgentChatLayout({ displayedSessionKey, input });
-      },
-      { displayedSessionKey: "session-1", input: "" },
-    );
-
-    await harness.mount();
-
-    const initialState = harness.getLatest();
-
-    expect(initialState.messagesContainerRef.current).toBeNull();
-    expect(initialState.composerFormRef.current).toBeNull();
-    expect(initialState.composerTextareaRef.current).toBeNull();
-    expect(initialState.resizeComposerTextarea).toBeInstanceOf(Function);
-
-    await harness.update({ displayedSessionKey: "session-2", input: "draft" });
-
-    const updatedState = harness.getLatest();
-    expect(updatedState.messagesContainerRef).toBe(initialState.messagesContainerRef);
-
-    await harness.unmount();
-  });
-
-  test("resizes only when controlled input value changes", async () => {
+  test("resizes the editor to its content in the next frame", async () => {
     await withAnimationFrameTestDriver(async (animationFrameDriver) => {
-      const harness = createSharedHookHarness(
-        ({ displayedSessionKey }: { displayedSessionKey: string | null }) => {
-          return useAgentChatLayout({ displayedSessionKey });
-        },
-        { displayedSessionKey: "session-1" },
-      );
+      const harness = createSharedHookHarness(useAgentChatLayout, {
+        displayedSessionKey: "session-1",
+      });
 
       await harness.mount();
 
       const state = harness.getLatest();
-      const textarea = createTextareaElement({ height: 44, scrollHeight: 120, value: "" });
-      state.composerTextareaRef.current = textarea;
+      const editor = createEditorElement(120);
+      state.composerEditorRef.current = editor;
 
       await animationFrameDriver.flushFrames();
 
-      textarea.value = "line one\nline two";
-      state.resizeComposerTextarea();
+      editor.textContent = "line one\nline two";
+      state.resizeComposerEditor();
 
       expect(animationFrameDriver.pendingFrameCount()).toBe(1);
       await animationFrameDriver.flushFrame();
-      expect(textarea.style.height).toBe("120px");
+      expect(editor.style.height).toBe("120px");
 
-      state.resizeComposerTextarea();
+      state.resizeComposerEditor();
       expect(animationFrameDriver.pendingFrameCount()).toBe(1);
       await animationFrameDriver.flushFrame();
-      expect(textarea.style.height).toBe("120px");
+      expect(editor.style.height).toBe("120px");
 
-      Object.assign(textarea, {
-        value: "",
-        scrollHeight: 20,
-      });
-      state.resizeComposerTextarea();
+      editor.textContent = "";
+      state.resizeComposerEditor();
       expect(animationFrameDriver.pendingFrameCount()).toBe(1);
 
       await animationFrameDriver.flushFrame();
-      expect(textarea.style.height).toBe("44px");
+      expect(editor.style.height).toBe("44px");
 
       await harness.unmount();
     });
   });
 
-  test("initializes textarea height when ref becomes available after first mount", async () => {
+  test("initializes the editor height when its ref becomes available after first mount", async () => {
     await withAnimationFrameTestDriver(async (animationFrameDriver) => {
-      const harness = createSharedHookHarness(
-        ({ displayedSessionKey, input }: { displayedSessionKey: string | null; input: string }) => {
-          return useAgentChatLayout({ displayedSessionKey, input });
-        },
-        { displayedSessionKey: "session-1", input: "" },
-      );
+      const harness = createSharedHookHarness(useAgentChatLayout, {
+        displayedSessionKey: "session-1",
+      });
 
       await harness.mount();
 
       const state = harness.getLatest();
-      const textarea = createTextareaElement({ height: 220, scrollHeight: 44, value: "" });
+      const editor = createEditorElement(220);
+      editor.style.height = "220px";
 
-      state.composerTextareaRef.current = textarea;
-      state.resizeComposerTextarea();
+      state.composerEditorRef.current = editor;
+      state.resizeComposerEditor();
       await animationFrameDriver.flushFrame();
 
-      expect(textarea.style.height).toBe("44px");
+      expect(editor.style.height).toBe("44px");
 
       await harness.unmount();
     });

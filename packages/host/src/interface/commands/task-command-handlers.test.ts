@@ -1,55 +1,30 @@
-import { specPlanBuildReference } from "@openducktor/workflows/test-support";
 import { Effect } from "effect";
 import type {
   PullRequest,
   TaskApprovalContextLoadResult,
-  TaskCard,
   TaskDirectMergeResult,
   TaskMetadataArtifact,
   TaskMetadataPayload,
   TaskPullRequestDetectResult,
 } from "@openducktor/contracts";
 import { createTaskServiceTestDouble } from "../../test-support/task-service-test-double";
-import { HostOperationError } from "../../effect/host-errors";
+import { taskCardFixture } from "../../test-support/task-card-fixture";
 import { createTaskCommandHandlers } from "./task-command-handlers";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-import type { HostCommandHandlerError } from "../router/host-command-router";
 
-type TaskCommandService = Parameters<typeof createTaskCommandHandlers>[0];
-const createTaskCommandService = (overrides: Partial<TaskCommandService>): TaskCommandService => ({
-  ...createTaskServiceTestDouble({}),
-  ...overrides,
-});
-
-const taskFixture: TaskCard = {
+const taskFixture = taskCardFixture({
   id: "task-1",
   title: "Task",
-  description: "",
   status: "open",
-  priority: 2,
   issueType: "task",
-  removeWorktreeOnClose: null,
-  pendingRunnerId: null,
-  runnerId: null,
-  workflow: specPlanBuildReference(),
-  workflowSteps: [],
-  availableActions: [],
-  labels: [],
-  pullRequest: undefined,
   artifactSummary: {
     spec: { present: false },
     plan: { present: false },
     qaReport: { present: false },
   },
-  agentWorkflows: {
-    spec: { required: false, canSkip: true, available: true, completed: false },
-    planner: { required: false, canSkip: true, available: true, completed: false },
-    build: { required: true, canSkip: false, available: true, completed: false },
-    qa: { required: false, canSkip: true, available: false, completed: false },
-  },
   updatedAt: "2026-05-10T10:00:00.000Z",
   createdAt: "2026-05-10T10:00:00.000Z",
-};
+});
 
 const artifactFixture: TaskMetadataArtifact = { markdown: "# Fixture" };
 const pullRequestFixture: PullRequest = {
@@ -79,21 +54,12 @@ const metadataFixture: TaskMetadataPayload = {
   agentSessions: [],
 };
 
-const runHandler = <T>(
-  effect: Effect.Effect<T, HostCommandHandlerError> | undefined,
-): Promise<T> => {
-  if (!effect) {
-    throw new Error("Expected task command handler to be registered");
-  }
-  return Effect.runPromise(effect);
-};
-
 describe("createTaskCommandHandlers", () => {
   test("keeps the complete task read separate from Kanban retention", async () => {
     const closed = { ...taskFixture, status: "closed" as const };
     const calls: unknown[] = [];
     const handlers = createTaskCommandHandlers(
-      createTaskCommandService({
+      createTaskServiceTestDouble({
         listKanbanTasks: () => Effect.succeed([]),
         listTasks: (input) => {
           calls.push(input);
@@ -101,8 +67,10 @@ describe("createTaskCommandHandlers", () => {
         },
       }),
     );
-    expect(await runHandler(handlers.tasks_list({ workspaceId: "repo" }))).toEqual([]);
-    expect(await runHandler(handlers.tasks_list_all({ workspaceId: "repo" }))).toEqual([closed]);
+    expect(await Effect.runPromise(handlers.tasks_list({ workspaceId: "repo" }))).toEqual([]);
+    expect(await Effect.runPromise(handlers.tasks_list_all({ workspaceId: "repo" }))).toEqual([
+      closed,
+    ]);
     expect(calls).toEqual([{ workspaceId: "repo" }]);
     expect(() => handlers.tasks_list_all({})).toThrow("workspaceId is required.");
   });
@@ -111,7 +79,7 @@ describe("createTaskCommandHandlers", () => {
     (input) => {
       let dispatched = false;
       const handlers = createTaskCommandHandlers(
-        createTaskCommandService({
+        createTaskServiceTestDouble({
           repoPullRequestSync: () => {
             dispatched = true;
             return Effect.succeed({ ok: true });
@@ -127,7 +95,7 @@ describe("createTaskCommandHandlers", () => {
   test("registers task_ids_list for the IDs of all tasks of a repository", async () => {
     const inputs: unknown[] = [];
     const handlers = createTaskCommandHandlers(
-      createTaskCommandService({
+      createTaskServiceTestDouble({
         listTaskIds(input) {
           return Effect.sync(() => {
             inputs.push(input);
@@ -137,303 +105,69 @@ describe("createTaskCommandHandlers", () => {
       }),
     );
 
-    await expect(runHandler(handlers.task_ids_list?.({ workspaceId: "repo" }))).resolves.toEqual([
-      "task-1",
-      "task-2",
-    ]);
+    await expect(
+      Effect.runPromise(handlers.task_ids_list({ workspaceId: "repo" })),
+    ).resolves.toEqual(["task-1", "task-2"]);
     expect(inputs).toEqual([{ workspaceId: "repo" }]);
-    expect(() => handlers.task_ids_list?.({})).toThrow("workspaceId is required.");
+    expect(() => handlers.task_ids_list({})).toThrow("workspaceId is required.");
   });
 
   test("registers tasks_list", async () => {
     const calls: unknown[] = [];
-    const service = createTaskCommandService({
-      agentSessionDelete(input) {
-        return Effect.sync(() => {
-          calls.push({ command: "agent_session_delete", input });
-          return true;
+    const record =
+      <T>(command: string, result: T) =>
+      <Input>(input: Input) =>
+        Effect.sync(() => {
+          calls.push({ command, input });
+          return result;
         });
-      },
-      agentSessionsList(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ command: "agent_sessions_list", input });
-            return [];
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      agentSessionsListForTasks(input) {
-        return Effect.sync(() => {
-          calls.push({ command: "agent_sessions_list_for_tasks", input });
-          return [];
-        });
-      },
-      getApprovalContext(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ command: "task_approval_context_get", input });
-            return approvalContextFixture;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      detectPullRequest(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ command: "task_pull_request_detect", input });
-            return pullRequestDetectionFixture;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      unlinkPullRequest(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ command: "task_pull_request_unlink", input });
-            return true;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      upsertPullRequest(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ command: "task_pull_request_upsert", input });
-            return pullRequestFixture;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      directMerge(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ command: "task_direct_merge", input });
-            return directMergeFixture;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      completeDirectMerge(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ command: "task_direct_merge_complete", input });
-            return taskFixture;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      linkMergedPullRequest(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ command: "task_pull_request_link_merged", input });
-            return taskFixture;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ command: "task_create", input });
-            return taskFixture;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ command: "task_delete", input });
-            return { ok: true, changes: { taskIds: ["task-1"], removedTaskIds: ["task-1"] } };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      closeTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ command: "task_close", input });
-            return taskFixture;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      resetTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ command: "task_reset", input });
-            return taskFixture;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      listKanbanTasks(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ command: "tasks_list", input });
-            return [];
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      getTaskMetadata(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ command: "task_metadata_get", input });
-            return metadataFixture;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      workflowArtifactGet(input) {
-        return Effect.sync(() => {
-          calls.push({ command: "workflow_artifact_get", input });
-          return artifactFixture;
-        });
-      },
-      workflowArtifactSave(input) {
-        return Effect.sync(() => {
-          calls.push({ command: "workflow_artifact_save", input });
-          return {
-            artifact: artifactFixture,
-            changes: { taskIds: [input.taskId], removedTaskIds: [] },
-          };
-        });
-      },
-      repoPullRequestSync(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ command: "repo_pull_request_sync", input });
-            return { ok: true as const };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      repoPullRequestSyncDetailed(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ command: "repo_pull_request_sync_detailed", input });
-            return { ran: true as const, changedTaskIds: [], autoCloseFailures: [] };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      applyTaskEvent(input) {
-        calls.push({ command: "task_apply_event", input });
-        return Effect.succeed(taskFixture);
-      },
-      updateTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ command: "task_update", input });
-            return taskFixture;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+    const service = createTaskServiceTestDouble({
+      agentSessionDelete: record("agent_session_delete", true),
+      agentSessionsList: record("agent_sessions_list", []),
+      agentSessionsListForTasks: record("agent_sessions_list_for_tasks", []),
+      getApprovalContext: record("task_approval_context_get", approvalContextFixture),
+      detectPullRequest: record("task_pull_request_detect", pullRequestDetectionFixture),
+      unlinkPullRequest: record("task_pull_request_unlink", true),
+      upsertPullRequest: record("task_pull_request_upsert", pullRequestFixture),
+      directMerge: record("task_direct_merge", directMergeFixture),
+      completeDirectMerge: record("task_direct_merge_complete", taskFixture),
+      linkMergedPullRequest: record("task_pull_request_link_merged", taskFixture),
+      createTask: record("task_create", taskFixture),
+      deleteTask: record("task_delete", {
+        ok: true,
+        changes: { taskIds: ["task-1"], removedTaskIds: ["task-1"] },
+      }),
+      closeTask: record("task_close", taskFixture),
+      resetTask: record("task_reset", taskFixture),
+      listKanbanTasks: record("tasks_list", []),
+      getTaskMetadata: record("task_metadata_get", metadataFixture),
+      workflowArtifactGet: record("workflow_artifact_get", artifactFixture),
+      workflowArtifactSave: record("workflow_artifact_save", {
+        artifact: artifactFixture,
+        changes: { taskIds: ["task-1"], removedTaskIds: [] },
+      }),
+      repoPullRequestSync: record("repo_pull_request_sync", { ok: true as const }),
+      applyTaskEvent: record("task_apply_event", taskFixture),
+      updateTask: record("task_update", taskFixture),
     });
     const handlers = createTaskCommandHandlers(service);
-    await expect(runHandler(handlers.tasks_list?.({ workspaceId: "repo" }))).resolves.toEqual([]);
+    await expect(Effect.runPromise(handlers.tasks_list({ workspaceId: "repo" }))).resolves.toEqual(
+      [],
+    );
     await expect(
-      runHandler(
-        handlers.task_create?.({
+      Effect.runPromise(
+        handlers.task_create({
           workspaceId: "repo",
           input: { title: "Task", issueType: "task", priority: 2 },
         }),
       ),
     ).resolves.toBeDefined();
     await expect(
-      runHandler(handlers.task_delete?.({ workspaceId: "repo", taskId: "task-1" })),
+      Effect.runPromise(handlers.task_delete({ workspaceId: "repo", taskId: "task-1" })),
     ).resolves.toEqual({ ok: true });
     await expect(
-      runHandler(
-        handlers.task_close?.({
+      Effect.runPromise(
+        handlers.task_close({
           workspaceId: "repo",
           taskId: "task-1",
           removeWorktree: false,
@@ -441,14 +175,14 @@ describe("createTaskCommandHandlers", () => {
       ),
     ).resolves.toBeDefined();
     await expect(
-      runHandler(handlers.task_reset?.({ workspaceId: "repo", taskId: "task-1" })),
+      Effect.runPromise(handlers.task_reset({ workspaceId: "repo", taskId: "task-1" })),
     ).resolves.toBeDefined();
     await expect(
-      runHandler(handlers.task_metadata_get?.({ workspaceId: "repo", taskId: "task-1" })),
+      Effect.runPromise(handlers.task_metadata_get({ workspaceId: "repo", taskId: "task-1" })),
     ).resolves.toBeDefined();
     await expect(
-      runHandler(
-        handlers.agent_session_delete?.({
+      Effect.runPromise(
+        handlers.agent_session_delete({
           workspaceId: "repo",
           taskId: "task-1",
           identity: {
@@ -461,48 +195,48 @@ describe("createTaskCommandHandlers", () => {
       ),
     ).resolves.toBe(true);
     await expect(
-      runHandler(
-        handlers.agent_sessions_list?.({
+      Effect.runPromise(
+        handlers.agent_sessions_list({
           workspaceId: "repo",
           taskId: "task-1",
         }),
       ),
     ).resolves.toEqual([]);
     await expect(
-      runHandler(
-        handlers.agent_sessions_list_for_tasks?.({
+      Effect.runPromise(
+        handlers.agent_sessions_list_for_tasks({
           workspaceId: "repo",
           taskIds: ["task-2", "task-1", "task-2"],
         }),
       ),
     ).resolves.toEqual([]);
     await expect(
-      runHandler(
-        handlers.task_approval_context_get?.({
+      Effect.runPromise(
+        handlers.task_approval_context_get({
           workspaceId: "repo",
           taskId: "task-1",
         }),
       ),
     ).resolves.toBeDefined();
     await expect(
-      runHandler(
-        handlers.task_pull_request_detect?.({
+      Effect.runPromise(
+        handlers.task_pull_request_detect({
           workspaceId: "repo",
           taskId: "task-1",
         }),
       ),
     ).resolves.toBeDefined();
     await expect(
-      runHandler(
-        handlers.task_pull_request_unlink?.({
+      Effect.runPromise(
+        handlers.task_pull_request_unlink({
           workspaceId: "repo",
           taskId: "task-1",
         }),
       ),
     ).resolves.toBe(true);
     await expect(
-      runHandler(
-        handlers.task_pull_request_upsert?.({
+      Effect.runPromise(
+        handlers.task_pull_request_upsert({
           workspaceId: "repo",
           taskId: "task-1",
           input: { title: "PR", body: "Body" },
@@ -510,8 +244,8 @@ describe("createTaskCommandHandlers", () => {
       ),
     ).resolves.toBeDefined();
     await expect(
-      runHandler(
-        handlers.task_direct_merge?.({
+      Effect.runPromise(
+        handlers.task_direct_merge({
           workspaceId: "repo",
           taskId: "task-1",
           input: {
@@ -527,8 +261,8 @@ describe("createTaskCommandHandlers", () => {
       ),
     ).resolves.toBeDefined();
     await expect(
-      runHandler(
-        handlers.task_direct_merge_complete?.({
+      Effect.runPromise(
+        handlers.task_direct_merge_complete({
           workspaceId: "repo",
           taskId: "task-1",
           removeWorktree: true,
@@ -536,8 +270,8 @@ describe("createTaskCommandHandlers", () => {
       ),
     ).resolves.toBeDefined();
     await expect(
-      runHandler(
-        handlers.task_pull_request_link_merged?.({
+      Effect.runPromise(
+        handlers.task_pull_request_link_merged({
           workspaceId: "repo",
           taskId: "task-1",
           pullRequest: {
@@ -553,8 +287,8 @@ describe("createTaskCommandHandlers", () => {
       ),
     ).resolves.toBeDefined();
     await expect(
-      runHandler(
-        handlers.task_apply_event?.({
+      Effect.runPromise(
+        handlers.task_apply_event({
           workspaceId: "repo",
           taskId: "task-1",
           eventId: "defer",
@@ -562,8 +296,8 @@ describe("createTaskCommandHandlers", () => {
       ),
     ).resolves.toBeDefined();
     await expect(
-      runHandler(
-        handlers.task_update?.({
+      Effect.runPromise(
+        handlers.task_update({
           workspaceId: "repo",
           taskId: "task-1",
           patch: { title: "Task" },
@@ -571,11 +305,11 @@ describe("createTaskCommandHandlers", () => {
       ),
     ).resolves.toBeDefined();
     await expect(
-      runHandler(handlers.repo_pull_request_sync?.({ workspaceId: "repo" })),
+      Effect.runPromise(handlers.repo_pull_request_sync({ workspaceId: "repo" })),
     ).resolves.toEqual({ ok: true });
     await expect(
-      runHandler(
-        handlers.workflow_artifact_save?.({
+      Effect.runPromise(
+        handlers.workflow_artifact_save({
           workspaceId: "repo",
           taskId: "task-1",
           code: "qaReport",
@@ -588,8 +322,8 @@ describe("createTaskCommandHandlers", () => {
       ),
     ).resolves.toEqual(artifactFixture);
     await expect(
-      runHandler(
-        handlers.workflow_artifact_save?.({
+      Effect.runPromise(
+        handlers.workflow_artifact_save({
           workspaceId: "repo",
           taskId: "task-1",
           code: "spec",
@@ -599,8 +333,8 @@ describe("createTaskCommandHandlers", () => {
       ),
     ).resolves.toEqual(artifactFixture);
     await expect(
-      runHandler(
-        handlers.workflow_artifact_get?.({
+      Effect.runPromise(
+        handlers.workflow_artifact_get({
           workspaceId: "repo",
           taskId: "task-1",
           code: "plan",
@@ -780,7 +514,7 @@ test("passes reviewed publication consent through the completion command boundar
   };
   const calls: unknown[] = [];
   const handlers = createTaskCommandHandlers(
-    createTaskCommandService({
+    createTaskServiceTestDouble({
       completeDirectMerge: (input) =>
         Effect.sync(() => {
           calls.push(input);

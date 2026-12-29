@@ -17,7 +17,4 @@ export const isMatchingFreshCodexSessionAwaitingKickoff = (
   session: AgentSessionState | null | undefined,
   identity: AgentSessionIdentity | null | undefined,
 ): boolean =>
-  session !== null &&
-  session !== undefined &&
-  matchesAgentSessionIdentity(session, identity) &&
-  isFreshCodexSessionAwaitingKickoff(session);
+  matchesAgentSessionIdentity(session, identity) && isFreshCodexSessionAwaitingKickoff(session);

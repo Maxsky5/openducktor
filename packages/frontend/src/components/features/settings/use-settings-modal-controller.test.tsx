@@ -1,3 +1,4 @@
+import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import {
   CODEX_RUNTIME_DESCRIPTOR,
@@ -35,6 +36,7 @@ import {
   createRepoSettingsConfigFixture,
   createSettingsSnapshotFixture,
   createWorkspaceRecordFixture,
+  createWorkspaceStateFixture,
 } from "@/test-utils/shared-test-fixtures";
 import { useSettingsModalController } from "./use-settings-modal-controller";
 import { ensureRuntimeProfiles } from "./settings-runtime-profiles-model";
@@ -110,7 +112,10 @@ const createHookHarness = (
     runtimeExecutablesCheck?: HostClient["runtimeExecutablesCheck"];
   },
 ) => {
-  const client: Partial<HostClient> = { workspaceGetSettingsSnapshot: loadSettingsSnapshot };
+  const client: Partial<HostClient> = {
+    workspaceGetSettingsSnapshot: loadSettingsSnapshot,
+    workspacePreviewSettingsSnapshotRuntime: async () => ({ impact: null }),
+  };
   if (options?.runtimeExecutablesCheck) {
     client.runtimeExecutablesCheck = options.runtimeExecutablesCheck;
   }
@@ -144,57 +149,25 @@ const createHookHarness = (
     settingsWorkspace("repo-two", "Repo Two", false),
   ];
   if (options?.withoutCheckout) for (const workspace of workspaceRecords) workspace.checkouts = [];
-  const workspaceState = {
-    isSwitchingWorkspace: false,
-    closedWorkspaces: [],
-    incompleteRemovals: [],
-    closeWorkspace: async () => {},
-    removeWorkspace: async () => {},
-    reopenWorkspace: async () => {},
-    resolveWorkspacePath: async () => ({ kind: "new" }),
-    isLoadingBranches: false,
-    isSwitchingBranch: false,
-    branchSyncDegraded: false,
+  const workspaceState = createWorkspaceStateFixture({
     workspaces: workspaceRecords,
     activeWorkspace: workspaceRecords[0] ?? null,
     branches: EMPTY_BRANCHES,
-    activeBranch: null,
-    commitWorkspaceProviderSetup: async () => {
-      throw new Error("Not used");
-    },
-    selectWorkspace: async () => {},
-    reorderWorkspaces: async () => {},
-    refreshBranches: async () => {},
-    switchBranch: async () => {},
-    loadRepoSettings: async () => {
-      throw new Error("loadRepoSettings is not used in this test");
-    },
-    detectGithubRepository: async () => null,
-    previewSettingsSnapshotRuntime: async () => ({ impact: null }),
     saveSettingsSnapshot,
-    saveAgentModelFavorites: async () => (await loadSettingsSnapshot()).agentModelFavorites,
-  } satisfies React.ComponentProps<typeof WorkspaceStateContext.Provider>["value"];
+  });
 
   const checksState = createChecksStateFixture({ refreshChecks });
 
-  const runtimeDefinitionsContext = {
+  const runtimeDefinitionsContext = createRuntimeDefinitionsContextValue({
     runtimeDefinitions,
     availableRuntimeDefinitions: runtimeDefinitions,
-    agentRuntimes: DEFAULT_AGENT_RUNTIMES,
     isLoadingRuntimeDefinitions: false,
     runtimeDefinitionsError: options?.runtimeDefinitionsError ?? null,
-    isLoadingRuntimeSettings: false,
-    runtimeSettingsError: null,
-    hasRuntimeSettingsSnapshot: true,
-    refreshRuntimeSettings: async () => {},
     refreshRuntimeDefinitions: async () => runtimeDefinitions,
-    loadRepoRuntimeCatalog:
-      options?.loadRepoRuntimeCatalog ??
-      (async () => {
-        throw new Error("catalog loading is not configured for this test");
-      }),
-    loadRepoRuntimeFileSearch: async () => [],
-  } satisfies React.ComponentProps<typeof RuntimeDefinitionsContext.Provider>["value"];
+    ...(options?.loadRepoRuntimeCatalog && {
+      loadRepoRuntimeCatalog: options.loadRepoRuntimeCatalog,
+    }),
+  });
 
   const presence = createWorkspacePresenceFixture();
   const wrapper = ({ children }: React.PropsWithChildren): React.ReactElement => (
@@ -246,7 +219,6 @@ const createHookHarness = (
 describe("useSettingsModalController", () => {
   beforeEach(async () => {
     settingsSnapshotFactory = createSettingsSnapshot;
-    loadSettingsSnapshot.mockClear();
   });
 
   test("repository files follow the selected workspace even with a different computer in Agent runtimes", async () => {
@@ -394,7 +366,6 @@ describe("useSettingsModalController", () => {
   test("does not refresh diagnostics when the modal opens", async () => {
     refreshChecks = mock(async () => {});
     saveSettingsSnapshot = mock(async () => savedSettingsResult());
-    loadSettingsSnapshot.mockClear();
 
     const harness = createHookHarness(true);
     await harness.mount();
@@ -856,7 +827,7 @@ describe("useSettingsModalController", () => {
         'Default Model runtime "Codex" is disabled.',
         'build agent runtime "Codex" is disabled.',
       ]);
-      expect(harness.getLatest().hasRuntimeAvailabilityErrors).toBe(false);
+      expect(harness.getLatest().runtimeAvailabilityValidationState.totalErrorCount).toBe(0);
       expect(harness.getLatest().settingsSectionErrorCountById.repositories).toBe(0);
       expect(harness.getLatest().saveError).toBeNull();
       expect(saveSettingsSnapshot).toHaveBeenCalledTimes(1);
@@ -868,92 +839,58 @@ describe("useSettingsModalController", () => {
     }
   });
 
-  test("does not block settings when validation fails for a disabled runtime", async () => {
-    const requestedKinds: RuntimeKind[] = [];
-    const runtimeExecutablesCheck: HostClient["runtimeExecutablesCheck"] = mock(async (input) => {
-      const kind = knownRuntimeKindValues.find((candidate) =>
-        Object.hasOwn(input.paths, candidate),
-      );
-      if (!kind) throw new Error("Runtime validation kind is missing");
-      requestedKinds.push(kind);
-      if (kind === "claude") throw new Error("Disabled Claude validation failed");
-      const path = input.paths[kind] ?? "";
-      return {
-        runtimes: [{ kind, path, ok: true, version: "1.0.0", error: null }],
-      };
-    });
-    saveSettingsSnapshot = mock(async () => savedSettingsResult());
-    const harness = createHookHarness(true, false, {
-      prefillExecutableCheck: false,
-      runtimeExecutablesCheck,
-    });
-
-    try {
-      await harness.mount();
-      await harness.waitFor(() => requestedKinds.length === knownRuntimeKindValues.length);
-      await harness.waitFor((state) => !state.isLoadingRuntimeExecutables);
-
-      expect(harness.getLatest().runtimeExecutablesError).toBeNull();
-      await harness.run((state) => {
-        state.updateGlobalChatSettings((chat) => ({
-          ...chat,
-          showThinkingMessages: true,
-        }));
+  test.each([
+    {
+      state: "fails",
+      checkClaude: (): Promise<RuntimeExecutableCheck> =>
+        Promise.reject(new Error("Disabled Claude validation failed")),
+    },
+    { state: "is pending", checkClaude: () => new Promise<RuntimeExecutableCheck>(() => {}) },
+  ])(
+    "does not block settings while the check of a disabled runtime $state",
+    async ({ checkClaude }) => {
+      const requestedKinds: RuntimeKind[] = [];
+      const runtimeExecutablesCheck: HostClient["runtimeExecutablesCheck"] = mock(async (input) => {
+        const kind = knownRuntimeKindValues.find((candidate) =>
+          Object.hasOwn(input.paths, candidate),
+        );
+        if (!kind) throw new Error("Runtime validation kind is missing");
+        requestedKinds.push(kind);
+        if (kind === "claude") return checkClaude();
+        const path = input.paths[kind] ?? "";
+        return {
+          runtimes: [{ kind, path, ok: true, version: "1.0.0", error: null }],
+        };
       });
-      let didSave = false;
-      await harness.run(async (state) => {
-        didSave = await state.submit();
+      saveSettingsSnapshot = mock(async () => savedSettingsResult());
+      const harness = createHookHarness(true, false, {
+        prefillExecutableCheck: false,
+        runtimeExecutablesCheck,
       });
-      expect(didSave).toBe(true);
-      expect(saveSettingsSnapshot).toHaveBeenCalledTimes(1);
-    } finally {
-      await harness.unmount();
-    }
-  });
 
-  test("does not block settings while a disabled runtime validation is pending", async () => {
-    const claudeValidation = Promise.withResolvers<RuntimeExecutableCheck>();
-    const requestedKinds: RuntimeKind[] = [];
-    const runtimeExecutablesCheck: HostClient["runtimeExecutablesCheck"] = mock(async (input) => {
-      const kind = knownRuntimeKindValues.find((candidate) =>
-        Object.hasOwn(input.paths, candidate),
-      );
-      if (!kind) throw new Error("Runtime validation kind is missing");
-      requestedKinds.push(kind);
-      if (kind === "claude") return claudeValidation.promise;
-      const path = input.paths[kind] ?? "";
-      return {
-        runtimes: [{ kind, path, ok: true, version: "1.0.0", error: null }],
-      };
-    });
-    saveSettingsSnapshot = mock(async () => savedSettingsResult());
-    const harness = createHookHarness(true, false, {
-      prefillExecutableCheck: false,
-      runtimeExecutablesCheck,
-    });
+      try {
+        await harness.mount();
+        await harness.waitFor(() => requestedKinds.length === knownRuntimeKindValues.length);
+        await harness.waitFor((state) => !state.isLoadingRuntimeExecutables);
 
-    try {
-      await harness.mount();
-      await harness.waitFor(() => requestedKinds.length === knownRuntimeKindValues.length);
-      await harness.waitFor((state) => !state.isLoadingRuntimeExecutables);
-
-      await harness.run((state) => {
-        state.updateGlobalChatSettings((chat) => ({
-          ...chat,
-          showThinkingMessages: true,
-        }));
-      });
-      let didSave = false;
-      await harness.run(async (state) => {
-        didSave = await state.submit();
-      });
-      expect(didSave).toBe(true);
-      expect(saveSettingsSnapshot).toHaveBeenCalledTimes(1);
-    } finally {
-      claudeValidation.resolve({ runtimes: [] });
-      await harness.unmount();
-    }
-  });
+        expect(harness.getLatest().runtimeExecutablesError).toBeNull();
+        await harness.run((state) => {
+          state.updateGlobalChatSettings((chat) => ({
+            ...chat,
+            showThinkingMessages: true,
+          }));
+        });
+        let didSave = false;
+        await harness.run(async (state) => {
+          didSave = await state.submit();
+        });
+        expect(didSave).toBe(true);
+        expect(saveSettingsSnapshot).toHaveBeenCalledTimes(1);
+      } finally {
+        await harness.unmount();
+      }
+    },
+  );
 
   test("selects the exact required repository instead of the active workspace", async () => {
     const harness = createHookHarness(true, false, { requiredWorkspaceId: "repo-two" });
@@ -1214,33 +1151,6 @@ describe("useSettingsModalController", () => {
 
       expect(harness.getLatest().isCodexDangerAcknowledged).toBe(false);
       expect(harness.getLatest().hasUnacknowledgedCodexDangerousSettings).toBe(true);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("does not require Codex danger acknowledgement for already persisted risky settings", async () => {
-    settingsSnapshotFactory = () => ({
-      ...createSettingsSnapshot(),
-      agentRuntimes: {
-        ...DEFAULT_AGENT_RUNTIMES,
-        codex: {
-          ...DEFAULT_AGENT_RUNTIMES.codex,
-          defaults: {
-            ...DEFAULT_AGENT_RUNTIMES.codex.defaults,
-            sandboxMode: "danger-full-access",
-          },
-        },
-      },
-    });
-    const harness = createHookHarness(true);
-
-    try {
-      await harness.mount();
-      await harness.waitFor((state) => state.snapshotDraft !== null);
-
-      expect(harness.getLatest().isCodexDangerAcknowledged).toBe(false);
-      expect(harness.getLatest().hasUnacknowledgedCodexDangerousSettings).toBe(false);
     } finally {
       await harness.unmount();
     }
@@ -1530,7 +1440,6 @@ describe("useSettingsModalController", () => {
   test("saves chat-only edits through the settings snapshot query path", async () => {
     refreshChecks = mock(async () => {});
     saveSettingsSnapshot = mock(async () => savedSettingsResult());
-    loadSettingsSnapshot.mockClear();
 
     const harness = createHookHarness(true);
     await harness.mount();

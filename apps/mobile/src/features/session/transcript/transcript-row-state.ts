@@ -1,3 +1,4 @@
+import { createListeners } from "@openducktor/frontend-core/lib/listeners";
 import type { SubagentMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { useCallback, useSyncExternalStore } from "react";
 
@@ -35,7 +36,7 @@ export const createRowStateStore = (): RowStateStore => {
   let counts: SubagentPendingCounts = {};
   let cards = new Map<string, SubagentMeta>();
   const latest = new Map<string, SubagentMeta>();
-  const listeners = new Set<() => void>();
+  const listeners = createListeners();
   return {
     set(nextStreamingMessageId, nextCounts, managed) {
       let changed = nextStreamingMessageId !== streamingMessageId || nextCounts !== counts;
@@ -55,7 +56,7 @@ export const createRowStateStore = (): RowStateStore => {
       if (!changed) return;
       streamingMessageId = nextStreamingMessageId;
       counts = nextCounts;
-      for (const listener of Array.from(listeners)) listener();
+      listeners.notify();
     },
     subagent(meta) {
       if (!meta.managed) return meta;
@@ -65,12 +66,7 @@ export const createRowStateStore = (): RowStateStore => {
     },
     isStreaming: (messageId) => messageId === streamingMessageId,
     subagentPendingCount: (sessionKey) => counts[sessionKey] ?? 0,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
   };
 };
 

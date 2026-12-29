@@ -1,8 +1,10 @@
 import { z } from "zod";
 import type { CodexJsonRpcRequest } from "@openducktor/adapters-codex-app-server";
+import type { CodexAppServerRequestResult } from "@openducktor/contracts";
 import { AgentRuntimeQueryError, AgentSessionMessageRefusedError } from "@openducktor/core";
 import { Effect, Exit } from "effect";
 import {
+  findInCauseChain,
   causeToHostBoundaryError,
   HostOperationError,
   HostResourceError,
@@ -10,7 +12,6 @@ import {
 import {
   type CodexAppServerPort,
   type CodexAppServerError,
-  type CodexAppServerRequestResult,
   CodexAppServerRpcError,
 } from "../../ports/codex-app-server-port";
 import type { CodexSessionHistoryError } from "../../ports/codex-session-history-error";
@@ -72,22 +73,10 @@ const RUNTIME_UNAVAILABLE_MESSAGE =
  * walk the cause chain. RPC errors and request timeouts keep the transport alive
  * and stay isolated to the caller.
  */
-const isTransportLoss = (cause: unknown): boolean => {
-  const visited = new Set<unknown>();
-  let current: unknown = cause;
-  while (current instanceof Error && !visited.has(current)) {
-    visited.add(current);
-    if (current instanceof HostResourceError) {
-      if (current.resource === "codexAppServerTransport") {
-        return true;
-      }
-    } else if (
-      current instanceof HostOperationError &&
-      TRANSPORT_LOSS_OPERATIONS.has(current.operation)
-    ) {
-      return true;
-    }
-    current = current.cause;
-  }
-  return false;
-};
+const isTransportLoss = (cause: unknown): boolean =>
+  findInCauseChain(
+    cause,
+    (link): link is HostResourceError | HostOperationError =>
+      (link instanceof HostResourceError && link.resource === "codexAppServerTransport") ||
+      (link instanceof HostOperationError && TRANSPORT_LOSS_OPERATIONS.has(link.operation)),
+  ) !== null;

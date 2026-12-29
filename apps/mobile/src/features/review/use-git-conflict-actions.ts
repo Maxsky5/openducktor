@@ -19,7 +19,7 @@ import {
 import {
   CONFLICT_ABORT_REFRESH_FAILED_TITLE,
   CONFLICT_ABORT_UNAVAILABLE_MESSAGE,
-  UNIDENTIFIED_GIT_CONFLICT_ASK_BLOCKED_REASON,
+  UNIDENTIFIED_GIT_CONFLICT_MESSAGE,
 } from "@openducktor/frontend-core/git/conflicts/conflict-copy";
 import {
   type StartGitConflictResolutionSessionInput,
@@ -164,7 +164,7 @@ export function useGitConflictActions({
       : null;
   let askBlockedReason: string | null = null;
   if (!conflict?.operation || !conflict.workingDir) {
-    askBlockedReason = UNIDENTIFIED_GIT_CONFLICT_ASK_BLOCKED_REASON;
+    askBlockedReason = UNIDENTIFIED_GIT_CONFLICT_MESSAGE;
   } else if (record) {
     askBlockedReason = chatConflictBlockedReason(record, conflict);
   } else if (builderSessions === null) {
@@ -191,6 +191,20 @@ export function useGitConflictActions({
     [],
   );
 
+  const showFailure = useCallback(
+    (title: string, cause: unknown): void => {
+      const guidance = unknownOutcomeGuidance(cause);
+      if (guidance !== null) {
+        setNotice({ tone: "warning", title: "Result not confirmed", message: guidance });
+        return;
+      }
+      const message = errorMessage(cause);
+      setNotice({ tone: "destructive", title, message });
+      feedback.show("error", title, { description: message });
+    },
+    [feedback],
+  );
+
   const abort = useCallback(
     () =>
       run("abort", async () => {
@@ -204,14 +218,7 @@ export function useGitConflictActions({
         }
         const result = await abortGitConflict(host, checkout, conflict);
         if (result.kind === "failed") {
-          const guidance = unknownOutcomeGuidance(result.error);
-          if (guidance !== null) {
-            setNotice({ tone: "warning", title: "Result not confirmed", message: guidance });
-            return;
-          }
-          const message = errorMessage(result.error);
-          setNotice({ tone: "destructive", title: result.title, message });
-          feedback.show("error", result.title, { description: message });
+          showFailure(result.title, result.error);
           return;
         }
         feedback.show("success", result.title);
@@ -223,7 +230,7 @@ export function useGitConflictActions({
           feedback.show("error", CONFLICT_ABORT_REFRESH_FAILED_TITLE, { description: message });
         }
       }),
-    [checkout, conflict, feedback, host, owner.git, run],
+    [checkout, conflict, feedback, host, owner.git, run, showFailure],
   );
 
   const showReceipt = useCallback(
@@ -296,20 +303,7 @@ export function useGitConflictActions({
           );
           showReceipt(receipt);
         } catch (cause) {
-          const guidance = unknownOutcomeGuidance(cause);
-          if (guidance !== null) {
-            setNotice({ tone: "warning", title: "Result not confirmed", message: guidance });
-            return;
-          }
-          const message = errorMessage(cause);
-          setNotice({
-            tone: "destructive",
-            title: `Could not contact ${owner.recipientLabel}`,
-            message,
-          });
-          feedback.show("error", `Could not contact ${owner.recipientLabel}`, {
-            description: message,
-          });
+          showFailure(`Could not contact ${owner.recipientLabel}`, cause);
         }
       }),
     [
@@ -318,12 +312,12 @@ export function useGitConflictActions({
       assertCanSubmit,
       builderSessions,
       conflict,
-      feedback,
       handleResolveGitConflict,
       onOpenSession,
       owner.recipientLabel,
       record,
       run,
+      showFailure,
       showReceipt,
       task,
     ],

@@ -11,7 +11,6 @@ import {
   type RuntimeRestartResult,
   type RuntimeSettingsApplication,
 } from "@openducktor/contracts";
-import type { Duration } from "effect";
 import { Effect, Fiber } from "effect";
 import {
   type RuntimeLifecycleBusyError,
@@ -77,17 +76,12 @@ export type RuntimeOrchestrator<E> = {
   status(profileId: RuntimeProfileId): Effect.Effect<HostRuntimeStatus | null>;
   /** Statuses of the default profiles (legacy projection). */
   statuses(): Effect.Effect<HostRuntimeStatus[]>;
-  /** Entries of all active (non-removed) runtime profiles. */
+  /** Entries of all runtime profiles, with the profiles removed since the host started. */
   profileEntries(): Effect.Effect<RuntimeProfileEntry[]>;
   /** Returns the ready runtime of the profile, or why it is unavailable. It does not admit work. */
   requireReady(
     profileId: RuntimeProfileId,
   ): Effect.Effect<RuntimeInstanceSummary, RuntimeUnavailableError>;
-  /** Runs `effect` as a control of the ready profile. A lifecycle action waits for it. */
-  admit<A, E2, R>(
-    profileId: RuntimeProfileId,
-    effect: Effect.Effect<A, E2, R>,
-  ): Effect.Effect<A, E2 | RuntimeUnavailableError, R>;
   /** Reads the live sessions a restart stops, with a confirmation bound to them. */
   restartImpact(
     profileId: RuntimeProfileId,
@@ -130,9 +124,6 @@ export type CreateRuntimeOrchestratorInput<E> = {
    * the orchestrator exists.
    */
   admission?: RuntimeAdmissionGate;
-  now?: () => Date;
-  /** How long a lifecycle action or shutdown waits for admitted controls before it cancels them. */
-  controlGrace?: Duration.Input;
 };
 
 const SETTINGS_CHANGED_MESSAGE =
@@ -148,15 +139,12 @@ export const createRuntimeOrchestrator = <E>({
   liveSessions,
   observer,
   admission = createRuntimeAdmissionGate(),
-  now = () => new Date(),
-  controlGrace = "10 seconds",
 }: CreateRuntimeOrchestratorInput<E>): RuntimeOrchestrator<E> => {
   const registry = createRuntimeRegistry({
     admission,
     drivers,
     onStatusChanged: (change) => observer.statusChanged(change),
-    now,
-    controlGrace,
+    controlGrace: "10 seconds",
   });
   const confirmations = createRuntimeImpactConfirmations();
 
@@ -336,7 +324,6 @@ export const createRuntimeOrchestrator = <E>({
     statuses: () => registry.statuses(),
     profileEntries: () => registry.profileEntries(),
     requireReady: (profileId) => registry.requireReady(profileId),
-    admit: (profileId, effect) => admission.admit(profileId, effect),
     restartImpact: (profileId) =>
       Effect.gen(function* () {
         const target = yield* resolveRestartTarget(profileId);
@@ -355,12 +342,11 @@ export const createRuntimeOrchestrator = <E>({
           if (!confirmations.accept(confirmation, current.review)) {
             return { type: "impact_changed" as const, impact: current.impact };
           }
-          const outcome = yield* reservation.apply(profileId, {
+          return yield* reservation.apply(profileId, {
             trigger: "restart",
             profile: plan.profile,
             removed: target.removed,
           });
-          return { type: outcome.type, status: outcome.status };
         }),
       ),
     previewSettingsChange: (change) =>

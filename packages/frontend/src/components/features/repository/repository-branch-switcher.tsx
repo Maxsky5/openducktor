@@ -1,6 +1,6 @@
 import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import { ChevronDown, GitBranch } from "lucide-react";
-import { memo, type ReactElement, useId, useMemo, useRef, useState } from "react";
+import { memo, type ReactElement, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   BRANCH_CHIP_BUTTON_CLASS_NAME,
@@ -35,7 +35,6 @@ const LAYOUT_CLASSES = {
 
 type PendingBranchSelection = {
   workspaceId: string;
-  requestId: number;
   value: string;
 };
 
@@ -63,7 +62,6 @@ export const RepositoryBranchSwitcher = memo(function RepositoryBranchSwitcher({
   const workspaceRepoPath = useWorkspaceCheckout(activeWorkspace)?.repoPath ?? null;
   const [pendingBranchSelection, setPendingBranchSelection] =
     useState<PendingBranchSelection | null>(null);
-  const pendingBranchRequestIdRef = useRef(0);
   const activeBranchValue = activeBranch?.name ?? "";
 
   const branchOptions = useMemo(() => toBranchSelectorOptions(branches), [branches]);
@@ -102,12 +100,7 @@ export const RepositoryBranchSwitcher = memo(function RepositoryBranchSwitcher({
 
           guardBranchSwitch(
             () => {
-              const requestId = ++pendingBranchRequestIdRef.current;
-              setPendingBranchSelection({
-                workspaceId,
-                requestId,
-                value: nextBranch,
-              });
+              setPendingBranchSelection({ workspaceId, value: nextBranch });
               return new Promise<boolean>((resolve) => {
                 let switched = false;
                 void switchBranch(nextBranch, () => {
@@ -124,10 +117,7 @@ export const RepositoryBranchSwitcher = memo(function RepositoryBranchSwitcher({
                   .finally(() => {
                     resolve(false);
                     setPendingBranchSelection((currentSelection) =>
-                      currentSelection?.workspaceId === workspaceId &&
-                      currentSelection.requestId === requestId
-                        ? null
-                        : currentSelection,
+                      currentSelection?.workspaceId === workspaceId ? null : currentSelection,
                     );
                   });
               });

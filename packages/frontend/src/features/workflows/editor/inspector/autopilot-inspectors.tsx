@@ -9,7 +9,7 @@ import { SelectField } from "./reference-fields";
 import { IdField, TextField } from "./text-fields";
 import { useInspector } from "./inspector-context";
 import { ChipsField } from "./toggle-chips";
-import { InspectorSection } from "./inspector-section";
+import { PanelCard } from "./panel-card";
 import { useElementEdit } from "./use-element-edit";
 import { START_MODE_OPTIONS } from "./element-options";
 
@@ -17,7 +17,7 @@ export function SignalInspector({ signal }: { signal: WorkflowSignalDefinition }
   const { document, rename, options } = useInspector();
   const { edit, editText } = useElementEdit("signal", signal.id);
   return (
-    <InspectorSection title="Autopilot signal" Icon={Radio} color="fuchsia">
+    <PanelCard title="Autopilot signal" Icon={Radio} color="fuchsia">
       <IdField
         path={["id"]}
         value={signal.id}
@@ -50,7 +50,7 @@ export function SignalInspector({ signal }: { signal: WorkflowSignalDefinition }
         options={options.automations}
         onChange={(automations) => edit((current) => ({ ...current, automations }))}
       />
-    </InspectorSection>
+    </PanelCard>
   );
 }
 
@@ -62,7 +62,7 @@ export function AutomationInspector({
   const { document, rename, options } = useInspector();
   const { edit, editText } = useElementEdit("automation", automation.id);
   return (
-    <InspectorSection title="Autopilot automation" Icon={Play} color="fuchsia">
+    <PanelCard title="Autopilot automation" Icon={Play} color="fuchsia">
       <IdField
         path={["id"]}
         value={automation.id}
@@ -101,6 +101,6 @@ export function AutomationInspector({
         options={START_MODE_OPTIONS}
         onChange={(startMode) => edit((current) => withOptional(current, "startMode", startMode))}
       />
-    </InspectorSection>
+    </PanelCard>
   );
 }

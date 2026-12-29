@@ -13,6 +13,7 @@ type CodexDynamicToolCallItem = Extract<CodexAppServerThreadItem, { type: "dynam
 type CodexAgentMessageItem = Extract<CodexAppServerThreadItem, { type: "agentMessage" }>;
 type CodexUserMessageItem = Extract<CodexAppServerThreadItem, { type: "userMessage" }>;
 type CodexSubAgentActivityItem = Extract<CodexAppServerThreadItem, { type: "subAgentActivity" }>;
+type CodexImageGenerationItem = Extract<CodexAppServerThreadItem, { type: "imageGeneration" }>;
 type CodexMcpToolCallItem = Extract<CodexAppServerThreadItem, { type: "mcpToolCall" }>;
 type CodexTokenUsage = Extract<
   CodexAppServerConsumedRuntimeNotification,
@@ -39,13 +40,10 @@ const codexTokenUsageBreakdownFixture = (totalTokens: number) => ({
   reasoningOutputTokens: 0,
 });
 
-export const codexTokenUsageFixture = (
-  totalTokens: number,
-  modelContextWindow: number | null = 200_000,
-): CodexTokenUsage => ({
+export const codexTokenUsageFixture = (totalTokens: number): CodexTokenUsage => ({
   total: codexTokenUsageBreakdownFixture(totalTokens),
   last: codexTokenUsageBreakdownFixture(totalTokens),
-  modelContextWindow,
+  modelContextWindow: 200_000,
 });
 
 export const codexCommandExecutionItemFixture = (
@@ -115,6 +113,17 @@ export const codexSubAgentActivityItemFixture = (
 ): CodexSubAgentActivityItem => ({
   type: "subAgentActivity",
   agentPath: "/root",
+  ...input,
+});
+
+export const codexImageGenerationItemFixture = (
+  input: Pick<CodexImageGenerationItem, "id" | "status"> & Partial<CodexImageGenerationItem>,
+): CodexImageGenerationItem => ({
+  type: "imageGeneration",
+  result: "",
+  revisedPrompt: null,
+  transparentBackground: null,
+  failure: null,
   ...input,
 });
 

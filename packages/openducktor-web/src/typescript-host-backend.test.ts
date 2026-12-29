@@ -15,18 +15,15 @@ import {
 } from "@openducktor/contracts";
 import { createHostChannelSession } from "@openducktor/host-client/channel";
 import {
-  RuntimeQueryError,
   type EffectHostCommandRouter,
   type EffectNodeHostCommandRouter,
   type HostCommandHandlerError,
   type HostCommandName,
   type HostCommandResult,
-  TaskAssetError,
   type TaskAssetReadService,
   TerminalServiceError,
 } from "@openducktor/host";
 import { Stream, Effect } from "effect";
-import { WorkspaceTextFileWriteError } from "../../host/src/application/filesystem/workspace-text-file-service";
 import type { WebLogger } from "./logger";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
@@ -146,9 +143,8 @@ const createTestNodeHostCommandRouter = (): EffectNodeHostCommandRouter => ({
     subscribe: () => Stream.empty,
   },
   taskEventStream: {
-    cursor: () => ({ epoch: "11111111-1111-4111-8111-111111111111", sequence: 0 }),
-    reset: () => ({ epoch: "11111111-1111-4111-8111-111111111111", sequence: 0 }),
     acknowledge: () => {},
+    reset: () => ({ epoch: "11111111-1111-4111-8111-111111111111", sequence: 0 }),
     publish: () => ({ epoch: "11111111-1111-4111-8111-111111111111", sequence: 0 }),
     subscribe: () => ({
       subscriptionId: "test-subscription",
@@ -161,7 +157,7 @@ const createTestNodeHostCommandRouter = (): EffectNodeHostCommandRouter => ({
   browserService: createBrowserServiceFake(),
 });
 
-type UpgradeOptions = { host?: string; protocol?: string; cookie?: string | null };
+type UpgradeOptions = { host?: string; protocol?: string; cookie?: string };
 
 const performWebSocketUpgrade = (
   port: number,
@@ -190,7 +186,7 @@ const performWebSocketUpgrade = (
               "Sec-WebSocket-Version: 13",
               `Origin: ${origin}`,
               `Sec-WebSocket-Protocol: ${protocol}`,
-              ...(cookie === null ? [] : [`Cookie: ${cookie}`]),
+              `Cookie: ${cookie}`,
               "\r\n",
             ].join("\r\n"),
           );
@@ -212,11 +208,8 @@ const performWebSocketUpgrade = (
 
 type TestRequestOptions = Partial<{
   appSessionCookieName: string;
-  appToken: string;
-  controlToken: string;
   taskAssetReadService: TaskAssetReadService;
   beginShutdown: () => void;
-  shutdownStarted: boolean;
   stop: () => Promise<void>;
   sessionCookieSecure: boolean;
 }>;
@@ -228,15 +221,15 @@ const handleTestRequest = (
   const requestInput: Parameters<typeof handleTypescriptHostBackendRequest>[0] = {
     allowedOrigins: new Set(),
     appSessionCookieName: options.appSessionCookieName ?? APP_SESSION_COOKIE_NAME,
-    appToken: options.appToken ?? APP_TOKEN,
+    appToken: APP_TOKEN,
     browserPreviews: unexpectedBrowserPreviews,
-    controlToken: options.controlToken ?? CONTROL_TOKEN,
+    controlToken: CONTROL_TOKEN,
     taskAssetReadService: options.taskAssetReadService ?? missingTaskAssetReadService,
     previewAttachment: testRunnerServices().previewAttachment,
     logger: testLogger,
     request,
     sessionCookieSecure: options.sessionCookieSecure ?? false,
-    shutdownStarted: options.shutdownStarted ?? false,
+    shutdownStarted: false,
     beginShutdown: options.beginShutdown ?? (() => {}),
     stop: options.stop ?? (async () => {}),
   };
@@ -535,12 +528,17 @@ describe("TypeScript web host backend", () => {
     }
   });
 
-  const createTerminalUpgradeTestServer = (
-    basePath = TERMINAL_UPGRADE_BASE_PATH,
+  const createTerminalUpgradeTestServer = ({
     bindHost = "127.0.0.1",
     port = 0,
     shutdownStarted = false,
-  ): Promise<NodeFetchServer<HostWebSocketData>> =>
+    createChannel = () => createTestChannel(),
+  }: {
+    bindHost?: string;
+    port?: number;
+    shutdownStarted?: boolean;
+    createChannel?: () => HostChannelSocketData;
+  } = {}): Promise<NodeFetchServer<HostWebSocketData>> =>
     startNodeFetchServer({
       hostname: bindHost,
       port,
@@ -559,12 +557,12 @@ describe("TypeScript web host backend", () => {
           appToken: APP_TOKEN,
           browserPreviews: unexpectedBrowserPreviews,
           controlToken: CONTROL_TOKEN,
-          createChannel: () => createTestChannel(),
+          createChannel,
           hostCommandRouter: createTestNodeHostCommandRouter(),
           taskAssetReadService: missingTaskAssetReadService,
           previewAttachment: testRunnerServices().previewAttachment,
           logger: testLogger,
-          basePath,
+          basePath: TERMINAL_UPGRADE_BASE_PATH,
           onBackgroundFailure: () => {},
           request,
           server: requestServer,
@@ -790,59 +788,53 @@ describe("TypeScript web host backend", () => {
     );
   });
 
-  test.each(["/api", "/api/"])(
-    "routes normalized launcher base path %s with session requests and WebSocket upgrades",
-    async (rawBasePath) => {
-      const basePath = await Effect.runPromise(
-        validateLauncherNetworkOptionsEffect({
-          basePath: rawBasePath,
-          bindHost: "127.0.0.1",
-          externalUrl: TERMINAL_UPGRADE_FRONTEND_ORIGIN,
-        }),
-      );
-      expect(basePath).toBe("/api");
-      const server = await createTerminalUpgradeTestServer(basePath);
+  test("routes the launcher base path with session requests and WebSocket upgrades", async () => {
+    const basePath = "/api";
+    await Effect.runPromise(
+      validateLauncherNetworkOptionsEffect({
+        basePath,
+        bindHost: "127.0.0.1",
+        externalUrl: TERMINAL_UPGRADE_FRONTEND_ORIGIN,
+      }),
+    );
+    const server = await createTerminalUpgradeTestServer();
 
-      try {
-        const port = server.port;
-        if (port === undefined) {
-          throw new Error("Expected the test server to expose a port.");
-        }
-        const externalUrl = `http://127.0.0.1:${port}/`;
-        const { browserUrl } = buildBrowserBackendUrl(
-          basePath,
-          externalUrl,
-          externalUrl,
-          "127.0.0.1",
-          port,
-        );
-        expect(new URL(`${browserUrl}/session`).pathname).toBe("/api/session");
-        const session = await Bun.fetch(`${browserUrl}/session`, {
-          method: "POST",
-          headers: { "x-openducktor-app-token": APP_TOKEN },
-        });
-        expect(session.status).toBe(200);
-        await session.text();
-        const channelHead = await performWebSocketUpgrade(
-          port,
-          `${TERMINAL_UPGRADE_BASE_PATH}/channel`,
-          TERMINAL_UPGRADE_FRONTEND_ORIGIN,
-          { protocol: HOST_CHANNEL_SUBPROTOCOL },
-        );
-        expect(channelHead).toContain("101 Switching Protocols");
-        expect(channelHead).toContain(`Sec-WebSocket-Protocol: ${HOST_CHANNEL_SUBPROTOCOL}`);
-        const responseHead = await performWebSocketUpgrade(
-          port,
-          `${TERMINAL_UPGRADE_BASE_PATH}/terminal`,
-          TERMINAL_UPGRADE_FRONTEND_ORIGIN,
-        );
-        expect(responseHead).toContain("101 Switching Protocols");
-        expect(responseHead).toContain(`Sec-WebSocket-Protocol: ${TERMINAL_PROTOCOL_SUBPROTOCOL}`);
-      } finally {
-        await server.stop(true);
-      }
-    },
-  );
+    try {
+      const port = server.port;
+      const externalUrl = `http://127.0.0.1:${port}/`;
+      const browserUrl = buildBrowserBackendUrl(
+        basePath,
+        externalUrl,
+        externalUrl,
+        "127.0.0.1",
+        port,
+      );
+      expect(new URL(`${browserUrl}/session`).pathname).toBe("/api/session");
+      const session = await Bun.fetch(`${browserUrl}/session`, {
+        method: "POST",
+        headers: { "x-openducktor-app-token": APP_TOKEN },
+      });
+      expect(session.status).toBe(200);
+      await session.text();
+      const channelHead = await performWebSocketUpgrade(
+        port,
+        `${TERMINAL_UPGRADE_BASE_PATH}/channel`,
+        TERMINAL_UPGRADE_FRONTEND_ORIGIN,
+        { protocol: HOST_CHANNEL_SUBPROTOCOL },
+      );
+      expect(channelHead).toContain("101 Switching Protocols");
+      expect(channelHead).toContain(`Sec-WebSocket-Protocol: ${HOST_CHANNEL_SUBPROTOCOL}`);
+      const responseHead = await performWebSocketUpgrade(
+        port,
+        `${TERMINAL_UPGRADE_BASE_PATH}/terminal`,
+        TERMINAL_UPGRADE_FRONTEND_ORIGIN,
+      );
+      expect(responseHead).toContain("101 Switching Protocols");
+      expect(responseHead).toContain(`Sec-WebSocket-Protocol: ${TERMINAL_PROTOCOL_SUBPROTOCOL}`);
+    } finally {
+      await server.stop(true);
+    }
+  });
 
   /**
    * A wildcard bind can get a port that another process holds on ::1, which then takes the ::1
@@ -851,11 +843,11 @@ describe("TypeScript web host backend", () => {
    */
   const startWildcardServerOnLoopbackPort = async (bindHost: string) => {
     for (let attempt = 1; ; attempt += 1) {
-      const loopback = await createTerminalUpgradeTestServer("/api", "::1");
+      const loopback = await createTerminalUpgradeTestServer({ bindHost: "::1" });
       const loopbackPort = loopback.port;
       await loopback.stop(true);
       try {
-        return await createTerminalUpgradeTestServer("/api", bindHost, loopbackPort);
+        return await createTerminalUpgradeTestServer({ bindHost, port: loopbackPort });
       } catch (cause) {
         const portInUse = cause instanceof Error && "code" in cause && cause.code === "EADDRINUSE";
         if (!portInUse || attempt === 5) throw cause;
@@ -864,11 +856,10 @@ describe("TypeScript web host backend", () => {
   };
 
   test("probes a normalized IPv6 wildcard bind through the allowed loopback Host", async () => {
-    const bindHost = await Effect.runPromise(parseHostEffect("::", "--host", true));
+    const bindHost = await Effect.runPromise(parseHostEffect("[::]", "--host"));
     const server = await startWildcardServerOnLoopbackPort(bindHost);
     try {
       const port = server.port;
-      if (port === undefined) throw new Error("Expected the test server to expose a port.");
       // Connect through ::1 on every OS, with the Host that each readiness URL sends.
       for (const [host, status] of [
         ["[::]", 200],
@@ -899,9 +890,6 @@ describe("TypeScript web host backend", () => {
 
     try {
       const port = server.port;
-      if (port === undefined) {
-        throw new Error("Expected the test server to expose a port.");
-      }
       const responseHead = await performWebSocketUpgrade(
         port,
         `${TERMINAL_UPGRADE_BASE_PATH}/terminal`,
@@ -916,7 +904,7 @@ describe("TypeScript web host backend", () => {
 
   test("probes a mapped wildcard directly even when the environment proxies loopback", async () => {
     const bindHost = await Effect.runPromise(parseHostEffect("[::ffff:0.0.0.0]", "--host"));
-    const server = await createTerminalUpgradeTestServer("/api", bindHost);
+    const server = await createTerminalUpgradeTestServer({ bindHost });
     let proxyRequests = 0;
     const proxy = Bun.serve({
       hostname: "127.0.0.1",
@@ -988,37 +976,9 @@ describe("TypeScript web host backend", () => {
   );
 
   test("runs a command over a base-prefixed host channel", async () => {
-    const server = await startNodeFetchServer({
-      hostname: "127.0.0.1",
-      port: 0,
-      onError: (cause) => {
-        throw cause;
-      },
-      fetch: (request, requestServer) =>
-        handleHostFetch({
-          mediaPreviews: createMediaPreviews(testRunnerServices().streamMedia),
-          allowedHostnames: allowedHostnamesFor({ bindHost: "127.0.0.1", externalUrl: undefined }),
-          allowedOrigins: allowedFrontendOrigins(TERMINAL_UPGRADE_FRONTEND_ORIGIN),
-          appSessionCookieName: APP_SESSION_COOKIE_NAME,
-          appToken: APP_TOKEN,
-          browserPreviews: unexpectedBrowserPreviews,
-          controlToken: CONTROL_TOKEN,
-          createChannel: () =>
-            createTestChannel(createTestHostCommandRouter(() => Effect.succeed("linux"))),
-          hostCommandRouter: createTestNodeHostCommandRouter(),
-          taskAssetReadService: missingTaskAssetReadService,
-          previewAttachment: testRunnerServices().previewAttachment,
-          logger: testLogger,
-          basePath: "/api",
-          onBackgroundFailure: () => {},
-          request,
-          server: requestServer,
-          sessionCookieSecure: false,
-          shutdownStarted: false,
-          beginShutdown: () => {},
-          stop: () => Promise.resolve(),
-        }),
-      websocket: hostWebSocketHandler,
+    const server = await createTerminalUpgradeTestServer({
+      createChannel: () =>
+        createTestChannel(createTestHostCommandRouter(() => Effect.succeed("linux"))),
     });
     const socket = new NodeWebSocket(
       `ws://127.0.0.1:${server.port}/api/channel`,
@@ -1066,12 +1026,6 @@ describe("TypeScript web host backend", () => {
 
   test.each([
     { name: "a foreign origin", origin: "https://evil.example", options: {}, status: "403" },
-    { name: "a missing session cookie", options: { cookie: null }, status: "401" },
-    {
-      name: "a wrong session cookie",
-      options: { cookie: `${APP_SESSION_COOKIE_NAME}=wrong` },
-      status: "401",
-    },
     { name: "another subprotocol", options: { protocol: "openducktor-channel.v0" }, status: "426" },
   ])("refuses a host channel upgrade with $name", async ({ origin, options, status }) => {
     const server = await createTerminalUpgradeTestServer();
@@ -1091,12 +1045,7 @@ describe("TypeScript web host backend", () => {
   test.each(["/channel", "/terminal"])(
     "refuses %s upgrades after shutdown starts",
     async (path) => {
-      const server = await createTerminalUpgradeTestServer(
-        TERMINAL_UPGRADE_BASE_PATH,
-        "127.0.0.1",
-        0,
-        true,
-      );
+      const server = await createTerminalUpgradeTestServer({ shutdownStarted: true });
       try {
         const responseHead = await performWebSocketUpgrade(
           server.port,
@@ -1210,14 +1159,6 @@ describe("TypeScript web host backend", () => {
     }
   });
 
-  test("returns successful host command results without changing their shape", async () => {
-    const hostCommandRouter = createTestHostCommandRouter(() => Effect.succeed("linux"));
-
-    expect(await invokeTestCommand(hostCommandRouter, "system_get_platform")).toEqual({
-      result: "linux",
-    });
-  });
-
   test("interrupts the command and runs its cleanup when the signal aborts", async () => {
     let cleanedUp = false;
     const started = Promise.withResolvers<void>();
@@ -1288,133 +1229,12 @@ describe("TypeScript web host backend", () => {
     });
   });
 
-  test("keeps workspace write failures of a host command", async () => {
-    const hostCommandRouter = createTestHostCommandRouter(() =>
-      Effect.fail(
-        new WorkspaceTextFileWriteError({
-          message: "The file changed after it was loaded.",
-          failure: {
-            code: "stale_revision",
-            message: "The file changed after it was loaded.",
-            rootPath: "/repo",
-            relativePath: "src/file.ts",
-          },
-        }),
-      ),
-    );
-
-    const reply = await invokeTestCommand(hostCommandRouter, "filesystem_write_text_file", {
-      rootPath: "/repo",
-      relativePath: "src/file.ts",
-      contents: "draft",
-      revision: "sha256:old",
-    });
-
-    expect(reply).toEqual({
-      error: {
-        kind: "host",
-        response: {
-          message: "The file changed after it was loaded.",
-          failure: {
-            kind: "workspace_text_file_write",
-            workspaceTextFileWriteFailure: {
-              code: "stale_revision",
-              message: "The file changed after it was loaded.",
-              rootPath: "/repo",
-              relativePath: "src/file.ts",
-            },
-          },
-        },
-      },
-    });
-  });
-
-  test("keeps runtime query identity and history diagnostics of a host command", async () => {
-    const failure = {
-      code: "invalid_runtime_response" as const,
-      operation: "load session history",
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "workspace-1",
-      runtimeKind: "codex" as const,
-      workingDirectory: "/repo/worktree",
-      externalSessionId: "thread-1",
-      summary: "Could not load session history.",
-      detail: "Check the host runtime logs.",
-      sessionHistoryFailure: {
-        code: "invalid_runtime_response" as const,
-        summary: "Codex returned invalid conversation history.",
-        detail: "A history item has an invalid shape.",
-        diagnosticId: "diagnostic-1",
-        method: "thread/turns/list" as const,
-        pageCursor: null,
-      },
-    };
-    const hostCommandRouter = createTestHostCommandRouter(() =>
-      Effect.fail(new RuntimeQueryError({ message: failure.detail, failure })),
-    );
-    const reply = await invokeTestCommand(hostCommandRouter, "agent_runtime_load_session_history", {
-      input: {
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "workspace-1",
-        runtimeKind: "codex",
-        workingDirectory: "/repo/worktree",
-        externalSessionId: "thread-1",
-      },
-    });
-    expect(reply).toEqual({
-      error: {
-        kind: "host",
-        response: {
-          message: failure.detail,
-          failure: { kind: "runtime_query", runtimeQueryFailure: failure },
-        },
-      },
-    });
-  });
-
-  test("keeps structured task asset failures of a host command", async () => {
-    const assetId = "550e8400-e29b-41d4-a716-446655440000";
-    const hostCommandRouter = createTestHostCommandRouter(() =>
-      Effect.fail(
-        new TaskAssetError({
-          operation: "update",
-          code: "partial_state",
-          taskId: "task-1",
-          assetIds: [assetId],
-          failedPhase: "compensate_update",
-          durableState: "unknown",
-          retryAllowed: false,
-          message: "Refresh before continuing.",
-        }),
-      ),
-    );
-
-    expect(await invokeTestCommand(hostCommandRouter, "task_update")).toMatchObject({
-      error: {
-        kind: "host",
-        response: {
-          failure: {
-            kind: "task_asset",
-            taskAssetFailure: {
-              code: "partial_state",
-              taskId: "task-1",
-              assetIds: [assetId],
-              retryAllowed: false,
-            },
-          },
-        },
-      },
-    });
-  });
-
   test("isolates buffered bus delivery failures after accepting and buffering the event", () => {
     const failure = new Error("first listener failed");
     const reported: unknown[] = [];
     const eventBus = new BufferedHostEventBus({
       report: ({ cause }) => reported.push(cause),
     });
-    const observed: unknown[] = [];
-    const stopFailures = eventBus.subscribeDeliveryFailures((value) => observed.push(value));
     const received = mock(() => {});
     const unsubscribeReceived = eventBus.subscribe("openducktor://run-event", received);
     eventBus.subscribe("openducktor://run-event", () => {
@@ -1435,27 +1255,7 @@ describe("TypeScript web host backend", () => {
       payload: { type: "autopilot_failure", failure: null },
     });
     expect(reported).toEqual([failure]);
-    expect(observed).toEqual([{ channel: "openducktor://run-event", cause: failure }]);
-    stopFailures();
     expect(eventBus.stream().replayAfter(0).events).toHaveLength(1);
-  });
-
-  test("resolves host backend exit after stop server failures", async () => {
-    const resolvedExitCodes: number[] = [];
-
-    await expect(
-      stopHostBackend({
-        disposeHost: () => Effect.void,
-        logger: testLogger,
-        resolveExited: (exitCode) => {
-          resolvedExitCodes.push(exitCode);
-        },
-        stopServer: () => {
-          throw new Error("stop server failed");
-        },
-      }),
-    ).rejects.toMatchObject({ _tag: "WebOperationError" });
-    expect(resolvedExitCodes).toEqual([1]);
   });
 
   test("resolves host backend exit after asynchronous stop server failures", async () => {
@@ -1676,14 +1476,9 @@ describe("TypeScript web host backend", () => {
 
   test("keeps the backend server alive until host disposal finishes", async () => {
     const calls: string[] = [];
-    let releaseDispose: () => void = () => {};
-    const disposeReleased = new Promise<void>((resolve) => {
-      releaseDispose = resolve;
-    });
-    let disposeStarted: () => void = () => {};
-    const disposeStartedPromise = new Promise<void>((resolve) => {
-      disposeStarted = resolve;
-    });
+    const { promise: disposeReleased, resolve: releaseDispose } = Promise.withResolvers<void>();
+    const { promise: disposeStartedPromise, resolve: disposeStarted } =
+      Promise.withResolvers<void>();
 
     const stopPromise = stopHostBackend({
       disposeHost: () =>

@@ -14,7 +14,7 @@ import { SelectField } from "./reference-fields";
 import { IdField, TextField } from "./text-fields";
 import { fieldCoalesceKey, useInspector } from "./inspector-context";
 import { ChipsField } from "./toggle-chips";
-import { InspectorSection } from "./inspector-section";
+import { PanelCard } from "./panel-card";
 import { LaunchActionFields } from "./launch-action-fields";
 import { MoreRules } from "./more-rules";
 import { hasProblemUnder } from "./problem-paths";
@@ -38,7 +38,7 @@ export function StepInspector({ step }: { step: WorkflowStepDefinition }): React
 
   return (
     <>
-      <InspectorSection>
+      <PanelCard>
         <TextField
           label="Name"
           path={["label"]}
@@ -81,9 +81,9 @@ export function StepInspector({ step }: { step: WorkflowStepDefinition }): React
           options={options.artifacts}
           onChange={(outputs) => edit((current) => ({ ...current, outputs }))}
         />
-      </InspectorSection>
+      </PanelCard>
 
-      <InspectorSection title="When it runs" Icon={Timer} color="indigo">
+      <PanelCard title="When it runs" Icon={Timer} color="indigo">
         {conditions.map(([field, label, hint]) => (
           <ConditionField
             key={field}
@@ -94,69 +94,66 @@ export function StepInspector({ step }: { step: WorkflowStepDefinition }): React
             onChange={(value) => edit((current) => ({ ...current, [field]: value }))}
           />
         ))}
-      </InspectorSection>
+      </PanelCard>
 
       {step.kind === "agent" ? (
-        <>
-          <InspectorSection title="Ways to start" Icon={Play} color="indigo">
-            <ItemList
-              path={["launchActions"]}
-              items={step.launchActions}
-              min={1}
-              ordered
-              itemTitle={(launch) => launch.label || launch.id}
-              onChange={(launchActions) =>
-                edit((current) =>
-                  current.kind === "agent" ? { ...current, launchActions } : current,
-                )
-              }
-              renderItem={(launch, index) => (
-                <LaunchActionFields
-                  stepId={step.id}
-                  launch={launch}
-                  index={index}
-                  update={(next, typing) =>
-                    change(
-                      (current) =>
-                        updateElement(current, "step", step.id, (item) =>
-                          item.kind === "agent"
-                            ? {
-                                ...item,
-                                launchActions: item.launchActions.map((candidate, other) =>
-                                  other === index ? next : candidate,
-                                ),
-                              }
-                            : item,
-                        ),
-                      typing
-                        ? { coalesceKey: fieldCoalesceKey(elementKey, ["launchActions", index]) }
-                        : {},
-                    )
-                  }
-                  onLabelChange={(label) =>
-                    change((current) => renameLaunchAction(current, launch.id, label), {
-                      coalesceKey: fieldCoalesceKey(elementKey, ["launchActions", index, "label"]),
-                    })
-                  }
-                />
-              )}
-            />
-            {readOnly ? null : (
-              <button
-                type="button"
-                className={LINK_BUTTON_CLASS}
-                onClick={() =>
-                  change((current) =>
-                    addLaunchAction(current, step.id, `Continue ${step.label || step.id}`),
+        <PanelCard title="Ways to start" Icon={Play} color="indigo">
+          <ItemList
+            path={["launchActions"]}
+            items={step.launchActions}
+            min={1}
+            ordered
+            itemTitle={(launch) => launch.label || launch.id}
+            onChange={(launchActions) =>
+              edit((current) =>
+                current.kind === "agent" ? { ...current, launchActions } : current,
+              )
+            }
+            renderItem={(launch, index) => (
+              <LaunchActionFields
+                launch={launch}
+                index={index}
+                update={(next, typing) =>
+                  change(
+                    (current) =>
+                      updateElement(current, "step", step.id, (item) =>
+                        item.kind === "agent"
+                          ? {
+                              ...item,
+                              launchActions: item.launchActions.map((candidate, other) =>
+                                other === index ? next : candidate,
+                              ),
+                            }
+                          : item,
+                      ),
+                    typing
+                      ? { coalesceKey: fieldCoalesceKey(elementKey, ["launchActions", index]) }
+                      : {},
                   )
                 }
-              >
-                <Plus aria-hidden="true" className="size-3.5" />
-                Add a way to start
-              </button>
+                onLabelChange={(label) =>
+                  change((current) => renameLaunchAction(current, launch.id, label), {
+                    coalesceKey: fieldCoalesceKey(elementKey, ["launchActions", index, "label"]),
+                  })
+                }
+              />
             )}
-          </InspectorSection>
-        </>
+          />
+          {readOnly ? null : (
+            <button
+              type="button"
+              className={LINK_BUTTON_CLASS}
+              onClick={() =>
+                change((current) =>
+                  addLaunchAction(current, step.id, `Continue ${step.label || step.id}`),
+                )
+              }
+            >
+              <Plus aria-hidden="true" className="size-3.5" />
+              Add a way to start
+            </button>
+          )}
+        </PanelCard>
       ) : null}
 
       <MoreRules title="Advanced" active={advancedActive} roots={ADVANCED_ROOTS}>

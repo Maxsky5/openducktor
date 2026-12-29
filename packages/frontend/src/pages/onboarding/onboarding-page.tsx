@@ -1,7 +1,7 @@
 import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import { SettingsRunnersSection } from "@/components/features/settings/settings-runners-section";
 import { Check, LoaderCircle, Server } from "lucide-react";
-import { type ReactElement, type ReactNode, useCallback, useState } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 import { flushSync } from "react-dom";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -91,7 +91,7 @@ function OnboardingSteps({
   onChooseRunner: () => void;
 }): ReactElement {
   const [stage, setStage] = useState<OnboardingStage>("welcome");
-  const changeStage = useCallback((nextStage: OnboardingStage): void => {
+  const changeStage = (nextStage: OnboardingStage): void => {
     if (!document.startViewTransition) {
       setStage(nextStage);
       return;
@@ -109,16 +109,14 @@ function OnboardingSteps({
     };
     // updateCallbackDone still reports stage-update failures.
     void transition.finished.then(clearTransitionClass, clearTransitionClass);
-  }, []);
-  const openWorkspaceStage = useCallback((): void => changeStage("workspace"), [changeStage]);
-  const openNotificationsStage = useCallback(
-    (): void => changeStage("notifications"),
-    [changeStage],
-  );
-  const runtimeSetup = useOnboardingRuntimeSetup({ runnerId, onContinue: openNotificationsStage });
+  };
+  const runtimeSetup = useOnboardingRuntimeSetup({
+    runnerId,
+    onContinue: () => changeStage("notifications"),
+  });
   const notificationSetup = useOnboardingNotificationSetup({
     settingsSnapshot: runtimeSetup.settingsSnapshot,
-    onContinue: openWorkspaceStage,
+    onContinue: () => changeStage("workspace"),
   });
   const workspaceCompletion = useOnboardingWorkspaceCompletion({
     settingsSnapshot: runtimeSetup.settingsSnapshot,
@@ -175,7 +173,6 @@ function OnboardingSteps({
       ) : null}
       {stage === "workspace" ? (
         <WorkspaceStage
-          workspaceState={workspaceCompletion.workspaceState}
           onComplete={workspaceCompletion.completeWorkspace}
           isFinalizing={workspaceCompletion.isFinalizing}
           onBack={() => changeStage("notifications")}

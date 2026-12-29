@@ -66,11 +66,7 @@ export function useAgentChatComposerDraftState({
       if (current.persistence !== nextPersistence) {
         // Callers can pass a new wrapper for the same store on each render.
         // Update the ref alone to avoid a render loop.
-        latestStateRef.current = {
-          key: current.key,
-          persistence: nextPersistence,
-          draft: current.draft,
-        };
+        latestStateRef.current = { ...current, persistence: nextPersistence };
       }
       return;
     }
@@ -88,11 +84,7 @@ export function useAgentChatComposerDraftState({
         nextPersistence.set(current.draft);
         pendingDraftsRef.current.delete(nextKey);
       }
-      setState({
-        key: current.key,
-        persistence: nextPersistence,
-        draft: nextDraft,
-      });
+      setState({ ...current, persistence: nextPersistence, draft: nextDraft });
       return;
     }
 
@@ -151,11 +143,7 @@ export function useAgentChatComposerDraftState({
       editSequenceRef.current += 1;
       scopeEditsRef.current.set(current.key, editSequenceRef.current);
       pendingDraftsRef.current.delete(current.key);
-      const synced: ComposerDraftState = {
-        key: current.key,
-        persistence: current.persistence,
-        draft: current.persistence.hydrate(),
-      };
+      const synced: ComposerDraftState = { ...current, draft: current.persistence.hydrate() };
       latestStateRef.current = synced;
       setState(synced);
     });
@@ -167,20 +155,12 @@ export function useAgentChatComposerDraftState({
     scopeEditsRef.current.set(current.key, editSequenceRef.current);
     pendingDraftsRef.current.delete(current.key);
     current.persistence?.set(nextDraft);
-    setState({
-      key: current.key,
-      persistence: current.persistence,
-      draft: nextDraft,
-    });
+    setState({ ...current, draft: nextDraft });
   }, []);
 
   const setDisplayedDraft = useCallback((nextDraft: AgentChatComposerDraft): void => {
     const current = latestStateRef.current;
-    setState({
-      key: current.key,
-      persistence: current.persistence,
-      draft: nextDraft,
-    });
+    setState({ ...current, draft: nextDraft });
   }, []);
 
   const createSubmittedDraftSnapshot = useCallback(
@@ -245,11 +225,7 @@ export function useAgentChatComposerDraftState({
       }
       if (current.key !== snapshot.key) return;
 
-      setState({
-        key: current.key,
-        persistence: current.persistence,
-        draft: snapshot.draft,
-      });
+      setState({ ...current, draft: snapshot.draft });
     },
     [],
   );

@@ -22,7 +22,7 @@ export type DeferredToolImageResolution =
 
 export type DeferredToolImageResolutionMap = Readonly<Record<string, DeferredToolImageResolution>>;
 
-export const EMPTY_DEFERRED_RESOLUTIONS: DeferredToolImageResolutionMap = {};
+const EMPTY_DEFERRED_RESOLUTIONS: DeferredToolImageResolutionMap = {};
 
 const EMPTY_QUERY_CONFIGS: readonly [] = [];
 

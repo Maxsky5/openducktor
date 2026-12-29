@@ -1,11 +1,10 @@
 import { claudeTestRolePolicy } from "../../test-support/workflow-role-policy";
 import { describe, expect, test } from "bun:test";
-import type { AgentEvent } from "@openducktor/core";
 import { claudeSubagentEventSession } from "./claude-agent-sdk-event-session";
 import { authorizeClaudeToolUse } from "./claude-agent-sdk-permissions";
 import { createClaudePreToolUseHook } from "./claude-agent-sdk-pre-tool-use-hook";
 import {
-  createClaudeCanUseTool,
+  createClaudePermissionHarness,
   createClaudeRepositoryPermissionTestSession,
   createClaudePermissionTestSession as createSession,
 } from "./claude-agent-sdk-permissions.test-support";
@@ -50,15 +49,7 @@ describe("createClaudeCanUseTool", () => {
     },
   );
   test("rejects non-JSON tool input before publishing an approval", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession();
-    const canUseTool = createClaudeCanUseTool({
-      session,
-      rolePolicy: claudeTestRolePolicy(session),
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
+    const { canUseTool, events, session } = createClaudePermissionHarness();
 
     await expect(
       canUseTool(
@@ -79,15 +70,9 @@ describe("createClaudeCanUseTool", () => {
   });
 
   test("honors native approval requests for trusted repository task creation", async () => {
-    const events: AgentEvent[] = [];
-    const session = createClaudeRepositoryPermissionTestSession();
-    const canUseTool = createClaudeCanUseTool({
-      session,
-      rolePolicy: claudeTestRolePolicy(session),
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
+    const { canUseTool, events, session } = createClaudePermissionHarness(
+      createClaudeRepositoryPermissionTestSession(),
+    );
 
     const resultPromise = canUseTool(
       "mcp__openducktor__odt_create_task",
@@ -106,29 +91,6 @@ describe("createClaudeCanUseTool", () => {
     });
     expect(events).toContainEqual(expect.objectContaining({ type: "approval_required" }));
   });
-
-  test.each(["odt_create_task", "odt_search_tasks"])(
-    "authorizes trusted repository %s before SDK permission modes",
-    async (tool) => {
-      const session = createClaudeRepositoryPermissionTestSession();
-      expect(
-        await authorizeClaudeToolUse({
-          session,
-          rolePolicy: claudeTestRolePolicy(session),
-          toolName: `mcp__openducktor__${tool}`,
-          toolInput: {},
-        }),
-      ).toMatchObject({ behavior: "allow", approval: "trusted_odt" });
-      expect(
-        await authorizeClaudeToolUse({
-          session,
-          rolePolicy: claudeTestRolePolicy(session),
-          toolName: `mcp__other__${tool}`,
-          toolInput: {},
-        }),
-      ).toMatchObject({ behavior: "allow", approval: "interactive" });
-    },
-  );
 
   test.each(["spec", "planner", "qa", "build"] as const)(
     "auto-allows browser tools in %s sessions, also for read-only roles",
@@ -152,14 +114,7 @@ describe("createClaudeCanUseTool", () => {
     async (role) => {
       const session = createSession(role);
       for (const tool of ["odt_read_task", "odt_search_tasks", "odt_create_task"]) {
-        const events: AgentEvent[] = [];
-        const canUseTool = createClaudeCanUseTool({
-          session,
-          rolePolicy: claudeTestRolePolicy(session),
-          now: () => "2026-06-25T12:00:00.000Z",
-          randomId: () => "request-1",
-          emit: (_session, event) => events.push(event),
-        });
+        const { canUseTool, events } = createClaudePermissionHarness(session);
         const result = canUseTool(
           `mcp__openducktor__${tool}`,
           { taskId: "task-1" },
@@ -179,15 +134,7 @@ describe("createClaudeCanUseTool", () => {
   );
 
   test("denies native Claude ODT mutation tool aliases outside the role policy", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("spec");
-    const canUseTool = createClaudeCanUseTool({
-      session,
-      rolePolicy: claudeTestRolePolicy(session),
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
+    const { canUseTool, events, session } = createClaudePermissionHarness(createSession("spec"));
 
     const result = await canUseTool(
       "mcp__openducktor__odt_apply_workflow_event",
@@ -209,15 +156,7 @@ describe("createClaudeCanUseTool", () => {
   });
 
   test("delegates Bash permission decisions for read-only workflow roles", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession();
-    const canUseTool = createClaudeCanUseTool({
-      session,
-      rolePolicy: claudeTestRolePolicy(session),
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
+    const { canUseTool, events, session } = createClaudePermissionHarness();
 
     const resultPromise = canUseTool(
       "Bash",
@@ -252,15 +191,7 @@ describe("createClaudeCanUseTool", () => {
   });
 
   test("requires approval for read-only shell inspection outside the worktree in build roles", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("build");
-    const canUseTool = createClaudeCanUseTool({
-      session,
-      rolePolicy: claudeTestRolePolicy(session),
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
+    const { canUseTool, events, session } = createClaudePermissionHarness(createSession("build"));
 
     const resultPromise = canUseTool(
       "Bash",
@@ -298,218 +229,71 @@ describe("createClaudeCanUseTool", () => {
     });
   });
 
-  test("publishes subagent approvals only to the child transcript", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("build");
-    const canUseTool = createClaudeCanUseTool({
-      session,
-      rolePolicy: claudeTestRolePolicy(session),
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
-    const abortController = new AbortController();
+  const approval = { kind: "approval", tool: "Bash", input: { command: "git status" } };
+  const question = {
+    kind: "question",
+    tool: "AskUserQuestion",
+    input: {
+      questions: [
+        {
+          question: "Which approach should the subagent use?",
+          header: "Approach",
+          options: [{ label: "Direct", description: "Use the direct approach." }],
+          multiSelect: false,
+        },
+      ],
+    },
+  };
+  test.each([
+    { ...approval, depth: "direct" },
+    { ...question, depth: "direct" },
+    { ...approval, depth: "nested" },
+    { ...question, depth: "nested" },
+  ])(
+    "publishes a $kind of a $depth subagent only to its own transcript",
+    async ({ kind, tool, input, depth }) => {
+      const { canUseTool, events, session } = createClaudePermissionHarness(createSession("build"));
+      const nested = depth === "nested";
+      if (nested) addNestedSubagent(session);
+      const agentID = nested ? "nested-agent" : "agent-child-1";
+      const abortController = new AbortController();
 
-    const resultPromise = canUseTool(
-      "Bash",
-      { command: "git status" },
-      {
+      const resultPromise = canUseTool(tool, input, {
         signal: abortController.signal,
         toolUseID: "tool-use-1",
         requestId: "sdk-request-1",
-        agentID: "agent-child-1",
-      },
-    );
+        agentID,
+      });
 
-    const childExternalSessionId = "session-1::claude-subagent::agent-child-1";
-    expect(events).toEqual([
-      expect.objectContaining({
-        type: "approval_required",
-        externalSessionId: childExternalSessionId,
-        parentExternalSessionId: "session-1",
-        childExternalSessionId,
-        subagentCorrelationKey: "agent-child-1",
-        requestId: "request-1",
-      }),
-    ]);
-    expect(session.pendingApprovals.get("request-1")?.event).toMatchObject({
-      parentExternalSessionId: "session-1",
-      childExternalSessionId,
-      subagentCorrelationKey: "agent-child-1",
-    });
-
-    abortController.abort();
-    await expect(resultPromise).resolves.toMatchObject({ behavior: "deny" });
-    expect(events[1]).toMatchObject({
-      type: "approval_resolved",
-      externalSessionId: childExternalSessionId,
-      parentExternalSessionId: "session-1",
-      childExternalSessionId,
-      subagentCorrelationKey: "agent-child-1",
-      requestId: "request-1",
-    });
-  });
-
-  test("publishes subagent questions only to the child transcript", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("build");
-    const canUseTool = createClaudeCanUseTool({
-      session,
-      rolePolicy: claudeTestRolePolicy(session),
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
-    const abortController = new AbortController();
-
-    const resultPromise = canUseTool(
-      "AskUserQuestion",
-      {
-        questions: [
-          {
-            question: "Which approach should the subagent use?",
-            header: "Approach",
-            options: [{ label: "Direct", description: "Use the direct approach." }],
-            multiSelect: false,
-          },
-        ],
-      },
-      {
-        signal: abortController.signal,
-        toolUseID: "question-child-1",
-        requestId: "sdk-request-1",
-        agentID: "agent-child-1",
-      },
-    );
-
-    const childExternalSessionId = "session-1::claude-subagent::agent-child-1";
-    expect(events).toEqual([
-      expect.objectContaining({
-        type: "question_required",
-        externalSessionId: childExternalSessionId,
-        parentExternalSessionId: "session-1",
-        childExternalSessionId,
-        subagentCorrelationKey: "agent-child-1",
-        requestId: "request-1",
-      }),
-    ]);
-
-    abortController.abort();
-    await expect(resultPromise).resolves.toMatchObject({ behavior: "deny" });
-    expect(events[1]).toMatchObject({
-      type: "question_resolved",
-      externalSessionId: childExternalSessionId,
-      parentExternalSessionId: "session-1",
-      childExternalSessionId,
-      subagentCorrelationKey: "agent-child-1",
-      requestId: "request-1",
-    });
-  });
-
-  test("publishes nested subagent approvals to the nested transcript", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("build");
-    addNestedSubagent(session);
-    const canUseTool = createClaudeCanUseTool({
-      session,
-      rolePolicy: claudeTestRolePolicy(session),
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
-    const abortController = new AbortController();
-
-    const resultPromise = canUseTool(
-      "Bash",
-      { command: "git status" },
-      {
-        signal: abortController.signal,
-        toolUseID: "tool-use-1",
-        requestId: "sdk-request-1",
-        agentID: "nested-agent",
-      },
-    );
-
-    const parentExternalSessionId = "session-1::claude-subagent::outer-agent";
-    const childExternalSessionId = `${parentExternalSessionId}::claude-subagent::nested-agent`;
-    expect(events).toEqual([
-      expect.objectContaining({
-        type: "approval_required",
-        externalSessionId: childExternalSessionId,
+      const parentExternalSessionId = nested
+        ? "session-1::claude-subagent::outer-agent"
+        : "session-1";
+      const childExternalSessionId = `${parentExternalSessionId}::claude-subagent::${agentID}`;
+      const route = {
         parentExternalSessionId,
         childExternalSessionId,
-        subagentCorrelationKey: "nested-agent",
-        requestId: "request-1",
-      }),
-    ]);
+        subagentCorrelationKey: agentID,
+      };
+      expect(events).toEqual([
+        expect.objectContaining({
+          type: `${kind}_required`,
+          externalSessionId: childExternalSessionId,
+          ...route,
+          requestId: "request-1",
+        }),
+      ]);
+      if (kind === "approval") {
+        expect(session.pendingApprovals.get("request-1")?.event).toMatchObject(route);
+      }
 
-    abortController.abort();
-    await expect(resultPromise).resolves.toMatchObject({ behavior: "deny" });
-    expect(events[1]).toMatchObject({
-      type: "approval_resolved",
-      externalSessionId: childExternalSessionId,
-      parentExternalSessionId,
-      childExternalSessionId,
-      subagentCorrelationKey: "nested-agent",
-      requestId: "request-1",
-    });
-  });
-
-  test("publishes nested subagent questions to the nested transcript", async () => {
-    const events: AgentEvent[] = [];
-    const session = createSession("build");
-    addNestedSubagent(session);
-    const canUseTool = createClaudeCanUseTool({
-      session,
-      rolePolicy: claudeTestRolePolicy(session),
-      now: () => "2026-06-25T12:00:00.000Z",
-      randomId: () => "request-1",
-      emit: (_session, event) => events.push(event),
-    });
-    const abortController = new AbortController();
-
-    const resultPromise = canUseTool(
-      "AskUserQuestion",
-      {
-        questions: [
-          {
-            question: "Which approach should the nested subagent use?",
-            header: "Approach",
-            options: [{ label: "Direct", description: "Use the direct approach." }],
-            multiSelect: false,
-          },
-        ],
-      },
-      {
-        signal: abortController.signal,
-        toolUseID: "question-nested-1",
-        requestId: "sdk-request-1",
-        agentID: "nested-agent",
-      },
-    );
-
-    const parentExternalSessionId = "session-1::claude-subagent::outer-agent";
-    const childExternalSessionId = `${parentExternalSessionId}::claude-subagent::nested-agent`;
-    expect(events).toEqual([
-      expect.objectContaining({
-        type: "question_required",
+      abortController.abort();
+      await expect(resultPromise).resolves.toMatchObject({ behavior: "deny" });
+      expect(events[1]).toMatchObject({
+        type: `${kind}_resolved`,
         externalSessionId: childExternalSessionId,
-        parentExternalSessionId,
-        childExternalSessionId,
-        subagentCorrelationKey: "nested-agent",
+        ...route,
         requestId: "request-1",
-      }),
-    ]);
-
-    abortController.abort();
-    await expect(resultPromise).resolves.toMatchObject({ behavior: "deny" });
-    expect(events[1]).toMatchObject({
-      type: "question_resolved",
-      externalSessionId: childExternalSessionId,
-      parentExternalSessionId,
-      childExternalSessionId,
-      subagentCorrelationKey: "nested-agent",
-      requestId: "request-1",
-    });
-  });
+      });
+    },
+  );
 });

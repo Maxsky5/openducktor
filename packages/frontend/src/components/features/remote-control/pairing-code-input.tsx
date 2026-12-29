@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 
 type PairingCodeInputProps = Omit<
   ComponentProps<"input">,
-  "value" | "onChange" | "type" | "ref"
+  "value" | "onChange" | "type" | "ref" | "className" | "disabled" | "onFocus" | "onBlur"
 > & {
   value: string;
   onChange(value: string): void;
@@ -29,13 +29,7 @@ type PairingCodeInputProps = Omit<
  * Six visible digit slots over one real field, so typing, paste, and autofill all work. A click on
  * a digit selects it, so the next digit replaces it.
  */
-export function PairingCodeInput({
-  value,
-  onChange,
-  className,
-  ref,
-  ...props
-}: PairingCodeInputProps) {
+export function PairingCodeInput({ value, onChange, ref, ...props }: PairingCodeInputProps) {
   const ownRef = useRef<HTMLInputElement | null>(null);
   const input = ref ?? ownRef;
   const [focused, setFocused] = useState(false);
@@ -60,7 +54,6 @@ export function PairingCodeInput({
   // The field covers the slots, so a click lands on it. The click position picks the slot.
   const choose = (event: MouseEvent<HTMLInputElement>) => {
     const field = event.currentTarget;
-    if (props.disabled) return;
     event.preventDefault();
     field.focus();
     const boxes = [...(slots.current?.querySelectorAll("[data-code-slot]") ?? [])];
@@ -85,7 +78,7 @@ export function PairingCodeInput({
     </span>
   );
   return (
-    <div className={cn("relative w-full max-w-sm", props.disabled && "opacity-60", className)}>
+    <div className="relative w-full max-w-sm">
       <input
         {...props}
         ref={input}
@@ -108,15 +101,9 @@ export function PairingCodeInput({
           })
         }
         onMouseDown={choose}
-        onFocus={(event) => {
-          setFocused(true);
-          props.onFocus?.(event);
-        }}
-        onBlur={(event) => {
-          setFocused(false);
-          props.onBlur?.(event);
-        }}
-        className="absolute inset-0 z-1 size-full cursor-text opacity-0 disabled:cursor-not-allowed"
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        className="absolute inset-0 z-1 size-full cursor-text opacity-0"
       />
       <div ref={slots} aria-hidden="true" className="flex items-center gap-2">
         {CODE_SLOTS.slice(0, 3).map(slot)}

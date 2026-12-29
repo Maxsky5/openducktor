@@ -225,7 +225,7 @@ function TerminalList({
       ) {
         return;
       }
-      onRetryCreate(scopeKey, tab.tabId, tab.actionId);
+      onRetryCreate(scopeKey, tab.tabId);
     },
     [onRetryCreate, scopeKey, tabs],
   );
@@ -296,10 +296,6 @@ function TerminalList({
   );
 }
 
-/**
- * The open terminals for their first load, in the layout of the loaded section: its title and
- * terminal rows. The section then takes the place of each part.
- */
 /** The Terminals screen while its owner loads: the open terminals section for its first load. */
 function TerminalsSkeleton(): ReactElement {
   return (

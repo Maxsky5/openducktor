@@ -87,7 +87,6 @@ export function RuntimeProfileEditor({
     profile.executablePath,
     executableResults,
   );
-  const showInvalidState = !isCheckingExecutable && result?.ok === false;
   const baseId = isDefault
     ? `runtime-executable-${profile.runtimeKind}`
     : `runtime-profile-${profile.id}`;
@@ -122,7 +121,6 @@ export function RuntimeProfileEditor({
         isDefault={isDefault}
         result={result}
         isCheckingExecutable={isCheckingExecutable}
-        showInvalidState={showInvalidState}
         disabled={disabled}
         onEnabledChange={(enabled) => onUpdateProfile((current) => ({ ...current, enabled }))}
         onRemoveProfile={onRemoveProfile}
@@ -173,7 +171,6 @@ export function RuntimeProfileEditor({
               onFocusExecutableHandled={onFocusExecutableHandled}
               result={result}
               isCheckingExecutable={isCheckingExecutable}
-              showInvalidState={showInvalidState}
               disabled={disabled}
               onExecutablePathChange={(executablePath) =>
                 onUpdateProfile((current) => ({ ...current, executablePath }))

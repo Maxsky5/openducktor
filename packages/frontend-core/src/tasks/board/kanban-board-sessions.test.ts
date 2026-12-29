@@ -1,5 +1,4 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
-import { createTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { describe, expect, test } from "bun:test";
 import {
   type AgentSessionSummary,
@@ -8,6 +7,7 @@ import {
 import {
   type AgentSessionFixtureOverrides,
   createAgentSessionFixture,
+  createTaskCardFixture,
 } from "../../test-support/shared-test-fixtures";
 import {
   deriveActiveTaskSessionContextByTaskId,
@@ -15,35 +15,6 @@ import {
   buildTaskSessionsByTaskId,
   sortTasksByActivityState,
 } from "./kanban-board-sessions";
-import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
-
-const createTaskCard = (overrides: Partial<TaskCard> = {}): TaskCard => ({
-  ...createTaskCardFixture(),
-  id: "task-1",
-  title: "Test Task",
-  description: "",
-  status: "in_progress",
-  priority: 2,
-  issueType: "task",
-  removeWorktreeOnClose: null,
-  availableActions: [],
-  labels: [],
-  pullRequest: undefined,
-  artifactSummary: {
-    spec: { present: false },
-    plan: { present: false },
-    qaReport: { present: false },
-  },
-  agentWorkflows: {
-    spec: { required: false, canSkip: true, available: false, completed: false },
-    planner: { required: false, canSkip: true, available: false, completed: false },
-    build: { required: true, canSkip: false, available: false, completed: false },
-    qa: { required: false, canSkip: true, available: false, completed: false },
-  },
-  updatedAt: "2026-03-17T10:00:00.000Z",
-  createdAt: "2026-03-17T10:00:00.000Z",
-  ...overrides,
-});
 
 const createSession = (overrides: AgentSessionFixtureOverrides = {}): AgentSessionSummary => {
   const session = createAgentSessionFixture(
@@ -69,7 +40,7 @@ const createSession = (overrides: AgentSessionFixtureOverrides = {}): AgentSessi
   return toAgentSessionSummary(session);
 };
 
-describe("use-kanban-board-model helpers", () => {
+describe("kanban board sessions", () => {
   test("keeps unavailable sessions visible without counting stale work as active", () => {
     const unavailable = createSession({
       statusUnavailableReason: "Update Claude Code and reconnect the runtime.",
@@ -80,9 +51,9 @@ describe("use-kanban-board-model helpers", () => {
       { statusUnavailableReason: unavailable.statusUnavailableReason },
     ]);
     expect(deriveActiveTaskSessionContextByTaskId(sessionsByTask).size).toBe(0);
-    expect(buildTaskActivityStateByTaskId([createTaskCard()], sessionsByTask).get("task-1")).toBe(
-      "idle",
-    );
+    expect(
+      buildTaskActivityStateByTaskId([createTaskCardFixture()], sessionsByTask).get("task-1"),
+    ).toBe("idle");
 
     const waiting = {
       ...unavailable,
@@ -91,14 +62,12 @@ describe("use-kanban-board-model helpers", () => {
     };
     expect(
       deriveActiveTaskSessionContextByTaskId(buildTaskSessionsByTaskId([waiting])).get("task-1"),
-    ).toEqual({
-      role: "build",
-      activityState: "waiting_input",
-    });
+    ).toEqual({ role: "build" });
     expect(
-      buildTaskActivityStateByTaskId([createTaskCard()], buildTaskSessionsByTaskId([waiting])).get(
-        "task-1",
-      ),
+      buildTaskActivityStateByTaskId(
+        [createTaskCardFixture()],
+        buildTaskSessionsByTaskId([waiting]),
+      ).get("task-1"),
     ).toBe("waiting_input");
   });
 
@@ -117,9 +86,9 @@ describe("use-kanban-board-model helpers", () => {
 
     expect([...sessionsByTask.keys()]).toEqual(["unavailable", "mixed", "waiting", "starting"]);
     expect([...contexts]).toEqual([
-      ["mixed", { role: "build", activityState: "running" }],
-      ["waiting", { role: "qa", activityState: "waiting_input" }],
-      ["starting", { role: "planner", activityState: "starting" }],
+      ["mixed", { role: "build" }],
+      ["waiting", { role: "qa" }],
+      ["starting", { role: "planner" }],
     ]);
     for (const [taskId, context] of contexts) {
       expect(sessionsByTask.get(taskId)?.[0]).toMatchObject(context);
@@ -139,7 +108,6 @@ describe("use-kanban-board-model helpers", () => {
       );
       expect(deriveActiveTaskSessionContextByTaskId(sessionsByTask).get("task-1")).toEqual({
         role: sessions[0]!.role,
-        activityState: "running",
       });
     }
   });
@@ -217,12 +185,12 @@ describe("use-kanban-board-model helpers", () => {
 
   test("sortTasksByActivityState preserves relative order within groups", () => {
     const tasks = [
-      createTaskCard({ id: "task-1-waiting" }),
-      createTaskCard({ id: "task-2-active" }),
-      createTaskCard({ id: "task-3-idle" }),
-      createTaskCard({ id: "task-4-waiting" }),
-      createTaskCard({ id: "task-5-active" }),
-      createTaskCard({ id: "task-6-idle" }),
+      createTaskCardFixture({ id: "task-1-waiting" }),
+      createTaskCardFixture({ id: "task-2-active" }),
+      createTaskCardFixture({ id: "task-3-idle" }),
+      createTaskCardFixture({ id: "task-4-waiting" }),
+      createTaskCardFixture({ id: "task-5-active" }),
+      createTaskCardFixture({ id: "task-6-idle" }),
     ];
     const taskSessionsByTaskId = buildTaskSessionsByTaskId([
       createSession({
@@ -305,7 +273,7 @@ describe("use-kanban-board-model helpers", () => {
   });
 
   test("sortTasksByActivityState throws when a task is missing activity state", () => {
-    const tasks = [createTaskCard({ id: "task-1" })];
+    const tasks = [createTaskCardFixture({ id: "task-1" })];
 
     expect(() => sortTasksByActivityState(tasks, new Map())).toThrow(
       "Missing Kanban task activity state for task task-1",
@@ -314,9 +282,9 @@ describe("use-kanban-board-model helpers", () => {
 
   test("buildTaskActivityStateByTaskId marks tasks as waiting input when any displayed session is waiting", () => {
     const tasks = [
-      createTaskCard({ id: "task-waiting" }),
-      createTaskCard({ id: "task-active" }),
-      createTaskCard({ id: "task-idle" }),
+      createTaskCardFixture({ id: "task-waiting" }),
+      createTaskCardFixture({ id: "task-active" }),
+      createTaskCardFixture({ id: "task-idle" }),
     ];
     const taskSessionsByTaskId = buildTaskSessionsByTaskId([
       createSession({

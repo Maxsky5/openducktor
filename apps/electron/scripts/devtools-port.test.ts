@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, onTestFinished, test } from "bun:test";
 import { forwardElectronStderr, waitForDevToolsPort } from "./devtools-port";
 
 const encoder = new TextEncoder();
@@ -45,46 +45,6 @@ const createOutput = () => {
         written = resolve;
       });
     },
-  };
-};
-
-type CapturedPortTimeout = {
-  readonly promise: Promise<number | null>;
-  readonly fire: () => void;
-};
-
-const startPortWaitWithCapturedTimeout = (
-  devToolsPort: Promise<number>,
-  signal: AbortSignal,
-): CapturedPortTimeout => {
-  const originalSetTimeout = globalThis.setTimeout;
-  let capturedHandler: (() => void) | null = null;
-  const captureSetTimeout = (
-    handler: () => void,
-    delay?: number,
-  ): ReturnType<typeof setTimeout> => {
-    capturedHandler = handler;
-    return originalSetTimeout(handler, delay);
-  };
-  Object.defineProperty(globalThis, "setTimeout", {
-    configurable: true,
-    value: captureSetTimeout,
-    writable: true,
-  });
-  const promise = waitForDevToolsPort(devToolsPort, signal);
-  Object.defineProperty(globalThis, "setTimeout", {
-    configurable: true,
-    value: originalSetTimeout,
-    writable: true,
-  });
-  return {
-    fire: () => {
-      if (capturedHandler === null) {
-        throw new Error("The CDP port wait did not schedule a timeout.");
-      }
-      capturedHandler();
-    },
-    promise,
   };
 };
 
@@ -164,12 +124,13 @@ describe("Electron DevTools port", () => {
 
   test("fails with a recovery step when Electron never prints the DevTools endpoint", async () => {
     const controller = new AbortController();
-    const { fire, promise } = startPortWaitWithCapturedTimeout(
-      new Promise<number>(() => {}),
-      controller.signal,
-    );
+    jest.useFakeTimers();
+    onTestFinished(() => {
+      jest.useRealTimers();
+    });
+    const promise = waitForDevToolsPort(new Promise<number>(() => {}), controller.signal);
 
-    fire();
+    jest.advanceTimersToNextTimer();
 
     const failure = await promise.catch((cause: unknown) => cause);
     expect(String(failure)).toContain(

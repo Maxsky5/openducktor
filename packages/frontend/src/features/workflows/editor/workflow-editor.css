@@ -8,7 +8,6 @@
      animates. */
   --workflow-selection-soft: color-mix(in oklab, var(--primary) 50%, white);
   --workflow-selection-ring: color-mix(in oklab, var(--primary) 20%, transparent);
-  --workflow-selection-surface: color-mix(in oklab, var(--primary) 9%, transparent);
 }
 
 .dark .workflow-editor {
@@ -16,5 +15,4 @@
   --workflow-selection: color-mix(in oklab, var(--primary) 60%, white);
   --workflow-selection-soft: color-mix(in oklab, var(--primary) 55%, var(--muted-foreground));
   --workflow-selection-ring: color-mix(in oklab, var(--primary) 40%, transparent);
-  --workflow-selection-surface: color-mix(in oklab, var(--primary) 24%, transparent);
 }

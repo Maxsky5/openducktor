@@ -1,7 +1,4 @@
-import {
-  createWorkspaceSessionDiscovery,
-  matchesSessionSearch,
-} from "./workspace-session-discovery";
+import { createWorkspaceSessionDiscovery } from "./workspace-session-discovery";
 import {
   CurrentRunner,
   type RunnerConnection,
@@ -58,6 +55,9 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
   };
   const catalogs = new Map<string, Catalog>();
   const importGate = createSerialLane();
+  /** The current runtime adapter of a catalog. */
+  const adapterFor = ({ runnerId, workspaceId, runtimeKind, runtimeProfileId }: Catalog) =>
+    registry.resolveForScope({ runnerId, workspaceId, runtimeKind, runtimeProfileId });
   const repoFor = (workspaceId: string) =>
     Effect.gen(function* () {
       const config = yield* settings.readRepoSettings(workspaceId).pipe(
@@ -131,12 +131,7 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
           const { scope } = yield* repoFor(input.workspaceId);
           selected.repoPath = scope.repoPath;
           yield* runtime.requireReady(runtimeProfileId);
-          const adapter = yield* registry.resolveForScope({
-            runnerId,
-            workspaceId: scope.workspaceId,
-            runtimeKind: input.runtimeKind,
-            runtimeProfileId,
-          });
+          const adapter = yield* adapterFor(selected);
           selected.runtimeId = adapter.binding.runtimeId;
           return yield* collect(selected, adapter, input.search.toLowerCase(), input.pageSize);
         });
@@ -160,12 +155,7 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
       )
         return yield* invalidImport("Workspace or runtime changed. Reload sessions.");
       yield* Deferred.await(entry.result);
-      const current = yield* registry.resolveForScope({
-        runnerId,
-        workspaceId: entry.workspaceId,
-        runtimeKind: input.runtimeKind,
-        runtimeProfileId,
-      });
+      const current = yield* adapterFor(entry);
       if (current.binding.runtimeId !== entry.runtimeId)
         return yield* invalidImport("The runtime restarted. Reload sessions.");
       const search = input.search.toLowerCase();
@@ -187,14 +177,13 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
         ),
       );
       entry.readers.add(reader);
-      const records = yield* Fiber.join(reader).pipe(
+      const matches = yield* Fiber.join(reader).pipe(
         Effect.ensuring(
           Fiber.interrupt(reader).pipe(
             Effect.andThen(Effect.sync(() => selected.readers.delete(reader))),
           ),
         ),
       );
-      const matches = records.filter((row) => matchesSessionSearch(row, search));
       const end = page.offset + input.pageSize;
       const nextCursor =
         end < matches.length || !entry.discovery?.done ? crypto.randomUUID() : null;
@@ -376,8 +365,9 @@ export const createWorkspaceSessionImportService = (dependencies: Dependencies) 
         { discard: true },
       ),
     /**
-     * Drops the discovery catalogs of `runtimeKind` that a runtime other than `runtimeId` made.
-     * A catalog with no runtime yet stays. A null `runtimeId` drops every catalog of the kind.
+     * Drops the discovery catalogs of `runtimeProfileId` that a runtime other than `runtimeId`
+     * made. A catalog with no runtime yet stays. A null `runtimeId` drops every catalog of the
+     * profile.
      */
     releaseRuntime: (runtimeProfileId: string, runtimeId: string | null, runnerId: string) =>
       Effect.forEach(

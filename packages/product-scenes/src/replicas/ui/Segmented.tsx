@@ -1,11 +1,9 @@
-// SegmentedControlRoot of components/ui/segmented-control.tsx. Its items are Segment elements in
-// the children. The size of the root also sets the size of its items, as the product pairs them.
+// SegmentedControlRoot of components/ui/segmented-control.tsx in size lg. Its items are Segment
+// elements in the children.
 import type { ComponentProps, ReactElement } from "react";
 import { classes } from "../classes";
 import "./Segmented.css";
 
-type SegmentedProps = ComponentProps<"div"> & { size: "sm" | "md" | "lg" };
-
-export function Segmented({ size, className, ...attributes }: SegmentedProps): ReactElement {
-  return <div className={classes("ui-segmented", className)} data-size={size} {...attributes} />;
+export function Segmented({ className, ...attributes }: ComponentProps<"div">): ReactElement {
+  return <div className={classes("ui-segmented", className)} {...attributes} />;
 }

@@ -66,7 +66,7 @@ describe("useAgentChatAttachmentPreview", () => {
     });
 
     await harness.mount();
-    await harness.waitFor((state) => state.showResolvedPreview === true);
+    await harness.waitFor((state) => state.resolvedPreviewSrc !== null);
 
     await harness.run((state) => {
       expect(state.requestPreviewOpen()).toBeNull();
@@ -102,7 +102,7 @@ describe("useAgentChatAttachmentPreview", () => {
     });
 
     await harness.mount();
-    await harness.waitFor((state) => state.showResolvedPreview === true);
+    await harness.waitFor((state) => state.resolvedPreviewSrc !== null);
 
     await harness.run((state) => {
       expect(state.requestPreviewOpen()).toBeNull();
@@ -132,7 +132,7 @@ describe("useAgentChatAttachmentPreview", () => {
     });
 
     await harness.mount();
-    await harness.waitFor((state) => state.showResolvedPreview === true);
+    await harness.waitFor((state) => state.resolvedPreviewSrc !== null);
 
     await harness.run((state) => {
       state.markPreviewUnavailable("blob:stale-preview");
@@ -170,7 +170,7 @@ describe("useAgentChatAttachmentPreview", () => {
     await harness.waitFor((state) => state.isResolvingPreview === false);
 
     expect(harness.getLatest().resolvedPreviewSrc).toBeNull();
-    expect(harness.getLatest().previewError).toBe(
+    expect(harness.getLatest().effectiveError).toBe(
       "Attachment path is not a staged local attachment.",
     );
 

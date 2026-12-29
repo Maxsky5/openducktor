@@ -1,7 +1,7 @@
 export type ResolveUserPathOptions = {
   homeDir?: string;
   resolveHomeDir?: () => string;
-  joinHomePath?: (homeDir: string, relativePath: string) => string;
+  joinHomePath: (homeDir: string, relativePath: string) => string;
 };
 
 const stripMatchingQuotes = (value: string): string =>
@@ -22,7 +22,7 @@ const homeRelativePath = (normalizedPath: string): string | null => {
 
 export const resolveNormalizedUserPath = (
   normalizedPath: string,
-  { homeDir, joinHomePath, resolveHomeDir }: ResolveUserPathOptions = {},
+  { homeDir, joinHomePath, resolveHomeDir }: ResolveUserPathOptions,
 ): string => {
   const resolvedHomeDir = (): string => {
     const resolved = homeDir ?? resolveHomeDir?.();
@@ -38,15 +38,11 @@ export const resolveNormalizedUserPath = (
 
   const relativePath = homeRelativePath(normalizedPath);
   if (relativePath !== null) {
-    const nextHomeDir = resolvedHomeDir();
-    if (!joinHomePath) {
-      throw new Error("Path joining is required to resolve a home-relative path.");
-    }
-    return joinHomePath(nextHomeDir, relativePath);
+    return joinHomePath(resolvedHomeDir(), relativePath);
   }
 
   return normalizedPath;
 };
 
-export const resolveUserPath = (rawPath: string, options: ResolveUserPathOptions = {}): string =>
+export const resolveUserPath = (rawPath: string, options: ResolveUserPathOptions): string =>
   resolveNormalizedUserPath(normalizeUserPathInput(rawPath), options);

@@ -4,7 +4,7 @@ import type { UsageUnit } from "../../domain/usage/usage-unit";
  * The model output that starts one response: the evidence of a request that Codex may never
  * measure.
  */
-export type CodexResponseStart = {
+type CodexResponseStart = {
   atMs: number;
   /** The bytes of the first output item. They are decoded only when no record covers it. */
   line: Buffer;

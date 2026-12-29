@@ -1,5 +1,5 @@
+import { createTestLiveStateService } from "../../test-support/live-state-service";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
-import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionLiveEnvelope, AgentSessionScope } from "@openducktor/contracts";
 import { Cause, Effect, Exit } from "effect";
@@ -12,9 +12,7 @@ import {
   ignoreObservationLoss,
 } from "../../adapters/agent-sessions/opencode-live-session-adapter.test-support";
 import { createTestRuntimeAdmissionGate } from "../../test-support/runtime-admission-test-gate";
-import { createAgentSessionLiveStateService } from "./agent-session-live-state-service";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 
 describe("live runtime registration lifecycle", () => {
   test.each([
@@ -30,17 +28,13 @@ describe("live runtime registration lifecycle", () => {
       const events: AgentSessionLiveEnvelope[] = [];
       const runtimeAdmission = createTestRuntimeAdmissionGate();
       runtimeAdmission.open(runtime.kind);
-      const service = createAgentSessionLiveStateService({
-        readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-        processStartAdmission: createInMemoryProcessStartAdmission(),
-        batchPublications: unbatchedPublications,
+      const service = createTestLiveStateService({
         runtimeAdmission,
         adapterRegistry: {
           ...registry,
           remove: (id) =>
             registry.remove(id).pipe(Effect.tap(() => Effect.sync(() => detached.resolve()))),
         },
-        faultLog: () => Effect.void,
         publish: (event) => {
           events.push(event);
         },
@@ -93,56 +87,29 @@ describe("live runtime registration lifecycle", () => {
       ).toEqual([]);
       expect(native.releaseCalls).toHaveLength(1);
       const eventCount = events.length;
-      await Effect.runPromise(
-        prepared.adapter.binding.runMutation(
-          Effect.succeed({
-            value: undefined,
-            changes: [
-              {
-                type: "fault",
-                runnerId: ref.runnerId,
-                workspaceId: ref.workspaceId,
-                message: "late native event",
-              },
-            ],
-          }),
-        ),
-      );
-      expect(events).toHaveLength(eventCount);
-      const copiedLease = { ...prepared.adapter.binding };
-      await Effect.runPromise(
-        copiedLease.runMutation(
-          Effect.succeed({
-            value: undefined,
-            changes: [
-              {
-                type: "fault",
-                runnerId: ref.runnerId,
-                workspaceId: ref.workspaceId,
-                message: "copied late callback",
-              },
-            ],
-          }),
-        ),
-      );
-      expect(events).toHaveLength(eventCount);
-      const preparedLease = service.createRuntimeRegistration(prepared.adapter.binding);
-      await Effect.runPromise(
-        preparedLease.runMutation(
-          Effect.succeed({
-            value: undefined,
-            changes: [
-              {
-                type: "fault",
-                runnerId: ref.runnerId,
-                workspaceId: ref.workspaceId,
-                message: "not registered",
-              },
-            ],
-          }),
-        ),
-      );
-      expect(events).toHaveLength(eventCount);
+      const lateLeases = [
+        prepared.adapter.binding,
+        { ...prepared.adapter.binding },
+        service.createRuntimeRegistration(prepared.adapter.binding),
+      ];
+      for (const lease of lateLeases) {
+        await Effect.runPromise(
+          lease.runMutation(
+            Effect.succeed({
+              value: undefined,
+              changes: [
+                {
+                  type: "fault",
+                  runnerId: ref.runnerId,
+                  workspaceId: ref.workspaceId,
+                  message: "late native event",
+                },
+              ],
+            }),
+          ),
+        );
+        expect(events).toHaveLength(eventCount);
+      }
     },
     1000,
   );

@@ -56,8 +56,6 @@ export function SessionToolStatusIcon({ status }: { status: SessionToolStatus })
         <span
           role="img"
           aria-label={`${status.label}. ${status.description}`}
-          data-testid="session-tool-status"
-          data-status={status.code}
           className={cn("pointer-events-auto inline-flex shrink-0", STATUS_COLORS[status.tone])}
         >
           <Icon aria-hidden="true" className="size-3.5" />

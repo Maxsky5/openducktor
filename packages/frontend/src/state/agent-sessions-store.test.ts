@@ -13,7 +13,10 @@ import {
   createSessionMessagesState,
   getSessionMessageCount,
 } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
-import { createLiveSnapshotEnvelope } from "@openducktor/frontend-core/test-support/agent-session-live-fixture";
+import {
+  createLiveSessionSnapshot,
+  createLiveSnapshotEnvelope,
+} from "@openducktor/frontend-core/test-support/agent-session-live-fixture";
 import {
   TEST_RUNNER_ID,
   testRunnerWorkspace,
@@ -95,21 +98,16 @@ describe("createAgentSessionsStore session snapshots", () => {
         workingDirectory: "/repo",
         historyLoadState: "loaded",
       });
-      const root: AgentSessionLiveSnapshot = {
-        ref: {
+      const root = createLiveSessionSnapshot(
+        {
           runnerId: TEST_RUNNER_ID,
           workspaceId: "workspace-1",
           runtimeKind: session.runtimeKind,
           workingDirectory: session.workingDirectory,
           externalSessionId: session.externalSessionId,
         },
-        activity: "idle",
-        title: "Chat",
-        startedAt: session.startedAt,
-        pendingApprovals: [],
-        pendingQuestions: [],
-        contextUsage: null,
-      };
+        { startedAt: session.startedAt },
+      );
       const child: AgentSessionLiveSnapshot = {
         ...root,
         ref: { ...root.ref, externalSessionId: "child" },
@@ -166,26 +164,24 @@ describe("createAgentSessionsStore session snapshots", () => {
         runtimeKind: "claude",
         workingDirectory: "/repo/worktree",
       });
-      const snapshot: AgentSessionLiveSnapshot = {
-        ref: {
+      const snapshot = createLiveSessionSnapshot(
+        {
           runnerId: TEST_RUNNER_ID,
           workspaceId: "workspace-1",
           externalSessionId: session.externalSessionId,
           runtimeKind: session.runtimeKind,
           workingDirectory: session.workingDirectory,
         },
-        activity: "running",
-        title: "Claude",
-        startedAt: "2026-10-03T10:00:00Z",
-        pendingApprovals: [],
-        pendingQuestions: [],
-        contextUsage: null,
-        policyNotice: {
-          messageId: "policy",
-          message: "Unconfirmed",
-          timestamp: "2026-10-03T10:00:00Z",
+        {
+          activity: "running",
+          startedAt: "2026-10-03T10:00:00Z",
+          policyNotice: {
+            messageId: "policy",
+            message: "Unconfirmed",
+            timestamp: "2026-10-03T10:00:00Z",
+          },
         },
-      };
+      );
       store.applyLiveSessionEnvelope({ type: "session_upsert", session: snapshot });
       const siblings = [
         { ...session, runtimeKind: "codex" as const },
@@ -217,22 +213,16 @@ describe("createAgentSessionsStore session snapshots", () => {
       message: "The session launch failed: Timed out. Inspect the session.",
       timestamp: "2026-10-10T10:00:00Z",
     };
-    const snapshot: AgentSessionLiveSnapshot = {
-      ref: {
+    const snapshot = createLiveSessionSnapshot(
+      {
         runnerId: TEST_RUNNER_ID,
         workspaceId: "workspace-1",
         externalSessionId: session.externalSessionId,
         runtimeKind: session.runtimeKind,
         workingDirectory: session.workingDirectory,
       },
-      activity: "idle",
-      title: "Builder",
-      startedAt: "2026-10-10T09:00:00Z",
-      pendingApprovals: [],
-      pendingQuestions: [],
-      contextUsage: null,
-      launchFailure,
-    };
+      { startedAt: "2026-10-10T09:00:00Z", launchFailure },
+    );
     // A browser that opens after the launch only receives the snapshot.
     store.applyLiveSessionEnvelope(createLiveSnapshotEnvelope({ sessions: [snapshot] }));
     store.replaceSession({
@@ -547,27 +537,21 @@ describe("createAgentSessionsStore activity snapshots", () => {
     replaceStoreSessions(store, [session]);
 
     const initialSnapshot = store.getActivitySnapshot().sessions;
-    const updatedSession = {
-      ...session,
+    store.updateSession(session, (current) => ({
+      ...current,
       pendingApprovals: [
         {
           requestId: "perm-1",
-          requestType: "permission_grant" as const,
-          title: `Approve permission: ${"read"}`,
-          summary: `Approval request for ${"read"}.`,
+          requestType: "permission_grant",
+          title: "Approve permission: read",
+          summary: "Approval request for read.",
           affectedPaths: ["**/*"],
           action: { name: "read" },
-          mutation: "read_only" as const,
-          supportedReplyOutcomes: [
-            "approve_once" as const,
-            "approve_session" as const,
-            "reject" as const,
-          ],
+          mutation: "read_only",
+          supportedReplyOutcomes: ["approve_once", "approve_session", "reject"],
         },
       ],
-    };
-
-    replaceStoreSessions(store, [updatedSession]);
+    }));
 
     const nextSnapshot = store.getActivitySnapshot().sessions;
     expect(nextSnapshot).not.toBe(initialSnapshot);
@@ -660,19 +644,6 @@ describe("createAgentSessionsStore activity snapshots", () => {
         }),
       ]),
     );
-  });
-
-  test("omits role-less sessions from activity snapshots", () => {
-    const store = createAgentSessionsStore();
-    const session = createAgentSessionFixture({
-      externalSessionId: "session-1",
-      sessionAssociation: { kind: "unbound" },
-      status: "running",
-    });
-
-    replaceStoreSessions(store, [session]);
-
-    expect(store.getActivitySnapshot().sessions).toEqual([]);
   });
 });
 

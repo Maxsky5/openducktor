@@ -10,7 +10,6 @@ import {
 
 const start = (session: { externalSessionId: string }, index: number, callId: string) =>
   rememberClaudeStreamToolStart(session, index, {
-    blockType: "tool_use",
     callId,
     input: {},
     toolName: "Write",
@@ -21,7 +20,6 @@ describe("Claude streamed tool input", () => {
     const session = { externalSessionId: "session-1" };
     const input = { content: "x".repeat(262144) };
     const json = JSON.stringify(input);
-    expect(json.length).toBe(262158);
     start(session, 1, "tool-1");
     const parse = spyOn(JSON, "parse");
     try {

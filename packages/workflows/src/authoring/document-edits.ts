@@ -16,9 +16,13 @@ import {
 } from "@openducktor/contracts";
 import { withBuiltinSharedFields } from "../library/builtin-shared-fields";
 import { builtinWorkflowDocument, idFromLabel } from "../library/documents";
-import { elementKey, parseElementKey, type WorkflowElementKey } from "../library/references";
 import {
   DEFINITION_LISTS,
+  elementKey,
+  parseElementKey,
+  type WorkflowElementKey,
+} from "../library/references";
+import {
   type ElementOf,
   elementIds,
   findElement,
@@ -239,19 +243,10 @@ export const renameLaunchAction = (
   const shared = allLaunchActions(document).some(
     (other) => other.id !== launchId && other.template.id === promptId,
   );
-  const renamed = updateDefinition(document, (definition) => ({
-    ...definition,
-    steps: definition.steps.map((step) =>
-      step.kind === "agent"
-        ? {
-            ...step,
-            launchActions: step.launchActions.map((current) =>
-              current.id === launchId ? { ...current, label } : current,
-            ),
-          }
-        : step,
-    ),
-  }));
+  const stepId = stepOfLaunch(document, launchId)!;
+  const renamed = withChildList(document, LAUNCH_ACTIONS, stepId, (launches) =>
+    launches.map((current) => (current.id === launchId ? { ...current, label } : current)),
+  );
   if (shared) return renamed;
   return updatePrompt(renamed, promptId, (prompt) =>
     prompt.label === launch.label ? { ...prompt, label } : prompt,
@@ -305,9 +300,7 @@ export const addStep = (
     launchActions: [launch],
   };
   // The workflow takes the role of a new agent step, so the step starts valid.
-  const withRole = document.definition.roles.some(({ id: bound }) => bound === kind.roleId)
-    ? document
-    : bindRole(document, kind.roleId).document;
+  const withRole = withBoundRole(document, kind.roleId);
   const withStep = appendElement(withRole, "step", step);
   return {
     document: { ...withStep, prompts: [...withStep.prompts, prompt] },
@@ -439,6 +432,12 @@ export const bindRole = (document: WorkflowDocument, roleId: string): CreatedEle
   document: appendElement(document, "role", { id: roleId, writes: [] }),
   key: elementKey("role", roleId),
 });
+
+/** The document with the role bound. A role that the workflow has already changes nothing. */
+export const withBoundRole = (document: WorkflowDocument, roleId: string): WorkflowDocument =>
+  document.definition.roles.some(({ id }) => id === roleId)
+    ? document
+    : bindRole(document, roleId).document;
 
 /**
  * The name, description, and icon of each built-in issue type, as a new workflow has them. The

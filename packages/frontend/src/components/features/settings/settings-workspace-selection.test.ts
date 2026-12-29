@@ -5,15 +5,16 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import { chooseInitialSettingsWorkspaceId } from "./settings-workspace-selection";
 
-const snapshot = createSettingsSnapshotFixture({
-  workspaces: {
-    "repo-b": createRepoSettingsConfigFixture("repo-b", "/repo-b"),
-    "repo-a": createRepoSettingsConfigFixture("repo-a", "/repo-a"),
-  },
-});
+// "repo-b" comes first, so the fallback proves the sort.
+const workspaces = {
+  "repo-b": createRepoSettingsConfigFixture("repo-b", "/repo-b"),
+  "repo-a": createRepoSettingsConfigFixture("repo-a", "/repo-a"),
+};
 
 describe("settings workspace selection", () => {
   test("selects initial repo using active workspace when available", () => {
+    const snapshot = createSettingsSnapshotFixture({ workspaces });
+
     expect(
       chooseInitialSettingsWorkspaceId(snapshot, { kind: "preferred", workspaceId: "repo-b" }),
     ).toBe("repo-b");
@@ -21,7 +22,7 @@ describe("settings workspace selection", () => {
       chooseInitialSettingsWorkspaceId(snapshot, { kind: "preferred", workspaceId: "missing" }),
     ).toBe("repo-a");
     expect(
-      chooseInitialSettingsWorkspaceId(createSettingsSnapshotFixture(), {
+      chooseInitialSettingsWorkspaceId(createSettingsSnapshotFixture({ workspaces: {} }), {
         kind: "preferred",
         workspaceId: null,
       }),
@@ -29,6 +30,8 @@ describe("settings workspace selection", () => {
   });
 
   test("requires an exact workspace match for explicit settings navigation", () => {
+    const snapshot = createSettingsSnapshotFixture({ workspaces });
+
     expect(
       chooseInitialSettingsWorkspaceId(snapshot, { kind: "required", workspaceId: "repo-b" }),
     ).toBe("repo-b");

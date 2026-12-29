@@ -8,8 +8,6 @@ import { runtimeQueryError, type RuntimeQueryError } from "../../ports/runtime-q
 import type { RuntimeDefinitionsService } from "./runtime-definitions-service";
 import { resolveRepoPath, resolveRuntimeDescriptor } from "./runtime-request-resolution";
 
-export type { ModelCatalogPreviewReader };
-
 export const createModelCatalogPreviewService =
   ({
     gitPort,

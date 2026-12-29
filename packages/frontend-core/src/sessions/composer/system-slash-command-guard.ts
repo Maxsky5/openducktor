@@ -16,20 +16,15 @@ import { promoteTypedGoalCommand } from "../goals/goal-send-rules";
 const systemCommandTrigger = (kind: "manual_session_compaction" | "goal"): string =>
   kind === "goal" ? GOAL_SLASH_COMMAND.trigger : MANUAL_SESSION_COMPACTION_SLASH_COMMAND.trigger;
 
-const draftPartsForCommandCheck = (draft: AgentChatComposerDraft): AgentUserMessagePart[] => {
-  const parts = draftToUserMessageParts({ ...draft, attachments: [] });
-  for (const attachment of draft.attachments ?? []) {
-    const item: Extract<AgentUserMessagePart, { kind: "attachment" }>["attachment"] = {
-      id: attachment.id,
-      path: attachment.path ?? attachment.name,
-      name: attachment.name,
-      kind: attachment.kind,
-    };
-    if (attachment.mime) item.mime = attachment.mime;
-    parts.push({ kind: "attachment", attachment: item });
-  }
-  return parts;
-};
+/** An attachment has no path until the host stages it, and the check must count it too. */
+const draftPartsForCommandCheck = (draft: AgentChatComposerDraft): AgentUserMessagePart[] =>
+  draftToUserMessageParts({
+    ...draft,
+    attachments: (draft.attachments ?? []).map((attachment) => ({
+      ...attachment,
+      path: attachment.path || attachment.name,
+    })),
+  });
 
 /**
  * Why a new session cannot start with these message parts, or `null`. `/goal <objective>` sets the

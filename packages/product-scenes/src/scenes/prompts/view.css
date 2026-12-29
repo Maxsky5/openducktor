@@ -34,9 +34,6 @@
       min-height: 0;
       overflow: hidden;
     }
-    .pd-editor[hidden] {
-      display: none;
-    }
     .pd-title {
       display: grid;
       gap: calc(8 * var(--u));
@@ -84,14 +81,8 @@
       line-height: calc(16 * var(--u));
       text-wrap: pretty;
     }
-    .pd-textarea pre,
-    .pd-part pre {
-      font-family:
-        ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
-        monospace;
-    }
-    .pd-card {
-      display: block;
+    .pd-card,
+    .pd-replace {
       padding: calc(16 * var(--u));
       border: calc(1 * var(--u)) solid var(--border);
       border-radius: calc(10 * var(--u));
@@ -123,9 +114,6 @@
       font-weight: 500;
       line-height: calc(16 * var(--u));
       white-space: nowrap;
-    }
-    .pd-enable[hidden] {
-      display: none;
     }
     /* The ghost Remove append button: Trash2 and text-muted-foreground. */
     .pd-remove {
@@ -167,10 +155,6 @@
       flex-direction: column;
       align-items: flex-start;
       gap: calc(12 * var(--u));
-      padding: calc(16 * var(--u));
-      border: calc(1 * var(--u)) solid var(--border);
-      border-radius: calc(10 * var(--u));
-      background: var(--card);
     }
     .pd-replace strong {
       font-size: calc(14 * var(--u));
@@ -215,6 +199,9 @@
     .pd-part pre {
       margin: 0;
       color: var(--foreground);
+      font-family:
+        ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
+        monospace;
       font-size: calc(12 * var(--u));
       line-height: calc(16 * var(--u));
       white-space: pre-wrap;
@@ -260,10 +247,6 @@
     }
     .pd-part + .pd-part {
       border-top: calc(1 * var(--u)) solid var(--border);
-    }
-    .pd-placeholder[hidden],
-    .pd-part[hidden] {
-      display: none;
     }
     .pd-save {
       border: 0;

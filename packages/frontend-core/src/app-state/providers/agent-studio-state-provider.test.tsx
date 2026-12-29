@@ -6,11 +6,7 @@ import {
 } from "../../sessions/startup/startup-prepared-handoff";
 import "../../test-support/dom-environment";
 import { expect, mock, test } from "bun:test";
-import type {
-  AgentSessionLiveEnvelope,
-  AgentSessionLiveSnapshot,
-  WorkspaceSession,
-} from "@openducktor/contracts";
+import type { AgentSessionLiveEnvelope } from "@openducktor/contracts";
 import type { AgentSessionHistoryMessage } from "@openducktor/core";
 import { QueryClient, useQuery } from "@tanstack/react-query";
 import { type PropsWithChildren, useSyncExternalStore, act } from "react";
@@ -31,10 +27,7 @@ import {
   createLiveSnapshotEnvelope,
 } from "../../test-support/agent-session-live-fixture";
 import { createHookHarness } from "../../test-support/react-hook-harness";
-import {
-  createSettingsSnapshotFixture,
-  createWorkspaceRecordFixture,
-} from "../../test-support/shared-test-fixtures";
+import { createSettingsSnapshotFixture } from "../../test-support/shared-test-fixtures";
 import {
   createTestClientConnection,
   createTestHostConnection,
@@ -47,51 +40,13 @@ import {
 } from "../app-state-contexts";
 import { AgentStudioStateProvider, AgentStudioWorkspaceScope } from "./agent-studio-state-provider";
 import { WorkspaceActivityProvider } from "./workspace-activity-provider";
+import { TEST_RUNNER_ID, testRunnersList, seedTestRunner } from "../../test-support/runner-fixture";
 import {
-  TEST_RUNNER_ID,
-  testRunnersList,
-  seedTestRunner,
-  testWorkspaceRecordCheckouts,
-} from "../../test-support/runner-fixture";
-
-const workspaceA = createWorkspaceRecordFixture({
-  workspaceId: "a",
-  checkouts: testWorkspaceRecordCheckouts("/a"),
-});
-const workspaceB = createWorkspaceRecordFixture({
-  workspaceId: "b",
-  checkouts: testWorkspaceRecordCheckouts("/b"),
-});
-const record = (repoPath: string): WorkspaceSession => ({
-  id: `chat-${repoPath}`,
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: "same-native-id",
-  runtimeKind: "opencode",
-  executionTarget: { kind: "local_repo_root", workingDirectory: repoPath },
-  selectedModel: { runtimeKind: "opencode", providerId: "test", modelId: "turn-model" },
-  roleSnapshot: null,
-  generatedTitle: null,
-  manualTitle: repoPath,
-  createdAt: 1000,
-  updatedAt: 1000,
-  archivedAt: null,
-  targetBranch: null,
-});
-const live = (repoPath: string): AgentSessionLiveSnapshot => ({
-  ref: {
-    runnerId: TEST_RUNNER_ID,
-    workspaceId: repoPath.slice(1),
-    externalSessionId: "same-native-id",
-    runtimeKind: "opencode",
-    workingDirectory: repoPath,
-  },
-  title: repoPath,
-  activity: "idle",
-  startedAt: new Date(1000).toISOString(),
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-});
+  live,
+  record,
+  workspaceA,
+  workspaceB,
+} from "../../test-support/two-workspace-sessions-fixture";
 
 const createEngine = () => ({
   ...createOpenCodeAgentEngineTestAdapter(new AgentRuntimeTestAdapter()),
@@ -122,7 +77,6 @@ const createProviders = (
               loadWorkspaceTasks: async () => {},
               refreshTasksWithOptions: async () => {},
               clearTaskData: () => {},
-              setIsLoadingTasks: () => {},
             }}
           >
             <WorkspaceActivityProvider>
@@ -135,7 +89,8 @@ const createProviders = (
   );
 };
 
-const createHarness = () => {
+/** The connection of two workspaces with one live session each. */
+const createTwoWorkspaceConnection = () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
   });
@@ -170,6 +125,11 @@ const createHarness = () => {
       },
     }),
   });
+  return { client, connection, streams };
+};
+
+const createHarness = () => {
+  const { client, connection, streams } = createTwoWorkspaceConnection();
   let scope: WorkspaceScopeContextValue = {
     workspaces: [workspaceA, workspaceB],
     activeWorkspace: workspaceA,
@@ -501,38 +461,7 @@ test("an unresolved live-stream failure wins over a workspace task-list failure"
 });
 
 test("AgentStudioWorkspaceScope reads another open workspace immediately and stays stable across selection", async () => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
-  });
-  seedTestRunner(client);
-  const connection = createTestClientConnection({
-    queryClient: client,
-    host: createTestHostConnection({
-      observeAgentSessionLive: async ({ runnerId, workspaceId }, listener) => {
-        listener(
-          createLiveSnapshotEnvelope({
-            runnerId,
-            workspaceId,
-            sequence: 1,
-            sessions: [live(`/${workspaceId}`)],
-          }),
-        );
-        return () => {};
-      },
-      client: {
-        tasksList: async () => [],
-        workspaceSessionListActive: async (id) => [record(`/${id}`)],
-        agentSessionLiveAttach: async ({ runnerId, workspaceId }) =>
-          createLiveSnapshotEnvelope({
-            runnerId,
-            workspaceId,
-            sequence: 1,
-            sessions: [live(`/${workspaceId}`)],
-          }),
-        workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
-      },
-    }),
-  });
+  const { client, connection } = createTwoWorkspaceConnection();
   let scope: WorkspaceScopeContextValue = {
     workspaces: [workspaceA, workspaceB],
     activeWorkspace: workspaceA,

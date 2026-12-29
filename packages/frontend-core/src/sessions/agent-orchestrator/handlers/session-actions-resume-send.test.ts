@@ -26,9 +26,6 @@ test.each(["opencode", "codex", "claude"] as const)(
     });
     const sessionsRef = createSessionsRef([session]);
     let sends = 0;
-    adapter.resumeSession = async () => {
-      throw new Error("The host owns reattachment.");
-    };
     adapter.submitUserMessage = async (input) => {
       sends += 1;
       expect(input).not.toHaveProperty("model");

@@ -31,7 +31,7 @@ export type SendOutcome =
     }
   | { readonly kind: "refused"; readonly error: HostError };
 
-/** Native acceptance can arrive after failure classification, before the queue changes. */
+/** Native acceptance can arrive after the send fails, before its result is classified. */
 export const reconcileAcceptedOutcome = (outcome: SendOutcome): SendOutcome => {
   if (
     outcome.kind === "accepted" ||
@@ -55,33 +55,22 @@ export const sendOutcome = (
   Effect.match(send, {
     onSuccess: (acceptedMessage): SendOutcome => ({ kind: "accepted", acceptedMessage }),
     onFailure: (error): SendOutcome => {
-      if (error instanceof SessionOperationError) {
-        const cause = error.cause;
-        if (
-          cause instanceof AgentSessionMessageAcceptedError ||
-          cause instanceof AgentSessionCommandAcceptedError
-        )
-          return { kind: "accepted_then_failed", error: cause };
-        if (cause instanceof AgentSessionBusyError) return { kind: "busy", error };
-        if (cause instanceof AgentSessionMessageRejectedError) return { kind: "refused", error };
-        if (cause instanceof AgentSessionAcceptanceUnknownError)
-          return { kind: "unknown", error, messageId: cause.messageId };
-        if (
-          error.observation.nativeOutcome === "uncertain" ||
-          readRunnerFailure(cause)?.kind === "outcome_unknown"
-        )
-          return { kind: "unknown", error };
-      }
-      if (readRunnerFailure(error)?.kind === "outcome_unknown") return { kind: "unknown", error };
-      if (error instanceof AgentSessionBusyError) return { kind: "busy", error };
-      if (error instanceof AgentSessionAcceptanceUnknownError)
-        return { kind: "unknown", error, messageId: error.messageId };
+      const cause = error instanceof SessionOperationError ? error.cause : error;
       if (
-        error instanceof AgentSessionMessageAcceptedError ||
-        error instanceof AgentSessionCommandAcceptedError
-      ) {
-        return { kind: "accepted_then_failed", error };
-      }
+        cause instanceof AgentSessionMessageAcceptedError ||
+        cause instanceof AgentSessionCommandAcceptedError
+      )
+        return { kind: "accepted_then_failed", error: cause };
+      if (cause instanceof AgentSessionBusyError) return { kind: "busy", error };
+      if (cause instanceof AgentSessionMessageRejectedError) return { kind: "refused", error };
+      if (cause instanceof AgentSessionAcceptanceUnknownError)
+        return { kind: "unknown", error, messageId: cause.messageId };
+      if (
+        (error instanceof SessionOperationError &&
+          error.observation.nativeOutcome === "uncertain") ||
+        readRunnerFailure(cause)?.kind === "outcome_unknown"
+      )
+        return { kind: "unknown", error };
       return { kind: "refused", error };
     },
   }).pipe(Effect.map(reconcileAcceptedOutcome));

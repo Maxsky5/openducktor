@@ -26,7 +26,6 @@ type UseAgentStudioSelectionControllerArgs = {
   sessions: AgentSessionSummary[];
   taskIdParam: string;
   sessionExternalIdParam: string | null;
-  hasExplicitRoleParam: boolean;
   roleFromQuery: AgentRole | null;
   selectionState: AgentStudioSelectionState;
   repoSettings: RepoSettingsInput | null;
@@ -42,11 +41,6 @@ type AgentStudioSelectedView = {
 
 export type AgentStudioSelectionControllerResult = {
   routeSessionResolution: AgentStudioRouteSessionResolution;
-  selectedSessionFromRoute: AgentSessionSummary | null;
-  taskId: string;
-  selectedTask: TaskCard | null;
-  sessionsForTask: AgentSessionSummary[];
-  resolvedRouteSession: AgentSessionSummary | null;
   queryUpdate: ReturnType<typeof resolveAgentStudioNavigationState>["queryUpdate"];
   view: AgentStudioSelectedView;
 };
@@ -59,7 +53,6 @@ export function useAgentStudioSelectionController({
   sessions,
   taskIdParam,
   sessionExternalIdParam,
-  hasExplicitRoleParam,
   roleFromQuery,
   selectionState,
   repoSettings,
@@ -92,7 +85,6 @@ export function useAgentStudioSelectionController({
         sessions,
         taskIdParam,
         sessionExternalIdParam: routeSessionExternalId,
-        hasExplicitRoleParam,
         roleFromQuery,
         selectionState,
       });
@@ -105,7 +97,6 @@ export function useAgentStudioSelectionController({
       queryUpdate: { [AGENT_STUDIO_QUERY_KEYS.session]: undefined, keepSessionless: true },
     };
   }, [
-    hasExplicitRoleParam,
     isLoadingTasks,
     isWorkspaceRestorePending,
     lastFoundRouteSession,
@@ -132,7 +123,6 @@ export function useAgentStudioSelectionController({
     routeSessionResolution: navigationState.routeSessionResolution,
     hasExplicitRoleSelection: navigationState.view.hasExplicitRoleSelection,
     roleSelection: navigationState.view.role,
-    sessionlessRole: navigationState.view.role,
     keepExplicitRoleSessionless: navigationState.view.keepExplicitRoleSessionless,
     sessionIdentityFromRoute: navigationState.view.sessionIdentity,
     repoSettings,
@@ -168,11 +158,6 @@ export function useAgentStudioSelectionController({
   return useMemo<AgentStudioSelectionControllerResult>(
     () => ({
       routeSessionResolution: navigationState.routeSessionResolution,
-      selectedSessionFromRoute: navigationState.selectedSessionFromRoute,
-      taskId: navigationState.taskId,
-      selectedTask: navigationState.selectedTask,
-      sessionsForTask: navigationState.sessionsForTask,
-      resolvedRouteSession: navigationState.resolvedRouteSession,
       queryUpdate: navigationState.queryUpdate,
       view: {
         taskId: navigationState.view.taskId,

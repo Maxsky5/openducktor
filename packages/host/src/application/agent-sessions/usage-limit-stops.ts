@@ -117,13 +117,9 @@ export const createUsageLimitStops = (changed: (ref: AgentSessionLiveRef) => voi
     changed(stop.ref);
   };
 
-  const invalidatePendingRestores = (key: string): void => {
-    pendingRestores.delete(key);
-  };
-
-  /** New work in the session ends its stop. */
+  /** New work in the session ends its stop and the pending history reads. */
   const newWork = (key: string): void => {
-    invalidatePendingRestores(key);
+    pendingRestores.delete(key);
     end(key);
   };
 
@@ -141,8 +137,7 @@ export const createUsageLimitStops = (changed: (ref: AgentSessionLiveRef) => voi
       stop.phase !== "observed" ||
       !stop.turnEnded ||
       !hasEligibleReset(stop) ||
-      ended.has(stopKey(stop)) ||
-      !supportsUsageLimitAutoResume(stop.ref.runtimeKind)
+      ended.has(stopKey(stop))
     )
       return null;
     stop.phase = "planning";
@@ -164,8 +159,7 @@ export const createUsageLimitStops = (changed: (ref: AgentSessionLiveRef) => voi
       nextUsageLimitStop(stop, { kind: "limit_error", stopId: event.messageId }) !== "same_stop"
     ) {
       // A new stop supersedes any in-flight history read and replaces the previous stop.
-      invalidatePendingRestores(key);
-      end(key);
+      newWork(key);
       stops.set(key, {
         ref: event.sessionRef,
         stopId: event.messageId,
@@ -345,11 +339,7 @@ export const createUsageLimitStops = (changed: (ref: AgentSessionLiveRef) => voi
         setPhase(current, "scheduled");
         return false;
       }
-      if (activeForegroundScopeByKey.has(key)) {
-        setPhase(current, "scheduled");
-        return false;
-      }
-      if (check.now < dueAtOf(current)) {
+      if (activeForegroundScopeByKey.has(key) || check.now < dueAtOf(current)) {
         setPhase(current, "scheduled");
         return false;
       }

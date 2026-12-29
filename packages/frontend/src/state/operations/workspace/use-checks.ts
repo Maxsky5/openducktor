@@ -5,14 +5,10 @@ import {
   useDiagnosticsChecks,
   type UseDiagnosticsChecksArgs,
 } from "@openducktor/frontend-core/diagnostics/use-diagnostics-checks";
-import { type DiagnosticsToastApi, useDiagnosticsToasts } from "./use-check-diagnostics-effects";
-
-type UseChecksArgs = UseDiagnosticsChecksArgs & {
-  toastApi?: DiagnosticsToastApi;
-};
+import { useDiagnosticsToasts } from "./use-check-diagnostics-effects";
 
 /** The shared host checks, plus desktop toasts for the failures they report. */
-export function useChecks({ toastApi, ...args }: UseChecksArgs): DiagnosticsChecks {
+export function useChecks(args: UseDiagnosticsChecksArgs): DiagnosticsChecks {
   const checks = useDiagnosticsChecks(args);
   const { activeWorkspace } = args;
   const { pathCheck, gitCheck, taskStoreCheck } = checks;
@@ -26,6 +22,6 @@ export function useChecks({ toastApi, ...args }: UseChecksArgs): DiagnosticsChec
       }),
     [activeWorkspace, pathCheck, gitCheck, taskStoreCheck],
   );
-  useDiagnosticsToasts(diagnosticsToastIssues, toastApi);
+  useDiagnosticsToasts(diagnosticsToastIssues);
   return checks;
 }

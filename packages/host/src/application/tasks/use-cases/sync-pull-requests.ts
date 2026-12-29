@@ -1,14 +1,6 @@
 import { pullRequestRecordsMatch } from "../../pull-requests/pull-request-records";
 import { Effect } from "effect";
-import {
-  requireDependencies,
-  requireMergedTaskCleanupDependencies,
-  requirePullRequestSyncDependencies,
-} from "../support/required-task-dependencies";
-import {
-  syncedMergedTaskFailure,
-  syncMergedPullRequest,
-} from "../support/close-synced-merged-task";
+import { syncMergedPullRequest } from "../support/close-synced-merged-task";
 import { TaskMutationProgressFailure } from "../task-mutation-progress-failure";
 import type {
   AutoCloseFailure,
@@ -17,32 +9,22 @@ import type {
   TaskServiceError,
   TaskServiceUseCaseInput,
 } from "../task-service";
-import { openPullRequestSync } from "../sync/pull-request-sync-target";
-import { runnerSyncFailure } from "../sync/runner-sync-failure";
 import { groupSyncCandidates } from "../sync/task-sync-targets";
 import { createTaskPullRequestLinks } from "./link-task-pull-requests";
 import { readLinkedPullRequests } from "./read-linked-pull-requests";
 
 export const createTaskPullRequestSyncUseCases = ({
   gitPort,
-  syncTargets,
-  gitProviderResolver,
   taskStore,
   taskCleanup,
   taskWorkflows,
   settingsConfig,
   taskActivityGuard,
   taskSessionLifecycleCoordinator,
-  taskWorktreeService,
   terminalService,
-  worktreeFiles,
-  workspaceSettingsService,
   worktreeOwners,
   taskMergeGit,
-}: TaskServiceUseCaseInput): Pick<
-  TaskService,
-  "repoPullRequestSync" | "repoPullRequestSyncDetailed"
-> => {
+}: TaskServiceUseCaseInput): Pick<TaskService, "repoPullRequestSyncDetailed"> => {
   const linkTaskPullRequests = createTaskPullRequestLinks({ taskStore, taskMergeGit });
 
   const repoPullRequestSyncDetailed: TaskService["repoPullRequestSyncDetailed"] = (pass) => {
@@ -71,24 +53,13 @@ export const createTaskPullRequestSyncUseCases = ({
 
                 // Sync candidates exclude closed tasks.
                 if (updated.record.state === "merged") {
-                  const cleanupDependencies = yield* requireDependencies(() =>
-                    requireMergedTaskCleanupDependencies(
-                      {
-                        gitPort,
-                        settingsConfig,
-                        taskWorktreeService,
-                        terminalService,
-                        workspaceSettingsService,
-                        worktreeFiles,
-                      },
-                      "repo_pull_request_sync",
-                    ),
-                  );
                   // A task that cannot close does not stop the sync of the other tasks.
                   const closure = yield* Effect.result(
                     syncMergedPullRequest(
                       {
-                        ...cleanupDependencies,
+                        gitPort,
+                        settingsConfig,
+                        terminalService,
                         taskCleanup,
                         taskStore,
                         taskWorkflows,
@@ -156,26 +127,5 @@ export const createTaskPullRequestSyncUseCases = ({
     );
   };
 
-  return {
-    repoPullRequestSync(input) {
-      return Effect.gen(function* () {
-        const dependencies = yield* requireDependencies(() =>
-          requirePullRequestSyncDependencies({ gitProviderResolver, workspaceSettingsService }),
-        );
-        const opening = yield* openPullRequestSync(input, { ...dependencies, syncTargets });
-        if (!opening.ran) return { ok: false, reason: opening.reason, message: opening.message };
-        const result = yield* repoPullRequestSyncDetailed(opening.pass).pipe(
-          Effect.catchTag("TaskMutationProgressFailure", (partialFailure) =>
-            Effect.fail(partialFailure.failure),
-          ),
-        );
-        const failure =
-          runnerSyncFailure("repo_pull_request_sync", result.runnerFailures ?? []) ??
-          syncedMergedTaskFailure(result.autoCloseFailures);
-        if (failure) return yield* Effect.fail(failure);
-        return { ok: true };
-      });
-    },
-    repoPullRequestSyncDetailed,
-  };
+  return { repoPullRequestSyncDetailed };
 };

@@ -11,7 +11,7 @@ import { RuntimeExecutableIncompatibleError } from "../../ports/runtime-executab
 import type { RuntimeLiveSessionLifecyclePort } from "../../ports/runtime-live-session-lifecycle-port";
 import type { RuntimeProfileLaunchResolver } from "../../ports/runtime-profile-launch-port";
 import type { RuntimeStarterPort } from "../../ports/runtime-registry-port";
-import { type ToolDiscoveryPort, validateExactToolPath } from "../../ports/tool-discovery-port";
+import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 import type { AntigravityLiveSessionAdapterPreparer } from "../agent-sessions/antigravity-live-session-adapter";
 import { withoutOpenDucktorMcpEnvironment } from "../mcp/openducktor-mcp-environment";
 import { createRuntimeCleanup } from "../runtimes/runtime-cleanup";
@@ -40,7 +40,6 @@ export type CreateAntigravityRuntimeStarterInput = {
   /** The composer prediction setting. The process reads it once, when it starts. */
   composerPredictionsEnabled: () => boolean;
   clientVersion?: string;
-  now?: () => Date;
   runtimeId?: () => string;
 };
 
@@ -57,16 +56,14 @@ export const createAntigravityRuntimeStarter = ({
   readEnv,
   composerPredictionsEnabled,
   clientVersion = readEnv().npm_package_version ?? "0.0.0",
-  now = () => new Date(),
   runtimeId = () => randomUUID(),
 }: CreateAntigravityRuntimeStarterInput): RuntimeStarterPort => ({
   startRuntime(input) {
     return Effect.gen(function* () {
       const profileLabel = formatRuntimeProfileLabel(input.profile);
-      const { path: executablePath } = yield* validateExactToolPath(
-        toolDiscovery,
+      const { path: executablePath } = yield* toolDiscovery.validateToolPath(
         "antigravity",
-        input.configuredExecutablePath,
+        input.profile.executablePath,
       );
       const launch = yield* runtimeProfileService.resolveLaunchSettings(input.profile, {
         includeSecrets: true,
@@ -79,7 +76,7 @@ export const createAntigravityRuntimeStarter = ({
         runtimeId: nextRuntimeId,
         runtimeRoute: { type: "stdio", identity: nextRuntimeId },
         descriptor: input.descriptor,
-        startedAt: now(),
+        startedAt: new Date(),
       });
       const prepared = yield* prepareLiveSessionAdapter(runtime, executablePath, {
         env: processEnv,
@@ -142,8 +139,7 @@ export const createAntigravityRuntimeStarter = ({
       acp = started;
       // The child can exit, or the SDK can close the connection while the child still runs.
       const reportUnexpectedEnd = (description: string) => {
-        const unexpected = startupComplete && !stopping;
-        if (!unexpected) return;
+        if (!startupComplete || stopping) return;
         stopping = true;
         const stderr = started.stderrTail();
         input.onRuntimeExit(
@@ -152,14 +148,11 @@ export const createAntigravityRuntimeStarter = ({
           ),
         );
         reporting = Effect.runFork(
-          Effect.gen(function* () {
-            const result = yield* Effect.result(cleanup);
-            if (result._tag === "Failure") {
-              yield* Effect.sync(() =>
-                input.onRuntimeCleanupFailed(launch.redact(result.failure.message)),
-              );
-            }
-          }),
+          cleanup.pipe(
+            Effect.catch((failure) =>
+              Effect.sync(() => input.onRuntimeCleanupFailed(launch.redact(failure.message))),
+            ),
+          ),
         );
       };
       started.child.once("close", () =>
@@ -197,7 +190,6 @@ export const createAntigravityRuntimeStarter = ({
       return {
         runtime,
         antigravitySessionFork,
-        configuredExecutablePath: input.configuredExecutablePath,
         effectiveExecutablePath: executablePath,
         stop: () =>
           cleanup.pipe(

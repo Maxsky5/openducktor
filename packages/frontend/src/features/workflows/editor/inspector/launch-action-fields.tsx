@@ -11,7 +11,6 @@ import { IdField, OptionalTextField, RequiredTextField, TextField } from "./text
 import { useInspector } from "./inspector-context";
 
 type LaunchActionFieldsProps = {
-  stepId: string;
   launch: WorkflowLaunchActionDefinition;
   index: number;
   update: (launch: WorkflowLaunchActionDefinition, typing?: boolean) => void;
@@ -26,7 +25,7 @@ export function LaunchActionFields({
   update,
   onLabelChange,
 }: LaunchActionFieldsProps): ReactElement {
-  const { document, rename, options, select, readOnly } = useInspector();
+  const { document, rename, options, select } = useInspector();
   const path = ["launchActions", index];
   const promptExists = document.prompts.some(({ id }) => id === launch.template.id);
   return (
@@ -131,7 +130,6 @@ export function LaunchActionFields({
         label="Default when"
         path={[...path, "selectWhen"]}
         value={launch.selectWhen}
-        readOnly={readOnly}
         onChange={(selectWhen) => update(withOptional(launch, "selectWhen", selectWhen))}
       />
       {launch.surface ? (
@@ -139,7 +137,6 @@ export function LaunchActionFields({
           label="Show the extra control when"
           path={[...path, "showWhen"]}
           value={launch.showWhen}
-          readOnly={readOnly}
           onChange={(showWhen) => update(withOptional(launch, "showWhen", showWhen))}
         />
       ) : null}
@@ -163,7 +160,6 @@ export function LaunchActionFields({
           label="Default goal"
           path={[...path, "goal", "defaultObjective"]}
           value={launch.goal.defaultObjective}
-          multiline
           requiredMessage="Enter a default goal. Goal mode needs one."
           hint="It can use {{task.id}} and {{task.title}}."
           onChange={(defaultObjective) => update({ ...launch, goal: { defaultObjective } }, true)}
@@ -185,15 +181,11 @@ function OptionalCondition({
   path,
   value,
   onChange,
-  hint,
-  readOnly,
 }: {
   label: string;
   path: (string | number)[];
   value: WorkflowLaunchActionDefinition["selectWhen"];
   onChange: (value: WorkflowLaunchActionDefinition["selectWhen"]) => void;
-  hint?: string;
-  readOnly: boolean;
 }): ReactElement {
   return (
     <div className="flex flex-col gap-2">
@@ -201,8 +193,6 @@ function OptionalCondition({
         label={`${label}: use a condition`}
         path={null}
         checked={value !== undefined}
-        hint={hint}
-        fixed={readOnly}
         onChange={(on) => onChange(on ? true : undefined)}
       />
       {value === undefined ? null : (

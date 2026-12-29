@@ -16,7 +16,6 @@ import {
   runtimeTitle,
 } from "../../domain/workspace-sessions/workspace-session-title";
 import { type HostError, HostValidationError } from "../../effect/host-errors";
-import type { TaskStoreError } from "../../ports/task-repository-ports";
 import type {
   WorkspaceSessionStorePort,
   WorkspaceSessionStoreRef,
@@ -36,6 +35,7 @@ import {
   type TitleSyncState,
   syncsTitleAfterTurn,
 } from "./workspace-session-runtime-title-sync";
+import { storeEffect } from "./workspace-session-store-effect";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
 
 export const fallbackWorkspaceSessionBranch = (branchPrefix: string, messageText: string): string =>
@@ -98,7 +98,6 @@ export const createWorkspaceSessionNaming = ({
   sessionTitleGate,
   titleSync,
   renameRuntimeTitle,
-  storeEffect,
 }: {
   naming: WorkspaceSessionNamingDependencies;
   store: Pick<WorkspaceSessionStorePort, "setGeneratedTitle">;
@@ -110,7 +109,6 @@ export const createWorkspaceSessionNaming = ({
   renameRuntimeTitle: (
     input: AgentSessionControlUpdateTitleInput,
   ) => Effect.Effect<void, HostError>;
-  storeEffect: <A>(effect: Effect.Effect<A, TaskStoreError>) => Effect.Effect<A, HostError>;
 }) => {
   const createdKeys = new Set<string>();
   const factKey = ({ workspaceId, sessionId }: FactRef) => JSON.stringify([workspaceId, sessionId]);
@@ -136,15 +134,8 @@ export const createWorkspaceSessionNaming = ({
           (sync === "pending" || sync === "queued")
         )
           return;
-        const rename = planNativeRename(current.session, runtimeTitle(saved));
-        if (rename !== null)
-          yield* renameRuntimeTitle({
-            ...rename,
-            runnerId: current.session.runnerId,
-            workspaceId: current.ref.workspaceId,
-            runtimeKind: current.session.runtimeKind,
-            workingDirectory: current.session.executionTarget.workingDirectory,
-          });
+        const rename = planNativeRename(current, runtimeTitle(saved));
+        if (rename !== null) yield* renameRuntimeTitle(rename);
       }),
     );
 

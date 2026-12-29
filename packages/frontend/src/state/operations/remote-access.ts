@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   DEFAULT_REMOTE_PORT,
+  formatHost,
+  jsonValuesEqual,
   remoteAccessEnableInputSchema,
   type RemoteAccessBridge,
   type RemoteAccessConfiguration,
@@ -73,7 +75,7 @@ export function useRemoteAccessSetup(bridge: RemoteAccessBridge, onEnabled?: () 
     parsed,
     /** True when the fields can start the listener without more input. */
     ready: parsed.success,
-    changed: fieldsChanged(fields, saved),
+    changed: !jsonValuesEqual(fields, saved),
     change: (value: Partial<RemoteAccessEnableInput>) => setDraft({ ...fields, ...value }),
     /** Drops unapplied field changes. */
     reset: () => setDraft(null),
@@ -133,12 +135,6 @@ const offersAnotherPort = (
   fields: RemoteAccessEnableInput,
 ): boolean => failure?.code === "port_in_use" && fields.publicEndpoint === undefined;
 
-const fieldsChanged = (fields: RemoteAccessEnableInput, saved: RemoteAccessEnableInput): boolean =>
-  fields.listenHost !== saved.listenHost ||
-  fields.listenPort !== saved.listenPort ||
-  fields.publicEndpoint !== saved.publicEndpoint ||
-  JSON.stringify(fields.webOrigins) !== JSON.stringify(saved.webOrigins);
-
 function draftFrom(
   configuration: RemoteAccessConfiguration | null | undefined,
   networks: RemoteAccessNetwork[],
@@ -149,10 +145,7 @@ function draftFrom(
       listenPort: DEFAULT_REMOTE_PORT,
     };
   const url = new URL(configuration.publicEndpoint);
-  const host = configuration.listenHost;
-  const hostname = new URL(
-    `http://${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}`,
-  ).hostname;
+  const { hostname } = new URL(`http://${formatHost(configuration.listenHost)}`);
   const direct =
     url.protocol === "http:" &&
     url.pathname === "/" &&

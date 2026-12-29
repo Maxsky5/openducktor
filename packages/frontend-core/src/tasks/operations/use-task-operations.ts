@@ -1,42 +1,32 @@
 import { useMemo } from "react";
-import { runTaskMutationWithChatDraftCleanup } from "./task-chat-draft-cleanup";
+import { createProductionTaskChatDraftCleanup } from "./task-chat-draft-cleanup";
 import { useTaskMutationRunner } from "./task-mutation-runner";
 import type { UseTaskOperationsArgs, UseTaskOperationsResult } from "./task-operations-types";
 import { useTaskMutationCommands } from "./use-task-mutation-commands";
-import {
-  type TaskPullRequestChatDraftCleanupPort,
-  useTaskPullRequestOperations,
-} from "./use-task-pull-request-operations";
+import { useTaskPullRequestOperations } from "./use-task-pull-request-operations";
 import { useTaskReadFlow } from "./use-task-read-flow";
 import { useTaskResetOperations } from "./use-task-reset-operations";
 import { useClientConnection } from "../../connection/client-connection-react";
 
 export function useTaskOperations({
   activeWorkspace,
-  agentSessionReadPort: suppliedAgentSessionReadPort,
 }: UseTaskOperationsArgs): UseTaskOperationsResult {
   const { feedback, host: hostConnection } = useClientConnection();
   const host = hostConnection.client;
-  const agentSessionReadPort = suppliedAgentSessionReadPort ?? host;
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
-  const pullRequestChatDraftCleanup = useMemo<TaskPullRequestChatDraftCleanupPort>(
-    () => ({
-      runMutation: (input) =>
-        runTaskMutationWithChatDraftCleanup({ ...input, agentSessionReadPort }),
-    }),
-    [agentSessionReadPort],
+  const taskChatDraftCleanup = useMemo(
+    () => createProductionTaskChatDraftCleanup(host, feedback),
+    [host, feedback],
   );
   const taskReadFlow = useTaskReadFlow({ activeWorkspaceId });
-  const { clearTaskReadState } = taskReadFlow;
   const mutationRunner = useTaskMutationRunner({ activeWorkspaceId });
   const mutationCommands = useTaskMutationCommands({
     activeWorkspaceId,
     runTaskMutation: mutationRunner.runTaskMutation,
-    agentSessionReadPort,
+    taskChatDraftCleanup,
   });
   const resetOperations = useTaskResetOperations({
     activeWorkspaceId,
-    agentSessionReadPort,
     refreshTaskData: taskReadFlow.refreshTaskData,
   });
   const pullRequestOperations = useTaskPullRequestOperations({
@@ -46,29 +36,13 @@ export function useTaskOperations({
     runTaskMutation: mutationRunner.runTaskMutation,
     pullRequestHostPort: host,
     feedback,
-    taskChatDraftCleanup: pullRequestChatDraftCleanup,
+    taskChatDraftCleanup,
   });
 
   return {
     ...pullRequestOperations,
-    tasks: taskReadFlow.tasks,
-    tasksAreCurrent: taskReadFlow.tasksAreCurrent,
-    isForegroundLoadingTasks: taskReadFlow.isForegroundLoadingTasks,
-    isRefreshingTasksInBackground: taskReadFlow.isRefreshingTasksInBackground,
-    isLoadingTasks: taskReadFlow.isLoadingTasks,
-    setIsLoadingTasks: taskReadFlow.setIsLoadingTasks,
-    clearTaskData: clearTaskReadState,
-    refreshTaskData: taskReadFlow.refreshTaskData,
-    loadWorkspaceTasks: taskReadFlow.loadWorkspaceTasks,
-    refreshTasksWithOptions: taskReadFlow.refreshTasksWithOptions,
-    refreshTasks: taskReadFlow.refreshTasks,
-    createTask: mutationCommands.createTask,
-    updateTask: mutationCommands.updateTask,
-    setTaskTargetBranch: mutationCommands.setTaskTargetBranch,
-    deleteTask: mutationCommands.deleteTask,
-    closeTask: mutationCommands.closeTask,
-    removeTaskWorktree: mutationCommands.removeTaskWorktree,
-    resetTaskImplementation: resetOperations.resetTaskImplementation,
-    resetTask: resetOperations.resetTask,
+    ...taskReadFlow,
+    ...mutationCommands,
+    ...resetOperations,
   };
 }

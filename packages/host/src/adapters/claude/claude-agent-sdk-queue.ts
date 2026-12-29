@@ -1,19 +1,9 @@
 import { HostResourceError } from "../../effect/host-errors";
 
-type AsyncQueueResult<T> =
-  | {
-      done: false;
-      value: T;
-    }
-  | {
-      done: true;
-      value: undefined;
-    };
-
 export class AsyncInputQueue<T> implements AsyncIterable<T> {
   private closed = false;
   private readonly values: T[] = [];
-  private waiters: Array<(result: AsyncQueueResult<T>) => void> = [];
+  private waiters: Array<(result: IteratorResult<T, undefined>) => void> = [];
 
   push(value: T): void {
     if (this.closed) {
@@ -52,7 +42,7 @@ export class AsyncInputQueue<T> implements AsyncIterable<T> {
       if (this.closed) {
         return;
       }
-      const result = await new Promise<AsyncQueueResult<T>>((resolveResult) => {
+      const result = await new Promise<IteratorResult<T, undefined>>((resolveResult) => {
         this.waiters.push(resolveResult);
       });
       if (result.done) {

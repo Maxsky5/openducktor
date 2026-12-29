@@ -1,11 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Effect } from "effect";
-import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
-import {
-  ignoreSessionFacts,
-  unservedRunnerOperations,
-  unservedServerRequests,
-} from "../../../test-support/runner-link-stubs";
 import { openTestRunnerLink, type TestRunnerLink } from "../../../test-support/test-runner-link";
 
 const links: TestRunnerLink[] = [];
@@ -22,22 +16,17 @@ const openLink = async () => {
   const reports: string[] = [];
   const hostEvents: string[] = [];
   const link = await openTestRunnerLink({
-    runnerId: TEST_RUNNER_ID,
-    appVersion: "1.0.0",
     runnerSide: () => ({
       operations: {
-        ...unservedRunnerOperations(),
         "browser.closeOwnerTabs": ({ owner }) =>
           Effect.sync(() => {
             closedOwners.push(owner.kind);
             return { closed: false, closedCount: 0 };
           }),
       },
-      invokeCommand: () => Promise.reject(new Error("The test relays no command.")),
     }),
     serverSide: () => ({
       requests: {
-        ...unservedServerRequests(),
         "admission.processStartCheck": ({ workspaceId }) =>
           Effect.sync(() => {
             reports.push(workspaceId);
@@ -51,11 +40,7 @@ const openLink = async () => {
           hostEvents.push(...envelope.payload.runtimeKinds);
       },
       onHostEventBatch: (boundary) => hostEvents.push(`batch ${boundary}`),
-      applySessionFact: ignoreSessionFacts,
     }),
-    reportFailure: (cause) => {
-      throw cause;
-    },
   });
   links.push(link);
   return { link, closedOwners, reports, hostEvents };

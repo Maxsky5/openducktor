@@ -1,11 +1,10 @@
-import type { WorkflowIcon } from "@openducktor/contracts";
-import type { SharedBoardState } from "@openducktor/contracts";
-import type { PullRequest } from "@openducktor/contracts";
+import type {
+  PullRequest,
+  SharedBoardState,
+  WorkflowIcon,
+  WorkflowTone,
+} from "@openducktor/contracts";
 import { toPriorityLevel } from "@openducktor/frontend-core/tasks/board/kanban-task-badge-model";
-import {
-  statusTone,
-  type TaskStatusTone,
-} from "@openducktor/frontend-core/tasks/presentation/task-status-presentation";
 import { withAlpha } from "@/theme/color-alpha";
 import type { AppTheme } from "@/theme/tokens";
 
@@ -23,7 +22,7 @@ type Family = "rose" | "orange" | "amber" | "sky" | "violet" | "emerald" | "indi
 /**
  * The name of a desktop badge paint. A style resolves it in the current theme, so a theme change
  * repaints a badge without a render. `muted` is `border-border bg-muted text-foreground`. `card`
- * is `border-border bg-card text-muted-foreground`, and `card-strong` has the foreground text.
+ * is `border-border bg-card text-muted-foreground`.
  * `task-type` is the muted Task type badge with a foreground icon, and emerald in the dark theme.
  * `priority-low` is the muted P4 badge, and violet in the dark theme, as no dark chip is gray.
  */
@@ -31,10 +30,9 @@ export type ChipPaint =
   | Family
   | "muted"
   | "card"
-  | "card-strong"
   | "task-type"
   | "priority-low"
-  | `status-${TaskStatusTone}`;
+  | `status-${WorkflowTone}`;
 
 /**
  * The Tailwind shades of a desktop badge family. Light: `bg-*-50 border-*-200 text-*-700`, icon
@@ -76,40 +74,14 @@ const familyChipColors = (theme: AppTheme, family: Family): ChipColors => {
   };
 };
 
-/** The desktop status badge colors, from the semantic status families of the desktop theme. */
-const statusChipColors = (theme: AppTheme, tone: TaskStatusTone): ChipColors => {
-  const d = theme.desktop;
-  const semantic = (surface: string, border: string, text: string, dot: string): ChipColors => ({
-    surface,
-    border,
-    text,
-    icon: text,
-    dot,
-  });
-  switch (tone) {
-    case "neutral":
-      return semantic(d.muted, d.input, d.foreground, d.mutedForeground);
-    case "pending":
-      return semantic(d.pendingSurface, d.pendingBorder, d.pendingMuted, d.pendingAccent);
-    case "info":
-      return semantic(d.infoSurface, d.infoBorder, d.infoMuted, d.infoAccent);
-    case "warning":
-      return semantic(d.warningSurface, d.warningBorder, d.warningMuted, d.warningAccent);
-    case "destructive":
-      return semantic(
-        d.destructiveSurface,
-        d.destructiveBorder,
-        d.destructiveMuted,
-        d.destructiveAccent,
-      );
-    case "success":
-      return semantic(d.successSurface, d.successBorder, d.successMuted, d.successAccent);
-    case "review":
-      return semantic(d.reviewSurface, d.reviewBorder, d.reviewMuted, d.reviewAccent);
-    case "approval":
-      return semantic(d.approvalSurface, d.approvalBorder, d.approvalMuted, d.approvalAccent);
-  }
-};
+/** The colors of a status badge, from a semantic status family of the desktop theme. */
+const semantic = (surface: string, border: string, text: string, dot: string): ChipColors => ({
+  surface,
+  border,
+  text,
+  icon: text,
+  dot,
+});
 
 /** The colors of a badge paint in the current theme. */
 export const chipColors = (theme: AppTheme, paint: ChipPaint): ChipColors => {
@@ -132,31 +104,35 @@ export const chipColors = (theme: AppTheme, paint: ChipPaint): ChipColors => {
         dot: d.mutedForeground,
       };
     case "card":
-    case "card-strong":
       // A dark pull request or source issue badge has no fill and a visible light edge.
       return {
         surface: theme.scheme === "dark" ? "transparent" : d.card,
         border: theme.scheme === "dark" ? withAlpha(d.foreground, 0.15) : d.border,
-        text: paint === "card-strong" ? d.foreground : d.mutedForeground,
+        text: d.mutedForeground,
         icon: d.mutedForeground,
         dot: d.mutedForeground,
       };
     case "status-neutral":
-      return statusChipColors(theme, "neutral");
+      return semantic(d.muted, d.input, d.foreground, d.mutedForeground);
     case "status-pending":
-      return statusChipColors(theme, "pending");
+      return semantic(d.pendingSurface, d.pendingBorder, d.pendingMuted, d.pendingAccent);
     case "status-info":
-      return statusChipColors(theme, "info");
+      return semantic(d.infoSurface, d.infoBorder, d.infoMuted, d.infoAccent);
     case "status-warning":
-      return statusChipColors(theme, "warning");
+      return semantic(d.warningSurface, d.warningBorder, d.warningMuted, d.warningAccent);
     case "status-destructive":
-      return statusChipColors(theme, "destructive");
+      return semantic(
+        d.destructiveSurface,
+        d.destructiveBorder,
+        d.destructiveMuted,
+        d.destructiveAccent,
+      );
     case "status-success":
-      return statusChipColors(theme, "success");
+      return semantic(d.successSurface, d.successBorder, d.successMuted, d.successAccent);
     case "status-review":
-      return statusChipColors(theme, "review");
+      return semantic(d.reviewSurface, d.reviewBorder, d.reviewMuted, d.reviewAccent);
     case "status-approval":
-      return statusChipColors(theme, "approval");
+      return semantic(d.approvalSurface, d.approvalBorder, d.approvalMuted, d.approvalAccent);
     default:
       return familyChipColors(theme, paint);
   }
@@ -184,8 +160,7 @@ export const priorityChipPaint = (priority: number): ChipPaint =>
   PRIORITY_FAMILIES[toPriorityLevel(priority)] ?? "priority-low";
 
 /** The desktop status badge paint, from the semantic status families of the desktop theme. */
-export const statusChipPaint = (status: SharedBoardState): ChipPaint =>
-  `status-${statusTone(status)}`;
+export const statusChipPaint = (status: SharedBoardState): ChipPaint => `status-${status.tone}`;
 
 /** The desktop pull request state icon colors: green, zinc, violet, and rose. */
 export const pullRequestIconColor = (theme: AppTheme, state: PullRequest["state"]): string => {

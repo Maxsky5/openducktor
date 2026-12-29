@@ -194,14 +194,7 @@ export function SessionMcpFormField({
   onChangeOverrides,
   disabled = false,
   hint,
-}: {
-  workspace: WorkspaceCheckoutRef | null;
-  runtimeKind: RuntimeKind | null;
-  runtimeProfileId?: RuntimeProfileId | undefined;
-  target: SessionMcpOptionsTarget | null;
-  overrides: SessionMcpServerOverrides | undefined;
-  onChangeOverrides: (next: SessionMcpServerOverrides | undefined) => void;
-  disabled?: boolean | undefined;
+}: Omit<EditableSessionMcpSheetProps, "visible" | "onClose"> & {
   hint?: string | null | undefined;
 }): ReactElement | null {
   const supported = useSessionMcpCapability();

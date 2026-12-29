@@ -76,7 +76,7 @@ export function TaskPrimaryAction({
   );
 }
 
-/** The trigger of the task actions menu: Edit, the other workflow actions, and Delete. */
+/** The trigger of the task actions menu. */
 export function TaskActionsMenu({
   taskTitle,
   items,

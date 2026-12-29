@@ -4,7 +4,7 @@ import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useSessionHtmlPreview } from "@openducktor/frontend-core/queries/session-html-previews";
 import { buildHtmlPreviewDocument } from "@openducktor/frontend-core/sessions/html-preview-document";
 import type { HtmlPreviewToolCall } from "@openducktor/frontend-core/sessions/messages/html-preview-tool";
-import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactElement, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -66,11 +66,6 @@ export function AgentChatHtmlPreview({ preview }: { preview: HtmlPreviewToolCall
 
   // Resolve the shared preview environment in parallel with viewport detection and host HTML reads.
   useEffect(() => {
-    const cached = readCachedHtmlPreviewEnvironment(getArtifactPreviewEnvironment);
-    if (cached) {
-      setEnvironment({ status: "ready", environment: cached });
-      return;
-    }
     let current = true;
     void loadCachedHtmlPreviewEnvironment(getArtifactPreviewEnvironment).then(
       (value) => {
@@ -92,7 +87,7 @@ export function AgentChatHtmlPreview({ preview }: { preview: HtmlPreviewToolCall
     };
   }, [getArtifactPreviewEnvironment]);
 
-  const { html, loading, error, retry } = useSessionHtmlPreview(preview.previewId, undefined, {
+  const { html, loading, error, retry } = useSessionHtmlPreview(preview.previewId, {
     enabled: hasEnteredViewport,
   });
 
@@ -173,23 +168,18 @@ function HtmlPreviewContent({
     setMode("preview");
   };
 
-  const openSource = useCallback(() => {
-    setMode("source");
-  }, []);
+  const openSource = () => setMode("source");
 
-  const closeDialog = useCallback(() => {
+  const closeDialog = () => {
     setMode(null);
     setFullscreenHtml(null);
-  }, []);
+  };
 
-  const handleOpenLink = useCallback(
-    (url: string) => {
-      void openExternalUrl(url).catch((cause: unknown) => {
-        toast.error("Failed to open link", { description: errorMessage(cause) });
-      });
-    },
-    [openExternalUrl],
-  );
+  const handleOpenLink = (url: string) => {
+    void openExternalUrl(url).catch((cause: unknown) => {
+      toast.error("Failed to open link", { description: errorMessage(cause) });
+    });
+  };
 
   return (
     <>

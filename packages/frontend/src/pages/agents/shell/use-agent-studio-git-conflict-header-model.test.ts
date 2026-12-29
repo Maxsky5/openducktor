@@ -1,20 +1,13 @@
 import { describe, expect, mock, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
-import type { GitConflict } from "@openducktor/frontend-core/git/contracts";
 import type { AgentStudioQuickActionOption } from "@openducktor/frontend-core/sessions/start/agent-studio-quick-actions";
 import { useAgentStudioGitConflictHeaderModel } from "./use-agent-studio-git-conflict-header-model";
 import { createAgentStudioHeaderModelFixture } from "./use-agents-page-shell-model.test-support";
+import { createGitConflictFixture } from "@openducktor/frontend-core/test-support/local-changes-fixture";
 
 type HookArgs = Parameters<typeof useAgentStudioGitConflictHeaderModel>[0];
 
-const conflict: GitConflict = {
-  operation: "rebase",
-  currentBranch: "feature/task-1",
-  targetBranch: "origin/main",
-  conflictedFiles: ["src/conflict.ts"],
-  output: "",
-  workingDir: "/repo",
-};
+const conflict = createGitConflictFixture({ output: "", workingDir: "/repo" });
 
 const gitConflictQuickAction: AgentStudioQuickActionOption = {
   kind: "session_start",

@@ -1,16 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { RepoAction, StartupOperationSnapshot } from "@openducktor/contracts";
+import type { RepoAction } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber, Result } from "effect";
-import {
-  createStartupProgressRecorder,
-  withStartupProgress,
-} from "../../../application/agent-sessions/session-startup-progress";
+import { withStartupProgress } from "../../../application/agent-sessions/session-startup-progress";
+import { recordStartupProgress } from "../../../application/agent-sessions/test-support/startup-progress-recording";
 import { HostOperationError, HostValidationError } from "../../../effect/host-errors";
 import type { RunnerCoreLink } from "../../../test-support/runner-core-link";
 import type { MachineGitPort } from "../../../ports/git-port";
 import type { TaskBranchClaimsPort } from "../../../ports/task-branch-claims-port";
 import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
 import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
+import { waitFor } from "../../../test-support/wait-for";
 import { admitProcessStarts } from "../../../test-support/runner-link-stubs";
 import { createRunnerStoreTestPorts } from "../../../test-support/runner-store-test-doubles";
 import {
@@ -85,24 +84,8 @@ const checkoutGit = (overrides: Partial<MachineGitPort> = {}): Partial<MachineGi
   ...overrides,
 });
 
-const waitFor = async (ready: () => boolean): Promise<void> => {
-  for (let attempt = 0; attempt < 200 && !ready(); attempt += 1) await Bun.sleep(5);
-  expect(ready()).toBe(true);
-};
-
 const startupRecorder = () => {
-  const snapshots: StartupOperationSnapshot[] = [];
-  const progress = createStartupProgressRecorder(
-    {
-      context: { startupAttemptId: "attempt", operationId: "operation" },
-      hostInstanceId: "host",
-      workspaceId: "repo",
-      scope: { kind: "workspace" },
-    },
-    (snapshot) => snapshots.push(snapshot),
-    () => Effect.die("unused"),
-    () => Effect.void,
-  );
+  const { progress, snapshots } = recordStartupProgress();
   return { progress, steps: () => snapshots.at(-1)?.steps ?? [] };
 };
 

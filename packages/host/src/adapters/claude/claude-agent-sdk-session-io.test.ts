@@ -11,6 +11,26 @@ import {
   waitForTimers,
 } from "./claude-agent-sdk-session-io.test-support";
 import { claudeSdkMessageFixture } from "./claude-agent-sdk-test-messages";
+import type { ClaudeSession } from "./claude-agent-sdk-types";
+
+const consume = (
+  session: ClaudeSession,
+  now: string,
+  events: AgentEvent[],
+  overrides: Partial<Parameters<typeof consumeClaudeSession>[0]> = {},
+) => {
+  const sessionStore = createClaudeAgentSdkSessionStore();
+  sessionStore.set(session);
+  return consumeClaudeSession({
+    session,
+    sessionStore,
+    now: () => now,
+    emit: (_session, event) => events.push(event),
+    emitLive: () => {},
+    onBackgroundFailure: ignoreClaudeBackgroundFailure,
+    ...overrides,
+  });
+};
 
 describe("consumeClaudeSession continuation", () => {
   test("times a resumed turn from the start of the continuation", async () => {
@@ -37,16 +57,8 @@ describe("consumeClaudeSession continuation", () => {
         }),
       ]),
     });
-    const sessionStore = createClaudeAgentSdkSessionStore();
-    sessionStore.set(session);
-    await consumeClaudeSession({
-      emitLive: () => {},
-      session,
-      now: () => "2026-11-17T22:11:00.000Z",
-      emit: (_session, event) => events.push(event),
-      onBackgroundFailure: ignoreClaudeBackgroundFailure,
+    await consume(session, "2026-11-17T22:11:00.000Z", events, {
       onContinuationAdmission: () => {},
-      sessionStore,
     });
 
     expect(events).toContainEqual(
@@ -73,15 +85,8 @@ describe("consumeClaudeSession prompt suggestions", () => {
         },
       ]),
     });
-    const sessionStore = createClaudeAgentSdkSessionStore();
-    sessionStore.set(session);
-    await consumeClaudeSession({
+    await consume(session, "2026-12-20T10:00:00.000Z", events, {
       emitLive: (_session, event) => live.push(event),
-      session,
-      now: () => "2026-12-20T10:00:00.000Z",
-      emit: (_session, event) => events.push(event),
-      onBackgroundFailure: ignoreClaudeBackgroundFailure,
-      sessionStore,
     });
 
     expect(live).toContainEqual({
@@ -94,7 +99,7 @@ describe("consumeClaudeSession prompt suggestions", () => {
   });
 });
 
-describe("sendClaudeUserMessage", () => {
+describe("consumeClaudeSession transcript and context usage", () => {
   test("keeps the native human prompt start through tools, steering, and later fork receipts", async () => {
     const humanId = "3b087ade-60ba-4824-a8ab-c8d012129136";
     const steerId = "a9eebbad-b78f-4411-8208-c535d80fba32";
@@ -200,16 +205,7 @@ describe("sendClaudeUserMessage", () => {
         }),
       ]),
     });
-    const sessionStore = createClaudeAgentSdkSessionStore();
-    sessionStore.set(session);
-    await consumeClaudeSession({
-      emitLive: () => {},
-      session,
-      now: () => "2026-10-24T15:40:30.000Z",
-      emit: (_session, event) => events.push(event),
-      onBackgroundFailure: ignoreClaudeBackgroundFailure,
-      sessionStore,
-    });
+    await consume(session, "2026-10-24T15:40:30.000Z", events);
     const replies = events.filter((event) => event.type === "assistant_message");
     expect(replies).toHaveLength(2);
     expect(replies.map((reply) => reply.durationMs)).toEqual([5_347, 5_347]);
@@ -266,16 +262,7 @@ describe("sendClaudeUserMessage", () => {
           }),
         ]),
       });
-      const sessionStore = createClaudeAgentSdkSessionStore();
-      sessionStore.set(session);
-      await consumeClaudeSession({
-        emitLive: () => {},
-        session,
-        now: () => "2026-10-24T15:18:12.943Z",
-        emit: (_session, event) => events.push(event),
-        onBackgroundFailure: ignoreClaudeBackgroundFailure,
-        sessionStore,
-      });
+      await consume(session, "2026-10-24T15:18:12.943Z", events);
       const replies = events.filter((event) => event.type === "assistant_message");
       expect(replies).toHaveLength(1);
       for (const reply of replies) {
@@ -315,16 +302,7 @@ describe("sendClaudeUserMessage", () => {
       ]),
     });
 
-    const sessionStore = createClaudeAgentSdkSessionStore();
-    sessionStore.set(session);
-    await consumeClaudeSession({
-      emitLive: () => {},
-      session,
-      now: () => "2026-06-25T20:01:00.000Z",
-      emit: (_session, event) => events.push(event),
-      onBackgroundFailure: ignoreClaudeBackgroundFailure,
-      sessionStore,
-    });
+    await consume(session, "2026-06-25T20:01:00.000Z", events);
 
     expect(events).toContainEqual(
       expect.objectContaining({
@@ -368,16 +346,7 @@ describe("sendClaudeUserMessage", () => {
       ),
     });
 
-    const sessionStore = createClaudeAgentSdkSessionStore();
-    sessionStore.set(session);
-    await consumeClaudeSession({
-      emitLive: () => {},
-      session,
-      now: () => "2026-06-25T20:01:00.000Z",
-      emit: (_session, event) => events.push(event),
-      onBackgroundFailure: ignoreClaudeBackgroundFailure,
-      sessionStore,
-    });
+    await consume(session, "2026-06-25T20:01:00.000Z", events);
     await waitForTimers();
 
     expect(getContextUsage).toHaveBeenCalledTimes(1);
@@ -424,16 +393,7 @@ describe("sendClaudeUserMessage", () => {
     });
 
     try {
-      const sessionStore = createClaudeAgentSdkSessionStore();
-      sessionStore.set(session);
-      await consumeClaudeSession({
-        emitLive: () => {},
-        session,
-        now: () => "2026-06-25T20:01:00.000Z",
-        emit: (_session, event) => events.push(event),
-        onBackgroundFailure: ignoreClaudeBackgroundFailure,
-        sessionStore,
-      });
+      await consume(session, "2026-06-25T20:01:00.000Z", events);
       await waitForTimers();
     } finally {
       console.warn = warn;
@@ -474,16 +434,7 @@ describe("sendClaudeUserMessage", () => {
       query: Object.assign(query, { getContextUsage }),
     });
 
-    const sessionStore = createClaudeAgentSdkSessionStore();
-    sessionStore.set(session);
-    const consumePromise = consumeClaudeSession({
-      emitLive: () => {},
-      session,
-      now: () => "2026-06-25T20:01:00.000Z",
-      emit: (_session, event) => events.push(event),
-      onBackgroundFailure: ignoreClaudeBackgroundFailure,
-      sessionStore,
-    });
+    const consumePromise = consume(session, "2026-06-25T20:01:00.000Z", events);
 
     await waitForTimers();
 
@@ -528,16 +479,7 @@ describe("sendClaudeUserMessage", () => {
       ),
     });
 
-    const sessionStore = createClaudeAgentSdkSessionStore();
-    sessionStore.set(session);
-    await consumeClaudeSession({
-      emitLive: () => {},
-      session,
-      now: () => "2026-06-25T20:01:00.000Z",
-      emit: (_session, event) => events.push(event),
-      onBackgroundFailure: ignoreClaudeBackgroundFailure,
-      sessionStore,
-    });
+    await consume(session, "2026-06-25T20:01:00.000Z", events);
 
     expect(getContextUsage).not.toHaveBeenCalled();
     expect(events.some((event) => event.type === "session_context_updated")).toBe(false);

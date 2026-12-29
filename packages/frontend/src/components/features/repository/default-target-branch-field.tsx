@@ -62,7 +62,6 @@ export function DefaultTargetBranchField({
         options={options}
         disabled={disabled || isLoading || options.length === 0}
         placeholder={placeholder}
-        searchPlaceholder="Search branches…"
         triggerAriaLabelledBy={labelId}
         onValueChange={(next) => onChange(targetBranchFromSelection(next))}
       />

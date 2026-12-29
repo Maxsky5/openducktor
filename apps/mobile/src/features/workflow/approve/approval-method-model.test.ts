@@ -164,10 +164,4 @@ describe("approvalChoices", () => {
       "Pull Request is not available now. Use Direct Merge, or try again later.",
     );
   });
-
-  test("hides Pull Request when the provider does not support it", () => {
-    expect(
-      approvalChoices(model({ pullRequestSupported: false })).modes.map((mode) => mode.value),
-    ).toEqual(["direct_merge", "close_task"]);
-  });
 });

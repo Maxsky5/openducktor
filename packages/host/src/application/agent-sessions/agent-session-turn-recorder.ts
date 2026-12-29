@@ -9,7 +9,7 @@ import type { SessionFact } from "@openducktor/contracts/runner-link";
 import { agentSessionRefKey } from "@openducktor/core";
 import { agentSessionMessageFingerprint } from "../../domain/agent-session-message-fingerprint";
 import { acceptedMessageInput } from "../../domain/workspace-sessions/workspace-session-title";
-import { sessionLiveRef } from "./agent-session-continuation-errors";
+import { toLiveSessionRef } from "./live-session-ref";
 import { type FinalReply, retractFinalReply, withFinalReply } from "./agent-session-final-reply";
 
 export type AcceptanceFact = Extract<SessionFact, { kind: "user_message_accepted" }>;
@@ -19,7 +19,7 @@ export const acceptanceFact = (
   text = "",
 ): AcceptanceFact => ({
   kind: "user_message_accepted",
-  ref: sessionLiveRef(ref),
+  ref: toLiveSessionRef(ref),
   userMessageId: message.messageId,
   userMessageHash: agentSessionMessageFingerprint(message.message),
   startedAtMs: Date.parse(message.timestamp),

@@ -3,14 +3,11 @@ import { runnerBlockReason } from "../../../connection/runner-selection";
 import type {
   AgentSessionLiveEnvelope,
   AgentSessionLiveRef,
-  AgentSessionLiveAttachInput,
   TaskCompletionObservation,
   WorkspaceRecord,
 } from "@openducktor/contracts";
 import { agentSessionRefKey, runnerWorkspaceKey } from "@openducktor/core";
-import type { HostClient } from "@openducktor/host-client";
 import type { QueryClient } from "@tanstack/react-query";
-import type { MutableRefObject } from "react";
 import {
   useCallback,
   useEffect,
@@ -22,6 +19,7 @@ import {
 } from "react";
 import { errorMessage } from "../../../lib/errors";
 import type { ClientFeedback } from "../../../platform/client-feedback";
+import type { HostConnection } from "../../../connection/host-connection";
 import type { AgentMessageQueuesStore } from "../../agent-message-queues-store";
 import { agentSessionIdentityKey } from "../../../lib/agent-session-identity";
 import {
@@ -87,7 +85,6 @@ import { useSideChatInventory } from "../../../queries/side-chats";
 import { applySideChatRecords } from "../session-read-model/side-chat-records";
 import { useTaskSessionRecords } from "../session-read-model/use-task-session-records";
 import { runOrchestratorSideEffect } from "../support/async-side-effects";
-import { createRepoStaleGuard } from "../support/core";
 import { useSharedValue } from "../../../lib/use-shared-value";
 import {
   workspaceCheckoutMissingMessage,
@@ -100,20 +97,13 @@ import {
   workspaceSessionTargetFaultKey,
 } from "../session-read-model/workspace-session-records";
 
-export type AgentSessionLiveFrontendPort = Pick<HostClient, "agentSessionLiveReplyApproval"> & {
-  observeAgentSessionLive: (
-    input: AgentSessionLiveAttachInput,
-    listener: (envelope: AgentSessionLiveEnvelope) => void,
-  ) => Promise<() => void>;
-};
+export type AgentSessionLiveFrontendPort = Pick<HostConnection, "observeAgentSessionLive">;
 
 type UseRepoSessionReadModelArgs = {
   /** The workspace of the sessions. Its live stream belongs to the runner of its checkout. */
   workspace: Pick<WorkspaceRecord, "workspaceId" | "workspaceName" | "checkouts"> | null;
   taskIds: string[];
   isLoadingTasks: boolean;
-  currentWorkspaceIdRef: MutableRefObject<string | null>;
-  repoEpochRef: MutableRefObject<number>;
   commitSessionCollection: AgentSessionsStore["commitSessionCollection"];
   applyLiveSessionEnvelope: AgentSessionsStore["applyLiveSessionEnvelope"];
   recordHistoryEnvelope: AgentSessionsStore["recordHistoryEnvelope"];
@@ -149,7 +139,6 @@ type RecordRetryKey = {
   workspaceId: string;
   runnerId: string | undefined;
   retryId: number;
-  repoEpoch: number;
   taskIdsKey: string;
 };
 
@@ -185,8 +174,6 @@ export const useRepoSessionReadModel = ({
   workspace,
   taskIds,
   isLoadingTasks,
-  currentWorkspaceIdRef,
-  repoEpochRef,
   commitSessionCollection,
   applyLiveSessionEnvelope,
   recordHistoryEnvelope,
@@ -225,19 +212,19 @@ export const useRepoSessionReadModel = ({
   const { sideChats, ready: inventoryReady } = useSideChatInventory(workspace);
   const { children, ready: childrenReady } = useSubagentInventory(workspace);
   useEffect(() => {
-    if (!childrenReady || !workspaceId || currentWorkspaceIdRef.current !== workspaceId) return;
+    if (!childrenReady || !workspaceId) return;
     commitSessionCollection((current) => ({
       collection: applySideChatRecords(current, children, workspaceId, undefined, true),
       result: undefined,
     }));
-  }, [commitSessionCollection, currentWorkspaceIdRef, childrenReady, children, workspaceId]);
+  }, [commitSessionCollection, childrenReady, children, workspaceId]);
   useEffect(() => {
-    if (!inventoryReady || !workspaceId || currentWorkspaceIdRef.current !== workspaceId) return;
+    if (!inventoryReady || !workspaceId) return;
     commitSessionCollection((current) => ({
       collection: applySideChatRecords(current, sideChats, workspaceId),
       result: undefined,
     }));
-  }, [commitSessionCollection, currentWorkspaceIdRef, inventoryReady, sideChats, workspaceId]);
+  }, [commitSessionCollection, inventoryReady, sideChats, workspaceId]);
   const [sessionFaults, setSessionFaults] = useState<
     ReadonlyMap<string, AgentSessionTransientFault>
   >(() => new Map());
@@ -266,7 +253,7 @@ export const useRepoSessionReadModel = ({
   // Hydrates the shared session store from the durable query, without copying transcripts.
   useEffect(() => {
     const records = workspaceRecords.records.data;
-    if (!records || !workspaceId || currentWorkspaceIdRef.current !== workspaceId) return;
+    if (!records || !workspaceId) return;
     const collection = commitSessionCollection((current) => {
       const next = applyWorkspaceSessionRecords(current, records, workspaceId);
       return { collection: next, result: next };
@@ -274,12 +261,13 @@ export const useRepoSessionReadModel = ({
     // Check durable target identity after the shared store commit, not during render.
     // react-doctor-disable-next-line react-doctor/no-pass-live-state-to-parent
     updateWorkspaceTargetFaults(collection);
-  }, [commitSessionCollection, currentWorkspaceIdRef, workspaceRecords.records.data, workspaceId]);
+  }, [commitSessionCollection, workspaceRecords.records.data, workspaceId]);
   const [recordsLoadState, setRecordsLoadState] = useState<AgentSessionReadModelLoadState>(
     unavailableAgentSessionReadModelLoadState,
   );
   const [recordRetry, setRecordRetry] = useState<RecordRetry | null>(null);
   const retryIdRef = useRef(0);
+  // A retry of another workspace must not change the state of this one when it ends.
   useLayoutEffect(() => {
     retryIdRef.current += 1;
   }, [workspaceId]);
@@ -432,13 +420,11 @@ export const useRepoSessionReadModel = ({
       const retryId = retryIdRef.current + 1;
       retryIdRef.current = retryId;
       if (!workspaceId) return;
-      const repoEpoch = repoEpochRef.current;
       const retryTaskIds = normalizeAgentSessionTaskIds(taskIds);
       const retryKey: RecordRetryKey = {
         retryId,
         workspaceId,
         runnerId,
-        repoEpoch,
         taskIdsKey,
       };
       const taskRecordState = taskRecordApplyRef.current;
@@ -446,10 +432,7 @@ export const useRepoSessionReadModel = ({
         taskRecordState?.kind === "failed" &&
         taskRecordState.workspaceId === workspaceId &&
         taskRecordState.failedAt === "apply";
-      const isCurrentRetry = (): boolean =>
-        retryIdRef.current === retryId &&
-        currentWorkspaceIdRef.current === workspaceId &&
-        repoEpochRef.current === repoEpoch;
+      const isCurrentRetry = (): boolean => retryIdRef.current === retryId;
       setRecordRetry(retriesApplyFailure ? { ...retryKey, kind: "pending" } : null);
       setRecordsLoadState((current) =>
         current.kind === "failed" ? loadingAgentSessionReadModelLoadState(workspaceId) : current,
@@ -483,10 +466,8 @@ export const useRepoSessionReadModel = ({
       );
     },
     [
-      currentWorkspaceIdRef,
       publishTaskRecordFailure,
       queryClient,
-      repoEpochRef,
       restartObservations,
       sessionReadPort,
       taskIds,
@@ -555,10 +536,8 @@ export const useRepoSessionReadModel = ({
   }, [
     applyTaskRecords,
     commitTaskRecords,
-    currentWorkspaceIdRef,
     failTaskRecordApply,
     publishTaskRecordFailure,
-    repoEpochRef,
     taskRecords,
     workspaceId,
   ]);
@@ -569,9 +548,7 @@ export const useRepoSessionReadModel = ({
       return;
     }
     const retryIsCurrent =
-      recordRetry.retryId === retryIdRef.current &&
-      recordRetry.workspaceId === workspaceId &&
-      recordRetry.repoEpoch === repoEpochRef.current;
+      recordRetry.retryId === retryIdRef.current && recordRetry.workspaceId === workspaceId;
     if (!retryIsCurrent) {
       // react-doctor-disable-next-line react-doctor/no-adjust-state-on-prop-change
       setRecordRetry(null);
@@ -615,7 +592,6 @@ export const useRepoSessionReadModel = ({
   }, [
     applyTaskRecords,
     publishTaskRecordFailure,
-    repoEpochRef,
     taskIdsKey,
     recordRetry,
     restartObservations,
@@ -628,14 +604,7 @@ export const useRepoSessionReadModel = ({
       return;
     }
     return () => transcriptEvents.close();
-  }, [
-    commitSessionCollection,
-    currentWorkspaceIdRef,
-    queryClient,
-    repoEpochRef,
-    transcriptEvents,
-    workspaceId,
-  ]);
+  }, [commitSessionCollection, queryClient, transcriptEvents, workspaceId]);
 
   const checkoutMissingMessage =
     workspace && !workspace.checkouts.length
@@ -707,11 +676,6 @@ export const useRepoSessionReadModel = ({
       }
       return next;
     });
-    const isRepoStale = createRepoStaleGuard({
-      workspaceId,
-      repoEpochRef,
-      currentWorkspaceIdRef,
-    });
     const readLoadedWorkflowRecords = (): LoadedWorkflowSessionRecords | null => {
       // An empty task list that is still loading proves nothing about task records.
       if (readIsLoadingTasks()) {
@@ -726,7 +690,7 @@ export const useRepoSessionReadModel = ({
         return toLoadedWorkflowSessionRecords(cached);
       }
       const current = taskRecordApplyRef.current;
-      if (!current || current.workspaceId !== workspaceId || current.kind !== "ready") {
+      if (current?.kind !== "ready" || current.workspaceId !== workspaceId) {
         return null;
       }
       // Records applied for a prior task set are stale: the current set stays
@@ -782,7 +746,6 @@ export const useRepoSessionReadModel = ({
     const observeRunner = (workspaceRunnerId: string) => {
       let cancelled = false;
       let unsubscribe: (() => void) | undefined;
-      const isStaleRepoOperation = () => cancelled || isRepoStale();
       const publish = (next: AgentSessionReadModelLoadState) => {
         setRunnerStreams((current) => {
           if (next.kind === "ready" && current.get(workspaceRunnerId)?.kind === "ready")
@@ -799,7 +762,7 @@ export const useRepoSessionReadModel = ({
       });
       let hasSnapshot = false;
       const failObservation = (message: string): void => {
-        if (!isStaleRepoOperation()) {
+        if (!cancelled) {
           markHistories(workspaceRunnerId, markSessionHistoriesStale, "active");
           publish(failedAgentSessionReadModelLoadState(workspaceId, message, "live-stream"));
         }
@@ -843,7 +806,7 @@ export const useRepoSessionReadModel = ({
           return applyWorkspaceRecords(applyLoadedRecords(projected, current), current);
         });
         hasSnapshot = true;
-        if (!isStaleRepoOperation()) publish(readyAgentSessionReadModelLoadState(workspaceId));
+        if (!cancelled) publish(readyAgentSessionReadModelLoadState(workspaceId));
       };
       const shownCompletionIds = shownCompletionIdsOf(queryClient);
       const completionPrefix = `task-completion:${JSON.stringify([workspaceId, workspaceRunnerId])}:`;
@@ -865,7 +828,7 @@ export const useRepoSessionReadModel = ({
         }
       };
       const applyEnvelope = (envelope: AgentSessionLiveEnvelope): void => {
-        if (isStaleRepoOperation()) {
+        if (cancelled) {
           return;
         }
         if (envelope.type === "snapshot") {
@@ -1079,7 +1042,7 @@ export const useRepoSessionReadModel = ({
       };
 
       void observeLiveSessions(liveScope, (envelope) => {
-        if (isStaleRepoOperation()) {
+        if (cancelled) {
           return;
         }
         try {
@@ -1090,7 +1053,7 @@ export const useRepoSessionReadModel = ({
         }
       })
         .then((stopObserving) => {
-          if (isStaleRepoOperation()) {
+          if (cancelled) {
             stopObserving();
             return;
           }
@@ -1114,12 +1077,10 @@ export const useRepoSessionReadModel = ({
   }, [
     commitSessionCollection,
     recordHistoryEnvelope,
-    currentWorkspaceIdRef,
     feedback,
     messageQueues,
     queryClient,
     reloadGeneration,
-    repoEpochRef,
     clearSessionFault,
     recordSessionFault,
     workspaceId,

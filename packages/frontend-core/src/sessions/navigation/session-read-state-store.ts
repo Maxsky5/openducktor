@@ -2,6 +2,7 @@ import { runnerWorkspaceKey } from "@openducktor/core";
 import type { WorkspaceSessionLiveSnapshot } from "../../workspace-activity/workspace-activity-observer";
 import { isAgentSessionActivityWorking } from "../../lib/agent-session-activity-state";
 import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
+import { createListeners } from "../../lib/listeners";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import type { AgentSessionActivityState } from "../../types/agent-session-activity";
 
@@ -35,16 +36,12 @@ export type SessionReadStateStore = {
  * New observations start seen; only a confirmed change can make a conversation unread.
  */
 export const createSessionReadStateStore = (): SessionReadStateStore => {
-  const listeners = new Set<() => void>();
+  const listeners = createListeners();
   const unread = new Set<string>();
   /** The last confirmed state of the sessions of each runner, by `runnerWorkspaceKey`. */
   const baselinesByCheckout = new Map<string, Map<string, Baseline>>();
   const blockedByWorkspace = new Map<string, Map<string, boolean>>();
   let visibleKey: string | null = null;
-
-  const emit = (): void => {
-    for (const listener of listeners) listener();
-  };
 
   const markUnread = (key: string): boolean => {
     if (key === visibleKey || unread.has(key)) return false;
@@ -53,23 +50,20 @@ export const createSessionReadStateStore = (): SessionReadStateStore => {
   };
 
   return {
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
+    subscribe: listeners.subscribe,
     isUnread: (key) => unread.has(key),
     setUnread(key, value) {
       if (unread.has(key) === value) return;
       if (value) unread.add(key);
       else unread.delete(key);
-      emit();
+      listeners.notify();
     },
     markUnread(key) {
-      if (markUnread(key)) emit();
+      if (markUnread(key)) listeners.notify();
     },
     setVisibleKey(key) {
       visibleKey = key;
-      if (key !== null && unread.delete(key)) emit();
+      if (key !== null && unread.delete(key)) listeners.notify();
     },
     observeLiveSnapshot(snapshot) {
       let changed = false;
@@ -111,7 +105,7 @@ export const createSessionReadStateStore = (): SessionReadStateStore => {
         }
         baselinesByCheckout.set(checkoutKey, baselines);
       }
-      if (changed) emit();
+      if (changed) listeners.notify();
     },
     observeTaskBlocks(workspaceId, tasks) {
       const baselines = blockedByWorkspace.get(workspaceId) ?? new Map<string, boolean>();
@@ -130,7 +124,7 @@ export const createSessionReadStateStore = (): SessionReadStateStore => {
         if (!current.has(taskId)) baselines.delete(taskId);
       }
       blockedByWorkspace.set(workspaceId, baselines);
-      if (changed) emit();
+      if (changed) listeners.notify();
     },
   };
 };

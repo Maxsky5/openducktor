@@ -1,16 +1,12 @@
 import type { AgentEnginePort } from "@openducktor/core";
 import { errorMessage } from "../../../lib/errors";
-import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
-import { settleStoppedToolMessages } from "../agent-tool-messages";
+import type { AgentSessionIdentity } from "../../../types/agent-orchestrator";
+import { settleUserStopMessages } from "../agent-tool-messages";
 import type { UpdateSession } from "../events/session-event-types";
 import { now } from "../support/core";
-import { appendSessionMessage } from "../support/messages";
 import { type ReadSessionSnapshot, requireWorkspaceId } from "../support/session-invariants";
-import {
-  buildUserStoppedNoticeMessage,
-  USER_STOPPED_NOTICE,
-} from "../support/session-notice-messages";
-import { requireSessionAssociation, toRuntimeSessionRef } from "../support/session-runtime-ref";
+import { USER_STOPPED_NOTICE } from "../support/session-notice-messages";
+import { toRuntimeSessionRef } from "../support/session-runtime-ref";
 import type { RefreshStoppedWorkflowSession } from "./workflow-session-operation-policy";
 
 export type StopAgentSessionDependencies = {
@@ -21,18 +17,6 @@ export type StopAgentSessionDependencies = {
   clearSessionTurnState: (session: AgentSessionIdentity) => void;
   refreshStoppedWorkflowSession: RefreshStoppedWorkflowSession;
 };
-
-const appendUserStoppedNotice = (
-  session: AgentSessionState,
-  timestamp: string,
-): AgentSessionState["messages"] =>
-  appendSessionMessage(
-    {
-      externalSessionId: session.externalSessionId,
-      messages: settleStoppedToolMessages(session, timestamp, USER_STOPPED_NOTICE),
-    },
-    buildUserStoppedNoticeMessage(timestamp),
-  );
 
 export const createStopAgentSession = ({
   workspaceId,
@@ -48,7 +32,6 @@ export const createStopAgentSession = ({
       return;
     }
     const externalSessionId = session.externalSessionId;
-    requireSessionAssociation(session, "stop");
     const stopWorkspaceId = requireWorkspaceId(workspaceId);
 
     const stopRequestedAt = now();
@@ -75,8 +58,6 @@ export const createStopAgentSession = ({
       throw new Error(`Failed to stop session '${externalSessionId}': ${errorMessage(error)}`);
     }
 
-    const stoppedSessionRef = toRuntimeSessionRef(stopWorkspaceId, session);
-
     const stoppedAt = now();
     const nextStoppedSession = updateSession(session, (current) => {
       if (current.executionEpisodeId !== session.executionEpisodeId) {
@@ -90,7 +71,7 @@ export const createStopAgentSession = ({
         status: "stopped",
         runtimeStatusMessage: null,
         messages: shouldAppendUserStoppedNotice
-          ? appendUserStoppedNotice(current, stoppedAt)
+          ? settleUserStopMessages(current, stoppedAt, USER_STOPPED_NOTICE)
           : current.messages,
         stopRequestedAt: null,
         pendingApprovals: [],
@@ -99,7 +80,7 @@ export const createStopAgentSession = ({
     });
 
     if (nextStoppedSession?.status === "stopped") {
-      clearSessionTurnState(stoppedSessionRef);
+      clearSessionTurnState(session);
       await refreshStoppedWorkflowSession(nextStoppedSession);
     }
   };

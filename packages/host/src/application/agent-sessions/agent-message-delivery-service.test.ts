@@ -1,7 +1,11 @@
 import { runnerFailure } from "../runners/runner-failure";
 import type { RecoveredQueue } from "../../ports/session-message-queue-store-port";
 import { createLiveChangeQueueFeed } from "./server-message-queue-live";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import { agentSessionRefKey } from "@openducktor/core";
+import { SessionOperationError } from "../../ports/session-operation-error";
+import * as outcomes from "./agent-message-send-outcome";
+import { observeSessionConfirmation } from "./session-operation-confirmation";
 import type { AgentSessionLiveEnvelope } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
@@ -211,6 +215,45 @@ describe("agent message delivery: submit and drain", () => {
     expect(harness.service.listQueues(scope)).toEqual([]);
     expect(harness.envelopes).toEqual([]);
   });
+
+  test.each(["default", "steer"] as const)(
+    "accepts a live receipt after an unknown %s outcome and keeps the queue usable",
+    async (mode) => {
+      const h = createHarness();
+      if (mode === "steer") h.upsertSession({ activity: "running", foregroundTurnActive: true });
+      const submissionId = "submission-first";
+      const failure = new SessionOperationError(
+        { ref, kind: "submission", submissionId, pending: true, nativeOutcome: "uncertain" },
+        new Error("Native response lost"),
+      );
+      h.outcomes.push(failure);
+      const sendOutcome = outcomes.sendOutcome;
+      const classify = spyOn(outcomes, "sendOutcome").mockImplementationOnce((send) =>
+        sendOutcome(send).pipe(
+          Effect.map((result) => {
+            expect(result.kind).toBe("unknown");
+            const receipt = h.userMessage("message-first", submissionId);
+            observeSessionConfirmation(
+              new Map([[agentSessionRefKey(ref), { active: failure }]]),
+              receipt,
+            );
+            return result;
+          }),
+        ),
+      );
+      try {
+        const error = await failureOf(h.submit("first", mode));
+        expect(h.queueTexts()).toEqual([]);
+        expect(error).toMatchObject({
+          failure: { acceptedMessage: { messageId: "message-first" } },
+        });
+      } finally {
+        classify.mockRestore();
+      }
+      h.idle();
+      expect(await h.submit("second")).toMatchObject({ kind: "accepted" });
+    },
+  );
 
   test("queues a message that the runtime refuses because a turn runs", async () => {
     const harness = createHarness();
@@ -820,19 +863,11 @@ describe("agent message delivery: submit and drain", () => {
 });
 
 describe("agent message delivery: usage-limit stops", () => {
-  const usageLimitError = (messageId: string, resetsAtEpochMs?: number) => {
-    const envelope = turnError("Session limit reached.");
-    if (envelope.type !== "transcript_event" || envelope.event.type !== "turn_error")
-      throw new Error("Expected a turn error.");
-    return {
-      ...envelope,
-      event: {
-        ...envelope.event,
-        messageId,
-        usageLimit: resetsAtEpochMs === undefined ? {} : { resetsAtEpochMs },
-      },
-    } satisfies AgentSessionLiveEnvelope;
-  };
+  const usageLimitError = (messageId: string, resetsAtEpochMs?: number) =>
+    turnError("Session limit reached.", {
+      messageId,
+      usageLimit: resetsAtEpochMs === undefined ? {} : { resetsAtEpochMs },
+    });
   const USAGE_LIMIT_PAUSE =
     "The agent reached a usage limit: Session limit reached. The next message waits until the session resumes.";
 

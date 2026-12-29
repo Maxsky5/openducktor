@@ -31,6 +31,7 @@ import {
 } from "./settings-runtime-policy-layout";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
+import { WorkflowSettingsStatus } from "./workflow-settings-status";
 
 function isReadyClaudeProfile(profile: RuntimeProfileEntry): boolean {
   return profile.status?.state === "ready" && profile.status.runtimeId !== null;
@@ -49,9 +50,7 @@ function resolveClaudeCatalogTarget(status: RunnerRuntimeStatus): ClaudeCatalogT
   const readyClaudeProfile =
     claudeProfiles.find(
       (profile) => isDefaultRuntimeProfileId("claude", profile.id) && isReadyClaudeProfile(profile),
-    ) ??
-    claudeProfiles.find(isReadyClaudeProfile) ??
-    null;
+    ) ?? claudeProfiles.find(isReadyClaudeProfile);
   const runtime = readyClaudeProfile?.status ?? status.statusByKind.claude;
   const runtimeId = status.isCurrent && runtime?.state === "ready" ? runtime.runtimeId : null;
   const sourceProfileName =
@@ -66,7 +65,6 @@ function resolveClaudeCatalogTarget(status: RunnerRuntimeStatus): ClaudeCatalogT
 function resolveClaudeCatalogError(
   status: RunnerRuntimeStatus,
   runtimeId: string | null,
-  queryIsError: boolean,
   queryError: Error | null,
 ): string | null {
   if (status.readError || status.streamError) {
@@ -75,10 +73,7 @@ function resolveClaudeCatalogError(
   if (!status.isLoading && !runtimeId) {
     return "Claude is not ready. Check Claude in Diagnostics, then reopen tool availability.";
   }
-  if (queryIsError) {
-    return errorMessage(queryError);
-  }
-  return null;
+  return queryError ? errorMessage(queryError) : null;
 }
 
 export function ClaudeToolAvailabilitySettings({
@@ -99,7 +94,7 @@ export function ClaudeToolAvailabilitySettings({
         )
       : skippedClaudeToolCatalogQueryOptions(),
   );
-  const error = resolveClaudeCatalogError(status, runtimeId, query.isError, query.error);
+  const error = resolveClaudeCatalogError(status, runtimeId, query.error);
   const catalog = !error && query.data?.runtimeId === runtimeId ? query.data : undefined;
   const hasStatusError = Boolean(status.readError || status.streamError);
   return (
@@ -132,12 +127,7 @@ export function ClaudeToolAvailabilityEditor({
   const id = useId();
   const [showRoles, setShowRoles] = useState(false);
   const workflows = useWorkflowSettings();
-  if (!workflows.data || workflows.error)
-    return (
-      <p role={workflows.error ? "alert" : "status"}>
-        {workflows.error?.message ?? "Loading workflow roles..."}
-      </p>
-    );
+  if (!workflows.data || workflows.error) return <WorkflowSettingsStatus error={workflows.error} />;
   const hasOverride = Object.keys(config.roleOverrides).some(
     (role) => config.roleOverrides[role]?.toolAvailability !== undefined,
   );
@@ -227,9 +217,8 @@ export function ClaudeToolAvailabilityEditor({
         onEnabledChange={setRoles}
       >
         <div className="divide-y divide-border rounded-md border border-border">
-          {workflows.data.roles.map(({ role, label: roleLabel }) => {
+          {workflows.data.roles.map(({ role, label }) => {
             const roleId = `${id}-${role}`;
-            const label = roleLabel;
             const inherits = config.roleOverrides[role]?.toolAvailability === undefined;
             const choices = resolveClaudePolicy(config, role).settings.toolAvailability;
             return (

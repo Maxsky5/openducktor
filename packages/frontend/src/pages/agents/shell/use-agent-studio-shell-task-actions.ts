@@ -1,13 +1,9 @@
 import type { ResolvedTaskCard } from "@openducktor/workflows";
-import { useCallback, useMemo } from "react";
+import { type ComponentProps, useCallback, useMemo } from "react";
 import type { AgentStudioTaskQuickAction } from "@openducktor/frontend-core/sessions/start/agent-studio-quick-actions";
 import { useRequiredTaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import type { useTasksState } from "@/state/app-state-provider";
-import {
-  type AgentStudioPullRequestModalModel,
-  useAgentStudioPullRequestModalModel,
-} from "./use-agent-studio-pull-request-modal-model";
-import type { CloseTaskOptions } from "@openducktor/frontend-core/types/task-close";
+import type { MergedPullRequestConfirmDialog } from "@/components/features/pull-requests/merged-pull-request-confirm-dialog";
 
 type UseAgentStudioShellTaskActionsArgs = {
   selectedTask: ResolvedTaskCard | null;
@@ -25,7 +21,7 @@ export type AgentStudioShellTaskActionsModel = {
   openTaskDetails: () => void;
   /** Opens the approval modal or the shared close confirmation of the selected task. */
   runTaskQuickAction: (action: AgentStudioTaskQuickAction) => void;
-  mergedPullRequestModal: AgentStudioPullRequestModalModel | null;
+  mergedPullRequestModal: ComponentProps<typeof MergedPullRequestConfirmDialog> | null;
   onDetectPullRequest: (taskId: string) => void;
 };
 
@@ -44,15 +40,6 @@ export function useAgentStudioShellTaskActions({
     [syncPullRequests],
   );
 
-  const onLinkMergedPullRequest = useCallback(
-    (options: CloseTaskOptions): Promise<void> => linkMergedPullRequest(options),
-    [linkMergedPullRequest],
-  );
-
-  const onCancelLinkMergedPullRequest = useCallback((): void => {
-    cancelLinkMergedPullRequest();
-  }, [cancelLinkMergedPullRequest]);
-
   const { onOpenTaskDetails, runAction, onConfirmTaskAction } = useRequiredTaskWorkflowActions();
   const selectedTaskId = selectedTask?.id ?? null;
   const openTaskDetails = useCallback((): void => {
@@ -67,20 +54,21 @@ export function useAgentStudioShellTaskActions({
     [onConfirmTaskAction, runAction, selectedTask],
   );
 
-  const mergedPullRequestModal = useAgentStudioPullRequestModalModel({
-    pendingMergedPullRequest,
-    linkingMergedPullRequestTaskId,
-    onLinkMergedPullRequest,
-    onCancelLinkMergedPullRequest,
-  });
-
-  return useMemo(
-    () => ({
-      openTaskDetails,
-      runTaskQuickAction,
-      mergedPullRequestModal,
-      onDetectPullRequest,
-    }),
-    [mergedPullRequestModal, onDetectPullRequest, openTaskDetails, runTaskQuickAction],
+  const mergedPullRequestModal = useMemo(
+    () =>
+      pendingMergedPullRequest && {
+        ...pendingMergedPullRequest,
+        isLinking: pendingMergedPullRequest.taskId === linkingMergedPullRequestTaskId,
+        onCancel: cancelLinkMergedPullRequest,
+        onConfirm: linkMergedPullRequest,
+      },
+    [
+      cancelLinkMergedPullRequest,
+      linkMergedPullRequest,
+      linkingMergedPullRequestTaskId,
+      pendingMergedPullRequest,
+    ],
   );
+
+  return { openTaskDetails, runTaskQuickAction, mergedPullRequestModal, onDetectPullRequest };
 }

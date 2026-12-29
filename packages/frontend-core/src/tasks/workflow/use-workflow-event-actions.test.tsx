@@ -2,7 +2,7 @@ import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import "../../test-support/dom-environment";
 import { expect, mock, test } from "bun:test";
 import { useQuery } from "@tanstack/react-query";
-import { taskWorkflowDescriptor } from "@openducktor/workflows";
+import type { HostClient } from "@openducktor/host-client";
 import type { PropsWithChildren } from "react";
 import {
   createSharedBoardWorkflows,
@@ -19,8 +19,39 @@ import { taskStopImpactQueryKeys } from "../../queries/task-stop-impact";
 import { draftHasMeaningfulContent } from "../../drafts/agent-chat-composer-message-parts";
 import { useWorkflowEventActions } from "./use-workflow-event-actions";
 
+/** Renders the hook on a workspace with the two workflows of a shared board. */
+const createActionsHarness = (
+  { alpha, beta, board, catalog }: ReturnType<typeof createSharedBoardWorkflows>,
+  client: Partial<HostClient>,
+  useActions: () => ReturnType<typeof useWorkflowEventActions>,
+) => {
+  const feedback = createFeedbackFake();
+  const connection = createTestClientConnection({
+    feedback,
+    scheduleTask: () => () => {},
+    client: {
+      workflowCatalogGet: async () => catalog,
+      workspaceWorkflowGet: async () => ({
+        hostInstanceId: "mixed-host",
+        board,
+        workflows: [alpha.reference, beta.reference],
+        newTaskWorkflows: [alpha.reference],
+        newTaskWorkflow: alpha.reference,
+      }),
+      ...client,
+    },
+  });
+  const harness = createHookHarness(useActions, undefined, {
+    wrapper: ({ children }: PropsWithChildren) => (
+      <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
+    ),
+  });
+  return { connection, feedback, harness };
+};
+
 test("plain workflow events block duplicate taps and leave view updates to the task stream", async () => {
-  const { alpha, beta, board, catalog } = createSharedBoardWorkflows();
+  const workflows = createSharedBoardWorkflows();
+  const { alpha, board } = workflows;
   const before = createWorkflowTaskCardFixture(alpha, board, {
     runnerId: TEST_RUNNER_ID,
     id: "task-alpha",
@@ -35,42 +66,22 @@ test("plain workflow events block duplicate taps and leave view updates to the t
   );
   const saved = Promise.withResolvers<typeof after>();
   const apply = mock(() => saved.promise);
-  const feedback = createFeedbackFake();
   const launch = mock(() => {});
   const list = mock(async () => [after]);
-  const connection = createTestClientConnection({
-    feedback,
-    client: {
-      workflowCatalogGet: async () => catalog,
-      workspaceWorkflowGet: async () => ({
-        hostInstanceId: "mixed-host",
-        board,
-        workflows: [alpha.reference, beta.reference],
-        newTaskWorkflows: [alpha.reference],
-        newTaskWorkflow: alpha.reference,
-      }),
-      taskApplyEvent: apply,
-      tasksList: list,
-    },
-  });
-  connection.queryClient.setQueryData(
-    taskQueryKeys.unfilteredRepoData({ workspaceId: "workspace" }),
-    {
-      tasks: [before],
-    },
-  );
-  const harness = createHookHarness(
+  const { connection, feedback, harness } = createActionsHarness(
+    workflows,
+    { taskApplyEvent: apply, tasksList: list },
     () =>
       useWorkflowEventActions(
         "workspace",
         useTaskActionTasks({ workspaceId: "workspace" }, []),
         launch,
       ),
-    undefined,
+  );
+  connection.queryClient.setQueryData(
+    taskQueryKeys.unfilteredRepoData({ workspaceId: "workspace" }),
     {
-      wrapper: ({ children }: PropsWithChildren) => (
-        <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
-      ),
+      tasks: [before],
     },
   );
   try {
@@ -102,7 +113,8 @@ test.each([
 ] as const)(
   "plain events retain their following launch without a task reread: %j",
   async ({ outcome, observed }) => {
-    const { alpha, beta, board, catalog } = createSharedBoardWorkflows();
+    const workflows = createSharedBoardWorkflows();
+    const { alpha, beta, board } = workflows;
     const before = createWorkflowTaskCardFixture(alpha, board, {
       runnerId: TEST_RUNNER_ID,
       id: "event-task",
@@ -115,7 +127,6 @@ test.each([
         status: "shared_review",
       }),
     );
-    const feedback = createFeedbackFake();
     const launch = mock(() => {});
     const apply = mock(async () => {
       if (outcome === "denied") throw new Error("Host denied event");
@@ -123,32 +134,9 @@ test.each([
     });
     const list = mock(async () => [after]);
     const listAll = mock(async () => [after]);
-    const connection = createTestClientConnection({
-      feedback,
-      client: {
-        taskApplyEvent: apply,
-        tasksList: list,
-        tasksListAll: listAll,
-        workflowCatalogGet: async () => ({
-          ...catalog,
-          workflows: [taskWorkflowDescriptor(alpha), taskWorkflowDescriptor(beta)],
-        }),
-        workspaceWorkflowGet: async () => ({
-          hostInstanceId: "mixed-host",
-          board,
-          workflows: [alpha.reference, beta.reference],
-          newTaskWorkflows: [before.workflow],
-          newTaskWorkflow: before.workflow,
-        }),
-      },
-    });
-    connection.queryClient.setQueryData(
-      taskQueryKeys.unfilteredRepoData({ workspaceId: "workspace" }),
-      {
-        tasks: [before],
-      },
-    );
-    const harness = createHookHarness(
+    const { connection, feedback, harness } = createActionsHarness(
+      workflows,
+      { taskApplyEvent: apply, tasksList: list, tasksListAll: listAll },
       () => {
         useQuery({
           ...unfilteredRepoTaskDataQueryOptions({ workspaceId: "workspace" }),
@@ -156,11 +144,11 @@ test.each([
         });
         return useWorkflowEventActions("workspace", [before], launch);
       },
-      undefined,
+    );
+    connection.queryClient.setQueryData(
+      taskQueryKeys.unfilteredRepoData({ workspaceId: "workspace" }),
       {
-        wrapper: ({ children }: PropsWithChildren) => (
-          <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
-        ),
+        tasks: [before],
       },
     );
     try {
@@ -194,7 +182,8 @@ test.each([
 test.each([{ outcome: "terminal" }, { outcome: "nonterminal" }, { outcome: "denied" }] as const)(
   "workflow draft cleanup follows the host result: %j",
   async ({ outcome }) => {
-    const { alpha, beta, board, catalog } = createSharedBoardWorkflows();
+    const workflows = createSharedBoardWorkflows();
+    const { alpha, board } = workflows;
     const eventId = outcome === "nonterminal" ? "alpha_hold" : "alpha_approve";
     const before = createWorkflowTaskCardFixture(alpha, board, {
       runnerId: TEST_RUNNER_ID,
@@ -222,28 +211,16 @@ test.each([{ outcome: "terminal" }, { outcome: "nonterminal" }, { outcome: "deni
     };
     const saved = Promise.withResolvers<typeof after>();
     const mutation = mock(() => saved.promise);
-    const feedback = createFeedbackFake();
-    const connection = createTestClientConnection({
-      feedback,
-      scheduleTask: () => () => {},
-      client: {
-        workflowCatalogGet: async () => ({
-          ...catalog,
-          workflows: [taskWorkflowDescriptor(alpha), taskWorkflowDescriptor(beta)],
-        }),
-        workspaceWorkflowGet: async () => ({
-          hostInstanceId: "mixed-host",
-          board,
-          workflows: [alpha.reference, beta.reference],
-          newTaskWorkflows: [before.workflow],
-          newTaskWorkflow: before.workflow,
-        }),
+    const { connection, feedback, harness } = createActionsHarness(
+      workflows,
+      {
         taskApplyEvent: mutation,
         tasksList: async () => [after],
         agentSessionsListForTasks: async (_repo, ids) =>
           ids.map((taskId) => ({ taskId, agentSessions: [session] })),
       },
-    });
+      () => useWorkflowEventActions("workspace", [before], () => {}),
+    );
     const identity = { workspaceId: "workspace", ...session };
     const draft = {
       segments: [{ id: "text", kind: "text" as const, text: "Unsent instructions" }],
@@ -260,15 +237,6 @@ test.each([{ outcome: "terminal" }, { outcome: "nonterminal" }, { outcome: "deni
       null,
     );
     connection.queryClient.setQueryData(impact, {});
-    const harness = createHookHarness(
-      () => useWorkflowEventActions("workspace", [before], () => {}),
-      undefined,
-      {
-        wrapper: ({ children }: PropsWithChildren) => (
-          <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
-        ),
-      },
-    );
     await harness.mount();
     try {
       await harness.run((flow) => flow.onApplyEvent(before.id, eventId, []));

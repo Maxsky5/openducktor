@@ -3,6 +3,7 @@ import { describe, expect, jest, mock, test } from "bun:test";
 import type { WorkflowImportPreview, WorkflowLibraryInputs } from "@openducktor/contracts";
 import { MINIMUM_LOADER_MS } from "@openducktor/frontend-core/lib/use-minimum-loader";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { clickAndSettle } from "@/test-utils/trigger-tooltip";
 import {
   currentPath,
   menuCommand,
@@ -14,7 +15,6 @@ import {
   team,
   teamFiles,
   teammateFile,
-  clickAndSettle,
 } from "./workflows-page.test-support";
 
 /** Team repo has a file of review flow that matches no published version. */

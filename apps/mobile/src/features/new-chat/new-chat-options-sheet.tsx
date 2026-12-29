@@ -31,6 +31,7 @@ import { type ReactElement, useMemo, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { BranchPickerSheet } from "@/features/branches/branch-picker-sheet";
+import { useModelFavorites } from "@/features/model-picker/use-model-favorites";
 import { EffortField, ModelField, SpeedField } from "@/features/model-picker/model-field";
 import { effortPlaceholder, modelSummary } from "@/features/model-picker/model-field-model";
 import { EditableSessionMcpSheet } from "@/features/session-mcp/session-mcp-editable-sheet";
@@ -366,6 +367,7 @@ export function DraftModelOptionsSheet({
   repoConfig: WorkspaceSessionDraftOptionsModel["repoConfig"];
   disabled: boolean;
 }): ReactElement {
+  const { favorites } = useModelFavorites(runnerId);
   const modelName = modelSummary(model.runtimes, model.selection).title;
   return (
     <InPlaceSheet visible={visible} title="Message Options" onClose={onClose}>
@@ -373,7 +375,7 @@ export function DraftModelOptionsSheet({
         <ModelField
           runnerId={runnerId}
           runtimes={model.runtimes}
-          favorites={model.favorites}
+          favorites={favorites}
           selection={model.selection}
           placeholder="Select a model"
           disabled={disabled}

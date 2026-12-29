@@ -179,17 +179,8 @@ export function AzureDevOpsRepositorySettings({
         <ManualRepositoryForm
           controller={controller}
           disabled={disabled}
-          touchedFields={
-            showErrors
-              ? new Set<AzureRepositoryDraftField>([
-                  "deployment",
-                  "serviceUrl",
-                  "organization",
-                  "project",
-                  "name",
-                ])
-              : touchedFields
-          }
+          touchedFields={touchedFields}
+          showErrors={showErrors}
           markFieldTouched={markFieldTouched}
           updateField={updateField}
         />
@@ -223,6 +214,7 @@ type ManualRepositoryFormProps = {
   >;
   disabled: boolean;
   touchedFields: Set<AzureRepositoryDraftField>;
+  showErrors: boolean;
   markFieldTouched: (field: AzureRepositoryDraftField) => void;
   updateField: (field: AzureRepositoryDraftField, value: string) => void;
 };
@@ -232,6 +224,7 @@ function ManualRepositoryForm({
   disabled,
   markFieldTouched,
   touchedFields,
+  showErrors,
   updateField,
 }: ManualRepositoryFormProps): ReactElement {
   const {
@@ -313,9 +306,10 @@ function ManualRepositoryForm({
             field === "organization" && draft.deployment === "server"
               ? "Collection"
               : fieldLabels[field];
-          const error = touchedFields.has(field)
-            ? fieldErrorMessage(field, repositoryErrors[field])
-            : null;
+          const error =
+            showErrors || touchedFields.has(field)
+              ? fieldErrorMessage(field, repositoryErrors[field])
+              : null;
           return (
             <div
               key={field}

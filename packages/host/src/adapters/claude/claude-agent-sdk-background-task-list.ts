@@ -1,6 +1,5 @@
 import type { AgentSessionBackgroundTask } from "@openducktor/contracts";
 import {
-  hasClaudeNativeBackgroundActivity,
   isClaudeRunningBackgroundRun,
   type ClaudeNativeActivityState,
   type ClaudeNativeTaskRun,
@@ -154,9 +153,6 @@ export const publishClaudeBackgroundTasks = ({
   session: ClaudeEventSession;
   timestamp: string;
 }): void => {
-  // Without a running run or a pending delivery the list is empty, as already published.
-  const unpublished = (session.publishedBackgroundTasks ?? "[]") === "[]";
-  if (unpublished && !hasClaudeNativeBackgroundActivity(session)) return;
   const sessions = projectClaudeBackgroundTasks(session);
   const published = JSON.stringify(sessions);
   if (published === (session.publishedBackgroundTasks ?? "[]")) return;

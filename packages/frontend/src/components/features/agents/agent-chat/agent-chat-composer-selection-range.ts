@@ -1,14 +1,13 @@
-import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
+import type {
+  AgentChatComposerDraft,
+  AgentChatComposerFocusTarget,
+} from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import {
   getClosestTextSegmentElement,
-  getComposerContentRoot,
   getTextOffsetWithinElement,
 } from "./agent-chat-composer-selection";
 
-export type TextSelectionTarget = {
-  segmentId: string;
-  offset: number;
-};
+export type TextSelectionTarget = AgentChatComposerFocusTarget;
 
 export type ActiveTextSelectionRange = {
   start: TextSelectionTarget;
@@ -71,11 +70,7 @@ const resolveTextSelectionBoundaryFromSegmentElement = (
   segmentElement: HTMLElement,
   side: "before" | "after",
 ): TextSelectionTarget | null => {
-  const segmentId = segmentElement.dataset.segmentId ?? segmentElement.dataset.textSegmentId ?? "";
-  if (segmentId.length === 0) {
-    return null;
-  }
-
+  const segmentId = segmentElement.dataset.segmentId ?? "";
   return side === "before"
     ? getTextTargetBeforeSegment(draft, segmentId)
     : getTextTargetAfterSegment(draft, segmentId);
@@ -125,14 +120,13 @@ const readTextSelectionBoundary = (
     }
 
     return {
-      segmentId: textSegment.dataset.textSegmentId ?? textSegment.dataset.segmentId ?? "",
+      segmentId: textSegment.dataset.textSegmentId ?? "",
       offset: textOffset,
     };
   }
 
-  const contentRoot = getComposerContentRoot(root);
-  if (contentRoot && container === contentRoot) {
-    return resolveTextSelectionBoundaryFromRootOffset(draft, contentRoot, offset, side);
+  if (container === root) {
+    return resolveTextSelectionBoundaryFromRootOffset(draft, root, offset, side);
   }
 
   const segmentElement = getClosestSegmentElement(container, root);
@@ -151,7 +145,7 @@ export const readComposerSelectionRange = (
   root: HTMLElement,
   draft: AgentChatComposerDraft,
 ): ActiveTextSelectionRange | null => {
-  const selection = root.ownerDocument.defaultView?.getSelection() ?? globalThis.getSelection?.();
+  const selection = root.ownerDocument.getSelection();
   if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
     return null;
   }

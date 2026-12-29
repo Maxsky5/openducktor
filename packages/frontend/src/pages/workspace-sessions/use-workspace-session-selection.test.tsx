@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "bun:test";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import { act, renderHook } from "@testing-library/react";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
@@ -43,28 +43,16 @@ const wrapper = ({ children }: { children: ReactNode }) => (
   <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
 );
 
-const record = (id: string): WorkspaceSession => ({
-  id,
-  runtimeKind: "opencode",
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: `native-${id}`,
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: null,
-  manualTitle: id,
-  targetBranch: null,
-  createdAt: 1000,
-  updatedAt: 1000,
-  archivedAt: null,
-});
-
 test("a revisited chat becomes the saved selection after reload", () => {
   const workspaceId = crypto.randomUUID();
   const key = workspaceSessionSelectionStorageKey(workspaceId);
   saved.setItem(key, "First");
   const commits: Array<{ selected: string | undefined; stored: string | null }> = [];
-  const sessions = [record("First"), record("Second"), record("Third")];
+  const sessions = [
+    workspaceSessionRecord("First"),
+    workspaceSessionRecord("Second"),
+    workspaceSessionRecord("Third"),
+  ];
   const useSelection = (requestedSessionId: string | undefined) => {
     const { selected } = useWorkspaceSessionSelection({
       isActive: true,
@@ -101,7 +89,6 @@ test("a revisited chat becomes the saved selection after reload", () => {
     }
   } finally {
     h.unmount();
-    saved.removeItem(key);
   }
 });
 
@@ -121,7 +108,7 @@ test("replaces a stale saved ID and clears it only after the loaded list becomes
   );
   try {
     expect(saved.getItem(key)).toBe("Archived");
-    h.rerender([record("First")]);
+    h.rerender([workspaceSessionRecord("First")]);
     expect(h.result.current?.id).toBe("First");
     act(() => window.dispatchEvent(new Event("pagehide")));
     expect(saved.getItem(key)).toBe("First");
@@ -131,7 +118,6 @@ test("replaces a stale saved ID and clears it only after the loaded list becomes
     expect(saved.getItem(key)).toBeNull();
   } finally {
     h.unmount();
-    saved.removeItem(key);
   }
 });
 
@@ -144,7 +130,7 @@ test("keeps a missing requested chat unselected and keeps the saved selection", 
       useWorkspaceSessionSelection({
         isActive: true,
         workspaceId,
-        sessions: [record("First"), record("Second")],
+        sessions: [workspaceSessionRecord("First"), workspaceSessionRecord("Second")],
         requestedSessionId: "Archived",
       }),
     { wrapper },
@@ -156,7 +142,6 @@ test("keeps a missing requested chat unselected and keeps the saved selection", 
     expect(saved.getItem(key)).toBe("First");
   } finally {
     h.unmount();
-    saved.removeItem(key);
   }
 });
 
@@ -181,7 +166,7 @@ test.each(["idle", "pending"])(
         storage.setItem(key, value);
       },
     });
-    const sessions = [record("First"), record("Second")];
+    const sessions = [workspaceSessionRecord("First"), workspaceSessionRecord("Second")];
     const h = renderHook(
       ({
         workspaceId,
@@ -211,8 +196,6 @@ test.each(["idle", "pending"])(
       expect(h.result.current.selected?.id).toBe(pendingSave ? "Second" : "First");
     } finally {
       h.unmount();
-      storage.removeItem(keyA);
-      storage.removeItem(keyB);
     }
   },
 );
@@ -245,7 +228,7 @@ test.each([undefined, "Second", "First"])(
         useWorkspaceSessionSelection({
           isActive: true,
           workspaceId,
-          sessions: [record("First"), record("Second")],
+          sessions: [workspaceSessionRecord("First"), workspaceSessionRecord("Second")],
           requestedSessionId,
         }),
       { wrapper },
@@ -271,7 +254,6 @@ test.each([undefined, "Second", "First"])(
       }
     } finally {
       h.unmount();
-      saved.removeItem(key);
     }
   },
 );
@@ -295,7 +277,7 @@ test("a failed write retries the intended chat and a workspace switch keeps erro
       storage.setItem(key, value);
     },
   });
-  const sessions = [record("First"), record("Second")];
+  const sessions = [workspaceSessionRecord("First"), workspaceSessionRecord("Second")];
   const h = renderHook(
     (workspaceId: string) =>
       useWorkspaceSessionSelection({
@@ -326,17 +308,14 @@ test("a failed write retries the intended chat and a workspace switch keeps erro
     expect(storage.getItem(keyA)).toBe("Second");
     expect(h.result.current.selected?.id).toBe("Second");
     expect(storage.getItem(keyB)).toBe("Second");
-    expect(storage.getItem(keyA)).toBe("Second");
   } finally {
     h.unmount();
-    storage.removeItem(keyA);
-    storage.removeItem(keyB);
   }
 });
 
 test("turning active again with the same chat does not render the selection again", () => {
   const workspaceId = crypto.randomUUID();
-  const sessions = [record("First")];
+  const sessions = [workspaceSessionRecord("First")];
   let renders = 0;
   const h = renderHook(
     (isActive: boolean) => {

@@ -65,10 +65,9 @@ body:
     id: tooling
     attributes:
       label: Tooling versions
-      description: Include Bun, `bd`, `opencode`, and OS version if relevant.
+      description: Include Bun, `opencode`, and OS version if relevant.
       placeholder: |
         Bun:
-        bd:
         opencode:
         macOS:
   - type: textarea

@@ -9,7 +9,6 @@ import {
   elementKey,
   type EventSender,
   eventSenders,
-  eventsWithSenders,
   fromAnyState,
   isCoreState,
   parseElementKey,
@@ -47,10 +46,7 @@ export type CanvasLinkKind = "arrow" | "loop" | "entry";
  */
 const MANY_SOURCES = 2;
 
-/**
- * The events that one canvas line draws. The events of an arrow share its source and target. The
- * loops of a box group into one loop, so lines never stack.
- */
+/** The transition or approval button that one canvas line draws. */
 export type CanvasLink = {
   readonly id: string;
   readonly kind: CanvasLinkKind;
@@ -59,36 +55,36 @@ export type CanvasLink = {
   readonly target: string;
   /** The states that the line stands for: the source of an arrow or a loop, or those of an entry. */
   readonly sources: readonly string[];
-  readonly eventIds: readonly string[];
+  /** The transition of the line, or null for an approval button. */
+  readonly eventId: string | null;
   /** The approval button of an entry into Done, which closes the task without a transition. */
   readonly actionId: string | null;
 };
 
 export type EventEdgeData = {
   readonly kind: CanvasLinkKind;
-  readonly eventIds: readonly string[];
-  /** The senders of the only event. A line of several events names their count instead. */
+  /** The transition of the line, or null for an approval button. */
+  readonly eventId: string | null;
+  /** What sends the transition, or the approval button. */
   readonly senders: readonly EventSender[];
-  /** The senders of each event, in the order of `eventIds`. */
-  readonly sendersByEvent: readonly (readonly EventSender[])[];
   /**
    * The line shows its label. An event that draws several lines labels only the first one, so
    * each transition reads once.
    */
   readonly labelled: boolean;
-  /** Something sends each event. An event that nothing sends never moves a task. */
+  /** Something sends the event. An event that nothing sends never moves a task. */
   readonly triggered: boolean;
-  /** The name that the user gave the only event of the line, or null. */
+  /** The name that the user gave the event, or null. */
   readonly label: string | null;
-  /** The only event of the line resets the work before the move. */
+  /** The event resets the work before the move. */
   readonly resets: boolean;
-  /** The worst problem of the events. */
+  /** The problem of the event or the approval button. */
   readonly problem: ProblemLevel | null;
   /** The source states that an entry stands for, else empty. */
   readonly sourceLabels: readonly string[];
   /** The sources of the entry are every state but its target. */
   readonly fromAnyState: boolean;
-  /** The approval button that the line draws, instead of transitions. */
+  /** The approval button that the line draws, instead of a transition. */
   readonly actionId: string | null;
 };
 
@@ -107,7 +103,7 @@ export type CanvasGraph = {
 type Definition = Pick<WorkflowDocumentDefinition, "states" | "events" | "actions">;
 type EventDefinition = WorkflowDocumentDefinition["events"][number];
 
-/** Whether the canvas draws the event from one source state only. */
+/** Whether the event has so many sources that the canvas draws one entry into each target. */
 const fromManyStates = (event: EventDefinition): boolean => event.from.length > MANY_SOURCES;
 
 /** The states of an approval button: those of its condition, when it lists them. */
@@ -143,7 +139,7 @@ const eventMoves = (event: EventDefinition, declared: ReadonlySet<string>) => {
  */
 export const canvasLinks = (definition: Definition): CanvasLink[] => {
   const declared = new Set(definition.states.map(({ id }) => id));
-  const links = new Map<string, CanvasLink & { eventIds: string[] }>();
+  const links = new Map<string, CanvasLink>();
   const add = (
     source: string,
     target: string,
@@ -154,10 +150,8 @@ export const canvasLinks = (definition: Definition): CanvasLink[] => {
     // Each transition draws its own line, so a line always names one transition.
     const id = `${kind}\u0000${source}\u0000${target}\u0000${eventId}`;
     const sources = entrySources ?? [source];
-    const link = links.get(id);
-    if (!link)
-      links.set(id, { id, kind, source, target, sources, eventIds: [eventId], actionId: null });
-    else if (!link.eventIds.includes(eventId)) link.eventIds.push(eventId);
+    if (!links.has(id))
+      links.set(id, { id, kind, source, target, sources, eventId, actionId: null });
   };
   for (const event of definition.events) {
     const { into, stays } = eventMoves(event, declared);
@@ -180,7 +174,7 @@ export const canvasLinks = (definition: Definition): CanvasLink[] => {
           source: TASK_CLOSED_STATE,
           target: TASK_CLOSED_STATE,
           sources: approvalSources(action),
-          eventIds: [],
+          eventId: null,
           actionId: action.id,
         });
       }
@@ -209,7 +203,7 @@ export const foldedLinks = (
           source,
           target,
           sources: [source],
-          eventIds: kind === "event" ? [id] : [],
+          eventId: kind === "event" ? id : null,
           actionId,
         })),
     );
@@ -225,11 +219,6 @@ export const foldedLinks = (
   return action?.kind === "approval"
     ? fan(approvalSources(action), [TASK_CLOSED_STATE], action.id)
     : [];
-};
-
-const worst = (levels: readonly (ProblemLevel | undefined)[]): ProblemLevel | null => {
-  if (levels.includes("error")) return "error";
-  return levels.includes("warning") ? "warning" : null;
 };
 
 /**
@@ -253,9 +242,8 @@ const approvalEdge = (
     target: link.target,
     data: {
       kind: "entry",
-      eventIds: [],
+      eventId: null,
       senders: [{ kind: "action", label, key, icon: action.icon }],
-      sendersByEvent: [],
       labelled: true,
       triggered: true,
       label,
@@ -294,7 +282,6 @@ export const deriveCanvasGraph = (
   const labels = new Map(nodes.map(({ id, data }) => [id, data.label]));
   const events = new Map(definition.events.map((event) => [event.id, event]));
   const senders = eventSenders(definition);
-  const triggered = eventsWithSenders(definition);
   const labelledEvents = new Set<string>();
   const actions = new Map(definition.actions.map((action) => [action.id, action]));
   /** The board columns that a list of sources names, and whether they are all a task leaves. */
@@ -305,26 +292,24 @@ export const deriveCanvasGraph = (
   const edges = canvasLinks(definition).map((link): CanvasEdge => {
     const approval = link.actionId === null ? undefined : actions.get(link.actionId);
     if (approval) return approvalEdge(link, approval, problemLevels, sourcesOf);
-    const only = link.eventIds.length === 1 ? events.get(link.eventIds[0]!) : undefined;
+    // A line without an approval button always draws a transition of this definition.
+    const event = events.get(link.eventId!)!;
     // An entry stands alone at its box, so each one shows its label.
-    const labelled = link.kind === "entry" || only === undefined || !labelledEvents.has(only.id);
-    for (const eventId of link.eventIds) labelledEvents.add(eventId);
+    const labelled = link.kind === "entry" || !labelledEvents.has(event.id);
+    labelledEvents.add(event.id);
     return {
       id: link.id,
       source: link.source,
       target: link.target,
       data: {
         kind: link.kind,
-        eventIds: link.eventIds,
-        senders: only ? (senders.get(only.id) ?? []) : [],
-        sendersByEvent: link.eventIds.map((eventId) => senders.get(eventId) ?? []),
+        eventId: event.id,
+        senders: senders.get(event.id) ?? [],
         labelled,
-        triggered: link.eventIds.every((eventId) => triggered.has(eventId)),
-        label: only?.label?.trim() || null,
-        resets: only?.effects?.some(({ id }) => id === "worktree.reset") ?? false,
-        problem: worst(
-          link.eventIds.map((eventId) => problemLevels.get(elementKey("event", eventId))),
-        ),
+        triggered: senders.has(event.id),
+        label: event.label?.trim() || null,
+        resets: event.effects?.some(({ id }) => id === "worktree.reset") ?? false,
+        problem: problemLevels.get(elementKey("event", event.id)) ?? null,
         ...(link.kind === "entry"
           ? sourcesOf(link.sources, [link.target])
           : { sourceLabels: [], fromAnyState: false }),

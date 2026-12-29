@@ -41,7 +41,6 @@ const hostState = (
     customRoles?: WorkflowRoleInput[];
   } = {},
 ): WorkflowImportHostState => ({
-  builtinWorkflowId: BUILTIN_WORKFLOW_ID,
   customWorkflows: new Map(overrides.customWorkflows ?? []),
   deletedWorkflowIds: new Set(overrides.deletedWorkflowIds ?? []),
   roles: [

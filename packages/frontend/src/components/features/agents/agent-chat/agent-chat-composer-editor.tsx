@@ -1,3 +1,4 @@
+import { escapeHtml } from "@pierre/words/html";
 import { type AgentMessageSubmitMode, isGoalSlashCommand } from "@openducktor/contracts";
 import {
   type ComposerSessionMentionSource,
@@ -15,14 +16,12 @@ import {
   buildComposerSkillReferenceChipMarkup,
   buildComposerSubagentReferenceChipMarkup,
   buildComposerTerminalExcerptChipMarkup,
-  escapeHtml,
   readSessionMentionOpenId,
   sessionChipShownKey,
 } from "./agent-chat-composer-chip-markup";
 import {
   AGENT_CHAT_GOAL_CHIP_CLASS_NAME,
   AGENT_CHAT_GOAL_CHIP_LABEL,
-  getAgentChatGoalIconMarkup,
 } from "./agent-chat-goal-chip-markup";
 import type {
   AgentFileSearchResult,
@@ -37,6 +36,7 @@ import {
   useId,
   useLayoutEffect,
 } from "react";
+import { Target } from "lucide-react";
 import { badgeVariants } from "@/components/ui/badge-variants";
 import type { ComposerPredictionModel } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
 import { cn } from "@/lib/utils";
@@ -70,6 +70,7 @@ import {
   usePullRequestMenuFocus,
 } from "./agent-chat-composer-pull-request-menu";
 import type { PullRequestPickerSource } from "@openducktor/frontend-core/sessions/composer/pull-request-picker";
+import { chipIconMarkup } from "./session-icon-of";
 import { useAgentChatComposerEditor } from "./use-agent-chat-composer-editor";
 
 const COMPOSER_TEXT_SEGMENT_BASE_CLASS_NAME =
@@ -84,11 +85,13 @@ type ActiveComposerPopup = {
   activeOptionId?: string;
 };
 
-const buildActiveComposerPopup = (
-  listboxId: string,
-  activeIndex: number,
-  itemCount: number,
-): ActiveComposerPopup => {
+/** Reads the first visible menu of `popups`, which come in the order of their priority. */
+const resolveActiveComposerPopup = (
+  popups: { visible: boolean; listboxId: string; activeIndex: number; itemCount: number }[],
+): ActiveComposerPopup | null => {
+  const popup = popups.find(({ visible }) => visible);
+  if (!popup) return null;
+  const { listboxId, activeIndex, itemCount } = popup;
   if (activeIndex < 0 || activeIndex >= itemCount) {
     return { listboxId };
   }
@@ -103,48 +106,17 @@ const isChipSegment = (segment: AgentChatComposerSegment | undefined): boolean =
   return segment !== undefined && segment.kind !== "text";
 };
 
-const isEmptyTextSegmentAdjacentToChip = (
-  segment: AgentChatComposerTextSegment,
-  segments: AgentChatComposerSegments,
-  index: number,
-): boolean => {
-  return (
-    segment.text.length === 0 &&
-    (isChipSegment(segments[index - 1]) || isChipSegment(segments[index + 1]))
-  );
-};
-
-const isReferenceChipSegment = (segment: AgentChatComposerSegment | undefined): boolean => {
-  return (
-    segment?.kind === "file_reference" ||
-    segment?.kind === "skill_mention" ||
-    segment?.kind === "subagent_reference" ||
-    segment?.kind === "terminal_excerpt" ||
-    segment?.kind === "model_mention" ||
-    segment?.kind === "pull_request_reference" ||
-    segment?.kind === "session_mention"
-  );
-};
-
+/** A caret needs the sentinel before a reference chip, but not before a slash command. */
 const shouldSuppressEmptyTextSegmentContent = (
   segment: AgentChatComposerTextSegment,
   segments: AgentChatComposerSegments,
   index: number,
 ): boolean => {
+  const next = segments[index + 1];
   return (
-    isEmptyTextSegmentAdjacentToChip(segment, segments, index) &&
-    !isReferenceChipSegment(segments[index + 1])
+    segment.text.length === 0 &&
+    (next?.kind === "slash_command" || (isChipSegment(segments[index - 1]) && !isChipSegment(next)))
   );
-};
-
-const renderTextSegmentContent = (
-  segment: AgentChatComposerTextSegment,
-  segments: AgentChatComposerSegments,
-  index: number,
-): string => {
-  return shouldSuppressEmptyTextSegmentContent(segment, segments, index)
-    ? ""
-    : renderEditableTextContent(segment.text);
 };
 
 /** What the editor needs to draw a session chip: its title and availability, and its icon. */
@@ -190,7 +162,7 @@ const buildComposerContentMarkup = (
       if (segment.kind === "slash_command" && isGoalSlashCommand(segment.command)) {
         return `<span contenteditable="false" data-chip-segment-id="${escapeHtml(segment.id)}" data-segment-id="${escapeHtml(segment.id)}" data-slash-command-id="${escapeHtml(segment.command.id)}" class="${escapeHtml(
           cn(AGENT_CHAT_GOAL_CHIP_CLASS_NAME, "mx-0.5 mr-2"),
-        )}"><span class="inline-flex shrink-0">${getAgentChatGoalIconMarkup()}</span><span>${escapeHtml(AGENT_CHAT_GOAL_CHIP_LABEL)}</span></span>`;
+        )}"><span class="inline-flex shrink-0">${chipIconMarkup(Target)}</span><span>${escapeHtml(AGENT_CHAT_GOAL_CHIP_LABEL)}</span></span>`;
       }
 
       if (segment.kind === "slash_command") {
@@ -203,7 +175,9 @@ const buildComposerContentMarkup = (
       }
 
       const className = readExpectedTextSegmentClassName(segments, index);
-      const textContent = renderTextSegmentContent(segment, segments, index);
+      const textContent = shouldSuppressEmptyTextSegmentContent(segment, segments, index)
+        ? ""
+        : renderEditableTextContent(segment.text);
 
       return `<span data-segment-id="${escapeHtml(segment.id)}" data-text-segment-id="${escapeHtml(segment.id)}" class="${escapeHtml(className)}">${escapeHtml(
         textContent,
@@ -251,34 +225,32 @@ const syncComposerDomInPlace = (
   const domNodes = Array.from(root.childNodes).filter(
     (node) => !(node instanceof Text && (node.textContent ?? "").length === 0),
   );
-  const renderableSegments = segments.map((segment, draftIndex) => ({ segment, draftIndex }));
 
   return (
-    domNodes.length === renderableSegments.length &&
-    renderableSegments.every(({ segment, draftIndex }, index) => {
+    domNodes.length === segments.length &&
+    segments.every((segment, index) => {
       const node = domNodes[index];
       if (!(node instanceof HTMLElement)) {
         return false;
       }
 
       if (segment.kind === "text") {
-        const expectedClassName = readExpectedTextSegmentClassName(segments, draftIndex);
+        const expectedClassName = readExpectedTextSegmentClassName(segments, index);
 
         if (node.className !== expectedClassName) {
           node.className = expectedClassName;
         }
 
         if (
-          shouldSuppressEmptyTextSegmentContent(segment, segments, draftIndex) &&
-          ((node.textContent ?? "").length > 0 || node.childNodes.length > 0)
+          shouldSuppressEmptyTextSegmentContent(segment, segments, index) &&
+          node.childNodes.length > 0
         ) {
           return false;
         }
 
         return (
           node.dataset.textSegmentId === segment.id &&
-          readEditableTextContent(node) === segment.text &&
-          node.className === expectedClassName
+          readEditableTextContent(node) === segment.text
         );
       }
 
@@ -307,10 +279,7 @@ const syncComposerDomInPlace = (
       }
 
       if (segment.kind === "terminal_excerpt") {
-        return (
-          node.dataset.chipSegmentId === segment.id &&
-          node.dataset.terminalExcerptSegmentId === segment.id
-        );
+        return node.dataset.chipSegmentId === segment.id;
       }
 
       if (segment.kind === "model_mention") {
@@ -334,7 +303,6 @@ const syncComposerDomInPlace = (
       if (segment.kind === "session_mention") {
         return (
           node.dataset.chipSegmentId === segment.id &&
-          node.dataset.sessionMentionSegmentId === segment.id &&
           node.dataset.sessionMentionShown ===
             sessionChipShownKey(
               sessionChipDisplayOf(segment, chipDisplays),
@@ -417,29 +385,6 @@ const resolveChipClickFocusTarget = (
   };
 };
 
-const shouldRedirectShellClickToComposer = (
-  target: EventTarget | null,
-  currentTarget: HTMLDivElement,
-): boolean => {
-  if (!(target instanceof HTMLElement)) {
-    return false;
-  }
-
-  if (!currentTarget.contains(target)) {
-    return false;
-  }
-
-  if (
-    target.closest(
-      '[contenteditable="true"],[data-chip-segment-id],button,a,input,textarea,select,[role="button"]',
-    )
-  ) {
-    return false;
-  }
-
-  return true;
-};
-
 const handleComposerMouseDownCapture = (
   event: ReactMouseEvent<HTMLDivElement>,
   disabled: boolean,
@@ -458,8 +403,7 @@ const handleComposerMouseDownCapture = (
     return;
   }
   if (
-    isClickPastLastComposerChild(event.target, event.currentTarget, event.clientX, event.clientY) ||
-    shouldRedirectShellClickToComposer(event.target, event.currentTarget)
+    isClickPastLastComposerChild(event.target, event.currentTarget, event.clientX, event.clientY)
   ) {
     event.preventDefault();
     focusLastTextSegment();
@@ -528,64 +472,6 @@ const useCatalogMenuOpenEffect = (
       onCatalogMenuOpen();
     }
   }, [isCatalogMenuVisible, onCatalogMenuOpen]);
-};
-
-const resolveActiveComposerPopup = ({
-  isReferenceMenuVisible,
-  referenceListboxId,
-  activeReferenceIndex,
-  referenceMenuItemCount,
-  showSlashMenu,
-  slashListboxId,
-  activeSlashIndex,
-  filteredSlashCommandCount,
-  showSkillMenu,
-  skillListboxId,
-  activeSkillIndex,
-  filteredSkillCount,
-  showPullRequestMenu,
-  pullRequestListboxId,
-  activePullRequestIndex,
-  pullRequestItemCount,
-}: {
-  isReferenceMenuVisible: boolean;
-  referenceListboxId: string;
-  activeReferenceIndex: number;
-  referenceMenuItemCount: number;
-  showSlashMenu: boolean;
-  slashListboxId: string;
-  activeSlashIndex: number;
-  filteredSlashCommandCount: number;
-  showSkillMenu: boolean;
-  skillListboxId: string;
-  activeSkillIndex: number;
-  filteredSkillCount: number;
-  showPullRequestMenu: boolean;
-  pullRequestListboxId: string;
-  activePullRequestIndex: number;
-  pullRequestItemCount: number;
-}): ActiveComposerPopup | null => {
-  if (showPullRequestMenu) {
-    return buildActiveComposerPopup(
-      pullRequestListboxId,
-      activePullRequestIndex,
-      pullRequestItemCount,
-    );
-  }
-  if (isReferenceMenuVisible) {
-    return buildActiveComposerPopup(
-      referenceListboxId,
-      activeReferenceIndex,
-      referenceMenuItemCount,
-    );
-  }
-  if (showSlashMenu) {
-    return buildActiveComposerPopup(slashListboxId, activeSlashIndex, filteredSlashCommandCount);
-  }
-  if (showSkillMenu) {
-    return buildActiveComposerPopup(skillListboxId, activeSkillIndex, filteredSkillCount);
-  }
-  return null;
 };
 
 const readTerminalExcerptRemoveId = (target: EventTarget | null): string | null => {
@@ -899,25 +785,33 @@ function ComposerEditorBody({
     handleEditorKeyDown,
   });
 
-  const activePopup = resolveActiveComposerPopup({
-    isReferenceMenuVisible,
-    referenceListboxId,
-    activeReferenceIndex,
-    referenceMenuItemCount: referenceMenuItems.length,
-    showSlashMenu,
-    slashListboxId,
-    activeSlashIndex,
-    filteredSlashCommandCount: filteredSlashCommands.length,
-    showSkillMenu,
-    skillListboxId,
-    activeSkillIndex,
-    filteredSkillCount: filteredSkills.length,
-    showPullRequestMenu: visiblePullRequestPicker !== null,
-    pullRequestListboxId,
-    activePullRequestIndex,
-    pullRequestItemCount:
-      visiblePullRequestPicker?.kind === "results" ? visiblePullRequestPicker.items.length : 0,
-  });
+  const activePopup = resolveActiveComposerPopup([
+    {
+      visible: visiblePullRequestPicker !== null,
+      listboxId: pullRequestListboxId,
+      activeIndex: activePullRequestIndex,
+      itemCount:
+        visiblePullRequestPicker?.kind === "results" ? visiblePullRequestPicker.items.length : 0,
+    },
+    {
+      visible: isReferenceMenuVisible,
+      listboxId: referenceListboxId,
+      activeIndex: activeReferenceIndex,
+      itemCount: referenceMenuItems.length,
+    },
+    {
+      visible: showSlashMenu,
+      listboxId: slashListboxId,
+      activeIndex: activeSlashIndex,
+      itemCount: filteredSlashCommands.length,
+    },
+    {
+      visible: showSkillMenu,
+      listboxId: skillListboxId,
+      activeIndex: activeSkillIndex,
+      itemCount: filteredSkills.length,
+    },
+  ]);
 
   return (
     <div className="relative">
@@ -992,7 +886,6 @@ function ComposerEditorBody({
           ref={editorRef}
           data-composer-editor
           title={title}
-          data-composer-content-root
           role="combobox"
           aria-label="Message composer"
           {...field}

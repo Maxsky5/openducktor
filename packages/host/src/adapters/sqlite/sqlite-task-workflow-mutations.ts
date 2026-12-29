@@ -134,21 +134,14 @@ export const createSqliteTaskWorkflowMutations = ({
                   task,
                   previousStatus: current.status,
                   workflowId: decision.success.workflowId,
-                  workflow: {
-                    id: context.taskWorkflows.forTask(current).definition.id,
-                    revision: context.taskWorkflows.forTask(current).definition.revision,
-                  },
+                  workflow: workflow.reference,
                   cause: decision.success.cause,
                   ...metadata,
                 },
               };
             }),
         ),
-      ).pipe(
-        Effect.flatMap((result) =>
-          result._tag === "Failure" ? Effect.fail(result.failure) : Effect.succeed(result.success),
-        ),
-      );
+      ).pipe(Effect.flatMap(Effect.fromResult));
     },
     transitionTask<E>(input: AtomicTaskTransition<E>) {
       return withDatabase(input, "sqliteTaskRepository.transitionTask", (context) =>
@@ -207,21 +200,14 @@ export const createSqliteTaskWorkflowMutations = ({
                   task,
                   previousStatus: current.status,
                   workflowId: decision.success.workflowId,
-                  workflow: {
-                    id: context.taskWorkflows.forTask(current).definition.id,
-                    revision: context.taskWorkflows.forTask(current).definition.revision,
-                  },
+                  workflow: context.taskWorkflows.forTask(current).reference,
                   cause: decision.success.cause,
                   ...metadata,
                 },
               };
             }),
         ),
-      ).pipe(
-        Effect.flatMap((result) =>
-          result._tag === "Failure" ? Effect.fail(result.failure) : Effect.succeed(result.success),
-        ),
-      );
+      ).pipe(Effect.flatMap(Effect.fromResult));
     },
   };
 };

@@ -1,11 +1,11 @@
 import type { AzureDevOpsRepository } from "@openducktor/contracts";
-import { azureDevOpsCollectionUrl } from "@openducktor/core";
 import { Effect } from "effect";
 import { HostOperationError, HostValidationError } from "../../../effect/host-errors";
 import { PROVIDER_REQUEST_TIMEOUT, runProviderRequest } from "../git-provider-fetch";
 import { readAzureDevOpsError } from "./error-response";
 import { azureDevOpsJsonSchema } from "./json";
 import { parseAzureRepository } from "./models";
+import { azureDevOpsProjectUrl } from "./repository-identity";
 import type { AzureDevOpsFetch } from "./rest-client";
 
 export const validatePat = (
@@ -13,7 +13,7 @@ export const validatePat = (
   repository: AzureDevOpsRepository,
   pat: string,
 ) => {
-  const base = `${azureDevOpsCollectionUrl(repository)}/${encodeURIComponent(repository.project)}`;
+  const base = azureDevOpsProjectUrl(repository);
   const url = new URL(`${base}/_apis/git/repositories/${encodeURIComponent(repository.name)}`);
   url.searchParams.set("api-version", "7.0");
   const readResponse = (response: Response) =>

@@ -5,53 +5,15 @@ import type { AgentSessionLiveAdapterPort } from "../../../ports/agent-session-l
 import { describe, expect, test } from "bun:test";
 import { RUNTIME_DESCRIPTORS_BY_KIND, repoConfigSchema } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { HostDependencyError } from "../../../effect/host-errors";
 import type { RuntimeExecutableProbePort } from "../../../ports/runtime-executable-probe-port";
 import type { RuntimeLiveSessionLifecyclePort } from "../../../ports/runtime-live-session-lifecycle-port";
-import type { ToolDiscoveryPort } from "../../../ports/tool-discovery-port";
 import { createClaudeRuntimeComposition } from "./claude-runtime-composition";
+import { stubTools } from "../../../test-support/stub-tools";
 import { createTestWorktreeBases } from "../../../test-support/worktree-bases";
 
 const runtimeExecutableProbe: RuntimeExecutableProbePort = {
   probeExecutable: () => Effect.void,
 };
-
-const createToolDiscovery = (): ToolDiscoveryPort => ({
-  discoverTool(toolId) {
-    return this.resolveTool(toolId);
-  },
-  resolveTool(toolId) {
-    return this.resolveToolPath(toolId).pipe(
-      Effect.map((path) => ({
-        displayLabel: "Test tool",
-        path,
-        sourceCategory: "provided_path" as const,
-      })),
-    );
-  },
-  resolveToolPath(toolId) {
-    if (toolId === "claude") {
-      return Effect.succeed(process.execPath);
-    }
-    return Effect.fail(
-      new HostDependencyError({
-        dependency: toolId,
-        message: `${toolId} unavailable`,
-      }),
-    );
-  },
-  validateToolPath(toolId, executablePath) {
-    return toolId === "claude" && executablePath === process.execPath
-      ? Effect.succeed({
-          displayLabel: "Saved path",
-          path: executablePath,
-          sourceCategory: "provided_path",
-        })
-      : Effect.fail(
-          new HostDependencyError({ dependency: toolId, message: `${toolId} unavailable` }),
-        );
-  },
-});
 
 const workingDirectoryDependencies = {
   gitPort: createGitPortTestDouble({ isGitRepository: () => Effect.succeed(false) }),
@@ -109,7 +71,7 @@ const createComposition = (options: {
     composerPredictionsEnabled: () => false,
     liveSessionLifecycle: createLiveSessionLifecycle(options.calls),
     onBackgroundFailure: () => Effect.void,
-    readEnv: () => process.env,
+    readRuntimeVersion: () => null,
     resolveMcpBridgeConnection: () =>
       Effect.succeed({
         workspaceId: "workspace-1",
@@ -130,7 +92,7 @@ const createComposition = (options: {
     launchPolicy: {
       resolve: () => Effect.succeed({}),
     },
-    toolDiscovery: createToolDiscovery(),
+    toolDiscovery: stubTools({ claude: process.execPath }),
     workingDirectoryDependencies,
   };
   return createClaudeRuntimeComposition(input);
@@ -151,7 +113,6 @@ const startClaudeRuntime = (composition: ReturnType<typeof createComposition>) =
         environment: [],
       },
       descriptor: RUNTIME_DESCRIPTORS_BY_KIND.claude,
-      configuredExecutablePath: process.execPath,
       ownCleanup: () => undefined,
       onRuntimeExit: () => {
         throw new Error("Claude has no managed process exit.");

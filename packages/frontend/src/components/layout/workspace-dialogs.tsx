@@ -115,7 +115,6 @@ function WorkspaceDialogs({
       {dialog?.kind === "import_tasks" ? (
         <IssueImportDialog
           key={dialog.workspace.workspaceId}
-          open
           onCloseAutoFocus={onCloseAutoFocus}
           onOpenChange={(open) => {
             if (!open) onClose();

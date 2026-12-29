@@ -56,8 +56,6 @@ export function Toaster({ style, ...props }: ToasterProps) {
             // to 0.
             actionButton:
               "!mt-[var(--toast-action-top,-0.25rem)] !mr-[var(--toast-action-end,2rem)] !h-7 !rounded-md !px-3 !text-xs !font-medium !bg-primary !text-primary-foreground hover:!bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring",
-            cancelButton:
-              "bg-muted text-foreground hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring",
             success: "border-l-4 border-l-success-accent [&_[data-icon]]:text-success-accent",
             error: "border-l-4 border-l-destructive-accent [&_[data-icon]]:text-destructive-accent",
             warning: "border-l-4 border-l-warning-accent [&_[data-icon]]:text-warning-accent",

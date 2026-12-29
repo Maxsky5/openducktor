@@ -38,8 +38,6 @@ export const singleTaskWorkflow = (workflow: TaskWorkflow): TaskWorkflowVersionC
   put: () => {},
   dropRole: () => {},
   dropWorkflow: () => {},
-  noteTasks: () => {},
-  forTaskId: () => workflow,
 });
 
 /** Every task follows the review task workflow of the tests. Its IDs differ from the built-in IDs. */

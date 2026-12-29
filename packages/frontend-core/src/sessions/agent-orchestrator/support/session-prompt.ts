@@ -14,17 +14,9 @@ type SessionPromptTask = Pick<
   "id" | "title" | "issueType" | "status" | "description" | "taskWorkflow"
 >;
 
-type SessionPromptInput = {
+export type LoadSessionSystemPromptInput = {
   role: AgentRole;
   task: SessionPromptTask;
-  promptSettings: PromptSettings;
-};
-
-type SessionPromptContext = {
-  systemPrompt: string;
-};
-
-export type LoadSessionPromptContextInput = Pick<SessionPromptInput, "role" | "task"> & {
   workspaceId: string;
   /** The saved prompt layers of the global settings and of the repository of the workspace. */
   runnerId?: string;
@@ -36,7 +28,13 @@ export const isSessionSystemPromptMessage = (message: AgentChatMessage): boolean
   (message.id.startsWith(AGENT_SESSION_SYSTEM_PROMPT_ID_PREFIX) ||
     message.content.startsWith(AGENT_SESSION_SYSTEM_PROMPT_PREFIX));
 
-const buildSessionSystemPrompt = ({ role, task, promptSettings }: SessionPromptInput): string =>
+export const loadSessionSystemPrompt = async ({
+  workspaceId,
+  runnerId,
+  role,
+  task,
+  loadPromptSettings,
+}: LoadSessionSystemPromptInput): Promise<string> =>
   task.taskWorkflow.prompts.systemPrompt({
     role,
     task: {
@@ -46,23 +44,5 @@ const buildSessionSystemPrompt = ({ role, task, promptSettings }: SessionPromptI
       status: task.status,
       description: task.description,
     },
-    settings: promptSettings,
+    settings: await loadPromptSettings(workspaceId, runnerId),
   }).prompt;
-
-export const loadSessionPromptContext = async ({
-  workspaceId,
-  role,
-  task,
-  loadPromptSettings,
-  runnerId,
-}: LoadSessionPromptContextInput): Promise<SessionPromptContext> => {
-  const promptSettings = await loadPromptSettings(workspaceId, runnerId);
-
-  return {
-    systemPrompt: buildSessionSystemPrompt({
-      role,
-      task,
-      promptSettings,
-    }),
-  };
-};

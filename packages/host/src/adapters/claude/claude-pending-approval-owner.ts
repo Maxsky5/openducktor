@@ -4,6 +4,7 @@ import { requireClaudeSession } from "./claude-agent-sdk-query-session";
 import { assertClaudeSessionRef } from "./claude-agent-sdk-session-shape";
 import { parseClaudeTranscriptTarget } from "./claude-agent-sdk-subagent-transcripts";
 import type { ClaudeSessionStore } from "./claude-agent-sdk-types";
+import { claudeSessionRef } from "./claude-agent-sdk-utils";
 
 export const resolveClaudePendingApprovalOwner = (
   store: ClaudeSessionStore,
@@ -32,12 +33,5 @@ export const resolveClaudePendingApprovalOwner = (
       field: "externalSessionId",
       message: "This session does not own or mirror the selected approval request.",
     });
-  const root = {
-    runnerId: session.input.runnerId,
-    workspaceId: session.input.workspaceId,
-    runtimeKind: "claude" as const,
-    workingDirectory: session.input.workingDirectory,
-    externalSessionId: session.externalSessionId,
-  };
-  return { owner: { ...root, externalSessionId: ownerId }, root };
+  return { owner: { ...claudeSessionRef(session), externalSessionId: ownerId } };
 };

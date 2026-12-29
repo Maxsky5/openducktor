@@ -1,17 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
-import {
-  chmod,
-  cp,
-  lstat,
-  mkdir,
-  readdir,
-  readFile,
-  realpath,
-  rename,
-  rm,
-  stat,
-  writeFile,
-} from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { cp, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Effect } from "effect";
 import {
@@ -19,7 +7,8 @@ import {
   type HostOperationErrorAggregate,
   isPathNotFoundError,
 } from "../../effect/host-errors";
-import { fileError, realDestination, requireInside } from "./asset-paths";
+import { writeFileAtomically } from "../filesystem/atomic-file-write";
+import { fileError, orNullIfMissing, realDestination, requireInside } from "./asset-paths";
 
 export type AssetTextFile = { readonly text: string; readonly revision: string };
 
@@ -61,10 +50,7 @@ export const listAssetFolder = (
           if (!entry.isSymbolicLink()) {
             return { name: entry.name, isDirectory: entry.isDirectory(), isFile: entry.isFile() };
           }
-          const target = await stat(join(path, entry.name)).catch((cause: unknown) => {
-            if (isPathNotFoundError(cause)) return null;
-            throw cause;
-          });
+          const target = await orNullIfMissing(stat(join(path, entry.name)));
           return {
             name: entry.name,
             isDirectory: target?.isDirectory() ?? false,
@@ -106,15 +92,7 @@ export const writeAssetText = (input: {
         const target = await requireInside(input.root, input.path);
         const mode = current ? (await stat(target)).mode & 0o777 : newFileMode(input.path);
         await mkdir(dirname(target), { recursive: true });
-        const temporary = join(dirname(target), `.${randomUUID()}.odt-tmp`);
-        try {
-          await writeFile(temporary, input.text, { encoding: "utf8", flag: "wx", mode: 0o600 });
-          await chmod(temporary, mode);
-          await rename(temporary, target);
-        } catch (cause) {
-          await rm(temporary, { force: true });
-          throw cause;
-        }
+        await writeFileAtomically(target, input.text, mode);
       },
       catch: (cause) => fileError("write", input.path, cause, "Could not write the asset file"),
     });
@@ -152,14 +130,7 @@ export const moveAssetPath = (
     try: async () => {
       await requireInside(root, dirname(from));
       await requireInside(root, dirname(to));
-      const exists = await lstat(to).then(
-        () => true,
-        (cause: unknown) => {
-          if (isPathNotFoundError(cause)) return false;
-          throw cause;
-        },
-      );
-      if (exists) throw new Error(`${to} already exists.`);
+      if (await orNullIfMissing(lstat(to))) throw new Error(`${to} already exists.`);
       await mkdir(dirname(to), { recursive: true });
       await rename(from, to);
     },
@@ -192,14 +163,7 @@ export const copyAssetFolder = (input: {
 
 export const pathExists = (path: string): Effect.Effect<boolean, HostOperationErrorAggregate> =>
   Effect.tryPromise({
-    try: () =>
-      stat(path).then(
-        () => true,
-        (cause: unknown) => {
-          if (isPathNotFoundError(cause)) return false;
-          throw cause;
-        },
-      ),
+    try: async () => (await orNullIfMissing(stat(path))) !== null,
     catch: (cause) => fileError("check", path, cause, "Could not check the asset path"),
   });
 

@@ -7,7 +7,7 @@ import {
 } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { act, render, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { toBrowserAnnotationOwnerKey } from "@/features/browser-annotations";
+import { toInlineCommentDraftOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { browserAnnotationStoreOf } from "@/features/browser-annotations/browser-annotation-store";
 import { buildCapture } from "@/features/browser-annotations/browser-annotation-test-support";
 import {
@@ -21,6 +21,7 @@ import { QueryProvider } from "@/test-utils/query-provider";
 import {
   browserTabIdFixture,
   createBrowserTabSummaryFixture,
+  createElectronBrowserBridgeFixture,
 } from "@/test-utils/session-panel-fixtures";
 import {
   createWorkspacePresenceFixture,
@@ -51,17 +52,7 @@ const renderCoordinator = async () => {
   });
   const shellPlatform = createShellBridgeFixture({
     bridge: {
-      browser: {
-        surface: "electron",
-        setPan: async () => {},
-        subscribePan: () => () => {},
-        zoomFactor: () => 1,
-        connect: async () => ({ send: async () => {}, close: () => {} }),
-        setSurface: async () => {},
-        focusPage: async () => {},
-        capturePage: async () => "data:image/png;base64,",
-        pickFiles: async () => [],
-      },
+      browser: createElectronBrowserBridgeFixture(),
     },
   });
   let layouts: SessionPanelLayoutStore | null = null;
@@ -129,7 +120,7 @@ describe("BrowserTabCoordinator", () => {
   test("removes the pending annotations of an owner whose layout a prune removed", async () => {
     const { connection, layoutStore } = await renderCoordinator();
     const annotations = browserAnnotationStoreOf(connection);
-    const ownerKey = toBrowserAnnotationOwnerKey(TASK);
+    const ownerKey = toInlineCommentDraftOwnerKey(TASK);
     if (ownerKey === null) throw new Error("Expected an annotation owner key.");
     annotations.getState().addAnnotation(ownerKey, {
       capture: buildCapture(),

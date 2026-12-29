@@ -45,7 +45,8 @@ import type {
 import { Effect } from "effect";
 import { toHostOperationError } from "../../effect/host-errors";
 import type { RuntimeSessionTarget } from "../../ports/runtime-registry-port";
-import { loadClaudeHistory, loadClaudeRuntimeCatalog } from "./claude-agent-sdk-catalog";
+import { loadClaudeRuntimeCatalog } from "./claude-agent-sdk-catalog";
+import { loadClaudeHistory } from "./claude-agent-sdk-history-loader";
 import {
   type WorkspaceFileSearch,
   createWorkspaceFileSearch,
@@ -79,11 +80,10 @@ import {
   checkPersistedClaudeContinuationEligibility,
   resolveFailedClaudeContinuationSession,
 } from "./claude-agent-sdk-service-continuation";
-import { createClaudeAgentSdkSessionStore } from "./claude-agent-sdk-session-store";
 import { parseClaudeTranscriptTarget } from "./claude-agent-sdk-subagent-transcripts";
 import { loadClaudeTodos } from "./claude-agent-sdk-todos";
+import type { ClaudeAgentSdkService } from "../../application/runtimes/claude-agent-sdk-service";
 import type {
-  ClaudeAgentSdkService,
   ClaudeLiveEvent,
   ClaudeSessionContext,
   ClaudeSessionInput,
@@ -114,9 +114,7 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
     this.randomId = input.randomId ?? randomUUID;
     this.transcriptReader = createClaudeRuntimeTranscriptReader(input);
     this.historyReader = createClaudeTranscriptReadOwner(this.transcriptReader);
-    this.sessionStore =
-      input.sessionStore ??
-      createClaudeAgentSdkSessionStore({ now: this.now, ...(input.emit && { emit: input.emit }) });
+    this.sessionStore = input.sessionStore;
     this.fileSearch = input.fileSearch ?? createWorkspaceFileSearch();
     this.untrackFileSearchSessions = trackClaudeFileSearchSessions({
       fileSearch: this.fileSearch,
@@ -381,8 +379,7 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
 
   sendUserMessage(
     input: SendAgentUserMessageInput,
-    _runtimeId: string,
-    options?: Parameters<ClaudeAgentSdkService["sendUserMessage"]>[2],
+    options?: Parameters<ClaudeAgentSdkService["sendUserMessage"]>[1],
   ) {
     return Effect.gen({ self: this }, function* () {
       const session = yield* fromSync("claudeRuntime.sendUserMessage", () => {
@@ -448,10 +445,6 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
     return this.sessionStore.stopSession(input);
   }
 
-  probeSessionStatus(input: RuntimeSessionTarget) {
-    return this.sessionStore.probeSessionStatus(input);
-  }
-
   loadSessionDiff(_input: LoadAgentSessionDiffInput) {
     return fromPromise("claudeRuntime.loadSessionDiff", async () => unsupported("session diff"));
   }
@@ -494,5 +487,3 @@ export const createClaudeAgentSdkService = (
   input: CreateClaudeAgentSdkServiceInput,
   dependencies: ClaudeContextUsageDependencies = defaultClaudeAgentSdkServiceDependencies,
 ): ClaudeAgentSdkService => new ClaudeAgentSdkServiceImpl(input, dependencies);
-
-export type { ClaudeAgentSdkService, CreateClaudeAgentSdkServiceInput };

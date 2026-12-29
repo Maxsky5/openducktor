@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type {
   HostChannelRequestMessage,
-  NotificationCursor,
   NotificationStreamFrame,
   HostEventEnvelope,
   RemoteAccessState,
@@ -128,18 +127,13 @@ type Setup = {
   connectionStates: HostConnectionState[];
 };
 
-const channels: LocalHostChannel[] = [];
 const releases: Array<() => void> = [];
 
 afterEach(() => {
   for (const release of releases.splice(0)) release();
-  channels.length = 0;
 });
 
-const setup = (
-  options: FakeHostChannelOptions = {},
-  notificationCursor: NotificationCursor | null = null,
-): Setup => {
+const setup = (options: FakeHostChannelOptions = {}): Setup => {
   const timers = createManualSchedule();
   let host = createFakeHostChannel(options);
   let disposals = 0;
@@ -151,14 +145,12 @@ const setup = (
       return { url: "ws://127.0.0.1:1/channel", token: null };
     },
     openSocket: socketOf((protocols) => host.createSocket(protocols)),
-    notificationCursor,
     onDispose: () => {
       disposals += 1;
     },
     onConnectionChange: (state) => connectionStates.push(state),
     schedule: timers.schedule,
   });
-  channels.push(channel);
   return {
     channel,
     timers,
@@ -330,7 +322,6 @@ describe("createLocalHostChannel", () => {
     const { events } = listen(test.channel);
     const failures: unknown[] = [];
     const stop = test.channel.subscribeNotifications(
-      { cursor: null },
       () => {},
       (cause) => {
         failures.push(cause);
@@ -354,19 +345,17 @@ describe("createLocalHostChannel", () => {
     expect(controlKinds(events)).toEqual(["stream-warning", "reconnected"]);
   });
 
-  test("opens for a notification subscriber and sends its cursor", async () => {
-    const cursor = { epoch: "11111111-1111-4111-8111-111111111111", sequence: 42 };
-    const test = setup({}, cursor);
+  test("opens for a notification subscriber", async () => {
+    const test = setup();
     const frames: NotificationStreamFrame[] = [];
     const stop = test.channel.subscribeNotifications(
-      { cursor },
       (frame) => frames.push(frame),
       () => {},
     );
     await waitFor(() => frames.length === 1, "the attached frame");
     expect(test.host().requests[0]).toMatchObject({
       method: "events.open",
-      notificationCursor: cursor,
+      notificationCursor: null,
     });
     expect(frames[0]).toMatchObject({ type: "attached" });
     stop();
@@ -561,7 +550,6 @@ describe("createLocalHostChannel", () => {
         sockets.push(socket);
         return socket;
       }),
-      notificationCursor: null,
       onConnectionChange: () => {},
       onDispose: () => {
         disposals += 1;
@@ -600,7 +588,6 @@ describe("createLocalHostChannel", () => {
         sockets.push(socket);
         return socket;
       }),
-      notificationCursor: null,
       onDispose: () => {},
       onConnectionChange: () => {},
       schedule: timers.schedule,
@@ -639,7 +626,6 @@ describe("createLocalHostChannel", () => {
         return Promise.resolve({ url: "ws://127.0.0.1:1/channel", token: null });
       },
       openSocket: socketOf((protocols) => host.createSocket(protocols)),
-      notificationCursor: null,
       onDispose: () => {},
       onConnectionChange: () => {},
       schedule: timers.schedule,

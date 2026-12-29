@@ -34,7 +34,7 @@ type LoadedSessionSelection = {
 };
 
 type LoadedSessionSelectionInput = {
-  selectionCatalog: AgentModelCatalog | null;
+  selectionCatalog: AgentModelCatalog;
   selectedSessionModel: AgentModelSelection | null;
   defaultSelection: AgentModelSelection | null;
   sessionRuntimeKind: RuntimeKind;
@@ -66,15 +66,7 @@ const resolveWithoutDefault = ({
     return {
       selectedModelSelection: null,
       repairSelection: null,
-      blockedReason: selectionCatalog?.models.length === 0 ? "model" : null,
-    };
-  }
-
-  if (!selectionCatalog) {
-    return {
-      selectedModelSelection: selectedSessionModel,
-      repairSelection: null,
-      blockedReason: null,
+      blockedReason: selectionCatalog.models.length === 0 ? "model" : null,
     };
   }
 

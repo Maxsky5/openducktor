@@ -51,7 +51,7 @@ export const getQuickActionBlockedReason = ({
   return null;
 };
 
-export const canRunPrimaryQuickAction = ({
+const canRunPrimaryQuickAction = ({
   agentStudioReady,
   isCreatingSession,
   primaryAction,

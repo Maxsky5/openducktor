@@ -504,6 +504,13 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
       transcript({ ...base, type: "session_idle", turnOutcome: outcome }),
     ]);
   };
+  /** Starts a run that the host must admit, then runs its background work. */
+  const startAndFlush = async (...args: Parameters<typeof start>) => {
+    const reply = await start(...args);
+    if (reply.returned !== "started") throw new Error("Missing admission");
+    await flush();
+    return reply;
+  };
   return {
     db,
     deps,
@@ -518,6 +525,7 @@ async function fixture(db: SqliteTaskStoreTestHarness) {
     restart,
     get,
     start,
+    startAndFlush,
     upsert,
     end,
     flush,

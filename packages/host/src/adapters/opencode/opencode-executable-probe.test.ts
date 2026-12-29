@@ -86,21 +86,18 @@ describe("OpenCode V2 executable probe", () => {
   test("interruption releases a child that has not sent readiness", async () => {
     const fixture = await createFakeOpenCodeV2("silent");
     let child: ReturnType<typeof spawn> | undefined;
-    let spawned!: () => void;
-    const started = new Promise<void>((resolve) => {
-      spawned = resolve;
-    });
+    const started = Promise.withResolvers<void>();
     try {
       const probe = createOpenCodeExecutableProbe({
         spawnProcess: (command, args, options) => {
           const running = spawn(command, args, options);
           child = running;
-          spawned();
+          started.resolve();
           return running;
         },
       });
       const fiber = Effect.runFork(probe.probeExecutable(fixture.executablePath));
-      await started;
+      await started.promise;
       await Effect.runPromise(Fiber.interrupt(fiber));
       expect(child?.stdin?.writableEnded).toBe(true);
       expect(child?.exitCode !== null || child?.signalCode !== null).toBe(true);

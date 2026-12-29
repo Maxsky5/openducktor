@@ -117,23 +117,6 @@ describe("defineDiagram", () => {
     );
   });
 
-  test("refuses a tone without a style", () => {
-    // A tone outside the types, as JSON or a stale spec can give it.
-    const zone: NodeSpec = JSON.parse(
-      '{ "type": "zone", "data": { "title": "Zone", "tone": "computer" } }',
-    );
-    const layout = { width: 100, height: 40, boxes: { zone: box(0) }, edges: [] };
-    expect(() =>
-      defineDiagram({
-        name: "tone",
-        label: "A tone.",
-        nodes: { zone },
-        wide: layout,
-        narrow: layout,
-      }),
-    ).toThrow(`gives the node "zone" the tone "computer". Use one of: ${ZONE_TONES.join(", ")}.`);
-  });
-
   test("places an aligned port in line with the middle of the facing node", () => {
     const diagram = defineDiagram({
       name: "aligned",

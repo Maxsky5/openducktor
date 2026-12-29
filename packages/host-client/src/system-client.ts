@@ -1,7 +1,6 @@
 import {
   type AppPlatform,
   type RunnerId,
-  type SystemOpenDirectoryInToolRequest,
   type SystemOpenFileRequest,
   systemOpenFileRequestSchema,
   type SystemOpenInToolId,
@@ -15,48 +14,19 @@ import {
 } from "@openducktor/contracts";
 import type { HostCommandInvoke, InvokeOptions } from "./invoke-utils";
 
-const systemListOpenInTools = async (
-  invokeFn: HostCommandInvoke,
-  runnerId: RunnerId,
-  forceRefresh = false,
-): Promise<SystemOpenInToolInfo[]> => {
-  const request = systemListOpenInToolsRequestSchema.parse({ runnerId, forceRefresh });
-  return invokeFn("system_list_open_in_tools", request);
-};
-
-const systemOpenDirectoryInTool = async (
-  invokeFn: HostCommandInvoke,
-  runnerId: RunnerId,
-  directoryPath: string,
-  toolId: SystemOpenInToolId,
-): Promise<void> => {
-  const request: SystemOpenDirectoryInToolRequest = systemOpenDirectoryInToolRequestSchema.parse({
-    runnerId,
-    directoryPath,
-    toolId,
-  });
-  await invokeFn("system_open_directory_in_tool", request);
-};
-
-const systemGetPlatform = async (
-  invokeFn: HostCommandInvoke,
-  runnerId: RunnerId,
-): Promise<AppPlatform> => {
-  return invokeFn("system_get_platform", { runnerId });
-};
-
 export class HostSystemClient {
   constructor(private readonly invokeFn: HostCommandInvoke) {}
 
   async systemGetPlatform(runnerId: RunnerId): Promise<AppPlatform> {
-    return systemGetPlatform(this.invokeFn, runnerId);
+    return this.invokeFn("system_get_platform", { runnerId });
   }
 
   async systemListOpenInTools(
     runnerId: RunnerId,
     forceRefresh = false,
   ): Promise<SystemOpenInToolInfo[]> {
-    return systemListOpenInTools(this.invokeFn, runnerId, forceRefresh);
+    const request = systemListOpenInToolsRequestSchema.parse({ runnerId, forceRefresh });
+    return this.invokeFn("system_list_open_in_tools", request);
   }
 
   async systemOpenDirectoryInTool(
@@ -64,7 +34,12 @@ export class HostSystemClient {
     directoryPath: string,
     toolId: SystemOpenInToolId,
   ): Promise<void> {
-    return systemOpenDirectoryInTool(this.invokeFn, runnerId, directoryPath, toolId);
+    const request = systemOpenDirectoryInToolRequestSchema.parse({
+      runnerId,
+      directoryPath,
+      toolId,
+    });
+    await this.invokeFn("system_open_directory_in_tool", request);
   }
 
   /** Opens, reveals, or opens with the default app one file of the runner machine. Local shell only. */

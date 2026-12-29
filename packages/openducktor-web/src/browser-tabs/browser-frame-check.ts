@@ -1,12 +1,9 @@
 import type { BrowserFrameSource } from "@openducktor/contracts";
+import { portOfHttpOrigin } from "@openducktor/remote-host/http-origin";
 
 const CHECK_TIMEOUT_MS = 10_000;
 
 type SiteFraming = Extract<BrowserFrameSource, { kind: "direct" | "refused" }>;
-
-const defaultPort = (protocol: string): string => (protocol === "https:" ? "443" : "80");
-
-const portOf = (url: URL): string => url.port || defaultPort(url.protocol);
 
 /**
  * True when one `frame-ancestors` source matches the app origin. The app is an `http` page on
@@ -27,7 +24,7 @@ const sourceMatches = (source: string, app: URL, site: URL): boolean => {
     ? app.hostname.endsWith(host.slice(1))
     : host === "*" || host === app.hostname;
   if (!hostMatches) return false;
-  return port === "*" || (port ?? defaultPort(app.protocol)) === portOf(app);
+  return port === "*" || (port ?? "80") === portOfHttpOrigin(app);
 };
 
 /** The `frame-ancestors` sources of each policy that has the directive. */

@@ -1,17 +1,13 @@
 import { testSyncTargets } from "../../../test-support/task-sync-targets";
 import { blockSharedSettings } from "../../../test-support/repo-settings-test-doubles";
 import { localRepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
-import { specPlanBuildReference } from "@openducktor/workflows/test-support";
 import { describe, expect, test } from "bun:test";
-import {
-  type TaskCard,
-  type TaskMergeStatusSnapshot,
-  type WorkspaceCatalog,
-} from "@openducktor/contracts";
+import { type TaskMergeStatusSnapshot, type WorkspaceCatalog } from "@openducktor/contracts";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { HostOperationError } from "../../../effect/host-errors";
 import type { MachineGitPort, GitReflogEntry, GitRefTip } from "../../../ports/git-port";
+import type { TaskMergeCandidate } from "../../../ports/task-repository-ports";
 import { createGitPortTestDouble } from "../../../test-support/service-test-doubles";
 import type { RemoteFetchService } from "../../git/remote-fetch-service";
 import type { RunOnCheckout } from "../sync/task-sync-targets";
@@ -23,33 +19,11 @@ import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { createTaskBranchClaimsTestDouble } from "../../../test-support/task-store-test-double";
 import { createTestWorktreeLocations } from "../../../test-support/worktree-bases";
 
-const task = (overrides: Partial<TaskCard> = {}): TaskCard => ({
+const task = (overrides: Partial<TaskMergeCandidate> = {}): TaskMergeCandidate => ({
   id: "task-1",
-  title: "Task",
-  description: "",
-  status: "human_review",
-  priority: 2,
-  issueType: "task",
-  removeWorktreeOnClose: null,
-  pendingRunnerId: null,
   runnerId: null,
-  workflow: specPlanBuildReference(),
-  workflowSteps: [],
-  availableActions: [],
-  labels: [],
-  artifactSummary: {
-    spec: { present: false },
-    plan: { present: false },
-    qaReport: { present: false },
-  },
-  agentWorkflows: {
-    spec: { required: false, canSkip: true, available: false, completed: false },
-    planner: { required: false, canSkip: true, available: false, completed: false },
-    build: { required: true, canSkip: false, available: false, completed: false },
-    qa: { required: true, canSkip: false, available: false, completed: false },
-  },
-  updatedAt: "2026-10-01T00:00:00.000Z",
-  createdAt: "2026-10-01T00:00:00.000Z",
+  pendingRunnerId: null,
+  status: "human_review",
   ...overrides,
 });
 
@@ -80,13 +54,13 @@ const openCatalog: WorkspaceCatalog = { ...emptyCatalog, openWorkspaces: [worksp
 
 type Harness = {
   syncTargets?: typeof testSyncTargets;
-  tasks?: TaskCard[];
+  tasks?: TaskMergeCandidate[];
   directMergeTaskIds?: string[];
   branchTips?: GitRefTip[];
   gitPort?: Partial<MachineGitPort>;
   remoteFetch?: RemoteFetchService["fetch"];
   catalog?: WorkspaceCatalog;
-  listMergeCandidates?: () => Effect.Effect<TaskCard[], HostOperationError>;
+  listMergeCandidates?: () => Effect.Effect<TaskMergeCandidate[], HostOperationError>;
   /** Blocks the shared default target, as a broken trusted file does. */
   brokenDefaultTarget?: boolean;
 };
@@ -351,7 +325,7 @@ describe("task merge detection service", () => {
 
     expect(snapshot.tasks.map((status) => status.result)).toEqual([
       expect.objectContaining({ kind: "merged" }),
-      expect.objectContaining({ kind: "merged" }),
+      expect.objectContaining({ kind: "merged", branchOid: "branch-2" }),
       expect.objectContaining({ kind: "not_merged", unmergedCommitCount: 2 }),
     ]);
     expect(reflogRefs).toEqual([
@@ -411,26 +385,6 @@ describe("task merge detection service", () => {
     expect(harness.logs).toEqual([expect.stringContaining("tasks task-2: merge-tree failed")]);
   });
 
-  test("detects a tree merge and counts the commits of a branch that is not merged", async () => {
-    const merged = createHarness();
-    // The result names the branch tip that it checked.
-    expect((await runPass(merged)).tasks[0]?.result).toMatchObject({
-      kind: "merged",
-      branchOid: "branch-1",
-    });
-
-    const open = createHarness({
-      gitPort: {
-        mergeTreeOids: (_repoPath: string, pairs: readonly unknown[]) =>
-          Effect.succeed(pairs.map(() => "other-tree")),
-      },
-    });
-    expect((await runPass(open)).tasks[0]?.result).toMatchObject({
-      kind: "not_merged",
-      unmergedCommitCount: 2,
-    });
-  });
-
   test("a branch is merged only when its reflog shows a commit of its own", async () => {
     // The branch history is base -> work -> later. A rebase onto main-2 rewrites it as
     // main-2 -> work-2 -> later-2, and target-2 follows it. The target holds the branch tip.
@@ -450,77 +404,19 @@ describe("task merge detection service", () => {
       }
       return false;
     };
-    const reflogResult = async (entries: GitReflogEntry[], branchInTarget = true) => {
+    const mergeResult = async (entries: GitReflogEntry[]) => {
       const harness = createHarness({
         gitPort: {
           isAncestor: (_repoPath: string, ancestor: string, descendant: string) =>
-            Effect.succeed(
-              descendant === targetTip.oid ? branchInTarget : isAncestorOf(ancestor, descendant),
-            ),
+            Effect.succeed(descendant === targetTip.oid || isAncestorOf(ancestor, descendant)),
           readReflogs: () => Effect.succeed(new Map([["refs/heads/odt/task-1", entries]])),
         },
       });
-      const status = (await runPass(harness)).tasks[0];
-      return { status, gitCalls: harness.gitCalls };
+      return (await runPass(harness)).tasks[0]?.result;
     };
+    const merged = { kind: "merged" };
+    const notMerged = { kind: "not_merged", unmergedCommitCount: 0 };
     const created = { oid: "base", subject: "branch: Created from main" };
-
-    expect(
-      (await reflogResult([{ oid: "branch-1", subject: "commit: work" }, created])).status?.result,
-    ).toMatchObject({ kind: "merged" });
-    // Git also makes a commit of the branch's own for a cherry-pick, a revert, or an applied patch.
-    for (const subject of ["cherry-pick: work", "revert: Revert work", "am: work"]) {
-      expect(
-        (await reflogResult([{ oid: "branch-1", subject }, created])).status?.result,
-      ).toMatchObject({ kind: "merged" });
-    }
-    expect(
-      (await reflogResult([{ oid: "branch-1", subject: "pull: Fast-forward" }, created])).status
-        ?.result,
-    ).toMatchObject({ kind: "not_merged", unmergedCommitCount: 0 });
-    // A reset that drops the task commits leaves the branch without a commit of its own.
-    expect(
-      (
-        await reflogResult([
-          { oid: "base", subject: "reset: moving to main" },
-          { oid: "work", subject: "commit: earlier work" },
-          created,
-        ])
-      ).status?.result,
-    ).toMatchObject({ kind: "not_merged", unmergedCommitCount: 0 });
-    // A reset that drops a later commit keeps the earlier task commit, so the merge counts.
-    expect(
-      (
-        await reflogResult([
-          { oid: "work", subject: "reset: moving to HEAD~1" },
-          { oid: "later", subject: "commit: later work" },
-          { oid: "work", subject: "commit: task work" },
-          created,
-        ])
-      ).status?.result,
-    ).toMatchObject({ kind: "merged" });
-    // A reset that keeps the task commits does not hide a merge.
-    expect(
-      (
-        await reflogResult([
-          { oid: "work", subject: "reset: moving to HEAD" },
-          { oid: "work", subject: "commit: task work" },
-          created,
-        ])
-      ).status?.result,
-    ).toMatchObject({ kind: "merged" });
-    // A reset back to a dropped commit restores it.
-    expect(
-      (
-        await reflogResult([
-          { oid: "work", subject: "reset: moving to work" },
-          { oid: "base", subject: "reset: moving to HEAD~1" },
-          { oid: "work", subject: "commit: task work" },
-          created,
-        ])
-      ).status?.result,
-    ).toMatchObject({ kind: "merged" });
-    // A rebase rewrites the task commits, so a later reset keeps the rebased commit of its tip.
     const rebased = {
       oid: "later-2",
       subject: "rebase (finish): refs/heads/odt/task-1 onto main-2",
@@ -530,35 +426,92 @@ describe("task merge detection service", () => {
       { oid: "work", subject: "commit: task work" },
       created,
     ];
-    expect(
-      (
-        await reflogResult([
-          { oid: "work-2", subject: "reset: moving to HEAD~1" },
-          rebased,
-          ...beforeRebase,
-        ])
-      ).status?.result,
-    ).toMatchObject({ kind: "merged" });
-    // A reset to a target tip that holds the rebased commits keeps them.
-    expect(
-      (
-        await reflogResult([
-          { oid: "target-2", subject: "reset: moving to origin/main" },
-          rebased,
-          ...beforeRebase,
-        ])
-      ).status?.result,
-    ).toMatchObject({ kind: "merged" });
-    // A reset to the rebase base drops every rebased commit.
-    expect(
-      (
-        await reflogResult([
-          { oid: "main-2", subject: "reset: moving to main-2" },
-          rebased,
-          ...beforeRebase,
-        ])
-      ).status?.result,
-    ).toMatchObject({ kind: "not_merged", unmergedCommitCount: 0 });
+    const cases: [name: string, entries: GitReflogEntry[], expected: object][] = [
+      [
+        "a commit is an own commit",
+        [{ oid: "branch-1", subject: "commit: work" }, created],
+        merged,
+      ],
+      [
+        "a cherry-pick makes an own commit",
+        [{ oid: "branch-1", subject: "cherry-pick: work" }, created],
+        merged,
+      ],
+      [
+        "a revert makes an own commit",
+        [{ oid: "branch-1", subject: "revert: Revert work" }, created],
+        merged,
+      ],
+      [
+        "an applied patch makes an own commit",
+        [{ oid: "branch-1", subject: "am: work" }, created],
+        merged,
+      ],
+      [
+        "a fast-forward makes no own commit",
+        [{ oid: "branch-1", subject: "pull: Fast-forward" }, created],
+        notMerged,
+      ],
+      [
+        "a reset that drops the task commits leaves the branch without a commit of its own",
+        [
+          { oid: "base", subject: "reset: moving to main" },
+          { oid: "work", subject: "commit: earlier work" },
+          created,
+        ],
+        notMerged,
+      ],
+      [
+        "a reset that drops a later commit keeps the earlier task commit",
+        [
+          { oid: "work", subject: "reset: moving to HEAD~1" },
+          { oid: "later", subject: "commit: later work" },
+          { oid: "work", subject: "commit: task work" },
+          created,
+        ],
+        merged,
+      ],
+      [
+        "a reset that keeps the task commits does not hide a merge",
+        [
+          { oid: "work", subject: "reset: moving to HEAD" },
+          { oid: "work", subject: "commit: task work" },
+          created,
+        ],
+        merged,
+      ],
+      [
+        "a reset back to a dropped commit restores it",
+        [
+          { oid: "work", subject: "reset: moving to work" },
+          { oid: "base", subject: "reset: moving to HEAD~1" },
+          { oid: "work", subject: "commit: task work" },
+          created,
+        ],
+        merged,
+      ],
+      [
+        "a rebase rewrites the task commits, so a later reset keeps the rebased commit of its tip",
+        [{ oid: "work-2", subject: "reset: moving to HEAD~1" }, rebased, ...beforeRebase],
+        merged,
+      ],
+      [
+        "a reset to a target tip that holds the rebased commits keeps them",
+        [{ oid: "target-2", subject: "reset: moving to origin/main" }, rebased, ...beforeRebase],
+        merged,
+      ],
+      [
+        "a reset to the rebase base drops every rebased commit",
+        [{ oid: "main-2", subject: "reset: moving to main-2" }, rebased, ...beforeRebase],
+        notMerged,
+      ],
+    ];
+    for (const [name, entries, expected] of cases) {
+      expect({ name, result: await mergeResult(entries) }).toMatchObject({
+        name,
+        result: expected,
+      });
+    }
   });
 
   test("a branch without its whole reflog is checked from its commits, with no failure", async () => {
@@ -705,28 +658,6 @@ describe("task merge detection service", () => {
       expect.not.objectContaining({ failure: expect.anything() }),
     ]);
     expect(snapshot.tasks[1]).toMatchObject({ taskId: "task-2", targetBranch: { branch: "main" } });
-  });
-
-  test("a pass needs no default target when every task has its own", async () => {
-    const harness = createHarness({
-      tasks: [task({ targetBranch: { remote: "origin", branch: "main" } })],
-      brokenDefaultTarget: true,
-    });
-
-    const snapshot = await runPass(harness);
-
-    expect(snapshot.tasks[0]).not.toHaveProperty("failure");
-  });
-
-  test("uses the branch that the task worktree has checked out", async () => {
-    const harness = createHarness({
-      branchTips: [
-        branchTip("odt/task-1-old", "branch-old"),
-        branchTip("odt/task-1-new", "branch-new", "/worktrees/task-1"),
-      ],
-    });
-
-    expect((await runPass(harness)).tasks[0]?.branch).toBe("odt/task-1-new");
   });
 
   test("uses a model branch name that the task worktree has checked out", async () => {

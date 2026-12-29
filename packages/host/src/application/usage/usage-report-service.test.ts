@@ -9,7 +9,7 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createDefaultGlobalConfig } from "../../config/global-config";
-import { usagePeriods } from "../../domain/usage/usage-calendar";
+import { emptyUsageFigures } from "../../domain/usage/usage-report.test-support";
 import { HostOperationError } from "../../effect/host-errors";
 import type {
   UsageIndexPort,
@@ -65,13 +65,13 @@ type WorkspaceFixture = {
   worktreeBasePath?: string;
 };
 
-/** The catalog entry of a workspace fixture, with its checkout on the test runner. */
 const testWorktreeBases = createTestWorktreeBases({
   defaultWorktreeBasePath: (workspaceId) => `/home/u/.odt/worktrees/${workspaceId}`,
   resolveConfiguredPath: (value) => value,
   join: (...parts) => parts.join("/"),
 });
 
+/** The catalog entry of a workspace fixture, with its checkout on the test runner. */
 const toCatalogRepo = ({ repoPath, worktreeBasePath, ...workspace }: WorkspaceFixture) => ({
   ...workspace,
   checkouts: [
@@ -121,35 +121,22 @@ const createHarness = (
   const reads: UsageReadInput[] = [];
   const enabledUpdates: (readonly RuntimeKind[])[] = [];
   let workspaceCatalogReads = 0;
+  let readScopes = 0;
   const index: UsageIndexPort = {
-    beginReadScope: () => ({
-      syncEnabledRuntimes: (runtimes) =>
-        Effect.sync(() => {
-          enabledUpdates.push([...runtimes]);
-        }),
-      read: (input) => {
-        reads.push(input);
-        const range = { start: input.range.start ?? "2026-09-19", end: input.range.end };
-        return Effect.succeed({
-          resultAtMs: Date.parse("2026-11-21T12:00:00Z"),
-          range,
-          granularity: "day",
-          periodBounds: usagePeriods(range.start, range.end, "day"),
-          withoutHistory: [],
-          issues: [],
-          byRuntime: [],
-          periods: [],
-          byModel: [],
-          byProject: [],
-          projects: [],
-          pricing: {
-            source: "models.dev",
-            updatedAtMs: Date.parse("2026-11-21T08:00:00Z"),
-            failure: null,
-          },
-        });
-      },
-    }),
+    beginReadScope: () => {
+      readScopes += 1;
+      return {
+        syncEnabledRuntimes: (runtimes) =>
+          Effect.sync(() => {
+            enabledUpdates.push([...runtimes]);
+          }),
+        read: (input) => {
+          reads.push(input);
+          const range = { start: input.range.start ?? "2026-09-19", end: input.range.end };
+          return Effect.succeed(emptyUsageFigures({}, range));
+        },
+      };
+    },
     resolveSources: (profiles) => Effect.succeed(stubUsageSources(profiles)),
     setEnabledRuntimes: (runtimes) =>
       Effect.sync(() => {
@@ -191,7 +178,13 @@ const createHarness = (
     },
     now: () => Date.parse("2026-11-21T12:00:00Z"),
   });
-  return { service, reads, enabledUpdates, workspaceCatalogReads: () => workspaceCatalogReads };
+  return {
+    service,
+    reads,
+    enabledUpdates,
+    workspaceCatalogReads: () => workspaceCatalogReads,
+    readScopes: () => readScopes,
+  };
 };
 
 describe("createUsageReportService", () => {
@@ -221,9 +214,11 @@ describe("createUsageReportService", () => {
     expect(empty.range).toEqual(input.range);
   });
   test("reads the last 30 days of enabled and configured runtimes in one index read", async () => {
-    const { service, reads } = createHarness();
+    const { service, reads, readScopes } = createHarness();
     const report = await Effect.runPromise(service.read({ ...LAST_30_DAYS, runtime: null }));
     expect(reads).toHaveLength(1);
+    // One scope holds the settings sync and the read, so a change between them rejects the read.
+    expect(readScopes()).toBe(1);
     expect(reads[0]?.range).toEqual({ start: "2026-10-23", end: "2026-11-21" });
     expect(reads[0]?.runtimes).toEqual(["opencode", "codex", "claude", "antigravity"]);
     expect(reads[0]?.enabledRuntimes).toEqual(["opencode", "codex", "claude", "antigravity"]);
@@ -385,11 +380,7 @@ describe("createUsageReportService", () => {
             }),
           ),
       },
-      worktreeBases: createTestWorktreeBases({
-        defaultWorktreeBasePath: (workspaceId) => `/home/u/.odt/worktrees/${workspaceId}`,
-        resolveConfiguredPath: (value) => value,
-        join: (...parts) => parts.join("/"),
-      }),
+      worktreeBases: testWorktreeBases,
       taskOwnership: {
         listTaskDirectoriesForWorktreeOwnership: () => Effect.succeed([]),
       },

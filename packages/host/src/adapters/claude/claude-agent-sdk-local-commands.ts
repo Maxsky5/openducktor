@@ -1,5 +1,6 @@
 import type { SDKMessage, SessionStoreEntry } from "@anthropic-ai/claude-agent-sdk";
 import type { ClaudeHistoryMessage } from "./claude-agent-sdk-history-messages";
+import type { ClaudeSdkUserMessageProjection } from "./claude-agent-sdk-message-projection";
 import { z } from "zod";
 import { historyMessageText, readStringProp } from "./claude-agent-sdk-utils";
 
@@ -11,7 +12,6 @@ const LOCAL_COMMAND_STDOUT_PATTERN = /^<local-command-stdout>([\s\S]*)<\/local-c
 const claudeSyntheticMessageSchema = z.looseObject({
   message: z.looseObject({ model: z.string().optional() }),
 });
-const claudeLocalCommandOutputSchema = z.string();
 
 export const isClaudeSyntheticAssistantMessage = (
   message: SDKMessage | SessionStoreEntry,
@@ -63,44 +63,28 @@ export const readClaudeCommandEnvelope = (text: string): string | null => {
   return commandArgs ? `${commandName} ${commandArgs}` : commandName;
 };
 
-export const readClaudeLocalCommandOutput = (content: SessionStoreEntry[string]): string | null => {
-  const parsed = claudeLocalCommandOutputSchema.safeParse(content);
-  if (!parsed.success) {
-    return null;
-  }
-  const match = LOCAL_COMMAND_STDOUT_PATTERN.exec(parsed.data.trim());
-  if (!match) {
-    return null;
-  }
-  return match[1]?.trim() ?? "";
+export const readClaudeLocalCommandOutput = (content: string): string | null => {
+  const match = LOCAL_COMMAND_STDOUT_PATTERN.exec(content.trim());
+  return match ? (match[1]?.trim() ?? "") : null;
 };
 
 export const readClaudeQueueEntry = (entry: ClaudeHistoryMessage): string | null => {
-  const value = entry;
-  if (entry.type !== "queue-operation" || readStringProp(value, "operation") !== "enqueue") {
+  if (entry.type !== "queue-operation" || readStringProp(entry, "operation") !== "enqueue") {
     return null;
   }
-  const content = readStringProp(value, "content")?.trim();
-  return content && content.length > 0 ? content : null;
+  return readStringProp(entry, "content")?.trim() ?? null;
 };
 
-export const isClaudeMetaHistoryMessage = (entry: ClaudeHistoryMessage): boolean => {
-  return (
-    entry.isMeta === true ||
-    entry.is_meta === true ||
-    entry.isVisibleInTranscriptOnly === true ||
-    entry.interruptedByShutdown === true
-  );
-};
-
-const claudeMetaStreamFlagSchema = z.looseObject({ isSynthetic: z.boolean().optional() });
+export const isClaudeMetaHistoryMessage = (entry: ClaudeHistoryMessage): boolean =>
+  entry.isMeta === true ||
+  entry.is_meta === true ||
+  entry.isVisibleInTranscriptOnly === true ||
+  entry.interruptedByShutdown === true;
 
 /**
  * Reads the hidden-turn flag from a live SDK message. The CLI stores its "Continue from
  * where you left off." turn with `isMeta` and maps that field to `isSynthetic` on the
  * live stream, so the live predicate must read the wire field.
  */
-export const isClaudeMetaStreamMessage = (message: SDKMessage | SessionStoreEntry): boolean => {
-  const parsed = claudeMetaStreamFlagSchema.safeParse(message);
-  return parsed.success && parsed.data.isSynthetic === true;
-};
+export const isClaudeMetaStreamMessage = (message: ClaudeSdkUserMessageProjection): boolean =>
+  message.isSynthetic === true;

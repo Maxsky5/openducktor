@@ -118,12 +118,7 @@ export function TaskDetailsForm({
             value={String(state.priority)}
             options={priorityOptions}
             searchPlaceholder="Search priority…"
-            onValueChange={(nextValue) => {
-              const parsed = Number(nextValue);
-              if (!Number.isNaN(parsed)) {
-                onStateChange({ priority: parsed });
-              }
-            }}
+            onValueChange={(priority) => onStateChange({ priority: Number(priority) })}
           />
         </div>
         <RemoveWorktreeOnCloseField
@@ -135,7 +130,6 @@ export function TaskDetailsForm({
       <div className="grid gap-2">
         <Label htmlFor="task-description">Description</Label>
         <TaskDescriptionEditor
-          key={`${workspaceId ?? "no-workspace"}:${taskId ?? "new-task"}`}
           disabled={disabled}
           markdown={state.description}
           workspaceId={workspaceId}

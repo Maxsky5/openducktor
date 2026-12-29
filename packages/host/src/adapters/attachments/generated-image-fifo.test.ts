@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { beforeEach, afterEach, expect, spyOn, test } from "bun:test";
 import { constants } from "node:fs";
 import * as fs from "node:fs/promises";
@@ -28,13 +27,10 @@ for (const cancel of [false, true]) {
       const makeFifo = Bun.spawnSync(["mkfifo", path]);
       expect(makeFifo.exitCode).toBe(0);
       const originalOpen = fs.open;
-      let markOpening!: () => void;
-      const opening = new Promise<void>((resolve) => {
-        markOpening = resolve;
-      });
+      const opening = Promise.withResolvers<void>();
       let closes = 0;
       const spy = spyOn(fs, "open").mockImplementation(async (...args) => {
-        markOpening();
+        opening.resolve();
         const handle = await originalOpen(...args);
         const close = handle.close.bind(handle);
         handle.close = async () => {
@@ -48,22 +44,14 @@ for (const cancel of [false, true]) {
         createGeneratedImageFileAdapter(workers).read(
           {
             representation: "saved_file",
-            revision: createHash("sha256")
-              .update("saved_file\0")
-              .update(
-                Buffer.from(
-                  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC1sAAAAASUVORK5CYII=",
-                  "base64",
-                ),
-              )
-              .digest("hex"),
+            revision: "unused",
             path,
           },
           "fifo-image",
         ),
       );
       try {
-        await opening;
+        await opening.promise;
         const completion = Effect.runPromise(
           cancel
             ? Fiber.interrupt(fiber).pipe(Effect.andThen(Fiber.await(fiber)))

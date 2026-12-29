@@ -44,6 +44,7 @@ const unit = (overrides: Partial<UsageUnit> = {}): UsageUnit => ({
 const source = (sourcePath: string, units: UsageUnit[], mode: "replace" | "append" = "replace") =>
   ({
     runtime: "claude",
+    usageSourceId: "claude",
     path: sourcePath,
     fingerprint: { size: 1, modifiedAtMs: 1, fileId: "1:1" },
     resume: null,
@@ -74,6 +75,13 @@ const snapshotOf = <A, E>(
 ) =>
   Effect.runPromise(store.read({ calendar, pricer: rates, sync: () => Effect.void, report: read }));
 
+const NOVEMBER: UsageSnapshotScope = {
+  start: "2026-11-01",
+  end: "2026-11-30",
+  runtimes: ["claude"],
+  usageSourceIds: ["claude"],
+};
+
 /** Sums the scope in one period, with each recorded folder as its own project group. */
 const aggregateOf = (snapshot: UsageIndexSnapshot, scope: UsageSnapshotScope) =>
   snapshot.projectFolders(scope).pipe(
@@ -91,17 +99,12 @@ const aggregateOf = (snapshot: UsageIndexSnapshot, scope: UsageSnapshotScope) =>
 
 /** The cost of November after a read with other rates. */
 const costWith = async (rates: UsagePricer) => {
-  const result = await snapshotOf(
-    (snapshot) =>
-      aggregateOf(snapshot, { start: "2026-11-01", end: "2026-11-30", runtimes: ["claude"] }),
-    utc,
-    rates,
-  );
+  const result = await snapshotOf((snapshot) => aggregateOf(snapshot, NOVEMBER), utc, rates);
   return result.byRuntime[0]?.costUsd;
 };
 
-const report = (calendar = utc, start = "2026-11-01", end = "2026-11-30") =>
-  snapshotOf((snapshot) => aggregateOf(snapshot, { start, end, runtimes: ["claude"] }), calendar);
+const report = (calendar = utc, start = NOVEMBER.start, end = NOVEMBER.end) =>
+  snapshotOf((snapshot) => aggregateOf(snapshot, { ...NOVEMBER, start, end }), calendar);
 
 const issues = () => snapshotOf((snapshot) => snapshot.issues());
 
@@ -195,9 +198,14 @@ describe("usage index store", () => {
     await write(source("/p/a.jsonl", [unit(variant)]));
     expect((await report()).byRuntime[0]?.costUsd).toBe(0);
 
-    await write({ ...source("/p/b.db", [unit(variant)]), runtime: "antigravity" });
+    const antigravity = { runtime: "antigravity", usageSourceId: "antigravity" } as const;
+    await write({ ...source("/p/b.db", [unit(variant)]), ...antigravity });
     const result = await snapshotOf((snapshot) =>
-      aggregateOf(snapshot, { start: "2026-11-01", end: "2026-11-30", runtimes: ["antigravity"] }),
+      aggregateOf(snapshot, {
+        ...NOVEMBER,
+        runtimes: ["antigravity"],
+        usageSourceIds: ["antigravity"],
+      }),
     );
     expect(result.byRuntime[0]?.costUsd).toBeCloseTo(4.0002, 6);
   });
@@ -330,7 +338,8 @@ describe("usage index store", () => {
       snapshot.aggregate({
         start: USAGE_FIRST_DATE,
         end: USAGE_LAST_DATE,
-        runtimes: ["claude", "codex", "opencode"],
+        runtimes: ["claude"],
+        usageSourceIds: ["claude"],
         periods,
         projectGroups: [],
       }),

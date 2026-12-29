@@ -1,4 +1,8 @@
-import { type BrowserPermissionKind, browserPermissionKindSchema } from "@openducktor/contracts";
+import {
+  type BrowserPermissionKind,
+  browserPermissionKindSchema,
+  parseJsonWith,
+} from "@openducktor/contracts";
 import { z } from "zod";
 
 /** The `Runtime.addBinding` function. The page script removes it before page code runs. */
@@ -148,14 +152,8 @@ const chromePageMessageSchema = z.discriminatedUnion("type", [
 type ChromePageMessage = z.infer<typeof chromePageMessageSchema>;
 
 /** Reads one binding payload. Page code can call the binding too, so a bad payload is ignored. */
-export const parseChromePageMessage = (payload: string): ChromePageMessage | null => {
-  try {
-    const result = chromePageMessageSchema.safeParse(JSON.parse(payload));
-    return result.success ? result.data : null;
-  } catch {
-    return null;
-  }
-};
+export const parseChromePageMessage = (payload: string): ChromePageMessage | null =>
+  parseJsonWith(chromePageMessageSchema, payload);
 
 /** The `Browser.PermissionDescriptor` name of each permission that a page can ask for. */
 export const chromePermissionName = (permission: BrowserPermissionKind): string => {

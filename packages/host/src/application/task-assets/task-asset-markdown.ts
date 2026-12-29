@@ -7,7 +7,7 @@ import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { visit } from "unist-util-visit";
-import { taskAssetValidationError } from "./task-asset-error";
+import { taskAssetValidationError } from "../../effect/task-asset-error";
 
 export const collectTaskDescriptionAssetIds = (markdown: string): Set<string> => {
   const tree = unified().use(remarkParse).use(remarkGfm).parse(markdown);

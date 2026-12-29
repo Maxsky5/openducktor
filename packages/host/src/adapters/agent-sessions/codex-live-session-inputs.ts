@@ -4,7 +4,6 @@ import type {
   RuntimeSessionScope,
 } from "@openducktor/contracts";
 import type { AgentRuntimePolicyBinding } from "@openducktor/core";
-import { toAgentUserMessagePart } from "./agent-user-message-part";
 import type { CodexSessionController } from "./codex-live-session-adapter-contract";
 
 type CodexSendRequest = Parameters<CodexSessionController["sendUserMessage"]>[0];
@@ -30,7 +29,6 @@ export const toCodexForkRequest = ({
 /** Builds the controller request of a send that carries its Codex policy. */
 export const toCodexSendRequest = ({
   resolvedQuestionRequestIds,
-  parts,
   systemPrompt,
   submissionId,
   ...requiredInput
@@ -38,10 +36,7 @@ export const toCodexSendRequest = ({
   Extract<AgentRuntimePolicyBinding, { runtimeKind: "codex" }> & {
     sessionScope: RuntimeSessionScope;
   }): CodexSendRequest => {
-  const request: CodexSendRequest = {
-    ...requiredInput,
-    parts: parts.map(toAgentUserMessagePart),
-  };
+  const request: CodexSendRequest = { ...requiredInput };
   if (resolvedQuestionRequestIds !== undefined) {
     request.resolvedQuestionRequestIds = resolvedQuestionRequestIds;
   }

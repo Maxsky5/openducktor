@@ -2,11 +2,10 @@ import "../../test-support/dom-environment";
 import { expect, mock, test } from "bun:test";
 import {
   REMOTE_SIDE_CHATS_CAPABILITY,
-  type AgentSessionRecord,
   type SideChat,
   type SidebarSessionGrouping,
-  type WorkspaceSession,
 } from "@openducktor/contracts";
+import type { ClientConnection } from "../../connection/client-connection";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
 import {
   createTestClientConnection,
@@ -14,7 +13,6 @@ import {
 } from "../../test-support/test-client-connection";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import type { WorkspaceSessionLiveFacts } from "../../workspace-activity/workspace-activity-state";
 import { sideChatIdentity } from "../side-chat-model";
 import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
 import { agentSessionQueryKeys } from "../../queries/agent-sessions";
@@ -25,8 +23,11 @@ import {
   createWireTaskCardFixture,
   createWorkspaceActivityObserverStub,
 } from "../../test-support/shared-test-fixtures";
+import { sessionLiveFacts as facts } from "../../test-support/session-navigation-fixtures";
 import { updateSessionSnooze } from "../../queries/session-snoozes";
 import { useSessionNavigationModel } from "./use-session-navigation-model";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixtures";
+import { agentSessionRecordFixture } from "../../test-support/agent-session-record-fixture";
 import { TEST_RUNNER_ID, testWorkspaceRecordCheckouts } from "../../test-support/runner-fixture";
 
 const alpha: SessionNavigationWorkspace = {
@@ -44,47 +45,39 @@ const beta: SessionNavigationWorkspace = {
   checkouts: testWorkspaceRecordCheckouts("/beta"),
 };
 
-const record = (
-  externalSessionId: string,
-  workingDirectory: string,
-  startedAt: string,
-): AgentSessionRecord => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId,
-  role: "build",
-  runtimeKind: "codex",
-  workingDirectory,
-  startedAt,
-  selectedModel: null,
-});
+const record = (externalSessionId: string, workingDirectory: string, startedAt: string) =>
+  agentSessionRecordFixture(externalSessionId, {
+    runtimeKind: "codex",
+    workingDirectory,
+    startedAt,
+  });
 
-const chat = (id: string, workingDirectory: string, updatedAt: number): WorkspaceSession => ({
-  runnerId: TEST_RUNNER_ID,
-  id,
-  runtimeKind: "codex",
-  externalSessionId: `native-${id}`,
-  executionTarget: { kind: "local_repo_root", workingDirectory },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: `Chat ${id}`,
-  manualTitle: null,
-  targetBranch: null,
-  createdAt: updatedAt,
-  lastActivityAt: updatedAt,
-  updatedAt,
-  archivedAt: null,
-});
+const chat = (id: string, workingDirectory: string, updatedAt: number) =>
+  workspaceSessionRecord(id, {
+    executionTarget: { kind: "local_repo_root", workingDirectory },
+    createdAt: updatedAt,
+    lastActivityAt: updatedAt,
+    updatedAt,
+  });
 
-const facts = (overrides: Partial<WorkspaceSessionLiveFacts>): WorkspaceSessionLiveFacts => ({
-  activityState: "idle",
-  waitingOnBackground: false,
-  pendingQuestion: false,
-  pendingPermission: false,
-  pendingInputs: new Set(),
-  fault: null,
-  statusUnavailableReason: null,
-  ...overrides,
-});
+const emptySources = {
+  sideChatsList: async () => [],
+  sessionSnoozesList: async () => [],
+  subagentsList: async () => [],
+  tasksList: async () => [],
+  agentSessionsListForTasks: async () => [],
+  workspaceSessionListActive: async () => [],
+};
+
+const wrapperFor =
+  (connection: ClientConnection, observer = createWorkspaceActivityObserverStub()) =>
+  ({ children }: { children: ReactNode }) => (
+    <ClientConnectionProvider connection={connection}>
+      <WorkspaceActivityContext.Provider value={observer}>
+        {children}
+      </WorkspaceActivityContext.Provider>
+    </ClientConnectionProvider>
+  );
 
 test("joins session sources across workspaces and changes grouping without more reads", async () => {
   const tasksByWorkspace = new Map([
@@ -125,9 +118,7 @@ test("joins session sources across workspaces and changes grouping without more 
   );
   const connection = createTestClientConnection({
     client: {
-      sideChatsList: async () => [],
-      sessionSnoozesList: async () => [],
-      subagentsList: async () => [],
+      ...emptySources,
       tasksList: async (workspace) => tasksByWorkspace.get(workspace.workspaceId) ?? [],
       agentSessionsListForTasks: readSessions,
       workspaceSessionListActive: async (workspaceId) =>
@@ -158,13 +149,7 @@ test("joins session sources across workspaces and changes grouping without more 
       beta: { kind: "ready", sessions: new Map(), faults: new Map() },
     },
   );
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <ClientConnectionProvider connection={connection}>
-      <WorkspaceActivityContext.Provider value={observer}>
-        {children}
-      </WorkspaceActivityContext.Provider>
-    </ClientConnectionProvider>
-  );
+  const wrapper = wrapperFor(connection, observer);
   const workspaces = [alpha, beta];
 
   const { result, rerender } = renderHook(
@@ -212,9 +197,7 @@ test("reports a failed batch session read and reads it again on retry", async ()
   let batchReads = 0;
   const connection = createTestClientConnection({
     client: {
-      sideChatsList: async () => [],
-      sessionSnoozesList: async () => [],
-      subagentsList: async () => [],
+      ...emptySources,
       tasksList: async () => [createWireTaskCardFixture({ id: "task-1", title: "Retry me" })],
       agentSessionsListForTasks: async (_workspace, taskIds) => {
         batchReads += 1;
@@ -224,16 +207,9 @@ test("reports a failed batch session read and reads it again on retry", async ()
           agentSessions: [record("native", "/alpha", "2026-09-30T06:00:00.000Z")],
         }));
       },
-      workspaceSessionListActive: async () => [],
     },
   });
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <ClientConnectionProvider connection={connection}>
-      <WorkspaceActivityContext.Provider value={createWorkspaceActivityObserverStub()}>
-        {children}
-      </WorkspaceActivityContext.Provider>
-    </ClientConnectionProvider>
-  );
+  const wrapper = wrapperFor(connection);
   const workspaces = [alpha];
   const { result } = renderHook(() => useSessionNavigationModel(workspaces, "none"), { wrapper });
 
@@ -266,11 +242,9 @@ test("reports a failed side chat read and keeps cached attention on a failed ref
   sideChatsList.mockRejectedValueOnce(new Error("Side chat read failed."));
   const connection = createTestClientConnection({
     client: {
-      tasksList: async () => [],
+      ...emptySources,
       workspaceSessionListActive: async () => [chat("parent", "/alpha", 1)],
       sideChatsList,
-      sessionSnoozesList: async () => [],
-      subagentsList: async () => [],
     },
   });
   const observer = createWorkspaceActivityObserverStub(
@@ -285,13 +259,7 @@ test("reports a failed side chat read and keeps cached attention on a failed ref
       },
     },
   );
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <ClientConnectionProvider connection={connection}>
-      <WorkspaceActivityContext.Provider value={observer}>
-        {children}
-      </WorkspaceActivityContext.Provider>
-    </ClientConnectionProvider>
-  );
+  const wrapper = wrapperFor(connection, observer);
   const { result } = renderHook(() => useSessionNavigationModel([alpha], "none"), { wrapper });
   await waitFor(() =>
     expect(result.current.model.issues).toEqual([
@@ -323,21 +291,12 @@ test("skips side chat reads and refreshes on hosts without the capability", asyn
     host: createTestHostConnection({
       hasCapability: (capability) => capability !== REMOTE_SIDE_CHATS_CAPABILITY,
       client: {
-        tasksList: async () => [],
-        workspaceSessionListActive: async () => [],
+        ...emptySources,
         sideChatsList,
-        sessionSnoozesList: async () => [],
-        subagentsList: async () => [],
       },
     }),
   });
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <ClientConnectionProvider connection={connection}>
-      <WorkspaceActivityContext.Provider value={createWorkspaceActivityObserverStub()}>
-        {children}
-      </WorkspaceActivityContext.Provider>
-    </ClientConnectionProvider>
-  );
+  const wrapper = wrapperFor(connection);
   const { result } = renderHook(() => useSessionNavigationModel([alpha], "none"), { wrapper });
   await waitFor(() => expect(result.current.model.isLoading).toBe(false));
   await act(() => result.current.refresh(null));
@@ -373,13 +332,7 @@ test("reads the tasks, chats, and task sessions of the refreshed workspaces agai
       },
     },
   });
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <ClientConnectionProvider connection={connection}>
-      <WorkspaceActivityContext.Provider value={createWorkspaceActivityObserverStub()}>
-        {children}
-      </WorkspaceActivityContext.Provider>
-    </ClientConnectionProvider>
-  );
+  const wrapper = wrapperFor(connection);
   const workspaces = [alpha, beta];
   const { result } = renderHook(() => useSessionNavigationModel(workspaces, "none"), { wrapper });
   await waitFor(() =>
@@ -421,9 +374,7 @@ test("reads the tasks, chats, and task sessions of the refreshed workspaces agai
 test("keeps cached task sessions listed while the batch read of a new task fails", async () => {
   const connection = createTestClientConnection({
     client: {
-      sideChatsList: async () => [],
-      sessionSnoozesList: async () => [],
-      subagentsList: async () => [],
+      ...emptySources,
       tasksList: async () => [
         createWireTaskCardFixture({ id: "cached", title: "Cached task" }),
         createWireTaskCardFixture({ id: "new", title: "New task" }),
@@ -431,20 +382,13 @@ test("keeps cached task sessions listed while the batch read of a new task fails
       agentSessionsListForTasks: async () => {
         throw new Error("Session records are locked.");
       },
-      workspaceSessionListActive: async () => [],
     },
   });
   const { queryClient } = connection;
   queryClient.setQueryData(agentSessionQueryKeys.list({ workspaceId: "alpha" }, "cached"), [
     record("native", "/alpha", "2026-09-30T06:00:00.000Z"),
   ]);
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <ClientConnectionProvider connection={connection}>
-      <WorkspaceActivityContext.Provider value={createWorkspaceActivityObserverStub()}>
-        {children}
-      </WorkspaceActivityContext.Provider>
-    </ClientConnectionProvider>
-  );
+  const wrapper = wrapperFor(connection);
   const workspaces = [alpha];
 
   const { result } = renderHook(() => useSessionNavigationModel(workspaces, "none").model, {
@@ -468,9 +412,7 @@ test("keeps every unchanged entry and the model of an equal rebuild", async () =
   ];
   const connection = createTestClientConnection({
     client: {
-      sideChatsList: async () => [],
-      sessionSnoozesList: async () => [],
-      subagentsList: async () => [],
+      ...emptySources,
       tasksList: async () => [createWireTaskCardFixture({ id: "build", title: "Build it" })],
       agentSessionsListForTasks: async (
         _workspace: import("@openducktor/contracts").WorkspaceRef,
@@ -483,13 +425,7 @@ test("keeps every unchanged entry and the model of an equal rebuild", async () =
       workspaceSessionListActive: async () => chats,
     },
   });
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <ClientConnectionProvider connection={connection}>
-      <WorkspaceActivityContext.Provider value={createWorkspaceActivityObserverStub()}>
-        {children}
-      </WorkspaceActivityContext.Provider>
-    </ClientConnectionProvider>
-  );
+  const wrapper = wrapperFor(connection);
   const { result, rerender } = renderHook(
     (workspaces: SessionNavigationWorkspace[]) =>
       useSessionNavigationModel(workspaces, "none").model,
@@ -527,11 +463,7 @@ test("gives a running chat a new entry when it starts to wait on background task
   const chats = [chat("server", "/alpha", Date.parse("2026-09-30T07:00:00.000Z"))];
   const connection = createTestClientConnection({
     client: {
-      sideChatsList: async () => [],
-      sessionSnoozesList: async () => [],
-      subagentsList: async () => [],
-      tasksList: async () => [],
-      agentSessionsListForTasks: async () => [],
+      ...emptySources,
       workspaceSessionListActive: async () => chats,
     },
   });
@@ -569,13 +501,7 @@ test("gives a running chat a new entry when it starts to wait on background task
     },
     getSessionLiveSnapshot: () => current,
   };
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <ClientConnectionProvider connection={connection}>
-      <WorkspaceActivityContext.Provider value={observer}>
-        {children}
-      </WorkspaceActivityContext.Provider>
-    </ClientConnectionProvider>
-  );
+  const wrapper = wrapperFor(connection, observer);
   const { result } = renderHook(() => useSessionNavigationModel([alpha], "none").model, {
     wrapper,
   });
@@ -597,20 +523,11 @@ test("moves a chat to Snoozed with its snooze when the snooze changes", async ()
   const chats = [chat("idle", "/alpha", Date.parse("2026-09-30T07:00:00.000Z"))];
   const connection = createTestClientConnection({
     client: {
-      sideChatsList: async () => [],
-      sessionSnoozesList: async () => [],
-      tasksList: async () => [],
-      agentSessionsListForTasks: async () => [],
+      ...emptySources,
       workspaceSessionListActive: async () => chats,
     },
   });
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <ClientConnectionProvider connection={connection}>
-      <WorkspaceActivityContext.Provider value={createWorkspaceActivityObserverStub()}>
-        {children}
-      </WorkspaceActivityContext.Provider>
-    </ClientConnectionProvider>
-  );
+  const wrapper = wrapperFor(connection);
   const { result } = renderHook(() => useSessionNavigationModel([alpha], "none").model, {
     wrapper,
   });
@@ -635,21 +552,10 @@ test("moves a chat to Snoozed with its snooze when the snooze changes", async ()
 test("keeps the draft key when moving workspaces and ignores hidden untouched draft removal", async () => {
   const connection = createTestClientConnection({
     client: {
-      sideChatsList: async () => [],
-      sessionSnoozesList: async () => [],
-      subagentsList: async () => [],
-      tasksList: async () => [],
-      agentSessionsListForTasks: async () => [],
-      workspaceSessionListActive: async () => [],
+      ...emptySources,
     },
   });
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <ClientConnectionProvider connection={connection}>
-      <WorkspaceActivityContext.Provider value={createWorkspaceActivityObserverStub()}>
-        {children}
-      </WorkspaceActivityContext.Provider>
-    </ClientConnectionProvider>
-  );
+  const wrapper = wrapperFor(connection);
   const workspaces = [alpha, beta];
   const draft = connection.drafts.newWorkspaceSessions.createDraft("alpha");
 
@@ -701,21 +607,11 @@ test("keeps a stable listKey across draft handoff and prunes it after the sessio
   const saved = chat("saved-1", "/alpha", Date.parse("2026-09-30T08:00:00.000Z"));
   const connection = createTestClientConnection({
     client: {
-      sideChatsList: async () => [],
-      sessionSnoozesList: async () => [],
-      subagentsList: async () => [],
-      tasksList: async () => [],
-      agentSessionsListForTasks: async () => [],
+      ...emptySources,
       workspaceSessionListActive: async () => [saved],
     },
   });
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <ClientConnectionProvider connection={connection}>
-      <WorkspaceActivityContext.Provider value={createWorkspaceActivityObserverStub()}>
-        {children}
-      </WorkspaceActivityContext.Provider>
-    </ClientConnectionProvider>
-  );
+  const wrapper = wrapperFor(connection);
   const workspaces = [alpha];
   const { result } = renderHook(() => useSessionNavigationModel(workspaces, "none").model, {
     wrapper,

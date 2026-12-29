@@ -4,9 +4,9 @@ import { describe, expect, test } from "bun:test";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import { createAgentMessageSendReceipt } from "../../test-support/agent-message-send-fixture";
 import { createTaskCardFixture } from "../../test-support/shared-test-fixtures";
-import type { GitConflict } from "../contracts";
 import {
   buildTaskConflictPrompt,
+  buildWorkspaceConflictPrompt,
   CHAT_CONFLICT_DIRECTORY_MISMATCH_REASON,
   chatConflictBlockedReason,
   conflictBuilderSessions,
@@ -16,17 +16,12 @@ import {
 import {
   detectedGitConflict,
   gitConflictDescription,
-  UNIDENTIFIED_GIT_CONFLICT_DESCRIPTION,
+  UNIDENTIFIED_GIT_CONFLICT_MESSAGE,
 } from "./conflict-copy";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixtures";
+import { createGitConflictFixture } from "../../test-support/local-changes-fixture";
 
-const conflict: GitConflict = {
-  operation: "rebase",
-  currentBranch: "feature/task-1",
-  targetBranch: "origin/main",
-  conflictedFiles: ["src/conflict.ts"],
-  output: "CONFLICT (content): Merge conflict in src/conflict.ts",
-  workingDir: "/repo/worktrees/task-1",
-};
+const conflict = createGitConflictFixture();
 
 const builder = (externalSessionId: string, workingDirectory: string) => ({
   runnerId: TEST_RUNNER_ID,
@@ -44,7 +39,7 @@ describe("conflict copy", () => {
       "The rebase is still paused on conflicts.",
     );
     expect(gitConflictDescription({ ...conflict, operation: null })).toBe(
-      UNIDENTIFIED_GIT_CONFLICT_DESCRIPTION,
+      UNIDENTIFIED_GIT_CONFLICT_MESSAGE,
     );
   });
 
@@ -89,15 +84,24 @@ describe("conflict assistance", () => {
     });
     expect(prompt).toContain("src/conflict.ts");
     expect(prompt).toContain("Use taskId task-1");
-    expect(() =>
-      buildTaskConflictPrompt({
-        conflict: { ...conflict, operation: null },
-        taskId: "task-1",
-        task: createTaskCardFixture({ id: "task-1" }),
-        settings: EMPTY_PROMPT_SETTINGS,
-      }),
-    ).toThrow("Restore the Git conflict operation and working directory");
   });
+
+  test.each([{ operation: null }, { workingDir: null }, { workingDir: "" }, { workingDir: " " }])(
+    "blocks task and workspace conflict requests with %j",
+    (missing) => {
+      const conflict = createGitConflictFixture(missing);
+      const message = "Restore the Git conflict operation and working directory";
+      expect(() => buildWorkspaceConflictPrompt(conflict)).toThrow(message);
+      expect(() =>
+        buildTaskConflictPrompt({
+          conflict,
+          taskId: "task-1",
+          task: createTaskCardFixture({ id: "task-1" }),
+          settings: EMPTY_PROMPT_SETTINGS,
+        }),
+      ).toThrow(message);
+    },
+  );
 
   test("describes the receipt of a conflict request", () => {
     const accepted = createAgentMessageSendReceipt();
@@ -126,9 +130,7 @@ describe("conflict assistance", () => {
   });
 
   test("blocks a chat that cannot receive a conflict request", () => {
-    const record: WorkspaceSession = {
-      id: "chat-1",
-      runnerId: TEST_RUNNER_ID,
+    const record: WorkspaceSession = workspaceSessionRecord("chat-1", {
       runtimeKind: "opencode",
       externalSessionId: "ext-1",
       executionTarget: {
@@ -137,15 +139,8 @@ describe("conflict assistance", () => {
         branchName: "chat",
         worktreeState: "present",
       },
-      roleSnapshot: null,
-      selectedModel: null,
       generatedTitle: null,
-      manualTitle: null,
-      createdAt: 1,
-      updatedAt: 1,
-      archivedAt: null,
-      targetBranch: null,
-    };
+    });
     expect(workspaceConflictRecipientBlockedReason(record)).toBeNull();
     expect(workspaceConflictRecipientBlockedReason({ ...record, archivedAt: 2 })).toBe(
       "Restore the saved workspace session before asking for assistance.",

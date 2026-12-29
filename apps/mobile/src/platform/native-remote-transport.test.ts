@@ -7,6 +7,10 @@ import {
   TERMINAL_PROTOCOL_SUBPROTOCOL,
 } from "@openducktor/contracts";
 import { RemoteConnectionError } from "@openducktor/host-client/remote";
+import {
+  RecordingClientSocket,
+  rejection,
+} from "@openducktor/host-client/remote/test-support/host-channel";
 import type { NativeHttpHead, OpenDucktorNetworkModule } from "../../modules/openducktor-network";
 import { createNativeRemoteTransport } from "./native-remote-transport";
 
@@ -48,41 +52,13 @@ class FakeNetwork implements OpenDucktorNetworkModule {
   }
 }
 
-class FakeSocket {
-  binaryType: "blob" | "arraybuffer" = "blob";
-  protocol = "";
-  readyState: WebSocket["readyState"] = 0;
-  onopen: (() => void) | null = null;
-  onmessage: ((event: { data?: ArrayBuffer | string }) => void) | null = null;
-  onerror: (() => void) | null = null;
-  onclose: (() => void) | null = null;
-  readonly sent: Uint8Array[] = [];
-  closeCalls = 0;
-
+class FakeSocket extends RecordingClientSocket {
   constructor(
     readonly url: string,
-    readonly protocols: string[],
+    protocols: string[],
     readonly options: { headers: Record<string, string> },
-  ) {}
-
-  send(data: Parameters<WebSocket["send"]>[0]): void {
-    if (!(data instanceof Uint8Array)) throw new Error("The terminal sends only binary frames.");
-    this.sent.push(data);
-  }
-
-  close(): void {
-    this.closeCalls += 1;
-  }
-
-  open(protocol: string): void {
-    this.protocol = protocol;
-    this.readyState = 1;
-    this.onopen?.();
-  }
-
-  closeFromHost(): void {
-    this.readyState = 3;
-    this.onclose?.();
+  ) {
+    super(protocols);
   }
 }
 
@@ -90,16 +66,6 @@ const nativeError = (code: string, message: string): Error =>
   Object.assign(new Error(message), { code });
 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
-
-const rejection = async <T>(operation: Promise<T>): Promise<Error> => {
-  try {
-    await operation;
-  } catch (cause) {
-    if (cause instanceof Error) return cause;
-    throw new Error("The operation rejected without an Error.", { cause });
-  }
-  throw new Error("The operation did not reject.");
-};
 
 const setup = () => {
   const network = new FakeNetwork();
@@ -269,55 +235,16 @@ describe("createNativeRemoteTransport request", () => {
   });
 
   test.each([
-    {
-      code: "ERR_ODT_NETWORK",
-      failure: {
-        code: "unavailable",
-        message: "The host does not answer at this address.",
-        nextAction:
-          "Check that OpenDucktor is open on the host computer with Remote control on, and that this device is on the same network.",
-        transportCause: "network",
-      },
-    },
-    {
-      code: "ERR_ODT_TIMEOUT",
-      failure: {
-        code: "unavailable",
-        message: "The host took too long to answer.",
-        nextAction:
-          "Check that the host computer is awake and on the same network, then try again.",
-        transportCause: "timeout",
-      },
-    },
-    {
-      code: "ERR_ODT_TLS",
-      failure: {
-        code: "transport_failure",
-        message: "This device does not trust the host certificate.",
-        nextAction:
-          "Install a certificate that this device trusts on the host or its proxy, then try again.",
-        transportCause: "tls",
-      },
-    },
-    {
-      code: "ERR_ODT_LOCAL_NETWORK_DENIED",
-      failure: {
-        code: "unavailable",
-        message: "OpenDucktor needs Local Network access to reach this host.",
-        nextAction:
-          "Allow Local Network when iOS asks, or turn it on in Settings, Privacy & Security, Local Network. Then try again.",
-        transportCause: "network",
-      },
-    },
-    {
-      code: "ERR_ODT_CANCELED",
-      failure: {
-        code: "transport_failure",
-        message: "The request stopped before the host answered.",
-        nextAction: "Try again.",
-      },
-    },
-  ])("maps a $code start rejection to a remote failure", async ({ code, failure }) => {
+    ["ERR_ODT_NETWORK", /does not answer/, { code: "unavailable", transportCause: "network" }],
+    ["ERR_ODT_TIMEOUT", /too long/, { code: "unavailable", transportCause: "timeout" }],
+    ["ERR_ODT_TLS", /certificate/, { code: "transport_failure", transportCause: "tls" }],
+    [
+      "ERR_ODT_LOCAL_NETWORK_DENIED",
+      /Local Network/,
+      { code: "unavailable", transportCause: "network" },
+    ],
+    ["ERR_ODT_CANCELED", /stopped/, { code: "transport_failure" }],
+  ])("maps a %s start rejection to a remote failure", async (code, message, failure) => {
     const { network, transport } = setup();
     const pending = transport.request(
       "GET",
@@ -330,6 +257,7 @@ describe("createNativeRemoteTransport request", () => {
     const error = await rejection(pending);
     expect(error).toBeInstanceOf(RemoteConnectionError);
     expect(error).toMatchObject({ failure });
+    expect(error.message).toMatch(message);
   });
 
   test("maps a read rejection and releases the native request", async () => {

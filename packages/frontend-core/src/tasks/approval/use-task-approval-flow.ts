@@ -1,7 +1,11 @@
 import type { TaskCard as WireTaskCard } from "@openducktor/contracts";
 import type { OnTaskCommitted } from "../workflow/task-workflow-continuation";
 import type { GitConflictAssistanceResult } from "../../git/conflicts/conflict-assistance";
-import type { PullRequest, RepositoryGitProviderContext } from "@openducktor/contracts";
+import type {
+  PullRequest,
+  RepositoryGitProviderContext,
+  WorkspaceRef,
+} from "@openducktor/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useLayoutEffect, useMemo, useReducer, useRef } from "react";
 import type { GitConflict } from "../../git/contracts";
@@ -29,7 +33,6 @@ import {
   isTaskApprovalOpen,
   isTaskApprovalReady,
   taskApprovalFlowReducer,
-  type TaskApprovalWorkspaceIdentity,
 } from "./task-approval-flow-state";
 import { buildTaskApprovalModalModel } from "./task-approval-modal-model";
 import {
@@ -53,7 +56,7 @@ type UseTaskApprovalFlowArgs = {
   closeTask: (taskId: string, options: CloseTaskOptions) => Promise<WireTaskCard>;
   /** Opens the confirmation of an event whose `worktree.reset` effect resets the implementation. */
   openResetImplementation: (taskId: string, eventId: string) => boolean;
-  onResolveGitConflict?: (
+  onResolveGitConflict: (
     conflict: GitConflict,
     taskId: string,
   ) => Promise<GitConflictAssistanceResult>;
@@ -69,10 +72,8 @@ type UseTaskApprovalFlowResult = {
   openTaskApproval: (taskId: string, options?: TaskApprovalOpenOptions) => void;
 };
 
-const hasSameWorkspaceIdentity = (
-  left: TaskApprovalWorkspaceIdentity | null,
-  right: TaskApprovalWorkspaceIdentity | null,
-): boolean => left?.workspaceId === right?.workspaceId;
+const hasSameWorkspaceIdentity = (left: WorkspaceRef | null, right: WorkspaceRef | null): boolean =>
+  left?.workspaceId === right?.workspaceId;
 
 export function useTaskApprovalFlow({
   activeWorkspace,
@@ -83,11 +84,7 @@ export function useTaskApprovalFlow({
   requestPullRequestGeneration,
   closeTask,
   openResetImplementation,
-  onResolveGitConflict = async (): Promise<GitConflictAssistanceResult> => {
-    throw new Error(
-      "onResolveGitConflict handler is required to use the Ask Builder conflict-resolution path.",
-    );
-  },
+  onResolveGitConflict,
   showPullRequestCreated,
   showGitProviderContextLoadFailure,
 }: UseTaskApprovalFlowArgs): UseTaskApprovalFlowResult {
@@ -112,7 +109,7 @@ export function useTaskApprovalFlow({
   const removeWorktree = isTaskApprovalOpen(state) ? closeChoice.removeWorktree : null;
   const continuationRef = useRef<OnTaskCommitted | undefined>(undefined);
   const approvalRequestVersionRef = useRef(0);
-  const workspaceIdentityRef = useRef<TaskApprovalWorkspaceIdentity | null>(workspaceIdentity);
+  const workspaceIdentityRef = useRef<WorkspaceRef | null>(workspaceIdentity);
 
   const reset = useCallback(() => {
     approvalRequestVersionRef.current += 1;
@@ -140,7 +137,7 @@ export function useTaskApprovalFlow({
   }, [reset, workspaceIdentity]);
 
   const isApprovalRequestCurrent = useCallback(
-    (requestVersion: number, requestWorkspace: TaskApprovalWorkspaceIdentity): boolean =>
+    (requestVersion: number, requestWorkspace: WorkspaceRef): boolean =>
       approvalRequestVersionRef.current === requestVersion &&
       hasSameWorkspaceIdentity(workspaceIdentityRef.current, requestWorkspace),
     [],
@@ -158,10 +155,14 @@ export function useTaskApprovalFlow({
       const requestWorkspace = workspaceIdentity;
       const task = tasks.find((entry) => entry.id === taskId);
       const requestVersion = ++approvalRequestVersionRef.current;
-      const title = task?.title ?? "";
-      const body = task?.description ?? "";
-      const pullRequestDraftMode = options?.pullRequestDraftMode ?? "generate_ai";
-      const openErrorMessage = options?.errorMessage ?? null;
+      const openPayload = {
+        taskId,
+        pullRequestDraftMode: options?.pullRequestDraftMode ?? "generate_ai",
+        title: task?.title ?? "",
+        body: task?.description ?? "",
+        errorMessage: options?.errorMessage ?? null,
+        workspaceIdentity: requestWorkspace,
+      };
       const initialMode =
         options?.mode ??
         (gitProviderContext
@@ -175,13 +176,8 @@ export function useTaskApprovalFlow({
       resetCloseChoice();
       dispatch({
         type: "open_loading",
-        taskId,
+        ...openPayload,
         mode: initialMode,
-        pullRequestDraftMode,
-        title,
-        body,
-        errorMessage: openErrorMessage,
-        workspaceIdentity: requestWorkspace,
       });
 
       void (async () => {
@@ -239,26 +235,15 @@ export function useTaskApprovalFlow({
             if (approvalContextResult.outcome === "missing_worktree") {
               dispatch({
                 type: "load_missing_worktree",
-                taskId,
+                ...openPayload,
                 mode: effectiveMode,
-                pullRequestDraftMode,
-                title,
-                body,
-                errorMessage: openErrorMessage,
-                workspaceIdentity: requestWorkspace,
               });
             } else {
-              const approvalContext = approvalContextResult.approvalContext;
               dispatch({
                 type: "load_succeeded",
-                taskId,
+                ...openPayload,
                 mode: effectiveMode,
-                pullRequestDraftMode,
-                title,
-                body,
-                errorMessage: openErrorMessage,
-                approvalContext,
-                workspaceIdentity: requestWorkspace,
+                approvalContext: approvalContextResult.approvalContext,
               });
             }
           }
@@ -267,14 +252,9 @@ export function useTaskApprovalFlow({
           if (isApprovalRequestCurrent(requestVersion, requestWorkspace)) {
             dispatch({
               type: "load_failed",
-              taskId,
+              ...openPayload,
               mode: "close_task",
-              pullRequestDraftMode,
-              title,
-              body,
-              errorMessage: openErrorMessage,
               approvalContextError: errorMessage(error),
-              workspaceIdentity: requestWorkspace,
             });
           }
         }
@@ -312,10 +292,7 @@ export function useTaskApprovalFlow({
     const submissionVersion = approvalRequestVersionRef.current;
     const mode = resolveCurrentTaskApprovalMode(state.mode, gitProviderContext);
     const submissionState = mode === state.mode ? state : { ...state, mode };
-    const submissionRoute = resolveTaskApprovalSubmissionRoute(
-      submissionState,
-      submissionWorkspace.workspaceId,
-    );
+    const submissionRoute = resolveTaskApprovalSubmissionRoute(submissionState);
     if (submissionRoute.kind === "ignore") {
       return;
     }

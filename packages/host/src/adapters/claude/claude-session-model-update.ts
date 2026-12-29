@@ -3,17 +3,14 @@ import type {
   UpdateControlledAgentSessionModelInput,
 } from "@openducktor/core";
 import { Effect } from "effect";
+import type { ClaudeAgentSdkServiceError } from "../../application/runtimes/claude-agent-sdk-service";
 import { HostValidationError } from "../../effect/host-errors";
 import { getClaudeSessionMetadata } from "./claude-session-metadata";
 import { applyClaudeSessionModel } from "./claude-agent-sdk-session-io";
 import { canStartUserTurn } from "./claude-agent-sdk-turn-policy";
 import type { ClaudeSessionLaunchInput } from "./claude-agent-sdk-session-policy";
 import { assertClaudeSessionRef } from "./claude-agent-sdk-session-shape";
-import type {
-  ClaudeAgentSdkServiceError,
-  ClaudeSessionInput,
-  ClaudeSessionStore,
-} from "./claude-agent-sdk-types";
+import type { ClaudeSessionInput, ClaudeSessionStore } from "./claude-agent-sdk-types";
 import { fromPromise } from "./claude-agent-sdk-utils";
 
 export const updateClaudeSessionModel = (
@@ -73,6 +70,5 @@ export const updateClaudeSessionModel = (
       // Cold attachment inherits native settings; local model metadata is not yet known.
       await applyClaudeSessionModel(session, model, cold, input.workStartGuard, input.onWorkIssued);
       input.onWorkAccepted?.();
-      session.summary = { ...session.summary };
     });
   });

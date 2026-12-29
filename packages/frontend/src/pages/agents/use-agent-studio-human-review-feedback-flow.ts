@@ -6,7 +6,6 @@ import type { HumanReviewFeedbackModalModel } from "@openducktor/frontend-core/t
 import { useHumanReviewFeedback } from "@openducktor/frontend-core/tasks/workflow/use-human-review-feedback";
 import type { AgentSessionSummary } from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
-import type { SessionCreateOption } from "./agents-page-session-tabs";
 
 type UseAgentStudioHumanReviewFeedbackFlowArgs = {
   taskId: string;
@@ -20,7 +19,6 @@ type UseAgentStudioHumanReviewFeedbackFlowArgs = {
 
 type UseAgentStudioHumanReviewFeedbackFlowResult = {
   humanReviewFeedbackModal: HumanReviewFeedbackModalModel | null;
-  shouldInterceptCreateSession: (option: SessionCreateOption) => boolean;
   openHumanReviewFeedback: (launchActionId: string) => void;
 };
 
@@ -42,13 +40,6 @@ export function useAgentStudioHumanReviewFeedbackFlow({
     startSession: startSessionRequest,
   });
 
-  const shouldInterceptCreateSession = useCallback(
-    (option: SessionCreateOption): boolean =>
-      selectedTask !== null &&
-      selectedTask.taskWorkflow.launchDefinition(option.launchActionId).context ===
-        "human_feedback",
-    [selectedTask],
-  );
   const openHumanReviewFeedback = useCallback(
     (launchActionId: string): void => {
       if (taskId) open(taskId, { kind: "launch", launchActionId });
@@ -56,5 +47,5 @@ export function useAgentStudioHumanReviewFeedbackFlow({
     [open, taskId],
   );
 
-  return { humanReviewFeedbackModal, shouldInterceptCreateSession, openHumanReviewFeedback };
+  return { humanReviewFeedbackModal, openHumanReviewFeedback };
 }

@@ -1,7 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
 import { act, renderHook } from "@testing-library/react";
-import type { ReactNode } from "react";
 import { taskExecutionSelectedFileKey } from "@/components/features/agents/task-execution-file-explorer-model";
 import { editFileTab, startFileTabSave } from "@/test-utils/file-tab-edits";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -28,15 +27,12 @@ const draftOf = (file: { rootPath: string; relativePath: string }): ArchiveFileD
 });
 
 const renderController = (onDiscardDrafts = mock((_drafts: readonly ArchiveFileDraft[]) => {})) => {
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryProvider>{children}</QueryProvider>
-  );
   const view = renderHook(
     () => ({
       registry: useFileTabRegistry(),
       leave: useFileTabsLeaveController({ ownerKey: OWNER, repoPath: "/repo", onDiscardDrafts }),
     }),
-    { wrapper },
+    { wrapper: QueryProvider },
   );
   return { view, onDiscardDrafts };
 };
@@ -187,15 +183,12 @@ describe("useFileTabsLeaveController", () => {
   test("a discard after a switch gives the drafts to the cleanup of their owner", async () => {
     const first = mock((_drafts: readonly ArchiveFileDraft[]) => {});
     const second = mock((_drafts: readonly ArchiveFileDraft[]) => {});
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <QueryProvider>{children}</QueryProvider>
-    );
     const view = renderHook(
       ({ ownerKey, onDiscardDrafts }) => ({
         registry: useFileTabRegistry(),
         leave: useFileTabsLeaveController({ ownerKey, repoPath: "/repo", onDiscardDrafts }),
       }),
-      { wrapper, initialProps: { ownerKey: OWNER, onDiscardDrafts: first } },
+      { wrapper: QueryProvider, initialProps: { ownerKey: OWNER, onDiscardDrafts: first } },
     );
     edit(view.result.current.registry, repoFile);
     // A workspace switch shows the next workspace before its selection ends.

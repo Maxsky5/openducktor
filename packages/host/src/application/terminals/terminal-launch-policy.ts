@@ -1,6 +1,5 @@
 import type { TerminalLaunchSpec } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { HostPathNotFoundError } from "../../effect/host-errors";
 import type { FilesystemPort } from "../../ports/filesystem-port";
 import type { TerminalGrid, TerminalPtyLaunchPlan } from "../../ports/terminal-pty-port";
 import type { TerminalCommandLines } from "./terminal-command";
@@ -64,10 +63,7 @@ export const createTerminalLaunchPolicy = ({
         Effect.mapError(
           (cause) =>
             new TerminalServiceError({
-              code:
-                cause.cause instanceof HostPathNotFoundError
-                  ? "working_directory_not_found"
-                  : "working_directory_inaccessible",
+              code: "working_directory_inaccessible",
               operation: "create",
               message: `Cannot access terminal working directory: ${canonicalWorkingDir}`,
               workingDir: canonicalWorkingDir,

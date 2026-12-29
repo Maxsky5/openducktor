@@ -110,7 +110,7 @@ export function SessionForkProvider({
     },
     [navigation, router, startupAttempts],
   );
-  useRepairedStartupHandoff(startupAttempt, false, openReadyFork);
+  useRepairedStartupHandoff(startupAttempt, openReadyFork);
   const disabledReason = mobileSessionForkDisabledReason({ owner, task, interaction });
   const supported = useReplyForkSupport(identity, target.runtimeProfileId);
   const actions = useMemo<SessionForkActions | null>(() => {

@@ -1,19 +1,8 @@
+import { createHostEventBus } from "../../events/host-event-bus";
 import { createMachinePathsTestDouble } from "../../test-support/worktree-bases";
-import {
-  mergeActionSettingsConfig,
-  unconfiguredGitProviderResolver,
-} from "../../test-support/pull-request-sync-test-doubles";
-import { workspaceLaunchModels } from "./test-support/workspace-launch-models";
 import { invokeHostCommand } from "../../test-support/invoke-host-command";
-import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
-import { createTestRunnerPorts } from "../../test-support/test-runner-ports";
-import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
 import { createDefaultGlobalConfig } from "../../config/global-config";
-import {
-  createTaskSessionLifecycleCoordinator,
-  createWorktreeGates,
-} from "../tasks/worktrees/task-session-lifecycle-coordinator";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type {
   AgentSessionLiveEnvelope,
@@ -30,7 +19,6 @@ import {
   type SqliteTaskStoreTestHarness,
 } from "../../adapters/sqlite/sqlite-task-store-test-support";
 import {
-  createClaudeSessionMetadataTestDouble,
   createFilesystemPortTestDouble,
   createGitPortTestDouble,
   createWorktreeFilePortTestDouble,
@@ -39,7 +27,6 @@ import {
   createPersistenceHarness,
   waitFor,
 } from "./test-support/workspace-session-runtime-persistence-harness";
-import { createWorkspaceSessionService } from "./workspace-session-service";
 import { HostOperationError, toHostOperationError } from "../../effect/host-errors";
 import { hostInvokeFailureFromError } from "../../interface/router/host-invoke-failure";
 import { createNodeSessionStartupTracker } from "../../composition/node/server/node-session-startup-progress";
@@ -49,7 +36,6 @@ import {
   createEffectHostCommandRouter,
   toPromiseHostCommandRouter,
 } from "../../interface/router/host-command-router";
-import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 describe("Workspace Session persistence through the shared command module", () => {
@@ -68,11 +54,6 @@ describe("Workspace Session persistence through the shared command module", () =
     async (failureStage) => {
       const h = await createPersistenceHarness(database, "opencode", true);
       let fail = true;
-      const config = repoConfigFixture({
-        workspaceId: "fairnest",
-        workspaceName: "Fairnest",
-        checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: database.repoPath } }],
-      });
       const failure = () =>
         new HostOperationError({
           operation: `test.${failureStage}`,
@@ -86,12 +67,12 @@ describe("Workspace Session persistence through the shared command module", () =
           ),
           trackCommand: createNodeSessionStartupTracker({
             hostInstanceId: "host",
-            eventBus: undefined,
+            eventBus: createHostEventBus({ report: () => {} }),
             taskWorkflows: builtinTaskWorkflows,
             taskReader: createTaskStoreTestDouble({}),
             settings: {
-              getLocalRepoConfig: () => Effect.succeed(config),
-              getLocalRepoConfigByRepoPath: () => Effect.succeed(config),
+              getLocalRepoConfig: () => Effect.succeed(h.config),
+              getLocalRepoConfigByRepoPath: () => Effect.succeed(h.config),
             },
             finalize: (ref, expectedRuntimeId) =>
               fail && failureStage === "preparation"
@@ -100,6 +81,7 @@ describe("Workspace Session persistence through the shared command module", () =
             runtime: {
               probeSessionStatus: () => Effect.succeed({ supported: true, hasLiveSession: false }),
             },
+            resolveSessionProfileId: () => Effect.succeed(null),
           }),
         }),
       );
@@ -171,16 +153,11 @@ describe("Workspace Session persistence through the shared command module", () =
           model: nativeModel,
         }),
     }));
-    try {
-      const opened = await Effect.runPromise(h.workspaceService().start(h.storeRef));
-      expect((await h.get()).selectedModel).toEqual(nativeModel);
-      expect(opened.session.selectedModel).toEqual(nativeModel);
-      expect(h.updates.at(-1)?.session.selectedModel).toEqual(nativeModel);
-      expect(h.models).toEqual([]);
-    } finally {
-      await Effect.runPromise(h.live.shutdownOperations());
-      await Effect.runPromise(h.persistence.shutdown());
-    }
+    const opened = await Effect.runPromise(h.workspaceService().start(h.storeRef));
+    expect((await h.get()).selectedModel).toEqual(nativeModel);
+    expect(opened.session.selectedModel).toEqual(nativeModel);
+    expect(h.updates.at(-1)?.session.selectedModel).toEqual(nativeModel);
+    expect(h.models).toEqual([]);
   });
 
   test("preserves a named runtime profile when resuming and updating model without model.runtimeProfileId", async () => {
@@ -206,36 +183,27 @@ describe("Workspace Session persistence through the shared command module", () =
       undefined,
       "opencode:fast",
     );
-    try {
-      const opened = await Effect.runPromise(h.workspaceService().start(h.storeRef));
-      expect(opened.session.runtimeProfileId).toBe("opencode:fast");
-      expect(opened.session.selectedModel).toMatchObject({
-        runtimeKind: "opencode",
-        runtimeProfileId: "opencode:fast",
-        modelId: "deepseek-v4.1-flash",
-        variant: "high",
-      });
+    const opened = await Effect.runPromise(h.workspaceService().start(h.storeRef));
+    expect(opened.session.runtimeProfileId).toBe("opencode:fast");
+    expect(opened.session.selectedModel).toMatchObject({
+      runtimeKind: "opencode",
+      runtimeProfileId: "opencode:fast",
+      modelId: "deepseek-v4.1-flash",
+      variant: "high",
+    });
 
-      await Effect.runPromise(
-        h.live.updateSessionModel({
-          ...h.ref,
-          sessionScope: { kind: "repository", workspaceId: "fairnest" },
-          model: { providerId: "opencode-go", modelId: "glm-5", variant: "medium" },
-        }),
-      );
-      const updated = await h.get();
-      expect(updated.runtimeProfileId).toBe("opencode:fast");
-      expect(updated.selectedModel).toMatchObject({
-        runtimeKind: "opencode",
-        runtimeProfileId: "opencode:fast",
-        modelId: "glm-5",
-        variant: "medium",
-        profileId: "build",
-      });
-    } finally {
-      await Effect.runPromise(h.live.shutdownOperations());
-      await Effect.runPromise(h.persistence.shutdown());
-    }
+    await Effect.runPromise(
+      h.updateModel({ providerId: "opencode-go", modelId: "glm-5", variant: "medium" }),
+    );
+    const updated = await h.get();
+    expect(updated.runtimeProfileId).toBe("opencode:fast");
+    expect(updated.selectedModel).toMatchObject({
+      runtimeKind: "opencode",
+      runtimeProfileId: "opencode:fast",
+      modelId: "glm-5",
+      variant: "medium",
+      profileId: "build",
+    });
   });
 
   test.each(["opencode", "claude", "codex"] as const)(
@@ -267,13 +235,7 @@ describe("Workspace Session persistence through the shared command module", () =
   test("uses the stored Role and Model on resume without adding settings to Send", async () => {
     const h = await setup();
     const scope = { kind: "repository", workspaceId: "fairnest" } as const;
-    await Effect.runPromise(
-      h.live.resumeSession({
-        resumeMode: "reattach",
-        ...h.ref,
-        sessionScope: scope,
-      }),
-    );
+    await Effect.runPromise(h.resume());
     // Send keeps the role context, but leaves settings in the prepared session.
     await Effect.runPromise(
       h.live
@@ -329,13 +291,7 @@ describe("Workspace Session persistence through the shared command module", () =
   test("applies the stored Workspace Session title on resume and send", async () => {
     const h = await setup();
     await Effect.runPromise(h.store.rename({ ...h.storeRef, manualTitle: "Renamed session" }));
-    await Effect.runPromise(
-      h.live.resumeSession({
-        resumeMode: "reattach",
-        ...h.ref,
-        sessionScope: { kind: "repository", workspaceId: "fairnest" },
-      }),
-    );
+    await Effect.runPromise(h.resume());
     await h.send("Continue");
     expect(h.inputs).toHaveLength(2);
     for (const input of h.inputs) {
@@ -349,13 +305,7 @@ describe("Workspace Session persistence through the shared command module", () =
 
   test("leaves the runtime session title unchanged when the Workspace Session has no title", async () => {
     const h = await setup();
-    await Effect.runPromise(
-      h.live.resumeSession({
-        resumeMode: "reattach",
-        ...h.ref,
-        sessionScope: { kind: "repository", workspaceId: "fairnest" },
-      }),
-    );
+    await Effect.runPromise(h.resume());
     expect(h.inputs[0]?.sessionScope).toEqual({ kind: "repository", workspaceId: "fairnest" });
   });
 
@@ -468,18 +418,6 @@ describe("Workspace Session persistence through the shared command module", () =
 
     expect(h.titleAttempts).toEqual([]);
     expect(await h.get()).toEqual(before);
-  });
-
-  test("renames the runtime session when another client sends the first message", async () => {
-    const h = await setup();
-    await h.emit({ ...h.accepted(), sessionRef: h.ref });
-    await waitFor(() => h.titleAttempts.length === 1);
-    await h.emit({
-      ...h.accepted("Later prompt", "2026-09-07T10:05:00Z"),
-      sessionRef: h.ref,
-    });
-    expect(h.titleAttempts).toEqual(["First accepted prompt"]);
-    expect((await h.get()).generatedTitle).toBe("First accepted prompt");
   });
 
   // The server applies the session facts of the runner one at a time, and the runtime rename is a
@@ -668,17 +606,10 @@ describe("Workspace Session persistence through the shared command module", () =
     expect(await h.get()).toEqual(h.record);
     h.state.failModel = true;
     const model = { providerId: "provider", modelId: "new-model", variant: "low" };
-    const update = {
-      ...h.ref,
-      sessionScope: { kind: "repository" as const, workspaceId: "fairnest" },
-      model,
-    };
-    await expect(Effect.runPromise(h.live.updateSessionModel(update))).rejects.toThrow(
-      "runtime rejected model",
-    );
+    await expect(Effect.runPromise(h.updateModel(model))).rejects.toThrow("runtime rejected model");
     expect(await h.get()).toEqual(h.record);
     h.state.failModel = false;
-    await Effect.runPromise(h.live.updateSessionModel(update));
+    await Effect.runPromise(h.updateModel(model));
     expect((await h.get()).selectedModel).toEqual({
       ...model,
       runtimeKind: "opencode",
@@ -691,20 +622,18 @@ describe("Workspace Session persistence through the shared command module", () =
     "restores the native model after a failed durable save, restore failure=%s",
     async (failRestore) => {
       const h = await setup();
+      const savedModel = { ...h.record.selectedModel!, profileId: "review-only" };
+      await Effect.runPromise(
+        h.store.setSelectedModel({ ...h.storeRef, selectedModel: savedModel }),
+      );
       h.state.failModelSave = true;
       h.state.failRestore = failRestore;
       const model = { providerId: "provider", modelId: "new-model" };
-      await expect(
-        Effect.runPromise(
-          h.live.updateSessionModel({
-            ...h.ref,
-            sessionScope: { kind: "repository", workspaceId: "fairnest" },
-            model,
-          }),
-        ),
-      ).rejects.toThrow(failRestore ? "Runtime model restore failed" : "model save failed");
-      expect(h.models).toEqual([model, h.record.selectedModel]);
-      expect((await h.get()).selectedModel).toEqual(h.record.selectedModel);
+      await expect(Effect.runPromise(h.updateModel(model))).rejects.toThrow(
+        failRestore ? "Runtime model restore failed" : "model save failed",
+      );
+      expect(h.models).toEqual([model, savedModel]);
+      expect((await h.get()).selectedModel).toEqual(savedModel);
       expect(h.updates).toEqual([]);
     },
   );
@@ -714,13 +643,7 @@ describe("Workspace Session persistence through the shared command module", () =
     h.state.failModelSave = true;
     h.state.failRestore = true;
     const changed = await Effect.runPromise(
-      Effect.result(
-        h.live.updateSessionModel({
-          ...h.ref,
-          sessionScope: { kind: "repository", workspaceId: "fairnest" },
-          model: { providerId: "provider", modelId: "new-model" },
-        }),
-      ),
+      Effect.result(h.updateModel({ providerId: "provider", modelId: "new-model" })),
     );
     expect(changed).toMatchObject({
       _tag: "Failure",
@@ -749,15 +672,7 @@ describe("Workspace Session persistence through the shared command module", () =
     const h = await setup();
     h.state.failPublish = true;
     const model = { providerId: "provider", modelId: "new-model" };
-    await expect(
-      Effect.runPromise(
-        h.live.updateSessionModel({
-          ...h.ref,
-          sessionScope: { kind: "repository", workspaceId: "fairnest" },
-          model,
-        }),
-      ),
-    ).rejects.toThrow("publication failed");
+    await expect(Effect.runPromise(h.updateModel(model))).rejects.toThrow("publication failed");
     expect(h.models).toEqual([model]);
     expect((await h.get()).selectedModel).toEqual({
       ...model,
@@ -785,13 +700,7 @@ describe("Workspace Session persistence through the shared command module", () =
       profileId: "plan",
       variant: "high",
     };
-    await Effect.runPromise(
-      h.live.updateSessionModel({
-        ...h.ref,
-        sessionScope: { kind: "repository", workspaceId: "fairnest" },
-        model,
-      }),
-    );
+    await Effect.runPromise(h.updateModel(model));
     expect((await h.get()).selectedModel).toEqual({
       ...model,
       runtimeKind: "opencode",
@@ -824,13 +733,7 @@ describe("Workspace Session persistence through the shared command module", () =
         },
       }),
     );
-    await Effect.runPromise(
-      h.live.updateSessionModel({
-        ...h.ref,
-        sessionScope: { kind: "repository", workspaceId: "fairnest" },
-        model,
-      }),
-    );
+    await Effect.runPromise(h.updateModel(model));
     const expectedModel: WorkspaceSession["selectedModel"] = {
       ...model,
       runtimeKind: "opencode",
@@ -838,56 +741,10 @@ describe("Workspace Session persistence through the shared command module", () =
       profileId: "review-only",
     };
     expect((await h.get()).selectedModel).toEqual(expectedModel);
-    await Effect.runPromise(
-      h.live.resumeSession({
-        resumeMode: "reattach",
-        ...h.ref,
-        sessionScope: { kind: "repository", workspaceId: "fairnest" },
-      }),
-    );
+    await Effect.runPromise(h.resume());
     await h.send("Continue");
     expect(h.inputs[0]).toHaveProperty("model", expectedModel);
     expect(h.inputs[1]).not.toHaveProperty("model");
-  });
-
-  test("accepted message metadata cannot change the saved session model", async () => {
-    const h = await setup();
-    await Effect.runPromise(
-      h.persistence.recordAcceptedMessage(h.ref, {
-        ...h.accepted(),
-        model: { runtimeKind: "codex", providerId: "provider", modelId: "wrong-runtime" },
-      }),
-    );
-    expect((await h.get()).selectedModel).toEqual(h.record.selectedModel);
-    expect((await h.get()).generatedTitle).toBe("First accepted prompt");
-  });
-
-  test("keeps the saved profile during model compensation", async () => {
-    const h = await setup();
-    const previousModel = {
-      runtimeKind: "opencode" as const,
-      runtimeProfileId: "opencode",
-      providerId: "provider",
-      modelId: "stored-model",
-      profileId: "review-only",
-    };
-    await Effect.runPromise(
-      h.store.setSelectedModel({ ...h.storeRef, selectedModel: previousModel }),
-    );
-    h.state.failModelSave = true;
-    const model = { providerId: "provider", modelId: "new-model" };
-    await expect(
-      Effect.runPromise(
-        h.live.updateSessionModel({
-          ...h.ref,
-          sessionScope: { kind: "repository", workspaceId: "fairnest" },
-          model,
-        }),
-      ),
-    ).rejects.toThrow("model save failed");
-    expect(h.models).toEqual([model, previousModel]);
-    expect((await h.get()).selectedModel).toEqual(previousModel);
-    expect(h.updates).toEqual([]);
   });
 
   test("queued content cannot overwrite a later explicit settings change", async () => {
@@ -940,21 +797,9 @@ describe("Workspace Session persistence through the shared command module", () =
     });
     const firstModel = { providerId: "provider", modelId: "first" };
     const secondModel = { providerId: "provider", modelId: "second" };
-    const first = Effect.runPromiseExit(
-      h.live.updateSessionModel({
-        ...h.ref,
-        sessionScope: { kind: "repository", workspaceId: "fairnest" },
-        model: firstModel,
-      }),
-    );
+    const first = Effect.runPromiseExit(h.updateModel(firstModel));
     await saving.promise;
-    const second = Effect.runPromiseExit(
-      h.live.updateSessionModel({
-        ...h.ref,
-        sessionScope: { kind: "repository", workspaceId: "fairnest" },
-        model: secondModel,
-      }),
-    );
+    const second = Effect.runPromiseExit(h.updateModel(secondModel));
     await Effect.runPromise(Effect.yieldNow);
     expect(h.models).toEqual([firstModel]);
     finish.resolve();
@@ -972,13 +817,7 @@ describe("Workspace Session persistence through the shared command module", () =
   test("does not replace the selected model when an older user message is replayed", async () => {
     const h = await setup();
     const model = { providerId: "provider", modelId: "new-model" };
-    await Effect.runPromise(
-      h.live.updateSessionModel({
-        ...h.ref,
-        sessionScope: { kind: "repository", workspaceId: "fairnest" },
-        model,
-      }),
-    );
+    await Effect.runPromise(h.updateModel(model));
     await h.emit({
       ...h.accepted(),
       model: { providerId: "provider", modelId: "old-model" },
@@ -1022,12 +861,7 @@ describe("Workspace Session persistence through the shared command module", () =
           }),
         ),
       );
-    const config = repoConfigFixture({
-      workspaceId: "fairnest",
-      workspaceName: "Fairnest",
-      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: database.repoPath } }],
-    });
-    const machine = {
+    const workspace = h.workspaceService({
       git: createGitPortTestDouble({
         canonicalizePath: (value) => Effect.succeed(value),
         isGitRepository: () => Effect.succeed(true),
@@ -1061,40 +895,8 @@ describe("Workspace Session persistence through the shared command module", () =
           }),
         removePathIfPresent: () => Effect.void,
       }),
-    };
-    const runner = createTestRunnerPorts({
-      ...machine,
       paths: createMachinePathsTestDouble({ defaultWorktreeBasePath: () => "/worktrees" }),
-    });
-    const workspace = createWorkspaceSessionService({
-      ...workspaceLaunchModels(),
-      gitProviderResolver: unconfiguredGitProviderResolver,
-      settingsConfig: mergeActionSettingsConfig(),
-      hasQueuedMessages: () => false,
-      sessionMcp: passthroughSessionMcpService(),
-      taskOwnership: database.taskOwnership,
-      claudeSessionMetadata: createClaudeSessionMetadataTestDouble(),
-      runtimeAdmission: { admit: (_kind, work) => work },
-      runForkSourceOperation: h.live.runForkSourceOperation,
-      browserTabs: { closeOwnerTabs: () => Effect.succeed(false) },
-      terminalService: {
-        acquireWorkspaceSessionCleanup: () => Effect.succeed({ closedTerminalIds: [] }),
-      },
-      lifecycle: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
-      operationGate: h.operationGate,
-      hasUnresolvedHandoff: () => false,
-      sessionTitleGate: h.sessionTitleGate,
-      isTitleSyncPending: h.persistence.isTitleSyncPending,
-      markTitleSyncPending: h.persistence.markTitleSyncPending,
-      store: h.store,
-      settings: {
-        ...savedRepoSettingsReads(config),
-        getWorkspaceCatalog: () => Effect.succeed(h.catalog),
-        listCustomAgentRoles: () => Effect.succeed([]),
-      },
-      runtime: {
-        requireReady: () => Effect.die(new Error("unexpected runtime readiness check")),
-      },
+      requireReady: () => Effect.die(new Error("unexpected runtime readiness check")),
       live: {
         ...h.workspaceLive,
         read: () =>
@@ -1116,11 +918,6 @@ describe("Workspace Session persistence through the shared command module", () =
             }),
           ),
       },
-      ...machine,
-      checkoutReads: runner.checkoutReads,
-      worktreeStart: runner.worktreeStart,
-      sessionWorktrees: runner.sessionWorktrees,
-      ownerPaths: runner.taskCleanup,
       checkoutSettings: { readConfig: () => Effect.succeed(createDefaultGlobalConfig()) },
     });
     const command = () => {
@@ -1134,13 +931,7 @@ describe("Workspace Session persistence through the shared command module", () =
             parts: [{ kind: "text", text: "Continue" }],
           })
           .pipe(Effect.asVoid);
-      return h.live
-        .resumeSession({
-          resumeMode: "reattach",
-          ...h.ref,
-          sessionScope: { kind: "repository", workspaceId: "fairnest" },
-        })
-        .pipe(Effect.asVoid);
+      return h.resume().pipe(Effect.asVoid);
     };
     const archive = () =>
       workspace

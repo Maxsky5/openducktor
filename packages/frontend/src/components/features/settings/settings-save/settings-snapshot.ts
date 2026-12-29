@@ -7,7 +7,6 @@ import {
 import { prepareReusablePromptsForSave } from "@/state/read-models/settings-read-model";
 import { prepareRuntimeProfilesForSave } from "../settings-runtime-profiles-model";
 import { prepareAutopilotSettingsForSave } from "./autopilot-settings";
-import { prepareGlobalGitSettingsForSave } from "./global-git-settings";
 import { preparePromptAppendsForSave, preparePromptOverridesForSave } from "./prompt-layers";
 import { prepareRepoConfigForSave } from "./repo-config";
 
@@ -19,7 +18,6 @@ export const prepareSettingsSnapshotForSave = (
 ): SettingsSnapshotSaveInput => {
   const prepared: SettingsSnapshot = {
     ...snapshot,
-    git: prepareGlobalGitSettingsForSave(snapshot.git),
     reusablePrompts: prepareReusablePromptsForSave(snapshot.reusablePrompts),
     autopilot: prepareAutopilotSettingsForSave(snapshot.autopilot),
     globalPromptOverrides: preparePromptOverridesForSave(snapshot.globalPromptOverrides),

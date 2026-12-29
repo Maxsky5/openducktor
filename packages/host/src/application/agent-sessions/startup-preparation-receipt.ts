@@ -11,12 +11,12 @@ import type {
   AgentSessionLiveAdapterRegistryPort,
 } from "../../ports/agent-session-live-adapter-port";
 import type { AgentSessionLiveStateService } from "./agent-session-live-state-service.types";
-import type { LiveStateCoordinator } from "./live-state-coordinator";
+import type { SerialLane } from "../../effect/serial-gate";
 
 /** Runs under the live coordinator while the native preparation registration remains attached. */
 export function createStartupPreparationFinalizer(owner: {
   adapterRegistry: AgentSessionLiveAdapterRegistryPort;
-  coordinator: LiveStateCoordinator;
+  coordinator: SerialLane;
   resolveProfileId: (ref: AgentSessionLiveRef) => Effect.Effect<RuntimeProfileId, HostError>;
   read: AgentSessionLiveStateService["read"];
   requireAttached: (registration: AgentSessionLiveRegistration) => Effect.Effect<void, HostError>;

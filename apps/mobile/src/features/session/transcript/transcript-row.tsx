@@ -134,17 +134,6 @@ type ToolRowKind = Extract<
   }
 >;
 
-const TOOL_ROW_KINDS: ReadonlySet<MessageRowKind["kind"]> = new Set([
-  "computer_use",
-  "task_tool",
-  "workflow_tool",
-  "artifact_tool",
-  "tool",
-  "session_exchange",
-]);
-
-const isToolRowKind = (row: MessageRowKind): row is ToolRowKind => TOOL_ROW_KINDS.has(row.kind);
-
 /** The row of a tool call: its own row for each kind of tool. */
 function ToolRow({
   row,
@@ -235,9 +224,6 @@ function MessageRow({
   const { presentToolCall } = useTranscriptRows();
   const row = messageRowKind(message, presentToolCall);
   const timeLabel = messageTimeLabel(message);
-  if (isToolRowKind(row)) {
-    return <ToolRow row={row} message={message} rowKey={rowKey} timeLabel={timeLabel} />;
-  }
   switch (row.kind) {
     case "image":
       return <ImageGenerationRow part={row.meta} rowKey={rowKey} />;
@@ -270,6 +256,8 @@ function MessageRow({
       return <AssistantMessageRow message={message} rowKey={rowKey} isStreaming={isStreaming} />;
     case "system":
       return <SystemRow message={message} rowKey={rowKey} timeLabel={timeLabel} />;
+    default:
+      return <ToolRow row={row} message={message} rowKey={rowKey} timeLabel={timeLabel} />;
   }
 }
 

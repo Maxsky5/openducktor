@@ -2,9 +2,6 @@ import { z } from "zod";
 
 export const SHORTCUT_POSITIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 export type ShortcutPosition = (typeof SHORTCUT_POSITIONS)[number];
-export type PositionShortcutActionId =
-  | `session-position-${ShortcutPosition}`
-  | `workspace-position-${ShortcutPosition}`;
 
 const positionActionIds = (family: "session" | "workspace") =>
   SHORTCUT_POSITIONS.map((position) => `${family}-position-${position}` as const);
@@ -176,7 +173,6 @@ export const workflowShortcutActionIdSchema = z
     (value) => parseWorkflowShortcutActionId(value) !== null,
     "Use a canonical workflow action ID.",
   );
-export type WorkflowShortcutActionId = z.infer<typeof workflowShortcutActionIdSchema>;
 export const shortcutActionIdSchema = z.union([
   builtinShortcutActionIdSchema,
   workflowShortcutActionIdSchema,

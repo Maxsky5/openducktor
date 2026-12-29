@@ -1,5 +1,5 @@
 import type { WorkflowDefinition } from "@openducktor/contracts";
-import { createWorkflow } from "../src";
+import { createWorkflow } from "../src/evaluate";
 
 declare const source: WorkflowDefinition;
 

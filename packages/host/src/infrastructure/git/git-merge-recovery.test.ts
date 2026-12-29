@@ -58,9 +58,9 @@ test.each(["merge_commit", "squash", "rebase"] as const)(
         await expect(
           Effect.runPromise(deleteLocalBranch(runner, repo, "main", true, () => {})),
         ).rejects.toThrow("while a worktree uses it");
-        expect(
-          await Effect.runPromise(isMergeIncluded(runner, repo, "task", before, sourceOid)),
-        ).toBe(false);
+        expect(await Effect.runPromise(isMergeIncluded(runner, repo, before, sourceOid))).toBe(
+          false,
+        );
         await writeFile(path.join(repo, "dirty"), "unsaved");
         expect(
           (await Effect.runPromise(Effect.result(mergeBranch(runner, repo, request))))._tag,
@@ -72,41 +72,33 @@ test.each(["merge_commit", "squash", "rebase"] as const)(
       expect(issued).toBeGreaterThan(0);
       const after = (await git(repo, "rev-parse", "HEAD")).stdout.trim();
       expect(appliedTarget).toBe(after);
-      expect(await Effect.runPromise(isMergeIncluded(runner, repo, "task", after, after))).toBe(
-        true,
-      );
+      expect(await Effect.runPromise(isMergeIncluded(runner, repo, after, after))).toBe(true);
       if (checkCommonRecovery) {
         await git(repo, "rm", "change");
         await git(repo, "commit", "-m", "Revert task content");
         const reverted = (await git(repo, "rev-parse", "HEAD")).stdout.trim();
-        expect(
-          await Effect.runPromise(isMergeIncluded(runner, repo, "task", reverted, after)),
-        ).toBe(false);
+        expect(await Effect.runPromise(isMergeIncluded(runner, repo, reverted, after))).toBe(false);
         for (const recreate of [false, true]) {
           if (recreate) await git(repo, "update-ref", "-d", "refs/heads/task");
           await git(repo, "update-ref", "refs/heads/task", reverted);
           expect((await git(repo, "rev-parse", "task^{tree}")).stdout).toBe(
             (await git(repo, "rev-parse", "HEAD^{tree}")).stdout,
           );
-          await expect(
-            Effect.runPromise(isMergeIncluded(runner, repo, "task", reverted)),
-          ).rejects.toThrow("Original applied merge commit evidence is unavailable");
+          await expect(Effect.runPromise(isMergeIncluded(runner, repo, reverted))).rejects.toThrow(
+            "Original applied merge commit evidence is unavailable",
+          );
         }
         await git(repo, "update-ref", "refs/heads/task", sourceOid);
         await writeFile(path.join(repo, "change"), "task change");
         await git(repo, "add", ".");
         await git(repo, "commit", "-m", "Restore task content");
         const restored = (await git(repo, "rev-parse", "HEAD")).stdout.trim();
-        expect(
-          await Effect.runPromise(isMergeIncluded(runner, repo, "task", restored, after)),
-        ).toBe(true);
+        expect(await Effect.runPromise(isMergeIncluded(runner, repo, restored, after))).toBe(true);
         await writeFile(path.join(repo, "unrelated"), "Later target content");
         await git(repo, "add", ".");
         await git(repo, "commit", "-m", "Later target work");
         const advanced = (await git(repo, "rev-parse", "HEAD")).stdout.trim();
-        expect(
-          await Effect.runPromise(isMergeIncluded(runner, repo, "task", advanced, after)),
-        ).toBe(false);
+        expect(await Effect.runPromise(isMergeIncluded(runner, repo, advanced, after))).toBe(false);
         expect((await git(repo, "status", "--porcelain")).stdout).toBe("");
         expect((await git(repo, "rev-parse", "HEAD")).stdout.trim()).toBe(advanced);
       }

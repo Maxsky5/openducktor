@@ -1,3 +1,4 @@
+import { createTestLiveStateService } from "../../test-support/live-state-service";
 import { createTestRunnerPorts } from "../../test-support/test-runner-ports";
 import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
 import { allowAllGoalCommands } from "../../test-support/service-test-doubles";
@@ -12,7 +13,7 @@ import {
 } from "../../test-support/workflow-role-policy";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { commandPreparationFixture } from "../agent-sessions/test-support/command-preparation-fixture";
-import { unbatchedPublications } from "../../test-support/live-publication-test-double";
+import { unexpectedTaskDependencies } from "../agent-sessions/test-support/unexpected-task-dependencies";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type {
   AgentSessionControlUpdateTitleInput,
@@ -20,7 +21,6 @@ import type {
 } from "@openducktor/contracts";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { createLiveSessionAdapterRegistry } from "../../adapters/agent-sessions/live-session-adapter-registry";
 import { createTestOpenCodeLiveSessionAdapterPreparer as createOpenCodeLiveSessionAdapterPreparer } from "../../adapters/agent-sessions/opencode-live-session-adapter.test-support";
 import {
   acceptedMessageText,
@@ -36,13 +36,11 @@ import { type HostError } from "../../effect/host-errors";
 import type { AgentSessionTitleUpdateOutcome } from "../../ports/agent-session-live-adapter-port";
 import { createGitPortTestDouble } from "../../test-support/service-test-doubles";
 import { createAgentSessionCommandService } from "../agent-sessions/agent-session-command-service";
-import { createAgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
 import { createSessionFactConsumer } from "../agent-sessions/session-fact-consumer";
 import { createInProcessSessionFacts } from "../agent-sessions/test-support/in-process-session-facts";
 import { createMemoryAgentSessionTurnStore } from "../../ports/agent-session-turn-store.test-support";
 import { createWorkspaceSessionOperationGate } from "./workspace-session-operation-gate";
 import { createWorkspaceSessionRuntimePersistence } from "./workspace-session-runtime-persistence";
-import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 
 describe("Workspace Session runtime rename through the real OpenCode live adapter", () => {
   let database: SqliteTaskStoreTestHarness;
@@ -127,12 +125,7 @@ describe("Workspace Session runtime rename through the real OpenCode live adapte
           : Effect.die(new Error("live title update is not wired")),
       reportRenameFailure: () => Effect.void,
     });
-    const live = createAgentSessionLiveStateService({
-      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-      processStartAdmission: createInMemoryProcessStartAdmission(),
-      batchPublications: unbatchedPublications,
-      adapterRegistry: createLiveSessionAdapterRegistry(),
-      runtimeAdmission: { admit: (_runtimeKind, effect) => effect },
+    const live = createTestLiveStateService({
       persistence: createInProcessSessionFacts(
         createSessionFactConsumer({
           workspace: persistence,
@@ -144,8 +137,6 @@ describe("Workspace Session runtime rename through the real OpenCode live adapte
           log: () => Effect.void,
         }),
       ),
-      faultLog: () => Effect.void,
-      publish: () => {},
     });
     updateSessionTitle = (input) => live.updateSessionTitle(input);
     const harness = createRuntimeHarness();
@@ -190,19 +181,7 @@ describe("Workspace Session runtime rename through the real OpenCode live adapte
       pauseForStop: () => Effect.void,
       runtime: live,
       repositoryPolicy: persistence,
-      taskReader: { getTask: () => Effect.die(new Error("unexpected task read")) },
-      tasks: {
-        agentSessionsList: () => Effect.die(new Error("unexpected task session read")),
-        agentSessionUpsert: () => Effect.die(new Error("unexpected task session write")),
-        agentSessionUpdateModel: () => Effect.die(new Error("unexpected task model write")),
-        applyStartEvent: () => Effect.die(new Error("unexpected task transition")),
-      },
-      taskLifecycle: { acquireLifecycle: () => Effect.die(new Error("unexpected task lifecycle")) },
-      taskSessionStart: {
-        prepare: () => Effect.die(new Error("unexpected task start")),
-        complete: () => Effect.die(new Error("unexpected task completion")),
-      },
-      persistTaskModel: () => Effect.die(new Error("unexpected task model write")),
+      ...unexpectedTaskDependencies,
     });
     await Effect.runPromise(
       commands.sendUserMessage({

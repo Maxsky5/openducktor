@@ -1,4 +1,5 @@
 import type { TerminalContext } from "@openducktor/contracts";
+import { decodeBase64 } from "@openducktor/frontend-core/lib/base64";
 import type { DemoSessionAdapter } from "@/host-session/host-session-owner";
 import type { SessionResource } from "@/host-session/session-resources";
 import { createDemoClock, type DemoTimers } from "./demo-clock";
@@ -6,7 +7,7 @@ import { createDemoHostClient, type DemoHandlers } from "./demo-host-client";
 import { createDemoHostConnection } from "./demo-host-connection";
 import { createDemoLaunches } from "./demo-launches";
 import { createDemoSessionEngine } from "./demo-sessions";
-import { createDemoTaskStore, fromBase64 } from "./demo-tasks";
+import { createDemoTaskStore } from "./demo-tasks";
 import { createDemoTerminals } from "./demo-terminals";
 import { createDemoWorkspaceHandlers } from "./demo-workspace-handlers";
 import { type DemoWorld, findWorkspace } from "./demo-world";
@@ -16,7 +17,7 @@ import { seedDemo } from "./fixtures/seed";
 const DEMO_INITIAL_WORKSPACE_ID = "fieldnotes";
 
 const resourceOf = (entry: { mime: string; base64: string }): SessionResource => ({
-  bytes: fromBase64(entry.base64),
+  bytes: decodeBase64(entry.base64),
   headers: { "content-type": entry.mime },
 });
 
@@ -48,11 +49,31 @@ export const createDemoSessionAdapter = (
       },
     ],
     sessions: {
-      stopTaskSessions: () => {},
-      forgetTaskSessions: () => {},
-      taskSessionRecords: () => [],
-      runningTaskSessionCount: () => 0,
-      chatsInFolder: () => [],
+      stopTaskSessions: (workspace, taskId) => {
+        for (const session of engine.taskSessions(workspace, taskId)) engine.stopRun(session);
+      },
+      forgetTaskSessions: (workspace, taskId, roles) => {
+        const forgotten = roles ? new Set(roles) : null;
+        for (const session of engine.taskSessions(workspace, taskId)) {
+          if (forgotten && session.owner.kind === "task" && !forgotten.has(session.owner.role))
+            continue;
+          engine.forget(session);
+        }
+        engine.publishTaskRecords(workspace, taskId);
+      },
+      taskSessionRecords: (workspace, taskId) =>
+        engine.taskSessions(workspace, taskId).map(engine.taskRecordOf),
+      chatsInFolder: (workspace, folder) =>
+        [...engine.sessions.values()].flatMap((session) =>
+          session.workspace === workspace &&
+          session.owner.kind === "chat" &&
+          session.owner.record.archivedAt === null &&
+          session.ref.workingDirectory === folder
+            ? [{ sessionId: session.owner.record.id, title: session.title }]
+            : [],
+        ),
+      runningTaskSessionCount: (workspace, taskId) =>
+        engine.taskSessions(workspace, taskId).filter((session) => session.run !== null).length,
     },
     startingTasks: new Set(),
     nextPullRequestNumber: 128,
@@ -97,33 +118,6 @@ export const createDemoSessionAdapter = (
 
   const tasks = createDemoTaskStore(world, terminals);
   const engine = createDemoSessionEngine(world);
-  world.sessions = {
-    stopTaskSessions: (workspace, taskId) => {
-      for (const session of engine.taskSessions(workspace, taskId)) engine.stopRun(session);
-    },
-    forgetTaskSessions: (workspace, taskId, roles) => {
-      const forgotten = roles ? new Set(roles) : null;
-      for (const session of engine.taskSessions(workspace, taskId)) {
-        if (forgotten && session.owner.kind === "task" && !forgotten.has(session.owner.role))
-          continue;
-        engine.forget(session);
-      }
-      engine.publishTaskRecords(workspace, taskId);
-    },
-    taskSessionRecords: (workspace, taskId) =>
-      engine.taskSessions(workspace, taskId).map(engine.taskRecordOf),
-    chatsInFolder: (workspace, folder) =>
-      [...engine.sessions.values()].flatMap((session) =>
-        session.workspace === workspace &&
-        session.owner.kind === "chat" &&
-        session.owner.record.archivedAt === null &&
-        session.ref.workingDirectory === folder
-          ? [{ sessionId: session.owner.record.id, title: session.title }]
-          : [],
-      ),
-    runningTaskSessionCount: (workspace, taskId) =>
-      engine.taskSessions(workspace, taskId).filter((session) => session.run !== null).length,
-  };
   const launches = createDemoLaunches({ world, engine, tasks, terminals });
   Object.assign(
     handlers,

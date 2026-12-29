@@ -174,14 +174,7 @@ function SessionStartForm({
   goalDraft: SessionStartGoalDraft;
   speed: ReturnType<typeof useSessionStartSpeed>;
 }): ReactElement {
-  const {
-    confirmLabel,
-    backgroundConfirmLabel = "Run in background",
-    cancelLabel = "Cancel",
-    allowRunInBackground = false,
-    onOpenChange,
-    onConfirm,
-  } = model;
+  const { confirmLabel, onOpenChange, onConfirm } = model;
   const isStarting = model.isStarting || model.phase.kind === "progress";
   const runnerReason = model.runnerChoice?.reason;
   const { mcpServerOverrides, setMcpServerOverrides, mcpTarget } = useSessionStartMcpState(model);
@@ -270,9 +263,6 @@ function SessionStartForm({
       </DialogBody>
 
       <SessionStartModalFooter
-        allowRunInBackground={allowRunInBackground}
-        backgroundConfirmLabel={backgroundConfirmLabel}
-        cancelLabel={cancelLabel}
         confirmDisabled={confirmDisabled}
         confirmLabel={confirmLabel}
         confirmInput={confirmInput}
@@ -431,7 +421,7 @@ type TargetBranchFieldProps = {
   error: string | null;
   selectedTargetBranch: string;
   targetBranchOptions: ComboboxOption[];
-  onSelectTargetBranch: ((branch: string) => void) | undefined;
+  onSelectTargetBranch: (branch: string) => void;
 };
 
 function TargetBranchField({
@@ -452,7 +442,7 @@ function TargetBranchField({
         placeholder={sessionStartTargetBranchPlaceholder(targetBranchOptions.length)}
         disabled={disabled}
         className="sm:min-w-[28rem]"
-        onValueChange={(branch) => onSelectTargetBranch?.(branch)}
+        onValueChange={onSelectTargetBranch}
       />
       {error ? (
         <p role="alert" className="text-sm text-destructive">
@@ -464,22 +454,16 @@ function TargetBranchField({
 }
 
 type SessionStartModalFooterProps = {
-  allowRunInBackground: boolean;
-  backgroundConfirmLabel: string;
-  cancelLabel: string;
   confirmDisabled: boolean;
   confirmLabel: string;
   confirmInput: SessionStartModalConfirmDraft;
   isStarting: boolean;
   onContinueInBackground?: (() => void) | undefined;
-  onConfirm: (input?: SessionStartModalConfirmInput) => void;
+  onConfirm: (input: SessionStartModalConfirmInput) => void;
   onOpenChange: (nextOpen: boolean) => void;
 };
 
 function SessionStartModalFooter({
-  allowRunInBackground,
-  backgroundConfirmLabel,
-  cancelLabel,
   confirmDisabled,
   confirmLabel,
   confirmInput,
@@ -496,24 +480,21 @@ function SessionStartModalFooter({
         onClick={() => onOpenChange(false)}
         disabled={isStarting}
       >
-        {cancelLabel}
+        Cancel
       </Button>
 
       <div className="flex w-full flex-col-reverse gap-2 [&>button]:w-full sm:w-auto sm:flex-row sm:items-center sm:[&>button]:w-auto">
-        {allowRunInBackground ? (
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={!onContinueInBackground && confirmDisabled}
-            onClick={
-              onContinueInBackground ??
-              (() => onConfirm({ ...confirmInput, runInBackground: true }))
-            }
-          >
-            <Layers data-icon="inline-start" />
-            {onContinueInBackground ? "Continue in background" : backgroundConfirmLabel}
-          </Button>
-        ) : null}
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={!onContinueInBackground && confirmDisabled}
+          onClick={
+            onContinueInBackground ?? (() => onConfirm({ ...confirmInput, runInBackground: true }))
+          }
+        >
+          <Layers data-icon="inline-start" />
+          {onContinueInBackground ? "Continue in background" : "Run in background"}
+        </Button>
         <Button type="submit" disabled={confirmDisabled || isStarting} aria-busy={isStarting}>
           {isStarting ? (
             <LoaderCircle aria-hidden="true" className="motion-safe:animate-spin" />

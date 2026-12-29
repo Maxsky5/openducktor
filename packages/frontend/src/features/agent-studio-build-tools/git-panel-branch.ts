@@ -17,11 +17,7 @@ export const resolveAgentStudioGitPanelBranch = ({
     return null;
   }
 
-  if (workspaceActiveBranch?.name !== undefined) {
-    return workspaceActiveBranch.name ?? null;
-  }
-
-  return diffBranch;
+  return workspaceActiveBranch?.name ?? diffBranch;
 };
 
 export const buildAgentStudioGitPanelBranchIdentityKey = (

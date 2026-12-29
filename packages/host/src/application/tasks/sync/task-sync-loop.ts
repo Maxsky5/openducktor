@@ -9,7 +9,7 @@ import type {
 } from "../merge-detection/task-merge-detection-service";
 import type { RepoPullRequestSyncResult, TaskServiceError } from "../task-service";
 
-const DEFAULT_TASK_SYNC_INTERVAL_MS = 5 * 60 * 1000;
+const TASK_SYNC_INTERVAL = "5 minutes";
 
 /** Workspaces sync this many at a time, so a slow remote or provider does not delay the others. */
 const WORKSPACE_SYNC_CONCURRENCY = 4;
@@ -49,7 +49,6 @@ export type TaskSyncLoop = {
 };
 
 export type CreateTaskSyncLoopInput = {
-  intervalMs?: number | undefined;
   logger?: TaskSyncLifecycleLogger | undefined;
   mergeDetection: Pick<TaskMergeDetectionService, "runPass">;
   onBackgroundFailure(failure: HostOperationError): Effect.Effect<void, never>;
@@ -77,7 +76,6 @@ const defaultTaskSyncLifecycleLogger: TaskSyncLifecycleLogger = {
 };
 
 export const createTaskSyncLoop = ({
-  intervalMs = DEFAULT_TASK_SYNC_INTERVAL_MS,
   logger = defaultTaskSyncLifecycleLogger,
   mergeDetection,
   onBackgroundFailure,
@@ -177,7 +175,7 @@ export const createTaskSyncLoop = ({
     Effect.forever(
       syncOpenWorkspaces((error, step, workspaceId) =>
         logLoopFailure(state, error, step, workspaceId),
-      ).pipe(Effect.andThen(Effect.sleep(`${intervalMs} millis`))),
+      ).pipe(Effect.andThen(Effect.sleep(TASK_SYNC_INTERVAL))),
     );
 
   return {

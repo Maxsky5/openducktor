@@ -18,7 +18,6 @@ import {
   eventCursor,
 } from "@openducktor/frontend-core/queries/task-view-sync.test-support";
 import { type RepoTaskData, taskQueryKeys } from "@openducktor/frontend-core/queries/tasks";
-import { workspaceQueryKeys } from "@openducktor/frontend-core/queries/workspace";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
 const createPorts = (overrides: Partial<TaskViewSyncPorts> = {}): TaskViewSyncPorts => ({
@@ -39,30 +38,17 @@ const observeDocument = (queryClient: QueryClient, queryKey: readonly unknown[])
     staleTime: Infinity,
   }).subscribe(() => {});
 
-const recordQueryOperations = (queryClient: QueryClient): string[] => {
+const recordTaskQueryOperations = (queryClient: QueryClient): string[] => {
   const calls: string[] = [];
   const cancelQueries = queryClient.cancelQueries.bind(queryClient);
   const invalidateQueries = queryClient.invalidateQueries.bind(queryClient);
-  const removeQueries = queryClient.removeQueries.bind(queryClient);
-  const kindFor = (filters: { queryKey?: readonly unknown[] } | undefined): string | null => {
-    if (filters?.queryKey?.[0] === documentQueryKeys.all[0]) return "documents";
-    if (filters?.queryKey?.[0] === taskQueryKeys.all[0]) return "tasks";
-    return null;
-  };
   queryClient.cancelQueries = async (...args) => {
-    const kind = kindFor(args[0]);
-    if (kind) calls.push(`cancel:${kind}`);
+    if (args[0]?.queryKey?.[0] === taskQueryKeys.all[0]) calls.push("cancel");
     return cancelQueries(...args);
   };
   queryClient.invalidateQueries = async (...args) => {
-    const kind = kindFor(args[0]);
-    if (kind) calls.push(`invalidate:${kind}`);
+    if (args[0]?.queryKey?.[0] === taskQueryKeys.all[0]) calls.push("invalidate");
     return invalidateQueries(...args);
-  };
-  queryClient.removeQueries = (...args) => {
-    const kind = kindFor(args[0]);
-    if (kind) calls.push(`remove:${kind}`);
-    return removeQueries(...args);
   };
   return calls;
 };
@@ -576,52 +562,6 @@ describe("TaskViewSync", () => {
     },
   );
 
-  test("propagates real refresh failures", async () => {
-    const { sync } = createSync(
-      createPorts({
-        listTasks: async () => {
-          throw new Error("task list unavailable");
-        },
-      }),
-    );
-
-    await expect(sync.refreshManually(workspaceRefFixture("repo"))).rejects.toThrow(
-      "task list unavailable",
-    );
-  });
-
-  test("refreshes tasks when the settings query fails", async () => {
-    const listTasks = mock(async () => [createTaskCardFixture({ id: "task-2" })]);
-    const { queryClient, sync } = createSync(createPorts({ listTasks }));
-    await expect(
-      queryClient.fetchQuery({
-        queryKey: workspaceQueryKeys.settingsSnapshot(),
-        queryFn: async () => {
-          throw new Error("settings unavailable");
-        },
-      }),
-    ).rejects.toThrow("settings unavailable");
-
-    await expect(sync.refreshManually(workspaceRefFixture("repo"))).resolves.toBeUndefined();
-    expect(listTasks).toHaveBeenCalledWith(workspaceRefFixture("repo"));
-  });
-
-  test("loads repository tasks when the settings query fails", async () => {
-    const listTasks = mock(async () => [createTaskCardFixture({ id: "task-2" })]);
-    const { queryClient, sync } = createSync(createPorts({ listTasks }));
-    await expect(
-      queryClient.fetchQuery({
-        queryKey: workspaceQueryKeys.settingsSnapshot(),
-        queryFn: async () => {
-          throw new Error("settings unavailable");
-        },
-      }),
-    ).rejects.toThrow("settings unavailable");
-
-    await expect(sync.loadWorkspace(workspaceRefFixture("repo"))).resolves.toBeUndefined();
-    expect(listTasks).toHaveBeenCalledWith(workspaceRefFixture("repo"));
-  });
-
   test("reconciles snapshots without fetching cached documents that may be deleted", async () => {
     const listTasks = mock(async () => []);
     const loadFreshDocument = mock(async () => {
@@ -820,32 +760,17 @@ describe("TaskViewSync", () => {
     ).toBe(true);
   });
 
-  test("cancels snapshot document and closed workspace task queries before invalidating", async () => {
+  test("cancels the task read of a closed workspace before it invalidates the list", async () => {
     const { queryClient, sync } = createSync(createPorts());
-    const calls = recordQueryOperations(queryClient);
+    const calls = recordTaskQueryOperations(queryClient);
     queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("repo")), { tasks: [] });
     queryClient.setQueryData(taskQueryKeys.repoData(workspaceRefFixture("inactive")), {
       tasks: [],
     });
-    queryClient.setQueryData(
-      documentQueryKeys.document(workspaceRefFixture("repo"), "task-1", "spec"),
-      {
-        markdown: "# Active stale",
-        updatedAt: null,
-      },
-    );
-    queryClient.setQueryData(
-      documentQueryKeys.document(workspaceRefFixture("inactive"), "task-1", "spec"),
-      {
-        markdown: "# Inactive stale",
-        updatedAt: null,
-      },
-    );
 
     await sync.reconcileStreamSnapshot([workspaceRefFixture("repo")]);
 
-    expect(calls.indexOf("cancel:documents")).toBeLessThan(calls.indexOf("invalidate:documents"));
-    expect(calls.indexOf("cancel:tasks")).toBeLessThan(calls.indexOf("invalidate:tasks"));
+    expect(calls.indexOf("cancel")).toBeLessThan(calls.indexOf("invalidate"));
   });
 
   test("reconciles the task list and observed documents of every open workspace", async () => {

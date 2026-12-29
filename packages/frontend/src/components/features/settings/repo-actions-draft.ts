@@ -39,16 +39,6 @@ export const createRepoAction = (fields: RepoActionFields): RepoAction => ({
   id: crypto.randomUUID(),
 });
 
-/** A new action goes to the end. The default action does not change. */
-export const addRepoAction = (actions: RepoActions, action: RepoAction): RepoActions =>
-  withLocalAction(actions, action.id, action);
-
-export const updateRepoAction = (
-  actions: RepoActions,
-  actionId: string,
-  fields: RepoActionFields,
-): RepoActions => withLocalAction(actions, actionId, { ...fields, id: actionId });
-
 /** The delete of the default action clears the choice, so the first action becomes the default. */
 export const deleteRepoAction = (actions: RepoActions, actionId: string): RepoActions =>
   withLocalAction(actions, actionId, undefined);

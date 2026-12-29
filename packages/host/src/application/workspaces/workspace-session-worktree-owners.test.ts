@@ -24,6 +24,7 @@ import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createWorkspaceCheckoutsTestDouble } from "../../test-support/runner-store-test-doubles";
 import { createTestWorktreeOwnerPaths } from "../../test-support/worktree-bases";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixture";
 
 const scope = { workspaceId: "workspace" };
 
@@ -47,26 +48,18 @@ const withOwnerPaths = <Dependencies extends { worktreeFiles: MachineWorktreeFil
   }),
 });
 
-const record = (id: string, directory: string): WorkspaceSession => ({
-  id,
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "claude",
-  externalSessionId: `native-${id}`,
-  executionTarget: {
-    kind: "local_worktree",
-    workingDirectory: directory,
-    branchName: id,
-    worktreeState: "present",
-  },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: null,
-  manualTitle: id,
-  targetBranch: null,
-  createdAt: 1,
-  updatedAt: 1,
-  archivedAt: null,
-});
+const record = (id: string, directory: string) =>
+  workspaceSessionRecord(id, {
+    runtimeKind: "claude",
+    externalSessionId: `native-${id}`,
+    executionTarget: {
+      kind: "local_worktree",
+      workingDirectory: directory,
+      branchName: id,
+      worktreeState: "present",
+    },
+    manualTitle: id,
+  });
 
 /** The columns of a saved chat that the ownership read returns. */
 const ownershipChat = (workspaceId: string, session: WorkspaceSession): WorktreeOwnershipChat => ({

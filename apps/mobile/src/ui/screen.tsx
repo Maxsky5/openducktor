@@ -116,17 +116,9 @@ export const useScreenEndSpace = (space: number): number => {
 };
 
 /** A screen outside the connection tree, such as Add host. */
-export function PlainScreen({
-  children,
-  background = "plain",
-}: PropsWithChildren<{ background?: Background }>): ReactElement {
-  styles.useVariants({ background });
-  return (
-    <View style={styles.screen}>
-      {background === "plain" ? null : <TintedHeader background={background} />}
-      {children}
-    </View>
-  );
+export function PlainScreen({ children }: PropsWithChildren): ReactElement {
+  styles.useVariants({ background: "plain" });
+  return <View style={styles.screen}>{children}</View>;
 }
 
 const styles = StyleSheet.create((theme, rt) => ({

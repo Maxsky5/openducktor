@@ -1,25 +1,19 @@
-import { invokeHostCommand } from "../../test-support/invoke-host-command";
+import {
+  createTestHostCommandRouter,
+  invokeHostCommand,
+} from "../../test-support/invoke-host-command";
 import { Effect } from "effect";
 import type { OpenInToolsService } from "../../application/system/open-in-tools-service";
-import { HostOperationError } from "../../effect/host-errors";
-import {
-  type CreateHostCommandRouterInput,
-  createEffectHostCommandRouter,
-  toPromiseHostCommandRouter,
-} from "../router/host-command-router";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 import { createOpenInToolsCommandHandlers } from "./open-in-tools-command-handlers";
-
-const createHostCommandRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
 
 const createRecordingService = () => {
   const calls: Array<{
     method: keyof OpenInToolsService;
     input: unknown;
   }> = [];
-  const promiseService: OpenInToolsService = {
+  const service: OpenInToolsService = {
     listOpenInTools(input) {
       return Effect.sync(() => {
         calls.push({ method: "listOpenInTools", input });
@@ -27,16 +21,8 @@ const createRecordingService = () => {
       });
     },
     openDirectoryInTool(input) {
-      return Effect.tryPromise({
-        try: async () => {
-          calls.push({ method: "openDirectoryInTool", input });
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
+      return Effect.sync(() => {
+        calls.push({ method: "openDirectoryInTool", input });
       });
     },
     openFile(input) {
@@ -45,26 +31,17 @@ const createRecordingService = () => {
       });
     },
     openExternalUrl(input) {
-      return Effect.tryPromise({
-        try: async () => {
-          calls.push({ method: "openExternalUrl", input });
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
+      return Effect.sync(() => {
+        calls.push({ method: "openExternalUrl", input });
       });
     },
   };
-  const service: OpenInToolsService = promiseService;
   return { calls, service };
 };
 describe("createOpenInToolsCommandHandlers", () => {
   test("routes open-in system commands to the service", async () => {
     const { calls, service } = createRecordingService();
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: createOpenInToolsCommandHandlers(service),
     });
     await expect(

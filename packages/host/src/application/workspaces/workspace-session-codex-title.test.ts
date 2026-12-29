@@ -21,6 +21,39 @@ const titlelessMessage = (ref: AgentSessionLiveRef): AgentSessionTranscriptEvent
   state: "read",
 });
 
+type PersistenceHarness = Awaited<ReturnType<typeof createPersistenceHarness>>;
+
+const completeTurn = (h: PersistenceHarness, timestamp: string) =>
+  h.emit({
+    type: "session_idle",
+    turnOutcome: "completed",
+    sessionRef: h.ref,
+    externalSessionId: h.ref.externalSessionId,
+    timestamp,
+  });
+
+const rename = (h: PersistenceHarness, manualTitle: string) =>
+  Effect.runPromise(
+    h.workspaceService().rename({ workspaceId: "fairnest", sessionId: "session-1", manualTitle }),
+  );
+
+/** Holds the title gate of the session. The returned function releases it. */
+const holdTitleGate = async (h: PersistenceHarness) => {
+  const entered = await Effect.runPromise(Deferred.make<void>());
+  const release = await Effect.runPromise(Deferred.make<void>());
+  const holdingGate = Effect.runPromise(
+    h.sessionTitleGate.run(
+      h.storeRef,
+      Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release))),
+    ),
+  );
+  await Effect.runPromise(Deferred.await(entered));
+  return async () => {
+    await Effect.runPromise(Deferred.succeed(release, undefined));
+    await holdingGate;
+  };
+};
+
 describe("Codex Workspace Session title sync", () => {
   let database: SqliteTaskStoreTestHarness;
   beforeEach(async () => {
@@ -44,23 +77,11 @@ describe("Codex Workspace Session title sync", () => {
     });
     expect(h.titleAttempts).toEqual([]);
 
-    await h.emit({
-      type: "session_idle",
-      turnOutcome: "completed",
-      sessionRef: h.ref,
-      externalSessionId: h.ref.externalSessionId,
-      timestamp: "2026-09-07T10:01:00Z",
-    });
+    await completeTurn(h, "2026-09-07T10:01:00Z");
     await waitFor(() => h.titleAttempts.length === 1);
     expect(h.titleAttempts).toEqual(["First accepted prompt"]);
     expect(h.renameFailures).toEqual([]);
-    await h.emit({
-      type: "session_idle",
-      turnOutcome: "completed",
-      sessionRef: h.ref,
-      externalSessionId: h.ref.externalSessionId,
-      timestamp: "2026-09-07T10:02:00Z",
-    });
+    await completeTurn(h, "2026-09-07T10:02:00Z");
     expect(h.titleAttempts).toEqual(["First accepted prompt"]);
   });
 
@@ -74,32 +95,14 @@ describe("Codex Workspace Session title sync", () => {
         sessionScope: { kind: "repository", workspaceId: "fairnest" },
       }),
     );
-    const renamed = await Effect.runPromise(
-      h.workspaceService().rename({
-        workspaceId: "fairnest",
-        sessionId: "session-1",
-        manualTitle: "Cold title",
-      }),
-    );
+    const renamed = await rename(h, "Cold title");
     expect(renamed.manualTitle).toBe("Cold title");
     expect(h.titleAttempts).toEqual([]);
 
-    await h.emit({
-      type: "session_idle",
-      turnOutcome: "completed",
-      sessionRef: h.ref,
-      externalSessionId: h.ref.externalSessionId,
-      timestamp: "2026-09-07T10:01:00Z",
-    });
+    await completeTurn(h, "2026-09-07T10:01:00Z");
     await waitFor(() => h.titleAttempts.length === 1);
     expect(h.titleAttempts).toEqual(["Cold title"]);
-    await Effect.runPromise(
-      h.workspaceService().rename({
-        workspaceId: "fairnest",
-        sessionId: "session-1",
-        manualTitle: "Later title",
-      }),
-    );
+    await rename(h, "Later title");
     expect(h.titleAttempts).toEqual(["Cold title", "Later title"]);
   });
 
@@ -154,25 +157,13 @@ describe("Codex Workspace Session title sync", () => {
   test("syncs a later Codex title after a titleless completed turn", async () => {
     const h = await createPersistenceHarness(database, "codex");
     await h.emit(titlelessMessage(h.ref));
-    await h.emit({
-      type: "session_idle",
-      turnOutcome: "completed",
-      sessionRef: h.ref,
-      externalSessionId: h.ref.externalSessionId,
-      timestamp: "2026-09-07T10:01:00Z",
-    });
+    await completeTurn(h, "2026-09-07T10:01:00Z");
     await waitFor(() => !h.persistence.isTitleSyncPending(h.ref));
     expect((await h.get()).generatedTitle).toBeNull();
     expect(h.titleAttempts).toEqual([]);
 
     await h.send("Name this chat");
-    await h.emit({
-      type: "session_idle",
-      turnOutcome: "completed",
-      sessionRef: h.ref,
-      externalSessionId: h.ref.externalSessionId,
-      timestamp: "2026-09-07T10:02:00Z",
-    });
+    await completeTurn(h, "2026-09-07T10:02:00Z");
     await waitFor(() => h.titleAttempts.length === 1);
     expect(h.titleAttempts).toEqual(["First accepted prompt"]);
     expect(h.state.nativeTitle).toBe("First accepted prompt");
@@ -181,22 +172,8 @@ describe("Codex Workspace Session title sync", () => {
   test("waits for the later turn when its title arrives during a queued sync", async () => {
     const h = await createPersistenceHarness(database, "codex");
     await h.emit(titlelessMessage(h.ref));
-    const entered = await Effect.runPromise(Deferred.make<void>());
-    const release = await Effect.runPromise(Deferred.make<void>());
-    const holdingGate = Effect.runPromise(
-      h.sessionTitleGate.run(
-        h.storeRef,
-        Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release))),
-      ),
-    );
-    await Effect.runPromise(Deferred.await(entered));
-    await h.emit({
-      type: "session_idle",
-      turnOutcome: "completed",
-      sessionRef: h.ref,
-      externalSessionId: h.ref.externalSessionId,
-      timestamp: "2026-09-07T10:01:00Z",
-    });
+    const releaseGate = await holdTitleGate(h);
+    await completeTurn(h, "2026-09-07T10:01:00Z");
     await h.emit({
       type: "user_message",
       sessionRef: h.ref,
@@ -207,18 +184,11 @@ describe("Codex Workspace Session title sync", () => {
       parts: [{ kind: "text", text: "Later title" }],
       state: "read",
     });
-    await Effect.runPromise(Deferred.succeed(release, undefined));
-    await holdingGate;
+    await releaseGate();
     await Effect.runPromise(h.sessionTitleGate.run(h.storeRef, Effect.void));
     expect(h.titleAttempts).toEqual([]);
 
-    await h.emit({
-      type: "session_idle",
-      turnOutcome: "completed",
-      sessionRef: h.ref,
-      externalSessionId: h.ref.externalSessionId,
-      timestamp: "2026-09-07T10:02:00Z",
-    });
+    await completeTurn(h, "2026-09-07T10:02:00Z");
     await waitFor(() => h.titleAttempts.length === 1);
     expect(h.titleAttempts).toEqual(["Later title"]);
   });
@@ -227,23 +197,11 @@ describe("Codex Workspace Session title sync", () => {
     const h = await createPersistenceHarness(database, "codex");
     await Effect.runPromise(h.store.rename({ ...h.storeRef, manualTitle: "Startup title" }));
     await h.send("First prompt");
-    const renamed = await Effect.runPromise(
-      h.workspaceService().rename({
-        workspaceId: "fairnest",
-        sessionId: "session-1",
-        manualTitle: "Manual title",
-      }),
-    );
+    const renamed = await rename(h, "Manual title");
     expect(renamed.manualTitle).toBe("Manual title");
     expect(h.titleAttempts).toEqual([]);
 
-    await h.emit({
-      type: "session_idle",
-      turnOutcome: "completed",
-      sessionRef: h.ref,
-      externalSessionId: h.ref.externalSessionId,
-      timestamp: "2026-09-07T10:01:00Z",
-    });
+    await completeTurn(h, "2026-09-07T10:01:00Z");
     await waitFor(() => h.titleAttempts.length === 1);
     expect(h.titleAttempts).toEqual(["Manual title"]);
   });
@@ -251,40 +209,16 @@ describe("Codex Workspace Session title sync", () => {
   test("defers a queued manual rename until the first Codex title sync enters the title gate", async () => {
     const h = await createPersistenceHarness(database, "codex");
     await h.send("First prompt");
-    const entered = await Effect.runPromise(Deferred.make<void>());
-    const release = await Effect.runPromise(Deferred.make<void>());
-    const holdingGate = Effect.runPromise(
-      h.sessionTitleGate.run(
-        h.storeRef,
-        Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release))),
-      ),
-    );
-    await Effect.runPromise(Deferred.await(entered));
+    const releaseGate = await holdTitleGate(h);
 
-    let renameRequested!: () => void;
-    const requested = new Promise<void>((resolve) => {
-      renameRequested = resolve;
-    });
-    h.state.onGateRequest = renameRequested;
-    const renaming = Effect.runPromise(
-      h.workspaceService().rename({
-        workspaceId: "fairnest",
-        sessionId: "session-1",
-        manualTitle: "Manual title",
-      }),
-    );
-    await requested;
-    await h.emit({
-      type: "session_idle",
-      turnOutcome: "completed",
-      sessionRef: h.ref,
-      externalSessionId: h.ref.externalSessionId,
-      timestamp: "2026-09-07T10:01:00Z",
-    });
+    const requested = Promise.withResolvers<void>();
+    h.state.onGateRequest = () => requested.resolve();
+    const renaming = rename(h, "Manual title");
+    await requested.promise;
+    await completeTurn(h, "2026-09-07T10:01:00Z");
     expect(h.persistence.isTitleSyncPending(h.ref)).toBe(true);
 
-    await Effect.runPromise(Deferred.succeed(release, undefined));
-    await holdingGate;
+    await releaseGate();
     await renaming;
     await waitFor(() => h.titleAttempts.length === 1);
     expect(h.titleAttempts).toEqual(["Manual title"]);
@@ -293,28 +227,13 @@ describe("Codex Workspace Session title sync", () => {
   test("shutdown stops a queued Codex title sync before it can write", async () => {
     const h = await createPersistenceHarness(database, "codex");
     await h.send("First prompt");
-    const entered = await Effect.runPromise(Deferred.make<void>());
-    const release = await Effect.runPromise(Deferred.make<void>());
-    const holdingGate = Effect.runPromise(
-      h.sessionTitleGate.run(
-        h.storeRef,
-        Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release))),
-      ),
-    );
-    await Effect.runPromise(Deferred.await(entered));
-    await h.emit({
-      type: "session_idle",
-      turnOutcome: "completed",
-      sessionRef: h.ref,
-      externalSessionId: h.ref.externalSessionId,
-      timestamp: "2026-09-07T10:01:00Z",
-    });
+    const releaseGate = await holdTitleGate(h);
+    await completeTurn(h, "2026-09-07T10:01:00Z");
     expect(h.persistence.isTitleSyncPending(h.ref)).toBe(true);
 
     // Shutdown does not wait for the held gate: it interrupts the queued sync.
     await Effect.runPromise(h.persistence.shutdown());
-    await Effect.runPromise(Deferred.succeed(release, undefined));
-    await holdingGate;
+    await releaseGate();
     // A sync that still ran would clear the pending state only after its title write.
     await waitFor(() => !h.persistence.isTitleSyncPending(h.ref));
 
@@ -326,13 +245,7 @@ describe("Codex Workspace Session title sync", () => {
     const h = await createPersistenceHarness(database, "codex");
     h.state.failTitle = true;
     await h.send("First prompt");
-    await h.emit({
-      type: "session_idle",
-      turnOutcome: "completed",
-      sessionRef: h.ref,
-      externalSessionId: h.ref.externalSessionId,
-      timestamp: "2026-09-07T10:01:00Z",
-    });
+    await completeTurn(h, "2026-09-07T10:01:00Z");
     await waitFor(() => h.renameFailures.length === 1);
     expect(h.renameFailures[0]).toContain("title");
     expect((await h.get()).generatedTitle).toBe("First accepted prompt");
@@ -344,26 +257,14 @@ describe("Codex Workspace Session title sync", () => {
     const h = await createPersistenceHarness(database, "codex");
     h.state.failTitleAfterWrite = true;
     await h.send("First prompt");
-    await h.emit({
-      type: "session_idle",
-      turnOutcome: "completed",
-      sessionRef: h.ref,
-      externalSessionId: h.ref.externalSessionId,
-      timestamp: "2026-09-07T10:01:00Z",
-    });
+    await completeTurn(h, "2026-09-07T10:01:00Z");
     await waitFor(() => h.renameFailures.length === 1);
     expect(h.state.nativeTitle).toBe("First accepted prompt");
     expect((await h.get()).generatedTitle).toBe("First accepted prompt");
     expect(h.renameFailures[0]).toContain("Reattach this session or rename it to retry");
 
     h.state.failTitleAfterWrite = false;
-    const renamed = await Effect.runPromise(
-      h.workspaceService().rename({
-        workspaceId: "fairnest",
-        sessionId: "session-1",
-        manualTitle: "Manual title",
-      }),
-    );
+    const renamed = await rename(h, "Manual title");
     expect(renamed.manualTitle).toBe("Manual title");
     expect(h.state.nativeTitle).toBe("Manual title");
   });
@@ -371,35 +272,15 @@ describe("Codex Workspace Session title sync", () => {
   test("keeps a failed manual Codex rename for an explicit retry", async () => {
     const h = await createPersistenceHarness(database, "codex");
     h.persistence.markTitleSyncPending(h.ref);
-    await h.emit({
-      type: "session_idle",
-      turnOutcome: "completed",
-      sessionRef: h.ref,
-      externalSessionId: h.ref.externalSessionId,
-      timestamp: "2026-09-07T10:01:00Z",
-    });
+    await completeTurn(h, "2026-09-07T10:01:00Z");
     await waitFor(() => !h.persistence.isTitleSyncPending(h.ref));
     h.state.failTitleAfterWrite = true;
-    await expect(
-      Effect.runPromise(
-        h.workspaceService().rename({
-          workspaceId: "fairnest",
-          sessionId: "session-1",
-          manualTitle: "Manual title",
-        }),
-      ),
-    ).rejects.toThrow("The saved title remains");
+    await expect(rename(h, "Manual title")).rejects.toThrow("The saved title remains");
     expect((await h.get()).manualTitle).toBe("Manual title");
     expect(h.state.nativeTitle).toBe("Manual title");
 
     h.state.failTitleAfterWrite = false;
-    await Effect.runPromise(
-      h.workspaceService().rename({
-        workspaceId: "fairnest",
-        sessionId: "session-1",
-        manualTitle: "Manual title",
-      }),
-    );
+    await rename(h, "Manual title");
     expect(h.titleAttempts).toEqual(["Manual title", "Manual title"]);
   });
 });

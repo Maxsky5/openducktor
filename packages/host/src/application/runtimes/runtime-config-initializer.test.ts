@@ -32,7 +32,6 @@ const createToolDiscovery = (
   };
   return {
     discoverTool: discover,
-    resolveTool: discover,
     resolveToolPath: (toolId) => discover(toolId).pipe(Effect.map(({ path }) => path)),
     validateToolPath: (toolId, executablePath) =>
       Effect.succeed({
@@ -88,28 +87,14 @@ describe("runtime config initializer", () => {
     expect(config.agentRuntimes.codex.executablePath).toBe("");
   });
 
-  test("persists discovered paths without a runtime readiness service", async () => {
+  test("enables a detected Codex for a new config", async () => {
     const config = await Effect.runPromise(
-      createRuntimeConfigInitializer(
-        createToolDiscovery({
-          opencode: "/tools/opencode",
-          codex: "/tools/codex",
-          claude: "/tools/claude",
-        }),
-      )(null),
+      createRuntimeConfigInitializer(createToolDiscovery({ codex: "/tools/codex" }))(null),
     );
 
-    expect(config.agentRuntimes.opencode).toMatchObject({
-      enabled: true,
-      executablePath: "/tools/opencode",
-    });
     expect(config.agentRuntimes.codex).toMatchObject({
       enabled: true,
       executablePath: "/tools/codex",
-    });
-    expect(config.agentRuntimes.claude).toMatchObject({
-      enabled: true,
-      executablePath: "/tools/claude",
     });
   });
 

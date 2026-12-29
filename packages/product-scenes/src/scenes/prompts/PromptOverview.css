@@ -1,6 +1,6 @@
 @layer views {
   :where(.stage) {
-    /* The prompt overview of settings-prompt-overview.tsx: gap-4 p-4. */
+    /* The prompt overview of settings-prompt-home.tsx: gap-4 p-4. */
     .po {
       display: flex;
       flex: 1 1 0;
@@ -9,10 +9,6 @@
       min-height: 0;
       overflow: hidden;
       padding: calc(16 * var(--u));
-    }
-    .po[hidden],
-    .po [hidden] {
-      display: none;
     }
     /* The header: space-y-2, with the title or the row of the back link. */
     .po-head {

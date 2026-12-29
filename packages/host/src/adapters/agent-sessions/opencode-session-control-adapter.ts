@@ -1,4 +1,7 @@
-import { liveSessionRefKey, toLiveSessionRef } from "./live-session-ref";
+import {
+  liveSessionRefKey,
+  toLiveSessionRef,
+} from "../../application/agent-sessions/live-session-ref";
 import { runnerWorkspaceScopeOf } from "../../application/agent-sessions/runner-workspace-scope";
 import type { OpencodeSessionRuntimeConnection } from "@openducktor/adapters-opencode-sdk";
 import type { AgentJsonGenerationInput } from "@openducktor/contracts";
@@ -7,14 +10,12 @@ import {
   type AgentSessionLiveRef,
   type RunnerWorkspaceRef,
   type RuntimeSessionScope,
-  type AgentSessionUserMessagePart,
   acceptedAgentInputSchema,
   agentSessionTranscriptEventSchema,
 } from "@openducktor/contracts";
 import {
   type AgentSessionSummary,
   type AgentSessionTitleUpdateResult,
-  type AgentUserMessagePart,
   GOAL_COMMAND_ACCEPTED,
 } from "@openducktor/core";
 import { Effect } from "effect";
@@ -61,24 +62,6 @@ type CreateOpenCodeSessionControlAdapterInput = {
   readonly commit: CommitMutation;
   /** Ends the one-time Workflow designer approvals of a stopped or released session. */
   readonly endDesignerApprovals: (ref: AgentSessionLiveRef) => void;
-};
-
-const toOpenCodeUserMessagePart = (part: AgentSessionUserMessagePart): AgentUserMessagePart => {
-  if (part.kind !== "attachment") return part;
-  const { attachment } = part;
-  const converted: Extract<AgentUserMessagePart, { kind: "attachment" }>["attachment"] = {
-    id: attachment.id,
-    path: attachment.path,
-    name: attachment.name,
-    kind: attachment.kind,
-  };
-  if (attachment.mime !== undefined) {
-    converted.mime = attachment.mime;
-  }
-  return {
-    kind: "attachment",
-    attachment: converted,
-  };
 };
 
 type OpenCodeSessionControls = AgentSessionControlAdapterPort &
@@ -186,6 +169,30 @@ export const createOpenCodeSessionControlAdapter = ({
     return request;
   };
 
+  const resumeRequest = (
+    input: Parameters<AgentSessionControlAdapterPort["continueInterruptedTurn"]>[0],
+  ): Parameters<typeof connection.resumeSession>[0] => {
+    const request: Parameters<typeof connection.resumeSession>[0] = {
+      ...toLiveSessionRef(input),
+      runtimeKind: "opencode",
+      runtimePolicy: { kind: "opencode" },
+      sessionScope: input.sessionScope,
+      workStartGuard: input.workStartGuard,
+      onWorkIssued: input.onWorkIssued,
+      onWorkAccepted: input.onWorkAccepted,
+    };
+    if (input.model) {
+      request.model = input.model;
+    }
+    if (input.systemPrompt) {
+      request.systemPrompt = input.systemPrompt;
+    }
+    if (input.mcpPlan) {
+      request.mcpPlan = input.mcpPlan;
+    }
+    return request;
+  };
+
   const controls: OpenCodeSessionControls = {
     textGeneration: {
       generate: (input) =>
@@ -225,49 +232,13 @@ export const createOpenCodeSessionControlAdapter = ({
         input.sessionScope,
       );
     },
-    resumeSession: (input) => {
-      const request: Parameters<typeof connection.resumeSession>[0] = {
-        ...toLiveSessionRef(input),
-        runtimeKind: "opencode",
-        runtimePolicy: { kind: "opencode" },
-        sessionScope: input.sessionScope,
-        workStartGuard: input.workStartGuard,
-        onWorkIssued: input.onWorkIssued,
-        onWorkAccepted: input.onWorkAccepted,
-      };
-      if (input.model) {
-        request.model = input.model;
-      }
-      if (input.systemPrompt) {
-        request.systemPrompt = input.systemPrompt;
-      }
-      if (input.mcpPlan) {
-        request.mcpPlan = input.mcpPlan;
-      }
-      return runSummary("opencode-live-session.resume-session", runnerWorkspaceScopeOf(input), () =>
-        connection.resumeSession(request),
-      );
-    },
+    resumeSession: (input) =>
+      runSummary("opencode-live-session.resume-session", runnerWorkspaceScopeOf(input), () =>
+        connection.resumeSession(resumeRequest(input)),
+      ),
     continueInterruptedTurn: (input) => {
       const sessionRef = toLiveSessionRef(input);
-      const request: Parameters<typeof connection.continueInterruptedTurn>[0] = {
-        ...sessionRef,
-        runtimeKind: "opencode",
-        runtimePolicy: { kind: "opencode" },
-        sessionScope: input.sessionScope,
-        workStartGuard: input.workStartGuard,
-        onWorkIssued: input.onWorkIssued,
-        onWorkAccepted: input.onWorkAccepted,
-      };
-      if (input.model) {
-        request.model = input.model;
-      }
-      if (input.systemPrompt) {
-        request.systemPrompt = input.systemPrompt;
-      }
-      if (input.mcpPlan) {
-        request.mcpPlan = input.mcpPlan;
-      }
+      const request = resumeRequest(input);
       return sendGate
         .run(
           liveSessionRefKey(sessionRef),
@@ -333,7 +304,7 @@ export const createOpenCodeSessionControlAdapter = ({
         runtimeKind: "opencode",
         runtimePolicy: { kind: "opencode" },
         sessionScope: input.sessionScope,
-        parts: input.parts.map(toOpenCodeUserMessagePart),
+        parts: input.parts,
         delivery: input.delivery,
         handoff: input.handoff,
       };
@@ -416,14 +387,7 @@ export const createOpenCodeSessionControlAdapter = ({
               runtimeId: runtime.runtimeId,
               externalSessionId: input.externalSessionId,
             }),
-        }).pipe(
-          Effect.flatMap(() =>
-            commit("opencode-live-session.commit-model-update", () => ({
-              value: undefined,
-              changes: [],
-            })),
-          ),
-        ),
+        }),
       ),
     updateSessionTitle: (input) =>
       runTitleUpdate("opencode-live-session.update-session-title", toLiveSessionRef(input), () =>
@@ -440,6 +404,7 @@ export const createOpenCodeSessionControlAdapter = ({
       }).pipe(
         Effect.tap(() => Effect.sync(() => endDesignerApprovals(input))),
         Effect.flatMap(() =>
+          // The stop resolves after the state changes that it caused, which use the same lane.
           serializeRuntime(
             commit("opencode-live-session.commit-stop-session", () => ({
               value: undefined,

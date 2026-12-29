@@ -23,56 +23,27 @@ describe("task read loading state", () => {
     });
   });
 
-  test("treats a manual refresh as foreground loading", () => {
-    expect(getLoadingState({ isManualLoadingTasks: true })).toEqual({
-      tasksAreCurrent: false,
-      isForegroundLoadingTasks: true,
-      isRefreshingTasksInBackground: false,
-      isLoadingTasks: true,
-    });
-  });
-
-  test("treats pending settings as foreground loading", () => {
-    expect(getLoadingState({ isSettingsLoadingForActiveRepo: true })).toEqual({
-      tasksAreCurrent: false,
-      isForegroundLoadingTasks: true,
-      isRefreshingTasksInBackground: false,
-      isLoadingTasks: true,
-    });
-  });
-
-  test("treats an initial active task query as foreground loading", () => {
-    expect(getLoadingState({ isTaskQueryLoadingForActiveRepo: true })).toEqual({
-      tasksAreCurrent: false,
-      isForegroundLoadingTasks: true,
-      isRefreshingTasksInBackground: false,
-      isLoadingTasks: true,
-    });
-  });
-
   test("treats active query fetching without a foreground condition as background refreshing", () => {
     expect(getLoadingState({ isTaskQueryFetchingForActiveRepo: true })).toEqual({
       tasksAreCurrent: false,
       isForegroundLoadingTasks: false,
       isRefreshingTasksInBackground: true,
-      isLoadingTasks: false,
     });
   });
 
-  test("does not also report background refreshing when fetching has a foreground condition", () => {
-    for (const foregroundCondition of [
-      { isManualLoadingTasks: true },
-      { isSettingsLoadingForActiveRepo: true },
-      { isTaskQueryLoadingForActiveRepo: true },
-    ]) {
-      expect(
-        getLoadingState({ ...foregroundCondition, isTaskQueryFetchingForActiveRepo: true }),
-      ).toEqual({
-        tasksAreCurrent: false,
-        isForegroundLoadingTasks: true,
-        isRefreshingTasksInBackground: false,
-        isLoadingTasks: true,
-      });
+  test.each([
+    { isManualLoadingTasks: true },
+    { isSettingsLoadingForActiveRepo: true },
+    { isTaskQueryLoadingForActiveRepo: true },
+  ])("reports only foreground loading while %j", (foregroundCondition) => {
+    for (const isTaskQueryFetchingForActiveRepo of [false, true]) {
+      expect(getLoadingState({ ...foregroundCondition, isTaskQueryFetchingForActiveRepo })).toEqual(
+        {
+          tasksAreCurrent: false,
+          isForegroundLoadingTasks: true,
+          isRefreshingTasksInBackground: false,
+        },
+      );
     }
   });
 
@@ -81,7 +52,6 @@ describe("task read loading state", () => {
       tasksAreCurrent: true,
       isForegroundLoadingTasks: false,
       isRefreshingTasksInBackground: false,
-      isLoadingTasks: false,
     });
     expect(
       getLoadingState({
@@ -95,7 +65,6 @@ describe("task read loading state", () => {
       tasksAreCurrent: false,
       isForegroundLoadingTasks: false,
       isRefreshingTasksInBackground: false,
-      isLoadingTasks: false,
     });
   });
 });

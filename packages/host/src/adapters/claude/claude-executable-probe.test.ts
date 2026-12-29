@@ -1,10 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Options, SDKControlInitializeResponse } from "@anthropic-ai/claude-agent-sdk";
 import { Effect } from "effect";
-import {
-  buildClaudeExecutableProbeOptions,
-  createClaudeExecutableProbe,
-} from "./claude-executable-probe";
+import { createClaudeExecutableProbe } from "./claude-executable-probe";
 
 const initializationResponse = (): SDKControlInitializeResponse => ({
   commands: [],
@@ -21,7 +18,7 @@ describe("createClaudeExecutableProbe", () => {
     let receivedOptions: Options | null = null;
     let closed = false;
     const probe = createClaudeExecutableProbe({
-      readEnv: () => ({ PATH: "/usr/bin" }),
+      readEnv: () => ({ PATH: "/usr/bin", CLAUDE_CODE_ENTRYPOINT: "cli" }),
       queryFactory(input) {
         receivedOptions = input.options;
         return {
@@ -36,10 +33,12 @@ describe("createClaudeExecutableProbe", () => {
     await Effect.runPromise(probe.probeExecutable("/usr/local/bin/claude"));
 
     expect(receivedOptions).toMatchObject({
+      abortController: expect.any(AbortController),
       allowedTools: [],
       env: {
         PATH: "/usr/bin",
         CLAUDE_AGENT_SDK_CLIENT_APP: "openducktor/runtime-probe",
+        CLAUDE_CODE_ENTRYPOINT: "openducktor",
         ENABLE_CLAUDEAI_MCP_SERVERS: "false",
       },
       mcpServers: {},
@@ -171,34 +170,5 @@ describe("createClaudeExecutableProbe", () => {
     }
     expect(failure.operation).toBe("claudeExecutableProbe.cleanup");
     expect(failure.message).toContain("cleanup failed");
-  });
-});
-
-describe("buildClaudeExecutableProbeOptions", () => {
-  test("uses the selected executable without loading user, project, tool, or MCP config", () => {
-    const abortController = new AbortController();
-
-    const options = buildClaudeExecutableProbeOptions({
-      executablePath: "/opt/claude",
-      processEnv: {},
-      abortController,
-    });
-
-    expect(options.pathToClaudeCodeExecutable).toBe("/opt/claude");
-    expect(options.abortController).toBe(abortController);
-    expect(options.settingSources).toEqual([]);
-    expect(options.tools).toEqual([]);
-    expect(options.mcpServers).toEqual({});
-    expect(options.persistSession).toBe(false);
-  });
-
-  test("names OpenDucktor as the Claude Code entrypoint instead of an inherited value", () => {
-    const options = buildClaudeExecutableProbeOptions({
-      executablePath: "/opt/claude",
-      processEnv: { CLAUDE_CODE_ENTRYPOINT: "cli" },
-      abortController: new AbortController(),
-    });
-
-    expect(options.env?.CLAUDE_CODE_ENTRYPOINT).toBe("openducktor");
   });
 });

@@ -13,10 +13,8 @@ import {
   useSessionUnread,
   useSetSessionUnread,
 } from "@openducktor/frontend-core/sessions/navigation/session-read-state";
-import {
-  sessionEntryAddress,
-  sessionEntryLocation,
-} from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
+import { sessionEntryLocation } from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
+import { sessionAddressOfNavigationTarget } from "@openducktor/frontend-core/sessions/navigation/session-navigation-target";
 import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { SESSION_MENU_LABELS } from "@openducktor/frontend-core/workspace-sessions/workspace-session-menu";
 import { useSessionMenu } from "./session-menu-provider";
@@ -155,15 +153,13 @@ function DraftMenuItems({
   onCloseAutoFocus: (event: Event) => void;
 }): ReactElement {
   const { requestDiscardDraft } = useSessionMenu();
-  const { isStarting } = draft;
   return (
     <ContextMenuGroup>
       <ShortcutMenuItem
         shortcutId={undefined}
         className="cursor-pointer text-destructive focus:text-destructive"
-        disabled={isStarting}
+        disabled={draft.isStarting}
         onSelect={() => {
-          if (isStarting) return;
           // The question can open later than this menu closes, so the row takes the focus first.
           requestDiscardDraft({
             workspaceId: entry.workspace.workspaceId,
@@ -189,7 +185,7 @@ function SessionCopyMenuItems({
 }): ReactElement {
   const { copyToClipboard, copySessionLink } = useSessionMenu();
   const { externalSessionId, workingDirectory } = sessionEntryLocation(entry);
-  const address = sessionEntryAddress(entry);
+  const address = sessionAddressOfNavigationTarget(entry.target);
   return (
     <ContextMenuGroup>
       <ShortcutMenuItem

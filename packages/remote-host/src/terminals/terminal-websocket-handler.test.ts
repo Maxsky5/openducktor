@@ -72,6 +72,27 @@ const makeSocket = (
   return { socket, sent, compressed, closed, socketClosed: socketClosed.promise };
 };
 
+type TestSocket = ReturnType<typeof makeSocket>["socket"];
+
+const sendMessage = (
+  socket: TestSocket,
+  message: Parameters<typeof encodeTerminalProtocolFrame>[0]["message"],
+  payload = new Uint8Array(),
+): void =>
+  terminalWebSocketHandler.message(
+    socket,
+    Buffer.from(encodeTerminalProtocolFrame({ message, payload })),
+  );
+
+const sendAttach = (socket: TestSocket, terminalId: string): void =>
+  sendMessage(socket, {
+    version: TERMINAL_PROTOCOL_VERSION,
+    runnerId: TEST_RUNNER_ID,
+    type: "attach",
+    terminalId,
+    lastConsumedSequence: null,
+  });
+
 describe("terminalWebSocketHandler", () => {
   test("observes metadata without terminal attachments and releases observers on disconnect", async () => {
     let stopped = 0;
@@ -87,15 +108,7 @@ describe("terminalWebSocketHandler", () => {
     });
     const harness = makeSocket(service);
     const send = (type: "observe_activity" | "unobserve_activity") =>
-      terminalWebSocketHandler.message(
-        harness.socket,
-        Buffer.from(
-          encodeTerminalProtocolFrame({
-            message: { version: TERMINAL_PROTOCOL_VERSION, type },
-            payload: new Uint8Array(),
-          }),
-        ),
-      );
+      sendMessage(harness.socket, { version: TERMINAL_PROTOCOL_VERSION, type });
     send("observe_activity");
     await Bun.sleep(0);
     expect(harness.sent.map((frame) => decodeTerminalProtocolFrame(frame).message.type)).toEqual([
@@ -143,21 +156,7 @@ describe("terminalWebSocketHandler", () => {
         }),
     });
     const harness = makeSocket(service, () => -1);
-    terminalWebSocketHandler.message(
-      harness.socket,
-      Buffer.from(
-        encodeTerminalProtocolFrame({
-          message: {
-            version: TERMINAL_PROTOCOL_VERSION,
-            runnerId: TEST_RUNNER_ID,
-            type: "attach",
-            terminalId: "terminal-1",
-            lastConsumedSequence: null,
-          },
-          payload: new Uint8Array(),
-        }),
-      ),
-    );
+    sendAttach(harness.socket, "terminal-1");
     await Bun.sleep(0);
     for (let frame = 1; frame < outputs.length; frame += 1)
       terminalWebSocketHandler.drain(harness.socket);
@@ -165,15 +164,9 @@ describe("terminalWebSocketHandler", () => {
   });
 
   test("paces concurrent large restores while the socket is backpressured", async () => {
-    const payload = new Uint8Array(6 * 1024 * 1024);
-    let releaseFirst!: () => void;
-    const firstReady = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
-    });
-    let markFirstStarted!: () => void;
-    const firstStarted = new Promise<void>((resolve) => {
-      markFirstStarted = resolve;
-    });
+    const payload = new Uint8Array(6 * 1024 * 1024).fill(65);
+    const { promise: firstReady, resolve: releaseFirst } = Promise.withResolvers<void>();
+    const { promise: firstStarted, resolve: markFirstStarted } = Promise.withResolvers<void>();
     let attachCount = 0;
     const service = createTerminalServiceFixture({
       attach: (input) =>
@@ -200,27 +193,16 @@ describe("terminalWebSocketHandler", () => {
     });
     const harness = makeSocket(service, () => -1);
     for (const terminalId of ["terminal-1", "terminal-2", "terminal-3"]) {
-      terminalWebSocketHandler.message(
-        harness.socket,
-        Buffer.from(
-          encodeTerminalProtocolFrame({
-            message: {
-              version: TERMINAL_PROTOCOL_VERSION,
-              runnerId: TEST_RUNNER_ID,
-              type: "attach",
-              terminalId,
-              lastConsumedSequence: null,
-            },
-            payload: new Uint8Array(),
-          }),
-        ),
-      );
+      sendAttach(harness.socket, terminalId);
     }
     await firstStarted;
     expect(harness.sent).toEqual([]);
     releaseFirst();
     await Bun.sleep(0);
     expect(harness.sent).toHaveLength(1);
+    expect(decodeTerminalProtocolFrame(harness.sent[0] ?? new Uint8Array()).payload).toEqual(
+      payload,
+    );
     expect(harness.closed).toEqual([]);
     for (let index = 2; index <= 3; index += 1) {
       terminalWebSocketHandler.drain(harness.socket);
@@ -262,21 +244,7 @@ describe("terminalWebSocketHandler", () => {
     });
     const harness = makeSocket(service, () => -1);
     for (const terminalId of ["terminal-1", "terminal-2"]) {
-      terminalWebSocketHandler.message(
-        harness.socket,
-        Buffer.from(
-          encodeTerminalProtocolFrame({
-            message: {
-              version: TERMINAL_PROTOCOL_VERSION,
-              runnerId: TEST_RUNNER_ID,
-              type: "attach",
-              terminalId,
-              lastConsumedSequence: null,
-            },
-            payload: new Uint8Array(),
-          }),
-        ),
-      );
+      sendAttach(harness.socket, terminalId);
     }
     await Bun.sleep(0);
     expect(attached).toEqual(["terminal-1"]);
@@ -313,30 +281,11 @@ describe("terminalWebSocketHandler", () => {
         }),
     });
     const harness = makeSocket(service, () => -1);
-    const send = (
-      message: Parameters<typeof encodeTerminalProtocolFrame>[0]["message"],
-      data = new Uint8Array(),
-    ) =>
-      terminalWebSocketHandler.message(
-        harness.socket,
-        Buffer.from(encodeTerminalProtocolFrame({ message, payload: data })),
-      );
-    send({
-      version: TERMINAL_PROTOCOL_VERSION,
-      runnerId: TEST_RUNNER_ID,
-      type: "attach",
-      terminalId: "terminal-1",
-      lastConsumedSequence: null,
-    });
+    sendAttach(harness.socket, "terminal-1");
     await Bun.sleep(0);
-    send({
-      version: TERMINAL_PROTOCOL_VERSION,
-      runnerId: TEST_RUNNER_ID,
-      type: "attach",
-      terminalId: "terminal-2",
-      lastConsumedSequence: null,
-    });
-    send(
+    sendAttach(harness.socket, "terminal-2");
+    sendMessage(
+      harness.socket,
       {
         version: TERMINAL_PROTOCOL_VERSION,
         runnerId: TEST_RUNNER_ID,
@@ -369,68 +318,10 @@ describe("terminalWebSocketHandler", () => {
       detach: (id) => Effect.sync(() => detached.resolve(id)),
     });
     const harness = makeSocket(service, () => 0);
-    terminalWebSocketHandler.message(
-      harness.socket,
-      Buffer.from(
-        encodeTerminalProtocolFrame({
-          message: {
-            version: TERMINAL_PROTOCOL_VERSION,
-            runnerId: TEST_RUNNER_ID,
-            type: "attach",
-            terminalId: "terminal-1",
-            lastConsumedSequence: null,
-          },
-          payload: new Uint8Array(),
-        }),
-      ),
-    );
+    sendAttach(harness.socket, "terminal-1");
     expect(await detached.promise).toBe("terminal-1");
     expect(harness.sent).toHaveLength(1);
     expect(harness.closed).toEqual([[1011, "Terminal connection could not send data."]]);
-  });
-
-  test("sends a large screen restore without closing the outbound queue", async () => {
-    const payload = new Uint8Array(2 * 1024 * 1024);
-    payload.fill(65);
-    const service = createTerminalServiceFixture({
-      attach: (input) =>
-        Effect.sync(() => {
-          input.sink(
-            {
-              version: TERMINAL_PROTOCOL_VERSION,
-              runnerId: TEST_RUNNER_ID,
-              type: "screen_restore",
-              terminalId: input.terminalId,
-              sequenceEnd: 1,
-              columns: 500,
-              rows: 300,
-              precedingJoinState: 0,
-            },
-            payload,
-          );
-        }),
-    });
-    const harness = makeSocket(service, () => -1);
-    terminalWebSocketHandler.message(
-      harness.socket,
-      Buffer.from(
-        encodeTerminalProtocolFrame({
-          message: {
-            version: TERMINAL_PROTOCOL_VERSION,
-            runnerId: TEST_RUNNER_ID,
-            type: "attach",
-            terminalId: "terminal-1",
-            lastConsumedSequence: null,
-          },
-          payload: new Uint8Array(),
-        }),
-      ),
-    );
-    await Bun.sleep(0);
-    expect(harness.closed).toEqual([]);
-    expect(decodeTerminalProtocolFrame(harness.sent[0] ?? new Uint8Array()).payload).toEqual(
-      payload,
-    );
   });
 
   test("multiplexes attach, input, resize, ACK, and detach by opaque terminal id", async () => {
@@ -464,24 +355,11 @@ describe("terminalWebSocketHandler", () => {
         Effect.sync(() => operations.push(`detach:${terminalId}:${attachmentId}`)),
     });
     const harness = makeSocket(service);
-    const send = (
-      message: Parameters<typeof encodeTerminalProtocolFrame>[0]["message"],
-      payload = new Uint8Array(),
-    ) =>
-      terminalWebSocketHandler.message(
-        harness.socket,
-        Buffer.from(encodeTerminalProtocolFrame({ message, payload })),
-      );
     for (const terminalId of ["terminal-1", "terminal-2"]) {
-      send({
-        version: TERMINAL_PROTOCOL_VERSION,
-        runnerId: TEST_RUNNER_ID,
-        type: "attach",
-        terminalId,
-        lastConsumedSequence: null,
-      });
+      sendAttach(harness.socket, terminalId);
     }
-    send(
+    sendMessage(
+      harness.socket,
       {
         version: TERMINAL_PROTOCOL_VERSION,
         runnerId: TEST_RUNNER_ID,
@@ -490,7 +368,7 @@ describe("terminalWebSocketHandler", () => {
       },
       new Uint8Array([65]),
     );
-    send({
+    sendMessage(harness.socket, {
       version: TERMINAL_PROTOCOL_VERSION,
       runnerId: TEST_RUNNER_ID,
       type: "resize",
@@ -498,14 +376,14 @@ describe("terminalWebSocketHandler", () => {
       columns: 120,
       rows: 40,
     });
-    send({
+    sendMessage(harness.socket, {
       version: TERMINAL_PROTOCOL_VERSION,
       runnerId: TEST_RUNNER_ID,
       type: "ack",
       terminalId: "terminal-1",
       sequenceEnd: 0,
     });
-    send({
+    sendMessage(harness.socket, {
       version: TERMINAL_PROTOCOL_VERSION,
       runnerId: TEST_RUNNER_ID,
       type: "detach",
@@ -532,14 +410,8 @@ describe("terminalWebSocketHandler", () => {
   test("preserves client frame order while attach is asynchronous", async () => {
     const operations: string[] = [];
     let attached = false;
-    let releaseAttach = (): void => undefined;
-    let confirmAcknowledged = (): void => undefined;
-    const attachBlocked = new Promise<void>((resolve) => {
-      releaseAttach = resolve;
-    });
-    const acknowledged = new Promise<void>((resolve) => {
-      confirmAcknowledged = resolve;
-    });
+    const { promise: attachBlocked, resolve: releaseAttach } = Promise.withResolvers<void>();
+    const { promise: acknowledged, resolve: confirmAcknowledged } = Promise.withResolvers<void>();
     const terminalService = createTerminalServiceFixture({
       attach: () =>
         Effect.promise(async () => {
@@ -554,21 +426,8 @@ describe("terminalWebSocketHandler", () => {
         }),
     });
     const harness = makeSocket(terminalService);
-    const send = (message: Parameters<typeof encodeTerminalProtocolFrame>[0]["message"]): void => {
-      terminalWebSocketHandler.message(
-        harness.socket,
-        Buffer.from(encodeTerminalProtocolFrame({ message, payload: new Uint8Array() })),
-      );
-    };
-
-    send({
-      version: TERMINAL_PROTOCOL_VERSION,
-      runnerId: TEST_RUNNER_ID,
-      type: "attach",
-      terminalId: "terminal-1",
-      lastConsumedSequence: null,
-    });
-    send({
+    sendAttach(harness.socket, "terminal-1");
+    sendMessage(harness.socket, {
       version: TERMINAL_PROTOCOL_VERSION,
       runnerId: TEST_RUNNER_ID,
       type: "ack",
@@ -594,19 +453,15 @@ describe("terminalWebSocketHandler", () => {
         ),
     });
     const unknown = makeSocket(service);
-    terminalWebSocketHandler.message(
+    sendMessage(
       unknown.socket,
-      Buffer.from(
-        encodeTerminalProtocolFrame({
-          message: {
-            version: TERMINAL_PROTOCOL_VERSION,
-            runnerId: TEST_RUNNER_ID,
-            type: "input",
-            terminalId: "missing",
-          },
-          payload: new Uint8Array([1]),
-        }),
-      ),
+      {
+        version: TERMINAL_PROTOCOL_VERSION,
+        runnerId: TEST_RUNNER_ID,
+        type: "input",
+        terminalId: "missing",
+      },
+      new Uint8Array([1]),
     );
     await Bun.sleep(0);
     expect(decodeTerminalProtocolFrame(unknown.sent[0] ?? new Uint8Array()).message).toMatchObject({
@@ -669,21 +524,7 @@ describe("terminalWebSocketHandler", () => {
     );
     const harness = makeSocket(service);
 
-    terminalWebSocketHandler.message(
-      harness.socket,
-      Buffer.from(
-        encodeTerminalProtocolFrame({
-          message: {
-            version: TERMINAL_PROTOCOL_VERSION,
-            runnerId: TEST_RUNNER_ID,
-            type: "attach",
-            terminalId: "missing",
-            lastConsumedSequence: null,
-          },
-          payload: new Uint8Array(),
-        }),
-      ),
-    );
+    sendAttach(harness.socket, "missing");
     await Bun.sleep(0);
 
     expect(harness.sent).toHaveLength(1);
@@ -716,21 +557,7 @@ describe("terminalWebSocketHandler", () => {
         }),
     });
     const harness = makeSocket(service, () => -1);
-    terminalWebSocketHandler.message(
-      harness.socket,
-      Buffer.from(
-        encodeTerminalProtocolFrame({
-          message: {
-            version: TERMINAL_PROTOCOL_VERSION,
-            runnerId: TEST_RUNNER_ID,
-            type: "attach",
-            terminalId: "terminal-1",
-            lastConsumedSequence: null,
-          },
-          payload: new Uint8Array(),
-        }),
-      ),
-    );
+    sendAttach(harness.socket, "terminal-1");
     await harness.socketClosed;
     expect(harness.closed).toEqual([[1013, "Terminal outbound queue limit exceeded."]]);
   });
@@ -740,20 +567,12 @@ describe("terminalWebSocketHandler", () => {
     expect(harness.closed[0]?.[0]).toBe(1003);
 
     const second = makeSocket(createTerminalServiceFixture({}));
-    terminalWebSocketHandler.message(
-      second.socket,
-      Buffer.from(
-        encodeTerminalProtocolFrame({
-          message: {
-            version: TERMINAL_PROTOCOL_VERSION,
-            runnerId: TEST_RUNNER_ID,
-            type: "terminal_forgotten",
-            terminalId: "terminal-1",
-          },
-          payload: new Uint8Array(),
-        }),
-      ),
-    );
+    sendMessage(second.socket, {
+      version: TERMINAL_PROTOCOL_VERSION,
+      runnerId: TEST_RUNNER_ID,
+      type: "terminal_forgotten",
+      terminalId: "terminal-1",
+    });
     expect(second.closed[0]?.[0]).toBe(1002);
   });
 });

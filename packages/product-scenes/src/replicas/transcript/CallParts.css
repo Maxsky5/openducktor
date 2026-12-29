@@ -24,6 +24,35 @@
     :is(.st-call, .st-tool)[data-running] .st-call-icon > .st-call-bars {
       display: inline-flex;
     }
+    /* The summary, after the icon of the type of its file: flex min-w-0 items-center gap-1.5, then
+       min-w-0 truncate text-foreground/75. The product has flex-1 on a call of its own line and
+       self-center in a run. Each one changes nothing in the other place. */
+    .st-call-summary {
+      display: flex;
+      flex: 1;
+      align-self: center;
+      align-items: center;
+      gap: calc(6 * var(--u));
+      min-width: 0;
+    }
+    .st-call-summary > span {
+      min-width: 0;
+      overflow: hidden;
+      color: color-mix(in oklab, var(--foreground) 75%, transparent);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    /* ToolMessageTiming: inline-flex shrink-0 items-center gap-2 text-[11px] text-muted-foreground,
+       with ml-auto on a call of its own line. The summary of a run already takes the free space. */
+    .st-call-time {
+      display: inline-flex;
+      flex-shrink: 0;
+      align-items: center;
+      gap: calc(8 * var(--u));
+      margin-left: auto;
+      color: var(--muted-foreground);
+      font-size: calc(11 * var(--u));
+    }
     /* A running call has no duration yet. */
     :is(.st-call, .st-tool)[data-running] .st-call-duration {
       display: none;

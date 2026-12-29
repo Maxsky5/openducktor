@@ -19,9 +19,6 @@ import {
   remoteHostDescriptorSchema,
   remoteNegotiationResultSchema,
   REMOTE_CONNECTION_HEADER,
-  REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
-  REMOTE_WORKFLOW_DESIGNER_CAPABILITY,
-  REMOTE_RUNTIME_PROFILES_CAPABILITY,
   REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY,
   type RemoteClientHello,
   type RemoteClientKind,
@@ -46,12 +43,14 @@ import {
   type OpenedHostChannel,
 } from "../channel";
 import {
+  abortableBody,
   newerHostError,
   readBytes,
   RemoteConnectionError,
   RemoteRefusalError,
   RemoteReplyTooLargeError,
   remoteError,
+  waitWithAbort,
   type RemoteTransport,
   type RemoteHttpResponse,
   type RemoteSocketConnection,
@@ -89,7 +88,7 @@ export type RemoteSynchronizationContext = {
   hostChanged: boolean;
   hostReplay: HostChannelReplay;
 };
-/** The end of a host event replay: a host change, and the event names with missed events. */
+/** Restores the client state of a new connection before it reports connected. */
 export type RemoteSynchronizer = (context: RemoteSynchronizationContext) => Promise<void>;
 export type RemoteTaskSubscription = {
   readonly ready: Promise<void>;
@@ -178,9 +177,6 @@ export const createRemoteHostClient = (
   const pendingReplayGaps = new Set<string>();
   const cursors: HostChannelCursors = { hostEvents: null, notifications: null };
   let channel: Channel | null = null;
-  /** The host of this admission cuts long tool details from history on request. */
-  let compactHistory = false;
-  let runtimeProfiles = false;
   /** When the host channel last delivered a message, heartbeats included. */
   let eventStreamBytesAt = 0;
   const eventStreamListeners = new Set<() => void>();
@@ -217,12 +213,12 @@ export const createRemoteHostClient = (
       );
     return admissionHeaders(admission);
   };
-  /** Discovery, negotiation, release, and files need only a setup deadline. */
+  /** Discovery, negotiation, and files need only a setup deadline. */
   const request = async (
-    method: "GET" | "POST" | "DELETE",
+    method: "GET" | "POST",
     path: string,
     signal: AbortSignal,
-    body?: RequestBody,
+    body?: RemoteConnectionRequest,
     { auth = "connection", streaming = false }: RequestOptions = {},
   ): Promise<RemoteHttpResponse> => {
     const admitted = auth === "connection";
@@ -298,21 +294,12 @@ export const createRemoteHostClient = (
           );
         throw httpError;
       }
-      if (streaming || response.status === 204 || response.status === 205) clearTimeout(timer);
+      if (streaming) clearTimeout(timer);
       return {
         ...response,
         body: (async function* () {
           try {
-            const iterator = response.body[Symbol.asyncIterator]();
-            try {
-              while (true) {
-                const next = await waitWithAbort(iterator.next(), combined);
-                if (next.done) break;
-                yield next.value;
-              }
-            } finally {
-              void iterator.return?.();
-            }
+            yield* abortableBody(response.body, combined);
           } finally {
             clearTimeout(timer);
             unlink();
@@ -329,10 +316,10 @@ export const createRemoteHostClient = (
     }
   };
   const json = async (
-    method: "GET" | "POST" | "DELETE",
+    method: "GET" | "POST",
     path: string,
     signal: AbortSignal,
-    body?: RequestBody,
+    body?: RemoteConnectionRequest,
     options: Pick<RequestOptions, "auth"> = {},
   ): Promise<JSONType> => {
     const bytes = await readBytes(await request(method, path, signal, body, options), signal);
@@ -506,10 +493,6 @@ export const createRemoteHostClient = (
       abort.abort(input.signal?.reason);
       publish("idle");
     };
-    if (input.signal?.aborted) {
-      cancelled();
-      return Promise.reject(input.signal.reason);
-    }
     input.signal?.addEventListener("abort", cancelled, { once: true });
     const previousHostInstanceId = state.host?.hostInstanceId ?? null;
     const operation = (async () => {
@@ -530,7 +513,6 @@ export const createRemoteHostClient = (
         const discovered = discoveredResult.data;
         abort.signal.throwIfAborted();
         const hostId = securePairingHostId(discovered, hello);
-        abort.signal.throwIfAborted();
         const admitted = await clientAdmission.negotiate({
           hostId,
           pairingCode: input.pairingCode,
@@ -547,7 +529,6 @@ export const createRemoteHostClient = (
         await clientAdmission.keep(admitted, hostId);
         abort.signal.throwIfAborted();
         const negotiatedProtocol = acceptedProtocol(accepted, discovered, hello);
-        abort.signal.throwIfAborted();
         // Shared admission unlocks work, so publish it only after validation and device storage.
         admission = {
           connectionId: accepted.connectionId,
@@ -555,12 +536,6 @@ export const createRemoteHostClient = (
         };
         pendingAdmission = null;
         // This client uses an optional capability only when it asked for it and the host has it.
-        compactHistory =
-          hello.optionalCapabilities.includes(REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY) &&
-          negotiatedProtocol.capabilities.includes(REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY);
-        runtimeProfiles =
-          hello.optionalCapabilities.includes(REMOTE_RUNTIME_PROFILES_CAPABILITY) &&
-          negotiatedProtocol.capabilities.includes(REMOTE_RUNTIME_PROFILES_CAPABILITY);
         state = {
           ...state,
           host: accepted.host,
@@ -596,7 +571,6 @@ export const createRemoteHostClient = (
           throw connectionError(cause, "synchronization_failed");
         }
         abort.signal.throwIfAborted();
-        if (generation !== current) return;
         pendingReplayGaps.clear();
         pendingHostChanged = false;
         attempts = 0;
@@ -625,17 +599,10 @@ export const createRemoteHostClient = (
     return operation;
   };
   const currentConnection = () => {
-    if ((!owner || owner.signal.aborted || !admission) && state.failure)
-      throw new RemoteConnectionError(state.failure);
-    if (!owner || owner.signal.aborted || !admission)
-      throw remoteError(
-        "connection_expired",
-        "The remote host is disconnected.",
-        "Reconnect before using host work.",
-      );
+    if (!owner || owner.signal.aborted || !admission) throw disconnectedError();
     return { generation, signal: owner.signal };
   };
-  /** The failure of the current state, for work that cannot wait for a reconnect. */
+  /** The failure of the current state, for work that needs a connection. */
   const disconnectedError = (): RemoteConnectionError =>
     new RemoteConnectionError(
       state.failure ?? {
@@ -698,12 +665,8 @@ export const createRemoteHostClient = (
       const body = adaptRemoteCommandArgs({
         command,
         args,
-        compactHistory,
-        runtimeProfiles,
         modelFavoriteProfiles:
           state.capabilities?.includes(REMOTE_MODEL_FAVORITE_PROFILES_CAPABILITY) === true,
-        workflowDesigner:
-          state.capabilities?.includes(REMOTE_WORKFLOW_DESIGNER_CAPABILITY) === true,
       });
       let payload: JSONType;
       try {
@@ -1022,7 +985,6 @@ type RemoteAdmission = {
   connectionToken: string;
 };
 
-type RequestBody = RemoteConnectionRequest;
 type Resource = {
   bytes: Uint8Array<ArrayBuffer>;
   headers: Readonly<Record<string, string>>;
@@ -1090,20 +1052,7 @@ const connectionError = (
   );
 };
 const deferred = <T>() => {
-  let resolve!: (value: T) => void;
-  let reject!: (cause: unknown) => void;
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  void promise.catch(() => {});
-  return { promise, resolve, reject };
+  const pending = Promise.withResolvers<T>();
+  void pending.promise.catch(() => {});
+  return pending;
 };
-/** Waits for `operation`, or rejects with the abort reason when `signal` aborts first. */
-export const waitWithAbort = <T>(operation: Promise<T>, signal: AbortSignal): Promise<T> =>
-  new Promise((resolve, reject) => {
-    const abort = () => reject(signal.reason);
-    signal.addEventListener("abort", abort, { once: true });
-    if (signal.aborted) abort();
-    operation.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
-  });

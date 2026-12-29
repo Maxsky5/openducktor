@@ -1,6 +1,6 @@
 import type { Dispatch } from "react";
 import type { RepositoryGitProviderContext, RunnerId } from "@openducktor/contracts";
-import { gitProviderReadError } from "../../review/git-provider-health";
+import { gitProviderReadError, pullRequestHealthError } from "../../review/git-provider-health";
 import type {
   TaskApprovalApprovalModalModel,
   TaskApprovalCompletionModalModel,
@@ -54,16 +54,8 @@ export const buildTaskApprovalModalModel = ({
   let pullRequestUnavailableReason: string | null = null;
   if (gitProviderContext?.descriptor.capabilities.supportsPullRequests === true) {
     pullRequestSupported = true;
-    pullRequestAvailable =
-      providerReadError === null &&
-      gitProviderContext.config.enabled &&
-      gitProviderContext.health.available;
-    if (!pullRequestAvailable) {
-      pullRequestUnavailableReason =
-        providerReadError ??
-        gitProviderContext.health.reason ??
-        `${gitProviderContext.descriptor.label} is not available for Pull Requests.`;
-    }
+    pullRequestUnavailableReason = providerReadError ?? pullRequestHealthError(gitProviderContext);
+    pullRequestAvailable = pullRequestUnavailableReason === null;
   } else if (mode === "pull_request" && gitProviderContext === undefined) {
     pullRequestSupported = true;
     pullRequestUnavailableReason = providerReadError ?? "Checking the current Git provider.";

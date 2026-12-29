@@ -18,11 +18,9 @@ const createFakeButton = (): FakeButton => {
   let clickHandler: ((event: { preventDefault(): void }) => void) | null = null;
 
   const button: FakeButton = {
-    id: "",
     className: "",
     innerHTML: "",
     textContent: null,
-    parentElement: null,
     children: [],
     styles,
     attributes,

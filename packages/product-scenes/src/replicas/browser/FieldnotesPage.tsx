@@ -134,12 +134,9 @@ function NotebookNav(): ReactElement {
   );
 }
 
-type FieldnotesPageProps = { notebook?: Notebook; version?: PageVersion };
+type FieldnotesPageProps = { notebook: Notebook; version: PageVersion };
 
-export function FieldnotesPage({
-  notebook = "travel",
-  version = "before",
-}: FieldnotesPageProps): ReactElement {
+export function FieldnotesPage({ notebook, version }: FieldnotesPageProps): ReactElement {
   return (
     <div className="fn" data-fn-page="" data-notebook={notebook} data-version={version}>
       <NotebookNav />

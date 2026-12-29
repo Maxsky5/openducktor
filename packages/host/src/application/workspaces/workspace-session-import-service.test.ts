@@ -1,3 +1,7 @@
+import {
+  workspaceCheckoutFixture,
+  workspaceRecordFixture,
+} from "../../test-support/workspace-record-fixture";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { createTestRunnerPorts } from "../../test-support/test-runner-ports";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -236,10 +240,8 @@ const setup = async () => {
   /** Replaces the shared runtime of the kind with a new generation. */
   const restartRuntime = async (runtimeId: string) => {
     await Effect.runPromise(registry.remove(adapter.binding.runtimeId));
-    const replacement = createAdapter(runtimeId);
-    await Effect.runPromise(registry.register(replacement));
+    await Effect.runPromise(registry.register(createAdapter(runtimeId)));
     state.readyRuntimeId = runtimeId;
-    return replacement;
   };
   return {
     service,
@@ -250,7 +252,6 @@ const setup = async () => {
     inspected,
     input,
     list,
-    registry,
     adapter,
     lifecycle,
     admission,
@@ -602,7 +603,7 @@ describe("import admission from the live catalog", () => {
   test("rejects list and import after a runtime generation change", async () => {
     const h = await setup();
     await h.discover();
-    const replacement = await h.restartRuntime("runtime-2");
+    await h.restartRuntime("runtime-2");
     await expect(Effect.runPromise(h.service.list(h.list))).rejects.toThrow(RUNTIME_RESTARTED);
     await expect(Effect.runPromise(h.service.importSession(h.input))).rejects.toThrow(
       RUNTIME_RESTARTED,
@@ -616,7 +617,6 @@ describe("import admission from the live catalog", () => {
       h.service.importSession({ ...h.input, catalogRequestId }),
     );
     expect(imported.created).toBe(true);
-    expect(replacement.binding.runtimeId).toBe("runtime-2");
   });
 
   test("releaseRuntime keeps catalogs of the current generation and of other kinds", async () => {
@@ -648,25 +648,13 @@ describe("import admission from the live catalog", () => {
       await expectNothingImported(h);
     },
   );
-  const otherWorkspace = (): WorkspaceRecord => ({
-    workspaceId: "other",
-    workspaceName: "Other",
-    abbreviation: null,
-    tileColor: null,
-    isActive: false,
-    checkouts: [
-      {
-        runnerId: TEST_RUNNER_ID,
-        checkout: {
-          repoPath: "/tree",
-          hasConfig: true,
-          configuredWorktreeBasePath: null,
-          defaultWorktreeBasePath: null,
-          effectiveWorktreeBasePath: null,
-        },
-      },
-    ],
-  });
+  const otherWorkspace = () =>
+    workspaceRecordFixture({
+      workspaceId: "other",
+      workspaceName: "Other",
+      isActive: false,
+      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: workspaceCheckoutFixture("/tree") }],
+    });
   const ownedByOther: RuntimeSessionOwner = {
     runtimeKind: "opencode",
     runtimeProfileId: "opencode",

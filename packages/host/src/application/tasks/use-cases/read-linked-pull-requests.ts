@@ -18,12 +18,7 @@ const readLinkedPullRequest = (
       configuredProviderId: providerId,
       linkedProviderId: linkedPullRequest.providerId,
     });
-    const updated = yield* pullRequests.refresh({ repoConfig, linkedPullRequest });
-    yield* requirePullRequestProviderMatch({
-      configuredProviderId: providerId,
-      linkedProviderId: updated.record.providerId,
-    });
-    return updated;
+    return yield* pullRequests.refresh({ repoConfig, linkedPullRequest });
   });
 
 /** The caller holds the task mutation gate, so the end of its scope does not wait for the stop. */

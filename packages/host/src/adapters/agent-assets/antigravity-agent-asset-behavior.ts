@@ -162,7 +162,6 @@ const agentFolders = (level: AgentAssetLevel, path: string): StoreCandidate[] =>
     ownStore(level, path, "antigravity", (base) =>
       createMarkdownAgentStore({
         ...base,
-        nameFrom: "frontmatter",
         entryFile,
         model: ANTIGRAVITY_MODEL,
       }),

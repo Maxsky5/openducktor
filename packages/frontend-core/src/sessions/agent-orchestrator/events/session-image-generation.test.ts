@@ -40,7 +40,6 @@ test("production event projection preserves terminal images without changing act
     {
       feedback: createFeedbackFake(),
       readSession: (identity) => getAgentSession(sessionsRef.current, identity),
-      ensureSession: (_identity, create) => create(),
       updateSession: createSessionUpdater(sessionsRef),
       updateSessionTodos: () => {
         throw new Error("Image events must not mutate todos");

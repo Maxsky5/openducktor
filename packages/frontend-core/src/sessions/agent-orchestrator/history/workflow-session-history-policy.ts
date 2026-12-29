@@ -1,8 +1,8 @@
 import type { AgentSessionHistorySystemPromptContext } from "@openducktor/core";
 import type { AgentSessionState } from "../../../types/agent-orchestrator";
 import {
-  loadSessionPromptContext,
-  type LoadSessionPromptContextInput,
+  loadSessionSystemPrompt,
+  type LoadSessionSystemPromptInput,
 } from "../support/session-prompt";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
@@ -17,7 +17,7 @@ export const createWorkflowSessionHistoryPromptPolicy = ({
 }: {
   workspaceId: string | null;
   taskRef: { current: TaskCard[] };
-  loadPromptSettings: LoadSessionPromptContextInput["loadPromptSettings"];
+  loadPromptSettings: LoadSessionSystemPromptInput["loadPromptSettings"];
 }): LoadSessionHistorySystemPromptContext => {
   return async (session): Promise<AgentSessionHistorySystemPromptContext | undefined> => {
     if (session.sessionAssociation.kind === "repository") {
@@ -40,7 +40,7 @@ export const createWorkflowSessionHistoryPromptPolicy = ({
       );
     }
 
-    const { systemPrompt } = await loadSessionPromptContext({
+    const systemPrompt = await loadSessionSystemPrompt({
       runnerId: session.runnerId,
       workspaceId,
       role,

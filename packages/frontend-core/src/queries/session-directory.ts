@@ -3,8 +3,6 @@ import {
   type AgentSessionRecord,
   formatSessionId,
   parseSessionId,
-  REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
-  REMOTE_SESSION_MENTIONS_CAPABILITY,
   type SessionDirectoryEntry,
   type SessionDirectoryListInput,
   type SessionDirectorySearchContext,
@@ -13,16 +11,13 @@ import {
   type WorkspaceSession,
 } from "@openducktor/contracts";
 import { type QueryClient, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
-import { connectionHost, connectionOf } from "../connection/client-connection";
-import { useHostCapability } from "../connection/use-host-capability";
+import { connectionHost } from "../connection/client-connection";
 import { errorMessage } from "../lib/errors";
 import { loadSessionDirectoryEntry, sideChatDirectoryInput } from "./session-directory-entry-batch";
 import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "./skipped-query";
 import { workspaceListQueryOptions } from "./workspace";
 
 const SESSION_SEARCH_LIMIT = 5;
-/** Older hosts do not exclude the current session, so ask for one extra entry to keep 5 rows. */
-const LEGACY_SESSION_SEARCH_LIMIT = 6;
 const SESSION_SEARCH_STALE_TIME_MS = 30_000;
 
 export type SessionDirectorySearchQueryKey = readonly [
@@ -72,11 +67,6 @@ export const matchesSessionDirectorySearchScope = (
   queryKey[2] === "search" &&
   queryKey[3] === contextKey;
 
-/** True when the connected host supports `context` ranking on `session_directory_list`. */
-export const supportsSessionDirectoryContext = (queryClient: QueryClient): boolean =>
-  connectionOf(queryClient).host.hasCapability?.(REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY) !==
-  false;
-
 /**
  * Sessions matching the query, ordered by match class, context scope, field priority, text match
  * quality, and recency. A bare `@` query (`""`) with context reads only the current workspace (and
@@ -91,17 +81,16 @@ export const sessionDirectorySearchQueryOptions = (
   queryOptions<SessionDirectoryEntry[]>({
     queryKey: sessionDirectoryQueryKeys.search(workspaceId, query, context),
     queryFn: async () => {
-      const supportsContext = supportsSessionDirectoryContext(queryClient);
-      const currentContextOnly = query.length === 0 && supportsContext && Boolean(context);
+      const currentContextOnly = query.length === 0 && Boolean(context);
       const input: SessionDirectoryListInput = {
         workspaceId,
         query,
         ...sideChatDirectoryInput(queryClient),
         allWorkspaces: !currentContextOnly,
         order: "relevance",
-        limit: supportsContext ? SESSION_SEARCH_LIMIT : LEGACY_SESSION_SEARCH_LIMIT,
+        limit: SESSION_SEARCH_LIMIT,
       };
-      if (supportsContext && context) {
+      if (context) {
         input.context = context;
         if (currentContextOnly && context.kind === "task") {
           input.taskId = context.taskId;
@@ -217,10 +206,9 @@ const entryFieldsKey = (session: DirectoryRecordFields): string =>
   ]);
 
 /**
- * Marks stale the picker searches after a Workspace Session record changes, and its entry when
- * a field that the entry shows changed: its title, its archive state, its runtime, or its model.
- * Activity updates leave the entry, so chips that name an active chat do not read the directory
- * again on each turn.
+ * Marks stale the entry of a chat and the picker searches when a field that the entry shows
+ * changed: its title, its archive state, its runtime, or its model. Activity updates change
+ * neither, so chips that name an active chat do not read the directory again on each turn.
  */
 export const invalidateWorkspaceSessionDirectoryEntry = (
   queryClient: QueryClient,
@@ -310,13 +298,6 @@ export const invalidateSideChatDirectory = (
 export const invalidateSessionDirectory = (queryClient: QueryClient): Promise<void> =>
   queryClient.invalidateQueries({ queryKey: sessionDirectoryQueryKeys.all });
 
-/**
- * True when the host serves session mentions, session link chips, and the session tools. Composers
- * read it through their session mention scope.
- */
-export const useSessionMentionsAvailable = (): boolean =>
-  useHostCapability(REMOTE_SESSION_MENTIONS_CAPABILITY);
-
 export type SessionDirectoryLookup =
   | { status: "loading" }
   | { status: "available"; entry: SessionDirectoryEntry }
@@ -341,20 +322,19 @@ export const lookupOfEntryRead = (read: {
  */
 export const useSessionDirectoryEntry = (address: SessionKey | null): SessionDirectoryLookup => {
   const queryClient = useQueryClient();
-  const available = useSessionMentionsAvailable();
-  const workspaces = useQuery({ ...workspaceListQueryOptions(), enabled: available && !!address });
+  const workspaces = useQuery({ ...workspaceListQueryOptions(), enabled: address !== null });
   const workspaceOpen =
     address !== null &&
     workspaces.data?.some((workspace) => workspace.workspaceId === address.workspaceId) === true;
   const entry = useQuery(
-    address !== null && available && workspaceOpen
+    address !== null && workspaceOpen
       ? sessionEntryQueryOptions(queryClient, address)
       : skippedQueryOptions<SessionDirectoryEntry | null>({
           queryKey: [...sessionDirectoryQueryKeys.all, "entry", SKIPPED_QUERY_KEY_SEGMENT],
           staleTime: Number.POSITIVE_INFINITY,
         }),
   );
-  if (!available || address === null) return { status: "unavailable" };
+  if (address === null) return { status: "unavailable" };
   if (workspaces.isPending) return { status: "loading" };
   if (workspaces.isError) return { status: "error", error: errorMessage(workspaces.error) };
   if (!workspaceOpen) return { status: "unavailable" };

@@ -3,6 +3,7 @@ import type { ResolveGitConflict } from "@openducktor/frontend-core/git/conflict
 import type { CommitsAheadBehind, GitLocalChanges } from "@openducktor/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { invalidateGitWorkingDirectoryQueries } from "@openducktor/frontend-core/queries/git";
+import { useSingleFlight } from "@openducktor/frontend-core/lib/use-single-flight";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import type {
   AgentStudioPendingDiscard,
@@ -16,7 +17,7 @@ import type {
   GitDiffRefresh,
 } from "@openducktor/frontend-core/git/contracts";
 import { useAgentStudioGitActionErrors } from "./use-agent-studio-git-action-errors";
-import { CONFLICT_LOCK_REASON, type GitActionKind } from "./use-agent-studio-git-action-utils";
+import type { GitActionKind } from "./use-agent-studio-git-action-utils";
 import { useAgentStudioGitChangeActions } from "./use-agent-studio-git-change-actions";
 import { useAgentStudioGitCommitActions } from "./use-agent-studio-git-commit-actions";
 import { useAgentStudioGitConflictController } from "./use-agent-studio-git-conflict-controller";
@@ -37,7 +38,6 @@ type AgentStudioGitActionState = {
   gitConflictAction: GitConflictAction;
   gitConflictAutoOpenNonce: number;
   gitConflictCloseNonce: number;
-  showLockReasonBanner: boolean;
   isGitActionsLocked: boolean;
   gitActionsLockReason: string | null;
   gitConflict: GitConflict | null;
@@ -74,7 +74,6 @@ type UseAgentStudioGitActionsInput = {
   checkout: WorkspaceCheckoutRef | null;
   workingDir: string | null;
   branch: string | null;
-  branchIdentityKey?: string | null;
   targetBranch: string;
   localChanges: GitLocalChanges | null;
   upstreamAheadBehind?: CommitsAheadBehind | null;
@@ -98,7 +97,6 @@ export function useAgentStudioGitActions({
   checkout,
   workingDir,
   branch,
-  branchIdentityKey = branch,
   targetBranch,
   localChanges,
   upstreamAheadBehind = null,
@@ -113,7 +111,7 @@ export function useAgentStudioGitActions({
   conflictAssistanceBlockedReason = null,
   conflictAssistanceIsStarting = false,
 }: UseAgentStudioGitActionsInput): AgentStudioGitActionState {
-  // The key of the Git folder. The actions keep their errors and confirmations in it.
+  // The key of the Git folder. The action errors and the change queue belong to it.
   const directoryKey = JSON.stringify([
     checkout?.runnerId ?? null,
     checkout?.workspaceId ?? null,
@@ -138,16 +136,7 @@ export function useAgentStudioGitActions({
     },
     [checkout, workingDir, queryClient, isCurrentContext, refreshInput],
   );
-  const operationInFlight = useRef(false);
-  const runAction = useCallback(async <T>(action: () => Promise<T>): Promise<T | undefined> => {
-    if (operationInFlight.current) return;
-    operationInFlight.current = true;
-    try {
-      return await action();
-    } finally {
-      operationInFlight.current = false;
-    }
-  }, []);
+  const { start: runAction } = useSingleFlight();
   const confirmationKey = useRef(key);
   const isConfirmationCurrent = confirmationKey.current === key;
   const { commitError, pushError, rebaseError, changeError, setActionError, clearActionErrors } =
@@ -156,7 +145,18 @@ export function useAgentStudioGitActions({
     (action: GitActionErrorKind) => setActionError(action, null),
     [setActionError],
   );
-  const conflictControllerInput: Parameters<typeof useAgentStudioGitConflictController>[0] = {
+  const {
+    activeGitConflict,
+    isHandlingGitConflict,
+    gitConflictAction,
+    gitConflictAutoOpenNonce,
+    gitConflictCloseNonce,
+    isGitActionsLocked,
+    gitActionsLockReason,
+    captureFreshConflict,
+    abortGitConflict,
+    askBuilderToResolveGitConflict,
+  } = useAgentStudioGitConflictController({
     contextKey: key,
     isCurrentContext,
     directoryKey,
@@ -169,40 +169,19 @@ export function useAgentStudioGitActions({
     refreshDiffData,
     clearActionErrors,
     setActionError,
+    onResolveGitConflict,
     assistanceContextKey,
     conflictRecipientLabel,
     conflictAssistanceBlockedReason,
-  };
-  if (onResolveGitConflict) {
-    conflictControllerInput.onResolveGitConflict = onResolveGitConflict;
-  }
-
-  const {
-    activeGitConflict,
-    isHandlingGitConflict,
-    gitConflictAction,
-    gitConflictAutoOpenNonce,
-    gitConflictCloseNonce,
-    isGitActionsLocked,
-    gitActionsLockReason,
-    showLockReasonBanner,
-    captureFreshConflict,
-    abortGitConflict,
-    askBuilderToResolveGitConflict,
-  } = useAgentStudioGitConflictController(conflictControllerInput);
+  });
 
   const ensureGitActionsUnlocked = useCallback(
     (kind: GitActionKind): boolean => {
-      if (!isGitActionsLocked) {
-        return true;
-      }
-
-      const lockReason = gitActionsLockReason ?? CONFLICT_LOCK_REASON;
-
-      setActionError(kind, lockReason);
+      if (gitActionsLockReason === null) return true;
+      setActionError(kind, gitActionsLockReason);
       return false;
     },
-    [gitActionsLockReason, isGitActionsLocked, setActionError],
+    [gitActionsLockReason, setActionError],
   );
 
   const { committingMode, commit } = useAgentStudioGitCommitActions({
@@ -219,7 +198,6 @@ export function useAgentStudioGitActions({
   const { isPushing, pendingForcePush, pushBranch, confirmForcePush, cancelForcePush } =
     useAgentStudioGitPushActions({
       isCurrentContext,
-      directoryKey,
       checkout,
       workingDir,
       branch,
@@ -238,11 +216,9 @@ export function useAgentStudioGitActions({
     rebaseOntoTarget,
   } = useAgentStudioGitRebaseActions({
     isCurrentContext,
-    directoryKey,
     checkout,
     workingDir,
     branch,
-    branchIdentityKey,
     targetBranch,
     upstreamAheadBehind,
     refreshDiffData,
@@ -302,7 +278,6 @@ export function useAgentStudioGitActions({
       gitConflictAction,
       gitConflictAutoOpenNonce,
       gitConflictCloseNonce,
-      showLockReasonBanner,
       isGitActionsLocked,
       gitActionsLockReason,
       gitConflict: activeGitConflict,
@@ -358,7 +333,6 @@ export function useAgentStudioGitActions({
       gitConflictAction,
       gitConflictAutoOpenNonce,
       gitConflictCloseNonce,
-      showLockReasonBanner,
       isGitActionsLocked,
       gitActionsLockReason,
       activeGitConflict,

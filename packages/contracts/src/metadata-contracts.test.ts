@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { taskMetadataPayloadSchema } from "./index";
 
-const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
-
 describe("workflow artifact metadata contracts", () => {
   test("task metadata artifacts accept optional decode errors", () => {
     const parsed = taskMetadataPayloadSchema.parse({
@@ -32,110 +30,5 @@ describe("workflow artifact metadata contracts", () => {
     expect(parsed.targetBranch).toEqual({ remote: "origin", branch: "release/2026.04" });
     expect(parsed.artifacts.qaReport?.verdict).toBe("rejected");
     expect(parsed.artifacts.qaReport?.error).toContain("invalid gzip payload");
-  });
-
-  test("task metadata payload normalizes legacy delivery fields and validates canonical sessions", () => {
-    const parsed = taskMetadataPayloadSchema.parse({
-      artifacts: {},
-      delivery: {
-        linkedPullRequest: {
-          providerId: "github",
-          number: 42,
-          url: "https://github.com/openai/openducktor/pull/42",
-          state: "open",
-          createdAt: "2026-02-20T09:30:00Z",
-          updatedAt: "2026-02-20T09:45:00Z",
-        },
-        directMerge: {
-          method: "squash",
-          sourceBranch: "task/openducktor-dpp",
-          targetBranch: {
-            remote: "origin",
-            branch: "main",
-          },
-          mergedAt: "2026-02-20T10:00:00Z",
-        },
-      },
-      agentSessions: [
-        {
-          externalSessionId: "session-1",
-          role: "build",
-          startedAt: "2026-02-18T17:20:00Z",
-          runtimeKind: "opencode",
-          runnerId: RUNNER_ID,
-          workingDirectory: "/repo",
-          selectedModel: null,
-        },
-      ],
-    });
-
-    expect(parsed.pullRequest?.number).toBe(42);
-    expect(parsed.directMerge?.method).toBe("squash");
-    expect(parsed.agentSessions).toHaveLength(1);
-    expect(parsed.agentSessions[0]).toEqual(
-      expect.objectContaining({
-        externalSessionId: "session-1",
-        role: "build",
-        runtimeKind: "opencode",
-        runnerId: RUNNER_ID,
-        workingDirectory: "/repo",
-        selectedModel: null,
-      }),
-    );
-  });
-
-  test("task metadata payload normalizes missing top-level delivery fields independently", () => {
-    const parsed = taskMetadataPayloadSchema.parse({
-      artifacts: {},
-      pullRequest: {
-        providerId: "github",
-        number: 77,
-        url: "https://github.com/openai/openducktor/pull/77",
-        state: "draft",
-        createdAt: "2026-02-21T09:30:00Z",
-        updatedAt: "2026-02-21T09:45:00Z",
-      },
-      delivery: {
-        linkedPullRequest: {
-          providerId: "github",
-          number: 42,
-          url: "https://github.com/openai/openducktor/pull/42",
-          state: "open",
-          createdAt: "2026-02-20T09:30:00Z",
-          updatedAt: "2026-02-20T09:45:00Z",
-        },
-        directMerge: {
-          method: "rebase",
-          sourceBranch: "task/openducktor-dpp",
-          targetBranch: {
-            remote: "origin",
-            branch: "main",
-          },
-          mergedAt: "2026-02-21T10:00:00Z",
-        },
-      },
-      agentSessions: [],
-    });
-
-    expect(parsed.pullRequest?.number).toBe(77);
-    expect(parsed.directMerge?.method).toBe("rebase");
-  });
-
-  test("task metadata payload accepts null legacy delivery fields", () => {
-    const payload = {
-      artifacts: {},
-      agentSessions: [],
-    };
-
-    const nullDelivery = taskMetadataPayloadSchema.parse({ ...payload, delivery: null });
-    const nullDeliveryFields = taskMetadataPayloadSchema.parse({
-      ...payload,
-      delivery: { linkedPullRequest: null, directMerge: null },
-    });
-
-    expect(nullDelivery.pullRequest).toBeUndefined();
-    expect(nullDelivery.directMerge).toBeUndefined();
-    expect(nullDeliveryFields.pullRequest).toBeUndefined();
-    expect(nullDeliveryFields.directMerge).toBeUndefined();
   });
 });

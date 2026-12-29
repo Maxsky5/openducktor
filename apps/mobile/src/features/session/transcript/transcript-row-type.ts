@@ -4,12 +4,11 @@ import {
   type HtmlPreviewToolCall,
   readHtmlPreviewToolCall,
 } from "@openducktor/frontend-core/sessions/messages/html-preview-tool";
-import { resolveInstructionsMessage } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-kind";
+import { isSystemPromptMessage } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-kind";
 import {
   readSessionToolLine,
   type SessionToolLine,
 } from "@openducktor/frontend-core/sessions/messages/session-tool-call";
-import { AGENT_SESSION_SYSTEM_PROMPT_PREFIX } from "@openducktor/core";
 import type { AgentChatTranscriptRow } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-model";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { isAgentExchangeLine } from "@openducktor/frontend-core/sessions/messages/session-tool-call";
@@ -146,14 +145,7 @@ const resolveMessageRowKind = (
  * As on desktop, it folds into a "Show system message" box. Other runtimes show it as plain text.
  */
 export const foldsSystemText = (message: AgentChatMessage, runtimeKind: RuntimeKind): boolean =>
-  message.role === "system" &&
-  runtimeKind === "opencode" &&
-  resolveInstructionsMessage(message, "") === null;
-
-const isSystemPromptRow = (row: AgentChatTranscriptRow): boolean =>
-  row.kind === "message" &&
-  row.message.role === "system" &&
-  row.message.content.startsWith(AGENT_SESSION_SYSTEM_PROMPT_PREFIX);
+  message.role === "system" && runtimeKind === "opencode" && !isSystemPromptMessage(message);
 
 /**
  * The rows that a phone shows. The system prompt is long setup text, so the mobile transcript
@@ -163,7 +155,7 @@ export const mobileTranscriptRows = (rows: readonly AgentChatTranscriptRow[]) =>
   let visible: AgentChatTranscriptRow[] | undefined;
   const managed: MetaOf<"subagent">[] = [];
   for (const [index, row] of rows.entries()) {
-    if (isSystemPromptRow(row)) {
+    if (row.kind === "message" && isSystemPromptMessage(row.message)) {
       visible ??= rows.slice(0, index);
       continue;
     }

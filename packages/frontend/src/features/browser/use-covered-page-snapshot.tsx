@@ -121,7 +121,6 @@ export const useCoveredPageSnapshot = ({
             alt=""
             aria-hidden="true"
             className="pointer-events-none invisible absolute"
-            data-testid="browser-page-snapshot-loading"
             draggable={false}
             src={loading}
             onLoad={(event) => onLoaded(event.currentTarget, loading)}

@@ -1,4 +1,4 @@
-import { TASK_ASSET_URI_PREFIX } from "@openducktor/contracts";
+import { TASK_ASSET_URI_PREFIX, taskAssetMediaTypeSchema } from "@openducktor/contracts";
 import {
   collectTaskDescriptionAssetIdsFromTree,
   removeTaskDescriptionImagesFromTree,
@@ -8,10 +8,7 @@ import { parseMarkdownDocument } from "@/rich-content/markdown/markdown-document
 
 /** The image types that the host accepts for task images. HEIC photos become JPEG when picked. */
 export const TASK_IMAGE_PICKER_TYPES = [
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "image/gif",
+  ...taskAssetMediaTypeSchema.options,
   "image/heic",
   "image/heif",
 ];
@@ -41,9 +38,9 @@ export const removeDescriptionAssetImages = (
 export const taskImageMarkdown = (name: string, assetId: string): string =>
   `![${name.replace(/[[\]]/g, "")}](${TASK_ASSET_URI_PREFIX}${assetId})`;
 
-/** Inserts text at a cursor position on its own lines. */
-export type CursorEdit = { text: string; cursor: number };
+type CursorEdit = { text: string; cursor: number };
 
+/** Inserts text at a cursor position on its own lines. */
 export const insertAtCursor = (text: string, cursor: number, insertion: string): CursorEdit => {
   const at = Math.max(0, Math.min(cursor, text.length));
   const before = text.slice(0, at);

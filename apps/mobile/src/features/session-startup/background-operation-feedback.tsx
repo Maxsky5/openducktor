@@ -141,13 +141,7 @@ function OperationHeader({
   );
 }
 
-function OperationStep({
-  step,
-  detailed,
-}: {
-  step: BackgroundOperationStep;
-  detailed?: boolean;
-}): ReactElement {
+function OperationStep({ step }: { step: BackgroundOperationStep }): ReactElement {
   const quiet = step.state === "pending" || step.state === "not_run";
   return (
     <View style={styles.step}>
@@ -169,26 +163,24 @@ function OperationStep({
           {backgroundStepStatus[step.state]}
         </Text>
       </View>
-      {detailed ? (
-        <View style={[toastStyles.textColumn, styles.stepDetails]}>
-          {step.details.map((detail) => (
-            <Text key={detail} variant="footnote">
-              {detail}
-            </Text>
-          ))}
-          {step.resources?.map((resource) => (
-            <Text key={`${resource.kind}:${resource.value}`} variant="footnote" tone="secondary">
-              {resource.state === "removed" ? "Removed " : ""}
-              {resource.value}
-            </Text>
-          ))}
-          {step.failure ? (
-            <Text variant="footnote" tone="red">
-              {step.failure.message}
-            </Text>
-          ) : null}
-        </View>
-      ) : null}
+      <View style={[toastStyles.textColumn, styles.stepDetails]}>
+        {step.details.map((detail) => (
+          <Text key={detail} variant="footnote">
+            {detail}
+          </Text>
+        ))}
+        {step.resources?.map((resource) => (
+          <Text key={`${resource.kind}:${resource.value}`} variant="footnote" tone="secondary">
+            {resource.state === "removed" ? "Removed " : ""}
+            {resource.value}
+          </Text>
+        ))}
+        {step.failure ? (
+          <Text variant="footnote" tone="red">
+            {step.failure.message}
+          </Text>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -236,7 +228,7 @@ export function BackgroundOperationResults() {
     >
       <Text tone="secondary">{backgroundAttemptOrigin(showing)}</Text>
       {steps.map((step) => (
-        <OperationStep key={step.id} step={step} detailed />
+        <OperationStep key={step.id} step={step} />
       ))}
       {showing.message && !steps.some((step) => step.failure?.message === showing.message) ? (
         <Text tone="red">{showing.message}</Text>
@@ -248,7 +240,6 @@ export function BackgroundOperationResults() {
 
 const styles = StyleSheet.create((theme) => ({
   content: { gap: theme.space.sm, padding: theme.space.md },
-  steps: { gap: theme.space.xs },
   step: { gap: theme.space.xxs },
   stepRow: { flexDirection: "row", alignItems: "center", gap: theme.space.md, minHeight: 28 },
   stepLabel: { flex: 1, minWidth: 0 },

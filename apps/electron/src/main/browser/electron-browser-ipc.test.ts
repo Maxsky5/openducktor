@@ -9,7 +9,7 @@ import type { BrowserClientSessionInput } from "@openducktor/host";
 import { BrowserEngineError } from "@openducktor/host";
 import { Effect } from "effect";
 import type { JSONType } from "zod";
-import type { ElectronBrowserEventEnvelope } from "../../shared/electron-bridge-contract";
+import type { ElectronFrameEventEnvelope } from "../../shared/electron-bridge-contract";
 import {
   createElectronBrowserIpcController,
   type ElectronBrowserIpcHandler,
@@ -47,7 +47,7 @@ const createService = () => {
 };
 
 const createSender = (id = 7, zoomFactor = 1) => {
-  const sent: ElectronBrowserEventEnvelope[] = [];
+  const sent: ElectronFrameEventEnvelope[] = [];
   const listeners = new Map<string, Array<() => void>>();
   return {
     sent,
@@ -56,7 +56,7 @@ const createSender = (id = 7, zoomFactor = 1) => {
       id,
       isDestroyed: () => false,
       getZoomFactor: () => zoomFactor,
-      send: (_channel: string, envelope: ElectronBrowserEventEnvelope) => sent.push(envelope),
+      send: (_channel: string, envelope: ElectronFrameEventEnvelope) => sent.push(envelope),
       on: (event: string, listener: () => void) =>
         listeners.set(event, [...(listeners.get(event) ?? []), listener]),
       once: (event: string, listener: () => void) =>

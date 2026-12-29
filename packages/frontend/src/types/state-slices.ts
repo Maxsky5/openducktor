@@ -1,11 +1,8 @@
 import type {
-  AgentModelFavorite,
   GitBranch,
   GitCurrentBranch,
-  GitProviderRepository,
   GitCheck,
   PathCheck,
-  SettingsSnapshotRuntimePreview,
   SettingsSnapshotSaveInput,
   SettingsSnapshotSaveResult,
   TaskStoreCheck,
@@ -18,6 +15,9 @@ import type {
   WorkspaceProviderSetupProgress,
   WorkspaceProviderScope,
   AgentModelFavoriteEdit,
+  AgentModelFavorite,
+  GitProviderRepository,
+  SettingsSnapshotRuntimePreview,
 } from "@openducktor/contracts";
 import type {
   RepoAgentDefaultRole,
@@ -25,7 +25,6 @@ import type {
   NamingModelDraft,
 } from "@openducktor/frontend-core/lib/repo-agent-defaults";
 import type { ObservedCheck } from "@openducktor/frontend-core/types/diagnostics";
-import type { RepoSettingsInput } from "@openducktor/frontend-core/types/session-slices";
 
 export type {
   ActiveWorkspace,
@@ -53,17 +52,8 @@ export type WorkspaceModelDefaultsView = WorkspaceModelDefaultsDraft & {
   readonly workspaceId?: string | undefined;
 };
 
-export type WorkspaceStateContextValue = {
-  isSwitchingWorkspace: boolean;
-  isLoadingBranches: boolean;
-  isSwitchingBranch: boolean;
-  branchSyncDegraded: boolean;
-  workspaces: WorkspaceRecord[];
-  closedWorkspaces: WorkspaceRecord[];
-  incompleteRemovals: IncompleteWorkspaceRemoval[];
-  activeWorkspace: WorkspaceRecord | null;
-  branches: GitBranch[];
-  activeBranch: GitCurrentBranch | null;
+/** The commands that change the open workspaces or the selected one. */
+export type WorkspaceActions = {
   commitWorkspaceProviderSetup: (
     input: WorkspaceProviderSetupCommit,
   ) => Promise<WorkspaceProviderSetupProgress>;
@@ -77,9 +67,20 @@ export type WorkspaceStateContextValue = {
   reopenWorkspace: (input: WorkspaceLifecycleTargetInput & { runnerId?: string }) => Promise<void>;
   resolveWorkspacePath: (repoPath: string, runnerId?: string) => Promise<WorkspacePathResolution>;
   reorderWorkspaces: (workspaceIds: string[]) => Promise<void>;
-  refreshBranches: (force?: boolean) => Promise<void>;
+};
+
+export type WorkspaceStateContextValue = WorkspaceActions & {
+  isSwitchingWorkspace: boolean;
+  isLoadingBranches: boolean;
+  isSwitchingBranch: boolean;
+  branchSyncDegraded: boolean;
+  workspaces: WorkspaceRecord[];
+  closedWorkspaces: WorkspaceRecord[];
+  incompleteRemovals: IncompleteWorkspaceRemoval[];
+  activeWorkspace: WorkspaceRecord | null;
+  branches: GitBranch[];
+  activeBranch: GitCurrentBranch | null;
   switchBranch: (branchName: string, onSwitched?: () => void) => Promise<void>;
-  loadRepoSettings: () => Promise<RepoSettingsInput>;
   detectGithubRepository: (scope: WorkspaceProviderScope) => Promise<GitProviderRepository | null>;
   /** Validates a save and returns the live sessions it would stop. It writes nothing. */
   previewSettingsSnapshotRuntime: (

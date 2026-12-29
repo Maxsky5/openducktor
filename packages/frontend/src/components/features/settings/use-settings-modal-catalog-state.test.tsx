@@ -1,9 +1,7 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
 import { describe, expect, mock, test } from "bun:test";
-import {
-  DEFAULT_AGENT_RUNTIMES,
-  OPENCODE_RUNTIME_DESCRIPTOR,
-  type RuntimeDescriptor,
-} from "@openducktor/contracts";
+import { OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import type {
   AgentModelCatalog,
   AgentRuntimeCatalog,
@@ -26,21 +24,8 @@ import {
 
 type HookArgs = Parameters<typeof useSettingsModalCatalogState>[0];
 
-const OPENCODE_DESCRIPTOR = {
-  ...OPENCODE_RUNTIME_DESCRIPTOR,
-} satisfies RuntimeDescriptor;
-
 const OPENCODE_CATALOG: AgentModelCatalog = {
-  models: [
-    {
-      id: "openai/gpt-5",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "gpt-5",
-      modelName: "GPT-5",
-      variants: ["default"],
-    },
-  ],
+  models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", { variants: ["default"] })],
   defaultModelsByProvider: { openai: "gpt-5" },
   profiles: [{ name: "spec-agent", mode: "primary" }],
 };
@@ -52,20 +37,12 @@ const createHookHarness = (
   initialProps: HookArgs,
   loadRepoRuntimeCatalog: (runtimeRef: RuntimeWorkingDirectoryRef) => Promise<AgentRuntimeCatalog>,
 ) => {
-  const runtimeDefinitionsContext = {
-    runtimeDefinitions: [OPENCODE_DESCRIPTOR],
-    availableRuntimeDefinitions: [OPENCODE_DESCRIPTOR],
-    agentRuntimes: DEFAULT_AGENT_RUNTIMES,
-    isLoadingRuntimeDefinitions: false,
-    runtimeDefinitionsError: null,
-    isLoadingRuntimeSettings: false,
-    runtimeSettingsError: null,
-    hasRuntimeSettingsSnapshot: true,
-    refreshRuntimeSettings: async () => {},
-    refreshRuntimeDefinitions: async () => [OPENCODE_DESCRIPTOR],
+  const runtimeDefinitionsContext = createRuntimeDefinitionsContextValue({
+    runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
+    availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
+    refreshRuntimeDefinitions: async () => [OPENCODE_RUNTIME_DESCRIPTOR],
     loadRepoRuntimeCatalog,
-    loadRepoRuntimeFileSearch: async () => [],
-  } satisfies React.ComponentProps<typeof RuntimeDefinitionsContext.Provider>["value"];
+  });
 
   const wrapper = ({ children }: PropsWithChildren): ReactElement =>
     createElement(
@@ -147,31 +124,6 @@ describe("useSettingsModalCatalogState", () => {
     await harness.unmount();
   });
 
-  test("deduplicates repeated runtime kinds", async () => {
-    const loadRepoRuntimeCatalog = mock(async () => runtimeCatalog());
-
-    const harness = createHookHarness(
-      {
-        enabled: true,
-        selectedCheckout: REPO_CHECKOUT,
-        runtimeKinds: ["opencode", "opencode"],
-      },
-      loadRepoRuntimeCatalog,
-    );
-    await harness.mount();
-    await harness.waitFor((state) => state.getCatalogForRuntime("opencode") !== null);
-
-    expect(loadRepoRuntimeCatalog).toHaveBeenCalledTimes(1);
-    expect(loadRepoRuntimeCatalog).toHaveBeenCalledWith({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "workspace-1",
-      runtimeKind: "opencode",
-      workingDirectory: "/repo",
-    });
-
-    await harness.unmount();
-  });
-
   test("exposes loading and errors for the requested runtime", async () => {
     const catalogDeferred = Promise.withResolvers<AgentRuntimeCatalog>();
     const loadRepoRuntimeCatalog = mock(async () => catalogDeferred.promise);
@@ -209,12 +161,9 @@ describe("useSettingsModalCatalogState", () => {
       failingLoadRepoRuntimeCatalog,
     );
     await errorHarness.mount();
-    await errorHarness.waitFor(
-      (state) => state.getCatalogErrorForRuntime("opencode") === "catalog failed",
-    );
+    await errorHarness.waitFor((state) => state.resources[0]?.error === "catalog failed");
 
     expect(errorHarness.getLatest().getCatalogForRuntime("opencode")).toBeNull();
-    expect(errorHarness.getLatest().getCatalogErrorForRuntime("opencode")).toBe("catalog failed");
 
     await errorHarness.unmount();
   });

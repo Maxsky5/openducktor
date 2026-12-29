@@ -11,19 +11,15 @@ import {
 import type { TerminalBridge, TerminalTransportState } from "./terminal-bridge";
 import { terminalActivityOwnerKey } from "./terminal-activity-store";
 import { createTerminalTransportController } from "./terminal-transport-controller";
+import { terminalSummaryFixture } from "../test-support/terminal-summary-fixture";
 
 const command = (terminalId: string, context: TerminalContext): TerminalActivity => ({
   command: "bun test",
-  summary: {
-    terminalId,
+  summary: terminalSummaryFixture(terminalId, {
     label: "bun test",
-    initialWorkingDir: "/repo/worktree",
     context,
-    lifecycle: "running",
-    createdAt: "2026-10-04T12:00:00.000Z",
-    exit: null,
-    startedBy: "user",
-  },
+    initialWorkingDir: "/repo/worktree",
+  }),
 });
 
 const harness = () => {

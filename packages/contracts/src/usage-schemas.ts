@@ -94,7 +94,6 @@ const usageSourceFigureSchema = z.strictObject({
   source: z.string().min(1),
   figure: usageFigureSchema,
 });
-export type UsageSourceFigure = z.infer<typeof usageSourceFigureSchema>;
 
 export const usageIssueCodeSchema = z.enum([
   "unreadable",
@@ -176,8 +175,6 @@ export const usageReportSchema = z.strictObject({
 export type UsageReport = z.infer<typeof usageReportSchema>;
 export type UsagePeriod = UsageReport["periods"][number];
 
-const progressCountSchema = z.number().int().nonnegative();
-
 /**
  * The work of the usage index while it reads new history: for each runtime, the share of its
  * parse work and the sessions that it read out of the sessions to read. The host publishes it on
@@ -203,8 +200,8 @@ export const usageIndexProgressSchema = z.strictObject({
       done: z.boolean(),
       /** Sessions whose history the read finished. `total` is null until the read knows it. */
       sessions: z.strictObject({
-        done: progressCountSchema,
-        total: progressCountSchema.nullable(),
+        done: count,
+        total: count.nullable(),
       }),
     }),
   ),
@@ -215,8 +212,8 @@ export const usageIndexProgressSchema = z.strictObject({
         progress: z.number().min(0).max(1),
         done: z.boolean(),
         sessions: z.strictObject({
-          done: progressCountSchema,
-          total: progressCountSchema.nullable(),
+          done: count,
+          total: count.nullable(),
         }),
       }),
     )

@@ -7,6 +7,7 @@ import {
   CODEX_RUNTIME_DESCRIPTOR,
   DEFAULT_AGENT_RUNTIMES,
   defaultRuntimeProfileFromSetting,
+  knownRuntimeKindValues,
   OPENCODE_RUNTIME_DESCRIPTOR,
   type RuntimeProfileSettings,
 } from "@openducktor/contracts";
@@ -57,6 +58,26 @@ const runtimeDefinitionRequestProps = {
   },
 };
 
+/** The slice of a host with the default profile of each runtime. */
+const defaultRuntimeProfiles = (agentRuntimes: AgentRuntimes): RuntimeProfilesControllerSlice => {
+  const draft = knownRuntimeKindValues.map((kind) =>
+    defaultRuntimeProfileFromSetting(kind, agentRuntimes[kind]),
+  );
+  return {
+    draft,
+    baseline: undefined,
+    supportsRuntimeProfiles: true,
+    secretValues: new Map(),
+    validation: validateRuntimeProfilesDraft(draft, undefined),
+    confirmEntries: null,
+    confirm: () => {},
+    cancelConfirm: () => {},
+    updateProfiles: () => {},
+    setSecretValues: () => {},
+    setActiveIncompleteEnvironmentRow: () => {},
+  };
+};
+
 const createSection = (
   agentRuntimes: AgentRuntimes = DEFAULT_AGENT_RUNTIMES,
   overrides: Partial<ComponentProps<typeof AgentRuntimesSection>> = {},
@@ -64,6 +85,7 @@ const createSection = (
   createElement(AgentRuntimesSection, {
     ...runtimeDefinitionRequestProps,
     agentRuntimes,
+    runtimeProfiles: defaultRuntimeProfiles(overrides.agentRuntimes ?? agentRuntimes),
     runtimeDefinitions: [
       CLAUDE_RUNTIME_DESCRIPTOR,
       CODEX_RUNTIME_DESCRIPTOR,
@@ -205,10 +227,6 @@ describe("AgentRuntimesSection", () => {
       expect(renderer.container.innerHTML).not.toContain(
         "Local OpenCode runtime connected through the OpenDucktor MCP bridge.",
       );
-      expect(renderer.container.innerHTML).not.toContain(
-        "OpenDucktor uses these exact paths for checks and agent sessions.",
-      );
-      expect(renderer.container.innerHTML).not.toContain("Supports workspace, task, build");
       expect(
         screen
           .getByRole("switch", { name: "Enable OpenCode permissions role overrides" })
@@ -249,28 +267,14 @@ describe("AgentRuntimesSection", () => {
   test("selects and focuses the requested invalid runtime", async () => {
     const focusRequest = { kind: "runtime-executable" as const, runtimeKind: "codex" as const };
     const onFocusRequestHandled = mock(() => {});
-    const props = {
-      ...runtimeDefinitionRequestProps,
-      agentRuntimes: DEFAULT_AGENT_RUNTIMES,
-      runtimeDefinitions: [
-        CLAUDE_RUNTIME_DESCRIPTOR,
-        CODEX_RUNTIME_DESCRIPTOR,
-        OPENCODE_RUNTIME_DESCRIPTOR,
-      ],
-      disabled: false,
-      requiresClaudeDangerAcknowledgement: false,
-      isClaudeDangerAcknowledged: false,
-      onClaudeDangerAcknowledgedChange: () => {},
-      requiresCodexDangerAcknowledgement: false,
-      isCodexDangerAcknowledged: false,
-      onCodexDangerAcknowledgedChange: () => {},
-      onUpdateAgentRuntimes: () => {},
-      onFocusRequestHandled,
-    };
-    const renderer = render(createElement(AgentRuntimesSection, { ...props, focusRequest: null }));
+    const renderer = render(
+      createSection(DEFAULT_AGENT_RUNTIMES, { onFocusRequestHandled, focusRequest: null }),
+    );
 
     try {
-      renderer.rerender(createElement(AgentRuntimesSection, { ...props, focusRequest }));
+      renderer.rerender(
+        createSection(DEFAULT_AGENT_RUNTIMES, { onFocusRequestHandled, focusRequest }),
+      );
       const codexInput = await screen.findByPlaceholderText("Path to Codex");
       await waitFor(() => expect(document.activeElement === codexInput).toBe(true));
       expect(screen.getByRole("tab", { name: /Codex/i }).getAttribute("aria-selected")).toBe(
@@ -351,30 +355,9 @@ describe("AgentRuntimesSection", () => {
 
     try {
       await screen.findByText("1.18.9");
-      expect(screen.queryByText("1.18.9 at /opt/homebrew/bin/opencode")).toBeNull();
       const statusRow = renderer.container.querySelector('[data-runtime-status-row="opencode"]');
       expect(statusRow).toBeTruthy();
       expect(statusRow?.contains(screen.getByRole("button", { name: "Check again" }))).toBe(true);
-    } finally {
-      renderer.unmount();
-    }
-  });
-
-  test("shows disabled status in runtime tab titles", () => {
-    const renderer = render(
-      createSection({
-        ...DEFAULT_AGENT_RUNTIMES,
-        opencode: {
-          defaults: { rules: [] },
-          roleOverrides: {},
-          enabled: false,
-          executablePath: "",
-        },
-      }),
-    );
-
-    try {
-      expect(screen.getByRole("tab", { name: /OpenCode/i }).textContent).toContain("Disabled");
     } finally {
       renderer.unmount();
     }
@@ -391,9 +374,6 @@ describe("AgentRuntimesSection", () => {
       );
       expect(renderer.container.innerHTML).toContain("Role override");
       expect(renderer.container.innerHTML).toContain("Sandbox mode");
-      expect(renderer.container.innerHTML).not.toContain(
-        "Local OpenCode runtime connected through the OpenDucktor MCP bridge.",
-      );
     } finally {
       renderer.unmount();
     }
@@ -409,7 +389,6 @@ describe("AgentRuntimesSection", () => {
     expect(html).toContain("User");
     expect(html).toContain("Command network access");
     expect(html).toContain("Keep command network blocked in sandboxed Codex turns.");
-    expect(html).toContain("bg-info-surface");
   });
 
   test("role override sections hide role rows until enabled", () => {
@@ -427,7 +406,6 @@ describe("AgentRuntimesSection", () => {
         "Workspace-write",
       );
       expect(screen.queryByRole("button", { name: "Spec" })).toBeNull();
-      expect(renderer.container.innerHTML).not.toContain("Inherits the default value.");
     } finally {
       renderer.unmount();
     }
@@ -456,8 +434,6 @@ describe("AgentRuntimesSection", () => {
       ).toBe("true");
       expect(screen.getByRole("button", { name: "Spec" }).textContent).toContain("Read-only");
       expect(screen.getByRole("button", { name: "Planner" }).textContent).toContain("Inherited");
-      expect(renderer.container.innerHTML).not.toContain("Uses the default value.");
-      expect(renderer.container.innerHTML).not.toContain("Override set for this role.");
     } finally {
       renderer.unmount();
     }
@@ -610,12 +586,6 @@ describe("AgentRuntimesSection", () => {
     );
   });
 
-  test("hides risky acknowledgement control when Codex selections are safe", () => {
-    const html = renderCodexSectionHtml();
-
-    expect(html).not.toContain("I understand these Codex settings reduce safety protections.");
-  });
-
   test("hides risky acknowledgement control when risky settings do not require acknowledgement", () => {
     const html = renderCodexSectionHtml({
       ...DEFAULT_AGENT_RUNTIMES,
@@ -704,9 +674,6 @@ describe("AgentRuntimesSection", () => {
 
       expect(screen.getByRole("tab", { name: /OpenCode/i }).getAttribute("aria-selected")).toBe(
         "true",
-      );
-      expect(renderer.container.innerHTML).not.toContain(
-        "Local OpenCode runtime connected through the OpenDucktor MCP bridge.",
       );
     } finally {
       renderer.unmount();

@@ -71,6 +71,23 @@ const waitForSocket = async (): Promise<FakeWebSocket> => {
   throw new Error("Expected the terminal WebSocket to be created.");
 };
 
+type ConnectionCallbacks = {
+  onFrame?: (frame: Uint8Array) => void;
+  onStateChange?: (state: "connected" | "disconnected") => void;
+  onFailure?: (failure: TerminalFailure) => void;
+};
+
+const openConnection = async ({
+  onFrame = () => undefined,
+  onStateChange = () => undefined,
+  onFailure = () => undefined,
+}: ConnectionCallbacks = {}) => {
+  const connecting = createBrowserTerminalBridge().connect(onFrame, onStateChange, onFailure);
+  const socket = await waitForSocket();
+  socket.emitOpen();
+  return { connection: await connecting, socket };
+};
+
 beforeEach(() => {
   FakeWebSocket.instances = [];
   configureBrowserRuntimeConfig({ backendUrl: "http://127.0.0.1:14327", appToken: "app-token" });
@@ -86,15 +103,7 @@ afterEach(() => {
 
 describe("createBrowserTerminalBridge", () => {
   test("copies outgoing frames to an ArrayBuffer-backed view", async () => {
-    const bridge = createBrowserTerminalBridge();
-    const connecting = bridge.connect(
-      () => undefined,
-      () => undefined,
-      () => undefined,
-    );
-    const socket = await waitForSocket();
-    socket.emitOpen();
-    const connection = await connecting;
+    const { connection, socket } = await openConnection();
     const frame = new Uint8Array(new SharedArrayBuffer(3));
     frame.set([1, 2, 3]);
 
@@ -110,15 +119,7 @@ describe("createBrowserTerminalBridge", () => {
 
   test("forwards incoming ArrayBuffer frames", async () => {
     const frames: Uint8Array[] = [];
-    const bridge = createBrowserTerminalBridge();
-    const connecting = bridge.connect(
-      (frame) => frames.push(frame),
-      () => undefined,
-      () => undefined,
-    );
-    const socket = await waitForSocket();
-    socket.emitOpen();
-    await connecting;
+    const { socket } = await openConnection({ onFrame: (frame) => frames.push(frame) });
 
     socket.emitMessage(Uint8Array.from([4, 5, 6]).buffer);
 
@@ -128,21 +129,10 @@ describe("createBrowserTerminalBridge", () => {
   test("reports an abnormal WebSocket close before marking the transport disconnected", async () => {
     const failures: TerminalFailure[] = [];
     const states: string[] = [];
-    const bridge = createBrowserTerminalBridge();
-    const connectWithFailure: (
-      onFrame: (frame: Uint8Array) => void,
-      onStateChange: (state: "connected" | "disconnected") => void,
-      onFailure: (failure: TerminalFailure) => void,
-    ) => ReturnType<typeof bridge.connect> = bridge.connect;
-
-    const connecting = connectWithFailure(
-      () => undefined,
-      (state) => states.push(state),
-      (failure) => failures.push(failure),
-    );
-    const socket = await waitForSocket();
-    socket.emitOpen();
-    await connecting;
+    const { socket } = await openConnection({
+      onStateChange: (state) => states.push(state),
+      onFailure: (failure) => failures.push(failure),
+    });
 
     socket.emitClose(1013, "Terminal outbound queue limit exceeded.");
 
@@ -161,15 +151,7 @@ describe("createBrowserTerminalBridge", () => {
     { code: 1006, reason: "" },
   ])("keeps a WebSocket close with code $code silent", async ({ code, reason }) => {
     const failures: TerminalFailure[] = [];
-    const bridge = createBrowserTerminalBridge();
-    const connecting = bridge.connect(
-      () => undefined,
-      () => undefined,
-      (failure) => failures.push(failure),
-    );
-    const socket = await waitForSocket();
-    socket.emitOpen();
-    await connecting;
+    const { socket } = await openConnection({ onFailure: (failure) => failures.push(failure) });
 
     socket.emitClose(code, reason);
 

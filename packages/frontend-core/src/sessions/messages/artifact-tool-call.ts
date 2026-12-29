@@ -1,11 +1,14 @@
-import { mcpArtifactSaveResultSchema, type McpTaskArtifact } from "@openducktor/contracts";
+import {
+  mcpArtifactSaveResultSchema,
+  type McpTaskArtifact,
+  parseJsonWith,
+} from "@openducktor/contracts";
 import {
   workflowArtifactLabel,
   workflowArtifactShortLabel,
   workflowArtifactVerdict,
 } from "@openducktor/workflows";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
-import { parseToolOutput } from "./tool-output-utils";
 import { getToolLifecyclePhase, hasNonEmptyText } from "./tool-lifecycle";
 
 /** What an `odt_set_task_artifact` call saves: a workflow document, a review, or a free file. */
@@ -55,7 +58,7 @@ const readInputText = (meta: ToolMeta, field: string): string | null => {
 };
 
 const readSavedArtifact = (output: string | undefined): McpTaskArtifact | null =>
-  parseToolOutput(mcpArtifactSaveResultSchema, output)?.artifact ?? null;
+  parseJsonWith(mcpArtifactSaveResultSchema, output)?.artifact ?? null;
 
 /** Documents read "Set <name>". A review reads "Approve" or "Reject" by its verdict. */
 const workflowHeading = (

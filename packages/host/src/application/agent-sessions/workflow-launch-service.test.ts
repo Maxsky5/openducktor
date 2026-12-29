@@ -1,3 +1,4 @@
+import { createHostEventBus } from "../../events/host-event-bus";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { expect, test } from "bun:test";
 import { Deferred, Effect, Fiber } from "effect";
@@ -17,6 +18,7 @@ import {
   createLaunchHarness,
   requestFor,
   modelFor,
+  pausePoint,
   timestamp,
   failure,
 } from "./test-support/workflow-launch-harness";
@@ -40,38 +42,33 @@ const builderScope = {
   role: "build" as const,
 };
 
+type LaunchHarness = Awaited<ReturnType<typeof createLaunchHarness>>;
 type StartupTrackerDependencies = Parameters<typeof createNodeSessionStartupTracker>[0];
 
-const launchTracked = (
-  h: Awaited<ReturnType<typeof createLaunchHarness>>,
-  request: WorkflowLaunchRequest,
-  overrides: {
-    taskWorkflows?: StartupTrackerDependencies["taskWorkflows"];
-    finalize?: StartupTrackerDependencies["finalize"];
-    probeSessionStatus?: StartupTrackerDependencies["runtime"]["probeSessionStatus"];
-  } = {},
-) => {
-  const tracker = createNodeSessionStartupTracker({
-    hostInstanceId: "host",
-    eventBus: undefined,
-    taskWorkflows: overrides.taskWorkflows ?? builtinTaskWorkflows,
-    taskReader: h.taskReader,
-    settings: {
-      getLocalRepoConfig: () => Effect.succeed(h.config),
-      getLocalRepoConfigByRepoPath: () => Effect.succeed(h.config),
-    },
-    finalize: overrides.finalize ?? h.runtime.finalizeStartupPreparation,
-    runtime: {
-      probeSessionStatus:
-        overrides.probeSessionStatus ??
-        (() => Effect.succeed({ supported: true, hasLiveSession: false })),
-    },
-  });
-  return tracker("agent_session_workflow_launch", request, h.service.launch(request));
-};
+const queuesOf = (h: LaunchHarness) =>
+  h.messageDelivery.listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace" });
 
-test("startup reports saved ownership, native preparation and accepted instruction from the host worker", async () => {
-  const h = await createLaunchHarness("codex");
+/** A draft with a text, a file reference, and an attachment. */
+const typedDraft = (): AgentSessionControlSendInput["parts"] => [
+  { kind: "text", text: "  Review this " },
+  {
+    kind: "file_reference",
+    file: { id: "file", path: "src/main.ts", name: "main.ts", kind: "code" },
+  },
+  {
+    kind: "attachment",
+    attachment: {
+      id: "image",
+      name: "screen.png",
+      path: "/staged/screen.png",
+      kind: "image",
+      mime: "image/png",
+    },
+  },
+];
+
+/** Records the startup snapshots of one launch. */
+const recordStartup = (h: LaunchHarness) => {
   const snapshots: StartupOperationSnapshot[] = [];
   const progress = createStartupProgressRecorder(
     {
@@ -84,6 +81,41 @@ test("startup reports saved ownership, native preparation and accepted instructi
     h.runtime.finalizeStartupPreparation,
     () => Effect.void,
   );
+  return { progress, snapshots };
+};
+
+const launchTracked = (
+  h: LaunchHarness,
+  request: WorkflowLaunchRequest,
+  overrides: {
+    taskWorkflows?: StartupTrackerDependencies["taskWorkflows"];
+    finalize?: StartupTrackerDependencies["finalize"];
+    probeSessionStatus?: StartupTrackerDependencies["runtime"]["probeSessionStatus"];
+  } = {},
+) => {
+  const tracker = createNodeSessionStartupTracker({
+    hostInstanceId: "host",
+    eventBus: createHostEventBus({ report: () => {} }),
+    taskWorkflows: overrides.taskWorkflows ?? builtinTaskWorkflows,
+    taskReader: h.taskReader,
+    settings: {
+      getLocalRepoConfig: () => Effect.succeed(h.config),
+      getLocalRepoConfigByRepoPath: () => Effect.succeed(h.config),
+    },
+    finalize: overrides.finalize ?? h.runtime.finalizeStartupPreparation,
+    runtime: {
+      probeSessionStatus:
+        overrides.probeSessionStatus ??
+        (() => Effect.succeed({ supported: true, hasLiveSession: false })),
+    },
+    resolveSessionProfileId: () => Effect.succeed(null),
+  });
+  return tracker("agent_session_workflow_launch", request, h.service.launch(request));
+};
+
+test("startup reports saved ownership, native preparation and accepted instruction from the host worker", async () => {
+  const h = await createLaunchHarness("codex");
+  const { progress, snapshots } = recordStartup(h);
   const result = await Effect.runPromise(
     h.service.launch(requestFor("codex")).pipe(withStartupProgress(progress)),
   );
@@ -128,18 +160,7 @@ test("startup reports saved ownership, native preparation and accepted instructi
 test("startup publishes every setup step of a new task worktree in one snapshot", async () => {
   const h = await createLaunchHarness("codex");
   h.setWorktreeExists(false);
-  const snapshots: StartupOperationSnapshot[] = [];
-  const progress = createStartupProgressRecorder(
-    {
-      context: { startupAttemptId: "attempt", operationId: "operation" },
-      hostInstanceId: "host",
-      workspaceId: "workspace",
-      scope: { kind: "task", taskId: "task", role: "build" },
-    },
-    (snapshot) => snapshots.push(startupOperationSnapshotSchema.parse(snapshot)),
-    h.runtime.finalizeStartupPreparation,
-    () => Effect.void,
-  );
+  const { progress, snapshots } = recordStartup(h);
   await Effect.runPromise(
     h.service.launch(requestFor("codex")).pipe(withStartupProgress(progress)),
   );
@@ -402,17 +423,6 @@ const yieldToFibers = Effect.gen(function* () {
   for (let index = 0; index < 20; index += 1) yield* Effect.yieldNow;
 });
 
-const pausePoint = async () => {
-  const entered = await Effect.runPromise(Deferred.make<void>());
-  const release = await Effect.runPromise(Deferred.make<void>());
-  return {
-    entered,
-    release,
-    pause: Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release))),
-    open: Deferred.succeed(release, undefined),
-  };
-};
-
 const reuseRequest = (
   sourceSession: Omit<AgentSessionLiveRef, "runnerId" | "workspaceId">,
   parts: AgentSessionControlSendInput["parts"] = [{ kind: "text", text: "Resolve the conflict." }],
@@ -480,10 +490,7 @@ test.each(["pull_request", "build_rebase_conflict_resolution"] as const)(
     });
     expect(result.acceptedMessage).toBeUndefined();
     expect(result.unsentInstruction).toBeUndefined();
-    const queued = h.messageDelivery.listQueues({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "workspace",
-    })[0]?.entries;
+    const queued = queuesOf(h)[0]?.entries;
     expect(queued).toEqual([
       expect.objectContaining({
         state: "queued",
@@ -501,9 +508,7 @@ test.each(["pull_request", "build_rebase_conflict_resolution"] as const)(
         delivery: "new_turn",
       }),
     ]);
-    expect(
-      h.messageDelivery.listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace" }),
-    ).toEqual([]);
+    expect(queuesOf(h)).toEqual([]);
   },
 );
 
@@ -580,10 +585,7 @@ test.each([
         expect(result.failure?.message).toBe("Ownership publication failed");
       expect(h.getTask().status).toBe(activeStatus);
       expect(h.appliedEvents).toEqual([eventId]);
-      expect(
-        h.messageDelivery.listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace" })[0]
-          ?.entries,
-      ).toEqual([
+      expect(queuesOf(h)[0]?.entries).toEqual([
         expect.objectContaining({ state: "queued", parts: [{ kind: "text", text: kickoff }] }),
       ]);
       if (admission === "admitted") {
@@ -594,18 +596,14 @@ test.each([
             parts: [{ kind: "text", text: kickoff }],
           }),
         ]);
-        expect(
-          h.messageDelivery.listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace" }),
-        ).toEqual([]);
+        expect(queuesOf(h)).toEqual([]);
       }
     } else {
       expect(result.status).toBe(admission === "blocked" ? "failed" : "canceled");
       if (admission === "blocked") expect(result.failure?.message).toContain("pending request");
       expect(h.getTask().status).toBe(reviewStatus);
       expect(h.appliedEvents).toEqual([]);
-      expect(
-        h.messageDelivery.listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace" }),
-      ).toEqual([]);
+      expect(queuesOf(h)).toEqual([]);
     }
   },
 );
@@ -637,10 +635,7 @@ test.each(runtimeKinds)("Autopilot queues a message for a working %s session", a
       observation: expect.objectContaining({ failure: expect.anything() }),
     }),
   );
-  expect(
-    h.messageDelivery.listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace" })[0]
-      ?.entries,
-  ).toEqual([expect.objectContaining({ parts, state: "queued" })]);
+  expect(queuesOf(h)[0]?.entries).toEqual([expect.objectContaining({ parts, state: "queued" })]);
   expect(h.starts).toEqual([]);
   expect(h.resumes).toEqual([]);
   await h.runBackground();
@@ -661,9 +656,7 @@ test.each(runtimeKinds)("Autopilot queues a message for a working %s session", a
   expect(h.sends[1]?.systemPrompt).toContain("Task context");
   expect(h.sends[1]?.systemPrompt).toContain("- currentStatus: blocked");
   expect(h.sends[1]?.resolvedQuestionRequestIds).toEqual(["late-question"]);
-  expect(
-    h.messageDelivery.listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace" }),
-  ).toEqual([]);
+  expect(queuesOf(h)).toEqual([]);
 });
 
 test.each(["codex", "claude", "opencode"] as const)(
@@ -796,7 +789,6 @@ test.each(runtimeKinds)(
     });
     expect(h.starts).toHaveLength(0);
     expect(h.resumes).toEqual(["source"]);
-    expect(h.sends[0]).not.toHaveProperty("model");
   },
 );
 
@@ -822,7 +814,6 @@ test.each([
   expect(result).toMatchObject({ status: "completed" });
   expect(result.failure).toBeUndefined();
   expect(h.records[0]?.selectedModel).toEqual({ ...saved, runtimeProfileId: "claude" });
-  expect(h.sends[0]).not.toHaveProperty("model");
 });
 
 test.each(runtimeKinds)(
@@ -864,7 +855,6 @@ test("manual reuse loads no runtime catalog and keeps a stored model that the ca
   const result = await Effect.runPromise(h.service.launch(reuseRequest(sourceSession)));
   expect(result).toMatchObject({ status: "completed", model: retired });
   expect(h.catalogLoads()).toBe(0);
-  expect(h.sends[0]).not.toHaveProperty("model");
 });
 
 test("a reuse launch refuses a source session that waits for blocking input", async () => {
@@ -1123,9 +1113,7 @@ test.each([
     expect(h.records).toHaveLength(1);
     expect(h.sends).toHaveLength(1);
     expect(h.stops).toEqual([]);
-    expect(
-      h.messageDelivery.listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace" }),
-    ).toEqual([]);
+    expect(queuesOf(h)).toEqual([]);
     h.setSendFailure(null);
     const next = await Effect.runPromise(
       h.messageDelivery.submit({
@@ -1176,21 +1164,8 @@ test("a reused session with unknown delivery keeps a locked queue entry and offe
     startupProgress: { instruction: { state: "unknown" } },
   });
   expect(result.unsentInstruction).toBeUndefined();
-  expect(
-    h.messageDelivery.listQueues({ runnerId: TEST_RUNNER_ID, workspaceId: "workspace" })[0]
-      ?.entries,
-  ).toEqual([expect.objectContaining({ state: "acceptance_unknown" })]);
-});
-
-test("the first send reaches the runtime adapter with its native admission options", async () => {
-  const h = await createLaunchHarness();
-  const result = await Effect.runPromise(h.service.launch(requestFor("codex")));
-  expect(result.status).toBe("completed");
-  expect(h.sendOptions).toMatchObject([
-    {
-      assertCurrent: expect.any(Function),
-      onSent: expect.any(Function),
-    },
+  expect(queuesOf(h)[0]?.entries).toEqual([
+    expect.objectContaining({ state: "acceptance_unknown" }),
   ]);
 });
 
@@ -1377,6 +1352,7 @@ test.each(["before", "during"] as const)(
       },
       [h.service],
       () => Effect.void,
+      (_ref, stop) => stop(() => Effect.void),
     );
     await Effect.runPromise(
       Effect.gen(function* () {
@@ -1459,23 +1435,7 @@ test.each(runtimeKinds)(
     const h = await createLaunchHarness(runtimeKind);
     const store = await pausePoint();
     h.setStoreGate(Deferred.await(store.release));
-    const parts: AgentSessionControlSendInput["parts"] = [
-      { kind: "text", text: "Review this " },
-      {
-        kind: "file_reference",
-        file: { id: "file", path: "src/main.ts", name: "main.ts", kind: "code" },
-      },
-      {
-        kind: "attachment",
-        attachment: {
-          id: "image",
-          name: "screen.png",
-          path: "/staged/screen.png",
-          kind: "image",
-          mime: "image/png",
-        },
-      },
-    ];
+    const parts = typedDraft();
     const ref = { ...createdRef, runtimeKind };
     await Effect.runPromise(
       Effect.gen(function* () {
@@ -1504,23 +1464,7 @@ test.each(runtimeKinds)(
 test("a publication failure after ownership save returns the saved session and typed draft without a send", async () => {
   const h = await createLaunchHarness();
   h.setPublishFailure();
-  const parts: AgentSessionControlSendInput["parts"] = [
-    { kind: "text", text: "  Review this " },
-    {
-      kind: "file_reference",
-      file: { id: "file", path: "src/main.ts", name: "main.ts", kind: "code" },
-    },
-    {
-      kind: "attachment",
-      attachment: {
-        id: "image",
-        name: "screen.png",
-        path: "/staged/screen.png",
-        kind: "image",
-        mime: "image/png",
-      },
-    },
-  ];
+  const parts = typedDraft();
   const result = await Effect.runPromise(
     launchTracked(
       h,

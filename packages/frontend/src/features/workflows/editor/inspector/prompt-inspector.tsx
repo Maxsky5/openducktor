@@ -25,7 +25,7 @@ import { FieldShell } from "./field-shell";
 import { SelectField } from "./reference-fields";
 import { IdField, TextField } from "./text-fields";
 import { fieldCoalesceKey, useInspector } from "./inspector-context";
-import { InspectorSection } from "./inspector-section";
+import { PanelCard } from "./panel-card";
 import { PickedChips } from "./toggle-chips";
 
 const BUILTIN_PROMPTS = new Map(
@@ -49,7 +49,7 @@ export function PromptInspector({ prompt }: { prompt: WorkflowPrompt }): ReactEl
   const placeholders = workflowPromptPlaceholders(document.definition, prompt.id);
   const required = prompt.requiredPlaceholders ?? [];
   return (
-    <InspectorSection title="Prompt" Icon={MessageSquareText} color="orange">
+    <PanelCard title="Prompt" Icon={MessageSquareText} color="orange">
       <IdField
         path={["id"]}
         value={prompt.id}
@@ -134,7 +134,7 @@ export function PromptInspector({ prompt }: { prompt: WorkflowPrompt }): ReactEl
           onChange={(template) => edit((current) => ({ ...current, template }), "template")}
         />
       </FieldShell>
-    </InspectorSection>
+    </PanelCard>
   );
 }
 
@@ -146,7 +146,7 @@ export function PromptsOverview(): ReactElement {
     ({ id }) => !present.has(id) && (BASE_PROMPT_IDS.has(id) || id === WORKFLOW_PROMPT_IDS.goal),
   );
   return (
-    <InspectorSection title="Prompts" Icon={MessageSquareText} color="orange">
+    <PanelCard title="Prompts" Icon={MessageSquareText} color="orange">
       <p className="text-xs leading-5 text-muted-foreground">
         Prompt text is part of the draft and of each version. Settings overrides and appends apply
         on top of it.
@@ -188,6 +188,6 @@ export function PromptsOverview(): ReactElement {
           />
         </div>
       )}
-    </InspectorSection>
+    </PanelCard>
   );
 }

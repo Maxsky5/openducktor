@@ -27,12 +27,9 @@ export type OsNotificationAdapter = {
 
 export const createShellOsNotificationAdapter = (
   bridge: NotificationBridge,
-  onShown: () => void = () => {},
+  onShown: () => void,
 ): OsNotificationAdapter => ({
-  async deliver(
-    copy: NotificationCopy,
-    occurrence: NotificationOccurrence,
-  ): Promise<NotificationDeliveryResult> {
+  async deliver(copy, occurrence) {
     const result = await bridge.showOsNotification({
       occurrenceId: occurrence.occurrenceId,
       title: copy.title,

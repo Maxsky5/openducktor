@@ -5,6 +5,7 @@ import {
   HTML_PREVIEW_RESIZE_MESSAGE,
   HTML_PREVIEW_THEME_MESSAGE,
 } from "@openducktor/contracts";
+import { blankHtmlTemplates } from "@openducktor/core";
 
 /** The theme values that a published page inherits from the app. */
 export type HtmlPreviewThemeSheet = {
@@ -58,10 +59,9 @@ type HtmlPreviewDocumentOptions = {
   containScroll?: boolean;
   /** Forwards trusted Escape key presses (outside editable inputs) to close full-screen modals. */
   forwardEscape?: boolean;
-  /** Maximum inline height before switching root vertical overflow to `auto`. */
-  maxContentHeight?: number;
   /**
-   * Whether vertical scrolling turns on inside the page once content exceeds `maxContentHeight`.
+   * Whether vertical scrolling turns on inside the page once content exceeds
+   * `HTML_PREVIEW_MAX_CONTENT_HEIGHT`.
    * Mobile inline previews disable this so iOS WKWebView never traps vertical transcript swipes in
    * an inner iframe scroll view; full screen handles vertical scrolling instead.
    */
@@ -79,7 +79,6 @@ export function buildHtmlPreviewDocument(
   {
     containScroll = false,
     forwardEscape = false,
-    maxContentHeight = HTML_PREVIEW_MAX_CONTENT_HEIGHT,
     allowVerticalScrollAtMaxHeight = true,
   }: HtmlPreviewDocumentOptions = {},
 ): string {
@@ -87,19 +86,11 @@ export function buildHtmlPreviewDocument(
     {
       containScroll,
       forwardEscape,
-      maxContentHeight,
       allowVerticalScrollAtMaxHeight,
     },
   )}`;
-  const insertion = findInsertionPoint(html);
-  if (insertion.kind === "head") {
-    return html.slice(0, insertion.at) + additions + html.slice(insertion.at);
-  }
-  const head = `<head>${additions}</head>`;
-  if (insertion.kind === "html" || insertion.kind === "doctype") {
-    return html.slice(0, insertion.at) + head + html.slice(insertion.at);
-  }
-  return head + html;
+  const { inHead, at } = findInsertionPoint(html);
+  return html.slice(0, at) + (inHead ? additions : `<head>${additions}</head>`) + html.slice(at);
 }
 
 const documentMeta = (html: string): string => {
@@ -110,53 +101,30 @@ const documentMeta = (html: string): string => {
   }`;
 };
 
-type InsertionPoint =
-  | { kind: "head"; at: number }
-  | { kind: "html"; at: number }
-  | { kind: "doctype"; at: number }
-  | { kind: "start" };
-
 /**
  * Finds the first real `head`, `html`, or doctype start. Comments and the contents of raw-text
  * elements are masked first, so a `<head>` inside a script string cannot take the theme and
- * reporter into the script. Template contents are masked too, including nested templates.
+ * reporter into the script. Template contents are masked too, including nested templates. A page
+ * without these elements gets a new head at its start.
  */
-function findInsertionPoint(html: string): InsertionPoint {
+function findInsertionPoint(html: string) {
   const scan = maskNonMarkup(html);
   const head = /<head(?:\s(?:[^"'>]|"[^"]*"|'[^']*')*)?>/i.exec(scan);
-  if (head) return { kind: "head", at: head.index + head[0].length };
+  if (head) return { inHead: true, at: head.index + head[0].length };
   const root = /<html(?:\s(?:[^"'>]|"[^"]*"|'[^']*')*)?>/i.exec(scan);
-  if (root) return { kind: "html", at: root.index + root[0].length };
+  if (root) return { inHead: false, at: root.index + root[0].length };
   const doctype = /^\s*<!doctype[^>]*>/i.exec(scan);
-  if (doctype) return { kind: "doctype", at: doctype.index + doctype[0].length };
-  return { kind: "start" };
+  if (doctype) return { inHead: false, at: doctype.index + doctype[0].length };
+  return { inHead: false, at: 0 };
 }
 
-const maskNonMarkup = (html: string): string => {
-  const masked = html.replaceAll(
-    /<!--[\s\S]*?(?:-->|$)|<(script|style|textarea|title|xmp|iframe|noembed|noframes|noscript)\b[\s\S]*?(?:<\/\1\s*>|$)|<plaintext\b[\s\S]*$/gi,
-    (match) => " ".repeat(match.length),
+const maskNonMarkup = (html: string): string =>
+  blankHtmlTemplates(
+    html.replaceAll(
+      /<!--[\s\S]*?(?:-->|$)|<(script|style|textarea|title|xmp|iframe|noembed|noframes|noscript)\b[\s\S]*?(?:<\/\1\s*>|$)|<plaintext\b[\s\S]*$/gi,
+      (match) => " ".repeat(match.length),
+    ),
   );
-  const parts: string[] = [];
-  let depth = 0;
-  let start = 0;
-  let at = 0;
-  for (const match of masked.matchAll(/<(\/?)template(?:\s[^>]*)?\/?>/gi)) {
-    if (!match[1]) {
-      if (depth++ === 0) start = match.index;
-    } else if (depth > 0 && --depth === 0) {
-      const end = match.index + match[0].length;
-      parts.push(masked.slice(at, start), " ".repeat(end - start));
-      at = end;
-    }
-  }
-  if (depth > 0) {
-    parts.push(masked.slice(at, start), " ".repeat(masked.length - start));
-    at = masked.length;
-  }
-  parts.push(masked.slice(at));
-  return parts.join("");
-};
 
 // Native scrollIntoView scrolls every scroller outside a framed page, which would move the chat
 // around an inline preview. This override scrolls the scrollers inside the page and then the
@@ -269,14 +237,8 @@ addEventListener("keydown", function (event) {
 const buildPageScript = ({
   containScroll,
   forwardEscape,
-  maxContentHeight,
   allowVerticalScrollAtMaxHeight,
-}: {
-  containScroll: boolean;
-  forwardEscape: boolean;
-  maxContentHeight: number;
-  allowVerticalScrollAtMaxHeight: boolean;
-}): string => `<script>(function () {
+}: Required<HtmlPreviewDocumentOptions>): string => `<script>(function () {
 ${containScroll ? 'document.documentElement.style.overflowY = "clip";' : ""}
 ${containScroll ? CONTAINED_SCROLL_INTO_VIEW : ""}
 ${LINK_INTERCEPT_SCRIPT}
@@ -296,19 +258,15 @@ function report() {
   var height = measure();
   if (height <= 0 || height === last) return;
   last = height;
-  ${containScroll && allowVerticalScrollAtMaxHeight ? `document.documentElement.style.overflowY = height > ${maxContentHeight} ? "auto" : "clip";` : ""}
+  ${containScroll && allowVerticalScrollAtMaxHeight ? `document.documentElement.style.overflowY = height > ${HTML_PREVIEW_MAX_CONTENT_HEIGHT} ? "auto" : "clip";` : ""}
   parent.postMessage({ type: "${HTML_PREVIEW_RESIZE_MESSAGE}", height: height }, "*");
 }
-if (window.ResizeObserver) {
-  var observer = new ResizeObserver(report);
-  observer.observe(document.documentElement);
-  addEventListener("DOMContentLoaded", function () {
-    if (document.body) observer.observe(document.body);
-    report();
-  });
-} else {
-  addEventListener("DOMContentLoaded", report);
-}
+var observer = new ResizeObserver(report);
+observer.observe(document.documentElement);
+addEventListener("DOMContentLoaded", function () {
+  if (document.body) observer.observe(document.body);
+  report();
+});
 addEventListener("load", report);
 addEventListener("message", function (event) {
   var data = event.data;

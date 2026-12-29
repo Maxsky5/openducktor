@@ -18,7 +18,7 @@ import { TestClock } from "effect/testing";
 import { handoffChatKey } from "../../domain/handoff-chat-key";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
 import type { SessionSnoozeStorePort } from "../../ports/session-snooze-store-port";
-import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
+import { createAgentSessionRecord } from "../../ports/task-store-port-contract-fixtures";
 import { taskCardFixture } from "../../test-support/task-card-fixture";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createTestRunnerRegistry } from "../../test-support/runner-registry";
@@ -27,6 +27,8 @@ import {
   type SnoozeEnded,
   type SnoozeFailureKind,
 } from "./session-snooze-service";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixture";
 
 const workspaceId = "fairnest";
 const MINUTE = 60_000;
@@ -51,19 +53,8 @@ const refOf = (session: Pick<AgentSessionRecord, "externalSessionId">): AgentSes
   workingDirectory: "/repo/worktree",
   externalSessionId: session.externalSessionId,
 });
-const live = (
-  externalSessionId: string,
-  overrides: Partial<AgentSessionLiveSnapshot> = {},
-): AgentSessionLiveSnapshot => ({
-  ref: refOf({ externalSessionId }),
-  activity: "idle",
-  title: externalSessionId,
-  startedAt: "2026-06-10T10:00:00.000Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-  ...overrides,
-});
+const live = (externalSessionId: string, overrides: Partial<AgentSessionLiveSnapshot> = {}) =>
+  liveSessionSnapshot(refOf({ externalSessionId }), overrides);
 const question = { pendingQuestions: [{ requestId: "q-1", questions: [] }] };
 type TaskChat = Extract<AgentChatRef, { kind: "task_session" }>;
 type WorkspaceChat = Extract<AgentChatRef, { kind: "workspace_session" }>;
@@ -78,26 +69,41 @@ const taskChat = (first: AgentSessionRecord, taskId = "task-1"): TaskChat => ({
     externalSessionId: first.externalSessionId,
   },
 });
-const chatSession = (id: string, overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
-  id,
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "codex",
-  externalSessionId: `${id}-native`,
-  roleSnapshot: null,
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/repo/worktree" },
-  selectedModel: null,
-  targetBranch: null,
-  manualTitle: null,
-  generatedTitle: "Review the cache",
-  archivedAt: null,
-  createdAt: 1,
-  updatedAt: 2,
-  ...overrides,
-});
+const chatSession = (id: string, overrides: Partial<WorkspaceSession> = {}) =>
+  workspaceSessionRecord(id, {
+    runtimeKind: "codex",
+    externalSessionId: `${id}-native`,
+    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo/worktree" },
+    generatedTitle: "Review the cache",
+    updatedAt: 2,
+    ...overrides,
+  });
 const workspaceChat = (sessionId: string): WorkspaceChat => ({
   workspaceId,
   kind: "workspace_session",
   sessionId,
+});
+const taskSideChat = (
+  parent: TaskChat,
+  sessionId: string,
+  overrides: Partial<Extract<SideChat, { kind: "task_session" }>> = {},
+): SideChat => ({
+  id: "side",
+  kind: "task_session",
+  used: true,
+  readOnly: false,
+  parent,
+  records: [record(sessionId)],
+  title: "Side question",
+  ...overrides,
+});
+const workspaceSideChat = (parentId: string, sessionId: string): SideChat => ({
+  id: "side",
+  kind: "workspace_session",
+  used: true,
+  readOnly: false,
+  parent: workspaceChat(parentId),
+  record: chatSession(sessionId),
 });
 const sessionError = (
   externalSessionId: string,
@@ -385,15 +391,7 @@ describe("session snoozes", () => {
       "a side chat session of the task",
       (h: Harness): AgentChatRef => {
         const chat = h.addTask(record("build-1"));
-        h.sideChats.push({
-          id: "side",
-          kind: "task_session",
-          used: true,
-          readOnly: false,
-          parent: chat,
-          records: [record("side-1")],
-          title: "Side question",
-        });
+        h.sideChats.push(taskSideChat(chat, "side-1"));
         return taskChat(record("side-1"));
       },
     ],
@@ -552,15 +550,7 @@ describe("session snoozes", () => {
         Effect.gen(function* () {
           const first = record("build-1");
           const chat = h.addTask(first);
-          h.sideChats.push({
-            id: "side",
-            kind: "task_session",
-            used: true,
-            readOnly: false,
-            parent: chat,
-            records: [record("side-1")],
-            title: "Side question",
-          });
+          h.sideChats.push(taskSideChat(chat, "side-1"));
           h.sessions.set("build-1", live("build-1"));
           h.sessions.set("side-1", live("side-1"));
           yield* h.service.set({ chat, wakeAt: null });
@@ -588,13 +578,9 @@ describe("session snoozes", () => {
         Effect.gen(function* () {
           for (const id of ["root", "other"]) h.chats.set(id, chatSession(id));
           h.sideChats.push({
+            ...workspaceSideChat("root", "review"),
             id: "review",
-            kind: "workspace_session",
             delegated: true,
-            used: true,
-            readOnly: false,
-            parent: workspaceChat("root"),
-            record: chatSession("review"),
           });
           for (const id of ["root", "other"])
             yield* h.service.set({ chat: workspaceChat(id), wakeAt: null });
@@ -635,15 +621,7 @@ describe("session snoozes", () => {
             ["side-1", false, false],
             ["side-2", true, true],
           ] as const)
-            h.sideChats.push({
-              id,
-              kind: "task_session",
-              used,
-              readOnly,
-              parent: chat,
-              records: [record(id)],
-              title: "Side question",
-            });
+            h.sideChats.push(taskSideChat(chat, id, { id, used, readOnly }));
           yield* h.service.set({ chat, wakeAt: null });
           for (const id of ["side-1", "side-2"])
             h.service.acceptLive({ type: "session_upsert", session: live(id, question) });
@@ -743,14 +721,7 @@ describe("session snoozes", () => {
         Effect.gen(function* () {
           h.chats.set("chat-1", chatSession("chat-1"));
           h.chats.set("chat-2", chatSession("chat-2"));
-          h.sideChats.push({
-            id: "side",
-            kind: "workspace_session",
-            used: true,
-            readOnly: false,
-            parent: workspaceChat("chat-2"),
-            record: chatSession("side-chat"),
-          });
+          h.sideChats.push(workspaceSideChat("chat-2", "side-chat"));
           for (const id of ["chat-1", "chat-2"])
             yield* h.service.set({ chat: workspaceChat(id), wakeAt: null });
           yield* settle;
@@ -786,15 +757,7 @@ describe("session snoozes", () => {
       runTest((h) =>
         Effect.gen(function* () {
           const chat = h.addTask(record("build-1"));
-          h.sideChats.push({
-            id: "side",
-            kind: "task_session",
-            used: true,
-            readOnly: false,
-            parent: chat,
-            records: [record("side-1")],
-            title: "Side question",
-          });
+          h.sideChats.push(taskSideChat(chat, "side-1"));
           h.sessions.set("build-1", live("build-1"));
           h.sessions.set("side-1", live("side-1"));
           yield* h.service.set({ chat, wakeAt: null });
@@ -834,14 +797,7 @@ describe("session snoozes", () => {
           h.chats.set("chat-1", chatSession("chat-1"));
           h.chats.set("chat-2", chatSession("chat-2"));
           h.chats.set("chat-3", chatSession("chat-3"));
-          h.sideChats.push({
-            id: "side",
-            kind: "workspace_session",
-            used: true,
-            readOnly: false,
-            parent: workspaceChat("chat-2"),
-            record: chatSession("side-chat"),
-          });
+          h.sideChats.push(workspaceSideChat("chat-2", "side-chat"));
           for (const id of ["chat-1", "chat-2", "chat-3"])
             yield* h.service.set({ chat: workspaceChat(id), wakeAt: null });
           yield* settle;

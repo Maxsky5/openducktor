@@ -4,6 +4,7 @@ import type { ResolvedTaskCard } from "@openducktor/workflows";
 import { useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useClientConnection } from "../../connection/client-connection-react";
+import { errorMessage } from "../../lib/errors";
 import { resolveTaskCards } from "../../queries/workflows";
 
 /** The original choices survive an effect even when its action is no longer available. */
@@ -46,7 +47,7 @@ export function useTaskWorkflowContinuation(
   scope: WorkspaceRef | null,
   onLaunch: LaunchTaskWorkflow | undefined,
 ): ContinueTaskWorkflow {
-  const isCurrent = useSessionStartContext(scope ? JSON.stringify(scope) : null);
+  const isCurrent = useSessionStartContext(scope?.workspaceId ?? null);
   const queryClient = useQueryClient();
   const { feedback } = useClientConnection();
   return useCallback(
@@ -67,7 +68,7 @@ export function useTaskWorkflowContinuation(
         if (launch) onLaunch(task.id, launch, task);
       } catch (cause) {
         feedback.show("error", "Could not start session", {
-          description: `The task is updated, so do not run its action again. ${cause instanceof Error ? cause.message : String(cause)}`,
+          description: `The task is updated, so do not run its action again. ${errorMessage(cause)}`,
         });
       }
     },

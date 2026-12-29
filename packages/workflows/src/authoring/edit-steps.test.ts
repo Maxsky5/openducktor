@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkflowDocument } from "@openducktor/contracts";
+import { expectRejectedEdit, requireEdit } from "../../test-support/draft-edits";
 import { BUILTIN_ROLES } from "../builtin";
 import { newWorkflowDocument } from "../library/documents";
 import {
@@ -23,11 +24,8 @@ const flow = (): WorkflowDocument => {
   return addStep(document, "Check", { kind: "human" }).document;
 };
 
-const edited = (document: WorkflowDocument, batch: WorkflowStepsEdit) => {
-  const outcome = editWorkflowSteps(document, batch, CONTEXT);
-  if (!outcome.ok) throw new Error(`${outcome.field}: ${outcome.message}`);
-  return outcome;
-};
+const edited = (document: WorkflowDocument, batch: WorkflowStepsEdit) =>
+  requireEdit(editWorkflowSteps(document, batch, CONTEXT));
 
 const launchesOf = (document: WorkflowDocument, stepId: string) => {
   const step = document.definition.steps.find(({ id }) => id === stepId);
@@ -156,11 +154,6 @@ describe("editWorkflowSteps", () => {
   ];
 
   test.each(rejections)("%s changes nothing and names the field", (_name, batch, field) => {
-    const document = flow();
-    const before = structuredClone(document);
-    const outcome = editWorkflowSteps(document, batch, CONTEXT);
-    expect(outcome.ok).toBe(false);
-    if (!outcome.ok) expect(outcome.field).toBe(field);
-    expect(document).toEqual(before);
+    expectRejectedEdit(flow(), (document) => editWorkflowSteps(document, batch, CONTEXT), field);
   });
 });

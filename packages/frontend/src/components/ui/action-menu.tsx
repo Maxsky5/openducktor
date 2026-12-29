@@ -68,11 +68,9 @@ function CommandItem({
 export function ActionMenu({
   label,
   commands,
-  align = "end",
 }: {
   label: string;
   commands: readonly MenuCommand[];
-  align?: "start" | "end";
 }): ReactElement | null {
   const trigger = useRef<HTMLButtonElement>(null);
   if (commands.length === 0) return null;
@@ -93,7 +91,7 @@ export function ActionMenu({
           <Ellipsis className="size-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={align} className="w-56 p-1.5">
+      <DropdownMenuContent align="end" className="w-56 p-1.5">
         {regular.map((command) => (
           <CommandItem key={command.label} command={command} menuButton={trigger} />
         ))}

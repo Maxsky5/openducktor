@@ -19,7 +19,6 @@ export type SessionStartOccurrenceInput = {
   role: string;
   roleLabel: string;
   session?: NotificationSessionIdentity;
-  errorAttentionId?: string;
 };
 
 const sessionKey = ({
@@ -70,18 +69,10 @@ export const buildSessionStartedOccurrence = (
 
 const errorNavigationTarget = (
   { workspaceId }: SessionStartOccurrenceWorkspace,
-  { taskId, role, session, errorAttentionId }: SessionStartOccurrenceInput,
+  { taskId, role, session }: SessionStartOccurrenceInput,
 ): NotificationActionOccurrence["navigationTarget"] => {
   if (!session) return { type: "agent_studio_task", workspaceId, taskId, preferredRole: role };
-  if (!errorAttentionId)
-    return { type: "agent_session", workspaceId, taskId, session: toSession(session) };
-  return {
-    type: "session_error",
-    workspaceId,
-    taskId,
-    session: toSession(session),
-    errorId: errorAttentionId,
-  };
+  return { type: "agent_session", workspaceId, taskId, session: toSession(session) };
 };
 
 export const buildSessionStartErrorOccurrence = (

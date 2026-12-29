@@ -69,14 +69,10 @@ function ExplainedLabel({
   label,
   text,
   leading,
-  className,
-  labelClassName = "truncate",
 }: {
   label: string;
   text: string;
   leading: ReactNode;
-  className?: string | undefined;
-  labelClassName?: string;
 }): ReactElement {
   return (
     <Tooltip>
@@ -84,13 +80,10 @@ function ExplainedLabel({
         <button
           type="button"
           aria-label={`${label}. ${text}`}
-          className={cn(
-            "-mx-1 inline-flex h-6 min-w-0 items-center gap-1.5 whitespace-nowrap rounded px-1 text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
-            className,
-          )}
+          className="-mx-1 inline-flex h-6 min-w-0 items-center gap-1.5 whitespace-nowrap rounded px-1 text-xs text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           {leading}
-          <span className={labelClassName}>{label}</span>
+          <span className={CONNECTION_LABEL}>{label}</span>
         </button>
       </TooltipTrigger>
       <TooltipContent className="max-w-xs text-pretty">{text}</TooltipContent>
@@ -190,7 +183,6 @@ function ConnectionState({
           label="Unknown"
           text={`The connection state did not load: ${state.error}`}
           leading={dot("bg-muted-foreground/50")}
-          labelClassName={CONNECTION_LABEL}
         />
       );
     case "known":
@@ -215,7 +207,7 @@ function KnownConnection({
       ? CONNECTION_ICONS[connection.state]
       : dot(CONNECTION_DOTS[connection.state]);
   return hint ? (
-    <ExplainedLabel label={label} text={hint} leading={leading} labelClassName={CONNECTION_LABEL} />
+    <ExplainedLabel label={label} text={hint} leading={leading} />
   ) : (
     <StatusLabel dotClassName={CONNECTION_DOTS[connection.state]} label={label} />
   );
@@ -268,7 +260,6 @@ function ToggleSwitch({
     mutationFn: (next: boolean) =>
       actions.setEnabled({
         definition: { runtimeKind: runtimeKind, id: definition.id },
-        kind: definition.kind,
         enabled: next,
       }),
     onError: (cause) =>
@@ -367,7 +358,6 @@ export const AgentAssetRuntimeCell = memo(function AgentAssetRuntimeCell({
           label="Not in use"
           text={cell.reason}
           leading={dot("bg-muted-foreground/40")}
-          labelClassName={CONNECTION_LABEL}
         />
       );
     case "enabled":

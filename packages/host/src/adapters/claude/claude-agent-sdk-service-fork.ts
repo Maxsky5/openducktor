@@ -5,8 +5,9 @@ import type {
   LoadAgentSessionHistoryInput,
 } from "@openducktor/core";
 import { Effect } from "effect";
+import type { ClaudeAgentSdkServiceError } from "../../application/runtimes/claude-agent-sdk-service";
 import { HostOperationError, HostValidationError, errorMessage } from "../../effect/host-errors";
-import type { ClaudeAgentSdkServiceError, ClaudeSessionStore } from "./claude-agent-sdk-types";
+import type { ClaudeSessionStore } from "./claude-agent-sdk-types";
 import {
   claudeLiveHistoryContext,
   loadClaudeHistorySnapshot,

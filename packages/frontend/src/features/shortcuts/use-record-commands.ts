@@ -1,5 +1,4 @@
 import { workflowShortcutActionId, type ShortcutActionId } from "@openducktor/contracts";
-import { Pencil } from "lucide-react";
 import { useCommandPalettePageCommands } from "../command-palette/command-palette-context";
 import { coreTaskActionShortcutId } from "./catalogue";
 import type { PaletteChat, PaletteTask } from "../command-palette/command-palette-types";
@@ -16,7 +15,6 @@ export function useRecordCommands(
   entry: { kind: "task"; item: PaletteTask } | { kind: "chat"; item: PaletteChat } | null,
   view: PaletteTaskView | null,
   runners: CommandPaletteRunners,
-  paletteOnly: boolean,
 ): void {
   const unread = useSessionUnreadKey(
     entry?.kind === "chat"
@@ -27,48 +25,31 @@ export function useRecordCommands(
     entry?.kind === "task" && view
       ? view.actions.flatMap((action) => {
           const command = action.command;
-          if (command.kind === "open_session" && action.key !== "latest")
-            return entry.item.task.taskWorkflow.definition.actions
-              .filter(
-                (declared) =>
-                  entry.item.task.taskWorkflow.viewActionRole(declared.id) === command.session.role,
-              )
-              .map((declared) => ({
-                id: workflowShortcutActionId(
-                  entry.item.task.taskWorkflow.definition.id,
-                  declared.id,
-                ),
-                label: declared.label ?? action.label,
-                icon: Pencil,
-                keywords: action.keywords,
-                target: { kind: "task" as const, key: entry.item.key },
-                paletteOnly,
-                disabledReason: () => (action.disabled ? "This task action is unavailable." : null),
-                run: () => runners.runTaskCommand(entry.item, command, view),
-              }));
-          const id = taskCommandId(entry.item.task.taskWorkflow.definition.id, command);
-          return [
-            {
-              id,
-              label: action.label,
-              icon: Pencil,
-              keywords: action.keywords,
-              target: { kind: "task" as const, key: entry.item.key },
-              paletteOnly,
-              disabledReason: () => (action.disabled ? "This task action is unavailable." : null),
-              run: () => runners.runTaskCommand(entry.item, command, view),
-            },
-          ];
+          const { definition, viewActionRole } = entry.item.task.taskWorkflow;
+          const actions =
+            command.kind === "open_session" && action.key !== "latest"
+              ? definition.actions
+                  .filter((declared) => viewActionRole(declared.id) === command.session.role)
+                  .map((declared) => ({
+                    id: workflowShortcutActionId(definition.id, declared.id),
+                    label: declared.label ?? action.label,
+                  }))
+              : [{ id: taskCommandId(definition.id, command), label: action.label }];
+          return actions.map((shortcut) => ({
+            ...shortcut,
+            target: { kind: "task" as const, key: entry.item.key },
+            paletteOnly: true,
+            disabledReason: () => (action.disabled ? "This task action is unavailable." : null),
+            run: () => runners.runTaskCommand(entry.item, command, view),
+          }));
         })
       : entry?.kind === "chat"
         ? paletteChatActions(entry.item, unread, runners.chatHandlers(entry.item)).map(
             (action) => ({
               id: chatCommandId(action.key, unread),
               label: action.label,
-              icon: Pencil,
-              keywords: action.keywords,
               target: { kind: "chat" as const, key: entry.item.key },
-              paletteOnly,
+              paletteOnly: true,
               disabledReason: () => (action.disabled ? "This chat action is unavailable." : null),
               run: action.run,
             }),

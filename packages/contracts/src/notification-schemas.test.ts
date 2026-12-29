@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  AGENT_NOTIFICATION_KIND_VALUES,
-  NOTIFICATION_CUE_VALUES,
-  TASK_NOTIFICATION_KIND_VALUES,
   SESSION_NOTIFICATION_RULES,
   createDefaultNotificationSettings,
   notificationKindSettingOf,
@@ -38,21 +35,9 @@ describe("notification contracts", () => {
     },
   );
 
-  test("ships the agent and task catalogues and defaults", () => {
+  test("ships the defaults of each agent and task kind", () => {
     const settings = createDefaultNotificationSettings();
 
-    expect(AGENT_NOTIFICATION_KIND_VALUES).toEqual([
-      "agent.permission_requested",
-      "agent.question_asked",
-      "agent.session_error",
-      "agent.session_started",
-      "agent.session_idle",
-    ]);
-    expect(TASK_NOTIFICATION_KIND_VALUES).toEqual(["task.auto_close_blocked"]);
-    expect(Object.keys(settings.kinds)).toEqual([
-      ...AGENT_NOTIFICATION_KIND_VALUES,
-      ...TASK_NOTIFICATION_KIND_VALUES,
-    ]);
     expect(settings).toMatchObject({
       globalCue: "chime",
       volumePercent: 30,
@@ -74,14 +59,6 @@ describe("notification contracts", () => {
     const { "task.auto_close_blocked": _removed, ...kinds } = settings.kinds;
 
     expect(notificationSettingsSchema.parse({ ...settings, kinds }).kinds).toEqual(kinds);
-  });
-
-  test("adds the workflow kinds that the caller supplies", () => {
-    const blocked = { enabled: true, target: "both", sound: "bloom" } as const;
-    const settings = createDefaultNotificationSettings({ "workflow.blocked": blocked });
-
-    expect(settings.kinds["workflow.blocked"]).toEqual(blocked);
-    expect(notificationSettingsSchema.parse(settings)).toEqual(settings);
   });
 
   test("requires every agent kind and rejects kinds outside both catalogues", () => {
@@ -158,28 +135,6 @@ describe("notification contracts", () => {
       },
     };
     expect(notificationOccurrenceSchema.parse(occurrence)).toEqual(occurrence);
-  });
-
-  test("exposes all 17 Cuelume cues", () => {
-    expect(NOTIFICATION_CUE_VALUES).toEqual([
-      "chime",
-      "sparkle",
-      "droplet",
-      "bloom",
-      "whisper",
-      "tick",
-      "press",
-      "release",
-      "toggle",
-      "success",
-      "error",
-      "page",
-      "loading",
-      "ready",
-      "pulse",
-      "scan",
-      "arrival",
-    ]);
   });
 
   test("defaults a missing notification settings object without sharing nested state", () => {

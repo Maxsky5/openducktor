@@ -2,8 +2,8 @@
 // commands and their output are fictional. Sources: config-schemas.ts for the icons, and
 // repo-actions-split-button.tsx for the menu.
 
-/** The icons that an action can have, from repo-action-icons.ts. */
-export type RepoActionIcon = "play" | "test" | "lint" | "configure" | "build" | "debug";
+/** The icons of the sample actions, from repo-action-icons.ts. */
+export type RepoActionIcon = "play" | "test" | "configure";
 
 export type RepoAction = {
   name: string;

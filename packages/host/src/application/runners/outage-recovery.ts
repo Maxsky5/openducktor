@@ -12,7 +12,7 @@ import type { SessionFact } from "@openducktor/contracts/runner-link";
 import { agentSessionRefKey, runnerWorkspaceKey } from "@openducktor/core";
 import { Clock, Effect } from "effect";
 import type { HostOperationError } from "../../effect/host-errors";
-import { sessionLiveRef } from "../agent-sessions/agent-session-continuation-errors";
+import { toLiveSessionRef } from "../agent-sessions/live-session-ref";
 import { isReadyForTurn } from "../agent-sessions/session-foreground-readiness";
 
 type TurnFact = Exclude<SessionFact, { kind: "session_activity" }>;
@@ -74,7 +74,7 @@ export const createOutageRecovery = (deps: {
     session: AgentSessionLiveSnapshot | undefined,
   ) =>
     Effect.gen(function* () {
-      const ref = sessionLiveRef(target);
+      const ref = toLiveSessionRef(target);
       const changes: AgentSessionLiveEnvelope[] = [];
       const add = (event: AgentSessionTranscriptEvent) =>
         changes.push({ type: "transcript_event", event });

@@ -1,8 +1,8 @@
 import { DEFAULT_KANBAN_SETTINGS } from "@openducktor/contracts";
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { toast } from "sonner";
 import type { TaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
-import { TASK_SESSION_HISTORY_ERROR_TOAST_ID } from "@/features/task-workflow/use-task-details-historical-sessions";
+import { useTaskSessionHistoryErrorToast } from "@/features/task-workflow/use-task-details-historical-sessions";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useTasksState, useWorkspaceState } from "@/state";
 import { useKanbanTaskCardView } from "@/state/mutations/use-kanban-task-card-view";
@@ -13,18 +13,10 @@ import {
 } from "@openducktor/frontend-core/tasks/board/use-merged-task-targets";
 import type { KanbanPageModels } from "./kanban-page-model-types";
 import { useKanbanBoardData } from "@openducktor/frontend-core/tasks/board/use-kanban-board-data";
-import { useKanbanBoardModel } from "./use-kanban-board-model";
+import { useKanbanBoardColumns } from "@openducktor/frontend-core/tasks/board/use-kanban-board-columns";
 import type { CloseTaskOptions } from "@openducktor/frontend-core/types/task-close";
 
-type UseKanbanPageModelsArgs = {
-  onOpenDetails: (taskId: string) => void;
-  actions: TaskWorkflowActions;
-};
-
-export function useKanbanPageModels({
-  onOpenDetails,
-  actions,
-}: UseKanbanPageModelsArgs): KanbanPageModels {
+export function useKanbanPageModels(actions: TaskWorkflowActions): KanbanPageModels {
   const { activeWorkspace, isSwitchingWorkspace } = useWorkspaceState();
   const activeWorkspaceId = activeWorkspace?.workspaceId ?? null;
   const {
@@ -34,92 +26,67 @@ export function useKanbanPageModels({
     linkingMergedPullRequestTaskId,
     pendingMergedPullRequest,
   } = useTasksState();
-  const reportedSettingsErrorRef = useRef<string | null>(null);
   const board = useKanbanBoardData({ workspaceId: activeWorkspaceId });
   const { settingsQuery: settingsSnapshotQuery, filter } = board;
   const taskCardViewState = useKanbanTaskCardView();
   const horizontalScrollbarVisibility =
     settingsSnapshotQuery.data?.appearance.horizontalScrollbarVisibility;
+  const settingsError = board.workflowError ?? settingsSnapshotQuery.error;
+  const settingsErrorText = settingsError ? errorMessage(settingsError) : null;
   useEffect(() => {
-    if (!settingsSnapshotQuery.isError && !board.workflowError) {
-      reportedSettingsErrorRef.current = null;
-      return;
+    if (settingsErrorText !== null) {
+      toast.error("Failed to load Kanban settings", { description: settingsErrorText });
     }
-
-    const description = errorMessage(board.workflowError ?? settingsSnapshotQuery.error);
-    if (reportedSettingsErrorRef.current === description) {
-      return;
-    }
-
-    reportedSettingsErrorRef.current = description;
-    toast.error("Failed to load Kanban settings", {
-      description,
-    });
-  }, [board.workflowError, settingsSnapshotQuery.error, settingsSnapshotQuery.isError]);
+  }, [settingsErrorText]);
   const showHorizontalScrollbars =
     activeWorkspaceId !== null && !settingsSnapshotQuery.isPending && !settingsSnapshotQuery.isError
       ? showsHorizontalScrollbars(horizontalScrollbarVisibility)
       : null;
 
-  const historicalSessionsError = board.historicalSessionsError ?? undefined;
-  const reportedHistoricalSessionsErrorRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!historicalSessionsError) {
-      reportedHistoricalSessionsErrorRef.current = null;
-      return;
-    }
+  useTaskSessionHistoryErrorToast(
+    board.historicalSessionsError ? errorMessage(board.historicalSessionsError) : null,
+  );
 
-    const description = errorMessage(historicalSessionsError);
-    if (reportedHistoricalSessionsErrorRef.current === description) {
-      return;
-    }
-
-    reportedHistoricalSessionsErrorRef.current = description;
-    toast.error("Failed to load task session history", {
-      id: TASK_SESSION_HISTORY_ERROR_TOAST_ID,
-      description,
-    });
-  }, [historicalSessionsError]);
-  const isLoadingKanbanTasks = board.isLoadingTasks;
-
-  const onRefreshTasks = useCallback((): void => {
-    void refreshTasks();
-  }, [refreshTasks]);
   const mergedTargetByTaskId = useMergedTaskTargets(activeWorkspace, board.kanbanTasks);
   const autoCloseFailureByTaskId = useAutoCloseFailures(activeWorkspace, board.kanbanTasks);
 
-  const content = useKanbanBoardModel({
-    workspaceId: activeWorkspaceId,
-    boardDefinition: board.boardDefinition,
-    loadError: board.workflowError ? errorMessage(board.workflowError) : null,
-    isLoadingTasks: isLoadingKanbanTasks,
-    isSwitchingWorkspace,
-    emptyColumnDisplay: board.emptyColumnDisplay,
-    taskCardView: taskCardViewState.taskCardView ?? DEFAULT_KANBAN_SETTINGS.taskCardView,
-    showHorizontalScrollbars,
-    tasks: board.matchingTasks,
-    mixedBoard: board.mixedBoard,
-    hasLoadedTasks: board.kanbanTasks.length > 0,
-    filter,
-    historicalSessionsByTaskId: board.historicalSessionsByTaskId,
-    mergedTargetByTaskId,
-    autoCloseFailureByTaskId,
-    pendingState: actions.kanbanPendingState,
-    taskSessionsByTaskId: actions.taskSessionsByTaskId,
-    activeTaskSessionContextByTaskId: actions.activeTaskSessionContextByTaskId,
-    onOpenDetails,
-  });
+  const { columns, taskActivityStateByTaskId } = useKanbanBoardColumns(
+    board.matchingTasks,
+    actions.taskSessionsByTaskId,
+    board.boardDefinition,
+  );
+
   return {
     header: {
-      isLoadingTasks: isLoadingKanbanTasks,
+      isLoadingTasks: board.isLoadingTasks,
       isSwitchingWorkspace,
       taskCardView: taskCardViewState.taskCardView,
       isTaskCardViewPending: taskCardViewState.isPending,
       onTaskCardViewChange: taskCardViewState.changeTaskCardView,
-      onRefreshTasks,
+      onRefreshTasks: () => void refreshTasks(),
       filter,
     },
-    content,
+    content: {
+      workspaceId: activeWorkspaceId,
+      loadError: board.workflowError ? errorMessage(board.workflowError) : null,
+      isLoadingTasks: board.isLoadingTasks,
+      isSwitchingWorkspace,
+      emptyColumnDisplay: board.emptyColumnDisplay,
+      taskCardView: taskCardViewState.taskCardView ?? DEFAULT_KANBAN_SETTINGS.taskCardView,
+      pendingState: actions.kanbanPendingState,
+      showHorizontalScrollbars,
+      columns,
+      mixedBoard: board.mixedBoard,
+      hasLoadedTasks: board.kanbanTasks.length > 0,
+      filter,
+      taskSessionsByTaskId: actions.taskSessionsByTaskId,
+      historicalSessionsByTaskId: board.historicalSessionsByTaskId,
+      mergedTargetByTaskId,
+      autoCloseFailureByTaskId,
+      activeTaskSessionContextByTaskId: actions.activeTaskSessionContextByTaskId,
+      taskActivityStateByTaskId,
+      onOpenDetails: actions.onOpenTaskDetails,
+    },
     activeWorkspace,
     mergedPullRequestModal: pendingMergedPullRequest
       ? {

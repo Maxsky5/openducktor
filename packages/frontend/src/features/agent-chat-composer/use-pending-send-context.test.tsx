@@ -8,10 +8,7 @@ import {
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
 import type { AgentChatSendResult } from "@openducktor/frontend-core/sessions/send/agent-chat-send-result";
-import {
-  browserAnnotationStoreOf,
-  toBrowserAnnotationOwnerKey,
-} from "@/features/browser-annotations/browser-annotation-store";
+import { browserAnnotationStoreOf } from "@/features/browser-annotations/browser-annotation-store";
 import { buildCapture } from "@/features/browser-annotations/browser-annotation-test-support";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
@@ -27,11 +24,10 @@ const OWNERS: InlineCommentOwner[] = [
   { kind: "workspace_session", workspaceId: "workspace-1", sessionId: "chat-1" },
 ];
 
-const keysFor = (owner: InlineCommentOwner) => {
-  const comments = toInlineCommentDraftOwnerKey(owner);
-  const annotations = toBrowserAnnotationOwnerKey(owner);
-  if (!comments || !annotations) throw new Error("Expected owner keys");
-  return { comments, annotations };
+const keyFor = (owner: InlineCommentOwner) => {
+  const key = toInlineCommentDraftOwnerKey(owner);
+  if (!key) throw new Error("Expected an owner key");
+  return key;
 };
 
 // Each test gets its own connection, so it starts with no inline comment drafts.
@@ -41,9 +37,9 @@ const wrapper = ({ children }: { children: ReactNode }) => (
 );
 
 const addPendingItems = (owner: InlineCommentOwner): void => {
-  const keys = keysFor(owner);
+  const key = keyFor(owner);
   act(() => {
-    connection.drafts.inlineComments.getState().addDraft(keys.comments, {
+    connection.drafts.inlineComments.getState().addDraft(key, {
       filePath: "src/a.ts",
       diffScope: "uncommitted",
       startLine: 1,
@@ -52,7 +48,7 @@ const addPendingItems = (owner: InlineCommentOwner): void => {
       text: "Diff instruction",
       codeContext: [],
     });
-    browserAnnotationStoreOf(connection).getState().addAnnotation(keys.annotations, {
+    browserAnnotationStoreOf(connection).getState().addAnnotation(key, {
       capture: buildCapture(),
       comment: "Annotation instruction",
       includeScreenshot: true,
@@ -61,10 +57,10 @@ const addPendingItems = (owner: InlineCommentOwner): void => {
 };
 
 const pendingCounts = (owner: InlineCommentOwner): [number, number] => {
-  const keys = keysFor(owner);
+  const key = keyFor(owner);
   return [
-    connection.drafts.inlineComments.getState().getDraftCount(keys.comments),
-    browserAnnotationStoreOf(connection).getState().getPendingAnnotations(keys.annotations).length,
+    connection.drafts.inlineComments.getState().getDraftCount(key),
+    browserAnnotationStoreOf(connection).getState().getPendingAnnotations(key).length,
   ];
 };
 

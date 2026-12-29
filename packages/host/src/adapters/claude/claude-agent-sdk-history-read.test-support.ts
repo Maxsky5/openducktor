@@ -234,6 +234,7 @@ mock.module("node:fs/promises", () => ({ ...fsPromises }));
 
 const { loadClaudeHistory } = await import("./claude-agent-sdk-history-loader");
 const { loadClaudeTodos } = await import("./claude-agent-sdk-todos");
+const { createClaudeTranscriptReader } = await import("./claude-transcript-reader");
 const { claudeSubagentExternalSessionId } = await import("./claude-agent-sdk-subagent-transcripts");
 const input: LoadAgentSessionHistoryInput = {
   runnerId: TEST_RUNNER_ID,
@@ -244,17 +245,14 @@ const input: LoadAgentSessionHistoryInput = {
   runtimePolicy: { kind: "claude" },
 };
 const measure = async (
-  view: string,
   selectedPath: string,
   run: () => Promise<AgentSessionHistoryMessage[] | AgentSessionTodoItem[]>,
 ) => {
   reads = new Map();
   diskBytes = 0;
   serializedBytes = 0;
-  const started = performance.now();
   const result = await run();
   return {
-    view,
     reads: Object.fromEntries(
       [...reads].map(([path, count]) => [
         path.slice(project.length + 1).replaceAll("\\", "/"),
@@ -264,30 +262,30 @@ const measure = async (
     diskBytes,
     selectedBytes: (await fsPromises.stat(selectedPath)).size,
     serializedBytes,
-    responseBytes: Buffer.byteLength(JSON.stringify(result)),
-    elapsedMs: performance.now() - started,
     result,
   };
 };
-const rootResult = await measure("root transcript", join(project, `${sessionId}.jsonl`), () =>
-  Effect.runPromise(loadClaudeHistory(input, () => timestamp)),
+const rootResult = await measure(join(project, `${sessionId}.jsonl`), () =>
+  Effect.runPromise(
+    loadClaudeHistory(input, () => timestamp, undefined, {
+      reader: createClaudeTranscriptReader(),
+    }),
+  ),
 );
-const childResult = await measure(
-  "child transcript",
-  join(project, sessionId, "subagents", "agent-child.jsonl"),
-  () =>
-    Effect.runPromise(
-      loadClaudeHistory(
-        { ...input, externalSessionId: claudeSubagentExternalSessionId(sessionId, "child") },
-        () => timestamp,
-      ),
+const childResult = await measure(join(project, sessionId, "subagents", "agent-child.jsonl"), () =>
+  Effect.runPromise(
+    loadClaudeHistory(
+      { ...input, externalSessionId: claudeSubagentExternalSessionId(sessionId, "child") },
+      () => timestamp,
+      undefined,
+      { reader: createClaudeTranscriptReader() },
     ),
+  ),
 );
-const todoResult = await measure("root todos", join(project, `${sessionId}.jsonl`), () =>
-  Effect.runPromise(loadClaudeTodos(input)),
+const todoResult = await measure(join(project, `${sessionId}.jsonl`), () =>
+  Effect.runPromise(loadClaudeTodos(input, { reader: createClaudeTranscriptReader() })),
 );
 const nestedResult = await measure(
-  "nested child transcript",
   join(project, sessionId, "subagents", "team", "agent-grandchild.jsonl"),
   () =>
     Effect.runPromise(
@@ -300,6 +298,8 @@ const nestedResult = await measure(
           ),
         },
         () => timestamp,
+        undefined,
+        { reader: createClaudeTranscriptReader() },
       ),
     ),
 );

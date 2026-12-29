@@ -7,7 +7,7 @@ import { createTextSegment } from "@openducktor/frontend-core/drafts/agent-chat-
 import type { SessionDirectoryEntry } from "@openducktor/contracts";
 import { buildFileSearchResult } from "./agent-chat-test-fixtures";
 import { useAgentChatComposerEditorAutocomplete } from "./use-agent-chat-composer-editor-autocomplete";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { sessionEntryFixture } from "@openducktor/frontend-core/test-support/session-directory-fixtures";
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -67,6 +67,13 @@ const subagents = [
 ];
 
 type AutocompleteProps = Parameters<typeof useAgentChatComposerEditorAutocomplete>[0];
+type AutocompleteState = ReturnType<typeof useAgentChatComposerEditorAutocomplete>;
+
+const filePaths = ({ referenceMenuItems }: AutocompleteState): string[] =>
+  referenceMenuItems.flatMap((item) => (item.kind === "file" ? [item.result.path] : []));
+
+const subagentNames = ({ referenceMenuItems }: AutocompleteState): string[] =>
+  referenceMenuItems.flatMap((item) => (item.kind === "subagent" ? [item.subagent.name] : []));
 
 const createAutocompleteProps = (
   searchFiles: (query: string) => Promise<ReturnType<typeof buildFileSearchResult>[]>,
@@ -149,6 +156,22 @@ const settleSessionSearch = async (): Promise<void> => {
 };
 
 describe("useAgentChatComposerEditorAutocomplete", () => {
+  test("keeps the active slash command while the text of the trigger stays the same", async () => {
+    const harness = createHarness(async () => []);
+    await harness.mount();
+    const caret = { segmentId: "segment-1", offset: 2 };
+    await harness.run((state) => state.syncMenusForSelectionTarget(buildDraft("/c"), caret));
+    await harness.run((state) => {
+      state.moveActiveSlashIndex(1);
+    });
+
+    // A key that changes no text, such as Shift, syncs the menus again.
+    await harness.run((state) => state.syncMenusForSelectionTarget(buildDraft("/c"), caret));
+
+    expect(harness.getLatest().activeSlashIndex).toBe(1);
+    await harness.unmount();
+  });
+
   test("filters slash commands from the current selection target", async () => {
     const searchFiles = mock(async () => []);
     const harness = createHarness(searchFiles);
@@ -282,15 +305,13 @@ describe("useAgentChatComposerEditorAutocomplete", () => {
     const loadingState = harness.getLatest();
     expect(loadingState.showReferenceMenu).toBe(true);
     expect(loadingState.isFileSearchLoading).toBe(false);
-    expect(loadingState.fileSearchResults.map((result) => result.path)).toEqual(["src/alpha.ts"]);
+    expect(filePaths(loadingState)).toEqual(["src/alpha.ts"]);
 
     await harness.run(() => {
       secondSearch.resolve([buildFileSearchResult({ path: "src/ab.ts", name: "ab.ts" })]);
     });
 
-    expect(harness.getLatest().fileSearchResults.map((result) => result.path)).toEqual([
-      "src/ab.ts",
-    ]);
+    expect(filePaths(harness.getLatest())).toEqual(["src/ab.ts"]);
 
     await harness.unmount();
   });
@@ -322,9 +343,7 @@ describe("useAgentChatComposerEditorAutocomplete", () => {
     });
 
     expect(harness.getLatest().isFileSearchLoading).toBe(false);
-    expect(harness.getLatest().fileSearchResults.map((result) => result.path)).toEqual([
-      "src/slow.ts",
-    ]);
+    expect(filePaths(harness.getLatest())).toEqual(["src/slow.ts"]);
 
     await harness.unmount();
   });
@@ -347,9 +366,7 @@ describe("useAgentChatComposerEditorAutocomplete", () => {
     await harness.run(() => advanceTimers(FILE_SEARCH_DEBOUNCE_MS));
 
     expect(harness.getLatest().showReferenceMenu).toBe(true);
-    expect(harness.getLatest().filteredSubagents.map((subagent) => subagent.name)).toEqual([
-      "reviewer",
-    ]);
+    expect(subagentNames(harness.getLatest())).toEqual(["reviewer"]);
     expect(harness.getLatest().referenceMenuItems.map((item) => item.kind)).toEqual([
       "subagent",
       "file",
@@ -377,29 +394,16 @@ describe("useAgentChatComposerEditorAutocomplete", () => {
 
     expect(harness.getLatest().showReferenceMenu).toBe(true);
     expect(harness.getLatest().isFileSearchLoading).toBe(false);
-    expect(harness.getLatest().filteredSubagents.map((subagent) => subagent.name)).toEqual([
-      "docs",
-    ]);
+    expect(subagentNames(harness.getLatest())).toEqual(["docs"]);
     expect(searchFiles).not.toHaveBeenCalled();
 
     await harness.unmount();
   });
 
-  const sessionEntry: SessionDirectoryEntry = {
-    sessionId: "chat:c-1",
-    link: "openducktor://session?workspace=ws-1&kind=workspace&session=c-1",
-    address: { workspaceId: "ws-1", kind: "workspace", workspaceSessionId: "c-1" },
-    workspaceName: "Workspace",
-    displayName: "Login decision",
-    kind: "workspace",
-    runnerId: TEST_RUNNER_ID,
-    runtimeKind: "codex",
-    externalSessionId: "native-1",
-    workingDirectory: "/repo",
-    status: "idle",
-    lastActivityAt: "2026-12-06T10:00:00.000Z",
-    archived: false,
-  };
+  const sessionEntry = sessionEntryFixture(
+    { workspaceId: "ws-1", kind: "workspace", workspaceSessionId: "c-1" },
+    "Login decision",
+  );
 
   test("lists matching sessions before subagents and files after one character", async () => {
     const searchFiles = mock(async () => [buildFileSearchResult()]);
@@ -508,16 +512,12 @@ describe("useAgentChatComposerEditorAutocomplete", () => {
       secondSearch.resolve([buildFileSearchResult({ path: "src/ab.ts", name: "ab.ts" })]);
     });
 
-    expect(harness.getLatest().fileSearchResults.map((result) => result.path)).toEqual([
-      "src/ab.ts",
-    ]);
+    expect(filePaths(harness.getLatest())).toEqual(["src/ab.ts"]);
     await harness.run(() => {
       firstSearch.resolve([buildFileSearchResult({ path: "src/alpha.ts", name: "alpha.ts" })]);
     });
 
-    expect(harness.getLatest().fileSearchResults.map((result) => result.path)).toEqual([
-      "src/ab.ts",
-    ]);
+    expect(filePaths(harness.getLatest())).toEqual(["src/ab.ts"]);
 
     await harness.unmount();
   });
@@ -560,7 +560,7 @@ describe("useAgentChatComposerEditorAutocomplete", () => {
 
     expect(harness.getLatest().referenceMenuState).toBeNull();
     expect(harness.getLatest().showReferenceMenu).toBe(false);
-    expect(harness.getLatest().fileSearchResults).toEqual([]);
+    expect(filePaths(harness.getLatest())).toEqual([]);
 
     await harness.unmount();
   });
@@ -615,9 +615,7 @@ describe("useAgentChatComposerEditorAutocomplete", () => {
     expect(firstSearchFiles).not.toHaveBeenCalled();
     expect(secondSearchFiles).toHaveBeenCalledTimes(1);
     expect(secondSearchFiles).toHaveBeenCalledWith("a");
-    expect(harness.getLatest().fileSearchResults.map((result) => result.path)).toEqual([
-      "src/latest.ts",
-    ]);
+    expect(filePaths(harness.getLatest())).toEqual(["src/latest.ts"]);
     expect(harness.getLatest().showReferenceMenu).toBe(true);
 
     await harness.unmount();
@@ -670,7 +668,7 @@ describe("useAgentChatComposerEditorAutocomplete", () => {
         segmentId: "segment-1",
         offset: 2,
       });
-      state.closeReferenceMenu();
+      state.closeMenus();
     });
 
     await harness.run(() => advanceTimers(FILE_SEARCH_DEBOUNCE_MS));
@@ -731,9 +729,7 @@ describe("useAgentChatComposerEditorAutocomplete", () => {
     await harness.run(() => {
       firstSearch.resolve([buildFileSearchResult({ path: "src/ab.ts", name: "ab.ts" })]);
     });
-    expect(harness.getLatest().fileSearchResults.map((result) => result.path)).toEqual([
-      "src/ab.ts",
-    ]);
+    expect(filePaths(harness.getLatest())).toEqual(["src/ab.ts"]);
 
     await harness.run((state) => {
       state.syncMenusForSelectionTarget(buildDraft("@ab"), {

@@ -1,12 +1,10 @@
 import { Cards as FumadocsCards, Card as FumadocsCard } from "fumadocs-ui/components/card";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { iconByName } from "@/lib/icons";
 
 /** The Fumadocs cards, in as many columns as the article has room for. `cards.css` styles them. */
-export function Cards({ className, ...props }: ComponentProps<typeof FumadocsCards>) {
-  return (
-    <FumadocsCards className={className ? `docs-cards ${className}` : "docs-cards"} {...props} />
-  );
+export function Cards({ children }: { children: ReactNode }) {
+  return <FumadocsCards className="docs-cards">{children}</FumadocsCards>;
 }
 
 type CardProps = Omit<ComponentProps<typeof FumadocsCard>, "icon"> & { icon?: string };

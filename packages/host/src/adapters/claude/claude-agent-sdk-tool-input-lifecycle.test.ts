@@ -15,7 +15,7 @@ import {
   completeClaudeStreamToolInput,
   consumeClaudeStreamEmittedToolInput,
 } from "./claude-agent-sdk-tool-input-stream";
-import { claudeSessionRef } from "./claude-agent-sdk-utils";
+import { claudeSessionRef, modelSelection } from "./claude-agent-sdk-utils";
 
 const start = claudeSdkMessageFixture({
   type: "stream_event",
@@ -38,11 +38,6 @@ const stop = claudeSdkMessageFixture({
   event: { type: "content_block_stop", index: 0 },
 });
 const timestamp = "2026-09-08T00:00:00.000Z";
-const modelSelection = (model: string) => ({
-  providerId: "claude",
-  modelId: model,
-  runtimeKind: "claude" as const,
-});
 
 describe("Claude tool input lifecycle", () => {
   test.each([

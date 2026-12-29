@@ -18,18 +18,8 @@ const escapeLabel = (title: string): string =>
   title.replace(/\r\n|[\r\n]/gu, " ").replace(/[\\[\]]/gu, (character) => `\\${character}`);
 
 // `encodeURIComponent` keeps parentheses, which would end the Markdown link.
-const escapeUrlCharacter = (character: string): string => {
-  switch (character) {
-    case "(":
-      return "%28";
-    case ")":
-      return "%29";
-    default:
-      return encodeURIComponent(character);
-  }
-};
-
-const encodeUrl = (url: string): string => url.replace(/[\s()]/gu, escapeUrlCharacter);
+const encodeUrl = (url: string): string =>
+  url.replace(/\s/gu, encodeURIComponent).replaceAll("(", "%28").replaceAll(")", "%29");
 
 /**
  * The text that the agent gets for a pull request chip, such as
@@ -52,7 +42,7 @@ export const findPullRequestReferences = (text: string): PullRequestReferenceMat
       title: match[2]?.replace(/\\([\\[\]])/gu, "$1"),
       url: match[3],
     });
-    if (!parsed.success || !Number.isSafeInteger(parsed.data.number)) continue;
+    if (!parsed.success) continue;
     matches.push({
       start: match.index,
       end: match.index + match[0].length,

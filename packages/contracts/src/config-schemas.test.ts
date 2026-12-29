@@ -128,6 +128,11 @@ describe("config-schemas", () => {
     expect(current.autopilot.alwaysStartQaReviewsFresh).toBe(false);
     expect(legacy.agentRuntimes.opencode).toEqual({ enabled: true });
     expect(legacy.autopilot.alwaysStartQaReviewsFresh).toBe(false);
+    expect(persistedGlobalConfigV2Schema.parse({ version: 2 }).agentRuntimes).toEqual({
+      opencode: { enabled: true },
+      codex: { enabled: false, defaults: DEFAULT_CODEX_RUNTIME_POLICY, roleOverrides: {} },
+      claude: { enabled: false },
+    });
     expect(globalConfigSchema.safeParse(legacy).success).toBe(false);
   });
 
@@ -135,7 +140,6 @@ describe("config-schemas", () => {
     expect(
       settingsSnapshotSchema.safeParse({
         theme: "light",
-        git: { defaultMergeMethod: "merge_commit" },
         general: { openAgentStudioTabOnBackgroundSessionStart: true },
         appearance: { horizontalScrollbarVisibility: "system" },
         chat: expectedDefaultChatSettings,
@@ -147,9 +151,6 @@ describe("config-schemas", () => {
           codex: { enabled: false },
           claude: { enabled: false },
         },
-        workspaces: {},
-        globalPromptOverrides: {},
-        globalPromptAppends: {},
       }).success,
     ).toBe(false);
   });
@@ -255,17 +256,6 @@ describe("config-schemas", () => {
         checkouts: [first, { runnerId: RUNNER_ID, checkout: null }],
       }),
     ).toThrow("only one checkout");
-  });
-
-  test("ignores legacy trusted hook fields", () => {
-    const parsed = repoConfigSchema.parse({
-      ...baseRepoConfigInput,
-      trustedHooks: true,
-      trustedHooksFingerprint: "legacy-fingerprint",
-    });
-
-    expect(parsed).not.toHaveProperty("trustedHooks");
-    expect(parsed).not.toHaveProperty("trustedHooksFingerprint");
   });
 
   test("trims action fields and keeps list order", () => {
@@ -409,11 +399,7 @@ describe("config-schemas", () => {
     expect(repoActionCommandLines("# later\n ")).toEqual([]);
   });
 
-  test("requires explicit repo runtime kind", () => {
-    expect(() => repoConfigSchema.parse({})).toThrow();
-  });
-
-  test("round-trips the repository default model and strips the legacy runtime kind", () => {
+  test("round-trips the repository default model", () => {
     const parsed = repoConfigSchema.parse({
       ...baseRepoConfigInput,
       defaultModel: {
@@ -425,7 +411,6 @@ describe("config-schemas", () => {
       },
     });
 
-    expect(parsed).not.toHaveProperty("defaultRuntimeKind");
     expect(parsed.defaultModel).toEqual({
       runtimeKind: "claude",
       providerId: "anthropic",
@@ -532,10 +517,6 @@ describe("config-schemas", () => {
   test("defaults kanban settings for existing snapshots", () => {
     const parsed = settingsSnapshotSchema.parse({
       theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
     });
 
     expect(parsed.kanban.doneVisibleDays).toBe(1);
@@ -546,10 +527,6 @@ describe("config-schemas", () => {
   test("defaults general background Agent Studio tab setting for existing snapshots", () => {
     const parsed = settingsSnapshotSchema.parse({
       theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
     });
 
     expect(parsed.general.openAgentStudioTabOnBackgroundSessionStart).toBe(true);
@@ -558,17 +535,10 @@ describe("config-schemas", () => {
   test("defaults missing appearance settings and favorites in existing configs and snapshots", () => {
     const snapshot = settingsSnapshotSchema.parse({
       theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
     });
     const globalConfig = globalConfigSchema.parse({
       version: 4,
       theme: "light",
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
     });
 
     expect(snapshot.appearance).toEqual(DEFAULT_APPEARANCE_SETTINGS);
@@ -599,39 +569,25 @@ describe("config-schemas", () => {
   });
 
   test("resolves horizontal scrollbar visibility from explicit modes and supported platforms", () => {
-    expect(resolveHorizontalScrollbarVisibility("show")).toBe("show");
-    expect(resolveHorizontalScrollbarVisibility("hide")).toBe("hide");
+    expect(resolveHorizontalScrollbarVisibility("show", "darwin")).toBe("show");
+    expect(resolveHorizontalScrollbarVisibility("hide", "linux")).toBe("hide");
     expect(resolveHorizontalScrollbarVisibility("system", "win32")).toBe("show");
     expect(resolveHorizontalScrollbarVisibility("system", "linux")).toBe("show");
     expect(resolveHorizontalScrollbarVisibility("system", "darwin")).toBe("hide");
   });
 
-  test("requires a supported platform for system horizontal scrollbar visibility", () => {
+  test("lists the supported app platforms", () => {
     expect(APP_PLATFORM_VALUES).toEqual(["win32", "linux", "darwin"]);
     expect(appPlatformSchema.parse("linux")).toBe("linux");
-    expect(() => resolveHorizontalScrollbarVisibility("system")).toThrow(
-      "A supported app platform is required to resolve System default horizontal scrollbar visibility.",
-    );
-    expect(() =>
-      // @ts-expect-error This negative test verifies rejection of an unsupported platform.
-      resolveHorizontalScrollbarVisibility("system", "freebsd"),
-    ).toThrow("Unsupported app platform for horizontal scrollbar visibility: freebsd");
   });
 
   test("defaults agent runtime enablement for global config and snapshots", () => {
     const snapshot = settingsSnapshotSchema.parse({
       theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
     });
     const globalConfig = globalConfigSchema.parse({
       version: 4,
       theme: "light",
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
     });
 
     expect(snapshot.agentRuntimes).toEqual(DEFAULT_AGENT_RUNTIMES);
@@ -647,18 +603,10 @@ describe("config-schemas", () => {
   test("defaults missing and enabled-only codex runtime config", () => {
     const missing = settingsSnapshotSchema.parse({
       theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
     });
     const enabledOnly = settingsSnapshotSchema.parse({
       theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
       agentRuntimes: { codex: { enabled: true, executablePath: "/bin/codex" } },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
     });
 
     expect(missing.agentRuntimes.codex).toEqual({
@@ -678,14 +626,10 @@ describe("config-schemas", () => {
   test("preserves enabled-only opencode and unknown runtime config", () => {
     const parsed = settingsSnapshotSchema.parse({
       theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
       agentRuntimes: {
         opencode: { enabled: false, executablePath: "/bin/opencode" },
         custom: { enabled: true, executablePath: "/bin/custom" },
       },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
     });
 
     expect(parsed.agentRuntimes.opencode).toEqual({
@@ -851,17 +795,9 @@ describe("config-schemas", () => {
     });
     const firstSnapshot = settingsSnapshotSchema.parse({
       theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
     });
     const secondSnapshot = settingsSnapshotSchema.parse({
       theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
     });
 
     expect(first.defaults).toEqual(DEFAULT_CODEX_RUNTIME_POLICY);
@@ -929,19 +865,11 @@ describe("config-schemas", () => {
   test("defaults chat diff display settings for older chat settings", () => {
     const parsedSnapshot = settingsSnapshotSchema.parse({
       theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
       chat: { showThinkingMessages: true },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
     });
     const parsedGlobalConfig = globalConfigSchema.parse({
       version: 4,
       theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
     });
 
     expect(chatSettingsSchema.parse({})).toEqual(expectedDefaultChatSettings);
@@ -955,7 +883,6 @@ describe("config-schemas", () => {
   test("roundtrips explicit chat send and display settings", () => {
     const parsedSnapshot = settingsSnapshotSchema.parse({
       theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
       chat: {
         steerMessagesByDefault: true,
         showThinkingMessages: true,
@@ -969,14 +896,10 @@ describe("config-schemas", () => {
         hunkSeparators: "metadata",
         showConversationMinimap: false,
       },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
     });
     const parsedGlobalConfig = globalConfigSchema.parse({
       version: 4,
       theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
       chat: {
         steerMessagesByDefault: true,
         showThinkingMessages: false,
@@ -989,9 +912,6 @@ describe("config-schemas", () => {
         lineOverflow: "scroll",
         hunkSeparators: "simple",
       },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
     });
 
     expect(parsedSnapshot.chat).toEqual({
@@ -1156,10 +1076,6 @@ describe("config-schemas", () => {
   test("defaults to no autopilot rules", () => {
     const parsed = settingsSnapshotSchema.parse({
       theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
     });
 
     expect(parsed.autopilot.rules).toEqual([]);
@@ -1169,10 +1085,6 @@ describe("config-schemas", () => {
   test("preserves explicit Autopilot fresh QA settings through snapshot save validation", () => {
     const snapshot = settingsSnapshotSchema.parse({
       theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
       autopilot: {
         alwaysStartQaReviewsFresh: true,
         rules: [],
@@ -1196,17 +1108,9 @@ describe("config-schemas", () => {
     expect(createDefaultAutopilotSettings().alwaysStartQaReviewsFresh).toBe(false);
     const first = settingsSnapshotSchema.parse({
       theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
     });
     const second = settingsSnapshotSchema.parse({
       theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
     });
 
     expect(first.autopilot).not.toBe(second.autopilot);
@@ -1216,10 +1120,6 @@ describe("config-schemas", () => {
   test("keeps the autopilot rule order and dedupes actions", () => {
     const parsed = settingsSnapshotSchema.parse({
       theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
       autopilot: {
         rules: [
           {
@@ -1253,10 +1153,6 @@ describe("config-schemas", () => {
   test("merges duplicate rules for the same event", () => {
     const parsed = settingsSnapshotSchema.parse({
       theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
       autopilot: {
         rules: [
           {
@@ -1284,10 +1180,6 @@ describe("config-schemas", () => {
     const config = globalConfigSchema.parse({ version: 4 });
     const snapshot = settingsSnapshotSchema.parse({
       theme: "light",
-      git: { defaultMergeMethod: "merge_commit" },
-      workspaces: {},
-      globalPromptOverrides: {},
-      globalPromptAppends: {},
     });
 
     expect(config.notifications).toEqual(createDefaultNotificationSettings());

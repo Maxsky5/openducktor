@@ -7,9 +7,9 @@ import {
   startupStepDisplayState,
   startupTraceRows,
 } from "@openducktor/frontend-core/sessions/startup/startup-trace";
+import type { StartupPresentation } from "@openducktor/frontend-core/sessions/startup/startup-attempt-store";
 import {
   useStartupAttempt,
-  type StartupPresentation,
   type StartupAttempt,
 } from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
 import {
@@ -25,7 +25,7 @@ import { SwapTransition } from "@/ui/swap-transition";
 import { useAnnounce } from "@/ui/use-announce";
 import { ToastControls, ToastStatusIcon, type ToastTone } from "@/feedback/toast-parts";
 import { toastStyles } from "@/feedback/toast-styles";
-import { StartupStepDetails, StartupStepRow } from "./startup-step-row";
+import { StartupStepDetails, StartupStepRow, StepOutcomeNote } from "./startup-step-row";
 import { ActiveStepLine, ToastSubtitle } from "./step-status";
 import { useStartupPresentation } from "./startup-presentation-context";
 import { StartupSavedSession } from "./startup-saved-session";
@@ -100,11 +100,10 @@ export function StartupTrace({
   const inlineOverride = traceState.inlineProgressOverride[attemptId];
   const progressOpen =
     traceAvailable &&
-    (!compact
-      ? true
-      : inline
+    (!compact ||
+      (inline
         ? (inlineOverride ?? !isCleanReady)
-        : traceState.expanded[attemptId]?.has("progress") === true);
+        : traceState.expanded[attemptId]?.has("progress") === true));
   const [progressViewed, setProgressViewed] = useState(progressOpen);
   useAnnounce(startupAnnouncement(attempt, expectedPresentation));
   if (!attempt || attempt.presentation !== expectedPresentation) return null;
@@ -406,12 +405,7 @@ function StartupStatusDetails({
       {/* react-doctor-disable-next-line react-doctor/rn-no-scrollview-mapped-list */}
       {failures.map(({ id, step }) => (
         <View key={id} style={styles.failure}>
-          {step.failure ? (
-            <Text variant="footnote" selectable style={toastStyles.errorText}>
-              {step.failure.message}
-              {step.failure.nextAction ? ` ${step.failure.nextAction}` : ""}
-            </Text>
-          ) : null}
+          <StepOutcomeNote step={step} />
           <StartupStepDetails attemptId={attempt.id} step={step} />
         </View>
       ))}

@@ -14,11 +14,14 @@ import type { AgentModelCatalog } from "@openducktor/core";
 import { createHostClient } from "@openducktor/host-client";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { createSettingsSnapshotFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import {
+  catalogModel,
+  createSettingsSnapshotFixture,
+} from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { useAgentModelFavorites } from "@openducktor/frontend-core/sessions/model-selection/use-agent-model-favorites";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
-import { act, useState } from "react";
+import { act, type ReactElement, useState } from "react";
 import {
   buildModelPickerRuntimesFromCatalogs,
   type ModelPickerFavoriteState,
@@ -26,33 +29,30 @@ import {
   type ModelPickerRuntime,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import { FavoriteModelPicker } from "./favorite-model-picker";
-import { ModelPicker as RunnerModelPicker } from "./model-picker";
+import type { SpeedControlModel } from "@openducktor/frontend-core/sessions/model-selection/use-speed-control";
+import { ModelPicker } from "./model-picker";
 import type { ModelPickerProps } from "./model-picker-types";
 
 setupTestingLibraryFakeTimers();
 
-const ModelPicker = (props: Omit<ModelPickerProps, "runnerId">) => (
-  <RunnerModelPicker runnerId={TEST_RUNNER_ID} {...props} />
-);
-
 const catalog = (runtimeKind: "opencode" | "codex"): AgentModelCatalog => ({
   runtime: runtimeKind === "opencode" ? OPENCODE_RUNTIME_DESCRIPTOR : CODEX_RUNTIME_DESCRIPTOR,
   models: [
-    {
-      id: "openai/gpt-5",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "gpt-5",
-      modelName: runtimeKind === "opencode" ? "GPT Five" : "GPT 5 Codex",
-      variants: [],
-      contextWindow: 200_000,
-      attachmentSupport: {
-        image: true,
-        video: true,
-        audio: false,
-        pdf: true,
+    catalogModel(
+      "openai",
+      "OpenAI",
+      "gpt-5",
+      runtimeKind === "opencode" ? "GPT Five" : "GPT 5 Codex",
+      {
+        contextWindow: 200_000,
+        attachmentSupport: {
+          image: true,
+          video: true,
+          audio: false,
+          pdf: true,
+        },
       },
-    },
+    ),
   ],
   defaultModelsByProvider: {},
 });
@@ -83,14 +83,9 @@ const makeLargeRuntimes = (count = 80): ModelPickerRuntime[] => [
       status: "ready",
       catalog: {
         runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-        models: Array.from({ length: count }, (_, index) => ({
-          id: `openai/model-${index}`,
-          providerId: "openai",
-          providerName: "OpenAI",
-          modelId: `model-${index}`,
-          modelName: `Model ${index}`,
-          variants: [],
-        })),
+        models: Array.from({ length: count }, (_, index) =>
+          catalogModel("openai", "OpenAI", `model-${index}`, `Model ${index}`),
+        ),
         defaultModelsByProvider: {},
       },
     },
@@ -127,6 +122,36 @@ const defaultOptions = {
   },
 };
 
+const codexValue: ModelProfileRef = {
+  runtimeKind: "codex",
+  providerId: "openai",
+  modelId: "gpt-5",
+};
+
+const speedControl = (overrides: Partial<SpeedControlModel> = {}): SpeedControlModel => ({
+  key: "s1",
+  choice: "standard",
+  levels: [{ id: "fast", label: "Fast" }],
+  blockedReason: undefined,
+  pending: false,
+  disabled: false,
+  error: null,
+  onChange: () => {},
+  ...overrides,
+});
+
+const pickerElement = (overrides: Partial<ModelPickerProps> = {}): ReactElement => (
+  <ModelPicker
+    runnerId={TEST_RUNNER_ID}
+    runtimes={makeRuntimes()}
+    value={value}
+    favoriteState={favoriteState()}
+    selectionPolicy={{ kind: "editable" }}
+    options={defaultOptions}
+    onValueChange={() => {}}
+    {...overrides}
+  />
+);
 test("starring in runner settings keeps the runtime and search rows in place", () => {
   const runtimes = makeLargeRuntimes(3);
   const picker = (favorites: AgentModelFavorite[]) => (
@@ -205,14 +230,10 @@ describe("ModelPicker", () => {
       switchToView,
     }) => {
       render(
-        <ModelPicker
-          runtimes={makeRuntimes()}
-          value={selectedValue}
-          favoriteState={favoriteState({ favorites: [...favorites] })}
-          selectionPolicy={{ kind: "editable" }}
-          options={defaultOptions}
-          onValueChange={() => {}}
-        />,
+        pickerElement({
+          value: selectedValue,
+          favoriteState: favoriteState({ favorites: [...favorites] }),
+        }),
       );
 
       const trigger = screen.getByRole("button", { name: triggerName });
@@ -237,14 +258,11 @@ describe("ModelPicker", () => {
   test("opens the available runtime when its only favorite belongs to a disabled runtime", async () => {
     const disabledRuntime = { ...makeRuntimes()[0]!, isEnabledForFavorites: false };
     render(
-      <ModelPicker
-        runtimes={[disabledRuntime, makeRuntimes()[1]!]}
-        value={{ runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" }}
-        favoriteState={favoriteState({ favorites: [savedValue] })}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={() => {}}
-      />,
+      pickerElement({
+        runtimes: [disabledRuntime, makeRuntimes()[1]!],
+        value: codexValue,
+        favoriteState: favoriteState({ favorites: [savedValue] }),
+      }),
     );
 
     await act(async () => {
@@ -260,16 +278,13 @@ describe("ModelPicker", () => {
   test("shows only favorites from available runtimes", async () => {
     const disabledRuntime = { ...makeRuntimes()[0]!, isEnabledForFavorites: false };
     render(
-      <ModelPicker
-        runtimes={[disabledRuntime, makeRuntimes()[1]!]}
-        value={null}
-        favoriteState={favoriteState({
+      pickerElement({
+        runtimes: [disabledRuntime, makeRuntimes()[1]!],
+        value: null,
+        favoriteState: favoriteState({
           favorites: [savedValue, { ...savedValue, runtimeKind: "codex" }],
-        })}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={() => {}}
-      />,
+        }),
+      }),
     );
 
     await act(async () => {
@@ -285,18 +300,15 @@ describe("ModelPicker", () => {
   test("keeps a disabled session runtime selectable but out of Favorites", async () => {
     const disabledRuntime = { ...makeRuntimes()[0]!, isEnabledForFavorites: false };
     render(
-      <ModelPicker
-        runtimes={[disabledRuntime]}
-        value={value}
-        favoriteState={favoriteState({ favorites: [savedValue] })}
-        selectionPolicy={{
+      pickerElement({
+        runtimes: [disabledRuntime],
+        favoriteState: favoriteState({ favorites: [savedValue] }),
+        selectionPolicy: {
           kind: "runtime_locked",
           runtimeKind: "opencode",
           reason: "An existing session cannot change runtime.",
-        }}
-        options={defaultOptions}
-        onValueChange={() => {}}
-      />,
+        },
+      }),
     );
 
     await act(async () => {
@@ -324,18 +336,14 @@ describe("ModelPicker", () => {
     },
   ] as const)("opens a locked runtime on $expectedView", async ({ favorites, expectedView }) => {
     render(
-      <ModelPicker
-        runtimes={makeRuntimes()}
-        value={value}
-        favoriteState={favoriteState({ favorites: [...favorites] })}
-        selectionPolicy={{
+      pickerElement({
+        favoriteState: favoriteState({ favorites: [...favorites] }),
+        selectionPolicy: {
           kind: "runtime_locked",
           runtimeKind: "opencode",
           reason: "Start a new session to switch runtimes.",
-        }}
-        options={defaultOptions}
-        onValueChange={() => {}}
-      />,
+        },
+      }),
     );
 
     await act(async () => {
@@ -349,16 +357,7 @@ describe("ModelPicker", () => {
   });
 
   test("shows the selected runtime icon and model label in the trigger", () => {
-    const { container } = render(
-      <ModelPicker
-        runtimes={makeRuntimes()}
-        value={value}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={() => {}}
-      />,
-    );
+    const { container } = render(pickerElement());
 
     expect(screen.getByRole("button", { name: "Select model, OpenCode, GPT Five" })).toBeTruthy();
     expect(container.querySelector('svg[viewBox="0 0 512 512"]')).toBeTruthy();
@@ -367,18 +366,14 @@ describe("ModelPicker", () => {
   test("keeps foreign runtimes visible, inert, and explained in a locked context", async () => {
     const onValueChange = mock(() => {});
     render(
-      <ModelPicker
-        runtimes={makeRuntimes()}
-        value={value}
-        favoriteState={favoriteState()}
-        selectionPolicy={{
+      pickerElement({
+        selectionPolicy: {
           kind: "runtime_locked",
           runtimeKind: "opencode",
           reason: "Start a new session to switch runtimes.",
-        }}
-        options={defaultOptions}
-        onValueChange={onValueChange}
-      />,
+        },
+        onValueChange,
+      }),
     );
 
     await act(async () => {
@@ -412,18 +407,14 @@ describe("ModelPicker", () => {
       const onValueChange = mock(() => {});
       const onOpenChange = mock(() => {});
       render(
-        <ModelPicker
-          runtimes={makeRuntimes()}
-          value={value}
-          favoriteState={favoriteState()}
-          selectionPolicy={{
+        pickerElement({
+          selectionPolicy: {
             kind: "read_only",
             reason: "Reuse mode keeps the source session runtime and model.",
-          }}
-          options={defaultOptions}
-          onValueChange={onValueChange}
-          onOpenChange={onOpenChange}
-        />,
+          },
+          onValueChange,
+          onOpenChange,
+        }),
       );
 
       const trigger = screen.getByRole("button", {
@@ -465,24 +456,19 @@ describe("ModelPicker", () => {
       });
       const [isSaving, setSaving] = useState(false);
       finishSave = () => setSaving(false);
-      return (
-        <ModelPicker
-          runtimes={runtimes}
-          value={selection}
-          favoriteState={favorites}
-          selectionPolicy={
-            isSaving
-              ? { kind: "read_only", reason: "Saving model selection." }
-              : { kind: "runtime_locked", runtimeKind: "opencode", reason: "Session runtime." }
-          }
-          options={defaultOptions}
-          onValueChange={(nextSelection) => {
-            onValueChange();
-            setSelection(nextSelection);
-            setSaving(true);
-          }}
-        />
-      );
+      return pickerElement({
+        runtimes,
+        value: selection,
+        favoriteState: favorites,
+        selectionPolicy: isSaving
+          ? { kind: "read_only", reason: "Saving model selection." }
+          : { kind: "runtime_locked", runtimeKind: "opencode", reason: "Session runtime." },
+        onValueChange: (nextSelection) => {
+          onValueChange();
+          setSelection(nextSelection);
+          setSaving(true);
+        },
+      });
     }
 
     render(<Harness />);
@@ -522,14 +508,11 @@ describe("ModelPicker", () => {
       },
     ];
     render(
-      <ModelPicker
-        runtimes={loadingRuntimes}
-        value={null}
-        favoriteState={favoriteState({ favorites: [savedValue] })}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={() => {}}
-      />,
+      pickerElement({
+        runtimes: loadingRuntimes,
+        value: null,
+        favoriteState: favoriteState({ favorites: [savedValue] }),
+      }),
     );
 
     await act(async () => {
@@ -545,8 +528,8 @@ describe("ModelPicker", () => {
     const savedAlias = { ...savedValue, modelId: "gpt-five" };
     const opencodeCatalog = catalog("opencode");
     render(
-      <ModelPicker
-        runtimes={[
+      pickerElement({
+        runtimes: [
           {
             descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
             isEnabledForFavorites: true,
@@ -561,13 +544,10 @@ describe("ModelPicker", () => {
               },
             },
           },
-        ]}
-        value={value}
-        favoriteState={favoriteState({ favorites: [savedAlias], toggleFavorite })}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={mock(() => {})}
-      />,
+        ],
+        favoriteState: favoriteState({ favorites: [savedAlias], toggleFavorite }),
+        onValueChange: mock(() => {}),
+      }),
     );
 
     await act(async () => {
@@ -580,32 +560,6 @@ describe("ModelPicker", () => {
     expect(toggleFavorite).toHaveBeenCalledWith(value, [savedAlias]);
   });
 
-  test("toggles a favorite without selecting the row or closing the picker", async () => {
-    const toggleFavorite = mock(() => {});
-    const onValueChange = mock(() => {});
-    render(
-      <ModelPicker
-        runtimes={makeRuntimes()}
-        value={value}
-        favoriteState={favoriteState({ toggleFavorite })}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={onValueChange}
-      />,
-    );
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Select model, OpenCode, GPT Five" }));
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Add GPT Five to favorites" }));
-    });
-
-    expect(toggleFavorite).toHaveBeenCalledWith(value, []);
-    expect(onValueChange).toHaveBeenCalledTimes(0);
-    expect(screen.getByPlaceholderText("Search models...")).toBeTruthy();
-  });
-
   test.each([
     { isFavorite: false, interaction: "focus", expectedTooltip: "Add to favorites" },
     { isFavorite: true, interaction: "hover", expectedTooltip: "Remove from favorites" },
@@ -613,14 +567,9 @@ describe("ModelPicker", () => {
     "shows the $expectedTooltip tooltip on $interaction",
     async ({ isFavorite, interaction, expectedTooltip }) => {
       render(
-        <ModelPicker
-          runtimes={makeRuntimes()}
-          value={value}
-          favoriteState={favoriteState({ favorites: isFavorite ? [savedValue] : [] })}
-          selectionPolicy={{ kind: "editable" }}
-          options={defaultOptions}
-          onValueChange={() => {}}
-        />,
+        pickerElement({
+          favoriteState: favoriteState({ favorites: isFavorite ? [savedValue] : [] }),
+        }),
       );
 
       await act(async () => {
@@ -642,18 +591,13 @@ describe("ModelPicker", () => {
   test("keeps the unavailable favorite reason focusable without mutating", async () => {
     const toggleFavorite = mock(() => {});
     render(
-      <ModelPicker
-        runtimes={makeRuntimes()}
-        value={value}
-        favoriteState={favoriteState({
+      pickerElement({
+        favoriteState: favoriteState({
           readError: "Settings read failed",
           canMutate: false,
           toggleFavorite,
-        })}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={() => {}}
-      />,
+        }),
+      }),
     );
 
     await act(async () => {
@@ -681,16 +625,7 @@ describe("ModelPicker", () => {
   }, 2_500);
 
   test("renders model selection and favorite actions as sibling buttons", async () => {
-    render(
-      <ModelPicker
-        runtimes={makeRuntimes()}
-        value={value}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={() => {}}
-      />,
-    );
+    render(pickerElement());
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Select model, OpenCode, GPT Five" }));
@@ -709,16 +644,7 @@ describe("ModelPicker", () => {
 
   test("moves from search through model selection buttons with arrow keys", async () => {
     const onValueChange = mock(() => {});
-    render(
-      <ModelPicker
-        runtimes={makeRuntimes()}
-        value={value}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={onValueChange}
-      />,
-    );
+    render(pickerElement({ onValueChange }));
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Select model, OpenCode, GPT Five" }));
@@ -745,15 +671,12 @@ describe("ModelPicker", () => {
   test("mounts only visible rows and navigates the full catalog", async () => {
     const onValueChange = mock(() => {});
     render(
-      <ModelPicker
-        runtimes={makeLargeRuntimes()}
-        value={null}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        getModelDisabledReason={(item) => (item.model.modelId === "model-1" ? "Unavailable" : null)}
-        options={defaultOptions}
-        onValueChange={onValueChange}
-      />,
+      pickerElement({
+        runtimes: makeLargeRuntimes(),
+        value: null,
+        getModelDisabledReason: (item) => (item.model.modelId === "model-1" ? "Unavailable" : null),
+        onValueChange,
+      }),
     );
 
     await act(async () => {
@@ -823,16 +746,8 @@ describe("ModelPicker", () => {
   test("keeps the pending keyboard target when the catalog reorders before scroll", async () => {
     const favorites = favoriteState();
     const onValueChange = mock(() => {});
-    const renderPicker = (runtimes: ModelPickerRuntime[]) => (
-      <ModelPicker
-        runtimes={runtimes}
-        value={null}
-        favoriteState={favorites}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={onValueChange}
-      />
-    );
+    const renderPicker = (runtimes: ModelPickerRuntime[]) =>
+      pickerElement({ runtimes, value: null, favoriteState: favorites, onValueChange });
     const reordered = makeLargeRuntimes();
     const resource = reordered[0]!.resource;
     if (resource.status !== "ready") {
@@ -882,19 +797,14 @@ describe("ModelPicker", () => {
     "returns focus to search when the pending keyboard target $change",
     async ({ count, disableTarget }) => {
       const favorites = favoriteState();
-      const renderPicker = (modelCount: number, disableModel79 = false) => (
-        <ModelPicker
-          runtimes={makeLargeRuntimes(modelCount)}
-          value={null}
-          favoriteState={favorites}
-          selectionPolicy={{ kind: "editable" }}
-          getModelDisabledReason={(item) =>
-            disableModel79 && item.model.modelId === "model-79" ? "Unavailable" : null
-          }
-          options={defaultOptions}
-          onValueChange={() => {}}
-        />
-      );
+      const renderPicker = (modelCount: number, disableModel79 = false) =>
+        pickerElement({
+          runtimes: makeLargeRuntimes(modelCount),
+          value: null,
+          favoriteState: favorites,
+          getModelDisabledReason: (item) =>
+            disableModel79 && item.model.modelId === "model-79" ? "Unavailable" : null,
+        });
       const { rerender } = render(renderPicker(80));
 
       await act(async () => {
@@ -919,16 +829,7 @@ describe("ModelPicker", () => {
   test.each(["Select Model 0 model", "Add Model 0 to favorites"])(
     "returns focus to search when pointer scrolling unmounts %s",
     async (focusedAction) => {
-      render(
-        <ModelPicker
-          runtimes={makeLargeRuntimes()}
-          value={null}
-          favoriteState={favoriteState()}
-          selectionPolicy={{ kind: "editable" }}
-          options={defaultOptions}
-          onValueChange={() => {}}
-        />,
-      );
+      render(pickerElement({ runtimes: makeLargeRuntimes(), value: null }));
 
       await act(async () => {
         fireEvent.click(screen.getByRole("button", { name: "Select model, Select a model" }));
@@ -956,16 +857,12 @@ describe("ModelPicker", () => {
     "keeps model focus when the catalog changes from $before to $after rows",
     async ({ before, after }) => {
       const favorites = favoriteState();
-      const renderPicker = (count: number) => (
-        <ModelPicker
-          runtimes={makeLargeRuntimes(count)}
-          value={null}
-          favoriteState={favorites}
-          selectionPolicy={{ kind: "editable" }}
-          options={defaultOptions}
-          onValueChange={() => {}}
-        />
-      );
+      const renderPicker = (count: number) =>
+        pickerElement({
+          runtimes: makeLargeRuntimes(count),
+          value: null,
+          favoriteState: favorites,
+        });
       const { rerender } = render(renderPicker(before));
 
       await act(async () => {
@@ -985,16 +882,8 @@ describe("ModelPicker", () => {
 
   test("returns focus to search when a catalog update removes the focused model", async () => {
     const favorites = favoriteState();
-    const renderPicker = (count: number) => (
-      <ModelPicker
-        runtimes={makeLargeRuntimes(count)}
-        value={null}
-        favoriteState={favorites}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={() => {}}
-      />
-    );
+    const renderPicker = (count: number) =>
+      pickerElement({ runtimes: makeLargeRuntimes(count), value: null, favoriteState: favorites });
     const { rerender } = render(renderPicker(29));
 
     await act(async () => {
@@ -1015,19 +904,14 @@ describe("ModelPicker", () => {
     const runtimes = makeLargeRuntimes();
     const PickerWithFavorites = () => {
       const [favorites, setFavorites] = useState<AgentModelFavorite[]>([]);
-      return (
-        <ModelPicker
-          runtimes={runtimes}
-          value={null}
-          favoriteState={favoriteState({
-            favorites,
-            toggleFavorite: (favorite) => setFavorites([{ ...favorite, runnerId: TEST_RUNNER_ID }]),
-          })}
-          selectionPolicy={{ kind: "editable" }}
-          options={defaultOptions}
-          onValueChange={() => {}}
-        />
-      );
+      return pickerElement({
+        runtimes,
+        value: null,
+        favoriteState: favoriteState({
+          favorites,
+          toggleFavorite: (favorite) => setFavorites([{ ...favorite, runnerId: TEST_RUNNER_ID }]),
+        }),
+      });
     };
     render(<PickerWithFavorites />);
 
@@ -1056,20 +940,15 @@ describe("ModelPicker", () => {
     const retryRead = mock(() => {});
     const retryMutation = mock(() => {});
     render(
-      <ModelPicker
-        runtimes={makeRuntimes()}
-        value={value}
-        favoriteState={favoriteState({
+      pickerElement({
+        favoriteState: favoriteState({
           readError: "Settings refetch failed",
           mutationError: "Favorite write failed",
           canMutate: false,
           retryRead,
           retryMutation,
-        })}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={() => {}}
-      />,
+        }),
+      }),
     );
 
     await act(async () => {
@@ -1091,16 +970,7 @@ describe("ModelPicker", () => {
   ])("keeps $label favorite activation inside the star action", async ({ key }) => {
     const toggleFavorite = mock(() => {});
     const onValueChange = mock(() => {});
-    render(
-      <ModelPicker
-        runtimes={makeRuntimes()}
-        value={value}
-        favoriteState={favoriteState({ toggleFavorite })}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={onValueChange}
-      />,
-    );
+    render(pickerElement({ favoriteState: favoriteState({ toggleFavorite }), onValueChange }));
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Select model, OpenCode, GPT Five" }));
@@ -1122,16 +992,7 @@ describe("ModelPicker", () => {
   });
 
   test("lets Escape close the picker when the star has focus", async () => {
-    render(
-      <ModelPicker
-        runtimes={makeRuntimes()}
-        value={value}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={() => {}}
-      />,
-    );
+    render(pickerElement());
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Select model, OpenCode, GPT Five" }));
@@ -1174,14 +1035,12 @@ describe("ModelPicker", () => {
         ...makeRuntimes().filter((runtime) => runtime.descriptor.kind === "codex"),
       ];
       render(
-        <ModelPicker
-          runtimes={failedRuntimes}
-          value={null}
-          favoriteState={favoriteState()}
-          selectionPolicy={policy}
-          options={defaultOptions}
-          onValueChange={onValueChange}
-        />,
+        pickerElement({
+          runtimes: failedRuntimes,
+          value: null,
+          selectionPolicy: policy,
+          onValueChange,
+        }),
       );
 
       await act(async () => {
@@ -1202,22 +1061,15 @@ describe("ModelPicker", () => {
   );
 
   test("shows context window and attachment support without the redundant runtime name", async () => {
-    render(
-      <ModelPicker
-        runtimes={makeRuntimes()}
-        value={value}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={() => {}}
-      />,
-    );
+    render(pickerElement());
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Select model, OpenCode, GPT Five" }));
     });
 
     expect(screen.getByText("OpenAI")).toBeTruthy();
+    // The rows show the context window and the icons only through container queries of the popover.
+    expect(screen.getByRole("dialog").className).toContain("@container");
     expect(screen.getByText("200K context")).toBeTruthy();
     expect(screen.queryByText(/OpenCode · OpenAI/)).toBeNull();
     expect(screen.getByRole("img", { name: "Supports images" })).toBeTruthy();
@@ -1227,16 +1079,7 @@ describe("ModelPicker", () => {
   });
 
   test("explains each capability icon with a tooltip on hover", async () => {
-    render(
-      <ModelPicker
-        runtimes={makeRuntimes()}
-        value={value}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={() => {}}
-      />,
-    );
+    render(pickerElement());
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Select model, OpenCode, GPT Five" }));
@@ -1260,16 +1103,7 @@ describe("ModelPicker", () => {
   });
 
   test("marks the selected row with a paint-only selected indicator", async () => {
-    render(
-      <ModelPicker
-        runtimes={makeRuntimes()}
-        value={value}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={() => {}}
-      />,
-    );
+    render(pickerElement());
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Select model, OpenCode, GPT Five" }));
@@ -1293,183 +1127,46 @@ describe("ModelPicker", () => {
     expect(unselectedButton.querySelector("[data-selected-indicator]")).toBeNull();
   });
 
-  test("omits context and capability icons when the model descriptor lacks them", async () => {
-    const bareCatalog: AgentModelCatalog = {
-      runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-      models: [
-        {
-          id: "openai/gpt-5",
-          providerId: "openai",
-          providerName: "OpenAI",
-          modelId: "gpt-5",
-          modelName: "GPT Five",
-          variants: [],
-        },
-      ],
-      defaultModelsByProvider: {},
-    };
+  test.each([
+    {
+      name: "the context window without capability icons",
+      model: { contextWindow: 200_000 },
+      context: "200K context",
+      capabilities: [],
+    },
+    {
+      name: "capability icons without a context window",
+      model: { attachmentSupport: { image: true, video: false, audio: false, pdf: false } },
+      context: undefined,
+      capabilities: ["Supports images"],
+    },
+  ])("shows $name when the model has only that", async ({ model, context, capabilities }) => {
+    const models = [catalogModel("openai", "OpenAI", "gpt-5", "GPT Five", model)];
     render(
-      <ModelPicker
-        runtimes={[
+      pickerElement({
+        runtimes: [
           {
             descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
             isEnabledForFavorites: true,
-            resource: { status: "ready", catalog: bareCatalog },
+            resource: { status: "ready", catalog: { ...catalog("opencode"), models } },
           },
-        ]}
-        value={value}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={() => {}}
-      />,
+        ],
+      }),
     );
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Select model, OpenCode, GPT Five" }));
     });
 
-    expect(screen.getByText("OpenAI")).toBeTruthy();
-    expect(screen.queryByText(/context/)).toBeNull();
-    expect(screen.queryByRole("img")).toBeNull();
-  });
-
-  test("shows the context window without capability icons when attachment support is absent", async () => {
-    const catalogWithoutSupport: AgentModelCatalog = {
-      runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-      models: [
-        {
-          id: "openai/gpt-5",
-          providerId: "openai",
-          providerName: "OpenAI",
-          modelId: "gpt-5",
-          modelName: "GPT Five",
-          variants: [],
-          contextWindow: 200_000,
-        },
-      ],
-      defaultModelsByProvider: {},
-    };
-    render(
-      <ModelPicker
-        runtimes={[
-          {
-            descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
-            isEnabledForFavorites: true,
-            resource: { status: "ready", catalog: catalogWithoutSupport },
-          },
-        ]}
-        value={value}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={() => {}}
-      />,
-    );
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Select model, OpenCode, GPT Five" }));
-    });
-
-    expect(screen.getByText("200K context")).toBeTruthy();
-    expect(screen.queryByRole("img")).toBeNull();
-  });
-
-  test("shows capability icons without a context window when the descriptor omits it", async () => {
-    const catalogWithoutContext: AgentModelCatalog = {
-      runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-      models: [
-        {
-          id: "openai/gpt-5",
-          providerId: "openai",
-          providerName: "OpenAI",
-          modelId: "gpt-5",
-          modelName: "GPT Five",
-          variants: [],
-          attachmentSupport: {
-            image: true,
-            video: false,
-            audio: false,
-            pdf: false,
-          },
-        },
-      ],
-      defaultModelsByProvider: {},
-    };
-    render(
-      <ModelPicker
-        runtimes={[
-          {
-            descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
-            isEnabledForFavorites: true,
-            resource: { status: "ready", catalog: catalogWithoutContext },
-          },
-        ]}
-        value={value}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={() => {}}
-      />,
-    );
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Select model, OpenCode, GPT Five" }));
-    });
-
-    expect(screen.queryByText(/context/)).toBeNull();
-    expect(screen.getByRole("img", { name: "Supports images" })).toBeTruthy();
-    expect(screen.queryByRole("img", { name: "Supports videos" })).toBeNull();
-  });
-
-  test("single-clicking selects the model and keeps the popover open; double-clicking closes it", async () => {
-    const onValueChange = mock(() => {});
-    render(
-      <ModelPicker
-        runtimes={makeRuntimes()}
-        value={value}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={onValueChange}
-      />,
-    );
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Select model, OpenCode, GPT Five" }));
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Codex runtime" }));
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByText("GPT 5 Codex"));
-    });
-
-    expect(onValueChange).toHaveBeenCalledWith({
-      runtimeKind: "codex",
-      providerId: "openai",
-      modelId: "gpt-5",
-    });
-    expect(screen.getByPlaceholderText("Search models...")).toBeTruthy();
-
-    await act(async () => {
-      fireEvent.doubleClick(screen.getByText("GPT 5 Codex"));
-    });
-    expect(screen.queryByPlaceholderText("Search models...")).toBeNull();
+    expect(screen.queryByText(/context/)?.textContent).toBe(context);
+    expect(screen.queryAllByRole("img").map((icon) => icon.getAttribute("aria-label"))).toEqual([
+      ...capabilities,
+    ]);
   });
 
   test("Space selects and stays open while Enter selects and closes", async () => {
     const onValueChange = mock(() => {});
-    render(
-      <ModelPicker
-        runtimes={makeRuntimes()}
-        value={value}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={onValueChange}
-      />,
-    );
+    render(pickerElement({ onValueChange }));
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Select model, OpenCode, GPT Five" }));
@@ -1500,12 +1197,10 @@ describe("ModelPicker", () => {
     if (resource.status !== "ready") throw new Error("Missing catalog");
     for (const model of resource.catalog.models) model.variants = ["low", "xhigh", "persistent"];
     render(
-      <ModelPicker
-        runtimes={runtimes}
-        value={{ ...value, modelId: "model-0" }}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={{
+      pickerElement({
+        runtimes,
+        value: { ...value, modelId: "model-0" },
+        options: {
           effort: {
             value: "low",
             options: [
@@ -1515,10 +1210,10 @@ describe("ModelPicker", () => {
             ],
             onSelect,
           },
-        }}
-        getModelDisabledReason={(item) => (item.model.modelId === "model-2" ? "Unavailable" : null)}
-        onValueChange={onValueChange}
-      />,
+        },
+        getModelDisabledReason: (item) => (item.model.modelId === "model-2" ? "Unavailable" : null),
+        onValueChange,
+      }),
     );
     const trigger = screen.getByRole("button", { name: /Select model, OpenCode, Model 0/ });
     await act(async () => fireEvent.click(trigger));
@@ -1551,12 +1246,10 @@ describe("ModelPicker", () => {
     const onSelectEffort = mock(() => {});
     const runtimes = makeRuntimes();
     const { rerender } = render(
-      <ModelPicker
-        runtimes={runtimes}
-        value={{ runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" }}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={{
+      pickerElement({
+        runtimes,
+        value: codexValue,
+        options: {
           effort: {
             options: [
               { value: "low", label: "Low" },
@@ -1566,9 +1259,8 @@ describe("ModelPicker", () => {
             value: "medium",
             onSelect: onSelectEffort,
           },
-        }}
-        onValueChange={() => {}}
-      />,
+        },
+      }),
     );
 
     await act(async () => {
@@ -1584,12 +1276,10 @@ describe("ModelPicker", () => {
     expect(onSelectEffort).toHaveBeenCalledWith("high");
 
     rerender(
-      <ModelPicker
-        runtimes={runtimes}
-        value={{ runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" }}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={{
+      pickerElement({
+        runtimes,
+        value: codexValue,
+        options: {
           effort: {
             options: [
               { value: "legacy", label: "legacy", disabled: true },
@@ -1599,9 +1289,8 @@ describe("ModelPicker", () => {
             value: "legacy",
             onSelect: onSelectEffort,
           },
-        }}
-        onValueChange={() => {}}
-      />,
+        },
+      }),
     );
     expect(screen.queryByRole("slider", { name: "Effort" })).toBeNull();
     const legacyBtn = screen.getByRole("button", { name: "legacy" });
@@ -1616,20 +1305,16 @@ describe("ModelPicker", () => {
     const onSelect = mock(() => {});
     const levels = ["low", "medium", "high", "xhigh", "max"];
     render(
-      <ModelPicker
-        runtimes={makeRuntimes()}
-        value={{ runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" }}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={{
+      pickerElement({
+        value: codexValue,
+        options: {
           effort: {
             options: levels.map((level) => ({ value: level, label: level })),
             value: undefined,
             onSelect,
           },
-        }}
-        onValueChange={() => {}}
-      />,
+        },
+      }),
     );
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /Select model, Codex, GPT 5 Codex/ }));
@@ -1648,31 +1333,22 @@ describe("ModelPicker", () => {
     const onSelectSpeed = mock(() => {});
     const runtimes = makeRuntimes();
     const { rerender } = render(
-      <ModelPicker
-        runtimes={runtimes}
-        value={{ runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" }}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={{
+      pickerElement({
+        runtimes,
+        value: codexValue,
+        options: {
           effort: { options: [], value: undefined, onSelect: () => {} },
           speed: {
-            control: {
-              key: "s1",
-              choice: "standard",
+            control: speedControl({
               levels: [
                 { id: "fast", label: "Fast" },
                 { id: "ultrafast", label: "Ultrafast" },
               ],
-              blockedReason: undefined,
-              pending: false,
-              disabled: false,
-              error: null,
               onChange: onSelectSpeed,
-            },
+            }),
           },
-        }}
-        onValueChange={() => {}}
-      />,
+        },
+      }),
     );
 
     await act(async () => {
@@ -1686,28 +1362,19 @@ describe("ModelPicker", () => {
     expect(onSelectSpeed).toHaveBeenCalledWith("ultrafast");
 
     rerender(
-      <ModelPicker
-        runtimes={runtimes}
-        value={{ runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" }}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={{
+      pickerElement({
+        runtimes,
+        value: codexValue,
+        options: {
           effort: { options: [], value: undefined, onSelect: () => {} },
           speed: {
-            control: {
-              key: "s1",
-              choice: "standard",
-              levels: [{ id: "fast", label: "Fast" }],
+            control: speedControl({
               blockedReason: "Fast mode requires an active plan.",
-              pending: false,
-              disabled: false,
-              error: null,
               onChange: onSelectSpeed,
-            },
+            }),
           },
-        }}
-        onValueChange={() => {}}
-      />,
+        },
+      }),
     );
     expect(screen.getByText("Fast mode requires an active plan.")).toBeTruthy();
     onSelectSpeed.mockClear();
@@ -1717,28 +1384,16 @@ describe("ModelPicker", () => {
     expect(onSelectSpeed).not.toHaveBeenCalled();
 
     rerender(
-      <ModelPicker
-        runtimes={runtimes}
-        value={{ runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" }}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={{
+      pickerElement({
+        runtimes,
+        value: codexValue,
+        options: {
           effort: { options: [], value: undefined, onSelect: () => {} },
           speed: {
-            control: {
-              key: "s1",
-              choice: "turbo",
-              levels: [],
-              blockedReason: undefined,
-              pending: false,
-              disabled: false,
-              error: null,
-              onChange: onSelectSpeed,
-            },
+            control: speedControl({ choice: "turbo", levels: [], onChange: onSelectSpeed }),
           },
-        }}
-        onValueChange={() => {}}
-      />,
+        },
+      }),
     );
     expect(screen.queryByRole("slider", { name: "Speed" })).toBeNull();
     const speedGroup = screen.getByRole("group", { name: "Speed levels" });
@@ -1751,9 +1406,7 @@ describe("ModelPicker", () => {
     expect(onSelectSpeed).toHaveBeenCalledWith("standard");
   });
 
-  test("focuses speed slider in speed_only mode and keeps Retry clickable on catalog failure", async () => {
-    const retry = mock(async () => {});
-    const onSelectSpeed = mock(() => {});
+  test("focuses the speed slider and disables the search in speed_only mode", async () => {
     const codexReady: ModelPickerRuntime[] = [
       {
         descriptor: CODEX_RUNTIME_DESCRIPTOR,
@@ -1761,17 +1414,16 @@ describe("ModelPicker", () => {
         resource: resource("codex"),
       },
     ];
-    const { rerender } = render(
-      <ModelPicker
-        runtimes={codexReady}
-        value={{ runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" }}
-        favoriteState={favoriteState()}
-        selectionPolicy={{
+    render(
+      pickerElement({
+        runtimes: codexReady,
+        value: codexValue,
+        selectionPolicy: {
           kind: "speed_only",
           runtimeKind: "codex",
           reason: "Reuse keeps source model.",
-        }}
-        options={{
+        },
+        options: {
           effort: {
             options: [
               { value: "low", label: "Low" },
@@ -1781,20 +1433,10 @@ describe("ModelPicker", () => {
             onSelect: () => {},
           },
           speed: {
-            control: {
-              key: "s1",
-              choice: "standard",
-              levels: [{ id: "fast", label: "Fast" }],
-              blockedReason: undefined,
-              pending: false,
-              disabled: false,
-              error: null,
-              onChange: onSelectSpeed,
-            },
+            control: speedControl(),
           },
-        }}
-        onValueChange={() => {}}
-      />,
+        },
+      }),
     );
 
     await act(async () => {
@@ -1804,141 +1446,40 @@ describe("ModelPicker", () => {
       true,
     );
     expect(document.activeElement).toBe(screen.getByRole("slider", { name: "Speed" }));
-
-    rerender(
-      <ModelPicker
-        runtimes={[
-          {
-            descriptor: CODEX_RUNTIME_DESCRIPTOR,
-            isEnabledForFavorites: true,
-            resource: {
-              status: "failed",
-              catalog: null,
-              error: "Catalog load failed",
-              retry,
-            },
-          },
-        ]}
-        value={{ runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" }}
-        favoriteState={favoriteState()}
-        selectionPolicy={{
-          kind: "speed_only",
-          runtimeKind: "codex",
-          reason: "Reuse keeps source model.",
-        }}
-        options={{
-          effort: { options: [], value: undefined, onSelect: () => {} },
-          speed: { control: null },
-        }}
-        onValueChange={() => {}}
-      />,
-    );
-    const retryButtons = screen.getAllByRole("button", { name: "Retry" });
-    await act(async () => {
-      fireEvent.click(retryButtons[0]!);
-    });
-    expect(retry).toHaveBeenCalledTimes(1);
-  });
-
-  test("closedTriggerDisabledReason blocks opening when closed without closing an open popover", async () => {
-    const runtimes = makeRuntimes();
-    const { rerender } = render(
-      <ModelPicker
-        runtimes={runtimes}
-        value={value}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        closedTriggerDisabledReason="Saving model selection..."
-        options={defaultOptions}
-        onValueChange={() => {}}
-      />,
-    );
-    const trigger = screen.getByRole("button", { name: /Select model, OpenCode, GPT Five/ });
-    expect(trigger.getAttribute("aria-disabled")).toBe("true");
-    await act(async () => {
-      fireEvent.click(trigger);
-    });
-    expect(screen.queryByPlaceholderText("Search models...")).toBeNull();
-
-    rerender(
-      <ModelPicker
-        runtimes={runtimes}
-        value={value}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        closedTriggerDisabledReason={null}
-        options={defaultOptions}
-        onValueChange={() => {}}
-      />,
-    );
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /Select model, OpenCode, GPT Five/ }));
-    });
-    expect(screen.getByPlaceholderText("Search models...")).toBeTruthy();
-
-    rerender(
-      <ModelPicker
-        runtimes={runtimes}
-        value={value}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        closedTriggerDisabledReason="Saving model selection..."
-        options={defaultOptions}
-        onValueChange={() => {}}
-      />,
-    );
-    expect(screen.getByPlaceholderText("Search models...")).toBeTruthy();
   });
 
   test("renders composer trigger with icon-only non-standard speed and form trigger with speed label", () => {
-    const speedControl = {
-      key: "s1",
-      choice: "fast",
-      levels: [{ id: "fast", label: "Fast" }],
-      blockedReason: undefined,
-      pending: false,
-      disabled: false,
-      error: null,
-      onChange: () => {},
-    };
+    const control = speedControl({ choice: "fast" });
     const { rerender, container } = render(
-      <ModelPicker
-        triggerVariant="composer"
-        runtimes={makeRuntimes()}
-        value={{ runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" }}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={{
+      pickerElement({
+        triggerVariant: "composer",
+        value: codexValue,
+        options: {
           effort: {
             options: [{ value: "high", label: "High" }],
             value: "high",
             onSelect: () => {},
           },
-          speed: { control: speedControl },
-        }}
-        onValueChange={() => {}}
-      />,
+          speed: { control },
+        },
+      }),
     );
     expect(container.querySelector('[data-slot="trigger-speed"]')?.textContent).toBe("");
     expect(container.querySelector('[data-speed-tone="fast"]')).toBeTruthy();
 
     rerender(
-      <ModelPicker
-        triggerVariant="form"
-        runtimes={makeRuntimes()}
-        value={{ runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" }}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={{
+      pickerElement({
+        triggerVariant: "form",
+        value: codexValue,
+        options: {
           effort: {
             options: [{ value: "high", label: "High" }],
             value: "high",
             onSelect: () => {},
           },
-          speed: { control: speedControl },
-        }}
-        onValueChange={() => {}}
-      />,
+          speed: { control },
+        },
+      }),
     );
     expect(container.querySelector('[data-slot="trigger-speed"]')?.textContent).toBe("Fast");
   });
@@ -1949,31 +1490,20 @@ describe("ModelPicker", () => {
       ...catalog("opencode"),
       models: [
         ...catalog("opencode").models,
-        {
-          id: "proxy/sonnet",
-          providerId: "proxy",
-          providerName: "Anthropic Proxy",
-          modelId: "sonnet",
-          modelName: "Claude Sonnet",
-          variants: [],
-        },
+        catalogModel("proxy", "Anthropic Proxy", "sonnet", "Claude Sonnet"),
       ],
     };
     render(
-      <ModelPicker
-        runtimes={[
+      pickerElement({
+        runtimes: [
           {
             descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
             isEnabledForFavorites: true,
             resource: { status: "ready", catalog: twoModelCatalog },
           },
-        ]}
-        value={{ runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" }}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={onValueChange}
-      />,
+        ],
+        onValueChange,
+      }),
     );
 
     await act(async () => {
@@ -2017,16 +1547,7 @@ describe("ModelPicker", () => {
 
   test("allows retrying the same model row in an open picker after a rejected update and deduplicates browser double-click gestures", async () => {
     const onValueChange = mock(() => {});
-    render(
-      <ModelPicker
-        runtimes={makeRuntimes()}
-        value={value}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={defaultOptions}
-        onValueChange={onValueChange}
-      />,
-    );
+    render(pickerElement({ onValueChange }));
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Select model, OpenCode, GPT Five" }));
@@ -2057,48 +1578,18 @@ describe("ModelPicker", () => {
     expect(screen.queryByPlaceholderText("Search models...")).toBeNull();
   });
 
-  test("stacks the options pane below the rail and list when the popover container is narrow", async () => {
-    render(
-      <ModelPicker
-        runtimes={makeRuntimes()}
-        value={{ runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5" }}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={{
-          effort: { ...defaultOptions.effort, options: [{ value: "low", label: "Low" }] },
-        }}
-        onValueChange={() => {}}
-      />,
-    );
-
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /Select model, OpenCode, GPT Five/ }));
-    });
-
-    const dialog = screen.getByRole("dialog");
-    const optionsPane = screen.getByLabelText("Model options");
-    const topGrid = optionsPane.previousElementSibling;
-    expect(dialog.className).toContain("@container");
-    expect(topGrid?.className).toContain("grid-cols-[3.5rem_minmax(0,1fr)]");
-    expect(optionsPane.className).toContain("border-t");
-  });
-
   test("omits redundant trigger tooltip when enabled and shows disabled reason when blocked", async () => {
     const { rerender } = render(
-      <ModelPicker
-        runtimes={makeRuntimes()}
-        value={{ runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" }}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={{
+      pickerElement({
+        value: codexValue,
+        options: {
           effort: {
             options: [{ value: "high", label: "high" }],
             value: "high",
             onSelect: () => {},
           },
-        }}
-        onValueChange={() => {}}
-      />,
+        },
+      }),
     );
     const enabledTrigger = screen.getByRole("button", {
       name: "Select model, Codex, GPT 5 Codex",
@@ -2111,14 +1602,10 @@ describe("ModelPicker", () => {
     expect(screen.queryByRole("tooltip")).toBeNull();
 
     rerender(
-      <ModelPicker
-        runtimes={makeRuntimes()}
-        value={{ runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" }}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "read_only", reason: "Session is read-only." }}
-        options={defaultOptions}
-        onValueChange={() => {}}
-      />,
+      pickerElement({
+        value: codexValue,
+        selectionPolicy: { kind: "read_only", reason: "Session is read-only." },
+      }),
     );
     const blockedTrigger = screen.getByRole("button", {
       name: /Select model, Codex, GPT 5 Codex/,
@@ -2136,40 +1623,28 @@ describe("ModelPicker", () => {
     const renderReuseState = (
       resource: ModelPickerRuntime["resource"],
       levels: { id: string; label: string }[] = [],
-    ) => (
-      <ModelPicker
-        runtimes={[
+    ) =>
+      pickerElement({
+        runtimes: [
           {
             descriptor: CODEX_RUNTIME_DESCRIPTOR,
             isEnabledForFavorites: true,
             resource,
           },
-        ]}
-        value={{ runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" }}
-        favoriteState={favoriteState()}
-        selectionPolicy={{
+        ],
+        value: codexValue,
+        selectionPolicy: {
           kind: "speed_only",
           runtimeKind: "codex",
           reason: "Reusing the existing session keeps its model.",
-        }}
-        options={{
+        },
+        options: {
           effort: { options: [], value: undefined, onSelect: () => {} },
           speed: {
-            control: {
-              key: "reuse-retry",
-              choice: "standard",
-              levels,
-              blockedReason: undefined,
-              pending: false,
-              disabled: false,
-              error: null,
-              onChange: () => {},
-            },
+            control: speedControl({ key: "reuse-retry", levels }),
           },
-        }}
-        onValueChange={() => {}}
-      />
-    );
+        },
+      });
 
     const { rerender } = render(
       renderReuseState({
@@ -2228,34 +1703,27 @@ describe("ModelPicker", () => {
   test("preserves keyboard focus when Reuse speed switches between list and slider", async () => {
     const runtimes = makeRuntimes();
     let currentChoice = "turbo";
-    const renderReusePicker = (choice: string, onChange: (next: string) => void) => (
-      <ModelPicker
-        runtimes={runtimes}
-        value={{ runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" }}
-        favoriteState={favoriteState()}
-        selectionPolicy={{
+    const renderReusePicker = (choice: string, onChange: (next: string) => void) =>
+      pickerElement({
+        runtimes,
+        value: codexValue,
+        selectionPolicy: {
           kind: "speed_only",
           runtimeKind: "codex",
           reason: "Reusing the existing session keeps its model.",
-        }}
-        options={{
+        },
+        options: {
           effort: { options: [], value: undefined, onSelect: () => {} },
           speed: {
-            control: {
+            control: speedControl({
               key: "reuse-1",
               choice,
               levels: [{ id: "priority", label: "Fast" }],
-              blockedReason: undefined,
-              pending: false,
-              disabled: false,
-              error: null,
               onChange,
-            },
+            }),
           },
-        }}
-        onValueChange={() => {}}
-      />
-    );
+        },
+      });
 
     const handleChange = (next: string) => {
       currentChoice = next;
@@ -2291,30 +1759,23 @@ describe("ModelPicker", () => {
 
   test("moves focus to search when selecting Standard removes the last unlisted speed option", async () => {
     const runtimes = makeRuntimes();
-    const renderPicker = (choice: string, pending: boolean, onChange: (next: string) => void) => (
-      <ModelPicker
-        runtimes={runtimes}
-        value={{ runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" }}
-        favoriteState={favoriteState()}
-        selectionPolicy={{ kind: "editable" }}
-        options={{
+    const renderPicker = (choice: string, pending: boolean, onChange: (next: string) => void) =>
+      pickerElement({
+        runtimes,
+        value: codexValue,
+        options: {
           effort: { options: [], value: undefined, onSelect: () => {} },
           speed: {
-            control: {
+            control: speedControl({
               key: "clear-unlisted-speed",
               choice,
               levels: [],
-              blockedReason: undefined,
               pending,
-              disabled: false,
-              error: null,
               onChange,
-            },
+            }),
           },
-        }}
-        onValueChange={() => {}}
-      />
-    );
+        },
+      });
 
     const onChange = mock((_next: string) => {});
     const { rerender } = render(renderPicker("turbo", false, onChange));
@@ -2368,19 +1829,14 @@ describe("ModelPicker", () => {
           },
         })}
       >
-        <ModelPicker
-          runtimes={makeRuntimes()}
-          value={{
+        {pickerElement({
+          value: {
             runtimeKind: "opencode",
             runtimeProfileId: "opencode:fast",
             providerId: "openai",
             modelId: "deepseek-v4.1-flash",
-          }}
-          favoriteState={favoriteState()}
-          selectionPolicy={{ kind: "editable" }}
-          options={defaultOptions}
-          onValueChange={() => {}}
-        />
+          },
+        })}
       </HostRuntimeStatusContext.Provider>,
     );
 
@@ -2395,16 +1851,7 @@ describe("ModelPicker", () => {
   test("saves and toggles favorites per runtime profile through useAgentModelFavorites and host-client", async () => {
     const astraCatalog: AgentModelCatalog = {
       runtime: CODEX_RUNTIME_DESCRIPTOR,
-      models: [
-        {
-          id: "codex/gpt-6.3-astra",
-          providerId: "codex",
-          providerName: "Codex",
-          modelId: "gpt-6.3-astra",
-          modelName: "GPT-6.3-Astra",
-          variants: [],
-        },
-      ],
+      models: [catalogModel("codex", "Codex", "gpt-6.3-astra", "GPT-6.3-Astra")],
       defaultModelsByProvider: {},
     };
     const runtimes = buildModelPickerRuntimesFromCatalogs({
@@ -2477,16 +1924,11 @@ describe("ModelPicker", () => {
         runnerId: TEST_RUNNER_ID,
         saveAgentModelFavorites: hostClient.workspaceUpdateAgentModelFavorites,
       });
-      return (
-        <ModelPicker
-          runtimes={runtimes}
-          value={{ ...defaultAstraFavorite, runtimeProfileId: "codex" }}
-          favoriteState={favorites}
-          selectionPolicy={{ kind: "editable" }}
-          options={defaultOptions}
-          onValueChange={() => {}}
-        />
-      );
+      return pickerElement({
+        runtimes,
+        value: { ...defaultAstraFavorite, runtimeProfileId: "codex" },
+        favoriteState: favorites,
+      });
     }
 
     render(

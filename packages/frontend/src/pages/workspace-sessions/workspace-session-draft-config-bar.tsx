@@ -3,7 +3,7 @@ import { runnerPickerHint } from "@openducktor/frontend-core/connection/runner-s
 import { RunnerPicker } from "@/components/features/runners/runner-picker";
 import type { WorkspaceSessionLocation } from "@openducktor/contracts";
 import { Bot, Folder, FolderGit2, GitBranch as GitBranchIcon, Settings2 } from "lucide-react";
-import { type ReactElement, use, useMemo, useState } from "react";
+import { type ReactElement, use, useState } from "react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import {
   targetBranchFromSelection,
@@ -14,8 +14,8 @@ import { NO_CUSTOM_AGENT_ROLE } from "@openducktor/frontend-core/workspace-sessi
 import { hasActiveNewWorktreeError } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-draft-validation";
 import { COMPOSER_QUIET_CONTROL_CLASS_NAME } from "@/components/features/agents/agent-chat/agent-chat-composer-surface";
 import {
+  type EditableSessionMcpControlProps,
   SessionMcpControl,
-  type SessionMcpControlProps,
 } from "@/components/features/agents/session-mcp/session-mcp-control";
 import { BranchSelector } from "@/components/features/repository/branch-selector";
 import { SettingsModalContext } from "@/components/features/settings/settings-modal-context";
@@ -169,10 +169,7 @@ function DraftRolePicker({ optionsModel, disabled }: DraftConfigurationBarProps)
   const settingsModal = use(SettingsModalContext);
   const { options, roles, roleChoices, onSelectRole } = optionsModel;
   const pickerDisabled = disabled || roles.isPending || roles.isError;
-  const roleOptions = useMemo<ComboboxOption[]>(
-    () => roleChoices ?? FALLBACK_ROLE_OPTIONS,
-    [roleChoices],
-  );
+  const roleOptions: ComboboxOption[] = roleChoices ?? FALLBACK_ROLE_OPTIONS;
 
   return (
     <div className="flex min-w-0 items-center">
@@ -207,7 +204,9 @@ function DraftRolePicker({ optionsModel, disabled }: DraftConfigurationBarProps)
                   type="button"
                   onClick={() => {
                     setOpen(false);
-                    settingsModal.openSettings({ deepLink: { kind: "custom-agent-roles" } });
+                    settingsModal.openSettings({
+                      deepLink: { kind: "global", section: "custom-agent-roles" },
+                    });
                   }}
                   className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
                 >
@@ -273,7 +272,7 @@ function DraftSessionOptions({
   optionsModel,
   mcpControl,
   disabled,
-}: DraftConfigurationBarProps & { mcpControl: SessionMcpControlProps }) {
+}: DraftConfigurationBarProps & { mcpControl: EditableSessionMcpControlProps }) {
   const { branches, effectiveTargetBranch, targetBranchChoices, onSelectTargetBranch } =
     optionsModel;
   return (
@@ -302,7 +301,7 @@ function DraftSessionOptions({
       </div>
 
       <DraftRolePicker optionsModel={optionsModel} disabled={disabled} />
-      <SessionMcpControl {...mcpControl} variant="bar" popoverSide="bottom" popoverAlign="end" />
+      <SessionMcpControl {...mcpControl} />
     </div>
   );
 }
@@ -317,7 +316,7 @@ export function DraftConfigurationBar({
 }: DraftConfigurationBarProps & {
   choice: RunnerChoice;
   onSelectRunner: (runnerId: string) => void;
-  mcpControl: SessionMcpControlProps;
+  mcpControl: EditableSessionMcpControlProps;
 }): ReactElement {
   const blocked = disabled || !choice.ready;
   return (

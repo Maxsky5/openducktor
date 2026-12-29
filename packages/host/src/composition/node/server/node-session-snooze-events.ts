@@ -15,7 +15,7 @@ export const isServerRecordChange = (envelope: AgentSessionLiveEnvelope) =>
 /** Starts the snoozes after the runner, and gives them the saved chat and record changes. */
 export const createNodeSessionSnoozeEvents = (
   snoozes: SessionSnoozeService,
-  eventBus: HostEventBusPort | undefined,
+  eventBus: HostEventBusPort,
 ) => {
   const unsubscribes: Array<() => void> = [];
   return {
@@ -23,18 +23,12 @@ export const createNodeSessionSnoozeEvents = (
       snoozes.initialize().pipe(
         Effect.tap(() =>
           Effect.sync(() => {
-            if (!eventBus) return;
             unsubscribes.push(
               eventBus.subscribe("openducktor://workspace-session-updated", (event) => {
-                if (event.channel === "openducktor://workspace-session-updated")
-                  snoozes.acceptWorkspaceSession(event.payload.workspaceId, event.payload.session);
+                snoozes.acceptWorkspaceSession(event.payload.workspaceId, event.payload.session);
               }),
               eventBus.subscribe("openducktor://agent-session-live-event", (event) => {
-                if (
-                  event.channel === "openducktor://agent-session-live-event" &&
-                  isServerRecordChange(event.payload)
-                )
-                  snoozes.acceptLive(event.payload);
+                if (isServerRecordChange(event.payload)) snoozes.acceptLive(event.payload);
               }),
             );
           }),

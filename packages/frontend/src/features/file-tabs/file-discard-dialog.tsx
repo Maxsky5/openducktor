@@ -22,7 +22,6 @@ export function FileDiscardDialog({
   isApplyingTransition = false,
   onKeepEditing,
   onDiscard,
-  onReturnFocus,
 }: {
   open: boolean;
   fileCount?: number;
@@ -30,8 +29,6 @@ export function FileDiscardDialog({
   isApplyingTransition?: boolean;
   onKeepEditing: () => void;
   onDiscard: () => void;
-  /** Moves focus back into the editor after Keep editing. */
-  onReturnFocus?: () => void;
 }): ReactElement {
   const shouldRestoreEditorFocusRef = useRef(false);
   const keepEditing = (): void => {
@@ -54,7 +51,6 @@ export function FileDiscardDialog({
           if (!shouldRestoreEditorFocusRef.current) return;
           shouldRestoreEditorFocusRef.current = false;
           event.preventDefault();
-          onReturnFocus?.();
         }}
       >
         <DialogHeader>

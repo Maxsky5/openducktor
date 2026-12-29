@@ -21,6 +21,7 @@ import {
   insertLegacyTask,
   readDrizzleMigrationRows,
   readTableNames,
+  saveArtifact,
 } from "./sqlite-task-store-test-support";
 
 const cleanups = new Set<() => Promise<void>>();
@@ -63,9 +64,6 @@ const openFixtureDatabase = (databasePath: string) => {
 const KEPT_TASK_COLUMNS =
   "id, title, description, status, issue_type, priority, labels_json, agent_sessions_json, target_branch_json, pull_request_json, source_provider_id, source_scope, source_id, source_number, source_url, direct_merge_json, created_at_ms, updated_at_ms";
 
-const createLegacyStore = (databasePath: string, migrationCount = 7) =>
-  createLegacyTaskStore(databasePath, migrationCount);
-
 const createLegacyDatabasePath = async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "odt-legacy-artifacts-"));
   cleanups.add(() => rm(directory, { recursive: true, force: true }));
@@ -77,7 +75,6 @@ const normalizeLegacyArtifacts = (databasePath: string) =>
       const connection = yield* openSqliteDrizzleConnection({
         databasePath,
         config: { schema: legacyTaskStoreSchema },
-        configureWal: false,
       });
       yield* ensureLegacySchema(connection.session, databasePath);
     }),
@@ -86,7 +83,7 @@ const normalizeLegacyArtifacts = (databasePath: string) =>
 describe("task artifact migration", () => {
   test("preserves every legacy revision, exact Markdown, null fields and provenance without changing tasks", async () => {
     const databasePath = await createLegacyDatabasePath();
-    await createLegacyStore(databasePath);
+    await createLegacyTaskStore(databasePath, 7);
     insertLegacyTask({ databasePath, taskId: "legacy", status: "human_review" });
     const database = openFixtureDatabase(databasePath);
     const rows = [
@@ -157,8 +154,8 @@ describe("task artifact migration", () => {
     database.close();
 
     await Effect.runPromise(normalizeLegacyArtifacts(databasePath));
-    const migrated = new Database(databasePath, { readonly: true });
-    try {
+    {
+      using migrated = new Database(databasePath, { readonly: true });
       expect<unknown>(
         migrated
           .query(
@@ -178,8 +175,6 @@ describe("task artifact migration", () => {
       expect(migrated.query("SELECT remove_worktree_on_close FROM tasks").all()).toEqual([
         { remove_worktree_on_close: null },
       ]);
-    } finally {
-      migrated.close();
     }
     expect(readTableNames(databasePath)).not.toContain("task_documents");
     expect(readDrizzleMigrationRows(databasePath)).toHaveLength(11);
@@ -187,7 +182,7 @@ describe("task artifact migration", () => {
 
   test("adds unique task-local codes without changing existing artifact bytes, history or provenance", async () => {
     const databasePath = await createLegacyDatabasePath();
-    await createLegacyStore(databasePath, 8);
+    await createLegacyTaskStore(databasePath, 8);
     for (const taskId of ["legacy-a", "legacy-b"]) insertLegacyTask({ databasePath, taskId });
     const columns =
       "artifact_id, task_id, classification, workflow_kind, revision, name, markdown, format, verdict, source_tool, updated_by, updated_at_ms, content, file_name, media_type, byte_size";
@@ -297,8 +292,8 @@ describe("task artifact migration", () => {
     database.close();
 
     await Effect.runPromise(normalizeLegacyArtifacts(databasePath));
-    const migrated = new Database(databasePath, { readonly: true });
-    try {
+    {
+      using migrated = new Database(databasePath, { readonly: true });
       expect(
         migrated.query(`SELECT ${keptColumns} FROM tasks_artifacts ORDER BY rowid`).all(),
       ).toEqual(beforeArtifacts);
@@ -318,15 +313,13 @@ describe("task artifact migration", () => {
         { artifact_id: "workflow:legacy-a:spec", code: "spec" },
         { artifact_id: "free-b", code: "artifact-1" },
       ]);
-    } finally {
-      migrated.close();
     }
     expect(readDrizzleMigrationRows(databasePath)).toHaveLength(11);
   });
 
   test("rolls back a failed copy and keeps the old table and migration ledger", async () => {
     const databasePath = await createLegacyDatabasePath();
-    await createLegacyStore(databasePath);
+    await createLegacyTaskStore(databasePath, 7);
     insertLegacyTask({ databasePath, taskId: "legacy" });
     const database = openFixtureDatabase(databasePath);
     database.exec("PRAGMA ignore_check_constraints = ON");
@@ -342,19 +335,15 @@ describe("task artifact migration", () => {
     expect(readTableNames(databasePath)).toContain("task_documents");
     expect(readTableNames(databasePath)).not.toContain("tasks_artifacts");
     expect(readDrizzleMigrationRows(databasePath)).toHaveLength(7);
-    const retained = new Database(databasePath, { readonly: true });
-    try {
-      expect(retained.query("SELECT markdown FROM task_documents").get()).toEqual({
-        markdown: "preserve me",
-      });
-    } finally {
-      retained.close();
-    }
+    using retained = new Database(databasePath, { readonly: true });
+    expect(retained.query("SELECT markdown FROM task_documents").get()).toEqual({
+      markdown: "preserve me",
+    });
   });
 
   test("rolls back a failed code migration without changing pre-code rows or the migration ledger", async () => {
     const databasePath = await createLegacyDatabasePath();
-    await createLegacyStore(databasePath, 8);
+    await createLegacyTaskStore(databasePath, 8);
     insertLegacyTask({ databasePath, taskId: "legacy" });
     const database = openFixtureDatabase(databasePath);
     database.exec("PRAGMA ignore_check_constraints = ON");
@@ -372,12 +361,8 @@ describe("task artifact migration", () => {
     expect(readTableNames(databasePath)).toContain("tasks_artifacts");
     expect(readTableNames(databasePath)).not.toContain("__new_tasks_artifacts");
     expect(readDrizzleMigrationRows(databasePath)).toHaveLength(8);
-    const retained = new Database(databasePath, { readonly: true });
-    try {
-      expect(retained.query("SELECT * FROM tasks_artifacts").all()).toEqual(before);
-    } finally {
-      retained.close();
-    }
+    using retained = new Database(databasePath, { readonly: true });
+    expect(retained.query("SELECT * FROM tasks_artifacts").all()).toEqual(before);
   });
 });
 
@@ -385,27 +370,13 @@ describe("task artifact repository", () => {
   test("uses indexed workflow history lookups for cards, metadata, and new revisions", async () => {
     const harness = await createTaskHarness();
     const { store, scope, databasePath } = harness;
-    await Effect.runPromise(
-      store.saveWorkflowArtifact({
-        decide: (current) =>
-          Result.succeed({
-            status: current.status,
-            workflowId: "openducktor-spec-plan-build",
-          }),
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...scope,
-        markdown: "# Spec",
-        code: "spec",
-      }),
-    );
+    await Effect.runPromise(saveArtifact(store, { ...scope, markdown: "# Spec", code: "spec" }));
     const queries: Array<{ sql: string; params: unknown[] }> = [];
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
           const connection = yield* openSqliteDrizzleConnection({
             databasePath,
-            configureWal: false,
             config: {
               schema: hostDatabaseSchema,
               logger: {
@@ -423,45 +394,30 @@ describe("task artifact repository", () => {
           });
           yield* observedStore.getTask(scope);
           yield* observedStore.getTaskMetadata(scope);
-          yield* observedStore.saveWorkflowArtifact({
-            decide: (current) =>
-              Result.succeed({
-                status: current.status,
-                workflowId: "openducktor-spec-plan-build",
-              }),
-            sourceTool: "workflow_artifact_save",
-            updatedBy: "user",
-            ...scope,
-            markdown: "# Next spec",
-            code: "spec",
-          });
+          yield* saveArtifact(observedStore, { ...scope, markdown: "# Next spec", code: "spec" });
         }),
       ),
     );
-    const database = new Database(databasePath, { readonly: true });
-    try {
-      const historyQueries = queries.filter(
-        ({ sql, params }) =>
-          sql.startsWith("select ") &&
-          sql.includes('from "task_artifacts"') &&
-          params.includes("workflow"),
-      );
-      expect(historyQueries.length).toBeGreaterThan(0);
-      for (const { sql, params } of historyQueries) {
-        const plan = database
-          .query<{ parent: number; detail: string }, SqliteValue[]>(`EXPLAIN QUERY PLAN ${sql}`)
-          .all(...params.map((param) => sqliteValueSchema.parse(param)));
-        const searches = plan.filter(({ detail }) => detail.startsWith("SEARCH "));
-        expect(
-          searches.some(({ detail }) => detail.includes("idx_task_artifacts_workflow_revision")),
-        ).toBe(true);
-        for (const { detail } of searches.filter(({ parent }) => parent !== 0)) {
-          expect(detail).toContain("idx_task_artifacts_workflow_revision");
-        }
-        expect(plan.some(({ detail }) => detail.includes("TEMP B-TREE"))).toBe(false);
+    using database = new Database(databasePath, { readonly: true });
+    const historyQueries = queries.filter(
+      ({ sql, params }) =>
+        sql.startsWith("select ") &&
+        sql.includes('from "task_artifacts"') &&
+        params.includes("workflow"),
+    );
+    expect(historyQueries.length).toBeGreaterThan(0);
+    for (const { sql, params } of historyQueries) {
+      const plan = database
+        .query<{ parent: number; detail: string }, SqliteValue[]>(`EXPLAIN QUERY PLAN ${sql}`)
+        .all(...params.map((param) => sqliteValueSchema.parse(param)));
+      const searches = plan.filter(({ detail }) => detail.startsWith("SEARCH "));
+      expect(
+        searches.some(({ detail }) => detail.includes("idx_task_artifacts_workflow_revision")),
+      ).toBe(true);
+      for (const { detail } of searches.filter(({ parent }) => parent !== 0)) {
+        expect(detail).toContain("idx_task_artifacts_workflow_revision");
       }
-    } finally {
-      database.close();
+      expect(plan.some(({ detail }) => detail.includes("TEMP B-TREE"))).toBe(false);
     }
   });
 
@@ -481,58 +437,19 @@ describe("task artifact repository", () => {
     );
     const scope = { ...harness.scope, taskId: task.id };
     const reference = { ...scope, artifactId: workflowArtifactId(task.id, "spec") };
-    await Effect.runPromise(
-      store.saveWorkflowArtifact({
-        decide: (current) =>
-          Result.succeed({
-            status: current.status,
-            workflowId: "openducktor-spec-plan-build",
-          }),
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...scope,
-        markdown: "# First",
-        code: "spec",
-      }),
-    );
+    await Effect.runPromise(saveArtifact(store, { ...scope, markdown: "# First", code: "spec" }));
     const first = await Effect.runPromise(store.readArtifact(reference));
     expect(Buffer.from(first!.content).toString()).toBe("# First");
     expect((await Effect.runPromise(store.readArtifact(reference)))?.content).toEqual(
       first?.content,
     );
     await Effect.runPromise(store.clearTaskArtifacts(scope));
-    await Effect.runPromise(
-      store.saveWorkflowArtifact({
-        decide: (current) =>
-          Result.succeed({
-            status: current.status,
-            workflowId: "openducktor-spec-plan-build",
-          }),
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...scope,
-        markdown: "# Other",
-        code: "spec",
-      }),
-    );
+    await Effect.runPromise(saveArtifact(store, { ...scope, markdown: "# Other", code: "spec" }));
     const changed = await Effect.runPromise(store.readArtifact(reference));
     expect(changed?.artifact).toEqual(first?.artifact);
     expect(Buffer.from(changed!.content).toString()).toBe("# Other");
     await Effect.runPromise(store.clearTaskArtifacts(scope));
-    await Effect.runPromise(
-      store.saveWorkflowArtifact({
-        decide: (current) =>
-          Result.succeed({
-            status: current.status,
-            workflowId: "openducktor-spec-plan-build",
-          }),
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...scope,
-        markdown: "# First",
-        code: "spec",
-      }),
-    );
+    await Effect.runPromise(saveArtifact(store, { ...scope, markdown: "# First", code: "spec" }));
     expect((await Effect.runPromise(store.readArtifact(reference)))?.content).toEqual(
       first?.content,
     );
@@ -553,18 +470,7 @@ describe("task artifact repository", () => {
       store.createArtifact({ ...scope, ...file, name: "Other output" }),
     );
     await Effect.runPromise(
-      store.saveWorkflowArtifact({
-        decide: (current) =>
-          Result.succeed({
-            status: current.status,
-            workflowId: "openducktor-spec-plan-build",
-          }),
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...scope,
-        markdown: "# Workflow",
-        code: "spec",
-      }),
+      saveArtifact(store, { ...scope, markdown: "# Workflow", code: "spec" }),
     );
     const database = openFixtureDatabase(databasePath);
     try {
@@ -703,31 +609,27 @@ describe("task artifact repository", () => {
       ),
     ).toMatchObject({ code: "build-output" });
 
-    const database = new Database(databasePath, { readonly: true });
-    try {
-      const before = database.query("SELECT * FROM task_artifacts ORDER BY rowid").all();
-      for (const code of [
-        "build-output",
-        "spec",
-        "plan",
-        "qaReport",
-        "",
-        "Uppercase",
-        "1numeric",
-        "bad_code",
-        "bad--code",
-        "bad-",
-        "a".repeat(129),
-      ]) {
-        expect(
-          await Effect.runPromise(
-            Effect.flip(store.createArtifact({ ...scope, ...file, name: "Rejected output", code })),
-          ),
-        ).toMatchObject({ _tag: "HostValidationError", field: "code" });
-        expect(database.query("SELECT * FROM task_artifacts ORDER BY rowid").all()).toEqual(before);
-      }
-    } finally {
-      database.close();
+    using database = new Database(databasePath, { readonly: true });
+    const before = database.query("SELECT * FROM task_artifacts ORDER BY rowid").all();
+    for (const code of [
+      "build-output",
+      "spec",
+      "plan",
+      "qaReport",
+      "",
+      "Uppercase",
+      "1numeric",
+      "bad_code",
+      "bad--code",
+      "bad-",
+      "a".repeat(129),
+    ]) {
+      expect(
+        await Effect.runPromise(
+          Effect.flip(store.createArtifact({ ...scope, ...file, name: "Rejected output", code })),
+        ),
+      ).toMatchObject({ _tag: "HostValidationError", field: "code" });
+      expect(database.query("SELECT * FROM task_artifacts ORDER BY rowid").all()).toEqual(before);
     }
   });
 
@@ -787,20 +689,7 @@ describe("task artifact repository", () => {
   test("rejects workflow and other-task mutations, and keeps closed task artifacts readable", async () => {
     const { store, scope } = await createTaskHarness();
     const free = await Effect.runPromise(store.createArtifact({ ...scope, ...file }));
-    await Effect.runPromise(
-      store.saveWorkflowArtifact({
-        decide: (current) =>
-          Result.succeed({
-            status: current.status,
-            workflowId: "openducktor-spec-plan-build",
-          }),
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...scope,
-        markdown: "# Spec",
-        code: "spec",
-      }),
-    );
+    await Effect.runPromise(saveArtifact(store, { ...scope, markdown: "# Spec", code: "spec" }));
     const workflowId = workflowArtifactId(scope.taskId, "spec");
     for (const mutate of [
       store.renameArtifact({ ...scope, artifactId: workflowId, name: "No" }),
@@ -849,52 +738,15 @@ describe("task artifact repository", () => {
         ?.content,
     ).toEqual(Buffer.from(file.content));
     await Effect.runPromise(
-      store.saveWorkflowArtifact({
-        decide: (current) =>
-          Result.succeed({
-            status: current.status,
-            workflowId: "openducktor-spec-plan-build",
-          }),
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...scope,
-        markdown: "# Manual edit",
-        code: "spec",
-      }),
+      saveArtifact(store, { ...scope, markdown: "# Manual edit", code: "spec" }),
     );
     expect((await Effect.runPromise(store.getTask(scope))).status).toBe("closed");
   });
 
   test("clears only QA on implementation reset, all artifacts on task reset, and cascades task deletion", async () => {
     const { store, scope, databasePath } = await createTaskHarness();
-    await Effect.runPromise(
-      store.saveWorkflowArtifact({
-        decide: (current) =>
-          Result.succeed({
-            status: current.status,
-            workflowId: "openducktor-spec-plan-build",
-          }),
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...scope,
-        markdown: "# Spec",
-        code: "spec",
-      }),
-    );
-    await Effect.runPromise(
-      store.saveWorkflowArtifact({
-        decide: (current) =>
-          Result.succeed({
-            status: current.status,
-            workflowId: "openducktor-spec-plan-build",
-          }),
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...scope,
-        markdown: "# Plan",
-        code: "plan",
-      }),
-    );
+    await Effect.runPromise(saveArtifact(store, { ...scope, markdown: "# Spec", code: "spec" }));
+    await Effect.runPromise(saveArtifact(store, { ...scope, markdown: "# Plan", code: "plan" }));
     for (const verdict of ["rejected", "approved"] as const)
       await Effect.runPromise(
         store.saveWorkflowArtifact({
@@ -930,13 +782,9 @@ describe("task artifact repository", () => {
     expect(await Effect.runPromise(store.listArtifacts(scope))).toEqual([]);
     await Effect.runPromise(store.createArtifact({ ...scope, ...file }));
     await Effect.runPromise(store.deleteTask({ ...scope }));
-    const database = new Database(databasePath, { readonly: true });
-    try {
-      expect(database.query("SELECT count(*) as count FROM task_artifacts").get()).toEqual({
-        count: 0,
-      });
-    } finally {
-      database.close();
-    }
+    using database = new Database(databasePath, { readonly: true });
+    expect(database.query("SELECT count(*) as count FROM task_artifacts").get()).toEqual({
+      count: 0,
+    });
   });
 });

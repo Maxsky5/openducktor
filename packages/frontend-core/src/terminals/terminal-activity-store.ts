@@ -4,6 +4,7 @@ import type {
   TerminalContext,
 } from "@openducktor/contracts";
 import { replaceEqualDeep } from "@tanstack/react-query";
+import { createListeners } from "../lib/listeners";
 import { terminalRefKey } from "./terminal-ref";
 
 export type TerminalActivityState = {
@@ -28,16 +29,13 @@ export const terminalActivityOwnerKey = (context: TerminalContext): string => {
 
 /** Keep each owner's snapshot stable so another task's command does not render its cards. */
 export const createTerminalActivityStore = () => {
-  const listeners = new Set<() => void>();
+  const listeners = createListeners();
   const cache = new Map<string, TerminalActivityState>();
   let records = new Map<string, TerminalActivity>();
   let pending: Map<string, TerminalActivity> | null = null;
   let groups = new Map<string, readonly TerminalActivity[]>();
   let status: TerminalActivityState["status"] = "loading";
   let error: string | null = null;
-  const emit = (): void => {
-    for (const listener of listeners) listener();
-  };
   const groupRecords = (): void => {
     const next = new Map<string, TerminalActivity[]>();
     for (const record of records.values()) {
@@ -51,10 +49,7 @@ export const createTerminalActivityStore = () => {
     );
   };
   return {
-    subscribe(listener: () => void): () => void {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
+    subscribe: listeners.subscribe,
     read(ownerKey: string): TerminalActivityState {
       const commands = groups.get(ownerKey) ?? EMPTY_COMMANDS;
       const previous = cache.get(ownerKey);
@@ -68,7 +63,7 @@ export const createTerminalActivityStore = () => {
       pending = null;
       status = "loading";
       error = null;
-      emit();
+      listeners.notify();
     },
     apply(message: TerminalActivityMessage): void {
       if (message.type === "activity_snapshot_start") {
@@ -95,13 +90,13 @@ export const createTerminalActivityStore = () => {
         if (pending !== null) return;
       }
       groupRecords();
-      emit();
+      listeners.notify();
     },
     disconnected(reason = "Terminal connection lost. Reconnecting…"): void {
       pending = null;
       status = "unavailable";
       error = reason;
-      emit();
+      listeners.notify();
     },
     clear(): void {
       records.clear();
@@ -110,7 +105,7 @@ export const createTerminalActivityStore = () => {
       cache.clear();
       status = "loading";
       error = null;
-      emit();
+      listeners.notify();
       listeners.clear();
     },
   };

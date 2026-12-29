@@ -33,7 +33,7 @@ export type CommandPalette = {
   /** Closes the palette at once. */
   close: (at: number) => void;
   /** Types `text` into the input. Each key filters the results. Returns the end time. */
-  type: (text: string, at: number, charsPerSecond?: number) => number;
+  type: (text: string, at: number) => number;
   /** The highlight moves to the next row of the list, as ArrowDown does. */
   down: (at: number) => void;
   /** Opens a view at once: the actions of a task, or a reply. The chip names the task. */
@@ -99,7 +99,6 @@ export function commandPalette(scene: Scene, root: HTMLElement): CommandPalette 
     setView("search");
   };
 
-  /** Build time: the palette is closed, and its query is empty. */
   const reset = (): void => {
     overlay.hidden = true;
     query.textContent = "";
@@ -107,7 +106,6 @@ export function commandPalette(scene: Scene, root: HTMLElement): CommandPalette 
     setView("home");
   };
 
-  /** Opens the palette at once on its home list, with the caret in the input. */
   const open = (at: number): void =>
     scene.at(at, () => {
       overlay.hidden = false;
@@ -116,18 +114,15 @@ export function commandPalette(scene: Scene, root: HTMLElement): CommandPalette 
       setView("home");
     });
 
-  /** Closes the palette at once. */
   const close = (at: number): void =>
     scene.at(at, () => {
       overlay.hidden = true;
       query.removeAttribute("data-typing");
     });
 
-  /** Types `text` into the input. Each key filters the results. Returns the end time. */
-  const type = (text: string, at: number, charsPerSecond = 9): number =>
-    typeText(scene, query, text, at, { charsPerSecond, onText: search });
+  const type = (text: string, at: number): number =>
+    typeText(scene, query, text, at, { charsPerSecond: 9, onText: search });
 
-  /** The highlight moves to the next row of the list, as ArrowDown does. */
   const down = (at: number): void =>
     scene.at(at, () => {
       const shown = rows();
@@ -135,7 +130,6 @@ export function commandPalette(scene: Scene, root: HTMLElement): CommandPalette 
       highlight(shown[(index + 1) % shown.length]);
     });
 
-  /** Opens a view at once: the actions of a task, or a reply. The chip names the task. */
   const show = (next: PaletteList, at: number, chip?: string): void =>
     scene.at(at, () => {
       if (chip) must(box, "[data-pal-chip-title]").textContent = chip;

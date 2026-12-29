@@ -3,11 +3,11 @@ import {
   decodeBrowserClientMessage,
   encodeBrowserChannelMessage,
 } from "@openducktor/contracts";
-import type { BrowserClientSession, BrowserEngineError, BrowserService } from "@openducktor/host";
+import type { BrowserClientSession, BrowserService } from "@openducktor/host";
 import { Effect } from "effect";
 import type { z } from "zod";
 import { runElectronEffect } from "../../effect/electron-boundary";
-import { ElectronValidationError, jsonIssues } from "../../effect/electron-errors";
+import { ElectronValidationError } from "../../effect/electron-errors";
 import {
   ELECTRON_BROWSER_CAPTURE_PAGE_CHANNEL,
   ELECTRON_BROWSER_CONNECT_CHANNEL,
@@ -18,7 +18,7 @@ import {
   ELECTRON_BROWSER_SEND_CHANNEL,
   ELECTRON_BROWSER_SET_PAN_CHANNEL,
   ELECTRON_BROWSER_SET_SURFACE_CHANNEL,
-  type ElectronBrowserEventEnvelope,
+  type ElectronFrameEventEnvelope,
   type ElectronBrowserPickFilesRequest,
   electronBrowserCapturePageResultSchema,
   electronBrowserClientIdSchema,
@@ -32,6 +32,8 @@ import {
   createRendererClientCleanup,
   type ElectronRendererLifecycle,
 } from "../electron-renderer-client-cleanup";
+import type { ElectronBrowserEngine } from "./electron-browser-engine";
+import { parseIpcInput } from "../electron-ipc-input";
 import { scaleBox, scalePoint } from "./electron-browser-geometry";
 
 export type ElectronBrowserSender = {
@@ -39,7 +41,7 @@ export type ElectronBrowserSender = {
   isDestroyed(): boolean;
   /** The zoom factor of the renderer. Its CSS pixels scale by this factor into window DIP. */
   getZoomFactor(): number;
-  send(channel: string, envelope: ElectronBrowserEventEnvelope): void;
+  send(channel: string, envelope: ElectronFrameEventEnvelope): void;
 };
 
 type ElectronBrowserLifecycleSender = ElectronBrowserSender & ElectronRendererLifecycle;
@@ -171,51 +173,16 @@ type ElectronBrowserIpcMain = {
   handle(channel: string, listener: ElectronBrowserIpcHandler): void;
 };
 
-type ElectronBrowserSurfaceBounds = { x: number; y: number; width: number; height: number };
-
 export type RegisterElectronBrowserIpcInput = {
   ipcMain: ElectronBrowserIpcMain;
   controller: ElectronBrowserIpcController;
-  engine: {
-    isMainWindow(webContentsId: number): boolean;
-    setMainWindowLoaded(webContentsId: number, loaded: boolean): void;
-    setSurface(
-      senderId: number,
-      tabId: string,
-      input: {
-        visible: boolean;
-        covered?: boolean | undefined;
-        bounds?: ElectronBrowserSurfaceBounds | undefined;
-      },
-    ): Effect.Effect<void, BrowserEngineError>;
-    setPan(
-      senderId: number,
-      tabId: string,
-      pan: { x: number; y: number },
-    ): Effect.Effect<void, BrowserEngineError>;
-    focusPage(senderId: number, tabId: string): Effect.Effect<void, BrowserEngineError>;
-    capturePage(tabId: string): Effect.Effect<string, BrowserEngineError>;
-  };
+  engine: Pick<
+    ElectronBrowserEngine,
+    "isMainWindow" | "setMainWindowLoaded" | "setSurface" | "setPan" | "focusPage" | "capturePage"
+  >;
   /** Opens the OS file dialog over the window of the sender. An empty list means cancel. */
   pickFiles(senderId: number, request: ElectronBrowserPickFilesRequest): Promise<string[]>;
   reportLifecycleFailure(senderId: number, cause: unknown): void;
-};
-
-const parseIpcInput = <Output>(
-  operation: string,
-  field: string,
-  message: string,
-  parsed: z.ZodSafeParseResult<Output>,
-): Output => {
-  if (parsed.success) {
-    return parsed.data;
-  }
-  throw new ElectronValidationError({
-    operation,
-    field,
-    message,
-    details: { issues: jsonIssues(parsed.error.issues) },
-  });
 };
 
 /** Registers the browser IPC of the OpenDucktor windows. Other senders get a validation error. */

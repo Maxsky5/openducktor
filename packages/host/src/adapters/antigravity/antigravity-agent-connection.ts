@@ -9,10 +9,7 @@ export class AntigravityAgentConnection {
   private connection: ClientConnection | null = null;
   private released = false;
 
-  constructor(
-    private readonly clock: () => Date = () => new Date(),
-    private readonly redact: (text: string) => string = (text) => text,
-  ) {}
+  constructor(private readonly redact: (text: string) => string = (text) => text) {}
 
   private canFork = false;
 
@@ -34,7 +31,7 @@ export class AntigravityAgentConnection {
   }
 
   now(): string {
-    return this.clock().toISOString();
+    return new Date().toISOString();
   }
 
   agent(): ClientContext {

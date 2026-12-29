@@ -4,11 +4,6 @@ import {
   CHAT_DIFF_STYLE_VALUES,
   CHAT_HUNK_SEPARATOR_VALUES,
   CHAT_LINE_OVERFLOW_VALUES,
-  type ChatDiffHeight,
-  type ChatDiffIndicators,
-  type ChatDiffStyle,
-  type ChatHunkSeparators,
-  type ChatLineOverflow,
   type ChatSettings,
   REMOTE_COMPOSER_PREDICTIONS_CAPABILITY,
 } from "@openducktor/contracts";
@@ -36,30 +31,30 @@ const toSegmentedOptions = <Value extends string>(
 const diffStyleOptions = toSegmentedOptions(CHAT_DIFF_STYLE_VALUES, {
   split: "Split",
   unified: "Unified",
-} satisfies Record<ChatDiffStyle, string>);
+});
 
 const diffIndicatorOptions = toSegmentedOptions(CHAT_DIFF_INDICATOR_VALUES, {
   bars: "Bars",
   classic: "Classic",
   none: "None",
-} satisfies Record<ChatDiffIndicators, string>);
+});
 
 const diffHeightOptions = toSegmentedOptions(CHAT_DIFF_HEIGHT_VALUES, {
   full: "Full",
   scroll: "Scroll",
-} satisfies Record<ChatDiffHeight, string>);
+});
 
 const lineOverflowOptions = toSegmentedOptions(CHAT_LINE_OVERFLOW_VALUES, {
   wrap: "Wrap",
   scroll: "Scroll",
-} satisfies Record<ChatLineOverflow, string>);
+});
 
 const hunkSeparatorOptions = toSegmentedOptions(CHAT_HUNK_SEPARATOR_VALUES, {
   "line-info": "Line info",
   "line-info-basic": "Line info basic",
   metadata: "Metadata",
   simple: "Simple",
-} satisfies Record<ChatHunkSeparators, string>);
+});
 
 export function SettingsChatSection({
   chat,
@@ -167,7 +162,7 @@ export function SettingsChatSection({
         }
       />
 
-      <SettingsSegmentedOptionRow<ChatDiffStyle>
+      <SettingsSegmentedOptionRow
         title="Diff style"
         description="Choose how file diffs are displayed in session transcripts."
         value={chat.diffStyle}
@@ -176,7 +171,7 @@ export function SettingsChatSection({
         onValueChange={(diffStyle) => onUpdateChat((current) => ({ ...current, diffStyle }))}
       />
 
-      <SettingsSegmentedOptionRow<ChatDiffIndicators>
+      <SettingsSegmentedOptionRow
         title="Diff indicators"
         description="Choose the visual markers shown next to added and removed lines."
         value={chat.diffIndicators}
@@ -187,7 +182,7 @@ export function SettingsChatSection({
         }
       />
 
-      <SettingsSegmentedOptionRow<ChatDiffHeight>
+      <SettingsSegmentedOptionRow
         title="Diff height"
         description="Choose whether transcript diffs expand fully or use the compact scroll area."
         value={chat.diffHeight}
@@ -196,7 +191,7 @@ export function SettingsChatSection({
         onValueChange={(diffHeight) => onUpdateChat((current) => ({ ...current, diffHeight }))}
       />
 
-      <SettingsSegmentedOptionRow<ChatLineOverflow>
+      <SettingsSegmentedOptionRow
         title="Line overflow"
         description="Choose whether long diff lines wrap or require horizontal scrolling."
         value={chat.lineOverflow}
@@ -205,7 +200,7 @@ export function SettingsChatSection({
         onValueChange={(lineOverflow) => onUpdateChat((current) => ({ ...current, lineOverflow }))}
       />
 
-      <SettingsSegmentedOptionRow<ChatHunkSeparators>
+      <SettingsSegmentedOptionRow
         title="Hunk separators"
         description="Choose the separator style for collapsed unchanged regions in transcript diffs."
         value={chat.hunkSeparators}

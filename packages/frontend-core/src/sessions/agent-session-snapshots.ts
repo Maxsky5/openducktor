@@ -5,6 +5,7 @@ import {
   isAgentSessionWaitingOnBackgroundState,
 } from "../lib/agent-session-activity-state";
 import { agentSessionIdentityKey, toAgentSessionIdentity } from "../lib/agent-session-identity";
+import { sameItems } from "../lib/same-items";
 import type { AgentSessionCollection } from "./agent-session-collection";
 import { listAgentSessions } from "./agent-session-collection";
 import type {
@@ -256,17 +257,8 @@ const sameSummary = (
   left.pendingApprovalCount === right.pendingApprovalCount &&
   left.pendingQuestionCount === right.pendingQuestionCount;
 
-const reuseArray = <T>(previous: T[], next: T[]): T[] => {
-  if (previous.length !== next.length) {
-    return next;
-  }
-  for (let index = 0; index < previous.length; index += 1) {
-    if (previous[index] !== next[index]) {
-      return next;
-    }
-  }
-  return previous;
-};
+const reuseArray = <T>(previous: T[], next: T[]): T[] =>
+  sameItems(previous, next) ? previous : next;
 
 const createActivitySnapshot = (
   workspaceId: string | null,

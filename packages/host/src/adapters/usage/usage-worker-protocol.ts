@@ -63,12 +63,12 @@ export type UsageParseJob = {
 
 /**
  * The progress inside a database source: the share of the scanned row IDs, and the root sessions
- * whose rows the scan passed. A read that continues from a cursor does not know its sessions, so
- * their total is null.
+ * whose rows the scan passed. A read that continues from a cursor counts no sessions, so both
+ * values are 0.
  */
 export type OpenCodeProgress = {
   fraction: number;
-  sessions: { done: number; total: number | null };
+  sessions: { done: number; total: number };
 };
 
 /**

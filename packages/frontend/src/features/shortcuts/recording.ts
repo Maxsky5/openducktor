@@ -1,3 +1,4 @@
+import { sameItems } from "@openducktor/frontend-core/lib/same-items";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { AppPlatform, ShortcutActionId, ShortcutCombination } from "@openducktor/contracts";
 import { recordShortcut } from "@openducktor/contracts";
@@ -114,10 +115,7 @@ export function useShortcutRecorder({
                 ? current.ignored
                 : null;
           // Key repeats and key releases often change nothing; keep the state so nothing renders.
-          const same =
-            ignored === current.ignored &&
-            held.length === current.held.length &&
-            held.every((key, index) => key === current.held[index]);
+          const same = ignored === current.ignored && sameItems(held, current.held);
           return same ? current : { held, ignored };
         });
         return;

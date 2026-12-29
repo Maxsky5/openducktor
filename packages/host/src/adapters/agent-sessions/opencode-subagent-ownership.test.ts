@@ -2,13 +2,13 @@ import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-poli
 import { describe, expect, test } from "bun:test";
 import {
   createPrepareOpencodeSessionRuntime,
-  type OpencodeStreamEventLog,
+  type OpenCodeNativeEvent,
 } from "@openducktor/adapters-opencode-sdk";
 import { taskMetadataPayloadSchema } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { requireSessionScope } from "../../application/runtimes/runtime-query-scope";
 import type { AgentSessionLiveAdapterChange } from "../../ports/agent-session-live-adapter-port";
-import type { PreparedOpenCodeLiveSessionAdapter } from "./opencode-live-session-adapter";
+import type { PreparedRuntimeLiveSessionAdapter } from "../../ports/runtime-live-session-lifecycle-port";
 import {
   createLifecycle,
   createTestOpenCodeLiveSessionAdapterPreparer,
@@ -46,7 +46,7 @@ describe("OpenCode subagent ownership", () => {
       };
       const requests: string[] = [];
       let stream: ReadableStreamDefaultController<Uint8Array> | undefined;
-      const push = (event: OpencodeStreamEventLog["event"]) => {
+      const push = (event: OpenCodeNativeEvent) => {
         if (!stream) throw new Error("Expected a native event subscription.");
         stream.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
       };
@@ -122,7 +122,7 @@ describe("OpenCode subagent ownership", () => {
       const changes: AgentSessionLiveAdapterChange[] = [];
       const observed = Promise.withResolvers<void>();
       const lost: string[] = [];
-      let prepared: PreparedOpenCodeLiveSessionAdapter | undefined;
+      let prepared: PreparedRuntimeLiveSessionAdapter | undefined;
       try {
         prepared = await Effect.runPromise(
           createTestOpenCodeLiveSessionAdapterPreparer({

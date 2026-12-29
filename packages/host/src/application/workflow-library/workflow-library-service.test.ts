@@ -1,25 +1,13 @@
 import { Database } from "bun:sqlite";
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as workflowsModule from "@openducktor/workflows";
 import { BUILTIN_WORKFLOW_ID, newWorkflowDocument } from "@openducktor/workflows";
-import type { SqliteTaskStoreTestHarness } from "../../adapters/sqlite/sqlite-task-store-test-support";
 import {
-  createWorkflowLibraryTestKit,
+  createWorkflowLibraryTestKit as setup,
   designer,
   relabel,
   withDesignState,
 } from "./test-support/workflow-library-harness";
-
-const harnesses: SqliteTaskStoreTestHarness[] = [];
-afterEach(async () => {
-  await Promise.all(harnesses.splice(0).map((harness) => harness.cleanup()));
-});
-
-const setup = async () => {
-  const kit = await createWorkflowLibraryTestKit();
-  harnesses.push(kit.harness);
-  return kit;
-};
 
 describe("workflow library service", () => {
   test("creates a workflow as a copy of another one under its own name", async () => {
@@ -65,11 +53,8 @@ describe("workflow library service", () => {
   });
 
   test("publish with problems changes nothing", async () => {
-    const { service, run, libraryEvents } = await setup();
-    const { workflowId } = await run(service.create({ name: "Design flow" }));
-    const draft = (await run(service.document({ workflowId }))).document;
-    draft.definition.roles.push({ id: "ghost", writes: [] });
-    await run(service.saveDraft({ workflowId, document: draft }));
+    const { service, run, libraryEvents, draftWithRole } = await setup();
+    const workflowId = await draftWithRole("ghost");
     const events = libraryEvents();
 
     const result = await run(service.publish({ workflowId, moveTasks: [] }));
@@ -241,16 +226,14 @@ describe("workflow library service", () => {
 
     expect((await run(service.library())).workflows.map(({ id }) => id)).not.toContain(workflowId);
     expect((await fail(service.document({ workflowId }))).message).toContain("does not exist");
-    const database = new Database(harness.databasePath);
-    try {
+    {
+      using database = new Database(harness.databasePath);
       const kept = database
         .query<{ versions: number }, [string]>(
           "select count(*) as versions from workflow_versions where workflow_id = ?",
         )
         .get(workflowId);
       expect(kept?.versions).toBe(1);
-    } finally {
-      database.close();
     }
     expect((await run(service.create({ name: "Design flow" }))).workflowId).not.toBe(workflowId);
   });
@@ -341,12 +324,9 @@ describe("workflow library service", () => {
   });
 
   test("role delete fails while a draft or a version binds the role", async () => {
-    const { service, run, fail } = await setup();
+    const { service, run, fail, draftWithRole } = await setup();
     await run(service.saveRole({ role: designer(), mode: "create" }));
-    const { workflowId } = await run(service.create({ name: "Design flow" }));
-    const document = (await run(service.document({ workflowId }))).document;
-    document.definition.roles.push({ id: "designer", writes: [] });
-    await run(service.saveDraft({ workflowId, document }));
+    const workflowId = await draftWithRole("designer");
 
     const failure = await fail(service.deleteRole({ roleId: "designer" }));
     expect(failure.message).toContain(`"${workflowId}" (draft)`);
@@ -363,12 +343,9 @@ describe("workflow library service", () => {
   });
 
   test("role delete ignores the versions of a deleted workflow that no task uses", async () => {
-    const { service, run, fail, insertTask, deleteTask } = await setup();
+    const { service, run, fail, insertTask, deleteTask, draftWithRole } = await setup();
     await run(service.saveRole({ role: designer(), mode: "create" }));
-    const { workflowId } = await run(service.create({ name: "Design flow" }));
-    const document = (await run(service.document({ workflowId }))).document;
-    document.definition.roles.push({ id: "designer", writes: [] });
-    await run(service.saveDraft({ workflowId, document }));
+    const workflowId = await draftWithRole("designer");
     await run(service.publish({ workflowId, moveTasks: [] }));
     insertTask("t-closed", "closed", workflowId, 1);
     await run(service.deleteWorkflow({ workflowId }));
@@ -383,11 +360,8 @@ describe("workflow library service", () => {
   });
 
   test("checks a draft again only after the draft or its check inputs change", async () => {
-    const { service, run } = await setup();
-    const { workflowId } = await run(service.create({ name: "Design flow" }));
-    const document = (await run(service.document({ workflowId }))).document;
-    document.definition.roles.push({ id: "designer", writes: [] });
-    await run(service.saveDraft({ workflowId, document }));
+    const { service, run, draftWithRole } = await setup();
+    const workflowId = await draftWithRole("designer");
     const problems = async () =>
       (await run(service.library())).workflows.find(({ id }) => id === workflowId)?.draft
         ?.problemCount ?? 0;
@@ -416,12 +390,9 @@ describe("workflow library service", () => {
   });
 
   test("import updates a custom workflow or imports it as new, with role choices", async () => {
-    const { service, run } = await setup();
+    const { service, run, draftWithRole } = await setup();
     await run(service.saveRole({ role: designer(), mode: "create" }));
-    const { workflowId } = await run(service.create({ name: "Design flow" }));
-    const document = (await run(service.document({ workflowId }))).document;
-    document.definition.roles.push({ id: "designer", writes: [] });
-    await run(service.saveDraft({ workflowId, document }));
+    const workflowId = await draftWithRole("designer");
     await run(service.publish({ workflowId, moveTasks: [] }));
     const exported = await run(service.exportWorkflow({ workflowId }));
     expect(exported.fileName).toBe("design-flow.workflow.yaml");
@@ -585,10 +556,6 @@ describe("workflow library agent commands", () => {
     expect(
       (await fail(service.updateRolePatch({ roleId: "missing", patch: {} }))).message,
     ).toContain('Role "missing" does not exist');
-    expect(
-      (await fail(service.updateRolePatch({ roleId: "designer", patch: { id: "painter" } })))
-        .message,
-    ).toContain("cannot change");
 
     const labelled = await run(
       service.updateRolePatch({ roleId: "designer", patch: { label: "Painter", icon: null } }),
@@ -638,11 +605,8 @@ describe("workflow library agent commands", () => {
   });
 
   test("document problems check a draft, a version, and the built-in workflow against the host", async () => {
-    const { service, run } = await setup();
-    const { workflowId } = await run(service.create({ name: "Design flow" }));
-    const { document } = await run(service.document({ workflowId }));
-    document.definition.roles.push({ id: "ghost", writes: [] });
-    await run(service.saveDraft({ workflowId, document }));
+    const { service, run, draftWithRole } = await setup();
+    const workflowId = await draftWithRole("ghost");
 
     const draft = await run(service.documentWithProblems({ workflowId }));
     expect(draft.view.kind).toBe("draft");

@@ -2,24 +2,7 @@ import type { AgentSessionRecord } from "@openducktor/contracts";
 import type { ResetSessionsRequest } from "@openducktor/contracts/runner-link";
 import type { TaskWorkflow } from "@openducktor/workflows";
 import { Effect } from "effect";
-import { HostDependencyError, HostValidationError } from "../../../effect/host-errors";
-import type { TaskActivityGuardPort } from "../../../ports/task-activity-guard-port";
-import {
-  appendTaskCleanupProgress,
-  stopTaskSessionsWithProgress,
-  type TaskCleanupProgressState,
-} from "./task-cleanup-progress";
-
-export const appendImplementationResetCleanupProgress = <E>(
-  error: E,
-  progress: TaskCleanupProgressState,
-) =>
-  appendTaskCleanupProgress(error, {
-    operation: "worktree_reset",
-    removedWorktrees: progress.removedWorktrees,
-    deletedBranches: progress.deletedBranches,
-    completedSteps: progress.completedSteps,
-  });
+import { HostValidationError } from "../../../effect/host-errors";
 
 /**
  * The roles whose sessions a Reset Implementation preview clears: the `worktree.reset` effect of
@@ -64,43 +47,3 @@ export const sessionsAt = (
   const picked = new Set(indexes);
   return sessions.filter((_session, index) => picked.has(index));
 };
-
-type ImplementationResetActivity = {
-  taskActivityGuard: TaskActivityGuardPort | undefined;
-  workspaceId: string;
-  taskId: string;
-  sessions: AgentSessionRecord[];
-};
-
-export const requireImplementationResetActivityGuard = (activity: ImplementationResetActivity) => {
-  if (activity.sessions.length === 0 || activity.taskActivityGuard) {
-    return Effect.succeed(activity.taskActivityGuard);
-  }
-  return Effect.fail(
-    new HostDependencyError({
-      dependency: "taskActivityGuard",
-      operation: "worktree_reset",
-      message:
-        "worktree.reset requires runtime session activity checks for task sessions that may use the canonical worktree.",
-      details: { workspaceId: activity.workspaceId, taskId: activity.taskId },
-    }),
-  );
-};
-
-export const cleanupImplementationResetActivity = (
-  activity: ImplementationResetActivity,
-  progress: TaskCleanupProgressState,
-) =>
-  Effect.gen(function* () {
-    const activityGuard = yield* requireImplementationResetActivityGuard(activity);
-    if (!activityGuard) {
-      return;
-    }
-    yield* stopTaskSessionsWithProgress(
-      progress,
-      activityGuard.cleanupTaskSessions({
-        workspaceId: activity.workspaceId,
-        taskSessions: [{ taskId: activity.taskId, sessions: activity.sessions }],
-      }),
-    );
-  });

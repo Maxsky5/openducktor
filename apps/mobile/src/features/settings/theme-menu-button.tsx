@@ -1,10 +1,9 @@
 import type { ReactElement } from "react";
 import { useDevicePreferences, useDevicePreferencesActions } from "@/app-shell/app-services";
-import type { ThemePreference } from "@/device-data/device-records";
+import { type ThemePreference, themePreferenceSchema } from "@/device-data/device-records";
 import { ActionMenu } from "@/ui/action-menu";
 import type { IconName } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
-import { THEME_PREFERENCES } from "./theme-preference";
 
 /** The desktop theme names (`theme-preference.ts`). */
 const THEME_PREFERENCE_LABELS = {
@@ -33,14 +32,14 @@ export function ThemeMenuButton(): ReactElement {
   return (
     <ActionMenu
       title="Theme"
-      items={THEME_PREFERENCES.map((value) => ({
+      items={themePreferenceSchema.options.map((value) => ({
         id: value,
         title: THEME_PREFERENCE_LABELS[value],
         icon: THEME_ICONS[value],
         checked: value === current,
       }))}
       onSelect={(id) => {
-        const theme = THEME_PREFERENCES.find((value) => value === id);
+        const theme = themePreferenceSchema.options.find((value) => value === id);
         if (theme) update({ theme });
       }}
     >

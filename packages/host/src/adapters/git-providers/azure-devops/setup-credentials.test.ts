@@ -28,17 +28,17 @@ const source = providerWorkspaceFixture({
   workspaceName: "Setup",
   git: { provider: { id: "azure_devops", enabled: true, repository } },
 });
-const destination = providerWorkspaceFixture({ ...source, workspaceId: "repo" });
 const cloudRepository: AzureDevOpsRepository = {
   ...repository,
   deployment: "services",
   serviceUrl: "https://dev.azure.com",
   organization: "org",
 };
-const config = providerWorkspaceFixture({
+const cloudSource = providerWorkspaceFixture({
   ...source,
   git: { provider: { id: "azure_devops", enabled: true, repository: cloudRepository } },
 });
+const destination = providerWorkspaceFixture({ ...source, workspaceId: "repo" });
 function harness() {
   const records = new Map<string, string>();
   const scopes = new Map<string, AzureDevOpsCredentialScope>();
@@ -126,7 +126,7 @@ describe("workspace setup credentials", () => {
     expect(h.scopes.size).toBe(1);
   });
   test("transfers a cloud cache, protects an existing cache, and drops it after PAT replacement", async () => {
-    const target = providerWorkspaceFixture({ ...config, workspaceId: "repo" });
+    const target = providerWorkspaceFixture({ ...cloudSource, workspaceId: "repo" });
     const acquire = spyOn(
       PublicClientApplication.prototype,
       "acquireTokenByDeviceCode",
@@ -136,48 +136,48 @@ describe("workspace setup credentials", () => {
     });
     try {
       const h = harness();
-      await Effect.runPromise(h.adapter.connection.startCloudSignIn(config, cloudRepository));
+      await Effect.runPromise(h.adapter.connection.startCloudSignIn(cloudSource, cloudRepository));
       await h.connected;
       expect(h.open).not.toHaveBeenCalled();
       const key = `${connectionScope(target, cloudRepository)}:msal`;
       h.records.set(key, "existing-cache");
-      await expect(Effect.runPromise(h.adapter.transfer(config, target))).rejects.toThrow(
+      await expect(Effect.runPromise(h.adapter.transfer(cloudSource, target))).rejects.toThrow(
         "did not replace",
       );
-      await Effect.runPromise(h.adapter.release(config));
+      await Effect.runPromise(h.adapter.release(cloudSource));
       expect(h.records.get(key)).toBe("existing-cache");
 
       const accepted = harness();
       await Effect.runPromise(
-        accepted.adapter.connection.startCloudSignIn(config, cloudRepository),
+        accepted.adapter.connection.startCloudSignIn(cloudSource, cloudRepository),
       );
       await accepted.connected;
-      await Effect.runPromise(accepted.adapter.transfer(config, target));
+      await Effect.runPromise(accepted.adapter.transfer(cloudSource, target));
       expect(JSON.parse(accepted.records.get(key) ?? "null")).toHaveProperty("Account");
-      await Effect.runPromise(accepted.adapter.complete(config));
+      await Effect.runPromise(accepted.adapter.complete(cloudSource));
       expect(accepted.records.size).toBe(2);
 
       const replacement = harness();
       await Effect.runPromise(
-        replacement.adapter.connection.startCloudSignIn(config, cloudRepository),
+        replacement.adapter.connection.startCloudSignIn(cloudSource, cloudRepository),
       );
       await replacement.connected;
       replacement.failIndex(true);
-      await expect(Effect.runPromise(replacement.adapter.transfer(config, target))).rejects.toThrow(
-        "Index unavailable",
-      );
+      await expect(
+        Effect.runPromise(replacement.adapter.transfer(cloudSource, target)),
+      ).rejects.toThrow("Index unavailable");
       expect(replacement.records.has(key)).toBe(true);
       await Effect.runPromise(
-        replacement.adapter.connection.replacePat(config, cloudRepository, "pat"),
+        replacement.adapter.connection.replacePat(cloudSource, cloudRepository, "pat"),
       );
       replacement.failIndex(false);
       replacement.failDelete(true);
-      await expect(Effect.runPromise(replacement.adapter.transfer(config, target))).rejects.toThrow(
-        "Delete unavailable",
-      );
+      await expect(
+        Effect.runPromise(replacement.adapter.transfer(cloudSource, target)),
+      ).rejects.toThrow("Delete unavailable");
       expect(replacement.records.has(key)).toBe(true);
       replacement.failDelete(false);
-      await Effect.runPromise(replacement.adapter.transfer(config, target));
+      await Effect.runPromise(replacement.adapter.transfer(cloudSource, target));
       expect(replacement.records.has(key)).toBe(false);
       expect(replacement.records.size).toBe(1);
       expect(
@@ -202,9 +202,11 @@ describe("workspace setup credentials", () => {
       return completion.promise;
     });
     try {
-      const start = Effect.runFork(h.adapter.connection.startCloudSignIn(config, cloudRepository));
+      const start = Effect.runFork(
+        h.adapter.connection.startCloudSignIn(cloudSource, cloudRepository),
+      );
       await entered.promise;
-      await Effect.runPromise(h.adapter.release(config));
+      await Effect.runPromise(h.adapter.release(cloudSource));
       const result = await Effect.runPromise(Fiber.await(start));
       expect(result._tag).toBe("Failure");
       completion.resolve(null);
@@ -306,15 +308,15 @@ describe("workspace setup credentials", () => {
       return completion.promise;
     });
     try {
-      await Effect.runPromise(h.adapter.connection.startCloudSignIn(config, cloudRepository));
-      await Effect.runPromise(h.adapter.release(config));
+      await Effect.runPromise(h.adapter.connection.startCloudSignIn(cloudSource, cloudRepository));
+      await Effect.runPromise(h.adapter.release(cloudSource));
       expect(requests[0]?.cancel).toBe(true);
       completion.resolve(null);
       await Promise.resolve();
       expect(h.events).not.toHaveBeenCalled();
       expect(h.open).not.toHaveBeenCalled();
       expect(
-        await Effect.runPromise(h.adapter.connection.getState(config, cloudRepository)),
+        await Effect.runPromise(h.adapter.connection.getState(cloudSource, cloudRepository)),
       ).toEqual({ status: "disconnected" });
     } finally {
       acquire.mockRestore();

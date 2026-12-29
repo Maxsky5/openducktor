@@ -25,12 +25,8 @@ test("stream deltas match full snapshot replay without rebuilding idle sessions"
       failures.push(failure);
     },
   });
-  const unsubscribes: Array<() => void> = [];
   for (let index = 0; index < 50; index++) {
     await adapter.resumeSession(codexSessionRuntimeRef(`thread-${index}`));
-    unsubscribes.push(
-      await adapter.subscribeEvents(codexSessionRuntimeRef(`thread-${index}`), () => {}),
-    );
   }
   const initial = adapter.listLiveSessionSnapshots("runtime-live");
   expect(initial).toHaveLength(50);
@@ -233,7 +229,6 @@ test("stream deltas match full snapshot replay without rebuilding idle sessions"
   } finally {
     rootBuild.mockRestore();
     childBuild.mockRestore();
-    for (const unsubscribe of unsubscribes) unsubscribe();
     adapter.releaseRuntime("runtime-live");
   }
 });

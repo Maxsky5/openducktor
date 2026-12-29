@@ -48,7 +48,11 @@ export const allowedImportsRule = defineRule({
 	},
 	create(context) {
 		const [option] = context.options;
-		if (!isAllowedImports(option)) return {};
+		if (!isAllowedImports(option)) {
+			throw new Error(
+				"architecture/allowed-imports needs the root, packages, and message options. Set them in the rule entry of .oxlintrc.json.",
+			);
+		}
 		// A leading slash gives Windows paths such as `C:/repo` the same shape as POSIX paths.
 		const filePath = `/${context.filename.replaceAll("\\", "/").replace(/^\/+/u, "")}`;
 		const rootIndex = filePath.indexOf(`/${option.root}/`);

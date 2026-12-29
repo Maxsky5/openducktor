@@ -2,22 +2,15 @@ import { expect, test } from "bun:test";
 import type { AgentSessionLiveSnapshot } from "@openducktor/contracts";
 import { createAgentSessionExecutionEpisodes } from "./agent-session-execution-episodes";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 
-const snapshot: AgentSessionLiveSnapshot = {
-  ref: {
-    runnerId: TEST_RUNNER_ID,
-    workspaceId: "workspace-1",
-    runtimeKind: "codex",
-    workingDirectory: "/repo",
-    externalSessionId: "session",
-  },
-  activity: "idle",
-  title: "Session",
-  startedAt: "2026-09-01T00:00:00Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-};
+const snapshot = liveSessionSnapshot({
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
+  runtimeKind: "codex",
+  workingDirectory: "/repo",
+  externalSessionId: "session",
+});
 
 test("shares episode IDs across reads and refreshes, and renews them for later runs", () => {
   const episodes = createAgentSessionExecutionEpisodes();

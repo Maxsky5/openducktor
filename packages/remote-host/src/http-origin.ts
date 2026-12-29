@@ -12,23 +12,13 @@ const invalidHostError = (raw: string, flag: string): WebValidationError =>
   });
 
 export const parseHostEffect = (
-  raw: string | undefined,
+  raw: string,
   flag: string,
-  allowBareIpv6 = false,
 ): Effect.Effect<string, WebValidationError> =>
   Effect.gen(function* () {
-    if (raw === undefined) {
-      return yield* new WebValidationError({
-        message: `Missing value for ${flag}.`,
-        field: flag,
-      });
-    }
-    let hostname = raw.trim();
+    const hostname = raw.trim();
     if (hostname.includes(":") && !hostname.startsWith("[")) {
-      if (!allowBareIpv6) {
-        return yield* invalidHostError(raw, flag);
-      }
-      hostname = `[${hostname}]`;
+      return yield* invalidHostError(raw, flag);
     }
     const parsed = yield* Effect.try({
       try: () => new URL(`http://${hostname}`),
@@ -44,27 +34,13 @@ export { isLoopbackHost, LOOPBACK_HOSTS };
 
 const stripTrailingDot = (host: string): string => host.replace(/\.$/u, "");
 
-export const formatHost = (host: string): string => {
-  if (host.includes(":") && !host.startsWith("[")) {
-    return `[${host}]`;
-  }
-  return host;
-};
+export { formatHost } from "@openducktor/contracts";
 
 export const isIpLiteral = (host: string): boolean =>
   host.includes(":") || /^\d{1,3}(\.\d{1,3}){3}$/u.test(host);
 
 export const portOfHttpOrigin = (url: URL): string =>
   url.port || (url.protocol === "https:" ? "443" : "80");
-
-const originError = (
-  field: string | undefined,
-  input: ConstructorParameters<typeof WebValidationError>[0],
-): WebValidationError =>
-  new WebValidationError({
-    ...input,
-    ...(field !== undefined && { field }),
-  });
 
 export const isRemoteExternalOrigin = (externalUrl: string | undefined): boolean =>
   externalUrl !== undefined && !isLoopbackHost(new URL(externalUrl).hostname);
@@ -99,48 +75,36 @@ export const parseHttpOriginEffect = (
   options: { allowPath?: boolean; field?: string; remediation?: string } = {},
 ): Effect.Effect<URL, WebValidationError> =>
   Effect.gen(function* () {
+    const refuse = (reason: string, cause?: unknown) =>
+      new WebValidationError({
+        message: `${originDescription} ${reason}`,
+        details: { rawUrl },
+        ...(options.field !== undefined && { field: options.field }),
+        ...(cause !== undefined && { cause }),
+      });
     const parsed = yield* Effect.try({
       try: () => new URL(rawUrl),
       catch: (cause) =>
-        originError(options.field, {
-          message:
-            options.remediation === undefined
-              ? `${originDescription} is invalid.`
-              : `${originDescription} is invalid. ${options.remediation}`,
+        refuse(
+          options.remediation === undefined ? "is invalid." : `is invalid. ${options.remediation}`,
           cause,
-          details: { rawUrl },
-        }),
+        ),
     });
 
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return yield* originError(options.field, {
-        message: `${originDescription} must use http or https.`,
-        details: { rawUrl },
-      });
+      return yield* refuse("must use http or https.");
     }
     if (!options.allowPath && parsed.pathname !== "/") {
-      return yield* originError(options.field, {
-        message: `${originDescription} must not include a path.`,
-        details: { rawUrl },
-      });
+      return yield* refuse("must not include a path.");
     }
     if (parsed.search || parsed.hash) {
-      return yield* originError(options.field, {
-        message: `${originDescription} must not include a query string or fragment.`,
-        details: { rawUrl },
-      });
+      return yield* refuse("must not include a query string or fragment.");
     }
     if (parsed.username || parsed.password) {
-      return yield* originError(options.field, {
-        message: `${originDescription} must not include credentials.`,
-        details: { rawUrl },
-      });
+      return yield* refuse("must not include credentials.");
     }
     if (parsed.port === "0") {
-      return yield* originError(options.field, {
-        message: `${originDescription} must not use port 0.`,
-        details: { rawUrl },
-      });
+      return yield* refuse("must not use port 0.");
     }
 
     if (
@@ -148,10 +112,9 @@ export const parseHttpOriginEffect = (
       parsed.hostname === "[::]" ||
       parsed.hostname === "[::ffff:0:0]"
     ) {
-      return yield* originError(options.field, {
-        message: `${originDescription} must not use a wildcard address. Use the real IP address or DNS name that browsers will reach; use wildcard addresses only for --host.`,
-        details: { rawUrl },
-      });
+      return yield* refuse(
+        "must not use a wildcard address. Use the real IP address or DNS name that browsers will reach; use wildcard addresses only for --host.",
+      );
     }
     return parsed;
   });

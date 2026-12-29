@@ -51,7 +51,16 @@ export const remoteError = (
 /** Host data of a newer build that this app cannot read. Only an app update helps. */
 export const newerHostError = (message: string): RemoteConnectionError =>
   remoteError("invalid_protocol", message, "Update OpenDucktor on this device.");
-async function* abortableBody(
+/** Waits for `operation`, or rejects with the abort reason when `signal` aborts first. */
+export const waitWithAbort = <T>(operation: Promise<T>, signal: AbortSignal): Promise<T> =>
+  new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+    operation.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+/** The parts of `body` until `signal` aborts. */
+export async function* abortableBody(
   body: AsyncIterable<Uint8Array>,
   signal: AbortSignal,
 ): AsyncGenerator<Uint8Array> {
@@ -59,15 +68,7 @@ async function* abortableBody(
   try {
     while (true) {
       signal.throwIfAborted();
-      const result = await new Promise<IteratorResult<Uint8Array>>((resolve, reject) => {
-        const abort = () => reject(signal.reason);
-        signal.addEventListener("abort", abort, { once: true });
-        if (signal.aborted) abort();
-        iterator
-          .next()
-          .then(resolve, reject)
-          .finally(() => signal.removeEventListener("abort", abort));
-      });
+      const result = await waitWithAbort(iterator.next(), signal);
       if (result.done) return;
       yield result.value;
     }

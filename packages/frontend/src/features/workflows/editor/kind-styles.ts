@@ -61,10 +61,9 @@ export const KIND_ICON_CLASSES = {
 type KindTheme = {
   readonly Icon: LucideIcon;
   readonly color: KindColor;
-  /** One plain sentence that tells what an element of the kind is. */
 };
 
-/** The icon, colour, and meaning of each element kind. */
+/** The icon and colour of each element kind. */
 export const KIND_THEME = {
   workflow: {
     Icon: Settings2,

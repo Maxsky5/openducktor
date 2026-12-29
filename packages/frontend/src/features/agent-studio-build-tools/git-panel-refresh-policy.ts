@@ -36,25 +36,8 @@ const FILE_MUTATION_COMMAND_NAMES = [
   "rsync",
 ] as const;
 
-const GIT_PANEL_REFRESH_TOOL_NAMES_BY_REASON = {
-  fileEdit: [
-    "apply_patch",
-    "edit",
-    "file_write",
-    "multiedit",
-    "multi_edit",
-    "patch",
-    "str_replace",
-    "str_replace_based_edit_tool",
-    "write",
-  ],
-  fileCreateOrReplace: ["create", "insert", "replace"],
-  languageServerMutation: ["ast_grep_replace", "lsp_rename"],
-} as const satisfies Record<string, readonly string[]>;
-
-const GIT_PANEL_REFRESH_TOOL_NAMES: ReadonlySet<string> = new Set(
-  Object.values(GIT_PANEL_REFRESH_TOOL_NAMES_BY_REASON).flat(),
-);
+/** Edit tools whose adapters give them the generic tool type. */
+const GENERIC_EDIT_TOOL_NAMES = new Set(["multi_edit", "ast_grep_replace", "lsp_rename"]);
 
 const GIT_PANEL_REFRESH_SHELL_PATTERNS_BY_REASON = {
   gitState: [GIT_COMMAND_PATTERN],
@@ -78,10 +61,7 @@ const shouldRefreshGitPanelAfterShellCommand = (command: string): boolean => {
 export const shouldRefreshGitPanelAfterToolCompletion = (meta: ToolMessageMeta): boolean => {
   const toolName = meta.tool.trim().toLowerCase();
   const toolType = meta.toolType;
-  if (toolName.length === 0 && !toolType) {
-    return false;
-  }
-  if (GIT_PANEL_REFRESH_TOOL_NAMES.has(toolName) || toolType === "file_edit") {
+  if (GENERIC_EDIT_TOOL_NAMES.has(toolName) || toolType === "file_edit") {
     return true;
   }
 

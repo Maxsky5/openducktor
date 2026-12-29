@@ -4,28 +4,20 @@ import {
   defaultSessionPullRequestMergeChoice,
   sessionHasPullRequestMergeChoice,
 } from "./session-pull-request-merge-action";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixtures";
 
-const session = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
-  id: "chat-1",
-  runtimeKind: "codex",
-  runnerId: "runner-1",
-  externalSessionId: "external-1",
-  executionTarget: {
-    kind: "local_worktree",
-    workingDirectory: "/worktrees/chat-1",
-    branchName: "feature/chat-1",
-    worktreeState: "present",
-  },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: null,
-  manualTitle: null,
-  targetBranch: null,
-  createdAt: 1,
-  updatedAt: 1,
-  archivedAt: null,
-  ...overrides,
-});
+const session = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSession =>
+  workspaceSessionRecord("chat-1", {
+    externalSessionId: "external-1",
+    executionTarget: {
+      kind: "local_worktree",
+      workingDirectory: "/worktrees/chat-1",
+      branchName: "feature/chat-1",
+      worktreeState: "present",
+    },
+    generatedTitle: null,
+    ...overrides,
+  });
 
 describe("session pull request merge choices", () => {
   test("names the global setting in the default choice once it loads", () => {

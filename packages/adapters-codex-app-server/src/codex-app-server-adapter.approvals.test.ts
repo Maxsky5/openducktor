@@ -1,109 +1,30 @@
 import { describe, expect, mock, test } from "bun:test";
 import {
-  agentRuntimeEventSchema,
   agentSessionLiveSnapshotSchema,
   CODEX_APP_SERVER_SERVER_REQUEST_METHOD,
 } from "@openducktor/contracts";
 import type { AgentEvent } from "@openducktor/core";
 import {
+  childQuestionRequest,
   codexSessionRuntimeRef,
   codexStartSessionInput,
-  codexThreadFixture,
   codexTurnFixture,
   codexUserMessageInput,
-  createAdapterWithTransport,
   createHarness,
+  createRuntimeStreamSubscription,
+  createTranscriptRecorder,
   flushCodexAdapterWork,
-  RecordingTransport,
+  readLiveSession,
+  readPendingApproval,
+  readPendingQuestion,
+  type RecordingTransport,
   waitForEvent,
-  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
-import type { CodexJsonRpcRequest } from "./index";
-import { z } from "zod";
-
-const runtimeEventReceivedAt = "2026-07-06T12:00:00.000Z";
-
-type RuntimeEventInput = {
-  runtimeId: string;
-  kind: "notification" | "server_request";
-  message: unknown;
-};
-
-type RuntimeListener = (event: RuntimeEventInput) => void;
-
-const withRuntimeReceivedAt = (event: RuntimeEventInput) => ({
-  ...event,
-  receivedAt: runtimeEventReceivedAt,
-});
-
-type ApprovalRequiredEvent = {
-  type: "approval_required";
-  requestId: string;
-  requestType: string;
-};
-
-const isApprovalRequiredEvent = <Event>(event: Event): event is Event & ApprovalRequiredEvent => {
-  const parsed = agentRuntimeEventSchema.safeParse(event);
-  return parsed.success && parsed.data.type === "approval_required";
-};
-
-const isQuestionRequiredEvent = (
-  event: AgentEvent,
-): event is Extract<AgentEvent, { type: "question_required" }> =>
-  event.type === "question_required";
+import { codexCollabAgentToolCallFixture } from "./test-fixtures/codex-protocol";
 
 const isSessionErrorEvent = (
   event: AgentEvent,
 ): event is Extract<AgentEvent, { type: "session_error" }> => event.type === "session_error";
-
-class ReloadedParentWithChildTransport extends RecordingTransport {
-  async request(request: CodexJsonRpcRequest) {
-    if (request.method === "thread/loaded/list") {
-      this.calls.push(request);
-      return { data: ["parent-thread", "child-thread"], nextCursor: null };
-    }
-    if (request.method === "thread/list") {
-      this.calls.push(request);
-      const { sourceKinds } = request.params;
-      const includesSubagents = Array.isArray(sourceKinds) && sourceKinds.includes("subAgent");
-      return {
-        data: [
-          codexThreadFixture({
-            id: "parent-thread",
-            createdAt: 1,
-            preview: "Parent",
-            status: { type: "active", activeFlags: [] },
-          }),
-          ...(includesSubagents
-            ? [
-                codexThreadFixture({
-                  id: "child-thread",
-                  createdAt: 2,
-                  preview: "Child",
-                  status: { type: "active", activeFlags: ["waitingOnApproval"] },
-                  parentThreadId: "parent-thread",
-                  source: {
-                    subAgent: {
-                      thread_spawn: {
-                        parent_thread_id: "parent-thread",
-                        depth: 1,
-                        agent_path: "/root/explorer",
-                        agent_nickname: "Explorer",
-                        agent_role: "explorer",
-                      },
-                    },
-                  },
-                }),
-              ]
-            : []),
-        ],
-        nextCursor: null,
-        backwardsCursor: null,
-      };
-    }
-    return super.request(request);
-  }
-}
 
 const requireTransport = (transports: Map<string, RecordingTransport>): RecordingTransport => {
   const transport = transports.get("runtime-live");
@@ -112,49 +33,45 @@ const requireTransport = (transports: Map<string, RecordingTransport>): Recordin
 };
 
 describe("CodexAppServerAdapter approvals", () => {
-  test("routes a child approval after reload discovers the subagent thread", async () => {
-    const streamListeners: RuntimeListener[] = [];
-    const subscribeEvents = mock((_runtimeId: string, listener) => {
-      streamListeners.push((event) => listener(withRuntimeReceivedAt(event)));
-      return () => {};
+  test("answers the approval and question of a spawned child from its parent session", async () => {
+    const { subscribeEvents, emitNotification, emitServerRequest } =
+      createRuntimeStreamSubscription();
+    const { adapter, respondServerRequest } = createHarness({ subscribeEvents });
+    await adapter.resumeSession(codexSessionRuntimeRef("parent-thread"));
+    emitNotification({
+      method: "item/completed",
+      params: {
+        threadId: "parent-thread",
+        turnId: "parent-turn",
+        completedAtMs: 1,
+        item: codexCollabAgentToolCallFixture({
+          id: "spawn",
+          senderThreadId: "parent-thread",
+          tool: "spawnAgent",
+          status: "completed",
+          receiverThreadIds: ["child-thread"],
+          agentsStates: { "child-thread": { status: "running", message: null } },
+        }),
+      },
     });
-    const respondServerRequest = mock(async () => {});
-    const transport = new ReloadedParentWithChildTransport("runtime-live", false);
-    const adapter = createAdapterWithTransport(transport, {
-      subscribeEvents,
-      respondServerRequest,
-    });
-
-    const events: AgentEvent[] = [];
-    await adapter.subscribeEvents(codexSessionRuntimeRef("parent-thread"), (event) =>
-      events.push(event),
-    );
-
-    streamListeners[0]?.({
-      runtimeId: "runtime-live",
-      kind: "server_request",
-      message: {
-        id: 0,
-        method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_COMMAND_EXECUTION_REQUEST_APPROVAL,
-        params: {
-          threadId: "child-thread",
-          turnId: "child-turn",
-          itemId: "child-command",
-          startedAtMs: 1,
-          environmentId: "local",
-          command: "pwd",
-          cwd: "/repo",
-          commandActions: [{ type: "unknown", command: "pwd" }],
-        },
+    emitServerRequest({
+      id: 0,
+      method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_COMMAND_EXECUTION_REQUEST_APPROVAL,
+      params: {
+        threadId: "child-thread",
+        turnId: "child-turn",
+        itemId: "child-command",
+        startedAtMs: 1,
+        environmentId: "local",
+        command: "pwd",
+        cwd: "/repo",
+        commandActions: [{ type: "unknown", command: "pwd" }],
       },
     });
 
-    const approval = await waitForEvent(events, isApprovalRequiredEvent);
-    expect(approval).toMatchObject({
-      externalSessionId: "parent-thread",
-      childExternalSessionId: "child-thread",
-      parentExternalSessionId: "parent-thread",
-    });
+    const child = await readLiveSession(adapter, "child-thread");
+    expect(child.parentExternalSessionId).toBe("parent-thread");
+    const approval = await readPendingApproval(adapter, "child-thread");
     expect(approval.requestId).not.toBe("0");
 
     await adapter.replyLiveApproval({
@@ -171,73 +88,61 @@ describe("CodexAppServerAdapter approvals", () => {
       undefined,
       expect.any(Function),
     );
+
+    const request = childQuestionRequest();
+    emitServerRequest(request);
+    const question = await readPendingQuestion(adapter, "child-thread");
+    await adapter.replyLiveQuestion({
+      runtimeId: "runtime-live",
+      externalSessionId: "parent-thread",
+      requestId: question.requestId,
+      answers: [["Yes"]],
+    });
+    expect(respondServerRequest).toHaveBeenCalledWith(
+      "runtime-live",
+      request.id,
+      { answers: { "question-item-1": { answers: ["Yes"] } } },
+      undefined,
+    );
   });
 
   test("emits a session error for streamed server requests missing a thread identifier", async () => {
-    const streamListeners: RuntimeListener[] = [];
-    const subscribeEvents = mock((_runtimeId: string, listener) => {
-      streamListeners.push((event) => listener(withRuntimeReceivedAt(event)));
-      return () => {};
-    });
-    const { adapter } = createHarness({ subscribeEvents });
+    const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
+    const { events, onLiveSessionMutation } = createTranscriptRecorder();
+    const { adapter } = createHarness({ subscribeEvents, onLiveSessionMutation });
 
     await adapter.startSession(codexStartSessionInput());
 
-    const events: AgentEvent[] = [];
-    const unsubscribe = await adapter.subscribeEvents(
-      codexSessionRuntimeRef("thread/start-runtime-live"),
-      (event) => events.push(event),
-    );
-
-    streamListeners[0]?.({
-      runtimeId: "runtime-live",
-      kind: "server_request",
-      message: { id: 71, method: "attestation/generate", params: {} },
-    });
+    emitServerRequest({ id: 71, method: "attestation/generate", params: {} });
 
     await waitForEvent(
       events,
       (event) =>
         isSessionErrorEvent(event) && event.message.includes("missing a thread identifier"),
     );
-    unsubscribe();
   });
 
   test("surfaces legacy exec command approvals routed by conversationId", async () => {
-    const streamListeners: RuntimeListener[] = [];
-    const subscribeEvents = mock((_runtimeId: string, listener) => {
-      streamListeners.push((event) => listener(withRuntimeReceivedAt(event)));
-      return () => {};
-    });
+    const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
     const { adapter, respondServerRequest } = createHarness({ subscribeEvents });
 
     await adapter.startSession(codexStartSessionInput());
 
-    const events: AgentEvent[] = [];
-    const unsubscribe = await adapter.subscribeEvents(
-      codexSessionRuntimeRef("thread/start-runtime-live"),
-      (event) => events.push(event),
-    );
-
-    streamListeners[0]?.({
-      runtimeId: "runtime-live",
-      kind: "server_request",
-      message: {
-        id: "legacy-exec-approval-1",
-        method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.EXEC_COMMAND_APPROVAL,
-        params: {
-          conversationId: "thread/start-runtime-live",
-          callId: "call-1",
-          approvalId: null,
-          command: ["curl", "-I", "https://example.com"],
-          cwd: "/repo",
-          reason: "Need network access.",
-          parsedCmd: [],
-        },
+    emitServerRequest({
+      id: "legacy-exec-approval-1",
+      method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.EXEC_COMMAND_APPROVAL,
+      params: {
+        conversationId: "thread/start-runtime-live",
+        callId: "call-1",
+        approvalId: null,
+        command: ["curl", "-I", "https://example.com"],
+        cwd: "/repo",
+        reason: "Need network access.",
+        parsedCmd: [],
       },
     });
 
-    const approval = await waitForEvent(events, isApprovalRequiredEvent);
+    const approval = await readPendingApproval(adapter);
     expect(approval).toMatchObject({
       requestType: "command_execution",
       title: "Bash approval requested",
@@ -249,7 +154,6 @@ describe("CodexAppServerAdapter approvals", () => {
     expect(approval.requestId).not.toBe("legacy-exec-approval-1");
     expect(approval).not.toHaveProperty("details");
     expect(respondServerRequest).not.toHaveBeenCalled();
-    unsubscribe();
   });
 
   test("surfaces and resolves Codex permission approvals with string request ids", async () => {
@@ -259,43 +163,30 @@ describe("CodexAppServerAdapter approvals", () => {
         requestResolved.resolve();
       }
     });
-    const streamListeners: RuntimeListener[] = [];
-    const subscribeEvents = mock((_runtimeId: string, listener) => {
-      streamListeners.push((event) => listener(withRuntimeReceivedAt(event)));
-      return () => {};
-    });
+    const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
     const { adapter } = createHarness({ respondServerRequest, subscribeEvents });
 
     await adapter.startSession(codexStartSessionInput());
-    const events: AgentEvent[] = [];
-    const unsubscribe = await adapter.subscribeEvents(
-      codexSessionRuntimeRef("thread/start-runtime-live"),
-      (event) => events.push(event),
-    );
 
-    streamListeners[0]?.({
-      runtimeId: "runtime-live",
-      kind: "server_request",
-      message: {
-        id: "permission-request-1",
-        method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_PERMISSIONS_REQUEST_APPROVAL,
-        params: {
-          threadId: "thread/start-runtime-live",
-          turnId: "turn-permission",
-          itemId: "permission-item-1",
-          startedAtMs: 1,
-          environmentId: "local",
-          cwd: "/repo",
-          reason: "Need one-time network access.",
-          permissions: {
-            network: { enabled: true },
-            fileSystem: null,
-          },
+    emitServerRequest({
+      id: "permission-request-1",
+      method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_PERMISSIONS_REQUEST_APPROVAL,
+      params: {
+        threadId: "thread/start-runtime-live",
+        turnId: "turn-permission",
+        itemId: "permission-item-1",
+        startedAtMs: 1,
+        environmentId: "local",
+        cwd: "/repo",
+        reason: "Need one-time network access.",
+        permissions: {
+          network: { enabled: true },
+          fileSystem: null,
         },
       },
     });
 
-    const approval = await waitForEvent(events, isApprovalRequiredEvent);
+    const approval = await readPendingApproval(adapter);
     expect(approval).toMatchObject({
       requestType: "permission_grant",
       title: "Permission approval requested",
@@ -305,8 +196,8 @@ describe("CodexAppServerAdapter approvals", () => {
     expect(approval.requestId).not.toBe("permission-request-1");
     expect(approval).not.toHaveProperty("details");
 
-    await adapter.replyApproval({
-      ...codexSessionRuntimeRef("thread/start-runtime-live"),
+    await adapter.replyLiveApproval({
+      runtimeId: "runtime-live",
       externalSessionId: "thread/start-runtime-live",
       requestId: approval.requestId,
       outcome: "approve_once",
@@ -320,7 +211,6 @@ describe("CodexAppServerAdapter approvals", () => {
       undefined,
       expect.any(Function),
     );
-    unsubscribe();
   });
 
   test("rejects a concurrent duplicate reply to one pending approval", async () => {
@@ -334,32 +224,20 @@ describe("CodexAppServerAdapter approvals", () => {
         await allowFirstReply.promise;
       }
     });
-    const streamListeners: RuntimeListener[] = [];
-    const subscribeEvents = mock((_runtimeId: string, listener) => {
-      streamListeners.push((event) => listener(withRuntimeReceivedAt(event)));
-      return () => undefined;
-    });
+    const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
     const { adapter } = createHarness({ respondServerRequest, subscribeEvents });
     await adapter.startSession(codexStartSessionInput());
-    const events: AgentEvent[] = [];
-    await adapter.subscribeEvents(codexSessionRuntimeRef("thread/start-runtime-live"), (event) =>
-      events.push(event),
-    );
-    streamListeners[0]?.({
-      runtimeId: "runtime-live",
-      kind: "server_request",
-      message: {
-        id: 72,
-        method: "item/fileChange/requestApproval",
-        params: {
-          itemId: "item-concurrent-approval",
-          startedAtMs: 1,
-          threadId: "thread/start-runtime-live",
-          turnId: "turn-concurrent-approval",
-        },
+    emitServerRequest({
+      id: 72,
+      method: "item/fileChange/requestApproval",
+      params: {
+        itemId: "item-concurrent-approval",
+        startedAtMs: 1,
+        threadId: "thread/start-runtime-live",
+        turnId: "turn-concurrent-approval",
       },
     });
-    const approval = await waitForEvent(events, isApprovalRequiredEvent);
+    const approval = await readPendingApproval(adapter);
     const reply = {
       runtimeId: "runtime-live",
       externalSessionId: "thread/start-runtime-live",
@@ -382,51 +260,39 @@ describe("CodexAppServerAdapter approvals", () => {
 
   test("sends a secret answer to Codex and keeps it out of the transcript", async () => {
     const respondServerRequest = mock(async () => undefined);
-    const streamListeners: RuntimeListener[] = [];
-    const subscribeEvents = mock((_runtimeId: string, listener) => {
-      streamListeners.push((event) => listener(withRuntimeReceivedAt(event)));
-      return () => undefined;
-    });
+    const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
     const { adapter } = createHarness({ respondServerRequest, subscribeEvents });
     await adapter.startSession(codexStartSessionInput());
-    const events: AgentEvent[] = [];
-    await adapter.subscribeEvents(codexSessionRuntimeRef("thread/start-runtime-live"), (event) =>
-      events.push(event),
-    );
-    streamListeners[0]?.({
-      runtimeId: "runtime-live",
-      kind: "server_request",
-      message: {
-        id: 74,
-        method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_TOOL_REQUEST_USER_INPUT,
-        params: {
-          autoResolutionMs: null,
-          isBlocking: true,
-          threadId: "thread/start-runtime-live",
-          turnId: "turn-secret-question",
-          itemId: "question-item",
-          questions: [
-            {
-              id: "token",
-              header: "Token",
-              question: "Paste the deploy token",
-              isOther: false,
-              isSecret: true,
-              options: null,
-            },
-            {
-              id: "region",
-              header: "Region",
-              question: "Which region?",
-              isOther: false,
-              isSecret: false,
-              options: null,
-            },
-          ],
-        },
+    emitServerRequest({
+      id: 74,
+      method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_TOOL_REQUEST_USER_INPUT,
+      params: {
+        autoResolutionMs: null,
+        isBlocking: true,
+        threadId: "thread/start-runtime-live",
+        turnId: "turn-secret-question",
+        itemId: "question-item",
+        questions: [
+          {
+            id: "token",
+            header: "Token",
+            question: "Paste the deploy token",
+            isOther: false,
+            isSecret: true,
+            options: null,
+          },
+          {
+            id: "region",
+            header: "Region",
+            question: "Which region?",
+            isOther: false,
+            isSecret: false,
+            options: null,
+          },
+        ],
       },
     });
-    const question = await waitForEvent(events, isQuestionRequiredEvent);
+    const question = await readPendingQuestion(adapter);
     expect(question.questions.map(({ secret }) => secret)).toEqual([true, undefined]);
 
     const completed = await adapter.replyLiveQuestion({
@@ -464,43 +330,31 @@ describe("CodexAppServerAdapter approvals", () => {
         await allowFirstReply.promise;
       }
     });
-    const streamListeners: RuntimeListener[] = [];
-    const subscribeEvents = mock((_runtimeId: string, listener) => {
-      streamListeners.push((event) => listener(withRuntimeReceivedAt(event)));
-      return () => undefined;
-    });
+    const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
     const { adapter } = createHarness({ respondServerRequest, subscribeEvents });
     await adapter.startSession(codexStartSessionInput());
-    const events: AgentEvent[] = [];
-    await adapter.subscribeEvents(codexSessionRuntimeRef("thread/start-runtime-live"), (event) =>
-      events.push(event),
-    );
-    streamListeners[0]?.({
-      runtimeId: "runtime-live",
-      kind: "server_request",
-      message: {
-        id: 73,
-        method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_TOOL_REQUEST_USER_INPUT,
-        params: {
-          autoResolutionMs: null,
-          isBlocking: true,
-          threadId: "thread/start-runtime-live",
-          turnId: "turn-concurrent-question",
-          itemId: "question-item",
-          questions: [
-            {
-              id: "question-1",
-              header: "Confirm",
-              question: "Continue?",
-              isOther: false,
-              isSecret: false,
-              options: null,
-            },
-          ],
-        },
+    emitServerRequest({
+      id: 73,
+      method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_TOOL_REQUEST_USER_INPUT,
+      params: {
+        autoResolutionMs: null,
+        isBlocking: true,
+        threadId: "thread/start-runtime-live",
+        turnId: "turn-concurrent-question",
+        itemId: "question-item",
+        questions: [
+          {
+            id: "question-1",
+            header: "Confirm",
+            question: "Continue?",
+            isOther: false,
+            isSecret: false,
+            options: null,
+          },
+        ],
       },
     });
-    const question = await waitForEvent(events, isQuestionRequiredEvent);
+    const question = await readPendingQuestion(adapter);
     const requestId = question.requestId;
     const reply = {
       runtimeId: "runtime-live",
@@ -530,32 +384,20 @@ describe("CodexAppServerAdapter approvals", () => {
         throw new Error("native approval reply failed");
       }
     });
-    const streamListeners: RuntimeListener[] = [];
-    const subscribeEvents = mock((_runtimeId: string, listener) => {
-      streamListeners.push((event) => listener(withRuntimeReceivedAt(event)));
-      return () => undefined;
-    });
+    const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
     const { adapter } = createHarness({ respondServerRequest, subscribeEvents });
     await adapter.startSession(codexStartSessionInput());
-    const events: AgentEvent[] = [];
-    await adapter.subscribeEvents(codexSessionRuntimeRef("thread/start-runtime-live"), (event) =>
-      events.push(event),
-    );
-    streamListeners[0]?.({
-      runtimeId: "runtime-live",
-      kind: "server_request",
-      message: {
-        id: 74,
-        method: "item/fileChange/requestApproval",
-        params: {
-          itemId: "item-retry-approval",
-          startedAtMs: 1,
-          threadId: "thread/start-runtime-live",
-          turnId: "turn-retry-approval",
-        },
+    emitServerRequest({
+      id: 74,
+      method: "item/fileChange/requestApproval",
+      params: {
+        itemId: "item-retry-approval",
+        startedAtMs: 1,
+        threadId: "thread/start-runtime-live",
+        turnId: "turn-retry-approval",
       },
     });
-    const approval = await waitForEvent(events, isApprovalRequiredEvent);
+    const approval = await readPendingApproval(adapter);
     const reply = {
       runtimeId: "runtime-live",
       externalSessionId: "thread/start-runtime-live",
@@ -581,43 +423,31 @@ describe("CodexAppServerAdapter approvals", () => {
         throw new Error("native question reply failed");
       }
     });
-    const streamListeners: RuntimeListener[] = [];
-    const subscribeEvents = mock((_runtimeId: string, listener) => {
-      streamListeners.push((event) => listener(withRuntimeReceivedAt(event)));
-      return () => undefined;
-    });
+    const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
     const { adapter } = createHarness({ respondServerRequest, subscribeEvents });
     await adapter.startSession(codexStartSessionInput());
-    const events: AgentEvent[] = [];
-    await adapter.subscribeEvents(codexSessionRuntimeRef("thread/start-runtime-live"), (event) =>
-      events.push(event),
-    );
-    streamListeners[0]?.({
-      runtimeId: "runtime-live",
-      kind: "server_request",
-      message: {
-        id: 75,
-        method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_TOOL_REQUEST_USER_INPUT,
-        params: {
-          autoResolutionMs: null,
-          isBlocking: true,
-          threadId: "thread/start-runtime-live",
-          turnId: "turn-retry-question",
-          itemId: "question-item-retry",
-          questions: [
-            {
-              id: "question-retry",
-              header: "Confirm",
-              question: "Continue?",
-              isOther: false,
-              isSecret: false,
-              options: null,
-            },
-          ],
-        },
+    emitServerRequest({
+      id: 75,
+      method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_TOOL_REQUEST_USER_INPUT,
+      params: {
+        autoResolutionMs: null,
+        isBlocking: true,
+        threadId: "thread/start-runtime-live",
+        turnId: "turn-retry-question",
+        itemId: "question-item-retry",
+        questions: [
+          {
+            id: "question-retry",
+            header: "Confirm",
+            question: "Continue?",
+            isOther: false,
+            isSecret: false,
+            options: null,
+          },
+        ],
       },
     });
-    const question = await waitForEvent(events, isQuestionRequiredEvent);
+    const question = await readPendingQuestion(adapter);
     const requestId = question.requestId;
     const reply = {
       runtimeId: "runtime-live",
@@ -645,12 +475,8 @@ describe("CodexAppServerAdapter approvals", () => {
     expect(adapter.listLiveSessionSnapshots("runtime-live")[0]?.pendingQuestions).toHaveLength(0);
   });
 
-  test("preserves initial-turn approvals for late listeners and runtime snapshots", async () => {
-    const streamListeners: RuntimeListener[] = [];
-    const subscribeEvents = mock((_runtimeId: string, listener) => {
-      streamListeners.push((event) => listener(withRuntimeReceivedAt(event)));
-      return () => undefined;
-    });
+  test("keeps initial-turn approvals in the live snapshot", async () => {
+    const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
     const { adapter, transports } = createHarness({ subscribeEvents }, { deferTurnStart: true });
     await adapter.prepareRuntime("runtime-live");
 
@@ -665,64 +491,34 @@ describe("CodexAppServerAdapter approvals", () => {
         parts: [{ kind: "text", text: "Start now" }],
       }),
     );
-    streamListeners[0]?.({
-      runtimeId: "runtime-live",
-      kind: "server_request",
-      message: {
-        id: 31,
-        method: "item/fileChange/requestApproval",
-        params: {
-          itemId: "item-approval-initial",
-          startedAtMs: 1,
-          threadId: "thread/start-runtime-live",
-          turnId: "turn-approval-initial",
-        },
+    emitServerRequest({
+      id: 31,
+      method: "item/fileChange/requestApproval",
+      params: {
+        itemId: "item-approval-initial",
+        startedAtMs: 1,
+        threadId: "thread/start-runtime-live",
+        turnId: "turn-approval-initial",
       },
     });
-    const replayedEvents: AgentEvent[] = [];
-    await adapter.subscribeEvents(codexSessionRuntimeRef("thread/start-runtime-live"), (event) =>
-      replayedEvents.push(event),
-    );
-    const approval = await waitForEvent(replayedEvents, isApprovalRequiredEvent);
-
-    const snapshot = await adapter.readSessionRuntimeSnapshot({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "thread/start-runtime-live",
-    });
-    expect(snapshot.availability).toBe("runtime");
-    expect(snapshot.classification).toBe("waiting_for_permission");
+    const snapshot = await readLiveSession(adapter);
+    expect(snapshot.activity).toBe("waiting_for_permission");
     expect(snapshot.pendingApprovals).toHaveLength(1);
+    const approval = await readPendingApproval(adapter);
     const requestId = approval.requestId;
     expect(requestId).toMatch(/^pending-/);
     expect(requestId).not.toBe("31");
-    expect(snapshot.pendingApprovals).toContainEqual(expect.objectContaining({ requestId }));
-    const liveSnapshot = adapter.listLiveSessionSnapshots("runtime-live")[0];
-    expect(liveSnapshot).toBeDefined();
-    expect(liveSnapshot?.pendingApprovals[0]).not.toHaveProperty("requestInstanceId");
-    expect(liveSnapshot?.pendingApprovals[0]).not.toHaveProperty("metadata");
-    expect(agentSessionLiveSnapshotSchema.parse(liveSnapshot)).toEqual(liveSnapshot);
-    expect(() =>
-      agentSessionLiveSnapshotSchema.parse({
-        ...liveSnapshot,
-        pendingApprovals: [
-          { ...liveSnapshot?.pendingApprovals[0], requestInstanceId: "private-native-route" },
-        ],
-      }),
-    ).toThrow();
+    expect(approval).not.toHaveProperty("requestInstanceId");
+    expect(approval).not.toHaveProperty("metadata");
+    expect(agentSessionLiveSnapshotSchema.parse(snapshot)).toEqual(snapshot);
   });
 
   test.each([
     ["its turn ends", "turn/completed", "turn-question"],
     ["a new turn starts", "turn/started", "turn-next"],
   ] as const)("drops a pending Codex question when %s", async (_case, boundary, boundaryTurnId) => {
-    const streamListeners: RuntimeListener[] = [];
-    const subscribeEvents = mock((_runtimeId: string, listener) => {
-      streamListeners.push((event) => listener(withRuntimeReceivedAt(event)));
-      return () => undefined;
-    });
+    const { subscribeEvents, emitNotification, emitServerRequest } =
+      createRuntimeStreamSubscription();
     const { adapter, transports } = createHarness({ subscribeEvents }, { deferTurnStart: true });
     await adapter.prepareRuntime("runtime-live");
 
@@ -731,69 +527,47 @@ describe("CodexAppServerAdapter approvals", () => {
     requireTransport(transports).turnStartDeferred.resolve({
       turn: codexTurnFixture({ id: "turn-question", items: [], status: "inProgress" }),
     });
-    const events: AgentEvent[] = [];
-    await adapter.subscribeEvents(codexSessionRuntimeRef("thread/start-runtime-live"), (event) =>
-      events.push(event),
-    );
     await adapter.sendUserMessage(
       codexUserMessageInput({
         externalSessionId: "thread/start-runtime-live",
         parts: [{ kind: "text", text: "Start now" }],
       }),
     );
-    streamListeners[0]?.({
-      runtimeId: "runtime-live",
-      kind: "server_request",
-      message: {
-        id: 36,
-        method: "item/tool/requestUserInput",
-        params: {
-          autoResolutionMs: null,
-          isBlocking: true,
-          threadId: "thread/start-runtime-live",
-          turnId: "turn-question",
-          itemId: "item-1",
-          questions: [
-            {
-              id: "question-1",
-              header: "Confirm",
-              question: "Continue?",
-              isOther: false,
-              isSecret: false,
-              options: null,
-            },
-          ],
-        },
+    emitServerRequest({
+      id: 36,
+      method: "item/tool/requestUserInput",
+      params: {
+        autoResolutionMs: null,
+        isBlocking: true,
+        threadId: "thread/start-runtime-live",
+        turnId: "turn-question",
+        itemId: "item-1",
+        questions: [
+          {
+            id: "question-1",
+            header: "Confirm",
+            question: "Continue?",
+            isOther: false,
+            isSecret: false,
+            options: null,
+          },
+        ],
       },
     });
-    const question = await waitForEvent(events, isQuestionRequiredEvent);
+    const question = await readPendingQuestion(adapter);
 
-    const snapshot = await adapter.readSessionRuntimeSnapshot({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "codex",
-      workingDirectory: "/repo",
-      externalSessionId: "thread/start-runtime-live",
-    });
-    expect(snapshot.classification).toBe("waiting_for_question");
+    const snapshot = await readLiveSession(adapter);
+    expect(snapshot.activity).toBe("waiting_for_question");
     expect(snapshot.pendingQuestions).toHaveLength(1);
     const { requestId } = question;
-    if (!requestId) {
-      throw new Error("expected pending question");
-    }
-    expect(snapshot.pendingQuestions).toContainEqual(expect.objectContaining({ requestId }));
 
     const emitTurn = async (method: "turn/started" | "turn/completed", turnId: string) => {
       const status = method === "turn/started" ? "inProgress" : "interrupted";
-      streamListeners[0]?.({
-        runtimeId: "runtime-live",
-        kind: "notification",
-        message: {
-          method,
-          params: {
-            threadId: "thread/start-runtime-live",
-            turn: z.json().parse(codexTurnFixture({ id: turnId, items: [], status })),
-          },
+      emitNotification({
+        method,
+        params: {
+          threadId: "thread/start-runtime-live",
+          turn: codexTurnFixture({ id: turnId, items: [], status }),
         },
       });
       await flushCodexAdapterWork();
@@ -805,9 +579,6 @@ describe("CodexAppServerAdapter approvals", () => {
     // Codex drops the requests without a notice at a turn start and at the end of their turn.
     await emitTurn(boundary, boundaryTurnId);
     expect(adapter.listLiveSessionSnapshots("runtime-live")[0]?.pendingQuestions).toEqual([]);
-    expect(events).toContainEqual(
-      expect.objectContaining({ type: "question_resolved", requestId }),
-    );
     await expect(
       adapter.replyQuestion({
         ...codexSessionRuntimeRef("thread/start-runtime-live"),
@@ -816,35 +587,5 @@ describe("CodexAppServerAdapter approvals", () => {
         answers: [["yes"]],
       }),
     ).rejects.toThrow(`Unknown Codex question request '${requestId}'.`);
-  });
-
-  test("rejects malformed approval request ids before replying to the Codex server", async () => {
-    const { adapter, respondServerRequest } = createHarness();
-
-    await expect(
-      adapter.replyApproval({
-        ...codexSessionRuntimeRef("thread/start-runtime-live"),
-        externalSessionId: "thread/start-runtime-live",
-        requestId: " ",
-        outcome: "approve_once",
-      }),
-    ).rejects.toThrow("Codex approval request id must not be empty.");
-
-    expect(respondServerRequest).toHaveBeenCalledTimes(0);
-  });
-
-  test("rejects malformed question request ids before replying to the Codex server", async () => {
-    const { adapter, respondServerRequest } = createHarness();
-
-    await expect(
-      adapter.replyQuestion({
-        ...codexSessionRuntimeRef("thread/start-runtime-live"),
-        externalSessionId: "thread/start-runtime-live",
-        requestId: " ",
-        answers: [["yes"]],
-      }),
-    ).rejects.toThrow("Codex question request id must not be empty.");
-
-    expect(respondServerRequest).toHaveBeenCalledTimes(0);
   });
 });

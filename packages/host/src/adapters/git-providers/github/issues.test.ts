@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { type GithubGitProviderRepository } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { GitProviderRepositoryPort } from "../../../ports/git-provider-port";
-import type { GithubCli, ResolvedGithubCli } from "./cli";
 import { createGithubIssueReader } from "./issues";
+import { createGithubTestCli } from "./test-support";
 import { providerWorkspaceFixture } from "../provider-workspace.test-support";
 
 const repository: GithubGitProviderRepository = {
@@ -19,6 +19,11 @@ const repositoryPort: GitProviderRepositoryPort<GithubGitProviderRepository> = {
   getRepository: () => Effect.succeed(repository),
   getMapping: () => Effect.die("Unexpected repository mapping"),
 };
+
+const ATTACHMENT_URL =
+  "https://github.com/user-attachments/assets/cda6c6b0-48b1-4d49-b8f2-78a1bd758be9";
+const PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==";
 
 const issue = (
   number: number,
@@ -41,98 +46,83 @@ const fixture = (
   lookupResult?: { ok: boolean; stdout: string; stderr: string },
 ) => {
   const calls: string[][] = [];
-  const command: ResolvedGithubCli = {
-    executablePath: "gh",
-    getAuth: () => Effect.die("Unexpected auth request"),
-    readVersion: () => Effect.die("Unexpected version request"),
-    run: (args) => {
-      calls.push(args);
-      const isSearch = args.includes("search/issues");
-      const isNumberLookup = args.includes("graphql");
-      const repositoryRequest = args.find((arg) => /^repos\/[^/]+\/[^/]+$/u.test(arg));
-      if (isNumberLookup && lookupResult) return Effect.succeed(lookupResult);
-      const missingNumber = isNumberLookup && (!directIssue || directIssue.pull_request);
-      return Effect.succeed({
-        ok: !missingNumber,
-        stdout: JSON.stringify(
-          repositoryRequest
-            ? { id: repositoryRequest.endsWith("/unrelated") ? 456 : 123 }
-            : isSearch
-              ? { total_count: 2, incomplete_results: false, items: searchItems }
-              : isNumberLookup
-                ? {
-                    data: {
-                      repository: {
-                        issue:
-                          directIssue && !directIssue.pull_request
-                            ? {
-                                number: directIssue.number,
-                                title: directIssue.title,
-                                body: directIssue.body,
-                                state: directIssue.state.toUpperCase(),
-                                updatedAt: directIssue.updated_at,
-                                url: directIssue.html_url,
-                                author: directIssue.user,
-                                labels: { nodes: directIssue.labels },
-                              }
-                            : null,
-                      },
+  const githubCli = createGithubTestCli((_command, args) => {
+    calls.push(args);
+    const isSearch = args.includes("search/issues");
+    const isNumberLookup = args.includes("graphql");
+    const repositoryRequest = args.find((arg) => /^repos\/[^/]+\/[^/]+$/u.test(arg));
+    if (isNumberLookup && lookupResult) return Effect.succeed(lookupResult);
+    const missingNumber = isNumberLookup && (!directIssue || directIssue.pull_request);
+    return Effect.succeed({
+      ok: !missingNumber,
+      stdout: JSON.stringify(
+        repositoryRequest
+          ? { id: repositoryRequest.endsWith("/unrelated") ? 456 : 123 }
+          : isSearch
+            ? { total_count: 2, incomplete_results: false, items: searchItems }
+            : isNumberLookup
+              ? {
+                  data: {
+                    repository: {
+                      issue:
+                        directIssue && !directIssue.pull_request
+                          ? {
+                              number: directIssue.number,
+                              title: directIssue.title,
+                              body: directIssue.body,
+                              state: directIssue.state.toUpperCase(),
+                              updatedAt: directIssue.updated_at,
+                              url: directIssue.html_url,
+                              author: directIssue.user,
+                              labels: { nodes: directIssue.labels },
+                            }
+                          : null,
                     },
-                    errors: missingNumber
-                      ? [
-                          {
-                            type: "NOT_FOUND",
-                            path: ["repository", "issue"],
-                            message: "Could not resolve to an Issue with that number.",
-                          },
-                        ]
-                      : undefined,
-                  }
-                : directIssue,
-        ),
-        stderr: missingNumber ? "gh: Could not resolve to an Issue with that number." : "",
-      });
-    },
-  };
-  const githubCli: GithubCli = { resolve: () => Effect.succeed(command) };
+                  },
+                  errors: missingNumber
+                    ? [
+                        {
+                          type: "NOT_FOUND",
+                          path: ["repository", "issue"],
+                          message: "Could not resolve to an Issue with that number.",
+                        },
+                      ]
+                    : undefined,
+                }
+              : directIssue,
+      ),
+      stderr: missingNumber ? "gh: Could not resolve to an Issue with that number." : "",
+    });
+  });
   return { reader: createGithubIssueReader({ githubCli, repositoryPort }), calls };
 };
 
 describe("GitHub issue reader", () => {
   test("reads a private attachment through authenticated GitHub CLI output", async () => {
-    const url = "https://github.com/user-attachments/assets/cda6c6b0-48b1-4d49-b8f2-78a1bd758be9";
-    const png =
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==";
     const calls: Array<{
       args: string[];
       options: { stdoutEncoding?: string; maxStdoutBytes?: number } | undefined;
     }> = [];
     const reader = createGithubIssueReader({
       repositoryPort,
-      githubCli: {
-        resolve: () =>
-          Effect.succeed({
-            executablePath: "gh",
-            getAuth: () => Effect.die("Unexpected auth request"),
-            readVersion: () => Effect.die("Unexpected version request"),
-            run: (args, options) => {
-              calls.push({ args, options });
-              return Effect.succeed({
-                ok: true,
-                stdout: args.includes(url)
-                  ? png
-                  : JSON.stringify({ body: `Image: ![Screenshot](${url})` }),
-                stderr: "",
-              });
-            },
-          }),
-      },
+      githubCli: createGithubTestCli((_command, args, options) => {
+        calls.push({ args, options });
+        return Effect.succeed({
+          ok: true,
+          stdout: args.includes(ATTACHMENT_URL)
+            ? PNG
+            : JSON.stringify({ body: `Image: ![Screenshot](${ATTACHMENT_URL})` }),
+          stderr: "",
+        });
+      }),
     });
 
-    const image = await Effect.runPromise(reader.readImage!({ repoConfig, sourceId: "132", url }));
-    expect(image).toEqual({ mediaType: "image/png", bytesBase64: png });
+    const image = await Effect.runPromise(
+      reader.readImage!({ repoConfig, sourceId: "132", url: ATTACHMENT_URL }),
+    );
+    expect(image).toEqual({ mediaType: "image/png", bytesBase64: PNG });
     expect(calls[0]?.args).toContain("repos/example/repo/issues/132");
-    expect(calls[1]?.args).toContain(url);
+    expect(calls[1]?.args).toContain(ATTACHMENT_URL);
     expect(calls[1]?.options).toMatchObject({
       stdoutEncoding: "base64",
       maxStdoutBytes: 10 * 1024 * 1024,
@@ -140,10 +130,9 @@ describe("GitHub issue reader", () => {
   });
 
   test("does not send an unrelated attachment URL to GitHub CLI", async () => {
-    const url = "https://github.com/user-attachments/assets/cda6c6b0-48b1-4d49-b8f2-78a1bd758be9";
     const { reader, calls } = fixture([], { ...issue(132), body: "No image here" });
     await expect(
-      Effect.runPromise(reader.readImage!({ repoConfig, sourceId: "132", url })),
+      Effect.runPromise(reader.readImage!({ repoConfig, sourceId: "132", url: ATTACHMENT_URL })),
     ).rejects.toThrow("not in the source Issue");
     expect(calls).toHaveLength(1);
     await expect(
@@ -162,25 +151,14 @@ describe("GitHub issue reader", () => {
   });
 
   test("loads a saved Task image after the live Issue removes its link", async () => {
-    const url = "https://github.com/user-attachments/assets/cda6c6b0-48b1-4d49-b8f2-78a1bd758be9";
-    const png =
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==";
     const calls: string[][] = [];
     const reader = createGithubIssueReader({
       repositoryPort,
-      githubCli: {
-        resolve: () =>
-          Effect.succeed({
-            executablePath: "gh",
-            getAuth: () => Effect.die("Unexpected auth request"),
-            readVersion: () => Effect.die("Unexpected version request"),
-            run: (args) => {
-              calls.push(args);
-              if (!args.includes(url)) return Effect.die("Live Issue read must not run");
-              return Effect.succeed({ ok: true, stdout: png, stderr: "" });
-            },
-          }),
-      },
+      githubCli: createGithubTestCli((_command, args) => {
+        calls.push(args);
+        if (!args.includes(ATTACHMENT_URL)) return Effect.die("Live Issue read must not run");
+        return Effect.succeed({ ok: true, stdout: PNG, stderr: "" });
+      }),
     });
 
     await expect(
@@ -188,16 +166,21 @@ describe("GitHub issue reader", () => {
         reader.readImage!({
           repoConfig,
           sourceId: "132",
-          url,
-          savedDescription: `Saved image: ![Image](${url})`,
+          url: ATTACHMENT_URL,
+          savedDescription: `Saved image: ![Image](${ATTACHMENT_URL})`,
         }),
       ),
-    ).resolves.toEqual({ mediaType: "image/png", bytesBase64: png });
-    expect(calls).toEqual([["api", "--hostname", "github.com", url]]);
+    ).resolves.toEqual({ mediaType: "image/png", bytesBase64: PNG });
+    expect(calls).toEqual([["api", "--hostname", "github.com", ATTACHMENT_URL]]);
 
     await expect(
       Effect.runPromise(
-        reader.readImage!({ repoConfig, sourceId: "132", url, savedDescription: "No image" }),
+        reader.readImage!({
+          repoConfig,
+          sourceId: "132",
+          url: ATTACHMENT_URL,
+          savedDescription: "No image",
+        }),
       ),
     ).rejects.toThrow("not in the saved Task description");
     expect(calls).toHaveLength(1);
@@ -320,28 +303,8 @@ describe("GitHub issue reader", () => {
   });
 
   test("rejects a Pull Request on the direct read before import", async () => {
-    const issuePort = createGithubIssueReader({
-      repositoryPort,
-      githubCli: {
-        resolve: () =>
-          Effect.succeed({
-            executablePath: "gh",
-            getAuth: () => Effect.die("Unexpected auth request"),
-            readVersion: () => Effect.die("Unexpected version request"),
-            run: (args) =>
-              Effect.succeed({
-                ok: true,
-                stdout: JSON.stringify(
-                  args.includes("repos/example/repo")
-                    ? { id: 123 }
-                    : issue(1, { pull_request: {} }),
-                ),
-                stderr: "",
-              }),
-          }),
-      },
-    });
-    await expect(Effect.runPromise(issuePort.get({ repoConfig, sourceId: "1" }))).rejects.toThrow(
+    const { reader } = fixture([], issue(1, { pull_request: {} }));
+    await expect(Effect.runPromise(reader.get({ repoConfig, sourceId: "1" }))).rejects.toThrow(
       "not an open Issue",
     );
   });

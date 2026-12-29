@@ -7,10 +7,9 @@ import { optionalWorkspaceWorkflowQueryOptions } from "@openducktor/frontend-cor
 import { useActiveWorkspace } from "@/state/app-state-provider";
 
 export const ChatWorkflowContext = createContext<ResolvedTaskCard | null>(null);
-export const useChatWorkflowTask = () => useContext(ChatWorkflowContext);
 
 export const useChatToolTask = (taskId: string | null) => {
-  const parent = useChatWorkflowTask();
+  const parent = useContext(ChatWorkflowContext);
   const workspace = useActiveWorkspace();
   const snapshot = useContext(TaskSnapshotContext);
   const inherited =

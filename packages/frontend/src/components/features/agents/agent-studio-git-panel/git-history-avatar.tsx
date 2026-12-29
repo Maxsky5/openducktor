@@ -1,3 +1,4 @@
+import { createListeners } from "@openducktor/frontend-core/lib/listeners";
 import { type CSSProperties, type ReactElement, useEffect, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
 import {
@@ -15,16 +16,7 @@ import { authorInitials } from "./git-history-graph-model";
 const avatarUrls = new Map<string, string | null>();
 const pendingUrls = new Set<string>();
 const failedUrls = new Set<string>();
-const listeners = new Set<() => void>();
-const notify = (): void => {
-  for (const listener of listeners) listener();
-};
-const subscribe = (listener: () => void): (() => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-};
+const listeners = createListeners();
 
 const sha256Hex = async (text: string): Promise<string> => {
   const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -40,7 +32,7 @@ async function loadGravatarUrl(key: string): Promise<void> {
     console.error("[git-history] Failed to hash an author email.", { error });
   } finally {
     pendingUrls.delete(key);
-    notify();
+    listeners.notify();
   }
 }
 
@@ -51,7 +43,7 @@ function requestAvatarUrl(email: string): void {
   const gitHub = gitHubAvatarUrl(key);
   if (gitHub) {
     avatarUrls.set(key, gitHub);
-    notify();
+    listeners.notify();
     return;
   }
   pendingUrls.add(key);
@@ -62,7 +54,7 @@ function requestAvatarUrl(email: string): void {
 function useAvatarUrl(email: string): string | null {
   const key = normalizedEmail(email);
   useEffect(() => requestAvatarUrl(key), [key]);
-  return useSyncExternalStore(subscribe, () => {
+  return useSyncExternalStore(listeners.subscribe, () => {
     const url = avatarUrls.get(key) ?? null;
     return url && !failedUrls.has(url) ? url : null;
   });
@@ -106,7 +98,7 @@ export function AuthorAvatar({
           className="size-full object-cover"
           onError={() => {
             failedUrls.add(url);
-            notify();
+            listeners.notify();
           }}
         />
       ) : (

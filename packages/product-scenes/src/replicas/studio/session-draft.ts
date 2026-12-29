@@ -4,7 +4,7 @@
 // workspace-session-draft-view.tsx glides it. The saved session then takes the place of the draft
 // in the top bar, and its actions show when the session is ready.
 import { all, must } from "../../motion/dom";
-import { designPixel } from "../../motion/effects";
+import { designPixel, riseIn } from "../../motion/effects";
 import { gsap } from "../../motion/gsap";
 import { offsetIn } from "../../motion/offset";
 import type { Scene } from "../../motion/scene";
@@ -154,19 +154,8 @@ export function sessionDraft(
     row.toggleAttribute("data-pending", true);
     scene.at(at, () => {
       row.hidden = false;
-      scene.run(
-        gsap.fromTo(
-          row,
-          { autoAlpha: 0, y: SENT_REVEAL.rise * designPixel(root) },
-          {
-            autoAlpha: 1,
-            y: 0,
-            duration: SENT_REVEAL.duration,
-            ease: EASE.glide,
-            clearProps: "opacity,visibility,transform",
-          },
-        ),
-      );
+      const rise = SENT_REVEAL.rise * designPixel(root);
+      scene.run(riseIn(row, rise, SENT_REVEAL.duration, 0, EASE.glide));
     });
   };
 

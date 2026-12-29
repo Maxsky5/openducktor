@@ -1,5 +1,5 @@
 import type { WorkspaceRecord } from "@openducktor/contracts";
-import { type ReactElement, useReducer } from "react";
+import { type ReactElement, useState } from "react";
 import {
   isLongTileLabel,
   workspaceTileLabel,
@@ -25,7 +25,6 @@ const TILE_SIZES = {
     image: "size-3",
     label: { short: "text-[0.5625rem]", long: "text-[0.4375rem]" },
   },
-  sm: { face: "size-8", image: "size-4", label: { short: "text-xs", long: "text-[0.625rem]" } },
   md: { face: "size-9", image: "size-5", label: { short: "text-xs", long: "text-[0.625rem]" } },
   lg: { face: "size-10", image: "size-6", label: { short: "text-xs", long: "text-[0.625rem]" } },
 } as const satisfies Record<string, TileSize>;
@@ -40,10 +39,7 @@ function WorkspaceTileContent({
   imageClassName: string;
   labelClassNames: TileSize["label"];
 }): ReactElement {
-  const [failedIconDataUrl, markIconDataUrlFailed] = useReducer(
-    (_current: string | null, next: string) => next,
-    null,
-  );
+  const [failedIconDataUrl, setFailedIconDataUrl] = useState<string | null>(null);
   const iconDataUrl = workspace.iconDataUrl ?? null;
 
   if (iconDataUrl && failedIconDataUrl !== iconDataUrl) {
@@ -53,9 +49,7 @@ function WorkspaceTileContent({
         alt=""
         aria-hidden="true"
         className={imageClassName}
-        onError={() => {
-          markIconDataUrlFailed(iconDataUrl);
-        }}
+        onError={() => setFailedIconDataUrl(iconDataUrl)}
       />
     );
   }
@@ -77,12 +71,12 @@ function WorkspaceTileContent({
 /** The same workspace face in the rail, session rows, and session cards. */
 export function WorkspaceTile({
   workspace,
-  size = "sm",
+  size,
   active = false,
   className,
 }: {
   workspace: WorkspaceTileSource;
-  size?: keyof typeof TILE_SIZES;
+  size: keyof typeof TILE_SIZES;
   active?: boolean;
   className?: string;
 }): ReactElement {

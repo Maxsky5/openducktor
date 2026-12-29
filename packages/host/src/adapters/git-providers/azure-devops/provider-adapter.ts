@@ -23,7 +23,6 @@ import { createAzureDevOpsRestClient, type AzureDevOpsFetch } from "./rest-clien
 import { createAzureDevOpsReviewPort } from "./review";
 
 export class AzureDevOpsProviderAdapter implements GitProviderPort {
-  private readonly connectionPort: AzureDevOpsConnectionPort;
   private readonly repositoryPort: GitProviderRepositoryPort<AzureDevOpsRepository>;
   private readonly healthPort: GitProviderHealthPort;
   private readonly pullRequestsPort: PullRequestProviderPort;
@@ -40,15 +39,14 @@ export class AzureDevOpsProviderAdapter implements GitProviderPort {
     fetchImplementation?: AzureDevOpsFetch;
     gitPort: GitPort;
   }) {
-    this.connectionPort = connectionPort;
     this.repositoryPort = createAzureDevOpsRepositoryAdapter({ gitPort });
     const client = createAzureDevOpsRestClient({
-      connection: this.connectionPort,
+      connection: connectionPort,
       fetchImplementation,
     });
     this.healthPort = createAzureDevOpsHealthPort({
       client,
-      connection: this.connectionPort,
+      connection: connectionPort,
       repositoryPort: this.repositoryPort,
     });
     this.pullRequestsPort = createAzureDevOpsPullRequestPort({
@@ -92,9 +90,5 @@ export class AzureDevOpsProviderAdapter implements GitProviderPort {
 
   areaPaths(): AzureAreaPathsPort {
     return this.areaPathsPort;
-  }
-
-  connection(): AzureDevOpsConnectionPort {
-    return this.connectionPort;
   }
 }

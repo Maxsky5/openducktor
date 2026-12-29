@@ -10,7 +10,6 @@ import {
   compactSessionMcpOverrides,
   countSessionMcpOverrides,
   effectiveSessionMcpEnabled,
-  toggleSessionMcpOverride,
 } from "@openducktor/frontend-core/session-mcp/session-mcp-overrides";
 import { useSessionMcpOptions } from "@openducktor/frontend-core/session-mcp/session-mcp-queries";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
@@ -20,8 +19,7 @@ import { useNavigate } from "react-router";
 import { CssPresenceReveal } from "@/components/ui/css-presence-reveal";
 import { cn } from "@/lib/utils";
 import { AGENT_ASSETS_PATH } from "@/pages";
-import { EditableServerRow } from "./session-mcp-control";
-import { SessionMcpQueryState } from "./session-mcp-popover";
+import { EditableServerList } from "./session-mcp-control";
 
 export type SessionMcpAccordionFieldProps = {
   /** The checkout of the workspace on the runner that runs the session. */
@@ -71,30 +69,12 @@ function AccordionTriggerSummary({
   );
 }
 
-export function SessionMcpAccordionField({
-  workspace,
-  runtimeKind,
-  runtimeProfileId,
-  target,
-  overrides,
-  onChangeOverrides,
-  disabled = false,
-  onNavigateAway,
-}: SessionMcpAccordionFieldProps): ReactElement | null {
+export function SessionMcpAccordionField(
+  props: SessionMcpAccordionFieldProps,
+): ReactElement | null {
   const supported = useSessionMcpCapability();
   if (!supported) return null;
-  return (
-    <SessionMcpAccordionFieldBody
-      workspace={workspace}
-      runtimeKind={runtimeKind}
-      runtimeProfileId={runtimeProfileId}
-      target={target}
-      overrides={overrides}
-      onChangeOverrides={onChangeOverrides}
-      disabled={disabled}
-      onNavigateAway={onNavigateAway}
-    />
-  );
+  return <SessionMcpAccordionFieldBody {...props} />;
 }
 
 function listHeightFor(count: number) {
@@ -126,7 +106,6 @@ function SessionMcpAccordionFieldBody({
     runtimeKind,
     runtimeProfileId,
     target,
-    enabled: true,
     loadConnections: expanded || prefetched,
   });
 
@@ -174,9 +153,7 @@ function SessionMcpAccordionFieldBody({
           onPointerEnter={() => setPrefetched(true)}
           onFocus={() => setPrefetched(true)}
           onClick={() => setListHeight(expanded ? null : listHeightFor(servers.length))}
-          className={cn(
-            "flex h-9 w-full items-center justify-between gap-2 px-3 text-left text-sm transition-colors hover:bg-accent/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50",
-          )}
+          className="flex h-9 w-full items-center justify-between gap-2 px-3 text-left text-sm transition-colors hover:bg-accent/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
         >
           <span id={summaryId} className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
             <Plug className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -215,37 +192,14 @@ function SessionMcpAccordionFieldBody({
               </p>
             ) : null}
             <div className="p-1.5">
-              <SessionMcpQueryState
-                isPending={optionsQuery.isPending}
-                isError={optionsQuery.isError}
-                error={optionsQuery.error}
-                onRetry={() => {
-                  void optionsQuery.refetch();
-                }}
-                loadingLabel="Loading MCP servers…"
-                isEmpty={servers.length === 0}
-                emptyLabel="No MCP servers configured for this runtime."
-              >
-                <ul className="space-y-0.5">
-                  {servers.map((option) => (
-                    <EditableServerRow
-                      key={option.name}
-                      option={option}
-                      runtimeNote={optionsQuery.data?.note}
-                      enabled={effectiveSessionMcpEnabled(compacted, option)}
-                      overridden={
-                        option.lockedReason === null && compacted?.[option.name] !== undefined
-                      }
-                      connection={connectionsByName.get(option.name)}
-                      disabled={disabled}
-                      onToggle={(nextEnabled) =>
-                        onChangeOverrides(toggleSessionMcpOverride(compacted, option, nextEnabled))
-                      }
-                      onOpenAgentAssets={handleOpenAgentAssets}
-                    />
-                  ))}
-                </ul>
-              </SessionMcpQueryState>
+              <EditableServerList
+                optionsQuery={optionsQuery}
+                connectionsByName={connectionsByName}
+                overrides={compacted}
+                onChangeOverrides={onChangeOverrides}
+                disabled={disabled}
+                onOpenAgentAssets={handleOpenAgentAssets}
+              />
             </div>
           </div>
         </CssPresenceReveal>

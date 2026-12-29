@@ -54,6 +54,18 @@ export const locateCodexStores: RuntimeAssetBehavior<CodexAssetSettings>["locate
   });
 };
 
+const sessionLockedReason = (
+  settings: CodexAssetSettings,
+  record: AgentAssetRecord,
+): string | null => {
+  if (record.origin !== "file") return "Codex plugin MCP servers cannot be toggled per session.";
+  if (record.level === "repository" && settings.untrustedReason) return settings.untrustedReason;
+  if (settings.managedMcpLocks.all || settings.managedMcpLocks.servers.has(record.name)) {
+    return "Locked by a managed Codex configuration layer above thread overrides.";
+  }
+  return null;
+};
+
 export const createCodexAgentAssets = (input: {
   controller: CodexAssetController;
   runtimeId: string;
@@ -167,34 +179,11 @@ export const createCodexAgentAssets = (input: {
         : Effect.succeed([]),
     setEnabled: ({ settings }, record, enabled) =>
       setCodexSkillEnabled(settings.userConfigPath, record, enabled),
-    sessionOverride: ({ settings }, record) => {
-      if (record.origin !== "file") {
-        return {
-          lockedReason: "Codex plugin MCP servers cannot be toggled per session.",
-          settingsAction: null,
-          definition: null,
-        };
-      }
-      if (record.level === "repository" && settings.untrustedReason) {
-        return {
-          lockedReason: settings.untrustedReason,
-          settingsAction: null,
-          definition: null,
-        };
-      }
-      if (settings.managedMcpLocks.all || settings.managedMcpLocks.servers.has(record.name)) {
-        return {
-          lockedReason: "Locked by a managed Codex configuration layer above thread overrides.",
-          settingsAction: null,
-          definition: null,
-        };
-      }
-      return {
-        lockedReason: null,
-        settingsAction: null,
-        definition: null,
-      };
-    },
+    sessionOverride: ({ settings }, record) => ({
+      lockedReason: sessionLockedReason(settings, record),
+      settingsAction: null,
+      definition: null,
+    }),
     mcpConnections: (roots) => mcp.connections(roots),
     startMcpSignIn: mcp.startSignIn,
     nameRules: { mcp_server: ANY_CASE, subagent: ANY_CASE, skill: LOWER_CASE },

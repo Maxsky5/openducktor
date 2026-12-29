@@ -142,7 +142,7 @@ export type FlowLayout = {
   /** The edge labels. The page draws them in HTML, so the server HTML has them. */
   labels: EdgeLabel[];
 };
-export type Diagram = { name: string; label: string; wide: FlowLayout; narrow: FlowLayout };
+export type Diagram = { label: string; wide: FlowLayout; narrow: FlowLayout };
 
 export const POSITIONS = {
   top: Position.Top,

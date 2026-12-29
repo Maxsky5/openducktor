@@ -21,6 +21,7 @@ import { toSessionError } from "./claude-agent-sdk-session-lifecycle";
 import { verifyClaudeSessionMcpOverrides } from "./claude-agent-sdk-session-mcp";
 import {
   type ClaudeSessionLaunchInput,
+  isNewClaudeSessionLaunch,
   requireClaudeOpenDucktorMcpForScope,
   requireClaudeWorkflowsApprovalPrompts,
   usesClaudeWorkflowsMcp,
@@ -34,15 +35,12 @@ import type {
   ClaudeSessionStore,
   CreateClaudeAgentSdkServiceInput,
 } from "./claude-agent-sdk-types";
-import {
-  CONTINUATION_ADMISSION_TIMEOUT_MS,
-  INIT_TIMEOUT_MS,
-  withTimeout,
-} from "./claude-agent-sdk-utils";
+import { CONTINUATION_ADMISSION_TIMEOUT_MS, INIT_TIMEOUT_MS } from "./claude-agent-sdk-utils";
 import {
   reconcileClaudeSessionTitle,
   renameClaudeSessionIfNeeded,
 } from "./claude-session-title-update";
+import { withTimeout } from "../../infrastructure/with-timeout";
 
 export type CreateClaudeAgentSdkSessionInput = {
   checkoutPath: string;
@@ -152,14 +150,10 @@ export const createClaudeAgentSdkSession = async ({
     });
     if (mcpNotices.length > 0) sessionContext.summary.mcpNotices = mcpNotices;
     if (options.permissionMode) sessionContext.requestedPermissionMode = options.permissionMode;
-    options.spawnClaudeCodeProcess = createClaudeNativeProcessSpawner(
-      sessionContext,
-      options.stderr,
-      {
-        profileArguments: serviceInput.profileArguments,
-        redact: serviceInput.redact,
-      },
-    );
+    options.spawnClaudeCodeProcess = createClaudeNativeProcessSpawner(sessionContext, {
+      profileArguments: serviceInput.profileArguments,
+      redact: serviceInput.redact,
+    });
     startSignal?.throwIfAborted();
     input.workStartGuard?.assertCurrent();
     sdkQuery = query({ prompt: queue, options });
@@ -172,9 +166,9 @@ export const createClaudeAgentSdkSession = async ({
   const session: ClaudeSession = Object.assign(sessionContext, { query: sdkQuery });
   sessionStore.set(session);
   const isContinuation = sessionInput.resumeInterruptedTurn === true;
+  const isNewLaunch = isNewClaudeSessionLaunch(sessionInput);
   const admission = isContinuation ? Promise.withResolvers<void>() : null;
   const startupValidation = Promise.withResolvers<boolean>();
-  let admissionReported = false;
   const consumeInput: Parameters<typeof consumeClaudeSession>[0] = {
     session,
     sessionStore,
@@ -186,8 +180,6 @@ export const createClaudeAgentSdkSession = async ({
   };
   if (admission) {
     consumeInput.onContinuationAdmission = () => {
-      if (admissionReported) return;
-      admissionReported = true;
       input.onWorkAccepted?.();
       admission.resolve();
       onContinuationAdmission?.();
@@ -233,11 +225,7 @@ export const createClaudeAgentSdkSession = async ({
       externalSessionId: session.externalSessionId,
       runtimeId,
     });
-    if (
-      sessionInput.options.resume &&
-      !sessionInput.options.forkSession &&
-      sessionInput.forkSourceWorkingDirectory === undefined
-    ) {
+    if (!isNewLaunch) {
       if (sessionInput.reconcileTitle === true && !isContinuation) {
         await reconcileClaudeSessionTitle({
           session,
@@ -284,14 +272,7 @@ export const createClaudeAgentSdkSession = async ({
     }
     session.summary.status = isContinuation ? "running" : "idle";
     // Restoring an idle session must not move its activity time in the session list.
-    if (
-      sessionInput.options.resume &&
-      !sessionInput.options.forkSession &&
-      sessionInput.forkSourceWorkingDirectory === undefined &&
-      !isContinuation
-    ) {
-      return session.summary;
-    }
+    if (!isNewLaunch && !isContinuation) return session.summary;
     const timestamp = now();
     if (isContinuation) {
       emit(session, {

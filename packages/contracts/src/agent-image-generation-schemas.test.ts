@@ -3,21 +3,8 @@ import {
   agentImageGenerationPartSchema,
   agentGeneratedImageReadInputSchema,
 } from "./agent-image-generation-schemas";
-import {
-  mandatoryRuntimeCapabilityKeys,
-  optionalRuntimeCapabilityKeys,
-  runtimeCapabilityClasses,
-} from "./agent-runtime-schemas";
 
 const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
-
-test("image generation is an optional output capability", () => {
-  expect(optionalRuntimeCapabilityKeys).toContain("optionalSurfaces.supportsImageGeneration");
-  expect(mandatoryRuntimeCapabilityKeys).not.toContain("optionalSurfaces.supportsImageGeneration");
-  expect(runtimeCapabilityClasses["optionalSurfaces.supportsImageGeneration"]).toBe(
-    "optional_enhancement",
-  );
-});
 
 test("image output requires completion and an opaque revision without runtime source fields", () => {
   const part = {

@@ -1,4 +1,4 @@
-import { type HostErrorDetails, HostValidationError } from "../../effect/host-errors";
+import { HostValidationError } from "../../effect/host-errors";
 import { parseDiffGitHeaderToken } from "./git-diff-header";
 
 type HunkSpec = {
@@ -24,55 +24,23 @@ export type ParsedPatch = {
   renamePaths?: RenamePaths;
 };
 
-const invalidPatch = <Details extends object>(
-  message: string,
-  details?: HostErrorDetails<Details>,
-): HostValidationError<Details> => {
-  if (details !== undefined) {
-    return new HostValidationError({ message, details });
-  }
-  return new HostValidationError({ message });
-};
-
-const parseHunkRange = (input: string) => {
-  const trimmed = input.trim();
-  const [startRaw, countRaw = "1"] = trimmed.split(",", 2);
-  const start = Number.parseInt(startRaw ?? "", 10);
-  const count = Number.parseInt(countRaw, 10);
-  if (!Number.isFinite(start)) {
-    throw invalidPatch(`Invalid hunk range start: ${trimmed}`, { range: trimmed });
-  }
-  if (!Number.isFinite(count)) {
-    throw invalidPatch(`Invalid hunk range count: ${trimmed}`, { range: trimmed });
-  }
-
-  return { start, count } satisfies { start: number; count: number };
-};
+const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
 const parseHunkSpec = (line: string): HunkSpec => {
-  const rest = line.startsWith("@@ -") ? line.slice("@@ -".length) : undefined;
-  if (rest === undefined) {
-    throw invalidPatch(`Invalid hunk header: ${line}`, { line });
+  const match = HUNK_HEADER.exec(line);
+  if (!match) {
+    throw new HostValidationError({
+      message: `Invalid hunk header: ${line}`,
+      details: { line },
+    });
   }
 
-  const splitIndex = rest.indexOf(" +");
-  if (splitIndex < 0) {
-    throw invalidPatch(`Invalid hunk header: ${line}`, { line });
-  }
-  const oldPart = rest.slice(0, splitIndex);
-  const remaining = rest.slice(splitIndex + " +".length);
-  const newEndIndex = remaining.indexOf(" @@");
-  if (newEndIndex < 0) {
-    throw invalidPatch(`Invalid hunk header: ${line}`, { line });
-  }
-
-  const oldRange = parseHunkRange(oldPart);
-  const newRange = parseHunkRange(remaining.slice(0, newEndIndex));
+  const [, oldStart, oldCount = "1", newStart, newCount = "1"] = match;
   return {
-    oldStart: oldRange.start,
-    oldCount: oldRange.count,
-    newStart: newRange.start,
-    newCount: newRange.count,
+    oldStart: Number(oldStart),
+    oldCount: Number(oldCount),
+    newStart: Number(newStart),
+    newCount: Number(newCount),
   };
 };
 
@@ -112,36 +80,16 @@ const parseRenamePathsFromDiffHeader = (header: string): RenamePaths | undefined
 export const parsePatchHunks = (patch: string): ParsedPatch => {
   let header = "";
   const hunks: ParsedHunk[] = [];
-  let currentHunk = "";
-  let currentSpec: HunkSpec | undefined;
-  let inHunk = false;
 
   for (const line of patch.match(/[^\n]*\n|[^\n]+/g) ?? []) {
+    const hunk = hunks.at(-1);
     if (line.startsWith("@@ ")) {
-      if (inHunk && currentHunk.length > 0) {
-        if (!currentSpec) {
-          throw invalidPatch("Patch hunk is missing parsed hunk metadata");
-        }
-        hunks.push({ text: currentHunk, spec: currentSpec });
-        currentHunk = "";
-      }
-
-      currentSpec = parseHunkSpec(line);
-      inHunk = true;
-    }
-
-    if (inHunk) {
-      currentHunk += line;
+      hunks.push({ text: line, spec: parseHunkSpec(line) });
+    } else if (hunk) {
+      hunk.text += line;
     } else {
       header += line;
     }
-  }
-
-  if (inHunk && currentHunk.length > 0) {
-    if (!currentSpec) {
-      throw invalidPatch("Patch hunk is missing parsed hunk metadata");
-    }
-    hunks.push({ text: currentHunk, spec: currentSpec });
   }
 
   const renamePaths = parseRenamePaths(header) ?? parseRenamePathsFromDiffHeader(header);

@@ -40,17 +40,8 @@ bootstrapOpenDucktorShell({
         }),
       );
     },
-    confirmRemoteAccess: (endpoint, pairingCode) => {
-      const version = getAppVersion();
-      if (!version) throw new Error("The desktop shell is not ready.");
-      return confirmBrowserRemoteAccess({
-        clientKind: "desktop",
-        endpoint,
-        version,
-        pairingCode,
-        transport: createBrowserRemoteTransport(),
-      });
-    },
+    confirmRemoteAccess: (endpoint, pairingCode) =>
+      confirmBrowserRemoteAccess("desktop", endpoint, pairingCode),
     navigate: () => getElectronApi().selectHost(),
   },
 }).catch((cause: unknown) => {

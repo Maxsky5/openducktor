@@ -20,7 +20,6 @@ export type ChecksOperationsContextValue = {
 };
 
 export type WorkspaceOperationsContextValue = {
-  refreshWorkspaces: () => Promise<void>;
   refreshBranches: (force?: boolean) => Promise<void>;
   clearBranchData: () => void;
 };
@@ -38,9 +37,3 @@ export const useWorkspaceOperationsContext = (): WorkspaceOperationsContextValue
 
 export const useWorkspaceStateContext = (): WorkspaceStateContextValue =>
   useRequiredContext(WorkspaceStateContext, "useWorkspaceState");
-
-export const useWorkspaceBranchStateContext = (): WorkspaceBranchStateContextValue =>
-  useRequiredContext(WorkspaceBranchStateContext, "useWorkspaceBranchState");
-
-export const useWorkspacePresenceContext = (): WorkspacePresenceContextValue =>
-  useRequiredContext(WorkspacePresenceContext, "useWorkspacePresence");

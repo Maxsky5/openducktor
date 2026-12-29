@@ -1,3 +1,4 @@
+import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { createWorkflowDesignerApprovalLedger } from "../../application/mcp/workflows/designer-approval-ledger";
@@ -11,7 +12,6 @@ import {
   createRuntimeHarness,
   runtime,
   runtimeConnection,
-  testAgentAssets,
 } from "./opencode-live-session-adapter.test-support";
 
 const repoA = { runnerId: TEST_RUNNER_ID, workspaceId: "repo-a" };
@@ -57,7 +57,7 @@ const prepareAdapter = (
 ) =>
   Effect.runPromise(
     createOpenCodeLiveSessionAdapterPreparer({
-      createAgentAssets: testAgentAssets,
+      createAgentAssets: unexpectedAgentAssets,
       resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
       designerApprovals: createWorkflowDesignerApprovalLedger(),
       liveSessionLifecycle: createLifecycle(options.changes ?? []),

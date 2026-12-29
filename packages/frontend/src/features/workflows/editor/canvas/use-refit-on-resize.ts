@@ -1,9 +1,7 @@
 import { type RefObject, useEffect, useEffectEvent } from "react";
 import type { Box } from "./canvas-geometry";
-import { readableViewport, showsContent } from "./canvas-viewport";
+import { type CanvasSize, readableViewport, showsContent } from "./canvas-viewport";
 import type { ViewportMover } from "./use-viewport-mover";
-
-type Size = { readonly width: number; readonly height: number };
 
 /**
  * A change of more than this many pixels comes from a panel that opens or closes, so the fit
@@ -22,7 +20,7 @@ export const useRefitOnResize = (
   content: Box | null,
   mover: ViewportMover,
 ): void => {
-  const refit = useEffectEvent((before: Size, after: Size) => {
+  const refit = useEffectEvent((before: CanvasSize, after: CanvasSize) => {
     if (content === null) return;
     // A fit that still runs counts as done, so a quick close and open keep the workflow in view.
     if (!showsContent(content, mover.target(), before)) return;
@@ -33,9 +31,9 @@ export const useRefitOnResize = (
   useEffect(() => {
     const element = container.current;
     if (!element) return;
-    let size: Size = { width: element.clientWidth, height: element.clientHeight };
+    let size: CanvasSize = { width: element.clientWidth, height: element.clientHeight };
     const observer = new ResizeObserver(() => {
-      const next: Size = { width: element.clientWidth, height: element.clientHeight };
+      const next: CanvasSize = { width: element.clientWidth, height: element.clientHeight };
       if (next.width === size.width && next.height === size.height) return;
       refit(size, next);
       size = next;

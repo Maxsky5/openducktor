@@ -25,6 +25,7 @@ import {
   keepAcceptedFailure,
   type HandoffSendResult,
 } from "./runtime-handoff-result";
+import { nativeMember } from "./side-chat-context";
 
 export type PendingHandoff = {
   firstSideChat?: {
@@ -80,24 +81,7 @@ export const releaseStagedHandoff = (
   release: (ref: AgentSessionLiveRef) => Effect.Effect<void, HostError>,
 ) => {
   if (!attempt.staged) return Effect.void;
-  const {
-    runnerId,
-    workspaceId,
-    runtimeKind,
-    runtimeProfileId,
-    workingDirectory,
-    externalSessionId,
-  } = attempt.staged;
-  const ref: AgentSessionLiveRef = {
-    runnerId,
-    workspaceId,
-    runtimeKind,
-    workingDirectory,
-    externalSessionId,
-  };
-  if (runtimeProfileId) {
-    ref.runtimeProfileId = runtimeProfileId;
-  }
+  const { sessionScope: _scope, ...ref } = attempt.staged;
   return release(ref).pipe(
     Effect.tap(() =>
       Effect.sync(() => {
@@ -157,18 +141,10 @@ export const settleAcceptedHandoff =
           field: "handoff",
           message: "The accepted destination session is unavailable.",
         });
-      const linkTarget: HandoffLink["to"] = {
-        runtimeKind: staged.runtimeKind,
-        workingDirectory: staged.workingDirectory,
-        externalSessionId: staged.externalSessionId,
-      };
-      if (staged.runtimeProfileId) {
-        linkTarget.runtimeProfileId = staged.runtimeProfileId;
-      }
       const link: HandoffLink = result.handoff.acceptedLink ?? {
         runnerId: staged.runnerId,
         from: result.handoff.expectedActive,
-        to: linkTarget,
+        to: nativeMember(staged),
         firstMessageId,
         partialHistory: attempt.partialHistory ?? false,
       };

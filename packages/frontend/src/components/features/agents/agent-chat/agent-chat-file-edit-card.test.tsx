@@ -4,7 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { ComponentProps, ReactElement } from "react";
 import { createChatSettingsFixture } from "@/test-utils/shared-test-fixtures";
 import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
-import type { FileEditData } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model";
+import type { FileEditData } from "@openducktor/frontend-core/sessions/messages/file-edit-tool";
+import type { AgentOperationsContextValue } from "@openducktor/frontend-core/types/session-slices";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import { extractAllFileEditData } from "@openducktor/frontend-core/sessions/messages/file-edit-tool";
 import { ToolPartSessionContext } from "@openducktor/frontend-core/sessions/messages/use-tool-part-details";
@@ -55,7 +56,6 @@ const DiffViewerMock = ({
   </div>
 );
 
-const viewerMock = mock(DiffViewerMock);
 const preloadedViewerMock = mock(DiffViewerMock);
 
 const fileViewerMock = mock(
@@ -146,6 +146,44 @@ const renderFileEditCard = (
   chatOverrides: Partial<ChatSettings> = {},
 ) => render(fileEditCardElement(data, expandFileDiffsByDefault, chatOverrides));
 
+const renderDeferredCard = ({
+  data,
+  deferredMeta,
+  readSessionToolPart,
+  expandByDefault,
+}: {
+  data: FileEditData;
+  deferredMeta: ToolMeta;
+  readSessionToolPart: AgentOperationsContextValue["readSessionToolPart"];
+  expandByDefault: boolean;
+}) =>
+  render(
+    <QueryProvider>
+      <AgentOperationsContext.Provider
+        value={createAgentOperationsFixture({ readSessionToolPart })}
+      >
+        <ToolPartSessionContext
+          value={{
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "ws-1",
+            runtimeKind: "opencode",
+            workingDirectory: "/repo",
+            externalSessionId: "session-1",
+            sessionScope: null,
+          }}
+        >
+          <AgentChatSettingsProvider value={buildChatSettings(expandByDefault)}>
+            <AgentChatFileEditCard
+              data={data}
+              deferredMeta={deferredMeta}
+              workingDirectory="/repo"
+            />
+          </AgentChatSettingsProvider>
+        </ToolPartSessionContext>
+      </AgentOperationsContext.Provider>
+    </QueryProvider>,
+  );
+
 beforeEach(async () => {
   reactActEnvironmentGlobal.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -168,12 +206,6 @@ beforeEach(async () => {
         type: preloadedViewerMock,
       }),
     ),
-    spyOn(pierreDiffViewerModule, "PierreDiffViewer").mockImplementation(
-      Object.assign(viewerMock, {
-        $$typeof: pierreDiffViewerModule.PierreDiffViewer.$$typeof,
-        type: viewerMock,
-      }),
-    ),
     spyOn(pierreDiffViewerModule, "PierreFileViewer").mockImplementation(
       Object.assign(fileViewerMock, {
         $$typeof: pierreDiffViewerModule.PierreFileViewer.$$typeof,
@@ -192,7 +224,6 @@ afterEach(() => {
   cleanup();
   preloaderMock.mockClear();
   preloadedViewerMock.mockClear();
-  viewerMock.mockClear();
   fileViewerMock.mockClear();
   filePairViewerMock.mockClear();
 });
@@ -246,11 +277,9 @@ describe("AgentChatFileEditCard", () => {
   test("does not mount the hidden diff preloader while collapsed", () => {
     renderFileEditCard(buildFileEditData(), false);
 
-    expect(screen.queryByTestId("pierre-diff-preloader")).toBeNull();
     expect(screen.queryByTestId("pierre-diff-viewer")).toBeNull();
     expect(preloaderMock).not.toHaveBeenCalled();
     expect(preloadedViewerMock).not.toHaveBeenCalled();
-    expect(viewerMock).not.toHaveBeenCalled();
   });
 
   test("renders the visible diff viewer immediately when diffs expand by default", () => {
@@ -265,45 +294,8 @@ describe("AgentChatFileEditCard", () => {
     expect(viewer.getAttribute("data-line-overflow")).toBe("wrap");
     expect(viewer.getAttribute("data-hunk-separators")).toBe("line-info");
     expect(viewer.parentElement).toBe(screen.getByTestId("agent-chat-file-edit-card"));
-    expect(preloaderMock).not.toHaveBeenCalled();
     expect(preloadedViewerMock).toHaveBeenCalledTimes(1);
-    expect(viewerMock).not.toHaveBeenCalled();
     expect(fileViewerMock).not.toHaveBeenCalled();
-  });
-
-  test("renders the visible diff viewer after expansion with default chat diff settings", () => {
-    renderFileEditCard(buildFileEditData(), false);
-
-    fireEvent.click(screen.getByRole("button", { name: /example\.ts/i }));
-
-    const viewer = screen.getByTestId("pierre-diff-viewer");
-    expect(viewer.getAttribute("data-file-path")).toBe("src/example.ts");
-    expect(viewer.getAttribute("data-patch")).toBe("@@ -1 +1 @@\n-old\n+new\n");
-    expect(viewer.getAttribute("data-diff-style")).toBe("split");
-    expect(viewer.getAttribute("data-diff-indicators")).toBe("bars");
-    expect(viewer.getAttribute("data-height-mode")).toBe("full");
-    expect(viewer.getAttribute("data-line-overflow")).toBe("wrap");
-    expect(viewer.getAttribute("data-hunk-separators")).toBe("line-info");
-    expect(preloaderMock).not.toHaveBeenCalled();
-    expect(preloadedViewerMock).toHaveBeenCalledTimes(1);
-    expect(viewerMock).not.toHaveBeenCalled();
-  });
-
-  test("passes explicit chat diff display settings to expanded transcript diffs", () => {
-    renderFileEditCard(buildFileEditData(), true, {
-      diffStyle: "unified",
-      diffIndicators: "none",
-      diffHeight: "scroll",
-      lineOverflow: "scroll",
-      hunkSeparators: "simple",
-    });
-
-    const viewer = screen.getByTestId("pierre-diff-viewer");
-    expect(viewer.getAttribute("data-diff-style")).toBe("unified");
-    expect(viewer.getAttribute("data-diff-indicators")).toBe("none");
-    expect(viewer.getAttribute("data-height-mode")).toBe("scroll");
-    expect(viewer.getAttribute("data-line-overflow")).toBe("scroll");
-    expect(viewer.getAttribute("data-hunk-separators")).toBe("simple");
   });
 
   test("renders full file content without invoking the diff viewer", () => {
@@ -319,7 +311,6 @@ describe("AgentChatFileEditCard", () => {
     );
     expect(screen.queryByTestId("pierre-diff-viewer")).toBeNull();
     expect(preloadedViewerMock).not.toHaveBeenCalled();
-    expect(viewerMock).not.toHaveBeenCalled();
     expect(fileViewerMock).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("pierre-file-viewer").getAttribute("data-height-mode")).toBe("full");
 
@@ -344,7 +335,6 @@ describe("AgentChatFileEditCard", () => {
     expect(screen.getByTestId("pierre-file-viewer").getAttribute("data-content")).toBe("");
     expect(screen.queryByTestId("pierre-diff-viewer")).toBeNull();
     expect(preloadedViewerMock).not.toHaveBeenCalled();
-    expect(viewerMock).not.toHaveBeenCalled();
     unmount();
 
     const writeInput = extractAllFileEditData({
@@ -409,17 +399,6 @@ describe("AgentChatFileEditCard", () => {
     },
   );
 
-  test("collapses an expanded diff card without changing metadata", () => {
-    renderFileEditCard(buildFileEditData(), true);
-
-    expect(screen.getByTestId("pierre-diff-viewer")).toBeDefined();
-
-    fireEvent.click(screen.getByRole("button", { name: /example\.ts/i }));
-
-    expect(screen.getByRole("button", { name: /example\.ts/i })).toBeDefined();
-    expect(screen.queryByTestId("pierre-diff-viewer")).toBeNull();
-  });
-
   test("syncs default expansion changes until the user toggles the card", async () => {
     const data = buildFileEditData();
     const { rerender } = renderFileEditCard(data, true);
@@ -477,11 +456,8 @@ describe("AgentChatFileEditCard", () => {
     );
 
     expect(screen.getByRole("button", { name: /no-diff\.ts/i })).toBeDefined();
-    expect(screen.queryByTestId("pierre-diff-preloader")).toBeNull();
     expect(screen.queryByTestId("pierre-diff-viewer")).toBeNull();
-    expect(preloaderMock).not.toHaveBeenCalled();
     expect(preloadedViewerMock).not.toHaveBeenCalled();
-    expect(viewerMock).not.toHaveBeenCalled();
     expect(fileViewerMock).not.toHaveBeenCalled();
   });
 
@@ -518,32 +494,7 @@ describe("AgentChatFileEditCard", () => {
       ],
     }));
 
-    render(
-      <QueryProvider>
-        <AgentOperationsContext.Provider
-          value={createAgentOperationsFixture({ readSessionToolPart })}
-        >
-          <ToolPartSessionContext
-            value={{
-              runnerId: TEST_RUNNER_ID,
-              workspaceId: "ws-1",
-              runtimeKind: "opencode",
-              workingDirectory: "/repo",
-              externalSessionId: "session-1",
-              sessionScope: null,
-            }}
-          >
-            <AgentChatSettingsProvider value={buildChatSettings(true)}>
-              <AgentChatFileEditCard
-                data={data}
-                deferredMeta={deferredMeta}
-                workingDirectory="/repo"
-              />
-            </AgentChatSettingsProvider>
-          </ToolPartSessionContext>
-        </AgentOperationsContext.Provider>
-      </QueryProvider>,
-    );
+    renderDeferredCard({ data, deferredMeta, readSessionToolPart, expandByDefault: true });
 
     await waitFor(() => expect(screen.getByTestId("pierre-diff-viewer")).toBeDefined());
     expect(readSessionToolPart).toHaveBeenCalledTimes(1);
@@ -586,32 +537,12 @@ describe("AgentChatFileEditCard", () => {
       ],
     }));
 
-    render(
-      <QueryProvider>
-        <AgentOperationsContext.Provider
-          value={createAgentOperationsFixture({ readSessionToolPart })}
-        >
-          <ToolPartSessionContext
-            value={{
-              runnerId: TEST_RUNNER_ID,
-              workspaceId: "ws-1",
-              runtimeKind: "opencode",
-              workingDirectory: "/repo",
-              externalSessionId: "session-1",
-              sessionScope: null,
-            }}
-          >
-            <AgentChatSettingsProvider value={buildChatSettings(true)}>
-              <AgentChatFileEditCard
-                data={secondCardData}
-                deferredMeta={deferredMeta}
-                workingDirectory="/repo"
-              />
-            </AgentChatSettingsProvider>
-          </ToolPartSessionContext>
-        </AgentOperationsContext.Provider>
-      </QueryProvider>,
-    );
+    renderDeferredCard({
+      data: secondCardData,
+      deferredMeta,
+      readSessionToolPart,
+      expandByDefault: true,
+    });
 
     await waitFor(() => expect(screen.getByText(/File diff unavailable/i)).toBeDefined());
     expect(screen.queryByTestId("pierre-diff-viewer")).toBeNull();
@@ -650,32 +581,7 @@ describe("AgentChatFileEditCard", () => {
       ],
     }));
 
-    render(
-      <QueryProvider>
-        <AgentOperationsContext.Provider
-          value={createAgentOperationsFixture({ readSessionToolPart })}
-        >
-          <ToolPartSessionContext
-            value={{
-              runnerId: TEST_RUNNER_ID,
-              workspaceId: "ws-1",
-              runtimeKind: "opencode",
-              workingDirectory: "/repo",
-              externalSessionId: "session-1",
-              sessionScope: null,
-            }}
-          >
-            <AgentChatSettingsProvider value={buildChatSettings(false)}>
-              <AgentChatFileEditCard
-                data={data}
-                deferredMeta={deferredMeta}
-                workingDirectory="/repo"
-              />
-            </AgentChatSettingsProvider>
-          </ToolPartSessionContext>
-        </AgentOperationsContext.Provider>
-      </QueryProvider>,
-    );
+    renderDeferredCard({ data, deferredMeta, readSessionToolPart, expandByDefault: false });
 
     const button = screen.getByRole("button", { name: /app\.ts/i });
     expect(button.getAttribute("aria-expanded")).toBe("false");

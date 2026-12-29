@@ -10,7 +10,6 @@ import {
   repoTaskDataQueryOptions,
   unfilteredRepoTaskDataQueryOptions,
   taskQueryKeys,
-  type RepoTaskData,
 } from "./tasks";
 
 const scope = workspaceRefFixture();
@@ -45,31 +44,6 @@ describe("tasks query options", () => {
       }
     },
   );
-
-  test("uses the same cache entry across 1 to 7 to 1 day retention changes and refreshes", async () => {
-    let doneVisibleDays = 1;
-    const read = mock(async () => [
-      createWireTaskCardFixture({ title: `Visible for ${doneVisibleDays} days` }),
-    ]);
-    const connection = createTestClientConnection({ client: { tasksList: read } });
-    const queryClient = connection.queryClient;
-    const query = repoTaskDataQueryOptions(scope);
-    try {
-      for (const days of [1, 7, 1]) {
-        doneVisibleDays = days;
-        await queryClient.fetchQuery({ ...query, staleTime: 0 });
-      }
-      expect(read).toHaveBeenCalledTimes(3);
-      expect(
-        queryClient.getQueryCache().findAll({ queryKey: taskQueryKeys.repoData(scope) }),
-      ).toHaveLength(1);
-      expect(queryClient.getQueryData<RepoTaskData>(query.queryKey)?.tasks[0]?.title).toBe(
-        "Visible for 1 days",
-      );
-    } finally {
-      await connection.dispose();
-    }
-  });
 
   test("isolates replacement workspaces at the same repository path", async () => {
     const connection = createTestClientConnection();

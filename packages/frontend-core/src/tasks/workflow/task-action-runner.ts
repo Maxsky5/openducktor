@@ -1,11 +1,7 @@
 import type { ResolvedTaskCard, TaskWorkflowAction } from "@openducktor/workflows";
 import { errorMessage } from "../../lib/errors";
 import type { SessionTargetOptions } from "../board/session-target-resolution";
-import {
-  resolveTaskActionDestination,
-  type SessionOptionsOf,
-  type TaskActionConfirmation,
-} from "./task-action-destination";
+import { resolveTaskActionDestination, type SessionOptionsOf } from "./task-action-destination";
 import type {
   ContinueTaskWorkflow,
   OnTaskCommitted,
@@ -30,12 +26,8 @@ export type TaskActionRunnerHandlers = {
     eventId: string,
     continuation?: TaskWorkflowContinuation,
   ) => void;
-  onConfirm: (
-    taskId: string,
-    action: TaskActionConfirmation,
-    eventId: string,
-    onCommitted?: OnTaskCommitted,
-  ) => void;
+  /** Confirms the worktree reset of an event. */
+  onConfirm: (taskId: string, eventId: string, onCommitted?: OnTaskCommitted) => void;
   continueTaskWorkflow: ContinueTaskWorkflow;
   showError: (title: string, description: string) => void;
 };
@@ -87,7 +79,7 @@ export const createTaskActionRunner =
       const onCommitted: OnTaskCommitted | undefined = continuation
         ? (committed) => handlers.continueTaskWorkflow(committed, continuation)
         : undefined;
-      handlers.onConfirm(task.id, destination.action, destination.eventId, onCommitted);
+      handlers.onConfirm(task.id, destination.eventId, onCommitted);
     } catch (cause) {
       handlers.showError("Could not run task action", errorMessage(cause));
     }

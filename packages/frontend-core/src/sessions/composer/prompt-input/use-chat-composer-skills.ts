@@ -30,15 +30,13 @@ export const useChatComposerSkills = ({
 
   return useMemo(
     () => ({
-      skillCatalog: catalog,
       skills: catalog.skills,
       skillsError: error,
       isSkillsLoading: isLoading || isMcpPromptsLoading,
       retrySkills: retry,
     }),
-    [catalog, error, isLoading, isMcpPromptsLoading, retry],
+    [catalog.skills, error, isLoading, isMcpPromptsLoading, retry],
   ) satisfies {
-    skillCatalog: AgentSkillCatalog;
     skills: AgentSkillCatalog["skills"];
     skillsError: string | null;
     isSkillsLoading: boolean;

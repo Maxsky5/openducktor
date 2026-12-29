@@ -1,14 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { MANUAL_SESSION_COMPACTION_SLASH_COMMAND } from "@openducktor/contracts";
-import type { AgentEvent } from "@openducktor/core";
+import type { SendAgentUserMessageInput } from "@openducktor/core";
 import {
-  codexSessionRuntimeRef,
-  codexThreadFixture,
   codexThreadStartResultFixture,
   codexTurnFixture,
   codexUserMessageInput,
   createAdapterWithTransport,
   createRuntimeStreamSubscription,
+  createTranscriptRecorder,
   flushCodexAdapterWork,
 } from "./codex-app-server-adapter.test-harness";
 import type { CodexJsonRpcRequest, CodexJsonRpcTransport } from "./types";
@@ -18,30 +17,9 @@ const compactPart = () => ({
   command: MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
 });
 
-const modelListResponse = () => ({
-  data: [
-    {
-      id: "gpt-5",
-      additionalSpeedTiers: [],
-      availabilityNux: null,
-      model: "gpt-5",
-      displayName: "GPT-5",
-      description: "GPT-5 model",
-      hidden: false,
-      supportedReasoningEfforts: [{ reasoningEffort: "medium", description: "Balanced reasoning" }],
-      defaultReasoningEffort: "medium",
-      defaultServiceTier: null,
-      inputModalities: ["text"],
-      modelSpecialty: null,
-      multiAgentVersion: null,
-      serviceTiers: [],
-      supportsPersonality: true,
-      isDefault: true,
-      upgrade: null,
-      upgradeInfo: null,
-    },
-  ],
-  nextCursor: null,
+const compactMessage = codexUserMessageInput({
+  externalSessionId: "thread-1",
+  parts: [compactPart()],
 });
 
 describe("CodexAppServerAdapter manual compaction", () => {
@@ -61,46 +39,13 @@ describe("CodexAppServerAdapter manual compaction", () => {
             turn: codexTurnFixture({ id: "turn-follow-up", items: [], status: "inProgress" }),
           };
         }
-        if (request.method === "model/list") {
-          return {
-            data: [
-              {
-                additionalSpeedTiers: [],
-                availabilityNux: null,
-                id: "gpt-5",
-                model: "gpt-5",
-                displayName: "GPT-5",
-                description: "GPT-5 model",
-                hidden: false,
-                supportedReasoningEfforts: [
-                  { reasoningEffort: "medium", description: "Balanced reasoning" },
-                ],
-                defaultReasoningEffort: "medium",
-                defaultServiceTier: null,
-                inputModalities: ["text"],
-                modelSpecialty: null,
-                multiAgentVersion: null,
-                serviceTiers: [],
-                supportsPersonality: true,
-                isDefault: true,
-                upgrade: null,
-                upgradeInfo: null,
-              },
-            ],
-            nextCursor: null,
-          };
-        }
         throw new Error(`Unexpected method '${request.method}'.`);
       },
     };
     const adapter = createAdapterWithTransport(transport);
 
-    await adapter.resumeSession({
-      ...codexUserMessageInput({ externalSessionId: "thread-1", parts: [compactPart()] }),
-    });
-    const accepted = await adapter.sendUserMessage(
-      codexUserMessageInput({ externalSessionId: "thread-1", parts: [compactPart()] }),
-    );
+    await adapter.resumeSession(compactMessage);
+    const accepted = await adapter.sendUserMessage(compactMessage);
 
     expect(calls.filter((call) => call.method === "thread/compact/start")).toEqual([
       { method: "thread/compact/start", params: { threadId: "thread-1" } },
@@ -115,7 +60,6 @@ describe("CodexAppServerAdapter manual compaction", () => {
       codexUserMessageInput({
         externalSessionId: "thread-1",
         parts: [{ kind: "text", text: "continue" }],
-        model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
       }),
     );
     expect(calls.filter((call) => call.method === "turn/start")).toHaveLength(1);
@@ -159,20 +103,12 @@ describe("CodexAppServerAdapter manual compaction", () => {
       },
     });
 
-    await adapter.resumeSession({
-      ...codexUserMessageInput({
-        externalSessionId: "thread-1",
-        sessionScope: { kind: "repository", workspaceId: "workspace-1", title: "Fairnest" },
-        parts: [compactPart()],
-      }),
-    });
-    await adapter.sendUserMessage(
-      codexUserMessageInput({
-        externalSessionId: "thread-1",
-        sessionScope: { kind: "repository", workspaceId: "workspace-1", title: "Fairnest" },
-        parts: [compactPart()],
-      }),
-    );
+    const repositoryMessage: SendAgentUserMessageInput = {
+      ...compactMessage,
+      sessionScope: { kind: "repository", workspaceId: "workspace-1", title: "Fairnest" },
+    };
+    await adapter.resumeSession(repositoryMessage);
+    await adapter.sendUserMessage(repositoryMessage);
     expect(calls.map((call) => call.method)).toEqual([
       "thread/resume",
       "thread/name/set",
@@ -199,14 +135,10 @@ describe("CodexAppServerAdapter manual compaction", () => {
       },
     });
 
-    await adapter.resumeSession({
-      ...codexUserMessageInput({ externalSessionId: "thread-1", parts: [compactPart()] }),
-    });
-    await expect(
-      adapter.sendUserMessage(
-        codexUserMessageInput({ externalSessionId: "thread-1", parts: [compactPart()] }),
-      ),
-    ).rejects.toThrow("Codex failed to compact thread 'thread-1': thread is busy");
+    await adapter.resumeSession(compactMessage);
+    await expect(adapter.sendUserMessage(compactMessage)).rejects.toThrow(
+      "Codex failed to compact thread 'thread-1': thread is busy",
+    );
     expect(calls.some((call) => call.method === "turn/start" || call.method === "turn/steer")).toBe(
       false,
     );
@@ -227,17 +159,13 @@ describe("CodexAppServerAdapter manual compaction", () => {
       },
     });
 
-    await adapter.resumeSession({
-      ...codexUserMessageInput({ externalSessionId: "thread-1", parts: [compactPart()] }),
-    });
-    await adapter.sendUserMessage(
-      codexUserMessageInput({ externalSessionId: "thread-1", parts: [compactPart()] }),
-    );
+    await adapter.resumeSession(compactMessage);
+    await adapter.sendUserMessage(compactMessage);
 
     for (const override of [{ workspaceId: "other" }, { workingDirectory: "/other" }]) {
       await expect(
         adapter.sendUserMessage({
-          ...codexUserMessageInput({ externalSessionId: "thread-1", parts: [compactPart()] }),
+          ...compactMessage,
           ...override,
         }),
       ).rejects.toThrow("Cannot send Codex session 'thread-1'");
@@ -248,6 +176,7 @@ describe("CodexAppServerAdapter manual compaction", () => {
 
   test("streams native lifecycle without registering a normal active turn", async () => {
     const calls: CodexJsonRpcRequest[] = [];
+    const { events, onLiveSessionMutation } = createTranscriptRecorder("thread-1");
     const runtimeStream = createRuntimeStreamSubscription();
     const adapter = createAdapterWithTransport(
       {
@@ -262,18 +191,10 @@ describe("CodexAppServerAdapter manual compaction", () => {
           throw new Error(`Unexpected method '${request.method}'.`);
         },
       },
-      { subscribeEvents: runtimeStream.subscribeEvents },
+      { subscribeEvents: runtimeStream.subscribeEvents, onLiveSessionMutation },
     );
-    const events: AgentEvent[] = [];
-    await adapter.resumeSession({
-      ...codexUserMessageInput({ externalSessionId: "thread-1", parts: [compactPart()] }),
-    });
-    await adapter.sendUserMessage(
-      codexUserMessageInput({ externalSessionId: "thread-1", parts: [compactPart()] }),
-    );
-    await adapter.subscribeEvents(codexSessionRuntimeRef("thread-1"), (event) =>
-      events.push(event),
-    );
+    await adapter.resumeSession(compactMessage);
+    await adapter.sendUserMessage(compactMessage);
     runtimeStream.emitNotification({
       method: "item/started",
       params: {
@@ -329,30 +250,12 @@ describe("CodexAppServerAdapter manual compaction", () => {
 
   test("does not synthesize a user message before synchronous compaction lifecycle events", async () => {
     const runtimeStream = createRuntimeStreamSubscription();
-    const events: AgentEvent[] = [];
+    const { events, onLiveSessionMutation } = createTranscriptRecorder("thread-1");
     const adapter = createAdapterWithTransport(
       {
         async request(request) {
           if (request.method === "thread/resume") {
             return codexThreadStartResultFixture("thread-1", "thread/resume");
-          }
-          if (request.method === "thread/loaded/list") {
-            return { data: ["thread-1"], nextCursor: null };
-          }
-          if (request.method === "thread/list") {
-            return {
-              data: [
-                codexThreadFixture({
-                  id: "thread-1",
-                  status: { type: "active", activeFlags: [] },
-                }),
-              ],
-              nextCursor: null,
-              backwardsCursor: null,
-            };
-          }
-          if (request.method === "model/list") {
-            return modelListResponse();
           }
           if (request.method === "thread/compact/start") {
             runtimeStream.emitNotification({
@@ -370,18 +273,11 @@ describe("CodexAppServerAdapter manual compaction", () => {
           throw new Error(`Unexpected method '${request.method}'.`);
         },
       },
-      { subscribeEvents: runtimeStream.subscribeEvents },
-    );
-    await adapter.subscribeEvents(codexSessionRuntimeRef("thread-1"), (event) =>
-      events.push(event),
+      { subscribeEvents: runtimeStream.subscribeEvents, onLiveSessionMutation },
     );
 
-    await adapter.resumeSession({
-      ...codexUserMessageInput({ externalSessionId: "thread-1", parts: [compactPart()] }),
-    });
-    await adapter.sendUserMessage(
-      codexUserMessageInput({ externalSessionId: "thread-1", parts: [compactPart()] }),
-    );
+    await adapter.resumeSession(compactMessage);
+    await adapter.sendUserMessage(compactMessage);
 
     expect(events.map((event) => event.type)).toEqual(["session_compaction_started"]);
   });

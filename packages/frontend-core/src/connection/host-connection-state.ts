@@ -1,3 +1,5 @@
+import { createStore } from "zustand/vanilla";
+
 /** `reload-required`: the host refused this page, as after a host restart. Only a reload recovers. */
 export type HostConnectionState = "connected" | "reconnecting" | "reload-required";
 
@@ -21,21 +23,10 @@ export type HostConnectionStore = HostConnectionStateSource & {
 export const createHostConnectionStore = (
   initialState: HostConnectionState = "connected",
 ): HostConnectionStore => {
-  let state = initialState;
-  const listeners = new Set<() => void>();
+  const store = createStore<HostConnectionState>(() => initialState);
   return {
-    getSnapshot: () => state,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    setState: (next) => {
-      if (state === next) return;
-      state = next;
-      // oxlint-disable-next-line unicorn/no-useless-spread -- a listener can unsubscribe
-      for (const listener of [...listeners]) listener();
-    },
+    getSnapshot: store.getState,
+    subscribe: store.subscribe,
+    setState: (next) => store.setState(next, true),
   };
 };

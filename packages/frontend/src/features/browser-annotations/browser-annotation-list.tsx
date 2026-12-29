@@ -84,7 +84,6 @@ function BrowserAnnotationListItem({
   return (
     <li
       className="rounded-lg border border-border bg-card p-2"
-      data-annotation-id={annotation.id}
       data-testid="browser-annotation-list-item"
     >
       <div className="flex items-start gap-2">

@@ -37,17 +37,6 @@ type HostBusy = "connect" | "remove";
 const shellLabel = (shell: SavedHost["shell"]): string =>
   shell === "electron" ? "Desktop app" : "Web runner";
 
-/** The desktop host icon (`host-picker.tsx`): a laptop for the desktop app, a server for a runner. */
-function HostTile({
-  shell,
-  selected = false,
-}: {
-  shell: SavedHost["shell"];
-  selected?: boolean;
-}): ReactElement {
-  return <SettingsIconTile icon={shell === "electron" ? "laptop" : "server"} selected={selected} />;
-}
-
 function RenameRow({ host, onDone }: { host: SavedHost; onDone: () => void }): ReactElement {
   const owner = useHostSessionOwner();
   // The field edits a draft of the label. The list keys this row by host ID.
@@ -102,17 +91,15 @@ function RenameRow({ host, onDone }: { host: SavedHost; onDone: () => void }): R
 /** The third line of a host row: the connection status, the switch progress, or the host kind. */
 function HostStatus({
   host,
-  active,
   activePhase,
   busy,
 }: {
   host: SavedHost;
-  active: boolean;
   activePhase: ConnectionPhase | null;
   busy: HostBusy | null;
 }): ReactElement {
   const theme = useAppTheme();
-  if (active && activePhase) {
+  if (activePhase) {
     const pill = connectionPhasePill(activePhase, host.label);
     return (
       <View style={styles.statusLine}>
@@ -157,7 +144,7 @@ function HostRow({
   onSelect: (() => void) | null;
   onMenu: (id: string) => void;
 }): ReactElement {
-  const status = active && activePhase ? connectionPhasePill(activePhase, host.label).label : null;
+  const status = activePhase ? connectionPhasePill(activePhase, host.label).label : null;
   const label = [
     host.label,
     shellLabel(host.shell),
@@ -175,7 +162,8 @@ function HostRow({
 
   const content = (
     <>
-      <HostTile shell={host.shell} selected={active} />
+      {/* The desktop host icon (`host-picker.tsx`): a laptop for the desktop app, a server for a runner. */}
+      <SettingsIconTile icon={host.shell === "electron" ? "laptop" : "server"} selected={active} />
       <View style={styles.body}>
         <Text weight="medium" numberOfLines={1}>
           {host.label}
@@ -183,7 +171,7 @@ function HostRow({
         <Text variant="monoSmall" tone="tertiary" numberOfLines={1} ellipsizeMode="middle">
           {hostAddress(host.endpoint)}
         </Text>
-        <HostStatus host={host} active={active} activePhase={activePhase} busy={busy} />
+        <HostStatus host={host} activePhase={activePhase} busy={busy} />
       </View>
     </>
   );

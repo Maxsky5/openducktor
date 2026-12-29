@@ -39,7 +39,6 @@ import type { ClaudeToolInput } from "./claude-agent-sdk-types";
 type SubagentPart = Extract<AgentStreamPart, { kind: "subagent" }>;
 
 export type ClaudeHistoryToolResultState = ClaudeBackgroundToolState & {
-  activeBackgroundSubagentTaskIds: Set<string>;
   assistantMessagesByToolCallId: Map<string, MutableAssistantHistoryMessage>;
   hiddenSubagentTaskIds: Set<string>;
   history: AgentSessionHistoryMessage[];
@@ -237,20 +236,7 @@ export const appendClaudeHistorySubagentSystemMessage = ({
   handleClaudeSubagentSystemMessage({
     emit: (event) => events.push(event),
     message,
-    session: {
-      activeBackgroundSubagentTaskIds: state.activeBackgroundSubagentTaskIds,
-      backgroundToolTasksById: state.backgroundToolTasksById,
-      externalSessionId: historySessionId(state, entry),
-      hiddenSubagentTaskIds: state.hiddenSubagentTaskIds,
-      retractedSubagentTaskIds: state.retractedSubagentTaskIds,
-      retractedToolUseIds: state.retractedToolUseIds,
-      subagentAgentIdsByToolUseId: state.subagentAgentIdsByToolUseId,
-      subagentMessageIdsByTaskId: state.subagentMessageIdsByTaskId,
-      subagentTaskIdsByToolUseId: state.subagentTaskIdsByToolUseId,
-      toolInputsByCallId: state.toolInputsByCallId,
-      toolMessageIdsByCallId: state.toolMessageIdsByCallId,
-      toolNamesByCallId: state.toolNamesByCallId,
-    },
+    session: { ...state, externalSessionId: historySessionId(state, entry) },
     timestamp,
   });
   for (const event of events) {
@@ -274,24 +260,14 @@ const projectAgentResult = ({
   result: ReturnType<typeof readHistoryToolResults>[number];
   state: ClaudeHistoryToolResultState;
   timestamp: string;
-}): AgentStreamPart[] => {
+}): SubagentPart[] => {
   const events: AgentEvent[] = [];
   const projectionInput: Parameters<typeof emitClaudeAgentToolResultSubagentPart>[0] = {
     emit: (event) => events.push(event),
     isError: result.isError,
     resultRaw: result.raw,
     resultText: result.text,
-    session: {
-      externalSessionId: historySessionId(state, entry),
-      retractedSubagentTaskIds: state.retractedSubagentTaskIds,
-      retractedToolUseIds: state.retractedToolUseIds,
-      subagentAgentIdsByToolUseId: state.subagentAgentIdsByToolUseId,
-      subagentMessageIdsByTaskId: state.subagentMessageIdsByTaskId,
-      subagentTaskIdsByToolUseId: state.subagentTaskIdsByToolUseId,
-      toolInputsByCallId: state.toolInputsByCallId,
-      toolMessageIdsByCallId: state.toolMessageIdsByCallId,
-      toolNamesByCallId: state.toolNamesByCallId,
-    },
+    session: { ...state, externalSessionId: historySessionId(state, entry) },
     timestamp,
     toolUseId: result.toolUseId,
   };
@@ -326,18 +302,7 @@ const projectTaskStopResult = ({
     emit: (event) => events.push(event),
     resultRaw: result.raw,
     resultText: result.text,
-    session: {
-      activeBackgroundSubagentTaskIds: state.activeBackgroundSubagentTaskIds,
-      externalSessionId: historySessionId(state, entry),
-      retractedSubagentTaskIds: state.retractedSubagentTaskIds,
-      retractedToolUseIds: state.retractedToolUseIds,
-      subagentAgentIdsByToolUseId: state.subagentAgentIdsByToolUseId,
-      subagentMessageIdsByTaskId: state.subagentMessageIdsByTaskId,
-      subagentTaskIdsByToolUseId: state.subagentTaskIdsByToolUseId,
-      toolInputsByCallId: state.toolInputsByCallId,
-      toolMessageIdsByCallId: state.toolMessageIdsByCallId,
-      toolNamesByCallId: state.toolNamesByCallId,
-    },
+    session: { ...state, externalSessionId: historySessionId(state, entry) },
     timestamp,
   });
   for (const event of events) {
@@ -355,12 +320,8 @@ export const projectClaudeHistoryToolResults = ({
   entry: SessionMessage & Pick<ClaudeHistoryConversationMessage, "toolDenialKind">;
   state: ClaudeHistoryToolResultState;
   timestamp: string;
-}): boolean => {
-  const toolResults = readHistoryToolResults(entry);
-  if (toolResults.length === 0) {
-    return false;
-  }
-  for (const result of toolResults) {
+}): void => {
+  for (const result of readHistoryToolResults(entry)) {
     if (isClaudeToolUseRetracted(state, result.toolUseId)) {
       continue;
     }
@@ -383,29 +344,20 @@ export const projectClaudeHistoryToolResults = ({
       state: state.todoProjectionState,
       tool,
     });
-    const completedToolInput: Parameters<typeof projectClaudeCompletedToolResult>[0] = {
+    const { part: ordinaryCompletedPart } = projectClaudeCompletedToolResult({
       callId: result.toolUseId,
       endedAtMs: timestampMs(timestamp),
+      input,
       isError: result.isError,
       messageId: existingMessage?.messageId ?? entry.uuid ?? result.toolUseId,
+      metadata: existingPart?.metadata,
+      preview: existingPart?.preview,
       raw: result.raw,
       resultText: result.text,
+      startedAtMs: existingPart?.startedAtMs,
       state: state.todosById,
       tool,
-    };
-    if (input) {
-      completedToolInput.input = input;
-    }
-    if (existingPart?.metadata) {
-      completedToolInput.metadata = existingPart.metadata;
-    }
-    if (existingPart?.preview) {
-      completedToolInput.preview = existingPart.preview;
-    }
-    if (existingPart?.startedAtMs !== undefined) {
-      completedToolInput.startedAtMs = existingPart.startedAtMs;
-    }
-    const { part: ordinaryCompletedPart } = projectClaudeCompletedToolResult(completedToolInput);
+    });
     // Only an error result can be a denial, so other results skip the parse.
     const denial = result.isError
       ? claudeHistoryToolDenial(readText(entry.toolDenialKind), result.text)
@@ -444,14 +396,8 @@ export const projectClaudeHistoryToolResults = ({
       });
       continue;
     }
-    const incomingSessionIds = new Set(
-      subagentParts.flatMap((part) =>
-        part.kind === "subagent" && part.externalSessionId ? [part.externalSessionId] : [],
-      ),
-    );
-    const incomingPartIds = new Set(
-      subagentParts.flatMap((part) => (part.kind === "subagent" ? [part.partId] : [])),
-    );
+    const incomingSessionIds = new Set(subagentParts.map((part) => part.externalSessionId));
+    const incomingPartIds = new Set(subagentParts.map((part) => part.partId));
     existingMessage.parts = [
       ...existingMessage.parts
         .map((part) =>
@@ -466,5 +412,4 @@ export const projectClaudeHistoryToolResults = ({
       ...subagentParts,
     ];
   }
-  return true;
 };

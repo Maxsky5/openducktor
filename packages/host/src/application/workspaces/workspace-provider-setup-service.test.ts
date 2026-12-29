@@ -232,6 +232,13 @@ const azureSelection = {
     },
   },
 } satisfies WorkspaceProviderSetupSelection;
+const otherAzureSelection = {
+  ...azureSelection,
+  config: {
+    ...azureSelection.config,
+    repository: { ...azureSelection.config.repository, name: "other-repo" },
+  },
+} satisfies WorkspaceProviderSetupSelection;
 const githubSelection = {
   kind: "configured",
   config: {
@@ -301,15 +308,7 @@ describe("workspace provider setup", () => {
       await Effect.runPromise(h.service.status(ref));
       switch (change) {
         case "selection":
-          ref = await Effect.runPromise(
-            h.service.set(ref, {
-              ...azureSelection,
-              config: {
-                ...azureSelection.config,
-                repository: { ...azureSelection.config.repository, name: "other-repo" },
-              },
-            }),
-          );
+          ref = await Effect.runPromise(h.service.set(ref, otherAzureSelection));
           break;
         case "PAT":
           await Effect.runPromise(h.service.pat(ref, "replacement-token"));
@@ -367,15 +366,7 @@ describe("workspace provider setup", () => {
     );
     const checking = Effect.runPromise(Effect.result(h.service.status(ref)));
     await entered.promise;
-    ref = await Effect.runPromise(
-      h.service.set(ref, {
-        ...azureSelection,
-        config: {
-          ...azureSelection.config,
-          repository: { ...azureSelection.config.repository, name: "other-repo" },
-        },
-      }),
-    );
+    ref = await Effect.runPromise(h.service.set(ref, otherAzureSelection));
     h.setHealth(unavailable);
     finish.resolve(healthy);
     expect((await checking)._tag).toBe("Failure");
@@ -464,14 +455,9 @@ describe("workspace provider setup", () => {
     let ref = await Effect.runPromise(h.service.begin(setupFolder));
     ref = await Effect.runPromise(h.service.set(ref, azureSelection));
     h.setHealth({
-      providerId: "azure_devops",
-      enabled: true,
+      ...healthy,
       available: false,
-      authenticated: true,
       repositoryMappingValid: false,
-      executablePath: null,
-      version: null,
-      account: null,
       reason: "Several remotes match",
     });
     const failed = await Effect.runPromise(h.service.commit(details(ref)));

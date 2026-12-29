@@ -2,7 +2,7 @@ import * as ContextMenuPrimitive from "@radix-ui/react-context-menu";
 import { Check, ChevronRight } from "lucide-react";
 import { createContext, use } from "react";
 import type * as React from "react";
-import { isContextMenuKey } from "@/lib/context-menu-key";
+import { isContextMenuKey, openContextMenuAt } from "@/lib/context-menu-key";
 import { cn } from "@/lib/utils";
 import { useOverlayOpenState } from "./use-overlay-open-state";
 
@@ -42,14 +42,7 @@ function ContextMenuTrigger({
         if (event.defaultPrevented || !isContextMenuKey(event)) return;
         event.preventDefault();
         const bounds = event.currentTarget.getBoundingClientRect();
-        event.currentTarget.dispatchEvent(
-          new MouseEvent("contextmenu", {
-            bubbles: true,
-            cancelable: true,
-            clientX: bounds.right,
-            clientY: bounds.top,
-          }),
-        );
+        openContextMenuAt(event.currentTarget, bounds.right, bounds.top);
       }}
     />
   );

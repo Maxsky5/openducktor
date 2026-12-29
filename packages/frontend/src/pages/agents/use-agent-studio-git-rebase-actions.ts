@@ -6,10 +6,10 @@ import { toast } from "sonner";
 import type {
   AgentStudioPendingPullRebase,
   GitConflict,
+  GitDiffRefresh,
 } from "@openducktor/frontend-core/git/contracts";
 import {
   type GitActionKind,
-  type RefreshGitDiffData,
   refreshAfterGitAction,
   toConflictMessage,
   toErrorMessage,
@@ -18,15 +18,12 @@ import { useHostClient } from "@openducktor/frontend-core/connection/client-conn
 
 type UseAgentStudioGitRebaseActionsArgs = {
   isCurrentContext: () => boolean;
-  /** The key of the Git folder of the actions: its runner, workspace, and folder. */
-  directoryKey: string;
   checkout: WorkspaceCheckoutRef | null;
   workingDir: string | null;
   branch: string | null;
-  branchIdentityKey: string | null;
   targetBranch: string;
   upstreamAheadBehind: CommitsAheadBehind | null;
-  refreshDiffData: RefreshGitDiffData;
+  refreshDiffData: GitDiffRefresh;
   clearActionErrors: () => void;
   ensureGitActionsUnlocked: (kind: GitActionKind) => boolean;
   setActionError: SetGitActionError;
@@ -34,12 +31,10 @@ type UseAgentStudioGitRebaseActionsArgs = {
 };
 
 export function useAgentStudioGitRebaseActions({
-  directoryKey,
   isCurrentContext,
   checkout,
   workingDir,
   branch,
-  branchIdentityKey,
   targetBranch,
   upstreamAheadBehind,
   refreshDiffData,
@@ -50,22 +45,13 @@ export function useAgentStudioGitRebaseActions({
 }: UseAgentStudioGitRebaseActionsArgs) {
   const host = useHostClient();
   const [isRebasing, setIsRebasing] = useState(false);
-  const scopeKey = JSON.stringify([directoryKey, branchIdentityKey]);
-  const [pending, setPending] = useState<{
-    scopeKey: string;
-    confirmation: AgentStudioPendingPullRebase;
-  } | null>(null);
-  const pendingPullRebase = pending?.scopeKey === scopeKey ? pending.confirmation : null;
+  const [pendingPullRebase, setPendingPullRebase] = useState<AgentStudioPendingPullRebase | null>(
+    null,
+  );
 
-  const pullFromUpstreamInternal = useCallback(
-    async (options?: {
-      skipRebaseConfirmation?: boolean;
-      localAhead?: number;
-      upstreamBehind?: number;
-    }): Promise<void> => {
-      if (isRebasing) {
-        return;
-      }
+  /** Pulls at once, or asks for a confirmation when the pull rebases local commits. */
+  const pullFromUpstream = useCallback(
+    async (confirmed?: AgentStudioPendingPullRebase): Promise<void> => {
       if (!ensureGitActionsUnlocked("rebase")) {
         return;
       }
@@ -80,17 +66,12 @@ export function useAgentStudioGitRebaseActions({
         return;
       }
 
-      const localAhead = options?.localAhead ?? upstreamAheadBehind?.ahead ?? 0;
-      const upstreamBehindCount = options?.upstreamBehind ?? upstreamAheadBehind?.behind ?? 0;
-      const willRebaseLocalCommits = localAhead > 0 && upstreamBehindCount > 0;
-      const isConfirmedPullRebase =
-        options?.skipRebaseConfirmation === true && willRebaseLocalCommits;
+      const localAhead = confirmed?.localAhead ?? upstreamAheadBehind?.ahead ?? 0;
+      const upstreamBehind = confirmed?.upstreamBehind ?? upstreamAheadBehind?.behind ?? 0;
+      const willRebaseLocalCommits = localAhead > 0 && upstreamBehind > 0;
 
-      if (willRebaseLocalCommits && !options?.skipRebaseConfirmation) {
-        setPending({
-          scopeKey,
-          confirmation: { branch, localAhead, upstreamBehind: upstreamBehindCount },
-        });
+      if (willRebaseLocalCommits && !confirmed) {
+        setPendingPullRebase({ branch, localAhead, upstreamBehind });
         return;
       }
 
@@ -104,9 +85,7 @@ export function useAgentStudioGitRebaseActions({
           return;
         }
         if (result.outcome === "conflicts") {
-          if (isConfirmedPullRebase) {
-            setPending(null);
-          }
+          setPendingPullRebase(null);
           const conflict: GitConflict = {
             operation: "pull_rebase",
             currentBranch: branch,
@@ -127,9 +106,7 @@ export function useAgentStudioGitRebaseActions({
         }
 
         clearActionErrors();
-        if (isConfirmedPullRebase) {
-          setPending(null);
-        }
+        setPendingPullRebase(null);
         if (result.outcome === "up_to_date") {
           toast.success("Already up to date");
         } else if (willRebaseLocalCommits) {
@@ -145,7 +122,7 @@ export function useAgentStudioGitRebaseActions({
         const message = toErrorMessage(error, "Pull failed.");
         if (!isCurrentContext()) return;
         setActionError("rebase", message);
-        setPending(null);
+        setPendingPullRebase(null);
         toast.error("Pull failed", { description: message });
       } finally {
         setIsRebasing(false);
@@ -158,10 +135,8 @@ export function useAgentStudioGitRebaseActions({
       captureFreshConflict,
       clearActionErrors,
       ensureGitActionsUnlocked,
-      isRebasing,
       refreshDiffData,
       checkout,
-      scopeKey,
       setActionError,
       upstreamAheadBehind?.ahead,
       upstreamAheadBehind?.behind,
@@ -169,106 +144,84 @@ export function useAgentStudioGitRebaseActions({
     ],
   );
 
-  const runRebase = useCallback(
-    async (target: string, missingTargetError: string, fallbackError: string): Promise<void> => {
-      if (isRebasing) {
+  const rebaseOntoTarget = useCallback(async (): Promise<void> => {
+    if (!ensureGitActionsUnlocked("rebase")) {
+      return;
+    }
+
+    if (!checkout) {
+      setActionError("rebase", "Cannot rebase because no repository is selected.");
+      return;
+    }
+
+    const trimmedTarget = targetBranch.trim();
+    if (trimmedTarget.length === 0) {
+      setActionError("rebase", "Cannot rebase because target branch is not configured.");
+      return;
+    }
+
+    setIsRebasing(true);
+    setActionError("rebase", null);
+    try {
+      const result = await host.gitRebaseBranch(checkout, trimmedTarget, workingDir ?? undefined);
+      if (!isCurrentContext()) {
+        await refreshDiffData("soft");
         return;
       }
-      if (!ensureGitActionsUnlocked("rebase")) {
-        return;
-      }
-
-      if (!checkout) {
-        setActionError("rebase", "Cannot rebase because no repository is selected.");
-        return;
-      }
-
-      const trimmedTarget = target.trim();
-      if (trimmedTarget.length === 0) {
-        setActionError("rebase", missingTargetError);
-        return;
-      }
-
-      setIsRebasing(true);
-      setActionError("rebase", null);
-      try {
-        const result = await host.gitRebaseBranch(checkout, trimmedTarget, workingDir ?? undefined);
-        if (!isCurrentContext()) {
-          await refreshDiffData("soft");
-          return;
-        }
-        if (result.outcome === "conflicts") {
-          const conflict: GitConflict = {
-            operation: "rebase",
-            currentBranch: branch,
-            targetBranch: trimmedTarget,
-            conflictedFiles: result.conflictedFiles,
-            output: result.output,
-            workingDir: workingDir ?? checkout.repoPath,
-          };
-          const message = toConflictMessage(result.conflictedFiles, "rebase");
-          captureFreshConflict(conflict);
-          toast.error("Rebase requires conflict resolution", { description: message });
-          const updateFailure = await refreshAfterGitAction(
-            refreshDiffData,
-            "Git stopped the rebase at conflicts",
-          );
-          if (updateFailure && isCurrentContext()) setActionError("rebase", updateFailure);
-          return;
-        }
-
-        clearActionErrors();
-        const updateFailure = await refreshAfterGitAction(refreshDiffData, "The rebase succeeded");
+      if (result.outcome === "conflicts") {
+        const conflict: GitConflict = {
+          operation: "rebase",
+          currentBranch: branch,
+          targetBranch: trimmedTarget,
+          conflictedFiles: result.conflictedFiles,
+          output: result.output,
+          workingDir: workingDir ?? checkout.repoPath,
+        };
+        const message = toConflictMessage(result.conflictedFiles, "rebase");
+        captureFreshConflict(conflict);
+        toast.error("Rebase requires conflict resolution", { description: message });
+        const updateFailure = await refreshAfterGitAction(
+          refreshDiffData,
+          "Git stopped the rebase at conflicts",
+        );
         if (updateFailure && isCurrentContext()) setActionError("rebase", updateFailure);
-      } catch (error) {
-        if (isCurrentContext()) setActionError("rebase", toErrorMessage(error, fallbackError));
-      } finally {
-        setIsRebasing(false);
+        return;
       }
-    },
-    [
-      host,
-      isCurrentContext,
-      branch,
-      captureFreshConflict,
-      clearActionErrors,
-      ensureGitActionsUnlocked,
-      isRebasing,
-      refreshDiffData,
-      checkout,
-      setActionError,
-      workingDir,
-    ],
-  );
 
-  const pullFromUpstream = useCallback(async (): Promise<void> => {
-    await pullFromUpstreamInternal();
-  }, [pullFromUpstreamInternal]);
+      clearActionErrors();
+      const updateFailure = await refreshAfterGitAction(refreshDiffData, "The rebase succeeded");
+      if (updateFailure && isCurrentContext()) setActionError("rebase", updateFailure);
+    } catch (error) {
+      if (isCurrentContext()) setActionError("rebase", toErrorMessage(error, "Rebase failed."));
+    } finally {
+      setIsRebasing(false);
+    }
+  }, [
+    host,
+    isCurrentContext,
+    branch,
+    captureFreshConflict,
+    clearActionErrors,
+    ensureGitActionsUnlocked,
+    refreshDiffData,
+    checkout,
+    setActionError,
+    targetBranch,
+    workingDir,
+  ]);
 
   const confirmPullRebase = useCallback(async (): Promise<void> => {
     if (!pendingPullRebase) {
       return;
     }
 
-    await pullFromUpstreamInternal({
-      skipRebaseConfirmation: true,
-      localAhead: pendingPullRebase.localAhead,
-      upstreamBehind: pendingPullRebase.upstreamBehind,
-    });
-  }, [pendingPullRebase, pullFromUpstreamInternal]);
+    await pullFromUpstream(pendingPullRebase);
+  }, [pendingPullRebase, pullFromUpstream]);
 
   const cancelPullRebase = useCallback((): void => {
-    setPending(null);
+    setPendingPullRebase(null);
     setActionError("rebase", null);
   }, [setActionError]);
-
-  const rebaseOntoTarget = useCallback(async (): Promise<void> => {
-    await runRebase(
-      targetBranch,
-      "Cannot rebase because target branch is not configured.",
-      "Rebase failed.",
-    );
-  }, [runRebase, targetBranch]);
 
   return {
     isRebasing,

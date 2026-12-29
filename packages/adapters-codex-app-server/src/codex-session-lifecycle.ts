@@ -18,9 +18,9 @@ import {
   resolveAgentSessionAssociationTransition,
 } from "@openducktor/core";
 import {
+  codexThreadSnapshot,
   codexThreadStatusSnapshot,
   extractThreadId,
-  requireThreadSnapshotFromReadResponse,
   toSessionSummary,
 } from "./codex-app-server-threads";
 import { codexSessionRef } from "./codex-session-ref";
@@ -157,14 +157,8 @@ export const openSessionCovers = (
 ): boolean => session.summary.sessionAssociation.kind !== "unbound" || !input.sessionScope;
 
 export function resolveCodexPolicyBoundSession(
-  resolution: ResolveCodexPolicyBoundSessionInput & { bindMissing: true },
-): CodexSessionState | Promise<CodexSessionState>;
-export function resolveCodexPolicyBoundSession(
-  resolution: ResolveCodexPolicyBoundSessionInput & { bindMissing: false },
-): CodexSessionState | undefined | Promise<CodexSessionState>;
-export function resolveCodexPolicyBoundSession(
-  resolution: ResolveCodexPolicyBoundSessionInput & { bindMissing: boolean },
-): CodexSessionState | undefined | Promise<CodexSessionState> {
+  resolution: ResolveCodexPolicyBoundSessionInput,
+): CodexSessionState | Promise<CodexSessionState> {
   const { actions, input } = resolution;
   const session = resolution.getSession(input.externalSessionId);
   if (session) {
@@ -174,8 +168,6 @@ export function resolveCodexPolicyBoundSession(
       applyRuntimeContextToSession(session, input, actions.context);
       return session;
     }
-  } else if (!resolution.bindMissing) {
-    return undefined;
   }
 
   return resolution.bindSession().then((boundSession) => {
@@ -256,12 +248,8 @@ export const preserveRuntimeContextForExistingThread = (
           : existingThreadSession.summary.sessionAssociation,
     },
     systemPrompt: existingThreadSession.systemPrompt || current.systemPrompt,
-    runtimePolicy: existingThreadSession.runtimePolicy,
   };
 
-  if (!existingThreadSession.model && current.model) {
-    session.model = current.model;
-  }
   if (!existingThreadSession.mcpOverrides && current.mcpOverrides) {
     session.mcpOverrides = current.mcpOverrides;
   }
@@ -276,11 +264,7 @@ const sessionStateFromThreadResumeResponse = (
   response: CodexThreadResumeResult,
 ): CodexSessionState => {
   const { externalSessionId, startedAt } = extractThreadId(response);
-  const threadSnapshot = requireThreadSnapshotFromReadResponse(
-    response,
-    "thread/resume",
-    externalSessionId,
-  );
+  const threadSnapshot = codexThreadSnapshot(response.thread);
   const summary = toSessionSummary({
     externalSessionId,
     workingDirectory: input.workingDirectory,

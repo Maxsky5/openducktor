@@ -20,7 +20,6 @@ type ProcessStopPopoverProps = {
   /** The folder of the command below the checkout. */
   directory?: string | undefined;
   listeners: readonly WorkspaceProcessListener[];
-  stopping: boolean;
   disabled: boolean;
   /** A smaller button that shows only on hover, for one process in the details of a command. */
   compact?: boolean;
@@ -98,7 +97,6 @@ export function ProcessStopPopover({
   label,
   directory,
   listeners,
-  stopping,
   disabled,
   compact = false,
   onConfirm,
@@ -135,7 +133,7 @@ export function ProcessStopPopover({
           )}
           aria-label={stopLabel}
           title={blocked ? blocked.message : stopLabel}
-          disabled={disabled || stopping || blocked !== null}
+          disabled={disabled || blocked !== null}
         >
           <Square className="size-2.5 fill-current" strokeWidth={0} aria-hidden="true" />
         </button>

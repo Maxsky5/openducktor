@@ -1,6 +1,5 @@
 import {
   DEFAULT_APPEARANCE_SETTINGS,
-  type AppPlatform,
   type HorizontalScrollbarVisibility,
   resolveHorizontalScrollbarVisibility,
 } from "@openducktor/contracts";
@@ -12,9 +11,8 @@ import { readDevicePlatform } from "./device-platform";
  */
 export const showsHorizontalScrollbars = (
   visibility: HorizontalScrollbarVisibility | undefined,
-  platform: AppPlatform = readDevicePlatform(),
 ): boolean =>
   resolveHorizontalScrollbarVisibility(
     visibility ?? DEFAULT_APPEARANCE_SETTINGS.horizontalScrollbarVisibility,
-    platform,
+    readDevicePlatform(),
   ) === "show";

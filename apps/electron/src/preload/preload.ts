@@ -1,80 +1,73 @@
-import { z } from "zod";
-import { embeddedShortcutEventSchema } from "@openducktor/contracts";
-import {
-  ELECTRON_SHORTCUT_APPLY_CHANNEL,
-  ELECTRON_SHORTCUT_EVENT_CHANNEL,
-  ELECTRON_SHORTCUT_RELEASE_CHANNEL,
-  ELECTRON_SYSTEM_WAKE_CHANNEL,
-} from "../shared/electron-bridge-contract";
 import { chromiumArtifactPreviewSupport } from "@openducktor/frontend/lib/artifact-preview-environment";
 import {
-  remoteAccessStateSchema,
+  appPlatformSchema,
+  type AppUpdateCheckInput,
+  appUpdateCommandResultSchema,
+  type AppUpdateState,
+  appUpdateStateSchema,
+  embeddedShortcutEventSchema,
+  type NotificationClickEvent,
+  notificationClickEventSchema,
+  notificationDeliveryResultSchema,
+  notificationOsCapabilitySchema,
+  notificationOsDeliveryRequestSchema,
   remoteAccessEnableInputSchema,
   remoteAccessNetworksSchema,
+  remoteAccessStateSchema,
   themePreferenceSchema,
 } from "@openducktor/contracts";
-import {
-  ELECTRON_REMOTE_ACCESS_CHANNEL,
-  ELECTRON_ARTIFACT_PREVIEW_URL,
-  ELECTRON_HTML_PREVIEW_URL,
-  ELECTRON_HOST_CHANNEL_ENDPOINT_CHANNEL,
-  ELECTRON_HOST_SELECT_CHANNEL,
-  electronHostChannelEndpointSchema,
-  ELECTRON_NATIVE_THEME_CHANNEL,
-} from "../shared/electron-bridge-contract";
-import {
-  appPlatformSchema,
-  appUpdateCommandResultSchema,
-  appUpdateStateSchema,
-  type AppUpdateState,
-  type NotificationClickEvent,
-} from "@openducktor/contracts";
 import electron from "electron";
+import { z } from "zod";
 import {
   ELECTRON_APP_UPDATE_CHECK_CHANNEL,
   ELECTRON_APP_UPDATE_DOWNLOAD_CHANNEL,
   ELECTRON_APP_UPDATE_GET_STATE_CHANNEL,
   ELECTRON_APP_UPDATE_INSTALL_CHANNEL,
   ELECTRON_APP_UPDATE_STATE_CHANGED_CHANNEL,
+  ELECTRON_ARTIFACT_PREVIEW_URL,
   ELECTRON_BROWSER_CAPTURE_PAGE_CHANNEL,
-  ELECTRON_BROWSER_FOCUS_PAGE_CHANNEL,
-  ELECTRON_BROWSER_SET_SURFACE_CHANNEL,
-  ELECTRON_BROWSER_PAN_CHANNEL,
-  ELECTRON_BROWSER_SET_PAN_CHANNEL,
-  electronBrowserPanSchema,
-  type ElectronBrowserPan,
-  electronBrowserCapturePageResultSchema,
   ELECTRON_BROWSER_CONNECT_CHANNEL,
   ELECTRON_BROWSER_DISCONNECT_CHANNEL,
   ELECTRON_BROWSER_EVENT_CHANNEL,
+  ELECTRON_BROWSER_FOCUS_PAGE_CHANNEL,
+  ELECTRON_BROWSER_PAN_CHANNEL,
   ELECTRON_BROWSER_PICK_FILES_CHANNEL,
   ELECTRON_BROWSER_SEND_CHANNEL,
-  electronBrowserEventEnvelopeSchema,
-  electronBrowserPickFilesResultSchema,
-  type OpenDucktorElectronBrowserApi,
+  ELECTRON_BROWSER_SET_PAN_CHANNEL,
+  ELECTRON_BROWSER_SET_SURFACE_CHANNEL,
   ELECTRON_EDITOR_CLIPBOARD_READ_CHANNEL,
+  ELECTRON_HOST_CHANNEL_ENDPOINT_CHANNEL,
+  ELECTRON_HOST_SELECT_CHANNEL,
+  ELECTRON_HTML_PREVIEW_URL,
   ELECTRON_LOCAL_ATTACHMENT_PREVIEW_CHANNEL,
-  electronLocalAttachmentPreviewResultSchema,
-  ELECTRON_OPEN_EXTERNAL_URL_CHANNEL,
+  ELECTRON_NATIVE_THEME_CHANNEL,
   ELECTRON_NOTIFICATION_CLICKED_CHANNEL,
   ELECTRON_NOTIFICATION_GET_APP_FOCUS_CHANNEL,
   ELECTRON_NOTIFICATION_GET_CAPABILITY_CHANNEL,
   ELECTRON_NOTIFICATION_OPEN_SETTINGS_CHANNEL,
   ELECTRON_NOTIFICATION_REQUEST_PERMISSION_CHANNEL,
   ELECTRON_NOTIFICATION_SHOW_CHANNEL,
+  ELECTRON_OPEN_EXTERNAL_URL_CHANNEL,
+  ELECTRON_REMOTE_ACCESS_CHANNEL,
+  ELECTRON_SHORTCUT_APPLY_CHANNEL,
+  ELECTRON_SHORTCUT_EVENT_CHANNEL,
+  ELECTRON_SHORTCUT_RELEASE_CHANNEL,
+  ELECTRON_SYSTEM_WAKE_CHANNEL,
   ELECTRON_TERMINAL_DISCONNECT_CHANNEL,
   ELECTRON_TERMINAL_EVENT_CHANNEL,
   ELECTRON_TERMINAL_SEND_CHANNEL,
-  type ElectronAppUpdateCheckInput,
-  electronTerminalEventEnvelopeSchema,
+  electronBrowserCapturePageResultSchema,
+  type ElectronBrowserPan,
+  electronBrowserPanSchema,
+  electronBrowserPickFilesResultSchema,
+  electronFrameEventEnvelopeSchema,
+  electronHostChannelEndpointSchema,
+  electronLocalAttachmentPreviewResultSchema,
   type OpenDucktorElectronApi,
   type OpenDucktorElectronAppUpdateApi,
-  type OpenDucktorElectronTerminalApi,
+  type OpenDucktorElectronBrowserApi,
   type OpenDucktorElectronNotificationApi,
-  electronNotificationCapabilitySchema,
-  electronNotificationClickEventSchema,
-  electronNotificationDeliveryRequestSchema,
-  electronNotificationDeliveryResultSchema,
+  type OpenDucktorElectronTerminalApi,
 } from "../shared/electron-bridge-contract";
 
 const { contextBridge, ipcRenderer } = electron;
@@ -84,61 +77,38 @@ const shortcutEventMessageSchema = z.strictObject({
   event: embeddedShortcutEventSchema,
 });
 
+/** Gives each frame of a channel to its renderer client. Each client ID has one listener. */
 const createClientEventDispatcher = <Frame>(
   channel: string,
   schema: z.ZodType<{ clientId: string; frame: Frame }>,
 ) => {
-  const listenersByClientId = new Map<string, Set<(frame: Frame) => void>>();
-  let attached = false;
+  const listeners = new Map<string, (frame: Frame) => void>();
   const handleEvent = (
     _event: Electron.IpcRendererEvent,
     value: { clientId: string; frame: Frame },
   ) => {
-    if (!value) return;
-    const listeners = listenersByClientId.get(value.clientId);
-    if (!listeners || listeners.size === 0) return;
+    const listener = listeners.get(value.clientId);
+    if (!listener) return;
     const parsedEnvelope = schema.safeParse(value);
-    if (!parsedEnvelope.success) return;
-    if (listeners.size === 1) {
-      listeners.values().next().value?.(parsedEnvelope.data.frame);
-      return;
-    }
-    for (const listener of Array.from(listeners)) {
-      listener(parsedEnvelope.data.frame);
-    }
+    if (parsedEnvelope.success) listener(parsedEnvelope.data.frame);
   };
   return (clientId: string, listener: (frame: Frame) => void): (() => void) => {
-    let listeners = listenersByClientId.get(clientId);
-    if (!listeners) {
-      listeners = new Set();
-      listenersByClientId.set(clientId, listeners);
-    }
-    listeners.add(listener);
-    if (!attached) {
-      attached = true;
-      ipcRenderer.on(channel, handleEvent);
-    }
+    if (listeners.size === 0) ipcRenderer.on(channel, handleEvent);
+    listeners.set(clientId, listener);
     return () => {
-      listeners.delete(listener);
-      if (listeners.size === 0) {
-        listenersByClientId.delete(clientId);
-      }
-      if (listenersByClientId.size === 0 && attached) {
-        attached = false;
-        ipcRenderer.off(channel, handleEvent);
-      }
+      if (listeners.delete(clientId) && listeners.size === 0) ipcRenderer.off(channel, handleEvent);
     };
   };
 };
 
 const subscribeTerminalEvents = createClientEventDispatcher(
   ELECTRON_TERMINAL_EVENT_CHANNEL,
-  electronTerminalEventEnvelopeSchema,
+  electronFrameEventEnvelopeSchema,
 );
 
 const subscribeBrowserEvents = createClientEventDispatcher(
   ELECTRON_BROWSER_EVENT_CHANNEL,
-  electronBrowserEventEnvelopeSchema,
+  electronFrameEventEnvelopeSchema,
 );
 
 const appUpdates: OpenDucktorElectronAppUpdateApi = {
@@ -147,7 +117,7 @@ const appUpdates: OpenDucktorElectronAppUpdateApi = {
       await ipcRenderer.invoke(ELECTRON_APP_UPDATE_GET_STATE_CHANNEL),
     );
   },
-  async check(input: ElectronAppUpdateCheckInput) {
+  async check(input: AppUpdateCheckInput) {
     return appUpdateCommandResultSchema.parse(
       await ipcRenderer.invoke(ELECTRON_APP_UPDATE_CHECK_CHANNEL, input),
     );
@@ -189,9 +159,7 @@ const terminals: OpenDucktorElectronTerminalApi = {
   async disconnect(clientId) {
     await ipcRenderer.invoke(ELECTRON_TERMINAL_DISCONNECT_CHANNEL, clientId);
   },
-  subscribe(clientId, listener) {
-    return subscribeTerminalEvents(clientId, listener);
-  },
+  subscribe: subscribeTerminalEvents,
 };
 
 const browser: OpenDucktorElectronBrowserApi = {
@@ -204,9 +172,7 @@ const browser: OpenDucktorElectronBrowserApi = {
   async disconnect(clientId) {
     await ipcRenderer.invoke(ELECTRON_BROWSER_DISCONNECT_CHANNEL, clientId);
   },
-  subscribe(clientId, listener) {
-    return subscribeBrowserEvents(clientId, listener);
-  },
+  subscribe: subscribeBrowserEvents,
   async setSurface(input) {
     await ipcRenderer.invoke(ELECTRON_BROWSER_SET_SURFACE_CHANNEL, input);
   },
@@ -232,22 +198,19 @@ const browser: OpenDucktorElectronBrowserApi = {
   },
   async pickFiles(input) {
     return electronBrowserPickFilesResultSchema.parse(
-      await ipcRenderer.invoke(ELECTRON_BROWSER_PICK_FILES_CHANNEL, {
-        multiple: input.multiple,
-        accept: input.accept,
-      }),
+      await ipcRenderer.invoke(ELECTRON_BROWSER_PICK_FILES_CHANNEL, input),
     );
   },
 };
 
 const notifications: OpenDucktorElectronNotificationApi = {
   async getCapability() {
-    return electronNotificationCapabilitySchema.parse(
+    return notificationOsCapabilitySchema.parse(
       await ipcRenderer.invoke(ELECTRON_NOTIFICATION_GET_CAPABILITY_CHANNEL),
     );
   },
   async requestPermission() {
-    return electronNotificationCapabilitySchema.parse(
+    return notificationOsCapabilitySchema.parse(
       await ipcRenderer.invoke(ELECTRON_NOTIFICATION_REQUEST_PERMISSION_CHANNEL),
     );
   },
@@ -258,8 +221,8 @@ const notifications: OpenDucktorElectronNotificationApi = {
     return Boolean(await ipcRenderer.invoke(ELECTRON_NOTIFICATION_GET_APP_FOCUS_CHANNEL));
   },
   async show(request) {
-    const parsedRequest = electronNotificationDeliveryRequestSchema.parse(request);
-    return electronNotificationDeliveryResultSchema.parse(
+    const parsedRequest = notificationOsDeliveryRequestSchema.parse(request);
+    return notificationDeliveryResultSchema.parse(
       await ipcRenderer.invoke(ELECTRON_NOTIFICATION_SHOW_CHANNEL, parsedRequest),
     );
   },
@@ -268,7 +231,7 @@ const notifications: OpenDucktorElectronNotificationApi = {
       _event: Electron.IpcRendererEvent,
       value: NotificationClickEvent,
     ): void => {
-      const parsed = electronNotificationClickEventSchema.safeParse(value);
+      const parsed = notificationClickEventSchema.safeParse(value);
       if (!parsed.success) {
         console.error("Received invalid notification click target from Electron main process.", {
           issues: parsed.error.issues,

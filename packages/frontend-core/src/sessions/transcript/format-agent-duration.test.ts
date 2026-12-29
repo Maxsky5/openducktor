@@ -1,20 +1,15 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { formatAgentDuration } from "./format-agent-duration";
 
-describe("formatAgentDuration", () => {
-  test("formats milliseconds for short durations", () => {
-    expect(formatAgentDuration(42)).toBe("42ms");
-  });
-
-  test("formats short seconds with decimal", () => {
-    expect(formatAgentDuration(4_250)).toBe("4.3s");
-  });
-
-  test("formats minutes and seconds", () => {
-    expect(formatAgentDuration(95_000)).toBe("1m35s");
-  });
-
-  test("formats hours with minutes and seconds", () => {
-    expect(formatAgentDuration(3_661_000)).toBe("1h1m1s");
-  });
+test.each([
+  [42, "42ms"],
+  [4_250, "4.3s"],
+  [60_000, "1m"],
+  [95_000, "1m35s"],
+  [3_600_000, "1h"],
+  [3_605_000, "1h5s"],
+  [3_660_000, "1h1m"],
+  [3_661_000, "1h1m1s"],
+])("formats %d ms as %s", (durationMs, expected) => {
+  expect(formatAgentDuration(durationMs)).toBe(expected);
 });

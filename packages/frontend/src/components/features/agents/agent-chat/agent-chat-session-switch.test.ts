@@ -16,7 +16,7 @@ import {
 import { createAgentSessionTranscriptEventConsumer } from "@openducktor/frontend-core/sessions/agent-orchestrator/events/session-transcript-events";
 import { useSelectedSessionHistoryLoad } from "@openducktor/frontend-core/sessions/agent-orchestrator/history/use-selected-session-history-load";
 import { createSessionMessagesState } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
-import { applyLoadedSessionHistory } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-history-chat-messages";
+import { applyLoadedSessionHistory } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-history-page-messages";
 import { createSessionTurnState } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-turn-state";
 import { createFeedbackFake } from "@openducktor/frontend-core/test-support/feedback-fake";
 import { createAnimationFrameTestDriver } from "@openducktor/frontend-core/test-support/animation-frame-test-driver";
@@ -40,8 +40,6 @@ test.each([
   const consumer = createAgentSessionTranscriptEventConsumer(
     {
       readSession: store.getSessionSnapshot,
-      ensureSession: (identity, createSession) =>
-        store.getSessionSnapshot(identity) ?? createSession(),
       updateSession: store.updateSession,
       updateSessionTodos: () => {},
       sessionTurnState: createSessionTurnState(),
@@ -162,8 +160,6 @@ test.each([
     const consumer = createAgentSessionTranscriptEventConsumer(
       {
         readSession: store.getSessionSnapshot,
-        ensureSession: (identity, createSession) =>
-          store.getSessionSnapshot(identity) ?? createSession(),
         updateSession: store.updateSession,
         updateSessionTodos: () => {},
         sessionTurnState: createSessionTurnState(),

@@ -10,7 +10,6 @@ import { type ClientConnection, connectionOf } from "../connection/client-connec
 import { useClientConnection } from "../connection/client-connection-react";
 import { errorMessage } from "../lib/errors";
 import { CONNECTION_RECONNECTED_EVENT_KIND } from "../recovery/connection-control-events";
-import { autopilotQueryKeys } from "./autopilot";
 import { workflowLibraryQueryKeys } from "./workflow-library";
 import { taskQueryKeys } from "./tasks";
 import { workflowQueryKeys } from "./workflows";
@@ -128,7 +127,6 @@ const refreshLibraryAndSettingsReads = async (queryClient: QueryClient): Promise
     queryClient.invalidateQueries({ queryKey: sharedRepoFilesQueryKeys.all }),
     queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.settingsSnapshot() }),
     queryClient.invalidateQueries({ queryKey: [...workspaceQueryKeys.all, "repo-config"] }),
-    queryClient.invalidateQueries({ queryKey: autopilotQueryKeys.settings(), exact: true }),
   ]);
 };
 

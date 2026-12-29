@@ -8,7 +8,6 @@ import {
 } from "@openducktor/workflows";
 import type { ViewportStore } from "@xyflow/react";
 import type { EventEdgeData } from "../model/canvas-graph";
-import { LABEL_MAX_WIDTH } from "./label-size";
 import type { CanvasEmphasis } from "./state-node";
 
 /** Below this zoom, the event labels overlap and their text is too small to read. */
@@ -27,11 +26,6 @@ export const selectZoomShowsLabels = (state: Pick<ViewportStore, "transform">): 
  */
 export const showsEdgeLabel = (zoomShowsLabels: boolean, emphasis: CanvasEmphasis): boolean =>
   zoomShowsLabels || emphasis === "selected";
-
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
-
-/** The longest label text that fits its box without an ellipsis. See `label-size.ts`. */
-const LABEL_LENGTH = Math.floor((LABEL_MAX_WIDTH - 56) / 7.6);
 
 /** What triggers a transition, by the rule of the lists, so a line reads as its row. */
 const triggerText = (
@@ -55,63 +49,40 @@ export const entrySources = (
     : `from ${data.sourceLabels.length} states`;
 };
 
-/**
- * The one-line label of a line in plain words: what triggers its transition. Several transitions
- * on one line name their triggers when they fit, else their count.
- */
+/** The one-line label of a line in plain words: what triggers its transition. */
 export const edgeLabelText = (
   data: EventEdgeData,
   roleLabels: ReadonlyMap<string, string>,
 ): string => {
-  const count = data.eventIds.length;
-  if (count > 1) {
-    const triggers = data.sendersByEvent.map((senders) => triggerText(senders, roleLabels));
-    const joined = triggers.join(" · ");
-    if (joined.length <= LABEL_LENGTH) return joined;
-    return plural(count, data.kind === "loop" ? "loop" : "transition");
-  }
   // A named transition shows its name. Else its triggers name it. The tooltip names the sources.
-  const name =
-    data.label ?? (data.triggered ? triggerText(data.senders, roleLabels) : "No trigger yet");
+  const name = data.label ?? triggerText(data.senders, roleLabels);
   const sources = entrySources(data);
   return sources === null ? name : `${name} · ${sources}`;
 };
 
-/** The tooltip of a line: each transition ID with its source states and what triggers it. */
+/** The tooltip of a line: its transition ID with its source states and what triggers it. */
 export const edgeTitle = (data: EventEdgeData, roleLabels: ReadonlyMap<string, string>): string => {
-  const lines = data.eventIds.map((eventId, index) => {
-    const senders = data.sendersByEvent[index] ?? [];
-    const named = senders.map(
-      (sender) => `${SENDER_KIND_TEXT[sender.kind]} ${senderText(sender, roleLabels)}`,
-    );
-    return `Transition ${eventId}: ${named.length > 0 ? named.join(", ") : "no trigger yet"}`;
-  });
+  const named = data.senders.map(
+    (sender) => `${SENDER_KIND_TEXT[sender.kind]} ${senderText(sender, roleLabels)}`,
+  );
+  const transition =
+    data.eventId === null
+      ? []
+      : [`Transition ${data.eventId}: ${named.length > 0 ? named.join(", ") : "no trigger yet"}`];
   const sources = data.sourceLabels.length > 0 ? [`From: ${data.sourceLabels.join(", ")}`] : [];
   const approval =
     data.actionId === null
       ? []
       : [`${data.label}: approves the work. The task then moves to Done.`];
   const reset = data.resets ? ["Resets the work before the move."] : [];
-  return [...approval, ...lines, ...sources, ...reset].join("\n");
+  return [...approval, ...transition, ...sources, ...reset].join("\n");
 };
 
-/**
- * The event that a click on a line selects: the first one, or the next one while the selection is
- * already on one of its events, so each click reaches the next grouped transition.
- */
-export const nextEventKey = (
-  eventIds: readonly string[],
-  selection: WorkflowElementKey | null,
-): WorkflowElementKey => {
-  const at = eventIds.findIndex((eventId) => elementKey("event", eventId) === selection);
-  return elementKey("event", eventIds[(at + 1) % eventIds.length]!);
+/** What a click on a line selects: its approval button, or its transition. */
+export const lineSelection = ({
+  eventId,
+  actionId,
+}: Pick<EventEdgeData, "eventId" | "actionId">): WorkflowElementKey | null => {
+  if (actionId !== null) return elementKey("action", actionId);
+  return eventId === null ? null : elementKey("event", eventId);
 };
-
-/** What a click on a line selects: its approval button, or its next transition. */
-export const lineSelection = (
-  data: Pick<EventEdgeData, "eventIds" | "actionId">,
-  selection: WorkflowElementKey | null,
-): WorkflowElementKey =>
-  data.actionId === null
-    ? nextEventKey(data.eventIds, selection)
-    : elementKey("action", data.actionId);

@@ -22,7 +22,6 @@ type ChangeFrame = Extract<TaskStreamFrame, { type: "change" }>;
 type OwnedSubscription = {
   abort: AbortController;
   subscription: TaskStreamSubscription | null;
-  generation: number;
   pendingFrames: TaskStreamFrame[];
   unsubscribePromise: Promise<void> | null;
 };
@@ -67,7 +66,6 @@ export const createTaskStreamController = ({
   let paused = false;
   let degraded = false;
   let recoveryUsed = false;
-  let subscriptionGeneration = 0;
   let operationGeneration = 0;
   let acknowledgementPromise: Promise<void> | null = null;
   let awaitingReplayCursor: TaskEventCursor | null = null;
@@ -77,15 +75,6 @@ export const createTaskStreamController = ({
   // before a host request starts join that request. Completion stays in cursor order.
   const admittedChanges = new Map<string, AdmittedSessionChange>();
   let admittedCursor: TaskEventCursor | null = null;
-
-  const compareCursor = (left: TaskEventCursor, right: TaskEventCursor): number => {
-    if (left.epoch !== right.epoch) {
-      throw new Error(
-        `Task stream epoch changed from '${right.epoch}' to '${left.epoch}' without a snapshot.`,
-      );
-    }
-    return left.sequence - right.sequence;
-  };
 
   const frameKey = (cursor: TaskEventCursor): string => `${cursor.epoch}:${cursor.sequence}`;
 
@@ -117,8 +106,7 @@ export const createTaskStreamController = ({
   const isActive = (owner: OwnedSubscription, frameGeneration: number): boolean =>
     !stopped && current === owner && operationGeneration === frameGeneration;
 
-  const isCurrentOwner = (owner: OwnedSubscription): boolean =>
-    !stopped && current === owner && owner.generation === subscriptionGeneration;
+  const isCurrentOwner = (owner: OwnedSubscription): boolean => !stopped && current === owner;
 
   const closeCurrent = async (): Promise<void> => {
     const owner = current;
@@ -259,10 +247,7 @@ export const createTaskStreamController = ({
       return [...pendingChanges.values()].find((frame) => frame.cursor.sequence === 0) ?? null;
     }
     return (
-      [...pendingChanges.values()].find(
-        (frame) =>
-          frame.cursor.epoch === after.epoch && frame.cursor.sequence === after.sequence + 1,
-      ) ?? null
+      pendingChanges.get(frameKey({ epoch: after.epoch, sequence: after.sequence + 1 })) ?? null
     );
   };
 
@@ -336,22 +321,22 @@ export const createTaskStreamController = ({
     }
 
     if (processedCursor) {
-      try {
-        const comparison = compareCursor(frame.cursor, processedCursor);
-        if (
-          comparison < 0 ||
-          (comparison === 0 && cursorsEqual(frame.cursor, acknowledgedCursor))
-        ) {
-          return;
-        }
-        if (comparison === 0) {
-          if (cursorsEqual(frame.cursor, awaitingReplayCursor)) awaitingReplayCursor = null;
-          requestDrain();
-          return;
-        }
-      } catch (error) {
+      if (frame.cursor.epoch !== processedCursor.epoch) {
         paused = true;
-        reportDegraded(error);
+        reportDegraded(
+          new Error(
+            `Task stream epoch changed from '${processedCursor.epoch}' to '${frame.cursor.epoch}' without a snapshot.`,
+          ),
+        );
+        return;
+      }
+      const comparison = frame.cursor.sequence - processedCursor.sequence;
+      if (comparison < 0 || (comparison === 0 && cursorsEqual(frame.cursor, acknowledgedCursor))) {
+        return;
+      }
+      if (comparison === 0) {
+        if (cursorsEqual(frame.cursor, awaitingReplayCursor)) awaitingReplayCursor = null;
+        requestDrain();
         return;
       }
     }
@@ -365,7 +350,6 @@ export const createTaskStreamController = ({
     const owner: OwnedSubscription = {
       abort: new AbortController(),
       subscription: null,
-      generation: ++subscriptionGeneration,
       pendingFrames: [],
       unsubscribePromise: null,
     };
@@ -384,12 +368,10 @@ export const createTaskStreamController = ({
           owner.abort.signal,
         ),
       );
-    } catch (error) {
-      if (acquiring === owner) acquiring = null;
-      throw error;
+    } finally {
+      acquiring = null;
     }
 
-    if (acquiring === owner) acquiring = null;
     if (stopped) {
       await close(owner);
       return;

@@ -1,3 +1,4 @@
+import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { WorkspaceScopeContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { CommandPaletteRegistryProvider } from "@/features/command-palette/command-palette-registry";
@@ -38,10 +39,7 @@ import {
   WorkspacePresenceContext,
   WorkspaceStateContext,
 } from "@/state/app-state-contexts";
-import {
-  NotificationContext,
-  type NotificationContextValue,
-} from "@/state/notifications/notification-context";
+import { NotificationContext } from "@/state/notifications/notification-context";
 import { DiagnosticsAutoOpenProvider } from "@/state/providers/diagnostics-auto-open-provider";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { restoreAfterTestBody } from "@/test-utils/restore-after-test-body";
@@ -53,6 +51,7 @@ import {
   createTaskWorkflowActionsFixture,
   createWorkspacePresenceFixture,
   createWorkspaceStateFixture,
+  createNotificationContextFixture,
 } from "@/test-utils/shared-test-fixtures";
 import { ApplicationOverlays } from "./application-overlays";
 
@@ -134,22 +133,12 @@ const renderOnboardingOverlays = () => {
               >
                 <ChecksStateContext.Provider value={createChecksStateFixture()}>
                   <RuntimeDefinitionsContext.Provider
-                    value={{
+                    value={createRuntimeDefinitionsContextValue({
                       runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
                       availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
                       agentRuntimes: snapshot.agentRuntimes,
-                      isLoadingRuntimeDefinitions: false,
-                      runtimeDefinitionsError: null,
-                      isLoadingRuntimeSettings: false,
-                      runtimeSettingsError: null,
-                      hasRuntimeSettingsSnapshot: true,
-                      refreshRuntimeSettings: async () => {},
                       refreshRuntimeDefinitions: async () => [OPENCODE_RUNTIME_DESCRIPTOR],
-                      loadRepoRuntimeCatalog: async () => {
-                        throw new Error("Not used in this test");
-                      },
-                      loadRepoRuntimeFileSearch: async () => [],
-                    }}
+                    })}
                   >
                     <HostRuntimeStatusContext.Provider
                       value={createHostRuntimeStatusContextValue()}
@@ -192,30 +181,7 @@ const renderOnboardingOverlays = () => {
   };
 };
 
-const notificationContextValue: NotificationContextValue = {
-  deliveryFailure: null,
-  getCapability: async () => ({
-    platform: "unavailable" as const,
-    supported: false,
-    permission: "not_applicable" as const,
-    canGuaranteeSilent: false,
-    canOpenSystemSettings: false,
-  }),
-  requestPermission: async () => {
-    throw new Error("Unexpected notification permission request.");
-  },
-  openSystemSettings: async () => {},
-  previewCue: async () => {},
-  testInApp: async () => {},
-  testOs: async () => ({ status: "shown" as const }),
-  registerNavigator: () => () => {},
-  sessionStartNotifications: {
-    publishSessionStarted: () => {},
-    publishSessionError: async () => true,
-    markInAppFeedbackHandled: () => {},
-    reportFailure: () => {},
-  },
-};
+const notificationContextValue = createNotificationContextFixture();
 
 describe("ApplicationOverlays", () => {
   test("shares one command registry with the tour and workflow overlays", () => {

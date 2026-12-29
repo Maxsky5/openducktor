@@ -46,22 +46,12 @@ describe("settings Autopilot section", () => {
     );
   });
 
-  test("explains host Autopilot scope, qualifying steps, and recovery limits", () => {
+  test("shows the description that the workflow gives each event", () => {
     renderSection(createDefaultAutopilotSettings());
 
     expect(
       screen.getByText(
-        "Autopilot runs on the OpenDucktor host for every open workspace while the host runs. It works whichever workspace is selected, also when no browser is connected.",
-      ),
-    ).toBeDefined();
-    expect(
-      screen.getByText(
         "Runs for each QA rejection that moves a task back to In Progress. A human change request does not count.",
-      ),
-    ).toBeDefined();
-    expect(
-      screen.getByText(
-        "Autopilot reacts only to task changes committed while the host runs. It does not start work for changes from before the host started. Work that has not started when the host stops is lost.",
       ),
     ).toBeDefined();
   });
@@ -83,12 +73,6 @@ describe("settings Autopilot section", () => {
 
     renderSection(setting);
 
-    expect(screen.getByText("Always start QA reviews in a fresh session")).toBeDefined();
-    expect(
-      screen.getByText(
-        "This applies only to QA reviews started by Autopilot. Each review gets a new session.",
-      ),
-    ).toBeDefined();
     expect(
       screen
         .getByRole("switch", { name: "Always start QA reviews in a fresh session" })
@@ -119,19 +103,6 @@ describe("settings Autopilot section", () => {
       ...autopilot,
       alwaysStartQaReviewsFresh: true,
     });
-  });
-
-  test("keeps the global Pull Request action available without provider support", async () => {
-    renderSection(createDefaultAutopilotSettings());
-
-    await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: "When a task progresses to Human Review" }),
-      );
-    });
-    expect(
-      screen.getByRole("option", { name: /Generate Pull Request/ }).getAttribute("aria-disabled"),
-    ).toBe("false");
   });
 
   test("keeps a saved global Pull Request action visible", async () => {

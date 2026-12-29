@@ -20,6 +20,8 @@ import {
   createAgentSessionFixture,
   createHookHarness as createSharedHookHarness,
   createTaskCardFixture,
+  createSelectedSession,
+  createWorkflowAssociationFixture,
 } from "@/pages/agents/agent-studio-test-utils";
 import {
   type AgentSessionSummary,
@@ -60,34 +62,6 @@ type SelectedViewOverrides = Partial<HookArgs["selectedView"]> & {
   selectedSessionSummary?: AgentSessionSummary | null;
 };
 
-const createSelectedSession = (
-  overrides: Partial<HookArgs["selectedView"]["selectedSession"]> = {},
-): HookArgs["selectedView"]["selectedSession"] => ({
-  preparation: { ready: true, error: null },
-  identity: null,
-  activityState: null,
-  selectedModel: null,
-  loadedSession: null,
-  runtimeData: {
-    modelCatalog: null,
-    todos: [],
-    isLoadingModelCatalog: false,
-    catalogError: null,
-    todosError: null,
-    runtimePolicyError: null,
-    contextError: null,
-  },
-  runtimeReadiness: {
-    state: "ready",
-    message: null,
-    isLoadingChecks: false,
-    refreshChecks: async () => {},
-  },
-  transcriptState: { kind: "visible" },
-  sessionAuxiliaryError: null,
-  ...overrides,
-});
-
 const createSelectedView = (overrides: SelectedViewOverrides = {}): HookArgs["selectedView"] => {
   const {
     loadedSession: loadedSessionOverride,
@@ -97,12 +71,7 @@ const createSelectedView = (overrides: SelectedViewOverrides = {}): HookArgs["se
     ...viewOverrides
   } = overrides;
   const defaultSession = createAgentSessionFixture({
-    sessionAssociation: {
-      kind: "workflow",
-      workspaceId: "workspace-1",
-      taskId: "task-1",
-      role: "build",
-    },
+    sessionAssociation: createWorkflowAssociationFixture("build"),
     status: "running",
     workingDirectory: "/repo",
   });
@@ -196,12 +165,9 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
               targetBranch: { branch: "main", remote: "origin" },
             }),
             loadedSession: createAgentSessionFixture({
-              sessionAssociation: {
-                kind: "workflow",
-                workspaceId: "workspace-1",
-                taskId: "task-1",
-                role: mode === "repository" ? "spec" : "build",
-              },
+              sessionAssociation: createWorkflowAssociationFixture(
+                mode === "repository" ? "spec" : "build",
+              ),
               workingDirectory: mode === "repository" ? "/repo" : "/repo/.worktrees/task-24",
             }),
           }),
@@ -246,10 +212,6 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
         client: {
           gitGetCurrentBranch: async () =>
             reading ? branchRead.promise : { name: "main", detached: false },
-          gitGetComparisonTarget: async () => ({
-            kind: "available",
-            reference: "refs/remotes/origin/main",
-          }),
           gitFetchRemote: fetch,
         },
       });
@@ -294,15 +256,10 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
     },
   );
 
-  test("scheduled task refresh keeps its saved target after checking the branch", async () => {
+  test("a return to the window refreshes the saved task target after checking the branch", async () => {
     const fetch = mock(async () => ({ outcome: "fetched" as const, output: "Fetched." }));
     gitClient = createGitClient({
       client: {
-        gitGetCurrentBranch: async () => ({ name: "feature/task-24", detached: false }),
-        gitGetComparisonTarget: async () => ({
-          kind: "available",
-          reference: "refs/remotes/origin/release",
-        }),
         gitFetchRemote: fetch,
       },
     });
@@ -322,9 +279,10 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       await harness.waitFor(
         (state) => state.comparison?.resolvedTarget === "refs/remotes/origin/release",
       );
-      await harness.run(async (state) => {
-        await state.refreshWorktree("scheduled");
+      await harness.run(() => {
+        globalThis.dispatchEvent(new Event("focus"));
       });
+      await harness.waitFor(() => fetch.mock.calls.length > 0);
       // A scheduled refresh lets the host skip a remote that it fetched recently.
       expect(fetch).toHaveBeenCalledWith(
         testWorkspaceCheckout("/repo"),
@@ -358,7 +316,6 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       client: {
         workspaceGetRepoConfig: readConfig,
         workspaceGetGitProviderContext: async () => null,
-        gitGetCurrentBranch: async () => ({ name: "feature/task-24", detached: false }),
         gitGetComparisonTarget: readComparison,
         gitFetchRemote: async () => ({ outcome: "fetched", output: "Fetched." }),
       },
@@ -418,21 +375,12 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
 
   test("uses the saved task comparison while settings load and clears it during a target change", async () => {
     const nextComparison = Promise.withResolvers<{ kind: "available"; reference: string }>();
-    const readStatus = mock(
-      async (
-        _repo: RunnerWorkspaceRef,
-        target: string,
-        scope: "target" | "uncommitted" = "uncommitted",
-      ) => taskStatus(target, scope),
-    );
     gitClient = createGitClient({
       client: {
-        gitGetCurrentBranch: async () => ({ name: "feature/task-24", detached: false }),
         gitGetComparisonTarget: async (_repo, _dir, target) =>
           target.branch === "release"
             ? { kind: "available", reference: "refs/heads/release" }
             : nextComparison.promise,
-        gitGetWorktreeStatus: readStatus,
       },
     });
     const args = createBaseArgs({
@@ -443,14 +391,14 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
         }),
       }),
     });
-    const harness = createSharedHookHarness(useAgentStudioBuildToolsWorktreeSnapshot, args, {
-      connection: gitConnection(),
-    });
+    const harness = createHookHarness(args);
     try {
       await harness.mount();
       await harness.waitFor((state) => state.diffData.comparisonReference === "refs/heads/release");
       expect(harness.getLatest().diffData.commitsAheadBehind).toEqual({ ahead: 2, behind: 1 });
-      expect(harness.getLatest().diffData.statusHash).toBe("0123456789abcdef");
+      expect(harness.getLatest().diffData.scopeStatesByScope.uncommitted.statusHash).toBe(
+        "0123456789abcdef",
+      );
       expect(readLocalChanges).toHaveBeenCalled();
       await harness.update({
         ...args,
@@ -479,18 +427,10 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       kind: "available" as const,
       reference: "refs/heads/release",
     }));
-    const readStatus = mock(
-      async (
-        _repo: RunnerWorkspaceRef,
-        target: string,
-        scope: "target" | "uncommitted" = "uncommitted",
-      ) => taskStatus(target, scope),
-    );
     gitClient = createGitClient({
       client: {
         gitGetCurrentBranch: readBranch,
         gitGetComparisonTarget: readComparison,
-        gitGetWorktreeStatus: readStatus,
       },
     });
     const argsFor = (sessionId: string) =>
@@ -499,12 +439,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
           loadedSession: createAgentSessionFixture({
             externalSessionId: sessionId,
             workingDirectory: "/repo/.worktrees/task-24",
-            sessionAssociation: {
-              kind: "workflow",
-              workspaceId: "workspace-1",
-              taskId: "task-24",
-              role: "build",
-            },
+            sessionAssociation: createWorkflowAssociationFixture("build", "task-24"),
           }),
           selectedTask: createTaskCardFixture({
             id: "task-24",
@@ -512,11 +447,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
           }),
         }),
       });
-    const harness = createSharedHookHarness(
-      useAgentStudioBuildToolsWorktreeSnapshot,
-      argsFor("first"),
-      { connection: gitConnection() },
-    );
+    const harness = createHookHarness(argsFor("first"));
     try {
       await harness.mount();
       await harness.waitFor(
@@ -566,10 +497,6 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
     gitClient = createGitClient({
       client: {
         gitGetCurrentBranch: readBranch,
-        gitGetComparisonTarget: async () => ({
-          kind: "available",
-          reference: "refs/heads/release",
-        }),
         gitGetWorktreeStatus: readStatus,
         gitGetLocalChanges: readLocal,
       },
@@ -582,14 +509,14 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
         }),
       }),
     });
-    const harness = createSharedHookHarness(useAgentStudioBuildToolsWorktreeSnapshot, args, {
-      connection: gitConnection(),
-    });
+    const harness = createHookHarness(args);
     try {
       await harness.mount();
       await harness.waitFor((state) => state.diffData.comparisonReference === "refs/heads/release");
       expect(harness.getLatest().diffData.commitsAheadBehind).toEqual({ ahead: 2, behind: 1 });
-      expect(harness.getLatest().diffData.statusHash).toBe("0123456789abcdef");
+      expect(harness.getLatest().diffData.scopeStatesByScope.uncommitted.statusHash).toBe(
+        "0123456789abcdef",
+      );
       expect(readLocal).toHaveBeenCalled();
       holdBranch = true;
       let refresh: Promise<void> | undefined;
@@ -693,10 +620,6 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
     gitClient = createGitClient({
       client: {
         gitGetCurrentBranch: async () => ({ name: "feature/task-24", detached: false, revision }),
-        gitGetComparisonTarget: async () => ({
-          kind: "available",
-          reference: "refs/remotes/origin/release",
-        }),
       },
     });
     const queryClient = createClientQueryClient();
@@ -811,7 +734,6 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       expect(taskWorktreeGetMock).not.toHaveBeenCalled();
       expect(harness.getLatest().worktree).toMatchObject({
         path: "/repo/.worktrees/task-25",
-        status: "resolved",
         shouldBlockDiffLoading: true,
       });
       expect(readStatus).not.toHaveBeenCalled();
@@ -832,96 +754,8 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       expect(taskWorktreeGetMock).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-24");
       expect(harness.getLatest().worktree).toMatchObject({
         path: "/repo/.worktrees/task-24",
-        status: "resolved",
       });
       expect(harness.getLatest().isEnabled).toBe(false);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("uses a direct non-repo session working directory without querying", async () => {
-    const harness = createHookHarness(
-      createBaseArgs({
-        selectedView: createSelectedView({
-          loadedSession: createAgentSessionFixture({
-            sessionAssociation: {
-              kind: "workflow",
-              workspaceId: "workspace-1",
-              taskId: "task-1",
-              role: "build",
-            },
-            status: "running",
-            workingDirectory: "/repo/.worktrees/task-24",
-          }),
-        }),
-      }),
-    );
-
-    try {
-      await harness.mount();
-
-      expect(taskWorktreeGetMock).not.toHaveBeenCalled();
-      expect(harness.getLatest().worktree).toMatchObject({
-        path: "/repo/.worktrees/task-24",
-        status: "resolved",
-        error: null,
-        shouldBlockDiffLoading: false,
-      });
-      expect(harness.getLatest().openInTarget.path).toBe("/repo/.worktrees/task-24");
-      await harness.waitFor(() => readLocalChanges.mock.calls.length > 0);
-      expect(readLocalChanges).toHaveBeenCalledWith(
-        testWorkspaceCheckout("/repo"),
-        "/repo/.worktrees/task-24",
-        undefined,
-        expect.any(AbortSignal),
-      );
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("uses the task worktree for QA session build tools", async () => {
-    const harness = createHookHarness(
-      createBaseArgs({
-        selectedView: createSelectedView({
-          role: "qa",
-          loadedSession: createAgentSessionFixture({
-            sessionAssociation: {
-              kind: "workflow",
-              workspaceId: "workspace-1",
-              taskId: "task-1",
-              role: "qa",
-            },
-            status: "running",
-            workingDirectory: "/repo/.worktrees/task-24",
-          }),
-        }),
-      }),
-    );
-
-    try {
-      await harness.mount();
-
-      expect(taskWorktreeGetMock).not.toHaveBeenCalled();
-      expect(harness.getLatest().gitPanelContextMode).toBe("worktree");
-      expect(harness.getLatest().worktree).toMatchObject({
-        path: "/repo/.worktrees/task-24",
-        status: "resolved",
-        error: null,
-        shouldBlockDiffLoading: false,
-      });
-      expect(harness.getLatest().openInTarget).toEqual({
-        path: "/repo/.worktrees/task-24",
-        disabledReason: null,
-      });
-      await harness.waitFor(() => readLocalChanges.mock.calls.length > 0);
-      expect(readLocalChanges).toHaveBeenCalledWith(
-        testWorkspaceCheckout("/repo"),
-        "/repo/.worktrees/task-24",
-        undefined,
-        expect.any(AbortSignal),
-      );
     } finally {
       await harness.unmount();
     }
@@ -933,12 +767,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
         selectedView: createSelectedView({
           role: "qa",
           loadedSession: createAgentSessionFixture({
-            sessionAssociation: {
-              kind: "workflow",
-              workspaceId: "workspace-1",
-              taskId: "task-1",
-              role: "qa",
-            },
+            sessionAssociation: createWorkflowAssociationFixture("qa"),
             status: "running",
             workingDirectory: "/repo/",
           }),
@@ -953,7 +782,6 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       expect(taskWorktreeGetMock).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-24");
       expect(harness.getLatest().worktree).toMatchObject({
         path: "/repo/.worktrees/task-24",
-        status: "resolved",
         error: null,
       });
       expect(harness.getLatest().openInTarget).toEqual({
@@ -972,12 +800,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
         selectedView: createSelectedView({
           role: "qa",
           loadedSession: createAgentSessionFixture({
-            sessionAssociation: {
-              kind: "workflow",
-              workspaceId: "workspace-1",
-              taskId: "task-1",
-              role: "qa",
-            },
+            sessionAssociation: createWorkflowAssociationFixture("qa"),
             status: "running",
             workingDirectory: "/repo/",
           }),
@@ -987,12 +810,11 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
 
     try {
       await harness.mount();
-      await harness.waitFor((snapshot) => snapshot.worktree.status === "failed");
+      await harness.waitFor((snapshot) => snapshot.worktree.error !== null);
 
       expect(taskWorktreeGetMock).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-24");
       expect(harness.getLatest().worktree).toMatchObject({
         path: null,
-        status: "failed",
       });
       expect(harness.getLatest().worktree.error).toContain(
         "Task worktree resolved to the repository root.",
@@ -1006,12 +828,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
   test("uses the selected session summary while the full session is still loading", async () => {
     const selectedSessionSummary = toAgentSessionSummary(
       createAgentSessionFixture({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
+        sessionAssociation: createWorkflowAssociationFixture("build"),
         status: "running",
         workingDirectory: "/repo/.worktrees/task-24",
       }),
@@ -1029,34 +846,11 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       await harness.mount();
 
       expect(taskWorktreeGetMock).not.toHaveBeenCalled();
-      expect(harness.getLatest().context).toMatchObject({
-        sessionWorkingDirectory: "/repo/.worktrees/task-24",
-      });
       expect(harness.getLatest().gitPanelContextMode).toBe("worktree");
       expect(harness.getLatest().worktree).toMatchObject({
         path: "/repo/.worktrees/task-24",
-        status: "resolved",
         shouldBlockDiffLoading: false,
       });
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("queries the canonical task worktree when no direct worktree exists", async () => {
-    const harness = createHookHarness(createBaseArgs());
-
-    try {
-      await harness.mount();
-      await harness.waitFor((snapshot) => snapshot.worktree.path === "/repo/.worktrees/task-24");
-
-      expect(taskWorktreeGetMock).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-24");
-      expect(harness.getLatest().worktree).toMatchObject({
-        path: "/repo/.worktrees/task-24",
-        status: "resolved",
-        error: null,
-      });
-      expect(harness.getLatest().openInTarget.path).toBe("/repo/.worktrees/task-24");
     } finally {
       await harness.unmount();
     }
@@ -1065,7 +859,6 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
   test("uses cached task worktree context while refetching canonical worktree", async () => {
     const queryClient = createClientQueryClient();
     const taskWorktreeFetch = Promise.withResolvers<{ workingDirectory: string } | null>();
-    let didResolveTaskWorktreeFetch = false;
     queryClient.setQueryData(
       taskWorktreeQueryKeys.taskWorktree({
         workspaceId: "workspace-1",
@@ -1093,7 +886,6 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       expect(taskWorktreeGetMock).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-25");
       expect(harness.getLatest().worktree).toMatchObject({
         path: "/repo/.worktrees/task-25",
-        status: "resolved",
         shouldBlockDiffLoading: false,
       });
       await harness.waitFor(() => readLocalChanges.mock.calls.length > 0);
@@ -1103,14 +895,8 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
         undefined,
         expect.any(AbortSignal),
       );
-
-      didResolveTaskWorktreeFetch = true;
-      taskWorktreeFetch.resolve({ workingDirectory: "/repo/.worktrees/task-25" });
-      await taskWorktreeFetch.promise;
     } finally {
-      if (!didResolveTaskWorktreeFetch) {
-        taskWorktreeFetch.resolve({ workingDirectory: "/repo/.worktrees/task-25" });
-      }
+      taskWorktreeFetch.resolve({ workingDirectory: "/repo/.worktrees/task-25" });
       await harness.unmount();
       queryClient.clear();
     }
@@ -1140,55 +926,50 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
     }
   });
 
-  test("uses a fresh spec session worktree for Git context and Open In", async () => {
-    const repositorySession = createAgentSessionFixture({
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "spec",
-      },
-      workingDirectory: "/repo/.worktrees/task-24",
-    });
-    const harness = createHookHarness(
-      createBaseArgs({
-        selectedView: createSelectedView({
-          role: "spec",
-          loadedSession: repositorySession,
+  test.each(["build", "qa", "spec", "planner"])(
+    "uses a direct %s session worktree without querying",
+    async (role) => {
+      const harness = createHookHarness(
+        createBaseArgs({
+          selectedView: createSelectedView({
+            role,
+            loadedSession: createAgentSessionFixture({
+              sessionAssociation: createWorkflowAssociationFixture(role),
+              workingDirectory: "/repo/.worktrees/task-24",
+            }),
+          }),
         }),
-      }),
-    );
-
-    try {
-      await harness.mount();
-
-      expect(taskWorktreeGetMock).not.toHaveBeenCalled();
-      expect(harness.getLatest().gitPanelContextMode).toBe("worktree");
-      expect(harness.getLatest().worktree.path).toBe("/repo/.worktrees/task-24");
-      expect(harness.getLatest().openInTarget).toEqual({
-        path: "/repo/.worktrees/task-24",
-        disabledReason: null,
-      });
-      await harness.waitFor(() => readLocalChanges.mock.calls.length > 0);
-      expect(readLocalChanges).toHaveBeenCalledWith(
-        testWorkspaceCheckout("/repo"),
-        "/repo/.worktrees/task-24",
-        undefined,
-        expect.any(AbortSignal),
       );
-    } finally {
-      await harness.unmount();
-    }
-  });
+
+      try {
+        await harness.mount();
+
+        expect(taskWorktreeGetMock).not.toHaveBeenCalled();
+        expect(harness.getLatest().gitPanelContextMode).toBe("worktree");
+        expect(harness.getLatest().worktree).toMatchObject({
+          path: "/repo/.worktrees/task-24",
+          error: null,
+          shouldBlockDiffLoading: false,
+        });
+        expect(harness.getLatest().openInTarget).toEqual({
+          path: "/repo/.worktrees/task-24",
+          disabledReason: null,
+        });
+        await harness.waitFor(() => readLocalChanges.mock.calls.length > 0);
+        expect(readLocalChanges).toHaveBeenCalledWith(
+          testWorkspaceCheckout("/repo"),
+          "/repo/.worktrees/task-24",
+          undefined,
+          expect.any(AbortSignal),
+        );
+      } finally {
+        await harness.unmount();
+      }
+    },
+  );
 
   test("keeps a view without a task role in repository context", async () => {
     const repositorySession = createAgentSessionFixture({
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "spec",
-      },
       workingDirectory: "/repo",
     });
     const harness = createHookHarness(
@@ -1214,12 +995,6 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
         selectedView: createSelectedView({
           role: "spec",
           loadedSession: createAgentSessionFixture({
-            sessionAssociation: {
-              kind: "workflow",
-              workspaceId: "workspace-1",
-              taskId: "task-1",
-              role: "spec",
-            },
             // An older Spec session started in the repository root.
             workingDirectory: "/repo",
           }),
@@ -1257,12 +1032,6 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       selectedView: createSelectedView({
         role: null,
         loadedSession: createAgentSessionFixture({
-          sessionAssociation: {
-            kind: "workflow",
-            workspaceId: "workspace-1",
-            taskId: "task-1",
-            role: "spec",
-          },
           workingDirectory: "/repo",
         }),
       }),
@@ -1288,12 +1057,6 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
         selectedView: createSelectedView({
           role: null,
           loadedSession: createAgentSessionFixture({
-            sessionAssociation: {
-              kind: "workflow",
-              workspaceId: "workspace-1",
-              taskId: "task-1",
-              role: "spec",
-            },
             status: "running",
             workingDirectory: "/repo",
           }),
@@ -1335,7 +1098,6 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
       await harness.waitFor((snapshot) => snapshot.worktree.path === "/repo/.worktrees/task-24");
 
       expect(taskWorktreeGetMock).toHaveBeenCalledWith({ workspaceId: "workspace-1" }, "task-24");
-      expect(harness.getLatest().context.taskId).toBe("task-24");
     } finally {
       await harness.unmount();
     }
@@ -1347,10 +1109,6 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
     let holdFetch = false;
     gitClient = createGitClient({
       client: {
-        gitGetComparisonTarget: async () => ({
-          kind: "available",
-          reference: "refs/remotes/origin/release",
-        }),
         gitFetchRemote: async () => {
           reads.push("fetch");
           if (holdFetch) await fetchGate.promise;
@@ -1413,10 +1171,6 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
     let localReads = 0;
     gitClient = createGitClient({
       client: {
-        gitGetComparisonTarget: async () => ({
-          kind: "available",
-          reference: "refs/remotes/origin/release",
-        }),
         gitFetchRemote: async () => {
           if (holdFetch) await fetchGate.promise;
           return { outcome: "skipped_no_remote", output: "" };
@@ -1426,8 +1180,6 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
           if (localFails) throw new Error("Early local read denied");
           return toLocalChanges(taskStatus("HEAD", "uncommitted"));
         },
-        gitGetWorktreeStatus: async (_repo, target, scope = "uncommitted") =>
-          taskStatus(target, scope),
         gitGetHistoryPage: async () => ({ outcome: "no_commits" }),
       },
     });
@@ -1471,14 +1223,7 @@ describe("useAgentStudioBuildToolsWorktreeSnapshot", () => {
     let historyReads = 0;
     gitClient = createGitClient({
       client: {
-        gitGetComparisonTarget: async () => ({
-          kind: "available",
-          reference: "refs/remotes/origin/release",
-        }),
         gitFetchRemote: async () => ({ outcome: "skipped_no_remote", output: "" }),
-        gitGetLocalChanges: async () => toLocalChanges(taskStatus("HEAD", "uncommitted")),
-        gitGetWorktreeStatus: async (_repo, target, scope = "uncommitted") =>
-          taskStatus(target, scope),
         gitGetHistoryPage: async () => {
           historyReads += 1;
           if (historyError) throw historyError;
@@ -1569,11 +1314,6 @@ test.each(["hard", "scheduled"] as const)("reports a failed %s task fetch once",
   const feedback = createFeedbackFake();
   gitClient = createGitClient({
     client: {
-      gitGetCurrentBranch: async () => ({ name: "feature/task-24", detached: false }),
-      gitGetComparisonTarget: async () => ({
-        kind: "available",
-        reference: "refs/remotes/origin/release",
-      }),
       gitFetchRemote: async () => {
         throw new Error("Check the remote connection.");
       },

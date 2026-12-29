@@ -1,18 +1,15 @@
 import {
   formatSessionId,
-  REMOTE_SESSION_MENTIONS_CAPABILITY,
   type SessionAddress,
   type SessionKey,
   type WorkflowIcon,
 } from "@openducktor/contracts";
 import { type QueryClient, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, use, useLayoutEffect, useMemo, useRef } from "react";
-import { connectionOf } from "../../connection/client-connection";
 import {
   lookupOfEntryRead,
   type SessionDirectoryLookup,
   sessionEntryQueryOptions,
-  useSessionMentionsAvailable,
 } from "../../queries/session-directory";
 import { workflowCatalogQueryOptions } from "../../queries/workflows";
 import { workspaceListQueryOptions } from "../../queries/workspace";
@@ -142,8 +139,6 @@ export const loadMessageSessions = async (
     messages.map((message) => cachedMessageReferences(message, workspaceId)),
   );
   if (references.length === 0) return;
-  const host = connectionOf(queryClient).host;
-  if (host.hasCapability?.(REMOTE_SESSION_MENTIONS_CAPABILITY) === false) return;
   const readEntries = async (): Promise<void> => {
     const workspaces = await queryClient.ensureQueryData(workspaceListQueryOptions());
     const open = new Set(workspaces.map(({ workspaceId: id }) => id));
@@ -172,26 +167,15 @@ const shownRowRange = (
   shownRowKeys: ReadonlySet<string> | null,
   isReady: (row: AgentChatTranscriptRow) => boolean,
 ): ShownRowRange => {
-  if (shownRowKeys === null || shownRowKeys.size === 0) {
-    return rows.every(isReady) ? { start: 0, end: rows.length } : { start: 0, end: 0 };
-  }
-  const firstShownIndex = rows.findIndex((row) => shownRowKeys.has(row.key));
+  const firstShownIndex = rows.findIndex((row) => shownRowKeys?.has(row.key));
   if (firstShownIndex < 0) {
     return rows.every(isReady) ? { start: 0, end: rows.length } : { start: 0, end: 0 };
   }
-  let prefixReady = true;
-  for (let index = 0; index < firstShownIndex; index += 1) {
-    const row = rows[index];
-    if (row && !isReady(row)) {
-      prefixReady = false;
-      break;
-    }
-  }
-  const start = prefixReady ? 0 : firstShownIndex;
+  const start = rows.slice(0, firstShownIndex).every(isReady) ? 0 : firstShownIndex;
   let end = firstShownIndex;
   for (let index = firstShownIndex; index < rows.length; index += 1) {
     const row = rows[index];
-    if (row && !shownRowKeys.has(row.key) && !isReady(row)) break;
+    if (row && !shownRowKeys?.has(row.key) && !isReady(row)) break;
     end = index + 1;
   }
   return { start, end };
@@ -227,14 +211,13 @@ export const useTranscriptSessionGate = <Model extends AgentChatTranscriptModel>
   loadKey: string | null;
 }): TranscriptSessionGate<Model> => {
   const queryClient = useQueryClient();
-  const available = useSessionMentionsAvailable();
   const { rows } = model;
   const references = useMemo(
     () =>
-      available && workspaceId !== null
+      workspaceId !== null
         ? uniqueReferences(rows.map((row) => rowReferences(row, workspaceId)))
         : [],
-    [available, rows, workspaceId],
+    [rows, workspaceId],
   );
   const hasReferences = references.length > 0;
   const workspaces = useQuery({ ...workspaceListQueryOptions(), enabled: hasReferences });
@@ -280,7 +263,7 @@ export const useTranscriptSessionGate = <Model extends AgentChatTranscriptModel>
   });
   const shownRowKeys = shown.current.loadKey === loadKey ? shown.current.rowKeys : null;
   const isReady = (row: AgentChatTranscriptRow): boolean => {
-    if (!available || workspaceId === null) return true;
+    if (workspaceId === null) return true;
     const keys = rowReferences(row, workspaceId);
     if (keys.length === 0) return true;
     if (workspacesPending) return false;

@@ -33,6 +33,7 @@ function FolderRow({
       disabled={disabled}
       leading={<Icon name="folder" size={18} color="tint" />}
       trailing={entry.isGitRepo ? <GitBadge /> : null}
+      accessory="chevron"
       onPress={() => onOpen(entry.path)}
       accessibilityLabel={entry.name}
       accessibilityHint={entry.isGitRepo ? "Open this Git repository folder." : "Open this folder."}

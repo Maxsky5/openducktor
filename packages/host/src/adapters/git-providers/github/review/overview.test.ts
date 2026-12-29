@@ -3,7 +3,7 @@ import { Effect } from "effect";
 import { HostOperationError } from "../../../../effect/host-errors";
 import type { GithubCli } from "../cli";
 import { loadGithubPullRequestReviewOverview } from "./overview";
-import { createGithubReviewTestCli } from "./test-support";
+import { createGithubTestCli } from "../test-support";
 
 const createCommands = <Response>({
   commands = [],
@@ -12,7 +12,7 @@ const createCommands = <Response>({
   commands?: string[][];
   response: (args: string[]) => Response;
 }): GithubCli => {
-  return createGithubReviewTestCli((_command, args) => {
+  return createGithubTestCli((_command, args) => {
     commands.push(args);
     if (!args.join(" ").includes("PullRequestReviewOverview")) {
       return Effect.fail(
@@ -43,7 +43,7 @@ const responsePage = ({
   reviewsPageInfo = { hasNextPage: false, endCursor: null },
 }: {
   comments: Array<object | null>;
-  commentsPageInfo?: { hasNextPage: boolean; endCursor: string | null };
+  commentsPageInfo?: { hasNextPage: boolean; endCursor: string | null } | null;
   reviews: Array<object | null>;
   reviewsPageInfo?: { hasNextPage: boolean; endCursor: string | null };
 }) => ({
@@ -347,103 +347,51 @@ describe("loadGithubPullRequestReviewOverview", () => {
     expect(overview.comments).toEqual([]);
   });
 
+  const invalidReview = (review: { body: string | { text: string }; state?: string }) =>
+    responsePage({ comments: [], reviews: [{ id: "review-invalid", ...review }] });
+
   test.each([
-    ["missing", undefined],
-    ["unsupported", "STALE"],
-  ])("rejects a %s review state through the typed error channel", async (_label, state) => {
-    const result = await Effect.runPromise(
-      loadGithubPullRequestReviewOverview(
-        input(
-          createCommands({
-            response: () =>
-              responsePage({
-                comments: [],
-                reviews: [{ id: "review-invalid", body: "Review", state }],
-              }),
-          }),
-        ),
-      ).pipe(Effect.result),
+    {
+      name: "a missing review state",
+      page: invalidReview({ body: "Review" }),
+      field: "reviews.nodes.0.state",
+      message: "review state",
+    },
+    {
+      name: "an unsupported review state",
+      page: invalidReview({ body: "Review", state: "STALE" }),
+      field: "reviews.nodes.0.state",
+      message: "review state",
+    },
+    {
+      name: "a review body that is no text",
+      page: invalidReview({ body: { text: "Review" }, state: "APPROVED" }),
+      field: "reviews.nodes.0.body",
+      message: "review body",
+    },
+    {
+      name: "a null review",
+      page: responsePage({ comments: [], reviews: [null] }),
+      field: "reviews.nodes.0",
+      message: "",
+    },
+    {
+      name: "a null comments page info",
+      page: responsePage({ comments: [], commentsPageInfo: null, reviews: [] }),
+      field: "comments.pageInfo",
+      message: "",
+    },
+  ])("rejects $name with its provider field path", async ({ page, field, message }) => {
+    const failure = await Effect.runPromise(
+      Effect.flip(
+        loadGithubPullRequestReviewOverview(input(createCommands({ response: () => page }))),
+      ),
     );
 
-    expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure") {
-      expect(result.failure._tag).toBe("HostValidationError");
-      expect(result.failure.field).toBe("data.repository.pullRequest.reviews.nodes.0.state");
-      expect(result.failure.message).toContain("review state");
-    }
-  });
-
-  test("rejects a non-string review body through the typed error channel", async () => {
-    const result = await Effect.runPromise(
-      loadGithubPullRequestReviewOverview(
-        input(
-          createCommands({
-            response: () =>
-              responsePage({
-                comments: [],
-                reviews: [{ id: "review-invalid", body: { text: "Review" }, state: "APPROVED" }],
-              }),
-          }),
-        ),
-      ).pipe(Effect.result),
-    );
-
-    expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure") {
-      expect(result.failure._tag).toBe("HostValidationError");
-      expect(result.failure.field).toBe("data.repository.pullRequest.reviews.nodes.0.body");
-      expect(result.failure.message).toContain("review body");
-    }
-  });
-
-  test("rejects a malformed review node with its provider field path", async () => {
-    const result = await Effect.runPromise(
-      loadGithubPullRequestReviewOverview(
-        input(
-          createCommands({
-            response: () => responsePage({ comments: [], reviews: [null] }),
-          }),
-        ),
-      ).pipe(Effect.result),
-    );
-
-    expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure") {
-      expect(result.failure._tag).toBe("HostValidationError");
-      expect(result.failure.field).toBe("data.repository.pullRequest.reviews.nodes.0");
-    }
-  });
-
-  test("rejects malformed GraphQL connections through the typed error channel", async () => {
-    const malformed = {
-      data: {
-        repository: {
-          pullRequest: {
-            number: 42,
-            title: "Rework panel",
-            url: "https://github.com/openai/openducktor/pull/42",
-            state: "OPEN",
-            isDraft: false,
-            comments: { nodes: [], pageInfo: null },
-            reviews: {
-              nodes: [],
-              pageInfo: { hasNextPage: false, endCursor: null },
-            },
-          },
-        },
-      },
-    };
-
-    const result = await Effect.runPromise(
-      loadGithubPullRequestReviewOverview(
-        input(createCommands({ response: () => malformed })),
-      ).pipe(Effect.result),
-    );
-
-    expect(result._tag).toBe("Failure");
-    if (result._tag === "Failure") {
-      expect(result.failure._tag).toBe("HostValidationError");
-      expect(result.failure.field).toBe("data.repository.pullRequest.comments.pageInfo");
-    }
+    expect(failure).toMatchObject({
+      _tag: "HostValidationError",
+      field: `data.repository.pullRequest.${field}`,
+      message: expect.stringContaining(message),
+    });
   });
 });

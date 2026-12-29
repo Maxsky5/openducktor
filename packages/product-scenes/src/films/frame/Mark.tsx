@@ -1,6 +1,5 @@
 // The OpenDucktor mark of the film titles: the violet tile, the duck, its visor, and the light on
 // the visor. The paths copy the mark of the app, and the titles rock the duck.
-// `copied-film-mark.test.ts` compares the paths with the mark of the replicas.
 import type { ReactElement } from "react";
 
 /** The paths of the duck in its 64 unit box, from the mark of the app. */

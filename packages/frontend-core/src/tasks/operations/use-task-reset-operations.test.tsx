@@ -36,7 +36,7 @@ const createHarness = ({
   });
   const feedback = createFeedbackFake();
   const connection = createTestClientConnection({
-    client: { taskReset, taskApplyEvent, ...client },
+    client: { agentSessionsListForTasks, taskReset, taskApplyEvent, ...client },
     feedback,
   });
   const harness = createHookHarness(
@@ -44,7 +44,6 @@ const createHarness = ({
       const queryClient = useQueryClient();
       const operations = useTaskResetOperations({
         activeWorkspaceId: "workspace-1",
-        agentSessionReadPort: { agentSessionsListForTasks },
         refreshTaskData,
       });
       return { operations, queryClient };
@@ -67,6 +66,69 @@ const createHarness = ({
 };
 
 describe("useTaskResetOperations", () => {
+  test("refreshes the task after a reset and reports no notice", async () => {
+    const refreshTaskData = mock<UseTaskOperationsResult["refreshTaskData"]>(async () => {});
+    const setup = createHarness({
+      agentSessionsListForTasks: async (_workspace, taskIds) =>
+        taskIds.map((taskId) => ({ taskId, agentSessions: [] })),
+      refreshTaskData,
+    });
+
+    try {
+      await setup.harness.mount();
+      await setup.harness.run(async ({ operations }) => {
+        await operations.resetTaskImplementation("A", "reset-implementation");
+        await operations.resetTask("B");
+      });
+
+      expect(refreshTaskData.mock.calls).toEqual([
+        [{ workspaceId: "workspace-1" }, "A"],
+        [{ workspaceId: "workspace-1" }, "B"],
+      ]);
+      expect(setup.feedback.shown).toEqual([]);
+      expect(setup.connection.backgroundOperations.getSnapshot()).toMatchObject([
+        { action: "Reset implementation", phase: "succeeded" },
+        { action: "Reset task", phase: "succeeded" },
+      ]);
+    } finally {
+      await setup.harness.unmount();
+    }
+  });
+
+  test("records an unconfirmed reset result without a refresh or a notice", async () => {
+    const resetFailure = new Error("reset failed");
+    const refreshTaskData = mock(async () => undefined);
+    const setup = createHarness({
+      agentSessionsListForTasks: async () => [],
+      refreshTaskData,
+      taskResetImplementationError: resetFailure,
+      client: {
+        taskReset: async () => {
+          throw resetFailure;
+        },
+      },
+    });
+
+    try {
+      await setup.harness.mount();
+      await setup.harness.run(async ({ operations }) => {
+        await expect(operations.resetTaskImplementation("A", "reset-implementation")).rejects.toBe(
+          resetFailure,
+        );
+        await expect(operations.resetTask("B")).rejects.toBe(resetFailure);
+      });
+
+      expect(refreshTaskData).not.toHaveBeenCalled();
+      expect(setup.feedback.shownOf("error")).toEqual([]);
+      expect(setup.connection.backgroundOperations.getSnapshot()).toMatchObject([
+        { action: "Reset implementation", phase: "unconfirmed" },
+        { action: "Reset task", phase: "unconfirmed" },
+      ]);
+    } finally {
+      await setup.harness.unmount();
+    }
+  });
+
   test("reports a session refresh failure without rejecting a successful reset", async () => {
     const metadataError = new Error("metadata unavailable");
     const setup = createHarness({

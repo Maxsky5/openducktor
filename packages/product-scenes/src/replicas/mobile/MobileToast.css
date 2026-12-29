@@ -4,7 +4,6 @@
        dark card takes the stronger input border, because a dark theme shows no shadow. The lines
        are 8 points apart. */
     .mob-toast {
-      --accent: var(--success-icon);
       position: absolute;
       top: calc((var(--m-status) + 70) * var(--u));
       left: calc(12 * var(--u));
@@ -22,18 +21,6 @@
     :where([data-theme="dark"]) & .mob-toast {
       border-color: var(--input);
     }
-    .mob-toast[data-kind="info"] {
-      --accent: var(--info-accent);
-    }
-    :where([data-theme="dark"]) & .mob-toast[data-kind="info"] {
-      --accent: var(--info-muted);
-    }
-    .mob-toast[data-kind="warning"] {
-      --accent: var(--warning-accent);
-    }
-    .mob-toast[data-kind="error"] {
-      --accent: var(--destructive);
-    }
     /* The first line: the 16 point icon in the 20 point status column, the title in headline text,
        and the control. */
     .mob-toast-head {
@@ -48,7 +35,7 @@
       justify-content: center;
       width: calc(20 * var(--u));
       height: calc(20 * var(--u));
-      color: var(--accent);
+      color: var(--success-icon);
     }
     .mob-toast-title {
       flex: 1;

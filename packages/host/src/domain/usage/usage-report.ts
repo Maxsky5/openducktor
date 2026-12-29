@@ -57,9 +57,7 @@ export type UsageIndexFigures = UsageAggregate & {
   granularity: UsageGranularity;
   /** The periods of the range. `periods` holds their sums. */
   periodBounds: { start: UsageDate; end: UsageDate }[];
-  /** Runtimes whose history location holds no source. It is no problem of the read. */
-  withoutHistory: RuntimeKind[];
-  /** Sources whose history location holds no source. */
+  /** Sources whose history location holds no source. It is no problem of the read. */
   withoutHistorySources?: string[];
   issues: UsageIssueRow[];
   projects: UsageProjectGroup[];
@@ -366,7 +364,6 @@ export const emptyUsageReport = ({
       range,
       granularity,
       periodBounds: periods,
-      withoutHistory: [],
       withoutHistorySources: [],
       issues: [],
       byRuntime: [],

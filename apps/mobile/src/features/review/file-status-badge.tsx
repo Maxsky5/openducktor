@@ -19,10 +19,8 @@ const STATUS_ICONS = {
  */
 export const FileStatusIcon = memo(function FileStatusIcon({
   changeType,
-  size = 16,
 }: {
   changeType: GitFileDiff["type"];
-  size?: number | undefined;
 }): ReactElement {
   const theme = useAppTheme();
   const colors = gitPanelColors(theme);
@@ -34,5 +32,5 @@ export const FileStatusIcon = memo(function FileStatusIcon({
         : changeType === "renamed"
           ? theme.desktop.mutedForeground
           : colors.modified;
-  return <Icon name={STATUS_ICONS[changeType]} size={size} colorValue={color} />;
+  return <Icon name={STATUS_ICONS[changeType]} size={16} colorValue={color} />;
 });

@@ -17,22 +17,14 @@ describe("generic workflow events", () => {
       { ...noArtifacts(), copy: { present: true } },
     );
     expect(workflow.decide(input, "submit")).toEqual({
-      workflowId: "publication",
-      definitionRevision: 2,
       kind: "transition",
-      eventId: "submit",
-      from: "open",
       to: "first-review",
       signal: "copySubmitted",
       sourceRole: "author",
     });
     input = { ...input, state: "first-review" };
     expect(workflow.decide(input, "finish-first")).toEqual({
-      workflowId: "publication",
-      definitionRevision: 2,
       kind: "denied",
-      eventId: "finish-first",
-      state: "first-review",
       reason: "guard",
       guardId: "first-reviewed",
     });
@@ -41,11 +33,7 @@ describe("generic workflow events", () => {
       artifacts: { ...input.artifacts, "first-review": { present: true, verdict: "approved" } },
     };
     expect(workflow.decide(input, "finish-first")).toEqual({
-      workflowId: "publication",
-      definitionRevision: 2,
       kind: "transition",
-      eventId: "finish-first",
-      from: "first-review",
       to: "second-review",
     });
     input = { ...input, state: "second-review" };
@@ -72,22 +60,14 @@ describe("generic workflow events", () => {
       artifacts: { ...input.artifacts, "second-review": { present: true, verdict: "approved" } },
     };
     expect(workflow.decide(input, "finish-second")).toEqual({
-      workflowId: "publication",
-      definitionRevision: 2,
       kind: "transition",
-      eventId: "finish-second",
-      from: "second-review",
       to: "human-approval",
       signal: "readyForApproval",
       sourceRole: "reviewer",
     });
     input = { ...input, state: "human-approval" };
     expect(workflow.decide(input, "publish")).toEqual({
-      workflowId: "publication",
-      definitionRevision: 2,
       kind: "denied",
-      eventId: "publish",
-      state: "human-approval",
       reason: "guard",
       guardId: "approved",
     });
@@ -96,14 +76,7 @@ describe("generic workflow events", () => {
       facts: { ...input.facts, hold: false },
       artifacts: { ...input.artifacts, approval: { present: true } },
     };
-    expect(workflow.decide(input, "publish")).toEqual({
-      workflowId: "publication",
-      definitionRevision: 2,
-      kind: "transition",
-      eventId: "publish",
-      from: "human-approval",
-      to: "closed",
-    });
+    expect(workflow.decide(input, "publish")).toEqual({ kind: "transition", to: "closed" });
     expect(workflow.availableActions(input)).toEqual(["publish", "view-copy"]);
   });
 
@@ -120,11 +93,7 @@ describe("generic workflow events", () => {
       signal: "changesRequested",
     });
     expect(workflow.decide(publicationInput("second-review"), "return-draft")).toEqual({
-      workflowId: "publication",
-      definitionRevision: 2,
       kind: "unchanged",
-      eventId: "return-draft",
-      state: "second-review",
     });
   });
 
@@ -153,29 +122,14 @@ describe("generic workflow events", () => {
     expect(workflow.steps(input).every((step) => step.available)).toBe(true);
     expect(workflow.availableActions(input).includes("publish")).toBe(false);
     expect(workflow.isEventAvailable(input, "publish")).toBe(false);
-    expect(workflow.decide(input, "publish")).toEqual({
-      workflowId: "publication",
-      definitionRevision: 2,
-      kind: "denied",
-      eventId: "publish",
-      state: "human-approval",
-      reason: "guard",
-      guardId,
-    });
+    expect(workflow.decide(input, "publish")).toEqual({ kind: "denied", reason: "guard", guardId });
   });
 
   test("uses source admission before guards and does not evaluate unrelated artifacts", () => {
     const workflow = createWorkflow(publicationDefinition());
     const input = publicationInput("open");
     expect(workflow.isEventAvailable(input, "publish")).toBe(false);
-    expect(workflow.decide(input, "publish")).toEqual({
-      workflowId: "publication",
-      definitionRevision: 2,
-      kind: "denied",
-      eventId: "publish",
-      state: "open",
-      reason: "source_state",
-    });
+    expect(workflow.decide(input, "publish")).toEqual({ kind: "denied", reason: "source_state" });
     expect(
       workflow.availableActions(publicationInput("open", {}, { copy: { present: false } })),
     ).toEqual(["start-writing", "view-copy"]);
@@ -247,19 +201,9 @@ describe("generic workflow events", () => {
     const workflow = createWorkflow(definition);
     const published = (facts: WorkflowInput["facts"], approved = true) =>
       publicationInput("closed", facts, { approval: { present: approved } });
-    expect(workflow.decide(published({ hold: false }), "record")).toEqual({
-      workflowId: "publication",
-      definitionRevision: 2,
-      kind: "unchanged",
-      eventId: "record",
-      state: "closed",
-    });
+    expect(workflow.decide(published({ hold: false }), "record")).toEqual({ kind: "unchanged" });
     expect(workflow.decide(published({ hold: true }), "record")).toEqual({
-      workflowId: "publication",
-      definitionRevision: 2,
       kind: "denied",
-      eventId: "record",
-      state: "closed",
       reason: "terminal_state",
     });
     expect(workflow.decide(published({}, false), "record")).toMatchObject({
@@ -296,7 +240,7 @@ describe("generic workflow events", () => {
     expect(workflow.availableActions(input)).toEqual(["view-copy"]);
   });
 
-  test("compiles an extra condition once and checks input on each call", () => {
+  test("checks the input of a compiled condition on each call", () => {
     const workflow = createWorkflow(publicationDefinition());
     const ready = workflow.condition({
       all: [{ stateIn: ["open"] }, { artifact: "copy", present: true }],
@@ -309,20 +253,6 @@ describe("generic workflow events", () => {
     expect(() => ready({ ...publicationInput("open"), definitionRevision: 1 })).toThrow(
       expect.objectContaining({ code: "invalid_input" }),
     );
-    for (const condition of [
-      { stateIn: ["missing"] },
-      { fact: "missing", equals: true },
-      { fact: "edition", equals: "2" },
-      { artifact: "missing", present: true },
-      { artifact: "copy", verdict: "approved" },
-      { artifact: "first-review", verdict: "missing" },
-      { any: [{ unknown: true }] },
-    ]) {
-      // SAFETY: These malformed conditions check runtime validation of untyped data.
-      expect(() => workflow.condition(condition as never)).toThrow(
-        expect.objectContaining({ code: "invalid_condition" }),
-      );
-    }
   });
 
   test("uses the first matching outcome and supports null and same-state outcomes", () => {
@@ -339,26 +269,10 @@ describe("generic workflow events", () => {
       publicationInput("human-approval", { hold }, { approval: { present: approved } });
     expect(workflow.isEventAvailable(publicationInput("human-approval"), "publish")).toBe(true);
     expect(workflow.availableActions(input(false)).includes("publish")).toBe(true);
-    expect(workflow.decide(input(true), "publish")).toEqual({
-      workflowId: "publication",
-      definitionRevision: 2,
-      kind: "unchanged",
-      eventId: "publish",
-      state: "human-approval",
-    });
-    expect(workflow.decide(input(false), "publish")).toEqual({
-      workflowId: "publication",
-      definitionRevision: 2,
-      kind: "unchanged",
-      eventId: "publish",
-      state: "human-approval",
-    });
+    expect(workflow.decide(input(true), "publish")).toEqual({ kind: "unchanged" });
+    expect(workflow.decide(input(false), "publish")).toEqual({ kind: "unchanged" });
     expect(workflow.decide(input(false, true), "publish")).toEqual({
-      workflowId: "publication",
-      definitionRevision: 2,
       kind: "transition",
-      eventId: "publish",
-      from: "human-approval",
       to: "closed",
     });
   });

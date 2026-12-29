@@ -12,18 +12,3 @@ export const MERGED_PULL_REQUEST_CONFIRM_COPY = {
   nextStepsHeading: "What happens next",
   nextSteps: "The task moves to Done, and OpenDucktor stops the task terminals and live sessions.",
 } as const;
-
-const MERGED_AT_FORMATTER = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-
-/** The merge time in the local date and time format, or the input when it is not a date. */
-export const formatMergedAt = (value: string): string => {
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) {
-    return value;
-  }
-
-  return MERGED_AT_FORMATTER.format(parsed);
-};

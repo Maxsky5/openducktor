@@ -1,6 +1,5 @@
-import { REMOTE_WORKFLOW_DESIGNER_CAPABILITY, type WorkspaceSession } from "@openducktor/contracts";
+import type { WorkspaceSession } from "@openducktor/contracts";
 import type { AgentUserMessagePart } from "@openducktor/core";
-import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { workspaceSessionListQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
@@ -28,10 +27,10 @@ import { WorkspaceSessionChatPane } from "@/pages/workspace-sessions/workspace-s
 import { DraftSubmittedMessageBubble } from "@/pages/workspace-sessions/workspace-session-draft-view";
 import { useActiveWorkspace } from "@/state/app-state-provider";
 import type { ActiveWorkspace } from "@/types/state-slices";
-import { designerSessionsOf } from "./designer-sessions";
 import { decorateWithOpenWorkflow, useEditorChatStore } from "./editor-chat-store";
 import { useDesignerChatSession } from "./use-designer-chat-session";
 import { useDesignerNewChat } from "./use-designer-new-chat";
+import { BUILTIN_WORKFLOW_DESIGNER_ROLE_ID } from "@openducktor/contracts";
 
 /** The switcher value of a new chat. Session IDs never take it. */
 const NEW_CHAT_VALUE = "new-chat";
@@ -188,7 +187,7 @@ function DesignerNewChat({
 
 /**
  * The `Workflow designer` chat of the active workspace. Its session controls show in
- * `toolbarSlot` while the chat shows. Without a slot, they show above the chat.
+ * `toolbarSlot` while the chat shows.
  */
 function WorkspaceDesignerChat({
   workspace,
@@ -197,7 +196,7 @@ function WorkspaceDesignerChat({
 }: {
   workspace: ActiveWorkspace;
   isShown: boolean;
-  toolbarSlot: HTMLElement | null | undefined;
+  toolbarSlot: HTMLElement | null;
 }): ReactElement {
   const { workspaceId } = workspace;
   const checkout = useWorkspaceCheckout(workspace);
@@ -206,7 +205,10 @@ function WorkspaceDesignerChat({
   const chatSession = useDesignerChatSession(workspaceId);
   const sessionsQuery = useQuery(workspaceSessionListQueryOptions(workspaceId));
   const designerSessions = useMemo(
-    () => designerSessionsOf(sessionsQuery.data ?? []),
+    () =>
+      (sessionsQuery.data ?? []).filter(
+        ({ roleSnapshot }) => roleSnapshot?.id === BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+      ),
     [sessionsQuery.data],
   );
   // A new chat writes the session that it saved into the session list.
@@ -258,12 +260,10 @@ function WorkspaceDesignerChat({
   );
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {toolbarSlot === undefined ? (
-        <div className="flex shrink-0 justify-end border-b border-border px-1 py-1">{switcher}</div>
-      ) : toolbarSlot !== null && isShown ? (
-        // oxlint-disable-next-line architecture/require-page-occluder -- The controls sit in the tab strip of the panel. They are not an overlay.
-        createPortal(switcher, toolbarSlot)
-      ) : null}
+      {toolbarSlot !== null && isShown
+        ? // oxlint-disable-next-line architecture/require-page-occluder -- The controls sit in the tab strip of the panel. They are not an overlay.
+          createPortal(switcher, toolbarSlot)
+        : null}
       <div className="min-h-0 flex-1">
         {selected ? (
           <WorkspaceSessionChatPane
@@ -291,8 +291,8 @@ function WorkspaceDesignerChat({
 }
 
 /**
- * The chat of the right panel: a `Workflow designer` session of the active workspace. A host that
- * cannot run the role, and an app without an active workspace, show what to do instead.
+ * The chat of the right panel: a `Workflow designer` session of the active workspace. An
+ * app without an active workspace shows what to do instead.
  */
 export function WorkflowDesignerChat({
   isShown,
@@ -300,17 +300,9 @@ export function WorkflowDesignerChat({
 }: {
   isShown: boolean;
   /** The place of the session controls in the tab strip of the panel. */
-  toolbarSlot?: HTMLElement | null;
+  toolbarSlot: HTMLElement | null;
 }): ReactElement {
-  const supported = useHostCapability(REMOTE_WORKFLOW_DESIGNER_CAPABILITY);
   const workspace = useActiveWorkspace();
-  if (!supported)
-    return (
-      <ChatNotice title="Update the host">
-        The connected host cannot run the Workflow designer. Update OpenDucktor on the host
-        computer, then connect again.
-      </ChatNotice>
-    );
   if (workspace === null)
     return (
       <ChatNotice title="No workspace is selected">

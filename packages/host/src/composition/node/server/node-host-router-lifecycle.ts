@@ -63,7 +63,7 @@ export const createNodeHostRouterLifecycle = ({
   shutdownSubagents: () => Effect.Effect<void>;
   shutdownSessionLaunches: () => Effect.Effect<void>;
   shutdownMessageDeliveries: () => Effect.Effect<void>;
-  unsubscribeImportCatalogs: (() => void) | undefined;
+  unsubscribeImportCatalogs: () => void;
   notifications: Pick<NotificationService, "initialize" | "dispose">;
   /** Deletes the past-due snoozes before the host serves commands, then watches the others. */
   sessionSnoozes: {
@@ -72,7 +72,7 @@ export const createNodeHostRouterLifecycle = ({
   };
   autopilot: Pick<AutopilotService, "initialize" | "dispose">;
   assets: { taskStoreConnectionShutdownStep: HostShutdownStep };
-  azureDevOpsConnection?: Pick<AzureDevOpsConnectionPort, "shutdown"> | undefined;
+  azureDevOpsConnection: Pick<AzureDevOpsConnectionPort, "shutdown">;
   workspaceProviderSetup: {
     shutdown(): Effect.Effect<void, import("../../../effect/host-errors").HostError>;
   };
@@ -81,13 +81,10 @@ export const createNodeHostRouterLifecycle = ({
   lifecycleLogger: HostLifecycleLogger;
   startupSweep: () => Effect.Effect<void, TaskStoreError>;
   taskAssetStagingService: Pick<TaskAssetStagingService, "shutdownCleanup">;
-  taskSyncService: Pick<TaskSyncService, "startTaskSyncLoop"> | null;
+  taskSyncService: Pick<TaskSyncService, "startTaskSyncLoop">;
   mergeDetection: Pick<TaskMergeDetectionService, "shutdown">;
 }): NodeHostRouterLifecycle => {
   let taskSyncLoop: TaskSyncLoopHandle | null = null;
-  let taskAssetStagingSwept = false;
-  let queuesInitialized = false;
-  let snoozesInitialized = false;
   const stopTaskSyncLoop = () =>
     Effect.gen(function* () {
       if (!taskSyncLoop) {
@@ -103,30 +100,19 @@ export const createNodeHostRouterLifecycle = ({
     initialize: () =>
       Effect.gen(function* () {
         yield* initializeAdmission();
-        if (!taskAssetStagingSwept) {
-          yield* startupSweep();
-          taskAssetStagingSwept = true;
-        }
-        if (!queuesInitialized) {
-          yield* initializeMessageQueues();
-          queuesInitialized = true;
-        }
+        yield* startupSweep();
+        yield* initializeMessageQueues();
         // Coverage starts before any runtime, so no agent can commit a change before it.
         yield* autopilot.initialize();
         // The runner starts its own parts, such as its shared runtimes, in its own order.
         if (runner) yield* runner.start();
         yield* notifications.initialize();
-        if (!snoozesInitialized) {
-          yield* sessionSnoozes.initialize();
-          snoozesInitialized = true;
-        }
-        if (taskSyncService && taskSyncLoop === null) {
-          taskSyncLoop = yield* taskSyncService.startTaskSyncLoop();
-        }
+        yield* sessionSnoozes.initialize();
+        taskSyncLoop = yield* taskSyncService.startTaskSyncLoop();
       }),
     dispose: () =>
       Effect.gen(function* () {
-        unsubscribeImportCatalogs?.();
+        unsubscribeImportCatalogs();
         const loggingFailures: HostOperationError[] = [];
         const startLogResult = yield* Effect.result(
           writeHostLifecycleLog(lifecycleLogger, "info", "Shutting down OpenDucktor host services"),
@@ -155,27 +141,12 @@ export const createNodeHostRouterLifecycle = ({
               { label: "task sync loop", run: stopTaskSyncLoop },
               // Detection passes read the task store, so they stop before it closes.
               { label: "merge detection", run: () => mergeDetection.shutdown() },
-              ...(azureDevOpsConnection
-                ? [{ label: "Azure DevOps sign-in", run: () => azureDevOpsConnection.shutdown() }]
-                : []),
+              { label: "Azure DevOps sign-in", run: () => azureDevOpsConnection.shutdown() },
               { label: "Workspace provider setup", run: () => workspaceProviderSetup.shutdown() },
               // The runner stops its runtimes and its other work after the session launches.
               // The runner work ends before the task store closes.
               ...(runner ? [{ label: "runner services", runGroup: runner.stop }] : []),
-              {
-                label: "task asset staging",
-                run: () =>
-                  taskAssetStagingService.shutdownCleanup().pipe(
-                    Effect.mapError(
-                      (cause) =>
-                        new HostOperationError({
-                          operation: "host.dispose.task_assets",
-                          message: cause.message,
-                          cause,
-                        }),
-                    ),
-                  ),
-              },
+              { label: "task asset staging", run: () => taskAssetStagingService.shutdownCleanup() },
               // The facts and subagent links are saved before the store closes, also without a runner.
               { label: "session fact journal", run: drainSessionFacts },
               assets.taskStoreConnectionShutdownStep,
@@ -194,25 +165,17 @@ export const createNodeHostRouterLifecycle = ({
             loggingFailures.push(completeLogResult.failure);
           }
         }
-        if (shutdownResult._tag === "Failure" && loggingFailures.length > 0) {
-          return yield* Effect.fail(
-            new HostOperationError({
-              operation: "host.dispose",
-              message: `${shutdownResult.failure.message}\nLifecycle logging: ${loggingFailures
-                .map((failure) => failure.message)
-                .join("\n")}`,
-              cause: shutdownResult.failure,
-              details: {
-                shutdownFailure: shutdownResult.failure,
-                loggingFailures,
-              },
-            }),
-          );
-        }
-        if (shutdownResult._tag === "Failure") {
-          return yield* Effect.fail(shutdownResult.failure);
-        }
         const [loggingFailure] = loggingFailures;
+        if (shutdownResult._tag === "Failure") {
+          const { failure } = shutdownResult;
+          if (!loggingFailure) return yield* failure;
+          return yield* new HostOperationError({
+            operation: "host.dispose",
+            message: `${failure.message}\nLifecycle logging: ${loggingFailure.message}`,
+            cause: failure,
+            details: { shutdownFailure: failure, loggingFailures },
+          });
+        }
         if (loggingFailures.length === 1 && loggingFailure) {
           return yield* Effect.fail(loggingFailure);
         }

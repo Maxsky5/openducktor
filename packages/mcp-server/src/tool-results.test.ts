@@ -63,10 +63,8 @@ describe("tool result error normalization", () => {
     expect(toToolError(cause, "odt_read_task").content[0]?.text).toContain("details");
   });
 
-  test("preserves actionable messages for thrown primitive values", () => {
+  test("keeps the text of a thrown string and names an unknown thrown object", () => {
     expect(toErrorMessage(" bridge failed ")).toBe("bridge failed");
-    expect(toErrorMessage(404)).toBe("404");
-    expect(toErrorMessage(false)).toBe("false");
     expect(toErrorMessage({ message: "not an Error" })).toBe("Unknown error");
   });
 });

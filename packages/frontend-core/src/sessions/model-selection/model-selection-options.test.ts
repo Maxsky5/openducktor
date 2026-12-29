@@ -1,3 +1,4 @@
+import { catalogModel } from "../../test-support/shared-test-fixtures";
 import { describe, expect, test } from "bun:test";
 import { OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentModelSelection } from "@openducktor/core";
@@ -19,14 +20,9 @@ const makeSelectedSessionModel = (): AgentModelSelection => ({
 const makeCatalogWithProfile = (): AgentModelCatalog => ({
   runtime: OPENCODE_RUNTIME_DESCRIPTOR,
   models: [
-    {
-      id: "anthropic/claude-sonnet",
-      providerId: "anthropic",
-      providerName: "Anthropic",
-      modelId: "claude-sonnet",
-      modelName: "Claude Sonnet",
+    catalogModel("anthropic", "Anthropic", "claude-sonnet", "Claude Sonnet", {
       variants: ["default", "high"],
-    },
+    }),
   ],
   defaultModelsByProvider: {},
   profiles: [{ name: "build-agent", mode: "primary", hidden: false, color: "#f59e0b" }],
@@ -107,15 +103,10 @@ describe("model-selection-options", () => {
         selectionCatalog: {
           ...makeCatalogWithProfile(),
           models: [
-            {
-              id: "anthropic/claude-sonnet",
-              providerId: "anthropic",
-              providerName: "Anthropic",
-              modelId: "claude-sonnet",
-              modelName: "Claude Sonnet",
-              variants,
+            catalogModel("anthropic", "Anthropic", "claude-sonnet", "Claude Sonnet", {
+              variants: variants,
               liveSessionUpdates: { profile: false },
-            },
+            }),
           ],
         },
         selectedModelSelection: {

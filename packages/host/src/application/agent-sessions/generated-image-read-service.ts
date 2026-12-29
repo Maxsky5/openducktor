@@ -14,7 +14,10 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { type HostError, HostValidationError } from "../../effect/host-errors";
-import type { AgentSessionLiveAdapterRegistryPort } from "../../ports/agent-session-live-adapter-port";
+import type {
+  AgentSessionLiveAdapterPort,
+  AgentSessionLiveAdapterRegistryPort,
+} from "../../ports/agent-session-live-adapter-port";
 import type { GeneratedImageFilePort } from "../../ports/generated-image-file-port";
 import type { RuntimeDefinitionsService } from "../runtimes/runtime-definitions-service";
 import type { SessionProfileIdLookup } from "./session-profile-resolver";
@@ -62,6 +65,16 @@ export const createGeneratedImageReadService = (
         );
       return yield* resolveAdapter(ref);
     });
+  /** Fails when another runtime took the session since `adapter` was resolved. */
+  const requireSameAdapter = (
+    ref: AgentSessionLiveRef,
+    adapter: AgentSessionLiveAdapterPort,
+    message: string,
+  ) =>
+    Effect.gen(function* () {
+      if ((yield* resolveAdapter(ref)) !== adapter)
+        return yield* new HostValidationError({ field: "runtimeKind", message });
+    });
   return {
     beginBatch: (input) =>
       Effect.gen(function* () {
@@ -84,48 +97,21 @@ export const createGeneratedImageReadService = (
       Effect.gen(function* () {
         const adapter = yield* resolve(input.ref);
         const result = yield* adapter.describeGeneratedImages(input);
-        if ((yield* resolveAdapter(input.ref)) !== adapter)
-          return yield* Effect.fail(
-            new HostValidationError({
-              field: "runtimeKind",
-              message: "The image runtime changed. Reopen the session.",
-            }),
-          );
+        yield* requireSameAdapter(
+          input.ref,
+          adapter,
+          "The image runtime changed. Reopen the session.",
+        );
         return result;
       }),
     read: (input) =>
       Effect.gen(function* () {
-        const descriptor = definitions
-          .listRuntimeDefinitions()
-          .find((runtime) => runtime.kind === input.ref.runtimeKind);
-        if (!descriptor?.capabilities.optionalSurfaces.supportsImageGeneration)
-          return yield* Effect.fail(
-            new HostValidationError({
-              field: "runtimeKind",
-              message: `Runtime '${input.ref.runtimeKind}' does not support generated image previews.`,
-              details: { itemId: input.itemId },
-            }),
-          );
-        yield* requireSessionScope(input.ref);
-        const adapter = yield* resolveAdapter(input.ref);
+        const changedDuringRead = "The image runtime changed during the read. Reopen the session.";
+        const adapter = yield* resolve(input.ref);
         const source = yield* adapter.resolveGeneratedImageSource(input);
-        if ((yield* resolveAdapter(input.ref)) !== adapter)
-          return yield* Effect.fail(
-            new HostValidationError({
-              field: "runtimeKind",
-              message: "The image runtime changed during the read. Reopen the session.",
-              details: { itemId: input.itemId },
-            }),
-          );
+        yield* requireSameAdapter(input.ref, adapter, changedDuringRead);
         const payload = yield* files.read(source, input.itemId);
-        if ((yield* resolveAdapter(input.ref)) !== adapter)
-          return yield* Effect.fail(
-            new HostValidationError({
-              field: "runtimeKind",
-              message: "The image runtime changed during the read. Reopen the session.",
-              details: { itemId: input.itemId },
-            }),
-          );
+        yield* requireSameAdapter(input.ref, adapter, changedDuringRead);
         return yield* Effect.try({
           try: () => agentGeneratedImageReadResultSchema.parse({ ...input, ...payload }),
           catch: () =>

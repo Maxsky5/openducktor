@@ -1,4 +1,4 @@
-import { availableParallelism, homedir } from "node:os";
+import { availableParallelism } from "node:os";
 import { MessageChannel, type MessagePort, Worker } from "node:worker_threads";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
@@ -14,7 +14,6 @@ import type {
   UsageReadInput,
   UsageSourceLocation,
 } from "../../ports/usage-index-port";
-import { resolveUsageSourcesAsync } from "./usage-locations";
 import { USAGE_RATES_URL } from "./usage-rate-catalog";
 import {
   createUsageRuntimeSettingsGate,
@@ -60,14 +59,13 @@ const runtimesChangedFailure = () =>
  */
 export const createUsageIndexAdapter = ({
   indexPath,
-  resolveSources = (profiles) =>
-    Effect.promise(() => resolveUsageSourcesAsync(process.env, homedir(), profiles)),
+  resolveSources,
   onProgress,
   ratesUrl = USAGE_RATES_URL,
 }: {
   indexPath: string;
   /** Resolves distinct usage sources asynchronously across enabled and configured profiles. */
-  resolveSources?: (
+  resolveSources: (
     profiles: readonly RuntimeProfileSettings[],
   ) => Effect.Effect<readonly UsageSourceLocation[]>;
   /** Gets the parse progress of each read that reads new history. */
@@ -225,7 +223,7 @@ export const createUsageIndexAdapter = ({
       const requestId = nextRequestId++;
       reporting.set(requestId, {
         runtimes: input.enabledRuntimes,
-        sourceIds: input.enabledSourceIds ?? null,
+        sourceIds: input.enabledSourceIds,
       });
       pending.set(requestId, {
         resolve: (result) => resume(Effect.succeed(result)),

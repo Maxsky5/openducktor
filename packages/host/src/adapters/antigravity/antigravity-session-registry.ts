@@ -17,7 +17,7 @@ export type AntigravitySideSession = {
 /**
  * The sessions that one `agy acp` process holds, by native session ID and by caller binding. It
  * routes every update and agent request by `sessionId`, orders the operations of each session, and
- * keeps updates that arrive before `session/new` or `session/load` returns the session.
+ * keeps updates that arrive before `session/new` returns the session.
  */
 export class AntigravitySessionRegistry {
   private readonly sessionsById = new Map<string, AntigravityLiveSession>();
@@ -149,7 +149,7 @@ export class AntigravitySessionRegistry {
     this.sessionIdsByBinding.delete(session.callerBindingId);
   }
 
-  /** The session whose managed MCP process got this caller binding. */
+  /** The session that holds this MCP caller binding. */
   resolveCallerBinding(callerBindingId: string): AgentSessionLiveRef | null {
     const sessionId = this.sessionIdsByBinding.get(callerBindingId);
     const session = sessionId === undefined ? undefined : this.sessionsById.get(sessionId);
@@ -169,17 +169,16 @@ export class AntigravitySessionRegistry {
   }
 
   /**
-   * Runs `session/new` or `session/load`. Updates of an unknown session wait until it returns, and
-   * the result carries the updates of the session that it names.
+   * Runs `session/new`. Updates of an unknown session wait until it returns, and the result carries
+   * the updates of the session that it names.
    */
-  async openNativeSession<Result>(
+  async openNativeSession<Result extends { readonly sessionId: string }>(
     run: () => Promise<Result>,
-    sessionIdOf: (result: Result) => string,
   ): Promise<{ readonly result: Result; readonly earlyUpdates: SessionNotification[] }> {
     this.openingSessions += 1;
     try {
       const result = await run();
-      return { result, earlyUpdates: this.takeEarlyUpdates(sessionIdOf(result)) };
+      return { result, earlyUpdates: this.takeEarlyUpdates(result.sessionId) };
     } finally {
       this.openingSessions -= 1;
       if (this.openingSessions === 0) this.earlyUpdates.clear();

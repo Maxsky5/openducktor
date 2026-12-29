@@ -1,27 +1,15 @@
 import { expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Effect } from "effect";
 import { createGitCliAdapter } from "../../adapters/git/git-cli-adapter";
-import { gitFixtureCommand, gitFixtureEnv } from "../../test-support/git-repository-fixture";
+import {
+  gitFixtureCommand,
+  gitFixtureEnv,
+  runFixtureGit,
+} from "../../test-support/git-repository-fixture";
 import { createCheckoutGitService, gitTestCheckout } from "./test-support/git-service";
-
-const gitAt = (cwd: string, ...args: string[]): string =>
-  execFileSync(
-    gitFixtureCommand,
-    [
-      "-c",
-      "user.name=Fixture",
-      "-c",
-      "user.email=fixture@example.invalid",
-      "-c",
-      "commit.gpgsign=false",
-      ...args,
-    ],
-    { cwd, encoding: "utf8", env: gitFixtureEnv, stdio: ["ignore", "pipe", "pipe"] },
-  ).trim();
 
 const createFixtureGit = () =>
   createGitCliAdapter({
@@ -32,7 +20,7 @@ const createFixtureGit = () =>
 // This test starts real Git processes to check ref resolution and status together.
 test("keeps exact comparison refs and actual upstream counts independent", async () => {
   const repo = await mkdtemp(path.join(tmpdir(), "git-comparison-"));
-  const git = (...args: string[]) => gitAt(repo, ...args);
+  const git = (...args: string[]) => runFixtureGit(repo, ...args);
   const service = createCheckoutGitService(createFixtureGit(), () => repo);
   const comparison = (target: { branch: string; remote?: string }) =>
     Effect.runPromise(
@@ -119,7 +107,7 @@ test("keeps an unpublished task worktree usable after fetch prunes its tracking 
   const repo = path.join(root, "repo");
   const remote = path.join(root, "remote.git");
   const worktree = path.join(root, "task");
-  const git = (...args: string[]) => gitAt(repo, ...args);
+  const git = (...args: string[]) => runFixtureGit(repo, ...args);
   const adapter = createFixtureGit();
   const service = createCheckoutGitService(adapter, () => repo);
   try {
@@ -153,7 +141,7 @@ test("keeps an unpublished task worktree usable after fetch prunes its tracking 
     expect(status.fileDiffs[0]?.file).toBe("base.txt");
     expect(status.upstreamAheadBehind).toEqual({ outcome: "untracked", ahead: 0 });
     // A commit of the unpublished branch is on no remote, so the Push count shows it.
-    gitAt(worktree, "commit", "-am", "task change");
+    runFixtureGit(worktree, "commit", "-am", "task change");
     expect(
       (await Effect.runPromise(service.getLocalChanges(localChangesInput))).upstreamAheadBehind,
     ).toEqual({ outcome: "untracked", ahead: 1 });
@@ -174,7 +162,7 @@ test("keeps an unpublished task worktree usable after fetch prunes its tracking 
 // The apply backend stores different rebase files from the merge backend in the History test.
 test("reads the destination and conflicted file of an apply rebase in Local Changes", async () => {
   const repo = await mkdtemp(path.join(tmpdir(), "git-rebase-target-"));
-  const git = (...args: string[]) => gitAt(repo, ...args);
+  const git = (...args: string[]) => runFixtureGit(repo, ...args);
   const service = createCheckoutGitService(createFixtureGit(), () => repo);
   try {
     git("init", "--initial-branch=main", "--template=");

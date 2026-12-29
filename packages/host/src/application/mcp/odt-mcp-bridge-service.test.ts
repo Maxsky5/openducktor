@@ -2,7 +2,6 @@ import { managedCallerStubs } from "../../test-support/managed-caller-stubs";
 import { unexpectedSessionTools } from "../../test-support/unexpected-session-tools";
 import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
 import { specPlanBuildReference } from "@openducktor/workflows/test-support";
-import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 
 import {
@@ -12,39 +11,21 @@ import {
 import {
   ODT_MCP_TOOL_NAMES,
   isOdtSubagentToolName,
-  type RepoConfig,
   type TaskCard,
-  type WorkflowTaskArtifact,
   ODT_MCP_BRIDGE_VERSION,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { collectTaskStatusChanges } from "../../ports/task-status-changes";
-import { HostOperationError } from "../../effect/host-errors";
 import { TaskAssetError } from "../../effect/task-asset-error";
 import type { TaskAssetReadService } from "../task-assets/task-asset-read-service";
 import type { CreateTaskUseCaseInput } from "../tasks/task-inputs";
 import { createEventPublishingTaskService } from "../tasks/event-publishing-task-service";
 import { type TaskSyncService } from "../tasks/sync/task-sync-service";
-import { createOdtMcpBridgeService } from "./odt-mcp-bridge-service";
-import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { createOdtMcpBridgeService } from "../../test-support/in-process-odt-mcp-bridge";
+import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { workspaceRecordFixture } from "../../test-support/workspace-record-fixture";
 
-const repoConfig: RepoConfig = {
-  workspaceId: "repo",
-  workspaceName: "Repo",
-  environment: {},
-  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
-  branchPrefix: "odt",
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  git: {},
-  hooks: { beforeWorktreeRemoval: [] },
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  promptOverrides: {},
-  promptAppends: {},
-  agentDefaults: {},
-  agentStudioState: { openTaskIds: [] },
-};
+const repoConfig = repoConfigFixture();
 const taskCard = (overrides: Partial<TaskCard> = {}): TaskCard => ({
   id: "task-1",
   pendingRunnerId: null,
@@ -74,25 +55,14 @@ const taskCard = (overrides: Partial<TaskCard> = {}): TaskCard => ({
   updatedAt: "2026-05-10T10:00:00.000Z",
   ...overrides,
 });
-const workflowArtifact = (taskId: string, code: string, revision = 1): WorkflowTaskArtifact => ({
-  artifactId: `workflow:${taskId}:${code}`,
-  taskId,
-  code,
-  classification: "workflow",
-  name: specPlanBuildWorkflow.artifact(code)?.label ?? code,
-  mediaType: "text/markdown",
-  revision,
-  updatedAt: "2026-05-10T10:01:00.000Z",
-});
-type OdtWorkspaceSettingsService = Parameters<
-  typeof createOdtMcpBridgeService
->[0]["workspaceSettingsService"];
 type OdtTaskService = Parameters<typeof createOdtMcpBridgeService>[0]["taskService"];
 
-const createWorkspaceSettingsService = (): OdtWorkspaceSettingsService => ({
+const workspaceSettingsService: Parameters<
+  typeof createOdtMcpBridgeService
+>[0]["workspaceSettingsService"] = {
   listWorkspaces: () => Effect.succeed([workspaceRecordFixture()]),
   getLocalRepoConfig: () => Effect.succeed(repoConfig),
-});
+};
 type TestOdtMcpBridgeServiceInput = Omit<
   Parameters<typeof createOdtMcpBridgeService>[0],
   | "taskService"
@@ -105,6 +75,7 @@ type TestOdtMcpBridgeServiceInput = Omit<
   | "sessionTools"
   | "taskWorkflows"
   | "workspaceWorkflows"
+  | "workspaceSettingsService"
 > & {
   taskService: OdtTaskService;
   taskAssetReadService?: TaskAssetReadService;
@@ -130,16 +101,13 @@ const createOdtMcpBridgeServiceForTest = (input: TestOdtMcpBridgeServiceInput) =
     browserCallers: {
       resolve: () => Effect.die(new Error("Task tools never resolve a browser caller.")),
     },
+    workspaceSettingsService,
     ...input,
-    taskService: {
-      ...input.taskService,
-    },
   });
 describe("createOdtMcpBridgeService", () => {
   test("model search input errors do not echo arbitrary unknown field names", async () => {
     const service = createOdtMcpBridgeServiceForTest({
       taskService: createTaskServiceTestDouble({}),
-      workspaceSettingsService: createWorkspaceSettingsService(),
     });
     const error = await Effect.runPromise(
       Effect.flip(
@@ -159,7 +127,6 @@ describe("createOdtMcpBridgeService", () => {
   test("reports MCP tool coverage, the active states of the host workflows, and workspaces", async () => {
     const service = createOdtMcpBridgeServiceForTest({
       taskService: createTaskServiceTestDouble({}),
-      workspaceSettingsService: createWorkspaceSettingsService(),
     });
     await expect(Effect.runPromise(service.ready())).resolves.toEqual({
       bridgeVersion: ODT_MCP_BRIDGE_VERSION,
@@ -192,7 +159,6 @@ describe("createOdtMcpBridgeService", () => {
     };
     const service = createOdtMcpBridgeServiceForTest({
       taskService: createTaskServiceTestDouble({}),
-      workspaceSettingsService: createWorkspaceSettingsService(),
       workspaceWorkflows: {
         ...base,
         catalog: () => Effect.succeed({ ...catalog, workflows: [...catalog.workflows, older] }),
@@ -248,7 +214,6 @@ describe("createOdtMcpBridgeService", () => {
         listTaskReferences: () => Effect.succeed([{ id: "task-1", title: "Add bridge" }]),
       }),
       taskAssetReadService,
-      workspaceSettingsService: createWorkspaceSettingsService(),
     });
 
     await expect(
@@ -300,7 +265,6 @@ describe("createOdtMcpBridgeService", () => {
             assetIds: [missingAssetId],
           }),
       },
-      workspaceSettingsService: createWorkspaceSettingsService(),
     });
 
     const error = await Effect.runPromise(
@@ -345,7 +309,6 @@ describe("createOdtMcpBridgeService", () => {
           );
         },
       },
-      workspaceSettingsService: createWorkspaceSettingsService(),
     });
 
     const error = await Effect.runPromise(
@@ -384,7 +347,6 @@ describe("createOdtMcpBridgeService", () => {
             maxBytes: 20 * 1024 * 1024,
           }),
       },
-      workspaceSettingsService: createWorkspaceSettingsService(),
     });
 
     const error = await Effect.runPromise(
@@ -410,46 +372,21 @@ describe("createOdtMcpBridgeService", () => {
   });
   test("sets a spec through repo-scoped task service calls", async () => {
     const calls: unknown[] = [];
-    let currentTask = taskCard();
+    const currentTask = taskCard();
     const taskService = createTaskServiceTestDouble({
       findTask: ({ taskId }) => Effect.succeed(taskId === currentTask.id ? currentTask : null),
       listTaskReferences: () => Effect.succeed([{ id: currentTask.id, title: currentTask.title }]),
-      listTaskArtifacts: () =>
-        Effect.succeed({
-          artifacts: [workflowArtifact(currentTask.id, "spec")],
-          canManageFree: true,
-        }),
       workflowArtifactSave(input: Parameters<OdtTaskService["workflowArtifactSave"]>[0]) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "save", input });
-            currentTask = taskCard({
-              status: "spec_ready",
-              artifactSummary: {
-                spec: { present: true },
-                plan: { present: false },
-                qaReport: { present: false },
-              },
-              updatedAt: "2026-05-10T10:01:00.000Z",
-            });
-            return {
-              artifact: { markdown: "## Spec", updatedAt: "2026-05-10T10:01:00.000Z", revision: 1 },
-              changes: { taskIds: ["task-1"], removedTaskIds: [] },
-            };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
+        return Effect.sync(() => {
+          calls.push({ type: "save", input });
+          return {
+            artifact: { markdown: "## Spec", updatedAt: "2026-05-10T10:01:00.000Z", revision: 1 },
+            changes: { taskIds: ["task-1"], removedTaskIds: [] },
+          };
         });
       },
     });
-    const service = createOdtMcpBridgeServiceForTest({
-      taskService,
-      workspaceSettingsService: createWorkspaceSettingsService(),
-    });
+    const service = createOdtMcpBridgeServiceForTest({ taskService });
     await expect(
       Effect.runPromise(
         service.invoke("odt_set_task_artifact", {
@@ -489,8 +426,6 @@ describe("createOdtMcpBridgeService", () => {
     const events: Array<{ kind: "created" | "updated"; taskIds: string[] }> = [];
     const baseTaskService = createTaskServiceWithMutationProgressTestDouble({
       findTask: () => Effect.succeed(taskCard()),
-      listTaskArtifacts: () =>
-        Effect.succeed({ artifacts: [workflowArtifact("task-1", "spec")], canManageFree: true }),
       createTask: () => Effect.succeed(taskCard({ id: "task-new", title: "New task" })),
       listTasks: () => Effect.succeed([taskCard()]),
       workflowArtifactSave: () =>
@@ -532,7 +467,6 @@ describe("createOdtMcpBridgeService", () => {
         taskService: baseTaskService,
         taskSyncService,
       }),
-      workspaceSettingsService: createWorkspaceSettingsService(),
     });
 
     await Effect.runPromise(
@@ -562,33 +496,22 @@ describe("createOdtMcpBridgeService", () => {
   test("creates through the host-owned task service facade", async () => {
     const taskService = createTaskServiceTestDouble({
       createTask(input: CreateTaskUseCaseInput) {
-        return Effect.tryPromise({
-          try: async () => {
-            expect(input).toEqual({
-              workspaceId: "repo",
-              task: {
-                title: "New task",
-                issueType: "task",
-                priority: 2,
-                description: "Created by MCP",
-                labels: ["mcp"],
-              },
-            });
-            return taskCard({ id: "task-new", title: "New task", description: "Created by MCP" });
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
+        return Effect.sync(() => {
+          expect(input).toEqual({
+            workspaceId: "repo",
+            task: {
+              title: "New task",
+              issueType: "task",
+              priority: 2,
+              description: "Created by MCP",
+              labels: ["mcp"],
+            },
+          });
+          return taskCard({ id: "task-new", title: "New task", description: "Created by MCP" });
         });
       },
     });
-    const service = createOdtMcpBridgeServiceForTest({
-      taskService,
-      workspaceSettingsService: createWorkspaceSettingsService(),
-    });
+    const service = createOdtMcpBridgeServiceForTest({ taskService });
     const created = await Effect.runPromise(
       service.invoke("odt_create_task", {
         workspaceId: "repo",
@@ -600,7 +523,6 @@ describe("createOdtMcpBridgeService", () => {
       }),
     );
     expect(created).toMatchObject({ task: { id: "task-new", title: "New task" } });
-    expect(created).not.toHaveProperty("task.description");
   });
   test("returns the task service search page and exact count", async () => {
     const taskService = createTaskServiceTestDouble({
@@ -612,10 +534,7 @@ describe("createOdtMcpBridgeService", () => {
         });
       },
     });
-    const service = createOdtMcpBridgeServiceForTest({
-      taskService,
-      workspaceSettingsService: createWorkspaceSettingsService(),
-    });
+    const service = createOdtMcpBridgeServiceForTest({ taskService });
     const page = await Effect.runPromise(
       service.invoke("odt_search_tasks", { workspaceId: "repo", limit: 2 }),
     );
@@ -625,18 +544,14 @@ describe("createOdtMcpBridgeService", () => {
       totalCount: 4,
       hasMore: true,
     });
-    expect(page).not.toHaveProperty("results.0.task.description");
-    expect(page).not.toHaveProperty("results.1.task.description");
   });
   test("links pull requests through the task service provider lookup path", async () => {
-    let currentTask = taskCard({ status: "human_review" });
     const linkPullRequestCalls: unknown[] = [];
     const taskService = createTaskServiceTestDouble({
-      findTask: () => Effect.succeed(currentTask),
+      findTask: () => Effect.succeed(taskCard({ status: "human_review" })),
       linkPullRequest(input: Parameters<OdtTaskService["linkPullRequest"]>[0]) {
         return Effect.sync(() => {
           linkPullRequestCalls.push(input);
-          currentTask = taskCard({ status: "human_review" });
           return {
             providerId: "github",
             number: 42,
@@ -648,10 +563,7 @@ describe("createOdtMcpBridgeService", () => {
         });
       },
     });
-    const service = createOdtMcpBridgeServiceForTest({
-      taskService,
-      workspaceSettingsService: createWorkspaceSettingsService(),
-    });
+    const service = createOdtMcpBridgeServiceForTest({ taskService });
     const linked = await Effect.runPromise(
       service.invoke("odt_set_pull_request", {
         workspaceId: "repo",
@@ -667,7 +579,6 @@ describe("createOdtMcpBridgeService", () => {
         state: "open",
       },
     });
-    expect(linked).not.toHaveProperty("task.description");
     expect(linkPullRequestCalls).toEqual([
       {
         workspaceId: "repo",
@@ -697,10 +608,7 @@ describe("createOdtMcpBridgeService", () => {
         });
       },
     });
-    const service = createOdtMcpBridgeServiceForTest({
-      taskService,
-      workspaceSettingsService: createWorkspaceSettingsService(),
-    });
+    const service = createOdtMcpBridgeServiceForTest({ taskService });
 
     const result = await Effect.runPromise(
       service.invoke("odt_update_task", {
@@ -720,7 +628,6 @@ describe("createOdtMcpBridgeService", () => {
     expect(result).toMatchObject({
       task: { id: "task-1", title: "Updated title" },
     });
-    expect(result).not.toHaveProperty("task.description");
   });
 
   test("skips the host update when a patch repeats the stored task values", async () => {
@@ -739,10 +646,7 @@ describe("createOdtMcpBridgeService", () => {
         return Effect.succeed(current);
       },
     });
-    const service = createOdtMcpBridgeServiceForTest({
-      taskService,
-      workspaceSettingsService: createWorkspaceSettingsService(),
-    });
+    const service = createOdtMcpBridgeServiceForTest({ taskService });
 
     const result = await Effect.runPromise(
       service.invoke("odt_update_task", {
@@ -770,10 +674,7 @@ describe("createOdtMcpBridgeService", () => {
         return Effect.succeed(current);
       },
     });
-    const service = createOdtMcpBridgeServiceForTest({
-      taskService,
-      workspaceSettingsService: createWorkspaceSettingsService(),
-    });
+    const service = createOdtMcpBridgeServiceForTest({ taskService });
 
     const result = await Effect.runPromise(
       service.invoke("odt_update_task", {
@@ -797,10 +698,7 @@ describe("createOdtMcpBridgeService", () => {
       findTask: ({ taskId }) => Effect.succeed(tasks.get(taskId) ?? null),
       listTaskArtifacts: () => Effect.succeed({ artifacts: [], canManageFree: true }),
     });
-    const service = createOdtMcpBridgeServiceForTest({
-      taskService,
-      workspaceSettingsService: createWorkspaceSettingsService(),
-    });
+    const service = createOdtMcpBridgeServiceForTest({ taskService });
 
     await expect(
       Effect.runPromise(

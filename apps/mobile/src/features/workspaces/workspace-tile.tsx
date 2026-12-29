@@ -6,7 +6,9 @@ import { StyleSheet } from "react-native-unistyles";
 import { sansWeight } from "@/theme/tokens";
 import { Text } from "@/ui/text";
 import { type WorkspaceTileSource, workspaceTileFace } from "./workspace-tile-face";
-import { TILE_SIZES } from "./workspace-tile-sizes";
+
+/** The sizes of a workspace tile, from the 18-point tile of a row to the 40-point tile of a list. */
+const TILE_SIZES = { xs: 18, sm: 28, md: 32, lg: 40 } as const;
 
 /**
  * The workspace face of the desktop rail: its image, or its abbreviation on the color that the
@@ -16,11 +18,11 @@ import { TILE_SIZES } from "./workspace-tile-sizes";
  */
 export const WorkspaceTile = memo(function WorkspaceTile({
   workspace,
-  size = "md",
+  size,
   active = false,
 }: {
   workspace: WorkspaceTileSource;
-  size?: keyof typeof TILE_SIZES;
+  size: keyof typeof TILE_SIZES;
   /** True for the workspace that this app shows, as the active tile of the desktop rail. */
   active?: boolean;
 }): ReactElement {
@@ -76,7 +78,6 @@ const styles = StyleSheet.create((theme) => ({
         true: { backgroundColor: theme.desktop.workspaceRailTileActive },
         false: { backgroundColor: theme.desktop.workspaceRailTile },
       },
-      long: { true: {}, false: {} },
     },
   },
   image: { borderRadius: 4 },

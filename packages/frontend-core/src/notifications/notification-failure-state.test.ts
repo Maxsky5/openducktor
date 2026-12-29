@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { NotificationDispatchFailure } from "./notification-policy";
 import {
-  clearCoordinationNotificationFailure,
-  clearOsNotificationFailure,
-  clearSoundNotificationFailure,
+  clearNotificationFailure,
   createNotificationFailureState,
   recordNotificationFailure,
   selectNotificationFailure,
@@ -30,7 +28,7 @@ describe("notification failure state", () => {
     );
 
     expect(selectNotificationFailure(state)).toBe(sound);
-    expect(selectNotificationFailure(clearSoundNotificationFailure(state))).toBe(permission);
+    expect(selectNotificationFailure(clearNotificationFailure(state, "sound"))).toBe(permission);
   });
 
   test.each([
@@ -47,12 +45,12 @@ describe("notification failure state", () => {
   test("keeps sound failures until sound succeeds without clearing OS failures", () => {
     const sound = { ...failure("sound-failed"), channel: "sound" as const };
     const state = recordNotificationFailure(createNotificationFailureState(), sound);
-    expect(selectNotificationFailure(clearOsNotificationFailure(state))).toBe(sound);
-    expect(selectNotificationFailure(clearSoundNotificationFailure(state))).toBeNull();
+    expect(selectNotificationFailure(clearNotificationFailure(state, "os"))).toBe(sound);
+    expect(selectNotificationFailure(clearNotificationFailure(state, "sound"))).toBeNull();
     const os = failure("os-failed");
     expect(
       selectNotificationFailure(
-        clearSoundNotificationFailure(recordNotificationFailure(state, os)),
+        clearNotificationFailure(recordNotificationFailure(state, os), "sound"),
       ),
     ).toBe(os);
   });
@@ -76,8 +74,9 @@ describe("notification failure state", () => {
 
   test("starts a new state after a successful delivery clears the failure", () => {
     const next = failure("occurrence-2");
-    const cleared = clearOsNotificationFailure(
+    const cleared = clearNotificationFailure(
       recordNotificationFailure(createNotificationFailureState(), failure("occurrence-1")),
+      "os",
     );
 
     expect(selectNotificationFailure(recordNotificationFailure(cleared, next))).toBe(next);
@@ -90,7 +89,9 @@ describe("notification failure state", () => {
     };
     const state = recordNotificationFailure(createNotificationFailureState(), coordinationFailure);
 
-    expect(selectNotificationFailure(clearOsNotificationFailure(state))).toBe(coordinationFailure);
+    expect(selectNotificationFailure(clearNotificationFailure(state, "os"))).toBe(
+      coordinationFailure,
+    );
   });
 
   test("shows a later OS failure after coordination recovers", () => {
@@ -102,24 +103,11 @@ describe("notification failure state", () => {
       createNotificationFailureState(),
       coordinationFailure,
     );
-    const recovered = clearCoordinationNotificationFailure(withCoordinationFailure);
+    const recovered = clearNotificationFailure(withCoordinationFailure, "coordination");
     const osFailure = failure("os-failure");
 
     expect(selectNotificationFailure(recordNotificationFailure(recovered, osFailure))).toBe(
       osFailure,
     );
   });
-});
-
-test("keeps settings failures visible until settings recover", async () => {
-  const { clearSettingsNotificationFailure } = await import("./notification-failure-state");
-  const settings = { ...failure("settings-failed"), channel: "settings" as const };
-  const os = failure("os-failed");
-  const state = recordNotificationFailure(
-    recordNotificationFailure(createNotificationFailureState(), os),
-    settings,
-  );
-  expect(selectNotificationFailure(clearOsNotificationFailure(state))).toBe(settings);
-  expect(selectNotificationFailure(clearCoordinationNotificationFailure(state))).toBe(settings);
-  expect(selectNotificationFailure(clearSettingsNotificationFailure(state))).toBe(os);
 });

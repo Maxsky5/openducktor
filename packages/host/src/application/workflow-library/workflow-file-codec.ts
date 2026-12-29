@@ -1,5 +1,6 @@
 import {
   formatProblemPath,
+  SHARED_WORKFLOW_FILE_SUFFIX,
   WORKFLOW_FILE_FORMAT_VERSION,
   workflowFileSchema,
   workflowProblemSchema,
@@ -23,9 +24,6 @@ import {
   type Node,
 } from "yaml";
 import { z } from "zod";
-
-/** The file name of an exported workflow. */
-const workflowFileName = (workflowId: string): string => `${workflowId}.workflow.yaml`;
 
 /**
  * Writes a published version as a workflow file. The file holds the custom roles that the version
@@ -59,7 +57,7 @@ export const exportWorkflowFile = (
     blockQuote: "literal",
     lineWidth: 0,
   });
-  return { fileName: workflowFileName(version.definition.id), text };
+  return { fileName: `${version.definition.id}${SHARED_WORKFLOW_FILE_SUFFIX}`, text };
 };
 
 /** Why a text is not a workflow file, with its 1-based location when the text has one. */
@@ -93,17 +91,13 @@ const nodeAt = (document: Document, path: readonly PathSegment[], key?: string):
   return isNode(node) ? node : null;
 };
 
-/**
- * Reads a workflow file. The format version comes first: a missing, unknown, or newer version
- * stops the read. Then the text must match the file format. Every failure names its reason and
- * its location. References to unknown elements pass, so a draft shows them as problems.
- */
-/** The first alias without an anchor before it, else the first alias, for a conversion failure. */
+/** The files that OpenDucktor 1.3 exported have `displayRules` on their steps. */
 const dropVersion13StepDisplayRules = (document: Document): void => {
   const steps = document.getIn(["workflow", "steps"], true);
   if (isSeq(steps)) for (const step of steps.items) if (isMap(step)) step.delete("displayRules");
 };
 
+/** The first alias without an anchor before it, else the first alias, for a conversion failure. */
 const failingAlias = (document: Document): Alias | null => {
   let first: Alias | null = null;
   let unresolved: Alias | null = null;
@@ -118,6 +112,11 @@ const failingAlias = (document: Document): Alias | null => {
   return unresolved ?? first;
 };
 
+/**
+ * Reads a workflow file. The format version comes first: a missing, unknown, or newer version
+ * stops the read. Then the text must match the file format. Every failure names its reason and
+ * its location. References to unknown elements pass, so a draft shows them as problems.
+ */
 export const parseWorkflowFile = (text: string): WorkflowFileParseResult => {
   const lineCounter = new LineCounter();
   const document = parseDocument(text, { lineCounter, prettyErrors: false });

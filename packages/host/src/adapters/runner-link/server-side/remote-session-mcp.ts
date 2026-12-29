@@ -1,4 +1,3 @@
-import { Effect } from "effect";
 import type { SessionMcpService } from "../../../application/agent-assets/session-mcp-service";
 import { HOST_ERRORS } from "../../../effect/host-errors";
 import type { RunnerPort } from "../../../ports/runner-port";
@@ -14,36 +13,7 @@ export const createRemoteSessionMcp = (
 ): Pick<SessionMcpService, "resolveStrict" | "resolveLenient"> => {
   const call = runnerCaller(runner, HOST_ERRORS);
   return {
-    resolveStrict: (input) =>
-      call("sessionMcp.resolveStrict", {
-        workspaceId: input.workspaceId,
-        runtimeKind: input.runtimeKind,
-        runtimeProfileId: input.runtimeProfileId,
-        sessionDirectory: input.sessionDirectory,
-        overrides: input.overrides,
-        inheritedOverrides: input.inheritedOverrides,
-      }).pipe(
-        Effect.map((result) => ({
-          effectiveOverrides: result.effectiveOverrides,
-          notices: result.notices,
-          plan: result.plan,
-        })),
-      ),
-    resolveLenient: (input) =>
-      call("sessionMcp.resolveLenient", {
-        workspaceId: input.workspaceId,
-        runtimeKind: input.runtimeKind,
-        runtimeProfileId: input.runtimeProfileId,
-        sessionDirectory: input.sessionDirectory,
-        overrides: input.overrides,
-        onRuntimeFailure: input.onRuntimeFailure,
-      }).pipe(
-        Effect.map((result) => ({
-          prunedOverrides: result.prunedOverrides,
-          changed: result.changed,
-          notices: result.notices,
-          plan: result.plan,
-        })),
-      ),
+    resolveStrict: (input) => call("sessionMcp.resolveStrict", input),
+    resolveLenient: (input) => call("sessionMcp.resolveLenient", input),
   };
 };

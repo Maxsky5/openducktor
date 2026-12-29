@@ -7,7 +7,7 @@ import { STORY_SESSIONS, studioNav } from "../../sample/studio-nav";
 import type { RowId } from "../../sample/transcripts";
 import { endTurn, runSession, saveArtifact, settleSession, waitSession } from "./session";
 
-/** The templates of SpecStep.tsx. */
+/** The templates of SpecStock in steps.tsx. */
 export type SpecTemplate = "question";
 
 /**

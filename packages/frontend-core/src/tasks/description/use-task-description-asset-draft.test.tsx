@@ -16,35 +16,36 @@ const staged: TaskAssetStageResult = {
   verifiedMediaType: "image/png",
   byteSize: 3,
 };
-const ignoreDiscardError = (cause: unknown): void => {
-  void cause;
-};
-const readNoReferencedAssets = (): ReadonlySet<string> => new Set<string>();
 type TestImage = { name: string };
 const imageFile = (name: string): TestImage => ({ name });
-const createPreviewUrl = (file: TestImage): string => `preview:${file.name}`;
-const revokePreviewUrl = (_url: string): void => {};
+
+type DraftInput = Parameters<typeof useTaskDescriptionAssetDraft<TestImage>>[0];
+/** Renders the hook. The defaults keep their identity, because new ports discard the images. */
+const renderDraft = (overrides: Partial<DraftInput> = {}) => {
+  const input: DraftInput = {
+    active: true,
+    draftKey: "task-1",
+    workspaceId,
+    readReferencedAssetIds: () => new Set<string>(),
+    stageImage: async () => staged,
+    discardStaged: async () => {},
+    onDiscardError: () => {},
+    createPreviewUrl: (file) => `preview:${file.name}`,
+    revokePreviewUrl: () => {},
+    ...overrides,
+  };
+  return createHookHarness(
+    (props: Partial<DraftInput>) => useTaskDescriptionAssetDraft<TestImage>({ ...input, ...props }),
+    {},
+  );
+};
 
 describe("useTaskDescriptionAssetDraft", () => {
   test("tracks upload progress and keeps per-file errors", async () => {
     const deferred = Promise.withResolvers<TaskAssetStageResult>();
     const stageImage = mock(async () => deferred.promise);
     const discardStaged = mock(async () => {});
-    const harness = createHookHarness(
-      ({ draftKey }: { draftKey: string }) =>
-        useTaskDescriptionAssetDraft({
-          active: true,
-          draftKey,
-          workspaceId,
-          readReferencedAssetIds: readNoReferencedAssets,
-          stageImage,
-          discardStaged,
-          onDiscardError: ignoreDiscardError,
-          createPreviewUrl,
-          revokePreviewUrl,
-        }),
-      { draftKey: "task-1" },
-    );
+    const harness = renderDraft({ stageImage, discardStaged });
 
     await harness.mount();
     const file = imageFile("diagram.png");
@@ -71,21 +72,7 @@ describe("useTaskDescriptionAssetDraft", () => {
     const deferred = Promise.withResolvers<TaskAssetStageResult>();
     const stageImage = mock(async () => deferred.promise);
     const discardStaged = mock(async () => {});
-    const harness = createHookHarness(
-      ({ draftKey }: { draftKey: string }) =>
-        useTaskDescriptionAssetDraft({
-          active: true,
-          draftKey,
-          workspaceId,
-          readReferencedAssetIds: readNoReferencedAssets,
-          stageImage,
-          discardStaged,
-          onDiscardError: ignoreDiscardError,
-          createPreviewUrl,
-          revokePreviewUrl,
-        }),
-      { draftKey: "task-1" },
-    );
+    const harness = renderDraft({ stageImage, discardStaged });
 
     await harness.mount();
     const file = imageFile("late.png");
@@ -106,21 +93,7 @@ describe("useTaskDescriptionAssetDraft", () => {
     const stageImage = mock(async () => staged);
     const discardStaged = mock(async () => {});
     const revokePreview = mock((_url: string) => {});
-    const harness = createHookHarness(
-      ({ active }: { active: boolean }) =>
-        useTaskDescriptionAssetDraft({
-          active,
-          draftKey: "task-1",
-          workspaceId,
-          readReferencedAssetIds: readNoReferencedAssets,
-          stageImage,
-          discardStaged,
-          onDiscardError: ignoreDiscardError,
-          createPreviewUrl,
-          revokePreviewUrl: revokePreview,
-        }),
-      { active: true },
-    );
+    const harness = renderDraft({ stageImage, discardStaged, revokePreviewUrl: revokePreview });
 
     try {
       await harness.mount();
@@ -149,21 +122,7 @@ describe("useTaskDescriptionAssetDraft", () => {
     const stageImage = mock(async () => {
       throw new Error("The image content does not match its media type.");
     });
-    const harness = createHookHarness(
-      () =>
-        useTaskDescriptionAssetDraft({
-          active: true,
-          draftKey: "task-1",
-          workspaceId,
-          readReferencedAssetIds: readNoReferencedAssets,
-          stageImage,
-          discardStaged: async () => {},
-          onDiscardError: ignoreDiscardError,
-          createPreviewUrl,
-          revokePreviewUrl,
-        }),
-      {},
-    );
+    const harness = renderDraft({ stageImage });
 
     await harness.mount();
     await harness.run(async (value) => {
@@ -184,21 +143,7 @@ describe("useTaskDescriptionAssetDraft", () => {
     const referencedAssetIds = new Set(
       Array.from({ length: TASK_ASSET_MAX_DESCRIPTION_ASSETS }, (_, index) => `asset-${index}`),
     );
-    const harness = createHookHarness(
-      () =>
-        useTaskDescriptionAssetDraft({
-          active: true,
-          draftKey: "task-1",
-          workspaceId,
-          readReferencedAssetIds: () => referencedAssetIds,
-          stageImage,
-          discardStaged: async () => {},
-          onDiscardError: ignoreDiscardError,
-          createPreviewUrl,
-          revokePreviewUrl,
-        }),
-      {},
-    );
+    const harness = renderDraft({ stageImage, readReferencedAssetIds: () => referencedAssetIds });
 
     await harness.mount();
     await harness.run(async (value) => {
@@ -222,21 +167,11 @@ describe("useTaskDescriptionAssetDraft", () => {
     const referencedAssetIds = new Set(
       Array.from({ length: TASK_ASSET_MAX_DESCRIPTION_ASSETS - 1 }, (_, index) => `asset-${index}`),
     );
-    const harness = createHookHarness(
-      () =>
-        useTaskDescriptionAssetDraft({
-          active: true,
-          draftKey: "task-1",
-          workspaceId,
-          readReferencedAssetIds: () => referencedAssetIds,
-          stageImage,
-          discardStaged,
-          onDiscardError: ignoreDiscardError,
-          createPreviewUrl,
-          revokePreviewUrl,
-        }),
-      {},
-    );
+    const harness = renderDraft({
+      stageImage,
+      discardStaged,
+      readReferencedAssetIds: () => referencedAssetIds,
+    });
 
     await harness.mount();
     let firstUpload: Promise<TaskAssetStageResult> | undefined;

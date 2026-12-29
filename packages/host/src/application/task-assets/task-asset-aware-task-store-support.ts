@@ -1,5 +1,4 @@
 import type { TaskAssetOperation } from "@openducktor/contracts";
-import type { Effect } from "effect";
 import { TaskAssetError } from "../../effect/task-asset-error";
 import type { TaskAssetFilePort } from "../../ports/task-asset-file-port";
 import type {
@@ -7,7 +6,7 @@ import type {
   TaskAssetRegistryPort,
 } from "../../ports/task-asset-registry-port";
 import type { TaskDescriptionAssetPersistencePort } from "../../ports/task-description-asset-persistence-port";
-import type { TaskStoreError, TaskStorePort } from "../../ports/task-repository-ports";
+import type { TaskStorePort } from "../../ports/task-repository-ports";
 import type { StagedTaskAsset, TaskAssetStagingService } from "./task-asset-staging-service";
 
 export type TaskAssetAwareMutationDependencies = {
@@ -15,8 +14,7 @@ export type TaskAssetAwareMutationDependencies = {
   registry: TaskAssetRegistryPort;
   filePort: TaskAssetFilePort;
   staging: TaskAssetStagingService;
-  persistence: TaskDescriptionAssetPersistencePort | null;
-  resolveWorkspaceId: (scope: { workspaceId: string }) => Effect.Effect<string, TaskStoreError>;
+  persistence: TaskDescriptionAssetPersistencePort;
 };
 
 export const sameTaskAssetIds = (left: Set<string>, right: Set<string>): boolean =>
@@ -25,7 +23,6 @@ export const sameTaskAssetIds = (left: Set<string>, right: Set<string>): boolean
 export const asTaskAssetError = (input: {
   cause: unknown;
   operation: TaskAssetOperation;
-  code?: "validation" | "promotion" | "database" | "quarantine" | "restore" | "purge";
   phase: string;
   message: string;
   taskId?: string;
@@ -37,7 +34,9 @@ export const asTaskAssetError = (input: {
     if (operationMatches && taskContextMatches) {
       return input.cause;
     }
-    const fields = {
+    const taskId = input.taskId ?? input.cause.taskId;
+    const cause = input.cause.cause;
+    return new TaskAssetError({
       operation: input.operation,
       code: input.cause.code,
       assetIds: input.cause.assetIds,
@@ -45,30 +44,21 @@ export const asTaskAssetError = (input: {
       durableState: input.cause.durableState,
       retryAllowed: input.cause.retryAllowed,
       message: input.cause.message,
-    } satisfies Omit<ConstructorParameters<typeof TaskAssetError>[0], "taskId" | "cause">;
-    const taskId = input.taskId ?? input.cause.taskId;
-    if (taskId && input.cause.cause !== undefined) {
-      return new TaskAssetError({ ...fields, taskId, cause: input.cause.cause });
-    }
-    if (taskId) return new TaskAssetError({ ...fields, taskId });
-    if (input.cause.cause !== undefined) {
-      return new TaskAssetError({ ...fields, cause: input.cause.cause });
-    }
-    return new TaskAssetError(fields);
+      ...(taskId && { taskId }),
+      ...(cause !== undefined && { cause }),
+    });
   }
-  const fields = {
+  return new TaskAssetError({
     operation: input.operation,
-    code: input.code ?? "database",
+    code: "database",
     assetIds: input.assetIds ?? [],
     failedPhase: input.phase,
     durableState: "unchanged",
     retryAllowed: true,
     message: input.message,
     cause: input.cause,
-  } satisfies Omit<ConstructorParameters<typeof TaskAssetError>[0], "taskId">;
-  return input.taskId
-    ? new TaskAssetError({ ...fields, taskId: input.taskId })
-    : new TaskAssetError(fields);
+    ...(input.taskId && { taskId: input.taskId }),
+  });
 };
 
 export const taskAssetPartialStateError = (input: {

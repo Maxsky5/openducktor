@@ -13,13 +13,12 @@ import {
 } from "./codex-auto-review-denials";
 import { toCodexGuardianAssessmentEvent } from "./codex-guardian-assessment-event";
 import type { CodexSessionLookup } from "./codex-local-session-state";
-import type { CodexNativeServerRequest } from "./codex-pending-input-state";
 import { findRetainedSessionOwner } from "./codex-retained-session-owner";
 import { requireCodexRuntimePolicy } from "./codex-session-policy";
 import type { CodexSubagentLinkState } from "./codex-subagent-link-state";
 import { type CodexDeniedActionClaim, CodexToolDenials } from "./codex-tool-denials";
 import { runningTurnOf } from "./codex-turn-lifecycle";
-import type { CodexAppServerClient, CodexSessionState } from "./types";
+import type { CodexAppServerClient, CodexServerRequestRecord, CodexSessionState } from "./types";
 
 export type CodexDeniedActionLocator = {
   readonly runtimeId: string;
@@ -64,7 +63,7 @@ type ReadOnlyDenialTarget =
   | { readonly kind: "own_row"; readonly part: AgentToolPart };
 
 const readOnlyDenialTarget = (
-  nativeRequest: CodexNativeServerRequest,
+  nativeRequest: CodexServerRequestRecord,
   denial: AgentToolDenial,
 ): ReadOnlyDenialTarget | null => {
   switch (nativeRequest.method) {
@@ -166,7 +165,7 @@ export class CodexDeniedActions {
   recordReadOnlyRoleReject(
     runtimeId: string,
     threadId: string,
-    nativeRequest: CodexNativeServerRequest,
+    nativeRequest: CodexServerRequestRecord,
     message: string | undefined,
   ): void {
     const denial: AgentToolDenial = message

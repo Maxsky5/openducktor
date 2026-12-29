@@ -10,7 +10,7 @@ import type {
   PendingMergedPullRequest,
   TaskPullRequestOperations,
 } from "../../types/task-pull-request";
-import type { RunTaskMutationWithChatDraftCleanupInput } from "./task-chat-draft-cleanup";
+import type { TaskChatDraftCleanup } from "./task-chat-draft-cleanup";
 import type { TaskMutationRunner } from "./task-mutation-runner";
 import { requireWorkspaceRef, workspaceLabel } from "./task-operations-model";
 import { refreshTaskWorktreeAfterOperation } from "./task-worktree-settlement";
@@ -23,12 +23,6 @@ export type TaskPullRequestHostPort = Pick<
   "taskPullRequestDetect" | "taskPullRequestLinkMerged" | "taskPullRequestUnlink"
 >;
 
-export type TaskPullRequestChatDraftCleanupPort = {
-  runMutation: <TResult>(
-    input: RunTaskMutationWithChatDraftCleanupInput<TResult>,
-  ) => Promise<TResult>;
-};
-
 type Args = {
   activeWorkspaceId: string | null;
   tasks: readonly TaskCard[];
@@ -36,7 +30,7 @@ type Args = {
   runTaskMutation: TaskMutationRunner["runTaskMutation"];
   pullRequestHostPort: TaskPullRequestHostPort;
   feedback: ClientFeedback;
-  taskChatDraftCleanup: TaskPullRequestChatDraftCleanupPort;
+  taskChatDraftCleanup: Pick<TaskChatDraftCleanup, "runMutation">;
 };
 
 /**
@@ -358,14 +352,12 @@ type TaskKey = {
   taskId: string;
 };
 
-type WorkspaceTask = TaskKey;
-
-type MergedOperation = WorkspaceTask &
+type MergedOperation = TaskKey &
   PendingMergedPullRequest & {
     phase: "confirming" | "linking";
   };
 
-type Operation = (WorkspaceTask & { phase: "detecting" | "unlinking" }) | MergedOperation;
+type Operation = (TaskKey & { phase: "detecting" | "unlinking" }) | MergedOperation;
 
 function taskKey({ workspaceId, taskId }: TaskKey): string {
   return JSON.stringify([workspaceId, taskId]);

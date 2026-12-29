@@ -5,39 +5,31 @@ import { cn } from "@/lib/utils";
 
 /** The line height of quote text, so a folded quote ends on a whole line. */
 const LINE_HEIGHT_PX = 20;
+/** A popover shows up to 6 quote lines before it folds the quote. */
+const FOLDED_HEIGHT_PX = 6 * LINE_HEIGHT_PX;
 
 /**
  * The Markdown of a cited passage in muted text, with a bar at its start edge. A long quote folds
  * on a whole line with a fade until the user expands it.
  */
-export function CitationQuote({
-  markdown,
-  foldedLines,
-  className,
-}: {
-  markdown: string;
-  /** The number of quote lines that a folded quote shows. */
-  foldedLines: number;
-  className?: string;
-}): ReactElement {
+export function CitationQuote({ markdown }: { markdown: string }): ReactElement {
   const [expanded, setExpanded] = useState(false);
   const [content, setContent] = useState<HTMLDivElement | null>(null);
   const [overflows, setOverflows] = useState(false);
   const quoteId = useId();
-  const foldedHeight = foldedLines * LINE_HEIGHT_PX;
   // The content keeps its full height, so its size changes when images or math load. The observer
   // reports the first size before the frame paints, so the quote never shows unfolded first.
   useLayoutEffect(() => {
     if (!content) return;
     const observer = new ResizeObserver(() =>
-      setOverflows(content.scrollHeight > foldedHeight + LINE_HEIGHT_PX / 2),
+      setOverflows(content.scrollHeight > FOLDED_HEIGHT_PX + LINE_HEIGHT_PX / 2),
     );
     observer.observe(content);
     return () => observer.disconnect();
-  }, [content, foldedHeight]);
+  }, [content]);
   const folded = overflows && !expanded;
   return (
-    <div className={cn("relative min-w-0 pl-3", className)}>
+    <div className="relative min-w-0 pl-3">
       <span
         aria-hidden="true"
         className="absolute inset-y-0.5 left-0 w-0.5 rounded-full bg-[var(--citation-accent)]"
@@ -49,7 +41,7 @@ export function CitationQuote({
           folded &&
             "overflow-hidden [mask-image:linear-gradient(to_bottom,black_calc(100%-28px),transparent_calc(100%-2px))]",
         )}
-        style={folded ? { maxHeight: foldedHeight } : undefined}
+        style={folded ? { maxHeight: FOLDED_HEIGHT_PX } : undefined}
       >
         <div ref={setContent}>
           <MarkdownRenderer

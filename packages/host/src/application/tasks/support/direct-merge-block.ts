@@ -62,9 +62,6 @@ const unpublishedDirectMergeError = (workspaceId: string, taskId: string) =>
     details: { workspaceId, taskId },
   });
 
-const waitsForPublication = (directMerge: DirectMergeRecord | undefined, status: string) =>
-  taskWaitsForMergePublication({ directMerge, status });
-
 /**
  * Adds the unpublished direct merge check to a workflow event decision. The store runs the
  * decision on the locked task row, so the check reads the current status.
@@ -78,7 +75,7 @@ export const blockUnpublishedDirectMerge =
   (
     current: TaskRecord,
   ): Result.Result<Success, Failure | HostValidationError<DirectMergeBlockDetails>> =>
-    waitsForPublication(directMerge, current.status)
+    taskWaitsForMergePublication({ directMerge, status: current.status })
       ? Result.fail(unpublishedDirectMergeError(workspaceId, current.id))
       : decide(current);
 
@@ -90,6 +87,6 @@ export const requireNoUnpublishedDirectMerge = (
 ) =>
   Effect.gen(function* () {
     const { directMerge } = yield* taskStore.getTaskDelivery(input);
-    if (waitsForPublication(directMerge, status))
+    if (taskWaitsForMergePublication({ directMerge, status }))
       return yield* unpublishedDirectMergeError(input.workspaceId, input.taskId);
   });

@@ -1,11 +1,10 @@
-import {
-  azureDevOpsRepositorySchema,
-  type AzureDevOpsConnectionState,
-  type AzureDevOpsDeviceCode,
-  type AzureDevOpsRepository,
-  type WorkspaceRef,
+import type {
+  AzureDevOpsConnectionState,
+  AzureDevOpsDeviceCode,
+  AzureDevOpsRepository,
+  WorkspaceRef,
 } from "@openducktor/contracts";
-import { azureDevOpsRepositoryKey } from "@openducktor/core";
+import { azureDevOpsRepositoryKey, isAzureDevOpsRepository } from "@openducktor/core";
 import { Effect } from "effect";
 import { type HostError, HostValidationError } from "../../effect/host-errors";
 import type { AzureDevOpsConnectionPort } from "../../ports/azure-devops-connection-port";
@@ -43,19 +42,9 @@ export const createAzureDevOpsConnectionService = ({
   connection,
   workspaceSettingsService,
 }: {
-  connection?: AzureDevOpsConnectionPort | undefined;
+  connection: AzureDevOpsConnectionPort;
   workspaceSettingsService: ProviderSettings;
 }): AzureDevOpsConnectionService => {
-  const requireConnection = () =>
-    connection
-      ? Effect.succeed(connection)
-      : Effect.fail(
-          new HostValidationError({
-            field: "git.provider.connection",
-            message: "Azure DevOps connection support is unavailable in this host.",
-          }),
-        );
-
   const validate = (
     input: AzureDevOpsConnectionInput,
     repoConfig: GitProviderReadScope,
@@ -63,14 +52,12 @@ export const createAzureDevOpsConnectionService = ({
   ) =>
     Effect.gen(function* () {
       const provider = repoConfig.git.provider;
-      const savedRepository = azureDevOpsRepositorySchema.safeParse(provider?.repository);
-      const requestedRepository = azureDevOpsRepositorySchema.safeParse(input.repository);
+      const saved = provider?.repository;
       if (
         provider?.id !== "azure_devops" ||
-        !savedRepository.success ||
-        !requestedRepository.success ||
-        azureDevOpsRepositoryKey(savedRepository.data) !==
-          azureDevOpsRepositoryKey(requestedRepository.data)
+        !saved ||
+        !isAzureDevOpsRepository(saved) ||
+        azureDevOpsRepositoryKey(saved) !== azureDevOpsRepositoryKey(input.repository)
       ) {
         return yield* Effect.fail(
           new HostValidationError({
@@ -101,35 +88,31 @@ export const createAzureDevOpsConnectionService = ({
   return {
     getConnection(input) {
       return Effect.gen(function* () {
-        const port = yield* requireConnection();
         const repoConfig = yield* readGitProviderScope(workspaceSettingsService, input);
         yield* validate(input, repoConfig, false);
-        return yield* port.getState(repoConfig, input.repository);
+        return yield* connection.getState(repoConfig, input.repository);
       });
     },
     startSignIn(input) {
       return Effect.gen(function* () {
-        const port = yield* requireConnection();
         const repoConfig = yield* readCheckout(input, true);
-        return yield* port.startCloudSignIn(repoConfig, input.repository);
+        return yield* connection.startCloudSignIn(repoConfig, input.repository);
       });
     },
     cancelSignIn(attemptId) {
-      return Effect.flatMap(requireConnection(), (port) => port.cancelCloudSignIn(attemptId));
+      return connection.cancelCloudSignIn(attemptId);
     },
     replacePat(input) {
       return Effect.gen(function* () {
-        const port = yield* requireConnection();
         const repoConfig = yield* readCheckout(input, true);
-        yield* port.replacePat(repoConfig, input.repository, input.pat);
-        return yield* port.getState(repoConfig, input.repository);
+        yield* connection.replacePat(repoConfig, input.repository, input.pat);
+        return yield* connection.getState(repoConfig, input.repository);
       });
     },
     disconnect(input) {
       return Effect.gen(function* () {
-        const port = yield* requireConnection();
         const repoConfig = yield* readCheckout(input, false);
-        yield* port.disconnect(repoConfig, input.repository);
+        yield* connection.disconnect(repoConfig, input.repository);
       });
     },
   };

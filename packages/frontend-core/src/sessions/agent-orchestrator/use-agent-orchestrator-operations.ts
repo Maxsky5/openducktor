@@ -1,10 +1,7 @@
 import { REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY, type WorkspaceRef } from "@openducktor/contracts";
 import type { AgentEnginePort } from "@openducktor/core";
-import { useCallback, useMemo, useState } from "react";
-import {
-  type AgentMessageQueuesStore,
-  createAgentMessageQueuesStore,
-} from "../agent-message-queues-store";
+import { useCallback, useMemo } from "react";
+import type { AgentMessageQueuesStore } from "../agent-message-queues-store";
 import type { AgentSessionsStore } from "../agent-sessions-store";
 import { loadAgentSessionContextFromQuery } from "../../queries/agent-session-context";
 import {
@@ -25,7 +22,7 @@ import type {
   AgentSessionHistoryLoadContextValue,
   AgentSessionReadModelStateContextValue,
 } from "../../types/session-slices";
-import type { EnsureSession, UpdateSession } from "./events/session-event-types";
+import type { UpdateSession } from "./events/session-event-types";
 import { createAgentSessionTranscriptEventConsumer } from "./events/session-transcript-events";
 import { createOrchestratorPublicOperations } from "./handlers/public-operations";
 import { createAgentSessionActions } from "./handlers/session-actions";
@@ -40,12 +37,8 @@ import { createWorkflowSessionHistoryPromptPolicy } from "./history/workflow-ses
 import { useOrchestratorSessionState } from "./hooks/use-orchestrator-session-state";
 import { useRepoSessionReadModel } from "./hooks/use-repo-session-read-model";
 import { loadPromptSettings } from "../../queries/prompt-settings";
-import {
-  closeProjectedBackgroundQuestions,
-  toContextUsage,
-} from "./session-read-model/agent-session-live-projection";
+import { closeProjectedBackgroundQuestions } from "./session-read-model/agent-session-live-projection";
 import { useClientConnection } from "../../connection/client-connection-react";
-import { createAgentOrchestratorDependencies } from "./support/orchestrator-dependencies";
 import type { AgentOrchestratorDependencies } from "./support/orchestrator-ports";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
@@ -56,11 +49,12 @@ type UseAgentOrchestratorOperationsArgs = {
   refreshTaskData: (scope: WorkspaceRef, taskIdOrIds?: string | string[]) => Promise<void>;
   agentEngine: AgentEnginePort;
   sessionStore?: AgentSessionsStore;
-  messageQueues?: AgentMessageQueuesStore;
+  /** The host owns every queue for the app lifetime. This store only mirrors them. */
+  messageQueues: AgentMessageQueuesStore;
   /**
    * Keep this object stable. An inline object rebuilds session history callbacks on each render.
    */
-  dependencies?: AgentOrchestratorDependencies;
+  dependencies: AgentOrchestratorDependencies;
   /** Page sizing of the chats that load their history in pages. */
   historyPaging?: SessionHistoryPagingOptions | undefined;
 };
@@ -80,20 +74,13 @@ export function useAgentOrchestratorOperations({
   refreshTaskData,
   agentEngine,
   sessionStore: store,
-  messageQueues: sharedQueues,
-  dependencies,
+  messageQueues,
+  dependencies: { queryClient, hostPort, liveSessionHostPort },
   historyPaging,
 }: UseAgentOrchestratorOperationsArgs): AgentOrchestratorState {
   const workspaceId = activeWorkspace?.workspaceId ?? null;
   const taskIds = useMemo(() => tasks.map((task) => task.id), [tasks]);
   const connection = useClientConnection();
-  const resolvedDependencies = useMemo(
-    () => dependencies ?? createAgentOrchestratorDependencies(connection),
-    [connection, dependencies],
-  );
-  const { queryClient, hostPort, liveSessionHostPort } = resolvedDependencies;
-  // The host owns every queue for the app lifetime. This store only mirrors them.
-  const [messageQueues] = useState(() => sharedQueues ?? createAgentMessageQueuesStore());
   const { sessionStore, taskRef, currentWorkspaceIdRef, repoEpochRef, sessionTurnState } =
     useOrchestratorSessionState({
       workspaceId,
@@ -120,19 +107,6 @@ export function useAgentOrchestratorOperations({
       ),
     [sessionStore],
   );
-  const ensureSession = useCallback<EnsureSession>(
-    (identity, createSession) => {
-      const current = sessionStore.getSessionSnapshot(identity);
-      if (current) {
-        return current;
-      }
-
-      const nextSession = createSession();
-      sessionStore.replaceSession(nextSession);
-      return nextSession;
-    },
-    [sessionStore],
-  );
   const queryBackedPromptSettings = useCallback(
     (workspaceId: string, runnerId?: string) =>
       loadPromptSettings(workspaceId, queryClient, runnerId),
@@ -143,20 +117,12 @@ export function useAgentOrchestratorOperations({
       createAgentSessionTranscriptEventConsumer({
         feedback: connection.feedback,
         readSession: sessionStore.getSessionSnapshot,
-        ensureSession,
         updateSession,
         updateSessionTodos: (session, updater) =>
           updateSessionTodosQueryData(queryClient, session, updater),
         sessionTurnState,
       }),
-    [
-      connection.feedback,
-      ensureSession,
-      queryClient,
-      sessionStore,
-      sessionTurnState,
-      updateSession,
-    ],
+    [connection.feedback, queryClient, sessionStore, sessionTurnState, updateSession],
   );
   const resolveHistoryPaging = useCallback(
     ({ runtimeKind }: AgentSessionIdentity): SessionHistoryPagingOptions | null => {
@@ -222,8 +188,6 @@ export function useAgentOrchestratorOperations({
     workspace: activeWorkspace,
     taskIds,
     isLoadingTasks,
-    currentWorkspaceIdRef,
-    repoEpochRef,
     commitSessionCollection: sessionStore.commitSessionCollection,
     applyLiveSessionEnvelope: sessionStore.applyLiveSessionEnvelope,
     recordHistoryEnvelope: sessionStore.recordHistoryEnvelope,
@@ -242,13 +206,9 @@ export function useAgentOrchestratorOperations({
         adapter: agentEngine,
         messageQueues,
         readSessionSnapshot: sessionStore.getSessionSnapshot,
-        taskRef,
-        repoEpochRef,
-        currentWorkspaceIdRef,
         sessionTurnState,
         updateSession,
         closeBackgroundQuestions,
-        loadPromptSettings: queryBackedPromptSettings,
         liveSessionHost: liveSessionHostPort,
         refreshTaskData,
         invalidateSessionStopQueries,
@@ -256,17 +216,13 @@ export function useAgentOrchestratorOperations({
     [
       agentEngine,
       connection.feedback,
-      currentWorkspaceIdRef,
       closeBackgroundQuestions,
       messageQueues,
       invalidateSessionStopQueries,
-      queryBackedPromptSettings,
-      repoEpochRef,
       refreshTaskData,
       liveSessionHostPort,
       sessionStore,
       sessionTurnState,
-      taskRef,
       updateSession,
       workspaceId,
     ],
@@ -297,7 +253,7 @@ export function useAgentOrchestratorOperations({
               if (current.contextUsage !== previousContextUsage) {
                 return current;
               }
-              return { ...current, contextUsage: toContextUsage(contextUsage) };
+              return { ...current, contextUsage };
             });
           }
         },
@@ -313,21 +269,14 @@ export function useAgentOrchestratorOperations({
       workspaceId,
     ],
   );
-  const historyLoadActions = useMemo<AgentSessionHistoryLoadContextValue>(
-    () => ({
-      loadAgentSessionHistory: sessionHistoryLoaders.loadAgentSessionHistory,
-    }),
-    [sessionHistoryLoaders],
-  );
-
   return useMemo<AgentOrchestratorState>(
     () => ({
       sessionStore,
       messageQueues,
       operations,
-      historyLoadActions,
+      historyLoadActions: sessionHistoryLoaders,
       readModelState,
     }),
-    [historyLoadActions, messageQueues, operations, readModelState, sessionStore],
+    [messageQueues, operations, readModelState, sessionHistoryLoaders, sessionStore],
   );
 }

@@ -6,10 +6,9 @@ import type {
   GitLocalChanges,
 } from "@openducktor/contracts";
 import { useCallback, useState } from "react";
-import type { GitCommitMode } from "@openducktor/frontend-core/git/contracts";
+import type { GitCommitMode, GitDiffRefresh } from "@openducktor/frontend-core/git/contracts";
 import {
   type GitActionKind,
-  type RefreshGitDiffData,
   refreshAfterGitAction,
   toErrorMessage,
 } from "./use-agent-studio-git-action-utils";
@@ -20,7 +19,7 @@ type UseAgentStudioGitCommitActionsArgs = {
   checkout: WorkspaceCheckoutRef | null;
   workingDir: string | null;
   localChanges: GitLocalChanges | null;
-  refreshDiffData: RefreshGitDiffData;
+  refreshDiffData: GitDiffRefresh;
   clearActionErrors: () => void;
   ensureGitActionsUnlocked: (kind: GitActionKind) => boolean;
   setActionError: SetGitActionError;
@@ -47,7 +46,6 @@ export function useAgentStudioGitCommitActions({
   /** Resolves true only after Git confirms a new commit. */
   const commit = useCallback(
     async (mode: GitCommitMode, message: string): Promise<boolean> => {
-      if (committingMode !== null) return false;
       if (!ensureGitActionsUnlocked("commit")) return false;
       if (!checkout || !localChanges) {
         setActionError(
@@ -112,7 +110,6 @@ export function useAgentStudioGitCommitActions({
     [
       host,
       clearActionErrors,
-      committingMode,
       ensureGitActionsUnlocked,
       isCurrentContext,
       localChanges,

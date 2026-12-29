@@ -11,8 +11,6 @@ import type { TaskConfirmImpact } from "./task-confirm-dialog-types";
 
 const impact = (overrides: Partial<TaskConfirmImpact> = {}): TaskConfirmImpact => ({
   isLoading: false,
-  isLoadingStopImpact: false,
-  hasManagedSessionCleanup: false,
   managedWorktreeCount: 0,
   leftoverFileCount: 0,
   terminalCount: 0,
@@ -29,7 +27,6 @@ test("reset separates the kept task from removed work and names worktree loss", 
     impact({
       terminalCount: 2,
       activeSessionCount: 1,
-      hasManagedSessionCleanup: true,
       managedWorktreeCount: 1,
       leftoverFileCount: 0,
     }),
@@ -58,7 +55,6 @@ test("delete lists only task and history removal when there is nothing to stop o
 
 test("delete and reset name the files that Git no longer tracks and keep the worktree warning", () => {
   const leftover = impact({
-    hasManagedSessionCleanup: true,
     managedWorktreeCount: 2,
     leftoverFileCount: 1,
   });
@@ -173,11 +169,10 @@ describe("taskResetImplementationConfirmState", () => {
     confirmLabel: { idle: "Reset", pending: "Resetting...", checking: "Checking impact…" },
   };
 
-  test("waits for the impact reads and the reset", () => {
+  test("waits for the impact reads", () => {
     expect(
       taskResetImplementationConfirmState(
         {
-          isSubmitting: false,
           isLoadingImpact: true,
           activeSessionCountError: null,
           worktreeOwners: worktreeOwnersRead(),
@@ -185,24 +180,12 @@ describe("taskResetImplementationConfirmState", () => {
         copy,
       ),
     ).toEqual({ isBusy: true, disabled: true, label: "Checking impact…" });
-    expect(
-      taskResetImplementationConfirmState(
-        {
-          isSubmitting: true,
-          isLoadingImpact: false,
-          activeSessionCountError: null,
-          worktreeOwners: worktreeOwnersRead(),
-        },
-        copy,
-      ),
-    ).toEqual({ isBusy: true, disabled: true, label: "Resetting..." });
   });
 
   test("blocks the reset when the active session check failed", () => {
     expect(
       taskResetImplementationConfirmState(
         {
-          isSubmitting: false,
           isLoadingImpact: false,
           activeSessionCountError: "Host error.",
           worktreeOwners: worktreeOwnersRead(),

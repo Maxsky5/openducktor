@@ -34,12 +34,7 @@ const commandsWithId = (
 ): readonly CommandPalettePageCommand[] => {
   let index = commandIndexes.get(commands);
   if (!index) {
-    index = new Map();
-    for (const command of commands) {
-      const same = index.get(command.id);
-      if (same) same.push(command);
-      else index.set(command.id, [command]);
-    }
+    index = Map.groupBy(commands, (command) => command.id);
     commandIndexes.set(commands, index);
   }
   return index.get(id) ?? NO_COMMANDS;
@@ -143,8 +138,7 @@ export const runRegisteredCommand = (
         typing: isTyping(focus, false, false),
       })
     : null;
-  const run = command?.resolveRun ? command.resolveRun() : command?.run;
-  run?.();
+  command?.run();
 };
 
 /** The page commands that the open palette lists: one resolved owner for each command. */

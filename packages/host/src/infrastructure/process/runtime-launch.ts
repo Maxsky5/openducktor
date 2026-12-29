@@ -1,3 +1,4 @@
+import type { SpawnOptionsWithStdioTuple, StdioPipe } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { ManagedProcess } from "../../ports/process-inspector-port";
@@ -5,6 +6,7 @@ import {
   createProcessCommandLaunch,
   type ProcessCommandLaunchPlan,
 } from "./process-command-launch";
+import { shouldStartDetachedProcessGroup } from "./process-tree";
 
 export type RuntimeLaunchPlan = ProcessCommandLaunchPlan & {
   /** How the Processes view treats the spawned child. */
@@ -80,3 +82,17 @@ export const createRuntimeLaunch = (
     managed: launch.usesCommandShell ? { kind: "runtime_launcher" } : { kind: "runtime" },
   };
 };
+
+/** The spawn options of an agent runtime that talks over its standard streams. */
+export const runtimeSpawnOptions = (
+  launch: RuntimeLaunchPlan,
+  cwd: string,
+  platform: NodeJS.Platform = process.platform,
+): SpawnOptionsWithStdioTuple<StdioPipe, StdioPipe, StdioPipe> => ({
+  cwd,
+  detached: shouldStartDetachedProcessGroup(platform),
+  env: launch.env,
+  stdio: ["pipe", "pipe", "pipe"],
+  windowsHide: launch.windowsHide,
+  windowsVerbatimArguments: launch.windowsVerbatimArguments,
+});

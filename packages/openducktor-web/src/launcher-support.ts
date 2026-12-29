@@ -1,20 +1,20 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { Clock, Effect } from "effect";
+import { formatHost } from "@openducktor/contracts";
 // Use the package entry point so readiness requests do not use ambient proxy settings.
 import { Agent, fetch as directFetch } from "undici/index.js";
 import {
   causeToWebBoundaryError,
   combineWebErrors,
   errorMessage,
-  runWebBoundary,
   WebDependencyError,
+  webDependencyFailure,
   type WebError,
   WebOperationError,
 } from "@openducktor/remote-host/effect/web-errors";
 import { type WebLogger, writeWebLogEffect } from "./logger";
 import {
-  formatHost,
   isLoopbackHost,
   isRemoteExternalOrigin,
   LOCALHOST,
@@ -32,7 +32,7 @@ type ManagedHost = { exited: Promise<number> } | TypescriptHostBackend;
 type ReadinessRequestInit = {
   method?: string;
   headers?: Record<string, string>;
-  signal?: AbortSignal;
+  signal: AbortSignal;
 };
 type FetchFunction = (
   input: string,
@@ -53,13 +53,9 @@ type ViteFrontendServer = FrontendServer & {
   };
 };
 type StopLauncherServicesInput = {
-  frontendServer: FrontendServer | null;
+  closeFrontend: Effect.Effect<void, WebError>;
   hostBackend: TypescriptHostBackend | null;
   logger: WebLogger;
-};
-type LauncherShutdownDependencies = {
-  closeServer: (server: FrontendServer | null) => Promise<void>;
-  stopHost: (hostBackend: TypescriptHostBackend) => Promise<void>;
 };
 type ProcessKeepAliveDependencies = {
   scheduleInterval: (callback: () => void, durationMs: number) => () => void;
@@ -105,15 +101,10 @@ export const readinessHostForBind = (bindHost: string): string => {
   return bindHost;
 };
 
-export const buildExternalBackendUrl = (externalUrl: string, port: number): string => {
+const buildExternalBackendUrl = (externalUrl: string, port: number): string => {
   const parsed = new URL(externalUrl);
   parsed.port = String(port);
   return parsed.origin;
-};
-
-export type BrowserBackendUrls = {
-  browserUrl: string;
-  directUrl: string;
 };
 
 export const buildBrowserBackendUrl = (
@@ -122,18 +113,13 @@ export const buildBrowserBackendUrl = (
   externalUrl: string | undefined,
   bindHost: string,
   backendPort: number,
-): BrowserBackendUrls => {
-  const directUrl = buildBackendUrl(backendPort, bindHost);
+): string => {
   if (basePath) {
-    return {
-      browserUrl: `${new URL(frontendUrl).origin}${basePath}`,
-      directUrl,
-    };
+    return `${new URL(frontendUrl).origin}${basePath}`;
   }
-  return {
-    browserUrl: externalUrl ? buildExternalBackendUrl(externalUrl, backendPort) : directUrl,
-    directUrl,
-  };
+  return externalUrl
+    ? buildExternalBackendUrl(externalUrl, backendPort)
+    : buildBackendUrl(backendPort, bindHost);
 };
 
 export type FrontendDisplayUrl = {
@@ -176,23 +162,16 @@ const verifyBackendReadinessEffect = (
   backendUrl: string,
   appToken: string,
   fetchImpl: FetchFunction,
-  signal?: AbortSignal,
+  signal: AbortSignal,
 ): Effect.Effect<void, WebDependencyError> =>
   Effect.gen(function* () {
     const healthResponse = yield* Effect.tryPromise({
       try: () =>
         fetchImpl(`${backendUrl}/health`, {
           headers: { [APP_TOKEN_HEADER]: appToken },
-          ...(signal !== undefined && { signal }),
+          signal,
         }),
-      catch: (cause) =>
-        new WebDependencyError({
-          dependency: "typescript-host-backend",
-          operation: "health-check",
-          message: errorMessage(cause),
-          cause,
-          details: { backendUrl },
-        }),
+      catch: webDependencyFailure("typescript-host-backend", "health-check", { backendUrl }),
     });
     if (!healthResponse.ok) {
       return yield* new WebDependencyError({
@@ -204,26 +183,13 @@ const verifyBackendReadinessEffect = (
     }
 
     const sessionResponse = yield* Effect.tryPromise({
-      try: () => {
-        const init: ReadinessRequestInit = {
+      try: () =>
+        fetchImpl(`${backendUrl}/session`, {
           method: "POST",
-          headers: {
-            [APP_TOKEN_HEADER]: appToken,
-          },
-        };
-        if (signal) {
-          init.signal = signal;
-        }
-        return fetchImpl(`${backendUrl}/session`, init);
-      },
-      catch: (cause) =>
-        new WebDependencyError({
-          dependency: "typescript-host-backend",
-          operation: "session-check",
-          message: errorMessage(cause),
-          cause,
-          details: { backendUrl },
+          headers: { [APP_TOKEN_HEADER]: appToken },
+          signal,
         }),
+      catch: webDependencyFailure("typescript-host-backend", "session-check", { backendUrl }),
     });
     if (!sessionResponse.ok) {
       return yield* new WebDependencyError({
@@ -241,35 +207,9 @@ export const closeFrontendServerEffect = (
   server
     ? Effect.tryPromise({
         try: () => server.close(),
-        catch: (cause) =>
-          new WebDependencyError({
-            dependency: "frontend-server",
-            operation: "close",
-            message: errorMessage(cause),
-            cause,
-          }),
+        catch: webDependencyFailure("frontend-server", "close"),
       })
     : Effect.void;
-
-const verifyBackendReadinessAttemptEffect = (
-  backendUrl: string,
-  appToken: string,
-  fetchImpl: FetchFunction,
-  timeoutMs: number,
-): Effect.Effect<void, WebDependencyError> =>
-  Effect.acquireUseRelease(
-    Effect.sync(() => {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), timeoutMs);
-      return { controller, timeout };
-    }),
-    ({ controller }) =>
-      verifyBackendReadinessEffect(backendUrl, appToken, fetchImpl, controller.signal),
-    ({ timeout }) => Effect.sync(() => clearTimeout(timeout)),
-  );
-
-export const closeFrontendServer = (server: FrontendServer | null): Promise<void> =>
-  runWebBoundary(closeFrontendServerEffect(server));
 
 export const closeViteFrontendServer = async (server: ViteFrontendServer): Promise<void> => {
   // Stop listening first, then end open connections, so the close does not wait for a keep-alive
@@ -335,7 +275,13 @@ export const waitForBackendEffect = (
       }
 
       const readinessExit = yield* Effect.exit(
-        verifyBackendReadinessAttemptEffect(backendUrl, appToken, dependencies.fetch, remainingMs),
+        verifyBackendReadinessEffect(
+          backendUrl,
+          appToken,
+          dependencies.fetch,
+          // Node accepts only an integer.
+          AbortSignal.timeout(Math.ceil(remainingMs)),
+        ),
       );
       if (readinessExit._tag === "Success") {
         return;
@@ -364,14 +310,8 @@ export const resolveStaticAssetPath = (staticRoot: string, requestPath: string):
   } catch {
     return null;
   }
-  for (const character of decodedPath) {
-    const codePoint = character.codePointAt(0);
-    if (
-      codePoint !== undefined &&
-      (codePoint <= 0x1f || (codePoint >= 0x7f && codePoint <= 0x9f))
-    ) {
-      return null;
-    }
+  if (/\p{Cc}/u.test(decodedPath)) {
+    return null;
   }
   const relativePath = decodedPath === "/" ? "index.html" : decodedPath.replace(/^\/+/, "");
   const normalized = path.normalize(relativePath);
@@ -383,24 +323,12 @@ export const resolveStaticAssetPath = (staticRoot: string, requestPath: string):
 };
 
 export const indexStaticAssetPaths = async (staticRoot: string): Promise<Set<string>> => {
-  const assetPaths = new Set<string>();
-
-  const visitDirectory = async (directoryPath: string): Promise<void> => {
-    const entries = await readdir(directoryPath, { withFileTypes: true });
-    await Promise.all(
-      entries.map(async (entry) => {
-        const entryPath = path.join(directoryPath, entry.name);
-        if (entry.isDirectory()) {
-          await visitDirectory(entryPath);
-        } else if (entry.isFile()) {
-          assetPaths.add(entryPath);
-        }
-      }),
-    );
-  };
-
-  await visitDirectory(staticRoot);
-  return assetPaths;
+  const entries = await readdir(staticRoot, { recursive: true, withFileTypes: true });
+  return new Set(
+    entries
+      .filter((entry) => entry.isFile())
+      .map((entry) => path.join(entry.parentPath, entry.name)),
+  );
 };
 
 export const resolveIndexedStaticAssetPath = (
@@ -419,41 +347,20 @@ export const resolveIndexedStaticAssetPath = (
   return path.extname(assetPath) ? null : indexPath;
 };
 
-const defaultLauncherShutdownDependencies: LauncherShutdownDependencies = {
-  closeServer: closeFrontendServer,
-  stopHost: (hostBackend) => hostBackend.stop(),
-};
-
-export const stopLauncherServicesEffect = (
-  { frontendServer, hostBackend, logger }: StopLauncherServicesInput,
-  { closeServer, stopHost }: LauncherShutdownDependencies = defaultLauncherShutdownDependencies,
-): Effect.Effect<void, WebError> =>
+export const stopLauncherServicesEffect = ({
+  closeFrontend,
+  hostBackend,
+  logger,
+}: StopLauncherServicesInput): Effect.Effect<void, WebError> =>
   Effect.gen(function* () {
     const [frontendCloseExit, hostStopExit] = yield* Effect.all(
       [
-        Effect.exit(
-          Effect.tryPromise({
-            try: () => closeServer(frontendServer),
-            catch: (cause) =>
-              new WebDependencyError({
-                dependency: "frontend-server",
-                operation: "close",
-                message: errorMessage(cause),
-                cause,
-              }),
-          }),
-        ),
+        Effect.exit(closeFrontend),
         Effect.exit(
           hostBackend
             ? Effect.tryPromise({
-                try: () => stopHost(hostBackend),
-                catch: (cause) =>
-                  new WebDependencyError({
-                    dependency: "typescript-host-backend",
-                    operation: "stop",
-                    message: errorMessage(cause),
-                    cause,
-                  }),
+                try: () => hostBackend.stop(),
+                catch: webDependencyFailure("typescript-host-backend", "stop"),
               })
             : Effect.void,
         ),
@@ -477,13 +384,7 @@ export const stopLauncherServicesEffect = (
       const hostExit = yield* Effect.exit(
         Effect.tryPromise({
           try: () => hostBackend.exited,
-          catch: (cause) =>
-            new WebDependencyError({
-              dependency: "typescript-host-backend",
-              operation: "await-exit",
-              message: errorMessage(cause),
-              cause,
-            }),
+          catch: webDependencyFailure("typescript-host-backend", "await-exit"),
         }),
       );
       if (hostExit._tag === "Failure") {

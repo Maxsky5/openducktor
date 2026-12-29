@@ -1,5 +1,5 @@
 // The Quick Actions of a task in Human Review with a Builder session, in the order of the menu of
-// QuickActionsMenu.tsx. They come from buildAgentStudioQuickActions in
+// the zap button. They come from buildAgentStudioQuickActions in
 // packages/frontend-core/src/sessions/start/agent-studio-quick-actions.ts for a repository whose
 // Git provider creates pull requests, so the menu offers Generate Pull Request.
 import {
@@ -9,26 +9,26 @@ import {
   SquareArrowOutUpRight,
   Undo2,
 } from "lucide-react";
-import type { MenuItem } from "./QuickActionsMenu";
+import type { MenuAction } from "./ActionMenu";
 
 /** The quick actions of the task, in the order of the menu. */
-export const HUMAN_REVIEW_ACTIONS: readonly MenuItem[] = [
-  { id: "quick:pull_request", title: "Generate Pull Request", icon: { Icon: GitPullRequest } },
-  { id: "task:human_request_changes", title: "Request Changes", icon: { Icon: Undo2 } },
-  { id: "quick:qa_review", title: "Request QA Review", icon: { role: "qa" } },
+export const HUMAN_REVIEW_ACTIONS: readonly MenuAction[] = [
+  { id: "quick:pull_request", title: "Generate Pull Request", icon: GitPullRequest },
+  { id: "task:human_request_changes", title: "Request Changes", icon: Undo2 },
+  { id: "quick:qa_review", title: "Request QA Review", role: "qa" },
   {
     id: "quick:build_implementation_start",
     title: "Start Implementation",
-    icon: { role: "build" },
+    role: "build",
   },
-  { id: "quick:spec_initial", title: "Start Spec", icon: { role: "spec" } },
-  { id: "quick:planner_initial", title: "Start Planner", icon: { role: "planner" } },
-  { id: "task:human_approve", title: "Approve Task", icon: { Icon: CircleCheckBig } },
-  { id: "task:open_builder", title: "Open Builder", icon: { Icon: SquareArrowOutUpRight } },
+  { id: "quick:spec_initial", title: "Start Spec", role: "spec" },
+  { id: "quick:planner_initial", title: "Start Planner", role: "planner" },
+  { id: "task:human_approve", title: "Approve Task", icon: CircleCheckBig },
+  { id: "task:open_builder", title: "Open Builder", icon: SquareArrowOutUpRight },
   {
     id: "task:reset_implementation",
     title: "Reset Implementation",
-    icon: { Icon: RotateCcw },
+    icon: RotateCcw,
     destructive: true,
   },
 ];

@@ -1,38 +1,25 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentModelCatalog } from "@openducktor/core";
 import type { AgentChatMessage } from "../../types/agent-orchestrator";
+import type { ToolMeta } from "./agent-chat-message-card-model.types";
+import { createToolMeta } from "../../test-support/agent-chat-transcript-fixtures";
+import { extractAllFileEditData, extractFileEditData } from "./file-edit-tool";
 import {
   assistantRoleFromMessage,
-  buildToolSummary,
-  extractAllFileEditData,
-  extractFileEditData,
   formatRawJsonLikeText,
   formatTime,
   getAssistantFooterData,
-  getToolDuration,
+  roleLabel,
+} from "./message-formatting";
+import { getToolDuration } from "./tool-duration";
+import {
   getToolLifecyclePhase,
-  hasNonEmptyInput,
-  hasNonEmptyText,
-  isFileEditTool,
   isToolMessageCancelled,
   isToolMessageFailure,
-  roleLabel,
-  stripToolPrefix,
-  toSingleLineMarkdown,
-} from "./agent-chat-message-card-model";
+} from "./tool-lifecycle";
+import { buildToolSummary } from "./tool-summary";
+import { stripToolPrefix } from "./tool-text-utils";
 import { readToolErrorPreview, resolveRegularToolSummary } from "./agent-chat-tool-presentation";
-
-type ToolMeta = Extract<NonNullable<AgentChatMessage["meta"]>, { kind: "tool" }>;
-
-const createToolMeta = (overrides: Partial<ToolMeta> = {}): ToolMeta => ({
-  kind: "tool",
-  partId: "part-1",
-  callId: "call-1",
-  tool: "bash",
-  toolType: "bash",
-  status: "completed",
-  ...overrides,
-});
 
 const createMessage = (overrides: Partial<AgentChatMessage> = {}): AgentChatMessage => ({
   id: "msg-1",
@@ -71,10 +58,6 @@ describe("agent-chat-message-card-model", () => {
       expect(stripToolPrefix("bash", "cancelled: interrupted by user")).toBe("interrupted by user");
       expect(stripToolPrefix("tool.with+regex", "Tool tool.with+regex running: ok")).toBe("ok");
     });
-
-    test("converts markdown blocks to single line", () => {
-      expect(toSingleLineMarkdown("line 1\n\n line 2   \nline 3")).toBe("line 1 line 2 line 3");
-    });
   });
 
   describe("role and input helpers", () => {
@@ -86,11 +69,11 @@ describe("agent-chat-message-card-model", () => {
       });
 
       expect(assistantRoleFromMessage(assistantMessage)).toBeNull();
-      expect(roleLabel("assistant", assistantMessage)).toBe("Assistant");
+      expect(roleLabel(assistantMessage)).toBe("Assistant");
 
       const noMetaMessage = createMessage();
       expect(assistantRoleFromMessage(noMetaMessage)).toBeNull();
-      expect(roleLabel("assistant", noMetaMessage)).toBe("Assistant");
+      expect(roleLabel(noMetaMessage)).toBe("Assistant");
     });
 
     test("keeps the declared role ID for the workflow label owner", () => {
@@ -102,32 +85,14 @@ describe("agent-chat-message-card-model", () => {
       });
 
       expect(assistantRoleFromMessage(plannerMessage)).toBe("planner");
-      expect(roleLabel("assistant", plannerMessage)).toBe("planner");
+      expect(roleLabel(plannerMessage)).toBe("planner");
     });
 
     test("returns non-assistant role labels", () => {
-      const message = createMessage({ role: "system" });
       expect(assistantRoleFromMessage(createMessage({ role: "tool" }))).toBeNull();
-      expect(roleLabel("thinking", message)).toBe("Thinking");
-      expect(roleLabel("tool", message)).toBe("Activity");
-      expect(roleLabel("system", message)).toBe("System");
-    });
-
-    test("detects meaningful input values recursively", () => {
-      expect(hasNonEmptyInput(undefined)).toBe(false);
-      expect(hasNonEmptyInput({})).toBe(false);
-      expect(hasNonEmptyInput({ a: "   ", b: { c: [] } })).toBe(false);
-      expect(hasNonEmptyInput({ a: null })).toBe(false);
-      expect(hasNonEmptyInput({ a: 0 })).toBe(true);
-      expect(hasNonEmptyInput({ a: false })).toBe(true);
-      expect(hasNonEmptyInput({ a: ["", "  ", { b: "ok" }] })).toBe(true);
-    });
-
-    test("detects non-empty text values", () => {
-      expect(hasNonEmptyText(" hello ")).toBe(true);
-      expect(hasNonEmptyText("   ")).toBe(false);
-      expect(hasNonEmptyText(123)).toBe(false);
-      expect(hasNonEmptyText(undefined)).toBe(false);
+      expect(roleLabel(createMessage({ role: "thinking" }))).toBe("Thinking");
+      expect(roleLabel(createMessage({ role: "tool" }))).toBe("Activity");
+      expect(roleLabel(createMessage({ role: "system" }))).toBe("System");
     });
   });
 
@@ -140,28 +105,6 @@ describe("agent-chat-message-card-model", () => {
           createToolMeta({
             status: "completed",
             output: "MCP error -32602: ignored because status stayed completed",
-          }),
-        ),
-      ).toBe(false);
-
-      expect(
-        isToolMessageFailure(
-          createToolMeta({
-            tool: "read",
-            toolType: "generic" as const,
-            status: "completed",
-            output: "MCP error -32602: ignored for non-mutation",
-          }),
-        ),
-      ).toBe(false);
-
-      expect(
-        isToolMessageFailure(
-          createToolMeta({
-            tool: "odt_set_plan",
-            toolType: "generic" as const,
-            status: "completed",
-            output: "Success",
           }),
         ),
       ).toBe(false);
@@ -962,7 +905,6 @@ describe("agent-chat-message-card-model", () => {
         getToolDuration(
           createToolMeta({
             status: "completed",
-            inputReadyAtMs: 130,
             observedEndedAtMs: 260,
             startedAtMs: 100,
             endedAtMs: 150,
@@ -970,28 +912,6 @@ describe("agent-chat-message-card-model", () => {
           "2026-02-22T10:00:00.000Z",
         ),
       ).toBe(50);
-
-      expect(
-        getToolDuration(
-          createToolMeta({
-            status: "completed",
-            inputReadyAtMs: 10,
-          }),
-          "1970-01-01T00:00:00.040Z",
-        ),
-      ).toBeNull();
-
-      expect(
-        getToolDuration(
-          createToolMeta({
-            status: "completed",
-            input: { prompt: "hi" },
-            startedAtMs: 10,
-            endedAtMs: 40,
-          }),
-          "2026-02-22T10:00:00.000Z",
-        ),
-      ).toBe(30);
     });
 
     test("returns null when only locally observed timing is available", () => {
@@ -999,34 +919,12 @@ describe("agent-chat-message-card-model", () => {
         getToolDuration(
           createToolMeta({
             status: "completed",
-            inputReadyAtMs: 500,
             observedStartedAtMs: 100,
             observedEndedAtMs: 300,
           }),
           "2026-02-22T10:00:00.000Z",
         ),
       ).toBeNull();
-
-      expect(
-        getToolDuration(
-          createToolMeta({
-            status: "completed",
-            observedStartedAtMs: 20,
-          }),
-          "1970-01-01T00:00:00.080Z",
-        ),
-      ).toBeNull();
-
-      expect(
-        getToolDuration(
-          createToolMeta({
-            status: "completed",
-            startedAtMs: 100,
-            endedAtMs: 160,
-          }),
-          "2026-02-22T10:00:00.000Z",
-        ),
-      ).toBe(60);
     });
 
     test("returns null when duration cannot be derived", () => {
@@ -1045,40 +943,9 @@ describe("agent-chat-message-card-model", () => {
         getToolDuration(
           createToolMeta({
             status: "completed",
-          }),
-          "not-a-date",
-        ),
-      ).toBeNull();
-
-      expect(
-        getToolDuration(
-          createToolMeta({
-            status: "completed",
             startedAtMs: 200,
           }),
           "not-a-date",
-        ),
-      ).toBeNull();
-
-      expect(
-        getToolDuration(
-          createToolMeta({
-            status: "completed",
-            startedAtMs: Number.NaN,
-            endedAtMs: 300,
-          }),
-          "2026-02-22T10:00:00.000Z",
-        ),
-      ).toBeNull();
-
-      expect(
-        getToolDuration(
-          createToolMeta({
-            status: "completed",
-            startedAtMs: 100,
-            endedAtMs: Number.POSITIVE_INFINITY,
-          }),
-          "2026-02-22T10:00:00.000Z",
         ),
       ).toBeNull();
     });
@@ -1118,7 +985,6 @@ describe("agent-chat-message-card-model", () => {
         },
       });
 
-      expect(message.meta?.kind === "assistant" ? message.meta.modelId : null).toBe("sonnet");
       expect(getAssistantFooterData(message, null, catalog).infoParts).toEqual([
         "claude/GPT-5.6-TERRA",
         "high",
@@ -1274,13 +1140,6 @@ describe("agent-chat-message-card-model", () => {
       ]);
     });
 
-    test("detects file edit tools case-insensitively", () => {
-      expect(isFileEditTool("edit")).toBe(true);
-      expect(isFileEditTool("Apply_Patch")).toBe(true);
-      expect(isFileEditTool("write")).toBe(true);
-      expect(isFileEditTool("read")).toBe(false);
-    });
-
     test("extracts metadata-only file edit data from input path", () => {
       const data = extractFileEditData(
         createToolMeta({
@@ -1416,35 +1275,6 @@ describe("agent-chat-message-card-model", () => {
   });
 
   describe("tool summary helpers", () => {
-    test("omits summaries for successful multi-file apply_patch tool calls", () => {
-      expect(
-        buildToolSummary(
-          createToolMeta({
-            tool: "apply_patch",
-            toolType: "file_edit",
-            fileDiffs: [
-              {
-                file: "src/first.ts",
-                type: "modified",
-                additions: 1,
-                deletions: 1,
-                diff: "@@ -1 +1 @@\n-old\n+new\n",
-              },
-              {
-                file: "src/second.ts",
-                type: "modified",
-                additions: 1,
-                deletions: 1,
-                diff: "@@ -1 +1 @@\n-old\n+new\n",
-              },
-            ],
-            output: "Updated 2 files",
-          }),
-          "",
-        ),
-      ).toBe("");
-    });
-
     test("omits summaries for successful single-file apply_patch tool calls", () => {
       expect(
         buildToolSummary(
@@ -1557,35 +1387,23 @@ describe("agent-chat-message-card-model", () => {
       ).toEqual({ text: "task-77", errorPreview: "Task not found" });
     });
 
-    test("normalizes read tool paths relative to the session working directory", () => {
-      expect(
-        buildToolSummary(
-          createToolMeta({
-            tool: "read",
-            toolType: "generic" as const,
-            preview: "/repo/apps/web/src/contexts/AuthContext.tsx",
-            input: { path: "/repo/apps/web/src/contexts/AuthContext.tsx" },
-          }),
-          "",
-          "/repo",
-        ),
-      ).toBe("apps/web/src/contexts/AuthContext.tsx");
-    });
-
-    test("normalizes lsp diagnostic paths relative to the session working directory", () => {
-      expect(
-        buildToolSummary(
-          createToolMeta({
-            tool: "lsp_diagnostics",
-            toolType: "generic" as const,
-            preview: "/repo/apps/web/src/contexts/AuthContext.tsx",
-            input: { path: "/repo/apps/web/src/contexts/AuthContext.tsx" },
-          }),
-          "",
-          "/repo",
-        ),
-      ).toBe("apps/web/src/contexts/AuthContext.tsx");
-    });
+    test.each(["read", "lsp_diagnostics", "look_at"])(
+      "normalizes %s paths relative to the session working directory",
+      (tool) => {
+        expect(
+          buildToolSummary(
+            createToolMeta({
+              tool,
+              toolType: "generic" as const,
+              preview: "/repo/apps/web/src/contexts/AuthContext.tsx",
+              input: { path: "/repo/apps/web/src/contexts/AuthContext.tsx" },
+            }),
+            "",
+            "/repo",
+          ),
+        ).toBe("apps/web/src/contexts/AuthContext.tsx");
+      },
+    );
 
     test("normalizes search-style path summaries for ast_grep_search", () => {
       expect(
@@ -1600,21 +1418,6 @@ describe("agent-chat-message-card-model", () => {
           "/repo",
         ),
       ).toBe("useState in apps/web/src");
-    });
-
-    test("normalizes look_at paths relative to the session working directory", () => {
-      expect(
-        buildToolSummary(
-          createToolMeta({
-            tool: "look_at",
-            toolType: "generic" as const,
-            preview: "/repo/apps/web/src/contexts/AuthContext.tsx",
-            input: { path: "/repo/apps/web/src/contexts/AuthContext.tsx" },
-          }),
-          "",
-          "/repo",
-        ),
-      ).toBe("apps/web/src/contexts/AuthContext.tsx");
     });
   });
 });

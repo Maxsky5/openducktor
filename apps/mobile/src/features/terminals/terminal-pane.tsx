@@ -71,13 +71,7 @@ export function TerminalPane({
         />
       );
     case "missing":
-      return onBack ? null : (
-        <EmptyState
-          icon="square-terminal"
-          title="No Terminal Selected"
-          message="Select a terminal to attach to it."
-        />
-      );
+      return null;
     case "lost":
       return (
         <EmptyState
@@ -134,11 +128,7 @@ function TerminalStart({
           ? `${tab.error ?? "The host did not confirm the start result."} Check the terminal list before you start another terminal or Action.`
           : (tab.error ?? "The host did not start the terminal. Return to Terminals to check it.")
       }
-      onRetry={
-        retry && scopeKey !== null
-          ? () => onRetryCreate(scopeKey, tab.tabId, tab.actionId)
-          : undefined
-      }
+      onRetry={retry && scopeKey !== null ? () => onRetryCreate(scopeKey, tab.tabId) : undefined}
       retryLabel="Retry Start"
       action={back}
     />

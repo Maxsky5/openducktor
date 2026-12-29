@@ -58,18 +58,20 @@ const stageCursorClass = (zoom: number, dragging: boolean): string => {
 
 const createDragOrigin = (
   event: PointerEvent<HTMLDivElement>,
-  rect: DOMRect | undefined,
   effectivePan: PanOffset,
   zoom: number,
-): DragOrigin => ({
-  pointerId: event.pointerId,
-  clientX: event.clientX,
-  clientY: event.clientY,
-  originX: effectivePan.x,
-  originY: effectivePan.y,
-  maxX: rect ? ((zoom - 1) * rect.width) / 2 : 400,
-  maxY: rect ? ((zoom - 1) * rect.height) / 2 : 300,
-});
+): DragOrigin => {
+  const stage = event.currentTarget.getBoundingClientRect();
+  return {
+    pointerId: event.pointerId,
+    clientX: event.clientX,
+    clientY: event.clientY,
+    originX: effectivePan.x,
+    originY: effectivePan.y,
+    maxX: ((zoom - 1) * stage.width) / 2,
+    maxY: ((zoom - 1) * stage.height) / 2,
+  };
+};
 
 const computeDraggedPan = (start: DragOrigin, clientX: number, clientY: number): PanOffset => ({
   x: clampPreviewValue(start.originX + (clientX - start.clientX), -start.maxX, start.maxX),
@@ -131,7 +133,6 @@ function ImagePreviewStage({
   onMediaSettled,
   onMediaMount,
 }: ImagePreviewStageProps): ReactElement {
-  const stageRef = useRef<HTMLDivElement>(null);
   const dragStartRef = useRef<DragOrigin | null>(null);
   const [prevZoom, setPrevZoom] = useState(zoom);
   const [pan, setPan] = useState<PanOffset>(ZERO_PAN);
@@ -171,12 +172,7 @@ function ImagePreviewStage({
     if (!isZoomed || event.button !== 0) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    dragStartRef.current = createDragOrigin(
-      event,
-      stageRef.current?.getBoundingClientRect(),
-      effectivePan,
-      zoom,
-    );
+    dragStartRef.current = createDragOrigin(event, effectivePan, zoom);
     setIsDragging(true);
   };
 
@@ -198,7 +194,6 @@ function ImagePreviewStage({
 
   return (
     <div
-      ref={stageRef}
       onDoubleClick={handleDoubleClick}
       onWheel={handleWheel}
       onPointerDown={handlePointerDown}

@@ -33,10 +33,7 @@ const resolveTreeIconColor = (color: TreeIconColor | `#${string}` | undefined): 
   return color;
 };
 
-const FILE_TYPE_COLORS: ReadonlyMap<string, TreeIconColor | `#${string}`> = new Map<
-  string,
-  TreeIconColor | `#${string}`
->([
+const FILE_TYPE_COLORS: ReadonlyMap<string, TreeIconColor | `#${string}`> = new Map([
   ["agents", "gray"],
   ["astro", "purple"],
   ["babel", "yellow"],

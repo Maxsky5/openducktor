@@ -1,18 +1,14 @@
 /** Runtime-neutral reasons a resume-continuation request can be refused or fail. */
-const interruptedTurnResumeFailureReasons = [
-  "unsupported",
-  "live_turn",
-  "waiting_input",
-  "completed_turn",
-  "ineligible_turn_state",
-  "session_not_found",
-  "identity_mismatch",
-  "probe_failed",
-  "continuation_failed",
-] as const;
-
 export type InterruptedTurnResumeFailureReason =
-  (typeof interruptedTurnResumeFailureReasons)[number];
+  | "unsupported"
+  | "live_turn"
+  | "waiting_input"
+  | "completed_turn"
+  | "ineligible_turn_state"
+  | "session_not_found"
+  | "identity_mismatch"
+  | "probe_failed"
+  | "continuation_failed";
 
 /**
  * A runtime adapter refuses or fails an interrupted-turn continuation.
@@ -20,7 +16,6 @@ export type InterruptedTurnResumeFailureReason =
  */
 export class InterruptedTurnResumeError extends Error {
   readonly reason: InterruptedTurnResumeFailureReason;
-  readonly resumeCause: unknown;
   readonly nativeOutcome: "accepted" | "uncertain" | "refused" | "not_issued" | undefined;
 
   constructor(detail: {
@@ -29,10 +24,9 @@ export class InterruptedTurnResumeError extends Error {
     cause?: unknown;
     nativeOutcome?: "accepted" | "uncertain" | "refused" | "not_issued";
   }) {
-    super(detail.message);
+    super(detail.message, { cause: detail.cause });
     this.name = "InterruptedTurnResumeError";
     this.reason = detail.reason;
-    this.resumeCause = detail.cause;
     this.nativeOutcome = detail.nativeOutcome;
   }
 }

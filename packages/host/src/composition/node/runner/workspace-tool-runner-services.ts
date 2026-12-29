@@ -15,19 +15,21 @@ import { createRepoActionCommandHandlers } from "../../../interface/commands/rep
 import type { WorkspaceSettingsService } from "../../../application/workspaces/workspace-settings-model";
 import type { RepositoryFilesPort } from "../../../ports/repository-files-port";
 import { createLocalAttachmentService } from "../../../application/attachments/local-attachment-service";
+import { createTerminalService } from "../../../application/terminals/terminal-service";
 import { createTaskWorktreeService } from "../../../application/tasks/worktrees/task-worktree-service";
 import { createLocalTaskWorktreeReads } from "../../../application/runner-steps/tasks/task-worktree-reads";
 import type { WorktreeLocations } from "../../../application/runner-steps/worktrees/worktree-locations";
 import { createLocalAttachmentCommandHandlers } from "../../../interface/commands/local-attachment-command-handlers";
 import { createTerminalCommandHandlers } from "../../../interface/commands/terminal-command-handlers";
+import { createTerminalLaunchEnvironment } from "../../../infrastructure/terminals/terminal-launch-environment";
 import type { FilesystemPort } from "../../../ports/filesystem-port";
 import type { MachineGitPort } from "../../../ports/git-port";
+import type { ProcessStartAdmissionPort } from "../../../ports/process-start-admission-port";
 import type { QueueAttachments } from "../../../ports/queue-attachment-port";
 import type { ServerRequestPort } from "../../../ports/server-request-port";
 import type { SystemCommandPort } from "../../../ports/system-command-port";
 import type { RunnerWorkspaceCheckoutsPort } from "../../../ports/workspace-checkouts-port";
 import type { NodeHostDefaultPorts } from "./node-machine-ports";
-import { createNodeTerminalService } from "./node-terminal-composition";
 import { createWorkspaceToolOperationHandlers } from "../../../interface/runner-link/runner/workspace-tool-operation-handlers";
 
 /**
@@ -57,7 +59,7 @@ export const createWorkspaceToolRunnerServices = (
     localTools: { systemCommands: SystemCommandPort };
   },
   runnerId: string,
-  processStartAdmission: Parameters<typeof createNodeTerminalService>[0]["processStartAdmission"],
+  processStartAdmission: ProcessStartAdmissionPort,
 ) => {
   const settings = createServerWorkspaceSettingsReads(link.server, machine);
   const { checkouts } = machine.store;
@@ -70,17 +72,24 @@ export const createWorkspaceToolRunnerServices = (
         readRepoSettingsOf({ files: machine.repositoryFiles, checkouts }, saved, inventory),
       ),
     );
-  const terminalService = createNodeTerminalService({
-    readRepoSettings,
-    runnerId,
-    ports: { ...machine.workspaceTools, filesystem: machine.filesystem, git: machine.git },
-    processStartAdmission,
-    taskWorktrees: createTaskWorktreeService({
-      savedRepoConfigs: createServerRepoConfigReads(link.server),
-      worktreeReads: createLocalTaskWorktreeReads(machine.filesystem, machine.locations),
+  const terminalService = Effect.runSync(
+    createTerminalService({
+      readRepoSettings,
+      runnerId,
+      processStartAdmission,
+      filesystem: machine.filesystem,
+      git: machine.git,
+      taskWorktrees: createTaskWorktreeService({
+        savedRepoConfigs: createServerRepoConfigReads(link.server),
+        worktreeReads: createLocalTaskWorktreeReads(machine.filesystem, machine.locations),
+      }),
+      workspaceSessions: { settings, store: createServerWorkspaceSessionReads(link.server) },
+      ptyPort: machine.workspaceTools.terminalPty,
+      launchEnvironment: createTerminalLaunchEnvironment({
+        readEnv: machine.workspaceTools.readEnv,
+      }),
     }),
-    workspaceSessions: { settings, store: createServerWorkspaceSessionReads(link.server) },
-  });
+  );
   const attachments = createLocalAttachmentService(machine.workspaceTools.localAttachments);
   return {
     terminalService,

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { TerminalBridge } from "./terminal-bridge";
 import type { TerminalTransportController } from "./terminal-transport-controller";
 import {
@@ -8,22 +8,15 @@ import {
 
 type ActiveController = { bridge: TerminalBridge; controller: TerminalTransportController };
 
-export const useTerminalTransport = (
-  bridge: TerminalBridge,
-  onError?: (error: string | null) => void,
-) => {
+export const useTerminalTransport = (bridge: TerminalBridge) => {
   const [activeController, setActiveController] = useState<ActiveController | null>(() => {
     const controller = readTerminalTransportController(bridge);
     return controller ? { bridge, controller } : null;
   });
   const [transportError, setTransportError] = useState<string | null>(null);
-  const handleError = useEffectEvent((error: string | null) => {
-    setTransportError(error);
-    onError?.(error);
-  });
   const leaseRef = useRef<ReturnType<typeof acquireTerminalTransport> | null>(null);
   useLayoutEffect(() => {
-    const lease = acquireTerminalTransport(bridge, handleError);
+    const lease = acquireTerminalTransport(bridge, setTransportError);
     leaseRef.current = lease;
     setActiveController((current) => {
       if (current?.bridge === bridge && current.controller === lease.controller) return current;

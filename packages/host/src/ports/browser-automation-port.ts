@@ -1,14 +1,7 @@
 import type { BrowserWaitCondition } from "@openducktor/contracts";
 import { Data, type Effect } from "effect";
+import type { CdpClientMessage } from "./browser-cdp-schemas";
 import type { CdpPayload } from "./browser-engine-port";
-
-/** A CDP command from the automation client to the proxy. */
-type BrowserAutomationCommand = {
-  readonly id: number;
-  readonly method: string;
-  readonly params?: CdpPayload | undefined;
-  readonly sessionId?: string | undefined;
-};
 
 /** A CDP response or event from the proxy to the automation client. */
 export type BrowserAutomationMessage =
@@ -18,7 +11,7 @@ export type BrowserAutomationMessage =
 
 /** The in-process CDP transport of one agent proxy client. It opens no network port. */
 export type BrowserAutomationTransport = {
-  send(command: BrowserAutomationCommand): void;
+  send(command: CdpClientMessage): void;
   /** Sets the one receiver of proxy messages. */
   receive(listener: (message: BrowserAutomationMessage) => void): void;
   /** Sets the one receiver of the end of the transport. */

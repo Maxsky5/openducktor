@@ -21,7 +21,7 @@ import { ChipsField } from "./toggle-chips";
 import { iconOptions, vocabularyOptions } from "./element-options";
 import { SelectField } from "./reference-fields";
 import { IdField, OptionalTextField, TextField } from "./text-fields";
-import { InspectorSection } from "./inspector-section";
+import { PanelCard } from "./panel-card";
 import { MoreRules } from "./more-rules";
 import { useElementEdit } from "./use-element-edit";
 
@@ -40,9 +40,7 @@ export function IssueTypeIcon({
   // A type without its own icon takes the icon of the built-in type with its ID, such as bug.
   const fallback = workflowIconSchema.safeParse(issueType.id);
   const icon = issueType.icon ?? (fallback.success ? fallback.data : undefined);
-  const { icon: Icon, iconClassName } = issueTypeStyle(
-    icon === undefined ? issueType : { ...issueType, icon },
-  );
+  const { icon: Icon, iconClassName } = issueTypeStyle({ ...issueType, icon });
   return <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", iconClassName)} />;
 }
 
@@ -82,16 +80,16 @@ export function WorkflowInspector(): ReactElement {
 
   return (
     <>
-      <InspectorSection>
+      <PanelCard>
         <TextField
           label="Name"
           path={["label"]}
           value={definition.label}
           onChange={(label) => editDefinition((value) => ({ ...value, label }), ["label"])}
         />
-      </InspectorSection>
+      </PanelCard>
 
-      <InspectorSection
+      <PanelCard
         title="Issue types"
         description="The built-in types that new tasks of this workflow can pick."
         Icon={Tag}
@@ -128,9 +126,9 @@ export function WorkflowInspector(): ReactElement {
             change((current) => setDefaultIssueType(current, defaultIssueType ?? null))
           }
         />
-      </InspectorSection>
+      </PanelCard>
 
-      <InspectorSection title="Pull request" Icon={GitPullRequest} color="emerald">
+      <PanelCard title="Pull request" Icon={GitPullRequest} color="emerald">
         <ChipsField
           label="Allowed roles"
           Icon={Bot}
@@ -154,7 +152,7 @@ export function WorkflowInspector(): ReactElement {
             editDefinition((value) => ({ ...value, pullRequestRoles }))
           }
         />
-      </InspectorSection>
+      </PanelCard>
 
       <MoreRules title="Advanced" active={problemPaths.has("id")} roots={["id"]}>
         <IdField
@@ -181,7 +179,7 @@ export function IssueTypeInspector({
   const text = (field: "description" | "guidance", value: string | undefined) =>
     editText([field], (current) => withOptional(current, field, value));
   return (
-    <InspectorSection>
+    <PanelCard>
       <TextField
         label="Name"
         path={["label"]}
@@ -221,6 +219,6 @@ export function IssueTypeInspector({
         hint="Writing advice that the new task form shows after a person picks this type. Without it, the form shows the description."
         onChange={(value) => text("guidance", value)}
       />
-    </InspectorSection>
+    </PanelCard>
   );
 }

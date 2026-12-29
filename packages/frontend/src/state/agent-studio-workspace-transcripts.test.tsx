@@ -1,14 +1,12 @@
 import { expect, mock, test } from "bun:test";
-import type {
-  AgentSessionLiveEnvelope,
-  AgentSessionLiveSnapshot,
-  WorkspaceSession,
-  RunnerWorkspaceRef,
-} from "@openducktor/contracts";
+import type { AgentSessionLiveEnvelope, RunnerWorkspaceRef } from "@openducktor/contracts";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
-  TEST_RUNNER_ID,
-  testWorkspaceRecordCheckouts,
-} from "@openducktor/frontend-core/test-support/runner-fixture";
+  live,
+  record,
+  workspaceA,
+  workspaceB,
+} from "@openducktor/frontend-core/test-support/two-workspace-sessions-fixture";
 import type { AgentSessionHistoryMessage } from "@openducktor/core";
 import { QueryClient } from "@tanstack/react-query";
 import { type PropsWithChildren, useSyncExternalStore } from "react";
@@ -22,10 +20,7 @@ import {
   createTestHostConnection,
 } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { createHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
-import {
-  createSettingsSnapshotFixture,
-  createWorkspaceRecordFixture,
-} from "@/test-utils/shared-test-fixtures";
+import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import { createLiveSnapshotEnvelope } from "@openducktor/frontend-core/test-support/agent-session-live-fixture";
 import { AgentRuntimeTestAdapter } from "@openducktor/frontend-core/test-support/agent-runtime-test-adapter";
 import { createOpenCodeAgentEngineTestAdapter } from "@openducktor/frontend-core/sessions/agent-orchestrator/handlers/opencode-agent-engine.test-support";
@@ -44,47 +39,6 @@ import {
 } from "@openducktor/frontend-core/sessions/session-contexts";
 import { AgentStudioStateProvider } from "@openducktor/frontend-core/app-state/providers/agent-studio-state-provider";
 import { WorkspaceActivityProvider } from "@openducktor/frontend-core/app-state/providers/workspace-activity-provider";
-
-const workspaceA = createWorkspaceRecordFixture({
-  workspaceId: "a",
-  checkouts: testWorkspaceRecordCheckouts("/a"),
-});
-const workspaceB = createWorkspaceRecordFixture({
-  workspaceId: "b",
-  checkouts: testWorkspaceRecordCheckouts("/b"),
-});
-/** The workspace of a test repository folder: `/a` belongs to workspace `a`. */
-const workspaceIdOf = (repoPath: string): string => repoPath.slice(1);
-const record = (repoPath: string): WorkspaceSession => ({
-  id: `chat-${repoPath}`,
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: "same-native-id",
-  runtimeKind: "opencode",
-  executionTarget: { kind: "local_repo_root", workingDirectory: repoPath },
-  selectedModel: { runtimeKind: "opencode", providerId: "test", modelId: "turn-model" },
-  roleSnapshot: null,
-  generatedTitle: null,
-  manualTitle: repoPath,
-  targetBranch: null,
-  createdAt: 1000,
-  updatedAt: 1000,
-  archivedAt: null,
-});
-const live = (repoPath: string): AgentSessionLiveSnapshot => ({
-  ref: {
-    runnerId: TEST_RUNNER_ID,
-    workspaceId: workspaceIdOf(repoPath),
-    externalSessionId: "same-native-id",
-    runtimeKind: "opencode",
-    workingDirectory: repoPath,
-  },
-  title: repoPath,
-  activity: "idle",
-  startedAt: new Date(1000).toISOString(),
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-});
 
 const createHarness = (history?: Promise<AgentSessionHistoryMessage[]>) => {
   const client = new QueryClient({
@@ -166,7 +120,6 @@ const createHarness = (history?: Promise<AgentSessionHistoryMessage[]>) => {
               loadWorkspaceTasks: async () => {},
               refreshTasksWithOptions: async () => {},
               clearTaskData: () => {},
-              setIsLoadingTasks: () => {},
             }}
           >
             <WorkspaceActivityProvider>

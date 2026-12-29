@@ -69,17 +69,11 @@ const firstSourceSessionValue = (options: SessionStartExistingSessionOption[]): 
 
 const resolveSelectedSourceSessionValue = (
   options: SessionStartExistingSessionOption[],
-  sourceSessionValue: string | null | undefined,
-): string => {
-  const normalizedSourceSessionValue = sourceSessionValue?.trim() ?? "";
-  if (!normalizedSourceSessionValue) {
-    return firstSourceSessionValue(options);
-  }
-
-  const matchingOption = options.find((option) => option.value === normalizedSourceSessionValue);
-
-  return matchingOption?.value ?? firstSourceSessionValue(options);
-};
+  sourceSessionValue: string,
+): string =>
+  options.some((option) => option.value === sourceSessionValue)
+    ? sourceSessionValue
+    : firstSourceSessionValue(options);
 
 const resolveInitialSourceSessionValue = (
   options: SessionStartExistingSessionOption[],
@@ -108,39 +102,18 @@ const resolveInitialStartState = ({
   initialStartMode: AgentSessionStartMode | undefined;
   launchActionId: SessionLaunchActionId;
   taskWorkflow: import("@openducktor/workflows").TaskWorkflow;
-}) => {
-  const allowedStartModes = taskWorkflow.launchDefinition(launchActionId).startModes;
-  const hasExistingSession = existingSessionOptions.length > 0;
-  let selectedStartMode: AgentSessionStartMode;
-
-  if (initialStartMode && allowedStartModes.includes(initialStartMode)) {
-    selectedStartMode = initialStartMode;
-    if (
-      (selectedStartMode === "reuse" || selectedStartMode === "fork") &&
-      !hasExistingSession &&
-      allowedStartModes.includes("fresh")
-    ) {
-      selectedStartMode = "fresh";
-    }
-  } else {
-    selectedStartMode = resolveLaunchStartMode({
-      launchActionId,
-      taskWorkflow,
-      existingSessionOptions,
-    });
-  }
-
-  return {
-    selectedStartMode,
-    selectedSourceSessionValue: resolveInitialSourceSessionValue(
-      existingSessionOptions,
-      initialSourceSession,
-    ),
-  } satisfies {
-    selectedSourceSessionValue: string;
-    selectedStartMode: AgentSessionStartMode;
-  };
-};
+}) => ({
+  selectedStartMode: resolveLaunchStartMode({
+    launchActionId,
+    taskWorkflow,
+    existingSessionOptions,
+    initialStartMode,
+  }),
+  selectedSourceSessionValue: resolveInitialSourceSessionValue(
+    existingSessionOptions,
+    initialSourceSession,
+  ),
+});
 
 const buildSourceSelectionDraft = ({
   catalog,
@@ -224,13 +197,9 @@ type UseSessionStartModalReuseStateArgs = {
 type UseSessionStartModalReuseStateResult = {
   availableStartModes: AgentSessionStartMode[];
   existingSessionOptions: SessionStartExistingSessionOption[];
-  initializeStartState: (intent: SessionStartModalIntent) => {
-    selectedSourceSessionValue: string;
-    selectedStartMode: AgentSessionStartMode;
-  };
+  initializeStartState: (intent: SessionStartModalIntent) => AgentSessionStartMode;
   resetStartState: () => void;
   reuseSelection: AgentModelSelection | null;
-  selectedSourceRuntimeProfileId: RuntimeProfileId | null;
   selectedSourceSessionValue: string;
   selectedStartMode: AgentSessionStartMode;
   handleSelectSourceSessionValue: (sourceSessionValue: string) => void;
@@ -322,12 +291,7 @@ export function useSessionStartModalReuseState({
   );
 
   const initializeStartState = useCallback(
-    (
-      nextIntent: SessionStartModalIntent,
-    ): {
-      selectedSourceSessionValue: string;
-      selectedStartMode: AgentSessionStartMode;
-    } => {
+    (nextIntent: SessionStartModalIntent): AgentSessionStartMode => {
       const nextState = resolveInitialStartState({
         launchActionId: nextIntent.launchActionId,
         taskWorkflow: nextIntent.taskWorkflow,
@@ -365,7 +329,7 @@ export function useSessionStartModalReuseState({
           nextState.selectedStartMode === "fork" ? initialOptions : options,
         );
       }
-      return nextState;
+      return nextState.selectedStartMode;
     },
     [applySourceSessionSelection, canFork],
   );
@@ -375,7 +339,7 @@ export function useSessionStartModalReuseState({
       ? resolveSelectedSourceSessionValue(existingSessionOptions, selectedSourceSessionValue)
       : selectedSourceSessionValue;
 
-  const reuseSelectionDraft = useMemo(
+  const reuseSelection = useMemo(
     () =>
       effectiveSelectedStartMode === "reuse" && effectiveSelectedSourceSessionValue
         ? buildSourceSelectionDraft({
@@ -385,11 +349,8 @@ export function useSessionStartModalReuseState({
             runtimeDefinitions,
             startMode: "reuse",
             sourceSessionValue: effectiveSelectedSourceSessionValue,
-          })
-        : {
-            runtimeKind: null,
-            selection: null,
-          },
+          }).selection
+        : null,
     [
       catalog,
       profiles,
@@ -416,10 +377,6 @@ export function useSessionStartModalReuseState({
         options,
         selectedSourceSessionValue,
       );
-      if (!nextSourceSessionValue) {
-        return;
-      }
-
       setSelectedSourceSessionValue(nextSourceSessionValue);
       applySourceSessionSelection(startMode, nextSourceSessionValue, options);
     },
@@ -444,26 +401,12 @@ export function useSessionStartModalReuseState({
     [applySourceSessionSelection, effectiveSelectedStartMode, existingSessionOptions],
   );
 
-  const selectedSourceRuntimeProfileId = useMemo<RuntimeProfileId | null>(() => {
-    if (
-      (effectiveSelectedStartMode !== "reuse" && effectiveSelectedStartMode !== "fork") ||
-      !effectiveSelectedSourceSessionValue
-    ) {
-      return null;
-    }
-    return (
-      resolveSourceSelection(existingSessionOptions, effectiveSelectedSourceSessionValue)
-        ?.runtimeProfileId ?? null
-    );
-  }, [effectiveSelectedSourceSessionValue, effectiveSelectedStartMode, existingSessionOptions]);
-
   return {
     availableStartModes,
     existingSessionOptions,
     initializeStartState,
     resetStartState,
-    reuseSelection: reuseSelectionDraft.selection,
-    selectedSourceRuntimeProfileId,
+    reuseSelection,
     selectedSourceSessionValue: effectiveSelectedSourceSessionValue,
     selectedStartMode: effectiveSelectedStartMode,
     handleSelectSourceSessionValue,

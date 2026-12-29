@@ -13,6 +13,7 @@ import {
   type AgentSessionModelSelection,
   type HandoffContextPrefix,
   type HandoffLink,
+  type RuntimeProfileId,
   type SubagentActivation,
 } from "@openducktor/contracts";
 import { and, asc, eq, inArray, isNotNull, max, sql } from "drizzle-orm";
@@ -143,11 +144,15 @@ const staleSource = () =>
     message: "The active session changed. Reopen the chat and select the destination again.",
   });
 
+/** The resolved runtime profiles of both ends of a handoff. */
+type HandoffProfiles = { source: RuntimeProfileId; target: RuntimeProfileId };
+
 const saveWorkspaceBinding = (
   tx: HostDatabaseSession,
   chat: Extract<AgentChatRef, { kind: "workspace_session" }>,
   link: HandoffLink,
   model: AgentSessionModelSelection,
+  profiles: HandoffProfiles,
   acceptedAt: number,
 ) =>
   Effect.gen(function* () {
@@ -161,19 +166,11 @@ const saveWorkspaceBinding = (
       "runtimeHandoffs.workspaceSource",
     );
     const [row] = source;
-    const sourceProfileId = resolveRuntimeProfileId(
-      link.from.runtimeKind,
-      link.from.runtimeProfileId,
-    );
-    const targetProfileId = resolveRuntimeProfileId(
-      link.to.runtimeKind,
-      link.to.runtimeProfileId ?? model.runtimeProfileId,
-    );
     if (
       !row ||
       row.archivedAt !== null ||
       row.runtimeKind !== link.from.runtimeKind ||
-      row.runtimeProfileId !== sourceProfileId ||
+      row.runtimeProfileId !== profiles.source ||
       row.externalSessionId !== link.from.externalSessionId ||
       row.workingDirectory !== link.from.workingDirectory
     )
@@ -184,7 +181,7 @@ const saveWorkspaceBinding = (
           .update(workspaceSessions)
           .set({
             runtimeKind: link.to.runtimeKind,
-            runtimeProfileId: targetProfileId,
+            runtimeProfileId: profiles.target,
             externalSessionId: link.to.externalSessionId,
             ...selectedModelColumns(model),
             mcpServerOverrides: null,
@@ -201,6 +198,7 @@ const saveTaskBinding = (
   chat: Extract<AgentChatRef, { kind: "task_session" }>,
   link: HandoffLink,
   model: AgentSessionModelSelection,
+  profiles: HandoffProfiles,
   acceptedAt: number,
 ) =>
   Effect.gen(function* () {
@@ -208,26 +206,18 @@ const saveTaskBinding = (
       eq(taskSessions.workspaceId, chat.workspaceId),
       eq(taskSessions.taskId, chat.taskId),
     );
-    const sourceProfileId = resolveRuntimeProfileId(
-      link.from.runtimeKind,
-      link.from.runtimeProfileId,
-    );
     const [source] = yield* tx.execute(
       (db) =>
         db
           .select({ position: taskSessions.position })
           .from(taskSessions)
-          .innerJoin(
-            tasks,
-            and(eq(tasks.workspaceId, taskSessions.workspaceId), eq(tasks.id, taskSessions.taskId)),
-          )
           .where(
             and(
               match,
               eq(taskSessions.role, chat.role),
               eq(taskSessions.runnerId, link.runnerId),
               eq(taskSessions.runtimeKind, link.from.runtimeKind),
-              eq(taskSessions.runtimeProfileId, sourceProfileId),
+              eq(taskSessions.runtimeProfileId, profiles.source),
               eq(taskSessions.externalSessionId, link.from.externalSessionId),
               eq(taskSessions.workingDirectory, link.from.workingDirectory),
             ),
@@ -243,10 +233,6 @@ const saveTaskBinding = (
           .where(match),
       "runtimeHandoffs.taskPosition",
     );
-    const targetProfileId = resolveRuntimeProfileId(
-      link.to.runtimeKind,
-      link.to.runtimeProfileId ?? model.runtimeProfileId,
-    );
     yield* tx.execute(
       (db) =>
         db.insert(taskSessions).values({
@@ -256,7 +242,7 @@ const saveTaskBinding = (
           role: chat.role,
           ...link.to,
           runnerId: link.runnerId,
-          runtimeProfileId: targetProfileId,
+          runtimeProfileId: profiles.target,
           startedAt: acceptedAt,
           lastActivityAt: acceptedAt,
           ...selectedModelColumns(model),
@@ -297,14 +283,13 @@ export const createSqliteRuntimeHandoffStore = (database: SqliteTaskRepositoryCo
             link.from.workingDirectory !== link.to.workingDirectory
           )
             return yield* staleSource();
-          const sourceProfileId = resolveRuntimeProfileId(
-            link.from.runtimeKind,
-            link.from.runtimeProfileId,
-          );
-          const targetProfileId = resolveRuntimeProfileId(
-            link.to.runtimeKind,
-            link.to.runtimeProfileId ?? model.runtimeProfileId,
-          );
+          const profiles = {
+            source: resolveRuntimeProfileId(link.from.runtimeKind, link.from.runtimeProfileId),
+            target: resolveRuntimeProfileId(
+              link.to.runtimeKind,
+              link.to.runtimeProfileId ?? model.runtimeProfileId,
+            ),
+          };
           yield* tx.execute(
             (db) =>
               db.insert(runtimeHandoffs).values({
@@ -314,10 +299,10 @@ export const createSqliteRuntimeHandoffStore = (database: SqliteTaskRepositoryCo
                 workingDirectory: link.to.workingDirectory,
                 ordinal: (last?.ordinal ?? -1) + 1,
                 sourceRuntime: link.from.runtimeKind,
-                sourceRuntimeProfileId: sourceProfileId,
+                sourceRuntimeProfileId: profiles.source,
                 sourceSessionId: link.from.externalSessionId,
                 targetRuntime: link.to.runtimeKind,
-                targetRuntimeProfileId: targetProfileId,
+                targetRuntimeProfileId: profiles.target,
                 targetSessionId: link.to.externalSessionId,
                 firstMessageId: link.firstMessageId,
                 partialHistory: link.partialHistory,
@@ -326,8 +311,8 @@ export const createSqliteRuntimeHandoffStore = (database: SqliteTaskRepositoryCo
             "runtimeHandoffs.insert",
           );
           yield* chat.kind === "workspace_session"
-            ? saveWorkspaceBinding(tx, chat, link, model, acceptedAt)
-            : saveTaskBinding(tx, chat, link, model, acceptedAt);
+            ? saveWorkspaceBinding(tx, chat, link, model, profiles, acceptedAt)
+            : saveTaskBinding(tx, chat, link, model, profiles, acceptedAt);
           const side = yield* readSideChatLink(tx, chat);
           if (side?.delegation || input.subagent) {
             const activation = input.subagent;

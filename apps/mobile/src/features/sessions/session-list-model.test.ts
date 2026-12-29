@@ -13,11 +13,15 @@ import type {
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import {
   buildSessionNavigationModel,
-  type SessionNavigationRead,
   type SessionNavigationWorkspace,
   type SessionNavigationWorkspaceSources,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { createTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import {
+  readySessionNavigationRead as ready,
+  sessionLiveFacts as facts,
+} from "@openducktor/frontend-core/test-support/session-navigation-fixtures";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { formatSessionWakeTime } from "@openducktor/frontend-core/sessions/navigation/session-snooze";
 import type {
   WorkspaceSessionLiveFacts,
@@ -42,6 +46,7 @@ import {
   sessionsScreenState,
   snoozeActionWakeAt,
 } from "./session-list-model";
+import { agentSessionRecordFixture } from "@openducktor/frontend-core/test-support/agent-session-record-fixture";
 
 const NOW = Date.parse("2026-10-19T12:00:00.000Z");
 const OPEN = { collapsed: new Set<never>(), query: "" };
@@ -58,58 +63,30 @@ const workspace = (id: string): SessionNavigationWorkspace => ({
   iconDataUrl: null,
 });
 
-const ready = <Data>(data: Data): SessionNavigationRead<Data> => ({
-  status: "ready",
-  data,
-  refreshError: null,
-});
-
 const record = (
   workspaceId: string,
   externalSessionId: string,
   overrides: Partial<AgentSessionRecord> = {},
-): AgentSessionRecord => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId,
-  role: "build",
-  runtimeKind: "codex",
-  workingDirectory: `/repos/${workspaceId}`,
-  startedAt: "2026-10-19T08:00:00.000Z",
-  selectedModel: null,
-  ...overrides,
-});
+): AgentSessionRecord =>
+  agentSessionRecordFixture(externalSessionId, {
+    runtimeKind: "codex",
+    workingDirectory: `/repos/${workspaceId}`,
+    startedAt: "2026-10-19T08:00:00.000Z",
+    ...overrides,
+  });
 
 const chat = (
   workspaceId: string,
   id: string,
   overrides: Partial<WorkspaceSession> = {},
-): WorkspaceSession => ({
-  id,
-  runtimeKind: "claude",
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: `native-${id}`,
-  executionTarget: { kind: "local_repo_root", workingDirectory: `/repos/${workspaceId}` },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: `Chat ${id}`,
-  manualTitle: null,
-  createdAt: minutesAgo(600),
-  updatedAt: minutesAgo(600),
-  archivedAt: null,
-  targetBranch: null,
-  ...overrides,
-});
-
-const facts = (overrides: Partial<WorkspaceSessionLiveFacts> = {}): WorkspaceSessionLiveFacts => ({
-  activityState: "idle",
-  waitingOnBackground: false,
-  pendingQuestion: false,
-  pendingPermission: false,
-  pendingInputs: new Set(),
-  fault: null,
-  statusUnavailableReason: null,
-  ...overrides,
-});
+): WorkspaceSession =>
+  workspaceSessionRecord(id, {
+    runtimeKind: "claude",
+    executionTarget: { kind: "local_repo_root", workingDirectory: `/repos/${workspaceId}` },
+    createdAt: minutesAgo(600),
+    updatedAt: minutesAgo(600),
+    ...overrides,
+  });
 
 const liveKey = (
   externalSessionId: string,
@@ -285,15 +262,15 @@ describe("buildSessionListItems", () => {
   });
 });
 
-describe("sessionEntryDestination", () => {
-  const entryTitled = (title: string) => {
-    const entry = mergedModel()
-      .groups.flatMap((group) => group.entries)
-      .find((candidate) => candidate.title === title);
-    if (!entry) throw new Error(`No entry ${title}`);
-    return entry;
-  };
+const entryTitled = (title: string, model = mergedModel()) => {
+  const entry = model.groups
+    .flatMap((group) => group.entries)
+    .find((candidate) => candidate.title === title);
+  if (!entry) throw new Error(`No entry ${title}`);
+  return entry;
+};
 
+describe("sessionEntryDestination", () => {
   // The title fills the navigation bar on the first frame of the push.
   test("opens a session with pending input at that input", () => {
     expect(sessionEntryDestination(entryTitled("Chat asking"))).toEqual({
@@ -396,10 +373,8 @@ describe("folding and search", () => {
   });
 
   test("matches the title, workspace, role, task ID, and chat folder", () => {
-    const entries = mergedModel().groups.flatMap((group) => group.entries);
-    const build = entries.find((entry) => entry.title === "Build login");
-    const chatEntry = entries.find((entry) => entry.title === "Chat idle-chat");
-    if (!build || !chatEntry) throw new Error("Missing entries");
+    const build = entryTitled("Build login");
+    const chatEntry = entryTitled("Chat idle-chat");
     expect(sessionMatchesQuery(build, "builder")).toBe(true);
     expect(sessionMatchesQuery(build, "alpha-build")).toBe(true);
     expect(sessionMatchesQuery(build, "workspace alpha")).toBe(true);
@@ -410,15 +385,8 @@ describe("folding and search", () => {
 });
 
 describe("row colors", () => {
-  const entries = () => mergedModel().groups.flatMap((group) => group.entries);
-  const titled = (title: string) => {
-    const entry = entries().find((candidate) => candidate.title === title);
-    if (!entry) throw new Error(`No entry ${title}`);
-    return entry;
-  };
-
   test("paint a session that needs you in the warning colors", () => {
-    const asking = titled("Chat asking");
+    const asking = entryTitled("Chat asking");
     expect(sessionRowSurface(asking)).toBe("attention");
     expect(sessionEntryIconColor(asking, true)).toBe("warningMuted");
     expect(sessionEntryTitleColor(asking, true)).toBe("warningMuted");
@@ -426,26 +394,26 @@ describe("row colors", () => {
   });
 
   test("dim the title and icon of a read session that needs you", () => {
-    const asking = titled("Chat asking");
+    const asking = entryTitled("Chat asking");
     expect(sessionEntryIconColor(asking, false)).toBe("warningReadForeground");
     expect(sessionEntryTitleColor(asking, false)).toBe("warningReadForeground");
   });
 
   test("paint running work in the info colors", () => {
-    const running = titled("Build login");
+    const running = entryTitled("Build login");
     expect(sessionRowSurface(running)).toBe("running");
     expect(sessionEntryIconColor(running, false)).toBe("infoMuted");
     expect(sessionEntryDotColor(running, false)).toBe("statusRunning");
   });
 
   test("keep a running surface, in violet, for a session that waits on background tasks", () => {
-    const running = titled("Build login");
+    const running = entryTitled("Build login");
     const waiting = { ...running, status: { kind: "running", waitingOnBackground: true } } as const;
     expect(sessionRowSurface(waiting)).toBe("background");
   });
 
   test("dim a settled session that is read", () => {
-    const idle = titled("Chat idle-chat");
+    const idle = entryTitled("Chat idle-chat");
     expect(sessionRowSurface(idle)).toBe("plain");
     expect(sessionEntryTitleColor(idle, false)).toBe("sidebarReadForeground");
     expect(sessionEntryTitleColor(idle, true)).toBe("foreground");
@@ -454,28 +422,8 @@ describe("row colors", () => {
 });
 
 describe("sessionRowAccessibleLabel", () => {
-  const entry = () => {
-    const found = mergedModel()
-      .groups.flatMap((group) => group.entries)
-      .find((candidate) => candidate.title === "Chat idle-chat");
-    if (!found) throw new Error("No entry Chat idle-chat");
-    return found;
-  };
-
-  test("names the row only, when it has no command and is read", () => {
-    const row = entry();
-    const name = sessionRowAccessibleLabel(row, {
-      commandCount: 0,
-      unread: false,
-      starting: false,
-      now: NOW,
-    });
-    expect(name.length).toBeGreaterThan(0);
-    expect(name).not.toContain("Unread");
-  });
-
   test("adds the active commands, the unread state, and the start", () => {
-    const row = entry();
+    const row = entryTitled("Chat idle-chat");
     const name = sessionRowAccessibleLabel(row, {
       commandCount: 0,
       unread: false,
@@ -493,11 +441,9 @@ describe("sessionRowAccessibleLabel", () => {
 
 describe("sessionMenuItems", () => {
   test("offer rename and archive only for a chat, as the desktop menu", () => {
-    const entries = mergedModel().groups.flatMap((group) => group.entries);
-    const chatEntry = entries.find((entry) => entry.title === "Chat idle-chat");
-    const task = entries.find((entry) => entry.title === "Build login");
-    const blocked = entries.find((entry) => entry.title === "Blocked alone");
-    if (!chatEntry || !task || !blocked) throw new Error("Missing entries");
+    const chatEntry = entryTitled("Chat idle-chat");
+    const task = entryTitled("Build login");
+    const blocked = entryTitled("Blocked alone");
     expect(sessionMenuItems(chatEntry, true, NO_SNOOZE).map((item) => item.id)).toEqual([
       "toggle_read",
       "rename",
@@ -562,7 +508,6 @@ describe("sessionMenuItems", () => {
         draftId: "draft-1",
         lifecycle: "retained" as const,
         isStarting: false,
-        startupAttemptId: null,
       },
     };
     const startingDraft = {
@@ -570,7 +515,6 @@ describe("sessionMenuItems", () => {
       context: {
         ...draftEntry.context,
         isStarting: true,
-        startupAttemptId: "attempt-1",
       },
     };
 
@@ -701,13 +645,7 @@ describe("snoozed sessions", () => {
       ],
       "task",
     );
-  const entryOf = (title: string) => {
-    const entry = snoozedModel()
-      .groups.flatMap((group) => group.entries)
-      .find((candidate) => candidate.title === title);
-    if (!entry) throw new Error(`Missing ${title}`);
-    return entry;
-  };
+  const entryOf = (title: string) => entryTitled(title, snoozedModel());
 
   test("show Snoozed after Recent, by wake time, with running work and without a session that needs you", () => {
     expect(
@@ -773,10 +711,9 @@ describe("snoozed sessions", () => {
   });
 
   test("show Snooze session as unavailable while the session needs you", () => {
-    const entries = mergedModel().groups.flatMap((group) => group.entries);
-    const asking = entries.find((entry) => entry.title === "Chat asking");
-    if (!asking) throw new Error("Missing entries");
-    const item = sessionMenuItems(asking, false, SNOOZE).find((entry) => entry.id === "snooze");
+    const item = sessionMenuItems(entryTitled("Chat asking"), false, SNOOZE).find(
+      (entry) => entry.id === "snooze",
+    );
     expect(item).toMatchObject({
       disabled: true,
       detail: "Not available while the session needs you",

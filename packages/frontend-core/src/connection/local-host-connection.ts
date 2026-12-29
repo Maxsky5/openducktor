@@ -1,9 +1,4 @@
-import {
-  notificationStreamSubscribeSchema,
-  type HostEventChannel,
-  type NotificationCursor,
-  type RemoteAccessState,
-} from "@openducktor/contracts";
+import { type HostEventChannel, type RemoteAccessState } from "@openducktor/contracts";
 import {
   BROWSER_EVENT_STREAM_NAME,
   createAgentSessionLiveAttachment,
@@ -41,27 +36,8 @@ const BROWSER_EVENT_CHANNEL = "openducktor://browser-event";
 const DEFAULT_EVENT_NAME = "message";
 const INITIAL_CHANNEL_READY_TIMEOUT_MS = 10_000;
 
-/** The parts of a host connection that the shell's own host channel serves. */
-export type LocalHostConnection = Pick<
-  HostConnection,
-  | "client"
-  | "connectionState"
-  | "subscribeRunEvents"
-  | "subscribeAzureDevOpsConnectionUpdates"
-  | "subscribeWorkspaceProviderSetupUpdates"
-  | "subscribeWorkspaceSessionUpdates"
-  | "subscribeStartupProgress"
-  | "subscribeBackgroundOperationProgress"
-  | "subscribeRunnerChanges"
-  | "subscribeRuntimeChanges"
-  | "subscribeTaskMergeStatusUpdates"
-  | "subscribeUsageProgress"
-  | "subscribeWorkflowLibraryChanges"
-  | "subscribeBrowserTabEvents"
-  | "observeAgentSessionLive"
-  | "subscribeNotificationStream"
-  | "subscribeTaskStream"
-> & {
+/** The host connection that the shell's own host channel serves. */
+export type LocalHostConnection = HostConnection & {
   /** Delivers the live remote access state of the local operator. */
   observeRemoteAccess(listener: (state: RemoteAccessState) => void): Promise<() => void>;
 };
@@ -81,12 +57,11 @@ export const createLocalHostConnection = ({
 }: LocalHostConnectionOptions): LocalHostConnection => {
   const connectionState = createHostConnectionStore();
   let channel: LocalHostChannel | null = null;
-  const current = (notificationCursor: NotificationCursor | null = null): LocalHostChannel => {
+  const current = (): LocalHostChannel => {
     if (channel) return channel;
     const created = createLocalHostChannel({
       prepare,
       openSocket,
-      notificationCursor,
       onDispose: () => {
         if (channel === created) channel = null;
       },
@@ -123,16 +98,11 @@ export const createLocalHostConnection = ({
     eventName = DEFAULT_EVENT_NAME,
   ): Promise<() => void> => {
     const opened = current();
-    let active = true;
-    const remove = opened.addListener({
+    const unsubscribe = opened.addListener({
       channel: eventChannel,
       eventName,
       listener,
     });
-    const unsubscribe = () => {
-      active = false;
-      remove();
-    };
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
@@ -148,7 +118,7 @@ export const createLocalHostConnection = ({
       // The first open does not prove the channel is connected now. A control subscriber that
       // joins during a connection failure gets that failure before its subscription is ready.
       const warning = opened.readConnectionWarning();
-      if (active && warning !== null) await listener(connectionStreamWarningEvent(warning));
+      if (warning !== null) await listener(connectionStreamWarningEvent(warning));
     } catch (cause) {
       unsubscribe();
       throw cause;
@@ -348,12 +318,8 @@ export const createLocalHostConnection = ({
         unsubscribe: () => subscription.unsubscribe(),
       };
     },
-    subscribeNotificationStream: async (input, onFrame, onFailure) => {
-      const parsed = notificationStreamSubscribeSchema.parse(input);
-      return current(parsed.cursor).subscribeNotifications(parsed, onFrame, onFailure);
-    },
-    observeRemoteAccess: async (listener) => {
-      return current().observeRemoteAccess(listener);
-    },
+    subscribeNotificationStream: async (onFrame, onFailure) =>
+      current().subscribeNotifications(onFrame, onFailure),
+    observeRemoteAccess: async (listener) => current().observeRemoteAccess(listener),
   };
 };

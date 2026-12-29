@@ -172,7 +172,6 @@ function IssueImportFlow({
     selectedItems,
     reviews: selection.reviews,
     workspaceId,
-    providerId: provider.config.id,
     providerScope: provider.config,
     onComplete: (createdCount) => {
       feedback.show("success", issueImportCreatedMessage(createdCount));

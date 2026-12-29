@@ -1,70 +1,45 @@
-import type { GitTargetBranch } from "@openducktor/contracts";
-import {
-  type KickoffPromptContextKind,
-  type BuildAgentKickoffPromptInput,
-  resolvePullRequestTarget,
-} from "@openducktor/workflows";
+import { type GitTargetBranch, WORKFLOW_PROMPT_IDS } from "@openducktor/contracts";
+import { type KickoffPromptContextKind, requirePullRequestTarget } from "@openducktor/workflows";
 import { effectiveTaskTargetBranch } from "../../lib/target-branch";
 
 export const FEEDBACK_MESSAGE_REQUIRED_ERROR = "Feedback message is required before sending.";
 
-type SessionStartKickoffPromptContext = Pick<
-  BuildAgentKickoffPromptInput,
-  "extraPlaceholders" | "git"
->;
+type SessionStartKickoffPromptContext = {
+  humanFeedback?: string;
+  targetBranch?: GitTargetBranch;
+};
 
 type ResolveSessionStartKickoffPromptContextInput = {
-  templateId: string;
   context: KickoffPromptContextKind;
-  message?: string;
-  taskTargetBranch?: GitTargetBranch;
+  message?: string | undefined;
+  taskTargetBranch?: GitTargetBranch | undefined;
   repoDefaultTargetBranch: GitTargetBranch | null;
 };
 
-type KickoffPromptContextResolver = (
-  input: ResolveSessionStartKickoffPromptContextInput,
-) => SessionStartKickoffPromptContext;
-
-const resolveContextFreePrompt: KickoffPromptContextResolver = () => ({});
-
-const resolveHumanFeedbackPrompt: KickoffPromptContextResolver = ({ message }) => {
-  const humanFeedback = message?.trim() ?? "";
-  if (!humanFeedback) {
-    throw new Error(FEEDBACK_MESSAGE_REQUIRED_ERROR);
-  }
-
-  return {
-    extraPlaceholders: {
-      humanFeedback,
-    },
-  };
-};
-
-const resolvePullRequestPrompt: KickoffPromptContextResolver = ({
+export const resolveSessionStartKickoffPromptContext = ({
+  context,
+  message,
   taskTargetBranch,
   repoDefaultTargetBranch,
-}) => {
-  const targetBranch = effectiveTaskTargetBranch(taskTargetBranch, repoDefaultTargetBranch);
-  if (!targetBranch)
-    throw new Error(
-      "The workspace default target branch is not loaded. Open the workspace, then retry.",
-    );
-  resolvePullRequestTarget(targetBranch);
-  return {
-    git: {
-      targetBranch,
-    },
-  };
-};
-
-const KICKOFF_PROMPT_CONTEXT_RESOLVERS = {
-  none: resolveContextFreePrompt,
-  human_feedback: resolveHumanFeedbackPrompt,
-  pull_request: resolvePullRequestPrompt,
-} satisfies Record<KickoffPromptContextKind, KickoffPromptContextResolver>;
-
-export const resolveSessionStartKickoffPromptContext = (
-  input: ResolveSessionStartKickoffPromptContextInput,
-): SessionStartKickoffPromptContext => {
-  return KICKOFF_PROMPT_CONTEXT_RESOLVERS[input.context](input);
+}: ResolveSessionStartKickoffPromptContextInput): SessionStartKickoffPromptContext => {
+  switch (context) {
+    case "none":
+      return {};
+    case "human_feedback": {
+      const humanFeedback = message?.trim();
+      if (!humanFeedback) {
+        throw new Error(FEEDBACK_MESSAGE_REQUIRED_ERROR);
+      }
+      return { humanFeedback };
+    }
+    case "pull_request": {
+      const targetBranch = effectiveTaskTargetBranch(taskTargetBranch, repoDefaultTargetBranch);
+      if (!targetBranch)
+        throw new Error(
+          "The workspace default target branch is not loaded. Open the workspace, then retry.",
+        );
+      requirePullRequestTarget(WORKFLOW_PROMPT_IDS.pullRequest, targetBranch);
+      return { targetBranch };
+    }
+  }
 };

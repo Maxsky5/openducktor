@@ -12,7 +12,6 @@ import { gettingStartedSteps } from "../model/getting-started";
 export const GettingStarted = memo(function GettingStarted(): ReactElement | null {
   const { published } = useEditor();
   const definition = useEditorState((state) => state.document.definition);
-  const hasDraft = useEditorState((state) => state.hasDraft);
   const errorCount = useEditorView((view) => view.errorCount);
   // A new workflow opens the card. One that already has transitions starts folded, so the card
   // covers less of the canvas.
@@ -31,15 +30,12 @@ export const GettingStarted = memo(function GettingStarted(): ReactElement | nul
       setFoldedForDetails(false);
     }
   }
-  const steps = gettingStartedSteps(definition, {
-    published,
-    hasDraft,
-    errorCount,
-  });
-  const doneCount = steps.filter(({ done }) => done).length;
   // The guide helps until the first publication. After it, edits are routine.
-  if (published || doneCount === steps.length) return null;
-  const current = steps.find(({ done }) => !done);
+  if (published) return null;
+  const steps = gettingStartedSteps(definition, errorCount);
+  const doneCount = steps.filter(({ done }) => done).length;
+  // The publish step stays open until the publication, so a step is always left.
+  const current = steps.find(({ done }) => !done)!;
   return (
     <section
       aria-label="Getting started"
@@ -62,7 +58,7 @@ export const GettingStarted = memo(function GettingStarted(): ReactElement | nul
         </span>
         {/* Folded, the card names the next step, so it still guides. */}
         <span className="flex-1 text-[13px] font-semibold whitespace-nowrap">
-          {open || !current ? (
+          {open ? (
             "Getting started"
           ) : (
             <>

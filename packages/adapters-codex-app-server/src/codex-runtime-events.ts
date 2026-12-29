@@ -14,11 +14,6 @@ export class CodexRuntimeEventSubscriptions {
   constructor(private readonly subscribeEvents: CodexAppServerAdapterOptions["subscribeEvents"]) {}
 
   ensure(runtimeId: string, onEvent: (event: CodexRuntimeStreamEvent) => void): Promise<void> {
-    if (!this.subscribeEvents) {
-      throw new Error(
-        `Cannot observe Codex runtime '${runtimeId}' because live event subscription is unavailable.`,
-      );
-    }
     const existing = this.pumpsByRuntimeId.get(runtimeId);
     if (existing) {
       return existing.ready;
@@ -29,44 +24,34 @@ export class CodexRuntimeEventSubscriptions {
       ready: Promise.resolve(),
     };
     this.pumpsByRuntimeId.set(runtimeId, pump);
-    let unsubscribe: (() => void) | Promise<() => void>;
-    try {
-      unsubscribe = this.subscribeEvents(runtimeId, (event) => {
-        if (event.runtimeId !== runtimeId) {
-          return;
-        }
-        try {
-          const parsed = parseCodexRuntimeStreamEvent(event);
-          if (parsed.kind !== "ignored_notification") {
-            onEvent(parsed);
-          }
-        } catch (cause) {
-          onEvent(
-            codexRuntimeStreamFault({
-              cause,
-              message: event.message,
-              receivedAt: event.receivedAt,
-              runtimeId: event.runtimeId,
-              sourceKind: event.kind,
-            }),
-          );
-        }
-      });
-    } catch (error) {
-      if (this.pumpsByRuntimeId.get(runtimeId) === pump) {
-        this.pumpsByRuntimeId.delete(runtimeId);
-      }
-      throw error;
-    }
-
     pump.ready = (async () => {
       try {
-        const resolved = await unsubscribe;
+        const unsubscribe = await this.subscribeEvents(runtimeId, (event) => {
+          if (event.runtimeId !== runtimeId) {
+            return;
+          }
+          try {
+            const parsed = parseCodexRuntimeStreamEvent(event);
+            if (parsed.kind !== "ignored_notification") {
+              onEvent(parsed);
+            }
+          } catch (cause) {
+            onEvent(
+              codexRuntimeStreamFault({
+                cause,
+                message: event.message,
+                receivedAt: event.receivedAt,
+                runtimeId: event.runtimeId,
+                sourceKind: event.kind,
+              }),
+            );
+          }
+        });
         if (this.pumpsByRuntimeId.get(runtimeId) !== pump) {
-          resolved();
+          unsubscribe();
           return;
         }
-        pump.unsubscribe = resolved;
+        pump.unsubscribe = unsubscribe;
       } catch (error) {
         if (this.pumpsByRuntimeId.get(runtimeId) === pump) {
           this.pumpsByRuntimeId.delete(runtimeId);

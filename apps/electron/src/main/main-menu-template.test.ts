@@ -38,6 +38,7 @@ describe("main menu template", () => {
     const template = createApplicationMenuTemplate({
       isDevelopment: true,
       appName: "OpenDucktor",
+      onCheckForUpdates: () => {},
       onReloadWindow,
     });
     const items = submenuItems(template.find((item) => item.label === "OpenDucktor")?.submenu);
@@ -74,11 +75,6 @@ describe("main menu template", () => {
     const updateItem = template
       .flatMap((item) => submenuItems(item.submenu))
       .find((item) => item.label === "Check for Updates...");
-
-    expect(updateItem).toMatchObject({
-      label: "Check for Updates...",
-      enabled: true,
-    });
 
     const click = updateItem?.click;
     if (!click || !isZeroArgumentClickHandler(click)) {

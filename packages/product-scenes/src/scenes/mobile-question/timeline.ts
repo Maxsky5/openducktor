@@ -51,16 +51,13 @@ export const build: SceneBuilder = (scene) => {
   question.wait();
   setActivity("waiting");
   setRail("spec", RAIL.waiting.spec);
-  reply.hidden = true;
   runs.later("store");
-  scene.mark("needs-you", 0.6);
 
   // The visitor opens the session from Needs you. The card of the question is above the composer.
   steps.show(1, 1.4);
   const opened = tap(() => list.row(PIN_SPEC), 2.6);
   const shown = phone.push("sessions", "session", opened);
   scene.mark("open", opened);
-  scene.mark("question", shown);
 
   // The visitor reads the question and chooses an answer. Confirm Answers turns on. The marks of
   // each rest keep a short margin to the changes of the screen, so a film can play the rest faster.
@@ -68,14 +65,12 @@ export const build: SceneBuilder = (scene) => {
   scene.mark("read", shown + 0.2);
   scene.mark("read-rest", shown + 1.4);
   const chosen = question.choose(QUESTION.answer, shown + READ);
-  scene.mark("choose", chosen);
   scene.mark("read-rest-end", chosen - 0.6);
   scene.mark("choice-rest", chosen + 0.25);
 
   // Confirm Answers sends the answer, and the card shows its progress until the host takes it.
   steps.show(3, chosen + 0.3);
   const sent = question.confirm(chosen + CONFIRM);
-  scene.mark("submit", sent);
   scene.mark("choice-rest-end", sent - 0.6);
 
   // The host takes the answer: the card goes, the question shows the answer, and the Spec agent
@@ -93,7 +88,6 @@ export const build: SceneBuilder = (scene) => {
   // The Spec agent replies and reads the note store.
   steps.show(4, answered + 0.2);
   const resumed = answered + RESUME;
-  scene.mark("resumed", resumed);
   const said = rows.say(reply, resumed);
   runs.start("store", said + 0.3);
   scene.endAt(said + 3);

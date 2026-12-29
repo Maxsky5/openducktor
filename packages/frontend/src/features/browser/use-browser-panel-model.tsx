@@ -139,10 +139,5 @@ const browserStartBlockedReason = (
 
 /** Fills the browser tabs of session panels. */
 const renderBrowserPanelTab: BrowserTabView = ({ tab, isShown, addressFocusRequest }) => (
-  <BrowserTabContent
-    entry={tab.entry}
-    tab={tab.tab}
-    isShown={isShown}
-    addressFocusRequest={addressFocusRequest}
-  />
+  <BrowserTabContent tab={tab.tab} isShown={isShown} addressFocusRequest={addressFocusRequest} />
 );

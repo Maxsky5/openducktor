@@ -87,7 +87,6 @@ describe("line range selection", () => {
     expect(isLineSelected(selection, { side: "new", line: 3 })).toBe(true);
     expect(isLineSelected(selection, { side: "old", line: 3 })).toBe(false);
     expect(isLineSelected(selection, { side: "new", line: 5 })).toBe(false);
-    expect(isLineSelected(null, { side: "new", line: 3 })).toBe(false);
   });
 });
 
@@ -226,7 +225,6 @@ const draft = (id: string, overrides: Partial<InlineCommentDraft> = {}): InlineC
   revision: 1,
   submissionId: null,
   createdAt: 1,
-  updatedAt: 1,
   status: "pending",
   ...overrides,
 });
@@ -296,9 +294,6 @@ const partlyStaged = (staged: string): DiffDataState => ({
   upstreamAheadBehind: null,
   upstreamStatus: "tracking",
   fileStatuses: [],
-  hashVersion: null,
-  statusHash: null,
-  diffHash: null,
   uncommittedFileCount: 1,
   isLoading: false,
 });

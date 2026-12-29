@@ -1,9 +1,9 @@
 import { workspaceRefFixture } from "../test-support/workspace-ref-fixture";
 import { expect, mock, test } from "bun:test";
-import { QueryObserver } from "@tanstack/react-query";
+import { type QueryClient, QueryObserver } from "@tanstack/react-query";
 import { createTestClientConnection } from "../test-support/test-client-connection";
 import { createWireTaskCardFixture, toWireTaskCard } from "../test-support/shared-test-fixtures";
-import { createTaskViewSync } from "./task-view-sync";
+import { createTaskViewSync, type TaskViewSyncPorts } from "./task-view-sync";
 import { boardEvent, eventCursor } from "./task-view-sync.test-support";
 import {
   type RepoTaskData,
@@ -15,6 +15,15 @@ import {
 /** Cached cards hold their compiled workflow, so compare the host card data. */
 const wire = (data: RepoTaskData | undefined) => data && { tasks: data.tasks.map(toWireTaskCard) };
 
+const createSync = (
+  queryClient: QueryClient,
+  listTasks: TaskViewSyncPorts["listTasks"] = async () => [],
+) =>
+  createTaskViewSync({
+    queryClient,
+    ports: { listTasks, loadFreshDocument: async () => ({ markdown: "", updatedAt: null }) },
+  });
+
 test("complete task views keep omitted closed tasks current through events and recovery", async () => {
   const closed = createWireTaskCardFixture({ id: "closed-task", status: "closed" });
   let tasks = [closed];
@@ -24,13 +33,7 @@ test("complete task views keep omitted closed tasks current through events and r
   });
   const client = connection.queryClient;
   const options = unfilteredRepoTaskDataQueryOptions(workspaceRefFixture());
-  const sync = createTaskViewSync({
-    queryClient: client,
-    ports: {
-      listTasks: async () => [],
-      loadFreshDocument: async () => ({ markdown: "", updatedAt: null }),
-    },
-  });
+  const sync = createSync(client);
   const stop = new QueryObserver(client, options).subscribe(() => {});
   try {
     await client.fetchQuery(options);
@@ -78,13 +81,7 @@ test("task events patch hidden complete lists without reading them", async () =>
   const connection = createTestClientConnection({ client: { tasksListAll: listAll } });
   const client = connection.queryClient;
   const options = unfilteredRepoTaskDataQueryOptions(workspaceRefFixture());
-  const sync = createTaskViewSync({
-    queryClient: client,
-    ports: {
-      listTasks: async () => [],
-      loadFreshDocument: async () => ({ markdown: "", updatedAt: null }),
-    },
-  });
+  const sync = createSync(client);
   try {
     await client.fetchQuery(options);
     const updated = { ...closed, title: "Updated while hidden" };
@@ -105,15 +102,9 @@ test.each([false, true])(
     const connection = createTestClientConnection({ client: { tasksListAll: listAll } });
     const client = connection.queryClient;
     const options = unfilteredRepoTaskDataQueryOptions(workspaceRefFixture());
-    const sync = createTaskViewSync({
-      queryClient: client,
-      ports: {
-        listTasks: async () => {
-          if (failBoard) throw new Error("Board read failed");
-          return [];
-        },
-        loadFreshDocument: async () => ({ markdown: "", updatedAt: null }),
-      },
+    const sync = createSync(client, async () => {
+      if (failBoard) throw new Error("Board read failed");
+      return [];
     });
     try {
       await client.fetchQuery(options);
@@ -147,13 +138,7 @@ test("a failed complete-list recovery waits for a full read before applying late
   });
   const client = connection.queryClient;
   const options = unfilteredRepoTaskDataQueryOptions(workspaceRefFixture());
-  const sync = createTaskViewSync({
-    queryClient: client,
-    ports: {
-      listTasks: async () => [],
-      loadFreshDocument: async () => ({ markdown: "", updatedAt: null }),
-    },
-  });
+  const sync = createSync(client);
   const stop = new QueryObserver(client, options).subscribe(() => {});
   try {
     await client.fetchQuery(options);
@@ -182,13 +167,7 @@ test("a late complete-list read cannot replace a committed task event", async ()
   const connection = createTestClientConnection({ client: { tasksListAll: listAll } });
   const client = connection.queryClient;
   const options = unfilteredRepoTaskDataQueryOptions(workspaceRefFixture());
-  const sync = createTaskViewSync({
-    queryClient: client,
-    ports: {
-      listTasks: async () => [],
-      loadFreshDocument: async () => ({ markdown: "", updatedAt: null }),
-    },
-  });
+  const sync = createSync(client);
   try {
     await client.fetchQuery(options);
     const read = client.fetchQuery({ ...options, staleTime: 0 }).catch(() => {});

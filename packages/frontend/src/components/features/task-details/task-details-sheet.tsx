@@ -1,14 +1,6 @@
-import type { AgentSessionRecord } from "@openducktor/contracts";
-import type {
-  TaskWorkflowAction,
-  WorkflowRoleId as AgentRole,
-  ResolvedTaskCard as TaskCard,
-} from "@openducktor/workflows";
-import { type ComponentProps, type ReactElement, useEffect, useRef, useState } from "react";
-import type {
-  ActiveTaskSessionContext,
-  KanbanTaskSession,
-} from "@openducktor/frontend-core/tasks/board/kanban-task-activity";
+import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import { type ReactElement, useEffect, useRef, useState } from "react";
+import type { KanbanTaskSession } from "@openducktor/frontend-core/tasks/board/kanban-task-activity";
 import { taskDetailsWorkflowActions } from "@openducktor/frontend-core/tasks/details/task-details-sheet-model";
 import {
   resolveHistoricalSessionRoles,
@@ -20,10 +12,7 @@ import { TaskResetConfirmDialog } from "@/components/features/task-details/task-
 import { TaskRemoveWorktreeConfirmDialog } from "@/components/features/task-details/task-remove-worktree-confirm-dialog";
 import { TaskReadError } from "@/components/features/task-details/task-close-confirm-content";
 import { TaskDetailsSheetBody } from "@/components/features/task-details/task-details-sheet-body";
-import {
-  TaskDetailsSheetFooter,
-  type TaskDetailsSheetFooterProps,
-} from "@/components/features/task-details/task-details-sheet-footer";
+import { TaskDetailsSheetFooter } from "@/components/features/task-details/task-details-sheet-footer";
 import {
   TaskDetailsSheetFrame,
   useTaskDetailsSheetClaimDialog,
@@ -32,10 +21,10 @@ import { TaskDetailsSheetHeader } from "@/components/features/task-details/task-
 import type { TaskDetailsSheetProps } from "@/components/features/task-details/task-details-sheet-types";
 import { useTaskDetailsSheetViewModel } from "@openducktor/frontend-core/tasks/details/use-task-details-sheet-view-model";
 import { useDialogOpen } from "@/components/ui/dialog-root";
-import { SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { SheetDescription, SheetHeader } from "@/components/ui/sheet";
 import {
   type TaskWorkflowActions,
-  useTaskWorkflowActions,
+  useRequiredTaskWorkflowActions,
 } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { useTaskDetailsHistoricalSessions } from "@/features/task-workflow/use-task-details-historical-sessions";
 import { canDetectTaskPullRequest } from "@openducktor/frontend-core/tasks/presentation/task-display";
@@ -54,14 +43,7 @@ export function TaskDetailsSheet({
   const shownTask = task ?? lastTask;
   return (
     <TaskDetailsSheetFrame open={open} onOpenChange={contentProps.onOpenChange}>
-      {shownTask ? (
-        <TaskDetailsSheetContent {...contentProps} task={shownTask} />
-      ) : (
-        <SheetHeader>
-          <SheetTitle>Task Details</SheetTitle>
-          <SheetDescription>Select a task to inspect details.</SheetDescription>
-        </SheetHeader>
-      )}
+      {shownTask ? <TaskDetailsSheetContent {...contentProps} task={shownTask} /> : null}
     </TaskDetailsSheetFrame>
   );
 }
@@ -70,61 +52,26 @@ export function TaskDetailsSheet({
 export function TaskDetailsSheetContent(
   props: Omit<TaskDetailsSheetProps, "open" | "task"> & { task: TaskCard },
 ): ReactElement {
-  const workflowActions = useTaskWorkflowActions();
-  const {
-    activeWorkspace = null,
-    task,
-    onOpenChange,
-    onEdit = workflowActions?.onEdit,
-    onDelete = workflowActions?.onDelete,
-  } = props;
+  const workflowActions = useRequiredTaskWorkflowActions();
+  const { activeWorkspace = null, task, onOpenChange, onDelete = workflowActions.onDelete } = props;
+  const taskId = task.id;
   const open = useDialogOpen("TaskDetailsSheetContent", "TaskDetailsSheetFrame");
   const claimDialog = useTaskDetailsSheetClaimDialog();
-  const taskId = task.id;
-  const contextTaskSessions = getContextTaskSessions(workflowActions, taskId);
-  const activeSessionContext = getActiveTaskSessionContext(workflowActions, taskId);
+  const taskSessions = workflowActions.taskSessionsByTaskId.get(taskId) ?? EMPTY_TASK_SESSIONS;
+  const activeSession = workflowActions.activeTaskSessionContextByTaskId.get(taskId);
   const historicalSessions = useTaskDetailsHistoricalSessions({
     workspaceId: activeWorkspace?.workspaceId ?? null,
     taskId,
-    enabled: workflowActions !== null,
   });
-  useTaskDetailsCloseRegistration(workflowActions?.registerTaskDetailsClose, taskId, onOpenChange);
-  const viewModel = useTaskDetailsSheetViewModel(
-    createTaskDetailsViewModelOptions({
-      task,
-      open,
-      onOpenChange,
-      workflowActions,
-      onDelete,
-      historicalSessions,
-      taskSessions: contextTaskSessions,
-    }),
-  );
-  const hasActiveSession = Boolean(activeSessionContext);
-  const activeSessionRole = activeSessionContext?.role;
-  const pullRequestHeaderProps = getPullRequestHeaderProps({
+  useTaskDetailsCloseRegistration(workflowActions.registerTaskDetailsClose, taskId, onOpenChange);
+  const viewModel = useTaskDetailsSheetViewModel({
     task,
-    onDetectPullRequest: workflowActions?.onDetectPullRequest,
-    onUnlinkPullRequest: workflowActions?.onUnlinkPullRequest,
-    detectingPullRequestTaskIds: workflowActions?.detectingPullRequestTaskIds,
-    unlinkingPullRequestTaskIds: workflowActions?.unlinkingPullRequestTaskIds,
-  });
-  const historicalSessionRoles = resolveTaskHistoricalSessionRoles(task, historicalSessions);
-  const footerProps = getTaskDetailsFooterProps({
-    task,
+    open,
     onOpenChange,
-    detailActions: taskDetailsWorkflowActions(task),
-    hasActiveSession,
-    activeSessionRole,
-    historicalSessionRoles,
-    onEdit: onEdit && ((editTaskId) => claimDialog(() => onEdit(editTaskId))),
+    ...workflowActions,
     onDelete,
-    runWorkflowAction: (action) => claimDialog(() => viewModel.runWorkflowAction(action)),
-    runCoreTaskAction: workflowActions ? viewModel.runCoreTaskAction : undefined,
-    openRemoveWorktreeDialog: viewModel.removeWorktreeConfirm.isAvailable
-      ? viewModel.removeWorktreeConfirm.openDialog
-      : undefined,
-    openDeleteDialog: viewModel.deleteConfirm.openDialog,
+    resolveSessionOptionsByRole: (role) =>
+      resolveSessionTargetOptions(historicalSessions, taskSessions, role),
   });
 
   return (
@@ -136,10 +83,17 @@ export function TaskDetailsSheetContent(
         <TaskDetailsSheetHeader
           task={task}
           workspaceId={activeWorkspace?.workspaceId ?? null}
-          taskLabels={viewModel.taskLabels}
-          gitProviderContext={workflowActions?.gitProviderContext}
-          gitProviderReadError={workflowActions?.gitProviderReadError ?? null}
-          {...pullRequestHeaderProps}
+          taskLabels={task.labels}
+          gitProviderContext={workflowActions.gitProviderContext}
+          gitProviderReadError={workflowActions.gitProviderReadError}
+          onDetectPullRequest={
+            canDetectTaskPullRequest(task)
+              ? () => workflowActions.onDetectPullRequest(taskId)
+              : undefined
+          }
+          onUnlinkPullRequest={() => workflowActions.onUnlinkPullRequest(taskId)}
+          isDetectingPullRequest={workflowActions.detectingPullRequestTaskIds.has(taskId)}
+          isUnlinkingPullRequest={workflowActions.unlinkingPullRequestTaskIds.has(taskId)}
         />
       </SheetHeader>
 
@@ -155,187 +109,44 @@ export function TaskDetailsSheetContent(
           <TaskReadError read={viewModel.removeWorktreeConfirm.sheetReadError} />
         </div>
       ) : null}
-      <TaskDetailsSheetFooter {...footerProps} />
+      <TaskDetailsSheetFooter
+        task={task}
+        onOpenChange={onOpenChange}
+        includeActions={taskDetailsWorkflowActions(task)}
+        hasActiveSession={activeSession !== undefined}
+        activeSessionRole={activeSession?.role}
+        historicalSessionRoles={resolveHistoricalSessionRoles(historicalSessions)}
+        onEdit={(editTaskId) => claimDialog(() => workflowActions.onEdit(editTaskId))}
+        onWorkflowAction={(action) => claimDialog(() => viewModel.runWorkflowAction(action))}
+        onCoreTaskAction={viewModel.runCoreTaskAction}
+        onRemoveWorktreeSelect={
+          viewModel.removeWorktreeConfirm.isAvailable
+            ? viewModel.removeWorktreeConfirm.openDialog
+            : undefined
+        }
+        onDeleteSelect={viewModel.deleteConfirm.openDialog}
+      />
 
       {/* Inside the sheet content, so the non-modal sheet treats focus in them as its own. */}
-      {onDelete ? (
-        <TaskDeleteConfirmDialog {...viewModel.deleteConfirm.dialog} task={task} />
-      ) : null}
-      {workflowActions?.onResetTask ? (
-        <TaskResetConfirmDialog {...viewModel.resetConfirm.dialog} task={task} />
-      ) : null}
-      {workflowActions?.onCloseTask ? (
-        <TaskCloseConfirmDialog {...viewModel.closeConfirm.dialog} />
-      ) : null}
-      {workflowActions?.onRemoveTaskWorktree ? (
-        <TaskRemoveWorktreeConfirmDialog {...viewModel.removeWorktreeConfirm.dialog} />
-      ) : null}
+      <TaskDeleteConfirmDialog {...viewModel.deleteConfirm.dialog} task={task} />
+      <TaskResetConfirmDialog {...viewModel.resetConfirm.dialog} task={task} />
+      <TaskCloseConfirmDialog {...viewModel.closeConfirm.dialog} />
+      <TaskRemoveWorktreeConfirmDialog {...viewModel.removeWorktreeConfirm.dialog} />
     </>
   );
 }
 
-type TaskDetailsViewModel = ReturnType<typeof useTaskDetailsSheetViewModel>;
-
-type TaskDetailsPullRequestHeaderProps = Pick<
-  ComponentProps<typeof TaskDetailsSheetHeader>,
-  | "onDetectPullRequest"
-  | "onUnlinkPullRequest"
-  | "isDetectingPullRequest"
-  | "isUnlinkingPullRequest"
->;
-
-function getContextTaskSessions(
-  workflowActions: TaskWorkflowActions | null,
-  taskId: string | null,
-): KanbanTaskSession[] {
-  if (!workflowActions || !taskId) {
-    return EMPTY_TASK_SESSIONS;
-  }
-  return workflowActions.taskSessionsByTaskId.get(taskId) ?? EMPTY_TASK_SESSIONS;
-}
-
-function getActiveTaskSessionContext(
-  workflowActions: TaskWorkflowActions | null,
-  taskId: string | null,
-): ActiveTaskSessionContext | undefined {
-  if (!workflowActions || !taskId) {
-    return undefined;
-  }
-  return workflowActions.activeTaskSessionContextByTaskId.get(taskId);
-}
-
-function createTaskDetailsViewModelOptions({
-  task,
-  open,
-  onOpenChange,
-  workflowActions,
-  onDelete,
-  historicalSessions,
-  taskSessions,
-}: {
-  task: TaskCard;
-  open: boolean;
-  onOpenChange: TaskDetailsSheetProps["onOpenChange"];
-  workflowActions: TaskWorkflowActions | null;
-  onDelete: TaskDetailsSheetProps["onDelete"];
-  historicalSessions: AgentSessionRecord[];
-  taskSessions: KanbanTaskSession[];
-}): Parameters<typeof useTaskDetailsSheetViewModel>[0] {
-  return {
-    task,
-    open,
-    onOpenChange,
-    ...workflowActions,
-    onDelete,
-    resolveSessionOptionsByRole: (role: AgentRole) =>
-      resolveSessionTargetOptions(historicalSessions, taskSessions, role),
-  };
-}
-
 function useTaskDetailsCloseRegistration(
-  registerTaskDetailsClose: TaskWorkflowActions["registerTaskDetailsClose"] | undefined,
-  taskId: string | null,
+  registerTaskDetailsClose: TaskWorkflowActions["registerTaskDetailsClose"],
+  taskId: string,
   onOpenChange: TaskDetailsSheetProps["onOpenChange"],
 ): void {
   const onOpenChangeRef = useRef(onOpenChange);
   useEffect(() => {
     onOpenChangeRef.current = onOpenChange;
   }, [onOpenChange]);
-  useEffect(() => {
-    if (!registerTaskDetailsClose || !taskId) {
-      return;
-    }
-    return registerTaskDetailsClose(taskId, () => onOpenChangeRef.current(false));
-  }, [registerTaskDetailsClose, taskId]);
-}
-
-function getPullRequestHeaderProps({
-  task,
-  onDetectPullRequest,
-  onUnlinkPullRequest,
-  detectingPullRequestTaskIds,
-  unlinkingPullRequestTaskIds,
-}: {
-  task: NonNullable<TaskDetailsSheetProps["task"]>;
-  onDetectPullRequest: TaskWorkflowActions["onDetectPullRequest"] | undefined;
-  onUnlinkPullRequest: TaskWorkflowActions["onUnlinkPullRequest"] | undefined;
-  detectingPullRequestTaskIds: ReadonlySet<string> | undefined;
-  unlinkingPullRequestTaskIds: ReadonlySet<string> | undefined;
-}): TaskDetailsPullRequestHeaderProps {
-  const props: TaskDetailsPullRequestHeaderProps = {};
-  if (onDetectPullRequest && canDetectTaskPullRequest(task)) {
-    props.onDetectPullRequest = () => onDetectPullRequest(task.id);
-  }
-  if (onUnlinkPullRequest) {
-    props.onUnlinkPullRequest = () => onUnlinkPullRequest(task.id);
-  }
-  if (detectingPullRequestTaskIds?.has(task.id)) {
-    props.isDetectingPullRequest = true;
-  }
-  if (unlinkingPullRequestTaskIds?.has(task.id)) {
-    props.isUnlinkingPullRequest = true;
-  }
-  return props;
-}
-
-function resolveTaskHistoricalSessionRoles(
-  task: TaskDetailsSheetProps["task"],
-  historicalSessions: AgentSessionRecord[],
-): AgentRole[] {
-  return task ? resolveHistoricalSessionRoles(historicalSessions) : [];
-}
-
-function getTaskDetailsFooterProps({
-  task,
-  onOpenChange,
-  detailActions,
-  hasActiveSession,
-  activeSessionRole,
-  historicalSessionRoles,
-  onEdit,
-  onDelete,
-  runWorkflowAction,
-  runCoreTaskAction,
-  openRemoveWorktreeDialog,
-  openDeleteDialog,
-}: {
-  task: NonNullable<TaskDetailsSheetProps["task"]>;
-  onOpenChange: TaskDetailsSheetProps["onOpenChange"];
-  detailActions: readonly TaskWorkflowAction[];
-  hasActiveSession: boolean;
-  activeSessionRole: AgentRole | undefined;
-  historicalSessionRoles: AgentRole[];
-  onEdit: TaskDetailsSheetProps["onEdit"];
-  onDelete: TaskWorkflowActions["onDelete"] | undefined;
-  runWorkflowAction: TaskDetailsViewModel["runWorkflowAction"];
-  runCoreTaskAction: TaskDetailsViewModel["runCoreTaskAction"] | undefined;
-  openRemoveWorktreeDialog: (() => void) | undefined;
-  openDeleteDialog: TaskDetailsViewModel["deleteConfirm"]["openDialog"];
-}): TaskDetailsSheetFooterProps {
-  const footerProps: TaskDetailsSheetFooterProps = {
-    task,
-    onOpenChange,
-    includeActions: detailActions,
-    hasActiveSession,
-    onWorkflowAction: runWorkflowAction,
-  };
-  if (activeSessionRole) {
-    footerProps.activeSessionRole = activeSessionRole;
-  }
-  if (historicalSessionRoles.length > 0) {
-    footerProps.historicalSessionRoles = historicalSessionRoles;
-  }
-  if (onEdit) {
-    footerProps.onEdit = onEdit;
-  }
-  if (runCoreTaskAction) {
-    footerProps.onCoreTaskAction = runCoreTaskAction;
-  }
-  if (openRemoveWorktreeDialog) {
-    footerProps.onRemoveWorktreeSelect = openRemoveWorktreeDialog;
-  }
-  if (onDelete) {
-    footerProps.onDeleteSelect = openDeleteDialog;
-  }
-  return footerProps;
+  useEffect(
+    () => registerTaskDetailsClose(taskId, () => onOpenChangeRef.current(false)),
+    [registerTaskDetailsClose, taskId],
+  );
 }

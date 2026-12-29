@@ -19,9 +19,6 @@ const createSession = (
 
 const roleLabelByRole = { ...BUILTIN_ROLE_LABEL_BY_ROLE } as const;
 
-const selectedIdentityFromSession = (session: AgentSessionSummary | null = null) =>
-  session ? toAgentSessionIdentity(session) : null;
-
 describe("use-agent-studio-page-model-builders", () => {
   test("buildWorkflowModelContext marks the rail step of a session that waits on background tasks", () => {
     const builderSession = {
@@ -161,7 +158,7 @@ describe("use-agent-studio-page-model-builders", () => {
     const context = buildWorkflowModelContext({
       selectedTask: taskWithFeedback,
       sessionsForTask: [activeSession],
-      selectedSessionIdentity: selectedIdentityFromSession(activeSession),
+      selectedSessionIdentity: toAgentSessionIdentity(activeSession),
       role: "build",
       roleLabelByRole,
       gitProviderContext: createGitProviderContextFixture(),

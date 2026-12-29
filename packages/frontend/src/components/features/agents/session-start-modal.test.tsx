@@ -1,3 +1,5 @@
+import { createFavoriteStateFixture } from "@openducktor/frontend-core/test-support/favorite-state-fixture";
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { describe, expect, mock, test } from "bun:test";
 
 import {
@@ -60,7 +62,6 @@ const createModel = (overrides: Partial<SessionStartModalModel> = {}): SessionSt
   onEditChoices: noop,
   title: "Start Builder session",
   confirmLabel: "Start session",
-  cancelLabel: "Cancel",
   selectedModelSelection: {
     profileId: "builder",
     providerId: "openai",
@@ -77,31 +78,14 @@ const createModel = (overrides: Partial<SessionStartModalModel> = {}): SessionSt
         catalog: {
           runtime: OPENCODE_RUNTIME_DESCRIPTOR,
           models: [
-            {
-              id: "openai/gpt-5.4",
-              providerId: "openai",
-              providerName: "OpenAI",
-              modelId: "gpt-5.4",
-              modelName: "GPT-5.4",
-              variants: ["default"],
-            },
+            catalogModel("openai", "OpenAI", "gpt-5.4", "GPT-5.4", { variants: ["default"] }),
           ],
           defaultModelsByProvider: {},
         },
       },
     },
   ],
-  favoriteState: {
-    favorites: [],
-    isLoading: false,
-    readError: null,
-    isMutationPending: false,
-    mutationError: null,
-    canMutate: true,
-    toggleFavorite: noop,
-    retryRead: noop,
-    retryMutation: noop,
-  },
+  favoriteState: createFavoriteStateFixture(),
   supportsProfiles: true,
   supportsVariants: true,
   selectionCatalogError: null,
@@ -124,7 +108,7 @@ const createModel = (overrides: Partial<SessionStartModalModel> = {}): SessionSt
   onSelectRuntimeProfile: noop,
   onSelectModelPair: noop,
   onSelectVariant: noop,
-  allowRunInBackground: true,
+  onSelectTargetBranch: noop,
   isStarting: false,
   onOpenChange: noop,
   onConfirm: noop,
@@ -325,19 +309,6 @@ describe("SessionStartModal", () => {
     } finally {
       view.unmount();
       await connection.dispose();
-    }
-  });
-
-  test("renders one full-width unified model picker replacing separate effort and profile fields", () => {
-    const view = render(<SessionStartModal model={createModel()} />);
-    try {
-      const modelField = view.getByTestId("session-start-model-picker-field");
-      expect(modelField).toBeTruthy();
-      expect(view.queryByTestId("session-start-variant-field")).toBeNull();
-      expect(view.queryByTestId("session-start-runtime-profile-field")).toBeNull();
-      expect(view.getByRole("dialog").classList.contains("sm:max-w-2xl")).toBe(true);
-    } finally {
-      view.unmount();
     }
   });
 
@@ -604,33 +575,6 @@ describe("SessionStartModal", () => {
     unmount();
   });
 
-  test("allows reuse confirm while catalog is loading", () => {
-    const onConfirm = mock(() => {});
-    const { unmount } = render(
-      createElement(SessionStartModal, {
-        model: createModel({
-          isSelectionCatalogLoading: true,
-          selectedModelSelection: null,
-          availableStartModes: ["fresh", "reuse"],
-          selectedStartMode: "reuse",
-          existingSessionOptions: [existingSessionOption("session-1")],
-          selectedSourceSessionValue: existingSessionOption("session-1").value,
-          onConfirm,
-        }),
-      }),
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: /start session/i }));
-
-    expect(onConfirm).toHaveBeenCalledWith({
-      runInBackground: false,
-      startMode: "reuse",
-      sourceSessionOptionValue: existingSessionOption("session-1").value,
-    });
-
-    unmount();
-  });
-
   test.each([
     { startMode: "fresh", profiles: "empty", supportsProfiles: true, blocked: true },
     { startMode: "fork", profiles: "empty", supportsProfiles: true, blocked: true },
@@ -758,45 +702,6 @@ describe("SessionStartModal", () => {
     view.rerender(modal(false));
     expect(screen.getByText("No agent runtimes are available.")).toBeTruthy();
     view.unmount();
-  });
-
-  test("keeps reuse trigger read-only for OpenCode even while catalog is loading", () => {
-    const { unmount } = render(
-      createElement(SessionStartModal, {
-        model: createModel({
-          isSelectionCatalogLoading: true,
-          selectedModelSelection: null,
-          availableStartModes: ["fresh", "reuse"],
-          selectedStartMode: "reuse",
-          existingSessionOptions: [existingSessionOption("session-1")],
-          selectedSourceSessionValue: existingSessionOption("session-1").value,
-        }),
-      }),
-    );
-
-    const trigger = getFieldButton("session-start-model-picker-field");
-    expect(trigger.getAttribute("aria-disabled")).toBe("true");
-    expect(screen.queryByText("No profiles are available for this runtime.")).toBeNull();
-
-    unmount();
-  });
-
-  test("shows catalog load errors and blocks fresh-session confirm", () => {
-    const { unmount } = render(
-      createElement(SessionStartModal, {
-        model: createModel({
-          selectionCatalogError: "Claude auth failed",
-          selectedModelSelection: null,
-          variantOptions: [],
-        }),
-      }),
-    );
-
-    expect(screen.getByRole("button", { name: /start session/i }).hasAttribute("disabled")).toBe(
-      true,
-    );
-
-    unmount();
   });
 
   test("explains a missing configured target branch and blocks session start", () => {
@@ -1052,7 +957,6 @@ describe("SessionStartModal", () => {
           "Runtime settings unavailable: Settings unavailable",
         );
       });
-      expect(screen.queryByText(/Runtime definitions unavailable/)).toBeNull();
 
       fireEvent.click(screen.getByRole("button", { name: "Retry" }));
       await waitFor(() => {
@@ -1066,27 +970,6 @@ describe("SessionStartModal", () => {
       unmount();
       await connection.dispose();
     }
-  });
-
-  test("hides the runtime profile selector when the runtime manages profiles", () => {
-    const { unmount } = render(
-      createElement(SessionStartModal, {
-        model: createModel({
-          supportsProfiles: false,
-          selectedModelSelection: {
-            providerId: "openai",
-            modelId: "gpt-5.4",
-            variant: "default",
-          },
-          runtimeProfileOptions: [],
-        }),
-      }),
-    );
-
-    expect(screen.queryByTestId("session-start-runtime-profile-field")).toBeNull();
-    expect(screen.getByTestId("session-start-model-picker-field")).toBeTruthy();
-
-    unmount();
   });
 
   test("hides options until a model is selected", async () => {

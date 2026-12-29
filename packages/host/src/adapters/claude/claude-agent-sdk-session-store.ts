@@ -1,7 +1,6 @@
 import { Effect, Fiber } from "effect";
 import {
   type HostOperationErrorAggregate,
-  HostOperationError,
   HostValidationError,
   toHostOperationError,
 } from "../../effect/host-errors";
@@ -37,7 +36,7 @@ import type {
   ClaudeSessionStore,
 } from "./claude-agent-sdk-types";
 import { rejectPendingAdmissions } from "./claude-agent-sdk-user-message-admission";
-import { withTimeout } from "./claude-agent-sdk-utils";
+import { withTimeout } from "../../infrastructure/with-timeout";
 
 export type CreateClaudeAgentSdkSessionStoreInput = {
   emit?: ClaudeAgentSdkEventEmitter;
@@ -172,8 +171,6 @@ export const createClaudeAgentSdkSessionStore = ({
     attempt(() => session.queue.close());
     attempt(() => session.abortController.abort());
     attempt(() => session.query.close());
-    session.pendingApprovals.clear();
-    session.pendingQuestions.clear();
     if (isClaudeNativeProcessClosed(session)) attempt(() => markClosed(session));
     if (failures.length > 0) {
       if (!isClaudeSessionClosed(session))
@@ -292,7 +289,6 @@ export const createClaudeAgentSdkSessionStore = ({
     );
 
   return {
-    sessions,
     close,
     confirmClosed,
     finish,
@@ -345,14 +341,10 @@ export const createClaudeAgentSdkSessionStore = ({
             assertClaudeSessionTarget(session, input, "stop");
             return session;
           },
-          catch: (cause) => {
-            if (cause instanceof HostValidationError || cause instanceof HostOperationError) {
-              return cause;
-            }
-            return toHostOperationError(cause, "claudeRuntime.stopSession", {
-              externalSessionId: input.externalSessionId,
-            });
-          },
+          catch: (cause) =>
+            cause instanceof HostValidationError
+              ? cause
+              : toHostOperationError(cause, "claudeRuntime.stopSession"),
         });
         yield* stop(session, "Session stopped");
       }).pipe(Effect.uninterruptible),

@@ -5,7 +5,7 @@ import { sessionComparisonOptions } from "@openducktor/frontend-core/git/session
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import {
   targetBranchFromSelection,
-  targetBranchSelectionValue,
+  targetBranchSelectionValueOrEmpty,
 } from "@openducktor/frontend-core/lib/target-branch";
 import { repoBranchesQueryOptions } from "@openducktor/frontend-core/queries/git";
 
@@ -23,7 +23,7 @@ export function useSessionComparisonControl(input: {
     ...repoBranchesQueryOptions(input.checkout),
     enabled: input.editable,
   });
-  const selectionValue = input.target ? targetBranchSelectionValue(input.target) : "";
+  const selectionValue = targetBranchSelectionValueOrEmpty(input.target);
   const { target, allowUpstream } = input;
   const options = useMemo(
     () => sessionComparisonOptions(branches.data ?? [], target, { allowUpstream }),
@@ -31,13 +31,11 @@ export function useSessionComparisonControl(input: {
   );
   const { refetch } = branches;
   const retryBranches = useCallback(async () => {
-    const result = await refetch();
-    if (result.isError) throw result.error;
+    await refetch();
   }, [refetch]);
   const { applyTarget } = input;
   const onUpdateTargetBranch = useCallback(
     async (selection: string) => {
-      if (!selection.trim()) throw new Error("Choose a comparison branch.");
       await applyTarget(targetBranchFromSelection(selection));
     },
     [applyTarget],

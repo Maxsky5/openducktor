@@ -3,16 +3,14 @@ import { realpathSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runElectronEffect } from "../src/effect/electron-boundary";
 import {
   resolvePackagedFffNodeModulesDirectory,
-  verifyPackagedFffFileSearch,
+  verifyPackagedFffFileSearchEffect,
 } from "./verify-electron-fff-package";
 
 const releaseDirectories = new Set<string>();
 const probeFileName = "openducktor-fff-package-check.txt";
-
-const caughtError = (cause: unknown): Error =>
-  cause instanceof Error ? cause : new Error(String(cause), { cause });
 
 const makeReleaseDirectory = async (): Promise<string> => {
   const releaseDirectory = await mkdtemp(join(tmpdir(), "openducktor-electron-fff-"));
@@ -121,12 +119,7 @@ const verifyPayload = (
   platform: TestPlatform,
   releaseDirectory: string,
 ): Promise<{ modulePath: string }> =>
-  verifyPackagedFffFileSearch({
-    arch: "x64",
-    platform,
-    releaseDirectory,
-    host: { arch: "x64", platform },
-  });
+  runElectronEffect(verifyPackagedFffFileSearchEffect({ arch: "x64", platform, releaseDirectory }));
 
 describe("resolvePackagedFffNodeModulesDirectory", () => {
   test("resolves the unpacked node modules of the packaged app", async () => {
@@ -178,31 +171,13 @@ describe("verifyPackagedFffFileSearch", () => {
   test("rejects a missing packaged payload with the expected location", async () => {
     const releaseDirectory = await makeReleaseDirectory();
 
-    const error = await verifyPayload("linux", releaseDirectory).catch(caughtError);
-
-    expect(error).toMatchObject({
+    await expect(verifyPayload("linux", releaseDirectory)).rejects.toMatchObject({
       _tag: "ElectronOperationError",
       operation: "electron.fff.verify-packaged",
+      message: expect.stringContaining(
+        join(releaseDirectory, "linux-unpacked", "resources", "app.asar.unpacked", "node_modules"),
+      ),
     });
-    if (!(error instanceof Error)) {
-      throw new TypeError("Expected an Error instance.");
-    }
-    expect(error.message).toContain(
-      join(releaseDirectory, "linux-unpacked", "resources", "app.asar.unpacked", "node_modules"),
-    );
-  });
-
-  test("rejects a target that does not match the host", async () => {
-    const releaseDirectory = await makeReleaseDirectory();
-
-    await expect(
-      verifyPackagedFffFileSearch({
-        arch: "x64",
-        platform: "linux",
-        releaseDirectory,
-        host: { arch: "arm64", platform: "macos" },
-      }),
-    ).rejects.toThrow("must be verified on a matching host");
   });
 
   test("rejects a payload that is missing a native package", async () => {

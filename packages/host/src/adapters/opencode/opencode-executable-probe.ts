@@ -8,9 +8,8 @@ import {
   type OpenCodeStandaloneOptions,
 } from "./opencode-standalone-process";
 
-export type CreateOpenCodeExecutableProbeInput = OpenCodeStandaloneOptions;
 export const createOpenCodeExecutableProbe = (
-  options: CreateOpenCodeExecutableProbeInput = {},
+  options: OpenCodeStandaloneOptions = {},
 ): RuntimeExecutableProbePort => ({
   probeExecutable(executablePath, launch) {
     const standaloneInput: Parameters<typeof acquireOpenCodeStandalone>[0] = {

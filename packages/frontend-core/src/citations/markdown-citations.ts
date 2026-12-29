@@ -12,6 +12,7 @@ import { mathFromMarkdown, mathToMarkdown } from "mdast-util-math";
 import { type Options as ToMarkdownOptions, toMarkdown } from "mdast-util-to-markdown";
 import { gfm } from "micromark-extension-gfm";
 import { math } from "micromark-extension-math";
+import { readDefinitions } from "../lib/markdown-definitions";
 import {
   type ChatCitationSelector,
   createCitationSelector,
@@ -195,7 +196,7 @@ const cutTree = (
         // The excerpt has no definitions, so a reference link becomes a plain link.
         const children = cutChildren(node.children);
         if (children.length === 0) return null;
-        const definition = definitions.get(node.identifier.toLowerCase());
+        const definition = definitions.get(node.identifier);
         return definition
           ? asCutNode({ type: "link", url: definition.url, title: definition.title, children })
           : asCutNode({ ...node, children });
@@ -266,16 +267,6 @@ const trimEdges = (blocks: RootContent[]): void => {
   if (first?.type === "text") first.value = first.value.trimStart();
   const last = leaves.at(-1);
   if (last?.type === "text") last.value = last.value.trimEnd();
-};
-
-const readDefinitions = (root: Root): Map<string, Definition> => {
-  const definitions = new Map<string, Definition>();
-  const visit = (node: Nodes): void => {
-    if (node.type === "definition") definitions.set(node.identifier.toLowerCase(), node);
-    else if ("children" in node) for (const child of node.children) visit(child);
-  };
-  visit(root);
-  return definitions;
 };
 
 /**

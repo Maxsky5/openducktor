@@ -1,4 +1,7 @@
 import { Cause, Data, Option } from "effect";
+import { z } from "zod";
+
+const nodeErrorSchema = z.object({ code: z.string() });
 
 export const jsonIssues = (
   issues: ReadonlyArray<{ code: string; message: string; path: readonly PropertyKey[] }>,
@@ -55,6 +58,25 @@ export const isElectronError = (cause: unknown): cause is ElectronError =>
 
 export const errorMessage = (cause: unknown): string =>
   cause instanceof Error ? cause.message : String(cause);
+
+export const nodeErrorCode = (cause: unknown): string | null => {
+  const parsedCause = nodeErrorSchema.safeParse(cause);
+  return parsedCause.success ? parsedCause.data.code : null;
+};
+
+/** Makes a `catch` handler that adds only the operation, and the path when there is one. */
+export const electronOperationFailure =
+  (operation: string, path?: string) =>
+  (cause: unknown): ElectronOperationError => {
+    const context = { operation, message: errorMessage(cause), cause };
+    return new ElectronOperationError(path === undefined ? context : { ...context, path });
+  };
+
+/** Makes an error handler that adds only the operation. */
+export const electronLifecycleFailure =
+  (operation: string) =>
+  (cause: unknown): ElectronLifecycleError =>
+    new ElectronLifecycleError({ operation, message: errorMessage(cause), cause });
 
 export const toElectronOperationError = <Details extends object = never>(
   cause: unknown,

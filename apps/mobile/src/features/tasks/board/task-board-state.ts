@@ -13,7 +13,7 @@ export type TaskBoardReads = {
   taskReadError: unknown;
   /** The tasks of the board, before the search and filters. */
   taskCount: number;
-  /** True during a foreground task read or the first settings read, as `isKanbanForegroundLoading` tells. */
+  /** True during a foreground task read or the first settings read of a workspace. */
   isLoadingTasks: boolean;
 };
 
@@ -79,5 +79,5 @@ export const taskBoardView = ({
   // When settings hide every lane, the result message replaces the lane container.
   if (filterActive && matchingCount === 0) return { kind: "no_results" };
   // The board hides empty lanes, and no lane can have a task to show.
-  return columnCount === 0 ? { kind: "no_lanes" } : { kind: "board" };
+  return { kind: "no_lanes" };
 };

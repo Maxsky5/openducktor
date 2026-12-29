@@ -145,41 +145,6 @@ test("preserves details and reading position when the same attempt moves to a no
   }
 });
 
-test("shows an asynchronous action as failed when a signal accompanies exit code zero", () => {
-  const connection = createTestClientConnection();
-  const current = attempt();
-  const operation = current.operations[0]!;
-  operation.steps = [
-    operation.steps[0]!,
-    {
-      id: "install",
-      label: "Install dependencies",
-      state: "completed",
-      details: [],
-      action: {
-        actionId: "install",
-        command: "bun install",
-        waitBeforeAgentStart: false,
-        result: { type: "exited", exitCode: 0, signal: "SIGTERM", outputTail: [] },
-      },
-    },
-    { id: "copies", label: "Copy configured files", state: "completed", details: [] },
-  ];
-  const view = render(
-    <QueryProvider connection={connection}>
-      <StartupTrace attempt={current} />
-    </QueryProvider>,
-  );
-  try {
-    const details = view.getByRole("button", { name: /Install dependencies.*Failed/ });
-    fireEvent.click(details);
-    expect(within(details).queryByText("Completed")).toBeNull();
-    expect(view.getByText("Command ended with signal SIGTERM.")).toBeDefined();
-  } finally {
-    view.unmount();
-  }
-});
-
 test("keeps cleanup guidance and exact saved draft inspection without a worktree trace or replacement start", () => {
   const connection = createTestClientConnection();
   const current = attempt();

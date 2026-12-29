@@ -85,10 +85,6 @@ export class HostWorkspaceSessionClient {
     return this.invoke("workspace_session_list_archived", { workspaceId });
   }
 
-  workspaceSessionGet(input: WorkspaceSessionRefInput): Promise<WorkspaceSession> {
-    return this.invoke("workspace_session_get", input);
-  }
-
   workspaceSessionWorktreesList(
     scope: RunnerWorkspaceRef,
   ): Promise<WorkspaceSessionWorktreesListResult> {

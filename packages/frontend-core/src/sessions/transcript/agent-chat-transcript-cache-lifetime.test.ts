@@ -7,9 +7,15 @@ import { AgentSessionsContext } from "../session-contexts";
 import { createSessionMessagesState } from "../agent-orchestrator/support/messages";
 import { createAnimationFrameTestDriver } from "../../test-support/animation-frame-test-driver";
 import { installReactActEnvironment } from "../../test-support/react-act-environment";
+import {
+  createLargeSession,
+  createTranscriptDerivationFlush,
+  runTimers,
+} from "../../test-support/transcript-derivation-fixture";
+import type { AgentSessionState } from "../../types/agent-orchestrator";
 import { createAgentSessionFixture } from "../../test-support/shared-test-fixtures";
 import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
-import { buildMessage, buildSession } from "../../test-support/agent-chat-transcript-fixtures";
+import { buildMessage } from "../../test-support/agent-chat-transcript-fixtures";
 import { AgentChatTranscriptCacheProvider } from "./agent-chat-transcript-cache-provider";
 import { AgentChatTranscriptCacheContext } from "./agent-chat-transcript-cache-context";
 import type { TranscriptModelCache } from "./agent-chat-transcript-model-cache";
@@ -19,43 +25,33 @@ import { useAgentChatTranscriptModel } from "./use-agent-chat-transcript-model";
 type HookResult = ReturnType<typeof useAgentChatTranscriptModel>;
 const animationFrameDriver = createAnimationFrameTestDriver();
 
-const createLargeSession = (
-  externalSessionId: string,
-  messageCount = 500,
-): AgentChatTranscriptSession => {
-  const messages = Array.from({ length: messageCount }, (_, index) => {
-    const turnIndex = Math.floor(index / 2);
-    if (index % 2 === 0) {
-      return buildMessage("user", `Question ${turnIndex}`, { id: `user-${turnIndex}` });
-    }
+const flushTranscriptDerivation = createTranscriptDerivationFlush(animationFrameDriver);
 
-    return buildMessage("assistant", `Answer ${turnIndex}`, { id: `assistant-${turnIndex}` });
-  });
-
-  return buildSession({
-    externalSessionId,
-    messages: createSessionMessagesState(externalSessionId, messages, 1),
-  });
-};
-
-async function flushTranscriptDerivation(
-  isDone: () => boolean,
-  { timeoutMs }: { timeoutMs: number },
-) {
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < timeoutMs) {
-    await animationFrameDriver.flushFrames();
-    await animationFrameDriver.flushTimers();
-    if (isDone()) return;
-  }
-  throw new Error("Timed out waiting for transcript rows.");
-}
-
-/** Runs the chunked builds and the keeper passes that fake timers hold. */
-const runTimers = async (): Promise<void> => {
-  await act(async () => {
-    jest.runAllTimers();
-  });
+/** A chat that follows its live session, mounted anew for each session. */
+const createKeyedChatProbe = (store: ReturnType<typeof createAgentSessionsStore>) => {
+  const observed: HookResult[] = [];
+  const Probe = ({ identity }: { identity: AgentChatTranscriptSession }) => {
+    const live = useSyncExternalStore(store.subscribe, () => store.getSessionSnapshot(identity));
+    observed.push(
+      useAgentChatTranscriptModel({
+        session: live ? toAgentChatTranscriptSession(live) : null,
+        showThinkingMessages: true,
+      }),
+    );
+    return null;
+  };
+  const view = (session: AgentSessionState) =>
+    createElement(
+      AgentSessionsContext.Provider,
+      { value: store },
+      createElement(AgentChatTranscriptCacheProvider, {
+        children: createElement(Probe, {
+          key: session.externalSessionId,
+          identity: toAgentChatTranscriptSession(session),
+        }),
+      }),
+    );
+  return { observed, view };
 };
 
 describe("transcript cache lifetime", () => {
@@ -126,28 +122,7 @@ describe("transcript cache lifetime", () => {
     const store = createAgentSessionsStore("/repo");
     store.replaceSession(first);
     store.replaceSession(second);
-    const observed: HookResult[] = [];
-    const Probe = ({ identity }: { identity: AgentChatTranscriptSession }) => {
-      const live = useSyncExternalStore(store.subscribe, () => store.getSessionSnapshot(identity));
-      observed.push(
-        useAgentChatTranscriptModel({
-          session: live ? toAgentChatTranscriptSession(live) : null,
-          showThinkingMessages: true,
-        }),
-      );
-      return null;
-    };
-    const view = (session: typeof first) =>
-      createElement(
-        AgentSessionsContext.Provider,
-        { value: store },
-        createElement(AgentChatTranscriptCacheProvider, {
-          children: createElement(Probe, {
-            key: session.externalSessionId,
-            identity: toAgentChatTranscriptSession(session),
-          }),
-        }),
-      );
+    const { observed, view } = createKeyedChatProbe(store);
     // The keeper gathers live changes for a delay, so fake timers run it at once.
     jest.useFakeTimers();
     const rendered = render(view(first));
@@ -198,28 +173,7 @@ describe("transcript cache lifetime", () => {
     const store = createAgentSessionsStore("/repo");
     store.replaceSession(first);
     store.replaceSession(second);
-    const observed: HookResult[] = [];
-    const Probe = ({ identity }: { identity: AgentChatTranscriptSession }) => {
-      const live = useSyncExternalStore(store.subscribe, () => store.getSessionSnapshot(identity));
-      observed.push(
-        useAgentChatTranscriptModel({
-          session: live ? toAgentChatTranscriptSession(live) : null,
-          showThinkingMessages: true,
-        }),
-      );
-      return null;
-    };
-    const view = (session: typeof first) =>
-      createElement(
-        AgentSessionsContext.Provider,
-        { value: store },
-        createElement(AgentChatTranscriptCacheProvider, {
-          children: createElement(Probe, {
-            key: session.externalSessionId,
-            identity: toAgentChatTranscriptSession(session),
-          }),
-        }),
-      );
+    const { observed, view } = createKeyedChatProbe(store);
     jest.useFakeTimers();
     const rendered = render(view(first));
     try {
@@ -267,9 +221,8 @@ describe("transcript cache lifetime", () => {
       });
     const rendered = render(view("visible"));
     try {
-      await flushTranscriptDerivation(
-        () => Boolean(observed.at(-1)?.hasCurrentRowsForActiveSession),
-        { timeoutMs: 1_000 },
+      await flushTranscriptDerivation(() =>
+        Boolean(observed.at(-1)?.hasCurrentRowsForActiveSession),
       );
       rendered.rerender(view("hidden"));
       const updated = {
@@ -288,9 +241,8 @@ describe("transcript cache lifetime", () => {
       rendered.rerender(view("visible", updated));
       expect(observed[beforeReturn]?.isTranscriptModelMissing).toBe(true);
       expect(observed[beforeReturn]?.transcriptState.rows).toEqual([]);
-      await flushTranscriptDerivation(
-        () => Boolean(observed.at(-1)?.hasCurrentRowsForActiveSession),
-        { timeoutMs: 1_000 },
+      await flushTranscriptDerivation(() =>
+        Boolean(observed.at(-1)?.hasCurrentRowsForActiveSession),
       );
       expect(observed.at(-1)?.transcriptState.rows[0]).toMatchObject({
         kind: "message",

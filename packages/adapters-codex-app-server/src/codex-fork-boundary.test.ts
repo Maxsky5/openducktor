@@ -52,13 +52,8 @@ describe("resolveCodexForkBoundary", () => {
       new Set(["parent-turn-1", "parent-turn-2"]),
     );
 
-    expect(before).not.toBeNull();
-    expect(after).not.toBeNull();
-    if (!before || !after) {
-      throw new Error("Expected both fork boundaries.");
-    }
-    expect(codexForkBoundaryHistoryMessage(before).messageId).toBe(
-      codexForkBoundaryHistoryMessage(after).messageId,
+    expect(codexForkBoundaryHistoryMessage(before!).messageId).toBe(
+      codexForkBoundaryHistoryMessage(after!).messageId,
     );
   });
 
@@ -68,7 +63,6 @@ describe("resolveCodexForkBoundary", () => {
     ).toEqual({
       childThreadId: "child-thread",
       parentThreadId: "parent-thread",
-      beforeTurnId: "child-turn-1",
       beforeTurnIndex: 2,
       timestamp: "1970-01-01T00:00:30.000Z",
     });
@@ -88,7 +82,7 @@ describe("resolveCodexForkBoundary", () => {
         response,
         new Set(["parent-turn-1", "parent-turn-8", "parent-turn-9"]),
       ),
-    ).toMatchObject({ beforeTurnId: "child-turn-1" });
+    ).toMatchObject({ beforeTurnIndex: 2 });
   });
 
   test("does not create a history boundary for a non-forked child thread", () => {
@@ -101,11 +95,7 @@ describe("resolveCodexForkBoundary", () => {
       new Set(["parent-turn-1", "parent-turn-2"]),
     );
 
-    expect(boundary).not.toBeNull();
-    if (!boundary) {
-      throw new Error("Expected a fork boundary for a regular forked session.");
-    }
-    expect(codexForkBoundaryHistoryMessage(boundary)).toMatchObject({
+    expect(codexForkBoundaryHistoryMessage(boundary!)).toMatchObject({
       text: "Session forked here",
       notice: {
         reason: "session_forked",
@@ -123,7 +113,6 @@ describe("resolveCodexForkBoundary", () => {
     expect(resolveCodexForkBoundary(response, new Set(["parent-turn-1"]))).toEqual({
       childThreadId: "child-thread",
       parentThreadId: "parent-thread",
-      beforeTurnId: null,
       beforeTurnIndex: 1,
       timestamp: "1970-01-01T00:00:25.000Z",
     });
@@ -138,7 +127,7 @@ describe("resolveCodexForkBoundary", () => {
     });
 
     expect(resolveCodexForkBoundary(response, new Set(["parent-turn-1"]))).toMatchObject({
-      beforeTurnId: "child-turn-1",
+      beforeTurnIndex: 1,
       timestamp: "1970-01-01T00:00:25.000Z",
     });
   });
@@ -164,7 +153,6 @@ describe("resolveCodexForkBoundary", () => {
     expect(resolveCodexForkBoundary(response, new Set(["parent-turn"]))).toEqual({
       childThreadId: "child-thread",
       parentThreadId: "parent-thread",
-      beforeTurnId: "child-turn",
       beforeTurnIndex: 0,
       timestamp: "1970-01-01T00:00:25.000Z",
     });

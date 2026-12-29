@@ -13,7 +13,6 @@ type ElectronWindowsAppIdentity = {
 };
 
 type CreateProfileDirectory = (profilePath: string) => void;
-type ResolveConfigDirectory = (scope: "dev" | "production", env?: NodeJS.ProcessEnv) => string;
 
 export type ElectronProfileKind = "development" | "production";
 
@@ -23,10 +22,9 @@ export const resolveElectronProfileKind = (isPackaged: boolean): ElectronProfile
 type ConfigureElectronAppIdentityOptions = {
   appName: string;
   createDirectory?: CreateProfileDirectory;
-  developmentInstanceId?: string;
+  developmentInstanceId?: string | undefined;
   profileKind: ElectronProfileKind;
-  processEnv?: NodeJS.ProcessEnv;
-  resolveConfigDirectory?: ResolveConfigDirectory;
+  processEnv: NodeJS.ProcessEnv;
 };
 
 const OPEN_DUCKTOR_APP_USER_MODEL_ID = "com.openducktor.app";
@@ -83,15 +81,14 @@ export const configureElectronAppIdentity = (
     createDirectory = createProfileDirectory,
     developmentInstanceId,
     profileKind,
-    processEnv = process.env,
-    resolveConfigDirectory = resolveOpenDucktorBaseDir,
+    processEnv,
   }: ConfigureElectronAppIdentityOptions,
 ): void => {
   app.setName(appName);
   let profilePath = "";
   try {
     profilePath = resolveElectronProfilePath(
-      resolveConfigDirectory(profileKind === "production" ? "production" : "dev", processEnv),
+      resolveOpenDucktorBaseDir(profileKind === "production" ? "production" : "dev", processEnv),
       profileKind,
       developmentInstanceId,
     );

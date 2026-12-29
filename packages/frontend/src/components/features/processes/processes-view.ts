@@ -51,7 +51,7 @@ export type ProcessAppView = {
   matchedBelow: boolean;
 };
 
-/** One checkout in the dialog with its commands and the processes of other apps. */
+/** One checkout in the view with its commands and the processes of other apps. */
 export type ProcessGroupView = {
   group: WorkspaceProcessGroup;
   commands: ProcessCommandView[];
@@ -85,15 +85,13 @@ const coversTerms = (texts: readonly string[], terms: readonly string[]): boolea
 /** The commands of a checkout: each process without a listed parent starts one. */
 const commandsOf = (rows: readonly WorkspaceProcessRow[]): ProcessCommandView[] => {
   const refs = new Set(rows.map((row) => row.processRef));
-  const children = new Map<string, WorkspaceProcessRow[]>();
-  for (const row of rows) {
-    if (row.parentRef === undefined || !refs.has(row.parentRef)) continue;
-    children.set(row.parentRef, [...(children.get(row.parentRef) ?? []), row]);
-  }
-  const roots = rows.filter((row) => row.parentRef === undefined || !refs.has(row.parentRef));
+  // The rows without a listed parent are under `undefined`.
+  const children = Map.groupBy(rows, ({ parentRef }) =>
+    parentRef !== undefined && refs.has(parentRef) ? parentRef : undefined,
+  );
+  const roots = children.get(undefined) ?? [];
   return roots.map((root) => {
     const members: ProcessMember[] = [];
-    const visited = new Set<string>();
     // `above` holds the cells of the levels above, and `last` ends the line of this level.
     const visit = (
       row: WorkspaceProcessRow,
@@ -101,8 +99,6 @@ const commandsOf = (rows: readonly WorkspaceProcessRow[]): ProcessCommandView[] 
       above: readonly TreeGuideColumn[],
       last: boolean,
     ) => {
-      if (visited.has(row.processRef)) return;
-      visited.add(row.processRef);
       const column = (guide: TreeGuide): TreeGuideColumn => ({ guide, owner: row.processRef });
       const guides = depth === 0 ? [] : [...above, column(last ? "last" : "branch")];
       members.push({ row, depth, guides, matched: false });
@@ -182,7 +178,7 @@ export const buildGroupViews = (
   });
 };
 
-/** The counts of the footer summary. The processes of other apps count only as processes. */
+/** The counts of the toolbar summary. The processes of other apps count only as processes. */
 export const processTotals = (views: readonly ProcessGroupView[]) => {
   const entries = views.flatMap((view) => [...view.commands, ...view.apps]);
   return {

@@ -28,9 +28,6 @@ describe("bound publication", () => {
       await git(repo, "commit", "-m", "Reviewed change");
       await git(repo, "tag", "-a", "extra-tag", "-m", "Must stay local");
       await git(repo, "remote", "add", "origin", "odt-alias:one");
-      await git(repo, "config", "--add", "remote.origin.pushurl", "odt-alias:one");
-      await git(repo, "config", "--add", "remote.origin.pushurl", "odt-alias:two");
-      await git(repo, "config", `url.${root}/.insteadOf`, "odt-alias:");
       await git(repo, "config", `url.${destinations[0]}.insteadOf`, `${root}/one`);
       await git(repo, "config", `url.${destinations[1]}.insteadOf`, `${root}/two`);
       // Git performs one rewrite, so bind directly to paths that exist after that one rewrite.

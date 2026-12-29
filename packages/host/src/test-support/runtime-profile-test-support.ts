@@ -45,7 +45,7 @@ const toStoredProfile = (
     ? { ...profile }
     : { ...profile, createdAt: 0, removedAt: null, removed: false };
 
-const createInMemorySecretStore = (
+export const createInMemorySecretStore = (
   initial: Record<string, RuntimeProfileSecretMap> = {},
 ): RuntimeProfileSecretStorePort => {
   const secrets = new Map<string, RuntimeProfileSecretMap>(
@@ -122,17 +122,12 @@ export const createTestRuntimeProfileService = (options?: {
         Effect.map((agentRuntimes) => {
           const merged = new Map(stored);
           for (const profile of defaultRuntimeProfilesFromAgentRuntimes(agentRuntimes)) {
-            const existing = merged.get(profile.id);
-            merged.set(
-              profile.id,
-              existing
-                ? {
-                    ...existing,
-                    enabled: profile.enabled,
-                    executablePath: profile.executablePath,
-                  }
-                : toStoredProfile(profile),
-            );
+            merged.set(profile.id, {
+              ...toStoredProfile(profile),
+              ...merged.get(profile.id),
+              enabled: profile.enabled,
+              executablePath: profile.executablePath,
+            });
           }
           return merged;
         }),
@@ -168,11 +163,9 @@ export const createTestRuntimeProfileService = (options?: {
   };
 
   const profileStore: RuntimeProfileStorePort = {
-    list: (listOptions) =>
+    list: () =>
       loadProfiles().pipe(
-        Effect.map((map) =>
-          [...map.values()].filter((profile) => listOptions?.includeRemoved || !profile.removed),
-        ),
+        Effect.map((map) => [...map.values()].filter((profile) => !profile.removed)),
       ),
     listRemovedSummaries: () =>
       loadProfiles().pipe(

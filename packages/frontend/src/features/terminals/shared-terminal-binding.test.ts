@@ -320,9 +320,15 @@ describe("shared terminal binding", () => {
       binding.fitAddon.fit();
       expect([binding.terminal.cols, binding.terminal.rows]).toEqual([120, 40]);
       expect(resize).toHaveBeenCalledTimes(1);
-      dimensions.mockReturnValue({ cols: 2, rows: 1 });
-      binding.fitAddon.fit();
-      expect([binding.terminal.cols, binding.terminal.rows]).toEqual([120, 40]);
+      for (const [cols, rows] of [
+        [2, 1],
+        [2, 40],
+        [120, 1],
+      ] as const) {
+        dimensions.mockReturnValue({ cols, rows });
+        binding.fitAddon.fit();
+        expect([binding.terminal.cols, binding.terminal.rows]).toEqual([120, 40]);
+      }
       dimensions.mockReturnValue({ cols: Number.NaN, rows: 24 });
       binding.fitAddon.fit();
       expect(resize).toHaveBeenCalledTimes(1);

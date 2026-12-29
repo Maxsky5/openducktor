@@ -13,17 +13,12 @@ const dispatchEventListener = (
   listener(event);
 };
 
-export const createBrowserListenerHarness = (
-  visibilityState: DocumentVisibilityState = "visible",
-) => {
+export const createBrowserListenerHarness = () => {
   let focusHandler: EventListenerOrEventListenerObject | null = null;
-  let visibilityChangeHandler: EventListenerOrEventListenerObject | null = null;
-  let currentVisibilityState = visibilityState;
   const originalWindowAddEventListener = window.addEventListener.bind(window);
   const originalWindowRemoveEventListener = window.removeEventListener.bind(window);
   const originalDocumentAddEventListener = document.addEventListener.bind(document);
   const originalDocumentRemoveEventListener = document.removeEventListener.bind(document);
-  const originalVisibilityState = Object.getOwnPropertyDescriptor(document, "visibilityState");
 
   const addWindowEventListener = mock(
     (event: string, handler: EventListenerOrEventListenerObject) => {
@@ -32,38 +27,22 @@ export const createBrowserListenerHarness = (
       }
     },
   );
-  const removeWindowEventListener = mock(() => {});
+  const removeWindowEventListener = mock((_event: string) => {});
   const addDocumentEventListener = mock(
-    (event: string, handler: EventListenerOrEventListenerObject) => {
-      if (event === "visibilitychange") {
-        visibilityChangeHandler = handler;
-      }
-    },
+    (_event: string, _handler: EventListenerOrEventListenerObject) => {},
   );
-  const removeDocumentEventListener = mock(() => {});
+  const removeDocumentEventListener = mock((_event: string) => {});
 
   window.addEventListener = addWindowEventListener;
   window.removeEventListener = removeWindowEventListener;
   document.addEventListener = addDocumentEventListener;
   document.removeEventListener = removeDocumentEventListener;
-  Object.defineProperty(document, "visibilityState", {
-    configurable: true,
-    get() {
-      return currentVisibilityState;
-    },
-  });
 
   const restoreBrowserGlobals = () => {
     window.addEventListener = originalWindowAddEventListener;
     window.removeEventListener = originalWindowRemoveEventListener;
     document.addEventListener = originalDocumentAddEventListener;
     document.removeEventListener = originalDocumentRemoveEventListener;
-
-    if (originalVisibilityState) {
-      Object.defineProperty(document, "visibilityState", originalVisibilityState);
-    } else {
-      Reflect.deleteProperty(document, "visibilityState");
-    }
   };
 
   return {
@@ -82,26 +61,6 @@ export const createBrowserListenerHarness = (
       });
       await flush();
     },
-    triggerVisibilityChange: async (nextVisibilityState = "visible") => {
-      currentVisibilityState = nextVisibilityState;
-      const handler = visibilityChangeHandler;
-      if (!handler) {
-        throw new Error("Expected visibilitychange handler to be registered");
-      }
-
-      await act(async () => {
-        dispatchEventListener(handler, new Event("visibilitychange"));
-      });
-      await flush();
-    },
     restoreBrowserGlobals,
-  } satisfies {
-    addWindowEventListener: ReturnType<typeof mock>;
-    removeWindowEventListener: ReturnType<typeof mock>;
-    addDocumentEventListener: ReturnType<typeof mock>;
-    removeDocumentEventListener: ReturnType<typeof mock>;
-    triggerFocus: () => Promise<void>;
-    triggerVisibilityChange: (nextVisibilityState?: DocumentVisibilityState) => Promise<void>;
-    restoreBrowserGlobals: () => void;
   };
 };

@@ -1,5 +1,6 @@
 import type { AgentModelAttachmentSupport } from "@openducktor/core";
 import { formatTokenCompact } from "@openducktor/frontend-core/lib/format-token-count";
+import type { ModelPickerItem } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import {
   MODEL_PICKER_CAPABILITIES,
   modelPickerMetadataDescription,
@@ -7,6 +8,7 @@ import {
 import { memo, type ReactElement } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { ATTACHMENT_KIND_ICONS } from "@/features/composer/composer-attachments";
 import { RuntimeIcon } from "@/ui/brand-icons";
 import { haptics } from "@/ui/haptics";
 import { Icon } from "@/ui/icon";
@@ -14,14 +16,6 @@ import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
 import { FavoriteStar } from "./favorite-star";
 import type { ModelPickerHeaderRow, ModelPickerModelRow } from "./model-picker-rows";
-
-/** The desktop icon of each attachment kind that a model accepts. */
-const CAPABILITY_ICONS = {
-  image: "image",
-  video: "film",
-  audio: "file-audio-2",
-  pdf: "file-text",
-} as const;
 
 function CapabilityIcons({
   support,
@@ -36,7 +30,7 @@ function CapabilityIcons({
       {capabilities.map((capability) => (
         <Icon
           key={capability.key}
-          name={CAPABILITY_ICONS[capability.key]}
+          name={ATTACHMENT_KIND_ICONS[capability.key]}
           size={14}
           color="tertiaryLabel"
         />
@@ -62,8 +56,8 @@ export const ModelRow = memo(function ModelRow({
   disabled: boolean;
   /** Why the star cannot change now, or null when it can. */
   favoriteDisabledReason: string | null;
-  onSelect: (key: string) => void;
-  onToggleFavorite: (key: string) => void;
+  onSelect: (item: ModelPickerItem) => void;
+  onToggleFavorite: (item: ModelPickerItem) => void;
 }): ReactElement {
   const { item, selected, detail } = row;
   const contextWindow = formatTokenCompact(item.model.contextWindow);
@@ -75,7 +69,7 @@ export const ModelRow = memo(function ModelRow({
         feedback="highlight"
         onPress={() => {
           haptics.selection();
-          onSelect(row.key);
+          onSelect(item);
         }}
         disabled={disabled}
         accessibilityRole="button"
@@ -105,7 +99,7 @@ export const ModelRow = memo(function ModelRow({
         feedback="opacity"
         onPress={() => {
           haptics.selection();
-          onToggleFavorite(row.key);
+          onToggleFavorite(item);
         }}
         disabled={favoriteDisabledReason !== null}
         accessibilityRole="button"

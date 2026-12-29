@@ -43,7 +43,7 @@ import { useCommandGate } from "@/host-session/active-session-context";
 import { type SessionTarget, useSessionScreen } from "@/features/session/session-target";
 import { useSessionFacts } from "@/features/session/use-session-facts";
 import { useSessionRuntimeInfo } from "@/features/session/use-session-runtime-info";
-import { useSessionSelector } from "@/features/session/use-session-selector";
+import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 import type { ComposerFailure } from "@openducktor/frontend-core/sessions/composer/composer-failure";
 import { useSessionComposerPrediction } from "@openducktor/frontend-core/sessions/composer/composer-prediction";
 import { composerFieldText } from "./composer-presentation";
@@ -165,7 +165,9 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
   const { target, interaction } = useSessionScreen();
   const gate = useCommandGate();
   const operations = useAgentOperationsContext();
-  const { allRuntimeDefinitions } = useRuntimeAvailabilityContext(target.identity.runnerId);
+  const { allRuntimeDefinitions: runtimeDefinitions } = useRuntimeAvailabilityContext(
+    target.identity.runnerId,
+  );
   const facts = useSessionFacts();
   const composerFacts = useSessionSelector(target.identity, selectComposerFacts);
   const runtimeInfo = useSessionRuntimeInfo();
@@ -181,7 +183,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     identity,
   );
   const descriptor =
-    allRuntimeDefinitions.find((definition) => definition.kind === identity.runtimeKind) ?? null;
+    runtimeDefinitions.find((definition) => definition.kind === identity.runtimeKind) ?? null;
   const promptInput = useSessionPromptInput({
     checkout: target.checkout,
     runtimeKind: identity.runtimeKind,

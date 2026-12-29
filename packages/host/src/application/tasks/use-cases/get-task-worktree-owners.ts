@@ -2,7 +2,7 @@ import { emptyWorktreeOwners } from "@openducktor/core";
 import type { TaskWorktreeOwnersRequest } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
-  collectRemovedWorktreePaths,
+  collectRemovedWorktrees,
   type RemovedWorktreeTarget,
   previewResetSessions,
   readCleanupCheckout,
@@ -22,8 +22,6 @@ export const createTaskWorktreeOwnersUseCase = ({
   taskWorkflows,
   onCheckout,
   taskCleanup,
-  settingsConfig,
-  taskWorktreeService,
   workspaceSettingsService,
   worktreeOwners,
 }: CreateTaskServiceInput): Pick<TaskService, "getTaskWorktreeOwners"> => ({
@@ -34,12 +32,11 @@ export const createTaskWorktreeOwnersUseCase = ({
           const { repoConfig, repoPath } = yield* readCleanupCheckout(
             input,
             gitPort,
-            settingsConfig,
             workspaceSettingsService,
           );
-          const worktreePaths =
+          const removed =
             input.operation === "reset_implementation"
-              ? (yield* taskCleanup.previewRemovedWorktrees({
+              ? yield* taskCleanup.previewRemovedWorktrees({
                   workspaceId: input.workspaceId,
                   repoPath,
                   removal: {
@@ -48,9 +45,9 @@ export const createTaskWorktreeOwnersUseCase = ({
                       previewResetSessions(input.workspaceId, input.eventId, target),
                     ),
                   },
-                })).map(({ path }) => path)
-              : yield* collectRemovedWorktreePaths(
-                  { taskCleanup, taskWorktreeService },
+                })
+              : yield* collectRemovedWorktrees(
+                  { taskCleanup },
                   input.operation,
                   repoConfig,
                   repoPath,
@@ -60,7 +57,7 @@ export const createTaskWorktreeOwnersUseCase = ({
             workspaceId: input.workspaceId,
             repoPath,
             taskIds: targets.map(({ taskId }) => taskId),
-            worktreePaths,
+            worktreePaths: removed.map(({ path }) => path),
             history: "report",
           });
         });

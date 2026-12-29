@@ -1,7 +1,6 @@
 import { isOdtBrowserToolName, toClaudeOdtToolAliases } from "@openducktor/contracts";
 import {
   buildToolResultImageContent,
-  hasSavedBrowserScreenshotPath,
   normalizeOdtToolName,
   type AgentEvent,
   type AgentStreamPart,
@@ -140,13 +139,13 @@ export const createClaudeCompletedToolPart = ({
 }: {
   callId: string;
   endedAtMs: number;
-  input?: ClaudeToolInput;
+  input?: ClaudeToolInput | undefined;
   isError: boolean;
   messageId: string;
-  metadata?: NonNullable<ClaudeToolPart["metadata"]>;
-  preview?: string;
+  metadata?: ClaudeToolPart["metadata"] | undefined;
+  preview?: string | undefined;
   raw?: ClaudeDecodedToolResult["raw"];
-  startedAtMs?: number;
+  startedAtMs?: number | undefined;
   text: string;
   tool: string;
 }): ClaudeToolPart => {
@@ -188,7 +187,7 @@ export const createClaudeCompletedToolPart = ({
     Object.assign(part, readClaudeFileEditPayload({ tool, input, raw }));
     const odtTool = normalizeOdtToolName(tool, toClaudeOdtToolAliases);
     const isBrowserTool = odtTool !== null && isOdtBrowserToolName(odtTool);
-    if (part.toolType !== "read" && !(isBrowserTool && hasSavedBrowserScreenshotPath(text))) {
+    if (part.toolType !== "read") {
       const resultContent = buildToolResultImageContent({
         text: text.length > 0 ? text : null,
         images: extractClaudeToolResultImages(raw),
@@ -205,14 +204,12 @@ export const createClaudeCompletedToolPart = ({
 export const claudeAssistantTextPartEvent = ({
   externalSessionId,
   messageId,
-  partId,
   reportedModelId,
   text,
   timestamp,
 }: {
   externalSessionId: string;
   messageId: string;
-  partId?: string;
   reportedModelId?: string | undefined;
   text: string;
   timestamp: string;
@@ -221,5 +218,5 @@ export const claudeAssistantTextPartEvent = ({
   ...(reportedModelId && { reportedModelId }),
   externalSessionId,
   timestamp,
-  part: createClaudeAssistantTextPart(partId ? { messageId, partId, text } : { messageId, text }),
+  part: createClaudeAssistantTextPart({ messageId, text }),
 });

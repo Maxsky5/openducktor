@@ -1,11 +1,11 @@
+import { createTestLiveStateService } from "../../test-support/live-state-service";
 import { testWorkflowSettings } from "../../test-support/task-workflows";
 import { withSettingsConfigMutationTestMethods } from "../../test-support/settings-config-mutations";
 import { builtinWorkflowRolePolicy } from "../../test-support/workflow-role-policy";
 import { builtinTaskWorkflows, reviewTaskWorkflows } from "../../test-support/task-workflows";
 import { withTaskWorkflowSettings } from "../workspaces/task-workflow-settings";
 import type { TaskWorkflowResolver } from "../../ports/task-workflow-port";
-import { unbatchedPublications } from "../../test-support/live-publication-test-double";
-import { expect, mock, test } from "bun:test";
+import { afterEach, expect, mock, test } from "bun:test";
 import {
   globalConfigSchema,
   type AgentSessionHistoryMessage,
@@ -15,7 +15,6 @@ import {
   type NotificationActionOccurrence,
   type NotificationOccurrence,
   type NotificationStreamFrame,
-  type WorkspaceSession,
 } from "@openducktor/contracts";
 import { emptyArtifactSummary, specPlanBuildReference } from "@openducktor/workflows/test-support";
 import { agentSessionRefKey } from "@openducktor/core";
@@ -23,17 +22,13 @@ import { Stream, Effect } from "effect";
 import { HostOperationError, HostPathAccessError } from "../../effect/host-errors";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
 import { withConfigCommit } from "../../adapters/config/config-commit";
-import { createLiveSessionAdapterRegistry } from "../../adapters/agent-sessions/live-session-adapter-registry";
 import { createTestOpenCodeLiveSessionAdapterPreparer as createOpenCodeLiveSessionAdapterPreparer } from "../../adapters/agent-sessions/opencode-live-session-adapter.test-support";
 import {
   createRuntimeHarness,
   runtime,
   ignoreObservationLoss,
 } from "../../adapters/agent-sessions/opencode-live-session-adapter.test-support";
-import {
-  createAgentSessionLiveStateService,
-  type AgentSessionLiveStateService,
-} from "../agent-sessions/agent-session-live-state-service";
+import { type AgentSessionLiveStateService } from "../agent-sessions/agent-session-live-state-service";
 import { createNotificationService } from "./notification-service";
 import type { ReadReply } from "./missed-turn-reply";
 import { handoffChatKey } from "../../domain/handoff-chat-key";
@@ -46,7 +41,8 @@ import { createTestRunnerRegistry } from "../../test-support/runner-registry";
 import { selectedRunner, type RunnerRegistryPort } from "../../ports/runner-registry-port";
 import { serverConfigOf } from "../../config/server-settings";
 import type { ServerConfig } from "../../ports/settings-config-port";
-import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixture";
 // The server settings hold no checkout, so the notifications route by workspace ID only.
 const config = (): ServerConfig =>
   serverConfigOf(
@@ -74,37 +70,24 @@ const ref = (repoPath = "/alpha", externalSessionId = "root") => ({
   workingDirectory: repoPath,
   runtimeKind: "codex" as const,
 });
-const snapshot = (overrides: Partial<AgentSessionLiveSnapshot> = {}): AgentSessionLiveSnapshot => ({
-  ref: ref(),
-  activity: "running",
-  executionEpisodeId: "episode",
-  title: "Native title",
-  startedAt: "2026-09-01T00:00:00Z",
-  contextUsage: null,
-  pendingApprovals: [],
-  pendingQuestions: [],
-  ...overrides,
-});
+const snapshot = (overrides: Partial<AgentSessionLiveSnapshot> = {}) =>
+  liveSessionSnapshot(ref(), {
+    activity: "running",
+    executionEpisodeId: "episode",
+    title: "Native title",
+    ...overrides,
+  });
 const question = (requestId: string, blocking = true) => ({
   requestId,
   blocking,
   questions: [{ header: "Choice", question: "What next?", options: [] }],
 });
-const association = (repoPath = "/alpha", externalSessionId = "root"): WorkspaceSession => ({
-  id: `association-${externalSessionId}`,
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "codex",
-  externalSessionId,
-  executionTarget: { kind: "local_repo_root", workingDirectory: repoPath },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: null,
-  manualTitle: null,
-  targetBranch: null,
-  createdAt: 1,
-  updatedAt: 1,
-  archivedAt: null,
-});
+const association = (repoPath = "/alpha", externalSessionId = "root") =>
+  workspaceSessionRecord(`association-${externalSessionId}`, {
+    runtimeKind: "codex",
+    externalSessionId,
+    executionTarget: { kind: "local_repo_root", workingDirectory: repoPath },
+  });
 const transition = (
   id: string,
   repoPath = "/alpha",
@@ -136,6 +119,10 @@ const flush = async () => {
 };
 const occurrences = (frames: NotificationStreamFrame[]) =>
   frames.filter((frame) => frame.type === "occurrence");
+const services: ReturnType<typeof createNotificationService>[] = [];
+afterEach(async () => {
+  for (const service of services.splice(0)) await Effect.runPromise(service.dispose());
+});
 const harness = (
   options: {
     baseline?: AgentSessionLiveSnapshot[];
@@ -200,6 +187,7 @@ const harness = (
     readReply: options.readReply ?? (() => Effect.succeed(null)),
     boundIdentity: (id) => id,
   });
+  services.push(service);
   const frames: NotificationStreamFrame[] = [];
   const failures: unknown[] = [];
   Effect.runFork(
@@ -288,244 +276,212 @@ test("notification startup attaches both checkouts before a slow runner disconne
 
 test("routes committed task changes by workspace when task IDs match", async () => {
   const h = harness();
-  try {
-    await Effect.runPromise(h.service.initialize());
-    await flush();
-    expect(h.listTasks.mock.calls.map(([scope]) => scope)).toEqual([
-      { workspaceId: "alpha" },
-      { workspaceId: "beta" },
-    ]);
-    h.service.acceptTask({ ...transition("only-beta"), workspaceId: "beta" });
-    await flush();
-    expect(occurrences(h.frames).map((frame) => frame.selected.occurrence)).toMatchObject([
-      {
-        workspaceId: "beta",
-        repositoryLabel: "Beta",
-        task: { id: "task" },
-        navigationTarget: { workspaceId: "beta" },
-      },
-    ]);
-    const action: NotificationActionOccurrence = {
-      occurrenceId: "duplicate-path-action",
-      kind: "agent.session_error",
+  await Effect.runPromise(h.service.initialize());
+  await flush();
+  expect(h.listTasks.mock.calls.map(([scope]) => scope)).toEqual([
+    { workspaceId: "alpha" },
+    { workspaceId: "beta" },
+  ]);
+  h.service.acceptTask({ ...transition("only-beta"), workspaceId: "beta" });
+  await flush();
+  expect(occurrences(h.frames).map((frame) => frame.selected.occurrence)).toMatchObject([
+    {
       workspaceId: "beta",
       repositoryLabel: "Beta",
       task: { id: "task" },
-      status: "Launch failed",
-      navigationTarget: { type: "agent_studio_task", workspaceId: "beta", taskId: "task" },
-    };
-    await expect(Effect.runPromise(h.service.publishAction(action, "alpha"))).rejects.toThrow(
-      "Notification workspace identities do not match",
-    );
-    expect(
-      (await Effect.runPromise(h.service.publishAction(action, "beta"))).occurrence,
-    ).toMatchObject({ workspaceId: "beta", navigationTarget: { workspaceId: "beta" } });
-    await expect(
-      Effect.runPromise(
-        h.service.publishAction({
-          ...action,
-          occurrenceId: "wrong-owner",
-          workspaceId: "alpha",
-          navigationTarget: {
-            type: "agent_studio_task",
-            taskId: "task",
-            workspaceId: "beta",
-          },
-        }),
-      ),
-    ).rejects.toThrow("Notification navigation does not match its workspace");
-  } finally {
-    await Effect.runPromise(h.service.dispose());
-  }
+      navigationTarget: { workspaceId: "beta" },
+    },
+  ]);
+  const action: NotificationActionOccurrence = {
+    occurrenceId: "duplicate-path-action",
+    kind: "agent.session_error",
+    workspaceId: "beta",
+    repositoryLabel: "Beta",
+    task: { id: "task" },
+    status: "Launch failed",
+    navigationTarget: { type: "agent_studio_task", workspaceId: "beta", taskId: "task" },
+  };
+  expect((await Effect.runPromise(h.service.publishAction(action))).occurrence).toMatchObject({
+    workspaceId: "beta",
+    navigationTarget: { workspaceId: "beta" },
+  });
+  await expect(
+    Effect.runPromise(
+      h.service.publishAction({
+        ...action,
+        occurrenceId: "wrong-owner",
+        workspaceId: "alpha",
+        navigationTarget: {
+          type: "agent_studio_task",
+          taskId: "task",
+          workspaceId: "beta",
+        },
+      }),
+    ),
+  ).rejects.toThrow("Notification navigation does not match its workspace");
 });
 
 test("a task change with an unavailable workflow reports health and keeps notifying", async () => {
   const h = harness();
-  try {
-    await Effect.runPromise(h.service.initialize());
-    await flush();
-    const unknown = transition("unknown-workflow");
-    unknown.statusChanges[0]!.task.workflow = {
-      id: "openducktor-spec-plan-build",
-      revision: 999,
-    };
-    h.service.acceptTask(unknown);
-    await flush();
-    expect(
-      h.frames.some(
-        (frame) =>
-          frame.type === "health" &&
-          frame.health.scope === "alpha" &&
-          frame.health.message?.includes(`"openducktor-spec-plan-build" version 999`),
-      ),
-    ).toBe(true);
-    h.service.acceptTask(transition("known-workflow"));
-    await flush();
-    expect(occurrences(h.frames)).toHaveLength(1);
-  } finally {
-    await Effect.runPromise(h.service.dispose());
-  }
+  await Effect.runPromise(h.service.initialize());
+  await flush();
+  const unknown = transition("unknown-workflow");
+  unknown.statusChanges[0]!.task.workflow = {
+    id: "openducktor-spec-plan-build",
+    revision: 999,
+  };
+  h.service.acceptTask(unknown);
+  await flush();
+  expect(
+    h.frames.some(
+      (frame) =>
+        frame.type === "health" &&
+        frame.health.scope === "alpha" &&
+        frame.health.message?.includes(`"openducktor-spec-plan-build" version 999`),
+    ),
+  ).toBe(true);
+  h.service.acceptTask(transition("known-workflow"));
+  await flush();
+  expect(occurrences(h.frames)).toHaveLength(1);
 });
 
 test("a merged task that the pull request sync cannot close notifies and opens the task", async () => {
   const h = harness();
-  try {
-    await Effect.runPromise(h.service.initialize());
-    await flush();
-    h.service.acceptAutoCloseBlocked(
-      { workspaceId: "alpha" },
-      {
-        taskId: "task",
-        message: "Saved chats work in a removed worktree.",
-        failedAt: "2026-11-03T10:00:00.000Z",
-      },
-    );
-    await flush();
+  await Effect.runPromise(h.service.initialize());
+  await flush();
+  h.service.acceptAutoCloseBlocked(
+    { workspaceId: "alpha" },
+    {
+      taskId: "task",
+      message: "Saved chats work in a removed worktree.",
+      failedAt: "2026-11-03T10:00:00.000Z",
+    },
+  );
+  await flush();
 
-    expect(occurrences(h.frames).map((frame) => frame.selected.occurrence)).toMatchObject([
-      {
-        kind: "task.auto_close_blocked",
+  expect(occurrences(h.frames).map((frame) => frame.selected.occurrence)).toMatchObject([
+    {
+      kind: "task.auto_close_blocked",
+      workspaceId: "alpha",
+      repositoryLabel: "Alpha",
+      task: { id: "task" },
+      status: "Its pull request merged, but the task could not close. Open the task to see why.",
+      navigationTarget: {
+        type: "kanban_task",
         workspaceId: "alpha",
-        repositoryLabel: "Alpha",
-        task: { id: "task" },
-        status: "Its pull request merged, but the task could not close. Open the task to see why.",
-        navigationTarget: {
-          type: "kanban_task",
-          workspaceId: "alpha",
-          taskId: "task",
-        },
+        taskId: "task",
       },
-    ]);
-    expect(h.failures).toEqual([]);
-  } finally {
-    await Effect.runPromise(h.service.dispose());
-  }
+    },
+  ]);
+  expect(h.failures).toEqual([]);
 });
 
 test("a session archive after a merge notifies Session archived or Session not archived", async () => {
   const h = harness();
-  try {
-    await Effect.runPromise(h.service.initialize());
-    await flush();
-    const session: WorkspaceSession = {
-      id: "chat",
-      runnerId: TEST_RUNNER_ID,
-      runtimeKind: "opencode",
-      externalSessionId: "external-chat",
-      executionTarget: {
-        kind: "local_worktree",
-        workingDirectory: "/worktrees/chat",
-        branchName: "odt/chat",
-        worktreeState: "present",
-      },
-      roleSnapshot: null,
-      selectedModel: null,
-      generatedTitle: null,
-      manualTitle: "Fix login",
-      targetBranch: null,
-      createdAt: 1,
-      updatedAt: 1,
-      archivedAt: 5,
-    };
-    h.service.acceptSessionAutoArchived({ workspaceId: "alpha" }, session);
-    h.service.acceptSessionAutoArchiveBlocked(
-      { workspaceId: "alpha" },
-      {
-        session: { ...session, archivedAt: null },
-        message: "The branch is protected.",
-        failedAt: "2026-12-21T10:00:00.000Z",
-      },
-    );
-    await flush();
+  await Effect.runPromise(h.service.initialize());
+  await flush();
+  const session = workspaceSessionRecord("chat", {
+    externalSessionId: "external-chat",
+    executionTarget: {
+      kind: "local_worktree",
+      workingDirectory: "/worktrees/chat",
+      branchName: "odt/chat",
+      worktreeState: "present",
+    },
+    manualTitle: "Fix login",
+    archivedAt: 5,
+  });
+  h.service.acceptSessionAutoArchived({ workspaceId: "alpha" }, session);
+  h.service.acceptSessionAutoArchiveBlocked(
+    { workspaceId: "alpha" },
+    {
+      session: { ...session, archivedAt: null },
+      message: "The branch is protected.",
+      failedAt: "2026-12-21T10:00:00.000Z",
+    },
+  );
+  await flush();
 
-    expect(occurrences(h.frames).map((frame) => frame.selected.occurrence)).toMatchObject([
-      {
-        kind: "session.auto_archived",
-        sessionLabel: "Fix login",
-        navigationTarget: {
-          type: "archived_workspace_session",
-          workspaceId: "alpha",
-          sessionId: "chat",
-        },
+  expect(occurrences(h.frames).map((frame) => frame.selected.occurrence)).toMatchObject([
+    {
+      kind: "session.auto_archived",
+      sessionLabel: "Fix login",
+      navigationTarget: {
+        type: "archived_workspace_session",
+        workspaceId: "alpha",
+        sessionId: "chat",
       },
-      {
-        kind: "session.auto_archive_blocked",
-        sessionLabel: "Fix login",
-        status:
-          "Its pull request merged, but the session was not archived. The branch is protected.",
-        navigationTarget: { type: "agent_session", workspaceId: "alpha" },
-      },
-    ]);
-    expect(h.failures).toEqual([]);
-  } finally {
-    await Effect.runPromise(h.service.dispose());
-  }
+    },
+    {
+      kind: "session.auto_archive_blocked",
+      sessionLabel: "Fix login",
+      status: "Its pull request merged, but the session was not archived. The branch is protected.",
+      navigationTarget: { type: "agent_session", workspaceId: "alpha" },
+    },
+  ]);
+  expect(h.failures).toEqual([]);
 });
 
 test("a timed snooze wake notifies with the session to open and its owner", async () => {
   const h = harness();
-  try {
-    await Effect.runPromise(h.service.initialize());
-    await flush();
-    const session = {
-      runnerId: TEST_RUNNER_ID,
-      externalSessionId: "root",
+  await Effect.runPromise(h.service.initialize());
+  await flush();
+  const session = {
+    runnerId: TEST_RUNNER_ID,
+    externalSessionId: "root",
+    runtimeKind: "codex" as const,
+    workingDirectory: "/alpha",
+  };
+  const chat = {
+    workspaceId: "alpha",
+    kind: "workspace_session" as const,
+    sessionId: "association-root",
+  };
+  const taskChat = {
+    workspaceId: "alpha",
+    kind: "task_session" as const,
+    taskId: "task",
+    role: "build",
+    first: {
       runtimeKind: "codex" as const,
       workingDirectory: "/alpha",
-    };
-    const chat = {
-      workspaceId: "alpha",
-      kind: "workspace_session" as const,
-      sessionId: "association-root",
-    };
-    const taskChat = {
-      workspaceId: "alpha",
-      kind: "task_session" as const,
-      taskId: "task",
-      role: "build",
-      first: {
-        runtimeKind: "codex" as const,
-        workingDirectory: "/alpha",
-        externalSessionId: "first",
-      },
-    };
-    h.service.acceptSnoozeEnded("alpha", { chat, wakeAt: 1_000, session });
-    h.service.acceptSnoozeEnded("alpha", { chat: taskChat, wakeAt: 2_000, session });
-    // A closed workspace sends no notification.
-    h.service.acceptSnoozeEnded("gamma", {
-      chat: { ...chat, workspaceId: "gamma" },
-      wakeAt: 1,
-      session,
-    });
-    await flush();
+      externalSessionId: "first",
+    },
+  };
+  h.service.acceptSnoozeEnded("alpha", { chat, wakeAt: 1_000, session });
+  h.service.acceptSnoozeEnded("alpha", { chat: taskChat, wakeAt: 2_000, session });
+  // A closed workspace sends no notification.
+  h.service.acceptSnoozeEnded("gamma", {
+    chat: { ...chat, workspaceId: "gamma" },
+    wakeAt: 1,
+    session,
+  });
+  await flush();
 
-    const [chatEnded, taskEnded, ...others] = occurrences(h.frames).map(
-      (frame) => frame.selected.occurrence,
-    );
-    expect(chatEnded).toEqual({
-      occurrenceId: `session.snooze_ended:alpha:${handoffChatKey(chat)}:1000`,
-      kind: "session.snooze_ended",
-      workspaceId: "alpha",
-      repositoryLabel: "Alpha",
-      sessionLabel: displayTitle(association()),
-      status: "Back in the session list of Alpha.",
-      navigationTarget: { type: "agent_session", workspaceId: "alpha", session },
-    });
-    expect(taskEnded).toEqual({
-      occurrenceId: `session.snooze_ended:alpha:${handoffChatKey(taskChat)}:2000`,
-      kind: "session.snooze_ended",
-      workspaceId: "alpha",
-      repositoryLabel: "Alpha",
-      task: { id: "task" },
-      role: "build",
-      status: "Back in the session list of Alpha.",
-      navigationTarget: { type: "agent_session", workspaceId: "alpha", taskId: "task", session },
-    });
-    expect(others).toEqual([]);
-    expect(h.failures).toEqual([]);
-  } finally {
-    await Effect.runPromise(h.service.dispose());
-  }
+  const [chatEnded, taskEnded, ...others] = occurrences(h.frames).map(
+    (frame) => frame.selected.occurrence,
+  );
+  expect(chatEnded).toEqual({
+    occurrenceId: `session.snooze_ended:alpha:${handoffChatKey(chat)}:1000`,
+    kind: "session.snooze_ended",
+    workspaceId: "alpha",
+    repositoryLabel: "Alpha",
+    sessionLabel: displayTitle(association()),
+    status: "Back in the session list of Alpha.",
+    navigationTarget: { type: "agent_session", workspaceId: "alpha", session },
+  });
+  expect(taskEnded).toEqual({
+    occurrenceId: `session.snooze_ended:alpha:${handoffChatKey(taskChat)}:2000`,
+    kind: "session.snooze_ended",
+    workspaceId: "alpha",
+    repositoryLabel: "Alpha",
+    task: { id: "task" },
+    role: "build",
+    status: "Back in the session list of Alpha.",
+    navigationTarget: { type: "agent_session", workspaceId: "alpha", taskId: "task", session },
+  });
+  expect(others).toEqual([]);
+  expect(h.failures).toEqual([]);
 });
 
 test.each(["close", "shutdown"])(
@@ -566,14 +522,8 @@ test.each(["before", "after"])(
           : [],
       ),
     );
-    const live = createAgentSessionLiveStateService({
-      readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-      processStartAdmission: createInMemoryProcessStartAdmission(),
-      batchPublications: unbatchedPublications,
-      adapterRegistry: createLiveSessionAdapterRegistry(),
-      runtimeAdmission: { admit: (_runtimeKind, effect) => effect },
+    const live = createTestLiveStateService({
       readSessionRootRefs: readRoots,
-      faultLog: () => Effect.void,
       publish: (envelope) => h.service.acceptLive(envelope),
     });
     const h = harness({ live });
@@ -706,132 +656,115 @@ test.each(["before", "after"])(
 );
 test("two browsers add no notification baseline reads and share ordered committed transitions", async () => {
   const h = harness();
-  try {
-    await Effect.runPromise(h.service.initialize());
-    await flush();
-    const second: NotificationStreamFrame[] = [];
-    Effect.runFork(
-      h.service.stream.subscribe({ cursor: null }).pipe(
-        Stream.runForEach((frame) =>
-          Effect.sync(() => {
-            second.push(frame);
-          }),
-        ),
-        Effect.ignore,
+  await Effect.runPromise(h.service.initialize());
+  await flush();
+  const second: NotificationStreamFrame[] = [];
+  Effect.runFork(
+    h.service.stream.subscribe({ cursor: null }).pipe(
+      Stream.runForEach((frame) =>
+        Effect.sync(() => {
+          second.push(frame);
+        }),
       ),
-    );
-    const event = transition("mutation");
-    if (event.kind === "tasks_updated")
-      event.statusChanges.push(
-        {
-          previousStatus: "blocked",
-          task: {
-            workflow: specPlanBuildReference(),
-            id: "task",
-            title: "Task",
-            status: "in_progress",
-          },
-        },
-        {
-          previousStatus: "in_progress",
-          task: {
-            workflow: specPlanBuildReference(),
-            id: "task",
-            title: "Task",
-            status: "blocked",
-          },
-        },
-      );
-    h.service.acceptTask(event);
-    h.service.acceptTask(event);
-    h.service.acceptTask(transition("beta-mutation", "/beta"));
-    await flush();
-    expect(occurrences(h.frames)).toEqual(occurrences(second));
-    expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.kind)).toEqual([
-      "workflow.blocked",
-      "workflow.in_progress",
-      "workflow.blocked",
-      "workflow.blocked",
-    ]);
-    expect(h.port.readConfig).toHaveBeenCalledTimes(1);
-    expect(h.listTasks).toHaveBeenCalledTimes(2);
-    expect(h.attachLive).toHaveBeenCalledTimes(2);
-    expect(h.listActive).toHaveBeenCalledTimes(2);
-    expect(h.listAssociations).toHaveBeenCalledTimes(2);
-  } finally {
-    await Effect.runPromise(h.service.dispose());
-  }
+      Effect.ignore,
+    ),
+  );
+  const event = transition("mutation");
+  event.statusChanges.push(
+    {
+      previousStatus: "blocked",
+      task: {
+        workflow: specPlanBuildReference(),
+        id: "task",
+        title: "Task",
+        status: "in_progress",
+      },
+    },
+    {
+      previousStatus: "in_progress",
+      task: {
+        workflow: specPlanBuildReference(),
+        id: "task",
+        title: "Task",
+        status: "blocked",
+      },
+    },
+  );
+  h.service.acceptTask(event);
+  h.service.acceptTask(event);
+  h.service.acceptTask(transition("beta-mutation", "/beta"));
+  await flush();
+  expect(occurrences(h.frames)).toEqual(occurrences(second));
+  expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.kind)).toEqual([
+    "workflow.blocked",
+    "workflow.in_progress",
+    "workflow.blocked",
+    "workflow.blocked",
+  ]);
+  expect(h.port.readConfig).toHaveBeenCalledTimes(1);
+  expect(h.listTasks).toHaveBeenCalledTimes(2);
+  expect(h.attachLive).toHaveBeenCalledTimes(2);
+  expect(h.listActive).toHaveBeenCalledTimes(2);
+  expect(h.listAssociations).toHaveBeenCalledTimes(2);
 });
 test("delivers the state notifications of a custom workflow with its default settings", async () => {
   const h = harness({ taskWorkflows: reviewTaskWorkflows });
-  try {
-    await Effect.runPromise(h.service.initialize());
-    await flush();
-    const event = transition("review");
-    if (event.kind === "tasks_updated")
-      event.statusChanges = [
-        {
-          previousStatus: "writing",
-          task: {
-            workflow: { id: "review", revision: 1 },
-            id: "task",
-            title: "Task",
-            status: "reviewing",
-          },
-        },
-        {
-          previousStatus: "approval",
-          task: {
-            workflow: { id: "review", revision: 1 },
-            id: "task",
-            title: "Task",
-            status: "closed",
-          },
-        },
-      ];
-    h.service.acceptTask(event);
-    await flush();
-    const [reviewing, published] = occurrences(h.frames).map((frame) => frame.selected);
-    expect(reviewing?.occurrence).toMatchObject({ kind: "workflow.reviewing", role: "editor" });
-    expect(published?.occurrence.kind).toBe("workflow.published");
-    expect(reviewing?.settings.kinds).toMatchObject({
-      "workflow.reviewing": { enabled: true, target: "both", sound: "inherit" },
-      "workflow.published": { enabled: true, target: "in_app", sound: "none" },
-    });
-    expect(Object.keys(reviewing?.settings.kinds ?? {})).not.toContain("workflow.human_review");
-  } finally {
-    await Effect.runPromise(h.service.dispose());
-  }
+  await Effect.runPromise(h.service.initialize());
+  await flush();
+  const event = transition("review");
+  event.statusChanges = [
+    {
+      previousStatus: "writing",
+      task: {
+        workflow: { id: "review", revision: 1 },
+        id: "task",
+        title: "Task",
+        status: "reviewing",
+      },
+    },
+    {
+      previousStatus: "approval",
+      task: {
+        workflow: { id: "review", revision: 1 },
+        id: "task",
+        title: "Task",
+        status: "closed",
+      },
+    },
+  ];
+  h.service.acceptTask(event);
+  await flush();
+  const [reviewing, published] = occurrences(h.frames).map((frame) => frame.selected);
+  expect(reviewing?.occurrence).toMatchObject({ kind: "workflow.reviewing", role: "editor" });
+  expect(published?.occurrence.kind).toBe("workflow.published");
+  expect(reviewing?.settings.kinds).toMatchObject({
+    "workflow.reviewing": { enabled: true, target: "both", sound: "inherit" },
+    "workflow.published": { enabled: true, target: "in_app", sound: "none" },
+  });
+  expect(Object.keys(reviewing?.settings.kinds ?? {})).not.toContain("workflow.human_review");
 });
 test("a session read fault is not a notification observation failure", async () => {
   const h = harness({ baseline: [snapshot()] });
-  try {
-    await Effect.runPromise(h.service.initialize());
-    await flush();
-    h.service.acceptLive(
-      {
-        type: "fault",
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "alpha",
-        ref: ref(),
-        operation: "opencode-live-session.refresh-session",
-        message: "The linked working directory is unavailable.",
-        statusUnavailable: true,
-      },
-      "live",
-    );
-    h.service.acceptLive(
-      { type: "session_upsert", session: snapshot({ pendingQuestions: [question("after")] }) },
-      "live",
-    );
-    await flush();
-    expect(h.frames.filter((frame) => frame.type === "health" && frame.health.message)).toEqual([]);
-    expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.kind)).toEqual([
-      "agent.question_asked",
-    ]);
-  } finally {
-    await Effect.runPromise(h.service.dispose());
-  }
+  await Effect.runPromise(h.service.initialize());
+  await flush();
+  h.service.acceptLive({
+    type: "fault",
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "alpha",
+    ref: ref(),
+    operation: "opencode-live-session.refresh-session",
+    message: "The linked working directory is unavailable.",
+    statusUnavailable: true,
+  });
+  h.service.acceptLive({
+    type: "session_upsert",
+    session: snapshot({ pendingQuestions: [question("after")] }),
+  });
+  await flush();
+  expect(h.frames.filter((frame) => frame.type === "health" && frame.health.message)).toEqual([]);
+  expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.kind)).toEqual([
+    "agent.question_asked",
+  ]);
 });
 test.each<[name: string, removedRunnerId: string, kinds: NotificationOccurrence["kind"][]]>([
   ["keeps its runner", crypto.randomUUID(), ["agent.session_idle"]],
@@ -885,85 +818,72 @@ test.each(["baseline", "committed", "deferred"] as const)(
     h.listActive.mockImplementation(({ workspaceId }) =>
       Effect.succeed(workspaceId === "alpha" && source === "baseline" ? [session] : []),
     );
-    try {
-      await Effect.runPromise(h.service.initialize());
+    await Effect.runPromise(h.service.initialize());
+    await flush();
+    if (source === "committed") h.service.acceptWorkspaceSession("alpha", session);
+    h.service.acceptLive({
+      type: "session_upsert",
+      session: snapshot({ pendingQuestions: [question("title")] }),
+    });
+    await flush();
+    if (source === "deferred") {
+      expect(occurrences(h.frames)).toEqual([]);
+      h.service.acceptWorkspaceSession("alpha", session);
       await flush();
-      if (source === "committed") h.service.acceptWorkspaceSession("alpha", session);
-      h.service.acceptLive(
-        { type: "session_upsert", session: snapshot({ pendingQuestions: [question("title")] }) },
-        "live",
-      );
-      await flush();
-      if (source === "deferred") {
-        expect(occurrences(h.frames)).toEqual([]);
-        h.service.acceptWorkspaceSession("alpha", session);
-        await flush();
-      }
-      h.service.acceptWorkspaceSession("alpha", { ...session, manualTitle: null });
-      h.service.acceptLive(
-        {
-          type: "session_upsert",
-          session: snapshot({
-            pendingApprovals: [
-              { requestId: "title", requestType: "permission_grant", title: "Read files" },
-            ],
-          }),
-        },
-        "live",
-      );
-      await flush();
-      h.service.acceptWorkspaceSession("alpha", { ...session, manualTitle: "Renamed ".repeat(30) });
-      h.service.acceptLive(
-        {
-          type: "transcript_event",
-          event: {
-            type: "session_idle",
-            sessionRef: ref(),
-            externalSessionId: "root",
-            timestamp: "2026-09-01T00:01:00Z",
-          },
-        },
-        "live",
-      );
-      await flush();
-      h.service.acceptWorkspaceSession("alpha", {
-        ...session,
-        manualTitle: null,
-        generatedTitle: null,
-      });
-      h.service.acceptLive(
-        { type: "session_upsert", session: snapshot({ executionEpisodeId: "next" }) },
-        "live",
-      );
-      h.service.acceptLive(
-        {
-          type: "transcript_event",
-          event: {
-            type: "session_error",
-            sessionRef: ref(),
-            externalSessionId: "root",
-            timestamp: "2026-09-01T00:02:00Z",
-            message: "Session failed",
-          },
-        },
-        "live",
-      );
-      await flush();
-      expect(
-        occurrences(h.frames).map(({ selected: { occurrence } }) => [
-          occurrence.kind,
-          occurrence.sessionLabel,
-        ]),
-      ).toEqual([
-        ["agent.question_asked", "Manual title"],
-        ["agent.permission_requested", "Generated title"],
-        ["agent.session_idle", "Renamed ".repeat(15).trimEnd()],
-        ["agent.session_error", "Untitled session"],
-      ]);
-      expect(JSON.stringify(occurrences(h.frames))).not.toContain("Native title");
-    } finally {
-      await Effect.runPromise(h.service.dispose());
     }
+    h.service.acceptWorkspaceSession("alpha", { ...session, manualTitle: null });
+    h.service.acceptLive({
+      type: "session_upsert",
+      session: snapshot({
+        pendingApprovals: [
+          { requestId: "title", requestType: "permission_grant", title: "Read files" },
+        ],
+      }),
+    });
+    await flush();
+    h.service.acceptWorkspaceSession("alpha", { ...session, manualTitle: "Renamed ".repeat(30) });
+    h.service.acceptLive({
+      type: "transcript_event",
+      event: {
+        type: "session_idle",
+        sessionRef: ref(),
+        externalSessionId: "root",
+        timestamp: "2026-09-01T00:01:00Z",
+      },
+    });
+    await flush();
+    h.service.acceptWorkspaceSession("alpha", {
+      ...session,
+      manualTitle: null,
+      generatedTitle: null,
+    });
+    h.service.acceptLive({
+      type: "session_upsert",
+      session: snapshot({ executionEpisodeId: "next" }),
+    });
+    h.service.acceptLive({
+      type: "transcript_event",
+      event: {
+        type: "session_error",
+        sessionRef: ref(),
+        externalSessionId: "root",
+        timestamp: "2026-09-01T00:02:00Z",
+        message: "Session failed",
+      },
+    });
+    await flush();
+    expect(
+      occurrences(h.frames).map(({ selected: { occurrence } }) => [
+        occurrence.kind,
+        occurrence.sessionLabel,
+      ]),
+    ).toEqual([
+      ["agent.question_asked", "Manual title"],
+      ["agent.permission_requested", "Generated title"],
+      ["agent.session_idle", "Renamed ".repeat(15).trimEnd()],
+      ["agent.session_error", "Untitled session"],
+    ]);
+    expect(JSON.stringify(occurrences(h.frames))).not.toContain("Native title");
   },
 );
 test.each(["baseline", "committed"] as const)(
@@ -1007,49 +927,40 @@ test.each(["baseline", "committed"] as const)(
           : [],
       ),
     );
-    try {
-      await Effect.runPromise(h.service.initialize());
-      await flush();
-      if (source === "committed") {
-        h.service.acceptTask({
-          ...transition("task-renamed"),
-          taskSnapshots: [
-            {
-              workflow: specPlanBuildReference(),
-              id: task.id,
-              title: "Updated task",
-              status: task.status,
-            },
-          ],
-          statusChanges: [],
-        });
-        await flush();
-      }
-      h.service.acceptLive(
-        {
-          type: "session_upsert",
-          session: snapshot({ pendingQuestions: [question("live-question")] }),
-        },
-        "live",
-      );
-      await flush();
-      expect(h.frames.filter((frame) => frame.type === "health" && frame.health.message)).toEqual(
-        [],
-      );
-      expect(occurrences(h.frames).map((frame) => frame.selected.occurrence)).toMatchObject([
-        {
-          kind: "agent.question_asked",
-          role: "build",
-          navigationTarget: { type: "pending_input", taskId: task.id, requestId: "live-question" },
-        },
-      ]);
-      expect(occurrences(h.frames)[0]?.selected.occurrence.task).toEqual({
-        id: task.id,
-        title: source === "baseline" ? "Saved task" : "Updated task",
+    await Effect.runPromise(h.service.initialize());
+    await flush();
+    if (source === "committed") {
+      h.service.acceptTask({
+        ...transition("task-renamed"),
+        taskSnapshots: [
+          {
+            workflow: specPlanBuildReference(),
+            id: task.id,
+            title: "Updated task",
+            status: task.status,
+          },
+        ],
+        statusChanges: [],
       });
-    } finally {
-      await Effect.runPromise(h.service.dispose());
+      await flush();
     }
+    h.service.acceptLive({
+      type: "session_upsert",
+      session: snapshot({ pendingQuestions: [question("live-question")] }),
+    });
+    await flush();
+    expect(h.frames.filter((frame) => frame.type === "health" && frame.health.message)).toEqual([]);
+    expect(occurrences(h.frames).map((frame) => frame.selected.occurrence)).toMatchObject([
+      {
+        kind: "agent.question_asked",
+        role: "build",
+        navigationTarget: { type: "pending_input", taskId: task.id, requestId: "live-question" },
+      },
+    ]);
+    expect(occurrences(h.frames)[0]?.selected.occurrence.task).toEqual({
+      id: task.id,
+      title: source === "baseline" ? "Saved task" : "Updated task",
+    });
   },
 );
 test.each(["question", "error", "task", "resolved"])(
@@ -1064,51 +975,41 @@ test.each(["question", "error", "task", "resolved"])(
         injected = true;
         if (kind === "task") h.service.acceptTask(transition("startup-transition", "/beta"));
         else {
-          h.service.acceptLive(
-            {
-              type: "session_upsert",
-              session: snapshot({ ref: ref("/beta"), pendingQuestions: [question("startup")] }),
-            },
-            "live",
-          );
+          h.service.acceptLive({
+            type: "session_upsert",
+            session: snapshot({ ref: ref("/beta"), pendingQuestions: [question("startup")] }),
+          });
           if (kind === "error")
-            h.service.acceptLive(
-              {
-                type: "transcript_event",
-                event: {
-                  type: "session_error",
-                  sessionRef: ref("/beta"),
-                  externalSessionId: "root",
-                  timestamp: "2026-09-01T00:01:00Z",
-                  message: "Session failed",
-                },
+            h.service.acceptLive({
+              type: "transcript_event",
+              event: {
+                type: "session_error",
+                sessionRef: ref("/beta"),
+                externalSessionId: "root",
+                timestamp: "2026-09-01T00:01:00Z",
+                message: "Session failed",
               },
-              "live",
-            );
+            });
           if (kind === "resolved")
-            h.service.acceptLive(
-              { type: "session_upsert", session: snapshot({ ref: ref("/beta") }) },
-              "live",
-            );
+            h.service.acceptLive({
+              type: "session_upsert",
+              session: snapshot({ ref: ref("/beta") }),
+            });
         }
       }
       return listTasks(input);
     });
-    try {
-      await Effect.runPromise(h.service.initialize());
-      await flush();
-      expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.kind)).toEqual(
-        kind === "task"
-          ? ["workflow.blocked"]
-          : kind === "error"
-            ? ["agent.question_asked", "agent.session_error"]
-            : kind === "question"
-              ? ["agent.question_asked"]
-              : [],
-      );
-    } finally {
-      await Effect.runPromise(h.service.dispose());
-    }
+    await Effect.runPromise(h.service.initialize());
+    await flush();
+    expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.kind)).toEqual(
+      kind === "task"
+        ? ["workflow.blocked"]
+        : kind === "error"
+          ? ["agent.question_asked", "agent.session_error"]
+          : kind === "question"
+            ? ["agent.question_asked"]
+            : [],
+    );
   },
 );
 test("baseline pending input is silent; live input during initialization survives later reads", async () => {
@@ -1117,26 +1018,115 @@ test("baseline pending input is silent; live input during initialization survive
     initialRead: gate.promise,
     baseline: [snapshot({ pendingQuestions: [question("baseline"), question("live")] })],
   });
-  try {
-    await Effect.runPromise(h.service.initialize());
-    h.service.acceptLive(
-      { type: "session_upsert", session: snapshot({ pendingQuestions: [question("baseline")] }) },
-      "baseline",
-    );
-    h.service.acceptLive(
-      {
-        type: "session_upsert",
-        session: snapshot({ pendingQuestions: [question("baseline"), question("live")] }),
+  await Effect.runPromise(h.service.initialize());
+  h.service.acceptLive({
+    type: "session_upsert",
+    session: snapshot({ pendingQuestions: [question("baseline")] }),
+    provenance: "baseline",
+  });
+  h.service.acceptLive({
+    type: "session_upsert",
+    session: snapshot({ pendingQuestions: [question("baseline"), question("live")] }),
+  });
+  gate.resolve();
+  await flush();
+  expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.navigationTarget)).toEqual([
+    {
+      type: "pending_input",
+      workspaceId: "alpha",
+      session: {
+        runnerId: TEST_RUNNER_ID,
+        externalSessionId: "root",
+        runtimeKind: "codex",
+        workingDirectory: "/alpha",
       },
-      "live",
+      inputKind: "question",
+      requestId: "live",
+    },
+  ]);
+  h.service.acceptLive({
+    type: "session_upsert",
+    session: snapshot({ pendingQuestions: [question("baseline"), question("live")] }),
+  });
+  await flush();
+  expect(occurrences(h.frames)).toHaveLength(1);
+});
+test.each(["question", "approval", "removed"])(
+  "initialization cancels a resolved %s before ownership becomes available",
+  async (kind) => {
+    const gate = Promise.withResolvers<void>();
+    const h = harness({ initialRead: gate.promise });
+    await Effect.runPromise(h.service.initialize());
+    const pending = snapshot({
+      pendingQuestions: kind === "approval" ? [] : [question("resolved")],
+      pendingApprovals:
+        kind === "approval"
+          ? [
+              {
+                requestId: "resolved",
+                requestType: "command_execution",
+                title: "Run command",
+                command: { command: "bun test" },
+              },
+            ]
+          : [],
+    });
+    h.service.acceptLive({ type: "session_upsert", session: pending });
+    h.service.acceptLive(
+      kind === "removed"
+        ? { type: "session_removed", ref: pending.ref }
+        : { type: "session_upsert", session: snapshot() },
     );
     gate.resolve();
     await flush();
-    expect(
-      occurrences(h.frames).map((frame) => frame.selected.occurrence.navigationTarget),
-    ).toEqual([
-      {
-        type: "pending_input",
+    expect(occurrences(h.frames)).toEqual([]);
+  },
+);
+test("new pending input waits for ownership, resolves silently, and child questions retain ancestor navigation", async () => {
+  const h = harness();
+  await Effect.runPromise(h.service.initialize());
+  await flush();
+  const orphan = snapshot({
+    ref: ref("/alpha", "orphan"),
+    pendingQuestions: [question("resolved")],
+  });
+  h.service.acceptLive({ type: "session_upsert", session: orphan });
+  h.service.acceptLive({ type: "session_upsert", session: { ...orphan, pendingQuestions: [] } });
+  h.service.acceptWorkspaceSession("alpha", association("/alpha", "orphan"));
+  h.service.acceptLive({
+    type: "session_upsert",
+    session: snapshot({
+      ref: ref("/alpha", "child"),
+      parentExternalSessionId: "middle",
+      pendingQuestions: [question("child-question", false)],
+    }),
+  });
+  h.service.acceptLive({
+    type: "session_upsert",
+    session: snapshot({ ref: ref("/alpha", "middle"), parentExternalSessionId: "root" }),
+  });
+  h.service.acceptLive({ type: "session_upsert", session: snapshot() });
+  await flush();
+  expect(occurrences(h.frames)).toHaveLength(1);
+  expect(occurrences(h.frames)[0]?.selected.occurrence.navigationTarget).toMatchObject({
+    requestId: "child-question",
+    session: { externalSessionId: "root" },
+  });
+});
+test.each(["config", "preferences"] as const)(
+  "%s commit changes future selections, failed saves do not, and duplicate actions keep original preferences",
+  async (store) => {
+    const h = harness();
+    await Effect.runPromise(h.service.initialize());
+    await flush();
+    const action: NotificationActionOccurrence = {
+      occurrenceId: "start",
+      kind: "agent.session_started",
+      workspaceId: "alpha",
+      repositoryLabel: "Untrusted label",
+      status: "Started",
+      navigationTarget: {
+        type: "agent_session",
         workspaceId: "alpha",
         session: {
           runnerId: TEST_RUNNER_ID,
@@ -1144,188 +1134,64 @@ test("baseline pending input is silent; live input during initialization survive
           runtimeKind: "codex",
           workingDirectory: "/alpha",
         },
-        inputKind: "question",
-        requestId: "live",
       },
-    ]);
-    h.service.acceptLive(
-      {
-        type: "session_upsert",
-        session: snapshot({ pendingQuestions: [question("baseline"), question("live")] }),
-      },
-      "live",
-    );
-    await flush();
-    expect(occurrences(h.frames)).toHaveLength(1);
-  } finally {
-    gate.resolve();
-    await Effect.runPromise(h.service.dispose());
-  }
-});
-test.each(["question", "approval", "removed"])(
-  "initialization cancels a resolved %s before ownership becomes available",
-  async (kind) => {
-    const gate = Promise.withResolvers<void>();
-    const h = harness({ initialRead: gate.promise });
-    try {
-      await Effect.runPromise(h.service.initialize());
-      const pending = snapshot({
-        pendingQuestions: kind === "approval" ? [] : [question("resolved")],
-        pendingApprovals:
-          kind === "approval"
-            ? [
-                {
-                  requestId: "resolved",
-                  requestType: "command_execution",
-                  title: "Run command",
-                  command: { command: "bun test" },
-                },
-              ]
-            : [],
-      });
-      h.service.acceptLive({ type: "session_upsert", session: pending }, "live");
-      h.service.acceptLive(
-        kind === "removed"
-          ? { type: "session_removed", ref: pending.ref }
-          : { type: "session_upsert", session: snapshot() },
-        "live",
+    };
+    const first = await Effect.runPromise(h.service.publishAction(action));
+    expect(first.occurrence.repositoryLabel).toBe("Alpha");
+    const changed = structuredClone(h.config);
+    changed.notifications.volumePercent = 0;
+    const wrapped = withConfigCommit(h.port, h.service.configCommitted);
+    if (store === "config") {
+      await Effect.runPromise(wrapped.updateConfig(() => changed));
+    } else {
+      const before = h.attachLive.mock.calls.length;
+      const saved = await Effect.runPromise(
+        h.port.updatePreferences((current) => ({
+          ...current,
+          notifications: changed.notifications,
+        })),
       );
-      gate.resolve();
-      await flush();
-      expect(occurrences(h.frames)).toEqual([]);
-    } finally {
-      gate.resolve();
-      await Effect.runPromise(h.service.dispose());
+      await Effect.runPromise(h.service.preferencesCommitted(saved.notifications));
+      expect(h.attachLive.mock.calls.length).toBe(before);
     }
-  },
-);
-test("new pending input waits for ownership, resolves silently, and child questions retain ancestor navigation", async () => {
-  const h = harness();
-  try {
-    await Effect.runPromise(h.service.initialize());
-    await flush();
-    const orphan = snapshot({
-      ref: ref("/alpha", "orphan"),
-      pendingQuestions: [question("resolved")],
-    });
-    h.service.acceptLive({ type: "session_upsert", session: orphan }, "live");
-    h.service.acceptLive(
-      { type: "session_upsert", session: { ...orphan, pendingQuestions: [] } },
-      "live",
-    );
-    h.service.acceptWorkspaceSession("alpha", association("/alpha", "orphan"));
-    h.service.acceptLive(
+    expect(await Effect.runPromise(h.service.publishAction(action))).toEqual(first);
+    expect(
+      (await Effect.runPromise(h.service.publishAction({ ...action, occurrenceId: "second" })))
+        .settings.volumePercent,
+    ).toBe(0);
+    const failing = withConfigCommit(
       {
-        type: "session_upsert",
-        session: snapshot({
-          ref: ref("/alpha", "child"),
-          parentExternalSessionId: "middle",
-          pendingQuestions: [question("child-question", false)],
-        }),
+        ...h.port,
+        updateConfig: () =>
+          Effect.fail(
+            new HostOperationError({ operation: "config.write", message: "Write failed" }),
+          ),
+        updatePreferences: () =>
+          Effect.fail(
+            new HostOperationError({ operation: "config.write", message: "Write failed" }),
+          ),
       },
-      "live",
+      h.service.configCommitted,
     );
-    h.service.acceptLive(
-      {
-        type: "session_upsert",
-        session: snapshot({ ref: ref("/alpha", "middle"), parentExternalSessionId: "root" }),
-      },
-      "live",
-    );
-    h.service.acceptLive({ type: "session_upsert", session: snapshot() }, "live");
-    await flush();
-    expect(occurrences(h.frames)).toHaveLength(1);
-    expect(occurrences(h.frames)[0]?.selected.occurrence.navigationTarget).toMatchObject({
-      requestId: "child-question",
-      session: { externalSessionId: "root" },
-    });
-  } finally {
-    await Effect.runPromise(h.service.dispose());
-  }
-});
-test.each(["config", "preferences"] as const)(
-  "%s commit changes future selections, failed saves do not, and duplicate actions keep original preferences",
-  async (store) => {
-    const h = harness();
-    try {
-      await Effect.runPromise(h.service.initialize());
-      await flush();
-      const action: NotificationActionOccurrence = {
-        occurrenceId: "start",
-        kind: "agent.session_started",
-        workspaceId: "alpha",
-        repositoryLabel: "Untrusted label",
-        status: "Started",
-        navigationTarget: {
-          type: "agent_session",
-          workspaceId: "alpha",
-          session: {
-            runnerId: TEST_RUNNER_ID,
-            externalSessionId: "root",
-            runtimeKind: "codex",
-            workingDirectory: "/alpha",
-          },
-        },
-      };
-      const first = await Effect.runPromise(h.service.publishAction(action));
-      expect(first.occurrence.repositoryLabel).toBe("Alpha");
-      const changed = structuredClone(h.config);
-      changed.notifications.volumePercent = 0;
-      const wrapped = withConfigCommit(h.port, h.service.configCommitted);
-      if (store === "config") {
-        await Effect.runPromise(wrapped.updateConfig(() => changed));
-      } else {
-        const before = h.attachLive.mock.calls.length;
-        const saved = await Effect.runPromise(
-          h.port.updatePreferences((current) => ({
-            ...current,
-            notifications: changed.notifications,
-          })),
-        );
-        await Effect.runPromise(h.service.preferencesCommitted(saved.notifications));
-        expect(h.attachLive.mock.calls.length).toBe(before);
-      }
-      expect(await Effect.runPromise(h.service.publishAction(action))).toEqual(first);
-      expect(
-        (await Effect.runPromise(h.service.publishAction({ ...action, occurrenceId: "second" })))
-          .settings.volumePercent,
-      ).toBe(0);
-      const failing = withConfigCommit(
-        {
-          ...h.port,
-          updateConfig: () =>
-            Effect.fail(
-              new HostOperationError({ operation: "config.write", message: "Write failed" }),
-            ),
-          updatePreferences: () =>
-            Effect.fail(
-              new HostOperationError({ operation: "config.write", message: "Write failed" }),
-            ),
-        },
-        h.service.configCommitted,
-      );
-      await expect(
-        Effect.runPromise(
-          store === "config"
-            ? failing.updateConfig(() => h.config).pipe(Effect.asVoid)
-            : failing
-                .updatePreferences((current) => current)
-                .pipe(
-                  Effect.tap((saved) => h.service.preferencesCommitted(saved.notifications)),
-                  Effect.asVoid,
-                ),
-        ),
-      ).rejects.toThrow("Write failed");
-      expect(
-        (await Effect.runPromise(h.service.publishAction({ ...action, occurrenceId: "third" })))
-          .settings.volumePercent,
-      ).toBe(0);
-      await expect(
-        Effect.runPromise(h.service.publishAction({ ...action, status: "Conflicting" })),
-      ).rejects.toThrow("Conflicting");
-    } finally {
-      await Effect.runPromise(h.service.dispose());
-    }
+    await expect(
+      Effect.runPromise(
+        store === "config"
+          ? failing.updateConfig(() => h.config).pipe(Effect.asVoid)
+          : failing
+              .updatePreferences((current) => current)
+              .pipe(
+                Effect.tap((saved) => h.service.preferencesCommitted(saved.notifications)),
+                Effect.asVoid,
+              ),
+      ),
+    ).rejects.toThrow("Write failed");
+    expect(
+      (await Effect.runPromise(h.service.publishAction({ ...action, occurrenceId: "third" })))
+        .settings.volumePercent,
+    ).toBe(0);
+    await expect(
+      Effect.runPromise(h.service.publishAction({ ...action, status: "Conflicting" })),
+    ).rejects.toThrow("Conflicting");
   },
 );
 test("workspace failure is scoped; removal discards late work and re-entry seeds silent state", async () => {
@@ -1335,39 +1201,31 @@ test("workspace failure is scoped; removal discards late work and re-entry seeds
     failWorkspace: "beta",
     baseline: [snapshot({ pendingQuestions: [question("existing")] })],
   });
-  try {
-    await Effect.runPromise(h.service.initialize());
-    h.service.acceptTask(transition("removed"));
-    const removed = structuredClone(h.config);
-    delete removed.workspaces.alpha;
-    await Effect.runPromise(h.service.configCommitted(removed));
-    gate.resolve();
-    await flush();
-    expect(occurrences(h.frames)).toHaveLength(0);
-    expect(
-      h.frames.some(
-        (frame) =>
-          frame.type === "health" &&
-          frame.health.scope === "beta" &&
-          frame.health.message?.includes("Task store unavailable"),
-      ),
-    ).toBe(true);
-    await Effect.runPromise(h.service.configCommitted(h.config));
-    await flush();
-    expect(occurrences(h.frames)).toHaveLength(0);
-    h.service.acceptLive(
-      {
-        type: "session_upsert",
-        session: snapshot({ pendingQuestions: [question("existing"), question("new")] }),
-      },
-      "live",
-    );
-    await flush();
-    expect(occurrences(h.frames)).toHaveLength(1);
-  } finally {
-    gate.resolve();
-    await Effect.runPromise(h.service.dispose());
-  }
+  await Effect.runPromise(h.service.initialize());
+  h.service.acceptTask(transition("removed"));
+  const removed = structuredClone(h.config);
+  delete removed.workspaces.alpha;
+  await Effect.runPromise(h.service.configCommitted(removed));
+  gate.resolve();
+  await flush();
+  expect(occurrences(h.frames)).toHaveLength(0);
+  expect(
+    h.frames.some(
+      (frame) =>
+        frame.type === "health" &&
+        frame.health.scope === "beta" &&
+        frame.health.message?.includes("Task store unavailable"),
+    ),
+  ).toBe(true);
+  await Effect.runPromise(h.service.configCommitted(h.config));
+  await flush();
+  expect(occurrences(h.frames)).toHaveLength(0);
+  h.service.acceptLive({
+    type: "session_upsert",
+    session: snapshot({ pendingQuestions: [question("existing"), question("new")] }),
+  });
+  await flush();
+  expect(occurrences(h.frames)).toHaveLength(1);
 });
 
 test.each(["missing folder", "permission denied"])(
@@ -1389,38 +1247,34 @@ test.each(["missing folder", "permission denied"])(
     h.listTasks.mockImplementation(({ workspaceId }) =>
       workspaceId === "beta" && !restored ? Effect.fail(error) : Effect.succeed([]),
     );
-    try {
-      await Effect.runPromise(h.service.initialize());
-      await flush();
-      h.service.acceptTask(transition("missing", "/beta"));
-      h.service.acceptTask(transition("present"));
-      await flush();
-      const failures = h.frames.flatMap((frame) =>
-        frame.type === "health" && frame.health.message ? [frame.health] : [],
-      );
-      expect(failures).toMatchObject([{ scope: "beta", source: "initialization" }]);
-      expect(failures[0]?.message).toContain(error.message);
-      expect(failures[0]?.message).toContain("close and reopen the workspace");
-      expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.workspaceId)).toEqual([
-        "alpha",
-      ]);
-      restored = true;
-      await Effect.runPromise(h.service.configCommitted(h.config));
-      await flush();
-      h.service.acceptTask(transition("restored", "/beta"));
-      await flush();
-      expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.workspaceId)).toEqual([
-        "alpha",
-        "beta",
-      ]);
-      expect(
-        h.frames.filter((frame) => frame.type === "health" && frame.health.scope === "beta").at(-1),
-      ).toMatchObject({
-        health: { scope: "beta", source: "initialization", message: null },
-      });
-    } finally {
-      await Effect.runPromise(h.service.dispose());
-    }
+    await Effect.runPromise(h.service.initialize());
+    await flush();
+    h.service.acceptTask(transition("missing", "/beta"));
+    h.service.acceptTask(transition("present"));
+    await flush();
+    const failures = h.frames.flatMap((frame) =>
+      frame.type === "health" && frame.health.message ? [frame.health] : [],
+    );
+    expect(failures).toMatchObject([{ scope: "beta", source: "initialization" }]);
+    expect(failures[0]?.message).toContain(error.message);
+    expect(failures[0]?.message).toContain("close and reopen the workspace");
+    expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.workspaceId)).toEqual([
+      "alpha",
+    ]);
+    restored = true;
+    await Effect.runPromise(h.service.configCommitted(h.config));
+    await flush();
+    h.service.acceptTask(transition("restored", "/beta"));
+    await flush();
+    expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.workspaceId)).toEqual([
+      "alpha",
+      "beta",
+    ]);
+    expect(
+      h.frames.filter((frame) => frame.type === "health" && frame.health.scope === "beta").at(-1),
+    ).toMatchObject({
+      health: { scope: "beta", source: "initialization", message: null },
+    });
   },
 );
 
@@ -1437,17 +1291,15 @@ test("closing a workspace clears its initialization failure", async () => {
         )
       : Effect.succeed([]),
   );
-  try {
-    await Effect.runPromise(h.service.initialize());
-    await flush();
-    h.service.acceptTask(transition("present"));
-    await flush();
-    expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.workspaceId)).toEqual([
-      "alpha",
-    ]);
-    expect(
-      h.frames.filter((frame) => frame.type === "health" && frame.health.message),
-    ).toMatchObject([
+  await Effect.runPromise(h.service.initialize());
+  await flush();
+  h.service.acceptTask(transition("present"));
+  await flush();
+  expect(occurrences(h.frames).map((frame) => frame.selected.occurrence.workspaceId)).toEqual([
+    "alpha",
+  ]);
+  expect(h.frames.filter((frame) => frame.type === "health" && frame.health.message)).toMatchObject(
+    [
       {
         health: {
           scope: "beta",
@@ -1455,45 +1307,36 @@ test("closing a workspace clears its initialization failure", async () => {
           message: expect.stringContaining("Permission denied"),
         },
       },
-    ]);
-    const removed = structuredClone(h.config);
-    delete removed.workspaces.beta;
-    await Effect.runPromise(h.service.configCommitted(removed));
-    await flush();
-    expect(
-      h.frames
-        .filter(
-          (frame) =>
-            frame.type === "health" &&
-            frame.health.scope === "beta" &&
-            frame.health.source === "initialization",
-        )
-        .at(-1),
-    ).toMatchObject({
-      health: { scope: "beta", source: "initialization", message: null },
-    });
-  } finally {
-    await Effect.runPromise(h.service.dispose());
-  }
+    ],
+  );
+  const removed = structuredClone(h.config);
+  delete removed.workspaces.beta;
+  await Effect.runPromise(h.service.configCommitted(removed));
+  await flush();
+  expect(
+    h.frames
+      .filter(
+        (frame) =>
+          frame.type === "health" &&
+          frame.health.scope === "beta" &&
+          frame.health.source === "initialization",
+      )
+      .at(-1),
+  ).toMatchObject({
+    health: { scope: "beta", source: "initialization", message: null },
+  });
 });
 
 test("startup-captured requests and resolutions stay silent with synchronous baseline reads", async () => {
   const h = harness();
-  try {
-    h.service.acceptLive(
-      {
-        type: "session_upsert",
-        session: snapshot({ pendingQuestions: [question("resolved-before-startup")] }),
-      },
-      "live",
-    );
-    h.service.acceptLive({ type: "session_upsert", session: snapshot() }, "live");
-    await Effect.runPromise(h.service.initialize());
-    await flush();
-    expect(occurrences(h.frames)).toEqual([]);
-  } finally {
-    await Effect.runPromise(h.service.dispose());
-  }
+  h.service.acceptLive({
+    type: "session_upsert",
+    session: snapshot({ pendingQuestions: [question("resolved-before-startup")] }),
+  });
+  h.service.acceptLive({ type: "session_upsert", session: snapshot() });
+  await Effect.runPromise(h.service.initialize());
+  await flush();
+  expect(occurrences(h.frames)).toEqual([]);
 });
 
 const recovery = (...sessions: AgentSessionLiveSnapshot[]) => ({

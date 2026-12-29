@@ -6,8 +6,7 @@ import type {
   OdtToolName,
   PullRequest,
 } from "@openducktor/contracts";
-import { extractToolErrorPreviewLine } from "@openducktor/core";
-export { findFailureLine, type FailureLine } from "@openducktor/core";
+import { compactSingleLineText, extractToolErrorPreviewLine } from "@openducktor/core";
 import { HIDDEN_ANSWER_LABEL } from "../pending-input/agent-session-question-draft";
 import { buildContentEntries } from "../transcript/agent-chat-content-keys";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
@@ -37,7 +36,6 @@ import { readArtifactToolCall } from "./artifact-tool-call";
 import type { AgentChatToolCallPresentation } from "../send/agent-chat.types";
 import { readToolCallError, type ToolCallError } from "./tool-call-error";
 import { buildToolSummary } from "./tool-summary";
-import { compactText } from "./tool-text-utils";
 
 /** Which detail sections a Tool Call has. A call with any section can expand. */
 export type ToolDetailAvailability = {
@@ -185,7 +183,7 @@ export type ToolSummary = { text: string; errorPreview: string | null };
  */
 export const readToolErrorPreview = (meta: ToolMeta): string | null => {
   const error = readToolCallError(meta);
-  return error ? compactText(extractToolErrorPreviewLine(error.message), 220) : null;
+  return error ? compactSingleLineText(extractToolErrorPreviewLine(error.message), 220) : null;
 };
 
 /** The compact summary of a regular Tool Call, with the cancel fallback and the error preview. */

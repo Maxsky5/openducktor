@@ -31,13 +31,13 @@ import { observeStartupPreparation } from "./startup/startup-prepared-handoff";
 import type { StartupPresentation } from "./startup/startup-attempt-store";
 import { installStartupSessionRepair } from "./startup/repair-startup-session";
 import { errorMessage } from "../lib/errors";
+import { perConnection } from "../lib/per-connection";
+import { createStore } from "zustand/vanilla";
 
 type ForkStartupOptions = {
   onAttempt?: (id: string) => void;
   presentation?: StartupPresentation;
 };
-
-const requestsByClient = new WeakMap<QueryClient, ReturnType<typeof createForkRequests>>();
 
 export const forkTaskSession = (
   queryClient: QueryClient,
@@ -45,7 +45,7 @@ export const forkTaskSession = (
   input: AgentWorkflowSessionForkInput,
   options: ForkStartupOptions & { workspaceId: string },
 ): Promise<AgentWorkflowSessionForkResult> =>
-  getForkRequests(queryClient).run(
+  forkRequests(connectionOf(queryClient)).run(
     sessionForkRequestKey(input.workspaceId, input, input.forkPoint),
     async () => {
       const attempts = connectionOf(queryClient).startupAttempts;
@@ -60,12 +60,10 @@ export const forkTaskSession = (
       });
       options.onAttempt?.(id);
       try {
-        await observeStartupPreparation(queryClient, input, id).catch((cause) => {
-          attempts.rejectBeforeDispatch(id, errorMessage(cause));
-          throw cause;
-        });
-        const result = await attempts.operation(id, (startup) =>
-          connectionHost(queryClient).agentSessionWorkflowFork({ ...input, startup }),
+        const result = await attempts.operation(
+          id,
+          (startup) => connectionHost(queryClient).agentSessionWorkflowFork({ ...input, startup }),
+          { beforeDispatch: () => observeStartupPreparation(queryClient, input, id) },
         );
         attempts.setSaved(id, {
           state: "saved",
@@ -136,7 +134,7 @@ export const forkWorkspaceSession = (
   input: WorkspaceSessionForkInput,
   options: ForkStartupOptions = {},
 ): Promise<WorkspaceSessionForkResult> =>
-  getForkRequests(queryClient).run(
+  forkRequests(connectionOf(queryClient)).run(
     sessionForkRequestKey(input.workspaceId, source, input.forkPoint),
     async () => {
       const attempts = connectionOf(queryClient).startupAttempts;
@@ -152,12 +150,10 @@ export const forkWorkspaceSession = (
       });
       options.onAttempt?.(id);
       try {
-        await observeStartupPreparation(queryClient, checkout, id).catch((cause) => {
-          attempts.rejectBeforeDispatch(id, errorMessage(cause));
-          throw cause;
-        });
-        const result = await attempts.operation(id, (startup) =>
-          connectionHost(queryClient).workspaceSessionFork({ ...input, startup }),
+        const result = await attempts.operation(
+          id,
+          (startup) => connectionHost(queryClient).workspaceSessionFork({ ...input, startup }),
+          { beforeDispatch: () => observeStartupPreparation(queryClient, checkout, id) },
         );
         attempts.setSaved(id, {
           state: "saved",
@@ -212,7 +208,7 @@ export const sessionForkRequestKey = (
 ): string => JSON.stringify([workspaceId, agentSessionIdentityKey(source), point.messageId]);
 
 export const useSessionForkRequests = (queryClient: QueryClient): ReadonlySet<string> => {
-  const requests = getForkRequests(queryClient);
+  const requests = forkRequests(connectionOf(queryClient));
   return useSyncExternalStore(requests.subscribe, requests.getSnapshot, requests.getSnapshot);
 };
 
@@ -231,20 +227,11 @@ const applyForkSummary = (store: AgentSessionsStore, summary: AgentSessionContro
 
 const createForkRequests = () => {
   const pending = new Map<string, Promise<unknown>>();
-  const listeners = new Set<() => void>();
-  let snapshot: ReadonlySet<string> = new Set();
-  const publish = () => {
-    snapshot = new Set(pending.keys());
-    for (const listener of listeners) listener();
-  };
+  const store = createStore<ReadonlySet<string>>(() => new Set());
+  const publish = () => store.setState(new Set(pending.keys()), true);
   return {
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    getSnapshot: () => snapshot,
+    subscribe: store.subscribe,
+    getSnapshot: store.getState,
     run: <T>(key: string, perform: () => Promise<T>): Promise<T> => {
       const existing = pending.get(key);
       if (existing) {
@@ -264,14 +251,7 @@ const createForkRequests = () => {
   };
 };
 
-const getForkRequests = (queryClient: QueryClient) => {
-  let requests = requestsByClient.get(queryClient);
-  if (!requests) {
-    requests = createForkRequests();
-    requestsByClient.set(queryClient, requests);
-  }
-  return requests;
-};
+const forkRequests = perConnection(createForkRequests);
 
 export const profileAllowsFork = (
   source: Pick<AgentSessionIdentity, "runtimeKind">,

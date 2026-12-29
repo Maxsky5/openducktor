@@ -96,39 +96,21 @@ const validateQuestionAnswers = (pending: PendingQuestion, input: ReplyQuestionI
   }
   questions.forEach((question, index) => {
     const answers = input.answers[index];
-    if (!answers || answers.length === 0) {
-      throw new HostValidationError({
+    const invalidGroup = (problem: string) =>
+      new HostValidationError({
         field: "answers",
-        message: `Claude question '${input.requestId}' answer group ${index + 1} requires at least one answer.`,
+        message: `Claude question '${input.requestId}' answer group ${index + 1} ${problem}.`,
         details: {
           externalSessionId: input.externalSessionId,
           requestId: input.requestId,
           questionIndex: index,
         },
       });
-    }
+    if (!answers || answers.length === 0) throw invalidGroup("requires at least one answer");
     if (answers.some((answer) => answer.trim().length === 0)) {
-      throw new HostValidationError({
-        field: "answers",
-        message: `Claude question '${input.requestId}' answer group ${index + 1} requires non-blank answers.`,
-        details: {
-          externalSessionId: input.externalSessionId,
-          requestId: input.requestId,
-          questionIndex: index,
-        },
-      });
+      throw invalidGroup("requires non-blank answers");
     }
-    if (!question.multiple && answers.length > 1) {
-      throw new HostValidationError({
-        field: "answers",
-        message: `Claude question '${input.requestId}' answer group ${index + 1} allows only one answer.`,
-        details: {
-          externalSessionId: input.externalSessionId,
-          requestId: input.requestId,
-          questionIndex: index,
-        },
-      });
-    }
+    if (!question.multiple && answers.length > 1) throw invalidGroup("allows only one answer");
   });
 };
 

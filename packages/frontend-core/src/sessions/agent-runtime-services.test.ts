@@ -106,17 +106,6 @@ describe("agent runtime services", () => {
     }
     expect(getAcceptedMessageAfterSendFailure(new HostInvokeError("Rejected"), ref)).toBeNull();
   });
-  test("exposes the shipped runtime definitions through the engine boundary", () => {
-    const { agentEngine } = createServices();
-
-    expect(agentEngine.listRuntimeDefinitions().map((runtime) => runtime.kind)).toEqual([
-      "opencode",
-      "codex",
-      "claude",
-      "antigravity",
-    ]);
-  });
-
   test("rejects unsupported runtime kinds at the service boundary", async () => {
     const { runtimeCatalogOperations } = createServices();
 
@@ -158,9 +147,6 @@ describe("agent runtime services", () => {
   });
 
   test("delegates every live session control to the generic host boundary", async () => {
-    const start = mock(async () => sessionSummary);
-    const resume = mock(async () => sessionSummary);
-    const fork = mock(async () => sessionSummary);
     const submit = mock(async () => ({
       kind: "accepted" as const,
       acceptedMessage: acceptedUserMessage,
@@ -184,18 +170,13 @@ describe("agent runtime services", () => {
     const manageQueue = mock(async () => ({ queue, acceptedMessage: acceptedUserMessage }));
     const updateModel = mock(async () => undefined);
     const stop = mock(async () => undefined);
-    const release = mock(async () => undefined);
 
     const { client } = createTestHostConnection({
       client: {
-        agentSessionControlStart: start,
-        agentSessionControlResume: resume,
-        agentSessionControlFork: fork,
         agentSessionMessageSubmit: submit,
         agentSessionMessageQueueManage: manageQueue,
         agentSessionControlUpdateModel: updateModel,
         agentSessionControlStop: stop,
-        agentSessionControlRelease: release,
       },
     });
 
@@ -214,36 +195,6 @@ describe("agent runtime services", () => {
       role: "build" as const,
     };
 
-    await expect(
-      agentEngine.startSession({
-        runnerId: sessionRef.runnerId,
-        workspaceId: sessionRef.workspaceId,
-        runtimeKind: sessionRef.runtimeKind,
-        workingDirectory: sessionRef.workingDirectory,
-        sessionScope: { kind: "repository", workspaceId: "workspace-1" },
-        systemPrompt: "Build",
-      }),
-    ).resolves.toEqual(sessionSummary);
-    await expect(
-      agentEngine.startSession({
-        runnerId: sessionRef.runnerId,
-        workspaceId: sessionRef.workspaceId,
-        runtimeKind: sessionRef.runtimeKind,
-        workingDirectory: sessionRef.workingDirectory,
-        sessionScope,
-        systemPrompt: "Build",
-      }),
-    ).rejects.toThrow("Workflow sessions must start through agentSessionWorkflowLaunch.");
-    await agentEngine.resumeSession({ ...sessionRef, sessionScope, resumeMode: "reattach" });
-    await agentEngine.forkSession({
-      runnerId: sessionRef.runnerId,
-      workspaceId: sessionRef.workspaceId,
-      runtimeKind: sessionRef.runtimeKind,
-      workingDirectory: sessionRef.workingDirectory,
-      sessionScope,
-      systemPrompt: "Build",
-      parentExternalSessionId: "parent-1",
-    });
     expect(
       await agentEngine.submitUserMessage({
         ...sessionRef,
@@ -262,24 +213,7 @@ describe("agent runtime services", () => {
     ).toEqual({ queue, acceptedMessage: acceptedUserMessage });
     await agentEngine.updateSessionModel({ ...sessionRef, sessionScope, model: null });
     await agentEngine.stopSession(sessionRef);
-    await agentEngine.releaseSession(sessionRef);
 
-    expect(start).toHaveBeenCalledTimes(1);
-    expect(start).toHaveBeenCalledWith({
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "workspace-1",
-      runtimeKind: "opencode",
-      workingDirectory: "/repo/worktree",
-      sessionScope: { kind: "repository", workspaceId: "workspace-1" },
-      systemPrompt: "Build",
-    });
-    expect(resume).toHaveBeenCalledTimes(1);
-    expect(resume).toHaveBeenCalledWith({
-      ...sessionRef,
-      sessionScope,
-      resumeMode: "reattach",
-    });
-    expect(fork).toHaveBeenCalledTimes(1);
     expect(submit).toHaveBeenCalledTimes(1);
     expect(submit).toHaveBeenCalledWith({
       ...sessionRef,
@@ -296,21 +230,12 @@ describe("agent runtime services", () => {
     });
     expect(updateModel).toHaveBeenCalledTimes(1);
     expect(stop).toHaveBeenCalledTimes(1);
-    expect(release).toHaveBeenCalledTimes(1);
   });
 
-  test("routes every catalog and session query through the host for every runtime", async () => {
+  test("routes every session query through the host for every runtime", async () => {
     const calls: { command: string; args: unknown }[] = [];
     const client = createHostClient(async (command, args, schema) => {
       calls.push({ command, args });
-      if (command.endsWith("load_catalog")) {
-        return schema.parse({
-          models: {
-            status: "available",
-            catalog: { models: [], defaultModelsByProvider: {} },
-          },
-        });
-      }
       return schema.parse([]);
     });
     const { agentEngine } = createServices(client);
@@ -341,59 +266,18 @@ describe("agent runtime services", () => {
             } as const)
           : ({ ...ref, runtimeKind, runtimePolicy: { kind: runtimeKind } } as const)
       ) as Parameters<typeof agentEngine.loadSessionHistory>[0];
-      const catalog = await agentEngine.loadRuntimeCatalog({
-        runnerId: ref.runnerId,
-        workspaceId: ref.workspaceId,
-        workingDirectory: ref.workingDirectory,
-        runtimeKind,
-      });
-      expect(catalog.models).toEqual({
-        status: "available",
-        catalog: { models: [], defaultModelsByProvider: {} },
-      });
-      await agentEngine.searchFiles({
-        runnerId: ref.runnerId,
-        workspaceId: ref.workspaceId,
-        workingDirectory: ref.workingDirectory,
-        runtimeKind,
-        query: "src",
-      });
       await agentEngine.loadSessionHistory({ ...policy, limit: 5 });
       await agentEngine.loadSessionTodos(policy);
-      await agentEngine.loadSessionDiff({ ...ref, runtimeHistoryAnchor: "turn-1" });
-      await agentEngine.loadFileStatus({
-        runnerId: ref.runnerId,
-        workspaceId: ref.workspaceId,
-        workingDirectory: ref.workingDirectory,
-        runtimeKind,
-      });
-      expect(calls.slice(-6).map(({ command }) => command)).toEqual([
-        "agent_runtime_load_catalog",
-        "agent_runtime_search_files",
+      expect(calls.slice(-2).map(({ command }) => command)).toEqual([
         "agent_runtime_load_session_history",
         "agent_runtime_load_session_todos",
-        "agent_runtime_load_session_diff",
-        "agent_runtime_file_status",
       ]);
-      expect(calls.at(-6)?.args).toEqual({
-        runnerId: TEST_RUNNER_ID,
-        input: {
-          runnerId: TEST_RUNNER_ID,
-          workspaceId: "workspace-1",
-          runtimeKind,
-          workingDirectory: "/remote/repo/worktree",
-        },
-      });
-      expect(calls.at(-4)?.args).toEqual({
+      expect(calls.at(-2)?.args).toEqual({
         runnerId: TEST_RUNNER_ID,
         input: { ...policy, limit: 5 },
       });
-      expect(calls.at(-2)?.args).toEqual({
-        runnerId: TEST_RUNNER_ID,
-        input: { ...ref, runtimeHistoryAnchor: "turn-1" },
-      });
     }
-    expect(calls).toHaveLength(18);
+    expect(calls).toHaveLength(6);
   });
 
   test("reads one full tool part through the host", async () => {

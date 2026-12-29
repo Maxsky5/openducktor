@@ -1,5 +1,5 @@
 import type { AppUpdater, Logger, ProgressInfo } from "electron-updater";
-import { z } from "zod";
+import { compare } from "semver";
 import { ElectronOperationError } from "../../effect/electron-errors";
 import { createElectronDetachedTaskOwner } from "../electron-main-task-owner";
 import type {
@@ -9,11 +9,7 @@ import type {
   ElectronUpdaterConfigureOptions,
   ElectronUpdaterEventMap,
 } from "./electron-app-updater-adapter";
-import {
-  compareReleaseVersions,
-  type GitHubRelease,
-  type GitHubReleaseSource,
-} from "./github-release-source";
+import type { GitHubRelease, GitHubReleaseSource } from "./github-release-source";
 
 /** The parts of the electron-updater `AppUpdater` that this adapter uses. */
 type NativeUpdater = Pick<
@@ -40,7 +36,6 @@ type NativeUpdaterLoader = () => Promise<NativeUpdater>;
 type ElectronUpdaterAdapterOptions = {
   currentVersion: string;
   loadUpdater?: NativeUpdaterLoader;
-  platform?: NodeJS.Platform;
   releaseSource: GitHubReleaseSource;
 };
 
@@ -66,8 +61,8 @@ const configureNativeUpdater = (
   logger: Logger,
 ): void => {
   updater.allowPrerelease = options.allowPrerelease;
-  updater.autoDownload = options.autoDownload;
-  updater.autoInstallOnAppQuit = options.autoInstallOnAppQuit;
+  updater.autoDownload = false;
+  updater.autoInstallOnAppQuit = false;
   updater.channel = options.channel;
   updater.logger = logger;
 };
@@ -75,7 +70,6 @@ const configureNativeUpdater = (
 export const createElectronUpdaterAdapter = ({
   currentVersion,
   loadUpdater = loadNativeUpdater,
-  platform = process.platform,
   releaseSource,
 }: ElectronUpdaterAdapterOptions): ElectronAppUpdaterAdapter => {
   let configuration: ElectronUpdaterConfigureOptions | undefined;
@@ -90,13 +84,13 @@ export const createElectronUpdaterAdapter = ({
 
   const createNativeLogger = (options: ElectronUpdaterConfigureOptions): Logger => ({
     error: (message) => {
-      nativeLogOwner.run(() => options.logger.error(String(message)), options.onLogFailure);
+      nativeLogOwner.run(() => options.logger.error(String(message)));
     },
     info: (message) => {
-      nativeLogOwner.run(() => options.logger.info(String(message)), options.onLogFailure);
+      nativeLogOwner.run(() => options.logger.info(String(message)));
     },
     warn: (message) => {
-      nativeLogOwner.run(() => options.logger.warn(String(message)), options.onLogFailure);
+      nativeLogOwner.run(() => options.logger.warn(String(message)));
     },
   });
 
@@ -107,7 +101,7 @@ export const createElectronUpdaterAdapter = ({
     throw new ElectronOperationError({
       operation,
       message: "Electron updater is no longer available because the app is shutting down.",
-      platform,
+      platform: process.platform,
     });
   };
 
@@ -131,7 +125,7 @@ export const createElectronUpdaterAdapter = ({
         new ElectronOperationError({
           operation: "electron.updater.read-download-progress",
           message: "Electron updater emitted a non-finite download percentage.",
-          platform,
+          platform: process.platform,
           details: { percent: progress.percent },
         }),
       );
@@ -157,13 +151,11 @@ export const createElectronUpdaterAdapter = ({
     throw new ElectronOperationError({
       operation: "electron.updater.initialize",
       message: "Electron updater must be configured before it is used.",
-      platform,
+      platform: process.platform,
     });
   };
 
   const getUpdater = (): Promise<NativeUpdater> => {
-    requireActive("electron.updater.initialize");
-    requireConfiguration();
     updaterPromise ??= loadUpdater().then((updater) => {
       requireActive("electron.updater.initialize");
       const options = requireConfiguration();
@@ -184,16 +176,13 @@ export const createElectronUpdaterAdapter = ({
       resolvedRelease = release;
       const updateInfo = { version: release.version };
       return {
-        isUpdateAvailable: compareReleaseVersions(release.version, currentVersion) > 0,
+        isUpdateAvailable: compare(release.version, currentVersion) > 0,
         updateInfo,
       } satisfies ElectronUpdaterCheckResult;
     },
     configure: (options) => {
       requireActive("electron.updater.configure");
       configuration = options;
-      if (loadedUpdater) {
-        configureNativeUpdater(loadedUpdater, options, createNativeLogger(options));
-      }
     },
     dispose: async () => {
       if (disposed) {
@@ -215,7 +204,7 @@ export const createElectronUpdaterAdapter = ({
         throw new ElectronOperationError({
           operation: "electron.updater.prepare-download",
           message: "Check for an OpenDucktor update before downloading it.",
-          platform,
+          platform: process.platform,
         });
       }
       const updater = await getUpdater();
@@ -223,16 +212,11 @@ export const createElectronUpdaterAdapter = ({
       const nativeResult = await updater.checkForUpdates();
       requireActive("electron.updater.download");
       const nativeVersion = nativeResult?.updateInfo.version;
-      const parsedNativeVersion = z.string().safeParse(nativeVersion);
-      if (
-        !nativeResult?.isUpdateAvailable ||
-        !parsedNativeVersion.success ||
-        parsedNativeVersion.data !== resolvedRelease.version
-      ) {
+      if (!nativeResult?.isUpdateAvailable || nativeVersion !== resolvedRelease.version) {
         throw new ElectronOperationError({
           operation: "electron.updater.validate-download-release",
           message: `The native updater resolved ${String(nativeVersion)} instead of GitHub release ${resolvedRelease.version}. Check the published updater metadata.`,
-          platform,
+          platform: process.platform,
         });
       }
       await updater.downloadUpdate();
@@ -252,7 +236,7 @@ export const createElectronUpdaterAdapter = ({
         throw new ElectronOperationError({
           operation: "electron.updater.prepare-install",
           message: "Electron updater is not initialized. Download the update first.",
-          platform,
+          platform: process.platform,
         });
       }
       const updater = loadedUpdater;

@@ -101,9 +101,8 @@ describe("Codex user message projection", () => {
           id: "user-image-only",
           content: [{ type: "localImage", path: IMAGE_PATH }],
         }),
-        index: 0,
       },
-      { source: "thread_read", threadId: "thread-images" },
+      { threadId: "thread-images" },
     );
 
     expect(projectCodexCanonicalEventsToHistory(events)).toEqual([

@@ -34,6 +34,17 @@ const STATUS_FAMILIES = [
   "approval",
 ];
 
+/** The families whose surface has its own text color. */
+const SURFACE_TEXT_FAMILIES = [
+  "destructive",
+  "rejected",
+  "success",
+  "warning",
+  "info",
+  "pending",
+  "cancelled",
+];
+
 /** The status families of a task status badge. */
 const BADGE_FAMILIES = [
   "pending",
@@ -102,10 +113,10 @@ const TEXT_ON_SURFACES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ...[...BADGE_FAMILIES, "neutral"].map(
     (family) => [`${family}-badge-foreground`, [`${family}-badge`]] as const,
   ),
-  ...STATUS_FAMILIES.flatMap((family) => [
-    [`${family}-surface-foreground`, [`${family}-surface`]] as const,
-    [`${family}-muted`, ["card", "muted"]] as const,
-  ]),
+  ...STATUS_FAMILIES.map((family) => [`${family}-muted`, ["card", "muted"]] as const),
+  ...SURFACE_TEXT_FAMILIES.map(
+    (family) => [`${family}-surface-foreground`, [`${family}-surface`]] as const,
+  ),
   ...CARD_TINTS.map((family) => [`${family}-surface-foreground`, [`${family}-tint`]] as const),
   ...STEP_TINTS.map((family) => [`${family}-muted`, [`${family}-tint`]] as const),
 ];

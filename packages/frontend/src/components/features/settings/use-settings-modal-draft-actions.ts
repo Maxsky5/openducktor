@@ -14,7 +14,8 @@ import {
 import { useMemo } from "react";
 import type { RepoAgentDefaultInput } from "@/types/state-slices";
 import { applyRepoAgentDefaultField } from "@/components/features/repository/model-defaults/model-defaults-model";
-import { ensureDraftAgentDefault, updateRepoDefaultModel } from "./settings-modal-model";
+import { ensureDraftAgentDefault } from "@/components/features/repository/model-defaults/model-defaults-model";
+import { updateRepoDefaultModel } from "./settings-modal-model";
 import type { PromptSettingsLayersUpdater } from "./settings-prompt-layers";
 import {
   ensureRuntimeProfiles,
@@ -115,9 +116,7 @@ const createDraftActions = ({
       });
     };
 
-  const updateSelectedRepoConfig = (
-    updater: (current: SettingsRepoConfig) => SettingsRepoConfig,
-  ): void => {
+  const updateSelectedRepoConfig: UpdateSelectedRepoConfig = (updater) => {
     setSnapshotDraft((current) => {
       if (!current || !selectedWorkspaceId) {
         return current;
@@ -150,7 +149,6 @@ const createDraftActions = ({
     updateGlobalChatSettings: createSectionUpdater("chat"),
     updateGlobalSystemSettings: createSectionUpdater("system"),
     updateNotificationSettings: createSectionUpdater("notifications"),
-    updateGlobalGeneralSettings: createSectionUpdater("general"),
     updateGlobalAppearanceSettings: createSectionUpdater("appearance"),
     updateAgentRuntimes: (updater: (current: AgentRuntimes) => AgentRuntimes): void => {
       setSnapshotDraft((current) => {

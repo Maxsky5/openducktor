@@ -20,7 +20,6 @@ import {
   savedWorkflowSettingKeys,
 } from "../../config/workflow-settings";
 import {
-  joinAgentRuntimes,
   joinCatalogRepos,
   joinCatalogSnapshot,
   joinServerConfig,
@@ -28,7 +27,7 @@ import {
   serverConfigOf,
 } from "../../config/server-settings";
 import { checkRuntimeProfileKindMatch } from "../../domain/runtimes/runtime-profile-launch-fields";
-import { HostOperationError, HostValidationError } from "../../effect/host-errors";
+import { errorMessage, HostOperationError, HostValidationError } from "../../effect/host-errors";
 import type { RunnerRuntimeValues, SettingsConfigPort } from "../../ports/settings-config-port";
 import type { ReviewedCheckout } from "../../ports/workspace-checkouts-port";
 import type { RuntimeProfileEdit } from "../runtimes/runtime-profile-service";
@@ -189,11 +188,7 @@ export const prepareSettingsSnapshot = (
         applyTaskWorkflowSettings(applySettingsEdits(current, effectiveEdits, catalog), source, {
           saved: savedWorkflowSettingKeys(current),
         }),
-      catch: (cause) =>
-        new HostValidationError({
-          message: cause instanceof Error ? cause.message : String(cause),
-          cause,
-        }),
+      catch: (cause) => new HostValidationError({ message: errorMessage(cause), cause }),
     });
     const allProfilesById = new Map<string, Pick<RuntimeProfileSettings, "runtimeKind" | "name">>(
       [...profilePlan.removedProfiles, ...profilePlan.nextProfiles].map((profile) => [
@@ -338,7 +333,6 @@ const runnerCommitOf = (
   profilePlan: RuntimeProfilePlan,
 ): ReviewedRunnerSettingsCommit | null => {
   const hasProfilePatch = edits.global?.runtimeProfiles !== undefined || profilePlan.changed;
-  // The machine settings of each runtime kind that this save changes on the runner.
   const defaults = changedRuntimeValues(current.agentRuntimes, next.agentRuntimes);
   const editsCheckouts = Object.values(edits.workspaces ?? {}).some((patch) => patch.checkout);
   if (!hasProfilePatch && Object.keys(defaults).length === 0 && !editsCheckouts) return null;
@@ -434,9 +428,6 @@ export const saveSettingsSnapshotWith = <A, E>(
       return {
         shared: persistence.shared,
         preferences: persistence.preferences,
-        ...(runnerValues && {
-          agentRuntimes: joinAgentRuntimes(persistence.config.agentRuntimes, runnerValues.runtimes),
-        }),
         workspaces: buildWorkspaceCatalog(catalog).openWorkspaces,
       };
     }),

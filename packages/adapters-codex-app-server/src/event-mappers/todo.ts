@@ -6,18 +6,15 @@ import {
   codexNamespacedToolName,
   extractStringField,
   isPlainObject,
-  parseCodexJsonObjectString,
+  readCodexObject,
 } from "../codex-app-server-shared";
 import type {
-  CodexCanonicalTodoUpdateEvent,
-  CodexCanonicalToolEvent,
   CodexCanonicalEvent,
   CodexMappingContext,
   CodexMappingResult,
 } from "../codex-canonical-events";
 import { emptyCodexMappingResult } from "../codex-canonical-events";
-import type { CodexEventMapper, CodexLiveInput, CodexThreadItemInput } from "../codex-event-mapper";
-import type { CodexTimedThreadItem } from "../codex-event-mapper";
+import type { CodexEventMapper, CodexTimedThreadItem } from "../codex-event-mapper";
 import { codexDynamicToolErrorFromItem } from "../codex-tool-error-extractor";
 import { type CodexToolTimingFields, codexToolTimingFields } from "../codex-tool-timing";
 import type { CodexNotificationRecord, CodexThreadHistoryReadResponse } from "../types";
@@ -30,18 +27,12 @@ type CodexPlanUpdatedPayload = Extract<
 >["params"];
 type CodexJsonObject = Record<string, CodexAppServerJsonValue>;
 
-const parseJsonObject = (value: CodexAppServerJsonValue | undefined) => {
-  return isPlainObject(value) ? value : parseCodexJsonObjectString(value);
-};
+/** Todo events name only the thread. The todo read of a thread has no runtime. */
+type CodexTodoContext = Omit<CodexMappingContext, "runtimeId">;
 
 type CodexTodoUpdate = {
   explanation?: string;
   todos: AgentSessionTodoItem[];
-};
-
-const TODO_MAPPER_NAME = "todo";
-type CodexTodoMapperState = {
-  livePlanUpdateSequence: number;
 };
 
 const normalizePlanTextStatus = (value: string): AgentSessionTodoItem["status"] | null => {
@@ -182,7 +173,7 @@ const codexTodoUpdateFromToolCall = (
 const todoToolCanonicalEvents = (
   update: CodexTodoUpdate,
   input: Record<string, CodexAppServerJsonValue>,
-  ctx: CodexMappingContext,
+  ctx: CodexTodoContext,
   ids: {
     messageId: string;
     partId: string;
@@ -190,57 +181,30 @@ const todoToolCanonicalEvents = (
     rawToolName: string;
   } & CodexToolTimingFields,
 ): CodexCanonicalEvent[] => [
-  (() => {
-    const toolEvent: CodexCanonicalToolEvent = {
-      kind: "tool",
-      source: ctx.source,
-      mapper: TODO_MAPPER_NAME,
-      threadId: ctx.threadId,
-      invocation: {
-        ...ids,
-        status: "completed",
-        displayLabel: "todo",
-        input,
-        output: "Plan updated",
-        metadata: { codexTodoUpdate: true },
-      },
-    };
-    if (ctx.turnId) {
-      toolEvent.turnId = ctx.turnId;
-    }
-    if (ctx.timestamp) {
-      toolEvent.timestamp = ctx.timestamp;
-    }
-    return toolEvent;
-  })(),
-  (() => {
-    const updateEvent: CodexCanonicalTodoUpdateEvent = {
-      kind: "todo_update",
-      source: ctx.source,
-      mapper: TODO_MAPPER_NAME,
-      threadId: ctx.threadId,
-      todos: update.todos,
-    };
-    if (ctx.turnId) {
-      updateEvent.turnId = ctx.turnId;
-    }
-    if (ctx.timestamp) {
-      updateEvent.timestamp = ctx.timestamp;
-    }
-    return updateEvent;
-  })(),
+  {
+    ...ctx,
+    kind: "tool",
+    invocation: {
+      ...ids,
+      status: "completed",
+      displayLabel: "todo",
+      input,
+      output: "Plan updated",
+    },
+  },
+  { ...ctx, kind: "todo_update", todos: update.todos },
 ];
 
 const completedDynamicToolCallEvents = (
   item: CodexDynamicToolCallItem,
-  ctx: CodexMappingContext,
+  ctx: CodexTodoContext,
 ): CodexMappingResult => {
   const error = codexDynamicToolErrorFromItem(item);
   if (item.success === false || error || item.status !== "completed") {
     return emptyCodexMappingResult();
   }
   const rawToolName = codexNamespacedToolName(item.namespace, item.tool);
-  const input = parseJsonObject(item.arguments);
+  const input = readCodexObject(item.arguments);
   const update = codexTodoUpdateFromToolCall(rawToolName, input);
   if (!update || !input) {
     return emptyCodexMappingResult();
@@ -260,7 +224,7 @@ const completedDynamicToolCallEvents = (
   };
 };
 
-const planItemEvents = (item: CodexPlanItem, ctx: CodexMappingContext): CodexMappingResult => {
+const planItemEvents = (item: CodexPlanItem, ctx: CodexTodoContext): CodexMappingResult => {
   const payload = { text: item.text };
   const input = codexTodoToolInputFromPayload(payload);
   const update = codexTodoUpdateFromPayload(payload);
@@ -281,99 +245,66 @@ const planItemEvents = (item: CodexPlanItem, ctx: CodexMappingContext): CodexMap
   };
 };
 
-export const todoMapper: CodexEventMapper<CodexTodoMapperState> & {
-  fromLivePlanUpdated(
-    payload: CodexPlanUpdatedPayload,
-    ctx: CodexMappingContext,
-    state?: CodexTodoMapperState,
-  ): CodexMappingResult;
-  fromCompletedItem(item: CodexTimedThreadItem, ctx: CodexMappingContext): CodexMappingResult;
-  fromThreadItemObject(item: CodexTimedThreadItem, ctx: CodexMappingContext): CodexMappingResult;
-} = {
-  name: TODO_MAPPER_NAME,
+const completedItemEvents = (
+  item: CodexTimedThreadItem,
+  ctx: CodexTodoContext,
+): CodexMappingResult =>
+  item.type === "dynamicToolCall"
+    ? completedDynamicToolCallEvents(item, ctx)
+    : emptyCodexMappingResult();
 
-  createState: (): CodexTodoMapperState => ({ livePlanUpdateSequence: 0 }),
+const threadItemEvents = (item: CodexTimedThreadItem, ctx: CodexTodoContext): CodexMappingResult =>
+  item.type === "plan" ? planItemEvents(item, ctx) : completedItemEvents(item, ctx);
 
-  fromLive(
-    input: CodexLiveInput,
-    ctx: CodexMappingContext,
-    state: CodexTodoMapperState,
-  ): CodexMappingResult {
-    if (input.kind === "notification" && input.notification.method === "turn/plan/updated") {
-      return this.fromLivePlanUpdated(input.notification.params, ctx, state);
-    }
-    if (input.kind === "item_completed") {
-      return this.fromCompletedItem(input.item, ctx);
-    }
+const planUpdatedEvents = (
+  payload: CodexPlanUpdatedPayload,
+  ctx: CodexTodoContext,
+  nextSequence: () => number,
+): CodexMappingResult => {
+  const input = codexTodoToolInputFromPayload(payload);
+  const update = codexTodoUpdateFromPayload(payload);
+  if (!input || !update) {
     return emptyCodexMappingResult();
-  },
+  }
+  const turnId = ctx.turnId ?? ctx.threadId;
+  const partId = `${turnId}-update-plan-${nextSequence()}`;
+  return {
+    handled: true,
+    events: todoToolCanonicalEvents(update, input, ctx, {
+      messageId: turnId,
+      partId,
+      callId: partId,
+      rawToolName: "update_plan",
+    }),
+  };
+};
 
-  fromThreadItem(
-    input: CodexThreadItemInput,
-    ctx: CodexMappingContext,
-    _state: CodexTodoMapperState,
-  ): CodexMappingResult {
-    return this.fromThreadItemObject(input.item, ctx);
-  },
-
-  fromLivePlanUpdated(
-    payload: CodexPlanUpdatedPayload,
-    ctx: CodexMappingContext,
-    state?: CodexTodoMapperState,
-  ): CodexMappingResult {
-    const input = codexTodoToolInputFromPayload(payload);
-    const update = codexTodoUpdateFromPayload(payload);
-    if (!input || !update) {
+export const createTodoMapper = (): CodexEventMapper => {
+  let livePlanUpdateSequence = 0;
+  return {
+    name: "todo",
+    fromLive(input, ctx) {
+      if (input.kind === "notification" && input.notification.method === "turn/plan/updated") {
+        return planUpdatedEvents(input.notification.params, ctx, () => ++livePlanUpdateSequence);
+      }
+      if (input.kind === "item_completed") {
+        return completedItemEvents(input.item, ctx);
+      }
       return emptyCodexMappingResult();
-    }
-    const turnId = ctx.turnId ?? ctx.threadId;
-    let sequence = 1;
-    if (state) {
-      state.livePlanUpdateSequence += 1;
-      sequence = state.livePlanUpdateSequence;
-    }
-    const partId = `${turnId}-update-plan-${sequence}`;
-    return {
-      handled: true,
-      events: todoToolCanonicalEvents(update, input, ctx, {
-        messageId: turnId,
-        partId,
-        callId: partId,
-        rawToolName: "update_plan",
-      }),
-    };
-  },
-
-  fromCompletedItem(item: CodexTimedThreadItem, ctx: CodexMappingContext): CodexMappingResult {
-    return item.type === "dynamicToolCall"
-      ? completedDynamicToolCallEvents(item, ctx)
-      : emptyCodexMappingResult();
-  },
-
-  fromThreadItemObject(item: CodexTimedThreadItem, ctx: CodexMappingContext): CodexMappingResult {
-    if (item.type === "plan") {
-      return planItemEvents(item, ctx);
-    }
-    return this.fromCompletedItem(item, ctx);
-  },
+    },
+    fromThreadItem: (input, ctx) => threadItemEvents(input.item, ctx),
+  };
 };
 
 export const codexTodosFromThreadRead = (
-  value: CodexThreadHistoryReadResponse | undefined,
-  threadId = "codex-thread",
+  value: CodexThreadHistoryReadResponse,
 ): AgentSessionTodoItem[] => {
-  if (!value) {
-    return [];
-  }
   let latestTodos: AgentSessionTodoItem[] = [];
   for (const turn of value.thread.turns) {
     for (const item of turn.items) {
-      const result = todoMapper.fromThreadItemObject(item, {
-        source: "thread_read",
-        threadId,
-      });
-      const todoEvent = [...result.events].reverse().find((event) => event.kind === "todo_update");
-      if (todoEvent?.kind === "todo_update") {
+      const { events } = threadItemEvents(item, { threadId: "codex-thread" });
+      const todoEvent = events.findLast((event) => event.kind === "todo_update");
+      if (todoEvent) {
         latestTodos = todoEvent.todos;
       }
     }

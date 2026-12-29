@@ -1,10 +1,10 @@
 import type { AgentSkillReference } from "@openducktor/core";
 import { ChevronRight, ScrollText } from "lucide-react";
 import type { ReactElement } from "react";
-import { Button } from "@/components/ui/button";
 import {
   AgentChatComposerMenu,
   AgentChatComposerMenuEmptyState,
+  AgentChatComposerMenuError,
   AgentChatComposerMenuRow,
 } from "./agent-chat-composer-menu";
 import { catalogLoadingText, getComposerPopupOptionId } from "./agent-chat-composer-menu-state";
@@ -45,25 +45,7 @@ export function AgentChatComposerSkillMenu({
       loading={catalogLoadingText(isMcpPromptsLoading, isSkillsLoading, "skills")}
       feedback={
         <>
-          {skillsError ? (
-            <div
-              role="alert"
-              className="flex items-center justify-between gap-2 border-b border-border px-3 py-2 text-sm text-destructive"
-            >
-              <span className="min-w-0">{skillsError}</span>
-              {onRetry ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-7 shrink-0 px-2"
-                  onClick={onRetry}
-                >
-                  Retry
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
+          <AgentChatComposerMenuError message={skillsError} retry={onRetry} />
           {skills.length === 0 && !isSkillsLoading && !skillsError ? (
             <AgentChatComposerMenuEmptyState title="No skills found." />
           ) : null}

@@ -37,18 +37,16 @@ type Search = (
 const connectionWith = ({
   provider = createGitProviderContextFixture(),
   search = async () => ({ items: [ITEM], recentOnly: false }),
-  hasCapability,
 }: {
   provider?: RepositoryGitProviderContext;
   search?: Search;
-  hasCapability?: (capability: string) => boolean;
 }): ClientConnection => {
   const client = {
     workspaceGetGitProviderContext: async () => provider,
     repoPullRequestsSearch: search,
   };
   return createTestClientConnection({
-    host: createTestHostConnection(hasCapability ? { client, hasCapability } : { client }),
+    host: createTestHostConnection({ client }),
   });
 };
 
@@ -172,14 +170,6 @@ describe("usePullRequestPicker", () => {
       { kind: "title", text: "login" },
       { kind: "title", text: "login" },
     ]);
-    view.unmount();
-  });
-
-  test("asks for a host update when the host cannot search pull requests", () => {
-    const search = mock<Search>(async () => ({ items: [ITEM], recentOnly: false }));
-    const view = renderPicker(connectionWith({ search, hasCapability: () => false }), "");
-    expect(view.result.current).toEqual({ kind: "host_outdated" });
-    expect(search).not.toHaveBeenCalled();
     view.unmount();
   });
 

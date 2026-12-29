@@ -1,9 +1,9 @@
-import type { Stats } from "node:fs";
-import { lstat, realpath } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { Effect } from "effect";
 import { hasNestedNodeErrorCode, toHostOperationError } from "../../effect/host-errors";
 import type { WorktreeFilePort } from "../../ports/worktree-file-port";
+import { existingStat } from "./existing-stat";
 
 const resolveRemovalPath = async (inputPath: string): Promise<string> => {
   try {
@@ -11,13 +11,7 @@ const resolveRemovalPath = async (inputPath: string): Promise<string> => {
   } catch (cause) {
     if (!hasNestedNodeErrorCode(cause, "ENOENT")) throw cause;
     const absolutePath = path.resolve(inputPath);
-    let stats: Stats | null;
-    try {
-      stats = await lstat(absolutePath);
-    } catch (error) {
-      if (!hasNestedNodeErrorCode(error, "ENOENT")) throw error;
-      stats = null;
-    }
+    const stats = await existingStat(absolutePath);
     if (stats?.isSymbolicLink()) {
       throw new Error(
         `Cannot verify dangling worktree alias ${absolutePath}. Inspect the alias and remove it manually only if it still belongs to the removed worktree, then retry archive. Turn off worktree removal to archive without deleting it.`,
@@ -26,13 +20,7 @@ const resolveRemovalPath = async (inputPath: string): Promise<string> => {
     const parent = path.dirname(absolutePath);
     if (parent === absolutePath) throw cause;
     const resolvedParent = await resolveRemovalPath(parent);
-    let parentStats: Stats | null;
-    try {
-      parentStats = await lstat(resolvedParent);
-    } catch (error) {
-      if (!hasNestedNodeErrorCode(error, "ENOENT")) throw error;
-      parentStats = null;
-    }
+    const parentStats = await existingStat(resolvedParent);
     if (parentStats && !parentStats.isDirectory()) {
       throw new Error(
         `Cannot resolve worktree removal path ${absolutePath}: ${resolvedParent} is not a directory.`,

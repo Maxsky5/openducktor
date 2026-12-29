@@ -1,4 +1,4 @@
-import { afterEach, expect, mock, spyOn, test } from "bun:test";
+import { afterEach, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type {
   ElectronShortcutBridge,
@@ -11,13 +11,14 @@ import type {
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { createUnavailableShellBridge, type ShellBridge } from "@/lib/shell-bridge";
 import { ShellPlatformContext } from "@/lib/shell-platform";
-import { ShortcutTestProviders } from "@/test-utils/shortcut-providers";
+import { createElectronBrowserBridgeFixture } from "@/test-utils/session-panel-fixtures";
+import { ShortcutTestProviders, useTestShortcutDispatch } from "@/test-utils/shortcut-providers";
 import { useCommandPalettePageCommands } from "../command-palette/command-palette-context";
 import type { CommandPaletteCommandRegistration } from "../command-palette/command-palette-types";
 import { embeddedShortcutSources } from "./embedded-sources";
 import { shortcutRecording } from "./recording-store";
-import { useShortcutDispatch } from "./use-shortcut-dispatch";
 import { useShortcutLabel } from "./use-shortcut-label";
+import { mockVisible } from "@/test-utils/visible-element";
 
 afterEach(() => {
   cleanup();
@@ -30,19 +31,11 @@ function createNativeBridge(apply: ElectronShortcutBridge["apply"]) {
   const native = { input: ignore };
   const shellPlatform: ShellBridge = {
     ...createUnavailableShellBridge(),
-    browser: {
-      surface: "electron",
-      setPan: async () => {},
-      subscribePan: () => () => {},
-      zoomFactor: () => 1,
+    browser: createElectronBrowserBridgeFixture({
       connect: async () => {
         throw new Error("No guest is used in this test.");
       },
-      setSurface: async () => {},
-      focusPage: async () => {},
-      capturePage: async () => "",
-      pickFiles: async () => [],
-    },
+    }),
     shortcuts: {
       apply,
       subscribe: (listener) => {
@@ -55,13 +48,6 @@ function createNativeBridge(apply: ElectronShortcutBridge["apply"]) {
   return { native, shellPlatform };
 }
 
-const visible = (element: Element) =>
-  spyOn(element, "getClientRects").mockReturnValue({
-    0: new DOMRect(),
-    length: 1,
-    item: () => new DOMRect(),
-    [Symbol.iterator]: () => [new DOMRect()][Symbol.iterator](),
-  });
 const keyInput = (overrides: Partial<ShortcutInput>): ShortcutInput => ({
   phase: "down",
   key: "w",
@@ -94,13 +80,7 @@ function renderOwner({
   connection.queryClient.setQueryData(["keyboard-shortcuts"], { version: 1, overrides, when });
   function Owner() {
     useCommandPalettePageCommands(commands);
-    const routing = useShortcutDispatch({
-      platform,
-      isOpen: false,
-      open: () => {},
-      close: () => {},
-      runAfterClose: (run) => run(),
-    });
+    const routing = useTestShortcutDispatch(platform);
     const label = useShortcutLabel("sidebar");
     return (
       <>
@@ -211,7 +191,7 @@ test("guest routes belong to each tab and only current rules can invoke", async 
   const root = document.createElement("div");
   root.setAttribute("data-browser-tab-id", "guest");
   document.body.append(root);
-  const rects = visible(root);
+  const rects = mockVisible(root);
   const close = mock(() => {});
   try {
     renderOwner({
@@ -298,7 +278,7 @@ test("a preview page reaches only commands that run while typing by default", as
       when: { diagnostics: "always" },
       children: <div data-browser-tab-id="page" />,
     });
-    const rects = visible(document.querySelector('[data-browser-tab-id="page"]')!);
+    const rects = mockVisible(document.querySelector('[data-browser-tab-id="page"]')!);
     try {
       fireEvent.click(screen.getByRole("button", { name: "Retry routes" }));
       await waitFor(() =>

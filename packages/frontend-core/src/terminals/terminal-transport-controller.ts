@@ -28,25 +28,10 @@ export type { TerminalFrameListener } from "./terminal-transport-channel-registr
 
 export type TerminalTransportController = ReturnType<typeof createTerminalTransportController>;
 
-const splitTerminalInput = (payload: Uint8Array): Uint8Array[] => {
-  if (payload.byteLength === 0) return [payload];
-  return Array.from(
-    { length: Math.ceil(payload.byteLength / TERMINAL_PROTOCOL_MAX_INPUT_BYTES) },
-    (_, index) => {
-      const offset = index * TERMINAL_PROTOCOL_MAX_INPUT_BYTES;
-      return payload.subarray(offset, offset + TERMINAL_PROTOCOL_MAX_INPUT_BYTES);
-    },
-  );
-};
-
 type TerminalConnectionState =
   | { status: "disconnected" }
-  | {
-      status: "connecting";
-      generation: number;
-      pending: Promise<TerminalTransportConnection>;
-    }
-  | { status: "connected"; generation: number; connection: TerminalTransportConnection }
+  | { status: "connecting"; pending: Promise<TerminalTransportConnection> }
+  | { status: "connected"; connection: TerminalTransportConnection }
   | { status: "disposed" };
 
 export const createTerminalTransportController = (
@@ -126,13 +111,8 @@ export const createTerminalTransportController = (
     }
   };
 
-  const enqueueTerminalOperation = (
-    terminal: TerminalRef,
-    operation: () => Promise<void>,
-  ): Promise<void> => terminalChannels.enqueue(terminal, operation);
-
   const sendResize = (terminal: TerminalRef, columns: number, rows: number): Promise<void> =>
-    enqueueTerminalOperation(terminal, () =>
+    terminalChannels.enqueue(terminal, () =>
       send({
         version: TERMINAL_PROTOCOL_VERSION,
         type: "resize",
@@ -145,7 +125,7 @@ export const createTerminalTransportController = (
 
   const attach = (terminal: TerminalRef): Promise<void> => {
     recoveries.set(terminalRefKey(terminal), { boundary: null, lost: false, failure: null });
-    return enqueueTerminalOperation(terminal, () =>
+    return terminalChannels.enqueue(terminal, () =>
       send({
         version: TERMINAL_PROTOCOL_VERSION,
         type: "attach",
@@ -233,7 +213,7 @@ export const createTerminalTransportController = (
     reconnectAttempt += 1;
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
-      void establishConnection(false).catch(() => scheduleReconnect());
+      void establishConnection().catch(() => scheduleReconnect());
     }, delayMs);
   };
 
@@ -260,10 +240,10 @@ export const createTerminalTransportController = (
     });
   }
 
-  const establishConnection = async (replaceExisting: boolean): Promise<void> => {
+  const establishConnection = async (): Promise<void> => {
     if (connectionState.status === "disposed")
       throw new Error("Terminal transport controller is disposed.");
-    if (!replaceExisting && connectionState.status !== "disconnected") {
+    if (connectionState.status !== "disconnected") {
       if (connectionState.status === "connecting") await connectionState.pending;
       return;
     }
@@ -273,9 +253,6 @@ export const createTerminalTransportController = (
     }
     connectionGeneration += 1;
     const generation = connectionGeneration;
-    const previousConnection = activeConnection();
-    connectionState = { status: "disconnected" };
-    if (replaceExisting && previousConnection) await closeConnection(previousConnection);
     const pending = Promise.resolve().then(() =>
       bridge.connect(
         (frame) => {
@@ -301,7 +278,7 @@ export const createTerminalTransportController = (
         },
       ),
     );
-    connectionState = { status: "connecting", generation, pending };
+    connectionState = { status: "connecting", pending };
     let connected: TerminalTransportConnection;
     try {
       connected = await pending;
@@ -319,7 +296,7 @@ export const createTerminalTransportController = (
       await closeConnection(connected);
       return;
     }
-    connectionState = { status: "connected", generation, connection: connected };
+    connectionState = { status: "connected", connection: connected };
     const attachments = terminalChannels.activeTerminals().flatMap(attachWithGrid);
     if (activityListeners.size > 0)
       attachments.push(send({ version: TERMINAL_PROTOCOL_VERSION, type: "observe_activity" }));
@@ -344,7 +321,6 @@ export const createTerminalTransportController = (
     }
   };
 
-  const connect = (): Promise<void> => establishConnection(true);
   const stopRecovery = bridge.subscribeRecovery?.((signal, watchRunners) => {
     const required = terminalChannels.activeTerminals();
     const requiredLists = [...lists.keys()];
@@ -410,7 +386,7 @@ export const createTerminalTransportController = (
         );
         check();
       });
-      void Promise.all([establishConnection(false), coverage]).then(() => {
+      void Promise.all([establishConnection(), coverage]).then(() => {
         established = true;
         check();
       }, finish);
@@ -420,14 +396,16 @@ export const createTerminalTransportController = (
     transitionToDisconnected({ cause });
   };
   const sendDetach = (terminal: TerminalRef): void => {
-    void enqueueTerminalOperation(terminal, () =>
-      send({
-        version: TERMINAL_PROTOCOL_VERSION,
-        type: "detach",
-        runnerId: terminal.runnerId,
-        terminalId: terminal.terminalId,
-      }),
-    ).catch(reportTransportFailure);
+    void terminalChannels
+      .enqueue(terminal, () =>
+        send({
+          version: TERMINAL_PROTOCOL_VERSION,
+          type: "detach",
+          runnerId: terminal.runnerId,
+          terminalId: terminal.terminalId,
+        }),
+      )
+      .catch(reportTransportFailure);
   };
   const cancelClose = (terminal: TerminalRef): void => {
     const shouldDetach = terminalChannels.cancelClose(terminal);
@@ -436,7 +414,7 @@ export const createTerminalTransportController = (
   };
 
   return {
-    connect,
+    connect: establishConnection,
     readActivity: activity.read,
     /** Observes the terminal list of one owner on one runner. */
     subscribeList(
@@ -502,17 +480,23 @@ export const createTerminalTransportController = (
       };
     },
     write: (terminal: TerminalRef, payload: Uint8Array) =>
-      enqueueTerminalOperation(terminal, async () => {
+      terminalChannels.enqueue(terminal, async () => {
         const inputMessage = {
           version: TERMINAL_PROTOCOL_VERSION,
           type: "input" as const,
           runnerId: terminal.runnerId,
           terminalId: terminal.terminalId,
         };
-        await splitTerminalInput(payload).reduce(
-          (previousSend, chunk) => previousSend.then(() => send(inputMessage, chunk)),
-          Promise.resolve(),
-        );
+        let offset = 0;
+        do {
+          // The host reads the chunks in order.
+          // react-doctor-disable-next-line react-doctor/async-await-in-loop
+          await send(
+            inputMessage,
+            payload.subarray(offset, offset + TERMINAL_PROTOCOL_MAX_INPUT_BYTES),
+          );
+          offset += TERMINAL_PROTOCOL_MAX_INPUT_BYTES;
+        } while (offset < payload.byteLength);
       }),
     resize: (terminal: TerminalRef, columns: number, rows: number): Promise<void> => {
       if (terminalChannels.listeners(terminal).size > 0) {
@@ -524,7 +508,7 @@ export const createTerminalTransportController = (
     },
     acknowledge: async (terminal: TerminalRef, sequenceEnd: number) => {
       if (!terminalChannels.advanceConsumedSequence(terminal, sequenceEnd)) return;
-      await enqueueTerminalOperation(terminal, () =>
+      await terminalChannels.enqueue(terminal, () =>
         send({
           version: TERMINAL_PROTOCOL_VERSION,
           type: "ack",

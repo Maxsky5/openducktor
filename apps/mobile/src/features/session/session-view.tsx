@@ -48,13 +48,7 @@ import { SessionRuntimeStatus } from "./session-runtime-status";
 import { SessionGitConflict } from "./session-git-conflict";
 import { SessionLoaders } from "./session-loaders";
 import { SessionTaskContext } from "./session-task-context";
-import {
-  type SessionTarget,
-  useFocusPendingInput,
-  useRouteStartupAttemptId,
-  useSessionRoute,
-  useSessionTarget,
-} from "./session-target";
+import { type SessionTarget, useSessionRoute, useSessionTarget } from "./session-target";
 import {
   ArchivedSessionTranscript,
   LiveSessionTranscript,
@@ -276,9 +270,8 @@ function ParentSession({
   split: boolean;
   hidden: boolean;
 }): ReactElement {
-  const target = useSessionTarget();
+  const { target, startupAttemptId: routeStartupAttemptId } = useSessionRoute();
   const forkStartupAttemptId = useSessionForkStartupAttemptId();
-  const routeStartupAttemptId = useRouteStartupAttemptId();
   const preferredId = forkStartupAttemptId ?? routeStartupAttemptId;
   const matchedStartupKey = useStartupAttemptsSelector(
     useCallback(
@@ -292,13 +285,8 @@ function ParentSession({
       [preferredId, target],
     ),
   );
-  const separator = matchedStartupKey?.indexOf("\0") ?? -1;
-  const startupId =
-    matchedStartupKey && separator !== -1 ? matchedStartupKey.slice(0, separator) : null;
-  const inlineStartupId =
-    matchedStartupKey && separator !== -1 && matchedStartupKey.slice(separator + 1) === "inline"
-      ? startupId
-      : null;
+  const [startupId = null, presentation] = matchedStartupKey?.split("\0") ?? [];
+  const inlineStartupId = presentation === "inline" ? startupId : null;
   const wide = useWideLayout();
   const compact = useCompactHeight();
   const side = !split && (wide || compact);
@@ -330,9 +318,9 @@ function SessionColumn({
     target: { readOnly, sideChat },
     archive,
     closing,
+    focusPendingInput,
   } = useSessionRoute();
   const { openSubagent } = useChildNavigation();
-  const focusPendingInput = useFocusPendingInput();
   const [latestSignal] = useState(createJumpToLatestSignal);
   // The Android keyboard animation can retain a list mounted with its container.
   // Measure on attach so the reply appears before the first frame. onLayout tracks resizes.

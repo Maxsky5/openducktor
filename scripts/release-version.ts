@@ -15,13 +15,7 @@ const numericVersionPackageJsonPaths = new Set([
   "apps/mobile/package.json",
 ]);
 
-type Mode = "check" | "set";
-
-const versionedPackageManifestSchema = z
-  .object({
-    version: z.string().optional(),
-  })
-  .catchall(z.json());
+const versionedPackageManifestSchema = z.object({ version: z.string().optional() });
 
 function usage(): never {
   console.error("Usage: bun run scripts/release-version.ts <check|set> <version>");
@@ -55,16 +49,8 @@ export function validateVersion(version: string): void {
   }
 }
 
-function validateDesktopVersion(version: string): void {
-  if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
-    throw new Error(`Invalid desktop version \`${version}\`. Expected numeric semver like 0.1.0.`);
-  }
-}
-
 export function deriveDesktopVersion(releaseVersion: string): string {
-  const [desktopVersion] = releaseVersion.split("-");
-  validateDesktopVersion(desktopVersion);
-  return desktopVersion;
+  return releaseVersion.split("-")[0]!;
 }
 
 export function expectedVersionForEntry(file: string, releaseVersion: string): string {
@@ -167,9 +153,7 @@ function main(): void {
 
   validateVersion(rawVersion);
 
-  const mode: Mode = rawMode;
-
-  if (mode === "check") {
+  if (rawMode === "check") {
     checkVersions(rawVersion);
   } else {
     setVersions(rawVersion);

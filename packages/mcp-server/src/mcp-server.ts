@@ -13,8 +13,6 @@ import {
   ODT_HOST_BRIDGE_RESPONSE_SCHEMAS,
   ODT_MCP_TOOL_NAMES,
   ODT_TOOL_SCHEMAS,
-  ODT_WORKSPACE_SCOPED_TOOL_NAMES,
-  ODT_CROSS_WORKSPACE_TOOL_NAMES,
   type OdtBrowserToolName,
   type OdtSessionToolName,
   SESSION_WAIT_TIMEOUT_MS,
@@ -25,6 +23,7 @@ import {
   getListedToolInputSchema,
   getListedToolOutputSchema,
   type RegisteredToolName,
+  WORKSPACE_BOUND_TOOL_NAMES,
 } from "./listed-tool-schema";
 import { type CallerToolName, OdtTaskStore, type PlainWorkspaceToolName } from "./odt-task-store";
 import { currentServerProcess, type McpServerProcess } from "./server-process";
@@ -79,8 +78,6 @@ type ToolDefinitionOptions<Name extends RegisteredToolName, InputSchema extends 
   nativeResult?: (payload: ToolOutput<Name>, requestId: string | number) => ToolResult;
 };
 
-const WORKSPACE_SCOPED_TOOL_NAMES = new Set<RegisteredToolName>(ODT_WORKSPACE_SCOPED_TOOL_NAMES);
-const CROSS_WORKSPACE_TOOL_NAMES = new Set<RegisteredToolName>(ODT_CROSS_WORKSPACE_TOOL_NAMES);
 const ALLOWED_TOOLS_ENV = "ODT_ALLOWED_TOOLS";
 /**
  * Codex repeats the server instructions in front of each tool description, so they stay short. A
@@ -92,16 +89,11 @@ const WORKSPACE_SERVER_INSTRUCTIONS =
 
 const READ_ONLY_TOOL_NAMES = new Set<RegisteredToolName>(ODT_READ_ONLY_TOOL_NAMES);
 
-type CreateMcpServerOptions = {
-  allowedToolNames?: readonly RegisteredToolName[];
-};
-
 export const createMcpServer = async (
   context: OdtStoreContext = {},
-  options: CreateMcpServerOptions = {},
   serverProcess: McpServerProcess = currentServerProcess(),
 ): Promise<McpServer> => {
-  const allowedToolNames = options.allowedToolNames ?? parseAllowedToolNames(serverProcess.env);
+  const allowedToolNames = parseAllowedToolNames(serverProcess.env);
   const resolved = await resolveStoreContext(context, serverProcess);
   const store = new OdtTaskStore(resolved, serverProcess);
   const forbidWorkspaceIdInput =
@@ -163,8 +155,7 @@ const rejectForbiddenWorkspaceIdInput = (
 ): void => {
   if (
     options.forbidWorkspaceIdInput &&
-    WORKSPACE_SCOPED_TOOL_NAMES.has(toolName) &&
-    !CROSS_WORKSPACE_TOOL_NAMES.has(toolName) &&
+    WORKSPACE_BOUND_TOOL_NAMES.has(toolName) &&
     Object.hasOwn(input, "workspaceId")
   ) {
     const message =
@@ -361,9 +352,8 @@ const BROWSER_TOOL_DESCRIPTIONS = {
 } satisfies Record<OdtBrowserToolName, string>;
 
 const defineBrowserTool = (name: OdtBrowserToolName): OdtToolDefinition<OdtBrowserToolName> =>
-  defineOdtTool(name, {
+  defineCallerTool(name, {
     description: BROWSER_TOOL_DESCRIPTIONS[name],
-    execute: (store, input, meta) => store.callBrowserTool(name, input, meta),
     nativeResult: toBrowserToolResult,
   });
 
@@ -379,9 +369,8 @@ const SESSION_TOOL_DESCRIPTIONS = {
 } satisfies Record<OdtSessionToolName, string>;
 
 const defineSessionTool = (name: OdtSessionToolName): OdtToolDefinition<OdtSessionToolName> =>
-  defineOdtTool(name, {
+  defineCallerTool(name, {
     description: SESSION_TOOL_DESCRIPTIONS[name],
-    execute: (store, input, meta) => store.callSessionTool(name, input, meta),
   });
 
 const ODT_TOOL_DEFINITIONS = [
@@ -428,10 +417,9 @@ const ODT_TOOL_DEFINITIONS = [
     description:
       "Save the pull request of a task by its number, after you create or update it. The host reads its details from the repository provider.",
   }),
-  defineOdtTool("odt_publish_html", {
+  defineCallerTool("odt_publish_html", {
     description:
       "Show HTML in this session. Pass html or path. Local images embed automatically. HTTPS and data URLs work. Omit outer card, border, title, and side padding. Let content set height; viewport heights resolve to 800px. Use theme variables like --foreground, --muted-foreground, and --card. No navigation, popups, or dialogs.",
-    execute: (store, input, meta) => store.publishHtml(input, meta),
   }),
   ...ODT_BROWSER_TOOL_NAMES.map(defineBrowserTool),
   defineOdtTool("odt_list_workspaces", {

@@ -1,6 +1,6 @@
 import type { AgentRuntimes, RuntimeDescriptor, RuntimeKind } from "@openducktor/contracts";
-import { CircleAlert, CircleCheck, FolderOpen, LoaderCircle, RefreshCw } from "lucide-react";
-import { type ReactElement, useEffect, useRef, useState } from "react";
+import { CircleAlert, CircleCheck, FolderOpen, LoaderCircle } from "lucide-react";
+import { type ReactElement, useState } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import { FolderPickerDialog } from "@/components/features/repository/folder-picker-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -21,38 +21,31 @@ type RuntimeExecutablePanelProps = {
   disabled?: boolean;
   isChecking?: boolean;
   checkingRuntimeKinds?: readonly RuntimeKind[];
-  checkAgainPlacement?: "panel" | "runtime-status" | "hidden";
-  focusRuntimeKind?: RuntimeKind | null;
-  onFocusRuntimeHandled?: (runtimeKind: RuntimeKind) => void;
   onChange: (next: AgentRuntimes) => void;
-  onCheckAgain: () => void;
 };
 
 type RuntimeStatusProps = {
   result: RuntimeExecutableValidationResult | undefined;
   isChecking: boolean;
-  showInvalidState: boolean;
   enabled: boolean;
 };
 
 export function RuntimeStatusBadge({
   result,
   isChecking,
-  showInvalidState,
   enabled,
 }: RuntimeStatusProps): ReactElement {
   if (isChecking) return <Badge variant="outline">Checking</Badge>;
   if (result?.ok === true) return <Badge variant="success">Available</Badge>;
-  if (showInvalidState && enabled) return <Badge variant="danger">Needs attention</Badge>;
+  if (result?.ok === false && enabled) return <Badge variant="danger">Needs attention</Badge>;
   // A disabled runtime with a path exists but failed its check, so it is not missing.
-  if (showInvalidState && result?.path) return <Badge variant="outline">Unavailable</Badge>;
+  if (result?.path) return <Badge variant="outline">Unavailable</Badge>;
   return <Badge variant="outline">Not found</Badge>;
 }
 
 export function RuntimeStatusMessage({
   result,
   isChecking,
-  showInvalidState,
   enabled,
 }: RuntimeStatusProps): ReactElement {
   if (isChecking) {
@@ -71,7 +64,7 @@ export function RuntimeStatusMessage({
       </span>
     );
   }
-  if (showInvalidState && result?.ok === false) {
+  if (result?.ok === false) {
     return (
       <span className="inline-flex items-start gap-1.5">
         <CircleAlert
@@ -97,23 +90,6 @@ export function RuntimeStatusMessage({
   return <span>Enter or choose an executable path.</span>;
 }
 
-function CheckAgainButton({
-  disabled,
-  isChecking,
-  onCheckAgain,
-}: {
-  disabled: boolean;
-  isChecking: boolean;
-  onCheckAgain: () => void;
-}): ReactElement {
-  return (
-    <Button type="button" variant="outline" disabled={disabled} onClick={onCheckAgain}>
-      <RefreshCw data-icon="inline-start" />
-      {isChecking ? "Checking…" : "Check again"}
-    </Button>
-  );
-}
-
 export function RuntimeExecutablePanel({
   runtimes,
   definitions,
@@ -121,27 +97,13 @@ export function RuntimeExecutablePanel({
   disabled = false,
   isChecking = false,
   checkingRuntimeKinds = [],
-  checkAgainPlacement = "panel",
-  focusRuntimeKind = null,
-  onFocusRuntimeHandled,
   onChange,
-  onCheckAgain,
 }: RuntimeExecutablePanelProps): ReactElement {
   const [pickerRuntimeKind, setPickerRuntimeKind] = useState<RuntimeKind | null>(null);
-  const inputRefs = useRef<Partial<Record<RuntimeKind, HTMLInputElement | null>>>({});
   const checkingRuntimeKindSet = new Set(checkingRuntimeKinds);
-  const isAnyRuntimeChecking = isChecking || checkingRuntimeKinds.length > 0;
   const pickerInitialPath = pickerRuntimeKind
     ? executableDirectory(runtimes[pickerRuntimeKind].executablePath)
     : undefined;
-
-  useEffect(() => {
-    if (!focusRuntimeKind) return;
-    const input = inputRefs.current[focusRuntimeKind];
-    if (!input) return;
-    input.focus();
-    onFocusRuntimeHandled?.(focusRuntimeKind);
-  }, [focusRuntimeKind, onFocusRuntimeHandled]);
 
   const updateRuntime = (kind: RuntimeKind, update: Partial<AgentRuntimes[RuntimeKind]>): void => {
     onChange({
@@ -152,25 +114,13 @@ export function RuntimeExecutablePanel({
 
   return (
     <div className="flex flex-col gap-4">
-      {checkAgainPlacement === "panel" ? (
-        <div className="flex justify-end">
-          <CheckAgainButton
-            disabled={disabled || isAnyRuntimeChecking}
-            isChecking={isChecking}
-            onCheckAgain={onCheckAgain}
-          />
-        </div>
-      ) : null}
-
       <div className="flex flex-col gap-3">
         {definitions.map((definition) => {
           const kind = definition.kind;
           const config = runtimes[kind];
           const result = runtimeExecutableResultForPath(kind, config.executablePath, results);
           const isRuntimeChecking = isChecking || checkingRuntimeKindSet.has(kind);
-          const hasInvalidResult = result?.ok === false;
-          const showInvalidState = !isRuntimeChecking && hasInvalidResult;
-          const inputInvalid = config.enabled && showInvalidState;
+          const inputInvalid = config.enabled && !isRuntimeChecking && result?.ok === false;
           const inputId = `runtime-executable-${kind}`;
           return (
             <section
@@ -196,7 +146,6 @@ export function RuntimeExecutablePanel({
                     <RuntimeStatusBadge
                       result={result}
                       isChecking={isRuntimeChecking}
-                      showInvalidState={showInvalidState}
                       enabled={config.enabled}
                     />
                   </div>
@@ -218,9 +167,6 @@ export function RuntimeExecutablePanel({
                 </Label>
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <Input
-                    ref={(input) => {
-                      inputRefs.current[kind] = input;
-                    }}
                     id={inputId}
                     value={config.executablePath}
                     disabled={disabled}
@@ -256,17 +202,9 @@ export function RuntimeExecutablePanel({
                     <RuntimeStatusMessage
                       result={result}
                       isChecking={isRuntimeChecking}
-                      showInvalidState={showInvalidState}
                       enabled={config.enabled}
                     />
                   </p>
-                  {checkAgainPlacement === "runtime-status" ? (
-                    <CheckAgainButton
-                      disabled={disabled || isAnyRuntimeChecking}
-                      isChecking={isChecking}
-                      onCheckAgain={onCheckAgain}
-                    />
-                  ) : null}
                 </div>
               </div>
             </section>

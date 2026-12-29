@@ -1,7 +1,7 @@
 import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import "../test-support/dom-environment";
 import { describe, expect, test } from "bun:test";
-import type { TaskWorktreeSummary } from "@openducktor/contracts";
+import type { HostClient } from "@openducktor/host-client";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type PropsWithChildren } from "react";
 import { ClientConnectionProvider } from "../connection/client-connection-react";
@@ -55,12 +55,24 @@ describe("workspaceSessionTerminalScope", () => {
 });
 
 const WORKSPACE = { workspaceId: "repo", checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: {} }] };
+const TASK_INPUT: Parameters<typeof useTaskTerminalScope>[0] = {
+  key: "task",
+  workspace: WORKSPACE,
+  taskId: "task-1",
+  task: { runnerId: null, updatedAt: "1" },
+};
+const renderTaskScope = (client: Partial<HostClient> = {}, input = TASK_INPUT) => {
+  const connection = createTestClientConnection({ client });
+  return renderHook(() => useTaskTerminalScope(input), {
+    wrapper: ({ children }: PropsWithChildren) =>
+      createElement(ClientConnectionProvider, { connection }, children),
+  });
+};
 
 describe("useTaskTerminalScope", () => {
   test("starts task terminals in the task worktree", async () => {
-    const worktree: TaskWorktreeSummary = { workingDirectory: "/worktrees/task-1" };
     const connection = createTestClientConnection({
-      client: { taskWorktreeGet: async () => worktree },
+      client: { taskWorktreeGet: async () => ({ workingDirectory: "/worktrees/task-1" }) },
     });
     const wrapper = ({ children }: PropsWithChildren) =>
       createElement(ClientConnectionProvider, { connection }, children);
@@ -92,13 +104,7 @@ describe("useTaskTerminalScope", () => {
   });
 
   test("has no scope without a task", () => {
-    const connection = createTestClientConnection();
-    const wrapper = ({ children }: PropsWithChildren) =>
-      createElement(ClientConnectionProvider, { connection }, children);
-    const view = renderHook(
-      () => useTaskTerminalScope({ key: null, workspace: WORKSPACE, taskId: null, task: null }),
-      { wrapper },
-    );
+    const view = renderTaskScope({}, { key: null, workspace: WORKSPACE, taskId: null, task: null });
     expect(view.result.current.scope).toBeNull();
     expect(view.result.current.isScopeLoading).toBe(false);
     expect(view.result.current.scopeError).toBeNull();
@@ -108,27 +114,13 @@ describe("useTaskTerminalScope", () => {
   test("shows a failed worktree read and reads the worktree again on retry", async () => {
     const reads: string[] = [];
     let failRead = true;
-    const connection = createTestClientConnection({
-      client: {
-        taskWorktreeGet: async (_workspace, taskId) => {
-          reads.push(taskId);
-          if (failRead) throw new Error("The host is offline.");
-          return { workingDirectory: "/worktrees/task-1" };
-        },
+    const view = renderTaskScope({
+      taskWorktreeGet: async (_workspace, taskId) => {
+        reads.push(taskId);
+        if (failRead) throw new Error("The host is offline.");
+        return { workingDirectory: "/worktrees/task-1" };
       },
     });
-    const wrapper = ({ children }: PropsWithChildren) =>
-      createElement(ClientConnectionProvider, { connection }, children);
-    const view = renderHook(
-      () =>
-        useTaskTerminalScope({
-          key: "task",
-          workspace: WORKSPACE,
-          taskId: "task-1",
-          task: { runnerId: null, updatedAt: "1" },
-        }),
-      { wrapper },
-    );
     const readError = "Could not read the worktree of task task-1: The host is offline.";
     await waitFor(() => expect(view.result.current.scopeError).toBe(readError));
     expect(view.result.current.scope?.workingDirectory).toBeNull();

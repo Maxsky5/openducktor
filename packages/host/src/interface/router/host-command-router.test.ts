@@ -1,23 +1,19 @@
-import { invokeHostCommand } from "../../test-support/invoke-host-command";
+import {
+  createTestHostCommandRouter,
+  invokeHostCommand,
+} from "../../test-support/invoke-host-command";
 import { Effect } from "effect";
 import { emptyArtifactSummary } from "@openducktor/workflows/test-support";
-import {
-  type CreateHostCommandRouterInput,
-  createEffectHostCommandRouter,
-  toPromiseHostCommandRouter,
-} from "./host-command-router";
+import { type CreateHostCommandRouterInput } from "./host-command-router";
 import { taskCardFixture } from "../../test-support/task-card-fixture";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-
-const createHostCommandRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
 
 describe("createHostCommandRouter", () => {
   test("routes known commands to registered handlers", async () => {
     let receivedArgs: Parameters<
       NonNullable<CreateHostCommandRouterInput["handlers"]["system_get_platform"]>
     >[0];
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: {
         system_get_platform: (args) => {
           receivedArgs = args;
@@ -32,7 +28,7 @@ describe("createHostCommandRouter", () => {
   });
   test("routes the embedded runner and rejects another runner before the handler", async () => {
     const received: unknown[] = [];
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: {
         system_get_platform: (args) => {
           received.push(args);
@@ -63,7 +59,7 @@ describe("createHostCommandRouter", () => {
       title: "Add GitHub login",
       updatedAt: "2026-08-28T00:00:00.000Z",
     });
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: {
         tasks_list: () => Effect.succeed([task]),
       },
@@ -72,20 +68,20 @@ describe("createHostCommandRouter", () => {
     await expect(invokeHostCommand(router, "tasks_list")).resolves.toEqual([task]);
   });
   test("rejects unknown commands at the transport boundary", async () => {
-    const router = createHostCommandRouter({ handlers: {} });
+    const router = createTestHostCommandRouter({ handlers: {} });
     await expect(router.dispatch("workspace_missing")).rejects.toThrow(
       "Unknown OpenDucktor host command: workspace_missing",
     );
   });
   test("rejects known commands without a TypeScript host handler", async () => {
-    const router = createHostCommandRouter({ handlers: {} });
+    const router = createTestHostCommandRouter({ handlers: {} });
     await expect(invokeHostCommand(router, "workspace_list")).rejects.toThrow(
       "OpenDucktor TypeScript host command is not registered: workspace_list",
     );
   });
   test("runs the configured dispose hook", async () => {
     let disposed = false;
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       dispose() {
         return Effect.sync(() => {
           disposed = true;

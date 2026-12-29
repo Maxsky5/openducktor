@@ -39,7 +39,6 @@ export function useFrameShortcutRouting({
     embeddedShortcutSources.version,
   );
   const control = useRef({
-    alive: false,
     revision: 0,
     installations: new Map<EmbeddedShortcutSource, Installation>(),
   });
@@ -49,17 +48,14 @@ export function useFrameShortcutRouting({
   const receive = useEffectEvent((source: EmbeddedShortcutSource, event: EmbeddedShortcutEvent) => {
     const owner = control.current;
     const state = owner.installations.get(source);
-    if (!owner.alive || !embeddedShortcutSources.has(source)) return;
     const ready = state?.status === "ready";
     if (event.type === "invoke" && (!ready || state.revision !== event.revision)) return;
     onInput(source.tabId, event, ready);
   });
   useEffect(() => {
     const owner = control.current;
-    owner.alive = true;
     const release = embeddedShortcutSources.listen(receive);
     return () => {
-      owner.alive = false;
       owner.installations.clear();
       release();
     };
@@ -92,9 +88,7 @@ export function useFrameShortcutRouting({
       owner.installations.set(source, pending);
       changed = true;
       const current = () =>
-        owner.alive &&
-        embeddedShortcutSources.has(source) &&
-        owner.installations.get(source) === pending;
+        embeddedShortcutSources.has(source) && owner.installations.get(source) === pending;
       void source.apply({ revision: pending.revision, routes }).then(
         () => {
           if (!current()) return;

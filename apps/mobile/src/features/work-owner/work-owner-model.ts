@@ -15,10 +15,7 @@ import {
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { normalizeWorkingDirectory } from "@openducktor/frontend-core/lib/working-directory";
 import type { RunnerChoice } from "@openducktor/frontend-core/queries/runners";
-import {
-  workspaceSessionIdentity,
-  workspaceSessionTitle,
-} from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
+import { workspaceSessionIdentity } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { workspaceCheckoutMissingMessage } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import type { SessionRouteParams } from "@/navigation/routes";
 import type { CheckedOutWorkOwner, WorkOwner } from "./work-owner-context";
@@ -58,14 +55,12 @@ export type PendingOwnerResolution =
 export type OwnerResolution<Owner> = PendingOwnerResolution | { status: "ready"; owner: Owner };
 
 export type ResolvedTaskOwner = {
-  kind: "task";
   workspace: WorkspaceRecord;
   task: TaskCard;
   commentOwner: InlineCommentOwner;
 };
 
 export type ResolvedChatOwner = {
-  kind: "chat";
   workspace: WorkspaceRecord;
   record: WorkspaceSession;
   commentOwner: InlineCommentOwner;
@@ -165,7 +160,6 @@ export const resolveTaskOwner = (
   return {
     status: "ready",
     owner: {
-      kind: "task",
       workspace: workspace.owner,
       task,
       commentOwner: { kind: "task", workspaceId: ref.workspaceId, taskId: task.id },
@@ -220,7 +214,6 @@ export const resolveChatOwner = (
   return {
     status: "ready",
     owner: {
-      kind: "chat",
       workspace: workspace.owner,
       record,
       commentOwner: {
@@ -318,10 +311,6 @@ export const chatFeedbackTarget = (
   blockedReason: null,
   retry: null,
 });
-
-/** The title that the work views show for their owner. */
-export const workOwnerTitle = (owner: ResolvedTaskOwner | ResolvedChatOwner): string =>
-  owner.kind === "task" ? owner.task.title : workspaceSessionTitle(owner.record);
 
 export const hasWorkspaceCheckout = (owner: WorkOwner): owner is CheckedOutWorkOwner =>
   owner.checkout !== null;

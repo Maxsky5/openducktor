@@ -60,19 +60,13 @@ type RunningTurnMessage = AgentChatMessage & {
   };
 };
 
-const startsOrJoinsTurn = (message: AgentChatMessage | undefined): message is RunningTurnMessage =>
-  message?.meta?.kind === "user" && Boolean(message.meta.providerId && message.meta.modelId);
+const startsOrJoinsTurn = (message: AgentChatMessage): message is RunningTurnMessage =>
+  message.meta?.kind === "user" && Boolean(message.meta.providerId && message.meta.modelId);
 
 /** The latest user message that names a model: it started or joined the running turn. */
 export const findRunningTurnMessage = (
   messages: readonly AgentChatMessage[],
-): RunningTurnMessage | null => {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (startsOrJoinsTurn(message)) return message;
-  }
-  return null;
-};
+): RunningTurnMessage | null => messages.findLast(startsOrJoinsTurn) ?? null;
 
 /** The catalog entry of the model of the running turn. */
 export const findRunningTurnModelEntry = (

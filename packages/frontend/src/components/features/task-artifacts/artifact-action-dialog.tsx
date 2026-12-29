@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatFileSize } from "@openducktor/frontend-core/tasks/artifacts/artifact-presentation";
 import { artifactFileInput } from "./artifact-file-input";
+import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 
 export type ArtifactAction =
   | { kind: "create" }
@@ -84,13 +85,7 @@ export function ArtifactActionDialog({
       if (action.kind === "delete") onDeleted(action.artifact.artifactId);
       onOpenChange(false);
     } catch (cause) {
-      const message =
-        cause instanceof Error ? cause.message : "The artifact change failed. Try again.";
-      setError(
-        message === "Failed to fetch"
-          ? "Cannot reach the host. Check your host connection and try again."
-          : message,
-      );
+      setError(errorMessage(cause));
     } finally {
       setIsSaving(false);
     }

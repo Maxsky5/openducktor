@@ -2,7 +2,7 @@ import { readSessionToolLine } from "@openducktor/frontend-core/sessions/message
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { memo, type ReactElement } from "react";
 import { type AgentExchangeCall, SessionExchange } from "./agent-chat-session-tool-message";
-import type { AgentExchangeItem } from "./agent-chat-tool-run-layout";
+import type { AgentExchangeItem } from "@openducktor/frontend-core/sessions/transcript/agent-exchange";
 
 const readExchangeCall = (message: AgentChatMessage): AgentExchangeCall | null => {
   const meta = message.meta;

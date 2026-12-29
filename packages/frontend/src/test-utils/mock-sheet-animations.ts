@@ -2,7 +2,7 @@ import { spyOn } from "bun:test";
 import { fireEvent } from "@testing-library/react";
 
 const SHEET_ANIMATIONS = new Map([
-  ["sheet-overlay", { open: "sheet-fade-in", closed: "sheet-fade-out" }],
+  ["sheet-overlay", { open: "fade-in", closed: "fade-out" }],
   ["sheet-content", { open: "sheet-slide-in", closed: "sheet-slide-out" }],
 ]);
 

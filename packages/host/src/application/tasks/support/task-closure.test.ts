@@ -1,6 +1,4 @@
-import type { TaskWorkflowAssignment } from "../../../ports/task-workflow-port";
-import { BUILTIN_TASK_ASSIGNMENT } from "../task-workflows";
-import { specPlanBuildReference } from "@openducktor/workflows/test-support";
+import { noTaskSessionsGuard } from "../../../test-support/service-test-doubles";
 import { builtinTaskWorkflows } from "../../../test-support/task-workflows";
 import { Deferred, Effect, Fiber } from "effect";
 import { HostOperationError } from "../../../effect/host-errors";
@@ -9,49 +7,20 @@ import {
   createTaskSessionLifecycleCoordinator,
   createWorktreeGates,
 } from "../worktrees/task-session-lifecycle-coordinator";
+import { task } from "../test-support/task-fixture";
 import { completeTaskClosure } from "./task-closure";
 import { coreTaskTransition } from "./task-workflow-events";
-
-type StoredTaskCard = import("@openducktor/contracts").TaskCard & TaskWorkflowAssignment;
 
 const closeDecision = coreTaskTransition(builtinTaskWorkflows, "close");
 
 const closureDependencies = () => ({
   workspaceId: "repo",
-  taskActivityGuard: undefined,
+  taskActivityGuard: noTaskSessionsGuard,
   taskSessionLifecycleCoordinator: createTaskSessionLifecycleCoordinator(createWorktreeGates()),
   decide: closeDecision,
 });
 
-const closedTask = (): StoredTaskCard => ({
-  ...BUILTIN_TASK_ASSIGNMENT,
-  id: "task-1",
-  title: "Task 1",
-  description: "",
-  status: "closed",
-  priority: 2,
-  issueType: "task",
-  removeWorktreeOnClose: null,
-  pendingRunnerId: null,
-  runnerId: null,
-  workflow: specPlanBuildReference(),
-  workflowSteps: [],
-  availableActions: [],
-  labels: [],
-  artifactSummary: {
-    spec: { present: false },
-    plan: { present: false },
-    qaReport: { present: false },
-  },
-  agentWorkflows: {
-    spec: { required: false, canSkip: true, available: false, completed: false },
-    planner: { required: false, canSkip: true, available: false, completed: false },
-    build: { required: true, canSkip: false, available: false, completed: false },
-    qa: { required: true, canSkip: false, available: false, completed: false },
-  },
-  updatedAt: "2026-01-02T03:04:05Z",
-  createdAt: "2026-01-01T03:04:05Z",
-});
+const closedTask = () => task({ status: "closed" });
 
 test("keeps cleanup resources acquired until the task is closed", async () => {
   const calls: string[] = [];
@@ -142,7 +111,7 @@ test("holds the task lifecycle guard across cleanup and closure", async () => {
   await Effect.runPromise(
     completeTaskClosure({
       workspaceId: "repo",
-      taskActivityGuard: undefined,
+      taskActivityGuard: noTaskSessionsGuard,
       cleanup,
       operation: "close task",
       taskId: "task-1",
@@ -187,7 +156,7 @@ test("does not begin cleanup while another task lifecycle operation is active", 
     Effect.runPromise(
       completeTaskClosure({
         workspaceId: "repo",
-        taskActivityGuard: undefined,
+        taskActivityGuard: noTaskSessionsGuard,
         cleanup: Effect.sync(() => {
           cleanupStarted = true;
         }),

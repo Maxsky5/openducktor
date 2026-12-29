@@ -15,13 +15,12 @@ export type ShortcutShell = "electron" | "browser";
 export type FocusArea = "panel" | "git" | "browser" | "content";
 
 /**
- * Where a command runs. `app` commands run anywhere in the app; `needs` names the view that must
- * exist. `focus` commands run only with focus inside their owner. `record` commands target the
- * highlighted palette row or the visible task or chat. `workflow` commands target a task of that
- * workflow.
+ * Where a command runs. `app` commands run anywhere in the app. `focus` commands run only with
+ * focus inside their owner. `record` commands target the highlighted palette row or the visible
+ * task or chat. `workflow` commands target a task of that workflow.
  */
 export type ShortcutScope =
-  | { kind: "app"; needs?: "workspace" | "session" }
+  | { kind: "app" }
   | { kind: "focus"; area: FocusArea }
   | { kind: "record"; record: "task" | "chat" }
   | { kind: "workflow"; workflowId: string };
@@ -71,8 +70,6 @@ function chord(
 }
 
 const APP = { kind: "app" } as const;
-const WORKSPACE = { kind: "app", needs: "workspace" } as const;
-const SESSION = { kind: "app", needs: "session" } as const;
 const TASK = { kind: "record", record: "task" } as const;
 const CHAT = { kind: "record", record: "chat" } as const;
 const focus = (area: FocusArea) => ({ kind: "focus", area }) as const;
@@ -84,7 +81,7 @@ function positionCommands<Family extends "session" | "workspace">(family: Family
     commands[`${family}-position-${position}`] = {
       label: `Select ${family} at position ${position}`,
       group: "Navigation",
-      scope: family === "session" ? WORKSPACE : APP,
+      scope: APP,
       allowInput: true,
       defaultKeys: {
         key: { kind: "number-row", digit: SHORTCUT_DIGITS[position % 10]! },
@@ -156,36 +153,36 @@ const BUILTIN_COMMANDS = {
   "new-task": {
     label: "New task",
     group: "Workspace",
-    scope: WORKSPACE,
+    scope: APP,
     allowInput: true,
     defaultKeys: chord("o", CTRL),
   },
   "new-chat": {
     label: "New session",
     group: "Workspace",
-    scope: WORKSPACE,
+    scope: APP,
     allowInput: true,
     defaultKeys: chord("o", { ...CTRL, shift: true }),
   },
   kanban: {
     label: "Go to Kanban",
     group: "Workspace",
-    scope: WORKSPACE,
+    scope: APP,
     allowInput: true,
     defaultKeys: chord("g", CTRL),
   },
-  "import-tasks": { label: "Import tasks", group: "Workspace", scope: WORKSPACE },
+  "import-tasks": { label: "Import tasks", group: "Workspace", scope: APP },
   "import-chat": {
     label: "Import session from an external runtime",
     group: "Workspace",
-    scope: WORKSPACE,
+    scope: APP,
   },
-  "archived-chats": { label: "Archived sessions", group: "Workspace", scope: WORKSPACE },
-  "refresh-tasks": { label: "Refresh tasks", group: "Workspace", scope: WORKSPACE },
-  "sync-pull-requests": { label: "Sync pull requests", group: "Workspace", scope: WORKSPACE },
-  "check-merged-tasks": { label: "Check merged tasks", group: "Workspace", scope: WORKSPACE },
-  "close-workspace": { label: "Close workspace", group: "Workspace", scope: WORKSPACE },
-  "remove-workspace": { label: "Remove workspace", group: "Workspace", scope: WORKSPACE },
+  "archived-chats": { label: "Archived sessions", group: "Workspace", scope: APP },
+  "refresh-tasks": { label: "Refresh tasks", group: "Workspace", scope: APP },
+  "sync-pull-requests": { label: "Sync pull requests", group: "Workspace", scope: APP },
+  "check-merged-tasks": { label: "Check merged tasks", group: "Workspace", scope: APP },
+  "close-workspace": { label: "Close workspace", group: "Workspace", scope: APP },
+  "remove-workspace": { label: "Remove workspace", group: "Workspace", scope: APP },
   "session-previous": {
     label: "Previous session",
     group: "Navigation",
@@ -218,14 +215,14 @@ const BUILTIN_COMMANDS = {
   "focus-composer": {
     label: "Focus composer",
     group: "Session",
-    scope: SESSION,
+    scope: APP,
     allowInput: true,
     defaultKeys: chord("i", CTRL),
   },
   "bottom-panel": {
     label: "Toggle bottom panel",
     group: "Session",
-    scope: SESSION,
+    scope: APP,
     allowInput: true,
     defaultKeys: chord("j", MOD),
   },
@@ -239,21 +236,21 @@ const BUILTIN_COMMANDS = {
   "right-panel": {
     label: "Toggle right panel",
     group: "Session",
-    scope: SESSION,
+    scope: APP,
     allowInput: true,
     defaultKeys: chord("l", MOD),
   },
   "new-bottom-tab": {
     label: "New tab in bottom panel",
     group: "Session",
-    scope: SESSION,
+    scope: APP,
     allowInput: true,
     defaultKeys: chord("enter", { ...MOD, shift: true }),
   },
   "new-right-tab": {
     label: "New tab in right panel",
     group: "Session",
-    scope: SESSION,
+    scope: APP,
     allowInput: true,
     defaultKeys: chord("enter", { ...MOD, alt: true }),
   },
@@ -296,12 +293,12 @@ const BUILTIN_COMMANDS = {
     allowInput: true,
   },
   "chat-copy-path": { label: "Copy worktree path", group: "Chat", scope: CHAT },
-  "session-send": { label: "Send message", group: "Session", scope: SESSION },
-  "session-stop": { label: "Stop run", group: "Session", scope: SESSION },
-  "session-resume-queue": { label: "Resume queue", group: "Session", scope: SESSION },
-  "session-model": { label: "Choose model", group: "Session", scope: SESSION },
-  "session-attach": { label: "Attach files", group: "Session", scope: SESSION },
-  "session-scripts": { label: "Choose repository action", group: "Session", scope: SESSION },
+  "session-send": { label: "Send message", group: "Session", scope: APP },
+  "session-stop": { label: "Stop run", group: "Session", scope: APP },
+  "session-resume-queue": { label: "Resume queue", group: "Session", scope: APP },
+  "session-model": { label: "Choose model", group: "Session", scope: APP },
+  "session-attach": { label: "Attach files", group: "Session", scope: APP },
+  "session-scripts": { label: "Choose repository action", group: "Session", scope: APP },
   "git-refresh": { label: "Refresh Git", group: "Git", scope: focus("git") },
   "git-pull": { label: "Pull", group: "Git", scope: focus("git") },
   "git-push": { label: "Push", group: "Git", scope: focus("git") },

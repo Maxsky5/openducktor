@@ -1,49 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionLiveEnvelope, AgentSessionLiveRef } from "@openducktor/contracts";
 import { createUsageLimitStops, USAGE_LIMIT_RESUME_GRACE_MS } from "./usage-limit-stops";
-import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-
-const BASE = Date.parse("2026-11-15T00:00:00.000Z");
-const RESET = BASE + 60 * 60_000;
-const ref: AgentSessionLiveRef = {
-  runnerId: TEST_RUNNER_ID,
-  workspaceId: "workspace-1",
-  runtimeKind: "claude",
-  workingDirectory: "/repo/worktree",
-  externalSessionId: "session-1",
-};
-const eventBase = {
-  externalSessionId: ref.externalSessionId,
-  timestamp: new Date(BASE).toISOString(),
-  sessionRef: ref,
-};
-const limitError = (resetsAtEpochMs: number): AgentSessionLiveEnvelope => ({
-  type: "transcript_event",
-  event: {
-    ...eventBase,
-    type: "turn_error",
-    messageId: "limit-1",
-    message: "Session limit reached.",
-    usageLimit: { resetsAtEpochMs },
-  },
-});
-const turnFailed: AgentSessionLiveEnvelope = {
-  type: "transcript_event",
-  event: {
-    ...eventBase,
-    type: "session_turn_finished",
-    completionId: "result-1",
-    messageIds: [],
-    turnOutcome: "failed",
-  },
-};
+import {
+  BASE,
+  claudeRef as ref,
+  eventBase,
+  limitError,
+  RESET,
+  turnFailed,
+  userMessage,
+} from "./usage-limit-auto-resume-service.test-support";
 
 /** A stop of an enabled tracker that waits for its root check. */
-const planningStop = () => {
-  const stops = createUsageLimitStops(() => {});
+const planningStop = (changed: (ref: AgentSessionLiveRef) => void = () => {}) => {
+  const stops = createUsageLimitStops(changed);
   stops.setEnabled(true);
-  stops.observe(limitError(RESET));
-  const stop = stops.observe(turnFailed);
+  stops.observe(limitError("limit-1", RESET));
+  const stop = stops.observe(turnFailed());
   if (!stop) throw new Error("Expected a stop to plan.");
   return { stops, stop };
 };
@@ -52,7 +25,7 @@ describe("usage-limit stops", () => {
   test("a reset update during the root check is checked when the check returns", () => {
     const { stops, stop } = planningStop();
 
-    expect(stops.observe(limitError(BASE))).toBeNull();
+    expect(stops.observe(limitError("limit-1", BASE))).toBeNull();
     stops.planned(stop, true);
 
     expect(stops.entry(ref)).toBeNull();
@@ -135,7 +108,7 @@ describe("usage-limit stops", () => {
   const toolPartEvent = (overrides: Partial<ToolPart>): AgentSessionLiveEnvelope => ({
     type: "transcript_event",
     event: {
-      ...eventBase,
+      ...eventBase(ref),
       type: "assistant_part",
       part: {
         kind: "tool",
@@ -158,7 +131,7 @@ describe("usage-limit stops", () => {
     stops.observe({
       type: "transcript_event",
       event: {
-        ...eventBase,
+        ...eventBase(ref),
         type: "assistant_part",
         part: {
           kind: "subagent",
@@ -180,7 +153,7 @@ describe("usage-limit stops", () => {
     stops.observe({
       type: "transcript_event",
       event: {
-        ...eventBase,
+        ...eventBase(ref),
         type: "session_turn_finished",
         completionId: "notif-result-1",
         messageIds: [],
@@ -190,7 +163,7 @@ describe("usage-limit stops", () => {
     stops.observe({
       type: "transcript_event",
       event: {
-        ...eventBase,
+        ...eventBase(ref),
         type: "session_idle",
         turnOutcome: "completed",
       },
@@ -217,11 +190,7 @@ describe("usage-limit stops", () => {
 
   test("defers a scheduled stop while foreground work is active and wakes it when idle", () => {
     const changes: AgentSessionLiveRef[] = [];
-    const stops = createUsageLimitStops((changedRef) => changes.push(changedRef));
-    stops.setEnabled(true);
-    stops.observe(limitError(RESET));
-    const stop = stops.observe(turnFailed);
-    if (!stop) throw new Error("Expected a stop to plan.");
+    const { stops, stop } = planningStop((changedRef) => changes.push(changedRef));
     stops.planned(stop, true);
     stops.observe(sessionUpsert("running", true));
 
@@ -268,11 +237,7 @@ describe("usage-limit stops", () => {
   test("clears stale active foreground entries when a repo snapshot omits the session", () => {
     const otherRef: AgentSessionLiveRef = { ...ref, workspaceId: "other-workspace" };
     const changes: AgentSessionLiveRef[] = [];
-    const stops = createUsageLimitStops((changedRef) => changes.push(changedRef));
-    stops.setEnabled(true);
-    stops.observe(limitError(RESET));
-    const stop = stops.observe(turnFailed);
-    if (!stop) throw new Error("Expected a stop to plan.");
+    const { stops, stop } = planningStop((changedRef) => changes.push(changedRef));
     stops.planned(stop, true);
     stops.observe(sessionUpsert("running", true));
     stops.observe({
@@ -302,32 +267,8 @@ describe("usage-limit stops", () => {
     expect(stops.takeDue(RESET + USAGE_LIMIT_RESUME_GRACE_MS).due).toEqual([stop]);
 
     // Unrelated repo sessions stay active after /repo's snapshot.
-    const otherLimit: AgentSessionLiveEnvelope = {
-      type: "transcript_event",
-      event: {
-        externalSessionId: otherRef.externalSessionId,
-        timestamp: new Date(BASE).toISOString(),
-        sessionRef: otherRef,
-        type: "turn_error",
-        messageId: "other-limit-1",
-        message: "Limit reached.",
-        usageLimit: { resetsAtEpochMs: RESET },
-      },
-    };
-    const otherTurnFailed: AgentSessionLiveEnvelope = {
-      type: "transcript_event",
-      event: {
-        externalSessionId: otherRef.externalSessionId,
-        timestamp: new Date(BASE).toISOString(),
-        sessionRef: otherRef,
-        type: "session_turn_finished",
-        completionId: "other-result-1",
-        messageIds: [],
-        turnOutcome: "failed",
-      },
-    };
-    stops.observe(otherLimit);
-    const otherStop = stops.observe(otherTurnFailed);
+    stops.observe(limitError("other-limit-1", RESET, otherRef));
+    const otherStop = stops.observe(turnFailed(otherRef));
     if (!otherStop) throw new Error("Expected other stop to plan.");
     stops.planned(otherStop, true);
     expect(stops.takeDue(RESET + USAGE_LIMIT_RESUME_GRACE_MS).due).toEqual([]);
@@ -343,45 +284,32 @@ describe("usage-limit stops", () => {
     stops.setEnabled(true);
     const pending = stops.beginRestore(ref);
 
-    stops.observe({
-      type: "transcript_event",
-      event: {
-        ...eventBase,
-        type: "turn_error",
-        messageId: "limit-live-2",
-        message: "Limit reached.",
-        usageLimit: { resetsAtEpochMs: RESET + 60_000 },
-      },
-    });
+    stops.observe(limitError("limit-live-2", RESET + 60_000));
     expect(stops.cancel(ref, "limit-live-2")).toBe(true);
 
     expect(pending.restore(found, BASE)).toBeNull();
     expect(stops.entry(ref)).toBeNull();
   });
 
-  test("cancels a scheduled Codex stop on non-limit session_error", () => {
-    const codexRef: AgentSessionLiveRef = { ...ref, runtimeKind: "codex" };
-    const codexBase = {
-      externalSessionId: codexRef.externalSessionId,
-      timestamp: new Date(BASE).toISOString(),
-      sessionRef: codexRef,
-    };
+  test("plans no stop for a runtime without auto-resume", () => {
+    const openCodeRef: AgentSessionLiveRef = { ...ref, runtimeKind: "opencode" };
     const stops = createUsageLimitStops(() => {});
     stops.setEnabled(true);
-    stops.observe({
-      type: "transcript_event",
-      event: {
-        ...codexBase,
-        type: "turn_error",
-        messageId: "codex-limit-1",
-        message: "Usage limit reached.",
-        usageLimit: { resetsAtEpochMs: RESET },
-      },
-    });
+
+    expect(stops.observe(limitError("limit-1", RESET, openCodeRef))).toBeNull();
+    expect(stops.observe(turnFailed(openCodeRef))).toBeNull();
+    expect(stops.entry(openCodeRef)).toBeNull();
+  });
+
+  test("cancels a scheduled Codex stop on non-limit session_error", () => {
+    const codexRef: AgentSessionLiveRef = { ...ref, runtimeKind: "codex" };
+    const stops = createUsageLimitStops(() => {});
+    stops.setEnabled(true);
+    stops.observe(limitError("codex-limit-1", RESET, codexRef));
     const stop = stops.observe({
       type: "transcript_event",
       event: {
-        ...codexBase,
+        ...eventBase(codexRef),
         type: "session_idle",
         turnOutcome: "failed",
       },
@@ -393,7 +321,7 @@ describe("usage-limit stops", () => {
     stops.observe({
       type: "transcript_event",
       event: {
-        ...codexBase,
+        ...eventBase(codexRef),
         type: "session_error",
         message: "Codex turn failed.",
       },
@@ -451,17 +379,7 @@ describe("usage-limit stops", () => {
         type: "session_operation_updated",
         observation: { ref, kind: "stop", pending: true, nativeOutcome: "not_issued" },
       },
-      {
-        type: "transcript_event",
-        event: {
-          ...eventBase,
-          type: "user_message",
-          messageId: "user-2",
-          message: "Continue",
-          parts: [],
-          state: "read",
-        },
-      },
+      userMessage("user-2"),
     ];
 
     for (const invalidation of invalidations) {
@@ -498,7 +416,7 @@ describe("usage-limit stops", () => {
       {
         type: "transcript_event",
         event: {
-          ...eventBase,
+          ...eventBase(ref),
           type: "assistant_delta",
           channel: "text",
           messageId: "wake-1",
@@ -508,7 +426,7 @@ describe("usage-limit stops", () => {
       {
         type: "transcript_event",
         event: {
-          ...eventBase,
+          ...eventBase(ref),
           type: "assistant_message",
           messageId: "wake-2",
           message: "Done.",
@@ -517,7 +435,7 @@ describe("usage-limit stops", () => {
       {
         type: "transcript_event",
         event: {
-          ...eventBase,
+          ...eventBase(ref),
           type: "turn_error",
           messageId: "wake-err-1",
           message: "Unexpected runtime error.",

@@ -20,7 +20,6 @@ export const taskQueryKeys = {
   repoDataPrefix: (scope: WorkspaceRef) =>
     [...taskQueryKeys.all, "repo-data", workspaceScopeValue(scope)] as const,
   repoData: (scope: WorkspaceRef) => taskQueryKeys.repoDataPrefix(scope),
-  kanbanData: (scope: WorkspaceRef) => taskQueryKeys.repoData(scope),
   unfilteredRepoData: (scope: WorkspaceRef) =>
     [...taskQueryKeys.repoDataPrefix(scope), "unfiltered"] as const,
   /** Under the repository data prefix, so task events mark it stale with the task list. */
@@ -69,34 +68,11 @@ export const repoTaskIdsQueryOptions = (
     staleTime: TASK_DATA_STALE_TIME_MS,
   });
 
-const invalidateRepoTaskDataQueries = (
-  queryClient: QueryClient,
-  scope: WorkspaceRef,
-  options?: {
-    refetchType?: "active" | "inactive" | "all" | "none";
-  },
-) => {
-  const filters: Parameters<QueryClient["invalidateQueries"]>[0] = {
-    queryKey: taskQueryKeys.repoDataPrefix(scope),
-    exact: false,
-  };
-  if (options?.refetchType) {
-    filters.refetchType = options.refetchType;
-  }
-  return queryClient.invalidateQueries(filters);
-};
-
-const invalidateRepoTaskListQueries = (
-  queryClient: QueryClient,
-  scope: WorkspaceRef,
-  options?: {
-    refetchType?: "active" | "inactive" | "all" | "none";
-  },
-) => {
-  return invalidateRepoTaskDataQueries(queryClient, scope, options);
-};
-
 export const invalidateRepoTaskQueries = (
   queryClient: QueryClient,
   scope: WorkspaceRef,
-): Promise<void> => invalidateRepoTaskListQueries(queryClient, scope, { refetchType: "none" });
+): Promise<void> =>
+  queryClient.invalidateQueries({
+    queryKey: taskQueryKeys.repoDataPrefix(scope),
+    refetchType: "none",
+  });

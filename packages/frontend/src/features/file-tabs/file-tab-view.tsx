@@ -69,8 +69,6 @@ export function FileTabView({
       <TaskExecutionSelectedFilePreview
         runnerId={runnerId}
         selectedFile={file}
-        // The preview tab shows the old file until the next file is ready.
-        preservePreviousSnapshot
         onFileSaved={onFileSaved}
         branch={branch}
         requireBranch={requireBranch}
@@ -79,7 +77,6 @@ export function FileTabView({
         isActive={isShown}
         store={store}
         focus={focus}
-        surface="panel"
       />
     </div>
   );

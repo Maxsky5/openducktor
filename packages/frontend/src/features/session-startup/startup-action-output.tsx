@@ -191,8 +191,6 @@ export function StartupActionOutput({
       </div>
       <div
         ref={container}
-        role="region"
-        aria-label="Setup action output, read only"
         aria-hidden="true"
         className={cn(
           "h-48 w-full min-w-0 overflow-hidden bg-[var(--terminal-panel)] p-2",

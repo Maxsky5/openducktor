@@ -106,7 +106,6 @@ describe("createRuntimeHealthProbe", () => {
 
     expect(health).toEqual({
       kind: "claude",
-      enabled: true,
       ok: true,
       executablePath: executablePaths.claude,
       version: "new-format version 42",
@@ -159,7 +158,6 @@ describe("createRuntimeHealthProbe", () => {
 
     expect(health).toEqual({
       kind: "opencode",
-      enabled: true,
       ok: false,
       executablePath: executablePaths.opencode,
       version: "1.18.9",

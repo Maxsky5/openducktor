@@ -1,4 +1,4 @@
-import type { PullRequest, RunnerId, TaskCard } from "@openducktor/contracts";
+import type { PendingMergedPullRequest } from "@openducktor/frontend-core/types/task-pull-request";
 import { formatActiveSessionStopMessage } from "@openducktor/frontend-core/tasks/details/task-cleanup-impact-model";
 import {
   closeChoiceState,
@@ -6,10 +6,8 @@ import {
   useTaskCloseImpact,
   useTaskCloseReadsPending,
 } from "@openducktor/frontend-core/tasks/details/use-task-close-impact";
-import {
-  formatMergedAt,
-  MERGED_PULL_REQUEST_CONFIRM_COPY as COPY,
-} from "@openducktor/frontend-core/tasks/pull-requests/merged-pull-request-confirm-copy";
+import { formatDateTime } from "@openducktor/frontend-core/lib/date-time";
+import { MERGED_PULL_REQUEST_CONFIRM_COPY as COPY } from "@openducktor/frontend-core/tasks/pull-requests/merged-pull-request-confirm-copy";
 import type { CloseTaskOptions } from "@openducktor/frontend-core/types/task-close";
 import type { ReactElement } from "react";
 import { View } from "react-native";
@@ -22,13 +20,7 @@ import { TaskConfirmFrame } from "../confirm/task-confirm-view";
 import { PullRequestLinkButton } from "./pull-request-link-button";
 
 /** The merged pull request that a confirmation links, with the task that the link closes. */
-export type MergedPullRequestLink = {
-  taskId: string;
-  taskTitle: string | null;
-  taskRunnerId: RunnerId | null;
-  taskRemoveWorktreeOnClose: TaskCard["removeWorktreeOnClose"];
-  pullRequest: PullRequest;
-};
+export type MergedPullRequestLink = Omit<PendingMergedPullRequest, "errorMessage">;
 
 /**
  * The confirmation of Link and Mark Done, as the desktop one: the task, the pull request, what the
@@ -37,14 +29,12 @@ export type MergedPullRequestLink = {
 export function MergedPullRequestConfirm({
   visible,
   link,
-  linking,
   errorMessage,
   onCancel,
   onConfirm,
 }: {
   visible: boolean;
   link: MergedPullRequestLink;
-  linking: boolean;
   errorMessage?: string | undefined;
   onCancel: () => void;
   onConfirm: (options: CloseTaskOptions) => void;
@@ -67,11 +57,11 @@ export function MergedPullRequestConfirm({
       title={COPY.title}
       tone="warning"
       confirm={{
-        label: linking ? COPY.confirmPendingLabel : COPY.confirmLabel,
-        isBusy: linking,
-        disabled: isPreparing || linking || closeChoiceState(impact, removeWorktree).blocked,
+        label: COPY.confirmLabel,
+        isBusy: false,
+        disabled: isPreparing || closeChoiceState(impact, removeWorktree).blocked,
       }}
-      isPending={linking}
+      isPending={false}
       loading={isPreparing}
       intro={
         <View style={styles.group}>
@@ -101,7 +91,7 @@ export function MergedPullRequestConfirm({
       <View style={styles.group}>
         {pullRequest.mergedAt ? (
           <Text variant="footnote" style={styles.muted}>
-            {`${COPY.mergedAtHeading}: ${formatMergedAt(pullRequest.mergedAt)}`}
+            {`${COPY.mergedAtHeading}: ${formatDateTime(pullRequest.mergedAt)}`}
           </Text>
         ) : null}
       </View>
@@ -121,7 +111,7 @@ export function MergedPullRequestConfirm({
         impact={impact}
         removeWorktree={removeWorktree}
         onRemoveWorktreeChange={onRemoveWorktreeChange}
-        disabled={linking}
+        disabled={false}
       />
     </TaskConfirmFrame>
   );

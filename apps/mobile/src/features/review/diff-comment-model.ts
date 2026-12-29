@@ -8,7 +8,7 @@ import {
   type InlineCommentSideLine,
   inlineCommentMatchesLines,
 } from "@openducktor/frontend-core/drafts/inline-comment-placement";
-import type { DiffLineRow, DiffLineTarget, DiffRow } from "@/rich-content/diff/diff-row-model";
+import type { DiffLineTarget, DiffRow } from "@/rich-content/diff/diff-row-model";
 
 /** The lines that a new comment covers. All lines are on one side of the diff. */
 export type DiffLineSelection = {
@@ -41,22 +41,19 @@ export const selectDiffLine = (
 };
 
 export const isLineSelected = (
-  selection: DiffLineSelection | null,
+  selection: DiffLineSelection,
   target: DiffLineTarget | null,
 ): boolean =>
-  selection !== null &&
   target !== null &&
   selection.side === target.side &&
   target.line >= selection.startLine &&
   target.line <= selection.endLine;
 
-const isLineRow = (row: DiffRow): row is DiffLineRow => row.kind === "line";
-
 /** The lines of one side of the diff in order: context lines and the changes of that side. */
 const sideLines = (rows: readonly DiffRow[], side: InlineCommentSide): InlineCommentSideLine[] => {
   const lines: InlineCommentSideLine[] = [];
   for (const row of rows) {
-    if (!isLineRow(row)) continue;
+    if (row.kind !== "line") continue;
     const lineNumber = side === "old" ? row.oldLine : row.newLine;
     if (lineNumber !== null) lines.push({ lineNumber, text: row.text });
   }
@@ -125,13 +122,11 @@ export const placeDiffComments = (
   const listRows: DiffListRow[] = [];
   for (const row of rows) {
     listRows.push(row);
-    if (!isLineRow(row)) continue;
+    if (row.kind !== "line") continue;
     // A context line exists on both sides, so comments of either side can attach to it.
     for (const side of ["old", "new"] as const) {
       const line = side === "old" ? row.oldLine : row.newLine;
       if (line === null) continue;
-      if (side === "old" && row.change === "add") continue;
-      if (side === "new" && row.change === "delete") continue;
       const key = `${side}:${line}`;
       for (const comment of byAnchor.get(key) ?? []) {
         listRows.push({ kind: "comment", key: `comment:${comment.id}`, commentId: comment.id });
@@ -142,7 +137,7 @@ export const placeDiffComments = (
   return { rows: listRows, unplaced };
 };
 
-/** The accessible name of a line selection, such as "Lines 4 to 6, new side". */
+/** The text of a line selection, such as "Lines 4 to 6, new lines". */
 export const selectionLabel = (selection: DiffLineSelection): string => {
   const side = selection.side === "old" ? "removed lines" : "new lines";
   return selection.startLine === selection.endLine

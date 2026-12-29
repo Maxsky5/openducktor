@@ -7,10 +7,10 @@ import { AgentSessionLiveRegistration } from "../../ports/agent-session-live-ada
 import type { RuntimeLiveSessionLifecyclePort } from "../../ports/runtime-live-session-lifecycle-port";
 import type { RuntimeStartInput, RuntimeStarterPort } from "../../ports/runtime-registry-port";
 import type { SystemCommandPort } from "../../ports/system-command-port";
-import type { ToolDiscoveryId, ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 import { writeFakeRuntimeCommand } from "../../test-support/fake-runtime-command";
 import { createTestRuntimeProfileService } from "../../test-support/runtime-profile-test-support";
 import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
+import type { PreparedCodexLiveSessionAdapter } from "../agent-sessions/codex-live-session-adapter-contract";
 import { createToolDiscoveryAdapter } from "../system/tool-discovery";
 import {
   type CreateCodexRuntimeStarterInput,
@@ -19,14 +19,32 @@ import {
 
 type Defaults = Pick<
   CreateCodexRuntimeStarterInput,
-  | "toolDiscovery"
-  | "liveSessionLifecycle"
-  | "prepareLiveSessionAdapter"
-  | "runtimeProfileService"
-  | "launchDirectory"
+  "toolDiscovery" | "prepareLiveSessionAdapter" | "runtimeProfileService" | "launchDirectory"
 >;
-type StarterInput = Omit<CreateCodexRuntimeStarterInput, keyof Defaults> &
-  Partial<Defaults> & { systemCommands?: SystemCommandPort };
+type StarterInput = Omit<CreateCodexRuntimeStarterInput, keyof Defaults | "liveSessionLifecycle"> &
+  Partial<Defaults> & {
+    liveSessionLifecycle?: Partial<RuntimeLiveSessionLifecyclePort>;
+    systemCommands?: SystemCommandPort;
+  };
+
+/** A prepared live adapter that does nothing, with the overrides that a test observes. */
+export const preparedLiveAdapter = (
+  runtime: Parameters<CreateCodexRuntimeStarterInput["prepareLiveSessionAdapter"]>[0],
+  overrides: Partial<Omit<PreparedCodexLiveSessionAdapter, "adapter">> = {},
+): PreparedCodexLiveSessionAdapter => ({
+  adapter: createAgentSessionRuntimeAdapterTestDouble(
+    {
+      runtimeId: runtime.runtimeId,
+      runtimeKind: runtime.kind,
+      runtimeProfileId: runtime.runtimeProfileId ?? runtime.kind,
+    },
+    {},
+  ),
+  emitRuntimeEvent: () => {},
+  startForwarding: () => Effect.void,
+  discard: () => Effect.void,
+  ...overrides,
+});
 
 /** Use the real starter with small port fakes around process startup and cleanup. */
 export const createStarter = (input: StarterInput): RuntimeStarterPort => {
@@ -46,6 +64,7 @@ export const createStarter = (input: StarterInput): RuntimeStarterPort => {
       new AgentSessionLiveRegistration(binding, (mutation) =>
         mutation.pipe(Effect.map((result) => result.value)),
       ),
+    ...liveSessionLifecycle,
   } satisfies RuntimeLiveSessionLifecyclePort;
   const discovery: Parameters<typeof createToolDiscoveryAdapter>[0] = {
     systemCommands: systemCommands ?? stubCommands(),
@@ -57,25 +76,11 @@ export const createStarter = (input: StarterInput): RuntimeStarterPort => {
   const options: CreateCodexRuntimeStarterInput = {
     launchDirectory: tmpdir(),
     toolDiscovery: tools,
-    liveSessionLifecycle: liveSessionLifecycle ?? lifecycle,
+    liveSessionLifecycle: lifecycle,
     runtimeProfileService:
       runtimeProfileService ?? createTestRuntimeProfileService(readEnv ? { readEnv } : undefined),
     prepareLiveSessionAdapter:
-      prepareLiveSessionAdapter ??
-      ((runtime) =>
-        Effect.succeed({
-          adapter: createAgentSessionRuntimeAdapterTestDouble(
-            {
-              runtimeId: runtime.runtimeId,
-              runtimeKind: runtime.kind,
-              runtimeProfileId: runtime.runtimeProfileId ?? runtime.kind,
-            },
-            {},
-          ),
-          emitRuntimeEvent: () => {},
-          startForwarding: () => Effect.void,
-          discard: () => Effect.void,
-        })),
+      prepareLiveSessionAdapter ?? ((runtime) => Effect.succeed(preparedLiveAdapter(runtime))),
     ...overrides,
   };
   if (readEnv !== undefined) {
@@ -86,7 +91,7 @@ export const createStarter = (input: StarterInput): RuntimeStarterPort => {
 
 /** Start input that records each reported runtime exit and the cleanup that the host owns. */
 export const codexStartInput = (
-  configuredExecutablePath: string,
+  executablePath: string,
   exits: string[] = [],
   cleanupFailures: string[] = [],
   ownedCleanups: Parameters<RuntimeStartInput["ownCleanup"]>[0][] = [],
@@ -97,13 +102,12 @@ export const codexStartInput = (
     runtimeKind: "codex",
     name: "Codex",
     enabled: true,
-    executablePath: configuredExecutablePath,
+    executablePath,
     loginFolder: null,
     arguments: [],
     environment: [],
   },
   descriptor: RUNTIME_DESCRIPTORS_BY_KIND.codex,
-  configuredExecutablePath,
   ownCleanup: (cleanup) => {
     ownedCleanups.push(cleanup);
   },
@@ -259,14 +263,6 @@ lines.on("line", (line) => {
     return;
   }
   if (message.id !== undefined) {
-    if (message.method === "thread/loaded/list") {
-      process.stdout.write(JSON.stringify({
-        jsonrpc: "2.0",
-        id: message.id,
-        result: { data: [], nextCursor: null },
-      }) + "\\n");
-      return;
-    }
     process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { data: [], nextCursor: null } }) + "\\n");
   }
 });
@@ -278,38 +274,6 @@ process.on("SIGINT", stop);
   );
   return writeFakeRuntimeCommand(root, "codex", "codex.mjs", runtimePidPath);
 };
-
-export const stubTools = (paths: Partial<Record<ToolDiscoveryId, string>>): ToolDiscoveryPort => ({
-  discoverTool(toolId) {
-    return this.resolveTool(toolId);
-  },
-  resolveTool(toolId) {
-    const path = paths[toolId];
-    return path === undefined
-      ? Effect.die(new Error(`Missing fake tool path for ${toolId}`))
-      : Effect.succeed({
-          displayLabel: "Test tool",
-          path,
-          sourceCategory: "provided_path",
-        });
-  },
-  resolveToolPath(toolId) {
-    const path = paths[toolId];
-    return path === undefined
-      ? Effect.die(new Error(`Missing fake tool path for ${toolId}`))
-      : Effect.succeed(path);
-  },
-  validateToolPath(toolId, executablePath) {
-    const expectedPath = paths[toolId];
-    return expectedPath === executablePath
-      ? Effect.succeed({
-          displayLabel: "Saved path",
-          path: executablePath,
-          sourceCategory: "provided_path",
-        })
-      : Effect.die(new Error(`Unexpected fake tool path for ${toolId}: ${executablePath}`));
-  },
-});
 
 export const stubCommands = (): SystemCommandPort => ({
   resolveCommandPath(command) {
@@ -323,30 +287,7 @@ export const stubCommands = (): SystemCommandPort => ({
   },
 });
 
-export const waitFor = async (
-  predicate: () => boolean | Promise<boolean>,
-  timeoutMs = 1_000,
-): Promise<void> => {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await predicate()) {
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error("Timed out waiting for condition.");
-};
-
 /** Real fixture processes start and stop slowly while the parallel test suite loads the CPU. */
 export const PROCESS_WAIT_MS = 10_000;
 /** A test that waits on several fixture processes needs room for each wait. */
 export const PROCESS_TEST_TIMEOUT_MS = 40_000;
-
-export const processIsAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};

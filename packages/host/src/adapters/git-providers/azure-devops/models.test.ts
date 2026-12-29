@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { AzureDevOpsRepository, PullRequest } from "@openducktor/contracts";
 import { parseAzurePullRequest, requireAzureLinkedRepository } from "./models";
 import { azureDevOpsResolvedRepositoryIdentity } from "@openducktor/core";
+import { Effect } from "effect";
 
 const repository: AzureDevOpsRepository = {
   providerId: "azure_devops",
@@ -27,6 +28,9 @@ const response = (status: string, isDraft = false) => ({
   },
   _links: { web: { href: "https://dev.azure.com/OpenDucktor/Desktop/_git/app/pullrequest/42" } },
 });
+
+const linkError = (...input: Parameters<typeof requireAzureLinkedRepository>) =>
+  Effect.runSync(Effect.flip(requireAzureLinkedRepository(...input)));
 
 describe("Azure DevOps pull request models", () => {
   test.each([
@@ -81,7 +85,7 @@ describe("Azure DevOps pull request models", () => {
       createdAt: "2026-09-18T10:00:00Z",
       updatedAt: "2026-09-19T10:00:00Z",
     };
-    expect(() => requireAzureLinkedRepository(linked)).toThrow("does not match");
+    expect(linkError(linked).message).toContain("does not match");
   });
 
   test("rejects a legacy Azure link without repository identity", () => {
@@ -94,7 +98,7 @@ describe("Azure DevOps pull request models", () => {
       updatedAt: "2026-09-19T10:00:00Z",
     };
 
-    expect(() => requireAzureLinkedRepository(linked)).toThrow("Unlink it and link it again");
+    expect(linkError(linked).message).toContain("Unlink it and link it again");
   });
 
   test("rejects an Azure link from another repository", () => {
@@ -112,12 +116,11 @@ describe("Azure DevOps pull request models", () => {
       updatedAt: "2026-09-19T10:00:00Z",
     };
 
-    expect(() =>
-      requireAzureLinkedRepository(linked, {
-        ...repository,
-        projectId: "project-1",
-        repositoryId: "repository-1",
-      }),
-    ).toThrow("belongs to another repository");
+    const error = linkError(linked, {
+      ...repository,
+      projectId: "project-1",
+      repositoryId: "repository-1",
+    });
+    expect(error.message).toContain("belongs to another repository");
   });
 });

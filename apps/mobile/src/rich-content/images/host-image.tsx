@@ -6,7 +6,7 @@ import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { sansWeight } from "@/theme/tokens";
 import { useActiveSession } from "@/host-session/active-session-context";
-import { resourceFileQueryOptions } from "@/platform/resource-files";
+import { type ResourceFile, resourceFileQueryOptions } from "@/platform/resource-files";
 import { useResourceFiles } from "@/platform/resource-files-context";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
@@ -20,28 +20,26 @@ export type HostImageProps = {
   context: TaskImageContext;
   alt: string;
   /**
-   * False while the image is away from the list viewport. The image and its read then unmount,
-   * so the device file goes away, and a placeholder keeps the image height.
+   * False while the image is away from the list viewport. The image then unmounts, which ends a
+   * read that still runs, and a placeholder keeps the image height. The device file stays for the
+   * inactive time of the query cache.
    */
-  visible?: boolean | undefined;
-  /** Opens the loaded image file, such as in the share sheet. Without it, the image is not a control. */
-  onPress?: ((file: HostImageFile) => void) | undefined;
-  /** Says what a press does, such as "Opens the share sheet." */
-  accessibilityHint?: string | undefined;
+  visible: boolean;
+  /** Opens the loaded image file, such as in the gallery. */
+  onPress: (file: ResourceFile) => void;
+  /** Says what a press does, such as "Opens the full-screen image gallery." */
+  accessibilityHint: string;
 };
-
-/** The device cache file of a loaded task image. It exists while the image view is mounted. */
-export type HostImageFile = { readonly uri: string; readonly mediaType: string };
 
 /**
  * A task description image from the host. The host bytes go to a device cache file, never to
- * JavaScript memory. The file goes away when the last view of the image unmounts.
+ * JavaScript memory.
  */
 export const HostImage = memo(function HostImage({
   assetId,
   context,
   alt,
-  visible = true,
+  visible,
   onPress,
   accessibilityHint,
 }: HostImageProps): ReactElement {
@@ -76,17 +74,12 @@ export const HostImage = memo(function HostImage({
   );
 });
 
-/** The mounted read of one task image. Unmounting it ends the read and removes its device file. */
+/** The mounted read of one task image. */
 function LoadedHostImage({
   renderContext,
-  alt,
-  onPress,
-  accessibilityHint,
-}: {
+  ...image
+}: Pick<HostImageProps, "alt" | "onPress" | "accessibilityHint"> & {
   renderContext: TaskAssetRenderContext;
-  alt: string;
-  onPress: ((file: HostImageFile) => void) | undefined;
-  accessibilityHint: string | undefined;
 }): ReactElement {
   const { resources } = useActiveSession();
   const files = useResourceFiles();
@@ -98,16 +91,40 @@ function LoadedHostImage({
       ),
     [assetId, files, resources, renderContext, taskId, workspaceId],
   );
+  return (
+    <LoadedResourceImage
+      {...image}
+      options={options}
+      recyclingKey={assetId}
+      failureTitle="The image did not load."
+    />
+  );
+}
+
+/** An image that a query reads into a device file, with its loading and failure states. */
+export function LoadedResourceImage({
+  options,
+  recyclingKey,
+  failureTitle,
+  alt,
+  onPress,
+  accessibilityHint,
+}: Pick<HostImageProps, "alt" | "onPress" | "accessibilityHint"> & {
+  options: ReturnType<typeof resourceFileQueryOptions>;
+  /** The `FittedImage` key of the image. */
+  recyclingKey: string;
+  failureTitle: string;
+}): ReactElement {
   const query = useQuery(options);
   const file = query.data;
   const press = useCallback(() => {
-    if (file !== undefined && onPress !== undefined) onPress(file);
+    if (file !== undefined) onPress(file);
   }, [file, onPress]);
   if (query.isError) {
     return (
       <Callout
         tone="destructive"
-        title="The image did not load."
+        title={failureTitle}
         message={errorMessage(query.error)}
         action={
           <Button label="Try Again" size="sm" variant="gray" onPress={() => void query.refetch()} />
@@ -115,25 +132,23 @@ function LoadedHostImage({
       />
     );
   }
-  if (query.data === undefined) {
-    return <ImagePlaceholder alt={alt} loading recyclingKey={assetId} />;
-  }
-  if (!query.data.mediaType.startsWith("image/")) {
+  if (file === undefined) return <ImagePlaceholder alt={alt} loading recyclingKey={recyclingKey} />;
+  if (!file.mediaType.startsWith("image/")) {
     return (
       <Callout
         tone="destructive"
         title="The image did not show."
-        message={`The host sent a ${query.data.mediaType} file, not an image.`}
+        message={`The host sent a ${file.mediaType} file, not an image.`}
       />
     );
   }
   return (
     <FittedImage
-      uri={query.data.uri}
-      recyclingKey={assetId}
+      uri={file.uri}
+      recyclingKey={recyclingKey}
       alt={alt}
       cachePolicy="memory"
-      onPress={onPress === undefined ? undefined : press}
+      onPress={press}
       accessibilityHint={accessibilityHint}
     />
   );
@@ -151,9 +166,9 @@ export function ImagePlaceholder({
   alt: string;
   loading: boolean;
   /** The `FittedImage` key of the image, so its known aspect ratio sizes the placeholder. */
-  recyclingKey?: string | undefined;
+  recyclingKey: string;
 }): ReactElement {
-  const ratio = recyclingKey === undefined ? undefined : knownAspectRatio(recyclingKey);
+  const ratio = knownAspectRatio(recyclingKey);
   return (
     <View
       style={

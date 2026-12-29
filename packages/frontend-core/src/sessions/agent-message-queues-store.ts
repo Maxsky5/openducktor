@@ -4,13 +4,12 @@ import type {
   RunnerWorkspaceRef,
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
-
-type Listener = () => void;
+import { createListeners } from "../lib/listeners";
 
 /** A renderer copy of the message queues that the host owns. */
 export type AgentMessageQueuesStore = {
   clearWorkspace: (workspaceId: string) => void;
-  subscribe: (listener: Listener) => () => void;
+  subscribe: (listener: () => void) => () => void;
   /** Returns the queue of one session, or null when it has no message and no pause. */
   getQueue: (ref: AgentSessionLiveRef | null) => AgentMessageQueueSnapshot | null;
   /** A connection snapshot replaces every queue of its workspace on its runner. */
@@ -32,11 +31,7 @@ const isVisibleQueue = (queue: AgentMessageQueueSnapshot): boolean =>
 
 export const createAgentMessageQueuesStore = (): AgentMessageQueuesStore => {
   let queues = new Map<string, AgentMessageQueueSnapshot>();
-  const listeners = new Set<Listener>();
-  const notify = (): void => {
-    // A listener can unsubscribe while the store notifies, so iterate over a copy.
-    for (const listener of Array.from(listeners)) listener();
-  };
+  const listeners = createListeners();
 
   const replaceWorkspace: AgentMessageQueuesStore["replaceWorkspace"] = (scope, nextQueues) => {
     const next = new Map(
@@ -47,14 +42,14 @@ export const createAgentMessageQueuesStore = (): AgentMessageQueuesStore => {
     );
     for (const queue of nextQueues) next.set(agentSessionRefKey(queue.target), queue);
     queues = next;
-    notify();
+    listeners.notify();
   };
   const apply: AgentMessageQueuesStore["apply"] = (queue) => {
     const key = agentSessionRefKey(queue.target);
     const current = queues.get(key);
     if (current && current.revision >= queue.revision) return;
     queues = new Map(queues).set(key, queue);
-    notify();
+    listeners.notify();
   };
   const removeAccepted: AgentMessageQueuesStore["removeAccepted"] = (ref, submissionId) => {
     const key = agentSessionRefKey(ref);
@@ -63,16 +58,11 @@ export const createAgentMessageQueuesStore = (): AgentMessageQueuesStore => {
     // The revision stays, so the host update that removes the entry still applies.
     const entries = current.entries.filter((entry) => entry.submissionId !== submissionId);
     queues = new Map(queues).set(key, { ...current, entries });
-    notify();
+    listeners.notify();
   };
 
   return {
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     getQueue: (ref) => {
       if (!ref) return null;
       const queue = queues.get(agentSessionRefKey(ref));
@@ -80,7 +70,7 @@ export const createAgentMessageQueuesStore = (): AgentMessageQueuesStore => {
     },
     clearWorkspace: (workspaceId) => {
       queues = new Map([...queues].filter(([, queue]) => queue.target.workspaceId !== workspaceId));
-      notify();
+      listeners.notify();
     },
     replaceWorkspace,
     apply,

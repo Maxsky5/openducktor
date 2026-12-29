@@ -13,8 +13,7 @@ type StartKanbanSessionFlowInput = {
   isCurrent?: () => boolean;
   decision: ResolvedSessionStartDecision;
   startInBackground: boolean;
-  tasks: TaskCard[];
-  workspaceId: string | null;
+  task: TaskCard | null;
   runSessionStartWorkflow: RunSessionStartWorkflow;
   openStartedSession: (
     intent: SessionStartFlowRequest,
@@ -27,12 +26,11 @@ export const startKanbanSessionFlow = async ({
   isCurrent,
   decision,
   startInBackground,
-  tasks,
+  task,
   runSessionStartWorkflow,
   openStartedSession,
   startupAttemptId,
 }: StartKanbanSessionFlowInput): Promise<SessionStartWorkflowResult> => {
-  const task = tasks.find((entry) => entry.id === request.taskId) ?? null;
   const workflowInput: Parameters<typeof runSessionStartWorkflow>[0] = {
     request,
     decision,

@@ -1,19 +1,4 @@
-export { HostResourceError } from "./effect/host-errors";
 export { Effect } from "effect";
-export {
-  type CodexLiveSessionAdapterPreparer,
-  type CreateCodexLiveSessionAdapterPreparerInput,
-  createCodexLiveSessionAdapterPreparer,
-  type PreparedCodexLiveSessionAdapter,
-} from "./adapters/agent-sessions/codex-live-session-adapter";
-export { createLiveSessionAdapterRegistry } from "./adapters/agent-sessions/live-session-adapter-registry";
-export {
-  type CreateOpenCodeLiveSessionAdapterPreparerInput,
-  createOpenCodeLiveSessionAdapterPreparer,
-  type OpenCodeLiveSessionAdapterPreparer,
-  type OpenCodeRuntimeSessionAdapterPreparer,
-  type PreparedOpenCodeLiveSessionAdapter,
-} from "./adapters/agent-sessions/opencode-live-session-adapter";
 export { createLocalAttachmentAdapter } from "./adapters/attachments/local-attachment-adapter";
 export type { McpBridgeDiscoveryMode } from "./adapters/mcp/mcp-bridge-discovery-file";
 export {
@@ -47,14 +32,6 @@ export {
   type CdpPayload,
   CdpProtocolError,
 } from "./ports/browser-engine-port";
-export {
-  type AgentSessionLiveStateService,
-  createAgentSessionLiveStateService,
-} from "./application/agent-sessions/agent-session-live-state-service";
-export {
-  createLiveStateCoordinator,
-  type LiveStateCoordinator,
-} from "./application/agent-sessions/live-state-coordinator";
 export { createRuntimeDefinitionsService } from "./application/runtimes/runtime-definitions-service";
 export type {
   TaskAssetReadResult,
@@ -68,7 +45,6 @@ export {
   createTerminalService,
   type TerminalService,
   TerminalServiceError,
-  terminalServiceErrorToFailure,
 } from "./application/terminals/terminal-service";
 export {
   type CreateNodeHostCommandRouterInput,
@@ -83,7 +59,6 @@ export {
 } from "./composition/node/shared/host-startup-storage-error";
 export { createNodeHostCommandRouter } from "./composition/node/create-node-host-command-router-promise";
 export {
-  type DevelopmentInstanceMode,
   OPENDUCKTOR_DEV_INSTANCE_ENV,
   resolveDevelopmentInstanceId,
   resolveDevelopmentInstanceIdFromEnvironment,
@@ -95,8 +70,9 @@ export {
   type OpenDucktorConfigDirScope,
   resolveOpenDucktorBaseDir,
 } from "./config/openducktor-config-dir";
+// The declaration files of openducktor-web name this type.
 export type { HostValidationErrorAggregate } from "./effect/host-errors";
-export { TaskAssetError, taskAssetErrorToFailure } from "./effect/task-asset-error";
+export { TaskAssetError } from "./effect/task-asset-error";
 export {
   createSerialGate,
   createSerialLane,
@@ -112,42 +88,23 @@ export {
 export {
   createOpenDucktorDailyLogWriter,
   type OpenDucktorDailyLogWriter,
-  type OpenDucktorDailyLogWriterOptions,
   OpenDucktorLogPersistenceError,
-  type OpenDucktorLogSurface,
   resolveOpenDucktorLogDirectory,
 } from "./infrastructure/logging/openducktor-daily-log-writer";
 export {
-  createProcessEnvironment,
-  ProcessEnvironmentError,
-} from "./infrastructure/process/process-environment";
-export type { UserEnvironmentResolution, UserPathErrorReason } from "./ports/user-environment-port";
-export {
-  type ProcessTreeInspector,
-  type ProcessTreeTerminator,
-  processIsAlive,
-  processTreeHasChildren,
-  processTreeIsAlive,
-  terminateProcessTree,
-  waitForObservedState,
-} from "./infrastructure/process/process-tree";
-export {
-  HOST_COMMAND_NAMES,
-  type HostCommandName,
-  isHostCommandName,
-  parseHostCommandName,
-} from "./interface/commands/host-command-registry";
+  formatLogTimestamp,
+  logStreamSupportsColor,
+} from "./infrastructure/logging/log-line-format";
+export { ProcessEnvironmentError } from "./infrastructure/process/process-environment";
+export type { HostCommandName } from "./interface/commands/host-command-registry";
 export type {
   EffectHostCommandDispatch,
   EffectHostCommandRouter,
   HostCommandHandlerError,
   HostCommandResult,
-  HostCommandRouter,
 } from "./interface/router/host-command-router";
-export type { HostCommandResultMap } from "./interface/router/host-command-contract-map";
 export {
   hostCommandFailure,
-  hostErrorDetailsFromError,
   hostErrorResponse,
   hostInvokeFailureFromError,
 } from "./interface/router/host-invoke-failure";
@@ -156,84 +113,18 @@ export {
   createHostChannelResponder,
   type HostChannelResponder,
   type HostChannelResponderOptions,
-  type HostChannelResponderTransport,
 } from "./infrastructure/channel/host-channel-responder";
-export type {
-  AgentSessionLiveAdapterBinding,
-  AgentSessionLiveAdapterChange,
-  AgentSessionLiveAdapterMutation,
-  AgentSessionLiveAdapterPort,
-  AgentSessionLiveAdapterRegistryPort,
-  AgentSessionRuntimeAdapterPort,
-} from "./ports/agent-session-live-adapter-port";
-export type { CodexAppServerPort } from "./ports/codex-app-server-port";
 export { CodexSessionHistoryError } from "./ports/codex-session-history-error";
 export { RuntimeQueryError } from "./ports/runtime-query-error";
 export type { FilesystemPort } from "./ports/filesystem-port";
 export type { GitPort, MachineGitPort } from "./ports/git-port";
-export {
-  GitProviderCapabilityError,
-  GitProviderRegistrationError,
-  GitProviderRepositoryError,
-  GitProviderResolutionError,
-} from "./ports/git-provider-errors";
-export type {
-  GetPullRequestByNumberInput,
-  GitProviderHealthPort,
-  GitProviderPort,
-  GitProviderRepositoryMapping,
-  GitProviderRepositoryPort,
-  PullRequestBranchInput,
-  PullRequestProviderInput,
-  PullRequestProviderPort,
-  ProviderPullRequest,
-  RefreshPullRequestInput,
-  UpsertPullRequestInput,
-} from "./ports/git-provider-port";
 export type { LocalAttachmentPort } from "./ports/local-attachment-port";
 export type { OpenInToolsPort } from "./ports/open-in-tools-port";
-export type {
-  PullRequestReviewProviderInput,
-  PullRequestReviewProviderPort,
-} from "./ports/pull-request-review-provider-port";
-export type {
-  RuntimeExecutableProbePort,
-  RuntimeExecutableProbesByKind,
-} from "./ports/runtime-executable-probe-port";
 export type { RuntimeHealthPort } from "./ports/runtime-health-port";
-export type {
-  PreparedRuntimeLiveSessionAdapter,
-  RuntimeLiveSessionLifecyclePort,
-} from "./ports/runtime-live-session-lifecycle-port";
-export type { RuntimeRegistryPort, RuntimeStarterPort } from "./ports/runtime-registry-port";
+export type { RuntimeStarterPort } from "./ports/runtime-registry-port";
 export type { ProcessInspectorPort } from "./ports/process-inspector-port";
-export type { SettingsConfigPort } from "./ports/settings-config-port";
 export type { SystemCommandPort } from "./ports/system-command-port";
-export type { TaskStorePort } from "./ports/task-repository-ports";
-export {
-  type TerminalGrid,
-  TerminalPtyError,
-  type TerminalPtyExit,
-  type TerminalPtyHandle,
-  type TerminalPtyHandlers,
-  type TerminalPtyLaunchPlan,
-  type TerminalPtyPort,
-} from "./ports/terminal-pty-port";
-export type {
-  ToolDiscoveryError,
-  ToolDiscoveryId,
-  ToolDiscoveryPort,
-} from "./ports/tool-discovery-port";
-export type { WorktreeFilePort } from "./ports/worktree-file-port";
-export {
-  assertTerminalPtyConformance,
-  type LiveTerminalPtyConformanceObservation,
-  observeLiveTerminalPtyConformance,
-  type TerminalPtyConformanceObservation,
-  verifyLiveTerminalPtyInterrupt,
-  verifyLiveTerminalPtyNaturalExitCleanup,
-  verifyLiveTerminalPtyProcessTreeTermination,
-} from "./testing/terminal-pty-conformance";
+export type { TerminalPtyPort } from "./ports/terminal-pty-port";
 
 export { HostOperationError } from "./effect/host-errors";
 export * from "./ports/remote-approval-store";

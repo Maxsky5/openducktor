@@ -1,5 +1,3 @@
-import { REMOTE_SIDE_CHATS_CAPABILITY } from "@openducktor/contracts";
-import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import type {
   WorkspaceSession,
   WorkspaceSessionArchiveInput,
@@ -21,7 +19,6 @@ import {
 } from "@/components/ui/dialog";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { SwitchCard } from "@/components/ui/switch-card";
-import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { workspaceSessionArchivePreviewQueryOptions } from "@openducktor/frontend-core/queries/workspace-session-archive";
 import {
@@ -41,7 +38,6 @@ type Props = {
   workspaceId: string;
   record: WorkspaceSession;
   isArchiving: boolean;
-  error?: Error | null;
   onArchive: (
     removeWorktree: boolean,
     confirmation?: WorkspaceSessionArchiveInput["worktreeConfirmation"],
@@ -81,7 +77,6 @@ function WorktreeArchiveDialog({ workspaceId, record, ...props }: Props): ReactE
     removeWorktree,
     preview,
     isArchiving: props.isArchiving,
-    checking: isChecking,
   });
   return (
     <ArchiveDialog
@@ -117,7 +112,6 @@ function ArchiveDialog({
   open,
   record,
   isArchiving,
-  error,
   onClose,
   onCloseAutoFocus,
   onConfirm,
@@ -132,7 +126,6 @@ function ArchiveDialog({
   loading?: boolean;
   children: ReactNode;
 }): ReactElement {
-  const supportsSideChats = useHostCapability(REMOTE_SIDE_CHATS_CAPABILITY);
   return (
     <Dialog
       open={open}
@@ -181,16 +174,9 @@ function ArchiveDialog({
                 </CollapsibleContent>
               </Collapsible>
               <p className="text-sm text-muted-foreground">
-                {supportsSideChats
-                  ? ARCHIVE_CHAT_TEXT.stopsWorkAndSideChats
-                  : ARCHIVE_CHAT_TEXT.stopsWork}
+                {ARCHIVE_CHAT_TEXT.stopsWorkAndSideChats}
               </p>
               {children}
-              {error && (
-                <p role="alert" className="text-sm text-destructive-muted">
-                  {errorMessage(error)}
-                </p>
-              )}
             </DialogBody>
             <DialogFooter className="mt-0 border-t border-border px-5 py-4">
               <Button type="button" variant="outline" disabled={isArchiving} onClick={onClose}>

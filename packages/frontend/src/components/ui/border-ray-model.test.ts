@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
-  BORDER_RAY_DEFAULT_LENGTH_MAX,
-  BORDER_RAY_DEFAULT_LENGTH_MIN,
+  BORDER_RAY_LENGTH_MAX,
+  BORDER_RAY_LENGTH_MIN,
   BORDER_RAY_DEFAULT_LENGTH_RATIO,
   type BorderRayStop,
   computeBorderRayGeometry,
@@ -10,11 +10,8 @@ import {
 } from "@/components/ui/border-ray-model";
 
 const OPTIONS = {
-  insetOffset: -1,
   strokeWidth: 2.6,
   rayLengthRatio: BORDER_RAY_DEFAULT_LENGTH_RATIO,
-  rayLengthMin: BORDER_RAY_DEFAULT_LENGTH_MIN,
-  rayLengthMax: BORDER_RAY_DEFAULT_LENGTH_MAX,
 };
 
 /** The distance of the stops at one point of the turn, as the linear animation interpolates. */
@@ -34,9 +31,9 @@ const distanceAt = (stops: BorderRayStop[], phase: number): number => {
 
 describe("border-ray-model", () => {
   test("clamps computed length with default bounds", () => {
-    expect(computeBorderRayLength(100)).toBe(BORDER_RAY_DEFAULT_LENGTH_MIN);
+    expect(computeBorderRayLength(100)).toBe(BORDER_RAY_LENGTH_MIN);
     expect(computeBorderRayLength(2000)).toBe(300);
-    expect(computeBorderRayLength(4000)).toBe(BORDER_RAY_DEFAULT_LENGTH_MAX);
+    expect(computeBorderRayLength(4000)).toBe(BORDER_RAY_LENGTH_MAX);
   });
 
   test("moves the tail of each edge bar with the ray around the whole border", () => {
@@ -67,13 +64,13 @@ describe("border-ray-model", () => {
 
   test("keeps the ray within half a turn so each bar leaves its edge before it jumps", () => {
     const geometry = computeBorderRayGeometry(
-      { width: 60, height: 20, radius: 8, borderWidth: 1 },
-      { ...OPTIONS, rayLengthMin: 500, rayLengthMax: 500 },
+      { width: 20, height: 10, radius: 4, borderWidth: 1 },
+      OPTIONS,
     );
     const top = geometry.segments.find((segment) => segment.edge === "top");
 
-    // The path box is 61 by 21 pixels, so a turn travels 164 pixels.
-    expect(top?.barWidth).toBe(82);
+    // The path box is 21 by 11 pixels, so a turn travels 64 pixels, and the shortest ray is 50.
+    expect(top?.barWidth).toBe(32);
   });
 
   test("puts the outer half of the stroke inside the layer", () => {

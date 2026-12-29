@@ -1,6 +1,6 @@
 import type { AgentToolData } from "@openducktor/contracts";
 
-const isStringValue = (value: AgentToolData[string] | undefined): value is string =>
+export const isStringValue = (value: AgentToolData[string] | undefined): value is string =>
   // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Tool fields have already passed boundary validation.
   typeof value === "string";
 

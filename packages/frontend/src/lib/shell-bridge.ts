@@ -128,10 +128,6 @@ export type ShellBridge = HostConnection & {
 const DEFAULT_UNAVAILABLE_MESSAGE =
   "OpenDucktor shell bridge is not configured. Start through the desktop shell or @openducktor/web.";
 
-const unavailable = async <T>(): Promise<T> => {
-  throw new Error(DEFAULT_UNAVAILABLE_MESSAGE);
-};
-
 const unavailableSync = (): never => {
   throw new Error(DEFAULT_UNAVAILABLE_MESSAGE);
 };
@@ -143,37 +139,18 @@ const failUnavailable = async (): Promise<never> => {
 type DisabledAppUpdateState = Extract<AppUpdateState, { status: "disabled" }>;
 
 export const createDisabledAppUpdateBridge = (state: DisabledAppUpdateState): AppUpdateBridge => {
-  const disabledResult = async (): Promise<AppUpdateCommandResult> => ({
-    accepted: false,
-    rejection: {
-      code: state.disabledCode,
-      message: state.disabledReason,
-      operation: "check",
-    },
-    state,
-  });
+  const reject =
+    (operation: "check" | "download" | "install") => async (): Promise<AppUpdateCommandResult> => ({
+      accepted: false,
+      rejection: { code: state.disabledCode, message: state.disabledReason, operation },
+      state,
+    });
 
   return {
-    check: disabledResult,
-    download: async () => ({
-      accepted: false,
-      rejection: {
-        code: state.disabledCode,
-        message: state.disabledReason,
-        operation: "download",
-      },
-      state,
-    }),
+    check: reject("check"),
+    download: reject("download"),
     getState: async () => state,
-    install: async () => ({
-      accepted: false,
-      rejection: {
-        code: state.disabledCode,
-        message: state.disabledReason,
-        operation: "install",
-      },
-      state,
-    }),
+    install: reject("install"),
     subscribeState: async () => () => {},
   };
 };
@@ -183,7 +160,7 @@ export const createUnavailableShellBridge = (): ShellBridge => ({
   subscribeStartupProgress: failUnavailable,
   connectionState: connectedHostConnectionState,
   subscribeWorkspaceProviderSetupUpdates: failUnavailable,
-  client: createHostClient(unavailable),
+  client: createHostClient(failUnavailable),
   subscribeWorkspaceSessionUpdates: failUnavailable,
   subscribeRunnerChanges: failUnavailable,
   subscribeRuntimeChanges: failUnavailable,

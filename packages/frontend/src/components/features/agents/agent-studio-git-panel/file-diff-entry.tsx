@@ -1,3 +1,4 @@
+import { discardUnavailableReason } from "@openducktor/core";
 import { GIT_INLINE_DIFF_LIMITS, type ShortcutActionId } from "@openducktor/contracts";
 import {
   diffPreviewNotice,
@@ -41,6 +42,7 @@ import type {
 } from "@/components/features/agents/pierre-diff-viewer";
 import { PierreDiffViewer } from "@/components/features/agents/pierre-diff-viewer";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
+import { openContextMenuAt } from "@/lib/context-menu-key";
 import type { DiffScope, GitChangeIntent } from "@openducktor/frontend-core/git/contracts";
 import { useOnSessionViewHide } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { arraysEqual } from "@/lib/arrays-equal";
@@ -60,7 +62,6 @@ import type { FileListViewMode } from "./file-list-view-preference";
 import {
   chunkActionUnavailableReason,
   discardFileLabel,
-  discardUnavailableReason,
   fileIntent,
   GROUP_TOGGLE,
   type GitFileRowActions,
@@ -340,14 +341,7 @@ function FileDiffEntryHeader({
   }
   const openMenu = (event: MouseEvent<HTMLButtonElement>): void => {
     const bounds = event.currentTarget.getBoundingClientRect();
-    triggerRef.current?.dispatchEvent(
-      new globalThis.MouseEvent("contextmenu", {
-        bubbles: true,
-        cancelable: true,
-        clientX: bounds.left,
-        clientY: bounds.bottom,
-      }),
-    );
+    if (triggerRef.current) openContextMenuAt(triggerRef.current, bounds.left, bounds.bottom);
   };
 
   return (
@@ -424,11 +418,7 @@ function FileDiffEntryHeader({
               ) : null}
               <span className="flex shrink-0 items-center justify-end gap-1 font-mono text-[10px] whitespace-nowrap tabular-nums">
                 {FILE_STATUS_LETTER.has(diff.type) ? (
-                  <span
-                    className={cn("font-semibold", statusColor)}
-                    title={diff.type}
-                    data-testid="agent-studio-git-file-status-letter"
-                  >
+                  <span className={cn("font-semibold", statusColor)} title={diff.type}>
                     {FILE_STATUS_LETTER.get(diff.type)}
                   </span>
                 ) : null}

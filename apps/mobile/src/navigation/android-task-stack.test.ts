@@ -94,51 +94,47 @@ test("reuses an empty set and stable empty snapshot on the root tabs", () => {
   });
 });
 
-test("keeps Session, tool call, HTML preview, and work views attached", () => {
+test.each([
+  {
+    name: "a tool call",
+    routes: [tabs, session, toolCall],
+    expected: { attached: ["session", "tool-call"], topKey: "tool-call", belowKey: "session" },
+  },
+  {
+    name: "an HTML preview",
+    routes: [tabs, session, htmlPreview],
+    expected: {
+      attached: ["session", "html-preview"],
+      topKey: "html-preview",
+      belowKey: "session",
+    },
+  },
+  {
+    name: "a work view",
+    routes: [tabs, session, toolCall, fileView],
+    expected: { attached: ["session", "tool-call", "file"], topKey: "file", belowKey: "tool-call" },
+  },
+  {
+    name: "a sheet, which does not attach",
+    routes: [tabs, session, toolCall, editSheet],
+    expected: { attached: ["session", "tool-call"], topKey: null, belowKey: null },
+  },
+  {
+    name: "another session",
+    routes: [tabs, session, toolCall, nextSession],
+    expected: {
+      attached: ["session", "tool-call", "session-2"],
+      topKey: "session-2",
+      belowKey: "tool-call",
+    },
+  },
+])("keeps the screens attached under $name", ({ routes, expected }) => {
   expect(
-    parseAttachedTaskStackSnapshot(attachedTaskStackSnapshot([tabs, session, toolCall], 2)),
+    parseAttachedTaskStackSnapshot(attachedTaskStackSnapshot(routes, routes.length - 1)),
   ).toEqual({
-    attachedRoutes: new Set(["session", "tool-call"]),
-    topKey: "tool-call",
-    belowKey: "session",
-  });
-
-  expect(
-    parseAttachedTaskStackSnapshot(attachedTaskStackSnapshot([tabs, session, htmlPreview], 2)),
-  ).toEqual({
-    attachedRoutes: new Set(["session", "html-preview"]),
-    topKey: "html-preview",
-    belowKey: "session",
-  });
-
-  expect(
-    parseAttachedTaskStackSnapshot(
-      attachedTaskStackSnapshot([tabs, session, toolCall, fileView], 3),
-    ),
-  ).toEqual({
-    attachedRoutes: new Set(["session", "tool-call", "file"]),
-    topKey: "file",
-    belowKey: "tool-call",
-  });
-
-  expect(
-    parseAttachedTaskStackSnapshot(
-      attachedTaskStackSnapshot([tabs, session, toolCall, editSheet], 3),
-    ),
-  ).toEqual({
-    attachedRoutes: new Set(["session", "tool-call"]),
-    topKey: null,
-    belowKey: null,
-  });
-
-  expect(
-    parseAttachedTaskStackSnapshot(
-      attachedTaskStackSnapshot([tabs, session, toolCall, nextSession], 3),
-    ),
-  ).toEqual({
-    attachedRoutes: new Set(["session", "tool-call", "session-2"]),
-    topKey: "session-2",
-    belowKey: "tool-call",
+    attachedRoutes: new Set(expected.attached),
+    topKey: expected.topKey,
+    belowKey: expected.belowKey,
   });
 });
 

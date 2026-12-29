@@ -1,7 +1,5 @@
 import { loadTaskSessions } from "../support/task-sessions";
 import { Effect } from "effect";
-import { HostDependencyError } from "../../../effect/host-errors";
-import { requireAgentSessionDependencies } from "../support/required-task-dependencies";
 import { enrichTask, enrichTasks } from "../support/task-workflow-helpers";
 import type { CreateTaskServiceInput, TaskService } from "../task-service";
 import { resolveRuntimeOwnershipScopeInCatalog } from "../../workspaces/workspace-session-import-owners";
@@ -52,15 +50,6 @@ export const createTaskQueryUseCases = ({
 
     listKanbanTasks(input) {
       return Effect.gen(function* () {
-        if (!settingsConfig) {
-          return yield* Effect.fail(
-            new HostDependencyError({
-              dependency: "settingsConfig",
-              operation: "tasks_list",
-              message: "Settings config port is required for tasks_list.",
-            }),
-          );
-        }
         // The board settings belong to the server, so the read needs no runner operation.
         const settings = yield* settingsConfig.readGlobalConfig();
         const tasks = yield* taskStore.listTasks({
@@ -91,23 +80,17 @@ export const createTaskQueryUseCases = ({
     agentSessionUpsert(input) {
       return Effect.gen(function* () {
         const { taskId, session } = input;
-        const dependencies = requireAgentSessionDependencies(
-          taskStore,
-          settingsConfig,
-          workspaceSettingsService,
-        );
-
         // The three reads run together. Their failures keep the order of the checks: the
         // workspace, the session folder, the checkout, and then the catalog.
         const [workspaceRead, directoryCheck, catalogRead] = yield* Effect.all(
           [
-            dependencies.workspaceSettingsService.getLocalRepoConfig(input),
+            workspaceSettingsService.getLocalRepoConfig(input),
             // The runner checks the folder against the checkout and the worktree roots in one call.
             checkoutReads.validateTaskSessionDirectory({
               workspaceId: input.workspaceId,
               workingDirectory: session.workingDirectory,
             }),
-            dependencies.workspaceSettingsService.getWorkspaceCatalog(),
+            workspaceSettingsService.getWorkspaceCatalog(),
           ],
           { concurrency: "unbounded", mode: "result" },
         );
@@ -119,7 +102,7 @@ export const createTaskQueryUseCases = ({
           yield* Effect.fromResult(catalogRead),
           { runnerId: session.runnerId, workspaceId: workspace.workspaceId, repoPath },
         );
-        yield* dependencies.upsertAgentSession({
+        yield* taskStore.upsertAgentSession({
           workspaceId: input.workspaceId,
           taskId,
           session,

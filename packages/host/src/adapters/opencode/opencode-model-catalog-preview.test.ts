@@ -8,15 +8,10 @@ import { createTestRuntimeProfileService } from "../../test-support/runtime-prof
 import { createFakeOpenCodeV2 } from "../../test-support/opencode-v2-standalone";
 import { createOpenCodeModelCatalogPreview } from "./opencode-model-catalog-preview";
 
-const discovery = (path: string): ToolDiscoveryPort => {
-  const result = { displayLabel: "OpenCode", path, sourceCategory: "provided_path" as const };
-  return {
-    discoverTool: () => Effect.succeed(result),
-    resolveTool: () => Effect.succeed(result),
-    resolveToolPath: () => Effect.succeed(path),
-    validateToolPath: () => Effect.succeed(result),
-  };
-};
+const discovery = (path: string): Pick<ToolDiscoveryPort, "validateToolPath"> => ({
+  validateToolPath: () =>
+    Effect.succeed({ displayLabel: "OpenCode", path, sourceCategory: "provided_path" }),
+});
 const profileService = (executablePath: string) =>
   createTestRuntimeProfileService({
     profiles: [

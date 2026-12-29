@@ -16,7 +16,7 @@ import {
   liveSessionRootKey,
 } from "@openducktor/core";
 import { hasSameAgentSessionIdentity } from "../../domain/agent-session-identity";
-import { sessionLiveRef } from "./agent-session-continuation-errors";
+import { toLiveSessionRef } from "./live-session-ref";
 
 /** The saved data of the snoozed conversations of one workspace. */
 export type SnoozedConversations = {
@@ -56,7 +56,7 @@ const chatSessionRef = (workspaceId: string, chat: WorkspaceSession): AgentSessi
 /** The active member of a task conversation: the last session of its handoffs, or its first. */
 const activeTaskMember = (workspaceId: string, first: AgentSessionRecord): AgentSessionLiveRef => {
   const last = first.handoff?.links.at(-1);
-  return sessionLiveRef(
+  return toLiveSessionRef(
     last ? { ...last.to, runnerId: last.runnerId, workspaceId } : { ...first, workspaceId },
   );
 };

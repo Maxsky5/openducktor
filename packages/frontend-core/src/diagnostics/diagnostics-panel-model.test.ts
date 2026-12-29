@@ -112,6 +112,9 @@ const workspaceCheck = (model: DiagnosticsPanelModel, key: string): DiagnosticsC
   return check;
 };
 
+const issueMessages = (model: DiagnosticsPanelModel): string[] =>
+  model.overview.issues.map((issue) => issue.message);
+
 describe("buildDiagnosticsPanelModel", () => {
   test("a missing runner requires setup and leaves the server checks available", () => {
     const reason = "Register a runner under Runners to start work.";
@@ -157,7 +160,7 @@ describe("buildDiagnosticsPanelModel", () => {
     expect(codex?.status.label).toBe("Disabled");
     expect(codex?.action).toEqual({ type: "open_settings" });
     expect(model.hasHostBlockingFailure).toBe(false);
-    expect(model.summaryState.label).toBe("Healthy");
+    expect(model.summaryState).toEqual({ label: "Healthy", tone: "healthy" });
   });
 
   test("offers restart for a failed kind and retry apply for a saved disable that did not stop", () => {
@@ -366,7 +369,7 @@ describe("buildDiagnosticsPanelModel", () => {
     expect(taskStore.notice).not.toBe(git.notice);
     expect(taskStore.details.map((detail) => detail.label)).toEqual(["Database"]);
 
-    expect(model.criticalReasons).toEqual([...git.errors, ...taskStore.errors]);
+    expect(issueMessages(model)).toEqual([...git.errors, ...taskStore.errors]);
     expect(model.hasHostBlockingFailure).toBe(true);
     expect(model.hasWorkspaceBlockingFailure).toBe(true);
     expect(model.summaryState.label).toBe("Critical issue");
@@ -412,7 +415,7 @@ describe("buildDiagnosticsPanelModel", () => {
     );
 
     expect(hostCheck(model, "mcp-bridge").status).toEqual({ health: "busy", label: "Starting" });
-    expect(model.criticalReasons).toEqual([]);
+    expect(issueMessages(model)).toEqual([]);
     expect(model.isSummaryChecking).toBe(true);
     expect(model.summaryState.label).toBe("Checking...");
   });
@@ -434,7 +437,7 @@ describe("buildDiagnosticsPanelModel", () => {
     expect(mcpBridge.status).toEqual({ health: "failed", label: "Error" });
     expect(mcpBridge.errors).toEqual([BRIDGE_FAILURE]);
     expect(mcpBridge.details).toEqual([]);
-    expect(model.criticalReasons).toEqual([BRIDGE_FAILURE]);
+    expect(issueMessages(model)).toEqual([BRIDGE_FAILURE]);
     expect(model.hasHostBlockingFailure).toBe(true);
     expect(model.hasWorkspaceBlockingFailure).toBe(false);
     expect(model.summaryState.label).toBe("Critical issue");
@@ -455,7 +458,7 @@ describe("buildDiagnosticsPanelModel", () => {
     );
 
     expect(model.isSummaryChecking).toBe(true);
-    expect(model.summaryState.label).toBe("Critical issue");
+    expect(model.summaryState).toEqual({ label: "Critical issue", tone: "critical" });
     expect(model.overview.tone).toBe("critical");
   });
 
@@ -465,7 +468,7 @@ describe("buildDiagnosticsPanelModel", () => {
         workspace: createWorkspace({ checkouts: withWorktreeBasePath(null) }),
       }),
     );
-    expect(warningModel.summaryState.label).toBe("Setup needed");
+    expect(warningModel.summaryState).toEqual({ label: "Setup needed", tone: "setup" });
     expect(warningModel.overview).toMatchObject({
       tone: "warning",
       title: "Workspace setup needed",
@@ -477,7 +480,7 @@ describe("buildDiagnosticsPanelModel", () => {
         runtimeStatus: createHostRuntimeStatusContextValue({ isLoading: true, isCurrent: false }),
       }),
     );
-    expect(loadingModel.summaryState.label).toBe("Checking...");
+    expect(loadingModel.summaryState).toEqual({ label: "Checking...", tone: "checking" });
   });
 
   const onStudio = (checkout: WorkspaceRecord["checkouts"][number]["checkout"]) => [
@@ -585,7 +588,7 @@ describe("buildDiagnosticsPanelModel without a live connection", () => {
         "These are the last results. They can be out of date until the host connection is live again.",
       issues: [],
     });
-    expect(model.criticalReasons).toEqual([]);
+    expect(issueMessages(model)).toEqual([]);
     expect(model.hasHostBlockingFailure).toBe(false);
     expect(model.hasWorkspaceBlockingFailure).toBe(false);
     expect(model.isSummaryChecking).toBe(false);
@@ -634,7 +637,7 @@ describe("buildDiagnosticsPanelModel without a live connection", () => {
       "Unavailable",
       "Unavailable",
     ]);
-    expect(model.criticalReasons).toEqual([]);
+    expect(issueMessages(model)).toEqual([]);
     expect(model.overview.title).toBe("Diagnostics need a live connection");
   });
 
@@ -648,7 +651,7 @@ describe("buildDiagnosticsPanelModel without a live connection", () => {
       }),
     );
 
-    expect(model.criticalReasons).toEqual(["Git is missing."]);
+    expect(issueMessages(model)).toEqual(["Git is missing."]);
     expect(model.overview).toMatchObject({
       tone: "critical",
       title: "1 issue needs attention",

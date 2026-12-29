@@ -33,13 +33,8 @@ export type TaskExecutionFileExplorerPanelModel = {
 
 export const buildTaskExecutionFileTreeInputPaths = (
   entries: readonly WorkspaceFileTreeEntry[] | undefined,
-): string[] => {
-  const paths: string[] = [];
-  for (const entry of entries ?? []) {
-    paths.push(entry.kind === "directory" ? `${entry.path}/` : entry.path);
-  }
-  return paths;
-};
+): string[] =>
+  (entries ?? []).map((entry) => (entry.kind === "directory" ? `${entry.path}/` : entry.path));
 
 export const buildTaskExecutionFileTreeGitStatusEntries = (
   entries: readonly WorkspaceFileTreeEntry[] | undefined,
@@ -57,29 +52,4 @@ export const buildTaskExecutionFileTreeGitStatusEntries = (
   }
 
   return gitStatusEntries;
-};
-
-export const normalizeTaskExecutionFileTreeSelectionPath = (path: string): string =>
-  path.startsWith("f::") ? path.slice(3) : path;
-
-export const resolveTaskExecutionFileTreeSelectionEntry = (
-  selectedPath: string,
-  entriesByPath: ReadonlyMap<string, WorkspaceFileTreeEntry>,
-): WorkspaceFileTreeEntry | null => {
-  const normalizedPath = normalizeTaskExecutionFileTreeSelectionPath(selectedPath);
-  const exactEntry = entriesByPath.get(normalizedPath);
-  if (exactEntry) {
-    return exactEntry;
-  }
-
-  let matchedEntry: WorkspaceFileTreeEntry | null = null;
-  for (const entry of entriesByPath.values()) {
-    if (entry.path.endsWith(`/${normalizedPath}`)) {
-      if (matchedEntry !== null) {
-        return null;
-      }
-      matchedEntry = entry;
-    }
-  }
-  return matchedEntry;
 };

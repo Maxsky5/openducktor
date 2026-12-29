@@ -51,18 +51,8 @@ export function SettingsAppearanceSection({
   const descriptionId = "appearance-horizontal-scrollbars-description";
   const selectedVisibility = appearance.horizontalScrollbarVisibility;
   const handleHorizontalScrollbarVisibilityChange = (value: string): void => {
-    const horizontalScrollbarVisibility = value;
-    if (
-      horizontalScrollbarVisibility === selectedVisibility ||
-      !isHorizontalScrollbarVisibility(horizontalScrollbarVisibility)
-    ) {
-      return;
-    }
-
-    onUpdateAppearance((current) => ({
-      ...current,
-      horizontalScrollbarVisibility,
-    }));
+    if (value === selectedVisibility || !isHorizontalScrollbarVisibility(value)) return;
+    onUpdateAppearance((current) => ({ ...current, horizontalScrollbarVisibility: value }));
   };
 
   return (

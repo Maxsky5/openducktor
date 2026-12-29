@@ -4,22 +4,13 @@ import type { RuntimeKind } from "@openducktor/contracts";
 import { pathStartsWith } from "@openducktor/path-support";
 import { isPathNotFoundError } from "../../effect/host-errors";
 import type { UsageLocations, UsageSourceLocation } from "./usage-locations";
-import type { UsageSourceFingerprint, UsageSourceFormat } from "./usage-worker-protocol";
+import type { UsageParseJob, UsageSourceFormat } from "./usage-worker-protocol";
 
-export type DiskSource = {
-  runtime: RuntimeKind;
-  usageSourceId: string;
-  path: string;
-  format: UsageSourceFormat;
-  fingerprint: UsageSourceFingerprint;
-};
+export type DiskSource = Omit<UsageParseJob, "previous">;
 
 export type Discovery = {
   sources: DiskSource[];
-  withoutHistory: RuntimeKind[];
   withoutHistorySources: string[];
-  /** Runtimes with a folder or file that the host could not read. */
-  unreadableRuntimes: RuntimeKind[];
   /** Sources with a folder or file that the host could not read. */
   unreadableSources: { id: string; runtime: RuntimeKind }[];
   /** Folders and files that the host could not read. Their stored sources stay. */
@@ -138,22 +129,16 @@ const antigravityFiles = (directory: string, entriesOf: ListFolder): string[] =>
 export const discoverUsageSources = (usageSources: readonly UsageSourceLocation[]): Discovery => {
   const discovery: Discovery = {
     sources: [],
-    withoutHistory: [],
     withoutHistorySources: [],
-    unreadableRuntimes: [],
     unreadableSources: [],
     unreadablePaths: [],
   };
-  const runtimeFound = new Map<RuntimeKind, number>();
-  const runtimeUnreadable = new Set<RuntimeKind>();
-  const runtimeChecked = new Set<RuntimeKind>();
 
   const collectSource = (
     location: UsageSourceLocation,
     list: (entriesOf: ListFolder) => { file: string; format: UsageSourceFormat }[],
   ) => {
     const runtime = location.runtimeKind;
-    runtimeChecked.add(runtime);
     const unreadable: string[] = [];
     const entries: ListFolder = (directory) => {
       try {
@@ -176,9 +161,7 @@ export const discoverUsageSources = (usageSources: readonly UsageSourceLocation[
       discovery.sources.push(source);
       found++;
     }
-    runtimeFound.set(runtime, (runtimeFound.get(runtime) ?? 0) + found);
     if (unreadable.length > 0) {
-      runtimeUnreadable.add(runtime);
       discovery.unreadableSources.push({ id: location.id, runtime });
       discovery.unreadablePaths.push(...unreadable);
     } else if (found === 0) {
@@ -225,13 +208,6 @@ export const discoverUsageSources = (usageSources: readonly UsageSourceLocation[
     }
   }
 
-  for (const runtime of runtimeChecked) {
-    if (runtimeUnreadable.has(runtime)) {
-      discovery.unreadableRuntimes.push(runtime);
-    } else if ((runtimeFound.get(runtime) ?? 0) === 0) {
-      discovery.withoutHistory.push(runtime);
-    }
-  }
   return discovery;
 };
 

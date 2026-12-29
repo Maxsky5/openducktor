@@ -53,61 +53,24 @@ describe("workflow commands through SQLite, publication, and Autopilot", () => {
     if (prematureBuild._tag === "Failure") {
       expect(prematureBuild.failure.message).toContain("Complete required planning");
     }
-    await run(
-      workflow.tasks.workflowArtifactSave({
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...input,
-        markdown: "# Draft",
-        code: "spec",
-        submit: false,
-      }),
-    );
+    await run(workflow.saveArtifact(input, { markdown: "# Draft", code: "spec", submit: false }));
     expect((await run(workflow.store.getTask(input))).status).toBe("open");
     expect(workflow.commits).toEqual([]);
 
-    await run(
-      workflow.tasks.workflowArtifactSave({
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...input,
-        markdown: "# Spec",
-        code: "spec",
-        submit: true,
-      }),
-    );
+    await run(workflow.saveArtifact(input, { markdown: "# Spec", code: "spec", submit: true }));
     await workflow.waitForOutcomes(1);
-    await run(
-      workflow.tasks.workflowArtifactSave({
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...input,
-        markdown: "# Plan",
-        code: "plan",
-        submit: true,
-      }),
-    );
+    await run(workflow.saveArtifact(input, { markdown: "# Plan", code: "plan", submit: true }));
     await workflow.waitForOutcomes(2);
     await run(workflow.tasks.applyAgentEvent({ ...input, eventId: "build-resumed" }));
     await run(
-      workflow.tasks.workflowArtifactSave({
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...input,
-        markdown: "# Revised spec",
-        code: "spec",
-        submit: true,
-      }),
+      workflow.saveArtifact(input, { markdown: "# Revised spec", code: "spec", submit: true }),
     );
     expect((await run(workflow.store.getTask(input))).status).toBe("in_progress");
     await run(workflow.tasks.applyAgentEvent({ ...input, eventId: "build-completed" }));
     await workflow.waitForOutcomes(3);
     await run(workflow.tasks.applyAgentEvent({ ...input, eventId: "build-completed" }));
     await run(
-      workflow.tasks.workflowArtifactSave({
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...input,
+      workflow.saveArtifact(input, {
         markdown: "# Fix required",
         code: "qaReport",
         verdict: "rejected",
@@ -118,10 +81,7 @@ describe("workflow commands through SQLite, publication, and Autopilot", () => {
     await run(workflow.tasks.applyAgentEvent({ ...input, eventId: "build-completed" }));
     await workflow.waitForOutcomes(5);
     await run(
-      workflow.tasks.workflowArtifactSave({
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...input,
+      workflow.saveArtifact(input, {
         markdown: "# Approved",
         code: "qaReport",
         verdict: "approved",
@@ -190,14 +150,7 @@ describe("workflow commands through SQLite, publication, and Autopilot", () => {
       const input = await workflow.createTask();
       const publications = workflow.events.length;
       const save = (markdown: string) =>
-        workflow.tasks.workflowArtifactSave({
-          sourceTool: "workflow_artifact_save",
-          updatedBy: "user",
-          ...input,
-          markdown,
-          code: section,
-          submit: true,
-        });
+        workflow.saveArtifact(input, { markdown, code: section, submit: true });
       workflow.executeSql(
         "CREATE TRIGGER reject_status BEFORE UPDATE OF status ON tasks WHEN NEW.status != OLD.status BEGIN SELECT RAISE(ABORT, 'Status write rejected'); END",
       );
@@ -289,10 +242,7 @@ describe("workflow commands through SQLite, publication, and Autopilot", () => {
       (
         await run(
           Effect.result(
-            workflow.tasks.workflowArtifactSave({
-              sourceTool: "workflow_artifact_save",
-              updatedBy: "user",
-              ...input,
+            workflow.saveArtifact(input, {
               markdown: "# Rejected",
               code: "qaReport",
               verdict: "rejected",
@@ -310,10 +260,7 @@ describe("workflow commands through SQLite, publication, and Autopilot", () => {
     expect(workflow.events).toHaveLength(publications);
     workflow.executeSql("DROP TRIGGER reject_qa");
     await run(
-      workflow.tasks.workflowArtifactSave({
-        sourceTool: "workflow_artifact_save",
-        updatedBy: "user",
-        ...input,
+      workflow.saveArtifact(input, {
         markdown: "# Rejected",
         code: "qaReport",
         verdict: "rejected",
@@ -395,7 +342,6 @@ describe("workflow commands through SQLite, publication, and Autopilot", () => {
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 
-/** Keep real SQLite writes and publication so the tests can observe failures after commit. */
 const builtinRules = [
   { eventId: "taskProgressedToSpecReady", actionIds: ["startPlanner"] },
   { eventId: "taskProgressedToReadyForDev", actionIds: ["startBuilder"] },
@@ -404,6 +350,7 @@ const builtinRules = [
   { eventId: "taskProgressedToHumanReview", actionIds: ["startGeneratePullRequest"] },
 ];
 
+/** Keep real SQLite writes and publication so the tests can observe failures after commit. */
 const createWorkflowHarness = async ({
   taskWorkflows = builtinTaskWorkflows,
   rules = builtinRules,
@@ -564,7 +511,16 @@ const createWorkflowHarness = async ({
     failures,
     commits,
     actions,
-    outcomes,
+    saveArtifact: (
+      input: { workspaceId: string; taskId: string },
+      artifact: Pick<WorkflowArtifactSaveInput, "code" | "markdown" | "submit" | "verdict">,
+    ) =>
+      tasks.workflowArtifactSave({
+        sourceTool: "workflow_artifact_save",
+        updatedBy: "user",
+        ...input,
+        ...artifact,
+      }),
     setPublicationGate: (gate: typeof publicationGate) => {
       publicationGate = gate;
     },
@@ -585,12 +541,8 @@ const createWorkflowHarness = async ({
       throw new Error(`Expected ${count} Autopilot outcomes, received ${outcomes.length}`);
     },
     executeSql: (sql: string) => {
-      const database = new Database(fixture.databasePath);
-      try {
-        database.run(sql);
-      } finally {
-        database.close();
-      }
+      using database = new Database(fixture.databasePath);
+      database.run(sql);
     },
   };
 };

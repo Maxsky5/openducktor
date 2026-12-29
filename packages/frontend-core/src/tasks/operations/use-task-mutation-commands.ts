@@ -1,7 +1,6 @@
 import type {
   GitTargetBranch,
   TaskCard,
-  WorkspaceRef,
   TaskAssetDescriptionMutation,
   TaskCreateInput,
   TaskUpdatePatch,
@@ -9,23 +8,12 @@ import type {
 import type { QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import {
-  type AgentSessionReadPort,
-  removeAgentSessionListQueries,
-} from "../../queries/agent-sessions";
+import { removeAgentSessionListQueries } from "../../queries/agent-sessions";
 import { invalidateRepoIssueItemsQueries } from "../../queries/issue-items";
-import { taskStopImpactQueryKeys } from "../../queries/task-stop-impact";
-import {
-  createProductionTaskChatDraftCleanup,
-  type TaskChatDraftCleanup,
-} from "./task-chat-draft-cleanup";
+import { runClosingTaskMutation, type TaskChatDraftCleanup } from "./task-chat-draft-cleanup";
 import type { TaskMutationRunner } from "./task-mutation-runner";
-import {
-  requireWorkspaceRef,
-  toNormalizedTitle,
-  toUpdateSuccessDescription,
-} from "./task-operations-model";
-import { useClientConnection } from "../../connection/client-connection-react";
+import { requireWorkspaceRef, toUpdateSuccessDescription } from "./task-operations-model";
+import { useHostClient } from "../../connection/client-connection-react";
 import type { BackgroundOperationInvocation, HostClient } from "@openducktor/host-client";
 import type { CloseTaskOptions } from "../../types/task-close";
 import type {
@@ -34,12 +22,10 @@ import type {
   TaskSaveFailureAction,
 } from "../../types/state-slices";
 
-export type { TaskMutationCommands } from "../../types/state-slices";
-
 type UseTaskMutationCommandsArgs = {
   activeWorkspaceId: string | null;
   runTaskMutation: TaskMutationRunner["runTaskMutation"];
-  agentSessionReadPort: AgentSessionReadPort;
+  taskChatDraftCleanup: Pick<TaskChatDraftCleanup, "runMutation">;
 };
 
 export type TaskMutationCommandHostPort = Pick<
@@ -68,7 +54,7 @@ export const createTaskMutationCommands = ({
     assets?: TaskAssetDescriptionMutation,
     failureAction?: TaskSaveFailureAction,
   ): Promise<void> => {
-    const title = toNormalizedTitle(input.title);
+    const title = input.title.trim();
     if (!title) return;
 
     await runTaskMutation({
@@ -123,17 +109,12 @@ export const createTaskMutationCommands = ({
         action: "Delete task",
       },
       run: async (tracking: BackgroundOperationInvocation) => {
-        await taskChatDraftCleanup.runMutation({
+        await runClosingTaskMutation({
+          cleanup: taskChatDraftCleanup,
           queryClient,
           workspaceId: workspace.workspaceId,
           taskIds: [taskId],
-          mutation: async () => {
-            try {
-              await hostPort.taskDelete(workspace, taskId, tracking);
-            } finally {
-              await invalidateTaskStopImpact(queryClient, workspace);
-            }
-          },
+          mutation: () => hostPort.taskDelete(workspace, taskId, tracking),
         });
       },
     });
@@ -155,17 +136,12 @@ export const createTaskMutationCommands = ({
         action: "Close task",
       },
       run: (tracking: BackgroundOperationInvocation) =>
-        taskChatDraftCleanup.runMutation({
+        runClosingTaskMutation({
+          cleanup: taskChatDraftCleanup,
           queryClient,
           workspaceId: workspace.workspaceId,
           taskIds: [taskId],
-          mutation: async () => {
-            try {
-              return await hostPort.taskClose(workspace, taskId, removeWorktree, tracking);
-            } finally {
-              await invalidateTaskStopImpact(queryClient, workspace);
-            }
-          },
+          mutation: () => hostPort.taskClose(workspace, taskId, removeWorktree, tracking),
         }),
     });
   };
@@ -196,15 +172,10 @@ export const createTaskMutationCommands = ({
 export function useTaskMutationCommands({
   activeWorkspaceId,
   runTaskMutation,
-  agentSessionReadPort,
+  taskChatDraftCleanup,
 }: UseTaskMutationCommandsArgs): TaskMutationCommands {
   const queryClient = useQueryClient();
-  const { feedback, host: hostConnection } = useClientConnection();
-  const host = hostConnection.client;
-  const taskChatDraftCleanup = useMemo(
-    () => createProductionTaskChatDraftCleanup(agentSessionReadPort, feedback),
-    [agentSessionReadPort, feedback],
-  );
+  const host = useHostClient();
   return useMemo(
     () =>
       createTaskMutationCommands({
@@ -217,6 +188,3 @@ export function useTaskMutationCommands({
     [activeWorkspaceId, host, runTaskMutation, taskChatDraftCleanup, queryClient],
   );
 }
-
-const invalidateTaskStopImpact = (queryClient: QueryClient, scope: WorkspaceRef): Promise<void> =>
-  queryClient.invalidateQueries({ queryKey: taskStopImpactQueryKeys.repo(scope) });

@@ -4,6 +4,7 @@ import {
   shortcutKeyParts,
   shortcutLabel,
 } from "@openducktor/frontend-core/shortcuts/key-labels";
+import { createStore } from "zustand/vanilla";
 
 export type ShortcutControlLabel = {
   label: string;
@@ -15,31 +16,24 @@ export type ShortcutControlLabel = {
 export const shortcutControlLabel = (
   combination: ShortcutCombination,
   platform: AppPlatform,
-  owner: string | null | undefined,
-): ShortcutControlLabel => ({
+): Omit<ShortcutControlLabel, "owner"> => ({
   label: shortcutLabel(combination, platform),
   keys: shortcutKeyParts(combination, platform),
   aria: ariaKeyShortcut(combination, platform),
-  owner,
 });
 
 /** An undefined owner is inactive; null is app-wide; a key identifies the local owner. */
 export const createShortcutLabelStore = () => {
-  let labels: ReadonlyMap<ShortcutActionId, ShortcutControlLabel> = new Map();
-  const listeners = new Set<() => void>();
+  const store = createStore<ReadonlyMap<ShortcutActionId, ShortcutControlLabel>>(() => new Map());
   return {
-    getSnapshot: () => labels,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    getSnapshot: store.getState,
+    subscribe: store.subscribe,
     /**
      * Publishes the labels. Unchanged entries keep their previous object, so a consumer of one id
      * renders only when that id changes; listeners run only when something changed.
      */
     replace(next: ReadonlyMap<ShortcutActionId, ShortcutControlLabel>) {
+      const labels = store.getState();
       let changed = labels.size !== next.size;
       const shared = new Map<ShortcutActionId, ShortcutControlLabel>();
       for (const [id, value] of next) {
@@ -48,9 +42,7 @@ export const createShortcutLabelStore = () => {
         shared.set(id, same ? previous : value);
         if (!same) changed = true;
       }
-      if (!changed) return;
-      labels = shared;
-      for (const listener of listeners) listener();
+      if (changed) store.setState(shared, true);
     },
   };
 };

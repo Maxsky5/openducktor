@@ -21,12 +21,6 @@ const installableArtifactExtensions = {
 
 const companionArtifactExtensions: ReadonlySet<string> = new Set([".blockmap"]);
 
-const releaseArtifactExtensions = {
-  linux: new Set([".AppImage", ".deb", ".blockmap"]),
-  macos: new Set([".dmg", ".zip", ".blockmap"]),
-  windows: new Set([".exe", ".zip", ".blockmap"]),
-} satisfies Record<ElectronReleasePlatform, ReadonlySet<string>>;
-
 export const defaultElectronUpdateChannel = "latest";
 
 const escapeRegExp = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -60,7 +54,8 @@ export const isReleaseArtifact = (
   fileName: string,
   updateChannel = defaultElectronUpdateChannel,
 ): boolean =>
-  releaseArtifactExtensions[platform].has(extname(fileName)) ||
+  isInstallableReleaseArtifact(platform, fileName) ||
+  isCompanionReleaseArtifact(fileName) ||
   isUpdateMetadataArtifact(platform, fileName, updateChannel);
 
 export const isInstallableReleaseArtifact = (

@@ -11,14 +11,11 @@ import type { MacOpenInToolMetadata } from "./open-in-tool-catalog";
 /** A system command of an Open In launch. It takes paths as separate arguments. */
 type SystemCommand = { program: string; args: string[] };
 
-export const bundleNameForApp = (appName: string): string =>
-  appName.endsWith(".app") ? appName : `${appName}.app`;
-
 export const candidateApplicationPaths = (
   appName: string,
   homeDirectory: () => string,
 ): string[] => {
-  const bundleName = bundleNameForApp(appName);
+  const bundleName = `${appName}.app`;
   return [
     `/Applications/${bundleName}`,
     `/System/Applications/${bundleName}`,

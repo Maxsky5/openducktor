@@ -13,7 +13,7 @@ export const sameRuntimeSet = (
   right: readonly RuntimeKind[],
 ): boolean => sameStringSet(left, right);
 
-export const matchesRuntimeSet = (
+const matchesRuntimeSet = (
   expected: readonly RuntimeKind[],
   selection: {
     runtimes: readonly RuntimeKind[];

@@ -23,13 +23,11 @@ export function MarkdownLocalImage({
   alt,
   title,
   runnerId: explicitRunnerId,
-  className,
 }: {
   path: string;
   alt?: string | undefined;
   title?: string | undefined;
   runnerId?: RunnerId | null | undefined;
-  className?: string | undefined;
 }): ReactElement {
   const queryClient = useContext(QueryClientContext);
   const { runnerId, reason } = useLocalImageRunner(explicitRunnerId);
@@ -65,7 +63,6 @@ export function MarkdownLocalImage({
         className={cn(
           "relative my-2 block max-h-96 max-w-full overflow-hidden rounded-lg border border-border/70 bg-muted/30",
           !known && "h-48 w-full max-w-80",
-          className,
         )}
         data-citation-skip
       >
@@ -90,7 +87,7 @@ export function MarkdownLocalImage({
         [LOCAL_IMAGE_PATH_ATTR]: path,
         [IMAGE_MEDIA_TYPE_ATTR]: image.data.mediaType,
       }}
-      className={cn(MARKDOWN_IMAGE_CLASS_NAME, className)}
+      className={MARKDOWN_IMAGE_CLASS_NAME}
     />
   );
 }

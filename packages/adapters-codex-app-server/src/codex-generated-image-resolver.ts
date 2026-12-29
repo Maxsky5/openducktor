@@ -2,6 +2,7 @@ import {
   AGENT_GENERATED_IMAGE_BATCH_LIMIT,
   LOCAL_ATTACHMENT_BASE64_CHARACTER_LIMIT,
   LOCAL_ATTACHMENT_BYTE_LIMIT,
+  decodedBase64ByteSize,
   type AgentGeneratedImageBatch,
   type AgentGeneratedImageBatchResult,
   type AgentGeneratedImageBatchInput,
@@ -10,7 +11,7 @@ import {
   type AgentGeneratedImageReadInput,
   type AgentSessionLiveRef,
 } from "@openducktor/contracts";
-import type { AgentGeneratedImageSource } from "@openducktor/core";
+import { type AgentGeneratedImageSource, agentSessionRefsEqual } from "@openducktor/core";
 import {
   codexImageGenerationPart,
   type CodexImageGenerationPreparation,
@@ -53,14 +54,13 @@ type SavedImages = {
   items: Map<string, CodexImageGenerationPreparation | null>;
 };
 type ImageRuntime = {
-  reads: Map<string, Promise<CodexThreadHistoryReadResponse | undefined>>;
+  reads: Map<string, Promise<CodexThreadHistoryReadResponse>>;
   savedImages: Map<string, SavedImages>;
   cancellation: AbortController;
   batches: Map<string, ImageBatch>;
   reservations: Set<ImageBatch>;
 };
 type ImageReadOwner = {
-  runtimeId: string;
   runtime: ImageRuntime;
   client: CodexAppServerClient;
   signal: AbortSignal;
@@ -101,7 +101,7 @@ export class CodexGeneratedImageResolver {
     for (const runtime of this.runtimes.values()) {
       runtime.savedImages.delete(ref.externalSessionId);
       for (const [batchId, batch] of runtime.batches)
-        if (sameRef(batch.ref, ref)) releaseBatch(runtime, batchId);
+        if (agentSessionRefsEqual(batch.ref, ref)) releaseBatch(runtime, batchId);
     }
   }
 
@@ -135,7 +135,7 @@ export class CodexGeneratedImageResolver {
     owner.runtime.reservations.add(batch);
     try {
       const selections = await this.selectImages(owner, input.ref, input.images);
-      this.assertCurrent(owner);
+      owner.signal.throwIfAborted();
       if (owner.runtime.batches.get(batchId) !== batch)
         throw new Error("The image preview batch expired. Reopen the preview.");
       let retainedBytes = 0;
@@ -160,7 +160,8 @@ export class CodexGeneratedImageResolver {
   releaseImageBatch(input: AgentGeneratedImageBatch): void {
     for (const runtime of this.runtimes.values()) {
       const batch = runtime.batches.get(input.batchId);
-      if (batch && sameRef(batch.ref, input.ref)) releaseBatch(runtime, input.batchId);
+      if (batch && agentSessionRefsEqual(batch.ref, input.ref))
+        releaseBatch(runtime, input.batchId);
     }
   }
 
@@ -176,7 +177,6 @@ export class CodexGeneratedImageResolver {
       },
     );
     const images = await this.prepare(preparations, owner.signal);
-    this.assertCurrent(owner);
     return { ref: input.ref, images };
   }
 
@@ -190,8 +190,13 @@ export class CodexGeneratedImageResolver {
     try {
       if (input.batchId !== undefined) {
         const batch = owner.runtime.batches.get(input.batchId);
-        if (!batch || !sameRef(batch.ref, input.ref) || Date.now() >= batch.deadline) {
-          if (batch && sameRef(batch.ref, input.ref)) releaseBatch(owner.runtime, input.batchId);
+        if (
+          !batch ||
+          !agentSessionRefsEqual(batch.ref, input.ref) ||
+          Date.now() >= batch.deadline
+        ) {
+          if (batch && agentSessionRefsEqual(batch.ref, input.ref))
+            releaseBatch(owner.runtime, input.batchId);
           throw unavailable(
             input.itemId,
             "the preview batch expired or belongs to another session. Reopen the preview.",
@@ -212,7 +217,7 @@ export class CodexGeneratedImageResolver {
       } else {
         preparation = selectImage(await this.readHistory(owner, input.ref), input);
       }
-      this.assertCurrent(owner);
+      owner.signal.throwIfAborted();
       const { item } = preparation;
       if (item.status !== "completed")
         throw unavailable(input.itemId, "generation has no completed result.");
@@ -220,7 +225,6 @@ export class CodexGeneratedImageResolver {
       if (item.savedPath !== undefined)
         return { representation: "saved_file", path: item.savedPath, revision: input.revision };
       const [part] = await this.prepare([{ item, context: {} }], owner.signal);
-      this.assertCurrent(owner);
       if (!part?.output || !item.result)
         throw unavailable(
           input.itemId,
@@ -250,22 +254,13 @@ export class CodexGeneratedImageResolver {
       throw new Error(
         "The image runtime changed during the read. Reopen the session on its runtime.",
       );
-    const owner = {
+    return {
       client,
-      runtimeId,
       runtime,
       signal: signal
         ? AbortSignal.any([signal, runtime.cancellation.signal])
         : runtime.cancellation.signal,
     };
-    this.assertCurrent(owner);
-    return owner;
-  }
-
-  private assertCurrent(owner: ImageReadOwner): void {
-    owner.signal.throwIfAborted();
-    if (this.runtimes.get(owner.runtimeId) !== owner.runtime)
-      throw new Error("The image runtime changed during the read. Reopen the session.");
   }
 
   /**
@@ -309,22 +304,19 @@ export class CodexGeneratedImageResolver {
       pending = this.history.readThreadWithTurns(owner.client, threadId);
       reads.set(threadId, pending);
     }
-    let response: CodexThreadHistoryReadResponse | undefined;
-    try {
-      response = await pending;
-    } finally {
-      if (reads.get(threadId) === pending) reads.delete(threadId);
-    }
-    this.assertCurrent(owner);
+    const shared = pending;
+    const response = await shared.finally(() => {
+      if (reads.get(threadId) === shared) reads.delete(threadId);
+    });
+    owner.signal.throwIfAborted();
     if (
-      !response ||
       response.thread.id !== threadId ||
       !(await this.directoriesMatch(response.thread.cwd, ref.workingDirectory))
     )
       throw new Error(
         "Image public history does not match the requested session and working directory.",
       );
-    this.assertCurrent(owner);
+    owner.signal.throwIfAborted();
     owner.runtime.savedImages.set(threadId, {
       workingDirectory: ref.workingDirectory,
       items: savedImagesOf(response),
@@ -351,12 +343,6 @@ export class CodexGeneratedImageResolver {
 
 const imageKey = ({ itemId, turnId }: ImageIdentity): string =>
   JSON.stringify([turnId ?? null, itemId]);
-const sameRef = (left: AgentSessionLiveRef, right: AgentSessionLiveRef): boolean =>
-  left.runnerId === right.runnerId &&
-  left.workspaceId === right.workspaceId &&
-  left.runtimeKind === right.runtimeKind &&
-  left.workingDirectory === right.workingDirectory &&
-  left.externalSessionId === right.externalSessionId;
 const unavailable = (itemId: string, reason: string): Error =>
   new Error(`Image '${itemId}' is unavailable: ${reason}`);
 const releaseBatch = (runtime: ImageRuntime, batchId: string): void => {
@@ -425,9 +411,7 @@ const selectImage = (
     throw unavailable(identity.itemId, "Codex provided no saved file or inline image.");
   if (
     item.result.length > LOCAL_ATTACHMENT_BASE64_CHARACTER_LIMIT ||
-    (item.result.length / 4) * 3 -
-      (item.result.endsWith("==") ? 2 : item.result.endsWith("=") ? 1 : 0) >
-      LOCAL_ATTACHMENT_BYTE_LIMIT
+    decodedBase64ByteSize(item.result) > LOCAL_ATTACHMENT_BYTE_LIMIT
   )
     throw unavailable(identity.itemId, "the inline image exceeds the 32 MiB preview limit.");
   return selected;

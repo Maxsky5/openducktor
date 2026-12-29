@@ -91,8 +91,6 @@ describe("worktree owner copy", () => {
   test("a blocking owner stops Delete, and a history owner only shows a warning", () => {
     const impact = (read = worktreeOwnersRead()): TaskConfirmImpact => ({
       isLoading: false,
-      isLoadingStopImpact: false,
-      hasManagedSessionCleanup: true,
       managedWorktreeCount: 1,
       leftoverFileCount: 0,
       terminalCount: 0,
@@ -102,7 +100,7 @@ describe("worktree owner copy", () => {
       error: null,
     });
     const labels = { idle: "Delete", pending: "Deleting...", checking: "Checking..." };
-    const operation = { isPending: false, error: null, errorOutcomeUnknown: false };
+    const operation = { isPending: false, error: null };
 
     const blocked = impact(worktreeOwnersRead({ owners: owners({ chats: [chat] }) }));
     expect(buildTaskDeleteConfirmCopy({ id: "task-1", title: null }, blocked).errors).toEqual([

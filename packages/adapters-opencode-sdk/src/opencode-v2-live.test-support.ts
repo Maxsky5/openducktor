@@ -20,6 +20,13 @@ import {
   testWorkflowRolePolicy,
 } from "./opencode-v2.test-support";
 
+/** A repository session of `ref`. It is also an authorized root of a source read. */
+export const sessionInput = {
+  ...ref,
+  runtimePolicy: { kind: "opencode" as const },
+  sessionScope: { kind: "repository" as const, workspaceId: "repo" },
+};
+
 export const OPENCODE_GLOBAL_CONFIG_DIRECTORY = "/home/user/.config/opencode";
 
 export const prepareFixture = (
@@ -67,7 +74,12 @@ export const prepareFixture = (
         location: { ...location, directory: OPENCODE_GLOBAL_CONFIG_DIRECTORY },
         data: [{ ...model, enabled: true }],
       });
-    if (url.pathname === "/api/location") return Response.json(location);
+    if (url.pathname === "/api/location")
+      return Response.json({
+        ...location,
+        directory,
+        project: { ...location.project, directory },
+      });
     if (url.pathname === "/api/session/active") return response({});
     if (url.pathname === "/api/session") return cursorPage([]);
     if (url.pathname.endsWith("/message")) return cursorPage([]);

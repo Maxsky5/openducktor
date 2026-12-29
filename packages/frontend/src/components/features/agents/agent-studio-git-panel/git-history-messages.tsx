@@ -6,10 +6,10 @@ import { ReadFailureNotice } from "@/features/git-notices/read-failure-notice";
 import { cn } from "@/lib/utils";
 import type { HistoryFooter } from "./git-history-footer";
 
-/** The failed refresh of a History that keeps its last result. */
 /** The name of the History read for its dismissal. */
 export const HISTORY_READ = "history";
 
+/** The failed refresh of a History that keeps its last result. */
 export function HistoryRefreshFailure({
   contextKey,
   message,
@@ -104,11 +104,6 @@ export function HistoryFooterRow({ footer }: { footer: HistoryFooter }): ReactEl
   }
   // The view adds no row for the end, because the shared base row ends the list.
   return null;
-}
-
-/** The loading state of History, in the layout of the loading states of the other tabs. */
-export function HistoryLoading({ label }: { label: string }): ReactElement {
-  return <HistoryMessage title={label} tone="muted" />;
 }
 
 /** A History state in the layout of the empty and loading states of the other tabs. */

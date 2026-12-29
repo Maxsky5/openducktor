@@ -2,10 +2,8 @@ import {
   TasksStateContext,
   useRequiredContext,
 } from "@openducktor/frontend-core/app-state/app-state-contexts";
-import {
-  formatMergedAt,
-  MERGED_PULL_REQUEST_CONFIRM_COPY as COPY,
-} from "@openducktor/frontend-core/tasks/pull-requests/merged-pull-request-confirm-copy";
+import { formatDateTime } from "@openducktor/frontend-core/lib/date-time";
+import { MERGED_PULL_REQUEST_CONFIRM_COPY as COPY } from "@openducktor/frontend-core/tasks/pull-requests/merged-pull-request-confirm-copy";
 import { pullRequestLabel } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
 import { type ReactElement, useState } from "react";
 import { View } from "react-native";
@@ -27,12 +25,8 @@ import { PullRequestLinkButton } from "./pull-request-link-button";
  * the task details show it.
  */
 export function MergedPullRequestNotice({ taskId }: { taskId?: string }): ReactElement | null {
-  const {
-    pendingMergedPullRequest,
-    linkingMergedPullRequestTaskId,
-    linkMergedPullRequest,
-    cancelLinkMergedPullRequest,
-  } = useRequiredContext(TasksStateContext, "MergedPullRequestNotice");
+  const { pendingMergedPullRequest, linkMergedPullRequest, cancelLinkMergedPullRequest } =
+    useRequiredContext(TasksStateContext, "MergedPullRequestNotice");
   const theme = useAppTheme();
   // The confirmation keeps the link that it shows while it closes, also after the link ends.
   const [confirmation, setConfirmation] = useState<{
@@ -44,13 +38,11 @@ export function MergedPullRequestNotice({ taskId }: { taskId?: string }): ReactE
     pendingMergedPullRequest && (taskId === undefined || pendingMergedPullRequest.taskId === taskId)
       ? pendingMergedPullRequest
       : null;
-  const linking = shown !== null && shown.taskId === linkingMergedPullRequestTaskId;
   const confirm = confirmation ? (
     <MergedPullRequestConfirm
       key={confirmation.id}
       visible={confirmation.open && shown?.taskId === confirmation.link.taskId}
       link={confirmation.link}
-      linking={linking}
       errorMessage={shown?.taskId === confirmation.link.taskId ? shown.errorMessage : undefined}
       onCancel={() => setConfirmation({ ...confirmation, open: false })}
       onConfirm={(options) => {
@@ -76,18 +68,16 @@ export function MergedPullRequestNotice({ taskId }: { taskId?: string }): ReactE
             <PullRequestLinkButton pullRequest={pullRequest} />
             {pullRequest.mergedAt ? (
               <Text variant="footnote" tone="secondary" numberOfLines={1}>
-                {formatMergedAt(pullRequest.mergedAt)}
+                {formatDateTime(pullRequest.mergedAt)}
               </Text>
             ) : null}
           </View>
           <View style={styles.actions}>
             <Button
-              label={linking ? COPY.confirmPendingLabel : COPY.confirmLabel}
+              label={COPY.confirmLabel}
               size="sm"
               variant="tinted"
               icon="check"
-              loading={linking}
-              disabled={linking}
               command
               accessibilityLabel={`${COPY.confirmLabel}: ${pullRequestLabel(pullRequest)} for ${shown.taskId}`}
               onPress={() =>
@@ -98,7 +88,6 @@ export function MergedPullRequestNotice({ taskId }: { taskId?: string }): ReactE
               label={COPY.cancelLabel}
               size="sm"
               variant="plain"
-              disabled={linking}
               onPress={cancelLinkMergedPullRequest}
             />
           </View>

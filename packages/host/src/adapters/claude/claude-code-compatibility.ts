@@ -32,12 +32,7 @@ export const getClaudeCodeCompatibilityError = (
   const match = version && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(version);
   if (match) {
     const parsed: Version = [Number(match[1]), Number(match[2]), Number(match[3])];
-    if (
-      parsed.every(Number.isSafeInteger) &&
-      compareVersions(parsed, CLAUDE_CODE_MINIMUM_VERSION) >= 0
-    ) {
-      return null;
-    }
+    if (compareVersions(parsed, CLAUDE_CODE_MINIMUM_VERSION) >= 0) return null;
   }
   const reportedVersion =
     version === undefined

@@ -35,13 +35,12 @@ import type { AntigravitySendInput } from "./antigravity-turn";
 import { ANTIGRAVITY_CLIENT_CAPABILITIES } from "./antigravity-native-contract";
 import {
   type AntigravityMcpServerConfig,
-  findListedAntigravitySession,
+  listAntigravitySessions,
 } from "./antigravity-native-sessions";
 import {
   type AntigravityForkInput,
   type AntigravityReattachInput,
   AntigravitySessionController,
-  type AntigravitySessionControllerOptions,
   type AntigravityStartInput,
 } from "./antigravity-session-controller";
 import { AntigravitySessionRegistry } from "./antigravity-session-registry";
@@ -124,7 +123,7 @@ export const createFakeAntigravityAgent = (
     ];
   };
   let nextSessionId = 1;
-  let promptWaiters: Array<() => void> = [];
+  const promptWaiters: Array<() => void> = [];
   const app = agent({ name: "fake-antigravity" })
     .onRequest(methods.agent.initialize, () => ({
       protocolVersion: 1,
@@ -241,9 +240,6 @@ export const createFakeAntigravityAgent = (
       if (!prompt) throw new Error(`Prompt ${count} is missing.`);
       return prompt;
     },
-    resetWaiters: () => {
-      promptWaiters = [];
-    },
   };
 };
 
@@ -262,15 +258,11 @@ const managedMcpServer = (workspaceId: string): AntigravityMcpServerConfig => ({
  * The sessions of one runtime connected to an initialized fake agent, with the calls of the live
  * adapter. It records every published change.
  */
-export const createConnectedController = async (
-  options: Partial<Pick<AntigravitySessionControllerOptions, "stopDeadlineMs">> & {
-    readonly now?: () => Date;
-  } = {},
-) => {
+export const createConnectedController = async () => {
   const readiness = createWorkflowsMcpReadiness();
   const fake = createFakeAntigravityAgent(readiness);
   const changes: AntigravityLiveChange[] = [];
-  const agentConnection = new AntigravityAgentConnection(options.now);
+  const agentConnection = new AntigravityAgentConnection();
   const sessions = new AntigravitySessionRegistry();
   const controller = new AntigravitySessionController({
     connection: agentConnection,
@@ -284,7 +276,6 @@ export const createConnectedController = async (
       changes.push(change);
     },
     workflowsReadiness: readiness,
-    ...(options.stopDeadlineMs !== undefined && { stopDeadlineMs: options.stopDeadlineMs }),
   });
   const connection: ClientConnection = createAntigravityClientApp(sessions.handlers).connect(
     fake.app,
@@ -320,7 +311,10 @@ export const createConnectedController = async (
       controller.reattachSession({
         mode: "auto",
         ...input,
-        nativeSession: await findListedAntigravitySession(agentConnection, input.externalSessionId),
+        nativeSession:
+          (await listAntigravitySessions(agentConnection)).find(
+            ({ sessionId }) => sessionId === input.externalSessionId,
+          ) ?? null,
         managedMcpServer: managedMcpServer(input.sessionScope.workspaceId),
       }),
     loadHistory: (ref: AgentSessionLiveRef & { limit?: number }) =>
@@ -336,12 +330,11 @@ export const createConnectedController = async (
       generateAntigravityText(agentConnection, sessions, input, signal),
     stopSession: (ref: AgentSessionLiveRef) => controller.stopSession(ref),
     releaseSession: (ref: AgentSessionLiveRef) => controller.releaseSession(ref),
-    releaseRuntime: (reason: string) => controller.releaseRuntime(reason),
     settleRuntime: (reason: string) => controller.settleRuntime(reason),
     hasRunningTurn: (sessionId: string) => sessions.hasRunningTurn(sessionId),
     listSnapshots: () => sessions.snapshots(),
     resolveCallerBinding: (callerBindingId: string) =>
       sessions.resolveCallerBinding(callerBindingId),
   };
-  return { controller: runtime, fake, changes, connection, readiness };
+  return { controller: runtime, fake, changes, readiness };
 };

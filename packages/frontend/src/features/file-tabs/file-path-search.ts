@@ -121,7 +121,7 @@ const firstAlignment = (lower: string, query: string, start: number): Alignment 
 type Candidate = {
   index: number;
   inName: boolean;
-  score: number;
+  alignment: Alignment;
   nameLength: number;
   length: number;
 };
@@ -129,7 +129,9 @@ type Candidate = {
 /** True when `left` ranks before `right`. */
 const ranksBefore = (left: Candidate, right: Candidate, paths: readonly string[]): boolean => {
   if (left.inName !== right.inName) return left.inName;
-  if (left.score !== right.score) return left.score > right.score;
+  if (left.alignment.score !== right.alignment.score) {
+    return left.alignment.score > right.alignment.score;
+  }
   if (left.nameLength !== right.nameLength) return left.nameLength < right.nameLength;
   if (left.length !== right.length) return left.length < right.length;
   return (paths[left.index] ?? "") < (paths[right.index] ?? "");
@@ -141,17 +143,12 @@ const ranksBefore = (left: Candidate, right: Candidate, paths: readonly string[]
  * characters start words or follow each other ranks first. On a tie, the shorter file name ranks
  * first, then the shorter path.
  */
-export const searchFilePaths = (
-  index: FilePathIndex,
-  query: string,
-  limit: number = FILE_SEARCH_RESULT_LIMIT,
-): FilePathMatch[] => {
+export const searchFilePaths = (index: FilePathIndex, query: string): FilePathMatch[] => {
   const needle = query.replace(/\s+/g, "").toLowerCase();
   if (needle.length === 0) return [];
   const { paths, lowerPaths, nameStarts } = index;
-  // The best `limit` matches, in rank order.
+  // The best matches, in rank order.
   const best: Candidate[] = [];
-  const alignments = new Map<number, Alignment>();
   for (let position = 0; position < lowerPaths.length; position += 1) {
     const lowerPath = lowerPaths[position] ?? "";
     if (lowerPath.length < needle.length) continue;
@@ -160,7 +157,7 @@ export const searchFilePaths = (
     if (!inName && (nameStart === 0 || !matchesFrom(lowerPath, needle, 0))) continue;
     // A full list of file name matches has no place for a match only in the folder path.
     const worst = best[best.length - 1];
-    if (best.length === limit && worst?.inName && !inName) continue;
+    if (best.length === FILE_SEARCH_RESULT_LIMIT && worst?.inName && !inName) continue;
     const start = inName ? nameStart : 0;
     // A jump to a word start can skip a letter that a later query letter needs.
     const alignment =
@@ -169,11 +166,12 @@ export const searchFilePaths = (
     const candidate: Candidate = {
       index: position,
       inName,
-      score: alignment.score,
+      alignment,
       nameLength: lowerPath.length - nameStart,
       length: lowerPath.length,
     };
-    if (best.length === limit && worst && !ranksBefore(candidate, worst, paths)) continue;
+    if (best.length === FILE_SEARCH_RESULT_LIMIT && worst && !ranksBefore(candidate, worst, paths))
+      continue;
     let insertAt = best.length;
     while (insertAt > 0) {
       const previous = best[insertAt - 1];
@@ -181,12 +179,11 @@ export const searchFilePaths = (
       insertAt -= 1;
     }
     best.splice(insertAt, 0, candidate);
-    alignments.set(position, alignment);
-    if (best.length > limit) best.pop();
+    if (best.length > FILE_SEARCH_RESULT_LIMIT) best.pop();
   }
-  return best.map(({ index: position }) => ({
+  return best.map(({ index: position, alignment }) => ({
     path: paths[position] ?? "",
     nameStart: nameStarts[position] ?? 0,
-    positions: alignments.get(position)?.positions ?? [],
+    positions: alignment.positions,
   }));
 };

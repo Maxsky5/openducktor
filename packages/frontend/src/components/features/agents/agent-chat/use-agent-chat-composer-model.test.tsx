@@ -1,195 +1,65 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { renderHook } from "@testing-library/react";
-import { act, createRef } from "react";
-import { toInlineCommentDraftStorageKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-storage";
-import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { QueryProvider } from "@/test-utils/query-provider";
-import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
-import { CLAUDE_SESSION_ACCENT_COLOR, CODEX_SESSION_ACCENT_COLOR } from "../agent-accent-color";
-import { buildModelSelection, createComposerDraft } from "./agent-chat-test-fixtures";
+import { createRef } from "react";
+import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
+import { buildComposerConfig, buildModelSelection } from "./agent-chat-test-fixtures";
 import {
   type AgentChatComposerConfig,
   useAgentChatComposerModel,
 } from "./use-agent-chat-composer-model";
 
-const buildComposerConfig = (
-  onSend: AgentChatComposerConfig["onSend"],
-): AgentChatComposerConfig => ({
-  displayedSessionKey: null,
-  selectedSession: null,
-  isSessionWorking: false,
-  isWaitingInput: false,
-  waitingInputPlaceholder: null,
-  steerBlockedReason: null,
-  runningTurnModel: null,
-  messageQueue: null,
-  goalRow: null,
-  goalRowScope: null,
-  backgroundTasks: null,
-  canStopSession: false,
-  isResumingSession: false,
-  stopAgentSession: async () => {},
-  isReadOnly: false,
-  readOnlyReason: null,
-  draftScope: {
-    key: "task-1:build:new",
-    persistence: null,
-  },
-  typedGoalIsCommand: false,
-  onSend,
-  isSending: false,
-  isStarting: false,
-  contextUsage: null,
-  selectedModelSelection: buildModelSelection(),
-  speed: null,
-  supportsAttachments: false,
-  supportsSlashCommands: false,
-  supportsFileSearch: false,
-  supportsSkillReferences: false,
-  supportsSubagentReferences: false,
-  slashCommandCatalog: null,
-  slashCommands: [],
-  slashCommandsError: null,
-  isSlashCommandsLoading: false,
-  isMcpPromptsLoading: false,
-  skillCatalog: null,
-  skills: [],
-  skillsError: null,
-  isSkillsLoading: false,
-  subagentCatalog: null,
-  subagents: [],
-  subagentsError: null,
-  isSubagentsLoading: false,
-  retrySlashCommands: null,
-  retrySkills: null,
-  retrySubagents: null,
-  onCatalogMenuOpen: () => {},
-  searchFiles: async () => [],
-  pullRequestSource: null,
-  sessionMentionScope: null,
-  agentOptions: [],
-  modelPicker: {
-    runnerId: null,
-    runtimes: [],
-    value: { runtimeKind: "opencode" as const, providerId: "openai", modelId: "gpt-5" },
-    selectionPolicy: { kind: "editable" as const },
-    favoriteState: {
-      favorites: [],
-      isLoading: false,
-      readError: null,
-      isMutationPending: false,
-      mutationError: null,
-      canMutate: true,
-      toggleFavorite: () => {},
-      retryRead: () => {},
-      retryMutation: () => {},
-    },
-    onValueChange: () => {},
-    onOpenChange: () => {},
-  },
-  variantOptions: [],
-  onSelectAgent: () => {},
-  onSelectVariant: () => {},
-});
+const renderComposerModel = (composer: AgentChatComposerConfig) => {
+  const composerFormRef = createRef<HTMLFormElement>();
+  const composerEditorRef = createRef<HTMLDivElement>();
+  const scrollToBottomOnSendRef = createRef<() => void>();
+  return renderHook(() =>
+    useAgentChatComposerModel({
+      composer,
+      interactionEnabled: true,
+      composerFormRef,
+      composerEditorRef,
+      resizeComposerEditor: () => {},
+      scrollToBottomOnSendRef,
+    }),
+  );
+};
 
 describe("useAgentChatComposerModel", () => {
   test.each([
     ["opencode", "var(--odt-runtime-accent-opencode)"],
-    ["codex", CODEX_SESSION_ACCENT_COLOR],
-    ["claude", CLAUDE_SESSION_ACCENT_COLOR],
+    ["codex", "var(--odt-runtime-accent-codex)"],
+    ["claude", "var(--odt-runtime-accent-claude)"],
   ] as const)(
     "uses the %s draft model accent before a session is selected",
     (runtimeKind, accentColor) => {
-      const composer: AgentChatComposerConfig = {
-        ...buildComposerConfig(async () => true),
+      const composer = buildComposerConfig({
         selectedModelSelection: { ...buildModelSelection(), runtimeKind },
-      };
-      const composerFormRef = createRef<HTMLFormElement>();
-      const composerEditorRef = createRef<HTMLDivElement>();
-      const scrollToBottomOnSendRef = createRef<() => void>();
-      const { result } = renderHook(() =>
-        useAgentChatComposerModel({
-          composer,
-          interactionEnabled: true,
-          composerFormRef,
-          composerEditorRef,
-          resizeComposerEditor: () => {},
-          scrollToBottomOnSendRef,
-        }),
-      );
+      });
+      const { result } = renderComposerModel(composer);
 
       expect(result.current?.accentColor).toBe(accentColor);
     },
   );
 
-  test("forwards only the caller draft when stale task review comments exist without an adapter", async () => {
-    const ownerKey = toInlineCommentDraftStorageKey({
-      workspaceId: "workspace-1",
-      taskId: "task-1",
+  test("accepts a stop that fails, because the stop operation shows its own error", async () => {
+    const session: AgentSessionIdentity = {
+      runnerId: TEST_RUNNER_ID,
+      externalSessionId: "session-1",
+      runtimeKind: "opencode",
+      workingDirectory: "/repo",
+    };
+    const stopAgentSession = mock(async () => {
+      throw new Error("stop failed");
     });
-    const connection = createTestClientConnection();
-    const inlineComments = connection.drafts.inlineComments;
-    inlineComments.setState({
-      draftsByOwner: {
-        [ownerKey]: [
-          {
-            id: "stale-review-comment",
-            filePath: "packages/frontend/src/stale.ts",
-            diffScope: "uncommitted",
-            startLine: 1,
-            endLine: 1,
-            side: "new",
-            text: "This must not join the shared chat send.",
-            codeContext: [{ lineNumber: 1, text: "const stale = true;", isSelected: true }],
-            language: "ts",
-            revision: 1,
-            submissionId: null,
-            createdAt: 1,
-            updatedAt: 1,
-            status: "pending",
-          },
-        ],
-      },
-    });
-    const sentDraftText = createRef<string>();
-    const callerDraft = createComposerDraft("Repository-only question");
-    const composerFormRef = createRef<HTMLFormElement>();
-    const composerEditorRef = createRef<HTMLDivElement>();
-    const scrollToBottomOnSendRef = createRef<() => void>();
-    const rendered = renderHook(
-      () =>
-        useAgentChatComposerModel({
-          composer: buildComposerConfig(async (draft) => {
-            sentDraftText.current = draftToSerializedText(draft);
-            return true;
-          }),
-          interactionEnabled: true,
-          composerFormRef,
-          composerEditorRef,
-          resizeComposerEditor: () => {},
-          scrollToBottomOnSendRef,
-        }),
-      {
-        wrapper: ({ children }) => (
-          <QueryProvider connection={connection}>{children}</QueryProvider>
-        ),
-      },
+    const { result } = renderComposerModel(
+      buildComposerConfig({ selectedSession: session, stopAgentSession }),
     );
 
-    try {
-      await act(async () => {
-        const composerModel = rendered.result.current;
-        if (!composerModel) {
-          throw new Error("Expected a shared composer model.");
-        }
-        await composerModel.onSend(callerDraft, "default");
-      });
+    // The test runner reports a rejection that the model does not handle.
+    result.current?.onStopSession();
+    await Promise.resolve();
 
-      expect(sentDraftText.current).toBe("Repository-only question");
-      expect(inlineComments.getState().draftsByOwner[ownerKey]).toHaveLength(1);
-    } finally {
-      rendered.unmount();
-      await connection.dispose();
-    }
+    expect(stopAgentSession).toHaveBeenCalledWith(session);
   });
 });

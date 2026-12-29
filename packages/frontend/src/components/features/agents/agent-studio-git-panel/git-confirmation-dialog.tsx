@@ -14,7 +14,6 @@ import {
 
 type GitConfirmationDialogProps = {
   open: boolean;
-  onOpenChange: (open: boolean) => void;
   title: string;
   description: ReactNode;
   children: ReactNode;
@@ -36,7 +35,6 @@ type GitConfirmationDialogProps = {
 
 export const GitConfirmationDialog = memo(function GitConfirmationDialog({
   open,
-  onOpenChange,
   title,
   description,
   children,
@@ -56,7 +54,12 @@ export const GitConfirmationDialog = memo(function GitConfirmationDialog({
   confirmVariant = "default",
 }: GitConfirmationDialogProps): ReactElement {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !closeDisabled) onClose();
+      }}
+    >
       <DialogContent
         loading={loading}
         loadingLabel="Loading task details…"

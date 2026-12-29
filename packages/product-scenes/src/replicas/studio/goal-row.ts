@@ -61,5 +61,5 @@ export function goalRow(scene: Scene, root: HTMLElement) {
    */
   const status = (at: number, next: GoalStatus): void => scene.at(at, () => setStatus(next));
 
-  return { row, reset, show, status };
+  return { reset, show, status };
 }

@@ -33,7 +33,6 @@ const builderIdentity = {
 const taskView: PaletteTaskView = {
   open: null,
   sessionsNote: null,
-  nextStep: null,
   actions: [],
   sessionOptionsByRole: { build: { session: builderIdentity } },
 };

@@ -7,6 +7,7 @@ import type {
 import { type QueryClient } from "@tanstack/react-query";
 import { CONNECTION_RECONNECTED_EVENT_KIND } from "../recovery/connection-control-events";
 import { errorMessage } from "../lib/errors";
+import { createListeners } from "../lib/listeners";
 import { runtimeProfilesOfSnapshot } from "../lib/runtime-profile-labels";
 import { scheduleTask, type ScheduleTask } from "../lib/scheduling";
 import type { RuntimeChangeListener } from "../connection/host-connection";
@@ -68,7 +69,7 @@ export const createHostRuntimeStatusOwner = ({
   scheduleTask?: ScheduleTask;
 }): HostRuntimeStatusOwner => {
   const options = hostRuntimeStatusQueryOptions(runnerId, ports.runtimeStatus, scheduler);
-  const connectionListeners = new Set<() => void>();
+  const connectionListeners = createListeners();
   const eventListeners = new Set<HostRuntimeEventListener>();
   // A change can arrive before the first baseline. Null means its catalogs still need a reset.
   const profileRevisions = new Map<RuntimeProfileId, string | null>();
@@ -101,7 +102,7 @@ export const createHostRuntimeStatusOwner = ({
 
   const updateConnection = (patch: Partial<HostRuntimeStatusConnection>): void => {
     connection = { ...connection, ...patch };
-    for (const listener of connectionListeners) listener();
+    connectionListeners.notify();
   };
 
   // Records a stream failure or recovery, then tells the event listeners.
@@ -114,7 +115,8 @@ export const createHostRuntimeStatusOwner = ({
     for (const listener of eventListeners) listener.onStreamChange();
   };
 
-  // Reports each profile whose runtime generation or readiness changed since the last observation.
+  // Invalidates the reads of each profile whose runtime generation or readiness changed since the
+  // last observation.
   const observeGenerations = (): void => {
     const snapshot = queryClient.getQueryData<HostStatusSnapshot>(options.queryKey);
     // A settings change can exclude models without replacing the runtime. Clear stale choices before the next read.
@@ -344,11 +346,6 @@ export const createHostRuntimeStatusOwner = ({
         eventListeners.delete(listener);
       };
     },
-    subscribeConnection: (listener) => {
-      connectionListeners.add(listener);
-      return () => {
-        connectionListeners.delete(listener);
-      };
-    },
+    subscribeConnection: connectionListeners.subscribe,
   };
 };

@@ -1,3 +1,4 @@
+import { useModelFavorites } from "@/features/model-picker/use-model-favorites";
 import { useWorkspaceCheckout } from "@openducktor/frontend-core/workspaces/use-workspace-checkout";
 import type { RuntimeProfileId } from "@openducktor/contracts";
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
@@ -37,13 +38,12 @@ import { StyleSheet } from "react-native-unistyles";
 import { AgentStudioWorkspaceScope } from "@openducktor/frontend-core/app-state/providers/agent-studio-state-provider";
 import { useMobileWorkspaces } from "@/composition/workspace-selection";
 import { readSessionRoute } from "@/features/session/session-route";
-import { useSessionSelector } from "@/features/session/use-session-selector";
+import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 import { useCommandGate } from "@/host-session/active-session-context";
 import { SheetScreen } from "@/navigation/sheet-screen";
 import { EffortField, ModelField, SpeedField } from "@/features/model-picker/model-field";
 import { effortPlaceholder, modelSummary } from "@/features/model-picker/model-field-model";
 import { FormBody, FormField, MenuSelect } from "@/ui/form-rows";
-import { useModelFavorites } from "@/features/model-picker/use-model-favorites";
 import { EmptyState } from "@/ui/states";
 import { ModalLoadingContent } from "@/ui/modal-loading-content";
 import { Callout } from "@/ui/callout";
@@ -208,9 +208,8 @@ function SessionOptions({
   const identity = useStableAgentSessionIdentity(routeIdentity);
   const gate = useCommandGate();
   const hostProfiles = useHostRuntimeProfiles(routeIdentity.runnerId);
-  const { allRuntimeDefinitions, loadRepoRuntimeCatalog } = useRuntimeAvailabilityContext(
-    routeIdentity.runnerId,
-  );
+  const { allRuntimeDefinitions: runtimeDefinitions, loadRepoRuntimeCatalog } =
+    useRuntimeAvailabilityContext(routeIdentity.runnerId);
   const { updateAgentSessionModel } = useAgentOperationsContext();
   const facts = useSessionSelector(identity, selectOptionsFacts);
   const { favorites } = useModelFavorites(routeIdentity.runnerId);
@@ -257,7 +256,7 @@ function SessionOptions({
   });
   const selection = facts.selectedModel;
   const descriptor =
-    allRuntimeDefinitions.find((definition) => definition.kind === runtimeKind) ?? null;
+    runtimeDefinitions.find((definition) => definition.kind === runtimeKind) ?? null;
   const options = resolveModelSelectionOptions({
     liveSession: true,
     selectionCatalog: catalog,
@@ -351,7 +350,6 @@ function SessionOptions({
             favorites={favorites}
             placeholder="Model"
             disabled={disabled}
-            pickerDisabled={disabled}
           />
           {handoffPending ? null : (
             <>

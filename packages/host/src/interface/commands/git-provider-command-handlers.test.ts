@@ -1,18 +1,14 @@
-import { invokeHostCommand } from "../../test-support/invoke-host-command";
+import {
+  createTestHostCommandRouter,
+  invokeHostCommand,
+} from "../../test-support/invoke-host-command";
 import { Effect } from "effect";
 import type { GitProviderService } from "../../application/git/git-provider-service";
 import { GitProviderRepositoryError } from "../../ports/git-provider-errors";
-import {
-  type CreateHostCommandRouterInput,
-  createEffectHostCommandRouter,
-  toPromiseHostCommandRouter,
-} from "../router/host-command-router";
+import { createEffectHostCommandRouter } from "../router/host-command-router";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 import { createGitProviderCommandHandlers } from "./git-provider-command-handlers";
-
-const createHostCommandRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
 
 describe("createGitProviderCommandHandlers", () => {
   test("routes workspace_detect_github_repository to the detection service", async () => {
@@ -27,7 +23,7 @@ describe("createGitProviderCommandHandlers", () => {
         return Effect.succeed(null);
       },
     };
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: createGitProviderCommandHandlers({
         service,
       }),

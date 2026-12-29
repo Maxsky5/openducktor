@@ -51,8 +51,8 @@ describe("use-chat-composer-slash-commands", () => {
     ];
 
     expect(
-      mergeSlashCommands(runtimeCommands, reusableCommands).map((command) => command.id),
-    ).toEqual(["prompt-review"]);
+      mergeSlashCommands(runtimeCommands, reusableCommands, [], new Set()).map(({ id }) => id),
+    ).toEqual(["runtime-compact", "prompt-review"]);
   });
 
   test("reserves compact for the system command while preserving other prompt precedence", () => {
@@ -66,7 +66,9 @@ describe("use-chat-composer-slash-commands", () => {
     ];
 
     expect(
-      mergeSlashCommands(runtimeCommands, reusableCommands).map((command) => command.id),
+      mergeSlashCommands(runtimeCommands, reusableCommands, [], new Set(["compact"])).map(
+        ({ id }) => id,
+      ),
     ).toEqual(["system:compact", "prompt-review"]);
   });
 
@@ -82,11 +84,13 @@ describe("use-chat-composer-slash-commands", () => {
     ];
 
     expect(
-      mergeSlashCommands(runtimeCommands, reusableCommands, [goal]).map((command) => command.id),
+      mergeSlashCommands(
+        runtimeCommands,
+        reusableCommands,
+        [goal],
+        new Set(["goal", "compact"]),
+      ).map(({ id }) => id),
     ).toEqual(["system:compact", "system:goal", "runtime-review"]);
-    expect(
-      mergeSlashCommands(runtimeCommands, reusableCommands).map((command) => command.id),
-    ).toEqual(["system:compact", "runtime-review"]);
   });
 
   test("keeps the native /goal and /compact of a runtime that OpenDucktor runs neither for", () => {
@@ -127,7 +131,7 @@ describe("use-chat-composer-slash-commands", () => {
     ).toEqual(["review"]);
   });
 
-  test("keeps system commands in Codex session composers", () => {
+  test("keeps system commands in session composers", () => {
     expect(
       filterSlashCommandsForComposerScope([MANUAL_SESSION_COMPACTION_SLASH_COMMAND], "session"),
     ).toEqual([MANUAL_SESSION_COMPACTION_SLASH_COMMAND]);
@@ -145,21 +149,11 @@ describe("use-chat-composer-slash-commands", () => {
           hints: [],
         },
       ],
+      [],
+      new Set(["compact"]),
     );
 
     expect(filterSlashCommandsForComposerScope(mergedCommands, "repo")).toEqual([]);
-  });
-
-  test("keeps runtime commands alongside compact in Claude session composers", () => {
-    expect(
-      filterSlashCommandsForComposerScope(
-        [
-          MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
-          { id: "review", trigger: "review", title: "Review", hints: [] },
-        ],
-        "session",
-      ).map((command) => command.id),
-    ).toEqual(["system:compact", "review"]);
   });
 });
 

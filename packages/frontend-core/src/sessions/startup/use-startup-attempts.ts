@@ -1,32 +1,31 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { sameItems } from "../../lib/same-items";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
 import type { AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
 import type { StartupAttempt } from "./startup-attempt-store";
 import {
   findDraftStartupAttempt,
   findWorkspaceSessionStartupAttempt,
+  isExpiredNotification,
   matchesStartupScope,
   pendingFirstMessageOf,
   startupIsPending,
   type StartupScopeMatcher,
 } from "./startup-navigation";
-export type {
-  StartupAttempt,
-  StartupRecoveryAction,
-  StartupPresentation,
-} from "./startup-attempt-store";
+export type { StartupAttempt } from "./startup-attempt-store";
 
 const EMPTY_ATTEMPTS: readonly StartupAttempt[] = [];
 
 /** Whether the start shows as a toast: it runs in the background, and its toast is not closed. */
 export const showsStartupToast = (attempt: StartupAttempt): boolean =>
   attempt.presentation === "notification" && !attempt.toastHidden;
-
-const isExpiredNotification = (attempt: StartupAttempt, now: number): boolean =>
-  attempt.presentation === "notification" &&
-  attempt.status.phase === "ready" &&
-  attempt.status.successExpiresAt !== undefined &&
-  attempt.status.successExpiresAt <= now;
 
 const visibleStartupAttempts = (
   attempts: readonly StartupAttempt[],
@@ -141,28 +140,21 @@ export const useWorkspaceSessionPendingFirstMessage = (
 ): AgentChatComposerDraft | null =>
   useWorkspaceSessionStartupField(workspaceId, sessionId, pendingFirstMessageOf);
 
-const arraysShallowEqual = (
-  left: readonly StartupAttempt[],
-  right: readonly StartupAttempt[],
-): boolean =>
-  left.length === right.length && left.every((attempt, index) => attempt === right[index]);
-
-const buildScopeMatcher = (
-  kind: StartupScopeMatcher["kind"],
-  fields: {
-    workspaceId: string | null | undefined;
-    taskId: string | null | undefined;
-    role: Extract<StartupScopeMatcher, { kind: "task" }>["role"] | undefined;
-    sessionId: string | null | undefined;
-    draftId: string | null | undefined;
-  },
-): StartupScopeMatcher => {
-  const matcher: StartupScopeMatcher =
-    kind === "task"
-      ? { kind: "task", taskId: fields.taskId, role: fields.role ?? null }
-      : { kind: "workspace", sessionId: fields.sessionId, draftId: fields.draftId };
-  if (fields.workspaceId !== undefined) matcher.workspaceId = fields.workspaceId;
-  return matcher;
+/** The matcher of `scope`, which changes only with its values. */
+const useScopeMatcher = (scope: StartupScopeMatcher | null): StartupScopeMatcher | null => {
+  const kind = scope?.kind;
+  const workspaceId = scope?.workspaceId;
+  const taskId = scope?.kind === "task" ? scope.taskId : undefined;
+  const role = scope?.kind === "task" ? scope.role : null;
+  const sessionId = scope?.kind === "workspace" ? scope.sessionId : undefined;
+  const draftId = scope?.kind === "workspace" ? scope.draftId : undefined;
+  return useMemo(() => {
+    if (!kind) return null;
+    const matcher: StartupScopeMatcher =
+      kind === "task" ? { kind, taskId, role } : { kind, sessionId, draftId };
+    if (workspaceId !== undefined) matcher.workspaceId = workspaceId;
+    return matcher;
+  }, [draftId, kind, role, sessionId, taskId, workspaceId]);
 };
 
 /** Subscribes only to inline startup attempts matching `scope` while `active` is true. */
@@ -172,25 +164,13 @@ export const useInlineStartupAttempts = (
 ): readonly StartupAttempt[] => {
   const { startupAttempts } = useClientConnection();
   const cachedRef = useRef<readonly StartupAttempt[]>(EMPTY_ATTEMPTS);
-  const scopeKind = scope.kind;
-  const scopeWorkspaceId = scope.workspaceId;
-  const scopeTaskId = scope.kind === "task" ? scope.taskId : undefined;
-  const scopeRole = scope.kind === "task" ? scope.role : undefined;
-  const scopeSessionId = scope.kind === "workspace" ? scope.sessionId : undefined;
-  const scopeDraftId = scope.kind === "workspace" ? scope.draftId : undefined;
+  const matcher = useScopeMatcher(scope);
 
   const readSnapshot = useCallback((): readonly StartupAttempt[] => {
-    if (!active) {
+    if (!active || !matcher) {
       cachedRef.current = EMPTY_ATTEMPTS;
       return EMPTY_ATTEMPTS;
     }
-    const matcher = buildScopeMatcher(scopeKind, {
-      workspaceId: scopeWorkspaceId,
-      taskId: scopeTaskId,
-      role: scopeRole,
-      sessionId: scopeSessionId,
-      draftId: scopeDraftId,
-    });
     const next = startupAttempts
       .getSnapshot()
       .filter(
@@ -200,21 +180,12 @@ export const useInlineStartupAttempts = (
       cachedRef.current = EMPTY_ATTEMPTS;
       return EMPTY_ATTEMPTS;
     }
-    if (arraysShallowEqual(cachedRef.current, next)) {
+    if (sameItems(cachedRef.current, next)) {
       return cachedRef.current;
     }
     cachedRef.current = next;
     return next;
-  }, [
-    active,
-    scopeDraftId,
-    scopeKind,
-    scopeRole,
-    scopeSessionId,
-    scopeTaskId,
-    scopeWorkspaceId,
-    startupAttempts,
-  ]);
+  }, [active, matcher, startupAttempts]);
 
   return useSyncExternalStore(startupAttempts.subscribe, readSnapshot, readSnapshot);
 };
@@ -241,21 +212,13 @@ export function useInlineStartupLease(
     suppressBackgroundRef.current = options?.suppressBackground;
   }, [options?.suppressBackground]);
 
-  const hasScope = "scope" in target;
-  const attemptId = hasScope ? null : (target.attemptId ?? null);
-  const scopeKind = hasScope ? target.scope.kind : null;
-  const scopeWorkspaceId = hasScope ? target.scope.workspaceId : undefined;
-  const scopeTaskId = hasScope && target.scope.kind === "task" ? target.scope.taskId : undefined;
-  const scopeRole = hasScope && target.scope.kind === "task" ? target.scope.role : undefined;
-  const scopeSessionId =
-    hasScope && target.scope.kind === "workspace" ? target.scope.sessionId : undefined;
-  const scopeDraftId =
-    hasScope && target.scope.kind === "workspace" ? target.scope.draftId : undefined;
+  const matcher = useScopeMatcher("scope" in target ? target.scope : null);
+  const attemptId = "scope" in target ? null : (target.attemptId ?? null);
   const returnFromNotification = options?.returnFromNotification ?? false;
 
   useEffect(() => {
     if (!active) return;
-    if (!hasScope) {
+    if (!matcher) {
       if (!attemptId) return;
       const release = startupAttempts.attachInlineView(attemptId, { returnFromNotification });
       return () => {
@@ -263,14 +226,6 @@ export function useInlineStartupLease(
         release(suppress ? { suppressBackground: true } : undefined);
       };
     }
-    if (!scopeKind) return;
-    const matcher = buildScopeMatcher(scopeKind, {
-      workspaceId: scopeWorkspaceId,
-      taskId: scopeTaskId,
-      role: scopeRole,
-      sessionId: scopeSessionId,
-      draftId: scopeDraftId,
-    });
     const leases = new Map<string, ReturnType<typeof startupAttempts.attachInlineView>>();
     let syncing = false;
     const sync = () => {
@@ -318,17 +273,5 @@ export function useInlineStartupLease(
       }
       leases.clear();
     };
-  }, [
-    active,
-    attemptId,
-    hasScope,
-    returnFromNotification,
-    scopeDraftId,
-    scopeKind,
-    scopeRole,
-    scopeSessionId,
-    scopeTaskId,
-    scopeWorkspaceId,
-    startupAttempts,
-  ]);
+  }, [active, attemptId, matcher, returnFromNotification, startupAttempts]);
 }

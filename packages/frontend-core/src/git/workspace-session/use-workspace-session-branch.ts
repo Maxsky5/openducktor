@@ -2,7 +2,7 @@ import type { GitCurrentBranch } from "@openducktor/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useEffectEvent, useRef } from "react";
 import type { AppVisibility } from "../../platform/app-visibility";
-import { invalidateWorkspaceFileQueries } from "../../queries/filesystem";
+import { refreshWorkspaceFileQueries } from "../../queries/filesystem";
 import {
   checkoutReadIdentity,
   currentBranchQueryOptions,
@@ -57,7 +57,7 @@ export function useWorkspaceSessionBranch({
     if (lastBranch.current === key) return;
     lastBranch.current = key;
     // File queries render their own refresh errors.
-    void invalidateWorkspaceFileQueries(queryClient, repo.runnerId, workingDirectory).catch(
+    void refreshWorkspaceFileQueries(queryClient, repo.runnerId, workingDirectory, "full").catch(
       () => {},
     );
   }, [isSwitchingBranch, isWorktree, previewBranch, queryClient, repo.runnerId, workingDirectory]);
@@ -78,11 +78,6 @@ export function useWorkspaceSessionBranch({
   const readBranch = useCallback(async (): Promise<string> => {
     if (isWorktree) {
       if (!workingDirectory) return "unknown";
-      await queryClient.invalidateQueries({
-        queryKey: gitQueryKeys.worktreeBranch(repo, workingDirectory),
-        exact: true,
-        refetchType: "none",
-      });
       const next = await queryClient.fetchQuery(worktreeBranchQueryOptions(repo, workingDirectory));
       return branchKeyFor(next, true);
     }

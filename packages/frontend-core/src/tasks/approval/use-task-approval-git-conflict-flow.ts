@@ -13,7 +13,6 @@ import {
 } from "../../git/conflicts/conflict-assistance";
 import { errorMessage } from "../../lib/errors";
 import type { TaskApprovalOpenOptions, TaskGitConflictDialogModel } from "./task-approval-types";
-import { askBuilderToResolveTaskApprovalGitConflict } from "./task-approval-flow-git-conflict";
 import { useClientConnection, useHostClient } from "../../connection/client-connection-react";
 import type { ActiveWorkspace } from "../../types/session-slices";
 import {
@@ -142,11 +141,7 @@ export function useTaskApprovalGitConflictFlow({
         conflictAction: "ask_builder",
       }));
       try {
-        const receipt = await askBuilderToResolveTaskApprovalGitConflict(
-          conflict,
-          taskId,
-          onResolveGitConflict,
-        );
+        const receipt = await onResolveGitConflict(conflict, taskId);
         if (!receipt) {
           setGitConflictState((current) => ({
             ...current,
@@ -165,7 +160,7 @@ export function useTaskApprovalGitConflictFlow({
       } catch (error) {
         const description = errorMessage(error);
         if (!(error instanceof GitConflictRequestCancelled))
-          feedback.show("error", getGitConflictCopy(conflict.operation).builderFailureMessage, {
+          feedback.show("error", "Could not send conflict request to Builder", {
             description,
           });
         setGitConflictState((current) => ({
@@ -178,7 +173,7 @@ export function useTaskApprovalGitConflictFlow({
     })();
   }, [closeGitConflict, feedback, gitConflictState, onResolveGitConflict, reset]);
 
-  const taskGitConflictDialog = gitConflictState.conflict
+  const taskGitConflictDialog: TaskGitConflictDialogModel | null = gitConflictState.conflict
     ? {
         open: gitConflictState.open,
         conflict: gitConflictState.conflict,
@@ -197,12 +192,5 @@ export function useTaskApprovalGitConflictFlow({
   return {
     taskGitConflictDialog,
     openGitConflictDialog,
-  } satisfies {
-    taskGitConflictDialog: TaskGitConflictDialogModel | null;
-    openGitConflictDialog: (
-      taskId: string,
-      conflict: GitConflict,
-      onCommitted?: OnTaskCommitted,
-    ) => void;
   };
 }

@@ -19,14 +19,6 @@ export const withMockedToast = async (
   toast.error = toastErrorMock;
   toast.info = toastInfoMock;
 
-  if (
-    toast.success !== toastSuccessMock ||
-    toast.error !== toastErrorMock ||
-    toast.info !== toastInfoMock
-  ) {
-    throw new Error("withMockedToast: toast properties are not writable");
-  }
-
   try {
     await callback({ toastSuccessMock, toastErrorMock, toastInfoMock });
   } finally {

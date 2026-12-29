@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import type { TaskWorktreeOwners, TaskWorktreeOwnersOperation } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { TaskWorktreeOwnerReader } from "../../ports/task-worktree-owner-port";
-import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import {
   createBuildSettingsConfig,
   createBuildWorkspaceSettingsService,
@@ -32,7 +31,6 @@ const createService = (status: "in_progress" | "closed", reads: unknown[]) => {
       }),
   };
   return createTaskService({
-    taskWorkflows: builtinTaskWorkflows,
     gitPort: createDirectMergeGitPort({ calls: [] }),
     settingsConfig: createBuildSettingsConfig(),
     filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo", worktreePath])),

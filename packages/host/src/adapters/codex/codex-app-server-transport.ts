@@ -1,8 +1,12 @@
 import { createInterface } from "node:readline";
-import { type CodexAppServerJsonObject } from "@openducktor/contracts";
+import {
+  type CodexAppServerClientRequest,
+  type CodexAppServerJsonObject,
+  parseCodexAppServerRequestResult,
+} from "@openducktor/contracts";
 import { Effect, Exit } from "effect";
-import { z } from "zod";
 import { redactError } from "../../domain/runtimes/secret-redaction";
+import { describeProcessExit } from "../../infrastructure/process/process-tree";
 import {
   HostOperationError,
   HostResourceError,
@@ -14,17 +18,10 @@ import {
   type CodexAppServerRespondInput,
   type CodexAppServerStreamEvent,
 } from "../../ports/codex-app-server-port";
-import {
-  type CodexAppServerClientRequest,
-  parseCodexAppServerRequestResult,
-} from "../../ports/codex-app-server-protocol";
 import { acquirePendingResponse } from "./codex-app-server-pending-response";
 import {
-  writeCodexAppServerRequestLine,
-  type CodexAppServerRequestLineMessage,
-} from "./codex-app-server-request-writer";
-import {
   appendCapturedStderr,
+  isCodexJsonObject,
   parseCodexRpcError,
   parseStreamMessage,
   readCodexMessageRouting,
@@ -38,16 +35,11 @@ import type {
   PendingCodexAppServerRequest,
 } from "./codex-app-server-transport-types";
 import {
-  type CodexTransportNotifyMessage,
+  type CodexTransportMessage,
   type CodexTransportResponseMessage,
   writeJsonLine,
 } from "./codex-json-line-writer";
 const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
-const parsedStdoutJsonObjectSchema = z.custom<CodexAppServerJsonObject>(
-  (value) => value !== null && !Array.isArray(value) && value instanceof Object,
-);
-const exitDetail = (exitCode: number | null, signal: NodeJS.Signals | null): string =>
-  signal === null ? `process exited with code ${exitCode}` : `process exited from signal ${signal}`;
 
 export const createCodexAppServerTransport = (
   runtimeId: string,
@@ -116,10 +108,7 @@ export const createCodexAppServerTransport = (
         toHostOperationError(cause, "codexAppServerTransport.ensureOpen", { runtimeId }),
     });
 
-  const sendMessage = (
-    message: CodexTransportResponseMessage | CodexTransportNotifyMessage,
-    onIssued?: () => void,
-  ) =>
+  const sendMessage = (message: CodexTransportMessage, onIssued?: () => void) =>
     Effect.gen(function* () {
       yield* ensureOpenEffect();
       yield* writeJsonLine(child.stdin, message, onIssued).pipe(
@@ -133,20 +122,6 @@ export const createCodexAppServerTransport = (
             }),
         ),
       );
-    });
-
-  const sendRequestMessage = (
-    message: CodexAppServerRequestLineMessage,
-    markWriteStarted: () => void,
-  ) =>
-    Effect.gen(function* () {
-      yield* ensureOpenEffect();
-      yield* writeCodexAppServerRequestLine({
-        stdin: child.stdin,
-        payload: message,
-        runtimeId,
-        markWriteStarted,
-      });
     });
 
   const dropLateRequestId = (id: number): boolean => {
@@ -185,19 +160,8 @@ export const createCodexAppServerTransport = (
       request.reject(parseCodexRpcError(runtimeId, id, request.method, message.error, redact));
       return;
     }
-    const result = message.result;
-    if (!("result" in message) || result === undefined) {
-      request.reject(
-        new HostValidationError({
-          message: `Codex app-server response ${id} for runtime ${runtimeId} is missing result or error`,
-          field: "result",
-          details: { runtimeId, id },
-        }),
-      );
-      return;
-    }
     const parsedResultEffect = Effect.try({
-      try: () => parseCodexAppServerRequestResult(request.method, result),
+      try: () => parseCodexAppServerRequestResult(request.method, message.result!),
       catch: (cause) => {
         const redactedCause = redactError(cause, redact);
         return new HostValidationError({
@@ -343,8 +307,8 @@ export const createCodexAppServerTransport = (
     const trimmed = line.trim();
     if (closed || !trimmed) return;
     try {
-      const parsedMessage = parsedStdoutJsonObjectSchema.safeParse(JSON.parse(trimmed));
-      if (!parsedMessage.success) {
+      const message = JSON.parse(trimmed);
+      if (!isCodexJsonObject(message)) {
         failFast(
           new HostValidationError({
             message: `Codex app-server stdout message for ${runtimeId} must be an object`,
@@ -353,7 +317,7 @@ export const createCodexAppServerTransport = (
         );
         return;
       }
-      handleMessage(parsedMessage.data);
+      handleMessage(message);
     } catch (error) {
       failFast(
         new HostValidationError({
@@ -372,7 +336,9 @@ export const createCodexAppServerTransport = (
       if (closed || fatalError) return;
       // The process can exit before its `close` event, which also waits for stderr.
       const exited = child.exitCode !== null || child.signalCode !== null;
-      const detail = exited ? `closed: ${exitDetail(child.exitCode, child.signalCode)}` : null;
+      const detail = exited
+        ? `closed: ${describeProcessExit(child.exitCode, child.signalCode)}`
+        : null;
       failFast(processClosedError(detail ?? "stdout closed unexpectedly"));
     }, 25);
   });
@@ -390,11 +356,7 @@ export const createCodexAppServerTransport = (
   child.once("error", (error) => failFast(redactError(error, redact)));
   child.once("close", (exitCode, signal) => {
     clearUnexpectedStdoutCloseTimer();
-    if (!closed) {
-      failFast(processClosedError(`closed: ${exitDetail(exitCode, signal)}`));
-      return;
-    }
-    closed = true;
+    if (!closed) failFast(processClosedError(`closed: ${describeProcessExit(exitCode, signal)}`));
   });
 
   return {
@@ -414,14 +376,7 @@ export const createCodexAppServerTransport = (
           }),
           ({ markWriteStarted, response }) =>
             Effect.gen(function* () {
-              yield* sendRequestMessage(
-                {
-                  jsonrpc: "2.0",
-                  id,
-                  ...input,
-                },
-                markWriteStarted,
-              );
+              yield* sendMessage({ jsonrpc: "2.0", id, ...input }, markWriteStarted);
               return yield* response;
             }),
           ({ release }, exit) =>

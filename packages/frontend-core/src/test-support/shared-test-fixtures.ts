@@ -10,6 +10,7 @@ import {
   GITHUB_PROVIDER_DESCRIPTOR,
   type HostMcpBridgeStatus,
   type HostRuntimeStatus,
+  type PublicTaskSummaryTask,
   type RepoGitConfig,
   repositoryGitProviderContextSchema,
   type RepositoryGitProviderContext,
@@ -23,6 +24,7 @@ import {
 } from "@openducktor/contracts";
 import type {
   AgentModelCatalog,
+  AgentModelDescriptor,
   AgentRuntimeCatalog,
   AgentSkillCatalog,
   AgentSlashCommandCatalog,
@@ -43,11 +45,27 @@ import type {
   SessionMessagesState,
 } from "../types/agent-orchestrator";
 import type { HostRuntimeStatusMap, ObservedCheck } from "../types/diagnostics";
-import type { HostRuntimeStatusContextValue } from "../types/session-slices";
+import type { HostRuntimeStatusContextValue, RepoSettingsInput } from "../types/session-slices";
 import type { TasksStateContextValue } from "../types/state-slices";
-import { toProfileById, toStatusByProfileId } from "../lib/runtime-profile-labels";
+import { toProfileById } from "../lib/runtime-profile-labels";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { createSpecPlanBuildNotificationSettings } from "@openducktor/workflows/test-support";
+
+export const catalogModel = (
+  providerId: string,
+  providerName: string,
+  modelId: string,
+  modelName: string,
+  overrides: Partial<AgentModelDescriptor> = {},
+): AgentModelDescriptor => ({
+  id: `${providerId}/${modelId}`,
+  providerId,
+  providerName,
+  modelId,
+  modelName,
+  variants: [],
+  ...overrides,
+});
 
 export type RuntimeCatalogFixtureSurfaces = {
   models?: AgentModelCatalog;
@@ -179,34 +197,17 @@ const BASE_AGENT_SESSION_FIXTURE: AgentSessionState = {
 };
 
 export const createGitProviderConfigFixture = ({
-  owner = "example",
   name = "repo",
   enabled = true,
 }: {
-  owner?: string;
   name?: string;
   enabled?: boolean;
 } = {}): NonNullable<RepoGitConfig["provider"]> => ({
   id: "github",
   enabled,
   autoDetected: false,
-  repository: { host: "github.com", owner, name },
+  repository: { host: "github.com", owner: "example", name },
 });
-
-const BASE_GIT_PROVIDER_CONTEXT_FIXTURE = {
-  descriptor: GITHUB_PROVIDER_DESCRIPTOR,
-  config: createGitProviderConfigFixture(),
-  health: {
-    providerId: "github",
-    enabled: true,
-    available: true,
-    executablePath: "gh",
-    version: "gh version 2.95.0",
-    authenticated: true,
-    account: "octocat",
-    repositoryMappingValid: true,
-  },
-} satisfies NonNullable<RepositoryGitProviderContext>;
 
 type GitProviderContextFixtureOptions = {
   available?: boolean;
@@ -222,20 +223,18 @@ export const createGitProviderContextFixture = ({
   supportsPullRequestReview = true,
 }: GitProviderContextFixtureOptions = {}): NonNullable<RepositoryGitProviderContext> => {
   const context = {
-    ...BASE_GIT_PROVIDER_CONTEXT_FIXTURE,
     descriptor: {
-      ...BASE_GIT_PROVIDER_CONTEXT_FIXTURE.descriptor,
+      ...GITHUB_PROVIDER_DESCRIPTOR,
       capabilities: {
         supportsPullRequests,
         supportsPullRequestReview: supportsPullRequests && supportsPullRequestReview,
       },
     },
-    config: {
-      ...BASE_GIT_PROVIDER_CONTEXT_FIXTURE.config,
-      enabled,
-    },
+    config: createGitProviderConfigFixture({ enabled }),
     health: {
-      ...BASE_GIT_PROVIDER_CONTEXT_FIXTURE.health,
+      providerId: "github",
+      executablePath: "gh",
+      version: "gh version 2.95.0",
       enabled,
       available,
       reason: available ? undefined : "Sign in to GitHub CLI.",
@@ -317,17 +316,28 @@ export const createRepoSettingsConfigFixture = (
     git: provider === undefined ? {} : { provider },
   });
 
+export const createRepoSettingsInputFixture = (
+  overrides: Partial<RepoSettingsInput> = {},
+): RepoSettingsInput => ({
+  worktreeBasePath: "",
+  branchPrefix: "odt",
+  defaultModel: null,
+  defaultTargetBranch: { remote: "origin", branch: "main" },
+  beforeWorktreeRemovalHooks: [],
+  actions: { items: [], defaultActionId: null },
+  worktreeCopyPaths: [],
+  agentDefaults: { spec: null, planner: null, build: null, qa: null },
+  ...overrides,
+});
+
 export const createTaskStoreCheckFixture = (
-  defaults: TaskStoreCheckFixtureOverrides = {},
   overrides: TaskStoreCheckFixtureOverrides = {},
 ): TaskStoreCheck => {
   const merged = {
     ...BASE_TASK_STORE_CHECK_FIXTURE,
-    ...defaults,
     ...overrides,
     repoStoreHealth: {
       ...BASE_TASK_STORE_CHECK_FIXTURE.repoStoreHealth,
-      ...defaults.repoStoreHealth,
       ...overrides.repoStoreHealth,
     },
   } satisfies TaskStoreCheck;
@@ -416,10 +426,8 @@ export const toWireTaskCard = (card: TaskCard | WireTaskCard): WireTaskCard =>
   });
 
 /** A host wire card of the built-in workflow, as a host read or command returns it. */
-export const createWireTaskCardFixture = (
-  defaults: Partial<TaskCard> = {},
-  overrides: Partial<TaskCard> = {},
-): WireTaskCard => toWireTaskCard(createTaskCardFixture(defaults, overrides));
+export const createWireTaskCardFixture = (overrides: Partial<TaskCard> = {}): WireTaskCard =>
+  toWireTaskCard(createTaskCardFixture(overrides));
 
 type AgentSessionFixtureMessages = SessionMessagesState | AgentChatMessage[];
 
@@ -434,22 +442,10 @@ const toAgentSessionFixtureMessages = (
   return structuredClone(createSessionMessagesFixture(externalSessionId, messages));
 };
 
-const assertCanonicalAgentSessionFixtureInput = (input: AgentSessionFixtureOverrides): void => {
-  for (const legacyField of ["taskId", "role"] as const) {
-    if (Object.hasOwn(input, legacyField)) {
-      throw new Error(
-        `Agent session fixture overrides must declare sessionAssociation instead of ${legacyField}.`,
-      );
-    }
-  }
-};
-
 export const createAgentSessionFixture = (
   defaults: AgentSessionFixtureOverrides = {},
   overrides: AgentSessionFixtureOverrides = {},
 ): AgentSessionState => {
-  assertCanonicalAgentSessionFixtureInput(defaults);
-  assertCanonicalAgentSessionFixtureInput(overrides);
   const { messages: defaultMessages, ...defaultSession } = defaults;
   const { messages: overrideMessages, ...overrideSession } = overrides;
   const externalSessionId =
@@ -474,9 +470,8 @@ export const createAgentSessionFixture = (
 };
 
 export const createAgentSessionSummaryFixture = (
-  defaults: AgentSessionFixtureOverrides = {},
   overrides: AgentSessionFixtureOverrides = {},
-): AgentSessionSummary => toAgentSessionSummary(createAgentSessionFixture(defaults, overrides));
+): AgentSessionSummary => toAgentSessionSummary(createAgentSessionFixture(overrides));
 
 export const createHostMcpBridgeStatusFixture = (
   overrides: Partial<HostMcpBridgeStatus> = {},
@@ -535,7 +530,6 @@ export const createHostRuntimeStatusContextValue = (
       subscribeEvents: () => () => {},
       getStreamHealth: () => ({ error: null, epoch: 0 }),
     },
-    statusByProfileId: toStatusByProfileId(snapshot),
     profilesById: toProfileById(snapshot),
     ...overrides,
     statusByKind,
@@ -596,13 +590,32 @@ export const createWorkspaceRecordFixture = (
   ...overrides,
 });
 
+/** A task as the task tools of the MCP server return it. */
+export const createPublicTaskSummaryFixture = (
+  overrides: Partial<PublicTaskSummaryTask> = {},
+): PublicTaskSummaryTask => ({
+  id: "task-1",
+  title: "Add task search shortcut",
+  status: "open",
+  priority: 2,
+  issueType: "task",
+  labels: [],
+  createdAt: "2026-09-08T10:00:00.000Z",
+  updatedAt: "2026-09-08T10:00:00.000Z",
+  workflowArtifacts: {
+    spec: { present: false },
+    plan: { present: false },
+    qaReport: { present: false },
+  },
+  ...overrides,
+});
+
 export const createTasksStateFixture = (
   overrides: Partial<TasksStateContextValue> = {},
 ): TasksStateContextValue => ({
   tasksAreCurrent: true,
   isForegroundLoadingTasks: false,
   isRefreshingTasksInBackground: false,
-  isLoadingTasks: false,
   detectingPullRequestTaskIds: new Set<string>(),
   linkingMergedPullRequestTaskId: null,
   unlinkingPullRequestTaskIds: new Set<string>(),

@@ -22,20 +22,12 @@ describe("startup splash Vite plugin", () => {
     expect(styles?.injectTo).toBe("head-prepend");
     expect(styles?.children).toContain(OPEN_DUCKTOR_STARTUP_BACKGROUND);
     expect(styles?.children).toContain('font-family: "Space Grotesk"');
-    expect(styles?.children).toContain("--odt-startup-title: #475569");
     expect(fontPreload?.attrs?.href).toBe("./fonts/space-grotesk-latin-wght-normal.woff2");
     expect(fontPreload?.attrs?.type).toBe("font/woff2");
     expect(splash?.injectTo).toBe("body-prepend");
     expect(splash?.attrs?.role).toBe("status");
     expect("aria-live" in (splash?.attrs ?? {})).toBe(false);
     expect(splash?.children).toContain('<p class="odt-startup__title">OpenDucktor</p>');
-    expect(splash?.children).toContain('<div class="odt-startup__orbit" aria-hidden="true">');
-    expect(splash?.children).toContain('<div class="odt-startup__particles" aria-hidden="true">');
-    expect(
-      splash?.children?.match(/class="odt-startup__particle odt-startup__particle--/g),
-    ).toHaveLength(18);
-    expect(splash?.children).toContain("odt-startup__particle--ring");
-    expect(splash?.children).toContain("odt-startup__particle--spark");
     expect(splash?.children).toContain("./favicon.svg");
   });
   test("packages every declared local face and its notices", () => {
@@ -95,7 +87,6 @@ describe("startup splash Vite plugin", () => {
           .map((match) => match[1] ?? "")
           .filter((face) => face.includes('font-family: "IBM Plex Mono"'))
           .map((face) => face.match(/font-weight:\s*(\d+)/)?.[1]);
-        // Keep both mono weights from the former Google stylesheet.
         expect(new Set(monoWeights)).toEqual(new Set(["400", "500"]));
         expect(urls).toHaveLength(13);
         expect(urls).toContain(preload);

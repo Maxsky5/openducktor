@@ -2,14 +2,12 @@ import type { NotificationDispatchFailure } from "./notification-policy";
 
 export type NotificationFailureState = {
   coordination: NotificationDispatchFailure | null;
-  settings: NotificationDispatchFailure | null;
   os: NotificationDispatchFailure | null;
   sound: NotificationDispatchFailure | null;
 };
 
 export const createNotificationFailureState = (): NotificationFailureState => ({
   coordination: null,
-  settings: null,
   os: null,
   sound: null,
 });
@@ -18,53 +16,22 @@ export const recordNotificationFailure = (
   state: NotificationFailureState,
   failure: NotificationDispatchFailure,
 ): NotificationFailureState => {
-  if (failure.channel === "settings") {
-    if (state.settings) return state;
-    return { ...state, settings: failure };
-  }
-  if (failure.channel === "coordination") {
-    if (state.coordination) return state;
-    return { ...state, coordination: failure };
-  }
-  if (failure.channel === "os") {
-    if (state.os && state.os.osStatus === failure.osStatus) return state;
-    return { ...state, os: failure };
-  }
-  if (failure.channel === "sound") {
-    if (state.sound) return state;
-    return { ...state, sound: failure };
-  }
-  return state;
+  const { channel } = failure;
+  if (channel === "in_app") return state;
+  const current = state[channel];
+  // A new OS status replaces the old one. Every other failure stays until its channel recovers.
+  if (current && (channel !== "os" || current.osStatus === failure.osStatus)) return state;
+  return { ...state, [channel]: failure };
 };
 
-export const clearOsNotificationFailure = (
+export const clearNotificationFailure = (
   state: NotificationFailureState,
-): NotificationFailureState => {
-  if (!state.os) return state;
-  return { ...state, os: null };
-};
-
-export const clearCoordinationNotificationFailure = (
-  state: NotificationFailureState,
-): NotificationFailureState => {
-  if (!state.coordination) return state;
-  return { ...state, coordination: null };
-};
+  channel: keyof NotificationFailureState,
+): NotificationFailureState => (state[channel] ? { ...state, [channel]: null } : state);
 
 export const selectNotificationFailure = (
   state: NotificationFailureState,
 ): NotificationDispatchFailure | null => {
   const osError = state.os?.osStatus === "denied" ? null : state.os;
-  return state.settings ?? state.coordination ?? osError ?? state.sound ?? state.os;
-};
-
-export const clearSoundNotificationFailure = (
-  state: NotificationFailureState,
-): NotificationFailureState => (state.sound ? { ...state, sound: null } : state);
-
-export const clearSettingsNotificationFailure = (
-  state: NotificationFailureState,
-): NotificationFailureState => {
-  if (!state.settings) return state;
-  return { ...state, settings: null };
+  return state.coordination ?? osError ?? state.sound ?? state.os;
 };

@@ -78,9 +78,6 @@ export const canonicalTargetBranch = (value: GitTargetBranch): string => {
   return normalized.remote ? `${normalized.remote}/${normalized.branch}` : normalized.branch;
 };
 
-export const checkoutTargetBranch = (value: GitTargetBranch): string =>
-  normalizeTargetBranch(value).branch;
-
 export const targetBranchSelectionValue = (value: GitTargetBranch): string => {
   const normalized = normalizeTargetBranch(value);
   if (normalized.branch === UPSTREAM_TARGET_BRANCH) {

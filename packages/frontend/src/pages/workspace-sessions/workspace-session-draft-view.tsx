@@ -105,33 +105,30 @@ function DraftStatusBanners({
   );
 }
 
-const NOOP_SWITCH_WORKSPACE = (_workspaceId: string): void => {};
-
 function DraftWorkspaceHeading({
   workspace,
-  workspaceTile,
   workspaces,
   disabled,
   onSwitchWorkspace,
 }: {
   workspace: ActiveWorkspace;
-  workspaceTile: WorkspaceTileSource;
   workspaces: readonly WorkspaceRecord[];
   disabled: boolean;
-  onSwitchWorkspace?: ((workspaceId: string) => void) | undefined;
+  onSwitchWorkspace: (workspaceId: string) => void;
 }): ReactElement {
-  const fallbackWorkspace: WorkspacePickerWorkspace = {
-    workspaceId: workspace.workspaceId,
-    workspaceName: workspace.workspaceName,
-    checkouts: workspace.checkouts,
-    abbreviation: workspaceTile.abbreviation,
-    tileColor: workspaceTile.tileColor,
-  };
-  if (workspaceTile.iconDataUrl !== undefined) {
-    fallbackWorkspace.iconDataUrl = workspaceTile.iconDataUrl;
-  }
-  const pickerWorkspaces = workspaces.length > 0 ? workspaces : [fallbackWorkspace];
-
+  // An empty list still shows the workspace of the draft with its tile.
+  const pickerWorkspaces: readonly WorkspacePickerWorkspace[] =
+    workspaces.length > 0
+      ? workspaces
+      : [
+          {
+            workspaceId: workspace.workspaceId,
+            workspaceName: workspace.workspaceName,
+            checkouts: workspace.checkouts,
+            abbreviation: null,
+            tileColor: null,
+          },
+        ];
   return (
     <div className="mb-6 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 px-4 text-center text-xl font-semibold tracking-tight text-foreground">
       <h2>Start a new session</h2>
@@ -140,12 +137,12 @@ function DraftWorkspaceHeading({
         <WorkspacePicker
           workspaces={pickerWorkspaces}
           value={workspace.workspaceId}
-          onValueChange={onSwitchWorkspace ?? NOOP_SWITCH_WORKSPACE}
+          onValueChange={onSwitchWorkspace}
           label="Workspace"
           placeholder={workspace.workspaceName}
           variant="inline"
           align="center"
-          disabled={disabled || !onSwitchWorkspace}
+          disabled={disabled}
           className="h-8 rounded-lg px-2 text-xl font-semibold tracking-tight"
         />
       </div>
@@ -207,18 +204,16 @@ function useComposerDockGlide(showingStartupTranscript: boolean) {
 
 function DraftComposerStage({
   workspace,
-  workspaceTile,
   workspaces,
   draft,
   controller,
   onSwitchWorkspace,
 }: {
   workspace: ActiveWorkspace;
-  workspaceTile: WorkspaceTileSource;
   workspaces: readonly WorkspaceRecord[];
   draft: WorkspaceSessionDraftViewProps["draft"];
   controller: ReturnType<typeof useWorkspaceSessionDraftController>;
-  onSwitchWorkspace?: ((workspaceId: string) => void) | undefined;
+  onSwitchWorkspace: (workspaceId: string) => void;
 }): ReactElement {
   const { showingTranscript, isStarting, submittedComposer } = controller.startup;
   const composerDockRef = useComposerDockGlide(showingTranscript);
@@ -246,7 +241,6 @@ function DraftComposerStage({
           <>
             <DraftWorkspaceHeading
               workspace={workspace}
-              workspaceTile={workspaceTile}
               workspaces={workspaces}
               disabled={isStarting}
               onSwitchWorkspace={onSwitchWorkspace}
@@ -359,7 +353,6 @@ export function WorkspaceSessionDraftView(props: WorkspaceSessionDraftViewProps)
       <AgentChatSettingsProvider value={controller.chatSettings.value}>
         <DraftComposerStage
           workspace={workspace}
-          workspaceTile={workspaceTile}
           workspaces={workspaces}
           draft={draft}
           controller={controller}

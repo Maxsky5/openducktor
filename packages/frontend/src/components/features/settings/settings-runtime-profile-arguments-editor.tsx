@@ -146,7 +146,7 @@ export function RuntimeProfileArgumentsEditor({
   disabled,
   onUpdateArguments,
 }: ArgumentsEditorProps): ReactElement {
-  const { pairRows, appendKey, removeKeyAt, swapKeys } = useStableRowKeys(
+  const { pairRows, removeKeyAt, swapKeys } = useStableRowKeys(
     argumentsList.length,
     `${baseId}-arg`,
   );
@@ -171,7 +171,6 @@ export function RuntimeProfileArgumentsEditor({
 
   const handleAddArgument = (): void => {
     const nextIndex = argumentsList.length;
-    appendKey();
     setFocusIndex(nextIndex);
     onUpdateArguments((current) => [...current, ""]);
   };

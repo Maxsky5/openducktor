@@ -224,16 +224,14 @@ export function createSideChatLauncher(
     });
 
   return (input: SideChatStart, id: string, source: AgentMessageTarget) =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const parent = yield* requireParent(input, source);
-        const selection = yield* selectContext(parent);
-        const child = yield* startRuntime(parent, selection, id);
-        return yield* saveChild(parent, selection, child, id, input.question).pipe(
-          Effect.catch((cause) =>
-            runtime.releaseSession(child.ref).pipe(Effect.andThen(Effect.fail(cause))),
-          ),
-        );
-      }),
-    );
+    Effect.gen(function* () {
+      const parent = yield* requireParent(input, source);
+      const selection = yield* selectContext(parent);
+      const child = yield* startRuntime(parent, selection, id);
+      return yield* saveChild(parent, selection, child, id, input.question).pipe(
+        Effect.catch((cause) =>
+          runtime.releaseSession(child.ref).pipe(Effect.andThen(Effect.fail(cause))),
+        ),
+      );
+    });
 }

@@ -1,6 +1,7 @@
 import type { SessionUpdate, ToolCallStatus } from "@agentclientprotocol/sdk/unstable";
 import type { AgentSessionBackgroundTask } from "@openducktor/contracts";
 import { readAntigravityBackgroundCommand } from "./antigravity-native-payloads";
+import { withTimeout } from "../../infrastructure/with-timeout";
 
 const STOP_ONE: AgentSessionBackgroundTask["stop"] = {
   allowed: false,
@@ -67,20 +68,11 @@ export class AntigravityBackgroundCommands {
   /** Waits until no background command runs. Fails after the deadline. */
   async waitForEnd(deadlineMs: number): Promise<void> {
     if (!this.active) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const ended = new Promise<"ended">((resolve) => this.endWaiters.push(() => resolve("ended")));
-    const timedOut = new Promise<"timeout">((resolve) => {
-      timer = setTimeout(() => resolve("timeout"), deadlineMs);
-    });
-    try {
-      if ((await Promise.race([ended, timedOut])) === "timeout") {
-        throw new Error(
-          `Antigravity did not stop the background commands within ${deadlineMs / 1000} seconds. They keep running. Try Stop again.`,
-        );
-      }
-    } finally {
-      clearTimeout(timer);
-    }
+    await withTimeout(
+      new Promise<void>((resolve) => this.endWaiters.push(resolve)),
+      deadlineMs,
+      `Antigravity did not stop the background commands within ${deadlineMs / 1000} seconds. They keep running. Try Stop again.`,
+    );
   }
 
   /** Forgets every command of a session that leaves the runtime. */

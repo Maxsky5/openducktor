@@ -19,6 +19,7 @@ import {
 import {
   type AgentAssetCopy,
   copyRuntimes,
+  listingRuntime,
 } from "@openducktor/frontend-core/agent-assets/agent-asset-rows";
 import type { NativeSection } from "./agent-asset-form-targets";
 
@@ -173,13 +174,6 @@ const sharedFields = (definition: AgentAssetDefinition): string => {
   return JSON.stringify({ description: (definition.description ?? "").trim(), ...common });
 };
 
-const sourceCopyOf = (copy: AgentAssetCopy): AgentAssetDefinitionKey => {
-  const runtimeKind = copyRuntimes(copy)[0];
-  const own = runtimeKind && copy.byRuntime[runtimeKind];
-  if (!runtimeKind || !own) throw new Error(`No runtime lists the copy ${copy.id}.`);
-  return { runtimeKind, id: own.id };
-};
-
 export const editFormState = (input: {
   copy: AgentAssetCopy;
   addRuntime?: RuntimeKind;
@@ -225,13 +219,7 @@ export const editFormState = (input: {
       else checked.delete(runtimeKind);
     }
   }
-  if (input.addRuntime) {
-    checked.add(input.addRuntime);
-    if (copies[input.addRuntime] === undefined) {
-      nativeTexts[input.addRuntime] = "";
-      nativeOptions[input.addRuntime] = {};
-    }
-  }
+  if (input.addRuntime) checked.add(input.addRuntime);
   const runtimes = AGENT_ASSET_RUNTIME_KINDS.filter((runtimeKind) => checked.has(runtimeKind));
   const otherLevel = new Set(
     (input.otherCopies ?? [])
@@ -255,7 +243,7 @@ export const editFormState = (input: {
     models,
     nativeTexts,
     nativeOptions,
-    sourceCopy: sourceCopyOf(input.copy),
+    sourceCopy: { runtimeKind: listingRuntime(input.copy), id: input.copy.id },
   };
   if (content.kind === "mcp_server") {
     return {

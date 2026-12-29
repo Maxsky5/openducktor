@@ -34,27 +34,17 @@ export const workspaceRecordForId = (
 };
 /** The workspace IDs in the order of the workspace rail. */
 export const sortedWorkspaceIds = (config: CatalogConfig<ServerCatalogRepo>): string[] => {
-  const orderedIds: string[] = [];
-  const seenIds = new Set<string>();
-  for (const workspaceId of config.workspaceOrder) {
-    if (config.workspaces[workspaceId] && !seenIds.has(workspaceId)) {
-      seenIds.add(workspaceId);
-      orderedIds.push(workspaceId);
-    }
-  }
+  const ids = new Set(
+    config.workspaceOrder.filter((workspaceId) => config.workspaces[workspaceId]),
+  );
   const remaining = Object.entries(config.workspaces).sort(
     ([leftId, leftRepo], [rightId, rightRepo]) => {
       const nameComparison = leftRepo.workspaceName.localeCompare(rightRepo.workspaceName);
       return nameComparison === 0 ? leftId.localeCompare(rightId) : nameComparison;
     },
   );
-  for (const [workspaceId] of remaining) {
-    if (!seenIds.has(workspaceId)) {
-      seenIds.add(workspaceId);
-      orderedIds.push(workspaceId);
-    }
-  }
-  return orderedIds;
+  for (const [workspaceId] of remaining) ids.add(workspaceId);
+  return [...ids];
 };
 export const workspaceRecordFromRepo = (
   config: Pick<WorkspaceCatalogSnapshot, "activeWorkspace">,
@@ -81,16 +71,7 @@ export const workspaceRecordFromRepo = (
   });
 };
 const workspaceRecordsInEffectiveOrder = (config: CatalogConfig): WorkspaceRecord[] =>
-  sortedWorkspaceIds(config).map((workspaceId) => {
-    const repo = config.workspaces[workspaceId];
-    if (!repo) {
-      throw new HostInvariantError({
-        invariant: "workspace_order_matches_config",
-        message: "Workspace disappeared from config.",
-      });
-    }
-    return workspaceRecordFromRepo(config, workspaceId, repo);
-  });
+  sortedWorkspaceIds(config).map((workspaceId) => workspaceRecordForId(config, workspaceId));
 type CatalogState = CatalogConfig<ServerCatalogRepo>;
 const isClosedWorkspace = (config: CatalogState, workspaceId: string): boolean =>
   config.workspaces[workspaceId]?.closed === true;
@@ -139,14 +120,11 @@ export const buildWorkspaceCatalog = (snapshot: WorkspaceCatalogSnapshot): Works
 };
 export const firstOpenWorkspaceId = (
   config: CatalogState,
-  excludedWorkspaceId?: string,
+  excludedWorkspaceId: string,
 ): string | undefined =>
-  sortedWorkspaceIds(config).find(
-    (workspaceId) =>
-      workspaceId !== excludedWorkspaceId &&
-      config.workspaces[workspaceId] &&
-      !isBlockedWorkspace(config, workspaceId),
-  );
+  openWorkspacesInEffectiveOrder(config).find(
+    ({ workspaceId }) => workspaceId !== excludedWorkspaceId,
+  )?.workspaceId;
 export const workspacePathResolution = (
   config: Pick<WorkspaceCatalogSnapshot, "activeWorkspace">,
   repoConfig: ReportedCatalogRepo,

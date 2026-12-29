@@ -1,27 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { TEST_RUNNER_ID } from "./codex-app-server-adapter.test-harness";
+import { codexSessionStateFixture } from "./codex-app-server-adapter.test-harness";
 import { findRetainedSessionOwner } from "./codex-retained-session-owner";
 import type { CodexSubagentRoute } from "./codex-subagent-link-state";
 import type { CodexSessionState } from "./types";
 
-const session = (threadId: string, runtimeId = "runtime-1"): CodexSessionState => ({
-  summary: {
-    externalSessionId: threadId,
-    title: threadId,
-    status: "running",
-    sessionAssociation: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-    runtimeKind: "codex",
-    startedAt: "2026-06-13T00:00:00.000Z",
-  },
-  systemPrompt: "",
-  role: "build",
-  runtimeId,
-  runnerId: TEST_RUNNER_ID,
-  workspaceId: "repo",
-  threadId,
-  workingDirectory: "/repo",
-  taskId: "task-1",
-});
+const session = (threadId: string, runtimeId = "runtime-1"): CodexSessionState =>
+  codexSessionStateFixture(threadId, { runtimeId });
 
 const route = (child: string, parent: string, runtimeId = "runtime-1"): CodexSubagentRoute => ({
   runtimeId,
@@ -36,8 +20,10 @@ const resolve = (threadId: string, sessions: CodexSessionState[], routes: CodexS
     runtimeId: "runtime-1",
     sessions: new Map(sessions.map((value) => [value.threadId, value])),
     subagents: {
-      routeForChild: (child) =>
-        routes.find((value) => value.childExternalSessionId === child) ?? null,
+      routeForChild: (child, runtimeId) =>
+        routes.find(
+          (value) => value.childExternalSessionId === child && value.runtimeId === runtimeId,
+        ) ?? null,
     },
   });
 
@@ -64,20 +50,6 @@ describe("findRetainedSessionOwner", () => {
       retainedSession: root,
       route: targetRoute,
     });
-  });
-
-  test("accepts unscoped routes only when the retained owner belongs to the requested runtime", () => {
-    const root = session("root");
-    const unscoped: CodexSubagentRoute = {
-      childExternalSessionId: "child",
-      parentExternalSessionId: "root",
-      subagentCorrelationKey: "root:child",
-    };
-    expect(resolve("child", [root], [unscoped])).toEqual({
-      retainedSession: root,
-      route: unscoped,
-    });
-    expect(resolve("child", [session("root", "runtime-2")], [unscoped])).toBeUndefined();
   });
 
   test("does not walk past a retained session from another runtime", () => {

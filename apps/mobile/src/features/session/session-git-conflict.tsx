@@ -49,17 +49,8 @@ function ReadyOwnerConflict({ params }: { params: WorkOwnerParams }): ReactEleme
   const state = useWorkOwner();
   // Without a repository folder, the host reports no conflict for the owner.
   if (state.status !== "ready" || !hasWorkspaceCheckout(state.owner)) return null;
-  return <OwnerConflict owner={state.owner} params={params} />;
-}
-
-function OwnerConflict({
-  owner,
-  params,
-}: {
-  owner: CheckedOutWorkOwner;
-  params: WorkOwnerParams;
-}): ReactElement | null {
-  const conflict = useMemo(() => activeGitConflict(owner.git.diffData), [owner.git.diffData]);
+  const { owner } = state;
+  const conflict = activeGitConflict(owner.git.diffData);
   return conflict ? <ActiveConflict owner={owner} conflict={conflict} params={params} /> : null;
 }
 

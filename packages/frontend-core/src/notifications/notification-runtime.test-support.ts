@@ -57,9 +57,17 @@ export const createDeliveryAdapters = () => {
 type RuntimeOptions = Parameters<typeof createProductionNotificationRuntime>[0];
 type TestRuntimeOptions = { selectSettings(): Promise<NotificationSettings> } & Omit<
   RuntimeOptions,
-  "publishAction" | "subscribeStream" | "inApp" | "sound" | "onCoordinationRecovered"
+  | "publishAction"
+  | "subscribeStream"
+  | "inApp"
+  | "sound"
+  | "onCoordinationRecovered"
+  | "navigate"
+  | "onFailure"
 > &
-  Partial<Pick<RuntimeOptions, "inApp" | "sound" | "onCoordinationRecovered">>;
+  Partial<
+    Pick<RuntimeOptions, "inApp" | "sound" | "onCoordinationRecovered" | "navigate" | "onFailure">
+  >;
 
 export const createNotificationRuntime = ({ selectSettings, ...options }: TestRuntimeOptions) => {
   const delivery = createDeliveryAdapters();
@@ -73,6 +81,8 @@ export const createNotificationRuntime = ({ selectSettings, ...options }: TestRu
     inApp: delivery.inApp,
     sound: delivery.sound,
     onCoordinationRecovered: () => {},
+    navigate: async () => {},
+    onFailure: () => {},
     ...options,
   });
 };

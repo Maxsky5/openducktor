@@ -7,19 +7,12 @@ type PackagedLayoutInput = {
   releaseDirectory: string;
 };
 
-const resolvePackagedUnpackedDirectory = ({
-  arch,
-  platform,
-  releaseDirectory,
-}: PackagedLayoutInput): string =>
-  join(releaseDirectory, unpackedDirectoryName({ arch, platform }));
-
 export const resolvePackagedAppResourcesDirectory = ({
   arch,
   platform,
   releaseDirectory,
 }: PackagedLayoutInput): string => {
-  const unpackedDirectory = resolvePackagedUnpackedDirectory({ arch, platform, releaseDirectory });
+  const unpackedDirectory = join(releaseDirectory, unpackedDirectoryName({ arch, platform }));
   return platform === "macos"
     ? join(unpackedDirectory, "OpenDucktor.app", "Contents", "Resources")
     : join(unpackedDirectory, "resources");

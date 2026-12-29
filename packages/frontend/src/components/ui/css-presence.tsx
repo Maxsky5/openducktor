@@ -23,11 +23,9 @@ const InstantContext = createContext(false);
  */
 export function CssPresenceList({
   children,
-  isLoading = false,
   instant,
 }: {
   children: ReactElement[];
-  isLoading?: boolean;
   instant?: boolean;
 }): ReactElement {
   const inherited = useContext(InstantContext);
@@ -35,8 +33,8 @@ export function CssPresenceList({
   // mounted list and its children right after mount.
   const readyRef = useRef(false);
   useLayoutEffect(() => {
-    if (!isLoading) readyRef.current = true;
-  }, [isLoading]);
+    readyRef.current = true;
+  }, []);
   // No motion component measures layout here. With the default, each list render gives every
   // child a new presence context, so all children render again.
   return (

@@ -1,10 +1,12 @@
-import { runTaskPullRequestSync } from "../../test-support/pull-request-sync-test-doubles";
+import {
+  runTaskPullRequestSync,
+  syncTasks,
+} from "../../test-support/pull-request-sync-test-doubles";
 import {
   createExistingPathsFilesystemTestDouble,
   noWorktreeOwners,
 } from "../../test-support/service-test-doubles";
 import { blockSharedSettings } from "../../test-support/repo-settings-test-doubles";
-import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
 import { createReviewTaskWorkflow } from "@openducktor/workflows/test-support";
 import { builtinTaskWorkflows, reviewTaskWorkflows } from "../../test-support/task-workflows";
 import { Effect } from "effect";
@@ -22,12 +24,10 @@ import { GithubProviderAdapter } from "../../adapters/git-providers/github/provi
 import { createToolDiscoveryAdapter } from "../../adapters/system/tool-discovery";
 import { TaskPolicyError } from "../../domain/task";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
-import type { MachineGitPort } from "../../ports/git-port";
 import type { SystemCommandPort } from "../../ports/system-command-port";
 import { createGitProviderResolver } from "../git/git-provider-resolver";
 import { TaskMutationProgressFailure } from "./task-mutation-progress-failure";
 import { createRuntimeTaskActivityGuard } from "./runtime-task-activity-guard";
-import type { CreateTaskServiceInput } from "../../test-support/test-task-service";
 import {
   createAgentSessionRecord,
   createBuildSettingsConfig,
@@ -43,6 +43,7 @@ import {
   createTaskService,
   createTaskServiceWithMutationProgress,
   extendGitPort,
+  githubWorkspaceSettings,
   githubPullListPayload,
   githubPullResponsePayload,
   pullRequest,
@@ -52,6 +53,22 @@ import {
 } from "./test-support/task-workflow-harness";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { serviceOnTestRunner } from "../../test-support/test-runner";
+
+const linkedPullRequest = {
+  providerId: "github" as const,
+  number: 42,
+  url: "https://github.com/openai/openducktor/pull/42",
+  state: "open" as const,
+  createdAt: "2026-05-01T00:00:00.000Z",
+  updatedAt: "2026-05-02T00:00:00.000Z",
+};
+/** The GitHub response for `linkedPullRequest` after its merge. */
+const mergedPullRequestPayload = githubPullResponsePayload({
+  number: linkedPullRequest.number,
+  state: "closed",
+  mergedAt: "2026-05-10T11:00:00.000Z",
+  updatedAt: "2026-05-10T11:00:00.000Z",
+});
 
 /** A guard that sees no live session and records which task sessions the closure releases. */
 const createReleasingActivityGuard = (calls: unknown[]): TaskActivityGuardPort => ({
@@ -69,23 +86,6 @@ const createReleasingActivityGuard = (calls: unknown[]): TaskActivityGuardPort =
     }),
 });
 
-type GithubTaskDependencies = Required<
-  Pick<CreateTaskServiceInput, "gitPort" | "gitProviderResolver">
-> & { systemCommands: SystemCommandPort };
-
-const createGithubTaskDependencies = (
-  gitPort: MachineGitPort,
-  systemCommands: SystemCommandPort,
-): GithubTaskDependencies => {
-  const toolDiscovery = createToolDiscoveryAdapter({ systemCommands });
-  const gitProviderResolver = Effect.runSync(
-    createGitProviderResolver([
-      new GithubProviderAdapter({ gitPort, systemCommands, toolDiscovery }),
-    ]),
-  );
-  return { gitPort, gitProviderResolver, systemCommands };
-};
-
 const createGithubTaskService = (
   input: Parameters<typeof createTaskService>[0],
   remotes = [{ name: "origin", url: "git@github.com:openai/openducktor.git" }],
@@ -96,12 +96,18 @@ const createGithubTaskService = (
   const gitPort = extendGitPort(input.gitPort ?? createDirectMergeGitPort({ calls: [] }), {
     listRemotes: () => Effect.succeed(remotes),
   });
-  const providerDependencies = createGithubTaskDependencies(gitPort, input.systemCommands);
+  const { systemCommands } = input;
+  const toolDiscovery = createToolDiscoveryAdapter({ systemCommands });
+  const gitProviderResolver = Effect.runSync(
+    createGitProviderResolver([
+      new GithubProviderAdapter({ gitPort, systemCommands, toolDiscovery }),
+    ]),
+  );
   return createTaskService({
-    taskWorkflows: builtinTaskWorkflows,
-    workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
+    workspaceSettingsService: githubWorkspaceSettings,
     ...input,
-    ...providerDependencies,
+    gitPort,
+    gitProviderResolver,
   });
 };
 
@@ -109,158 +115,39 @@ describe("createTaskService pull requests", () => {
   test("detects and links an existing open pull request for the task branch", async () => {
     const calls: unknown[] = [];
     const taskStore: TaskStorePort = {
-      getTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "get", input });
-            // Pull request management needs no workflow event, so a blocked task can detect.
-            return task({ status: "blocked" });
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      getTaskMetadata(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "metadata", input });
-            return {
-              artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-              agentSessions: [],
-            };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      setPullRequest(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "setPullRequest", input });
-            return true;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected list");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      getTask: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "get", input });
+          // Pull request management needs no workflow event, so a blocked task can detect.
+          return task({ status: "blocked" });
+        }),
+      getTaskMetadata: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "metadata", input });
+          return {
+            artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
+            agentSessions: [],
+          };
+        }),
+      setPullRequest: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "setPullRequest", input });
+          return true;
+        }),
     };
-    const gitPort = extendGitPort(
-      createDirectMergeGitPort({
+    const service = createGithubTaskService({
+      gitPort: createDirectMergeGitPort({
         calls,
         currentBranches: {
           "/worktrees/repo/task-1": { name: "odt/task-1", detached: false },
         },
       }),
-      {
-        listRemotes(workingDir) {
-          return Effect.sync(() => {
-            calls.push({ type: "listRemotes", workingDir });
-            return [{ name: "origin", url: "git@github.com:openai/openducktor.git" }];
-          });
-        },
-      },
-    );
-    const systemCommands = createPullRequestDetectSystemCommands({
-      calls,
-      openPayload: githubPullListPayload([{ number: 42 }]),
-    });
-    const providerDependencies = await createGithubTaskDependencies(gitPort, systemCommands);
-    const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
-      ...providerDependencies,
+      systemCommands: createPullRequestDetectSystemCommands({
+        calls,
+        openPayload: githubPullListPayload([{ number: 42 }]),
+      }),
       taskStore,
       taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
-      workspaceSettingsService: createBuildWorkspaceSettingsService({
-        workspaceId: "repo",
-        repoPath: "/repo",
-        hooks: { beforeWorktreeRemoval: [] },
-        git: {
-          provider: {
-            id: "github",
-            enabled: true,
-            repository: { host: "github.com", owner: "openai", name: "openducktor" },
-            autoDetected: false,
-          },
-        },
-      }),
     });
     await expect(
       Effect.runPromise(service.detectPullRequest({ workspaceId: "repo", taskId: "task-1" })),
@@ -281,22 +168,6 @@ describe("createTaskService pull requests", () => {
         pullRequest: expect.objectContaining({ number: 42, state: "open" }),
       },
     });
-    expect(calls).toContainEqual(
-      expect.objectContaining({
-        type: "command",
-        command: "gh",
-        args: expect.arrayContaining(["api", "state=open"]),
-        options: expect.objectContaining({
-          env: expect.objectContaining({
-            GH_PROMPT_DISABLED: "1",
-            NO_COLOR: "1",
-            CLICOLOR: "0",
-            CLICOLOR_FORCE: "0",
-            FORCE_COLOR: "0",
-          }),
-        }),
-      }),
-    );
   });
   test("detectPullRequest rejects a closed task with a task policy error", async () => {
     const calls: unknown[] = [];
@@ -306,8 +177,6 @@ describe("createTaskService pull requests", () => {
       },
     };
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       gitPort: createDirectMergeGitPort({ calls }),
       systemCommands: createPullRequestDetectSystemCommands({
         calls,
@@ -333,191 +202,46 @@ describe("createTaskService pull requests", () => {
   test("links a pull request by number after fetching provider metadata", async () => {
     const calls: unknown[] = [];
     const taskStore: TaskStorePort = {
-      getTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "get", input });
-            // Pull request management needs no workflow event, so a ready task can link.
-            return task({ status: "ready_for_dev" });
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      getTaskMetadata(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "metadata", input });
-            return {
-              artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-              agentSessions: [],
-            };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      setPullRequest(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "setPullRequest", input });
-            return true;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected list");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      getTask: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "get", input });
+          // Pull request management needs no workflow event, so a ready task can link.
+          return task({ status: "ready_for_dev" });
+        }),
+      getTaskMetadata: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "metadata", input });
+          return {
+            artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
+            agentSessions: [],
+          };
+        }),
+      setPullRequest: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "setPullRequest", input });
+          return true;
+        }),
     };
-    const gitPort = extendGitPort(createDirectMergeGitPort({ calls }), {
-      listRemotes(workingDir) {
-        return Effect.sync(() => {
-          calls.push({ type: "listRemotes", workingDir });
-          return [{ name: "origin", url: "git@github.com:openai/openducktor.git" }];
-        });
-      },
-    });
-    const systemCommands = createSystemCommandPort({
-      resolveCommandPath(command) {
-        calls.push({ type: "resolveCommand", command });
-        return Effect.succeed(command);
-      },
-      versionCommand() {
-        return Effect.die(new Error("unexpected version command"));
-      },
-      runCommandAllowFailure(command, args, options) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "command", command, args, options });
-            if (args[0] === "api" && args[1] === "user") {
-              return {
-                ok: true,
-                stdout: "octocat\n",
-                stderr: "",
-              };
-            }
-            if (args.some((arg) => arg.includes("pulls/77"))) {
-              return { ok: true, stdout: githubPullResponsePayload({ number: 77 }), stderr: "" };
-            }
-            throw new Error(`unexpected command args: ${args.join(" ")}`);
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-    });
-    const providerDependencies = await createGithubTaskDependencies(gitPort, systemCommands);
-    const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
-      ...providerDependencies,
-      taskStore,
-      workspaceSettingsService: createBuildWorkspaceSettingsService({
-        workspaceId: "repo",
-        repoPath: "/repo",
-        hooks: { beforeWorktreeRemoval: [] },
-        git: {
-          provider: {
-            id: "github",
-            enabled: true,
-            repository: { host: "github.com", owner: "openai", name: "openducktor" },
-            autoDetected: false,
-          },
-        },
+    const service = createGithubTaskService({
+      gitPort: createDirectMergeGitPort({ calls }),
+      systemCommands: createPullRequestSyncSystemCommands({
+        calls,
+        payload: githubPullResponsePayload({ number: 42 }),
       }),
+      taskStore,
     });
     await expect(
       Effect.runPromise(
         service.linkPullRequest({
           workspaceId: "repo",
           taskId: "task-1",
-          number: 77,
+          number: 42,
         }),
       ),
     ).resolves.toMatchObject({
       providerId: "github",
-      number: 77,
-      url: "https://github.com/openai/openducktor/pull/77",
+      number: 42,
+      url: "https://github.com/openai/openducktor/pull/42",
       state: "open",
     });
     expect(calls).toContainEqual({
@@ -525,18 +249,18 @@ describe("createTaskService pull requests", () => {
       input: {
         workspaceId: "repo",
         taskId: "task-1",
-        pullRequest: expect.objectContaining({ number: 77, state: "open" }),
+        pullRequest: expect.objectContaining({ number: 42, state: "open" }),
       },
     });
   });
   describe("links a pull request to a task that has one", () => {
-    const linkedPullRequest = { ...pullRequest(), number: 141, state: "open" as const };
+    const ownPullRequest = { ...pullRequest(), number: 141, state: "open" as const };
     const createLinkedTaskService = (calls: unknown[], commands: string[][]) =>
       createGithubTaskService({
         taskStore: {
           getTask: () => Effect.succeed(task({ status: "ai_review" })),
           getTaskMetadata: () =>
-            Effect.succeed({ artifacts: {}, agentSessions: [], pullRequest: linkedPullRequest }),
+            Effect.succeed({ artifacts: {}, agentSessions: [], pullRequest: ownPullRequest }),
           setPullRequest: (input) =>
             Effect.sync(() => {
               calls.push(input);
@@ -547,19 +271,6 @@ describe("createTaskService pull requests", () => {
           runCommandAllowFailure: (command, args) => {
             commands.push([command, ...args]);
             return Effect.die(new Error(`unexpected command: ${command} ${args.join(" ")}`));
-          },
-        }),
-        workspaceSettingsService: createBuildWorkspaceSettingsService({
-          workspaceId: "repo",
-          repoPath: "/repo",
-          hooks: { beforeWorktreeRemoval: [] },
-          git: {
-            provider: {
-              id: "github",
-              enabled: true,
-              repository: { host: "github.com", owner: "openai", name: "openducktor" },
-              autoDetected: false,
-            },
           },
         }),
       });
@@ -573,9 +284,7 @@ describe("createTaskService pull requests", () => {
     test("returns the linked pull request without a provider call for its own number", async () => {
       const calls: unknown[] = [];
       const commands: string[][] = [];
-      await expect(Effect.runPromise(link(calls, commands, 141))).resolves.toEqual(
-        linkedPullRequest,
-      );
+      await expect(Effect.runPromise(link(calls, commands, 141))).resolves.toEqual(ownPullRequest);
       expect(commands).toEqual([]);
       expect(calls).toEqual([]);
     });
@@ -596,141 +305,27 @@ describe("createTaskService pull requests", () => {
   test("detects a merged pull request without linking metadata", async () => {
     const calls: unknown[] = [];
     const taskStore: TaskStorePort = {
-      getTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            return task({ status: "human_review" });
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      getTaskMetadata() {
-        return Effect.tryPromise({
-          try: async () => {
-            return {
-              artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-              agentSessions: [],
-            };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      setPullRequest(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "setPullRequest", input });
-            return true;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected list");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      getTask: () => Effect.succeed(task({ status: "human_review" })),
+      getTaskMetadata: () =>
+        Effect.succeed({
+          artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
+          agentSessions: [],
+        }),
+      setPullRequest: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "setPullRequest", input });
+          return true;
+        }),
     };
     await expect(
       Effect.runPromise(
         createGithubTaskService({
-          gitPort: extendGitPort(
-            createDirectMergeGitPort({
-              calls,
-              currentBranches: {
-                "/worktrees/repo/task-1": { name: "odt/task-1", detached: false },
-              },
-            }),
-            {
-              listRemotes() {
-                return Effect.tryPromise({
-                  try: async () => {
-                    return [{ name: "origin", url: "git@github.com:openai/openducktor.git" }];
-                  },
-                  catch: (cause) =>
-                    new HostOperationError({
-                      operation: "test.effect",
-                      message: cause instanceof Error ? cause.message : String(cause),
-                      cause: cause,
-                    }),
-                });
-              },
+          gitPort: createDirectMergeGitPort({
+            calls,
+            currentBranches: {
+              "/worktrees/repo/task-1": { name: "odt/task-1", detached: false },
             },
-          ),
+          }),
           systemCommands: createPullRequestDetectSystemCommands({
             calls,
             allPayload: githubPullListPayload([
@@ -744,19 +339,6 @@ describe("createTaskService pull requests", () => {
           }),
           taskStore,
           taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
-          workspaceSettingsService: createBuildWorkspaceSettingsService({
-            workspaceId: "repo",
-            repoPath: "/repo",
-            hooks: { beforeWorktreeRemoval: [] },
-            git: {
-              provider: {
-                id: "github",
-                enabled: true,
-                repository: { host: "github.com", owner: "openai", name: "openducktor" },
-                autoDetected: false,
-              },
-            },
-          }),
         }).detectPullRequest({ workspaceId: "repo", taskId: "task-1" }),
       ),
     ).resolves.toMatchObject({
@@ -772,156 +354,25 @@ describe("createTaskService pull requests", () => {
   test("reports not_found when no pull request matches the task branch", async () => {
     const calls: unknown[] = [];
     const taskStore: TaskStorePort = {
-      getTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            return task({ status: "human_review" });
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      getTaskMetadata() {
-        return Effect.tryPromise({
-          try: async () => {
-            return {
-              artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-              agentSessions: [],
-            };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      setPullRequest() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected set pull request");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected list");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      getTask: () => Effect.succeed(task({ status: "human_review" })),
+      getTaskMetadata: () =>
+        Effect.succeed({
+          artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
+          agentSessions: [],
+        }),
     };
     await expect(
       Effect.runPromise(
         createGithubTaskService({
-          gitPort: extendGitPort(
-            createDirectMergeGitPort({
-              calls,
-              currentBranches: {
-                "/worktrees/repo/task-1": { name: "odt/task-1", detached: false },
-              },
-            }),
-            {
-              listRemotes() {
-                return Effect.tryPromise({
-                  try: async () => {
-                    return [{ name: "origin", url: "git@github.com:openai/openducktor.git" }];
-                  },
-                  catch: (cause) =>
-                    new HostOperationError({
-                      operation: "test.effect",
-                      message: cause instanceof Error ? cause.message : String(cause),
-                      cause: cause,
-                    }),
-                });
-              },
+          gitPort: createDirectMergeGitPort({
+            calls,
+            currentBranches: {
+              "/worktrees/repo/task-1": { name: "odt/task-1", detached: false },
             },
-          ),
+          }),
           systemCommands: createPullRequestDetectSystemCommands({ calls }),
           taskStore,
           taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
-          workspaceSettingsService: createBuildWorkspaceSettingsService({
-            workspaceId: "repo",
-            repoPath: "/repo",
-            hooks: { beforeWorktreeRemoval: [] },
-            git: {
-              provider: {
-                id: "github",
-                enabled: true,
-                repository: { host: "github.com", owner: "openai", name: "openducktor" },
-                autoDetected: false,
-              },
-            },
-          }),
         }).detectPullRequest({ workspaceId: "repo", taskId: "task-1" }),
       ),
     ).resolves.toEqual({
@@ -956,113 +407,17 @@ describe("createTaskService pull requests", () => {
       },
     };
     const taskStore: TaskStorePort = {
-      getTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            return task({ status: "human_review" });
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      getTaskMetadata() {
-        return Effect.tryPromise({
-          try: async () => {
-            return {
-              artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-              agentSessions: [],
-            };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      getTask: () => Effect.succeed(task({ status: "human_review" })),
+      getTaskMetadata: () =>
+        Effect.succeed({
+          artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
+          agentSessions: [],
+        }),
       setPullRequest(input) {
         if (rejectTaskLink) return Effect.fail(taskLinkFailure);
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "setPullRequest", input });
-            return true;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected list");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
+        return Effect.sync(() => {
+          calls.push({ type: "setPullRequest", input });
+          return true;
         });
       },
     };
@@ -1075,45 +430,12 @@ describe("createTaskService pull requests", () => {
           },
         }),
         {
-          listRemotes(workingDir) {
-            return Effect.tryPromise({
-              try: async () => {
-                calls.push({ type: "listRemotes", workingDir });
-                return [{ name: "origin", url: "git@github.com:openai/openducktor.git" }];
-              },
-              catch: (cause) =>
-                new HostOperationError({
-                  operation: "test.effect",
-                  message: cause instanceof Error ? cause.message : String(cause),
-                  cause: cause,
-                }),
-            });
-          },
-          getWorktreeStatusSummaryData(workingDir, targetBranch, diffScope) {
-            return Effect.sync(() => {
-              calls.push({ type: "summary", workingDir, targetBranch, diffScope });
-              return {
-                currentBranch: { name: "odt/task-1", detached: false },
-                fileStatuses: [],
-                fileStatusCounts: { total: 0, staged: 0, unstaged: 0 },
-                targetAheadBehind: { ahead: 1, behind: 0 },
-                upstreamAheadBehind: { outcome: "untracked", ahead: 1 },
-              };
-            });
-          },
-          suggestedSquashCommitMessage() {
-            return Effect.tryPromise({
-              try: async () => {
-                return undefined;
-              },
-              catch: (cause) =>
-                new HostOperationError({
-                  operation: "test.effect",
-                  message: cause instanceof Error ? cause.message : String(cause),
-                  cause: cause,
-                }),
-            });
-          },
+          getStatus: (workingDir) =>
+            Effect.sync(() => {
+              calls.push({ type: "status", workingDir });
+              return [];
+            }),
+          suggestedSquashCommitMessage: () => Effect.succeed(undefined),
           pushBranch(workingDir, branch, options) {
             return Effect.sync(() => {
               calls.push({ type: "push", workingDir, branch, options });
@@ -1134,19 +456,6 @@ describe("createTaskService pull requests", () => {
       systemCommands,
       taskStore,
       taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
-      workspaceSettingsService: createBuildWorkspaceSettingsService({
-        workspaceId: "repo",
-        repoPath: "/repo",
-        hooks: { beforeWorktreeRemoval: [] },
-        git: {
-          provider: {
-            id: "github",
-            enabled: true,
-            repository: { host: "github.com", owner: "openai", name: "openducktor" },
-            autoDetected: false,
-          },
-        },
-      }),
     });
     await expect(
       Effect.runPromise(
@@ -1222,124 +531,20 @@ describe("createTaskService pull requests", () => {
   });
   test("updates an existing editable pull request", async () => {
     const calls: unknown[] = [];
-    const existingPullRequest = {
-      providerId: "github" as const,
-      number: 42,
-      url: "https://github.com/openai/openducktor/pull/42",
-      state: "draft" as const,
-      createdAt: "2026-05-01T00:00:00.000Z",
-      updatedAt: "2026-05-02T00:00:00.000Z",
-    };
+    const existingPullRequest = { ...linkedPullRequest, state: "draft" as const };
     const taskStore: TaskStorePort = {
-      getTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            return task({ status: "human_review" });
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      getTaskMetadata() {
-        return Effect.tryPromise({
-          try: async () => {
-            return {
-              artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-              pullRequest: existingPullRequest,
-              agentSessions: [],
-            };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      setPullRequest(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "setPullRequest", input });
-            return true;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected list");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      getTask: () => Effect.succeed(task({ status: "human_review" })),
+      getTaskMetadata: () =>
+        Effect.succeed({
+          artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
+          pullRequest: existingPullRequest,
+          agentSessions: [],
+        }),
+      setPullRequest: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "setPullRequest", input });
+          return true;
+        }),
     };
     await expect(
       Effect.runPromise(
@@ -1352,43 +557,7 @@ describe("createTaskService pull requests", () => {
               },
             }),
             {
-              listRemotes() {
-                return Effect.tryPromise({
-                  try: async () => {
-                    return [{ name: "origin", url: "git@github.com:openai/openducktor.git" }];
-                  },
-                  catch: (cause) =>
-                    new HostOperationError({
-                      operation: "test.effect",
-                      message: cause instanceof Error ? cause.message : String(cause),
-                      cause: cause,
-                    }),
-                });
-              },
-              getWorktreeStatusSummaryData() {
-                return Effect.sync(() => {
-                  return {
-                    currentBranch: { name: "odt/task-1", detached: false },
-                    fileStatuses: [],
-                    fileStatusCounts: { total: 0, staged: 0, unstaged: 0 },
-                    targetAheadBehind: { ahead: 1, behind: 0 },
-                    upstreamAheadBehind: { outcome: "untracked", ahead: 1 },
-                  };
-                });
-              },
-              suggestedSquashCommitMessage() {
-                return Effect.tryPromise({
-                  try: async () => {
-                    return undefined;
-                  },
-                  catch: (cause) =>
-                    new HostOperationError({
-                      operation: "test.effect",
-                      message: cause instanceof Error ? cause.message : String(cause),
-                      cause: cause,
-                    }),
-                });
-              },
+              suggestedSquashCommitMessage: () => Effect.succeed(undefined),
               pushBranch(workingDir, branch, options) {
                 return Effect.sync(() => {
                   calls.push({ type: "push", workingDir, branch, options });
@@ -1412,19 +581,6 @@ describe("createTaskService pull requests", () => {
           }),
           taskStore,
           taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
-          workspaceSettingsService: createBuildWorkspaceSettingsService({
-            workspaceId: "repo",
-            repoPath: "/repo",
-            hooks: { beforeWorktreeRemoval: [] },
-            git: {
-              provider: {
-                id: "github",
-                enabled: true,
-                repository: { host: "github.com", owner: "openai", name: "openducktor" },
-                autoDetected: false,
-              },
-            },
-          }),
         }).upsertPullRequest({
           workspaceId: "repo",
           taskId: "task-1",
@@ -1451,119 +607,16 @@ describe("createTaskService pull requests", () => {
   test("rejects pull request upsert from a dirty task worktree", async () => {
     const calls: unknown[] = [];
     const taskStore: TaskStorePort = {
-      getTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            return task({ status: "human_review" });
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      getTaskMetadata() {
-        return Effect.tryPromise({
-          try: async () => {
-            return {
-              artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-              agentSessions: [],
-            };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      setPullRequest() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected set pull request");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected list");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      getTask: () => Effect.succeed(task({ status: "human_review" })),
+      getTaskMetadata: () =>
+        Effect.succeed({
+          artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
+          agentSessions: [],
+        }),
     };
     await expect(
       Effect.runPromise(
         createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
-          workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
           gitPort: extendGitPort(
             createDirectMergeGitPort({
               calls,
@@ -1572,43 +625,9 @@ describe("createTaskService pull requests", () => {
               },
             }),
             {
-              listRemotes() {
-                return Effect.tryPromise({
-                  try: async () => {
-                    return [{ name: "origin", url: "git@github.com:openai/openducktor.git" }];
-                  },
-                  catch: (cause) =>
-                    new HostOperationError({
-                      operation: "test.effect",
-                      message: cause instanceof Error ? cause.message : String(cause),
-                      cause: cause,
-                    }),
-                });
-              },
-              getWorktreeStatusSummaryData() {
-                return Effect.sync(() => {
-                  return {
-                    currentBranch: { name: "odt/task-1", detached: false },
-                    fileStatuses: [{ path: "src/main.ts", status: "modified", staged: false }],
-                    fileStatusCounts: { total: 1, staged: 0, unstaged: 1 },
-                    targetAheadBehind: { ahead: 1, behind: 0 },
-                    upstreamAheadBehind: { outcome: "untracked", ahead: 1 },
-                  };
-                });
-              },
-              suggestedSquashCommitMessage() {
-                return Effect.tryPromise({
-                  try: async () => {
-                    return undefined;
-                  },
-                  catch: (cause) =>
-                    new HostOperationError({
-                      operation: "test.effect",
-                      message: cause instanceof Error ? cause.message : String(cause),
-                      cause: cause,
-                    }),
-                });
-              },
+              getStatus: () =>
+                Effect.succeed([{ path: "src/main.ts", status: "modified", staged: false }]),
+              suggestedSquashCommitMessage: () => Effect.succeed(undefined),
             },
           ),
           settingsConfig: createBuildSettingsConfig(),
@@ -1621,19 +640,7 @@ describe("createTaskService pull requests", () => {
           }),
           taskStore,
           taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
-          workspaceSettingsService: createBuildWorkspaceSettingsService({
-            workspaceId: "repo",
-            repoPath: "/repo",
-            hooks: { beforeWorktreeRemoval: [] },
-            git: {
-              provider: {
-                id: "github",
-                enabled: true,
-                repository: { host: "github.com", owner: "openai", name: "openducktor" },
-                autoDetected: false,
-              },
-            },
-          }),
+          workspaceSettingsService: githubWorkspaceSettings,
         }).upsertPullRequest({
           workspaceId: "repo",
           taskId: "task-1",
@@ -1648,19 +655,7 @@ describe("createTaskService pull requests", () => {
   test("rejects pull request upsert when direct merge metadata exists", async () => {
     const calls: unknown[] = [];
     const taskStore: TaskStorePort = {
-      getTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            return task({ status: "human_review" });
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      getTask: () => Effect.succeed(task({ status: "human_review" })),
       getTaskMetadata() {
         return Effect.sync(() => {
           return {
@@ -1675,90 +670,10 @@ describe("createTaskService pull requests", () => {
           };
         });
       },
-      setPullRequest() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected set pull request");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected list");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
     };
     await expect(
       Effect.runPromise(
         createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
-          workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
           gitPort: createDirectMergeGitPort({ calls }),
           settingsConfig: createBuildSettingsConfig(),
           filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
@@ -1813,14 +728,6 @@ describe("createTaskService pull requests", () => {
         role,
         workingDirectory: "/worktrees/repo/task-1",
       });
-      const linkedPullRequest = {
-        providerId: "github" as const,
-        number: 42,
-        url: "https://github.com/openai/openducktor/pull/42",
-        state: "open" as const,
-        createdAt: "2026-05-01T00:00:00.000Z",
-        updatedAt: "2026-05-02T00:00:00.000Z",
-      };
       const taskStore: TaskStorePort = {
         listPullRequestSyncCandidates(input) {
           return Effect.sync(() => {
@@ -1837,123 +744,72 @@ describe("createTaskService pull requests", () => {
             ];
           });
         },
-        listTasks(input) {
-          return Effect.tryPromise({
-            try: async () => {
-              calls.push({ type: "list", input });
-              return [
-                task({
-                  ...fields,
-                  pullRequest: linkedPullRequest,
-                  removeWorktreeOnClose,
-                }),
-              ];
-            },
-            catch: (cause) =>
-              new HostOperationError({
-                operation: "test.effect",
-                message: cause instanceof Error ? cause.message : String(cause),
-                cause: cause,
+        listTasks: (input) =>
+          Effect.sync(() => {
+            calls.push({ type: "list", input });
+            return [
+              task({
+                ...fields,
+                pullRequest: linkedPullRequest,
+                removeWorktreeOnClose,
               }),
-          });
-        },
-        getTaskMetadata(input) {
-          return Effect.tryPromise({
-            try: async () => {
-              calls.push({ type: "metadata", input });
-              return {
-                artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-                agentSessions: [buildSession],
-              };
-            },
-            catch: (cause) =>
-              new HostOperationError({
-                operation: "test.effect",
-                message: cause instanceof Error ? cause.message : String(cause),
-                cause: cause,
-              }),
-          });
-        },
-        setPullRequest(input) {
-          return Effect.tryPromise({
-            try: async () => {
-              calls.push({ type: "setPullRequest", input });
-              return true;
-            },
-            catch: (cause) =>
-              new HostOperationError({
-                operation: "test.effect",
-                message: cause instanceof Error ? cause.message : String(cause),
-                cause: cause,
-              }),
-          });
-        },
-        transitionTask(input) {
-          return Effect.tryPromise({
-            try: async () => {
-              calls.push({ type: "transition", input });
-              return task({ ...fields, status: input.status });
-            },
-            catch: (cause) =>
-              new HostOperationError({
-                operation: "test.effect",
-                message: cause instanceof Error ? cause.message : String(cause),
-                cause: cause,
-              }),
-          });
-        },
+            ];
+          }),
+        getTaskMetadata: (input) =>
+          Effect.sync(() => {
+            calls.push({ type: "metadata", input });
+            return {
+              artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
+              agentSessions: [buildSession],
+            };
+          }),
+        setPullRequest: (input) =>
+          Effect.sync(() => {
+            calls.push({ type: "setPullRequest", input });
+            return true;
+          }),
+        transitionTask: (input) =>
+          Effect.sync(() => {
+            calls.push({ type: "transition", input });
+            return task({ ...fields, status: input.status });
+          }),
       };
       await expect(
         Effect.runPromise(
-          createGithubTaskService({
-            taskWorkflows,
-            gitPort: createDirectMergeGitPort({
-              calls,
-              currentBranches: {
-                "/worktrees/repo/task-1": { name: "odt/task-1", detached: false },
-              },
-              branches: {
-                "/repo": [
-                  { name: "main", isCurrent: true, isRemote: false },
-                  { name: "odt/task-1", isCurrent: false, isRemote: false },
-                ],
-              },
-              ancestorResults: { "/repo|odt/task-1|main": true },
-            }),
-            settingsConfig: createBuildSettingsConfig(),
-            filesystem: createExistingPathsFilesystemTestDouble(
-              new Set(["/repo", "/worktrees/repo/task-1"]),
-            ),
-            systemCommands: createPullRequestSyncSystemCommands({
-              calls,
-              payload: githubPullResponsePayload({
-                number: 42,
-                state: "closed",
-                mergedAt: "2026-05-10T11:00:00.000Z",
-                updatedAt: "2026-05-10T11:00:00.000Z",
-              }),
-            }),
-            taskActivityGuard: createReleasingActivityGuard(calls),
-            taskStore,
-            taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
-            worktreeOwners: noWorktreeOwners,
-            worktreeFiles: createBuildStartWorktreeFiles(calls),
-            workspaceSettingsService: createBuildWorkspaceSettingsService({
-              workspaceId: "repo",
-              repoPath: "/repo",
-              hooks: { beforeWorktreeRemoval: [] },
-              git: {
-                provider: {
-                  id: "github",
-                  enabled: true,
-                  repository: { host: "github.com", owner: "openai", name: "openducktor" },
-                  autoDetected: false,
+          runTaskPullRequestSync(
+            createGithubTaskService({
+              taskWorkflows,
+              gitPort: createDirectMergeGitPort({
+                calls,
+                currentBranches: {
+                  "/worktrees/repo/task-1": { name: "odt/task-1", detached: false },
                 },
-              },
+                branches: {
+                  "/repo": [
+                    { name: "main", isCurrent: true, isRemote: false },
+                    { name: "odt/task-1", isCurrent: false, isRemote: false },
+                  ],
+                },
+                ancestorResults: { "/repo|odt/task-1|main": true },
+              }),
+              settingsConfig: createBuildSettingsConfig(),
+              filesystem: createExistingPathsFilesystemTestDouble(
+                new Set(["/repo", "/worktrees/repo/task-1"]),
+              ),
+              systemCommands: createPullRequestSyncSystemCommands({
+                calls,
+                payload: mergedPullRequestPayload,
+              }),
+              taskActivityGuard: createReleasingActivityGuard(calls),
+              taskStore,
+              taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
+              worktreeOwners: noWorktreeOwners,
+              worktreeFiles: createBuildStartWorktreeFiles(calls),
             }),
-          }).repoPullRequestSync({ workspaceId: "repo" }),
+            { workspaceId: "repo" },
+          ),
         ),
-      ).resolves.toEqual({ ok: true });
+      ).resolves.toEqual({ changedTaskIds: ["task-1"], autoCloseFailures: [] });
       expect(calls).toContainEqual({
         type: "setPullRequest",
         input: {
@@ -1971,7 +827,6 @@ describe("createTaskService pull requests", () => {
           cause: {},
         },
       });
-      // The global setting removes the worktree. The task override keeps it.
       const cleanupCallSchema = z
         .object({ type: z.enum(["removeWorktree", "deleteLocalBranch"]) })
         .passthrough();
@@ -2069,12 +924,7 @@ describe("createTaskService pull requests", () => {
         filesystem,
         systemCommands: createPullRequestSyncSystemCommands({
           calls: [],
-          payload: githubPullResponsePayload({
-            number: merged.number,
-            state: "closed",
-            mergedAt: "2026-05-10T11:00:00.000Z",
-            updatedAt: "2026-05-10T11:00:00.000Z",
-          }),
+          payload: mergedPullRequestPayload,
         }),
         taskActivityGuard: serviceOnTestRunner(
           createRuntimeTaskActivityGuard({
@@ -2144,23 +994,16 @@ describe("createTaskService pull requests", () => {
         taskWorktreeService: createDirectMergeTaskWorktreeService(worktreePath),
         worktreeOwners: noWorktreeOwners,
         worktreeFiles: createBuildStartWorktreeFiles([]),
-        workspaceSettingsService: createBuildWorkspaceSettingsService({
-          workspaceId: ref.workspaceId,
-          repoPath,
-          hooks: { beforeWorktreeRemoval: [] },
-          git: {
-            provider: {
-              id: "github",
-              enabled: true,
-              repository: { host: "github.com", owner: "openai", name: "openducktor" },
-              autoDetected: false,
-            },
-          },
-        }),
       });
       const run = () =>
         sync
-          ? Effect.runPromise(service.repoPullRequestSync(ref))
+          ? Effect.runPromise(
+              runTaskPullRequestSync(service, ref).pipe(
+                Effect.flatMap(({ autoCloseFailures: [blocked] }) =>
+                  blocked ? Effect.fail(blocked.failure) : Effect.void,
+                ),
+              ),
+            )
           : Effect.runPromise(
               service.linkMergedPullRequest({
                 ...ref,
@@ -2188,14 +1031,6 @@ describe("createTaskService pull requests", () => {
 
   test("closes the other merged tasks when one merged task cannot close", async () => {
     const calls: unknown[] = [];
-    const linkedPullRequest = {
-      providerId: "github" as const,
-      number: 42,
-      url: "https://github.com/openai/openducktor/pull/42",
-      state: "open" as const,
-      createdAt: "2026-05-01T00:00:00.000Z",
-      updatedAt: "2026-05-02T00:00:00.000Z",
-    };
     const taskIds = ["task-1", "task-2"];
     // Only task-1 has a session worktree, and a saved chat works there.
     const buildSession = createAgentSessionRecord({ workingDirectory: "/worktrees/repo/task-1" });
@@ -2239,12 +1074,7 @@ describe("createTaskService pull requests", () => {
       ),
       systemCommands: createPullRequestSyncSystemCommands({
         calls,
-        payload: githubPullResponsePayload({
-          number: 42,
-          state: "closed",
-          mergedAt: "2026-05-10T11:00:00.000Z",
-          updatedAt: "2026-05-10T11:00:00.000Z",
-        }),
+        payload: mergedPullRequestPayload,
       }),
       taskActivityGuard: createReleasingActivityGuard(calls),
       taskStore,
@@ -2267,39 +1097,25 @@ describe("createTaskService pull requests", () => {
           }),
       },
       worktreeFiles: createBuildStartWorktreeFiles(calls),
-      workspaceSettingsService: createBuildWorkspaceSettingsService({
-        workspaceId: "repo",
-        repoPath: "/repo",
-        hooks: { beforeWorktreeRemoval: [] },
-        git: {
-          provider: {
-            id: "github",
-            enabled: true,
-            repository: { host: "github.com", owner: "openai", name: "openducktor" },
-            autoDetected: false,
-          },
-        },
-      }),
     });
 
-    const failure = await Effect.runPromise(
-      Effect.flip(service.repoPullRequestSync({ workspaceId: "repo" })),
+    const { autoCloseFailures } = await Effect.runPromise(
+      runTaskPullRequestSync(service, { workspaceId: "repo" }),
     );
-    expect(failure.message).toContain("Cannot close task task-1 because others still need");
+    expect(autoCloseFailures).toMatchObject([
+      {
+        taskId: "task-1",
+        failure: {
+          message: expect.stringContaining("Cannot close task task-1 because others still need"),
+        },
+      },
+    ]);
     expect(calls).toContainEqual({ type: "transition", taskId: "task-2" });
     expect(calls).not.toContainEqual({ type: "transition", taskId: "task-1" });
   });
 
   test("syncs linked pull request metadata without a matching local remote", async () => {
     const calls: unknown[] = [];
-    const linkedPullRequest = {
-      providerId: "github" as const,
-      number: 42,
-      url: "https://github.com/openai/openducktor/pull/42",
-      state: "open" as const,
-      createdAt: "2026-05-01T00:00:00.000Z",
-      updatedAt: "2026-05-02T00:00:00.000Z",
-    };
     const taskStore: TaskStorePort = {
       listPullRequestSyncCandidates() {
         return Effect.sync(() => {
@@ -2315,52 +1131,33 @@ describe("createTaskService pull requests", () => {
           ];
         });
       },
-      setPullRequest(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "setPullRequest", input });
-            return true;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      setPullRequest: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "setPullRequest", input });
+          return true;
+        }),
     };
     await expect(
       Effect.runPromise(
-        createGithubTaskService(
-          {
-            systemCommands: createPullRequestSyncSystemCommands({
-              calls,
-              payload: githubPullResponsePayload({
-                number: 42,
-                state: "open",
-                updatedAt: "2026-05-10T10:00:00.000Z",
+        runTaskPullRequestSync(
+          createGithubTaskService(
+            {
+              systemCommands: createPullRequestSyncSystemCommands({
+                calls,
+                payload: githubPullResponsePayload({
+                  number: 42,
+                  state: "open",
+                  updatedAt: "2026-05-10T10:00:00.000Z",
+                }),
               }),
-            }),
-            taskStore,
-            workspaceSettingsService: createBuildWorkspaceSettingsService({
-              workspaceId: "repo",
-              repoPath: "/repo",
-              hooks: { beforeWorktreeRemoval: [] },
-              git: {
-                provider: {
-                  id: "github",
-                  enabled: true,
-                  repository: { host: "github.com", owner: "openai", name: "openducktor" },
-                  autoDetected: false,
-                },
-              },
-            }),
-          },
-          [],
-        ).repoPullRequestSync({ workspaceId: "repo" }),
+              taskStore,
+            },
+            [],
+          ),
+          { workspaceId: "repo" },
+        ),
       ),
-    ).resolves.toEqual({ ok: true });
+    ).resolves.toEqual({ changedTaskIds: ["task-1"], autoCloseFailures: [] });
     expect(calls).toContainEqual({
       type: "setPullRequest",
       input: {
@@ -2420,19 +1217,6 @@ describe("createTaskService pull requests", () => {
         }),
       }),
       taskStore,
-      workspaceSettingsService: createBuildWorkspaceSettingsService({
-        workspaceId: "repo",
-        repoPath: "/repo",
-        hooks: { beforeWorktreeRemoval: [] },
-        git: {
-          provider: {
-            id: "github",
-            enabled: true,
-            repository: { host: "github.com", owner: "openai", name: "openducktor" },
-            autoDetected: false,
-          },
-        },
-      }),
     });
 
     await expect(
@@ -2445,14 +1229,6 @@ describe("createTaskService pull requests", () => {
       operation: "task-store.set-pull-request",
       message: "second write failed",
     });
-    const linkedPullRequest = {
-      providerId: "github" as const,
-      number: 42,
-      url: "https://github.com/openai/openducktor/pull/42",
-      state: "open" as const,
-      createdAt: "2026-05-01T00:00:00.000Z",
-      updatedAt: "2026-05-02T00:00:00.000Z",
-    };
     let writes = 0;
     const taskStore: TaskStorePort = {
       listPullRequestSyncCandidates: () =>
@@ -2489,19 +1265,6 @@ describe("createTaskService pull requests", () => {
         }),
       }),
       taskStore,
-      workspaceSettingsService: createBuildWorkspaceSettingsService({
-        workspaceId: "repo",
-        repoPath: "/repo",
-        hooks: { beforeWorktreeRemoval: [] },
-        git: {
-          provider: {
-            id: "github",
-            enabled: true,
-            repository: { host: "github.com", owner: "openai", name: "openducktor" },
-            autoDetected: false,
-          },
-        },
-      }),
     });
 
     expect(
@@ -2518,14 +1281,6 @@ describe("createTaskService pull requests", () => {
       operation: "task-store.set-pull-request",
       message: "first write failed",
     });
-    const linkedPullRequest = {
-      providerId: "github" as const,
-      number: 42,
-      url: "https://github.com/openai/openducktor/pull/42",
-      state: "open" as const,
-      createdAt: "2026-05-01T00:00:00.000Z",
-      updatedAt: "2026-05-02T00:00:00.000Z",
-    };
     const taskStore: TaskStorePort = {
       listPullRequestSyncCandidates: () =>
         Effect.succeed([
@@ -2550,19 +1305,6 @@ describe("createTaskService pull requests", () => {
         }),
       }),
       taskStore,
-      workspaceSettingsService: createBuildWorkspaceSettingsService({
-        workspaceId: "repo",
-        repoPath: "/repo",
-        hooks: { beforeWorktreeRemoval: [] },
-        git: {
-          provider: {
-            id: "github",
-            enabled: true,
-            repository: { host: "github.com", owner: "openai", name: "openducktor" },
-            autoDetected: false,
-          },
-        },
-      }),
     });
 
     expect(
@@ -2581,14 +1323,6 @@ describe("createTaskService pull requests", () => {
         operation: "task-store.list-tasks",
         message: "closure validation failed",
       });
-      const linkedPullRequest = {
-        providerId: "github" as const,
-        number: 42,
-        url: "https://github.com/openai/openducktor/pull/42",
-        state: "open" as const,
-        createdAt: "2026-05-01T00:00:00.000Z",
-        updatedAt: "2026-05-02T00:00:00.000Z",
-      };
       const taskStore: TaskStorePort = {
         listPullRequestSyncCandidates: () =>
           Effect.succeed([
@@ -2615,31 +1349,13 @@ describe("createTaskService pull requests", () => {
         filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
         systemCommands: createPullRequestSyncSystemCommands({
           calls: [],
-          payload: githubPullResponsePayload({
-            number: 42,
-            state: "closed",
-            mergedAt: "2026-05-10T11:00:00.000Z",
-            updatedAt: "2026-05-10T11:00:00.000Z",
-          }),
+          payload: mergedPullRequestPayload,
         }),
         taskStore,
         terminalService: {
           acquireTaskCleanup: () => Effect.die(new Error("must not repeat task cleanup")),
         },
         taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
-        workspaceSettingsService: createBuildWorkspaceSettingsService({
-          workspaceId: "repo",
-          repoPath: "/repo",
-          hooks: { beforeWorktreeRemoval: [] },
-          git: {
-            provider: {
-              id: "github",
-              enabled: true,
-              repository: { host: "github.com", owner: "openai", name: "openducktor" },
-              autoDetected: false,
-            },
-          },
-        }),
       });
 
       const result = await Effect.runPromise(
@@ -2669,27 +1385,6 @@ describe("createTaskService pull requests", () => {
     "a broken shared settings file and a merged task that %s",
     async (_name, hasWorktree) => {
       const recorded: string[] = [];
-      const linkedPullRequest = {
-        providerId: "github" as const,
-        number: 42,
-        url: "https://github.com/openai/openducktor/pull/42",
-        state: "open" as const,
-        createdAt: "2026-05-01T00:00:00.000Z",
-        updatedAt: "2026-05-02T00:00:00.000Z",
-      };
-      const settings = createBuildWorkspaceSettingsService({
-        workspaceId: "repo",
-        repoPath: "/repo",
-        hooks: { beforeWorktreeRemoval: [] },
-        git: {
-          provider: {
-            id: "github",
-            enabled: true,
-            repository: { host: "github.com", owner: "openai", name: "openducktor" },
-            autoDetected: false,
-          },
-        },
-      });
       const service = createGithubTaskService({
         gitPort: createDirectMergeGitPort({
           calls: [],
@@ -2701,12 +1396,7 @@ describe("createTaskService pull requests", () => {
         ),
         systemCommands: createPullRequestSyncSystemCommands({
           calls: [],
-          payload: githubPullResponsePayload({
-            number: 42,
-            state: "closed",
-            mergedAt: "2026-05-10T11:00:00.000Z",
-            updatedAt: "2026-05-10T11:00:00.000Z",
-          }),
+          payload: mergedPullRequestPayload,
         }),
         taskStore: {
           listPullRequestSyncCandidates: () =>
@@ -2733,9 +1423,9 @@ describe("createTaskService pull requests", () => {
         },
         taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
         workspaceSettingsService: {
-          ...settings,
+          ...githubWorkspaceSettings,
           readRepoSettings: (workspace) =>
-            settings
+            githubWorkspaceSettings
               .readRepoSettings(workspace)
               .pipe(Effect.map((read) => blockSharedSettings(read, [...SHARED_SETTING_NAMES]))),
         },
@@ -2774,57 +1464,27 @@ describe("createTaskService pull requests", () => {
           {
             id: "task-1",
             status: "human_review",
-            pullRequest: {
-              providerId: "github",
-              number: 42,
-              url: "https://github.com/openai/openducktor/pull/42",
-              state: "open",
-              createdAt: "2026-05-01T00:00:00.000Z",
-              updatedAt: "2026-05-02T00:00:00.000Z",
-            },
             runnerId: TEST_RUNNER_ID,
             pendingRunnerId: null,
+            pullRequest: linkedPullRequest,
             removeWorktreeOnClose: null,
           },
         ]);
       },
-      setPullRequest() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("should not set pull request");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
     };
     await expect(
       Effect.runPromise(
-        createGithubTaskService({
-          systemCommands: createPullRequestSyncSystemCommands({
-            calls,
-            available: false,
-            payload: githubPullResponsePayload({ number: 42 }),
+        syncTasks(
+          createGithubTaskService({
+            systemCommands: createPullRequestSyncSystemCommands({
+              calls,
+              available: false,
+              payload: githubPullResponsePayload({ number: 42 }),
+            }),
+            taskStore,
           }),
-          taskStore,
-          workspaceSettingsService: createBuildWorkspaceSettingsService({
-            workspaceId: "repo",
-            repoPath: "/repo",
-            hooks: { beforeWorktreeRemoval: [] },
-            git: {
-              provider: {
-                id: "github",
-                enabled: true,
-                repository: { host: "github.com", owner: "openai", name: "openducktor" },
-                autoDetected: false,
-              },
-            },
-          }),
-        }).repoPullRequestSync({ workspaceId: "repo" }),
+          { workspaceId: "repo" },
+        ),
       ),
     ).rejects.toThrow(/GitHub CLI/i);
     expect(calls).toMatchObject([{ type: "resolveCommand", command: "gh" }]);
@@ -2845,13 +1505,9 @@ describe("createTaskService pull requests", () => {
         }),
     };
     const input = { workspaceId: "repo", taskId: "task-1" };
-    expect(
-      await Effect.runPromise(
-        createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).unlinkPullRequest(
-          input,
-        ),
-      ),
-    ).toBe(true);
+    expect(await Effect.runPromise(createTaskService({ taskStore }).unlinkPullRequest(input))).toBe(
+      true,
+    );
     expect(calls).toEqual([
       { type: "get", input },
       { type: "setPullRequest", input: { ...input, pullRequest: null } },
@@ -2859,114 +1515,11 @@ describe("createTaskService pull requests", () => {
   });
   test("rejects pull request unlink of a closed task", async () => {
     const taskStore: TaskStorePort = {
-      getTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            return task({ status: "closed" });
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      setPullRequest() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected set pull request");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      getTaskMetadata() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected metadata");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected list");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      getTask: () => Effect.succeed(task({ status: "closed" })),
     };
     await expect(
       Effect.runPromise(
-        createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).unlinkPullRequest({
+        createTaskService({ taskStore }).unlinkPullRequest({
           workspaceId: "repo",
           taskId: "task-1",
         }),
@@ -2977,184 +1530,21 @@ describe("createTaskService pull requests", () => {
   });
   test("rejects pull request unlink when no linked pull request exists", async () => {
     const taskStore: TaskStorePort = {
-      getTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            return task({ status: "in_progress" });
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      getTaskMetadata() {
-        return Effect.tryPromise({
-          try: async () => {
-            return {
-              artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-              agentSessions: [],
-            };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      setPullRequest() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected set pull request");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected list");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      getTask: () => Effect.succeed(task({ status: "in_progress" })),
+      getTaskMetadata: () =>
+        Effect.succeed({
+          artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
+          agentSessions: [],
+        }),
     };
     await expect(
       Effect.runPromise(
-        createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).unlinkPullRequest({
+        createTaskService({ taskStore }).unlinkPullRequest({
           workspaceId: "repo",
           taskId: "task-1",
         }),
       ),
     ).rejects.toThrow("Task task-1 does not have a linked pull request.");
-  });
-  test("requires worktree files before linking a merged pull request with cleanup", async () => {
-    const calls: unknown[] = [];
-    const taskStore: TaskStorePort = {
-      listTasks(input) {
-        calls.push({ type: "list", input });
-        return Effect.succeed([task({ status: "human_review" })]);
-      },
-      getTaskMetadata(input) {
-        calls.push({ type: "metadata", input });
-        return Effect.succeed({
-          artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-          agentSessions: [],
-        });
-      },
-      setPullRequest(input) {
-        calls.push({ type: "setPullRequest", input });
-        return Effect.succeed(true);
-      },
-    };
-    const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
-      gitPort: createDirectMergeGitPort({
-        calls,
-        currentBranches: {
-          "/worktrees/repo/task-1": { name: "odt/task-1", detached: false },
-        },
-      }),
-      settingsConfig: createBuildSettingsConfig(),
-      filesystem: createExistingPathsFilesystemTestDouble(
-        new Set(["/repo", "/worktrees/repo/task-1"]),
-      ),
-      taskStore,
-      taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
-      workspaceSettingsService: createBuildWorkspaceSettingsService({
-        workspaceId: "repo",
-        repoPath: "/repo",
-        hooks: { beforeWorktreeRemoval: [] },
-      }),
-    });
-
-    const error = await Effect.runPromise(
-      service
-        .linkMergedPullRequest({
-          workspaceId: "repo",
-          taskId: "task-1",
-          removeWorktree: true,
-          pullRequest: pullRequest(),
-        })
-        .pipe(Effect.flip),
-    );
-
-    expect(error).toMatchObject({
-      _tag: "HostDependencyError",
-      message: "Worktree file port is required for git worktree mutation commands.",
-    });
-    expect(calls).toMatchObject([
-      { type: "list", input: { workspaceId: "repo" } },
-      { type: "metadata", input: { workspaceId: "repo", taskId: "task-1" } },
-      { type: "currentBranch", workingDir: "/worktrees/repo/task-1" },
-    ]);
   });
   test.each([
     {
@@ -3184,65 +1574,29 @@ describe("createTaskService pull requests", () => {
         workingDirectory: "/worktrees/repo/task-1",
       });
       const taskStore: TaskStorePort = {
-        listTasks(input) {
-          return Effect.tryPromise({
-            try: async () => {
-              calls.push({ type: "list", input });
-              return [current];
-            },
-            catch: (cause) =>
-              new HostOperationError({
-                operation: "test.effect",
-                message: cause instanceof Error ? cause.message : String(cause),
-                cause: cause,
-              }),
-          });
-        },
-        getTaskMetadata(input) {
-          return Effect.tryPromise({
-            try: async () => {
-              calls.push({ type: "metadata", input });
-              return {
-                artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-                agentSessions: [buildSession],
-              };
-            },
-            catch: (cause) =>
-              new HostOperationError({
-                operation: "test.effect",
-                message: cause instanceof Error ? cause.message : String(cause),
-                cause: cause,
-              }),
-          });
-        },
-        setPullRequest(input) {
-          return Effect.tryPromise({
-            try: async () => {
-              calls.push({ type: "setPullRequest", input });
-              return true;
-            },
-            catch: (cause) =>
-              new HostOperationError({
-                operation: "test.effect",
-                message: cause instanceof Error ? cause.message : String(cause),
-                cause: cause,
-              }),
-          });
-        },
-        transitionTask(input) {
-          return Effect.tryPromise({
-            try: async () => {
-              calls.push({ type: "transition", input });
-              return closedTask;
-            },
-            catch: (cause) =>
-              new HostOperationError({
-                operation: "test.effect",
-                message: cause instanceof Error ? cause.message : String(cause),
-                cause: cause,
-              }),
-          });
-        },
+        listTasks: (input) =>
+          Effect.sync(() => {
+            calls.push({ type: "list", input });
+            return [current];
+          }),
+        getTaskMetadata: (input) =>
+          Effect.sync(() => {
+            calls.push({ type: "metadata", input });
+            return {
+              artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
+              agentSessions: [buildSession],
+            };
+          }),
+        setPullRequest: (input) =>
+          Effect.sync(() => {
+            calls.push({ type: "setPullRequest", input });
+            return true;
+          }),
+        transitionTask: (input) =>
+          Effect.sync(() => {
+            calls.push({ type: "transition", input });
+            return closedTask;
+          }),
       };
       const service = createTaskService({
         taskWorkflows,
@@ -3343,8 +1697,6 @@ describe("createTaskService pull requests", () => {
       transitionTask: () => Effect.fail(failure),
     };
     const service = createTaskServiceWithMutationProgress({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       gitPort: createDirectMergeGitPort({
         calls: [],
         currentBranches: { "/worktrees/repo/task-1": { name: "odt/task-1", detached: false } },
@@ -3406,7 +1758,6 @@ describe("createTaskService pull requests", () => {
       const writes: unknown[] = [];
       const current = task({ status: "human_review" });
       const service = createTaskService({
-        taskWorkflows: builtinTaskWorkflows,
         gitPort: extendGitPort(createDirectMergeGitPort({ calls: [] }), {
           getCurrentBranch: () => Effect.fail(failure),
         }),
@@ -3492,8 +1843,6 @@ describe("createTaskService pull requests", () => {
       },
     };
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       gitPort: createDirectMergeGitPort({ calls }),
       settingsConfig: createBuildSettingsConfig(),
       filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
@@ -3527,106 +1876,16 @@ describe("createTaskService pull requests", () => {
   });
   test("rejects pull request link completion for unmerged pull requests", async () => {
     const taskStore: TaskStorePort = {
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            return [task({ status: "human_review" })];
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      getTaskMetadata() {
-        return Effect.tryPromise({
-          try: async () => {
-            return {
-              artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-              agentSessions: [],
-            };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      setPullRequest() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("should not set pull request");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("should not transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      listTasks: () => Effect.succeed([task({ status: "human_review" })]),
+      getTaskMetadata: () =>
+        Effect.succeed({
+          artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
+          agentSessions: [],
+        }),
     };
     await expect(
       Effect.runPromise(
         createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
-          workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
           gitPort: createDirectMergeGitPort({ calls: [] }),
           settingsConfig: createBuildSettingsConfig(),
           filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),

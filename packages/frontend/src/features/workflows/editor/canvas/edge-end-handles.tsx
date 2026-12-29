@@ -132,7 +132,6 @@ export function EdgeEndHandles({
             aria-hidden="true"
             key={end}
             type="button"
-            aria-label={label}
             title={label}
             className="workflow-edge-grip nodrag nopan pointer-events-auto absolute"
             style={{ transform: `translate(-50%, -50%) translate(${point.x}px, ${point.y}px)` }}

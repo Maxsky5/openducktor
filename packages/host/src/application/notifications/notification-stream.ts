@@ -26,7 +26,7 @@ export const createNotificationStream = (): NotificationStream => {
   const subscribers = new Set<Subscriber>();
   const cursor = (): NotificationCursor => ({ epoch, sequence });
   const publish = (frame: NotificationStreamFrame) => {
-    const validated = structuredClone(notificationStreamFrameSchema.parse(frame));
+    const validated = notificationStreamFrameSchema.parse(frame);
     retained.push(validated);
     if (retained.length > RETENTION) retained.shift();
     for (const subscriber of subscribers) {
@@ -84,7 +84,7 @@ export const createNotificationStream = (): NotificationStream => {
               type: "attached",
               cursor: reason === "replay" && requested ? requested : current,
               reason,
-              health: structuredClone([...health.values()]),
+              health: [...health.values()],
             },
           ];
           if (reason === "replay" && requested) {

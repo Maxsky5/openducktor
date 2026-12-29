@@ -276,24 +276,16 @@ export function MediaPreviewDialog({
     setZoom(MEDIA_PREVIEW_MIN_ZOOM);
   }, [open, initialIndex]);
 
-  const selectSlide = useCallback((nextIndex: number) => {
-    setSelection(selectionForIndex(mediaRef.current, nextIndex));
+  const selectSlide = (nextIndex: number): void => {
+    setSelection(selectionForIndex(media, nextIndex));
     setZoom(MEDIA_PREVIEW_MIN_ZOOM);
-  }, []);
-
-  const applyZoom = useCallback((nextZoom: number) => {
-    setZoom(clampZoomLevel(nextZoom));
-  }, []);
-
-  const resetZoom = useCallback(() => setZoom(MEDIA_PREVIEW_MIN_ZOOM), []);
-  const zoomIn = useCallback(
-    () => setZoom((current) => clampZoomLevel(current * MEDIA_PREVIEW_ZOOM_STEP)),
-    [],
-  );
-  const zoomOut = useCallback(
-    () => setZoom((current) => clampZoomLevel(current / MEDIA_PREVIEW_ZOOM_STEP)),
-    [],
-  );
+  };
+  const applyZoom = (nextZoom: number): void => setZoom(clampZoomLevel(nextZoom));
+  const resetZoom = (): void => setZoom(MEDIA_PREVIEW_MIN_ZOOM);
+  const zoomIn = (): void =>
+    setZoom((current) => clampZoomLevel(current * MEDIA_PREVIEW_ZOOM_STEP));
+  const zoomOut = (): void =>
+    setZoom((current) => clampZoomLevel(current / MEDIA_PREVIEW_ZOOM_STEP));
 
   const handleMediaMount = useCallback((id: string, src: string, element: MediaElement) => {
     // Activity and exit animations can attach the same, already loaded DOM node again.
@@ -307,24 +299,21 @@ export function MediaPreviewDialog({
     });
   }, []);
 
-  const settleMedia = useCallback((item: MediaPreviewItem, element: MediaElement): void => {
+  const settleMedia = (item: MediaPreviewItem, element: MediaElement): void => {
     settledNodes.current.set(element, item.src);
     setSettledItems((previous) =>
       previous.has(item.id) ? previous : new Set(previous).add(item.id),
     );
-  }, []);
+  };
 
-  const handleMediaError = useCallback(
-    (item: MediaPreviewItem, element: MediaElement): void => {
-      settleMedia(item, element);
-      if (onMediaError) {
-        onMediaError(item);
-        return;
-      }
-      setFailedSources((previous) => new Set(previous).add(item.src));
-    },
-    [onMediaError, settleMedia],
-  );
+  const handleMediaError = (item: MediaPreviewItem, element: MediaElement): void => {
+    settleMedia(item, element);
+    if (onMediaError) {
+      onMediaError(item);
+      return;
+    }
+    setFailedSources((previous) => new Set(previous).add(item.src));
+  };
 
   const isActiveFailed = activeItem !== null && failedSources.has(activeItem.src);
   const canZoomActive = activeItem?.kind === "image" && !isActiveFailed;
@@ -565,7 +554,6 @@ function LightboxCopyButton({ src }: { src: string }): ReactElement {
 function LightboxDownloadButton({ item }: { item: MediaPreviewItem }): ReactElement {
   const [isDownloading, setIsDownloading] = useState(false);
   const downloadName = suggestMediaDownloadName({
-    downloadName: item.downloadName,
     filePath: item.kind === "image" ? item.filePath : undefined,
     title: item.title,
     alt: item.kind === "image" ? item.alt : item.ariaLabel,

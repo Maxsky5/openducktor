@@ -7,38 +7,9 @@
       min-height: 0;
       overflow: hidden;
     }
-    /* The scope switch: SegmentedControl of ui/fields.tsx in 16 point margins. The segments
-       share the track with no space between them, and the thumb covers the selected one. */
+    /* The scope switch: SegmentedControl of ui/fields.tsx in 16 point margins. */
     .mob-scope {
       padding: calc(8 * var(--u)) calc(16 * var(--u)) calc(4 * var(--u));
-    }
-    .mob-scope-track {
-      display: flex;
-      padding: calc(3 * var(--u));
-      border: calc(1 * var(--u)) solid var(--border);
-      border-radius: calc(12 * var(--u));
-      background: var(--muted);
-    }
-    .mob-scope-option {
-      display: flex;
-      flex: 1;
-      align-items: center;
-      justify-content: center;
-      min-width: 0;
-      min-height: calc(34 * var(--u));
-      padding: 0 calc(8 * var(--u));
-      border: calc(1 * var(--u)) solid transparent;
-      border-radius: calc(10 * var(--u));
-      color: var(--muted-foreground);
-      font-size: calc(13 * var(--u));
-      font-weight: 500;
-      line-height: calc(18 * var(--u));
-    }
-    .mob-scope-option[data-selected] {
-      border-color: var(--input);
-      background: var(--segmented-selected);
-      color: var(--segmented-selected-foreground);
-      box-shadow: var(--m-shadow-card);
     }
     /* The group header of session-group-header.tsx: a muted bar with the icon, the name, the
        count, and the chevron, as high as the 48 dp touch target of Android. */

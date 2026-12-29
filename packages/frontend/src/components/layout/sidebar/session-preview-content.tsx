@@ -32,7 +32,6 @@ import type { SessionNavigationTarget } from "@openducktor/frontend-core/session
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { agentModelInfoParts } from "@openducktor/frontend-core/lib/agent-model-presentation";
 import { statusBadgeClassName } from "@/lib/task-status-presentation";
-import { statusLabel } from "@openducktor/frontend-core/tasks/presentation/task-status-presentation";
 import { cn } from "@/lib/utils";
 import {
   AGENT_SESSION_BACKGROUND_ICON,
@@ -41,7 +40,6 @@ import {
 import { AGENT_SESSION_BACKGROUND_DESCRIPTION } from "@openducktor/frontend-core/lib/agent-session-activity-state";
 import { runtimeDefinitionsQueryOptions } from "@openducktor/frontend-core/queries/runtime";
 import { createHostRuntimeCatalogOperations } from "@openducktor/frontend-core/runtime/runtime-catalog-operations";
-import { workspaceSessionWorkingDirectory } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { useRuntimeModelCatalogQuery } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
 import { workspaceSessionRoleKindLabel } from "@openducktor/frontend-core/workspace-sessions/workspace-session-role-label";
 import {
@@ -165,27 +163,6 @@ function SessionPreviewSnooze({ snooze }: { snooze: SessionNavigationSnooze }): 
   );
 }
 
-function SessionPreviewWorkingDirectory({
-  workspace,
-  session,
-}: {
-  workspace: SessionNavigationWorkspace;
-  session: WorkspaceSession;
-}): ReactElement {
-  return (
-    <div
-      role="group"
-      aria-label="Working directory"
-      className="flex items-start gap-1.5 text-xs text-muted-foreground"
-    >
-      <Folder className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-      <span className="min-w-0 break-all">
-        {workspaceSessionWorkingDirectory(workspace, session) ?? "Working directory unavailable"}
-      </span>
-    </div>
-  );
-}
-
 function SessionPreviewHeader({
   entry,
   titleId,
@@ -235,10 +212,16 @@ function SessionPreviewHeader({
           ) : null}
           {task ? null : runner}
           {workspaceSession ? (
-            <SessionPreviewWorkingDirectory
-              workspace={entry.workspace}
-              session={workspaceSession}
-            />
+            <div
+              role="group"
+              aria-label="Working directory"
+              className="flex items-start gap-1.5 text-xs text-muted-foreground"
+            >
+              <Folder className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 break-all">
+                {workspaceSession.executionTarget.workingDirectory}
+              </span>
+            </div>
           ) : null}
         </div>
         {task ? (
@@ -246,7 +229,7 @@ function SessionPreviewHeader({
             variant="outline"
             className={cn("shrink-0", statusBadgeClassName(task.sharedState))}
           >
-            {statusLabel(task.sharedState)}
+            {task.sharedState.label}
           </Badge>
         ) : null}
         {workspaceSession ? (
@@ -415,8 +398,8 @@ export function SessionPreviewInput({
         {pending.map((input) => (
           <SessionPreviewPendingRequests
             key={agentSessionIdentityKey(input.ref)}
-            input={input}
             workspaceId={entry.workspace.workspaceId}
+            input={input}
             runtimeDefinitions={definitions.data ?? []}
           />
         ))}

@@ -15,7 +15,6 @@ const createModelListResponse = (inputModalities: string[]): CodexModelListRespo
       supportedReasoningEfforts: [{ reasoningEffort: "medium", description: "Balanced" }],
       defaultReasoningEffort: "medium",
       inputModalities,
-      supportsPersonality: true,
       isDefault: true,
       serviceTiers: [],
     },

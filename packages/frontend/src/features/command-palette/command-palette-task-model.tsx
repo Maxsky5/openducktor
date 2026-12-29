@@ -56,17 +56,15 @@ export type PaletteTaskAction = Omit<PaletteRowAction, "run"> & { command: Palet
 export type PaletteTaskView = {
   /** What Enter runs on the task row, or null until the saved sessions are known. */
   open: Extract<PaletteTaskCommand, { kind: "open_session" | "details" }> | null;
-  /** Why the session actions and the next step are missing, or null when they are shown. */
+  /** Why the session actions are missing, or null when they are shown. */
   sessionsNote: string | null;
-  /** The main workflow action of the Kanban card, or null when none is available. */
-  nextStep: TaskWorkflowAction | null;
   /** The task action list. */
   actions: PaletteTaskAction[];
   /** The session that a workflow action opens for each role. */
   sessionOptionsByRole: Partial<Record<AgentRole, SessionTargetOptions>>;
 };
 
-/** The target of Enter, the current workflow step, and the action list of a task row. */
+/** The target of Enter and the action list of a task row. */
 export const buildPaletteTaskView = ({
   task,
   sessions,
@@ -85,7 +83,6 @@ export const buildPaletteTaskView = ({
         sessions?.status === "error"
           ? `Sessions could not load: ${sessions.message}`
           : "Loading sessions…",
-      nextStep: null,
       actions: destructiveLast(taskActions(task)),
       sessionOptionsByRole: {},
     };
@@ -104,7 +101,6 @@ export const buildPaletteTaskView = ({
     pendingState,
     surface: "palette",
   });
-  const { primaryAction, allActions } = footer.actions;
   const latestSession = resolveLatestTaskSession(liveSessions, records);
   const latest = latestSession
     ? { role: latestSession.role, identity: toAgentSessionIdentity(latestSession) }
@@ -127,7 +123,7 @@ export const buildPaletteTaskView = ({
   }
   const disabledActions = new Set(footer.disabledActions);
   // The session actions already open the session of each role.
-  const workflowActions = allActions.flatMap((action): PaletteTaskAction[] =>
+  const workflowActions = footer.actions.allActions.flatMap((action): PaletteTaskAction[] =>
     task.taskWorkflow.viewActionRole(action)
       ? []
       : [workflowAction(task, action, disabledActions.has(action))],
@@ -150,10 +146,6 @@ export const buildPaletteTaskView = ({
   return {
     open: latest ? { kind: "open_session", session: latest } : { kind: "details" },
     sessionsNote: null,
-    nextStep:
-      taskHasSessionPage(task) && primaryAction && !disabledActions.has(primaryAction)
-        ? primaryAction
-        : null,
     actions: destructiveLast([
       ...latestActions,
       ...sessionActions,

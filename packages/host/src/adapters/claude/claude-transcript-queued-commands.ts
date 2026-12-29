@@ -197,13 +197,10 @@ export const createClaudeTranscriptQueuedCommands = () => {
       for (const [sourceId, copies] of sourceQueues) {
         const count = removed.get(`source:${sourceId}`);
         if (count === undefined) continue;
-        for (let index = 0; index < copies.length; index++) {
-          const copy = copies[index];
-          if (copy) {
-            const wasAbsorbed = index >= copies.length - count;
-            delivered.set(copy.index, wasAbsorbed);
-            if (wasAbsorbed) absorbed.add(copy.index);
-          }
+        for (const [index, copy] of copies.entries()) {
+          const wasAbsorbed = index >= copies.length - count;
+          delivered.set(copy.index, wasAbsorbed);
+          if (wasAbsorbed) absorbed.add(copy.index);
         }
       }
       const completedCommands = new Set<number>();
@@ -222,9 +219,7 @@ export const createClaudeTranscriptQueuedCommands = () => {
         }
       }
       let nextTurn: Event["turn"];
-      for (let index = retained.length - 1; index >= 0; index--) {
-        const event = retained[index];
-        if (!event) continue;
+      for (const event of retained.toReversed()) {
         if (event.queue && !delivered.has(event.index)) {
           delivered.set(
             event.index,

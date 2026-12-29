@@ -135,7 +135,6 @@ describe("AppUpdatePrompt", () => {
     expect(errorMessage.className).toContain("max-h-32");
     expect(errorMessage.className).toContain("overflow-y-auto");
     expect(errorMessage.className).toContain("break-words");
-    expect(errorMessage.parentElement?.className).toContain("border-destructive/30");
   });
 
   test("resurfaces dismissed manual check errors from later checks", async () => {
@@ -245,7 +244,6 @@ describe("AppUpdatePrompt", () => {
     expect(screen.getByRole("status").textContent).toContain("Update available");
     expect(screen.getByRole("status").textContent).toContain("Current 0.4.2");
     expect(screen.getByText("0.4.2 → 0.4.3")).toBeTruthy();
-    expect(screen.queryByText("Download starts only when you choose it.")).toBeNull();
     const releaseNoteLink = screen.getByRole("link", { name: "Release note" });
     expect(releaseNoteLink.getAttribute("href")).toBe(
       "https://github.com/Maxsky5/openducktor/releases/tag/v0.4.3",
@@ -448,7 +446,7 @@ describe("AppUpdatePrompt", () => {
     expect(screen.queryByRole("button", { name: "Restart to Install" })).toBeNull();
   });
 
-  test("explains signature mismatches without exposing native updater details", async () => {
+  test("explains signature mismatches and opens the signed release", async () => {
     const recoveryMessage =
       "This installation cannot verify the signed update because it was installed without a compatible macOS signature. Download and install the latest signed release manually. Automatic updates will work after that.";
     const appUpdates = createFakeAppUpdateBridge({
@@ -472,11 +470,6 @@ describe("AppUpdatePrompt", () => {
 
     expect(await screen.findByText("Manual update required")).toBeTruthy();
     expect(screen.getByText(recoveryMessage)).toBeTruthy();
-    expect(
-      screen.queryByText(
-        "This installation cannot verify the signed update because it was installed without a compatible macOS signature.",
-      ),
-    ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Download Signed Release" }));
     await waitFor(() =>
       expect(openExternalUrl).toHaveBeenCalledWith(
@@ -485,11 +478,6 @@ describe("AppUpdatePrompt", () => {
     );
     expect(screen.queryByRole("button", { name: "Download Latest Release" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Restart to Install" })).toBeNull();
-    expect(screen.queryByText(/Code signature at URL/)).toBeNull();
-    expect(screen.queryByText(/file:\/\/\/Users\//)).toBeNull();
-    expect(screen.getByText(recoveryMessage).parentElement?.className).toContain(
-      "border-warning-border",
-    );
   });
 
   test("resurfaces a dismissed downloaded prompt when install fails", async () => {

@@ -14,11 +14,13 @@ import {
   type HostError,
   toHostOperationError,
 } from "../../effect/host-errors";
-import { createRuntimeLaunch } from "../../infrastructure/process/runtime-launch";
+import {
+  createRuntimeLaunch,
+  runtimeSpawnOptions,
+} from "../../infrastructure/process/runtime-launch";
 import { resolveCodexNpmShim } from "./codex-npm-shim";
 import {
   type ProcessTreeTerminator,
-  shouldStartDetachedProcessGroup,
   terminateProcessTree,
   waitForChildProcessClose,
 } from "../../infrastructure/process/process-tree";
@@ -27,6 +29,7 @@ import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 import { withoutOpenDucktorMcpEnvironment } from "../mcp/openducktor-mcp-environment";
 import { resolveRuntimePreviewLaunch } from "../runtimes/runtime-preview-launch";
 import { formatCodexAuthErrorMessage, isCodexUnauthorizedCause } from "./codex-auth-error";
+import { initializeCodexAppServer } from "./codex-app-server-initialize";
 import { createCodexAppServerTransport } from "./codex-app-server-transport";
 import type { CodexChildProcess } from "./codex-runtime-cleanup";
 import { trackManagedProcess } from "../../infrastructure/process/managed-processes";
@@ -92,14 +95,11 @@ export const createCodexModelCatalogPreview =
         Effect.acquireUseRelease(
           Effect.try({
             try: () => {
-              const child = spawnProcess(command.command, command.args, {
-                cwd: repoPath,
-                detached: shouldStartDetachedProcessGroup(process.platform),
-                env: command.env,
-                stdio: ["pipe", "pipe", "pipe"],
-                windowsHide: command.windowsHide,
-                windowsVerbatimArguments: command.windowsVerbatimArguments,
-              });
+              const child = spawnProcess(
+                command.command,
+                command.args,
+                runtimeSpawnOptions(command, repoPath),
+              );
               child.once("error", handleEarlySpawnError);
               trackManagedProcess(child, command.managed);
               let closed = false;
@@ -143,22 +143,7 @@ export const createCodexModelCatalogPreview =
               });
               process.transport = transport;
               process.child.removeListener("error", handleEarlySpawnError);
-              yield* transport.request({
-                method: "initialize",
-                params: {
-                  clientInfo: {
-                    name: "openducktor",
-                    title: "OpenDucktor",
-                    version: clientVersion,
-                  },
-                  capabilities: {
-                    experimentalApi: true,
-                    requestAttestation: false,
-                    optOutNotificationMethods: [],
-                  },
-                },
-              });
-              yield* transport.notify({ method: "initialized" });
+              yield* initializeCodexAppServer(transport, clientVersion);
               const data: CodexAppServerModelListResponse["data"] = [];
               let cursor: string | null = null;
               do {
@@ -185,53 +170,41 @@ export const createCodexModelCatalogPreview =
                           ),
                     ),
                   );
-                const page: CodexAppServerModelListResponse = yield* Effect.try({
-                  try: () => parseCodexAppServerRequestResult("model/list", response),
-                  catch: (cause) =>
-                    toHostOperationError(
-                      redactError(cause, redact),
-                      "codexModelCatalogPreview.parse",
-                    ),
-                });
+                // The transport already checked the result. This parse only narrows its type.
+                const page: CodexAppServerModelListResponse = parseCodexAppServerRequestResult(
+                  "model/list",
+                  response,
+                );
                 data.push(...page.data);
                 cursor = page.nextCursor;
               } while (cursor !== null);
               return toCodexModelCatalog({ data, nextCursor: null });
             }),
-          ({ child, transport, isClosed }) =>
-            Effect.gen(function* () {
-              const stop = child.pid
-                ? processTreeTerminator({
-                    pid: child.pid,
-                    label: "Codex model catalog preview",
-                    isClosed,
-                    waitForExit: (timeoutMs) =>
-                      waitForChildProcessClose(child, isClosed, timeoutMs),
-                    stopTimeoutMs: STOP_TIMEOUT_MS,
-                  })
-                : Effect.sync(() => {
-                    child.kill();
-                  });
-              const outcomes = yield* Effect.all(
-                [
-                  ...(transport
-                    ? [Effect.result(transport.rejectPendingRequestsForShutdown())]
-                    : []),
-                  Effect.result(stop),
-                  ...(transport ? [Effect.result(transport.close())] : []),
-                ],
-                { concurrency: 1 },
-              );
-              const failures = outcomes.flatMap((outcome) =>
-                outcome._tag === "Failure" ? [redact(outcome.failure.message)] : [],
-              );
-              if (failures.length > 0) {
-                cleanup.failure = new HostOperationError({
-                  operation: "codexModelCatalogPreview.cleanup",
-                  message: failures.join("\n"),
+          ({ child, transport, isClosed }) => {
+            const stop = child.pid
+              ? processTreeTerminator({
+                  pid: child.pid,
+                  label: "Codex model catalog preview",
+                  isClosed,
+                  waitForExit: (timeoutMs) => waitForChildProcessClose(child, isClosed, timeoutMs),
+                  stopTimeoutMs: STOP_TIMEOUT_MS,
+                })
+              : Effect.sync(() => {
+                  child.kill();
                 });
-              }
-            }),
+            return (transport?.rejectPendingRequestsForShutdown() ?? Effect.void).pipe(
+              Effect.andThen(stop),
+              Effect.catch((failure) =>
+                Effect.sync(() => {
+                  cleanup.failure = new HostOperationError({
+                    operation: "codexModelCatalogPreview.cleanup",
+                    message: redact(failure.message),
+                  });
+                }),
+              ),
+              Effect.ensuring(transport?.close() ?? Effect.void),
+            );
+          },
         ),
       );
       if (result._tag === "Failure") {

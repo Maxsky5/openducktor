@@ -23,6 +23,7 @@ import { encodeAntigravityPrompt, toAntigravityUserMessage } from "./antigravity
 import type { AntigravitySessionModel } from "./antigravity-session-model";
 import { ANTIGRAVITY_COMPACTED_MESSAGE } from "./antigravity-compaction";
 import type { AntigravityTranscript } from "./antigravity-transcript";
+import { withTimeout } from "../../infrastructure/with-timeout";
 
 export type AntigravitySendInput = AgentWorkStartOptions & {
   readonly parts: AgentUserMessagePart[];
@@ -277,19 +278,11 @@ export class AntigravityTurns {
     );
     this.context.cancelPendingInput();
     this.context.publish([]);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timedOut = new Promise<"timeout">((resolve) => {
-      timer = setTimeout(() => resolve("timeout"), deadlineMs);
-    });
-    try {
-      if ((await Promise.race([ended, timedOut])) === "timeout") {
-        throw new Error(
-          `Antigravity did not stop the turn within ${deadlineMs / 1000} seconds. The session keeps running. Try Stop again.`,
-        );
-      }
-    } finally {
-      clearTimeout(timer);
-    }
+    await withTimeout(
+      ended,
+      deadlineMs,
+      `Antigravity did not stop the turn within ${deadlineMs / 1000} seconds. The session keeps running. Try Stop again.`,
+    );
   }
 
   /** Drops the turn of a session that leaves the runtime. Its unadmitted messages have no answer. */

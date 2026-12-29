@@ -1,4 +1,4 @@
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { Event as ElectronEvent, NotificationCloseEventParams } from "electron";
 import { ELECTRON_NOTIFICATION_CLICKED_CHANNEL } from "../shared/electron-bridge-contract";
 import { createElectronNotificationService } from "./electron-notification-service";
@@ -65,9 +65,12 @@ class FakeNativeNotification {
   }
 }
 
-test("retains Windows Action Center notifications after popup timeout", async () => {
-  FakeNativeNotification.instances = [];
+beforeEach(() => {
   FakeNativeNotification.supported = true;
+  FakeNativeNotification.instances = [];
+});
+
+test("retains Windows Action Center notifications after popup timeout", async () => {
   const service = createElectronNotificationService({
     Notification: FakeNativeNotification,
     getPermission: () => "not_applicable",
@@ -114,8 +117,6 @@ describe("Electron notification service", () => {
   ] as const)(
     "blocks %s permission for purpose %s before native construction",
     async (permission, purpose) => {
-      FakeNativeNotification.supported = true;
-      FakeNativeNotification.instances = [];
       const service = createElectronNotificationService({
         Notification: FakeNativeNotification,
         getPermission: () => permission,
@@ -138,8 +139,6 @@ describe("Electron notification service", () => {
   test.each(["granted", "not_applicable"] as const)(
     "allows normal and test delivery with %s permission",
     async (permission) => {
-      FakeNativeNotification.supported = true;
-      FakeNativeNotification.instances = [];
       const service = createElectronNotificationService({
         Notification: FakeNativeNotification,
         getPermission: () => permission,
@@ -159,8 +158,6 @@ describe("Electron notification service", () => {
   );
 
   test("keeps a pending permission test separate from normal delivery", async () => {
-    FakeNativeNotification.supported = true;
-    FakeNativeNotification.instances = [];
     let permission: "prompt" | "granted" = "prompt";
     const service = createElectronNotificationService({
       Notification: FakeNativeNotification,
@@ -185,8 +182,6 @@ describe("Electron notification service", () => {
   });
 
   test("reports native support and uses silent delivery", async () => {
-    FakeNativeNotification.supported = true;
-    FakeNativeNotification.instances = [];
     const service = createElectronNotificationService({
       platform: "darwin",
       Notification: FakeNativeNotification,
@@ -240,8 +235,6 @@ describe("Electron notification service", () => {
   test.each([false, true])(
     "routes a notification only to its host, host changed=%s",
     async (changed) => {
-      FakeNativeNotification.supported = true;
-      FakeNativeNotification.instances = [];
       const restore = mock(() => {});
       const show = mock(() => {});
       const focus = mock(() => {});
@@ -286,25 +279,9 @@ describe("Electron notification service", () => {
       });
     },
   );
-
-  test("reports denied native notification permission", () => {
-    const service = createElectronNotificationService({
-      Notification: FakeNativeNotification,
-      getPermission: () => "denied",
-      getWindows: () => [],
-    });
-
-    expect(service.getCapability()).toMatchObject({
-      platform: "electron",
-      supported: true,
-      permission: "denied",
-    });
-  });
 });
 
 test("settles missing native confirmation and clears the failure after recovery", async () => {
-  FakeNativeNotification.supported = true;
-  FakeNativeNotification.instances = [];
   let expire: () => void = () => {
     throw new Error("Expected a confirmation deadline");
   };
@@ -341,8 +318,6 @@ test("settles missing native confirmation and clears the failure after recovery"
 });
 
 test.each(["close", "dispose"])("settles an unconfirmed notification on %s", async (ending) => {
-  FakeNativeNotification.supported = true;
-  FakeNativeNotification.instances = [];
   const service = createElectronNotificationService({
     Notification: FakeNativeNotification,
     getPermission: () => "granted",

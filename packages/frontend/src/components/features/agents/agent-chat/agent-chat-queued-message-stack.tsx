@@ -2,11 +2,7 @@ import { Button } from "@/components/ui/button";
 import { LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE } from "@openducktor/contracts";
 import { ShortcutScope } from "@/features/shortcuts/shortcut-controls";
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
-import {
-  type AgentQueuedMessage,
-  type AgentSessionUserMessagePart,
-  isGoalSlashCommand,
-} from "@openducktor/contracts";
+import { type AgentQueuedMessage, isGoalSlashCommand } from "@openducktor/contracts";
 import { CardIconButton } from "./agent-chat-card-icon-button";
 import { AgentChatGoalChip } from "./agent-chat-goal-chip";
 import {
@@ -25,8 +21,6 @@ import {
   type CSSProperties,
   type FocusEvent,
   type ReactElement,
-  type ReactNode,
-  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -39,7 +33,6 @@ import { cn } from "@/lib/utils";
 import type { AgentChatMessageQueueAction } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import type { QueuedMessageActionRun } from "@openducktor/frontend-core/sessions/send/use-queued-message-action-runs";
 import { AgentChatAttachmentChip } from "./agent-chat-attachment-chip";
-import { toTranscriptAttachment } from "@openducktor/frontend-core/drafts/agent-chat-attachments";
 import {
   type QueuedMessage,
   readQueuedMessage,
@@ -99,7 +92,6 @@ export function QueuedMessageStack({
   isPaused,
   steerContext,
   runningActions,
-  dismissAvailable,
   onAction,
 }: {
   /** In delivery order: the first entry goes out first. */
@@ -108,7 +100,6 @@ export function QueuedMessageStack({
   steerContext: QueuedMessageSteerContext;
   /** The action that runs now for each message, by submission ID. */
   runningActions: ReadonlyMap<string, QueuedMessageActionRun>;
-  dismissAvailable: boolean;
   onAction: (action: QueuedMessageEntryAction) => void;
 }): ReactElement {
   const hover = useDelayedFlag(OPEN_DELAY_MS, CLOSE_DELAY_MS);
@@ -181,7 +172,6 @@ export function QueuedMessageStack({
                 warnsUnconfirmed={hasUnconfirmed && !showsFull && index === count - 1}
                 steerContext={steerContext}
                 isPending={runningActions.has(entry.submissionId)}
-                dismissAvailable={dismissAvailable}
                 onAction={onAction}
               />
             ))}
@@ -196,13 +186,13 @@ export function QueuedMessageStack({
 function useDelayedFlag(raiseDelayMs: number, lowerDelayMs: number) {
   const [value, setValue] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const schedule = useCallback((next: boolean, delayMs: number): void => {
+  const schedule = (next: boolean, delayMs: number): void => {
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       timer.current = null;
       setValue(next);
     }, delayMs);
-  }, []);
+  };
   useEffect(
     () => () => {
       if (timer.current !== null) clearTimeout(timer.current);
@@ -237,7 +227,6 @@ function QueuedMessageCard({
   warnsUnconfirmed,
   steerContext,
   isPending,
-  dismissAvailable,
   onAction,
 }: {
   entry: StackedQueuedMessage;
@@ -251,7 +240,6 @@ function QueuedMessageCard({
   warnsUnconfirmed: boolean;
   steerContext: QueuedMessageSteerContext;
   isPending: boolean;
-  dismissAvailable: boolean;
   onAction: (action: QueuedMessageEntryAction) => void;
 }): ReactElement {
   const { presenceProps } = useCssPresence();
@@ -296,7 +284,6 @@ function QueuedMessageCard({
           isFront={depth === 0}
           steerBlockedReason={queuedMessageSteerBlockedReason(entry, steerContext)}
           isPending={isPending}
-          dismissAvailable={dismissAvailable}
           onAction={onAction}
         />
       </div>
@@ -431,11 +418,8 @@ function QueuedMessageBody({
   const { parts: messageParts, citations } = message;
   const unavailable = new Set(unavailableAttachmentIds);
   const { items, origin } = buildQueuedMessageContent(messageParts);
-  const inline: ReactNode[] = items.map(renderQueuedItem);
-  const attachmentParts = messageParts.filter(
-    (part): part is Extract<AgentSessionUserMessagePart, { kind: "attachment" }> =>
-      part.kind === "attachment",
-  );
+  const inline = items.map(renderQueuedItem);
+  const attachmentParts = messageParts.filter((part) => part.kind === "attachment");
   return (
     <div className="min-w-0 flex-1">
       {/* A long message scrolls inside its card, so the open stack stays inside the chat. */}
@@ -458,8 +442,7 @@ function QueuedMessageBody({
           {attachmentParts.map((part) => (
             <AgentChatAttachmentChip
               key={part.attachment.id}
-              variant="transcript"
-              attachment={toTranscriptAttachment(part.attachment)}
+              attachment={part.attachment}
               error={
                 unavailable.has(part.attachment.id) ? LOCAL_ATTACHMENT_UNAVAILABLE_MESSAGE : null
               }
@@ -488,7 +471,6 @@ function QueuedMessageTrailing({
   isFront,
   steerBlockedReason,
   isPending,
-  dismissAvailable,
   onAction,
 }: {
   entry: StackedQueuedMessage;
@@ -496,26 +478,21 @@ function QueuedMessageTrailing({
   isFront: boolean;
   steerBlockedReason: string | null;
   isPending: boolean;
-  dismissAvailable: boolean;
   onAction: (action: QueuedMessageEntryAction) => void;
 }): ReactElement {
   if (entry.state === "acceptance_unknown") {
     return (
       <div className="queued-message-unconfirmed flex shrink-0 items-center gap-1">
         <span className="text-[11px] font-medium">{DELIVERY_LABELS.acceptance_unknown}</span>
-        {dismissAvailable ? (
-          <Button
-            type="button"
-            size="xs"
-            variant="ghost"
-            disabled={isPending}
-            onClick={() => onAction({ kind: "dismiss", submissionId: entry.submissionId })}
-          >
-            Dismiss
-          </Button>
-        ) : (
-          <span className="text-[11px]">Update the host to dismiss</span>
-        )}
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          disabled={isPending}
+          onClick={() => onAction({ kind: "dismiss", submissionId: entry.submissionId })}
+        >
+          Dismiss
+        </Button>
       </div>
     );
   }

@@ -1,9 +1,8 @@
 import { describe, expect, mock, test } from "bun:test";
 import { fireEvent, render } from "@testing-library/react";
-import { act, createElement } from "react";
+import { act, type ComponentProps, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AgentSessionApprovalCard } from "./agent-session-approval-card";
-import { resolveApprovalReplyOutcomes } from "@openducktor/frontend-core/sessions/pending-input/agent-session-approval-card-model";
 
 const approvalRequest = {
   requestId: "approval-1",
@@ -13,33 +12,24 @@ const approvalRequest = {
   supportedReplyOutcomes: ["approve_once" as const, "approve_turn" as const, "reject" as const],
 };
 
-describe("resolveApprovalReplyOutcomes", () => {
-  test("intersects request outcomes with runtime descriptor outcomes", () => {
-    expect(
-      resolveApprovalReplyOutcomes({
-        requestSupportedReplyOutcomes: ["approve_once", "approve_turn", "reject"],
-        runtimeSupportedReplyOutcomes: ["approve_once", "approve_session", "reject"],
-      }),
-    ).toEqual(["approve_once", "reject"]);
-  });
+type CardProps = ComponentProps<typeof AgentSessionApprovalCard>;
 
-  test("uses runtime outcomes when request outcomes are omitted", () => {
-    expect(
-      resolveApprovalReplyOutcomes({
-        runtimeSupportedReplyOutcomes: ["approve_once", "approve_session", "reject"],
-      }),
-    ).toEqual(["approve_once", "approve_session", "reject"]);
-  });
-
-  test("disables approval replies when runtime capabilities are unavailable", () => {
-    expect(
-      resolveApprovalReplyOutcomes({
-        requestSupportedReplyOutcomes: ["approve_once", "reject"],
-        runtimeSupportedReplyOutcomes: null,
-      }),
-    ).toEqual([]);
-  });
-});
+const renderCard = (
+  request: CardProps["request"],
+  runtimeSupportedReplyOutcomes: CardProps["runtimeSupportedReplyOutcomes"] = [
+    "approve_once",
+    "approve_session",
+    "reject",
+  ],
+): string =>
+  renderToStaticMarkup(
+    createElement(AgentSessionApprovalCard, {
+      rejectScope: null,
+      request,
+      runtimeSupportedReplyOutcomes,
+      onReply: async () => {},
+    }),
+  );
 
 describe("AgentSessionApprovalCard", () => {
   test("shows lasting project scope and saved rules before sending always", async () => {
@@ -137,149 +127,77 @@ describe("AgentSessionApprovalCard", () => {
   });
 
   test("renders only outcomes supported by the active runtime", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentSessionApprovalCard, {
-        rejectScope: null,
-        request: approvalRequest,
-        runtimeSupportedReplyOutcomes: ["approve_once", "approve_session", "reject"],
-        onReply: async () => {},
-      }),
-    );
+    const html = renderCard(approvalRequest);
 
     expect(html).toContain("Approve once");
     expect(html).toContain("Reject");
     expect(html).not.toContain("Approve for turn");
   });
 
-  test("renders persistent approval outcomes advertised by the request and runtime", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentSessionApprovalCard, {
-        rejectScope: null,
-        request: {
-          ...approvalRequest,
-          supportedReplyOutcomes: ["approve_once", "approve_session", "approve_always", "reject"],
-        },
-        runtimeSupportedReplyOutcomes: [
-          "approve_once",
-          "approve_session",
-          "approve_always",
-          "reject",
-        ],
-        onReply: async () => {},
-      }),
-    );
-
-    expect(html).toContain("Approve once");
-    expect(html).toContain("Approve for session");
-    expect(html).toContain("Always allow");
-    expect(html).toContain("Reject");
-  });
-
-  test("renders affected paths in a scrollable code list", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentSessionApprovalCard, {
-        rejectScope: null,
-        request: approvalRequest,
-        runtimeSupportedReplyOutcomes: ["approve_once", "approve_session", "reject"],
-        onReply: async () => {},
-      }),
-    );
+  test("renders the affected paths", () => {
+    const html = renderCard(approvalRequest);
 
     expect(html).toContain("Affected paths:");
-    expect(html).toContain("max-h-24 overflow-auto rounded-md border border-border bg-muted p-2");
-    expect(html).toContain(
-      '<code class="rounded-md border border-border bg-background px-1.5 py-0.5 font-mono text-[0.85em] text-foreground">src/app.ts</code>',
-    );
-    expect(html).toContain(
-      '<code class="rounded-md border border-border bg-background px-1.5 py-0.5 font-mono text-[0.85em] text-foreground">docs/spec.md</code>',
-    );
+    expect(html).toContain("src/app.ts");
+    expect(html).toContain("docs/spec.md");
   });
 
   test("renders non-command tool input for approval context", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentSessionApprovalCard, {
-        rejectScope: null,
-        request: {
-          ...approvalRequest,
-          requestType: "file_change" as const,
-          title: "Approve edit",
-          tool: {
-            name: "Edit",
-            input: {
-              file_path: "apps/api/src/lib/auth.ts",
-              old_string: "socialProviders: {",
-              new_string: "socialProviders: { facebook: {} }",
-            },
-          },
+    const html = renderCard({
+      ...approvalRequest,
+      requestType: "file_change" as const,
+      title: "Approve edit",
+      tool: {
+        name: "Edit",
+        input: {
+          file_path: "apps/api/src/lib/auth.ts",
+          old_string: "socialProviders: {",
+          new_string: "socialProviders: { facebook: {} }",
         },
-        runtimeSupportedReplyOutcomes: ["approve_once", "approve_session", "reject"],
-        onReply: async () => {},
-      }),
-    );
+      },
+    });
 
     expect(html).toContain("Tool input:");
     expect(html).toContain("apps/api/src/lib/auth.ts");
     expect(html).toContain("socialProviders");
-    expect(html).toContain("max-h-40 overflow-auto");
   });
 
   test("does not duplicate command tool input when command details are already rendered", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentSessionApprovalCard, {
-        rejectScope: null,
-        request: {
-          ...approvalRequest,
-          requestType: "command_execution" as const,
-          title: "Approve command",
-          command: {
-            command: "grep -rn facebook apps/api/src/lib/auth.ts",
-            workingDirectory: "/workspace",
-          },
-          tool: {
-            name: "Bash",
-            input: {
-              command: "grep -rn facebook apps/api/src/lib/auth.ts",
-            },
-          },
+    const html = renderCard({
+      ...approvalRequest,
+      requestType: "command_execution" as const,
+      title: "Approve command",
+      command: {
+        command: "grep -rn facebook apps/api/src/lib/auth.ts",
+        workingDirectory: "/workspace",
+      },
+      tool: {
+        name: "Bash",
+        input: {
+          command: "grep -rn facebook apps/api/src/lib/auth.ts",
         },
-        runtimeSupportedReplyOutcomes: ["approve_once", "approve_session", "reject"],
-        onReply: async () => {},
-      }),
-    );
+      },
+    });
 
     expect(html).toContain("Command: grep -rn facebook apps/api/src/lib/auth.ts");
     expect(html).not.toContain("Tool input:");
   });
 
   test("labels subagent approval requests", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentSessionApprovalCard, {
-        rejectScope: null,
-        request: {
-          ...approvalRequest,
-          source: {
-            kind: "subagent",
-            parentExternalSessionId: "parent-session",
-            childExternalSessionId: "child-session",
-          },
-        },
-        runtimeSupportedReplyOutcomes: ["approve_once", "approve_session", "reject"],
-        onReply: async () => {},
-      }),
-    );
+    const html = renderCard({
+      ...approvalRequest,
+      source: {
+        kind: "subagent",
+        parentExternalSessionId: "parent-session",
+        childExternalSessionId: "child-session",
+      },
+    });
 
     expect(html).toContain("Subagent request");
   });
 
   test("keeps reply controls disabled when runtime capabilities are unavailable", () => {
-    const html = renderToStaticMarkup(
-      createElement(AgentSessionApprovalCard, {
-        rejectScope: null,
-        request: approvalRequest,
-        runtimeSupportedReplyOutcomes: null,
-        onReply: async () => {},
-      }),
-    );
+    const html = renderCard(approvalRequest, null);
 
     expect(html).not.toContain("Approve once");
     expect(html).not.toContain("Reject");

@@ -13,23 +13,12 @@ export type ReusablePromptValidationMap = Record<string, ReusablePromptValidatio
 // normalization removes blank commands and trims persisted values.
 export const parseHookLines = (value: string): string[] => value.split("\n");
 
-export const createReusablePromptDraft = (): ReusablePrompt => {
-  if (globalThis.crypto === undefined || crypto.randomUUID === undefined) {
-    throw new Error(
-      "Cannot create a reusable prompt because random UUID generation is unavailable.",
-    );
-  }
-
-  return {
-    id: crypto.randomUUID(),
-    name: "",
-    description: "",
-    content: "",
-  };
-};
-
-const isValidReusablePromptName = (name: string): boolean =>
-  REUSABLE_PROMPT_TRIGGER_PATTERN.test(name.trim());
+export const createReusablePromptDraft = (): ReusablePrompt => ({
+  id: crypto.randomUUID(),
+  name: "",
+  description: "",
+  content: "",
+});
 
 export const buildReusablePromptValidationErrors = (prompts: ReusablePrompt[]) => {
   const errorsById: ReusablePromptValidationMap = {};
@@ -42,7 +31,7 @@ export const buildReusablePromptValidationErrors = (prompts: ReusablePrompt[]) =
 
     if (!name) {
       errors.name = "Prompt name is required.";
-    } else if (!isValidReusablePromptName(name)) {
+    } else if (!REUSABLE_PROMPT_TRIGGER_PATTERN.test(name)) {
       errors.name = "Use only letters, digits, dots, underscores, colons, or dashes.";
     } else {
       const normalizedName = name.toLowerCase();

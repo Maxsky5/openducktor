@@ -3,7 +3,7 @@ import { useRuntimeHandoffTranscript } from "@openducktor/frontend-core/sessions
 import { usePanelContentFocus } from "./panel-content-focus";
 import { agentChatKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { useAgentSessionSelector } from "@openducktor/frontend-core/sessions/session-store-hooks";
+import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 import { sameItems } from "@openducktor/frontend-core/lib/same-items";
 import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/use-stable-agent-session-identity";
 import { resolveSessionRuntimeScope } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-runtime-scope";
@@ -118,7 +118,7 @@ export function useSessionChildTabs(
 ) {
   const contentFocus = usePanelContentFocus();
   const store = useSessionPanelLayoutStore();
-  const session = useAgentSessionSelector(identity, selectChildTabsSession, sameChildTabsSession);
+  const session = useSessionSelector(identity, selectChildTabsSession, sameChildTabsSession);
   const parentKey = parent ? agentChatKey(parent) : "";
   const { rows, parent: subagentParent } = useSessionSubagentSource(session, parent, links);
   const subagentRoot = useMemo<SubagentTreeRoot | null>(

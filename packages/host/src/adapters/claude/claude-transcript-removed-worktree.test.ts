@@ -16,23 +16,21 @@ import type { LoadAgentSessionHistoryInput } from "@openducktor/core";
 import { Effect } from "effect";
 import { loadClaudeHistory } from "./claude-agent-sdk-history-loader";
 import { loadClaudeTodos } from "./claude-agent-sdk-todos";
-import { createClaudeTranscriptReader } from "./claude-transcript-reader";
+import {
+  createClaudeTranscriptReader,
+  type ManagedClaudeTranscriptReader,
+} from "./claude-transcript-reader";
 
 const sessionId = "00000000-0000-4000-8000-000000000001";
 const timestamp = "2026-10-21T10:00:00.000Z";
-type Storage = "memory" | "disk";
-const storageModes: Storage[] = ["memory", "disk"];
 type Fixture = {
   root: string;
   input: LoadAgentSessionHistoryInput;
-  options: { processEnv: NodeJS.ProcessEnv; storage: Storage };
+  options: { reader: ManagedClaudeTranscriptReader };
   transcript: string;
 };
 
-const withSavedTranscript = async (
-  storage: Storage,
-  run: (fixture: Fixture) => Promise<void>,
-): Promise<void> => {
+const withSavedTranscript = async (run: (fixture: Fixture) => Promise<void>): Promise<void> => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "claude-removed-worktree-")));
   try {
     const workingDirectory = join(root, "worktrees", "task");
@@ -97,7 +95,9 @@ const withSavedTranscript = async (
         runtimePolicy: { kind: "claude" },
         sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task", role: "build" },
       },
-      options: { processEnv: { CLAUDE_CONFIG_DIR: config }, storage },
+      options: {
+        reader: createClaudeTranscriptReader({ processEnv: { CLAUDE_CONFIG_DIR: config } }),
+      },
       transcript,
     });
   } finally {
@@ -105,20 +105,12 @@ const withSavedTranscript = async (
   }
 };
 
-test.each(
-  storageModes.flatMap(
-    (storage) =>
-      [
-        [storage, "history"],
-        [storage, "todos"],
-      ] as const,
-  ),
-)(
-  "restores saved workflow reads with %s storage through %s after worktree removal",
-  async (storage, projection) => {
-    await withSavedTranscript(storage, async ({ root, input, options }) => {
+test.each(["history", "todos"] as const)(
+  "restores saved workflow reads through %s after worktree removal",
+  async (projection) => {
+    await withSavedTranscript(async ({ root, input, options }) => {
       await rm(dirname(input.workingDirectory), { recursive: true });
-      const reader = createClaudeTranscriptReader(options);
+      const { reader } = options;
       try {
         if (projection === "history") {
           const history = await Effect.runPromise(
@@ -168,93 +160,73 @@ test.each(
   },
 );
 
-test.each(storageModes)(
-  "resolves existing workflow directory aliases with %s storage",
-  async (storage) => {
-    await withSavedTranscript(storage, async ({ root, input, options }) => {
-      const alias = join(root, "worktree-alias");
-      await symlink(
-        input.workingDirectory,
-        alias,
-        process.platform === "win32" ? "junction" : "dir",
-      );
-      const history = await Effect.runPromise(
-        loadClaudeHistory(
-          { ...input, workingDirectory: alias },
-          () => timestamp,
-          undefined,
-          options,
-        ),
-      );
-      expect(history[0]?.text).toBe("Check the saved task");
-    });
-  },
-);
+test("resolves existing workflow directory aliases", async () => {
+  await withSavedTranscript(async ({ root, input, options }) => {
+    const alias = join(root, "worktree-alias");
+    await symlink(input.workingDirectory, alias, process.platform === "win32" ? "junction" : "dir");
+    const history = await Effect.runPromise(
+      loadClaudeHistory({ ...input, workingDirectory: alias }, () => timestamp, undefined, options),
+    );
+    expect(history[0]?.text).toBe("Check the saved task");
+  });
+});
 
-test.each(storageModes)(
-  "rejects a removed workflow transcript whose effective directory differs with %s storage",
-  async (storage) => {
-    await withSavedTranscript(storage, async ({ root, input, options, transcript }) => {
+test("rejects a removed workflow transcript whose effective directory differs", async () => {
+  await withSavedTranscript(async ({ root, input, options, transcript }) => {
+    await rm(dirname(input.workingDirectory), { recursive: true });
+    await appendFile(
+      transcript,
+      JSON.stringify({ type: "relocated", sessionId, relocatedCwd: join(root, "other-task") }) +
+        "\n",
+    );
+    for (const read of [
+      loadClaudeHistory(input, () => timestamp, undefined, options).pipe(Effect.asVoid),
+      loadClaudeTodos(input, options).pipe(Effect.asVoid),
+    ]) {
+      const failure = await Effect.runPromise(Effect.flip(read));
+      expect(failure).toMatchObject({ code: "scope_mismatch" });
+    }
+  });
+});
+
+test.each([
+  { directory: "invalid path", code: "ERR_INVALID_ARG_VALUE" },
+  // Windows realpath reports a file parent as ENOENT, which permits a saved workflow read.
+  { directory: "file parent", code: process.platform === "win32" ? null : "ENOTDIR" },
+])("applies native workflow directory errors for $directory", async ({ directory, code }) => {
+  await withSavedTranscript(async ({ input, options }) => {
+    if (directory === "file parent") {
       await rm(dirname(input.workingDirectory), { recursive: true });
-      await appendFile(
-        transcript,
-        JSON.stringify({ type: "relocated", sessionId, relocatedCwd: join(root, "other-task") }) +
-          "\n",
-      );
-      for (const read of [
-        loadClaudeHistory(input, () => timestamp, undefined, options).pipe(Effect.asVoid),
-        loadClaudeTodos(input, options).pipe(Effect.asVoid),
-      ]) {
-        const failure = await Effect.runPromise(Effect.flip(read));
-        expect(failure).toMatchObject({ code: "scope_mismatch" });
-      }
-    });
-  },
-);
-
-test.each(
-  storageModes.flatMap((storage) => [
-    { storage, directory: "invalid path", code: "ERR_INVALID_ARG_VALUE" },
-    // Windows realpath reports a file parent as ENOENT, which permits a saved workflow read.
-    { storage, directory: "file parent", code: process.platform === "win32" ? null : "ENOTDIR" },
-  ]),
-)(
-  "applies native workflow directory errors for $directory with $storage storage",
-  async ({ storage, directory, code }) => {
-    await withSavedTranscript(storage, async ({ input, options }) => {
-      if (directory === "file parent") {
-        await rm(dirname(input.workingDirectory), { recursive: true });
-        await writeFile(dirname(input.workingDirectory), "The worktree parent is a file.");
-      }
-      const request =
-        directory === "invalid path"
-          ? { ...input, workingDirectory: `${input.workingDirectory}\0invalid` }
-          : input;
-      for (const read of [
-        loadClaudeHistory(request, () => timestamp, undefined, options).pipe(Effect.asVoid),
-        loadClaudeTodos(request, options).pipe(Effect.asVoid),
-      ]) {
-        const result = await Effect.runPromise(Effect.result(read));
-        expect(result).toMatchObject(
-          code === null
-            ? { _tag: "Success" }
-            : {
-                _tag: "Failure",
-                failure: {
-                  operation: "claude.transcript.resolve directory for",
-                  cause: { code },
-                },
+      await writeFile(dirname(input.workingDirectory), "The worktree parent is a file.");
+    }
+    const request =
+      directory === "invalid path"
+        ? { ...input, workingDirectory: `${input.workingDirectory}\0invalid` }
+        : input;
+    for (const read of [
+      loadClaudeHistory(request, () => timestamp, undefined, options).pipe(Effect.asVoid),
+      loadClaudeTodos(request, options).pipe(Effect.asVoid),
+    ]) {
+      const result = await Effect.runPromise(Effect.result(read));
+      expect(result).toMatchObject(
+        code === null
+          ? { _tag: "Success" }
+          : {
+              _tag: "Failure",
+              failure: {
+                operation: "claude.transcript.resolve directory for",
+                cause: { code },
               },
-        );
-      }
-    });
-  },
-);
+            },
+      );
+    }
+  });
+});
 
-test.skipIf(process.platform === "win32" || process.getuid?.() === 0).each(storageModes)(
-  "propagates inaccessible workflow directory errors with %s storage",
-  async (storage) => {
-    await withSavedTranscript(storage, async ({ input, options }) => {
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "propagates inaccessible workflow directory errors",
+  async () => {
+    await withSavedTranscript(async ({ input, options }) => {
       const worktrees = dirname(input.workingDirectory);
       await chmod(worktrees, 0);
       try {

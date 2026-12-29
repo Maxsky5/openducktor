@@ -10,29 +10,28 @@ import type { RuntimeSessionOperations } from "./runtime-session-operations";
 
 export type CreateRuntimeDriversInput = {
   descriptorFor: (kind: RuntimeKind) => RuntimeDescriptor;
-  starters: Readonly<Record<RuntimeKind, RuntimeStarterPort>>;
+  starter: RuntimeStarterPort;
   sessionOperations: Readonly<Record<RuntimeKind, RuntimeSessionOperations>>;
   runtimeHealth: Pick<RuntimeHealthPort, "readVersion">;
   toolDiscovery: Pick<ToolDiscoveryPort, "validateToolPath">;
-  readEnv?: () => NodeJS.ProcessEnv;
+  readEnv: () => NodeJS.ProcessEnv;
 };
 
 /** Builds the runtime orchestration driver of each kind from its host adapters. */
 export const createRuntimeDrivers = ({
   descriptorFor,
-  starters,
+  starter,
   sessionOperations,
   runtimeHealth,
   toolDiscovery,
-  readEnv = () => process.env,
+  readEnv,
 }: CreateRuntimeDriversInput): RuntimeDrivers<HostError> => {
   const driverFor = (kind: RuntimeKind): RuntimeDriver<HostError> => {
     const descriptor = descriptorFor(kind);
     const operations = sessionOperations[kind];
     return {
       descriptor,
-      start: (context) =>
-        starters[kind].startRuntime({ ...context, runtimeKind: kind, descriptor }),
+      start: (context) => starter.startRuntime({ ...context, runtimeKind: kind, descriptor }),
       // The start already ran the runtime, so the version read must not start a second one.
       probeVersion: (profile) =>
         runtimeHealth.readVersion(profile.executablePath, {

@@ -3,7 +3,6 @@ import {
   type AgentSessionUsageLimit,
   type RuntimeDescriptor,
 } from "@openducktor/contracts";
-import { runtimeSupportsCapability } from "./agent-runtime";
 import { isAgentSessionActivityActive } from "./agent-session-activity-state";
 import type { OptionalAgentSessionActivityState } from "../types/agent-session-activity";
 import type { AgentChatMessage } from "../types/agent-orchestrator";
@@ -81,10 +80,7 @@ export const canResumeInterruptedTurn = ({
   if (activityState === null || isAgentSessionActivityActive(activityState)) {
     return false;
   }
-  if (
-    !runtimeDescriptor ||
-    !runtimeSupportsCapability(runtimeDescriptor, "sessionLifecycle.supportsInterruptedTurnResume")
-  ) {
+  if (!runtimeDescriptor?.capabilities.sessionLifecycle.supportsInterruptedTurnResume) {
     return false;
   }
   return hasUnfinishedLatestTurn(messages);

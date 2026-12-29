@@ -1,5 +1,8 @@
 import { sideChatForkFromHistory } from "./side-chat-fork";
-import { liveSessionRefKey, toLiveSessionRef } from "./live-session-ref";
+import {
+  liveSessionRefKey,
+  toLiveSessionRef,
+} from "../../application/agent-sessions/live-session-ref";
 import { runnerWorkspaceScopeOf } from "../../application/agent-sessions/runner-workspace-scope";
 import { createRuntimeSessionImportAdapter } from "./runtime-session-import-adapter";
 import { createRuntimeQueryAdapter } from "./runtime-query-adapter";
@@ -24,12 +27,11 @@ import type {
   AgentSessionLiveAdapterMutation,
   AgentSessionRuntimeAdapterPort,
 } from "../../ports/agent-session-live-adapter-port";
+import type { PreparedRuntimeLiveSessionAdapter } from "../../ports/runtime-live-session-lifecycle-port";
 import type {
   CreateOpenCodeLiveSessionAdapterPreparerInput,
   OpenCodeLiveSessionAdapterPreparer,
   OpenCodeLiveSessionObserver,
-  OpenCodeRuntimeSessionAdapterPreparer,
-  PreparedOpenCodeLiveSessionAdapter,
 } from "./opencode-live-session-adapter-contract";
 import {
   requireRuntime,
@@ -47,8 +49,6 @@ export type {
   CreateOpenCodeLiveSessionAdapterPreparerInput,
   OpenCodeLiveSessionAdapterPreparer,
   OpenCodeLiveSessionObserver,
-  OpenCodeRuntimeSessionAdapterPreparer,
-  PreparedOpenCodeLiveSessionAdapter,
 };
 
 export const createOpenCodeLiveSessionAdapterPreparer = ({
@@ -57,7 +57,7 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
   resolveWorkflowRolePolicy,
   createAgentAssets,
   designerApprovals,
-}: CreateOpenCodeLiveSessionAdapterPreparerInput): OpenCodeRuntimeSessionAdapterPreparer => {
+}: CreateOpenCodeLiveSessionAdapterPreparerInput): OpenCodeLiveSessionAdapterPreparer => {
   let nextOccurrence = 1;
   return (runtimeInput, observer, connection, options) =>
     Effect.gen(function* () {
@@ -90,13 +90,12 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
         nextOccurrenceId: () => `opencode-pending-${nextOccurrence++}`,
         resolveWorkflowRolePolicy,
       });
-      const runtimeLane = createSerialLane();
       const binding = liveSessionLifecycle.createRuntimeRegistration({
         runtimeId: runtime.runtimeId,
         runtimeKind: runtime.kind,
         runtimeProfileId: runtime.runtimeProfileId,
       });
-      const serializeRuntime = runtimeLane.run;
+      const serializeRuntime = createSerialLane().run;
       const contextLoads = new Map<string, Promise<AgentSessionContextUsage | null>>();
       const catalogDirectories = new Map<
         string,
@@ -299,9 +298,7 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
         }).pipe(Effect.andThen(queries.loadRuntimeCatalog(input)));
       const agentAssetsOptions = options?.processEnv
         ? { readEnv: () => options.processEnv! }
-        : options?.globalConfigDirectory
-          ? { readEnv: () => ({ OPENCODE_CONFIG_DIR: options.globalConfigDirectory }) }
-          : undefined;
+        : undefined;
       const adapter: AgentSessionRuntimeAdapterPort = {
         agentAssets: createAgentAssets(prepared.connection.agentAssets, agentAssetsOptions),
         sessionImport: createRuntimeSessionImportAdapter({
@@ -320,7 +317,6 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
         queries: { ...queries, loadRuntimeCatalog },
         ...unsupportedGeneratedImageOperations,
         resolveGeneratedImageSource: unsupportedGeneratedImageSource,
-        supportsSessionControl: true,
         sideChatFork: (source) =>
           sideChatForkFromHistory(source, () =>
             queries.loadSessionHistory({
@@ -347,23 +343,16 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
               return Effect.succeed(usage);
             }
             const key = liveSessionRefKey(input);
-            const existing = contextLoads.get(key);
-            if (existing) {
-              return Effect.tryPromise({
-                try: () => existing,
-                catch: (cause) =>
-                  toHostOperationError(cause, "opencode-live-session.load-context", {
-                    runtimeId: runtime.runtimeId,
-                    externalSessionId: input.externalSessionId,
-                  }),
+            let load = contextLoads.get(key);
+            if (!load) {
+              load = loadMissingContext(input).finally(() => {
+                contextLoads.delete(key);
               });
+              contextLoads.set(key, load);
             }
-            const load = loadMissingContext(input).finally(() => {
-              contextLoads.delete(key);
-            });
-            contextLoads.set(key, load);
+            const shared = load;
             return Effect.tryPromise({
-              try: () => load,
+              try: () => shared,
               catch: (cause) =>
                 toHostOperationError(cause, "opencode-live-session.load-context", {
                   runtimeId: runtime.runtimeId,
@@ -475,6 +464,6 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
               }),
           }),
         discard: () => releaseAdapter.pipe(Effect.asVoid),
-      } satisfies PreparedOpenCodeLiveSessionAdapter;
+      } satisfies PreparedRuntimeLiveSessionAdapter;
     });
 };

@@ -167,7 +167,6 @@ export const mcpToolInvokeResultSchema = z.discriminatedUnion("status", [
   z.strictObject({ status: z.literal("ok"), payload: z.json() }),
   z.strictObject({ status: z.literal("error"), payload: odtToolErrorPayloadSchema }),
 ]);
-export type McpToolInvokeResult = z.infer<typeof mcpToolInvokeResultSchema>;
 
 /**
  * Reads the saved owner of a caller chain, or checks that the task or active Workspace Session of
@@ -191,7 +190,6 @@ export type OwnerReadInput = z.infer<typeof ownerReadInputSchema>;
 export const ownerReadResultSchema = z.strictObject({
   owner: runtimeSessionOwnerSchema.nullable(),
 });
-export type OwnerReadResult = z.infer<typeof ownerReadResultSchema>;
 
 /** The server requests of the MCP host bridge. */
 export const MCP_SERVER_REQUESTS = {

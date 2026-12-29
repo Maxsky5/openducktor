@@ -89,12 +89,6 @@ function ForkDialogFrame({
         )}
         closeButton={starting ? null : undefined}
         onCloseAutoFocus={onCloseAutoFocus}
-        onEscapeKeyDown={(event) => {
-          if (starting) event.preventDefault();
-        }}
-        onPointerDownOutside={(event) => {
-          if (starting) event.preventDefault();
-        }}
       >
         <DialogHeader
           className={cn("border-b border-border px-6 py-4", showingProgress && "px-4 py-3")}

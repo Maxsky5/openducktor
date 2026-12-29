@@ -1,4 +1,3 @@
-/// <reference types="bun-types" />
 // Builds the mobile color tokens from the desktop theme, so both apps keep one color source.
 // React Native has no `oklch()`, `color-mix()`, or `var()`, so this script resolves each token to sRGB.
 // Run `bun run scripts/desktop-theme-tokens.ts` after a change to packages/theme/src/tokens.css.
@@ -191,9 +190,6 @@ const PALETTE_FAMILIES = [
   "green",
   "blue",
   "red",
-  "purple",
-  "teal",
-  "yellow",
 ] as const;
 const PALETTE_SHADES = [
   "50",
@@ -205,7 +201,6 @@ const PALETTE_SHADES = [
   "600",
   "700",
   "800",
-  "900",
   "950",
 ] as const;
 

@@ -111,6 +111,12 @@ const addCommentOnSelectedLines = (text: string): void => {
   fireEvent.click(screen.getByRole("button", { name: "Comment" }));
 };
 
+const toggledPath = (paths: ReadonlySet<string>, filePath: string): Set<string> => {
+  const next = new Set(paths);
+  if (!next.delete(filePath)) next.add(filePath);
+  return next;
+};
+
 function FileDiffListHarness({
   patch,
   file = "src/example.ts",
@@ -153,19 +159,8 @@ function FileDiffListHarness({
         diffStyle="unified"
         setDiffStyle={() => {}}
         expandedFiles={expandedFiles}
-        onToggleFile={(filePath) => {
-          setExpandedFiles((previous) => {
-            const next = new Set(previous);
-            if (next.has(filePath)) {
-              next.delete(filePath);
-            } else {
-              next.add(filePath);
-            }
-            return next;
-          });
-        }}
+        onToggleFile={(filePath) => setExpandedFiles((previous) => toggledPath(previous, filePath))}
         onViewFile={onViewFile}
-        preloadLimit={1}
         rowActions={rowActions}
       />
     </FileDiffListProviders>
@@ -264,18 +259,7 @@ function ScopeSwitchFileDiffListHarness(): ReactElement {
         diffStyle="unified"
         setDiffStyle={() => {}}
         expandedFiles={expandedFiles}
-        onToggleFile={(filePath) => {
-          setExpandedFiles((previous) => {
-            const next = new Set(previous);
-            if (next.has(filePath)) {
-              next.delete(filePath);
-            } else {
-              next.add(filePath);
-            }
-            return next;
-          });
-        }}
-        preloadLimit={1}
+        onToggleFile={(filePath) => setExpandedFiles((previous) => toggledPath(previous, filePath))}
       />
     </FileDiffListProviders>
   );
@@ -305,18 +289,7 @@ function OwnerSwitchFileDiffListHarness(): ReactElement {
         diffStyle="unified"
         setDiffStyle={() => {}}
         expandedFiles={expandedFiles}
-        onToggleFile={(filePath) => {
-          setExpandedFiles((previous) => {
-            const next = new Set(previous);
-            if (next.has(filePath)) {
-              next.delete(filePath);
-            } else {
-              next.add(filePath);
-            }
-            return next;
-          });
-        }}
-        preloadLimit={1}
+        onToggleFile={(filePath) => setExpandedFiles((previous) => toggledPath(previous, filePath))}
       />
     </FileDiffListProviders>
   );
@@ -349,15 +322,9 @@ function LargeFileDiffListHarness(): ReactElement {
           diffStyle="unified"
           setDiffStyle={() => {}}
           expandedFiles={expandedFiles}
-          onToggleFile={(filePath) => {
-            setExpandedFiles((previous) => {
-              const next = new Set(previous);
-              if (next.has(filePath)) next.delete(filePath);
-              else next.add(filePath);
-              return next;
-            });
-          }}
-          preloadLimit={0}
+          onToggleFile={(filePath) =>
+            setExpandedFiles((previous) => toggledPath(previous, filePath))
+          }
         />
       </div>
     </FileDiffListProviders>
@@ -419,15 +386,9 @@ function ResizingFileDiffListHarness({ fileCount = 20 } = {}): ReactElement {
           diffStyle={diffStyle}
           setDiffStyle={setDiffStyle}
           expandedFiles={expandedFiles}
-          onToggleFile={(filePath) => {
-            setExpandedFiles((previous) => {
-              const next = new Set(previous);
-              if (next.has(filePath)) next.delete(filePath);
-              else next.add(filePath);
-              return next;
-            });
-          }}
-          preloadLimit={0}
+          onToggleFile={(filePath) =>
+            setExpandedFiles((previous) => toggledPath(previous, filePath))
+          }
         />
       </div>
     </FileDiffListProviders>
@@ -1010,21 +971,13 @@ describe("FileDiffList", () => {
     expect(preloaderMock).toHaveBeenCalledTimes(1);
   });
 
-  test("keeps chat-only diff display props out of git panel rendering", () => {
+  test("passes the diff style to the viewer", () => {
     render(<FileDiffListHarness />);
 
     fireEvent.click(screen.getByRole("button", { name: "Toggle diff for src/example.ts" }));
 
     const viewer = screen.getByTestId("pierre-diff-viewer");
     expect(viewer.getAttribute("data-diff-style")).toBe("unified");
-    expect(viewer.getAttribute("data-diff-indicators")).toBe("");
-    expect(viewer.getAttribute("data-height-mode")).toBe("");
-    expect(viewer.getAttribute("data-line-overflow")).toBe("");
-    expect(viewer.getAttribute("data-hunk-separators")).toBe("");
-    expect(viewerMock.mock.calls[0]?.[0]).not.toHaveProperty("diffIndicators");
-    expect(viewerMock.mock.calls[0]?.[0]).not.toHaveProperty("heightMode");
-    expect(viewerMock.mock.calls[0]?.[0]).not.toHaveProperty("lineOverflow");
-    expect(viewerMock.mock.calls[0]?.[0]).not.toHaveProperty("hunkSeparators");
   });
 
   test.each(["uncommitted", "target"] as const)(
@@ -1161,11 +1114,7 @@ describe("FileDiffList", () => {
     render(<FileDiffListHarness />);
 
     fireEvent.click(screen.getByRole("button", { name: "Toggle diff for src/example.ts" }));
-    fireEvent.click(screen.getByTestId("pierre-diff-select-lines"));
-    fireEvent.change(screen.getByPlaceholderText("Add a comment for the Builder"), {
-      target: { value: "Please tighten the null handling" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Comment" }));
+    addCommentOnSelectedLines("Please tighten the null handling");
 
     const sentSnapshot = fileDiffListDrafts()
       .getState()
@@ -1220,11 +1169,7 @@ describe("FileDiffList", () => {
   test("keeps comments isolated to the diff scope they were created in", () => {
     render(<ScopeSwitchFileDiffListHarness />);
 
-    fireEvent.click(screen.getByTestId("pierre-diff-select-lines"));
-    fireEvent.change(screen.getByPlaceholderText("Add a comment for the Builder"), {
-      target: { value: "Only for uncommitted" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Comment" }));
+    addCommentOnSelectedLines("Only for uncommitted");
 
     expect(screen.getByTestId("agent-studio-git-file-comment-count").textContent).toContain("1");
     expect(screen.getByTestId("agent-studio-git-pending-comment").textContent).toContain(

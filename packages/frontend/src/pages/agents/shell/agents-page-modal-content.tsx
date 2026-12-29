@@ -6,10 +6,9 @@ import {
 import { SessionStartModal } from "@/components/features/agents/session-start-modal";
 import { MergedPullRequestConfirmDialog } from "@/components/features/pull-requests/merged-pull-request-confirm-dialog";
 import { HumanReviewFeedbackModal } from "@/features/human-review-feedback/human-review-feedback-modal";
-import type { AgentStudioPullRequestModalModel } from "./use-agent-studio-pull-request-modal-model";
 
 export type AgentsPageModalContentModel = {
-  mergedPullRequestModal: AgentStudioPullRequestModalModel | null;
+  mergedPullRequestModal: ComponentProps<typeof MergedPullRequestConfirmDialog> | null;
   humanReviewFeedbackModal: ComponentProps<typeof HumanReviewFeedbackModal>["model"];
   sessionStartModal: ComponentProps<typeof SessionStartModal>["model"] | null;
 };

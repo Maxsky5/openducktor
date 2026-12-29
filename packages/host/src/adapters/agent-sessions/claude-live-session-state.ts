@@ -1,4 +1,4 @@
-import { liveSessionRefKey } from "./live-session-ref";
+import { liveSessionRefKey } from "../../application/agent-sessions/live-session-ref";
 import {
   type AgentSessionContextUsage,
   type AgentSessionLiveRef,
@@ -22,7 +22,6 @@ import { createClaudeDeniedActions } from "./claude-live-session-denied-actions"
 import { claudeSessionRef } from "../claude/claude-agent-sdk-utils";
 import { createClaudeGoalProjection } from "./claude-live-session-goals";
 import { createClaudeBackgroundTaskProjection } from "./claude-live-session-background-tasks";
-import { activityForSummary } from "./claude-live-session-activity";
 import {
   type ClaudePendingEvent,
   eventRef,
@@ -213,12 +212,9 @@ export const createClaudeLiveSessionState = () => {
     const ref = eventRef(session, event);
     const key = liveSessionRefKey(ref);
     if (event.type === "session_goal_updated") {
-      // A restore reads the goal before the resume summary admits the session again.
       // A restored goal can arrive before the resume ends the retirement, so the goal stays.
       goals.set(key, event.goal, event.clearing === true);
-      if (retiredSessionKeys.has(key)) return [];
-      const current = readSnapshot(ref);
-      return current ? commitSnapshot(current) : [];
+      return retiredSessionKeys.has(key) ? [] : commitRef(ref);
     }
     if (
       retiredSessionKeys.has(liveSessionRefKey(claudeSessionRef(session))) ||
@@ -348,11 +344,7 @@ export const createClaudeLiveSessionState = () => {
           continue;
         }
         const childSnapshot = snapshotsByRef.get(childRefKey);
-        if (childSnapshot) {
-          changes.push(...removeSessionTree(childSnapshot.ref));
-        } else {
-          subagentOwnersByRef.delete(childRefKey);
-        }
+        if (childSnapshot) changes.push(...removeSessionTree(childSnapshot.ref));
       }
     }
     if (event.type === "session_finished") {
@@ -384,9 +376,6 @@ export const createClaudeLiveSessionState = () => {
             else nativeActivityByRef.delete(key);
           }
         },
-      } satisfies {
-        changes: AgentSessionLiveAdapterChange[];
-        rollback: () => void;
       };
     },
     applyLoadedContext: (
@@ -448,10 +437,7 @@ export const createClaudeLiveSessionState = () => {
     applyControlSummary: (
       { runnerId, workspaceId }: RunnerWorkspaceRef,
       summary: AgentSessionSummary,
-      options: {
-        readonly parentExternalSessionId?: string;
-        readonly keepActivity?: boolean;
-      } = {},
+      options: { readonly keepActivity?: boolean } = {},
     ): AgentSessionLiveAdapterChange[] => {
       const ref: AgentSessionLiveRef = {
         runnerId,
@@ -463,7 +449,8 @@ export const createClaudeLiveSessionState = () => {
       const key = liveSessionRefKey(ref);
       retiredSessionKeys.delete(key);
       const current = readSnapshot(ref);
-      let activity = activityForSummary(summary.status);
+      let activity: AgentSessionLiveSnapshot["activity"] =
+        summary.status === "starting" || summary.status === "running" ? "running" : "idle";
       if (options.keepActivity && current) {
         activity = current.activity;
       } else {
@@ -489,9 +476,6 @@ export const createClaudeLiveSessionState = () => {
       }
       if (current?.policyNotice) {
         nextSnapshot.policyNotice = current.policyNotice;
-      }
-      if (options.parentExternalSessionId) {
-        nextSnapshot.parentExternalSessionId = options.parentExternalSessionId;
       }
       return commitSnapshot(nextSnapshot);
     },

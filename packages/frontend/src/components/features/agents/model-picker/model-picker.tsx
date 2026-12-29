@@ -106,23 +106,11 @@ const resolveModelPickerSummary = ({
     effortOptions: options.effort.options,
     placeholder,
     disabledReason: closedDisabledReason,
-    supportsProfiles:
-      Boolean(options.profile) &&
-      (runtimeDescriptor?.capabilities.optionalSurfaces.supportsProfiles ?? false),
-    supportsVariants: runtimeDescriptor?.capabilities.optionalSurfaces.supportsVariants ?? true,
-    supportsSpeed:
-      Boolean(options.speed) &&
-      (runtimeDescriptor ? runtimeDescriptor.capabilities.speed.support !== "none" : false),
+    supportsSpeed: options.speed ? undefined : false,
   });
 };
 
-const EMPTY_PRESENTATION = {
-  visibleResources: [],
-  emptyMessage: null,
-} satisfies {
-  visibleResources: readonly ModelPickerRuntime[];
-  emptyMessage: string | null;
-};
+const EMPTY_PRESENTATION = { visibleResources: [], emptyMessage: null };
 
 const isNestedPopoverTarget = (target: EventTarget | null): boolean =>
   target instanceof Element && target.closest("[data-slot='popover-content']") !== null;
@@ -134,7 +122,6 @@ function useModelPickerController({
   favoriteState,
   selectionPolicy,
   options,
-  closedTriggerDisabledReason,
   onValueChange,
   getModelDisabledReason,
   placeholder,
@@ -151,20 +138,11 @@ function useModelPickerController({
 > & {
   getModelDisabledReason: ModelPickerProps["getModelDisabledReason"] | undefined;
   onOpenChange: ModelPickerProps["onOpenChange"] | undefined;
-  closedTriggerDisabledReason: string | null;
   placeholder: string;
 }) {
   const [open, setOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeView, setActiveView] = useState<ModelPickerView>(() =>
-    resolveModelPickerActiveView(
-      runtimes,
-      favoriteState.favorites,
-      selectionPolicy,
-      value?.runtimeKind,
-      value ? resolveRuntimeProfileId(value.runtimeKind, value.runtimeProfileId) : undefined,
-    ),
-  );
+  const [activeView, setActiveView] = useState<ModelPickerView>("favorites");
   const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const speedFocusRef = useRef<HTMLElement | null>(null);
@@ -182,7 +160,7 @@ function useModelPickerController({
     setOpen(false);
   }
   const effectiveOpen = open && readOnlyReason === null;
-  const closedDisabledReason = readOnlyReason ?? closedTriggerDisabledReason ?? null;
+  const closedDisabledReason = readOnlyReason;
   const triggerBlocked = !effectiveOpen && closedDisabledReason !== null;
   const lockedRuntimeKind =
     selectionPolicy.kind === "runtime_locked" || selectionPolicy.kind === "speed_only"
@@ -596,7 +574,6 @@ export function ModelPicker({
   favoriteState,
   selectionPolicy,
   options,
-  closedTriggerDisabledReason = null,
   onValueChange,
   getModelDisabledReason,
   placeholder = "Select a model",
@@ -615,7 +592,6 @@ export function ModelPicker({
     favoriteState,
     selectionPolicy,
     options,
-    closedTriggerDisabledReason,
     onValueChange,
     getModelDisabledReason,
     placeholder,
@@ -667,10 +643,7 @@ export function ModelPicker({
           side={popoverSide}
           avoidCollisions={popoverAvoidCollisions}
           className="@container flex max-h-[var(--radix-popover-content-available-height)] w-[min(42rem,calc(100vw-2rem),var(--radix-popover-content-available-width))] flex-col overflow-hidden p-0"
-          onPointerDownOutside={(event) => {
-            if (isNestedPopoverTarget(event.target)) event.preventDefault();
-          }}
-          onFocusOutside={(event) => {
+          onInteractOutside={(event) => {
             if (isNestedPopoverTarget(event.target)) event.preventDefault();
           }}
           onOpenAutoFocus={(event) => {

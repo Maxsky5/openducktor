@@ -64,7 +64,6 @@
         display: none;
       }
       .wfe-center {
-        flex: 1;
         min-height: 0;
       }
       .wfe-details {

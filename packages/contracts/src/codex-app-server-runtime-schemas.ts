@@ -1,6 +1,6 @@
 import { codexAppServerAccountRateLimitsUpdatedSchema } from "./codex-app-server-account-schemas";
 import { agentToolDenialRiskLevelSchema } from "./agent-session-event-schemas";
-import { z, type JSONType } from "zod";
+import { z } from "zod";
 import { codexInt64Schema, codexUint64Schema } from "./codex-app-server-number-schemas";
 import {
   codexAppServerCommandExecutionRequestApprovalParamsSchema,
@@ -10,6 +10,7 @@ import {
   codexAppServerPermissionsRequestApprovalParamsSchema,
 } from "./codex-app-server-permission-schemas";
 import {
+  codexAppServerFileUpdateChangeSchema,
   codexAppServerThreadGoalSchema,
   codexAppServerThreadItemSchema,
   codexAppServerThreadStatusSchema,
@@ -17,9 +18,6 @@ import {
 } from "./codex-app-server-thread-schemas";
 const codexAppServerJsonValueSchema = z.json();
 const codexAppServerJsonObjectSchema = z.record(z.string(), codexAppServerJsonValueSchema);
-const nonBlankStringSchema = z
-  .string()
-  .refine((value) => value.trim().length > 0, { error: "String must not be blank" });
 const requestIdSchema = z.union([z.string(), codexInt64Schema]);
 const receivedAtSchema = z.string().refine((value) => Number.isFinite(Date.parse(value)), {
   error: "Expected a parseable timestamp",
@@ -55,15 +53,6 @@ const threadTokenUsageSchema = z.object({
 const turnPlanStepSchema = z.object({
   step: z.string(),
   status: z.enum(["pending", "inProgress", "completed"]),
-});
-const fileUpdateChangeSchema = z.object({
-  path: z.string(),
-  kind: z.discriminatedUnion("type", [
-    z.object({ type: z.literal("add") }),
-    z.object({ type: z.literal("delete") }),
-    z.object({ type: z.literal("update"), move_path: z.string().nullable() }),
-  ]),
-  diff: z.string(),
 });
 const legacyFileChangeSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("add"), content: z.string() }),
@@ -221,7 +210,7 @@ export const codexAppServerConsumedRuntimeNotificationSchema = z.discriminatedUn
   notification(
     "item/fileChange/patchUpdated",
     z.object({
-      changes: z.array(fileUpdateChangeSchema),
+      changes: z.array(codexAppServerFileUpdateChangeSchema),
       itemId: z.string(),
       threadId: z.string(),
       turnId: z.string(),
@@ -229,31 +218,11 @@ export const codexAppServerConsumedRuntimeNotificationSchema = z.discriminatedUn
   ),
 ]);
 
-const consumedRuntimeNotificationMethods = new Set([
-  "skills/changed",
-  "mcpServer/startupStatus/updated",
-  "mcpServer/oauthLogin/completed",
-  "account/rateLimits/updated",
-  "serverRequest/resolved",
-  "thread/tokenUsage/updated",
-  "turn/started",
-  "turn/completed",
-  "thread/status/changed",
-  "thread/goal/updated",
-  "thread/goal/cleared",
-  "model/safetyBuffering/updated",
-  "turn/plan/updated",
-  "turn/diff/updated",
-  "item/plan/delta",
-  "item/agentMessage/delta",
-  "item/commandExecution/outputDelta",
-  "item/reasoning/textDelta",
-  "item/reasoning/summaryTextDelta",
-  "item/started",
-  "item/autoApprovalReview/completed",
-  "item/completed",
-  "item/fileChange/patchUpdated",
-]);
+const consumedRuntimeNotificationMethods = new Set<string>(
+  codexAppServerConsumedRuntimeNotificationSchema.options.map(
+    (option) => option.shape.method.value,
+  ),
+);
 
 const codexAppServerUnconsumedNotificationMethodSchema = z
   .string()
@@ -262,7 +231,7 @@ const codexAppServerUnconsumedNotificationMethodSchema = z
     error: "Consumed runtime notifications must match their declared parameter schema",
   });
 
-export const codexAppServerUnconsumedRuntimeNotificationSchema = z.object({
+const codexAppServerUnconsumedRuntimeNotificationSchema = z.object({
   method: codexAppServerUnconsumedNotificationMethodSchema,
   params: codexAppServerJsonValueSchema,
 });
@@ -330,13 +299,6 @@ export const codexAppServerServerRequestSchema = z.discriminatedUnion("method", 
   serverRequest("currentTime/read", codexAppServerCurrentTimeReadParamsSchema),
 ]);
 
-export const codexAppServerRuntimeServerRequestSchema = codexAppServerServerRequestSchema;
-
-export const codexAppServerServerNotificationSchema = z.object({
-  method: nonBlankStringSchema,
-  params: codexAppServerJsonValueSchema,
-});
-
 export const codexAppServerRuntimeStreamEventSchema = z.discriminatedUnion("kind", [
   z.object({
     runtimeId: z.string(),
@@ -348,23 +310,9 @@ export const codexAppServerRuntimeStreamEventSchema = z.discriminatedUnion("kind
     runtimeId: z.string(),
     kind: z.literal("server_request"),
     receivedAt: receivedAtSchema,
-    message: codexAppServerRuntimeServerRequestSchema,
+    message: codexAppServerServerRequestSchema,
   }),
 ]);
-
-export const codexAppServerRuntimeNotificationRecordSchema = z.object({
-  method: nonBlankStringSchema,
-  params: codexAppServerJsonObjectSchema.optional(),
-  receivedAt: receivedAtSchema,
-});
-const codexAppServerRuntimeNotificationPayloadSchema =
-  codexAppServerRuntimeNotificationRecordSchema.partial({ receivedAt: true });
-
-export const codexAppServerRuntimeServerRequestRecordSchema = z.object({
-  id: requestIdSchema.optional(),
-  method: nonBlankStringSchema,
-  params: codexAppServerJsonObjectSchema.optional(),
-});
 
 export type CodexAppServerRuntimeNotification = z.infer<
   typeof codexAppServerRuntimeNotificationSchema
@@ -375,38 +323,12 @@ export type CodexAppServerConsumedRuntimeNotification = z.infer<
 export type CodexAppServerUnconsumedRuntimeNotification = z.infer<
   typeof codexAppServerUnconsumedRuntimeNotificationSchema
 >;
-export type CodexAppServerRuntimeServerRequest = z.infer<
-  typeof codexAppServerRuntimeServerRequestSchema
->;
 export type CodexAppServerWireServerRequest = z.infer<typeof codexAppServerServerRequestSchema>;
 export type CodexAppServerRuntimeStreamEvent = z.infer<
   typeof codexAppServerRuntimeStreamEventSchema
->;
-export type CodexAppServerRuntimeNotificationRecord = z.infer<
-  typeof codexAppServerRuntimeNotificationRecordSchema
->;
-export type CodexAppServerRuntimeServerRequestRecord = z.infer<
-  typeof codexAppServerRuntimeServerRequestRecordSchema
 >;
 
 export const isCodexAppServerConsumedRuntimeNotification = (
   notification: CodexAppServerRuntimeNotification,
 ): notification is CodexAppServerConsumedRuntimeNotification =>
   consumedRuntimeNotificationMethods.has(notification.method);
-
-export const parseCodexAppServerRuntimeStreamEvent = (value: JSONType) =>
-  codexAppServerRuntimeStreamEventSchema.parse(value);
-
-export const parseCodexAppServerRuntimeNotificationRecord = (
-  value: JSONType,
-  receivedAt?: string,
-) => {
-  const notification = codexAppServerRuntimeNotificationPayloadSchema.parse(value);
-  return codexAppServerRuntimeNotificationRecordSchema.parse({
-    ...notification,
-    receivedAt: receivedAt === undefined ? notification.receivedAt : receivedAt,
-  });
-};
-
-export const parseCodexAppServerRuntimeServerRequestRecord = (value: JSONType) =>
-  codexAppServerRuntimeServerRequestRecordSchema.parse(value);

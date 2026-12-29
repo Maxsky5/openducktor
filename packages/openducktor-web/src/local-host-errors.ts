@@ -1,25 +1,21 @@
 import { Effect } from "effect";
-import { type HostErrorResponse, hostErrorResponseSchema } from "@openducktor/contracts";
 import {
-  errorMessage,
-  runWebBoundary,
-  WebDependencyError,
+  type HostErrorResponse,
+  hostErrorResponseSchema,
+  parseJsonWith,
+} from "@openducktor/contracts";
+import {
+  type WebDependencyError,
+  webDependencyFailure,
 } from "@openducktor/remote-host/effect/web-errors";
 
 export type LocalHostErrorPayload = { message: string; payload: HostErrorResponse | null };
 
 /** The structured payload of a JSON error body, or null for another body. */
 const parseStructuredErrorPayload = (trimmedText: string): LocalHostErrorPayload | null => {
-  let value: unknown;
-  try {
-    value = JSON.parse(trimmedText);
-  } catch {
-    return null;
-  }
-  const parsed = hostErrorResponseSchema.safeParse(value);
-  const message = parsed.success ? (parsed.data.error ?? parsed.data.message) : undefined;
-  if (!parsed.success || !message) return null;
-  return { message, payload: parsed.data };
+  const payload = parseJsonWith(hostErrorResponseSchema, trimmedText);
+  const message = payload?.error ?? payload?.message;
+  return payload && message ? { message, payload } : null;
 };
 
 export const readLocalHostErrorPayloadEffect = (
@@ -28,14 +24,9 @@ export const readLocalHostErrorPayloadEffect = (
   Effect.gen(function* () {
     const text = yield* Effect.tryPromise({
       try: () => response.text(),
-      catch: (cause) =>
-        new WebDependencyError({
-          dependency: "local-web-host",
-          operation: "read-error-response",
-          message: errorMessage(cause),
-          cause,
-          details: { status: response.status },
-        }),
+      catch: webDependencyFailure("local-web-host", "read-error-response", {
+        status: response.status,
+      }),
     });
     const trimmedText = text.trim();
 
@@ -48,6 +39,3 @@ export const readLocalHostErrorPayloadEffect = (
       payload: null,
     };
   });
-
-export const readLocalHostErrorPayload = (response: Response): Promise<LocalHostErrorPayload> =>
-  runWebBoundary(readLocalHostErrorPayloadEffect(response));

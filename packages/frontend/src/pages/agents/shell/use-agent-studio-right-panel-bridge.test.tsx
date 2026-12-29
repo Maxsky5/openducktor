@@ -7,7 +7,7 @@ import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-ses
 import { createHookHarness as createSharedHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import {
   createAgentSessionFixture,
-  createSelectedSessionTranscriptStateFixture,
+  createSelectedSession,
   createTaskCardFixture,
 } from "../agent-studio-test-utils";
 import { createSessionPanelFixture } from "@/test-utils/session-panel-fixtures";
@@ -47,30 +47,12 @@ const createSelectionView = (
     taskId: "task-1",
     selectedTask: createTaskCardFixture({ id: "task-1", title: "Task 1" }),
     sessionsForTask: [],
-    selectedSession: {
-      preparation: { ready: true, error: null },
+    selectedSession: createSelectedSession({
       identity: toAgentSessionIdentity(loadedSession),
       activityState: "running",
       selectedModel: loadedSession.selectedModel,
       loadedSession,
-      runtimeData: {
-        modelCatalog: null,
-        todos: [],
-        isLoadingModelCatalog: false,
-        catalogError: null,
-        todosError: null,
-        runtimePolicyError: null,
-        contextError: null,
-      },
-      runtimeReadiness: {
-        state: "ready",
-        message: null,
-        isLoadingChecks: false,
-        refreshChecks: async () => {},
-      },
-      transcriptState: createSelectedSessionTranscriptStateFixture(),
-      sessionAuxiliaryError: null,
-    },
+    }),
     launchActionId: "build_implementation_start",
     isTaskReady: true,
     ...overrides,

@@ -139,10 +139,10 @@ export const backgroundStepRelay = (send: (steps: BackgroundOperationStep[]) => 
 
 /** Applies the steps that a runner operation sent to the current background operation. */
 export const applyRelayedBackgroundSteps = (
-  progress: Progress | undefined,
+  progress: Progress,
   steps: readonly BackgroundOperationStep[],
 ) => {
-  for (const step of steps) progress?.update(step);
+  for (const step of steps) progress.update(step);
 };
 
 export const updateBackgroundOperation = (update: (progress: Progress) => void) =>

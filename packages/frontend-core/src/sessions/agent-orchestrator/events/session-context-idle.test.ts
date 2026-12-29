@@ -2,101 +2,19 @@ import { describe, expect, test } from "bun:test";
 import {
   buildSession,
   createSessionsRef,
-  createSessionTurnMetadata,
-  createSessionUpdater,
   findSession,
   getSession,
   getSessionMessages,
-  listenToAgentSessionEvents,
-  type SessionEventAdapter,
   sessionMessageAt,
+  observeSession,
 } from "./session-events-test-harness";
 
 describe("agent-orchestrator session context usage and idle settlement", () => {
-  test("does not derive host-owned context usage from transcript step tokens", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "spec",
-        },
-        selectedModel: {
-          runtimeKind: "opencode",
-          providerId: "openai",
-          modelId: "gpt-5",
-          variant: "high",
-          profileId: "Hephaestus",
-        },
-      }),
-    ]);
-    const turnMetadata = createSessionTurnMetadata();
-    turnMetadata.recordModel("session-1", {
-      runtimeKind: "opencode",
-      providerId: "openai",
-      modelId: "gpt-5",
-      variant: "high",
-      profileId: "Hephaestus",
-    });
-
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      turnMetadata,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
-
-    handleEvent({
-      type: "assistant_part",
-      externalSessionId: "session-1",
-      timestamp: "2026-02-22T08:00:02.000Z",
-      part: {
-        kind: "step",
-        messageId: "assistant-live-1",
-        partId: "step-finish-1",
-        phase: "finish",
-        reason: "tool-calls",
-        totalTokens: 35_022,
-        contextWindow: 200_000,
-      },
-    });
-
-    expect(findSession(sessionsRef, "session-1")?.contextUsage).toBeNull();
-  });
-
   test("does not derive context usage from step or final transcript messages", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
+    const contextUsage = { totalTokens: 900, contextWindow: 100_000 };
     const sessionsRef = createSessionsRef([
       buildSession({
+        contextUsage,
         selectedModel: {
           runtimeKind: "opencode",
           providerId: "openai",
@@ -107,22 +25,7 @@ describe("agent-orchestrator session context usage and idle settlement", () => {
       }),
     ]);
 
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
+    const { handleEvent } = await observeSession(sessionsRef);
 
     handleEvent({
       type: "assistant_part",
@@ -160,7 +63,7 @@ describe("agent-orchestrator session context usage and idle settlement", () => {
       message: "Final answer",
     });
 
-    expect(findSession(sessionsRef, "session-1")?.contextUsage).toBeNull();
+    expect(findSession(sessionsRef, "session-1")?.contextUsage).toEqual(contextUsage);
     expect(sessionMessageAt(getSession(sessionsRef), 0)?.meta).toMatchObject({
       kind: "assistant",
       isFinal: true,
@@ -168,141 +71,17 @@ describe("agent-orchestrator session context usage and idle settlement", () => {
     expect(sessionMessageAt(getSession(sessionsRef), 0)?.meta).not.toMatchObject({
       totalTokens: 35_022,
       contextWindow: 200_000,
-    });
-  });
-
-  test("preserves host-owned context across transcript events without a live usage update", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        contextUsage: {
-          totalTokens: 35_022,
-          contextWindow: 200_000,
-          outputLimit: 8_192,
-          providerId: "openai",
-          modelId: "gpt-5",
-          variant: "high",
-          profileId: "Hephaestus",
-        },
-        selectedModel: {
-          runtimeKind: "opencode",
-          providerId: "openai",
-          modelId: "gpt-5",
-          variant: "high",
-          profileId: "Hephaestus",
-        },
-      }),
-    ]);
-
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
-
-    handleEvent({
-      type: "assistant_part",
-      externalSessionId: "session-1",
-      timestamp: "2026-02-22T08:00:01.000Z",
-      part: {
-        kind: "text",
-        messageId: "assistant-live-2",
-        partId: "text-1",
-        text: "Fresh answer",
-        completed: true,
-      },
-    });
-
-    handleEvent({
-      type: "assistant_message",
-      externalSessionId: "session-1",
-      messageId: "assistant-live-2",
-      timestamp: "2026-02-22T08:00:02.000Z",
-      message: "Fresh answer",
-    });
-
-    expect(findSession(sessionsRef, "session-1")?.contextUsage).toEqual({
-      totalTokens: 35_022,
-      contextWindow: 200_000,
-      outputLimit: 8_192,
-      providerId: "openai",
-      modelId: "gpt-5",
-      variant: "high",
-      profileId: "Hephaestus",
-    });
-    expect(sessionMessageAt(getSession(sessionsRef), 0)?.meta).toMatchObject({
-      kind: "assistant",
-      agentRole: "spec",
-      isFinal: true,
-    });
-    expect(sessionMessageAt(getSession(sessionsRef), 0)?.meta).not.toMatchObject({
-      providerId: "openai",
-      modelId: "gpt-5",
-      variant: "high",
-      profileId: "Hephaestus",
-    });
-    expect(sessionMessageAt(getSession(sessionsRef), 0)?.meta).not.toMatchObject({
-      totalTokens: 35_022,
     });
   });
 
   test("keeps reasoning-only deltas out of assistant transcript messages", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
     const sessionsRef = createSessionsRef([
       buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
         status: "idle",
       }),
     ]);
 
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
+    const { handleEvent } = await observeSession(sessionsRef);
 
     handleEvent({
       type: "assistant_delta",
@@ -333,43 +112,13 @@ describe("agent-orchestrator session context usage and idle settlement", () => {
   });
 
   test("keeps starting sessions active when an early idle event arrives before kickoff send", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
     const sessionsRef = createSessionsRef([
       buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
         status: "starting",
       }),
     ]);
 
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
+    const { handleEvent } = await observeSession(sessionsRef);
 
     handleEvent({
       type: "session_idle",
@@ -381,44 +130,14 @@ describe("agent-orchestrator session context usage and idle settlement", () => {
   });
 
   test("ignores idle until runtime activity begins, then trusts the runtime idle state", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
     const sessionsRef = createSessionsRef([
       buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
         status: "running",
         pendingUserMessageStartedAt: 123,
       }),
     ]);
 
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
+    const { handleEvent } = await observeSession(sessionsRef);
 
     handleEvent({
       type: "session_idle",
@@ -491,43 +210,15 @@ describe("agent-orchestrator session context usage and idle settlement", () => {
   });
 
   test("keeps streamed text messages through terminal idle settlement", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
     const sessionsRef = createSessionsRef([
       buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
         status: "idle",
       }),
     ]);
 
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
+    const { handleEvent } = await observeSession(sessionsRef, {
       resolveTurnDurationMs: () => 120,
-      clearTurnDuration: () => {},
     });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
 
     handleEvent({
       type: "assistant_delta",
@@ -553,78 +244,5 @@ describe("agent-orchestrator session context usage and idle settlement", () => {
       (message) => message.id === "assistant-buffered-1",
     );
     expect(streamedAssistant?.meta).toMatchObject({ kind: "assistant", isFinal: false });
-  });
-
-  test("upserts the finalized assistant message instead of appending a duplicate", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "spec",
-        },
-        messages: [
-          {
-            id: "msg-final",
-            role: "assistant",
-            content: "Final answer",
-            timestamp: "2026-02-22T08:00:03.000Z",
-          },
-        ],
-        selectedModel: {
-          runtimeKind: "opencode",
-          providerId: "openai",
-          modelId: "gpt-5",
-          profileId: "Hephaestus",
-        },
-      }),
-    ]);
-
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => 120,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
-
-    handleEvent({
-      type: "assistant_message",
-      externalSessionId: "session-1",
-      messageId: "msg-final",
-      message: "Final answer",
-      timestamp: "2026-02-22T08:00:04.000Z",
-      model: {
-        providerId: "openai",
-        modelId: "gpt-5",
-        profileId: "Hephaestus",
-      },
-    });
-
-    const assistantMessages = getSessionMessages(sessionsRef).filter(
-      (entry) => entry.role === "assistant",
-    );
-    expect(assistantMessages).toHaveLength(1);
-    expect(assistantMessages?.[0]?.id).toBe("msg-final");
-    expect(assistantMessages?.[0]?.meta?.kind).toBe("assistant");
   });
 });

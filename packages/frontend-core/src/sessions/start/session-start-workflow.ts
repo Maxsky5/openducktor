@@ -1,10 +1,9 @@
 import type {
-  AgentSessionUserMessagePart,
   WorkflowLaunchDecision,
   WorkflowLaunchRequest,
   WorkflowLaunchResult,
 } from "@openducktor/contracts";
-import { sessionLaunchFailureMessage, type AgentUserMessagePart } from "@openducktor/core";
+import { sessionLaunchFailureMessage } from "@openducktor/core";
 import type {
   AgentMessageSendOptions,
   AgentMessageSendReceipt,
@@ -97,9 +96,7 @@ export const startSessionWorkflow = async ({
     outcome.startupProgress?.instruction?.state === "queued"
   )
     result.postStartMessageReceipt = { outcome: "queued", recipient: session };
-  const unsentInstruction = outcome.unsentInstruction
-    ? toAgentUserMessageParts(outcome.unsentInstruction)
-    : null;
+  const { unsentInstruction } = outcome;
   if (unsentInstruction) {
     let sent = false;
     let pending = false;
@@ -125,13 +122,6 @@ export const startSessionWorkflow = async ({
   }
   return result;
 };
-
-export const toAgentUserMessageParts = (
-  parts: AgentSessionUserMessagePart[],
-): AgentUserMessagePart[] =>
-  // SAFETY: Parsed host results never hold an explicit undefined field, which is the only
-  // difference between the contract parts and the core parts.
-  parts as AgentUserMessagePart[];
 
 /** The launch names its source session without the runner, because the host picks the runner. */
 const toLaunchSourceSession = ({

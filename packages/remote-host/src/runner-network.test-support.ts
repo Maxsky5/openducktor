@@ -150,7 +150,6 @@ export const createRunnerFixture = async () => {
             Effect.fail(
               new HostDependencyError({ dependency: tool, message: "No agent runtime installed." }),
             ),
-          resolveTool: fail,
           validateToolPath: (tool, path) =>
             tool === "codex" && path === join(root, directory, "codex")
               ? Effect.succeed({ displayLabel: "Codex", path, sourceCategory: "provided_path" })

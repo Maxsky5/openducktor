@@ -7,12 +7,11 @@ import {
   type CodexMappingContext,
   type CodexMappingResult,
 } from "../codex-canonical-events";
-import { noCodexMapperState, type CodexEventMapper } from "../codex-event-mapper";
+import type { CodexEventMapper } from "../codex-event-mapper";
 import type { AgentImageGenerationPart } from "@openducktor/contracts";
 
 export const imageGenerationMapper: CodexEventMapper = {
   name: "image_generation",
-  createState: noCodexMapperState,
   fromLive(input, ctx) {
     if (
       (input.kind !== "item_started" && input.kind !== "item_completed") ||
@@ -39,5 +38,5 @@ const imageEvent = (
   ctx: CodexMappingContext,
 ): CodexMappingResult => ({
   handled: true,
-  events: [{ ...ctx, kind: "stream_part", mapper: "image_generation", part }],
+  events: [{ ...ctx, kind: "stream_part", part }],
 });

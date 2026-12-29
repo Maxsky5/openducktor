@@ -41,14 +41,12 @@ import { HostInvokeError, type HostCommandInvoke } from "./invoke-utils";
 
 export class HostBrowserClientError extends Error {
   readonly code: BrowserFailure["code"];
-  readonly failure: BrowserFailure;
   override readonly cause: unknown;
 
   constructor(failure: BrowserFailure, cause: unknown) {
     super(failure.message);
     this.name = "HostBrowserClientError";
     this.code = failure.code;
-    this.failure = failure;
     this.cause = cause;
   }
 }

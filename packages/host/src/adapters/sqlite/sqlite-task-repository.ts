@@ -67,6 +67,18 @@ const blockingTaskStoreHealth = (detail: string) => ({
   databasePath: null,
 });
 
+/** The result of a mutation that changed or removed these artifacts of a task. */
+const artifactMutation = <A>(
+  taskId: string,
+  value: A,
+  artifactIds: string[],
+  removedArtifactIds: string[] = [],
+): TaskMutationResult<A> => ({
+  value,
+  taskId,
+  artifactChanges: artifactIds.length > 0 ? [{ taskId, artifactIds, removedArtifactIds }] : [],
+});
+
 export type CreateSqliteTaskRepositoryInput = {
   publishSideChat?: SideChatPublisher | undefined;
   onSessionsCleared?:
@@ -92,6 +104,14 @@ export const createSqliteTaskRepository = ({
     withDatabase(input, operation, (context) =>
       context.session.readTransaction(operation, (session) => use({ ...context, session })),
     );
+  const mutate = <A, E>(
+    input: { workspaceId: string },
+    operation: string,
+    use: (context: SqliteTaskRepositoryContext) => Effect.Effect<TaskMutationResult<A>, E>,
+  ) =>
+    withDatabase(input, operation, (context) =>
+      commitTaskMutation(context, operation, (session) => use({ ...context, session })),
+    );
   return {
     listArtifacts: (input) =>
       withReadDatabase(input, "sqliteTaskRepository.listArtifacts", ({ session, workspaceId }) =>
@@ -108,173 +128,108 @@ export const createSqliteTaskRepository = ({
         }),
       ),
     createArtifact: (input) =>
-      withDatabase(input, "sqliteTaskRepository.createArtifact", (context) =>
-        commitTaskMutation(context, "sqliteTaskRepository.createArtifact", (session) =>
-          createArtifactInDatabase(
-            session,
-            context.workspaceId,
-            input,
-            now(),
-            context.taskWorkflows,
-          ).pipe(
-            Effect.map((value) => ({
-              value,
-              taskId: input.taskId,
-              artifactChanges: [
-                { taskId: input.taskId, artifactIds: [value.artifactId], removedArtifactIds: [] },
-              ],
-            })),
+      mutate(
+        input,
+        "sqliteTaskRepository.createArtifact",
+        ({ session, workspaceId, taskWorkflows }) =>
+          createArtifactInDatabase(session, workspaceId, input, now(), taskWorkflows).pipe(
+            Effect.map((value) => artifactMutation(input.taskId, value, [value.artifactId])),
           ),
-        ),
       ),
     renameArtifact: (input) =>
-      withDatabase(input, "sqliteTaskRepository.renameArtifact", (context) =>
-        commitTaskMutation(context, "sqliteTaskRepository.renameArtifact", (session) =>
-          renameArtifactInDatabase(
-            session,
-            context.workspaceId,
-            input,
-            now(),
-            context.taskWorkflows,
-          ).pipe(
-            Effect.map((value) => ({
-              value,
-              taskId: input.taskId,
-              artifactChanges: [
-                { taskId: input.taskId, artifactIds: [value.artifactId], removedArtifactIds: [] },
-              ],
-            })),
+      mutate(
+        input,
+        "sqliteTaskRepository.renameArtifact",
+        ({ session, workspaceId, taskWorkflows }) =>
+          renameArtifactInDatabase(session, workspaceId, input, now(), taskWorkflows).pipe(
+            Effect.map((value) => artifactMutation(input.taskId, value, [value.artifactId])),
           ),
-        ),
       ),
     replaceArtifact: (input) =>
-      withDatabase(input, "sqliteTaskRepository.replaceArtifact", (context) =>
-        commitTaskMutation(context, "sqliteTaskRepository.replaceArtifact", (session) =>
-          replaceArtifactInDatabase(
-            session,
-            context.workspaceId,
-            input,
-            now(),
-            context.taskWorkflows,
-          ).pipe(
-            Effect.map((value) => ({
-              value,
-              taskId: input.taskId,
-              artifactChanges: [
-                { taskId: input.taskId, artifactIds: [value.artifactId], removedArtifactIds: [] },
-              ],
-            })),
+      mutate(
+        input,
+        "sqliteTaskRepository.replaceArtifact",
+        ({ session, workspaceId, taskWorkflows }) =>
+          replaceArtifactInDatabase(session, workspaceId, input, now(), taskWorkflows).pipe(
+            Effect.map((value) => artifactMutation(input.taskId, value, [value.artifactId])),
           ),
-        ),
       ),
     deleteArtifact: (input) =>
-      withDatabase(input, "sqliteTaskRepository.deleteArtifact", (context) =>
-        commitTaskMutation(context, "sqliteTaskRepository.deleteArtifact", (session) =>
-          deleteArtifactInDatabase(session, context.workspaceId, input, context.taskWorkflows).pipe(
-            Effect.map((value) => ({
-              value,
-              taskId: input.taskId,
-              artifactChanges: [
-                {
-                  taskId: input.taskId,
-                  artifactIds: [input.artifactId],
-                  removedArtifactIds: [input.artifactId],
-                },
-              ],
-            })),
+      mutate(
+        input,
+        "sqliteTaskRepository.deleteArtifact",
+        ({ session, workspaceId, taskWorkflows }) =>
+          deleteArtifactInDatabase(session, workspaceId, input, taskWorkflows).pipe(
+            Effect.map((value) =>
+              artifactMutation(input.taskId, value, [input.artifactId], [input.artifactId]),
+            ),
           ),
-        ),
       ),
     clearAgentSessionsByRoles: (input) =>
-      withDatabase(input, "sqliteTaskRepository.clearAgentSessionsByRoles", (context) =>
-        commitTaskMutation(context, "sqliteTaskRepository.clearAgentSessionsByRoles", (session) =>
-          clearAgentSessionsByRoles(
-            session,
-            context.workspaceId,
-            input,
-            now(),
-            onQueuesCleared,
-            publishSideChat,
-          ).pipe(
-            Effect.tap(() => session.afterCommit(Effect.sync(() => onSessionsCleared?.(input)))),
-            Effect.map((value) => ({ value, taskId: input.taskId })),
-          ),
+      mutate(input, "sqliteTaskRepository.clearAgentSessionsByRoles", ({ session, workspaceId }) =>
+        clearAgentSessionsByRoles(
+          session,
+          workspaceId,
+          input,
+          now(),
+          onQueuesCleared,
+          publishSideChat,
+        ).pipe(
+          Effect.tap(() => session.afterCommit(Effect.sync(() => onSessionsCleared?.(input)))),
+          Effect.map((value) => ({ value, taskId: input.taskId })),
         ),
       ),
     deleteAgentSession: (input) =>
-      withDatabase(input, "sqliteTaskRepository.deleteAgentSession", (context) =>
-        commitTaskMutation(context, "sqliteTaskRepository.deleteAgentSession", (session) =>
-          deleteAgentSession(session, context.workspaceId, input, now(), onQueuesCleared).pipe(
-            Effect.map((value) => ({ value, taskId: input.taskId })),
-          ),
+      mutate(input, "sqliteTaskRepository.deleteAgentSession", ({ session, workspaceId }) =>
+        deleteAgentSession(session, workspaceId, input, now(), onQueuesCleared).pipe(
+          Effect.map((value) => ({ value, taskId: input.taskId })),
         ),
       ),
     clearWorkflowArtifacts: (input) =>
-      withDatabase(input, "sqliteTaskRepository.clearWorkflowArtifacts", (context) =>
-        commitTaskMutation(context, "sqliteTaskRepository.clearWorkflowArtifacts", (session) =>
-          clearWorkflowArtifacts(session, context.workspaceId, input.taskId, input.codes).pipe(
-            Effect.map((artifactIds) => ({
-              value: true,
-              taskId: input.taskId,
-              artifactChanges: artifactIds.length
-                ? [{ taskId: input.taskId, artifactIds, removedArtifactIds: artifactIds }]
-                : [],
-            })),
+      mutate(input, "sqliteTaskRepository.clearWorkflowArtifacts", ({ session, workspaceId }) =>
+        clearWorkflowArtifacts(session, workspaceId, input.taskId, input.codes).pipe(
+          Effect.map((artifactIds) =>
+            artifactMutation(input.taskId, true, artifactIds, artifactIds),
           ),
         ),
       ),
     clearTaskArtifacts: (input) =>
-      withDatabase(input, "sqliteTaskRepository.clearTaskArtifacts", (context) =>
-        commitTaskMutation(context, "sqliteTaskRepository.clearTaskArtifacts", (session) =>
-          clearTaskArtifacts(session, context.workspaceId, input.taskId).pipe(
-            Effect.map((artifactIds) => ({
-              value: true,
-              taskId: input.taskId,
-              artifactChanges: artifactIds.length
-                ? [{ taskId: input.taskId, artifactIds, removedArtifactIds: artifactIds }]
-                : [],
-            })),
+      mutate(input, "sqliteTaskRepository.clearTaskArtifacts", ({ session, workspaceId }) =>
+        clearTaskArtifacts(session, workspaceId, input.taskId).pipe(
+          Effect.map((artifactIds) =>
+            artifactMutation(input.taskId, true, artifactIds, artifactIds),
           ),
         ),
       ),
     createTask: (input) =>
-      withDatabase(input, "sqliteTaskRepository.createTask", (context) =>
-        commitTaskMutation(context, "sqliteTaskRepository.createTask", (session) =>
-          Effect.gen(function* () {
-            const taskId = yield* insertTaskFromCreateInput({
-              createdAt: now(),
-              session,
-              status: input.status,
-              workflow: input.workflow,
-              task: input.task,
-              workspaceId: context.workspaceId,
-            });
-            const value = yield* getTaskRecord(
-              session,
-              context.workspaceId,
-              taskId,
-              context.taskWorkflows,
-            );
-            return { value, taskId };
-          }),
-        ),
+      mutate(input, "sqliteTaskRepository.createTask", ({ session, workspaceId, taskWorkflows }) =>
+        Effect.gen(function* () {
+          const taskId = yield* insertTaskFromCreateInput({
+            createdAt: now(),
+            session,
+            status: input.status,
+            workflow: input.workflow,
+            task: input.task,
+            workspaceId,
+          });
+          const value = yield* getTaskRecord(session, workspaceId, taskId, taskWorkflows);
+          return { value, taskId };
+        }),
       ),
     deleteTask: (input) =>
-      withDatabase(input, "sqliteTaskRepository.deleteTask", (context) =>
-        commitTaskMutation(context, "sqliteTaskRepository.deleteTask", (session) =>
-          Effect.gen(function* () {
-            yield* requireTaskRow(session, context.workspaceId, input.taskId);
-            yield* clearMessageQueues(
-              session,
-              taskQueuesFilter(context.workspaceId, input.taskId),
-              onQueuesCleared,
-            );
-            yield* clearTaskSideChats(session, input, publishSideChat);
-            yield* deleteTasks(session, context.workspaceId, [input.taskId]);
-            yield* session.afterCommit(Effect.sync(() => onSessionsCleared?.(input)));
-            return { value: true, taskId: input.taskId, removed: true };
-          }),
-        ),
+      mutate(input, "sqliteTaskRepository.deleteTask", ({ session, workspaceId }) =>
+        Effect.gen(function* () {
+          yield* requireTaskRow(session, workspaceId, input.taskId);
+          yield* clearMessageQueues(
+            session,
+            taskQueuesFilter(workspaceId, input.taskId),
+            onQueuesCleared,
+          );
+          yield* clearTaskSideChats(session, input, publishSideChat);
+          yield* deleteTasks(session, workspaceId, [input.taskId]);
+          yield* session.afterCommit(Effect.sync(() => onSessionsCleared?.(input)));
+          return { value: true, taskId: input.taskId, removed: true };
+        }),
       ),
     diagnoseRepoStore(input) {
       return withDatabase(input, "sqliteTaskRepository.diagnoseRepoStore", ({ databasePath }) =>
@@ -396,30 +351,26 @@ export const createSqliteTaskRepository = ({
       ),
     ...createSqliteTaskPlacement(withDatabase),
     setDirectMerge: (input) =>
-      withDatabase(input, "sqliteTaskRepository.setDirectMerge", (context) =>
-        commitTaskMutation(context, "sqliteTaskRepository.setDirectMerge", (session) =>
-          Effect.gen(function* () {
-            yield* requireTaskRow(session, context.workspaceId, input.taskId);
-            const value = yield* setDirectMergeRecord(session, context.workspaceId, {
-              ...input,
-              updatedAt: now(),
-            });
-            return { value, taskId: input.taskId };
-          }),
-        ),
+      mutate(input, "sqliteTaskRepository.setDirectMerge", ({ session, workspaceId }) =>
+        Effect.gen(function* () {
+          yield* requireTaskRow(session, workspaceId, input.taskId);
+          const value = yield* setDirectMergeRecord(session, workspaceId, {
+            ...input,
+            updatedAt: now(),
+          });
+          return { value, taskId: input.taskId };
+        }),
       ),
     setPullRequest: (input) =>
-      withDatabase(input, "sqliteTaskRepository.setPullRequest", (context) =>
-        commitTaskMutation(context, "sqliteTaskRepository.setPullRequest", (session) =>
-          Effect.gen(function* () {
-            yield* requireTaskRow(session, context.workspaceId, input.taskId);
-            const value = yield* setPullRequestRecord(session, context.workspaceId, {
-              ...input,
-              updatedAt: now(),
-            });
-            return { value, taskId: input.taskId };
-          }),
-        ),
+      mutate(input, "sqliteTaskRepository.setPullRequest", ({ session, workspaceId }) =>
+        Effect.gen(function* () {
+          yield* requireTaskRow(session, workspaceId, input.taskId);
+          const value = yield* setPullRequestRecord(session, workspaceId, {
+            ...input,
+            updatedAt: now(),
+          });
+          return { value, taskId: input.taskId };
+        }),
       ),
     ...createSqliteTaskWorkflowMutations({
       contextProvider: withDatabase,
@@ -428,48 +379,40 @@ export const createSqliteTaskRepository = ({
       publishSideChat,
     }),
     updateTask: (input) =>
-      withDatabase(input, "sqliteTaskRepository.updateTask", (context) =>
-        commitTaskMutation(context, "sqliteTaskRepository.updateTask", (session) =>
-          Effect.gen(function* () {
-            const { task: value, changed } = yield* applyTaskPatch(
-              session,
-              context.workspaceId,
-              input,
-              now(),
-              context.taskWorkflows,
-            );
-            const result: TaskMutationResult<TaskRecord> = { value };
-            if (changed) result.taskId = input.taskId;
+      mutate(input, "sqliteTaskRepository.updateTask", ({ session, workspaceId, taskWorkflows }) =>
+        Effect.gen(function* () {
+          const { task: value, changed } = yield* applyTaskPatch(
+            session,
+            workspaceId,
+            input,
+            now(),
+            taskWorkflows,
+          );
+          const result: TaskMutationResult<TaskRecord> = { value };
+          if (changed) result.taskId = input.taskId;
+          return result;
+        }),
+      ),
+    recordAgentSessionActivity: (input) =>
+      mutate(input, "sqliteTaskRepository.recordAgentSessionActivity", ({ session, workspaceId }) =>
+        recordAgentSessionActivity(session, workspaceId, input, publishSideChat).pipe(
+          Effect.map((value) => {
+            const result: TaskMutationResult<typeof value> = { value };
+            if (value !== null) result.taskId = value.taskId;
             return result;
           }),
         ),
       ),
-    recordAgentSessionActivity: (input) =>
-      withDatabase(input, "sqliteTaskRepository.recordAgentSessionActivity", (context) =>
-        commitTaskMutation(context, "sqliteTaskRepository.recordAgentSessionActivity", (session) =>
-          recordAgentSessionActivity(session, context.workspaceId, input, publishSideChat).pipe(
-            Effect.map((value) => {
-              const result: TaskMutationResult<typeof value> = { value };
-              if (value !== null) result.taskId = value.taskId;
-              return result;
-            }),
-          ),
-        ),
-      ),
     upsertAgentSession: (input) =>
-      withDatabase(input, "sqliteTaskRepository.upsertAgentSession", (context) =>
-        commitTaskMutation(context, "sqliteTaskRepository.upsertAgentSession", (session) =>
-          upsertAgentSession(session, context.workspaceId, input, now(), onQueuesCleared).pipe(
-            Effect.map((value) => ({ value, taskId: input.taskId })),
-          ),
+      mutate(input, "sqliteTaskRepository.upsertAgentSession", ({ session, workspaceId }) =>
+        upsertAgentSession(session, workspaceId, input, now(), onQueuesCleared).pipe(
+          Effect.map((value) => ({ value, taskId: input.taskId })),
         ),
       ),
     updateAgentSessionModel: (input) =>
-      withDatabase(input, "sqliteTaskRepository.updateAgentSessionModel", (context) =>
-        commitTaskMutation(context, "sqliteTaskRepository.updateAgentSessionModel", (session) =>
-          updateAgentSessionModel(session, context.workspaceId, input, now(), publishSideChat).pipe(
-            Effect.map((value) => ({ value, taskId: input.taskId })),
-          ),
+      mutate(input, "sqliteTaskRepository.updateAgentSessionModel", ({ session, workspaceId }) =>
+        updateAgentSessionModel(session, workspaceId, input, now(), publishSideChat).pipe(
+          Effect.map((value) => ({ value, taskId: input.taskId })),
         ),
       ),
   };

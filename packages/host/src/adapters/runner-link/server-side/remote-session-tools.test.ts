@@ -1,3 +1,4 @@
+import { createTestLiveStateService } from "../../../test-support/live-state-service";
 import { runnerFailure } from "../../../application/runners/runner-failure";
 import {
   createRunnerStoreTestPorts,
@@ -7,7 +8,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { Deferred, Effect, Fiber } from "effect";
 import { createFilesystemAdapter } from "../../filesystem/filesystem-adapter";
 import { createLiveSessionAdapterRegistry } from "../../agent-sessions/live-session-adapter-registry";
-import { createAgentSessionLiveStateService } from "../../../application/agent-sessions/agent-session-live-state-service";
 import { createDeniedToolPartRecords } from "../../../application/agent-sessions/denied-tool-part-records";
 import { createRuntimeQueryAdapters } from "../../../application/runtimes/runtime-query-adapters";
 import {
@@ -20,8 +20,6 @@ import type { RuntimeSessionImportPort } from "../../../ports/runtime-session-im
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
-import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
-import { unbatchedPublications } from "../../../test-support/live-publication-test-double";
 import { testRunnerLiveDeps } from "../../../test-support/runner-live-deps";
 import { createRunnerSessionToolsTestDouble } from "../../../test-support/runner-machine-test-ports";
 import { createTestRuntimeAdmissionGate } from "../../../test-support/runtime-admission-test-gate";
@@ -42,8 +40,6 @@ afterEach(() => {
   for (const link of links.splice(0)) link.close();
 });
 
-type LiveOverrides = Parameters<typeof testRunnerLiveDeps>[0];
-
 const binding = {
   runtimeId: "runtime-1",
   runtimeKind: "codex" as const,
@@ -55,20 +51,12 @@ const scope = { runnerId: TEST_RUNNER_ID, workspaceId: "repo", runtimeKind: "cod
  * A runner core with a real adapter registry and runtime admission gate. The server serves the
  * workspace config of a checkout at `/repo`.
  */
-const openRunner = async (
-  overrides: Partial<LiveOverrides> = {},
-  machine: Parameters<typeof openRunnerCoreLink>[0] = {},
-) => {
+const openRunner = async (machine: Parameters<typeof openRunnerCoreLink>[0] = {}) => {
   const registry = createLiveSessionAdapterRegistry();
   const gate = createTestRuntimeAdmissionGate();
-  const live = createAgentSessionLiveStateService({
-    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-    processStartAdmission: createInMemoryProcessStartAdmission(),
-    batchPublications: unbatchedPublications,
+  const live = createTestLiveStateService({
     runtimeAdmission: gate,
     adapterRegistry: registry,
-    publish: () => {},
-    faultLog: () => Effect.void,
   });
   const resolveSessionProfileId = () => Effect.succeed(null);
   const link = await openRunnerCoreLink(
@@ -92,7 +80,6 @@ const openRunner = async (
           deniedToolParts: createDeniedToolPartRecords(),
           resolveSessionProfileId,
         }),
-        ...overrides,
       }),
     {
       "settings.agentRuntimesRead": () => Effect.succeed({}),
@@ -377,23 +364,20 @@ describe("session import reads", () => {
 
 describe("Claude session metadata", () => {
   test("reads each session on the runner and keeps the failure of one read", async () => {
-    const { link } = await openRunner(
-      {},
-      {
-        sessionTools: createRunnerSessionToolsTestDouble({
-          claudeSessionMetadata: createClaudeSessionMetadataTestDouble((id) =>
-            id === "broken"
-              ? Effect.fail(
-                  new HostOperationError({
-                    operation: "claude.session.metadata.readWorkingDirectory",
-                    message: "Cannot read metadata for Claude session 'broken'.",
-                  }),
-                )
-              : Effect.succeed(id === "none" ? null : "/repo"),
-          ),
-        }),
-      },
-    );
+    const { link } = await openRunner({
+      sessionTools: createRunnerSessionToolsTestDouble({
+        claudeSessionMetadata: createClaudeSessionMetadataTestDouble((id) =>
+          id === "broken"
+            ? Effect.fail(
+                new HostOperationError({
+                  operation: "claude.session.metadata.readWorkingDirectory",
+                  message: "Cannot read metadata for Claude session 'broken'.",
+                }),
+              )
+            : Effect.succeed(id === "none" ? null : "/repo"),
+        ),
+      }),
+    });
 
     const reads = await run(
       createRemoteClaudeSessionMetadata(link.runner).readWorkingDirectories([

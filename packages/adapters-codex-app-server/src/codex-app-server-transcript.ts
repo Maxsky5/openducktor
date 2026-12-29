@@ -1,31 +1,27 @@
 import { isOdtBrowserToolName, ODT_MCP_SERVER_NAME } from "@openducktor/contracts";
 import type { AgentModelSelection, AgentStreamPart } from "@openducktor/core";
 import {
+  codexNamespacedToolName,
   isCodexApplyPatchTool,
   isCodexContextualUserMessage,
-  parseCodexJsonObjectString,
-  isPlainObject,
+  readCodexObject,
   stringifyJsonValue,
 } from "./codex-app-server-shared";
-import { projectCodexCanonicalEvents } from "./codex-canonical-projector";
 import { codexComputerUseResult } from "./codex-computer-use";
 import {
   CodexFileDiffParseError,
   codexApplyPatchFileDiffs,
-  codexFileChangeEntries,
   codexPatchInputFromToolPayload,
   fileDiffsPatchOutput,
   toFileDiffs,
 } from "./codex-file-diffs";
 import { codexToolResultContent, codexToolResultDisplayText } from "./codex-mcp-result";
 import {
-  codexDynamicToolDisplayPayload,
   codexDynamicToolErrorFromItem,
   codexFileChangeErrorFromItem,
   codexMcpToolErrorFromResult,
 } from "./codex-tool-error-extractor";
 import {
-  codexNamespacedToolName,
   COMPUTER_USE_MCP_SERVER,
   type NormalizedCodexToolInvocation,
   normalizeCodexToolInvocation,
@@ -43,13 +39,10 @@ import {
 } from "./codex-user-input-display";
 import { readCodexShellScript } from "./codex-shell-command";
 import { codexUserInputsFromItem } from "./codex-user-inputs";
-import { codexTodosFromThreadRead, todoMapper } from "./event-mappers/todo";
 import {
   type CodexAppServerCommandAction,
-  type CodexAppServerThreadItem,
   type CodexAppServerTurn,
   type CodexAppServerWebSearchAction,
-  type CodexAppServerJsonValue,
 } from "@openducktor/contracts";
 import type { CodexNotificationRecord, CodexThreadHistoryReadResponse } from "./types";
 import type { CodexTimedThreadItem } from "./codex-event-mapper";
@@ -83,17 +76,10 @@ export type CodexThreadReadItem = {
   item: CodexTimedThreadItem;
   turnIndex: number;
   turn: CodexAppServerTurn;
-  turnId: string | null;
   timestamp: string | null;
   timestampIsApproximate?: true;
   isFinalAgentMessage: boolean;
   turnTiming: CodexTurnTiming | null;
-  model?: AgentModelSelection;
-};
-
-export type CodexHistoryTokenUsageFields = {
-  totalTokens: number;
-  contextWindow?: number;
 };
 
 type CodexCommandActionInput = {
@@ -109,26 +95,13 @@ type CodexWebSearchFindInPageInput = {
   url?: string;
 };
 
-export { codexTodosFromThreadRead };
-
-const codexTimestampFromSeconds = (seconds: number | null): string | undefined => {
-  if (seconds === null || !Number.isFinite(seconds)) {
-    return undefined;
-  }
-
-  const timestamp = new Date(seconds * 1000);
-  return Number.isFinite(timestamp.getTime()) ? timestamp.toISOString() : undefined;
-};
+const codexTimestampFromSeconds = (seconds: number | null): string | null =>
+  seconds === null ? null : new Date(seconds * 1000).toISOString();
 
 export const timestampFromCodexTurn = (
   turn: Pick<CodexAppServerTurn, "completedAt" | "startedAt">,
   key: "completedAt" | "startedAt",
-): string | null => codexTimestampFromSeconds(turn[key]) ?? null;
-
-export const codexItemTypeMatches = <Type extends CodexAppServerThreadItem["type"]>(
-  item: CodexTimedThreadItem,
-  expected: Type,
-): item is Extract<CodexTimedThreadItem, { type: Type }> => item.type === expected;
+): string | null => codexTimestampFromSeconds(turn[key]);
 
 const selectCodexFinalAgentMessage = (
   items: CodexTimedThreadItem[],
@@ -160,14 +133,10 @@ export const shouldReplaceCodexBufferedFinalAgentMessage = (
 };
 
 export const codexTurnItemsFromThreadRead = (
-  value: CodexThreadHistoryReadResponse | undefined,
+  value: CodexThreadHistoryReadResponse,
 ): CodexThreadReadItem[] => {
-  if (!value) {
-    throw new Error("Codex thread/read response is missing thread data.");
-  }
   return value.thread.turns.flatMap((turn, turnIndex): CodexThreadReadItem[] => {
     const items = turn.items;
-    const turnId = turn.id;
     const isCompletedTurn = turn.status === "completed";
     const finalAgentMessageId = isCompletedTurn ? selectCodexFinalAgentMessage(items) : null;
     const startedAtSeconds = turn.startedAt;
@@ -191,14 +160,12 @@ export const codexTurnItemsFromThreadRead = (
       const fallbackTimestampSeconds = completedAtSeconds ?? startedAtSeconds;
       const timestamp =
         itemTimestamp ??
-        codexTimestampFromSeconds(semanticTimestampSeconds ?? fallbackTimestampSeconds) ??
-        null;
+        codexTimestampFromSeconds(semanticTimestampSeconds ?? fallbackTimestampSeconds);
       const timestampIsApproximate = itemTimestamp === null && semanticTimestampSeconds === null;
       const threadReadItem: CodexThreadReadItem = {
         item,
         turnIndex,
         turn,
-        turnId,
         timestamp,
         isFinalAgentMessage: itemIsFinalAgentMessage,
         turnTiming:
@@ -225,16 +192,12 @@ export const codexUserMessageId = (item: Extract<CodexTimedThreadItem, { type: "
     : item.id;
 
 export const toHistoryMessage = (
-  item: CodexTimedThreadItem | undefined,
+  item: CodexTimedThreadItem,
   model?: AgentModelSelection,
   timestamp?: string,
   isFinalAgentMessage?: boolean,
   turnTiming?: CodexTurnTiming | null,
-  tokenUsage?: CodexTokenUsageTotals | null,
 ): import("@openducktor/core").AgentSessionHistoryMessage | null => {
-  if (!item) {
-    return null;
-  }
   const messageId = item.id;
   const messageTimestamp = timestamp ?? new Date().toISOString();
   if (item.type === "userMessage") {
@@ -253,7 +216,9 @@ export const toHistoryMessage = (
           ? codexUserInputsToDisplayParts(input, messageId)
           : [{ kind: "text", text }],
       state: "read",
-      parts: toHistoryParts(item, messageId, text),
+      parts: text
+        ? [{ kind: "text", messageId, partId: `${messageId}-text`, text, completed: true }]
+        : [],
     };
 
     if (model) {
@@ -263,50 +228,17 @@ export const toHistoryMessage = (
     return historyMessage;
   }
   if (item.type === "agentMessage") {
-    const text = item.text;
-    const partsOptions: Parameters<typeof toHistoryParts>[3] = {
-      includeTextFallback: false,
-    };
-    if (isFinalAgentMessage) {
-      partsOptions.isFinalAgentMessage = true;
-    }
-    if (tokenUsage) {
-      partsOptions.tokenUsage = tokenUsage;
-    }
     const historyMessage: import("@openducktor/core").AgentSessionHistoryMessage = {
       messageId,
       role: "assistant",
       timestamp: messageTimestamp,
-      text,
-      parts: toHistoryParts(item, messageId, text, partsOptions),
+      text: item.text,
+      parts: isFinalAgentMessage ? [terminalHistoryPart(messageId)] : [],
     };
 
     if (isFinalAgentMessage && turnTiming) {
       historyMessage.durationMs = turnTiming.durationMs;
     }
-    if (isFinalAgentMessage && tokenUsage) {
-      const tokenUsageFields = codexTokenUsageHistoryFields(tokenUsage);
-      historyMessage.totalTokens = tokenUsageFields.totalTokens;
-      if (tokenUsageFields.contextWindow !== undefined) {
-        historyMessage.contextWindow = tokenUsageFields.contextWindow;
-      }
-    }
-    if (model) {
-      historyMessage.model = model;
-    }
-
-    return historyMessage;
-  }
-  const parts = toStreamPart(item, messageId);
-  if (parts.length > 0) {
-    const historyMessage: import("@openducktor/core").AgentSessionHistoryMessage = {
-      messageId,
-      role: "assistant",
-      timestamp: messageTimestamp,
-      text: "",
-      parts,
-    };
-
     if (model) {
       historyMessage.model = model;
     }
@@ -316,77 +248,15 @@ export const toHistoryMessage = (
   return null;
 };
 
-export const codexTokenUsageHistoryFields = (
-  tokenUsage: CodexTokenUsageTotals,
-): CodexHistoryTokenUsageFields => {
-  const historyFields: CodexHistoryTokenUsageFields = {
-    totalTokens: tokenUsage.totalTokens,
-  };
-
-  if (tokenUsage.contextWindow !== undefined) {
-    historyFields.contextWindow = tokenUsage.contextWindow;
-  }
-
-  return historyFields;
-};
-
-const toHistoryParts = (
-  item: CodexTimedThreadItem,
-  messageId: string,
-  fallbackText: string,
-  options: {
-    isFinalAgentMessage?: boolean;
-    includeTextFallback?: boolean;
-    tokenUsage?: CodexTokenUsageTotals | null;
-  } = {},
-): import("@openducktor/core").AgentStreamPart[] => {
-  const isFinalAgentMessage = options.isFinalAgentMessage === true;
-  const includeTextFallback = options.includeTextFallback !== false;
-  const parts = toStreamPart(item, messageId);
-  if (parts.length > 0) {
-    return isFinalAgentMessage
-      ? [...parts, terminalHistoryPart(messageId, options.tokenUsage)]
-      : parts;
-  }
-  if (fallbackText.length === 0 || !includeTextFallback) {
-    return isFinalAgentMessage ? [terminalHistoryPart(messageId, options.tokenUsage)] : [];
-  }
-  const textParts: import("@openducktor/core").AgentStreamPart[] = [
-    {
-      kind: "text",
-      messageId,
-      partId: `${messageId}-text`,
-      text: fallbackText,
-      completed: true,
-    },
-  ];
-  return isFinalAgentMessage
-    ? [...textParts, terminalHistoryPart(messageId, options.tokenUsage)]
-    : textParts;
-};
-
 export const terminalHistoryPart = (
   messageId: string,
-  tokenUsage?: CodexTokenUsageTotals | null,
-): import("@openducktor/core").AgentStreamPart => {
-  const part: import("@openducktor/core").AgentStreamPart = {
-    kind: "step",
-    messageId,
-    partId: `${messageId}-finish`,
-    phase: "finish",
-    reason: "stop",
-  };
-
-  if (tokenUsage) {
-    const tokenUsageFields = codexTokenUsageHistoryFields(tokenUsage);
-    part.totalTokens = tokenUsageFields.totalTokens;
-    if (tokenUsageFields.contextWindow !== undefined) {
-      part.contextWindow = tokenUsageFields.contextWindow;
-    }
-  }
-
-  return part;
-};
+): import("@openducktor/core").AgentStreamPart => ({
+  kind: "step",
+  messageId,
+  partId: `${messageId}-finish`,
+  phase: "finish",
+  reason: "stop",
+});
 
 const commandActionToolName = (action: CodexAppServerCommandAction | undefined): string => {
   if (!action) {
@@ -433,12 +303,6 @@ const commandActionInput = (
   }
 
   return input;
-};
-
-const codexObjectInput = (
-  value: CodexAppServerJsonValue | undefined,
-): Record<string, CodexAppServerJsonValue> | undefined => {
-  return isPlainObject(value) ? value : (parseCodexJsonObjectString(value) ?? undefined);
 };
 
 const webSearchActionInput = (action: CodexAppServerWebSearchAction | null) => {
@@ -499,27 +363,6 @@ export const extractCodexTokenUsageTotals = (
   return tokenUsage;
 };
 
-const syntheticToolPart = ({
-  metadata,
-  ...part
-}: Extract<AgentStreamPart, { kind: "tool" }>): Extract<AgentStreamPart, { kind: "tool" }> => {
-  const syntheticPart: Extract<AgentStreamPart, { kind: "tool" }> = {
-    ...part,
-    metadata: {
-      syntheticCodexToolPart: true,
-    },
-  };
-
-  if (isPlainObject(metadata)) {
-    syntheticPart.metadata = {
-      ...metadata,
-      syntheticCodexToolPart: true,
-    };
-  }
-
-  return syntheticPart;
-};
-
 const normalizedCodexToolPart = (input: NormalizedCodexToolInvocation): AgentStreamPart[] => {
   const part = normalizeCodexToolInvocation(input);
   return part ? [part] : [];
@@ -548,7 +391,7 @@ const codexPlanStreamParts = (
   }
 
   return [
-    syntheticToolPart({
+    {
       kind: "tool",
       messageId,
       partId,
@@ -558,7 +401,7 @@ const codexPlanStreamParts = (
       title: "Plan",
       status: "completed",
       preview: text,
-    }),
+    },
   ];
 };
 
@@ -604,7 +447,7 @@ const codexFileChangeStreamParts = (
   messageId: string,
   partId: string,
 ): AgentStreamPart[] => {
-  const changes = codexFileChangeEntries(value);
+  const changes = value.changes;
   const fileDiffsResult = (() => {
     try {
       return { fileDiffs: toFileDiffs(changes), error: null };
@@ -645,7 +488,7 @@ const codexMcpToolCallStreamParts = (
 ): AgentStreamPart[] => {
   const server = value.server;
   const tool = value.tool;
-  const args = codexObjectInput(value.arguments);
+  const args = readCodexObject(value.arguments);
   const error = codexMcpToolErrorFromResult(value);
   const status = error ? "error" : statusFromCodexStatus(value.status);
   const toolInvocation: NormalizedCodexToolInvocation = {
@@ -663,7 +506,7 @@ const codexMcpToolCallStreamParts = (
   if (server === COMPUTER_USE_MCP_SERVER) {
     const computerUseResult = codexComputerUseResult({
       tool,
-      input: args,
+      input: args ?? undefined,
       result: value.result,
       itemError: error,
       failed: status === "error",
@@ -716,7 +559,7 @@ const codexCollabAgentToolCallStreamParts = (
     part.output = value.receiverThreadIds.join("\n");
   }
 
-  return [syntheticToolPart(part)];
+  return [part];
 };
 
 const codexDynamicToolCallStreamParts = (
@@ -725,28 +568,14 @@ const codexDynamicToolCallStreamParts = (
   partId: string,
   timingOptions?: CodexToolTimingOptions,
 ): AgentStreamPart[] => {
-  const todoResult = todoMapper.fromThreadItemObject(value, {
-    source: "thread_read",
-    threadId: messageId,
-  });
-  if (todoResult.handled) {
-    const timing = codexToolTimingFields(value, timingOptions);
-    return projectCodexCanonicalEvents(todoResult.events).flatMap((event) =>
-      event.type === "assistant_part"
-        ? [event.part.kind === "tool" ? { ...event.part, ...timing } : event.part]
-        : [],
-    );
-  }
-
   const namespace = value.namespace;
   const rawTool = codexNamespacedToolName(namespace, value.tool);
-  const inputObject = codexObjectInput(value.arguments);
+  const inputObject = readCodexObject(value.arguments);
   const patch = isCodexApplyPatchTool(rawTool) ? codexPatchInputFromToolPayload(inputObject) : null;
-  const input = patch ? { ...inputObject, patch } : (inputObject ?? undefined);
+  const input = patch ? { ...inputObject, patch } : inputObject;
   const fileDiffs = patch ? codexApplyPatchFileDiffs(patch) : [];
   const patchOutput = fileDiffsPatchOutput(fileDiffs);
-  const resultPayload = codexDynamicToolDisplayPayload(value);
-  const output = codexToolResultDisplayText(resultPayload);
+  const output = codexToolResultDisplayText(value.contentItems);
   const error = codexDynamicToolErrorFromItem(value);
   const failed = value.success === false || error !== null || value.status === "failed";
   const toolInvocation: NormalizedCodexToolInvocation = {
@@ -820,7 +649,7 @@ export const toStreamPart = (
   timingOptions?: CodexToolTimingOptions,
 ): AgentStreamPart[] => {
   const partId = value.id;
-  if (codexItemTypeMatches(value, "reasoning")) {
+  if (value.type === "reasoning") {
     return codexReasoningStreamParts(value, messageId, partId, !timingOptions?.running);
   }
   if (value.type === "sleep") {
@@ -847,28 +676,28 @@ export const toStreamPart = (
     if (value.completedAtMs != null) part.endedAtMs = value.completedAtMs;
     return [part];
   }
-  if (codexItemTypeMatches(value, "plan")) {
+  if (value.type === "plan") {
     return codexPlanStreamParts(value, messageId, partId);
   }
-  if (codexItemTypeMatches(value, "commandExecution")) {
+  if (value.type === "commandExecution") {
     return codexCommandExecutionStreamParts(value, messageId, partId, timingOptions);
   }
-  if (codexItemTypeMatches(value, "fileChange")) {
+  if (value.type === "fileChange") {
     return codexFileChangeStreamParts(value, messageId, partId);
   }
-  if (codexItemTypeMatches(value, "mcpToolCall")) {
+  if (value.type === "mcpToolCall") {
     return codexMcpToolCallStreamParts(value, messageId, partId, timingOptions);
   }
-  if (codexItemTypeMatches(value, "collabAgentToolCall")) {
+  if (value.type === "collabAgentToolCall") {
     return codexCollabAgentToolCallStreamParts(value, messageId, partId);
   }
-  if (codexItemTypeMatches(value, "dynamicToolCall")) {
+  if (value.type === "dynamicToolCall") {
     return codexDynamicToolCallStreamParts(value, messageId, partId, timingOptions);
   }
-  if (codexItemTypeMatches(value, "webSearch")) {
+  if (value.type === "webSearch") {
     return codexWebSearchStreamParts(value, messageId, partId, timingOptions);
   }
-  if (codexItemTypeMatches(value, "imageView")) {
+  if (value.type === "imageView") {
     return codexImageViewStreamParts(value, messageId, partId, timingOptions);
   }
   return [];

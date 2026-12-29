@@ -1,15 +1,15 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Effect } from "effect";
-import { gitFixtureEnv } from "../../test-support/git-repository-fixture";
+import {
+  gitFixtureEnv,
+  initGitRepository,
+  runFixtureGit,
+} from "../../test-support/git-repository-fixture";
 import { createDefaultGitRunner, readGitCheckout } from "./git-command-runner";
 import { listWorktrees } from "./git-worktree";
-
-const git = (cwd: string, ...args: string[]) =>
-  execFileSync("git", args, { cwd, env: gitFixtureEnv, stdio: ["ignore", "pipe", "pipe"] });
 
 describe("checkout and worktree reads with real Git", () => {
   let root: string;
@@ -24,23 +24,17 @@ describe("checkout and worktree reads with real Git", () => {
     repository = path.join(root, "repository");
     worktree = path.join(root, "worktree");
     await mkdir(path.join(repository, "src"), { recursive: true });
-    git(repository, "init", "-b", "main");
-    git(
+    initGitRepository(repository, "main");
+    runFixtureGit(repository, "worktree", "add", "-b", "feature", worktree);
+    runFixtureGit(
       repository,
-      "-c",
-      "user.name=Test",
-      "-c",
-      "user.email=test@example.invalid",
-      "-c",
-      "commit.gpgsign=false",
-      "commit",
-      "--allow-empty",
-      "-m",
-      "Initial",
+      "worktree",
+      "add",
+      "-b",
+      "detached",
+      path.join(root, "named-detached"),
     );
-    git(repository, "worktree", "add", "-b", "feature", worktree);
-    git(repository, "worktree", "add", "-b", "detached", path.join(root, "named-detached"));
-    git(repository, "worktree", "add", "--detach", path.join(root, "headless"));
+    runFixtureGit(repository, "worktree", "add", "--detach", path.join(root, "headless"));
   }, 10_000);
   afterAll(async () => {
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

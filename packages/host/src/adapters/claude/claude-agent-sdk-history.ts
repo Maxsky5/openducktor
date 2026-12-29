@@ -80,7 +80,6 @@ export const toClaudeHistoryMessages = (
   } = {},
 ): AgentSessionHistoryMessage[] => {
   const history: AgentSessionHistoryMessage[] = [];
-  const activeBackgroundSubagentTaskIds = new Set<string>();
   const assistantMessagesByToolCallId = new Map<string, MutableAssistantHistoryMessage>();
   const toolMessageIdsByCallId = new Map<string, string>();
   const toolNamesByCallId = new Map<string, string>();
@@ -93,17 +92,7 @@ export const toClaudeHistoryMessages = (
   const retractedToolUseIds = new Set<string>();
   const todosById: ClaudeTodoState = new Map();
   const todoProjectionState: ClaudeTodoProjectionState = { todosById };
-  const correlationState = {
-    hiddenSubagentTaskIds,
-    retractedSubagentTaskIds,
-    retractedToolUseIds,
-    subagentMessageIdsByTaskId,
-    subagentTaskIdsByToolUseId,
-    toolMessageIdsByCallId,
-    toolNamesByCallId,
-  };
   const toolResultState: ClaudeHistoryToolResultState = {
-    activeBackgroundSubagentTaskIds,
     assistantMessagesByToolCallId,
     hiddenSubagentTaskIds,
     history,
@@ -124,9 +113,7 @@ export const toClaudeHistoryMessages = (
   let lastAssistantMessage: MutableAssistantHistoryMessage | null = null;
   let lastError: ReturnType<typeof toAssistantErrorNotice> = null;
   let lastAssistantTextMessage: MutableAssistantHistoryMessage | null = null;
-  let lastAssistantText: string | undefined;
   let lastFinalAssistantMessage: MutableAssistantHistoryMessage | null = null;
-  let lastFinalAssistantText: string | undefined;
   let replyStartedAt: string | undefined;
   let pendingManualCompaction: ManualCompactionInput | null = null;
   let manualCompactionBoundaryReceived = false;
@@ -146,9 +133,7 @@ export const toClaudeHistoryMessages = (
     lastError = null;
     lastAssistantMessage = null;
     lastAssistantTextMessage = null;
-    lastAssistantText = undefined;
     lastFinalAssistantMessage = null;
-    lastFinalAssistantText = undefined;
   };
   // A human prompt starts the turn clock. Steering keeps the first prompt's start, even before
   // assistant output. Native history can omit a notification's result and assistant output.
@@ -167,7 +152,7 @@ export const toClaudeHistoryMessages = (
   const removeRetractedMessages = (messageIds: string[]) => {
     if (messageIds.length === 0) return;
     const retractedIds = new Set(messageIds);
-    const retractedCorrelations = retractClaudeTranscriptCorrelations(correlationState, messageIds);
+    const retractedCorrelations = retractClaudeTranscriptCorrelations(toolResultState, messageIds);
     retractClaudeTodoToolResults(todoProjectionState, retractedCorrelations.toolUseIds);
     for (const toolUseId of retractedCorrelations.toolUseIds) {
       assistantMessagesByToolCallId.delete(toolUseId);
@@ -183,20 +168,11 @@ export const toClaudeHistoryMessages = (
     }
     if (removed) {
       lastError = null;
-      ({
-        lastAssistantMessage,
-        lastAssistantTextMessage,
-        lastAssistantText,
-        lastFinalAssistantMessage,
-        lastFinalAssistantText,
-      } = readClaudeHistoryAssistantTracking(history));
+      ({ lastAssistantMessage, lastAssistantTextMessage, lastFinalAssistantMessage } =
+        readClaudeHistoryAssistantTracking(history));
     }
   };
-  for (let entryIndex = 0; entryIndex < messages.length; entryIndex += 1) {
-    const entry = messages[entryIndex];
-    if (!entry) {
-      continue;
-    }
+  for (const entry of messages) {
     removeRetractedMessages(retractedHistoryMessageIds(entry));
     if (!options.includeNestedEntries && isNestedHistoryEntry(entry)) {
       continue;
@@ -255,9 +231,7 @@ export const toClaudeHistoryMessages = (
       history.push(projectedMessage);
       lastAssistantMessage = projectedMessage;
       lastAssistantTextMessage = projectedMessage;
-      lastAssistantText = projectedMessage.text.trim();
       lastFinalAssistantMessage = projectedMessage;
-      lastFinalAssistantText = projectedMessage.text.trim();
       continue;
     }
     if (isClaudeHistoryCompactBoundaryMessage(entry)) {
@@ -368,13 +342,10 @@ export const toClaudeHistoryMessages = (
       }
       const assistantMessage = appendOrMergeAssistantSnapshot(assistantSnapshot);
       lastAssistantMessage = assistantMessage;
-      const assistantText = assistantMessage.text.trim();
-      if (assistantText.length > 0) {
+      if (assistantMessage.text.trim().length > 0) {
         lastAssistantTextMessage = assistantMessage;
-        lastAssistantText = assistantText;
         if (isLiveFinalAssistantStopReason(stopReason)) {
           lastFinalAssistantMessage = assistantMessage;
-          lastFinalAssistantText = assistantText;
         }
       }
       for (const part of assistantMessage.parts) {
@@ -440,17 +411,13 @@ export const toClaudeHistoryMessages = (
         continue;
       }
       const resultText = successfulClaudeResultText(entry);
+      const matchesFinalMessage = resultText === lastFinalAssistantMessage?.text.trim();
       const lastMatchingAssistantTextMessage =
-        resultText && resultText === lastAssistantText ? lastAssistantTextMessage : null;
-      const resultTarget: MutableAssistantHistoryMessage | null =
-        resultText && resultText === lastFinalAssistantText
-          ? lastFinalAssistantMessage
-          : (lastMatchingAssistantTextMessage ?? lastAssistantMessage);
-      if (
-        resultText &&
-        resultText !== lastFinalAssistantText &&
-        !lastMatchingAssistantTextMessage
-      ) {
+        resultText === lastAssistantTextMessage?.text.trim() ? lastAssistantTextMessage : null;
+      const resultTarget: MutableAssistantHistoryMessage | null = matchesFinalMessage
+        ? lastFinalAssistantMessage
+        : (lastMatchingAssistantTextMessage ?? lastAssistantMessage);
+      if (resultText && !matchesFinalMessage && !lastMatchingAssistantTextMessage) {
         const assistantMessage: MutableAssistantHistoryMessage = {
           messageId: entry.uuid ?? `claude-result:${history.length}`,
           role: "assistant",
@@ -463,9 +430,7 @@ export const toClaudeHistoryMessages = (
         history.push(assistantMessage);
         lastAssistantMessage = assistantMessage;
         lastAssistantTextMessage = assistantMessage;
-        lastAssistantText = resultText;
         lastFinalAssistantMessage = assistantMessage;
-        lastFinalAssistantText = resultText;
         continue;
       }
       if (!resultTarget) continue;
@@ -478,7 +443,6 @@ export const toClaudeHistoryMessages = (
         resultTarget.durationMs = durationMs;
       if (resultText) {
         lastFinalAssistantMessage = resultTarget;
-        lastFinalAssistantText = resultText;
       }
     }
   }

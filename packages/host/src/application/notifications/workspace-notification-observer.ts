@@ -181,16 +181,7 @@ export const createWorkspaceNotificationObserver = ({
     ): Effect.Effect<void, HostOperationError> =>
       Effect.suspend(() => {
         if (!state.active) return Effect.void;
-        return select(
-          addWorkspaceSessionTitle({
-            ...occurrence,
-            workspaceId: state.record.workspaceId,
-            navigationTarget:
-              occurrence.navigationTarget.type === "notification_settings"
-                ? occurrence.navigationTarget
-                : { ...occurrence.navigationTarget, workspaceId: state.record.workspaceId },
-          }),
-        );
+        return select(addWorkspaceSessionTitle(occurrence));
       });
     const publish = (occurrences: NotificationOccurrence[]) =>
       Effect.forEach(occurrences, publishOccurrence, { discard: true });
@@ -434,7 +425,6 @@ export const createWorkspaceNotificationObserver = ({
         failure(state.record.workspaceId, "initialization", cause);
       });
     const enqueue = (input: WorkspaceNotificationInput) => {
-      if (!state.active) return;
       if (!Queue.offerUnsafe(state.queue, input)) {
         state.active = false;
         failure(

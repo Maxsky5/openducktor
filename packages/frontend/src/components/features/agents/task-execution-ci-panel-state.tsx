@@ -49,10 +49,8 @@ export function TaskExecutionCiPanelState({
   onAction,
   title,
 }: TaskExecutionCiPanelStateProps): ReactElement {
-  const visual = STATE_VISUALS[kind];
+  const visual: StateVisual = STATE_VISUALS[kind];
   const Icon = visual.icon;
-  const iconShellClassName = "iconShellClassName" in visual ? visual.iconShellClassName : undefined;
-  const iconClassName = "iconClassName" in visual ? visual.iconClassName : undefined;
   const canAct = actionLabel !== undefined && onAction !== undefined;
   const visibleActionLabel =
     isActionPending && actionPendingLabel !== undefined ? actionPendingLabel : actionLabel;
@@ -63,10 +61,10 @@ export function TaskExecutionCiPanelState({
         <div
           className={cn(
             "flex size-10 items-center justify-center rounded-md bg-muted text-muted-foreground",
-            iconShellClassName,
+            visual.iconShellClassName,
           )}
         >
-          <Icon className={cn("size-5", iconClassName)} />
+          <Icon className={cn("size-5", visual.iconClassName)} />
         </div>
         <h3 className="mt-3 text-sm font-semibold text-foreground">{title}</h3>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">{message}</p>

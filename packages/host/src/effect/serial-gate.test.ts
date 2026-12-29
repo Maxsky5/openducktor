@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Cause, Deferred, Effect, Exit, Fiber, Option, Scheduler } from "effect";
 import { TestClock } from "effect/testing";
-import { createSerialGate } from "./serial-gate";
+import { createSerialGate, createSerialLane } from "./serial-gate";
 
 const key = "session";
 
@@ -317,4 +317,41 @@ describe("serial gate", () => {
       expect(gate.isActive(key)).toBe(false);
     },
   );
+});
+
+test("a serial lane releases the queue after a failed operation", async () => {
+  const lane = createSerialLane();
+  await expect(
+    Effect.runPromise(lane.run(Effect.fail(new Error("expected failure")))),
+  ).rejects.toThrow("expected failure");
+  await expect(Effect.runPromise(lane.run(Effect.succeed("ready")))).resolves.toBe("ready");
+});
+
+test("a serial lane keeps later operations behind an operation in progress", async () => {
+  const lane = createSerialLane();
+  const order: string[] = [];
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const first = yield* Effect.forkChild(
+        lane.run(
+          Effect.gen(function* () {
+            order.push("first:entered");
+            yield* Deferred.succeed(entered, undefined);
+            yield* Deferred.await(release);
+            order.push("first:released");
+          }),
+        ),
+      );
+      yield* Deferred.await(entered);
+      const second = yield* Effect.forkChild(lane.run(Effect.sync(() => order.push("second"))));
+      yield* Effect.yieldNow;
+      expect(order).toEqual(["first:entered"]);
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(first);
+      yield* Fiber.join(second);
+    }),
+  );
+  expect(order).toEqual(["first:entered", "first:released", "second"]);
 });

@@ -10,7 +10,7 @@ import {
 import type { RuntimeLiveSessionLifecyclePort } from "../../ports/runtime-live-session-lifecycle-port";
 import type { RuntimeProfileLaunchResolver } from "../../ports/runtime-profile-launch-port";
 import type { RuntimeStarterPort } from "../../ports/runtime-registry-port";
-import { type ToolDiscoveryPort, validateExactToolPath } from "../../ports/tool-discovery-port";
+import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 import type { ClaudeLiveSessionAdapterPreparer } from "../agent-sessions/claude-live-session-adapter-contract";
 import { withoutOpenDucktorMcpEnvironment } from "../mcp/openducktor-mcp-environment";
 import {
@@ -41,10 +41,9 @@ export const createClaudeRuntimeStarter = ({
   startRuntime(input) {
     return Effect.gen(function* () {
       const profileLabel = formatRuntimeProfileLabel(input.profile);
-      const { path: executablePath } = yield* validateExactToolPath(
-        toolDiscovery,
+      const { path: executablePath } = yield* toolDiscovery.validateToolPath(
         "claude",
-        input.configuredExecutablePath,
+        input.profile.executablePath,
       );
       const launch = yield* runtimeProfileService.resolveLaunchSettings(input.profile, {
         includeSecrets: true,
@@ -113,7 +112,6 @@ export const createClaudeRuntimeStarter = ({
 
       return {
         runtime,
-        configuredExecutablePath: input.configuredExecutablePath,
         effectiveExecutablePath: executablePath,
         stop: () => liveSession.release,
       };

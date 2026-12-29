@@ -1,15 +1,15 @@
 # CLI and tool discovery
 
-OpenDucktor uses local Git, GitHub CLI, Node.js, Bun, OpenCode, Codex, and Claude Code. The TypeScript host finds these tools for both Electron and web shells.
+OpenDucktor uses local Git, GitHub CLI, OpenCode, Codex, Claude Code, and Antigravity. The TypeScript host finds these tools for both Electron and web shells.
 
 A consumer asks `ToolDiscoveryPort` for a tool. It does not search files, read `process.env`, run `which`, or inspect an app bundle.
 
 ```ts
 const codexPath = yield* toolDiscovery.resolveToolPath("codex");
-const githubCli = yield* toolDiscovery.resolveTool("githubCli");
+const githubCli = yield* toolDiscovery.discoverTool("githubCli");
 ```
 
-`resolveToolPath` returns the executable path. `resolveTool` also returns the source data that diagnostics can show. Failure uses a typed host error with an install or settings action.
+`resolveToolPath` returns the executable path and keeps it for the next call. `discoverTool` searches again on each call, and it also returns the source data that diagnostics can show. Failure uses a typed host error with an install or settings action.
 
 ## Saved runtime paths
 
@@ -44,7 +44,7 @@ Use `@openducktor/path-support` to parse a user path. Supply home directory and 
 
 1. `userEnvironment` from one asynchronous interactive login shell probe on POSIX, or from platform environment rules on Windows.
 2. `systemCommands` that read the current environment for each command.
-3. `toolDiscovery` from system commands, environment, shell paths, and distribution paths.
+3. `toolDiscovery` from system commands, environment, shell paths, and bundled tool directories.
 4. Adapters and services that use `toolDiscovery`.
 
 Electron, the published web package, and web workspace mode use this setup.
@@ -74,7 +74,7 @@ A descriptor lists only sources specific to its tool. The shared search adds exp
 The tool's environment variable has first priority. It can contain an absolute path, a home-relative path such as `~/bin/tool`, or a command name that the command runner can resolve.
 
 ```text
-OPENDUCKTOR_BUN_PATH=/opt/homebrew/bin/bun
+OPENDUCKTOR_GIT_PATH=/opt/homebrew/bin/git
 ```
 
 An empty or invalid value returns `HostValidationError`. The search stops because the user set that value.
@@ -116,15 +116,14 @@ A descriptor can list exact files that do not fit a directory search. Codex uses
 
 | ID | Command | Environment variable | Extra sources | Main use |
 |---|---|---|---|---|
-| `bun` | `bun` | `OPENDUCKTOR_BUN_PATH` | None | Run workspace source tools |
-| `node` | `node` | `OPENDUCKTOR_NODE_PATH` | None | Run the published web MCP file |
+| `antigravity` | `agy` | `OPENDUCKTOR_ANTIGRAVITY_BINARY` | `~/.local/bin` | Setup and rediscovery |
 | `codex` | `codex` | `OPENDUCKTOR_CODEX_BINARY` | Bundled directory and macOS app files | Setup and rediscovery |
 | `claude` | `claude` | `OPENDUCKTOR_CLAUDE_BINARY` | None | Setup and rediscovery |
 | `git` | `git` | `OPENDUCKTOR_GIT_PATH` | None | Git and diagnostics |
 | `githubCli` | `gh` | `OPENDUCKTOR_GH_PATH` | None | GitHub sign-in, repository search and pull requests |
 | `opencode` | `opencode` | `OPENDUCKTOR_OPENCODE_BINARY` | Bundled directory and `~/.opencode/bin` | Setup and rediscovery |
 
-Keep the three released `*_BINARY` names. For a new general tool, use `OPENDUCKTOR_<TOOL>_PATH`.
+Keep the released `*_BINARY` names. For a new general tool, use `OPENDUCKTOR_<TOOL>_PATH`.
 
 ## Distribution modes
 
@@ -156,14 +155,14 @@ The web package does not use Electron resources and has no bundled runtime CLI d
 A missing-tool error lists every checked source and the install hint.
 
 ```text
-bun not found. Checked OPENDUCKTOR_BUN_PATH, PATH. Install bun and ensure it is available on PATH, or set OPENDUCKTOR_BUN_PATH.
+git not found. Checked OPENDUCKTOR_GIT_PATH, PATH. Install git and ensure it is available on PATH, or set OPENDUCKTOR_GIT_PATH.
 ```
 
 ## Add a CLI
 
 ### 1. Check ownership
 
-Use `ToolDiscoveryPort` for a known dependency of a host service, runtime, diagnostic, GitHub flow, MCP launcher, or other host workflow. Keep user-defined commands in process-launch adapters.
+Use `ToolDiscoveryPort` for a known dependency of a host service, runtime, diagnostic, GitHub flow, or other host workflow. Keep user-defined commands in process-launch adapters.
 
 The step is complete when the CLI has one named OpenDucktor consumer and the host owns its install check.
 

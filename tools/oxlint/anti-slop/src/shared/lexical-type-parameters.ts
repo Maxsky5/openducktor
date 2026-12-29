@@ -1,48 +1,9 @@
 import type { ESTree } from "@oxlint/plugins";
 
-type VisitorKeys = Readonly<Record<string, readonly string[]>>;
-
-function isNode(value: unknown): value is ESTree.Node {
-	return (
-		typeof value === "object" &&
-		value !== null &&
-		"type" in value &&
-		typeof value.type === "string"
-	);
-}
-
-function hasProperty(
-	node: ESTree.Node,
-	key: string,
-): node is ESTree.Node & Readonly<Record<string, unknown>> {
-	return key in node;
-}
-
-function collectInferTypeParameterNames(
-	node: ESTree.Node,
-	visitorKeys: VisitorKeys,
-	names: Set<string>,
-): void {
-	if (node.type === "TSInferType") names.add(node.typeParameter.name.name);
-	for (const key of visitorKeys[node.type] ?? []) {
-		if (!hasProperty(node, key)) continue;
-		const value = node[key];
-		if (isNode(value)) {
-			collectInferTypeParameterNames(value, visitorKeys, names);
-			continue;
-		}
-		if (!Array.isArray(value)) continue;
-		for (const child of value) {
-			if (isNode(child)) collectInferTypeParameterNames(child, visitorKeys, names);
-		}
-	}
-}
+import { descendants } from "./ast.ts";
 
 /** Collect type binders that are in scope at a node and can shadow module aliases. */
-export function lexicalTypeParameterNames(
-	node: ESTree.Node,
-	visitorKeys: VisitorKeys,
-): ReadonlySet<string> {
+export function lexicalTypeParameterNames(node: ESTree.Node): ReadonlySet<string> {
 	const names = new Set<string>();
 	let descendant: ESTree.Node = node;
 	let current: ESTree.Node | null = node;
@@ -59,7 +20,9 @@ export function lexicalTypeParameterNames(
 			names.add(current.key.name);
 		}
 		if (current.type === "TSConditionalType" && descendant === current.trueType) {
-			collectInferTypeParameterNames(current.extendsType, visitorKeys, names);
+			for (const child of descendants(current.extendsType)) {
+				if (child.type === "TSInferType") names.add(child.typeParameter.name.name);
+			}
 		}
 		descendant = current;
 		current = current.parent;

@@ -6,8 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { z } from "zod";
 
-const scriptsDirectory = dirname(fileURLToPath(import.meta.url));
-const electronPackageDirectory = resolve(scriptsDirectory, "..");
+const electronPackageDirectory = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const pngSignature = "89504e470d0a1a0a";
 
 const dmgContentSchema = z.object({
@@ -44,11 +43,13 @@ const readElectronBuilderDmg = async (): Promise<ElectronBuilderDmg> => {
   return config.dmg;
 };
 
-// SAFETY: dmg-hidden-files.cjs exports parkHiddenDmgSupportFiles as a CommonJS function.
-const { parkHiddenDmgSupportFiles } = (await import(
-  join(scriptsDirectory, "dmg-hidden-files.cjs")
-)) as {
-  parkHiddenDmgSupportFiles: (context: {
+const resolveProjectFile = (path: string): string => resolve(electronPackageDirectory, path);
+
+// SAFETY: electron-builder calls the CommonJS default export of the configured beforePack file.
+const { default: parkHiddenDmgSupportFiles } = createRequire(import.meta.url)(
+  resolveProjectFile((await readElectronBuilderConfig()).beforePack),
+) as {
+  default: (context: {
     electronPlatformName: string;
     packager: { config: { dmg?: { contents?: unknown } } };
   }) => void;
@@ -61,8 +62,6 @@ const parkInto = (contents: DmgContent[], electronPlatformName = "darwin"): DmgC
   });
   return contents;
 };
-
-const resolveProjectFile = (path: string): string => resolve(electronPackageDirectory, path);
 
 const readPngSize = async (path: string): Promise<{ height: number; width: number }> => {
   const header = (await readFile(path)).subarray(0, 24);
@@ -90,8 +89,6 @@ describe("macOS DMG install window", () => {
 
     expect(standard).toEqual({ width: 700, height: 406 });
     expect(retina).toEqual({ width: 1400, height: 812 });
-    expect(retina.width).toBe(standard.width * 2);
-    expect(retina.height).toBe(standard.height * 2);
   });
 
   it("places the app and the Applications link inside the background window", async () => {
@@ -127,17 +124,9 @@ describe("macOS DMG install window", () => {
   });
 
   it("loads the configured beforePack hook and parks hidden support files outside the window", async () => {
-    const config = await readElectronBuilderConfig();
-    const dmg = config.dmg;
+    const dmg = await readElectronBuilderDmg();
     const { height } = await readPngSize(resolveProjectFile(dmg.background));
-    const contents = dmg.contents.map((entry) => ({ ...entry }));
-
-    // SAFETY: The runtime assertion checks the CommonJS default export used by electron-builder.
-    const { default: beforePack } = createRequire(import.meta.url)(
-      resolveProjectFile(config.beforePack),
-    ) as { default: typeof parkHiddenDmgSupportFiles };
-    expect(beforePack).toBeFunction();
-    beforePack({ electronPlatformName: "darwin", packager: { config: { dmg: { contents } } } });
+    const contents = parkInto(dmg.contents.map((entry) => ({ ...entry })));
 
     const parked = contents.filter((entry) => entry.type === "position");
     expect(parked.map((entry) => entry.path).sort()).toEqual([

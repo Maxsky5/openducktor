@@ -3,7 +3,7 @@ import {
   workspaceActivityBadges,
 } from "@openducktor/frontend-core/workspace-activity/workspace-activity-badges";
 import type { WorkspaceActivityState } from "@openducktor/frontend-core/workspace-activity/workspace-activity-state";
-import type { Tone } from "@/ui/tones";
+import type { Tone } from "@/theme/tokens";
 
 export type WorkspaceBadgePresentation = {
   key: WorkspaceActivityBadge["key"];

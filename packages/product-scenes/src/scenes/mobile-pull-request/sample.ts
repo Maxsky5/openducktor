@@ -10,9 +10,8 @@
 // and the commands and the remote are fictional.
 import type { StartModes } from "../../replicas/mobile/StartSessionSheet";
 import type { MobileCall } from "../../replicas/mobile/ToolRun";
-import type { RoleId } from "../../replicas/vocabulary";
-import type { RailStep } from "../../replicas/mobile/MobileRail";
-import { codexCommand } from "../../sample/mobile";
+import { BUILDER_RAIL, codexCommand } from "../../sample/mobile";
+import { REVIEW_RAIL } from "../../sample/mobile-review";
 import { PR_TITLE } from "../../sample/studio";
 import { TASKS } from "../../sample/tasks";
 
@@ -30,9 +29,6 @@ export const STEPS = [
 
 /** The default target branch of the repository, as the branch picker names it. */
 export const TARGET = "origin/main";
-
-/** The effort levels of the model, in the order of the track. */
-export const EFFORTS = ["low", "medium", "high", "xhigh"] as const;
 
 /**
  * The start modes of the pull request launch, as session-start-display.ts orders them. A reuse of
@@ -121,10 +117,8 @@ export const REPORT = [
   "`bun test` passes, and `main` requires no pull request check.",
 ] as const;
 
-/** The workflow rail while the Builder works on the pull request. */
-export const WORKING_RAIL = {
-  spec: { tone: "done", mark: "done" },
-  planner: { tone: "done", mark: "done" },
-  build: { tone: "in_progress", mark: "working" },
-  qa: { tone: "done", mark: "done" },
-} as const satisfies Record<RoleId, RailStep>;
+/**
+ * The workflow rail while the Builder works on the pull request: the Builder step shows its
+ * working session.
+ */
+export const WORKING_RAIL = { ...REVIEW_RAIL, build: BUILDER_RAIL.build } as const;

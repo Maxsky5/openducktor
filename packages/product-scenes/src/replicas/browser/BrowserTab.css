@@ -51,16 +51,10 @@
       border-radius: 999px;
       background: var(--info-accent);
       box-shadow: 0 0 0 calc(1 * var(--u)) var(--card);
-      animation: bw-tab-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+      animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
     }
     .bw-tab[data-agent-active] .bw-tab-mark {
       display: block;
-    }
-  }
-  /* Tailwind animate-pulse. */
-  @keyframes bw-tab-pulse {
-    50% {
-      opacity: 0.5;
     }
   }
 }

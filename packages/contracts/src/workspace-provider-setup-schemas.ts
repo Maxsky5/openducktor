@@ -17,6 +17,7 @@ import {
   knownGitProviderIdSchema,
   workspaceRecordSchema,
 } from "./git-schemas";
+import { workspaceIdSchema } from "./workspace-id-schemas";
 
 export const workspaceProviderSetupSelectionSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("none") }),
@@ -184,10 +185,7 @@ export type WorkspaceProviderSetupTargetBranches = z.infer<
   typeof workspaceProviderSetupTargetBranchesSchema
 >;
 export const workspaceProviderSetupCommitSchema = workspaceProviderSetupRefSchema.extend({
-  workspaceId: z
-    .string()
-    .trim()
-    .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+  workspaceId: workspaceIdSchema,
   workspaceName: z.string().trim().min(1),
   abbreviation: z.string().optional(),
   tileColor: z.string().optional(),

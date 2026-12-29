@@ -1,5 +1,5 @@
-import { type AzureDevOpsRepository } from "@openducktor/contracts";
 import { azureDevOpsCollectionUrl } from "@openducktor/core";
+import { type AzureDevOpsRepository } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { type HostError, HostOperationError } from "../../../effect/host-errors";
 import type { AzureDevOpsConnectionPort } from "../../../ports/azure-devops-connection-port";
@@ -10,6 +10,7 @@ import {
 } from "../git-provider-fetch";
 import { readAzureDevOpsError } from "./error-response";
 import { azureDevOpsJsonListSchema, azureDevOpsJsonSchema, type AzureDevOpsJson } from "./json";
+import { azureDevOpsProjectUrl } from "./repository-identity";
 import type { GitProviderReadScope } from "../../../ports/git-provider-workspace";
 
 export type AzureDevOpsFetch = GitProviderFetch;
@@ -60,7 +61,7 @@ export const createAzureDevOpsRestClient = ({
   fetchImplementation = fetch,
   rejectedCredentialAdvice = "Sign in again or replace the PAT in the repository settings.",
 }: {
-  connection: AzureDevOpsConnectionPort;
+  connection: Pick<AzureDevOpsConnectionPort, "getAuthorization">;
   fetchImplementation?: AzureDevOpsFetch;
   /** What the user does after a rejected credential. A setup has no repository settings yet. */
   rejectedCredentialAdvice?: string;
@@ -212,11 +213,10 @@ export const createAzureDevOpsRestClient = ({
 };
 
 const buildApiUrl = (repository: AzureDevOpsRepository, request: AzureDevOpsRequest): string => {
-  const collection = azureDevOpsCollectionUrl(repository);
   const base = request.organizationWide
-    ? collection
-    : `${collection}/${encodeURIComponent(repository.project)}`;
-  const url = new URL(`${base}/_apis/${request.path.replace(/^\/+|\/+$/gu, "")}`);
+    ? azureDevOpsCollectionUrl(repository)
+    : azureDevOpsProjectUrl(repository);
+  const url = new URL(`${base}/_apis/${request.path}`);
   url.searchParams.set("api-version", request.apiVersion ?? "7.0");
   for (const [name, value] of Object.entries(request.query ?? {})) {
     if (value !== undefined) {

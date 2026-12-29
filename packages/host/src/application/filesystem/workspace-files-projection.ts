@@ -22,7 +22,7 @@ export const buildWorkspaceTree = (
   Effect.gen(function* () {
     const listedEntries = new Map(listedFiles.map((entry) => [entry.path, entry]));
     const paths = new Set(listedEntries.keys());
-    const gitStatuses = new Map<string, WorkspaceFileGitStatus | null>();
+    const gitStatuses = new Map<string, WorkspaceFileGitStatus>();
     const unstagedTypeChanges = new Set<string>();
     const unstagedDeletes = new Set<string>();
     for (const change of targetChanges) {
@@ -80,35 +80,17 @@ export const buildWorkspaceTree = (
     const directoryEntries = new Map<string, WorkspaceFileTreeEntry>(
       directoryPaths.map((directoryPath) => [
         directoryPath,
-        {
-          path: directoryPath,
-          kind: "directory" as const,
-          size: null,
-          mtimeMs: null,
-          gitStatus: null,
-        },
+        treeEntry(directoryPath, "directory", null),
       ]),
     );
     const fileEntries: WorkspaceFileTreeEntry[] = [];
     for (const filePath of visibleFilePaths) {
       const gitStatus = gitStatuses.get(filePath) ?? null;
       if (directoryEntries.has(filePath) || listedKinds.get(filePath) === "directory") {
-        directoryEntries.set(filePath, {
-          path: filePath,
-          kind: "directory",
-          size: null,
-          mtimeMs: null,
-          gitStatus,
-        });
+        directoryEntries.set(filePath, treeEntry(filePath, "directory", gitStatus));
         continue;
       }
-      fileEntries.push({
-        path: filePath,
-        kind: "file",
-        size: null,
-        mtimeMs: null,
-        gitStatus,
-      });
+      fileEntries.push(treeEntry(filePath, "file", gitStatus));
     }
     return {
       rootPath: canonicalRoot,
@@ -121,17 +103,14 @@ export const buildWorkspaceTree = (
     };
   });
 
-const PIERRE_GIT_STATUSES: ReadonlySet<string> = new Set([
-  "added",
-  "deleted",
-  "modified",
-  "renamed",
-  "untracked",
-  "ignored",
-] satisfies readonly WorkspaceFileGitStatus[]);
+const treeEntry = (
+  path: string,
+  kind: WorkspaceFileTreeEntry["kind"],
+  gitStatus: WorkspaceFileGitStatus | null,
+): WorkspaceFileTreeEntry => ({ path, kind, size: null, mtimeMs: null, gitStatus });
 
 const isTreeStatus = (status: string): status is WorkspaceFileGitStatus =>
-  PIERRE_GIT_STATUSES.has(status);
+  Object.hasOwn(GIT_STATUS_PRIORITY, status);
 
 export const compareWorkspacePaths = (left: string, right: string): number => {
   const insensitive = left.toLowerCase().localeCompare(right.toLowerCase());
@@ -139,11 +118,8 @@ export const compareWorkspacePaths = (left: string, right: string): number => {
 };
 
 const treeStatus = (
-  status: string | null | undefined,
-): Effect.Effect<WorkspaceFileGitStatus | null, HostValidationError<{ status: string }>> => {
-  if (!status) {
-    return Effect.succeed(null);
-  }
+  status: string,
+): Effect.Effect<WorkspaceFileGitStatus, HostValidationError<{ status: string }>> => {
   if (isTreeStatus(status)) {
     return Effect.succeed(status);
   }
@@ -171,14 +147,11 @@ const GIT_STATUS_PRIORITY = {
 } satisfies Record<WorkspaceFileGitStatus, number>;
 
 const mergeGitStatus = (
-  current: WorkspaceFileGitStatus | null | undefined,
-  candidate: WorkspaceFileGitStatus | null,
-): WorkspaceFileGitStatus | null => {
+  current: WorkspaceFileGitStatus | undefined,
+  candidate: WorkspaceFileGitStatus,
+): WorkspaceFileGitStatus => {
   if (!current) {
     return candidate;
-  }
-  if (!candidate) {
-    return current;
   }
   return GIT_STATUS_PRIORITY[candidate] > GIT_STATUS_PRIORITY[current] ? candidate : current;
 };

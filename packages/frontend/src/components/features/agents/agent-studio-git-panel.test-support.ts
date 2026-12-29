@@ -30,7 +30,6 @@ export const toScopeState = (overrides: Partial<DiffScopeState> = {}): DiffScope
   error: null,
   hashVersion: 1,
   statusHash: "0123456789abcdef",
-  diffHash: "fedcba9876543210",
   ...overrides,
 });
 
@@ -131,6 +130,8 @@ export type PanelModelInput = Partial<AgentStudioGitPanelModel> & {
   diffScope?: DiffScope;
 };
 
+const DEFAULT_FILE_STATUSES = [{ path: "src/a.ts", staged: false, status: "M" }];
+
 export const baseModel = ({
   fileDiffs = [],
   error = null,
@@ -154,11 +155,8 @@ export const baseModel = ({
     commitsAheadBehind: { ahead: 2, behind: 1 },
     upstreamAheadBehind: { ahead: 1, behind: 0 },
     upstreamStatus: "tracking",
-    fileStatuses: [{ path: "src/a.ts", staged: false, status: "M" }],
-    hashVersion: 1,
-    statusHash: "0123456789abcdef",
-    diffHash: "fedcba9876543210",
-    uncommittedFileCount: 1,
+    fileStatuses: DEFAULT_FILE_STATUSES,
+    uncommittedFileCount: (overrides.fileStatuses ?? DEFAULT_FILE_STATUSES).length,
     isLoading: false,
     refresh: async () => {},
     isCommitting: false,
@@ -187,9 +185,6 @@ export const baseModel = ({
       upstreamAheadBehind: model.upstreamAheadBehind,
       upstreamStatus: model.upstreamStatus,
       error,
-      hashVersion: model.hashVersion,
-      statusHash: model.statusHash,
-      diffHash: model.diffHash,
     });
     model.scopeStatesByScope = {
       target: derivedScopeState,
@@ -200,32 +195,22 @@ export const baseModel = ({
     };
   }
 
-  if (overrides.loadedScopesByScope === undefined) {
-    model.loadedScopesByScope = {
-      target: true,
-      uncommitted: true,
-    };
-  }
-
-  if (overrides.uncommittedFileCount === undefined) {
-    model.uncommittedFileCount = model.fileStatuses.length;
-    if (overrides.scopeStatesByScope === undefined) {
-      model.scopeStatesByScope = {
-        target: {
-          ...model.scopeStatesByScope.target,
-          uncommittedFileCount: model.uncommittedFileCount,
-        },
-        uncommitted: {
-          ...model.scopeStatesByScope.uncommitted,
-          uncommittedFileCount: model.uncommittedFileCount,
-        },
-      };
-    }
-  }
-
   showFirstTab(model, diffScope);
   return model;
 };
+
+/** A rebase of the task branch that stopped at a conflict in `AGENTS.md`. */
+export const toGitConflict = (
+  overrides: Partial<NonNullable<AgentStudioGitPanelModel["gitConflict"]>> = {},
+): NonNullable<AgentStudioGitPanelModel["gitConflict"]> => ({
+  operation: "rebase",
+  currentBranch: "feature/task-11",
+  targetBranch: "origin/main",
+  conflictedFiles: ["AGENTS.md"],
+  output: "CONFLICT (content): Merge conflict in AGENTS.md",
+  workingDir: "/tmp/worktree",
+  ...overrides,
+});
 
 /** A user choice stays. Only a panel view without one takes the test's first tab. */
 const showFirstTab = (model: AgentStudioGitPanelModel, tab: DiffScope): void => {
@@ -245,11 +230,21 @@ export const render = (element: ReactElement): RenderResult =>
 export const renderAgentStudioGitPanelElement = (model: AgentStudioGitPanelModel): ReactElement =>
   createElement(QueryProvider, null, createElement(AgentStudioGitPanel, { model }));
 
-export const ensureRenderer = (renderer: RenderResult | null): RenderResult => {
-  if (!renderer) {
-    throw new Error("AgentStudioGitPanel renderer is not initialized");
-  }
-  return renderer;
+export const renderPanelModel = async (model: AgentStudioGitPanelModel): Promise<RenderResult> => {
+  const view = render(createElement(AgentStudioGitPanel, { model }));
+  await act(flush);
+  return view;
+};
+
+export const renderPanel = (input?: PanelModelInput): Promise<RenderResult> =>
+  renderPanelModel(baseModel(input));
+
+export const rerenderPanel = async (
+  view: RenderResult,
+  model: AgentStudioGitPanelModel,
+): Promise<void> => {
+  view.rerender(renderAgentStudioGitPanelElement(model));
+  await act(flush);
 };
 
 /** Mocks the theme, the branch selector, and the Pierre viewers, and resets the remembered file list view and Git panel views. */
@@ -271,7 +266,6 @@ export function setupAgentStudioGitPanelTests(): void {
           onValueChange,
           disabled,
           className,
-          popoverClassName,
           open,
           onOpenChange,
         }: {
@@ -280,7 +274,6 @@ export function setupAgentStudioGitPanelTests(): void {
           onValueChange: (value: string) => void;
           disabled?: boolean;
           className?: string;
-          popoverClassName?: string;
           open?: boolean;
           onOpenChange?: (open: boolean) => void;
         }) =>
@@ -291,7 +284,6 @@ export function setupAgentStudioGitPanelTests(): void {
               disabled,
               className,
               "data-testid": "mock-branch-selector",
-              "data-popover-class": popoverClassName,
               onClick: () => {
                 if (open === false) {
                   onOpenChange?.(true);
@@ -331,3 +323,51 @@ export function setupAgentStudioGitPanelTests(): void {
     globalThis.localStorage.removeItem(FILE_LIST_VIEW_MODE_STORAGE_KEY);
   });
 }
+
+const emptyDiffScopeState: DiffScopeState = {
+  branch: "feature/task-12",
+  localChanges: null,
+  fileDiffs: [],
+  fileStatuses: [],
+  uncommittedFileCount: 0,
+  commitsAheadBehind: null,
+  upstreamAheadBehind: null,
+  upstreamStatus: "tracking",
+  error: null,
+  hashVersion: 1,
+  statusHash: "0123456789abcdef",
+};
+
+/** A Git panel of a task worktree without changes. */
+export const cleanGitPanelModel: AgentStudioGitPanelModel = {
+  dismissActionError: () => {},
+  subjectKey: "task-12",
+  contextMode: "worktree",
+  branch: "feature/task-12",
+  worktreePath: "/tmp/worktree/task-12",
+  targetBranch: "origin/main",
+  scopeStatesByScope: {
+    target: { ...emptyDiffScopeState },
+    uncommitted: { ...emptyDiffScopeState },
+  },
+  loadedScopesByScope: {
+    target: true,
+    uncommitted: true,
+  },
+  commitsAheadBehind: null,
+  upstreamAheadBehind: null,
+  upstreamStatus: "tracking",
+  fileStatuses: [],
+  uncommittedFileCount: 0,
+  isLoading: false,
+  refresh: async () => {},
+  isCommitting: false,
+  isPushing: false,
+  isRebasing: false,
+  commitError: null,
+  pushError: null,
+  rebaseError: null,
+  commit: async () => true,
+  pushBranch: async () => {},
+  rebaseOntoTarget: async () => {},
+};

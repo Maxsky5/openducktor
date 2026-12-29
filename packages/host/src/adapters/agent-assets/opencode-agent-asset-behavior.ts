@@ -31,7 +31,7 @@ import {
   type OpenCodeAssetSettings,
   type OpenCodeSource,
   parseConfig,
-  readOpenCodeSettings,
+  readPolicies,
   SYSTEM_CONFIG_DIR,
 } from "./opencode-asset-settings";
 import { setSkillEnabled, skillState } from "./opencode-skill-policies";
@@ -212,12 +212,7 @@ const createOpenCodeAssetBehavior = (
         ],
         { concurrency: "unbounded" },
       );
-      const settings = yield* readOpenCodeSettings({
-        sources: resolved,
-        systemDir,
-        toggleTargets: { user: userTarget, repository: repositoryTarget },
-        levelRoots,
-      });
+      const policies = yield* readPolicies(resolved, systemDir);
       const loadCatalogAssets = catalog && !sessionMcp;
       const [agents, skills, skillRealPaths] = yield* Effect.all(
         [
@@ -231,8 +226,16 @@ const createOpenCodeAssetBehavior = (
         ],
         { concurrency: "unbounded" },
       );
-      const configFiles = [...found.user.files, ...(found.repository?.files ?? [])];
-      return { ...settings, agents, skills, skillRealPaths, configFiles };
+      return {
+        policies,
+        sources: resolved,
+        systemDir,
+        toggleTargets: { user: userTarget, repository: repositoryTarget },
+        levelRoots,
+        agents,
+        skills,
+        skillRealPaths,
+      };
     });
 
   return {
@@ -311,18 +314,8 @@ const createOpenCodeAssetBehavior = (
     sessionOverride: (context, record, activeServers) => {
       if (record.origin === "file" && record.entry.invalidReason) {
         return {
-          lockedReason:
-            record.stateReason ??
-            `OpenCode does not load this entry. ${record.entry.invalidReason}`,
+          lockedReason: record.stateReason,
           settingsAction: "agent_assets",
-          definition: null,
-        };
-      }
-      const denied = mcpPolicyDenial(context, record.name);
-      if (denied) {
-        return {
-          lockedReason: denied,
-          settingsAction: null,
           definition: null,
         };
       }
@@ -330,15 +323,10 @@ const createOpenCodeAssetBehavior = (
         record.name,
         activeServers.map((other) => other.name),
       );
-      if (conflict) {
-        return {
-          lockedReason: formatOpenCodeMcpNamespaceConflictReason(record.name, conflict),
-          settingsAction: null,
-          definition: null,
-        };
-      }
       return {
-        lockedReason: null,
+        lockedReason:
+          mcpPolicyDenial(context, record.name) ??
+          (conflict ? formatOpenCodeMcpNamespaceConflictReason(record.name, conflict) : null),
         settingsAction: null,
         definition: null,
       };

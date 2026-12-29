@@ -4,8 +4,6 @@ import { createUnavailableShellBridge } from "@/lib/shell-bridge";
 import { ChatFileLinkProvider } from "./agent-chat/agent-chat-file-link-provider";
 import type { ChatFileLinkOwner } from "./agent-chat/agent-chat-file-link-context";
 import { AgentChatMarkdownRenderer } from "./agent-chat/agent-chat-markdown-renderer";
-import { useTaskExecutionFilePreviewController } from "./file-preview/use-task-execution-file-preview-controller";
-import { taskWorktreeQueryOptions } from "@openducktor/frontend-core/queries/build-runtime";
 import { describe, expect, mock, onTestFinished, spyOn, test } from "bun:test";
 import type {
   WorkspaceTextFileReadResult,
@@ -33,7 +31,7 @@ import {
   type TaskExecutionSelectedFile,
   taskExecutionSelectedFileKey,
 } from "./task-execution-file-explorer-model";
-import type { FilePreviewLeave } from "./task-execution-file-preview";
+import { TaskExecutionSelectedFilePreview } from "./task-execution-file-preview";
 import {
   createFileEditorStore,
   type FileEditorStore,
@@ -49,10 +47,6 @@ await Promise.all([
   import("../task-description-editor/task-description-visual-editor"),
 ]);
 
-type PreviewComponent =
-  (typeof import("./task-execution-file-preview"))["TaskExecutionSelectedFilePreview"];
-
-let TaskExecutionSelectedFilePreview: PreviewComponent;
 let readTextFileMock: ReturnType<typeof mock>;
 let writeTextFileMock: ReturnType<typeof mock>;
 let codeViewMountCount = 0;
@@ -111,6 +105,24 @@ const runAsyncUiAction = async (action: () => void): Promise<void> => {
     await Promise.resolve();
   });
 };
+
+/** Types new file contents in the code editor. */
+const editFile = (contents: string): void => {
+  const item = firstCodeViewItem();
+  act(() => latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents }));
+};
+
+/** Reads the open file again from the host and waits for the result. */
+const refreshFiles = async (): Promise<void> => {
+  await act(async () => {
+    await latestQueryClient?.invalidateQueries();
+  });
+};
+
+const reviewLatestVersion = (): Promise<void> =>
+  runAsyncUiAction(() =>
+    fireEvent.click(screen.getByRole("button", { name: "Review latest version" })),
+  );
 
 const waitForDirtyFile = async (): Promise<void> => {
   await screen.findByRole("status", { name: "Unsaved changes" });
@@ -215,6 +227,44 @@ const textFileWriteResult = (
   revision,
 });
 
+const imageFileResult = (
+  selectedFile: TaskExecutionSelectedFile,
+  overrides: Partial<Extract<WorkspaceTextFileReadResult, { kind: "image" }>> = {},
+): Extract<WorkspaceTextFileReadResult, { kind: "image" }> => ({
+  kind: "image",
+  rootPath: selectedFile.rootPath,
+  relativePath: selectedFile.relativePath,
+  mime: "image/png",
+  base64: "aW1hZ2U=",
+  size: 5,
+  mtimeMs: 1,
+  revision: "image-1",
+  ...overrides,
+});
+
+const unsupportedFileResult = (
+  selectedFile: TaskExecutionSelectedFile,
+): WorkspaceTextFileReadResult => ({
+  kind: "unsupported",
+  rootPath: selectedFile.rootPath,
+  relativePath: selectedFile.relativePath,
+  reason: "binary",
+  message: "Binary files cannot be previewed as text.",
+  size: 3,
+  mtimeMs: 1,
+});
+
+const staleRevisionError = (selectedFile: TaskExecutionSelectedFile): HostInvokeError =>
+  new HostInvokeError("The file changed after it was loaded.", {
+    kind: "workspace_text_file_write",
+    workspaceTextFileWriteFailure: {
+      code: "stale_revision",
+      message: "The file changed after it was loaded.",
+      rootPath: selectedFile.rootPath,
+      relativePath: selectedFile.relativePath,
+    },
+  });
+
 function CaptureQueryClient(): null {
   latestQueryClient = useQueryClient();
   return null;
@@ -233,14 +283,20 @@ function PreviewTestProviders({ children }: PropsWithChildren): ReactElement {
 }
 
 type PreviewInput = {
-  selectedFile: TaskExecutionSelectedFile | null;
-  onClose: () => void;
-  preservePreviousSnapshot?: boolean;
+  selectedFile: TaskExecutionSelectedFile;
   focus?: { request: number; onDone: () => void };
-} & Partial<FilePreviewLeave>;
+};
 
-/** The editor state of the previews of a test. Each test starts with a new one. */
-let previewStore = createFileEditorStore();
+/** The editor state of each file, as the file tab registry keeps it. A test starts with none. */
+const previewStores = new Map<string, FileEditorStore>();
+const previewStore = (file: TaskExecutionSelectedFile): FileEditorStore => {
+  const key = taskExecutionSelectedFileKey(file);
+  const store = previewStores.get(key) ?? createFileEditorStore();
+  previewStores.set(key, store);
+  return store;
+};
+
+const NO_FOCUS_REQUEST = { request: 0, onDone: () => {} };
 
 /** The leave policies of a store, from now on, each change once. */
 const recordLeavePolicies = (store: FileEditorStore): TaskExecutionFilePreviewLeavePolicy[] => {
@@ -268,26 +324,19 @@ const renderPreview = (
       <TaskExecutionSelectedFilePreview
         runnerId={TEST_RUNNER_ID}
         selectedFile={model.selectedFile}
-        onClose={model.onClose}
-        preservePreviousSnapshot={model.preservePreviousSnapshot ?? false}
-        focus={model.focus}
-        leave={{
-          hasPendingDiscard: model.hasPendingDiscard ?? false,
-          onKeepEditing: model.onKeepEditing ?? (() => {}),
-          onDiscard: model.onDiscard ?? (() => {}),
-        }}
+        focus={model.focus ?? NO_FOCUS_REQUEST}
         onFileSaved={onFileSaved}
         branch={branch}
         requireBranch={requireBranch}
         workspaceSession={workspaceSession}
-        store={store ?? previewStore}
+        store={store ?? previewStore(model.selectedFile)}
       />
     </PreviewTestProviders>
   );
 };
 
-const installPreviewFakes = async (): Promise<void> => {
-  previewStore = createFileEditorStore();
+const installPreviewFakes = (): void => {
+  previewStores.clear();
   codeViewMountCount = 0;
   codeViewUnmountCount = 0;
   latestCodeViewProps = null;
@@ -361,8 +410,6 @@ const installPreviewFakes = async (): Promise<void> => {
       );
     }),
   ];
-
-  ({ TaskExecutionSelectedFilePreview } = await import("./task-execution-file-preview"));
 };
 
 const removePreviewFakes = (): void => {
@@ -382,7 +429,7 @@ const previewTest = (name: string, body: () => Promise<void>, timeout?: number):
     async () => {
       const endBody = restoreAfterTestBody(removePreviewFakes);
       try {
-        await installPreviewFakes();
+        installPreviewFakes();
         await body();
       } finally {
         endBody();
@@ -392,47 +439,6 @@ const previewTest = (name: string, body: () => Promise<void>, timeout?: number):
   );
 };
 
-function ChatPreviewHarness(): ReactElement {
-  const [taskId, setTaskId] = useState("a");
-  const preview = useTaskExecutionFilePreviewController();
-  const client = useQueryClient();
-  useEffect(() => {
-    for (const id of ["a", "b"])
-      client.setQueryData(
-        taskWorktreeQueryOptions({ workspaceId: "workspace-1", taskId: id }).queryKey,
-        () => ({ workingDirectory: `/repo/${id}` }),
-      );
-  }, [client]);
-  return (
-    <>
-      <button type="button" onClick={() => preview.requestContextTransition(() => setTaskId("b"))}>
-        Select Task B
-      </button>
-      <ChatFileLinkProvider
-        owner={{
-          workspaceId: "workspace-1",
-          runnerId: TEST_RUNNER_ID,
-          repoPath: "/repo",
-          taskId,
-          ownerKey: taskId,
-          onSelectFile: preview.onSelectFile,
-        }}
-      >
-        <div data-testid="chat-transcript" hidden={preview.model.selectedFile !== null}>
-          <AgentChatMarkdownRenderer markdown="[first file](src/first.ts:42) and [second file](src/second.ts)" />
-        </div>
-      </ChatFileLinkProvider>
-      <TaskExecutionSelectedFilePreview
-        runnerId={TEST_RUNNER_ID}
-        key={preview.sessionKey}
-        {...preview.model}
-        store={preview.store}
-        onFileSaved={() => {}}
-      />
-    </>
-  );
-}
-
 function WindowsTranscriptPreview({
   scope,
   href,
@@ -440,14 +446,14 @@ function WindowsTranscriptPreview({
   scope: "task" | "workspace";
   href: string;
 }): ReactElement {
-  const preview = useTaskExecutionFilePreviewController();
+  const [file, setFile] = useState<TaskExecutionSelectedFile | null>(null);
   const common = {
     workspaceId: "workspace-1",
     runnerId: TEST_RUNNER_ID,
     repoPath: "C:/repo",
     workingDirectory: "C:/repo/task",
     ownerKey: "main",
-    onSelectFile: preview.onSelectFile,
+    onSelectFile: setFile,
   };
   const workspaceSession = { workspaceId: common.workspaceId, sessionId: "chat" };
   const owner: ChatFileLinkOwner =
@@ -459,13 +465,16 @@ function WindowsTranscriptPreview({
       <ChatFileLinkProvider owner={owner}>
         <AgentChatMarkdownRenderer markdown={`[linked file](${href})`} />
       </ChatFileLinkProvider>
-      <TaskExecutionSelectedFilePreview
-        runnerId={TEST_RUNNER_ID}
-        workspaceSession={owner.workspaceSession}
-        {...preview.model}
-        store={preview.store}
-        onFileSaved={() => {}}
-      />
+      {file && (
+        <TaskExecutionSelectedFilePreview
+          runnerId={TEST_RUNNER_ID}
+          workspaceSession={owner.workspaceSession}
+          selectedFile={file}
+          focus={NO_FOCUS_REQUEST}
+          store={previewStore(file)}
+          onFileSaved={() => {}}
+        />
+      )}
     </>
   );
 }
@@ -489,12 +498,8 @@ describe("TaskExecutionSelectedFilePreview", () => {
         relativePath: "a.ts",
         access: "local",
       };
-      hostClient = {
-        gitCanonicalizePath: async (_runnerId, path) => path.replaceAll("/", "\\"),
-        filesystemResolvePath: async () => String.raw`C:\repo\task`,
-        filesystemReadTextFile: readTextFileMock,
-        filesystemWriteTextFile: writeTextFileMock,
-      };
+      hostClient.gitCanonicalizePath = async (_runnerId, path) => path.replaceAll("/", "\\");
+      hostClient.filesystemResolvePath = async () => String.raw`C:\repo\task`;
       readTextFileMock.mockResolvedValue(textFileResult(selectedFile, "before"));
       const view = render(
         <PreviewTestProviders>
@@ -505,10 +510,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
         fireEvent.click(screen.getByRole("link", { name: "linked file" }));
         await screen.findByText("before");
         expect(readTextFileMock).toHaveBeenCalledWith(localRequest(selectedFile));
-        const item = firstCodeViewItem();
-        act(() =>
-          latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "after" }),
-        );
+        editFile("after");
         await waitForDirtyFile();
         await dispatchPreviewSaveShortcut();
         await waitForCleanFile();
@@ -604,21 +606,13 @@ describe("TaskExecutionSelectedFilePreview", () => {
         access: "local" as const,
       }));
       const reads = files.map(() => Promise.withResolvers<WorkspaceTextFileReadResult>());
-      const result = (index: number): Extract<WorkspaceTextFileReadResult, { kind: "image" }> => ({
-        kind: "image",
-        ...files[index]!,
-        mime: "image/png",
-        base64: "aW1hZ2U=",
-        revision: `image-${index}`,
-        size: 5,
-        mtimeMs: 1,
-      });
+      const result = (index: number) =>
+        imageFileResult(files[index]!, { revision: `image-${index}` });
       readTextFileMock.mockImplementation((input: { relativePath: string }) => {
         const index = files.findIndex((file) => file.relativePath === input.relativePath);
         return reads[index]!.promise;
       });
-      const content = (index: number) =>
-        renderPreview({ selectedFile: files[index]!, onClose: () => {} });
+      const content = (index: number) => renderPreview({ selectedFile: files[index]! });
       const view = await act(async () => render(content(0)));
       const client = latestQueryClient!;
       try {
@@ -650,9 +644,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
         });
         await screen.findByRole("img", { name: "four.svg" });
         // The file can change outside the working directory while the preview is closed.
-        await act(async () =>
-          view.rerender(renderPreview({ selectedFile: null, onClose: () => {} })),
-        );
+        await act(async () => view.rerender(<PreviewTestProviders>{null}</PreviewTestProviders>));
         const replacement = Promise.withResolvers<WorkspaceTextFileReadResult>();
         readTextFileMock.mockReturnValueOnce(replacement.promise);
         await act(async () => view.rerender(content(3)));
@@ -701,23 +693,10 @@ describe("TaskExecutionSelectedFilePreview", () => {
           reportRequested.resolve();
           return report.promise;
         }
-        return {
-          kind: "image",
-          rootPath: "/tmp/assets",
-          relativePath: "diagram.png",
-          mime: "image/png",
-          base64: "aW1hZ2U=",
-          size: 5,
-          mtimeMs: 1,
-          revision: "image-1",
-        };
+        return imageFileResult({ rootPath: "/tmp/assets", relativePath: "diagram.png" });
       });
-      hostClient = {
-        filesystemResolvePath: resolvePath,
-        filesystemReadTextFile: readTextFileMock,
-        filesystemWriteTextFile: writeTextFileMock,
-      };
-      render(renderPreview({ selectedFile, onClose: () => {} }));
+      hostClient.filesystemResolvePath = resolvePath;
+      render(renderPreview({ selectedFile }));
       await reportRequested.promise;
       await runAsyncUiAction(() => report.resolve(textFileResult(selectedFile, markdown)));
       const image = await screen.findByRole("img", { name: "Diagram" }, { timeout: 4_000 });
@@ -754,25 +733,10 @@ describe("TaskExecutionSelectedFilePreview", () => {
       readTextFileMock.mockImplementation(async (input) =>
         input.relativePath === "docs/report.md"
           ? textFileResult(selectedFile, markdown)
-          : {
-              kind: "image",
-              rootPath: "/tmp/assets",
-              relativePath: "diagram.png",
-              mime: "image/png",
-              base64: "aW1hZ2U=",
-              size: 5,
-              mtimeMs: 1,
-              revision: "image-1",
-            },
+          : imageFileResult({ rootPath: "/tmp/assets", relativePath: "diagram.png" }),
       );
-      hostClient = {
-        filesystemResolvePath: mock<HostClient["filesystemResolvePath"]>(
-          async () => "/tmp/assets/diagram.png",
-        ),
-        filesystemReadTextFile: readTextFileMock,
-        filesystemWriteTextFile: writeTextFileMock,
-      };
-      render(renderPreview({ selectedFile, onClose: () => {} }));
+      hostClient.filesystemResolvePath = async () => "/tmp/assets/diagram.png";
+      render(renderPreview({ selectedFile }));
 
       const preview = await screen.findByRole(
         "region",
@@ -803,7 +767,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       };
       render(
         <ShellPlatformContext.Provider value={shell}>
-          {renderPreview({ selectedFile, onClose: () => {} })}
+          {renderPreview({ selectedFile })}
         </ShellPlatformContext.Provider>,
       );
       const source = await screen.findByRole("radio", { name: "Source" });
@@ -814,10 +778,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       expect(screen.getByText("page.HTM")).toBeTruthy();
       expect(readSaveAction()).toBeNull();
       expect(document.querySelector("iframe")).toBeNull();
-      const item = firstCodeViewItem();
-      act(() =>
-        latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "<h1>Draft</h1>" }),
-      );
+      editFile("<h1>Draft</h1>");
       await waitForDirtyFile();
       const preview = screen.getByRole("radio", { name: "Preview" });
       fireEvent.click(preview);
@@ -832,12 +793,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       expect(screen.getByTitle(title)).toBe(frame);
       expect(screen.getByText("110%")).toBeTruthy();
       fireEvent.click(source);
-      act(() =>
-        latestCodeViewProps?.onItemEditChange?.(item, {
-          ...item.file,
-          contents: "<h1>Updated</h1>",
-        }),
-      );
+      editFile("<h1>Updated</h1>");
       expect(screen.getByTitle(title)).toBe(frame);
       fireEvent.click(preview);
       const updated = screen.getByTitle(title);
@@ -881,7 +837,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
         };
         render(
           <ShellPlatformContext.Provider value={shell}>
-            {renderPreview({ selectedFile, onClose: () => {} })}
+            {renderPreview({ selectedFile })}
           </ShellPlatformContext.Provider>,
         );
         const player = await screen.findByLabelText(file);
@@ -903,29 +859,18 @@ describe("TaskExecutionSelectedFilePreview", () => {
       rootPath: "/repo",
       relativePath: "first.png",
     };
-    const result: WorkspaceTextFileReadResult = {
-      kind: "image",
-      rootPath: "/repo",
-      relativePath: "first.png",
-      mime: "image/png",
-      base64: "aW1hZ2U=",
-      size: 5,
-      mtimeMs: 1,
-      revision: "image-1",
-    };
+    const result = imageFileResult(selectedFile);
     const nextRead = Promise.withResolvers<WorkspaceTextFileReadResult>();
     readTextFileMock.mockImplementation((input) =>
       input.relativePath === "first.png" ? Promise.resolve(result) : nextRead.promise,
     );
-    const onClose = () => {};
-    const view = render(renderPreview({ selectedFile, onClose }));
+    const view = render(renderPreview({ selectedFile }));
     try {
       await screen.findByRole("img", { name: "first.png" });
       await act(async () =>
         view.rerender(
           renderPreview({
             selectedFile: { ...selectedFile, access: "local" },
-            onClose,
           }),
         ),
       );
@@ -945,8 +890,6 @@ describe("TaskExecutionSelectedFilePreview", () => {
               relativePath: "next.png",
               access: "local",
             },
-            preservePreviousSnapshot: true,
-            onClose,
           }),
         ),
       );
@@ -972,19 +915,10 @@ describe("TaskExecutionSelectedFilePreview", () => {
         relativePath: "screen.png",
         access: "local",
       };
-      readTextFileMock.mockResolvedValue({
-        kind: "image",
-        rootPath: "/tmp",
-        relativePath: "screen.png",
-        mime: "image/png",
-        base64: "aW1hZ2U=",
-        size: 5,
-        width: 800,
-        height: 600,
-        mtimeMs: 1,
-        revision: "image-1",
-      });
-      const view = render(renderPreview({ selectedFile, onClose: () => {} }));
+      readTextFileMock.mockResolvedValue(
+        imageFileResult(selectedFile, { width: 800, height: 600 }),
+      );
+      const view = render(renderPreview({ selectedFile }));
       const image = await screen.findByRole("img", { name: "screen.png" });
       expect(image.getAttribute("src")).toMatch(/^blob:/);
       expect(image.getAttribute("width")).toBe("800");
@@ -1016,9 +950,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
         access: "local",
       };
       readTextFileMock.mockResolvedValue(textFileResult(selectedFile, "# Report\n"));
-      const view = render(
-        renderPreview({ selectedFile, onClose: () => {} }, "light", () => {}, null, true),
-      );
+      const view = render(renderPreview({ selectedFile }, "light", () => {}, null, true));
       await screen.findByRole("heading", { name: "Report" });
       expect(screen.queryByLabelText("Code editor")).toBeNull();
       expect(screen.queryByRole("button", { name: "Insert image" })).toBeNull();
@@ -1038,7 +970,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       expect(source).toHaveProperty("value", "Report");
       fireEvent.change(source, { target: { value: "# Changed\n" } });
       await waitForDirtyFile();
-      expect(leavePolicyOf(previewStore.get())).toBe("confirm");
+      expect(leavePolicyOf(previewStore(selectedFile).get())).toBe("confirm");
       await dispatchPreviewSaveShortcut();
       await waitForCleanFile();
       expect(writeTextFileMock).toHaveBeenCalledWith({
@@ -1054,13 +986,10 @@ describe("TaskExecutionSelectedFilePreview", () => {
     5000,
   );
 
-  for (const { mode, cancel } of [
-    { mode: "Visual", cancel: "Keep editing" },
-    { mode: "Markdown", cancel: "Escape" },
-  ] as const) {
-    // Each case mounts the real rich editor and opens a portal dialog.
+  for (const mode of ["Visual", "Markdown"] as const) {
+    // Each case mounts the real rich editor.
     previewTest(
-      `returns focus to ${mode} after ${cancel} cancels Markdown discard`,
+      `a focus request moves focus into the ${mode} editor of a Markdown file`,
       async () => {
         await withAnimationFrameTestDriver(async (frames) => {
           const selectedFile: TaskExecutionSelectedFile = {
@@ -1069,10 +998,8 @@ describe("TaskExecutionSelectedFilePreview", () => {
             access: "local",
           };
           readTextFileMock.mockResolvedValue(textFileResult(selectedFile, "# Report\n"));
-          const onClose = mock(() => {});
-          const onKeepEditing = mock(() => {});
-          const model = { selectedFile, onClose, onKeepEditing };
-          const view = render(renderPreview(model));
+          const onDone = mock(() => {});
+          const view = render(renderPreview({ selectedFile }));
           try {
             await screen.findByRole("heading", { name: "Report" }, { timeout: 4_000 });
             let content: HTMLElement;
@@ -1088,25 +1015,15 @@ describe("TaskExecutionSelectedFilePreview", () => {
             }
             await waitForDirtyFile();
             await frames.flushFrames();
-            content.focus();
-            fireEvent.click(screen.getByRole("button", { name: "Close file preview" }));
-            expect(onClose).toHaveBeenCalledTimes(1);
-            view.rerender(renderPreview({ ...model, hasPendingDiscard: true }));
-            const dialog = await screen.findByRole("dialog", {
-              name: "Discard unsaved changes?",
-            });
-            if (cancel === "Keep editing") {
-              fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
-            } else {
-              fireEvent.keyDown(dialog, { key: "Escape" });
-            }
-            expect(onKeepEditing).toHaveBeenCalledTimes(1);
-            view.rerender(renderPreview(model));
-            // The dialog closes on a timer; Tiptap restores focus on the next frame.
-            await frames.flushTimers();
+            content.blur();
+            expect(document.activeElement === content).toBe(false);
+
+            view.rerender(renderPreview({ selectedFile, focus: { request: 1, onDone } }));
+            // Tiptap moves focus on the next frame.
             await frames.flushFrames();
+
             expect(document.activeElement === content).toBe(true);
-            expect(content.isConnected).toBe(true);
+            expect(onDone).toHaveBeenCalledTimes(1);
             await waitForDirtyFile();
           } finally {
             view.unmount();
@@ -1138,14 +1055,11 @@ describe("TaskExecutionSelectedFilePreview", () => {
       }),
     };
     const pendingRead = Promise.withResolvers<WorkspaceTextFileReadResult>();
-    const onClose = mock(() => {});
-    const view = render(renderPreview({ selectedFile: firstFile, onClose }));
+    const view = render(renderPreview({ selectedFile: firstFile }));
 
     const previous = await screen.findByText("const first = true;");
     readTextFileMock.mockImplementationOnce(() => pendingRead.promise);
-    view.rerender(
-      renderPreview({ selectedFile: secondFile, preservePreviousSnapshot: true, onClose }),
-    );
+    view.rerender(renderPreview({ selectedFile: secondFile }));
 
     await waitFor(() => expect(readTextFileMock).toHaveBeenCalledTimes(2));
     expect(screen.getByTitle("src/first.ts")).toBeTruthy();
@@ -1180,51 +1094,28 @@ describe("TaskExecutionSelectedFilePreview", () => {
   });
 
   previewTest("clears the busy state when the next file fails to load", async () => {
-    const onClose = mock(() => {});
-    const view = render(renderPreview({ selectedFile: firstFile, onClose }));
+    const view = render(renderPreview({ selectedFile: firstFile }));
 
     await screen.findByText("const first = true;");
     readTextFileMock.mockImplementationOnce(async () => {
       throw new Error("Second file failed.");
     });
-    view.rerender(
-      renderPreview({ selectedFile: secondFile, preservePreviousSnapshot: true, onClose }),
-    );
+    view.rerender(renderPreview({ selectedFile: secondFile }));
 
     await screen.findByText("Second file failed.");
     expect(screen.getByLabelText("Selected file preview").getAttribute("aria-busy")).toBe("false");
   });
 
   previewTest(
-    "does not reuse a previous snapshot when a fresh open keeps the same render key",
-    async () => {
-      const onClose = mock(() => {});
-      const view = render(renderPreview({ selectedFile: firstFile, onClose }));
-
-      await screen.findByText("const first = true;");
-
-      view.rerender(renderPreview({ selectedFile: secondFile, onClose }));
-
-      await waitFor(() => expect(readTextFileMock).toHaveBeenCalledTimes(2));
-      expect(screen.queryAllByTitle("src/first.ts").length).toBe(0);
-      expect(screen.queryAllByText("const first = true;").length).toBe(0);
-      expect(screen.getByTitle("src/second.ts")).toBeTruthy();
-      expect(screen.getByText("Loading file…")).toBeTruthy();
-      expect(screen.queryAllByText("Loading...").length).toBe(0);
-    },
-  );
-
-  previewTest(
     "remounts CodeView when the loaded file changes so scroll starts at the top",
     async () => {
       secondFileReadMode = "resolve";
-      const onClose = mock(() => {});
-      const view = render(renderPreview({ selectedFile: firstFile, onClose }));
+      const view = render(renderPreview({ selectedFile: firstFile }));
 
       await screen.findByText("const first = true;");
       expect(codeViewMountCount).toBe(1);
 
-      view.rerender(renderPreview({ selectedFile: secondFile, onClose }));
+      view.rerender(renderPreview({ selectedFile: secondFile }));
 
       await screen.findByText("const second = true;");
       expect(codeViewMountCount).toBe(2);
@@ -1232,52 +1123,21 @@ describe("TaskExecutionSelectedFilePreview", () => {
     },
   );
 
-  previewTest("closes the preview when Escape is pressed", async () => {
-    const onClose = mock(() => {});
-
-    render(renderPreview({ selectedFile: firstFile, onClose }));
-
-    await screen.findByText("const first = true;");
-    fireEvent.keyDown(screen.getByLabelText("Selected file preview"), { key: "Escape" });
-
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  previewTest("does not close when an editor surface already handled Escape", async () => {
-    const onClose = mock(() => {});
-    render(renderPreview({ selectedFile: firstFile, onClose }));
-    await screen.findByText("const first = true;");
-    const event = new KeyboardEvent("keydown", {
-      key: "Escape",
-      bubbles: true,
-      cancelable: true,
-    });
-    event.preventDefault();
-
-    screen.getByLabelText("Selected file preview").dispatchEvent(event);
-
-    expect(onClose).not.toHaveBeenCalled();
-  });
-
-  previewTest("does not capture Save or Escape outside the preview", async () => {
-    const onClose = mock(() => {});
-    render(renderPreview({ selectedFile: firstFile, onClose }));
+  previewTest("does not capture Save outside the preview", async () => {
+    render(renderPreview({ selectedFile: firstFile }));
     await screen.findByText("const first = true;");
     const outsideInput = document.createElement("input");
     document.body.append(outsideInput);
     outsideInput.focus();
 
-    fireEvent.keyDown(outsideInput, { key: "Escape" });
     fireEvent.keyDown(outsideInput, { key: "s", ctrlKey: true });
 
-    expect(onClose).not.toHaveBeenCalled();
     expect(writeTextFileMock).not.toHaveBeenCalled();
     outsideInput.remove();
   });
 
   previewTest("captures Cmd/Ctrl+S for a clean preview without writing", async () => {
-    const onClose = mock(() => {});
-    render(renderPreview({ selectedFile: firstFile, onClose }));
+    render(renderPreview({ selectedFile: firstFile }));
     await screen.findByText("const first = true;");
 
     const event = await dispatchPreviewSaveShortcut();
@@ -1287,18 +1147,9 @@ describe("TaskExecutionSelectedFilePreview", () => {
   });
 
   previewTest("keeps unsupported files read-only and shows the host message", async () => {
-    readTextFileMock.mockImplementationOnce(async () => ({
-      kind: "unsupported",
-      rootPath: "/repo",
-      relativePath: "src/first.ts",
-      reason: "binary",
-      message: "Binary files cannot be previewed as text.",
-      size: 3,
-      mtimeMs: 1,
-    }));
-    const onClose = mock(() => {});
+    readTextFileMock.mockImplementationOnce(async () => unsupportedFileResult(firstFile));
 
-    render(renderPreview({ selectedFile: firstFile, onClose }));
+    render(renderPreview({ selectedFile: firstFile }));
 
     await screen.findByText("Binary files cannot be previewed as text.");
     expect(latestCodeViewProps).toBeNull();
@@ -1309,52 +1160,12 @@ describe("TaskExecutionSelectedFilePreview", () => {
     readTextFileMock.mockImplementationOnce(async () => {
       throw new Error("Unable to read file 'src/first.ts'.");
     });
-    const onClose = mock(() => {});
 
-    render(renderPreview({ selectedFile: firstFile, onClose }));
+    render(renderPreview({ selectedFile: firstFile }));
 
     await screen.findByText("Unable to read file 'src/first.ts'.");
     expect(latestCodeViewProps).toBeNull();
     expect(readSaveAction()).toBeNull();
-  });
-
-  previewTest("discards a previous draft before an unsupported-file switch", async () => {
-    const onClose = mock(() => {});
-    const view = render(renderPreview({ selectedFile: firstFile, onClose }));
-    await screen.findByText("const first = true;");
-    const firstItem = firstCodeViewItem();
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(firstItem, {
-        ...firstItem?.file,
-        contents: "unsaved first draft",
-      });
-    });
-    await waitForDirtyFile();
-    readTextFileMock.mockImplementationOnce(async () => ({
-      kind: "unsupported",
-      rootPath: secondFile.rootPath,
-      relativePath: secondFile.relativePath,
-      reason: "binary",
-      message: "Binary files cannot be previewed as text.",
-      size: 3,
-      mtimeMs: 1,
-    }));
-
-    view.rerender(renderPreview({ selectedFile: secondFile, onClose }));
-
-    await screen.findByText("Binary files cannot be previewed as text.");
-    const saveEvent = await dispatchPreviewSaveShortcut();
-    expect(saveEvent.defaultPrevented).toBe(true);
-    expect(writeTextFileMock).not.toHaveBeenCalled();
-    expect(readSaveAction()).toBeNull();
-
-    view.rerender(renderPreview({ selectedFile: firstFile, onClose }));
-
-    await screen.findByText("const first = true;");
-    await waitForCleanFile();
-    expect(readSaveAction()?.disabled).toBe(true);
-    await dispatchPreviewSaveShortcut();
-    expect(writeTextFileMock).not.toHaveBeenCalled();
   });
 
   previewTest("keeps editor sessions distinct when file paths contain separators", async () => {
@@ -1368,40 +1179,16 @@ describe("TaskExecutionSelectedFilePreview", () => {
         return textFileResult(selectedFile, contents);
       },
     );
-    const onClose = mock(() => {});
-    const view = render(renderPreview({ selectedFile: firstCollisionFile, onClose }));
+    const view = render(renderPreview({ selectedFile: firstCollisionFile }));
     await screen.findByText("first contents");
     const firstItem = firstCodeViewItem();
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(firstItem, {
-        ...firstItem?.file,
-        contents: "first draft",
-      });
-    });
+    editFile("first draft");
     await waitForDirtyFile();
 
-    view.rerender(renderPreview({ selectedFile: secondCollisionFile, onClose }));
+    view.rerender(renderPreview({ selectedFile: secondCollisionFile }));
 
     await screen.findByText("second contents");
     expect(firstCodeViewItem()?.id).not.toBe(firstItem?.id);
-  });
-
-  previewTest("drops a discarded draft before the same file is reopened", async () => {
-    const onClose = mock(() => {});
-    const view = render(renderPreview({ selectedFile: firstFile, onClose }));
-    await screen.findByText("const first = true;");
-    const item = firstCodeViewItem();
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(item, { ...item?.file, contents: "discard me" });
-    });
-    await waitForDirtyFile();
-
-    view.rerender(renderPreview({ selectedFile: null, onClose }));
-    view.rerender(renderPreview({ selectedFile: firstFile, onClose }));
-
-    await screen.findByText("const first = true;");
-    await waitForCleanFile();
-    expect(screen.queryByText("discard me")).toBeNull();
   });
 
   for (const { outcome, saving } of [
@@ -1411,13 +1198,9 @@ describe("TaskExecutionSelectedFilePreview", () => {
     previewTest(
       `retains the editor when a disk refresh returns ${outcome}, pending save=${saving}`,
       async () => {
-        const onClose = mock(() => {});
-        render(renderPreview({ selectedFile: firstFile, onClose }));
+        render(renderPreview({ selectedFile: firstFile }));
         await screen.findByText("const first = true;");
-        const item = firstCodeViewItem();
-        act(() => {
-          latestCodeViewProps?.onItemEditChange?.(item, { ...item?.file, contents: "local draft" });
-        });
+        editFile("local draft");
         await waitForDirtyFile();
         const pendingSave = Promise.withResolvers<WorkspaceTextFileWriteResult>();
         if (saving) {
@@ -1427,20 +1210,10 @@ describe("TaskExecutionSelectedFilePreview", () => {
         }
         readTextFileMock.mockImplementationOnce(async () => {
           if (outcome === "failed") throw new Error("Refresh failed.");
-          return {
-            kind: "unsupported",
-            rootPath: firstFile.rootPath,
-            relativePath: firstFile.relativePath,
-            reason: "binary",
-            message: "Binary files cannot be previewed as text.",
-            size: 3,
-            mtimeMs: 2,
-          };
+          return unsupportedFileResult(firstFile);
         });
 
-        await act(async () => {
-          await latestQueryClient?.invalidateQueries();
-        });
+        await refreshFiles();
 
         await waitFor(() => expect(readTextFileMock).toHaveBeenCalledTimes(2));
         const message =
@@ -1482,22 +1255,11 @@ describe("TaskExecutionSelectedFilePreview", () => {
   }
 
   previewTest("shows a clean file's refreshed unsupported state", async () => {
-    const onClose = mock(() => {});
-    render(renderPreview({ selectedFile: firstFile, onClose }));
+    render(renderPreview({ selectedFile: firstFile }));
     await screen.findByText("const first = true;");
-    readTextFileMock.mockImplementationOnce(async () => ({
-      kind: "unsupported",
-      rootPath: firstFile.rootPath,
-      relativePath: firstFile.relativePath,
-      reason: "binary",
-      message: "Binary files cannot be previewed as text.",
-      size: 3,
-      mtimeMs: 2,
-    }));
+    readTextFileMock.mockImplementationOnce(async () => unsupportedFileResult(firstFile));
 
-    await act(async () => {
-      await latestQueryClient?.invalidateQueries();
-    });
+    await refreshFiles();
 
     await screen.findByText("Binary files cannot be previewed as text.");
     expect(screen.queryByTestId("mock-code-view")).toBeNull();
@@ -1505,16 +1267,13 @@ describe("TaskExecutionSelectedFilePreview", () => {
   });
 
   previewTest("shows a clean file's background refresh error", async () => {
-    const onClose = mock(() => {});
-    render(renderPreview({ selectedFile: firstFile, onClose }));
+    render(renderPreview({ selectedFile: firstFile }));
     await screen.findByText("const first = true;");
     readTextFileMock.mockImplementationOnce(async () => {
       throw new Error("Refresh failed.");
     });
 
-    await act(async () => {
-      await latestQueryClient?.invalidateQueries();
-    });
+    await refreshFiles();
 
     await screen.findByText("Refresh failed.");
     expect(screen.queryByTestId("mock-code-view")).toBeNull();
@@ -1524,22 +1283,27 @@ describe("TaskExecutionSelectedFilePreview", () => {
   previewTest(
     "opens in edit mode and saves without replacing Pierre's editor document",
     async () => {
-      const onClose = mock(() => {});
-      const policies = recordLeavePolicies(previewStore);
+      const policies = recordLeavePolicies(previewStore(firstFile));
       const onFileSaved = mock(() => {});
 
-      render(renderPreview({ selectedFile: firstFile, onClose }, "light", onFileSaved));
+      render(
+        renderPreview(
+          { selectedFile: firstFile, focus: { request: 1, onDone: () => {} } },
+          "light",
+          onFileSaved,
+        ),
+      );
 
       await screen.findByText("const first = true;");
       await waitFor(() => expect(firstCodeViewItem()?.edit).toBe(true));
       const firstItem = firstCodeViewItem();
-      // Download is a header button. The menu comes last before Close, and it holds Save.
+      // Download is a header button. The menu comes last, and it holds Save.
       const header = screen.getByRole("button", { name: "More file actions" }).parentElement;
       expect(
         Array.from(header?.querySelectorAll(":scope > button") ?? [], (button) =>
           button.getAttribute("aria-label"),
         ),
-      ).toEqual(["Download", "More file actions", "Close file preview"]);
+      ).toEqual(["Download", "More file actions"]);
       expect(readSaveAction()?.disabled).toBe(true);
       expect(screen.queryByRole("status")).toBeNull();
       expect(firstItem?.version).toBe(1);
@@ -1553,12 +1317,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       attachEditor(editorOptions, attachedEditor);
       expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
-      act(() => {
-        latestCodeViewProps?.onItemEditChange?.(firstItem, {
-          ...firstItem?.file,
-          contents: "const first = false;\n",
-        });
-      });
+      editFile("const first = false;\n");
       await waitForDirtyFile();
       expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeTruthy();
       await runAsyncUiAction(saveActionClick());
@@ -1598,9 +1357,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
           ? { ...firstFile, access }
           : firstFile;
         const scope = access ? { kind: access } : { kind: "chat", session: chat };
-        render(
-          renderPreview({ selectedFile, onClose: () => {} }, "light", () => {}, null, false, chat),
-        );
+        render(renderPreview({ selectedFile }, "light", () => {}, null, false, chat));
         await screen.findByText("const first = true;");
         expect(readTextFileMock).toHaveBeenCalledWith({
           runnerId: TEST_RUNNER_ID,
@@ -1608,10 +1365,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
           relativePath: "src/first.ts",
           scope,
         });
-        const item = firstCodeViewItem();
-        act(() =>
-          latestCodeViewProps?.onItemEditChange?.(item, { ...item?.file, contents: "changed" }),
-        );
+        editFile("changed");
         await waitForDirtyFile();
         await dispatchPreviewSaveShortcut();
         await waitForCleanFile();
@@ -1628,8 +1382,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
   }
 
   previewTest("restores saved contents after a clean editor remount", async () => {
-    const onClose = mock(() => {});
-    render(renderPreview({ selectedFile: firstFile, onClose }));
+    render(renderPreview({ selectedFile: firstFile }));
     await screen.findByText("const first = true;");
     const firstItem = firstCodeViewItem();
     const firstCacheKey = firstItem?.file.cacheKey;
@@ -1637,30 +1390,21 @@ describe("TaskExecutionSelectedFilePreview", () => {
     spyOn(attachedEditor, "focus").mockImplementation(() => {});
     attachEditor(latestCodeViewProps?.editorOptions, attachedEditor);
 
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(firstItem, {
-        ...firstItem?.file,
-        contents: "const first = false;",
-      });
-    });
+    editFile("const first = false;");
     await runAsyncUiAction(saveActionClick());
     await waitForCleanFile();
 
     readTextFileMock.mockImplementationOnce(async () => {
       throw new Error("Refresh failed.");
     });
-    await act(async () => {
-      await latestQueryClient?.invalidateQueries();
-    });
+    await refreshFiles();
     await screen.findByText("Refresh failed.");
     expect(screen.queryByTestId("mock-code-view")).toBeNull();
 
     readTextFileMock.mockImplementationOnce(async () =>
       textFileWriteResult(firstFile, "const first = false;", "revision:const first = true;:saved"),
     );
-    await act(async () => {
-      await latestQueryClient?.invalidateQueries();
-    });
+    await refreshFiles();
 
     await screen.findByText("const first = false;");
     expect(firstCodeViewItem()).toMatchObject({
@@ -1680,17 +1424,13 @@ describe("TaskExecutionSelectedFilePreview", () => {
   });
 
   previewTest("uses the saved revision for a second edit and Cmd/Ctrl+S", async () => {
-    const onClose = mock(() => {});
-    render(renderPreview({ selectedFile: firstFile, onClose }));
+    render(renderPreview({ selectedFile: firstFile }));
     await screen.findByText("const first = true;");
     await waitFor(() => expect(firstCodeViewItem()?.edit).toBe(true));
 
     const editAndSave = async (contents: string) => {
       const expectedWriteCount = writeTextFileMock.mock.calls.length + 1;
-      const item = firstCodeViewItem();
-      act(() => {
-        latestCodeViewProps?.onItemEditChange?.(item, { ...item?.file, contents });
-      });
+      editFile(contents);
       await waitForDirtyFile();
       const event = await dispatchPreviewSaveShortcut();
       expect(event.defaultPrevented).toBe(true);
@@ -1713,19 +1453,15 @@ describe("TaskExecutionSelectedFilePreview", () => {
     secondFileReadMode = "resolve";
     const pendingWrite = Promise.withResolvers<WorkspaceTextFileWriteResult>();
     writeTextFileMock.mockImplementationOnce(() => pendingWrite.promise);
-    const onClose = mock(() => {});
-    const view = render(renderPreview({ selectedFile: firstFile, onClose }));
+    const view = render(renderPreview({ selectedFile: firstFile }));
     await screen.findByText("const first = true;");
-    const item = firstCodeViewItem();
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(item, { ...item?.file, contents: "first draft" });
-    });
+    editFile("first draft");
     await runAsyncUiAction(saveActionClick());
     await waitFor(() => expect(writeTextFileMock).toHaveBeenCalledTimes(1));
 
-    view.rerender(renderPreview({ selectedFile: secondFile, onClose }));
+    view.rerender(renderPreview({ selectedFile: secondFile }));
     await screen.findByText("const second = true;");
-    const policies = recordLeavePolicies(previewStore);
+    const policies = recordLeavePolicies(previewStore(secondFile));
     await act(async () => {
       pendingWrite.resolve(textFileWriteResult(firstFile, "first draft", "saved-first"));
       await pendingWrite.promise;
@@ -1740,15 +1476,11 @@ describe("TaskExecutionSelectedFilePreview", () => {
     writeTextFileMock.mockImplementationOnce(async () => {
       throw new Error("Permission denied while saving this file.");
     });
-    const onClose = mock(() => {});
-    render(renderPreview({ selectedFile: firstFile, onClose }));
+    render(renderPreview({ selectedFile: firstFile }));
     await screen.findByText("const first = true;");
     await waitFor(() => expect(firstCodeViewItem()?.edit).toBe(true));
-    const item = firstCodeViewItem();
 
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(item, { ...item?.file, contents: "draft" });
-    });
+    editFile("draft");
     await waitFor(() => expect(readSaveAction()).not.toBeNull());
     await runAsyncUiAction(saveActionClick());
 
@@ -1771,7 +1503,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
         textFileResult(file, "const first = true;"),
       );
       function Preview({ branch }: { branch: string }): ReactElement {
-        const preview = useTaskExecutionFilePreviewController();
+        const [file, setFile] = useState<TaskExecutionSelectedFile | null>(null);
         return (
           <ChatFileLinkProvider
             owner={{
@@ -1781,18 +1513,21 @@ describe("TaskExecutionSelectedFilePreview", () => {
               repoPath: "/repo",
               workingDirectory: "/repo-alias",
               ownerKey: "session",
-              onSelectFile: preview.onSelectFile,
+              onSelectFile: setFile,
             }}
           >
             <AgentChatMarkdownRenderer markdown="[first file](/repo/src/first.ts)" />
-            <TaskExecutionSelectedFilePreview
-              runnerId={TEST_RUNNER_ID}
-              {...preview.model}
-              store={preview.store}
-              onFileSaved={() => {}}
-              branch={branch}
-              requireBranch
-            />
+            {file && (
+              <TaskExecutionSelectedFilePreview
+                runnerId={TEST_RUNNER_ID}
+                selectedFile={file}
+                focus={NO_FOCUS_REQUEST}
+                store={previewStore(file)}
+                onFileSaved={() => {}}
+                branch={branch}
+                requireBranch
+              />
+            )}
           </ChatFileLinkProvider>
         );
       }
@@ -1804,10 +1539,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       const view = render(content("branch:main"));
       fireEvent.click(view.getByRole("link", { name: "first file" }));
       await screen.findByText("const first = true;");
-      const item = firstCodeViewItem();
-      act(() => {
-        latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "draft" });
-      });
+      editFile("draft");
       await waitForDirtyFile();
 
       view.rerender(content("branch:feature"));
@@ -1818,9 +1550,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       expect((await dispatchPreviewSaveShortcut("metaKey")).defaultPrevented).toBe(true);
       expect(writeTextFileMock).toHaveBeenCalledTimes(0);
 
-      await runAsyncUiAction(() =>
-        fireEvent.click(screen.getByRole("button", { name: "Review latest version" })),
-      );
+      await reviewLatestVersion();
       await screen.findByRole("dialog", { name: "Review latest file" });
       expect(screen.getByLabelText("Latest file contents").textContent).toBe("const first = true;");
       await runAsyncUiAction(() =>
@@ -1841,13 +1571,10 @@ describe("TaskExecutionSelectedFilePreview", () => {
   );
 
   previewTest("saves a draft with its branch while a branch check runs", async () => {
-    const model = { selectedFile: firstFile, onClose: mock(() => {}) };
+    const model = { selectedFile: firstFile };
     const view = render(renderPreview(model, "light", undefined, "branch:main", true));
     await screen.findByText("const first = true;");
-    const item = firstCodeViewItem();
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "draft" });
-    });
+    editFile("draft");
     await waitForDirtyFile();
 
     view.rerender(renderPreview(model, "light", undefined, null, true));
@@ -1863,15 +1590,12 @@ describe("TaskExecutionSelectedFilePreview", () => {
 
   previewTest("a view that opens a draft of a shared store shows the draft text", async () => {
     const store = createFileEditorStore();
-    const model = { selectedFile: firstFile, onClose: mock(() => {}) };
+    const model = { selectedFile: firstFile };
     const renderView = () =>
       renderPreview(model, "light", undefined, null, false, undefined, store);
     const first = render(renderView());
     await screen.findByText("const first = true;");
-    const item = firstCodeViewItem();
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "draft" });
-    });
+    editFile("draft");
     await waitForDirtyFile();
     first.unmount();
     latestCodeViewProps = null;
@@ -1883,15 +1607,12 @@ describe("TaskExecutionSelectedFilePreview", () => {
   });
 
   previewTest("keeps the checked branch of a draft that starts during a branch check", async () => {
-    const model = { selectedFile: firstFile, onClose: mock(() => {}) };
+    const model = { selectedFile: firstFile };
     const view = render(renderPreview(model, "light", undefined, "branch:main", true));
     await screen.findByText("const first = true;");
 
     view.rerender(renderPreview(model, "light", undefined, null, true));
-    const item = firstCodeViewItem();
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "draft" });
-    });
+    editFile("draft");
     await waitForDirtyFile();
     view.rerender(renderPreview(model, "light", undefined, "branch:main", true));
 
@@ -1905,13 +1626,10 @@ describe("TaskExecutionSelectedFilePreview", () => {
   });
 
   previewTest("asks for a branch read when a draft starts before the branch is known", async () => {
-    const model = { selectedFile: firstFile, onClose: mock(() => {}) };
+    const model = { selectedFile: firstFile };
     render(renderPreview(model, "light", undefined, null, true));
     await screen.findByText("const first = true;");
-    const item = firstCodeViewItem();
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "draft" });
-    });
+    editFile("draft");
     await waitForDirtyFile();
 
     expect(screen.getByRole("alert").textContent).toContain("Retry the branch read");
@@ -1919,16 +1637,12 @@ describe("TaskExecutionSelectedFilePreview", () => {
   });
 
   previewTest("lets a clean preview start a draft after a branch change", async () => {
-    const onClose = mock(() => {});
-    const model = { selectedFile: firstFile, onClose };
+    const model = { selectedFile: firstFile };
     const view = render(renderPreview(model, "light", undefined, "main"));
     await screen.findByText("const first = true;");
 
     view.rerender(renderPreview(model, "light", undefined, "feature"));
-    const item = firstCodeViewItem();
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "new draft" });
-    });
+    editFile("new draft");
 
     await waitForDirtyFile();
     expect(screen.queryByRole("alert")).toBeNull();
@@ -1937,20 +1651,14 @@ describe("TaskExecutionSelectedFilePreview", () => {
 
   previewTest("drops a review result if the branch changes while the file loads", async () => {
     const pendingReview = Promise.withResolvers<WorkspaceTextFileReadResult>();
-    const onClose = mock(() => {});
-    const model = { selectedFile: firstFile, onClose };
+    const model = { selectedFile: firstFile };
     const view = render(renderPreview(model, "light", undefined, "main"));
     await screen.findByText("const first = true;");
-    const item = firstCodeViewItem();
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "draft" });
-    });
+    editFile("draft");
     await waitForDirtyFile();
     view.rerender(renderPreview(model, "light", undefined, "feature"));
     readTextFileMock.mockImplementationOnce(() => pendingReview.promise);
-    await runAsyncUiAction(() =>
-      fireEvent.click(screen.getByRole("button", { name: "Review latest version" })),
-    );
+    await reviewLatestVersion();
 
     view.rerender(renderPreview(model, "light", undefined, "other"));
     await act(async () => {
@@ -1964,19 +1672,13 @@ describe("TaskExecutionSelectedFilePreview", () => {
   });
 
   previewTest("closes a loaded review when the branch changes again", async () => {
-    const onClose = mock(() => {});
-    const model = { selectedFile: firstFile, onClose };
+    const model = { selectedFile: firstFile };
     const view = render(renderPreview(model, "light", undefined, "main"));
     await screen.findByText("const first = true;");
-    const item = firstCodeViewItem();
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "draft" });
-    });
+    editFile("draft");
     await waitForDirtyFile();
     view.rerender(renderPreview(model, "light", undefined, "feature"));
-    await runAsyncUiAction(() =>
-      fireEvent.click(screen.getByRole("button", { name: "Review latest version" })),
-    );
+    await reviewLatestVersion();
     const review = await screen.findByRole("dialog", { name: "Review latest file" });
 
     view.rerender(renderPreview(model, "light", undefined, "other"));
@@ -1987,23 +1689,17 @@ describe("TaskExecutionSelectedFilePreview", () => {
   });
 
   previewTest("shows a failed branch review and keeps the draft blocked", async () => {
-    const onClose = mock(() => {});
-    const model = { selectedFile: firstFile, onClose };
+    const model = { selectedFile: firstFile };
     const view = render(renderPreview(model, "light", undefined, "main"));
     await screen.findByText("const first = true;");
-    const item = firstCodeViewItem();
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "draft" });
-    });
+    editFile("draft");
     await waitForDirtyFile();
     view.rerender(renderPreview(model, "light", undefined, "feature"));
     readTextFileMock.mockImplementationOnce(async () => {
       throw new Error("Read denied.");
     });
 
-    await runAsyncUiAction(() =>
-      fireEvent.click(screen.getByRole("button", { name: "Review latest version" })),
-    );
+    await reviewLatestVersion();
 
     await screen.findByText("Read denied.");
     expect(readSaveAction()?.disabled).toBe(true);
@@ -2019,32 +1715,18 @@ describe("TaskExecutionSelectedFilePreview", () => {
       textFileResult(firstFile, "const external = true;"),
     );
     writeTextFileMock.mockImplementationOnce(async () => {
-      throw new HostInvokeError("The file changed after it was loaded.", {
-        kind: "workspace_text_file_write",
-        workspaceTextFileWriteFailure: {
-          code: "stale_revision",
-          message: "The file changed after it was loaded.",
-          rootPath: firstFile.rootPath,
-          relativePath: firstFile.relativePath,
-        },
-      });
+      throw staleRevisionError(firstFile);
     });
-    const onClose = mock(() => {});
-    render(renderPreview({ selectedFile: firstFile, onClose }));
+    render(renderPreview({ selectedFile: firstFile }));
     await screen.findByText("const first = true;");
-    const item = firstCodeViewItem();
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(item, { ...item?.file, contents: "local draft" });
-    });
+    editFile("local draft");
 
     await runAsyncUiAction(saveActionClick());
     await screen.findByText("The file changed after it was loaded.");
     const blockedSaveEvent = await dispatchPreviewSaveShortcut("metaKey");
     expect(blockedSaveEvent.defaultPrevented).toBe(true);
     expect(writeTextFileMock).toHaveBeenCalledTimes(1);
-    await runAsyncUiAction(() =>
-      fireEvent.click(screen.getByRole("button", { name: "Review latest version" })),
-    );
+    await reviewLatestVersion();
 
     await screen.findByRole("dialog", { name: "Review latest file" });
     expect(screen.getByLabelText("Latest file contents").textContent).toBe(
@@ -2071,32 +1753,16 @@ describe("TaskExecutionSelectedFilePreview", () => {
       textFileResult(firstFile, "const external = true;"),
     );
     writeTextFileMock.mockImplementationOnce(async () => {
-      throw new HostInvokeError("The file changed after it was loaded.", {
-        kind: "workspace_text_file_write",
-        workspaceTextFileWriteFailure: {
-          code: "stale_revision",
-          message: "The file changed after it was loaded.",
-          rootPath: firstFile.rootPath,
-          relativePath: firstFile.relativePath,
-        },
-      });
+      throw staleRevisionError(firstFile);
     });
-    const onClose = mock(() => {});
-    render(renderPreview({ selectedFile: firstFile, onClose }));
+    render(renderPreview({ selectedFile: firstFile }));
     await screen.findByText("const first = true;");
     const firstItem = firstCodeViewItem();
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(firstItem, {
-        ...firstItem?.file,
-        contents: "const external = true;",
-      });
-    });
+    editFile("const external = true;");
 
     await runAsyncUiAction(saveActionClick());
     await screen.findByText("The file changed after it was loaded.");
-    await runAsyncUiAction(() =>
-      fireEvent.click(screen.getByRole("button", { name: "Review latest version" })),
-    );
+    await reviewLatestVersion();
     await screen.findByRole("dialog", { name: "Review latest file" });
     await runAsyncUiAction(() =>
       fireEvent.click(screen.getByRole("button", { name: "Allow overwrite on save" })),
@@ -2106,18 +1772,14 @@ describe("TaskExecutionSelectedFilePreview", () => {
     readTextFileMock.mockImplementationOnce(async () => {
       throw new Error("Refresh failed.");
     });
-    await act(async () => {
-      await latestQueryClient?.invalidateQueries();
-    });
+    await refreshFiles();
     await screen.findByText("Refresh failed.");
     expect(screen.queryByTestId("mock-code-view")).toBeNull();
 
     readTextFileMock.mockImplementationOnce(async () =>
       textFileResult(firstFile, "const external = true;"),
     );
-    await act(async () => {
-      await latestQueryClient?.invalidateQueries();
-    });
+    await refreshFiles();
 
     await screen.findByText("const external = true;");
     expect(firstCodeViewItem()).toMatchObject({
@@ -2138,32 +1800,18 @@ describe("TaskExecutionSelectedFilePreview", () => {
     async () => {
       const pendingReview = Promise.withResolvers<WorkspaceTextFileReadResult>();
       writeTextFileMock.mockImplementationOnce(async () => {
-        throw new HostInvokeError("The file changed after it was loaded.", {
-          kind: "workspace_text_file_write",
-          workspaceTextFileWriteFailure: {
-            code: "stale_revision",
-            message: "The file changed after it was loaded.",
-            rootPath: firstFile.rootPath,
-            relativePath: firstFile.relativePath,
-          },
-        });
+        throw staleRevisionError(firstFile);
       });
-      const onClose = mock(() => {});
-      const view = render(renderPreview({ selectedFile: firstFile, onClose }));
+      const view = render(renderPreview({ selectedFile: firstFile }));
       await screen.findByText("const first = true;");
-      const item = firstCodeViewItem();
-      act(() => {
-        latestCodeViewProps?.onItemEditChange?.(item, { ...item?.file, contents: "local draft" });
-      });
+      editFile("local draft");
       await runAsyncUiAction(saveActionClick());
       await screen.findByText("The file changed after it was loaded.");
       readTextFileMock.mockImplementationOnce(() => pendingReview.promise);
-      await runAsyncUiAction(() =>
-        fireEvent.click(screen.getByRole("button", { name: "Review latest version" })),
-      );
+      await reviewLatestVersion();
 
       secondFileReadMode = "resolve";
-      view.rerender(renderPreview({ selectedFile: secondFile, onClose }));
+      view.rerender(renderPreview({ selectedFile: secondFile }));
       await screen.findByText("const second = true;");
       await act(async () => {
         pendingReview.resolve(textFileResult(firstFile, "const external = true;"));
@@ -2176,22 +1824,13 @@ describe("TaskExecutionSelectedFilePreview", () => {
   );
 
   previewTest("clears dirty state when the draft returns to the saved baseline", async () => {
-    const onClose = mock(() => {});
-    render(renderPreview({ selectedFile: firstFile, onClose }));
+    render(renderPreview({ selectedFile: firstFile }));
     await screen.findByText("const first = true;");
     await waitFor(() => expect(firstCodeViewItem()?.edit).toBe(true));
-    const item = firstCodeViewItem();
 
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(item, { ...item?.file, contents: "changed" });
-    });
+    editFile("changed");
     await waitForDirtyFile();
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(item, {
-        ...item?.file,
-        contents: "const first = true;",
-      });
-    });
+    editFile("const first = true;");
 
     await waitForCleanFile();
     expect(readSaveAction()?.disabled).toBe(true);
@@ -2201,14 +1840,10 @@ describe("TaskExecutionSelectedFilePreview", () => {
   previewTest("suppresses duplicate Save input while one write is pending", async () => {
     const pendingWrite = Promise.withResolvers<WorkspaceTextFileWriteResult>();
     writeTextFileMock.mockImplementationOnce(() => pendingWrite.promise);
-    const onClose = mock(() => {});
-    render(renderPreview({ selectedFile: firstFile, onClose }));
+    render(renderPreview({ selectedFile: firstFile }));
     await screen.findByText("const first = true;");
     await waitFor(() => expect(firstCodeViewItem()?.edit).toBe(true));
-    const item = firstCodeViewItem();
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(item, { ...item?.file, contents: "draft" });
-    });
+    editFile("draft");
     await waitFor(() => expect(readSaveAction()).not.toBeNull());
 
     saveActionClick()();
@@ -2232,23 +1867,15 @@ describe("TaskExecutionSelectedFilePreview", () => {
     async () => {
       const pendingWrite = Promise.withResolvers<WorkspaceTextFileWriteResult>();
       writeTextFileMock.mockImplementationOnce(() => pendingWrite.promise);
-      const onClose = mock(() => {});
-      render(renderPreview({ selectedFile: firstFile, onClose }));
+      render(renderPreview({ selectedFile: firstFile }));
       await screen.findByText("const first = true;");
       const item = firstCodeViewItem();
       expect(item.edit).toBe(true);
-      act(() => {
-        latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "draft" });
-      });
+      editFile("draft");
       await runAsyncUiAction(saveActionClick());
       expect(writeTextFileMock).toHaveBeenCalledTimes(1);
 
-      act(() => {
-        latestCodeViewProps?.onItemEditChange?.(item, {
-          ...item.file,
-          contents: "const first = true;",
-        });
-      });
+      editFile("const first = true;");
 
       await waitFor(() =>
         expect(readSaveAction("Saving file")).toEqual({ disabled: true, busy: true }),
@@ -2280,24 +1907,15 @@ describe("TaskExecutionSelectedFilePreview", () => {
   previewTest("clears pending Save feedback after a failed write at the old baseline", async () => {
     const pendingWrite = Promise.withResolvers<WorkspaceTextFileWriteResult>();
     writeTextFileMock.mockImplementationOnce(() => pendingWrite.promise);
-    const onClose = mock(() => {});
-    render(renderPreview({ selectedFile: firstFile, onClose }));
+    render(renderPreview({ selectedFile: firstFile }));
     await screen.findByText("const first = true;");
     await waitFor(() => expect(firstCodeViewItem()?.edit).toBe(true));
-    const item = firstCodeViewItem();
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(item, { ...item?.file, contents: "draft" });
-    });
+    editFile("draft");
     await waitFor(() => expect(readSaveAction()).not.toBeNull());
     saveActionClick()();
     await waitFor(() => expect(readSaveAction("Saving file")).not.toBeNull());
 
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(item, {
-        ...item?.file,
-        contents: "const first = true;",
-      });
-    });
+    editFile("const first = true;");
     expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeTruthy();
 
     await act(async () => {
@@ -2314,20 +1932,15 @@ describe("TaskExecutionSelectedFilePreview", () => {
   previewTest("keeps text entered during Save dirty against the returned revision", async () => {
     const pendingWrite = Promise.withResolvers<WorkspaceTextFileWriteResult>();
     writeTextFileMock.mockImplementationOnce(() => pendingWrite.promise);
-    const onClose = mock(() => {});
-    render(renderPreview({ selectedFile: firstFile, onClose }));
+    render(renderPreview({ selectedFile: firstFile }));
     await screen.findByText("const first = true;");
     const item = firstCodeViewItem();
     expect(item.edit).toBe(true);
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "first draft" });
-    });
+    editFile("first draft");
     await runAsyncUiAction(saveActionClick());
     expect(writeTextFileMock).toHaveBeenCalledTimes(1);
 
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "newer draft" });
-    });
+    editFile("newer draft");
     await act(async () => {
       pendingWrite.resolve(textFileWriteResult(firstFile, "first draft", "revision-2"));
       await pendingWrite.promise;
@@ -2344,8 +1957,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
   });
 
   previewTest("keeps the editor focused and its draft unsaved when the theme changes", async () => {
-    const onClose = mock(() => {});
-    const view = render(renderPreview({ selectedFile: firstFile, onClose }, "light"));
+    const view = render(renderPreview({ selectedFile: firstFile }, "light"));
     await screen.findByText("const first = true;");
     const editor = screen.getByLabelText("Code editor");
     expect(editor.style.colorScheme).toBe("light");
@@ -2356,9 +1968,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
       latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "unsaved draft" });
     });
     expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeTruthy();
-    await act(async () =>
-      view.rerender(renderPreview({ selectedFile: firstFile, onClose }, "dark")),
-    );
+    await act(async () => view.rerender(renderPreview({ selectedFile: firstFile }, "dark")));
 
     expect(editor.style.colorScheme).toBe("dark");
     expect(document.activeElement).toBe(editor);
@@ -2371,11 +1981,8 @@ describe("TaskExecutionSelectedFilePreview", () => {
   });
 
   previewTest("keeps a focus request for the next file while the previous file shows", async () => {
-    const onClose = mock(() => {});
     const onDone = mock(() => {});
-    const view = render(
-      renderPreview({ selectedFile: firstFile, onClose, focus: { request: 0, onDone } }),
-    );
+    const view = render(renderPreview({ selectedFile: firstFile, focus: { request: 0, onDone } }));
     await screen.findByText("const first = true;");
     await waitFor(() => expect(firstCodeViewItem()?.edit).toBe(true));
     const editorOptions = latestCodeViewProps?.editorOptions;
@@ -2386,8 +1993,6 @@ describe("TaskExecutionSelectedFilePreview", () => {
     view.rerender(
       renderPreview({
         selectedFile: secondFile,
-        preservePreviousSnapshot: true,
-        onClose,
         focus: { request: 1, onDone },
       }),
     );
@@ -2399,8 +2004,7 @@ describe("TaskExecutionSelectedFilePreview", () => {
   });
 
   previewTest("focuses the first visible line when the editor attaches", async () => {
-    const onClose = mock(() => {});
-    render(renderPreview({ selectedFile: firstFile, onClose }));
+    render(renderPreview({ selectedFile: firstFile, focus: { request: 1, onDone: () => {} } }));
     await screen.findByText("const first = true;");
     await waitFor(() => expect(firstCodeViewItem()?.edit).toBe(true));
     const editorOptions = latestCodeViewProps?.editorOptions;
@@ -2411,142 +2015,4 @@ describe("TaskExecutionSelectedFilePreview", () => {
     attachEditor(editorOptions, attachedEditor);
     expect(focus).toHaveBeenCalledWith({ lineNumber: "first-visible", preventScroll: true });
   });
-
-  previewTest("returns focus to Pierre after Keep editing and routes both decisions", async () => {
-    const onClose = mock(() => {});
-    const onKeepEditing = mock(() => {});
-    const onDiscard = mock(() => {});
-    const model = { selectedFile: firstFile, onClose, onKeepEditing, onDiscard };
-    const view = await act(async () =>
-      render(renderPreview({ ...model, hasPendingDiscard: true })),
-    );
-
-    await screen.findByRole("dialog");
-    await screen.findByText("const first = true;");
-    const editorSurface = screen.getByLabelText("Code editor");
-    const editorOptions = latestCodeViewProps?.editorOptions;
-    const attachedEditor = createAttachedEditor(editorOptions);
-    const focus = spyOn(attachedEditor, "focus").mockImplementation(() => editorSurface.focus());
-    attachEditor(editorOptions, attachedEditor);
-    fireEvent.keyDown(screen.getByLabelText("Selected file preview"), { key: "Escape" });
-    expect(onClose).not.toHaveBeenCalled();
-    expect(onKeepEditing).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
-    expect(onKeepEditing).toHaveBeenCalledTimes(2);
-    view.rerender(renderPreview(model));
-    // Radix returns focus in a timer after the dialog unmounts.
-    await act(async () => new Promise<void>((resolve) => setTimeout(resolve, 0)));
-    expect(focus).toHaveBeenCalledTimes(2);
-    expect(document.activeElement === editorSurface).toBe(true);
-
-    await act(async () => view.rerender(renderPreview({ ...model, hasPendingDiscard: true })));
-    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
-    expect(onDiscard).toHaveBeenCalledTimes(1);
-  });
-
-  previewTest("does not save while the discard dialog is open", async () => {
-    const onClose = mock(() => {});
-    render(
-      renderPreview({
-        selectedFile: firstFile,
-        onClose,
-        hasPendingDiscard: true,
-      }),
-    );
-    await screen.findByText("const first = true;");
-    const item = firstCodeViewItem();
-    act(() => {
-      latestCodeViewProps?.onItemEditChange?.(item, { ...item?.file, contents: "local draft" });
-    });
-
-    const event = await dispatchPreviewSaveShortcut();
-
-    expect(event.defaultPrevented).toBe(true);
-    expect(writeTextFileMock).not.toHaveBeenCalled();
-  });
-});
-
-previewTest(
-  "chat links open each Task's file through the shared preview and retain the transcript",
-  async () => {
-    readTextFileMock.mockImplementation(async (file: TaskExecutionSelectedFile) =>
-      textFileResult(file, `contents from ${file.rootPath}`),
-    );
-    const view = render(
-      <PreviewTestProviders>
-        <ChatPreviewHarness />
-      </PreviewTestProviders>,
-    );
-    try {
-      const transcript = view.getByTestId("chat-transcript");
-      transcript.scrollTop = 123;
-      expect(readTextFileMock).not.toHaveBeenCalled();
-      fireEvent.click(view.getByText("first file"));
-      await screen.findByText("contents from /repo/a");
-      expect(transcript.hidden).toBe(true);
-      fireEvent.click(screen.getByRole("button", { name: "Close file preview" }));
-      expect(transcript.hidden).toBe(false);
-      expect(transcript.scrollTop).toBe(123);
-      fireEvent.click(screen.getByRole("button", { name: "Select Task B" }));
-      fireEvent.click(view.getByText("first file"));
-      await screen.findByText("contents from /repo/b");
-      expect(readTextFileMock).toHaveBeenCalledTimes(2);
-    } finally {
-      view.unmount();
-    }
-  },
-);
-
-previewTest("chat selections keep dirty drafts until discard is accepted", async () => {
-  readTextFileMock.mockImplementation(async (file: TaskExecutionSelectedFile) =>
-    textFileResult(file, file.relativePath),
-  );
-  const view = render(
-    <PreviewTestProviders>
-      <ChatPreviewHarness />
-    </PreviewTestProviders>,
-  );
-  try {
-    await act(async () => fireEvent.click(view.getByText("first file")));
-    // The header menu opens only after the discard question below. In happy-dom, a menu that
-    // opened and closed before the question makes the test hang when the question closes.
-    await screen.findByRole("button", { name: "More file actions" });
-    const item = firstCodeViewItem();
-    act(() =>
-      latestCodeViewProps?.onItemEditChange?.(item, { ...item.file, contents: "keep this draft" }),
-    );
-    await waitForDirtyFile();
-    await act(async () => fireEvent.click(view.getByText("first file")));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    await waitForDirtyFile();
-    await act(async () => fireEvent.click(view.getByText("second file")));
-    await screen.findByRole("dialog");
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Keep editing" })));
-    await waitForDirtyFile();
-    expect(readTextFileMock).toHaveBeenCalledTimes(1);
-    await runAsyncUiAction(saveActionClick());
-    await waitFor(() =>
-      expect(writeTextFileMock).toHaveBeenCalledWith(
-        expect.objectContaining({ contents: "keep this draft" }),
-      ),
-    );
-    await waitFor(() => expect(readSaveAction()?.disabled).toBe(true));
-    const savedItem = firstCodeViewItem();
-    act(() =>
-      latestCodeViewProps?.onItemEditChange?.(savedItem, {
-        ...savedItem.file,
-        contents: "discard this draft",
-      }),
-    );
-    await waitForDirtyFile();
-    await act(async () => fireEvent.click(view.getByText("second file")));
-    await screen.findByRole("dialog");
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Discard" })));
-    await waitFor(() => expect(readTextFileMock).toHaveBeenCalledTimes(2));
-    await waitFor(() =>
-      expect(screen.getByLabelText("Code editor").textContent).toBe("src/second.ts"),
-    );
-  } finally {
-    view.unmount();
-  }
 });

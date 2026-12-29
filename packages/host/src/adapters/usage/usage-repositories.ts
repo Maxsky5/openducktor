@@ -14,39 +14,30 @@ export type UsageRepositories = {
  * Failures of a path that the host cannot inspect, such as a folder without access or a special
  * system entry. Such a path has no git data, so its folder stays its own project.
  */
-const UNINSPECTABLE_CODES = new Set(["ENOTDIR", "EACCES", "EPERM", "EINVAL"]);
+const UNINSPECTABLE_CODES = new Set(["EACCES", "EPERM", "EINVAL"]);
 
 const isUninspectable = (cause: unknown): boolean =>
   isPathNotFoundError(cause) ||
   (cause instanceof Error && "code" in cause && UNINSPECTABLE_CODES.has(String(cause.code)));
 
-/** The entry of a path, or null when it does not exist or the host cannot inspect it. */
-const statOf = (file: string) => {
+/** Reads a path. It gives `missing` when the path does not exist or the host cannot inspect it. */
+const inspect = <Value, Missing>(read: () => Value, missing: Missing): Value | Missing => {
   try {
-    return statSync(file);
+    return read();
   } catch (cause) {
-    if (isUninspectable(cause)) return null;
+    if (isUninspectable(cause)) return missing;
     throw cause;
   }
 };
 
-const childFolders = (folder: string): Dirent[] => {
-  try {
-    return readdirSync(folder, { withFileTypes: true }).filter((entry) => entry.isDirectory());
-  } catch (cause) {
-    if (isUninspectable(cause)) return [];
-    throw cause;
-  }
-};
+const statOf = (file: string) => inspect(() => statSync(file), null);
 
-const readTextOf = (file: string): string | null => {
-  try {
-    return readFileSync(file, "utf8");
-  } catch (cause) {
-    if (isUninspectable(cause)) return null;
-    throw cause;
-  }
-};
+const childFolders = (folder: string): Dirent[] =>
+  inspect(() => readdirSync(folder, { withFileTypes: true }), []).filter((entry) =>
+    entry.isDirectory(),
+  );
+
+const readTextOf = (file: string) => inspect(() => readFileSync(file, "utf8"), null);
 
 /**
  * The main repository of a folder with a `.git` file. A linked worktree names its admin folder
@@ -115,80 +106,71 @@ export const createUsageRepositoryResolver = () => {
   const around = new Map<string, string | null>();
   const nearest = new Map<string, string>();
   const containers = new Map<string, string | null>();
-  return (folders: readonly string[], knownRepositories: readonly string[]) =>
-    resolveRepositories(folders, knownRepositories, { around, nearest, containers });
-};
-
-const resolveRepositories = (
-  folders: readonly string[],
-  knownRepositories: readonly string[],
-  caches: {
-    around: Map<string, string | null>;
-    nearest: Map<string, string>;
-    containers: Map<string, string | null>;
-  },
-): UsageRepositories => {
-  const { around, nearest, containers } = caches;
-  const fromGit = new Map<string, string>();
-  const outsideGit: { folder: string; holder: string }[] = [];
-  for (const folder of folders) {
-    let existing = nearest.get(folder);
-    if (existing === undefined) {
-      existing = nearestExisting(folder);
-      nearest.set(folder, existing);
+  return (folders: readonly string[], knownRepositories: readonly string[]): UsageRepositories => {
+    const fromGit = new Map<string, string>();
+    const outsideGit: { folder: string; holder: string }[] = [];
+    for (const folder of folders) {
+      let existing = nearest.get(folder);
+      if (existing === undefined) {
+        existing = nearestExisting(folder);
+        nearest.set(folder, existing);
+      }
+      const repository = repositoryAround(existing, around);
+      if (repository !== null) fromGit.set(folder, repository);
+      // The worktrees beside a folder that exists are in its parent folder.
+      else
+        outsideGit.push({ folder, holder: existing === folder ? path.dirname(folder) : existing });
     }
-    const repository = repositoryAround(existing, around);
-    if (repository !== null) fromGit.set(folder, repository);
-    // The worktrees beside a folder that exists are in its parent folder.
-    else outsideGit.push({ folder, holder: existing === folder ? path.dirname(folder) : existing });
-  }
 
-  /** The one repository of the worktrees in a folder, or null. */
-  const containerRepository = (holder: string): string | null => {
-    const cached = containers.get(holder);
-    if (cached !== undefined) return cached;
-    // The root folder holds everything, so it is no folder of worktrees.
-    if (path.dirname(holder) === holder) return null;
-    const repositories = new Set<string>();
-    for (const child of childFolders(holder)) {
-      const childPath = path.join(holder, child.name);
-      if (!statOf(path.join(childPath, ".git"))) continue;
-      const repository = repositoryAround(childPath, around);
-      if (repository !== null) repositories.add(repository);
+    /** The one repository of the worktrees in a folder, or null. */
+    const containerRepository = (holder: string): string | null => {
+      const cached = containers.get(holder);
+      if (cached !== undefined) return cached;
+      // The root folder holds everything, so it is no folder of worktrees.
+      if (path.dirname(holder) === holder) return null;
+      const repositories = new Set<string>();
+      for (const child of childFolders(holder)) {
+        const childPath = path.join(holder, child.name);
+        if (!statOf(path.join(childPath, ".git"))) continue;
+        const repository = repositoryAround(childPath, around);
+        if (repository !== null) repositories.add(repository);
+      }
+      const [only] = repositories;
+      const result = repositories.size === 1 && only !== undefined ? only : null;
+      containers.set(holder, result);
+      return result;
+    };
+
+    const byName = new Map<string, Set<string>>();
+    for (const repository of [...fromGit.values(), ...knownRepositories]) {
+      const name = path.basename(repository);
+      byName.set(name, (byName.get(name) ?? new Set()).add(repository));
     }
-    const [only] = repositories;
-    const result = repositories.size === 1 && only !== undefined ? only : null;
-    containers.set(holder, result);
-    return result;
+    /** The one known repository whose folder name the nearest segment carries. */
+    const repositoryByName = (folder: string): string | null => {
+      for (const segment of folder.split(/[\\/]/).toReversed()) {
+        let best: string | null = null;
+        for (const name of byName.keys())
+          if (
+            (segment === name ||
+              segment.startsWith(`${name}.`) ||
+              segment.startsWith(`${name}-`)) &&
+            (best === null || name.length > best.length)
+          )
+            best = name;
+        if (best === null) continue;
+        const repositories = byName.get(best);
+        const [only] = repositories ?? [];
+        return repositories?.size === 1 && only !== undefined ? only : null;
+      }
+      return null;
+    };
+
+    const inferred = new Map<string, string>();
+    for (const { folder, holder } of outsideGit) {
+      const repository = containerRepository(holder) ?? repositoryByName(folder);
+      if (repository !== null) inferred.set(folder, repository);
+    }
+    return { fromGit, inferred };
   };
-
-  const byName = new Map<string, Set<string>>();
-  for (const repository of [...fromGit.values(), ...knownRepositories]) {
-    const name = path.basename(repository);
-    byName.set(name, (byName.get(name) ?? new Set()).add(repository));
-  }
-  /** The one known repository whose folder name the nearest segment carries. */
-  const repositoryByName = (folder: string): string | null => {
-    for (const segment of folder.split(/[\\/]/).toReversed()) {
-      let best: string | null = null;
-      for (const name of byName.keys())
-        if (
-          (segment === name || segment.startsWith(`${name}.`) || segment.startsWith(`${name}-`)) &&
-          (best === null || name.length > best.length)
-        )
-          best = name;
-      if (best === null) continue;
-      const repositories = byName.get(best);
-      const [only] = repositories ?? [];
-      return repositories?.size === 1 && only !== undefined ? only : null;
-    }
-    return null;
-  };
-
-  const inferred = new Map<string, string>();
-  for (const { folder, holder } of outsideGit) {
-    const repository = containerRepository(holder) ?? repositoryByName(folder);
-    if (repository !== null) inferred.set(folder, repository);
-  }
-  return { fromGit, inferred };
 };

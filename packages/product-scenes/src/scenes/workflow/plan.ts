@@ -5,7 +5,7 @@ import { STORY_SESSIONS } from "../../sample/studio-nav";
 import type { RowId } from "../../sample/transcripts";
 import { endTurn, runSession, saveArtifact, settleSession, startSession } from "./session";
 
-/** The templates of PlanStep.tsx. */
+/** The templates of PlanStock in steps.tsx. */
 export type PlanTemplate = "spec-artifact" | "planner-dialog";
 
 /**

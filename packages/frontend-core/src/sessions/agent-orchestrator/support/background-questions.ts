@@ -1,12 +1,4 @@
-import {
-  projectSessionHistoryBackgroundQuestions,
-  type AgentSessionHistoryMessage,
-} from "@openducktor/core";
-import type { AgentQuestionRequest, AgentSessionState } from "../../../types/agent-orchestrator";
-
-export const projectBackgroundQuestions = (
-  history: readonly AgentSessionHistoryMessage[],
-): AgentQuestionRequest[] => projectSessionHistoryBackgroundQuestions(history);
+import type { AgentSessionState } from "../../../types/agent-orchestrator";
 
 export const closeBackgroundQuestions = (
   current: Pick<AgentSessionState, "pendingQuestions">,

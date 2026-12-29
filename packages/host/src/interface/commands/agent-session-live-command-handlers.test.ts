@@ -1,5 +1,5 @@
+import { createTestLiveStateService } from "../../test-support/live-state-service";
 import { invokeHostCommand } from "../../test-support/invoke-host-command";
-import { unbatchedPublications } from "../../test-support/live-publication-test-double";
 import { unexpectedSessionImport } from "../../test-support/session-import-test-doubles";
 import { unexpectedTextGeneration } from "../../test-support/text-generation-test-doubles";
 import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
@@ -17,9 +17,7 @@ import type {
   AgentSessionLiveSnapshot,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { createLiveSessionAdapterRegistry } from "../../adapters/agent-sessions/live-session-adapter-registry";
 import { createTestRuntimeAdmissionGate } from "../../test-support/runtime-admission-test-gate";
-import { createAgentSessionLiveStateService } from "../../application/agent-sessions/agent-session-live-state-service";
 import type { AgentSessionRuntimeAdapterPort } from "../../ports/agent-session-live-adapter-port";
 import { createEffectHostCommandRouter } from "../router/host-command-router";
 import {
@@ -27,9 +25,10 @@ import {
   createWorkflowLaunchCommandHandlers,
 } from "./agent-session-live-command-handlers";
 import { requestFor } from "../../application/agent-sessions/test-support/workflow-launch-harness";
-import type { WorkflowLaunchResult, WorkspaceSession } from "@openducktor/contracts";
+import type { WorkflowLaunchResult } from "@openducktor/contracts";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixture";
 
 const startInput: AgentRepositorySessionStartInput = {
   runnerId: TEST_RUNNER_ID,
@@ -91,7 +90,6 @@ const createHarness = async (
     sessionImport: unexpectedSessionImport,
     textGeneration: unexpectedTextGeneration,
     agentAssets: unexpectedAgentAssets(),
-    supportsSessionControl: true,
     sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
     beginGeneratedImageBatch: () => Effect.die(new Error("Unexpected beginGeneratedImageBatch")),
     releaseGeneratedImageBatch: () =>
@@ -132,21 +130,13 @@ const createHarness = async (
     startSession: (input) =>
       Effect.sync(() => {
         starts.push(input);
-        const snapshot: AgentSessionLiveSnapshot = {
-          ref: {
-            runnerId: input.runnerId,
-            workspaceId: input.workspaceId,
-            runtimeKind: input.runtimeKind,
-            workingDirectory: input.workingDirectory,
-            externalSessionId: "session-1",
-          },
-          activity: "idle",
-          title: "Build session",
-          startedAt: "2026-07-16T10:00:00.000Z",
-          pendingApprovals: [],
-          pendingQuestions: [],
-          contextUsage: null,
-        };
+        const snapshot = liveSessionSnapshot({
+          runnerId: input.runnerId,
+          workspaceId: input.workspaceId,
+          runtimeKind: input.runtimeKind,
+          workingDirectory: input.workingDirectory,
+          externalSessionId: "session-1",
+        });
         snapshots.push(snapshot);
         return controlSummary(input, "session-1");
       }),
@@ -187,13 +177,8 @@ const createHarness = async (
   };
   const runtimeAdmission = createTestRuntimeAdmissionGate();
   runtimeAdmission.open("opencode");
-  const service = createAgentSessionLiveStateService({
-    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-    processStartAdmission: createInMemoryProcessStartAdmission(),
-    batchPublications: unbatchedPublications,
-    adapterRegistry: createLiveSessionAdapterRegistry(),
+  const service = createTestLiveStateService({
     runtimeAdmission,
-    faultLog: () => Effect.void,
     publish: (envelope) => envelopes.push(envelope),
   });
   await Effect.runPromise(service.registerRuntimeAdapter(adapter));
@@ -366,15 +351,19 @@ describe("createAgentSessionLiveCommandHandlers", () => {
     expect(forks).toEqual([forkInput]);
   });
 
-  test("rejects workflow scope from the generic start command", async () => {
+  test.each([
+    [
+      "workflow scope",
+      { sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" } },
+    ],
+    ["native routing fields", { runtimeId: "native-runtime" }],
+    ["runtime-specific policy", { runtimePolicy: { kind: "opencode" } }],
+  ])("rejects %s from the generic start command", async (_case, fields) => {
     const { router, starts } = await createHarness();
 
     await expect(
       Effect.runPromise(
-        router.dispatch("agent_session_control_start", {
-          ...startInput,
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-        }),
+        router.dispatch("agent_session_control_start", { ...startInput, ...fields }),
       ),
     ).rejects.toThrow();
     expect(starts).toEqual([]);
@@ -424,34 +413,6 @@ describe("createAgentSessionLiveCommandHandlers", () => {
     ).rejects.toThrow();
 
     expect(backgroundTaskStops).toEqual([{ ...target, taskId: "shell-1" }]);
-  });
-
-  test("rejects native routing fields before invoking an adapter", async () => {
-    const { router, starts } = await createHarness();
-
-    await expect(
-      Effect.runPromise(
-        router.dispatch("agent_session_control_start", {
-          ...startInput,
-          runtimeId: "native-runtime",
-        }),
-      ),
-    ).rejects.toThrow();
-    expect(starts).toEqual([]);
-  });
-
-  test("rejects runtime-specific policy before invoking an adapter", async () => {
-    const { router, starts } = await createHarness();
-
-    await expect(
-      Effect.runPromise(
-        router.dispatch("agent_session_control_start", {
-          ...startInput,
-          runtimePolicy: { kind: "opencode" },
-        }),
-      ),
-    ).rejects.toThrow();
-    expect(starts).toEqual([]);
   });
 
   test("passes attachment intent to the host delivery owner", async () => {
@@ -604,21 +565,11 @@ describe("workflow launch snoozes", () => {
 
 describe("side chat snoozes", () => {
   const parent = { workspaceId: "repo", kind: "workspace_session" as const, sessionId: "chat-1" };
-  const record: WorkspaceSession = {
-    id: "side-1",
-    runnerId: TEST_RUNNER_ID,
+  const record = workspaceSessionRecord("side-1", {
     runtimeKind: "codex",
     externalSessionId: "side-native",
-    roleSnapshot: null,
-    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-    selectedModel: null,
-    targetBranch: null,
-    manualTitle: null,
     generatedTitle: "Side question",
-    archivedAt: null,
-    createdAt: 1,
-    updatedAt: 1,
-  };
+  });
   const unexpected = () => Effect.die(new Error("unexpected side chat command"));
 
   test.each([

@@ -12,19 +12,9 @@ export type SessionTargetOptions = {
   session: AgentSessionIdentity;
 };
 
-type PrimarySessionOrderingCandidate = {
-  runnerId: AgentSessionIdentity["runnerId"];
-  externalSessionId: string;
-  runtimeKind: AgentSessionIdentity["runtimeKind"];
-  workingDirectory: AgentSessionIdentity["workingDirectory"];
-  activityState: KanbanTaskSession["activityState"];
-  statusUnavailableReason?: KanbanTaskSession["statusUnavailableReason"];
-  startedAt?: string;
-};
-
 export const compareActiveSessionForPrimary = (
-  left: PrimarySessionOrderingCandidate,
-  right: PrimarySessionOrderingCandidate,
+  left: KanbanTaskSession,
+  right: KanbanTaskSession,
 ): number => {
   const leftActivity = isAgentSessionActivityActive(
     left.activityState,
@@ -66,12 +56,9 @@ export const resolvePreferredActiveSession = (
   taskSessions: readonly KanbanTaskSession[],
   role: AgentRole,
 ): KanbanTaskSession | null => {
-  const matchingTaskSessions = taskSessions.filter((session) => session.role === role);
-  if (matchingTaskSessions.length === 0) {
-    return null;
-  }
-
-  const [session] = matchingTaskSessions.toSorted(compareActiveSessionForPrimary);
+  const [session] = taskSessions
+    .filter((session) => session.role === role)
+    .toSorted(compareActiveSessionForPrimary);
   return session ?? null;
 };
 
@@ -91,19 +78,7 @@ export const resolveHistoricalSessionRoles = (
   const sortedTaskAgentSessions = historicalSessions.toSorted(
     (left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt),
   );
-  const roles: AgentRole[] = [];
-  const seenRoles = new Set<AgentRole>();
-
-  for (const session of sortedTaskAgentSessions) {
-    const role = session.role;
-    if (seenRoles.has(role)) {
-      continue;
-    }
-    seenRoles.add(role);
-    roles.push(role);
-  }
-
-  return roles;
+  return [...new Set(sortedTaskAgentSessions.map((session) => session.role))];
 };
 
 export const resolveSessionTargetOptions = (

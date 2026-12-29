@@ -57,7 +57,6 @@ export function SheetFrame({
         edges={Platform.OS === "ios" ? { left: true, right: true } : undefined}
         style={[styles.root, { paddingBottom: Platform.OS === "ios" ? 16 : insets.bottom + 16 }]}
       >
-        {/* While an action runs, a swipe down cannot close the sheet, so its result stays in view. */}
         <Stack.Screen options={options} />
         {Platform.OS === "ios" ? null : <View style={styles.handle} />}
         <View style={styles.header}>

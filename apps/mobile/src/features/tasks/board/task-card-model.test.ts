@@ -1,3 +1,4 @@
+import type { AgentSessionRecord } from "@openducktor/contracts";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { resolveWorkspaceBoard, type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import {
@@ -5,11 +6,11 @@ import {
   createWorkflowTaskCardFixture,
 } from "@openducktor/workflows/test-support";
 import { describe, expect, test } from "bun:test";
-import type { AgentSessionRecord } from "@openducktor/contracts";
 import { createTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import type { KanbanTaskSession } from "@openducktor/frontend-core/tasks/board/kanban-task-activity";
 import { CLOSE_TASK_ACTION } from "@openducktor/frontend-core/tasks/workflow/core-task-actions";
 import { buildTaskCardModel } from "./task-card-model";
+import { agentSessionRecordFixture } from "@openducktor/frontend-core/test-support/agent-session-record-fixture";
 
 const task = (overrides: Partial<TaskCard>): TaskCard =>
   createTaskCardFixture({ id: "TASK-1", title: "Add export", ...overrides });
@@ -117,10 +118,9 @@ describe("buildTaskCardModel", () => {
       state: "waiting_input",
       mark: "play-circle",
     });
-    expect(model.primary?.appearance).toBe("waiting");
+    expect(model.primary?.appearance).toBe("waiting_input");
     expect(model.liveSession).toEqual({
       iconHint: "building",
-      role: "build",
       label: "Builder needs input",
       state: "waiting_input",
     });
@@ -140,7 +140,6 @@ describe("buildTaskCardModel", () => {
     expect(model.primary?.appearance).toBe("running");
     expect(model.liveSession).toEqual({
       iconHint: "building",
-      role: "build",
       label: "Builder running",
       state: "running",
     });
@@ -194,15 +193,7 @@ describe("buildTaskCardModel", () => {
   });
 
   test("adds shortcuts to earlier sessions of other roles", () => {
-    const spec: AgentSessionRecord = {
-      runnerId: TEST_RUNNER_ID,
-      externalSessionId: "spec-1",
-      role: "spec",
-      startedAt: "2026-10-01T09:00:00.000Z",
-      runtimeKind: "opencode",
-      workingDirectory: "/repo/worktrees/task-1",
-      selectedModel: null,
-    };
+    const spec = agentSessionRecordFixture("spec-1", { role: "spec" });
     const model = buildTaskCardModel({
       task: task({ status: "ready_for_dev", availableActions: ["build_start"] }),
       taskSessions: [],
@@ -271,15 +262,7 @@ describe("buildTaskCardModel", () => {
     expect(openModel.menu).toEqual([]);
     expect(openModel.shortcuts).toEqual([]);
 
-    const editorHistory: AgentSessionRecord = {
-      runnerId: TEST_RUNNER_ID,
-      externalSessionId: "editor-1",
-      role: "editor",
-      startedAt: "2026-10-01T09:00:00.000Z",
-      runtimeKind: "opencode",
-      workingDirectory: "/repo/worktrees/task-10",
-      selectedModel: null,
-    };
+    const editorHistory = agentSessionRecordFixture("editor-1", { role: "editor" });
     const waitingWriter = session("writer", "waiting_input");
     const writingModel = buildTaskCardModel({
       task: writingTask,
@@ -294,7 +277,7 @@ describe("buildTaskCardModel", () => {
       role: "writer",
       options: { session: waitingWriter },
     });
-    expect(writingModel.primary?.appearance).toBe("waiting");
+    expect(writingModel.primary?.appearance).toBe("waiting_input");
     expect(writingModel.primary?.activeSession?.statusLabel).toBe("Waiting input");
     expect(writingModel.menu.map((item) => item.id)).toEqual(["drop_review"]);
     expect(writingModel.shortcuts.map((shortcut) => shortcut.role)).toEqual(["editor"]);

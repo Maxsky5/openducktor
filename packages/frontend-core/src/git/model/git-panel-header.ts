@@ -29,7 +29,6 @@ export const gitPanelTabCounts = (diffData: DiffDataState): GitPanelTabCounts =>
 
 export type GitHeaderNoticeKey =
   | "detect-pr"
-  | "lock"
   | "refresh"
   | "upstream"
   | "comparison"
@@ -39,15 +38,13 @@ export type GitHeaderNoticeKey =
 /** A notice under the branch row of the Git panel header. */
 export type GitHeaderNotice = {
   key: GitHeaderNoticeKey;
-  tone: "warning" | "error" | "muted";
+  tone: "error" | "muted";
   text: string;
 };
 
 type GitHeaderNoticeInput = {
   /** Why Detect PR cannot run, when the header shows Detect PR. */
   detectPullRequestError: string | null;
-  /** Why the Git actions are locked, when the header shows the lock. */
-  lockReason: string | null;
   refreshError: string | null;
   upstreamStatus: DiffScopeState["upstreamStatus"];
   upstreamError: string | null;
@@ -62,9 +59,6 @@ export const gitHeaderNotices = (input: GitHeaderNoticeInput): GitHeaderNotice[]
   const notices: GitHeaderNotice[] = [];
   if (input.detectPullRequestError) {
     notices.push({ key: "detect-pr", tone: "error", text: input.detectPullRequestError });
-  }
-  if (input.lockReason) {
-    notices.push({ key: "lock", tone: "warning", text: input.lockReason });
   }
   if (input.refreshError) {
     notices.push({ key: "refresh", tone: "error", text: `Refresh failed: ${input.refreshError}` });

@@ -44,7 +44,7 @@ import {
 } from "../../../application/workspaces/task-workflow-settings";
 import { createUnusedConnectionRemoval } from "../../../application/workspaces/unused-folder-connections";
 import { toHostOperationError } from "../../../effect/host-errors";
-import { createHostRuntimeDefinitionsService } from "../shared/create-host-runtime-definitions-service";
+import { createRuntimeDefinitionsService } from "../../../application/runtimes/runtime-definitions-service";
 import {
   createFailureLog,
   createLiveSessionFaultLogger,
@@ -175,8 +175,7 @@ const buildNodeServerCore = (
     updateRuntimeSessionTitle: live.updateSessionTitle,
     sessionMcp,
   });
-  const runtimeDefinitionsService = createHostRuntimeDefinitionsService();
-  // The server reaches the shared runtimes of the runner only through runner operations.
+  const runtimeDefinitionsService = createRuntimeDefinitionsService();
   const runtimeRegistry = runnerPorts.runtimes.registry;
   const onRunner: RunOnRunner = (runnerId, work) =>
     Effect.gen(function* () {
@@ -259,7 +258,6 @@ const buildNodeServerCore = (
       workspaceSettingsService,
       runtimeDefinitionsService,
       runtimeRegistry,
-      worktreeFiles,
       taskSessionLifecycleCoordinator,
     },
     eventServiceInput: {
@@ -297,7 +295,6 @@ const buildNodeServerCore = (
     claudeSessionMetadata,
     readWorkflowRolePolicy: rolePolicies.read,
     prepareRolePolicy,
-    workspaceWorkflows,
     workflowLibraryStore: ports.workflowLibraryStore,
     eventBus,
     workflowLaunch: {
@@ -385,7 +382,7 @@ const buildNodeServerCore = (
   });
   autopilot = createAutopilotService({
     runnerFor: createAutopilotRunner(ports.runners, taskStore, settingsConfig),
-    publish: (payload) => eventBus?.publish({ channel: "openducktor://run-event", payload }),
+    publish: (payload) => eventBus.publish({ channel: "openducktor://run-event", payload }),
     taskWorkflows,
     notifications: notificationService,
     settingsConfig,

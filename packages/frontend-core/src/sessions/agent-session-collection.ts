@@ -56,11 +56,6 @@ export const areAgentSessionStatesEquivalent = (
   return true;
 };
 
-export const hasAgentSessionStateChanges = (
-  current: AgentSessionState,
-  nextSession: AgentSessionState,
-): boolean => !areAgentSessionStatesEquivalent(current, nextSession);
-
 export const createAgentSessionCollection = (
   sessions: Iterable<AgentSessionState>,
 ): AgentSessionCollection => {
@@ -129,10 +124,7 @@ export const replaceAgentSessionByIdentity = (
   const currentKey = agentSessionIdentityKey(identity);
   const nextKey = agentSessionIdentityKey(session);
   const current = collection.get(nextKey);
-  if (
-    currentKey === nextKey &&
-    (current === session || (current && areAgentSessionStatesEquivalent(current, session)))
-  ) {
+  if (currentKey === nextKey && current && areAgentSessionStatesEquivalent(current, session)) {
     return collection;
   }
 

@@ -22,8 +22,11 @@ export type DiagnosticsScreenModel = {
  * shows. It only reads checks; host settings stay in the desktop and web apps.
  */
 export function useDiagnosticsModel(): DiagnosticsScreenModel {
-  const { allRuntimeDefinitions, isLoadingRuntimeDefinitions, runtimeDefinitionsError } =
-    useRuntimeAvailabilityContext();
+  const {
+    allRuntimeDefinitions: runtimeDefinitions,
+    isLoadingRuntimeDefinitions,
+    runtimeDefinitionsError,
+  } = useRuntimeAvailabilityContext();
   const { selectedWorkspace } = useMobileWorkspaces();
   const runner = useRunnerSelection();
   const { runnerId, ready } = runner;
@@ -40,7 +43,7 @@ export function useDiagnosticsModel(): DiagnosticsScreenModel {
       buildDiagnosticsPanelModel({
         runner,
         connectionLive,
-        runtimeDefinitions: allRuntimeDefinitions,
+        runtimeDefinitions,
         isLoadingRuntimeDefinitions,
         runtimeDefinitionsError,
         runtimeStatus,
@@ -51,7 +54,7 @@ export function useDiagnosticsModel(): DiagnosticsScreenModel {
         taskStoreCheck,
       }),
     [
-      allRuntimeDefinitions,
+      runtimeDefinitions,
       checksWorkspaceId,
       connectionLive,
       gitCheck,

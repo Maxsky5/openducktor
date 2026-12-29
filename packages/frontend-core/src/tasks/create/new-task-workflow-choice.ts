@@ -1,7 +1,6 @@
-import type { RunnerSummary, WorkspaceRecord } from "@openducktor/contracts";
+import type { IssueType, RunnerSummary, WorkspaceRecord } from "@openducktor/contracts";
 import type {
   CatalogWorkflow,
-  WorkflowIssueTypeId as IssueType,
   ResolvedTaskCard as TaskCard,
   TaskWorkflow,
 } from "@openducktor/workflows";

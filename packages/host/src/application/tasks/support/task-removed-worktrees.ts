@@ -14,13 +14,8 @@ import { normalizePathForComparison } from "../../../domain/path-comparison";
 import type { GitPort } from "../../../ports/git-port";
 import type { TaskCleanupPort } from "../../../ports/task-cleanup-port";
 import type { TaskRecord } from "../../../ports/task-repository-ports";
-import type { TaskWorktreeService } from "../worktrees/task-worktree-service";
 import { canonicalCheckoutPath } from "./canonical-checkout-path";
 import { implementationResetSessions, previewResetRoles } from "./implementation-reset-targets";
-import {
-  requireDependencies,
-  requireTaskStopImpactDependencies,
-} from "./required-task-dependencies";
 import { cleanupSessionDirectories, taskCleanupRoles } from "./task-cleanup-roles";
 
 export type RemovedWorktreeOperation = Exclude<TaskWorktreeOwnersOperation, "reset_implementation">;
@@ -35,14 +30,12 @@ export type RemovedWorktreeTarget = {
 /** Read the paths on the group's runner. A preview needs no shared settings file. */
 export const readCleanupCheckout = (
   workspace: WorkspaceRef,
-  ...ports: Parameters<typeof requireTaskStopImpactDependencies>
+  gitPort: GitPort,
+  workspaceSettingsService: CreateTaskServiceInput["workspaceSettingsService"],
 ) =>
   Effect.gen(function* () {
-    const dependencies = yield* requireDependencies(() =>
-      requireTaskStopImpactDependencies(...ports),
-    );
-    const repoConfig = yield* dependencies.workspaceSettingsService.getLocalRepoConfig(workspace);
-    const repoPath = yield* canonicalCheckoutPath(dependencies.gitPort, repoConfig);
+    const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(workspace);
+    const repoPath = yield* canonicalCheckoutPath(gitPort, repoConfig);
     return { repoConfig, repoPath };
   });
 
@@ -83,11 +76,6 @@ export const taskCleanupGroups = (
     }));
   });
 
-type RemovedWorktreeDependencies = {
-  taskCleanup: Pick<TaskCleanupPort, "previewRemovedWorktrees">;
-  taskWorktreeService: TaskWorktreeService | undefined;
-};
-
 const sessionDirectories = (sessions: readonly AgentSessionRecord[]) =>
   sessions.map(({ workingDirectory }) => workingDirectory);
 
@@ -97,7 +85,7 @@ const sessionDirectories = (sessions: readonly AgentSessionRecord[]) =>
  * the checkout resolves the task worktrees and reads them in one call.
  */
 export const collectRemovedWorktrees = (
-  { taskCleanup, taskWorktreeService }: RemovedWorktreeDependencies,
+  { taskCleanup }: { taskCleanup: Pick<TaskCleanupPort, "previewRemovedWorktrees"> },
   operation: RemovedWorktreeOperation,
   repoConfig: Pick<RepoConfig, "workspaceId">,
   repoPath: string,
@@ -123,7 +111,7 @@ export const collectRemovedWorktrees = (
       .filter(({ task }) => closed || task.status !== TASK_CLOSED_STATE)
       .map(({ task, sessions }) => ({
         taskId: task.id,
-        readTaskWorktree: taskWorktreeService !== undefined,
+        readTaskWorktree: true,
         sessionDirectories: sessionDirectories(sessions),
       }));
     return yield* taskCleanup.previewRemovedWorktrees({
@@ -132,12 +120,6 @@ export const collectRemovedWorktrees = (
       removal: { kind: "close", tasks },
     });
   });
-
-/** The paths of the worktrees that a task operation removes. */
-export const collectRemovedWorktreePaths = (...args: Parameters<typeof collectRemovedWorktrees>) =>
-  collectRemovedWorktrees(...args).pipe(
-    Effect.map((worktrees) => worktrees.map(({ path }) => path)),
-  );
 
 /**
  * Sums the files in the folders that Git no longer tracks. Undefined when Git tracks each folder.

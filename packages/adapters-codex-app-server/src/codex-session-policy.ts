@@ -33,60 +33,6 @@ export const codexSandboxPolicy = (
   }
 };
 
-export const codexApprovalsReviewer = (
-  policy: CodexEffectivePolicy,
-): CodexAppServerApprovalsReviewer | null => policy.approvalsReviewer;
-
-export type CodexPolicyLogOperation =
-  | "thread/start"
-  | "thread/resume"
-  | "thread/fork"
-  | "turn/start";
-
-type CodexNetworkAccessLogValue = boolean | "unrestricted";
-
-export type CodexPolicyLogEntry = {
-  operation: CodexPolicyLogOperation;
-  runtimeId: string;
-  threadId?: string;
-  workingDirectory: string;
-  sandboxMode: CodexAppServerSandboxMode;
-  approvalPolicy: CodexAppServerAskForApproval;
-  promptReviewer: CodexAppServerApprovalsReviewer | null;
-  networkAccess: CodexNetworkAccessLogValue;
-};
-
-const codexNetworkAccessLogValue = (policy: CodexEffectivePolicy): CodexNetworkAccessLogValue =>
-  policy.sandboxMode === "danger-full-access" ? "unrestricted" : policy.commandNetworkAccess;
-
-export const codexPolicyLogEntry = ({
-  operation,
-  policy,
-  runtimeId,
-  threadId,
-  workingDirectory,
-}: {
-  operation: CodexPolicyLogOperation;
-  policy: CodexEffectivePolicy;
-  runtimeId: string;
-  threadId?: string;
-  workingDirectory: string;
-}): CodexPolicyLogEntry => {
-  const logEntry: CodexPolicyLogEntry = {
-    operation,
-    runtimeId,
-    workingDirectory,
-    sandboxMode: policy.sandboxMode,
-    approvalPolicy: policy.approvalPolicy,
-    promptReviewer: codexApprovalsReviewer(policy),
-    networkAccess: codexNetworkAccessLogValue(policy),
-  };
-  if (threadId) {
-    logEntry.threadId = threadId;
-  }
-  return logEntry;
-};
-
 export type CodexTransportPolicy = {
   approvalPolicy: CodexAppServerAskForApproval;
   approvalsReviewer: CodexAppServerApprovalsReviewer | null;
@@ -95,7 +41,7 @@ export type CodexTransportPolicy = {
 
 export const codexTransportPolicy = (policy: CodexEffectivePolicy): CodexTransportPolicy => ({
   approvalPolicy: policy.approvalPolicy,
-  approvalsReviewer: codexApprovalsReviewer(policy),
+  approvalsReviewer: policy.approvalsReviewer,
   sandbox: policy.sandboxMode,
 });
 

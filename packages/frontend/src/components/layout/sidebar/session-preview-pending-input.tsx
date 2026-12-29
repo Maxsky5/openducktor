@@ -1,7 +1,6 @@
 import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import {
   REMOTE_SUBAGENTS_CAPABILITY,
-  type AgentSessionLiveReplyApprovalInput,
   type AgentSessionLiveReplyQuestionInput,
   type RuntimeDescriptor,
 } from "@openducktor/contracts";
@@ -66,15 +65,13 @@ export function SessionPreviewPendingRequests({
     [input.ref, observer, workspaceId],
   );
   const replyAgentApproval = useCallback<AgentOperationsContextValue["replyAgentApproval"]>(
-    async (_identity, request, outcome, message) => {
+    async (_identity, request, outcome) => {
       requireCurrentRequest(request, "approval");
-      const reply: AgentSessionLiveReplyApprovalInput = {
+      await host.agentSessionLiveReplyApproval({
         ...input.ref,
         requestId: request.requestId,
         outcome,
-      };
-      if (message !== undefined) reply.message = message;
-      await host.agentSessionLiveReplyApproval(reply);
+      });
       setSent((current) => new Set([...current, `approval:${pendingInputIdentity(request)}`]));
     },
     [host, input.ref, requireCurrentRequest],

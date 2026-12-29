@@ -6,9 +6,10 @@ import { useState } from "react";
 import { useRepoSettingsOperations } from "@/state/operations/workspace/use-repo-settings-operations";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { restoreAfterTestBody } from "@/test-utils/restore-after-test-body";
+import { ActiveWorkspaceContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import {
-  createRepoSettingsConfigFixture,
   createWorkspaceRecordFixture,
+  createRepoSettingsConfigFixture,
 } from "@/test-utils/shared-test-fixtures";
 import { useSettingsModalRepositoryActions } from "./use-settings-modal-repository-actions";
 
@@ -36,7 +37,6 @@ const detect = async (
     () => {
       const [config, updateSelectedRepoConfig] = useState(initial);
       const { detectGithubRepository } = useRepoSettingsOperations({
-        activeWorkspace,
         applyWorkspaceRecords: () => {},
       });
       const { detectSelectedRepoGithubRepository } = useSettingsModalRepositoryActions({
@@ -47,7 +47,13 @@ const detect = async (
       return { config, detectSelectedRepoGithubRepository };
     },
     {
-      wrapper: ({ children }) => <QueryProvider connection={connection}>{children}</QueryProvider>,
+      wrapper: ({ children }) => (
+        <QueryProvider connection={connection}>
+          <ActiveWorkspaceContext value={{ activeWorkspace, setActiveWorkspace: () => {} }}>
+            {children}
+          </ActiveWorkspaceContext>
+        </QueryProvider>
+      ),
     },
   );
   const unmount = restoreAfterTestBody(view.unmount);
@@ -76,6 +82,15 @@ describe("useSettingsModalRepositoryActions", () => {
     expect(result).toEqual({
       detected: repository,
       provider: { id: "github", enabled: false, autoDetected: true, repository },
+    });
+  });
+
+  test("enables GitHub when the repository has no provider yet", async () => {
+    expect((await detect(checkout)).provider).toEqual({
+      id: "github",
+      enabled: true,
+      autoDetected: true,
+      repository,
     });
   });
 

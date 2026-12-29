@@ -6,17 +6,19 @@ import {
   type CodexAppServerAdapterOptions,
   type CodexJsonRpcRequest,
 } from "@openducktor/adapters-codex-app-server";
-import { DEFAULT_CODEX_RUNTIME_POLICY, type CodexAppServerThread } from "@openducktor/contracts";
+import { DEFAULT_CODEX_RUNTIME_POLICY } from "@openducktor/contracts";
 import { AgentRuntimeQueryError, AgentSessionMessageRefusedError } from "@openducktor/core";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import { CodexAppServerRpcError } from "../../ports/codex-app-server-port";
 import { CodexSessionHistoryError } from "../../ports/codex-session-history-error";
+import { codexNativeResults, codexThreadStartResult } from "./codex-native-results.test-support";
 import { createCodexRuntimeTransport } from "./codex-runtime-transport";
 import { createRuntimeQueryAdapter } from "./runtime-query-adapter";
 import { createCodexAppServerTransportRegistry } from "../codex/codex-app-server-transport-registry";
 import { hostInvokeFailureFromError } from "../../interface/router/host-invoke-failure";
 import { unexpectedNativeRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
+import { codexThreadFixture } from "../../test-support/codex-thread-fixture";
 
 const codexWorkspace1Scope = {
   runnerId: TEST_RUNNER_ID,
@@ -30,8 +32,6 @@ const createTransportWithRequest = (
   createCodexRuntimeTransport(
     {
       request,
-      listLoadedThreads: () => Effect.die(new Error("Unexpected listLoadedThreads")),
-      listThreads: () => Effect.die(new Error("Unexpected listThreads")),
       respond: () => Effect.die(new Error("Unexpected respond")),
       listThreadTurns: () => Effect.die(new Error("Unexpected listThreadTurns")),
     },
@@ -102,8 +102,6 @@ test("host-native Codex queries preserve paged history diagnostics", async () =>
   const transport = createCodexRuntimeTransport(
     {
       request: () => Effect.die(new Error("Unexpected raw request")),
-      listLoadedThreads: () => Effect.die(new Error("Unexpected listLoadedThreads")),
-      listThreads: () => Effect.die(new Error("Unexpected listThreads")),
       respond: () => Effect.die(new Error("Unexpected respond")),
       listThreadTurns,
     },
@@ -230,37 +228,10 @@ test("keeps an internal error answer to a goal request uncertain", async () => {
 const assertFreshWorkspaceQueries = async (method: "thread/read" | "thread/turns/list") => {
   const runtimeId = "runtime-live";
   const threadId = "thread/start-runtime-live";
-  const thread: CodexAppServerThread = {
+  const thread = codexThreadFixture({
     id: threadId,
-    extra: null,
-    sessionId: threadId,
-    forkedFromId: null,
-    parentThreadId: null,
-    preview: "",
-    ephemeral: false,
-    section: null,
-    sectionEnteredAt: null,
-    projectId: null,
-    historyMode: "paginated",
-    modelProvider: "openai",
-    model: null,
-    reasoningEffort: null,
-    createdAt: 1_778_112_000,
-    updatedAt: 1_778_112_000,
-    recencyAt: 1_778_112_000,
     status: { type: "active", activeFlags: [] },
-    path: null,
-    cwd: "/repo",
-    cliVersion: "0.156.0-test",
-    source: "appServer",
-    canAcceptDirectInput: true,
-    threadSource: null,
-    agentNickname: null,
-    agentRole: null,
-    gitInfo: null,
-    name: null,
-    turns: [],
-  };
+  });
   const scope = { kind: "repository", workspaceId: "workspace-1" } as const;
   const runtimePolicy = {
     kind: "codex" as const,
@@ -289,66 +260,9 @@ const assertFreshWorkspaceQueries = async (method: "thread/read" | "thread/turns
     request: (input) => {
       nativeMethods.push(input.method);
       if (input.method === method && failHistoryRead) return Effect.fail(rpcError);
-      if (input.method === "initialize") {
-        return Effect.succeed({
-          codexHome: "/tmp/codex-home",
-          platformFamily: "unix",
-          platformOs: "macos",
-          userAgent: "codex_cli_rs/0.156.0-test",
-        });
-      }
-      if (input.method === "model/list") {
-        return Effect.succeed({
-          data: [
-            {
-              id: "gpt-5",
-              additionalSpeedTiers: [],
-              availabilityNux: null,
-              model: "gpt-5",
-              displayName: "GPT-5",
-              description: "GPT-5 model",
-              hidden: false,
-              supportedReasoningEfforts: [
-                { reasoningEffort: "medium", description: "Balanced reasoning" },
-              ],
-              defaultReasoningEffort: "medium",
-              defaultServiceTier: null,
-              inputModalities: ["text"],
-              modelSpecialty: null,
-              multiAgentVersion: null,
-              serviceTiers: [],
-              supportsPersonality: true,
-              isDefault: true,
-              upgrade: null,
-              upgradeInfo: null,
-            },
-          ],
-          nextCursor: null,
-        });
-      }
-      if (input.method === "thread/start") {
-        return Effect.succeed({
-          approvalPolicy: "on-request",
-          approvalsReviewer: "user",
-          activePermissionProfile: null,
-          cwd: "/repo",
-          instructionSources: [],
-          model: "gpt-5",
-          modelProvider: "openai",
-          multiAgentMode: "explicitRequestOnly",
-          reasoningEffort: "medium",
-          runtimeWorkspaceRoots: ["/repo"],
-          sandbox: {
-            type: "workspaceWrite",
-            excludeSlashTmp: false,
-            excludeTmpdirEnvVar: false,
-            networkAccess: false,
-            writableRoots: ["/repo"],
-          },
-          serviceTier: null,
-          thread,
-        });
-      }
+      if (input.method === "initialize") return Effect.succeed(codexNativeResults.initialize);
+      if (input.method === "model/list") return Effect.succeed(codexNativeResults["model/list"]);
+      if (input.method === "thread/start") return Effect.succeed(codexThreadStartResult(thread));
       if (input.method === "thread/read") return Effect.succeed({ thread });
       if (input.method === "thread/name/set") return Effect.succeed({});
       if (input.method === "thread/turns/list") {

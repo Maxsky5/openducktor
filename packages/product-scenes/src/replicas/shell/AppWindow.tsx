@@ -29,7 +29,7 @@ type Chrome =
       processes?: RailProcesses;
       page?: SidebarPage | undefined;
     }
-  | { sidebar: "collapsed"; nav: NavData; page?: SidebarPage | undefined }
+  | { sidebar: "collapsed"; nav: NavData }
   | { sidebar: "none" };
 
 type AppWindowProps = ComponentProps<"div"> & {
@@ -61,7 +61,7 @@ function Sidebars({ chrome, keys }: { chrome: Chrome; keys: KeyLabels }): ReactN
       return (
         <>
           <Rail entries={chrome.nav.entries} />
-          <SidebarCollapsed nav={chrome.nav} page={chrome.page} />
+          <SidebarCollapsed nav={chrome.nav} />
         </>
       );
     case "none":

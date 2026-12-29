@@ -10,7 +10,7 @@ import type {
   CodexAppServerClientNotification,
   CodexAppServerRequestMethod,
   CodexAppServerRequestResult,
-} from "../../ports/codex-app-server-protocol";
+} from "@openducktor/contracts";
 import type { CodexAppServerTransport } from "./codex-app-server-transport-registry";
 
 export type CodexChildProcess = {

@@ -37,15 +37,13 @@ const FILE_REFERENCE_ICON_MARKUP = {
 export const getAgentChatFileReferenceIconMarkup = (
   kind: AgentFileSearchResultKind,
   path: string,
-  className = "size-3.5",
 ): string => {
   const typeIcon = kind === "directory" ? null : resolveFileTypeIcon(path);
   if (typeIcon) {
     const style = typeIcon.color ? ` style="color:${typeIcon.color}"` : "";
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="${className} shrink-0"${style} aria-hidden="true"><use href="${typeIcon.href}"></use></svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" class="size-3.5 shrink-0"${style} aria-hidden="true"><use href="${typeIcon.href}"></use></svg>`;
   }
   const { name, paths } = FILE_REFERENCE_ICON_MARKUP[kind] ?? FILE_REFERENCE_ICON_MARKUP.default;
-  const classes = ["lucide", `lucide-${name}`, className].filter(Boolean).join(" ");
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="${classes}" aria-hidden="true">${paths}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-${name} size-3.5" aria-hidden="true">${paths}</svg>`;
 };

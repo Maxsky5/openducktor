@@ -52,12 +52,9 @@ export const classifyLink = (href: string): LinkTarget => {
 };
 
 const webLink = (destination: string): LinkTarget => {
-  let url: URL;
   try {
-    url = new URL(destination);
+    return { kind: "external", url: new URL(destination).href };
   } catch {
     return rejected("The web address is not valid.");
   }
-  if (url.hostname.length === 0) return rejected("The web address has no host name.");
-  return { kind: "external", url: url.href };
 };

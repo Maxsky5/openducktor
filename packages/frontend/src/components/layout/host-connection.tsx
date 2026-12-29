@@ -56,10 +56,6 @@ export function HostConnectionProvider({
     setDialog({ openSettings });
   }, []);
   const host = useMemo(() => ({ selection, choose }), [selection, choose]);
-  const name =
-    selection.target.kind === "remote"
-      ? new URL(selection.target.endpoint).host
-      : localHostLabel(selection.localHost);
   const remoteEndpoint = selection.target.kind === "remote" ? selection.target.endpoint : undefined;
   // Pairing saves new access for the selected host. The connection then uses it.
   const pair = async (pairingCode: string) => {
@@ -76,7 +72,7 @@ export function HostConnectionProvider({
         initialView={(state, live) => (
           <ConnectionProgress
             state={state}
-            name={selection.target.kind === "remote" ? selection.target.endpoint : name}
+            name={remoteEndpoint ?? localHostLabel(selection.localHost)}
             connection={live}
             pair={pair}
             choose={() => choose()}

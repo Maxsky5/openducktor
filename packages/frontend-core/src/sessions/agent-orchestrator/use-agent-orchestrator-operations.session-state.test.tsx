@@ -1,5 +1,9 @@
 import "../../test-support/dom-environment";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { specPlanBuildPromptKey } from "@openducktor/workflows/test-support";
+import { workspaceQueryKeys } from "../../queries/workspace";
+import { effectiveRepoConfigFixture } from "../../test-support/repo-config-fixture";
+import { createSettingsSnapshotFixture } from "../../test-support/shared-test-fixtures";
 import type { HostClient } from "@openducktor/host-client";
 import type { AgentSessionLiveEnvelope, RuntimeKind } from "@openducktor/contracts";
 import type { AgentSessionHistoryMessage } from "@openducktor/core";
@@ -14,14 +18,12 @@ import {
   createHookHarness,
   createLiveSessionStreamFixture,
   createTestDependencies,
-  createUnavailableBuildTaskFixture,
   listHarnessSessions,
   AgentRuntimeTestAdapter,
   persistedSessionFixture,
   sessionMessagesToArray,
   setupOrchestratorOperationsTestEnvironment,
   taskFixture,
-  taskFixtureWithPersistedBuildSession,
 } from "./use-agent-orchestrator-operations.test-helpers";
 import { createLiveSnapshotEnvelope } from "../../test-support/agent-session-live-fixture";
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
@@ -57,8 +59,7 @@ const createLocalHistoryHarness = (
   });
   const harness = createHookHarness({
     activeRepo: "/tmp/repo",
-    tasks: [taskFixtureWithPersistedBuildSession],
-    refreshTaskData: async () => {},
+    tasks: [taskFixture],
     agentEngine: createAgentRuntimeServices(host, dependencies.queryClient).agentEngine,
     dependencies,
   });
@@ -73,24 +74,15 @@ const createLocalHistoryHarness = (
 
 describe("use-agent-orchestrator-operations session state", () => {
   let host: HostClient;
-  let restoreEnvironment: (() => void) | null = null;
 
   beforeEach(() => {
-    const environment = setupOrchestratorOperationsTestEnvironment();
-    host = environment.host;
-    restoreEnvironment = environment.restore;
-  });
-
-  afterEach(() => {
-    restoreEnvironment?.();
-    restoreEnvironment = null;
+    host = setupOrchestratorOperationsTestEnvironment();
   });
 
   test("exposes startup read-model failures as one load state", async () => {
     const harness = createHookHarness({
       activeRepo: "/tmp/repo",
       tasks: [taskFixture],
-      refreshTaskData: async () => {},
       dependencies: createTestDependencies(host, {
         agentSessionsListForTasks: async () => {
           throw new Error("session store unavailable");
@@ -122,7 +114,6 @@ describe("use-agent-orchestrator-operations session state", () => {
       activeRepo: "/tmp/repo",
       tasks: [],
       isLoadingTasks: true,
-      refreshTaskData: async () => {},
       dependencies: createTestDependencies(host, {
         agentSessionsListForTasks: async (_workspace, taskIds) => {
           sessionListCalls += 1;
@@ -158,49 +149,91 @@ describe("use-agent-orchestrator-operations session state", () => {
     }
   });
 
+  test("leaves initial and new mutating approvals for the host on a read-only role", async () => {
+    const initial = {
+      requestId: "initial-mutating",
+      requestType: "file_change",
+      title: "Edit file",
+      mutation: "mutating",
+    } as const;
+    const later = { ...initial, requestId: "later-mutating" };
+    const session = createAgentSessionLiveSnapshotFixture({
+      ref: { runtimeKind: "codex" },
+      pendingApprovals: [initial],
+    });
+    const stream = createLiveSessionStreamFixture([session]);
+    const reply = mock(async () => {});
+    const dependencies = createTestDependencies(
+      host,
+      {
+        agentSessionsListForTasks: async () => [
+          {
+            taskId: "task-1",
+            agentSessions: [{ ...persistedSessionFixture, role: "spec", runtimeKind: "codex" }],
+          },
+        ],
+      },
+      { ...stream.portOverrides, agentSessionLiveReplyApproval: reply },
+    );
+    dependencies.queryClient.setQueryData(
+      workspaceQueryKeys.repoConfig("repo"),
+      effectiveRepoConfigFixture({
+        promptOverrides: {
+          [specPlanBuildPromptKey("workflow.read_only_rejection")]: {
+            template: "Custom read-only rejection for {{role}}.",
+            baseVersion: 1,
+            enabled: true,
+          },
+        },
+      }),
+    );
+    dependencies.queryClient.setQueryData(
+      workspaceQueryKeys.settingsSnapshot(),
+      createSettingsSnapshotFixture(),
+    );
+    const harness = createHookHarness({
+      activeRepo: "/tmp/repo",
+      tasks: [taskFixture],
+      dependencies,
+    });
+    const pending = () =>
+      listHarnessSessions(harness.getLatest())[0]?.pendingApprovals.map(
+        ({ requestId }) => requestId,
+      );
+    try {
+      await harness.mount();
+      await harness.waitFor(
+        (state) => state.readModelState.sessionReadModelLoadState.kind === "ready",
+      );
+      expect(pending()).toEqual([initial.requestId]);
+      expect(reply).not.toHaveBeenCalled();
+      await harness.run(() =>
+        stream.emit({
+          type: "session_upsert",
+          session: { ...session, pendingApprovals: [initial, later] },
+        }),
+      );
+      expect(pending()).toEqual([initial.requestId, later.requestId]);
+      expect(reply).not.toHaveBeenCalled();
+    } finally {
+      await harness.unmount();
+    }
+  });
+
   test("blocks free-form sends while the host snapshot reports pending input", async () => {
     let stopCalls = 0;
-    let resumeCalls = 0;
     let sendCalls = 0;
 
-    const originalAgentSessionsList = host.agentSessionsList;
-    const originalWorkflowArtifactGet = host.workflowArtifactGet;
     const originalStopSession = AgentRuntimeTestAdapter.prototype.stopSession;
-    const originalResumeSession = AgentRuntimeTestAdapter.prototype.resumeSession;
     const originalSendUserMessage = AgentRuntimeTestAdapter.prototype.sendUserMessage;
-    const originalLoadRuntimeCatalog = AgentRuntimeTestAdapter.prototype.loadRuntimeCatalog;
-    const originalLoadSessionTodos = AgentRuntimeTestAdapter.prototype.loadSessionTodos;
-    const originalLoadSessionHistory = AgentRuntimeTestAdapter.prototype.loadSessionHistory;
 
-    host.agentSessionsList = async () => [persistedSessionFixture];
-    host.workflowArtifactGet = async () => ({ markdown: "", updatedAt: null });
     AgentRuntimeTestAdapter.prototype.stopSession = async () => {
       stopCalls += 1;
-    };
-    AgentRuntimeTestAdapter.prototype.resumeSession = async (input) => {
-      resumeCalls += 1;
-      return {
-        runnerId: TEST_RUNNER_ID,
-        runtimeKind: "opencode",
-        workingDirectory: input.workingDirectory,
-        externalSessionId: "external-1",
-        startedAt: "2026-02-22T08:00:00.000Z",
-        sessionAssociation: input.sessionScope ?? { kind: "unbound" },
-        status: "idle",
-      };
     };
     AgentRuntimeTestAdapter.prototype.sendUserMessage = async (input) => {
       sendCalls += 1;
       return acceptedUserMessageForInput(input);
     };
-    AgentRuntimeTestAdapter.prototype.loadRuntimeCatalog = async () => ({
-      models: {
-        status: "available",
-        catalog: { models: [], defaultModelsByProvider: {}, profiles: [] },
-      },
-    });
-    AgentRuntimeTestAdapter.prototype.loadSessionTodos = async () => [];
-    AgentRuntimeTestAdapter.prototype.loadSessionHistory = async () => [];
 
     const liveSession = createAgentSessionLiveSnapshotFixture({
       activity: "waiting_for_permission",
@@ -237,7 +270,6 @@ describe("use-agent-orchestrator-operations session state", () => {
     const harness = createHookHarness({
       activeRepo: "/tmp/repo",
       tasks: [taskFixture],
-      refreshTaskData: async () => {},
       dependencies: createTestDependencies(
         host,
         {
@@ -269,10 +301,6 @@ describe("use-agent-orchestrator-operations session state", () => {
       expect(pendingSession?.pendingApprovals).toHaveLength(1);
       expect(pendingSession?.pendingQuestions).toHaveLength(1);
 
-      const recoveredSession = listHarnessSessions(harness.getLatest()).find(
-        (entry) => entry.externalSessionId === "external-1",
-      );
-
       await harness.run(async () => {
         await expect(
           harness
@@ -282,114 +310,26 @@ describe("use-agent-orchestrator-operations session state", () => {
       });
 
       expect(stopCalls).toBe(0);
-      expect(resumeCalls).toBe(0);
       expect(sendCalls).toBe(0);
       expect(liveStream.getObserveCount()).toBe(1);
-      expect(recoveredSession?.pendingApprovals).toHaveLength(1);
-      expect(recoveredSession?.pendingQuestions).toHaveLength(1);
     } finally {
       await harness.unmount();
-
-      host.agentSessionsList = originalAgentSessionsList;
-      host.workflowArtifactGet = originalWorkflowArtifactGet;
       AgentRuntimeTestAdapter.prototype.stopSession = originalStopSession;
-      AgentRuntimeTestAdapter.prototype.resumeSession = originalResumeSession;
       AgentRuntimeTestAdapter.prototype.sendUserMessage = originalSendUserMessage;
-      AgentRuntimeTestAdapter.prototype.loadRuntimeCatalog = originalLoadRuntimeCatalog;
-      AgentRuntimeTestAdapter.prototype.loadSessionTodos = originalLoadSessionTodos;
-      AgentRuntimeTestAdapter.prototype.loadSessionHistory = originalLoadSessionHistory;
-    }
-  });
-
-  test("keeps an existing session sendable after task workflow availability changes", async () => {
-    let sendCalls = 0;
-
-    const originalWorkflowArtifactGet = host.workflowArtifactGet;
-    const originalSendUserMessage = AgentRuntimeTestAdapter.prototype.sendUserMessage;
-    const originalLoadRuntimeCatalog = AgentRuntimeTestAdapter.prototype.loadRuntimeCatalog;
-    const originalLoadSessionTodos = AgentRuntimeTestAdapter.prototype.loadSessionTodos;
-    const originalLoadSessionHistory = AgentRuntimeTestAdapter.prototype.loadSessionHistory;
-
-    host.workflowArtifactGet = async () => ({ markdown: "", updatedAt: null });
-    AgentRuntimeTestAdapter.prototype.sendUserMessage = async (input) => {
-      sendCalls += 1;
-      return acceptedUserMessageForInput(input);
-    };
-    AgentRuntimeTestAdapter.prototype.loadRuntimeCatalog = async () => ({
-      models: {
-        status: "available",
-        catalog: { models: [], defaultModelsByProvider: {}, profiles: [] },
-      },
-    });
-    AgentRuntimeTestAdapter.prototype.loadSessionTodos = async () => [];
-    AgentRuntimeTestAdapter.prototype.loadSessionHistory = async () => [];
-
-    const harness = createHookHarness({
-      activeRepo: "/tmp/repo",
-      tasks: [taskFixture],
-      refreshTaskData: async () => {},
-      dependencies: createTestDependencies(host, {
-        agentSessionsListForTasks: async () => [
-          { taskId: "task-1", agentSessions: [persistedSessionFixture] },
-        ],
-      }),
-    });
-
-    const unavailableTask = createUnavailableBuildTaskFixture();
-
-    try {
-      await harness.mount();
-
-      const loadedState = await harness.waitFor((state) => listHarnessSessions(state).length === 1);
-      const session = listHarnessSessions(loadedState)[0];
-      if (!session) {
-        throw new Error("Expected loaded session");
-      }
-      await harness.updateArgs({ tasks: [unavailableTask] });
-
-      await harness.run(async () => {
-        await harness
-          .getLatest()
-          .operations.sendAgentMessage(session, [{ kind: "text", text: "hello" }]);
-      });
-
-      expect(sendCalls).toBe(1);
-    } finally {
-      await harness.unmount();
-
-      host.workflowArtifactGet = originalWorkflowArtifactGet;
-      AgentRuntimeTestAdapter.prototype.sendUserMessage = originalSendUserMessage;
-      AgentRuntimeTestAdapter.prototype.loadRuntimeCatalog = originalLoadRuntimeCatalog;
-      AgentRuntimeTestAdapter.prototype.loadSessionTodos = originalLoadSessionTodos;
-      AgentRuntimeTestAdapter.prototype.loadSessionHistory = originalLoadSessionHistory;
     }
   });
 
   test("updates local state after the host accepts a model update", async () => {
-    const originalWorkflowArtifactGet = host.workflowArtifactGet;
     const originalUpdateSessionModel = AgentRuntimeTestAdapter.prototype.updateSessionModel;
-    const originalLoadRuntimeCatalog = AgentRuntimeTestAdapter.prototype.loadRuntimeCatalog;
-    const originalLoadSessionTodos = AgentRuntimeTestAdapter.prototype.loadSessionTodos;
-    const originalLoadSessionHistory = AgentRuntimeTestAdapter.prototype.loadSessionHistory;
 
     const storedSession = structuredClone(persistedSessionFixture);
-    host.workflowArtifactGet = async () => ({ markdown: "", updatedAt: null });
     AgentRuntimeTestAdapter.prototype.updateSessionModel = async () => {};
-    AgentRuntimeTestAdapter.prototype.loadRuntimeCatalog = async () => ({
-      models: {
-        status: "available",
-        catalog: { models: [], defaultModelsByProvider: {}, profiles: [] },
-      },
-    });
-    AgentRuntimeTestAdapter.prototype.loadSessionTodos = async () => [];
-    AgentRuntimeTestAdapter.prototype.loadSessionHistory = async () => [];
 
     const liveStream = createLiveSessionStreamFixture([createAgentSessionLiveSnapshotFixture()]);
 
     const harness = createHookHarness({
       activeRepo: "/tmp/repo",
-      tasks: [taskFixtureWithPersistedBuildSession],
-      refreshTaskData: async () => {},
+      tasks: [taskFixture],
       dependencies: createTestDependencies(
         host,
         {
@@ -429,11 +369,7 @@ describe("use-agent-orchestrator-operations session state", () => {
       expect(updatedSession?.selectedModel).toEqual(BUILD_SELECTION);
     } finally {
       await harness.unmount();
-      host.workflowArtifactGet = originalWorkflowArtifactGet;
       AgentRuntimeTestAdapter.prototype.updateSessionModel = originalUpdateSessionModel;
-      AgentRuntimeTestAdapter.prototype.loadRuntimeCatalog = originalLoadRuntimeCatalog;
-      AgentRuntimeTestAdapter.prototype.loadSessionTodos = originalLoadSessionTodos;
-      AgentRuntimeTestAdapter.prototype.loadSessionHistory = originalLoadSessionHistory;
     }
   });
 
@@ -453,7 +389,6 @@ describe("use-agent-orchestrator-operations session state", () => {
     const harness = createHookHarness({
       activeRepo: "/tmp/repo",
       tasks: [taskFixture],
-      refreshTaskData: async () => {},
       dependencies,
     });
 
@@ -491,13 +426,12 @@ describe("use-agent-orchestrator-operations session state", () => {
     }
   });
 
-  test("revisit to the same repo refreshes task sessions again", async () => {
+  test("reuses the loaded task session records when the same repository opens again", async () => {
     let persistedListCalls = 0;
 
     const harness = createHookHarness({
       activeRepo: "/tmp/repo-a",
-      tasks: [taskFixtureWithPersistedBuildSession],
-      refreshTaskData: async () => {},
+      tasks: [taskFixture],
       dependencies: createTestDependencies(host, {
         agentSessionsListForTasks: async () => {
           persistedListCalls += 1;
@@ -514,7 +448,7 @@ describe("use-agent-orchestrator-operations session state", () => {
       });
       await harness.updateArgs({
         activeRepo: "/tmp/repo-a",
-        tasks: [taskFixtureWithPersistedBuildSession],
+        tasks: [taskFixture],
       });
       const loaded = await harness.waitFor((state) => listHarnessSessions(state).length === 1);
       expect(listHarnessSessions(loaded)[0]?.externalSessionId).toBe("external-1");
@@ -525,23 +459,6 @@ describe("use-agent-orchestrator-operations session state", () => {
   });
 
   test("uses the host live snapshot when persisted records omit status", async () => {
-    const originalAgentSessionsList = host.agentSessionsList;
-    const originalWorkflowArtifactGet = host.workflowArtifactGet;
-    const originalLoadRuntimeCatalog = AgentRuntimeTestAdapter.prototype.loadRuntimeCatalog;
-    const originalLoadSessionTodos = AgentRuntimeTestAdapter.prototype.loadSessionTodos;
-    const originalLoadSessionHistory = AgentRuntimeTestAdapter.prototype.loadSessionHistory;
-
-    host.agentSessionsList = async () => [persistedSessionFixture];
-    host.workflowArtifactGet = async () => ({ markdown: "", updatedAt: null });
-    AgentRuntimeTestAdapter.prototype.loadRuntimeCatalog = async () => ({
-      models: {
-        status: "available",
-        catalog: { models: [], defaultModelsByProvider: {}, profiles: [] },
-      },
-    });
-    AgentRuntimeTestAdapter.prototype.loadSessionTodos = async () => [];
-    AgentRuntimeTestAdapter.prototype.loadSessionHistory = async () => [];
-
     const liveStream = createLiveSessionStreamFixture([
       createAgentSessionLiveSnapshotFixture({
         activity: "running",
@@ -559,8 +476,7 @@ describe("use-agent-orchestrator-operations session state", () => {
     );
     const harness = createHookHarness({
       activeRepo: "/tmp/repo",
-      tasks: [taskFixtureWithPersistedBuildSession],
-      refreshTaskData: async () => {},
+      tasks: [taskFixture],
       agentEngine: createAgentRuntimeServices(host, dependencies.queryClient).agentEngine,
       dependencies,
     });
@@ -579,16 +495,10 @@ describe("use-agent-orchestrator-operations session state", () => {
       expect(liveStream.getObserveCount()).toBe(1);
     } finally {
       await harness.unmount();
-      host.agentSessionsList = originalAgentSessionsList;
-      host.workflowArtifactGet = originalWorkflowArtifactGet;
-      AgentRuntimeTestAdapter.prototype.loadRuntimeCatalog = originalLoadRuntimeCatalog;
-      AgentRuntimeTestAdapter.prototype.loadSessionTodos = originalLoadSessionTodos;
-      AgentRuntimeTestAdapter.prototype.loadSessionHistory = originalLoadSessionHistory;
     }
   });
 
   test("passes prompt context to Codex session history loads", async () => {
-    const originalAgentSessionsList = host.agentSessionsList;
     const originalCodexLoadSessionHistory = host.agentRuntimeLoadSessionHistory;
     const codexRecord = {
       ...persistedSessionFixture,
@@ -596,7 +506,6 @@ describe("use-agent-orchestrator-operations session state", () => {
     };
     const receivedHistoryInputRef: ReceivedHistoryInputRefContract = { current: null };
 
-    host.agentSessionsList = async () => [codexRecord];
     host.agentRuntimeLoadSessionHistory = async (input) => {
       receivedHistoryInputRef.current = input;
       return [
@@ -631,8 +540,7 @@ describe("use-agent-orchestrator-operations session state", () => {
     );
     const harness = createHookHarness({
       activeRepo: "/tmp/repo",
-      tasks: [taskFixtureWithPersistedBuildSession],
-      refreshTaskData: async () => {},
+      tasks: [taskFixture],
       agentEngine: createAgentRuntimeServices(host, dependencies.queryClient).agentEngine,
       dependencies,
     });
@@ -676,7 +584,6 @@ describe("use-agent-orchestrator-operations session state", () => {
       ).toEqual([expect.stringContaining("System prompt:\n\n")]);
     } finally {
       await harness.unmount();
-      host.agentSessionsList = originalAgentSessionsList;
       host.agentRuntimeLoadSessionHistory = originalCodexLoadSessionHistory;
     }
   });
@@ -736,7 +643,7 @@ describe("use-agent-orchestrator-operations session state", () => {
         expect(
           session && sessionMessagesToArray(session).map((message) => message.content),
         ).toEqual(["first", "newest"]);
-        expect(session?.historyPagination).toBeUndefined();
+        expect(session?.historyPagination?.hasEarlier).toBe(false);
       } finally {
         await harness.unmount();
       }
@@ -825,8 +732,7 @@ describe("use-agent-orchestrator-operations session state", () => {
       );
       const harness = createHookHarness({
         activeRepo: "/tmp/repo-a",
-        tasks: [taskFixtureWithPersistedBuildSession],
-        refreshTaskData: async () => {},
+        tasks: [taskFixture],
         dependencies,
       });
       try {
@@ -982,8 +888,7 @@ describe("use-agent-orchestrator-operations session state", () => {
         );
       const harness = createHookHarness({
         activeRepo: "/tmp/repo-a",
-        tasks: [taskFixtureWithPersistedBuildSession],
-        refreshTaskData: async () => {},
+        tasks: [taskFixture],
         dependencies,
       });
 
@@ -1218,7 +1123,6 @@ describe("use-agent-orchestrator-operations session state", () => {
     const harness = createHookHarness({
       activeRepo: "/tmp/repo",
       tasks: [taskFixture],
-      refreshTaskData: async () => {},
       dependencies: createTestDependencies(
         host,
         {
@@ -1294,77 +1198,9 @@ describe("use-agent-orchestrator-operations session state", () => {
     }
   });
 
-  test("attaches idle host live sessions without resuming them on repo refresh", async () => {
-    const originalAgentSessionsList = host.agentSessionsList;
-    const originalWorkflowArtifactGet = host.workflowArtifactGet;
-    const originalResumeSession = AgentRuntimeTestAdapter.prototype.resumeSession;
-    const originalLoadRuntimeCatalog = AgentRuntimeTestAdapter.prototype.loadRuntimeCatalog;
-    const originalLoadSessionTodos = AgentRuntimeTestAdapter.prototype.loadSessionTodos;
-    const originalLoadSessionHistory = AgentRuntimeTestAdapter.prototype.loadSessionHistory;
-    let resumeCalls = 0;
-
-    host.agentSessionsList = async () => [persistedSessionFixture];
-    host.workflowArtifactGet = async () => ({ markdown: "", updatedAt: null });
-    AgentRuntimeTestAdapter.prototype.resumeSession = async (input) => {
-      resumeCalls += 1;
-      return {
-        runnerId: TEST_RUNNER_ID,
-        runtimeKind: "opencode",
-        workingDirectory: input.workingDirectory,
-        externalSessionId: input.externalSessionId,
-        startedAt: "2026-02-22T08:00:00.000Z",
-        sessionAssociation: input.sessionScope ?? { kind: "unbound" },
-        status: "idle",
-      };
-    };
-    AgentRuntimeTestAdapter.prototype.loadRuntimeCatalog = async () => ({
-      models: {
-        status: "available",
-        catalog: { models: [], defaultModelsByProvider: {}, profiles: [] },
-      },
-    });
-    AgentRuntimeTestAdapter.prototype.loadSessionTodos = async () => [];
-    AgentRuntimeTestAdapter.prototype.loadSessionHistory = async () => [];
-
-    const liveStream = createLiveSessionStreamFixture([createAgentSessionLiveSnapshotFixture()]);
-
-    const harness = createHookHarness({
-      activeRepo: "/tmp/repo",
-      tasks: [taskFixtureWithPersistedBuildSession],
-      refreshTaskData: async () => {},
-      dependencies: createTestDependencies(
-        host,
-        {
-          agentSessionsListForTasks: async () => [
-            { taskId: "task-1", agentSessions: [persistedSessionFixture] },
-          ],
-        },
-        liveStream.portOverrides,
-      ),
-    });
-
-    try {
-      await harness.mount();
-      await harness.waitFor((state) =>
-        listHarnessSessions(state).some((session) => session.externalSessionId === "external-1"),
-      );
-      expect(liveStream.getObserveCount()).toBe(1);
-      expect(resumeCalls).toBe(0);
-    } finally {
-      await harness.unmount();
-      host.agentSessionsList = originalAgentSessionsList;
-      host.workflowArtifactGet = originalWorkflowArtifactGet;
-      AgentRuntimeTestAdapter.prototype.resumeSession = originalResumeSession;
-      AgentRuntimeTestAdapter.prototype.loadRuntimeCatalog = originalLoadRuntimeCatalog;
-      AgentRuntimeTestAdapter.prototype.loadSessionTodos = originalLoadSessionTodos;
-      AgentRuntimeTestAdapter.prototype.loadSessionHistory = originalLoadSessionHistory;
-    }
-  });
-
   test.each([null, 3_000])(
     "applies context loads without overwriting a newer stream update: %s",
     async (streamedTokens) => {
-      const originalAgentSessionsList = host.agentSessionsList;
       const contextUsage = {
         totalTokens: 12_345,
         contextWindow: 200_000,
@@ -1373,12 +1209,9 @@ describe("use-agent-orchestrator-operations session state", () => {
       };
       const receivedContextInput: ReceivedContextInputRefContract = { current: null };
       let contextReadCount = 0;
-      let releaseContextRead: (() => void) | undefined;
-      const contextReadGate = new Promise<void>((resolve) => {
-        releaseContextRead = resolve;
-      });
+      const { promise: contextReadGate, resolve: releaseContextRead } =
+        Promise.withResolvers<void>();
 
-      host.agentSessionsList = async () => [persistedSessionFixture];
       const liveStream = createLiveSessionStreamFixture();
       const dependencies = createTestDependencies(
         host,
@@ -1399,8 +1232,7 @@ describe("use-agent-orchestrator-operations session state", () => {
       );
       const harness = createHookHarness({
         activeRepo: "/tmp/repo",
-        tasks: [taskFixtureWithPersistedBuildSession],
-        refreshTaskData: async () => {},
+        tasks: [taskFixture],
         dependencies,
       });
 
@@ -1444,7 +1276,7 @@ describe("use-agent-orchestrator-operations session state", () => {
               contextUsage: { totalTokens: streamedTokens ?? 6_086, contextWindow: 258_400 },
             }),
           });
-          releaseContextRead?.();
+          releaseContextRead();
           await Promise.all([firstLoad, secondLoad]);
         });
 
@@ -1467,7 +1299,6 @@ describe("use-agent-orchestrator-operations session state", () => {
         );
       } finally {
         await harness.unmount();
-        host.agentSessionsList = originalAgentSessionsList;
       }
     },
   );

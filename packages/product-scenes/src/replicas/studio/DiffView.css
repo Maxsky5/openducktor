@@ -1,8 +1,7 @@
 @layer replica {
   :where(.stage) {
-    /* Diff: unified view with Pierre colors. */
-    .st-diff {
-      /* The colors of @pierre/diffs and of the GitHub syntax themes. */
+    /* The colors of @pierre/diffs and of the GitHub syntax themes. */
+    :is(.st-diff, .pd-diff) {
       --diff-add: #18a46c;
       --diff-number: #595959;
       --syntax-keyword: #cf222e;
@@ -10,6 +9,9 @@
       --syntax-function: #8250df;
       --syntax-constant: #0550ae;
       --syntax-comment: #6e7781;
+    }
+    /* Diff: unified view. */
+    .st-diff {
       margin: 0 calc(12 * var(--u)) calc(8 * var(--u));
       overflow: hidden;
       border: calc(1 * var(--u)) solid var(--border);
@@ -19,7 +21,7 @@
       font-size: calc(12 * var(--u));
       line-height: 1.5;
     }
-    :where([data-theme="dark"]) & .st-diff {
+    :where([data-theme="dark"]) & :is(.st-diff, .pd-diff) {
       --diff-add: #07c480;
       --diff-number: #8f9aab;
       --syntax-keyword: #ff7b72;

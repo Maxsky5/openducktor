@@ -1,5 +1,5 @@
 import { useWorkflowSettings } from "@openducktor/frontend-core/queries/workflow-settings";
-import type { OpenCodePermissionRule, OpenCodeRuntimeConfig } from "@openducktor/contracts";
+import type { OpenCodeRuntimeConfig } from "@openducktor/contracts";
 import { useId, useState, type ReactElement } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -11,8 +11,7 @@ import {
   RuntimePolicyInfo,
   RuntimePolicyRoleOverrides,
 } from "./settings-runtime-policy-layout";
-
-const EMPTY_RULES: OpenCodePermissionRule[] = [];
+import { WorkflowSettingsStatus } from "./workflow-settings-status";
 
 type OpenCodePermissionsSettingsProps = {
   config: OpenCodeRuntimeConfig;
@@ -28,12 +27,7 @@ export function OpenCodePermissionsSettings({
   const id = useId();
   const [showRoles, setShowRoles] = useState(false);
   const workflows = useWorkflowSettings();
-  if (!workflows.data || workflows.error)
-    return (
-      <p role={workflows.error ? "alert" : "status"}>
-        {workflows.error?.message ?? "Loading workflow roles..."}
-      </p>
-    );
+  if (!workflows.data || workflows.error) return <WorkflowSettingsStatus error={workflows.error} />;
   const rolesVisible =
     showRoles ||
     Object.keys(config.roleOverrides).some(
@@ -67,7 +61,7 @@ export function OpenCodePermissionsSettings({
             <PermissionRole
               key={role}
               label={label}
-              rules={config.roleOverrides[role]?.rules ?? EMPTY_RULES}
+              rules={config.roleOverrides[role]?.rules ?? []}
               disabled={disabled}
               onChange={(rules) =>
                 onUpdate((current) => {

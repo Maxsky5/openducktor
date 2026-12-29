@@ -27,7 +27,6 @@ export function diagnosticsSheet(scene: Scene, root: HTMLElement): DiagnosticsSh
   const pill = (id: string): HTMLElement => must(check(id), "[data-diag-pill]");
   const overviewBox = must(root, "[data-diag-overview]");
 
-  /** Shows a status at once. A runtime that starts shows its progress line. */
   const set = (id: string, status: DiagStatusData): void => {
     const element = pill(id);
     element.dataset.health = status.health;
@@ -36,7 +35,6 @@ export function diagnosticsSheet(scene: Scene, root: HTMLElement): DiagnosticsSh
     if (progress instanceof HTMLElement) progress.hidden = status.health !== "busy";
   };
 
-  /** A check finishes at `at`. Its pill takes the new width, and a progress line closes. */
   const finish = (id: string, status: DiagStatusData, at: number): void =>
     scene.at(at, () => {
       const element = pill(id);
@@ -65,14 +63,12 @@ export function diagnosticsSheet(scene: Scene, root: HTMLElement): DiagnosticsSh
     must(overviewBox, "[data-diag-overview-text]").textContent = overview.description;
   };
 
-  /** The overview changes at `at`. */
   const overview = (next: DiagOverviewData, at: number): void =>
     scene.at(at, () => {
       setOverview(next);
       scene.run(riseIn(overviewBox.children, 4 * designPixel(root)));
     });
 
-  /** Refresh is disabled, and its icon spins, while the checks run. */
   const setRefreshing = (loading: boolean): void => {
     const refresh = must(root, "[data-refresh]");
     refresh.toggleAttribute("data-disabled", loading);

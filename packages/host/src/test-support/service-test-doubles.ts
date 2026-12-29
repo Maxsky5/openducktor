@@ -16,6 +16,7 @@ import type {
   ClaudeWorkingDirectoryRead,
 } from "../ports/claude-session-metadata-port";
 import { HostOperationError } from "../effect/host-errors";
+import type { TaskActivityGuardPort } from "../ports/task-activity-guard-port";
 import type { TaskWorktreeOwnerReader } from "../ports/task-worktree-owner-port";
 import type {
   AgentSessionLiveAdapterBinding,
@@ -29,17 +30,14 @@ export const unexpectedSyncCall = (service: string, method: string): never => {
   throw new Error(`Unexpected ${service} call: ${method}`);
 };
 
-export const createAgentSessionRuntimeAdapterTestDouble = <
-  Overrides extends Partial<Omit<AgentSessionRuntimeAdapterPort, "binding">>,
->(
+export const createAgentSessionRuntimeAdapterTestDouble = (
   binding: AgentSessionLiveAdapterBinding,
-  overrides: Overrides,
+  overrides: Partial<Omit<AgentSessionRuntimeAdapterPort, "binding">>,
 ): AgentSessionRuntimeAdapterPort => ({
   queries: unexpectedRuntimeQueries,
   sessionImport: unexpectedSessionImport,
   textGeneration: unexpectedTextGeneration,
   agentAssets: unexpectedAgentAssets(),
-  supportsSessionControl: true,
   sideChatFork: () => Effect.die(new Error("Unexpected side chat fork.")),
   beginGeneratedImageBatch: unexpectedEffectCall("session adapter", "beginGeneratedImageBatch"),
   releaseGeneratedImageBatch: unexpectedEffectCall("session adapter", "releaseGeneratedImageBatch"),
@@ -75,9 +73,7 @@ export const createAgentSessionRuntimeAdapterTestDouble = <
   ...overrides,
 });
 
-export const createGitPortTestDouble = <Overrides extends Partial<MachineGitPort>>(
-  overrides: Overrides,
-): MachineGitPort => ({
+export const createGitPortTestDouble = (overrides: Partial<MachineGitPort>): MachineGitPort => ({
   clone: () => Effect.die(new Error("unexpected clone")),
   cancelClone: () => Effect.die(new Error("unexpected clone cancel")),
   readPublicationTarget: unexpectedEffectCall("Git port", "readPublicationTarget"),
@@ -85,7 +81,6 @@ export const createGitPortTestDouble = <Overrides extends Partial<MachineGitPort
   readCheckout: unexpectedEffectCall("Git port", "readCheckout"),
   abortConflict: unexpectedEffectCall("Git port", "abortConflict"),
   canonicalizePath: unexpectedEffectCall("Git port", "canonicalizePath"),
-  renameCheckedOutBranch: unexpectedEffectCall("Git port", "renameCheckedOutBranch"),
   changeSelection: unexpectedEffectCall("Git port", "changeSelection"),
   commitAll: unexpectedEffectCall("Git port", "commitAll"),
   commitStaged: unexpectedEffectCall("Git port", "commitStaged"),
@@ -111,7 +106,6 @@ export const createGitPortTestDouble = <Overrides extends Partial<MachineGitPort
   getRepositoryRoot: unexpectedEffectCall("Git port", "getRepositoryRoot"),
   getStatus: unexpectedEffectCall("Git port", "getStatus"),
   getWorktreeStatusData: unexpectedEffectCall("Git port", "getWorktreeStatusData"),
-  getWorktreeStatusSummaryData: unexpectedEffectCall("Git port", "getWorktreeStatusSummaryData"),
   isMergeIncluded: unexpectedEffectCall("Git port", "isMergeIncluded"),
   isAncestor: unexpectedEffectCall("Git port", "isAncestor"),
   isBranchIncluded: unexpectedEffectCall("Git port", "isBranchIncluded"),
@@ -175,6 +169,7 @@ export const createExistingPathsFilesystemTestDouble = (
             new HostOperationError({
               operation: "test.canonicalize",
               message: `Path does not exist: ${path}`,
+              cause: Object.assign(new Error("No such file or directory"), { code: "ENOENT" }),
               details: { path },
             }),
           ),
@@ -204,10 +199,8 @@ export const createCheckoutSettingsTestDouble = (
   ...overrides,
 });
 
-export const createWorkspaceSettingsServiceTestDouble = <
-  Overrides extends Partial<WorkspaceSettingsService>,
->(
-  overrides: Overrides,
+export const createWorkspaceSettingsServiceTestDouble = (
+  overrides: Partial<WorkspaceSettingsService>,
 ): WorkspaceSettingsService => ({
   listCustomAgentRoles: unexpectedEffectCall("workspace settings service", "listCustomAgentRoles"),
   createCustomAgentRole: unexpectedEffectCall(
@@ -303,10 +296,8 @@ export const createWorkspaceSettingsServiceTestDouble = <
   ...overrides,
 });
 
-export const createWorktreeFilePortTestDouble = <
-  Overrides extends Partial<MachineWorktreeFilePort>,
->(
-  overrides: Overrides,
+export const createWorktreeFilePortTestDouble = (
+  overrides: Partial<MachineWorktreeFilePort>,
 ): MachineWorktreeFilePort => ({
   copyConfiguredPaths: unexpectedEffectCall("worktree file port", "copyConfiguredPaths"),
   // Each existing folder is a checkout.
@@ -326,6 +317,16 @@ export const createWorktreeFilePortTestDouble = <
   resolveWorktreePath: () => unexpectedSyncCall("worktree file port", "resolveWorktreePath"),
   ...overrides,
 });
+
+/** A guard of a task without a handoff and sessions. A probe or a stop of sessions fails. */
+export const noTaskSessionsGuard: TaskActivityGuardPort = {
+  ensureNoUnresolvedHandoff: () => Effect.void,
+  countLiveSessions: unexpectedEffectCall("task activity guard", "countLiveSessions"),
+  cleanupTaskSessions: ({ taskSessions }) =>
+    taskSessions.every(({ sessions }) => sessions.length === 0)
+      ? Effect.succeed({ stoppedSessionCount: 0 })
+      : Effect.die(new Error("Unexpected task sessions to stop.")),
+};
 
 /** No other owner needs a task worktree, so task cleanup can remove every task worktree. */
 export const noWorktreeOwners: TaskWorktreeOwnerReader = {

@@ -1,6 +1,4 @@
 import { ModelMentionText } from "../session/model-mention";
-import { REMOTE_MESSAGE_QUEUE_DISMISS_CAPABILITY } from "@openducktor/contracts";
-import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import { ConfirmDialogHost, useConfirm } from "@/ui/confirm-dialog";
 import { pullRequestChipLabel } from "@openducktor/frontend-core/tasks/pull-requests/pull-request-presentation";
 import { SentFeedback } from "@/features/feedback/sent-feedback";
@@ -118,7 +116,6 @@ export function MessageQueuePanel({
   const [openSubmissionId, setOpenSubmissionId] = useState<string | null>(null);
 
   const editDrafts = useClientConnection().drafts.queuedMessageEdits;
-  const dismissAvailable = useHostCapability(REMOTE_MESSAGE_QUEUE_DISMISS_CAPABILITY);
   const entries = queue?.entries ?? EMPTY_ENTRIES;
   const attachmentNames = (submissionId: string) =>
     entries
@@ -144,10 +141,9 @@ export function MessageQueuePanel({
           actionRuns: running.has(entry.submissionId),
           commandsOpen,
           maintenanceOpen,
-          dismissAvailable,
         }),
       ),
-    [commandsOpen, dismissAvailable, entries, maintenanceOpen, running, steerContext],
+    [commandsOpen, entries, maintenanceOpen, running, steerContext],
   );
   if (!queue || entries.length === 0) return null;
 
@@ -189,7 +185,6 @@ export function MessageQueuePanel({
             spread={spread}
             onToggle={toggleSpread}
             onAction={runRowAction}
-            dismissAvailable={dismissAvailable}
           />
         </ConfirmDialogHost>
       ) : null}
@@ -260,10 +255,8 @@ function QueueStack({
   spread,
   onToggle,
   onAction,
-  dismissAvailable,
 }: {
   views: readonly QueueItemView[];
-  dismissAvailable: boolean;
   isPaused: boolean;
   spread: boolean;
   onToggle: () => void;
@@ -314,7 +307,6 @@ function QueueStack({
               warnsUnconfirmed={hasUnconfirmed && !spread}
               onToggle={onToggle}
               onAction={onAction}
-              dismissAvailable={dismissAvailable}
             />
           </Animated.View>
         ))}
@@ -358,10 +350,8 @@ const QueueCard = memo(function QueueCard({
   warnsUnconfirmed,
   onToggle,
   onAction,
-  dismissAvailable,
 }: {
   view: QueueItemView;
-  dismissAvailable: boolean;
   count: number;
   isFront: boolean;
   isPaused: boolean;
@@ -418,13 +408,7 @@ const QueueCard = memo(function QueueCard({
             </View>
           ) : null}
         </Touchable>
-        <QueueCardTrailing
-          view={view}
-          count={count}
-          spread={spread}
-          dismissAvailable={dismissAvailable}
-          onAction={onAction}
-        />
+        <QueueCardTrailing view={view} count={count} spread={spread} onAction={onAction} />
       </View>
       {/* The passages sit outside the toggle, so a screen reader reaches each one and its action. */}
       {spread ? <QueuedCitations citations={view.citations} /> : null}
@@ -446,17 +430,15 @@ function QueueCardTrailing({
   view,
   count,
   spread,
-  dismissAvailable,
   onAction,
 }: {
   view: QueueItemView;
   count: number;
   spread: boolean;
-  dismissAvailable: boolean;
   onAction: (action: RowAction) => void;
 }): ReactElement {
   if (spread && view.state === "acceptance_unknown") {
-    return <DismissQueuedMessage available={dismissAvailable} view={view} onAction={onAction} />;
+    return <DismissQueuedMessage view={view} onAction={onAction} />;
   }
   const delivery = view.state === "queued" || view.state === "editing" ? null : view.statusLabel;
   if (delivery || !spread) {
@@ -470,21 +452,13 @@ function QueueCardTrailing({
 }
 
 function DismissQueuedMessage({
-  available,
   view,
   onAction,
 }: {
-  available: boolean;
   view: QueueItemView;
   onAction: (action: RowAction) => void;
 }): ReactElement {
   const confirm = useConfirm();
-  if (!available)
-    return (
-      <Text variant="caption2" style={styles.trailingText}>
-        Update the host to dismiss
-      </Text>
-    );
   return (
     <ComposerTextButton
       label="Dismiss"

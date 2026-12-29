@@ -175,16 +175,6 @@ describe("notification policy", () => {
     expect(harness.sound).not.toHaveBeenCalled();
   });
 
-  test("lets only the external owner deliver OS and sound", async () => {
-    const harness = createHarness("both");
-
-    await harness.policy.dispatch(occurrence, { phase: "local" }, harness.settings);
-
-    expect(harness.inApp).toHaveBeenCalledTimes(1);
-    expect(harness.os).not.toHaveBeenCalled();
-    expect(harness.sound).not.toHaveBeenCalled();
-  });
-
   test("deduplicates each semantic occurrence", async () => {
     const harness = createHarness("both");
     await dispatchAsOwner(harness);

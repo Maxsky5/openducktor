@@ -73,14 +73,11 @@ export type DotState = "running" | "input" | "input-read" | "unread" | "read";
 
 export type CardAction =
   | "Start Spec"
-  | "Open Spec"
   | "Start Planner"
   | "Start Builder"
   | "Address QA Feedbacks"
   | "Request QA Review"
   | "Approve Task"
-  | "Request Changes"
-  | "Open Builder"
   | "Close Task";
 
 export const PRIMARY_ACTIONS: ReadonlySet<CardAction> = new Set([

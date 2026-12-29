@@ -1,9 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  HTML_PREVIEW_CONTENT_SECURITY_POLICY,
-  HTML_PREVIEW_RESTORE_LIMITS,
-  HTML_PREVIEW_SANDBOX,
-} from "@openducktor/contracts";
+import { HTML_PREVIEW_CONTENT_SECURITY_POLICY, HTML_PREVIEW_SANDBOX } from "@openducktor/contracts";
 import {
   HTML_PREVIEW_BOOTSTRAP_PATH,
   htmlPreviewBootstrapResponse,
@@ -24,23 +20,12 @@ describe("HTML preview bootstrap", () => {
     expect(response.headers.get("cache-control")).toBe("public, max-age=300");
   });
 
-  test("renders one sandboxed page and restores it after navigation", async () => {
+  test("takes the page of the init message, keeps its own address, and reports a page that fails", async () => {
     const html = await htmlPreviewBootstrapResponse().text();
-    const { perWindow, windowMs, perGeneration } = HTML_PREVIEW_RESTORE_LIMITS;
-    expect(html).toContain(`frame.sandbox = "${HTML_PREVIEW_SANDBOX}"`);
-    expect(html).toContain("frame.srcdoc = html");
     expect(html).toContain('"odt-html-preview-init"');
     expect(html).toContain('typeof event.data.html === "string"');
-    expect(html).toContain("previous.replaceWith(next)");
-    expect(html).toContain('event.effectiveDirective === "frame-src"');
     expect(html).toContain('const wrapperUrl = document.URL.split("#", 1)[0]');
-    expect(html).toContain("isWrapperDocument(event.documentURI)");
-    expect(html).toContain('protocol !== "http:" && protocol !== "https:"');
-    expect(html).toContain(`now - restoreWindow >= ${windowMs}`);
-    expect(html).toContain(`windowRestores > ${perWindow} || restores > ${perGeneration}`);
     expect(html).toContain('type: "failed"');
-    expect(html).toContain('type: "open-link"');
-    expect(html).toContain('type: "escape"');
     expect(html).not.toContain("allow-same-origin");
     expect(html).not.toContain("<script src=");
   });

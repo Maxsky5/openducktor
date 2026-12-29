@@ -7,7 +7,7 @@ import {
   addBoardButton,
   elementKindLabel,
   elementName,
-  eventsWithSenders,
+  eventSenders,
   findElement,
   parseElementKey,
 } from "@openducktor/workflows";
@@ -22,6 +22,7 @@ import { messageParts } from "../model/problem-message";
 import { ProblemText } from "../problem-text";
 import { ProblemMarker } from "./problem-marker";
 import { readiness } from "./readiness";
+import { roleLabelsOf } from "../sender-icon";
 
 /** The event that a "nothing triggers" warning names, which a board button fixes in one click. */
 const untriggeredEvent = (
@@ -30,7 +31,7 @@ const untriggeredEvent = (
 ): WorkflowEventDefinition | null => {
   const { kind, id } = parseElementKey(problem.target.key);
   if (kind !== "event" || problem.target.fieldPath.length > 0) return null;
-  if (eventsWithSenders(document.definition).has(id)) return null;
+  if (eventSenders(document.definition).has(id)) return null;
   return findElement(document.definition, "event", id) ?? null;
 };
 
@@ -42,7 +43,7 @@ const untriggeredEvent = (
 function ProblemRow({ problem }: { problem: LocatedProblem }): ReactElement {
   const { store, catalogRoles } = useEditor();
   const document = useEditorState((state) => state.document);
-  const roleLabels = new Map(catalogRoles.map(({ role }) => [role.id, role.label]));
+  const roleLabels = roleLabelsOf(catalogRoles);
   const { kind } = parseElementKey(problem.target.key);
   const event = untriggeredEvent(document, problem);
   const namesElement = messageParts(problem.message).some((part) => part.kind !== "text");

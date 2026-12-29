@@ -22,7 +22,6 @@ type UseAgentStudioSelectionStateArgs = {
   routeSessionIdentity?: AgentSessionIdentity | null;
   keepSessionlessParam?: boolean;
   isNavigationPending?: boolean;
-  hasExplicitRoleParam: boolean;
   roleFromQuery: AgentRole | null;
   scheduleQueryUpdate: (updates: AgentStudioQueryUpdate) => void;
   requestContextTransition: (
@@ -52,7 +51,6 @@ export function useAgentStudioSelectionState({
   routeSessionIdentity = null,
   keepSessionlessParam = false,
   isNavigationPending = false,
-  hasExplicitRoleParam,
   roleFromQuery,
   scheduleQueryUpdate,
   requestContextTransition,
@@ -67,11 +65,9 @@ export function useAgentStudioSelectionState({
         sessionExternalIdParam,
         routeSessionIdentity,
         keepSessionlessParam,
-        hasExplicitRoleParam,
         roleFromQuery,
       }),
     [
-      hasExplicitRoleParam,
       keepSessionlessParam,
       isWorkspaceRestorePending,
       roleFromQuery,
@@ -80,10 +76,7 @@ export function useAgentStudioSelectionState({
       taskIdParam,
     ],
   );
-  const routeSelectionQueryKey = useMemo(
-    () => agentStudioSelectionRouteKey(routeSelection),
-    [routeSelection],
-  );
+  const routeSelectionQueryKey = agentStudioSelectionRouteKey(routeSelection);
   const routeHasSessionIdentity = routeSelection.sessionIdentity !== null;
   const [snapshot, setSnapshot] = useState<SelectionStateSnapshot>(() => ({
     workspaceId: activeWorkspaceId,

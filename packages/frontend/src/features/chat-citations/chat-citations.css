@@ -32,10 +32,6 @@
   color: var(--muted-foreground);
 }
 
-.citation-quote .katex {
-  font-size: 1.05em;
-}
-
 .citation-quote :is(p, li, strong, em, h1, h2, h3, h4, h5, h6, td, th, blockquote) {
   color: inherit;
 }

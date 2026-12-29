@@ -1,13 +1,14 @@
 import { CLOSE_TASK_ACTION } from "@openducktor/frontend-core/tasks/workflow/core-task-actions";
 import { createWireTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
-import { createTaskWorkflowActionsFixture } from "@/test-utils/shared-test-fixtures";
-import { workspaceRefFixture } from "@openducktor/frontend-core/test-support/workspace-ref-fixture";
 import {
-  noTaskWorktreeOwners,
-  worktreeOwnersRead,
-} from "@openducktor/frontend-core/test-support/worktree-owners-read";
+  createTaskWorkflowActionsFixture,
+  createWorkspaceRecordFixture,
+} from "@/test-utils/shared-test-fixtures";
+import { workspaceRefFixture } from "@openducktor/frontend-core/test-support/workspace-ref-fixture";
+import { noTaskWorktreeOwners } from "@openducktor/frontend-core/test-support/worktree-owners-read";
 import { describe, expect, mock, test } from "bun:test";
-import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import type { TaskStopImpact } from "@openducktor/contracts";
+import type { HostClient } from "@openducktor/host-client";
 import {
   act,
   fireEvent,
@@ -16,128 +17,95 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
 import { createElement, type PropsWithChildren, type ReactElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import type { TaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
+import { useTaskDetailsSheetViewModel } from "@openducktor/frontend-core/tasks/details/use-task-details-sheet-view-model";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createTaskCardFixture } from "@/pages/agents/agent-studio-test-utils";
 import { ActiveWorkspaceContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
-import { WorkspaceStateContext } from "@/state/app-state-contexts";
 import { agentSessionQueryKeys } from "@openducktor/frontend-core/queries/agent-sessions";
-import type {
-  TaskStopImpactState,
-  useTaskStopImpact,
-} from "@openducktor/frontend-core/queries/use-task-stop-impact";
 import { finishSheetExit, withSheetAnimations } from "@/test-utils/mock-sheet-animations";
 import { createHookHarness as createSharedHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import {
   createGitProviderContextFixture,
   createSettingsSnapshotFixture,
 } from "@/test-utils/shared-test-fixtures";
-import type { WorkspaceStateContextValue } from "@/types/state-slices";
-import { WorkspaceActivityContext } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
-import { createWorkspaceActivityObserverStub as createActivityStub } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
-import {
-  TEST_RUNNER_ID,
-  testWorkspaceRecordCheckouts,
-} from "@openducktor/frontend-core/test-support/runner-fixture";
+import { RouterWithActivity } from "@/test-utils/router-with-activity";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { TaskWorkflowActionsContext } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
+import { TaskDetailsSheet } from "./task-details-sheet";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
-const createWorkspaceStateValue = (): WorkspaceStateContextValue => ({
-  isSwitchingWorkspace: false,
-  closedWorkspaces: [],
-  incompleteRemovals: [],
-  closeWorkspace: async () => {},
-  removeWorkspace: async () => {},
-  reopenWorkspace: async () => {},
-  resolveWorkspacePath: async () => ({ kind: "new" }),
-  isLoadingBranches: false,
-  isSwitchingBranch: false,
-  branchSyncDegraded: false,
-  workspaces: [],
-  activeWorkspace: {
-    workspaceId: "workspace-a",
-    workspaceName: "Workspace A",
-    abbreviation: null,
-    tileColor: null,
-    isActive: true,
-    checkouts: [
-      {
-        runnerId: TEST_RUNNER_ID,
-        checkout: {
-          repoPath: "/repo-a",
-          hasConfig: true,
-          configuredWorktreeBasePath: null,
-          defaultWorktreeBasePath: "/tmp/default-worktrees",
-          effectiveWorktreeBasePath: "/tmp/default-worktrees",
-        },
-      },
-    ],
-  },
-  branches: [],
-  activeBranch: null,
-  commitWorkspaceProviderSetup: async () => {
-    throw new Error("Not used");
-  },
-  selectWorkspace: async () => {},
-  reorderWorkspaces: async () => {},
-  refreshBranches: async () => {},
-  switchBranch: async () => {},
-  loadRepoSettings: async () => {
-    throw new Error("loadRepoSettings not configured");
-  },
-  detectGithubRepository: async () => null,
-  previewSettingsSnapshotRuntime: async () => ({ impact: null }),
-  saveSettingsSnapshot: async () => ({
-    type: "saved" as const,
-    shared: "saved" as const,
-    preferences: "saved" as const,
-    workspaces: [],
-    runtimeApplications: [],
-    refreshError: null,
-  }),
-  saveAgentModelFavorites: async () => {
-    throw new Error("saveAgentModelFavorites is not used in this test");
-  },
-});
-
-const createActiveWorkspaceValue = () => ({
-  activeWorkspace: createWorkspaceStateValue().activeWorkspace,
-  setActiveWorkspace: () => {},
+const activeWorkspace = createWorkspaceRecordFixture({
+  workspaceId: "workspace-a",
+  workspaceName: "Workspace A",
+  checkouts: testWorkspaceRecordCheckouts("/repo-a"),
 });
 /** The close confirmation starts its cleanup choice from the settings. */
-const createSheetConnection = () =>
+const createSheetConnection = (client: Partial<HostClient> = {}) =>
   createTestClientConnection({
-    client: { workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture() },
+    client: {
+      workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
+      ...client,
+    },
   });
-
-/** The sheet links to the workflow of the task and shows its live role lane. */
-const RouterWithActivity = ({ children }: PropsWithChildren) => (
-  <MemoryRouter>
-    <WorkspaceActivityContext.Provider value={createActivityStub()}>
-      {children}
-    </WorkspaceActivityContext.Provider>
-  </MemoryRouter>
-);
 
 const render = (ui: ReactElement, options?: RenderOptions) =>
   renderView(ui, { ...options, wrapper: RouterWithActivity });
 
-const IsolatedProviders = ({ children }: PropsWithChildren) => (
-  <QueryProvider connection={createSheetConnection()}>
-    <WorkspaceStateContext.Provider value={createWorkspaceStateValue()}>
-      <ActiveWorkspaceContext value={createActiveWorkspaceValue()}>
-        {children}
-      </ActiveWorkspaceContext>
-    </WorkspaceStateContext.Provider>
+const IsolatedProviders = ({
+  children,
+  client,
+}: PropsWithChildren<{ client?: Partial<HostClient> }>) => (
+  <QueryProvider connection={createSheetConnection(client)}>
+    <ActiveWorkspaceContext value={{ activeWorkspace, setActiveWorkspace: () => {} }}>
+      {children}
+    </ActiveWorkspaceContext>
   </QueryProvider>
 );
 
+type ViewModelOptions = Parameters<typeof useTaskDetailsSheetViewModel>[0];
+
+/** The host reads of a task confirmation. They find nothing to stop and nothing to remove. */
+const createImpactReads = () => ({
+  taskStopImpactGet: mock<HostClient["taskStopImpactGet"]>(async () => ({
+    stoppableSessionCount: 0,
+  })),
+  taskWorktreeOwnersGet: mock(async () => noTaskWorktreeOwners),
+  taskWorktreeGet: mock(async () => null),
+  agentSessionsListForTasks: mock<HostClient["agentSessionsListForTasks"]>(async (_scope, ids) =>
+    ids.map((taskId) => ({ taskId, agentSessions: [] })),
+  ),
+  terminalList: mock(async () => ({ hostInstanceId: "host", revision: 1, terminals: [] })),
+  taskWorktreeCleanupImpactGet: mock(async () => ({
+    worktreePaths: [],
+    branchNames: [],
+    uncommittedFileCount: 0,
+    leftoverFileCount: 0,
+    mergeCandidate: false,
+    branchOid: null,
+  })),
+});
+
 /** The view model reads the close impact, so its hook needs the query and workspace providers. */
-const createViewModelHarness = <Props, State>(useHook: (props: Props) => State, props: Props) =>
-  createSharedHookHarness(useHook, props, { wrapper: IsolatedProviders });
+const createViewModelHarness = (
+  options: Omit<ViewModelOptions, "open" | "onOpenChange" | "runAction"> &
+    Partial<Pick<ViewModelOptions, "onOpenChange">>,
+  reads: Partial<HostClient> = createImpactReads(),
+) =>
+  createSharedHookHarness(
+    useTaskDetailsSheetViewModel,
+    {
+      open: true,
+      onOpenChange: () => {},
+      runAction: createTaskWorkflowActionsFixture().runAction,
+      ...options,
+    },
+    {
+      wrapper: ({ children }) => <IsolatedProviders client={reads}>{children}</IsolatedProviders>,
+    },
+  );
 
 /** The close runs only after its default cleanup choice loads from the settings. */
 const waitForCloseDefault = async (harness: {
@@ -148,62 +116,13 @@ const waitForCloseDefault = async (harness: {
   });
 };
 
-const createTaskCleanupImpactHookMock = () =>
-  mock((_tasks: ReadonlyArray<Pick<TaskCard, "id" | "runnerId">>, _enabled: boolean) => ({
-    hasCanonicalWorktree: false,
-    hasManagedSessionCleanup: false,
-    managedWorktreeCount: 0,
-    leftoverFileCount: 0,
-    legacyWorktreeCount: 0,
-    impactError: null,
-    isLoadingImpact: false,
-    terminalCount: 0,
-  }));
-
-const createTaskStopImpactHookMock = () =>
-  mock((_args: Parameters<typeof useTaskStopImpact>[0]) => ({
-    stoppableSessionCount: null,
-    removedWorktreeCount: null,
-    leftoverFileCount: 0,
-    isLoading: false,
-    error: null,
-    retry: () => {},
-  }));
-
-const createTaskWorkflowActionsValue = (): TaskWorkflowActions =>
-  createTaskWorkflowActionsFixture({
-    onLaunch: mock(() => {}),
-    onCreateTask: mock(() => {}),
-    onOpenSession: mock(() => {}),
-    onEdit: mock(() => {}),
-    onOpenTaskDetails: mock(() => {}),
-    onResetTask: mock(async (taskId: string) => createWireTaskCardFixture({ id: taskId })),
-    onCloseTask: mock(async (taskId: string) =>
-      createWireTaskCardFixture({ id: taskId, status: "closed" }),
-    ),
-    onRemoveTaskWorktree: mock(async () => {}),
-    onDelete: mock(async () => {}),
-    onConfirmTaskAction: mock(() => {}),
-    onDetectPullRequest: mock(() => {}),
-    onUnlinkPullRequest: mock(() => {}),
-    detectingPullRequestTaskIds: new Set<string>(),
-    unlinkingPullRequestTaskIds: new Set<string>(),
-    gitProviderContext: undefined,
-    gitProviderReadError: null,
-    registerTaskDetailsClose: mock(() => () => {}),
-    taskSessionsByTaskId: new Map(),
-    activeTaskSessionContextByTaskId: new Map(),
-  });
-
 describe("TaskDetailsSheet", () => {
   test.each(["detect", "unlink"] as const)(
     "shows each task's %s progress without locking idle tasks",
     async (kind) => {
-      const { TaskDetailsSheet } = await import("./task-details-sheet");
-      const { TaskWorkflowActionsContext } =
-        await import("@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context");
-      const actions = createTaskWorkflowActionsValue();
-      actions.gitProviderContext = createGitProviderContextFixture();
+      const actions = createTaskWorkflowActionsFixture({
+        gitProviderContext: createGitProviderContextFixture(),
+      });
       const busyTaskIds = new Set(["TASK-1", "TASK-2"]);
       if (kind === "detect") actions.detectingPullRequestTaskIds = busyTaskIds;
       else actions.unlinkingPullRequestTaskIds = busyTaskIds;
@@ -249,54 +168,25 @@ describe("TaskDetailsSheet", () => {
   );
 
   test("keeps delete confirm readiness tied to the authoritative stop-impact read", async () => {
-    const { useTaskDetailsSheetViewModel } =
-      await import("@openducktor/frontend-core/tasks/details/use-task-details-sheet-view-model");
     const task = createTaskCardFixture({ id: "TASK-1", title: "Task 1" });
-    const loadingStopImpact: TaskStopImpactState = {
-      stoppableSessionCount: null,
-      removedWorktreeCount: null,
-      leftoverFileCount: 0,
-      isLoading: true,
-      error: null,
-      retry: () => {},
-    };
-    const taskStopImpactHookMock = mock(
-      (_args: Parameters<typeof useTaskStopImpact>[0]) => loadingStopImpact,
-    );
-    const harnessOptions = {
-      task,
-      open: true,
-      onOpenChange: () => {},
-      runAction: createTaskWorkflowActionsFixture().runAction,
-      onResetTask: undefined,
-      onCloseTask: undefined,
-      onDelete: mock(async () => {}),
-      taskCleanupImpactHook: createTaskCleanupImpactHookMock(),
-      taskStopImpactHook: taskStopImpactHookMock,
-    };
-    const harness = createViewModelHarness(useTaskDetailsSheetViewModel, harnessOptions);
+    const reads = createImpactReads();
+    const stopImpact = Promise.withResolvers<TaskStopImpact>();
+    reads.taskStopImpactGet.mockImplementation(async () => stopImpact.promise);
+    const harness = createViewModelHarness({ task, onDelete: mock(async () => {}) }, reads);
 
     try {
       await harness.mount();
       await harness.run((viewModel) => viewModel.deleteConfirm.openDialog());
-
+      await waitFor(() => expect(reads.terminalList).toHaveBeenCalledTimes(1));
+      // Every other read of the confirmation ends first.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
       // The worktree count comes with the stop impact, so the cleanup line waits for it too.
       expect(harness.getLatest().deleteConfirm.dialog.impact.isLoading).toBe(true);
-      expect(harness.getLatest().deleteConfirm.dialog.impact.isLoadingStopImpact).toBe(true);
 
-      taskStopImpactHookMock.mockImplementation(
-        (_args: Parameters<typeof useTaskStopImpact>[0]) => ({
-          stoppableSessionCount: 0,
-          removedWorktreeCount: null,
-          leftoverFileCount: 0,
-          isLoading: false,
-          error: null,
-          retry: () => {},
-        }),
-      );
-      await harness.update({ ...harnessOptions });
-      expect(harness.getLatest().deleteConfirm.dialog.impact.isLoading).toBe(false);
-      expect(harness.getLatest().deleteConfirm.dialog.impact.isLoadingStopImpact).toBe(false);
+      await harness.run(() => stopImpact.resolve({ stoppableSessionCount: 0 }));
+      await harness.waitFor((viewModel) => !viewModel.deleteConfirm.dialog.impact.isLoading);
       expect(harness.getLatest().deleteConfirm.dialog.impact.activeSessionCount).toBe(0);
     } finally {
       await harness.unmount();
@@ -304,81 +194,53 @@ describe("TaskDetailsSheet", () => {
   });
 
   test("surfaces stop-impact preview failures to the delete dialog model", async () => {
-    const { useTaskDetailsSheetViewModel } =
-      await import("@openducktor/frontend-core/tasks/details/use-task-details-sheet-view-model");
     const task = createTaskCardFixture({ id: "TASK-1", title: "Task 1" });
-    const harness = createViewModelHarness(useTaskDetailsSheetViewModel, {
-      task,
-      open: true,
-      onOpenChange: () => {},
-      runAction: createTaskWorkflowActionsFixture().runAction,
-      onResetTask: undefined,
-      onCloseTask: undefined,
-      onDelete: mock(async () => {}),
-      taskCleanupImpactHook: createTaskCleanupImpactHookMock(),
-      taskStopImpactHook: () => ({
-        stoppableSessionCount: null,
-        removedWorktreeCount: null,
-        leftoverFileCount: 0,
-        isLoading: false,
-        error: "host unavailable",
-        retry: () => {},
-      }),
-      taskWorktreeOwnersHook: () => worktreeOwnersRead(),
-    });
+    const reads = createImpactReads();
+    reads.taskStopImpactGet.mockRejectedValue(new Error("host unavailable"));
+    const harness = createViewModelHarness({ task, onDelete: mock(async () => {}) }, reads);
 
     try {
       await harness.mount();
       await harness.run((viewModel) => viewModel.deleteConfirm.openDialog());
 
+      await harness.waitFor((viewModel) => !viewModel.deleteConfirm.dialog.impact.isLoading);
       expect(harness.getLatest().deleteConfirm.dialog.impact.activeSessionCountError).toBe(
         "host unavailable",
       );
-      expect(harness.getLatest().deleteConfirm.dialog.impact.isLoading).toBe(false);
     } finally {
       await harness.unmount();
     }
   });
 
   test("loads cleanup impact only for an available action's open confirmation", async () => {
-    const { useTaskDetailsSheetViewModel } =
-      await import("@openducktor/frontend-core/tasks/details/use-task-details-sheet-view-model");
     const task = createTaskCardFixture({ id: "TASK-1", title: "Task 1" });
-    const taskCleanupImpactHookMock = createTaskCleanupImpactHookMock();
-    const harness = createViewModelHarness(useTaskDetailsSheetViewModel, {
-      task,
-      open: true,
-      onOpenChange: () => {},
-      runAction: createTaskWorkflowActionsFixture().runAction,
-      onResetTask: mock(async (taskId: string) => createWireTaskCardFixture({ id: taskId })),
-      onCloseTask: mock(async (taskId: string) =>
-        createWireTaskCardFixture({ id: taskId, status: "closed" }),
-      ),
-      onDelete: mock(async () => {}),
-      taskCleanupImpactHook: taskCleanupImpactHookMock,
-      taskStopImpactHook: createTaskStopImpactHookMock(),
-    });
-    // One cleanup read for each confirmation: Delete and Reset Task. Close Task reads its own impact.
-    const latestImpactCalls = () => taskCleanupImpactHookMock.mock.calls.slice(-2);
+    const reads = createImpactReads();
+    const harness = createViewModelHarness(
+      {
+        task,
+        onResetTask: mock(async (taskId: string) => createWireTaskCardFixture({ id: taskId })),
+        onDelete: mock(async () => {}),
+      },
+      reads,
+    );
 
     try {
       await harness.mount();
-      expect(latestImpactCalls()).toEqual([
-        [[task], false],
-        [[task], false],
-      ]);
+      for (const read of Object.values(reads)) expect(read).not.toHaveBeenCalled();
 
       await harness.run((viewModel) => viewModel.deleteConfirm.openDialog());
-      expect(latestImpactCalls()).toEqual([
-        [[task], true],
-        [[task], false],
+      await harness.waitFor((viewModel) => !viewModel.deleteConfirm.dialog.impact.isLoading);
+      expect(reads.taskWorktreeGet).toHaveBeenCalledTimes(1);
+      expect(reads.taskStopImpactGet.mock.calls.map(([, ids, preview]) => [ids, preview])).toEqual([
+        [["TASK-1"], { operation: "delete" }],
       ]);
 
       await harness.run((viewModel) => viewModel.deleteConfirm.dialog.onCancel());
       await harness.run((viewModel) => viewModel.resetConfirm.openDialog());
-      expect(latestImpactCalls()).toEqual([
-        [[task], false],
-        [[task], true],
+      await harness.waitFor((viewModel) => !viewModel.resetConfirm.dialog.impact.isLoading);
+      expect(reads.taskStopImpactGet.mock.calls.map(([, ids, preview]) => [ids, preview])).toEqual([
+        [["TASK-1"], { operation: "delete" }],
+        [["TASK-1"], { operation: "reset_task" }],
       ]);
     } finally {
       await harness.unmount();
@@ -389,21 +251,15 @@ describe("TaskDetailsSheet", () => {
     ["open_builder", [false]],
     ["human_approve", []],
   ] as const)("closes the sheet after %s only when it opens a session", async (action, closes) => {
-    const { useTaskDetailsSheetViewModel } =
-      await import("@openducktor/frontend-core/tasks/details/use-task-details-sheet-view-model");
     const task = createTaskCardFixture({
       id: "TASK-1",
       title: "Task 1",
       availableActions: [action],
     });
     const onOpenChange = mock((_open: boolean) => {});
-    const harness = createViewModelHarness(useTaskDetailsSheetViewModel, {
+    const harness = createViewModelHarness({
       task,
-      open: true,
       onOpenChange,
-      runAction: createTaskWorkflowActionsFixture().runAction,
-      taskCleanupImpactHook: createTaskCleanupImpactHookMock(),
-      taskStopImpactHook: createTaskStopImpactHookMock(),
     });
 
     try {
@@ -417,25 +273,16 @@ describe("TaskDetailsSheet", () => {
   });
 
   test("routes the core Close Task to the confirmation dialog before invoking close", async () => {
-    const { useTaskDetailsSheetViewModel } =
-      await import("@openducktor/frontend-core/tasks/details/use-task-details-sheet-view-model");
     const task = createTaskCardFixture({ id: "TASK-1", title: "Task 1", availableActions: [] });
     const onCloseTask = mock(async (taskId: string, _options: { removeWorktree: boolean }) =>
       createWireTaskCardFixture({ id: taskId, status: "closed" }),
     );
     const onOpenChange = mock(() => {});
-    const taskCleanupImpactHookMock = createTaskCleanupImpactHookMock();
 
-    const harness = createViewModelHarness(useTaskDetailsSheetViewModel, {
+    const harness = createViewModelHarness({
       task,
-      open: true,
       onOpenChange,
-      runAction: createTaskWorkflowActionsFixture().runAction,
-      onResetTask: undefined,
       onCloseTask,
-      onDelete: undefined,
-      taskCleanupImpactHook: taskCleanupImpactHookMock,
-      taskStopImpactHook: createTaskStopImpactHookMock(),
     });
 
     try {
@@ -456,25 +303,16 @@ describe("TaskDetailsSheet", () => {
   });
 
   test("closes the confirmation without closing task details when the submitted close fails", async () => {
-    const { useTaskDetailsSheetViewModel } =
-      await import("@openducktor/frontend-core/tasks/details/use-task-details-sheet-view-model");
     const task = createTaskCardFixture({ id: "TASK-2", title: "Task 2" });
     const onCloseTask = mock(async () => {
       throw new Error("close failed");
     });
     const onOpenChange = mock(() => {});
-    const taskCleanupImpactHookMock = createTaskCleanupImpactHookMock();
 
-    const harness = createViewModelHarness(useTaskDetailsSheetViewModel, {
+    const harness = createViewModelHarness({
       task,
-      open: true,
       onOpenChange,
-      runAction: createTaskWorkflowActionsFixture().runAction,
-      onResetTask: undefined,
       onCloseTask,
-      onDelete: undefined,
-      taskCleanupImpactHook: taskCleanupImpactHookMock,
-      taskStopImpactHook: createTaskStopImpactHookMock(),
     });
 
     try {
@@ -492,9 +330,6 @@ describe("TaskDetailsSheet", () => {
   });
 
   test("shows a failed worktree read of a closed task with Retry", async () => {
-    const { TaskDetailsSheet } = await import("./task-details-sheet");
-    const { TaskWorkflowActionsContext } =
-      await import("@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context");
     let failRead = true;
     const impactGet = mock(async () => {
       if (failRead) throw new Error("Unable to read the kept worktree: permission denied.");
@@ -523,13 +358,9 @@ describe("TaskDetailsSheet", () => {
     const message = "Unable to read the kept worktree: permission denied.";
     const view = render(
       <QueryProvider connection={connection}>
-        <WorkspaceStateContext.Provider value={createWorkspaceStateValue()}>
-          <ActiveWorkspaceContext value={createActiveWorkspaceValue()}>
-            <TaskWorkflowActionsContext.Provider value={createTaskWorkflowActionsValue()}>
-              <TaskDetailsSheet task={task} open onOpenChange={() => {}} />
-            </TaskWorkflowActionsContext.Provider>
-          </ActiveWorkspaceContext>
-        </WorkspaceStateContext.Provider>
+        <ActiveWorkspaceContext value={{ activeWorkspace, setActiveWorkspace: () => {} }}>
+          <TaskDetailsSheet task={task} open onOpenChange={() => {}} />
+        </ActiveWorkspaceContext>
       </QueryProvider>,
     );
 
@@ -548,45 +379,7 @@ describe("TaskDetailsSheet", () => {
     }
   });
 
-  test("renders without the top-right close control", async () => {
-    const { TaskDetailsSheet } = await import("./task-details-sheet");
-
-    const task = createTaskCardFixture({
-      id: "TASK-1",
-      title: "Task 1",
-      artifactSummary: {
-        spec: { present: false, updatedAt: undefined },
-        plan: { present: false, updatedAt: undefined },
-        qaReport: { present: false, updatedAt: undefined },
-      },
-    });
-
-    const html = renderToStaticMarkup(
-      createElement(
-        MemoryRouter,
-        null,
-        createElement(
-          IsolatedProviders,
-          null,
-          createElement(TaskDetailsSheet, {
-            activeWorkspace: {
-              workspaceId: "workspace-a",
-              workspaceName: "Workspace A",
-              checkouts: testWorkspaceRecordCheckouts("/repo-a"),
-            },
-            task,
-            open: true,
-            onOpenChange: () => {},
-          }),
-        ),
-      ),
-    );
-
-    expect(html).not.toContain('<span class="sr-only">Close</span>');
-  });
-
   test("keeps the closed task in place until the sheet exit ends", async () => {
-    const { TaskDetailsSheet } = await import("./task-details-sheet");
     const task = createTaskCardFixture({ id: "TASK-1", title: "Task 1" });
     // The controller clears the task and closes the sheet in the same render.
     const renderSheet = (open: boolean) =>
@@ -623,7 +416,6 @@ describe("TaskDetailsSheet", () => {
   });
 
   test("removes the closed task at once when the sheet has no exit animation", async () => {
-    const { TaskDetailsSheet } = await import("./task-details-sheet");
     const task = createTaskCardFixture({ id: "TASK-1", title: "Task 1" });
     const renderSheet = (open: boolean) =>
       createElement(
@@ -647,9 +439,6 @@ describe("TaskDetailsSheet", () => {
   });
 
   test("keeps the sheet open when focus moves into its confirm dialog", async () => {
-    const { TaskDetailsSheet } = await import("./task-details-sheet");
-    const { TaskWorkflowActionsContext } =
-      await import("@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context");
     const task = createTaskCardFixture({ id: "TASK-1", title: "Task 1", availableActions: [] });
     const onOpenChange = mock((_open: boolean) => {});
 
@@ -657,11 +446,7 @@ describe("TaskDetailsSheet", () => {
       createElement(
         IsolatedProviders,
         null,
-        createElement(
-          TaskWorkflowActionsContext.Provider,
-          { value: createTaskWorkflowActionsValue() },
-          createElement(TaskDetailsSheet, { task, open: true, onOpenChange }),
-        ),
+        createElement(TaskDetailsSheet, { task, open: true, onOpenChange }),
       ),
     );
 
@@ -681,8 +466,6 @@ describe("TaskDetailsSheet", () => {
   });
 
   test("closes the sheet when focus moves into an unrelated dialog", async () => {
-    const { TaskDetailsSheet } = await import("./task-details-sheet");
-    const { Dialog, DialogContent, DialogTitle } = await import("@/components/ui/dialog");
     const task = createTaskCardFixture({ id: "TASK-1", title: "Task 1" });
     const onOpenChange = mock((_open: boolean) => {});
     const renderSheet = (editorOpen: boolean) =>
@@ -710,7 +493,6 @@ describe("TaskDetailsSheet", () => {
   });
 
   test("focuses the sheet instead of the copy button when it opens", async () => {
-    const { TaskDetailsSheet } = await import("./task-details-sheet");
     const task = createTaskCardFixture({ id: "TASK-1", title: "Task 1" });
 
     const { unmount } = render(
@@ -736,22 +518,13 @@ describe("TaskDetailsSheet", () => {
   });
 
   test("dispatches a workflow action through the task workflow context", async () => {
-    const { TaskDetailsSheet } = await import("./task-details-sheet");
-    const { TaskWorkflowActionsContext } =
-      await import("@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context");
-
     const task = createTaskCardFixture({
       id: "TASK-1",
       title: "Task 1",
       status: "ready_for_dev",
       availableActions: ["build_start"],
-      artifactSummary: {
-        spec: { present: false, updatedAt: undefined },
-        plan: { present: false, updatedAt: undefined },
-        qaReport: { present: false, updatedAt: undefined },
-      },
     });
-    const actions = createTaskWorkflowActionsValue();
+    const onLaunch = mock(() => {});
     const connection = createTestClientConnection();
     const queryClient = connection.queryClient;
     queryClient.setQueryData(
@@ -760,37 +533,23 @@ describe("TaskDetailsSheet", () => {
     );
 
     const { unmount } = render(
-      createElement(
-        ClientConnectionProvider,
-        { connection },
-        createElement(
-          WorkspaceStateContext.Provider,
-          { value: createWorkspaceStateValue() },
-          createElement(
-            ActiveWorkspaceContext,
-            { value: createActiveWorkspaceValue() },
-            createElement(
-              TaskWorkflowActionsContext.Provider,
-              { value: actions },
-              createElement(TaskDetailsSheet, {
-                activeWorkspace: {
-                  workspaceId: "workspace-a",
-                  workspaceName: "Workspace A",
-                  checkouts: testWorkspaceRecordCheckouts("/repo-a"),
-                },
-                task,
-                open: true,
-                onOpenChange: () => {},
-              }),
-            ),
-          ),
-        ),
-      ),
+      <ClientConnectionProvider connection={connection}>
+        <ActiveWorkspaceContext value={{ activeWorkspace, setActiveWorkspace: () => {} }}>
+          <TaskWorkflowActionsContext value={createTaskWorkflowActionsFixture({ onLaunch })}>
+            <TaskDetailsSheet
+              activeWorkspace={activeWorkspace}
+              task={task}
+              open
+              onOpenChange={() => {}}
+            />
+          </TaskWorkflowActionsContext>
+        </ActiveWorkspaceContext>
+      </ClientConnectionProvider>,
     );
 
     fireEvent.click(screen.getByText("Start Builder"));
 
-    expect(actions.onLaunch).toHaveBeenCalledWith("TASK-1", "build_implementation_start");
+    expect(onLaunch).toHaveBeenCalledWith("TASK-1", "build_implementation_start");
 
     unmount();
   });

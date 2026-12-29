@@ -1,4 +1,4 @@
-import { type WorkflowIssueTypeId as IssueType } from "@openducktor/workflows";
+import type { IssueType } from "@openducktor/contracts";
 import type {
   IssueTypeChoice,
   TaskIssueTypeAction,
@@ -87,8 +87,7 @@ function IssueTypeIconTile({ issueType }: { issueType?: string | undefined }): R
 
 /**
  * The type step of New Task, as the desktop issue type grid: one card per type in its color, with
- * the icon, the name, the description, and a check circle. A type that cannot be created yet
- * stays visible and dimmed with its reason.
+ * the icon, the name, the description, and a check circle.
  */
 export const IssueTypeGrid = memo(function IssueTypeGrid({
   selected,
@@ -106,10 +105,7 @@ export const IssueTypeGrid = memo(function IssueTypeGrid({
     <View style={styles.grid} accessibilityRole="radiogroup" accessibilityLabel="Issue type">
       {choices.map((choice) => {
         const isSelected = selected === choice.value;
-        const unavailable = choice.disabled === true && !isSelected;
         const paint = issueTypePaint(theme, choice.icon);
-        const description =
-          unavailable && choice.disabledText ? choice.disabledText : choice.description;
         return (
           <Touchable
             key={choice.value}
@@ -118,10 +114,10 @@ export const IssueTypeGrid = memo(function IssueTypeGrid({
               haptics.selection();
               onSelect(choice.value);
             }}
-            disabled={disabled || unavailable}
+            disabled={disabled}
             radius={theme.radius.xl}
             accessibilityRole="radio"
-            accessibilityLabel={`${choice.label}. ${description}`}
+            accessibilityLabel={`${choice.label}. ${choice.description}`}
             accessibilityState={{ checked: isSelected }}
             style={[
               styles.card,
@@ -130,28 +126,26 @@ export const IssueTypeGrid = memo(function IssueTypeGrid({
           >
             <View style={styles.cardTop}>
               <IssueTypeIconTile issueType={choice.icon} />
-              {unavailable ? null : (
-                <View
-                  style={[
-                    styles.indicator,
-                    isSelected
-                      ? {
-                          backgroundColor: paint.indicator.background,
-                          borderColor: paint.indicator.border,
-                        }
-                      : styles.indicatorEmpty,
-                  ]}
-                >
-                  {isSelected ? (
-                    <Icon name="check" size={14} colorValue={paint.indicator.foreground} />
-                  ) : null}
-                </View>
-              )}
+              <View
+                style={[
+                  styles.indicator,
+                  isSelected
+                    ? {
+                        backgroundColor: paint.indicator.background,
+                        borderColor: paint.indicator.border,
+                      }
+                    : styles.indicatorEmpty,
+                ]}
+              >
+                {isSelected ? (
+                  <Icon name="check" size={14} colorValue={paint.indicator.foreground} />
+                ) : null}
+              </View>
             </View>
             <View style={styles.cardText}>
               <Text variant="title3">{choice.label}</Text>
               <Text variant="callout" tone="tertiary">
-                {description}
+                {choice.description}
               </Text>
             </View>
           </Touchable>

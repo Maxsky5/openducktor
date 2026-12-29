@@ -27,7 +27,7 @@ import { settled, STORY_SESSIONS, studioNav } from "../../sample/studio-nav";
 import type { RowId } from "../../sample/transcripts";
 import { endTurn, runSession, settleSession, showPanel, startSession } from "./session";
 
-/** The templates of ReviewStep.tsx. */
+/** The templates of ReviewStock in steps.tsx. */
 export type ReviewTemplate =
   | "old-diff"
   | "comment-form"

@@ -50,23 +50,6 @@ export const toSubagentTranscriptTarget = (
   };
 };
 
-const getSubagentMessageSessionIdentity = ({
-  message,
-  parentSession,
-}: {
-  message: AgentChatMessage;
-  parentSession: ParentSessionRuntimeContext | null | undefined;
-}): AgentSessionIdentity | null => {
-  if (message.meta?.kind !== "subagent") {
-    return null;
-  }
-
-  return toSubagentSessionIdentity({
-    ...message.meta,
-    parentSession,
-  });
-};
-
 export const getSubagentMessageSessionKey = ({
   message,
   parentSession,
@@ -74,6 +57,9 @@ export const getSubagentMessageSessionKey = ({
   message: AgentChatMessage;
   parentSession: ParentSessionRuntimeContext | null | undefined;
 }): string | null => {
-  const subagentIdentity = getSubagentMessageSessionIdentity({ message, parentSession });
+  if (message.meta?.kind !== "subagent") {
+    return null;
+  }
+  const subagentIdentity = toSubagentSessionIdentity({ ...message.meta, parentSession });
   return subagentIdentity ? agentSessionIdentityKey(subagentIdentity) : null;
 };

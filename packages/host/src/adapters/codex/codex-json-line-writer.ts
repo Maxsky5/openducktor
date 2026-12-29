@@ -1,6 +1,7 @@
 import type { Writable } from "node:stream";
 import type {
   CodexAppServerClientNotification,
+  CodexAppServerClientRequest,
   CodexAppServerRequestId,
   CodexAppServerRespondError,
   CodexAppServerRespondResult,
@@ -17,30 +18,28 @@ export type CodexTransportResponseMessage = {
   error?: CodexAppServerRespondError;
 };
 
-export type CodexTransportNotifyMessage = {
+type CodexTransportNotifyMessage = {
   jsonrpc: "2.0";
 } & CodexAppServerClientNotification;
 
+export type CodexTransportMessage =
+  | CodexTransportResponseMessage
+  | CodexTransportNotifyMessage
+  | (CodexAppServerClientRequest & { jsonrpc: "2.0"; id: number });
+
 export const writeJsonLine = (
   stdin: Writable,
-  payload: CodexTransportResponseMessage | CodexTransportNotifyMessage,
+  payload: CodexTransportMessage,
   onIssued?: () => void,
 ): Effect.Effect<void, HostOperationErrorAggregate> =>
   Effect.callback((resume) => {
-    let active = true;
     const line = `${JSON.stringify(payload)}\n`;
     onIssued?.();
     stdin.write(line, (error) => {
-      if (!active) {
-        return;
-      }
       if (error) {
         resume(Effect.fail(toHostOperationError(error, WRITE_OPERATION)));
         return;
       }
       resume(Effect.void);
-    });
-    return Effect.sync(() => {
-      active = false;
     });
   });

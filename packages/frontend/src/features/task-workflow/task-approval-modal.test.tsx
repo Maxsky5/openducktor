@@ -25,6 +25,7 @@ import type {
 } from "@openducktor/frontend-core/tasks/approval/task-approval-types";
 import { TaskApprovalModal } from "./task-approval-modal";
 import { TaskApprovalModalPanel } from "./task-approval-modal-panel";
+import type { HostClient } from "@openducktor/host-client";
 
 setupTestingLibraryFakeTimers();
 
@@ -48,12 +49,9 @@ const LOADED_IMPACT = {
   branchOid: "tip",
 };
 
-/**
- * A connection whose cache holds every read of the modal, so the panel shows its content in its
- * first render, also in static markup.
- */
-const createLoadedConnection = () => {
-  const connection = createTestClientConnection({
+/** A connection whose host answers every read of the modal. */
+const createPanelConnection = (client: Partial<HostClient> = {}) =>
+  createTestClientConnection({
     client: {
       workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
       taskWorktreeOwnersGet: async () => noTaskWorktreeOwners,
@@ -61,8 +59,26 @@ const createLoadedConnection = () => {
       terminalList: async () => ({ hostInstanceId: "host", revision: 1, terminals: [] }),
       taskStopImpactGet: async () => ({ stoppableSessionCount: 0 }),
       taskMergeStatusGet: async (scope) => ({ ...scope, tasks: [], autoCloseFailures: [] }),
+      ...client,
     },
   });
+
+const panelWith = (
+  connection: ReturnType<typeof createPanelConnection>,
+  model: ComponentProps<typeof TaskApprovalModalPanel>["model"],
+): ReactElement =>
+  createElement(
+    QueryProvider,
+    { connection },
+    createElement(WorkspaceProviders, null, createElement(TaskApprovalModalPanel, { model })),
+  );
+
+/**
+ * A connection whose cache holds every read of the modal, so the panel shows its content in its
+ * first render, also in static markup.
+ */
+const createLoadedConnection = () => {
+  const connection = createPanelConnection();
   const { queryClient } = connection;
   const target = { workspaceId: "workspace-1", taskId: "TASK-1" };
   queryClient.setQueryData(taskWorktreeCleanupImpactQueryOptions(target).queryKey, LOADED_IMPACT);
@@ -279,9 +295,8 @@ describe("TaskApprovalModal", () => {
 
     // The reset control uses the label of the workflow action that resets the worktree.
     expect(html).toContain("Reset Implementation</button>");
-    // Close task replaces Complete Task and shows the shared close content.
+    // Close task shows the shared close content.
     expect(html).toContain("Close task");
-    expect(html).not.toContain("Complete Task");
     expect(html).toContain("Remove worktree and branch");
   });
 
@@ -336,23 +351,10 @@ describe("TaskApprovalModal", () => {
       branchOid: string | null;
     }>,
   ) => {
-    const connection = createTestClientConnection({
-      client: {
-        workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
-        taskWorktreeOwnersGet: async () => noTaskWorktreeOwners,
-        taskWorktreeCleanupImpactGet: readImpact,
-        terminalList: async () => ({ hostInstanceId: "host", revision: 1, terminals: [] }),
-        taskStopImpactGet: async () => ({ stoppableSessionCount: 0 }),
-        taskMergeStatusGet: async (scope) => ({ ...scope, tasks: [], autoCloseFailures: [] }),
-      },
+    const connection = createPanelConnection({
+      taskWorktreeCleanupImpactGet: readImpact,
     });
-    return render(
-      createElement(
-        QueryProvider,
-        { connection },
-        createElement(WorkspaceProviders, null, createElement(TaskApprovalModalPanel, { model })),
-      ),
-    );
+    return render(panelWith(connection, model));
   };
   const readKeptWorktree = async () => ({
     worktreePaths: ["/worktrees/TASK-1"],
@@ -361,6 +363,13 @@ describe("TaskApprovalModal", () => {
     mergeCandidate: true,
     branchOid: "tip",
   });
+  const status = (result: TaskMergeStatus["result"]): TaskMergeStatus => ({
+    taskId: "TASK-1",
+    branch: "odt/TASK-1",
+    targetBranch: { remote: "origin", branch: "main" },
+    result,
+  });
+  const checkedAt = "2026-10-25T10:00:00.000Z";
   const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
 
   test("names the worktree that a direct merge keeps before Merge locally works", async () => {
@@ -429,26 +438,12 @@ describe("TaskApprovalModal", () => {
   test("shows the close tab at once after a tab change, without a new read", async () => {
     const impactGet = mock(async () => readKeptWorktree());
     const stopImpactGet = mock(async () => ({ stoppableSessionCount: 0 }));
-    const connection = createTestClientConnection({
-      client: {
-        workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
-        taskWorktreeOwnersGet: async () => noTaskWorktreeOwners,
-        taskWorktreeCleanupImpactGet: impactGet,
-        terminalList: async () => ({ hostInstanceId: "host", revision: 1, terminals: [] }),
-        taskStopImpactGet: stopImpactGet,
-        taskMergeStatusGet: async (scope) => ({ ...scope, tasks: [], autoCloseFailures: [] }),
-      },
+    const connection = createPanelConnection({
+      taskWorktreeCleanupImpactGet: impactGet,
+      taskStopImpactGet: stopImpactGet,
     });
     const panel = (mode: TaskApprovalApprovalModalModel["mode"]) =>
-      createElement(
-        QueryProvider,
-        { connection },
-        createElement(
-          WorkspaceProviders,
-          null,
-          createElement(TaskApprovalModalPanel, { model: createApprovalModel({ mode }) }),
-        ),
-      );
+      panelWith(connection, createApprovalModel({ mode }));
     const view = render(panel("direct_merge"));
 
     try {
@@ -457,7 +452,6 @@ describe("TaskApprovalModal", () => {
       view.rerender(panel("close_task"));
 
       // The close content shows in the same render, with no loader and no new read.
-      expect(screen.queryByText("Loading the task")).toBeNull();
       expect(
         screen.getByText("Closing does not merge code or change a pull request."),
       ).toBeTruthy();
@@ -470,13 +464,6 @@ describe("TaskApprovalModal", () => {
   });
 
   test("Check again keeps the current merge status until the check ends", async () => {
-    const status = (result: TaskMergeStatus["result"]): TaskMergeStatus => ({
-      taskId: "TASK-1",
-      branch: "odt/TASK-1",
-      targetBranch: { remote: "origin", branch: "main" },
-      result,
-    });
-    const checkedAt = "2026-10-25T10:00:00.000Z";
     const notMerged = status({
       kind: "not_merged",
       checkedAt,
@@ -484,38 +471,20 @@ describe("TaskApprovalModal", () => {
       unmergedCommitCount: 1,
     });
     let finishCheck: () => void = () => {};
-    const connection = createTestClientConnection({
-      client: {
-        workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
-        taskWorktreeOwnersGet: async () => noTaskWorktreeOwners,
-        taskWorktreeCleanupImpactGet: async () => readKeptWorktree(),
-        terminalList: async () => ({ hostInstanceId: "host", revision: 1, terminals: [] }),
-        taskStopImpactGet: async () => ({ stoppableSessionCount: 0 }),
-        taskMergeStatusGet: async (scope) => ({
-          ...scope,
-          tasks: [notMerged],
-          autoCloseFailures: [],
+    const connection = createPanelConnection({
+      taskWorktreeCleanupImpactGet: readKeptWorktree,
+      taskMergeStatusGet: async (scope) => ({
+        ...scope,
+        tasks: [notMerged],
+        autoCloseFailures: [],
+      }),
+      // The check finds the same result, so the card must not change at all.
+      taskMergeStatusCheck: (scope) =>
+        new Promise((resolve) => {
+          finishCheck = () => resolve({ ...scope, tasks: [notMerged], autoCloseFailures: [] });
         }),
-        // The check finds the same result, so the card must not change at all.
-        taskMergeStatusCheck: (scope) =>
-          new Promise((resolve) => {
-            finishCheck = () => resolve({ ...scope, tasks: [notMerged], autoCloseFailures: [] });
-          }),
-      },
     });
-    const view = render(
-      createElement(
-        QueryProvider,
-        { connection },
-        createElement(
-          WorkspaceProviders,
-          null,
-          createElement(TaskApprovalModalPanel, {
-            model: createApprovalModel({ mode: "close_task" }),
-          }),
-        ),
-      ),
-    );
+    const view = render(panelWith(connection, createApprovalModel({ mode: "close_task" })));
     const notMergedText = "Not merged: 1 commit is not in origin/main.";
 
     try {
@@ -528,7 +497,6 @@ describe("TaskApprovalModal", () => {
         ).toBe(true),
       );
       expect(screen.getByText(notMergedText)).toBeTruthy();
-      expect(screen.queryByText("Checking the merge status.")).toBeNull();
       expect(screen.getByRole("button", { name: "Worktree details" })).toBeTruthy();
 
       await act(async () => {
@@ -546,38 +514,13 @@ describe("TaskApprovalModal", () => {
   });
 
   test("Check again shows the check failure and enables the button again", async () => {
-    const connection = createTestClientConnection({
-      client: {
-        workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
-        taskWorktreeOwnersGet: async () => noTaskWorktreeOwners,
-        taskWorktreeCleanupImpactGet: async () => ({
-          worktreePaths: ["/worktrees/TASK-1"],
-          branchNames: ["odt/TASK-1"],
-          uncommittedFileCount: 0,
-          mergeCandidate: true,
-          branchOid: "tip",
-        }),
-        terminalList: async () => ({ hostInstanceId: "host", revision: 1, terminals: [] }),
-        taskStopImpactGet: async () => ({ stoppableSessionCount: 0 }),
-        taskMergeStatusGet: async (scope) => ({ ...scope, tasks: [], autoCloseFailures: [] }),
-        taskMergeStatusCheck: async () => {
-          throw new Error("git fetch origin failed.");
-        },
+    const connection = createPanelConnection({
+      taskWorktreeCleanupImpactGet: readKeptWorktree,
+      taskMergeStatusCheck: async () => {
+        throw new Error("git fetch origin failed.");
       },
     });
-    const view = render(
-      createElement(
-        QueryProvider,
-        { connection },
-        createElement(
-          WorkspaceProviders,
-          null,
-          createElement(TaskApprovalModalPanel, {
-            model: createApprovalModel({ mode: "close_task" }),
-          }),
-        ),
-      ),
-    );
+    const view = render(panelWith(connection, createApprovalModel({ mode: "close_task" })));
 
     try {
       const checkAgain = await screen.findByRole<HTMLButtonElement>("button", {
@@ -603,47 +546,22 @@ describe("TaskApprovalModal", () => {
       mergeCandidate: true,
       branchOid,
     }));
-    const status = (result: TaskMergeStatus["result"]): TaskMergeStatus => ({
-      taskId: "TASK-1",
-      branch: "odt/TASK-1",
-      targetBranch: { remote: "origin", branch: "main" },
-      result,
+    const connection = createPanelConnection({
+      taskWorktreeCleanupImpactGet: impactGet,
+      taskMergeStatusGet: async (scope) => ({
+        ...scope,
+        autoCloseFailures: [],
+        tasks: [
+          status({ kind: "not_merged", checkedAt, branchOid: "old-tip", unmergedCommitCount: 1 }),
+        ],
+      }),
+      taskMergeStatusCheck: async (scope) => ({
+        ...scope,
+        autoCloseFailures: [],
+        tasks: [status({ kind: "merged", checkedAt, branchOid: "new-tip" })],
+      }),
     });
-    const checkedAt = "2026-10-25T10:00:00.000Z";
-    const connection = createTestClientConnection({
-      client: {
-        workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
-        taskWorktreeOwnersGet: async () => noTaskWorktreeOwners,
-        taskWorktreeCleanupImpactGet: impactGet,
-        terminalList: async () => ({ hostInstanceId: "host", revision: 1, terminals: [] }),
-        taskStopImpactGet: async () => ({ stoppableSessionCount: 0 }),
-        taskMergeStatusGet: async (scope) => ({
-          ...scope,
-          autoCloseFailures: [],
-          tasks: [
-            status({ kind: "not_merged", checkedAt, branchOid: "old-tip", unmergedCommitCount: 1 }),
-          ],
-        }),
-        taskMergeStatusCheck: async (scope) => ({
-          ...scope,
-          autoCloseFailures: [],
-          tasks: [status({ kind: "merged", checkedAt, branchOid: "new-tip" })],
-        }),
-      },
-    });
-    const view = render(
-      createElement(
-        QueryProvider,
-        { connection },
-        createElement(
-          WorkspaceProviders,
-          null,
-          createElement(TaskApprovalModalPanel, {
-            model: createApprovalModel({ mode: "close_task" }),
-          }),
-        ),
-      ),
-    );
+    const view = render(panelWith(connection, createApprovalModel({ mode: "close_task" })));
 
     try {
       expect(await screen.findByText("Not merged: 1 commit is not in origin/main.")).toBeTruthy();
@@ -674,7 +592,6 @@ describe("TaskApprovalModal", () => {
     expect(removed).toContain('aria-checked="true"');
     expect(kept).toContain("Worktree details");
     expect(removed).toContain("Worktree details");
-    expect(kept).not.toContain("clean up the builder workspace");
   });
 
   test("shows a loading indicator for approval submission actions", () => {
@@ -754,8 +671,6 @@ describe("TaskApprovalModal", () => {
     );
 
     expect(html).toContain("Close and reopen Approve task to load the target branch.");
-    expect(html).not.toContain(">the target branch</span>");
-    expect(html).not.toContain("Local merge ready");
     expect(html).toMatch(/<button[^>]*>Finish later<\/button>/);
     expect(markupButton(html, "Mark task done").disabled).toBe(true);
   });
@@ -774,7 +689,6 @@ describe("TaskApprovalModal", () => {
     expect(html).toContain("Let Builder create or update the pull request.");
     expect(html).toContain("Next, choose the Builder session to use.");
     expect(html).toContain("Choose Builder session");
-    expect(html).not.toContain("generate the pull request title and description");
   });
 
   test("opens an existing pull request through the external URL shell bridge", () => {

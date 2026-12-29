@@ -55,13 +55,7 @@ export const pullRequestReviewContextStateCopy = (
   context: NonLoadedPullRequestReviewContext,
 ): TaskExecutionCiPanelStateCopy => {
   if (context.status === "no_pull_request") {
-    return {
-      title: "No pull request found",
-      message:
-        "Create or link a pull request for this branch to see CI checks and review comments.",
-      kind: "empty",
-      detail: context.reason,
-    };
+    return { ...TASK_EXECUTION_CI_PANEL_COPY.noLinkedPullRequest, detail: context.reason };
   }
 
   if (context.status === "error") {

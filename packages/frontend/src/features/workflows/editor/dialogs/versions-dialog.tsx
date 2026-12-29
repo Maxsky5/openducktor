@@ -26,7 +26,7 @@ import { useMoveTasks } from "../../use-workflow-library-commands";
 import { WORKFLOW_DIALOG } from "../../workflow-dialog";
 import { workflowVersionPath } from "../../workflow-routes";
 import { useEditorState } from "../editor-context";
-import { publishedAtText } from "../published-at";
+import { formatDateTime } from "@openducktor/frontend-core/lib/date-time";
 import { TaskMovesDialog } from "./task-moves-dialog";
 
 /** The published versions of a workflow, and the move of tasks to the latest version. */
@@ -88,7 +88,7 @@ export function VersionsDialog({
                     ) : null}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                    {publishedAtText(version.publishedAt)}
+                    {formatDateTime(version.publishedAt)}
                   </span>
                   <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
                     {plural(version.taskCount, "task")}

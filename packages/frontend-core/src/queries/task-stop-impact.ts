@@ -1,7 +1,10 @@
 import { workspaceScopeValue } from "./workspace-scope";
-import type { WorkspaceRef } from "@openducktor/contracts";
-import type { TaskRemovalPreview, TaskStopImpactOperation } from "@openducktor/contracts";
-import { queryOptions, skipToken } from "@tanstack/react-query";
+import type {
+  TaskRemovalPreview,
+  TaskStopImpactOperation,
+  WorkspaceRef,
+} from "@openducktor/contracts";
+import { type QueryClient, queryOptions, skipToken } from "@tanstack/react-query";
 import { connectionHost } from "../connection/client-connection";
 import { normalizeAgentSessionTaskIds } from "./agent-sessions";
 
@@ -14,16 +17,14 @@ export const taskStopImpactQueryKeys = {
     normalizedTaskIds: string[],
     operation: TaskStopImpactOperation | null,
     eventId: string | null,
-  ) =>
-    [
-      ...taskStopImpactQueryKeys.all,
-      "get",
-      workspaceScopeValue(workspace),
-      normalizedTaskIds,
-      operation,
-      eventId,
-    ] as const,
+  ) => [...taskStopImpactQueryKeys.repo(workspace), normalizedTaskIds, operation, eventId] as const,
 };
+
+export const invalidateTaskStopImpact = (
+  queryClient: QueryClient,
+  workspace: WorkspaceRef,
+): Promise<void> =>
+  queryClient.invalidateQueries({ queryKey: taskStopImpactQueryKeys.repo(workspace) });
 
 /** The event of a Reset Implementation preview, else null. It keys the preview read. */
 export const previewEventId = (preview: TaskRemovalPreview<string> | null): string | null =>

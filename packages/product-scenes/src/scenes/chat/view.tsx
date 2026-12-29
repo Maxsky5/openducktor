@@ -31,7 +31,7 @@ import { UserMessage } from "../../replicas/transcript/UserMessage";
 import { Paragraph } from "../../replicas/ui/InlineCode";
 import { COMMANDS } from "../../sample/commands";
 import { signature } from "../../sample/sessions";
-import { BUILDER_SESSION } from "../../sample/studio";
+import { BUILDER_SESSION, TASK_STARTUP_STEPS } from "../../sample/studio";
 import { studioNav } from "../../sample/studio-nav";
 import { taskId } from "../../sample/workspace";
 import {
@@ -47,7 +47,6 @@ import {
   MESSAGE,
   ORIGIN,
   SEARCH,
-  STEPS,
 } from "./sample";
 import "./view.css";
 
@@ -172,7 +171,7 @@ export function ChatView(props: SceneViewProps): ReactElement {
         overlay={<Pointer />}
       >
         <ChatHeader />
-        <ChatColumn className="ch-column">
+        <ChatColumn>
           <ChatThread />
           <Composer session={CHAT_SESSION} keys={props.keys} menu={<SlashMenu />}>
             <ComposerDraft>
@@ -181,7 +180,7 @@ export function ChatView(props: SceneViewProps): ReactElement {
           </Composer>
         </ChatColumn>
         <ToastStack>
-          <StartupToast role="Builder" origin={ORIGIN} steps={STEPS} ready />
+          <StartupToast role="Builder" origin={ORIGIN} steps={TASK_STARTUP_STEPS} ready />
         </ToastStack>
       </AppWindow>
     </SceneFrame>

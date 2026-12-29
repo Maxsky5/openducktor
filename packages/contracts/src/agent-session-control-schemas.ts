@@ -12,6 +12,7 @@ import {
   acceptedAgentUserMessageSchema,
 } from "./agent-session-event-schemas";
 import {
+  type AgentSessionLiveRef,
   agentModelSelectionSchema,
   agentSessionLiveRefSchema,
   agentSessionForkPointSchema,
@@ -22,7 +23,6 @@ import {
 import { skillDescriptorSchema } from "./skill-schemas";
 import { GOAL_SLASH_COMMAND, slashCommandDescriptorSchema } from "./slash-command-schemas";
 import { subagentDescriptorSchema } from "./subagent-schemas";
-import { WORKSPACE_SESSION_MANUAL_TITLE_LIMIT } from "./workspace-session-limits";
 import { agentSessionRecordSchema } from "./session-schemas";
 import type { NativeHandoffInput } from "./agent-chat-handoff-schemas";
 
@@ -159,7 +159,6 @@ export const agentWorkflowSessionStartInputSchema = z
 export type AgentWorkflowSessionStartInput = z.infer<typeof agentWorkflowSessionStartInputSchema>;
 
 export const agentSessionResumeModeSchema = z.enum(["reattach", "continue_interrupted_turn"]);
-export type AgentSessionResumeMode = z.infer<typeof agentSessionResumeModeSchema>;
 
 export const agentSessionControlResumeInputSchema = agentSessionLiveRefSchema
   .extend({
@@ -278,14 +277,7 @@ export type AgentSessionControlUpdateModelInput = z.infer<
   typeof agentSessionControlUpdateModelInputSchema
 >;
 
-const agentSessionControlUpdateTitleInputSchema = agentSessionLiveRefSchema
-  .extend({
-    title: nonEmptyStringSchema.max(WORKSPACE_SESSION_MANUAL_TITLE_LIMIT),
-  })
-  .strict();
-export type AgentSessionControlUpdateTitleInput = z.infer<
-  typeof agentSessionControlUpdateTitleInputSchema
->;
+export type AgentSessionControlUpdateTitleInput = AgentSessionLiveRef & { title: string };
 
 export const agentSessionControlStopInputSchema = agentSessionLiveRefSchema;
 export type AgentSessionControlStopInput = z.infer<typeof agentSessionControlStopInputSchema>;

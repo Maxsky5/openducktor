@@ -4,8 +4,6 @@ import { NavLink, useLocation, useNavigate } from "react-router";
 import { cn } from "@/lib/utils";
 import { useShortcutTitle } from "@/features/shortcuts/shortcut-controls";
 import { WORKFLOWS_ROUTE } from "@/features/workflows/workflow-routes";
-import { REMOTE_AGENT_ASSETS_CAPABILITY } from "@openducktor/contracts";
-import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import { AGENT_ASSETS_PATH, agentAssetsPageLoader, USAGE_PATH, usagePageLoader } from "@/pages";
 
 const KANBAN_ROUTE = "/kanban";
@@ -33,9 +31,7 @@ const shouldActivateSidebarNavigation = (
     return false;
   }
 
-  const target = event.currentTarget.getAttribute("target");
-
-  return event.button === 0 && (!target || target === "_self") && !isModifiedEvent(event);
+  return event.button === 0 && !isModifiedEvent(event);
 };
 
 type SidebarPageLink = {
@@ -154,7 +150,6 @@ export function SidebarFooterLinks({
   const usageTitle = useShortcutTitle("usage", "Usage");
   const workflowsTitle = useShortcutTitle("workflows", "Workflows");
   const agentAssetsTitle = useShortcutTitle("agent-assets", "Agent assets");
-  const agentAssets = useHostCapability(REMOTE_AGENT_ASSETS_CAPABILITY);
   return (
     <SidebarPageLinks
       label="More pages"
@@ -167,17 +162,13 @@ export function SidebarFooterLinks({
           preload: usagePageLoader.preload,
         },
         { route: WORKFLOWS_ROUTE, label: "Workflows", title: workflowsTitle, icon: Workflow },
-        ...(agentAssets
-          ? [
-              {
-                route: AGENT_ASSETS_PATH,
-                label: "Agent assets",
-                title: agentAssetsTitle,
-                icon: Blocks,
-                preload: agentAssetsPageLoader.preload,
-              },
-            ]
-          : []),
+        {
+          route: AGENT_ASSETS_PATH,
+          label: "Agent assets",
+          title: agentAssetsTitle,
+          icon: Blocks,
+          preload: agentAssetsPageLoader.preload,
+        },
       ]}
       iconOnly
       className="flex items-center gap-1"

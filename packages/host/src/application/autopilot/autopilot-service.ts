@@ -46,8 +46,6 @@ type Attempt = {
   sequence: number;
   /** The exact workflow of the committed change. */
   workflow: TaskWorkflow;
-  /** The mutation gate key of the mutation that committed the change. */
-  gateKey: string;
   task: { id: string; title: string };
   status: string;
   eventId: string;
@@ -224,7 +222,7 @@ export const createAutopilotService = (deps: AutopilotServiceDependencies) => {
         );
       }
       if (!occurrence) return null;
-      const selected = yield* deps.notifications.publishAction(occurrence, outcome.workspaceId);
+      const selected = yield* deps.notifications.publishAction(occurrence);
       return selected.occurrence.kind === "agent.session_error"
         ? selected.occurrence.occurrenceId
         : null;
@@ -268,7 +266,7 @@ export const createAutopilotService = (deps: AutopilotServiceDependencies) => {
       // publication leave them. The task gate also makes it wait for a cleanup of its task, which
       // can leave the workspace gate. It holds nothing that a mutation waits for.
       yield* deps.mutations.runMutation(
-        { workspaceId: attempt.gateKey, taskId: attempt.task.id },
+        { workspaceId: attempt.workspaceId, taskId: attempt.task.id },
         Effect.void,
       );
       // The launch lane of the task runs launches in arrival order. The start check makes an
@@ -322,12 +320,11 @@ export const createAutopilotService = (deps: AutopilotServiceDependencies) => {
   };
 
   const dispatchRules = (
-    { workspaceId, statusChange, signal, workflow, autopilotSettings }: CommittedTaskStatusChange,
-    notificationTarget: Attempt["notificationTarget"],
+    change: CommittedTaskStatusChange,
     generation: number,
     sequence: number,
   ): void => {
-    const eventId = signal;
+    const { workspaceId, statusChange, signal: eventId, workflow, autopilotSettings } = change;
     if (!eventId) return;
     const rule = autopilotSettings.rules.find(
       (value) => value.workflowId === workflow.id && value.eventId === eventId,
@@ -338,11 +335,13 @@ export const createAutopilotService = (deps: AutopilotServiceDependencies) => {
         runAttempt({
           outcomeId: crypto.randomUUID(),
           workspaceId,
-          notificationTarget,
+          notificationTarget: {
+            workspaceId,
+            repositoryLabel: change.workspace.workspaceName,
+          },
           workflow: taskWorkflow,
           generation,
           sequence,
-          gateKey: workspaceId,
           status: statusChange.task.status,
           task: { id: statusChange.task.id, title: statusChange.task.title },
           eventId,
@@ -360,15 +359,7 @@ export const createAutopilotService = (deps: AutopilotServiceDependencies) => {
     if (phase !== "ready") return;
     try {
       const workspace = workspaces.open(change.workspaceId);
-      dispatchRules(
-        change,
-        {
-          workspaceId: change.workspaceId,
-          repositoryLabel: change.workspace.workspaceName,
-        },
-        workspace.generation,
-        recordChange(change),
-      );
+      dispatchRules(change, workspace.generation, recordChange(change));
     } catch (cause) {
       reportFailure(
         `Autopilot could not evaluate a task change: ${errorMessage(cause)} Restart the host.`,

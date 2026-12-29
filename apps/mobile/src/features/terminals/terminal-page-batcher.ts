@@ -1,5 +1,6 @@
+import type { TerminalServerMessage } from "@openducktor/contracts";
 import type { TerminalFrameScheduler } from "@openducktor/frontend-core/terminals/terminal-viewport-policy";
-import { encodeBase64 } from "@/rich-content/isolated-page/terminal-bytes";
+import { encodeBase64 } from "@openducktor/frontend-core/lib/base64";
 import type {
   TerminalOutputChunk,
   TerminalPageInbound,
@@ -73,42 +74,64 @@ export const createTerminalPageBatcher = ({
   let frameId: number | null = null;
 
   const flush = (): void => {
-    if (frameId !== null) cancelFrame(frameId);
     frameId = null;
     const entries = pending;
     pending = [];
     for (const entry of entries) post(toMessage(entry));
   };
 
-  return {
-    push(frame: TerminalPageFrame): void {
-      const last = pending.at(-1);
-      if (frame.kind !== "output") pending.push(frame);
-      else if (last?.kind !== "output") {
-        pending.push({
-          kind: "output",
-          chunks: [
-            {
-              sequenceStart: frame.sequenceStart,
-              sequenceEnd: frame.sequenceEnd,
-              parts: [frame.payload],
-            },
-          ],
-        });
-      } else {
-        const chunk = last.chunks.at(-1);
-        if (chunk && chunk.sequenceEnd === frame.sequenceStart) {
-          chunk.sequenceEnd = frame.sequenceEnd;
-          chunk.parts.push(frame.payload);
-        } else {
-          last.chunks.push({
+  const push = (frame: TerminalPageFrame): void => {
+    const last = pending.at(-1);
+    if (frame.kind !== "output") pending.push(frame);
+    else if (last?.kind !== "output") {
+      pending.push({
+        kind: "output",
+        chunks: [
+          {
             sequenceStart: frame.sequenceStart,
             sequenceEnd: frame.sequenceEnd,
             parts: [frame.payload],
-          });
-        }
+          },
+        ],
+      });
+    } else {
+      const chunk = last.chunks.at(-1);
+      if (chunk && chunk.sequenceEnd === frame.sequenceStart) {
+        chunk.sequenceEnd = frame.sequenceEnd;
+        chunk.parts.push(frame.payload);
+      } else {
+        last.chunks.push({
+          sequenceStart: frame.sequenceStart,
+          sequenceEnd: frame.sequenceEnd,
+          parts: [frame.payload],
+        });
       }
-      if (frameId === null) frameId = requestFrame(flush);
+    }
+    if (frameId === null) frameId = requestFrame(flush);
+  };
+
+  return {
+    push,
+    /** Queues what the page draws of a host message: a snapshot, a restored screen, or output. */
+    pushMessage(message: TerminalServerMessage, payload: Uint8Array): void {
+      if (message.type === "snapshot")
+        push({ kind: "snapshot", sequenceEnd: message.snapshotSequenceEnd });
+      else if (message.type === "screen_restore")
+        push({
+          kind: "restore",
+          sequenceEnd: message.sequenceEnd,
+          columns: message.columns,
+          rows: message.rows,
+          precedingJoinState: message.precedingJoinState,
+          payload,
+        });
+      else if (message.type === "output")
+        push({
+          kind: "output",
+          sequenceStart: message.sequenceStart,
+          sequenceEnd: message.sequenceEnd,
+          payload,
+        });
     },
     /** Drops the frames that wait for the next display frame. */
     clear(): void {

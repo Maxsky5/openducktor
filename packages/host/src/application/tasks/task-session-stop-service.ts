@@ -8,8 +8,6 @@ import type { SessionLaunchRuntimePort } from "../../ports/session-launch-runtim
 import type { AgentMessageDeliveryService } from "../agent-sessions/agent-message-delivery-service";
 import type { SubagentCoordinator } from "../subagents/subagent-coordinator";
 import type { TaskStorePort, TaskStoreError } from "../../ports/task-repository-ports";
-import type { RuntimeDefinitionsService } from "../runtimes/runtime-definitions-service";
-import { resolveRuntimeDescriptor } from "../runtimes/runtime-request-resolution";
 
 type TaskSessionStopError = HostError | TaskStoreError;
 
@@ -47,11 +45,9 @@ const loadTargetSession = (
   });
 
 export const createTaskSessionStopService = ({
-  runtimeDefinitionsService,
   sessionControls,
   taskReader,
 }: {
-  runtimeDefinitionsService: RuntimeDefinitionsService;
   sessionControls: Pick<SessionLaunchRuntimePort, "read" | "stopSession"> & {
     withDescendants: SubagentCoordinator["withDescendants"];
     pauseForStop: AgentMessageDeliveryService["pauseForStop"];
@@ -61,7 +57,6 @@ export const createTaskSessionStopService = ({
 }): TaskSessionStopService => ({
   agentSessionStop(input) {
     return Effect.gen(function* () {
-      yield* resolveRuntimeDescriptor(runtimeDefinitionsService, input.runtimeKind);
       const session = yield* loadTargetSession(taskReader, input);
       const target = {
         runtimeKind: input.runtimeKind,

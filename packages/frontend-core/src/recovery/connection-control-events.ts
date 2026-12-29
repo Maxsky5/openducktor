@@ -40,16 +40,8 @@ export const connectionReconnectedEvent = (
   missedEventNames: coverage.missedEventNames,
 });
 
-export const connectionStreamWarningEvent = (message?: string): ConnectionControlEvent => {
-  const event: Extract<
-    ConnectionControlEvent,
-    { kind: typeof CONNECTION_STREAM_WARNING_EVENT_KIND }
-  > = {
-    __openducktorConnectionControl: true,
-    kind: CONNECTION_STREAM_WARNING_EVENT_KIND,
-  };
-  if (message !== undefined) {
-    event.message = message;
-  }
-  return event;
-};
+export const connectionStreamWarningEvent = (message?: string): ConnectionControlEvent => ({
+  __openducktorConnectionControl: true,
+  kind: CONNECTION_STREAM_WARNING_EVENT_KIND,
+  ...(message !== undefined && { message }),
+});

@@ -5,20 +5,21 @@ import {
   ODT_WORKSPACE_SCOPED_TOOL_NAMES,
 } from "@openducktor/contracts";
 
-const listedToolObjectSchema = z.record(z.string(), z.json());
+const jsonObjectSchema = z.record(z.string(), z.json());
 
 export type RegisteredToolName = keyof typeof ODT_TOOL_SCHEMAS;
 type ListedToolSchema = z.infer<typeof listedToolSchemaSchema>;
 
 // A bound session can still point a cross-workspace tool at another workspace, so it keeps the field.
 const CROSS_WORKSPACE_TOOL_NAMES = new Set<string>(ODT_CROSS_WORKSPACE_TOOL_NAMES);
-const WORKSPACE_BOUND_TOOL_NAMES = new Set<RegisteredToolName>(
+/** The tools whose workspace a bound session cannot choose. */
+export const WORKSPACE_BOUND_TOOL_NAMES = new Set<RegisteredToolName>(
   ODT_WORKSPACE_SCOPED_TOOL_NAMES.filter((name) => !CROSS_WORKSPACE_TOOL_NAMES.has(name)),
 );
 const listedToolSchemaSchema = z.intersection(
-  listedToolObjectSchema,
+  jsonObjectSchema,
   z.object({
-    properties: listedToolObjectSchema.optional(),
+    properties: jsonObjectSchema.optional(),
     required: z.array(z.string()).optional(),
   }),
 );
@@ -36,7 +37,6 @@ const removeWorkspaceId = (jsonSchema: ListedToolSchema): ListedToolSchema => {
   return listedToolSchemaSchema.parse(nextSchema);
 };
 
-const jsonObjectSchema = z.record(z.string(), z.json());
 type JsonObject = z.infer<typeof jsonObjectSchema>;
 type JsonValue = JsonObject[string];
 
@@ -104,6 +104,11 @@ const compactListedSchema = (schema: JsonObject): JsonObject => {
   return mergeNullableUnion(compact);
 };
 
+const toListedSchema = (schema: z.ZodType, io: "input" | "output"): ListedToolSchema =>
+  listedToolSchemaSchema.parse(
+    compactListedSchema(jsonObjectSchema.parse(z.toJSONSchema(schema, { io }))),
+  );
+
 /** The input schema of a tool. `odt_search_tasks` names the active states of the host workflows. */
 const hintedInputSchema = (
   toolName: RegisteredToolName,
@@ -125,13 +130,7 @@ export const getListedToolInputSchema = (
   toolName: RegisteredToolName,
   options: { hideWorkspaceId: boolean; activeStatuses: readonly string[] },
 ): ListedToolSchema => {
-  const jsonSchema = listedToolSchemaSchema.parse(
-    compactListedSchema(
-      jsonObjectSchema.parse(
-        z.toJSONSchema(hintedInputSchema(toolName, options.activeStatuses), { io: "input" }),
-      ),
-    ),
-  );
+  const jsonSchema = toListedSchema(hintedInputSchema(toolName, options.activeStatuses), "input");
 
   if (toolName === "odt_start_subagent") {
     // Search results also contain display names, which the launch model rejects.
@@ -149,18 +148,8 @@ export const getListedToolInputSchema = (
 };
 
 export const getListedToolOutputSchema = (outputSchema: z.ZodType): ListedToolSchema =>
-  listedToolSchemaSchema.parse(
-    compactListedSchema(
-      jsonObjectSchema.parse(
-        z.toJSONSchema(outputSchema, {
-          io: "output",
-        }),
-      ),
-    ),
-  );
+  toListedSchema(outputSchema, "output");
 
 /** The listed input schema of a tool that has no workspace input, such as a workflows tool. */
 export const getListedPlainInputSchema = (inputSchema: z.ZodType): ListedToolSchema =>
-  listedToolSchemaSchema.parse(
-    compactListedSchema(jsonObjectSchema.parse(z.toJSONSchema(inputSchema, { io: "input" }))),
-  );
+  toListedSchema(inputSchema, "input");

@@ -13,14 +13,7 @@ export type RuntimeUnavailability = {
   nextAction: string;
 };
 
-type UnknownRuntimeDescriber = (
-  runtimeProfileId: RuntimeProfileId,
-  runtimeKind?: RuntimeKind,
-) => RuntimeUnavailability;
-
-export type CreateRuntimeAdmissionGateOptions = {
-  describeUnknown?: UnknownRuntimeDescriber;
-};
+type UnknownRuntimeDescriber = (runtimeProfileId: RuntimeProfileId) => RuntimeUnavailability;
 
 type AdmissionEntry = {
   runtimeProfileId: RuntimeProfileId;
@@ -43,7 +36,6 @@ export type RuntimeAdmissionGate = {
   admit<A, E, R>(
     runtimeProfileId: RuntimeProfileId,
     effect: Effect.Effect<A, E, R>,
-    runtimeKind?: RuntimeKind,
   ): Effect.Effect<A, E | RuntimeUnavailableError, R>;
   /**
    * Admits a control like `admit`. `control` gets `cancelled`, which fails with the error of a
@@ -54,7 +46,6 @@ export type RuntimeAdmissionGate = {
   admitWithCancel<A, E, R>(
     runtimeProfileId: RuntimeProfileId,
     control: (cancelled: Effect.Effect<void, RuntimeUnavailableError>) => Effect.Effect<A, E, R>,
-    runtimeKind?: RuntimeKind,
   ): Effect.Effect<A, E | RuntimeUnavailableError, R>;
   open(runtimeProfileId: RuntimeProfileId, runtimeKind?: RuntimeKind): void;
   close(runtimeProfileId: RuntimeProfileId, unavailable: RuntimeUnavailability): void;
@@ -73,11 +64,26 @@ const notStarted = (runtimeProfileId: RuntimeProfileId): RuntimeUnavailability =
   nextAction: "Wait for the runtime to start, or check Diagnostics.",
 });
 
-export const createRuntimeAdmissionGate = (
-  options?: CreateRuntimeAdmissionGateOptions,
-): RuntimeAdmissionGate => {
+/** Without `reason`, the message explains why the profile accepts no work and the next action. */
+export const buildUnavailableError = (
+  operation: RuntimeUnavailableError["operation"],
+  runtimeProfileId: RuntimeProfileId,
+  unavailable: RuntimeUnavailability,
+  reason?: string,
+) =>
+  new RuntimeUnavailableError({
+    operation,
+    runtimeKind: unavailable.runtimeKind ?? null,
+    runtimeProfileId,
+    profileName: unavailable.profileName,
+    state: unavailable.state,
+    message: reason ?? `${unavailable.message} ${unavailable.nextAction}`,
+    nextAction: unavailable.nextAction,
+  });
+
+export const createRuntimeAdmissionGate = (): RuntimeAdmissionGate => {
   const entries = new Map<RuntimeProfileId, AdmissionEntry>();
-  let describeUnknown: UnknownRuntimeDescriber | undefined = options?.describeUnknown;
+  let describeUnknown: UnknownRuntimeDescriber | undefined;
   const entryFor = (
     runtimeProfileId: RuntimeProfileId,
     runtimeKind?: RuntimeKind,
@@ -107,52 +113,30 @@ export const createRuntimeAdmissionGate = (
       entry.drained = null;
       return Deferred.succeed(drained, undefined);
     });
-  /** Without `reason`, the message explains the closed gate and the next action. */
-  const buildUnavailableError = (
-    runtimeProfileId: RuntimeProfileId,
-    runtimeKind: RuntimeKind | null,
-    unavailable: RuntimeUnavailability,
-    reason?: string,
-  ) =>
-    new RuntimeUnavailableError({
-      operation: "admit",
-      runtimeKind,
-      runtimeProfileId,
-      profileName: unavailable.profileName,
-      state: unavailable.state,
-      message: reason ?? `${unavailable.message} ${unavailable.nextAction}`,
-      nextAction: unavailable.nextAction,
-    });
   const unavailableError = (entry: AdmissionEntry, reason?: string) =>
-    buildUnavailableError(entry.runtimeProfileId, entry.runtimeKind, entry.unavailable, reason);
-  const unknownUnavailableError = (
-    runtimeProfileId: RuntimeProfileId,
-    runtimeKind?: RuntimeKind,
-  ) => {
-    const unavailable =
-      describeUnknown?.(runtimeProfileId, runtimeKind) ?? notStarted(runtimeProfileId);
-    return buildUnavailableError(
-      runtimeProfileId,
-      unavailable.runtimeKind ?? runtimeKind ?? null,
-      unavailable,
+    buildUnavailableError(
+      "admit",
+      entry.runtimeProfileId,
+      { ...entry.unavailable, runtimeKind: entry.runtimeKind },
+      reason,
     );
-  };
 
   const admitWithCancel = <A, E, R>(
     runtimeProfileId: RuntimeProfileId,
     control: (cancelled: Effect.Effect<void, RuntimeUnavailableError>) => Effect.Effect<A, E, R>,
-    runtimeKind?: RuntimeKind,
   ) =>
     Effect.uninterruptibleMask((restore): Effect.Effect<A, E | RuntimeUnavailableError, R> =>
       Effect.gen(function* () {
         const context = yield* Effect.context<R>();
         // Check the gate and register the control in one synchronous step. A fiber can yield
         // between operations, and a lifecycle action must never drain without this control.
-        const admission = yield* Effect.sync(() => {
+        const { entry, control: started } = yield* Effect.suspend(() => {
           const entry = entries.get(runtimeProfileId);
-          if (!entry) return { status: "missing" as const };
-          if (runtimeKind) entry.runtimeKind = runtimeKind;
-          if (!entry.open) return { status: "closed" as const, entry };
+          if (!entry) {
+            const unavailable = describeUnknown?.(runtimeProfileId) ?? notStarted(runtimeProfileId);
+            return buildUnavailableError("admit", runtimeProfileId, unavailable);
+          }
+          if (!entry.open) return unavailableError(entry);
           // The fork can run the control before it returns the fiber, so `cancelled` reads the
           // fiber when the control runs it.
           let registered: Control | undefined;
@@ -167,15 +151,8 @@ export const createRuntimeAdmissionGate = (
           });
           registered = started;
           entry.controls.add(started);
-          return { status: "admitted" as const, entry, control: started };
+          return Effect.succeed({ entry, control: started });
         });
-        if (admission.status === "missing") {
-          return yield* unknownUnavailableError(runtimeProfileId, runtimeKind);
-        }
-        if (admission.status === "closed") {
-          return yield* unavailableError(admission.entry);
-        }
-        const { entry, control: started } = admission;
         const exit = yield* restore(Fiber.await(started)).pipe(
           // An interrupted caller interrupts its control.
           Effect.onInterrupt(() => Fiber.interrupt(started)),
@@ -190,8 +167,7 @@ export const createRuntimeAdmissionGate = (
     );
 
   return {
-    admit: (runtimeProfileId, effect, runtimeKind) =>
-      admitWithCancel(runtimeProfileId, () => effect, runtimeKind),
+    admit: (runtimeProfileId, effect) => admitWithCancel(runtimeProfileId, () => effect),
     admitWithCancel,
     open(runtimeProfileId, runtimeKind) {
       entryFor(runtimeProfileId, runtimeKind).open = true;

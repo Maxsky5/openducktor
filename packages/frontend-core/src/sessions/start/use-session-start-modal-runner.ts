@@ -6,7 +6,6 @@ import {
   generateSessionStartGoal,
 } from "./session-start-goal-generation";
 import { launchGoalObjective, supportsTaskTargetBranchSelection } from "@openducktor/workflows";
-import type { RuntimeKind } from "@openducktor/contracts";
 import {
   type AgentDeliveryAvailability,
   type AgentModelSelection,
@@ -15,7 +14,12 @@ import {
 } from "@openducktor/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
-import type { SessionStartGoalMode, SessionStartModalModel } from "./session-start-modal-model";
+import type {
+  SessionStartGoalMode,
+  SessionStartModalConfirmDraft,
+  SessionStartModalConfirmInput,
+  SessionStartModalModel,
+} from "./session-start-modal-model";
 import { useRuntimeGoalAvailability } from "../goals/use-runtime-goal-availability";
 import { findRuntimeDefinition } from "../../lib/agent-runtime";
 import { errorMessage } from "../../lib/errors";
@@ -26,50 +30,42 @@ import {
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import { isSessionStartFailureFeedbackHandled } from "./session-start-orchestration";
 import type {
-  NewSessionStartDecision,
+  ResolvedSessionStartDecision,
   ReuseSessionStartDecision,
   SessionStartExistingSessionOption,
 } from "./session-start-types";
 
 import { assertRuntimeSupportsSelectedStartMode } from "./session-start-validation";
-import type { SessionStartModalOpenRequest } from "./use-session-start-modal-coordinator";
+import { buildSessionStartModalTitle } from "./session-start-modal-text";
+import type { SessionStartModalIntent } from "./session-start-modal-types";
 import { useSessionStartModalCoordinator } from "./use-session-start-modal-coordinator";
 import { useSessionStartKickoffPrompt } from "./use-session-start-kickoff-prompt";
 import { useSessionMcpCapability } from "../../session-mcp/session-mcp-capabilities";
 import { useStartupAttempt } from "../startup/use-startup-attempts";
-import { startupIsPending } from "../startup/startup-navigation";
-
-export type SessionStartModalDecision = Exclude<NewSessionStartDecision, null>;
-
-type SessionStartModalConfirmPayload = Exclude<
-  Parameters<SessionStartModalModel["onConfirm"]>[0],
-  boolean | undefined
->;
-
-type SessionStartDecisionInput = Omit<SessionStartModalConfirmPayload, "runInBackground">;
+import { startupIsPending, startupPhaseEnded } from "../startup/startup-navigation";
 
 type LaunchFields = Pick<
-  SessionStartModalDecision,
+  ResolvedSessionStartDecision,
   "targetBranch" | "kickoffPrompt" | "goalObjective"
 >;
 
 type SessionStartDecisionRequestContext = Pick<
-  SessionStartModalOpenRequest,
+  SessionStartModalIntent,
   "role" | "launchActionId" | "taskId"
 >;
 
 type SessionStartModalRunResult = {
   startupAttemptId: string;
-  decision: SessionStartModalDecision;
+  decision: ResolvedSessionStartDecision;
   runInBackground: boolean;
-  request: SessionStartModalOpenRequest;
+  request: SessionStartModalIntent;
 };
 
 type SessionStartModalRunnerResult = {
   sessionStartModal: SessionStartModalModel | null;
   isSessionStarting: boolean;
   runSessionStartRequest: <T>(
-    request: SessionStartModalOpenRequest,
+    request: SessionStartModalIntent,
     execute: (result: SessionStartModalRunResult) => Promise<T>,
   ) => Promise<T | undefined>;
 };
@@ -77,7 +73,7 @@ type SessionStartModalRunnerResult = {
 type PendingModalRun = {
   startupAttemptId?: string;
   scopeKey: string | null;
-  request: SessionStartModalOpenRequest;
+  request: SessionStartModalIntent;
   execute: (result: SessionStartModalRunResult) => Promise<() => void>;
   cancel: () => void;
 };
@@ -309,7 +305,7 @@ export function useSessionStartModalRunner({
 
   const runSessionStartRequest = useCallback(
     <T>(
-      request: SessionStartModalOpenRequest,
+      request: SessionStartModalIntent,
       execute: (result: SessionStartModalRunResult) => Promise<T>,
     ): Promise<T | undefined> => {
       if (confirmationsRef.current.has(scopeKey)) {
@@ -351,10 +347,8 @@ export function useSessionStartModalRunner({
   );
 
   const confirmModal = useCallback(
-    async (input?: Parameters<SessionStartModalModel["onConfirm"]>[0]) => {
+    async (input: SessionStartModalConfirmInput) => {
       if (
-        !input ||
-        input === true ||
         confirmationsRef.current.has(scopeKey) ||
         !runnerChoice.ready ||
         checkoutError ||
@@ -395,26 +389,19 @@ export function useSessionStartModalRunner({
           : pendingRun.request;
 
         if (decision.startMode === "reuse") {
-          const sourceOption = existingSessionOptions.find(
-            (option) => option.value === input.sourceSessionOptionValue,
-          );
-          const sourceRuntimeKind = requireSourceSessionRuntimeKind(sourceOption);
-
           const sourceRuntimeDescriptor = findRuntimeDefinition(
             eligibleRuntimeDefinitions,
-            sourceRuntimeKind,
+            decision.sourceSession.runtimeKind,
           );
           assertRuntimeSupportsSelectedStartMode({
             ...requestContext,
             runtimeDescriptor: sourceRuntimeDescriptor,
-            runtimeKind: sourceRuntimeKind,
             startMode: decision.startMode,
           });
         } else {
           assertRuntimeSupportsSelectedStartMode({
             ...requestContext,
             runtimeDescriptor: selectedRuntimeDescriptor,
-            runtimeKind: decision.selectedModel.runtimeKind ?? selectedRuntimeKind,
             startMode: decision.startMode,
           });
         }
@@ -427,7 +414,7 @@ export function useSessionStartModalRunner({
             runnerId: workspaceCheckout.runnerId,
             scope: { kind: "task", taskId: requestContext.taskId, role: requestContext.role },
           },
-          label: requestContext.title ?? `Start ${roleLabel} session`,
+          label: `Start ${roleLabel} session`,
           roleLabel,
           presentation: input.runInBackground ? "notification" : "dialog",
           instructionRequired: requestContext.postStartAction !== "none",
@@ -437,7 +424,7 @@ export function useSessionStartModalRunner({
         const settle = await pendingRun.execute({
           startupAttemptId: attemptId,
           decision: { ...decision, runnerId: workspaceCheckout.runnerId },
-          runInBackground: input.runInBackground ?? false,
+          runInBackground: input.runInBackground,
           request: requestContext,
         });
         const outcome = startupAttempts.getAttempt(attemptId);
@@ -458,7 +445,7 @@ export function useSessionStartModalRunner({
       } catch (error) {
         if (pendingRun.startupAttemptId) {
           const attempt = startupAttempts.getAttempt(pendingRun.startupAttemptId);
-          if (attempt && !["ready", "failed", "canceled"].includes(attempt.status.phase)) {
+          if (attempt && !startupPhaseEnded(attempt)) {
             if (attempt.operations.length === 0)
               startupAttempts.rejectBeforeDispatch(attempt.id, errorMessage(error));
             else startupAttempts.fail(attempt.id, errorMessage(error), false);
@@ -487,7 +474,6 @@ export function useSessionStartModalRunner({
       resolvePendingRun,
       selection,
       selectedRuntimeDescriptor,
-      selectedRuntimeKind,
       workspaceCheckout,
       startupAttempts,
       supportsSessionMcp,
@@ -529,7 +515,7 @@ export function useSessionStartModalRunner({
       kickoffPromptError,
       onRetryKickoffPrompt,
       goalMode,
-      title: intent.title,
+      title: buildSessionStartModalTitle(intent.role, intent.taskWorkflow),
       confirmLabel: "Start session",
       selectedModelSelection: workspaceCheckout ? selection : null,
       initialFreshSpeed,
@@ -566,8 +552,6 @@ export function useSessionStartModalRunner({
       onSelectRuntimeProfile: handleSelectRuntimeProfile,
       onSelectModelPair: handleSelectModelPair,
       onSelectVariant: handleSelectVariant,
-      allowRunInBackground: true,
-      backgroundConfirmLabel: "Run in background",
       isStarting,
       onOpenChange: (nextOpen: boolean) => {
         if (!nextOpen) {
@@ -653,11 +637,11 @@ export const buildSessionStartModalDecision = ({
   requestContext,
   selectedModel,
 }: {
-  input: SessionStartDecisionInput;
+  input: SessionStartModalConfirmDraft;
   existingSessionOptions: SessionStartExistingSessionOption[];
   requestContext: SessionStartDecisionRequestContext;
   selectedModel: AgentModelSelection | null;
-}): SessionStartModalDecision => {
+}): ResolvedSessionStartDecision => {
   if (input.startMode === "reuse") {
     const sourceSession = requireSourceSession(
       input.sourceSessionOptionValue,
@@ -688,7 +672,7 @@ export const buildSessionStartModalDecision = ({
       requestContext,
     );
 
-    const decision: NewSessionStartDecision = {
+    const decision: ResolvedSessionStartDecision = {
       startMode: "fork",
       selectedModel: resolvedSelectedModel,
       sourceSession,
@@ -700,7 +684,7 @@ export const buildSessionStartModalDecision = ({
     return decision;
   }
 
-  const decision: NewSessionStartDecision = {
+  const decision: ResolvedSessionStartDecision = {
     startMode: "fresh",
     selectedModel: resolvedSelectedModel,
     ...buildLaunchFields(input),
@@ -709,17 +693,6 @@ export const buildSessionStartModalDecision = ({
     decision.mcpServerOverrides = input.mcpServerOverrides;
   }
   return decision;
-};
-
-export const requireSourceSessionRuntimeKind = (
-  sourceSession: SessionStartExistingSessionOption | null | undefined,
-): RuntimeKind => {
-  const runtimeKind = sourceSession?.sourceSession.runtimeKind ?? null;
-  if (runtimeKind) {
-    return runtimeKind;
-  }
-
-  throw new Error("Reusable session is missing a runtime kind.");
 };
 
 /** Why the selected runtime cannot use Goal mode, or null. Without a runtime, none is chosen. */
@@ -731,7 +704,7 @@ const goalModeUnavailableReason = (
   return availability.reason;
 };
 
-const buildLaunchFields = (input: SessionStartDecisionInput): LaunchFields => {
+const buildLaunchFields = (input: SessionStartModalConfirmDraft): LaunchFields => {
   const fields: LaunchFields = {};
   if (input.targetBranch) fields.targetBranch = targetBranchFromSelection(input.targetBranch);
   if (input.kickoffPrompt !== undefined) fields.kickoffPrompt = input.kickoffPrompt;

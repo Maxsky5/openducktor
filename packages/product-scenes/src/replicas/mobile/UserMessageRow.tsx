@@ -5,6 +5,7 @@
 // the agent reads it. The text keeps its line breaks. The diff comments of a message show as chips
 // over its text.
 import type { ReactElement } from "react";
+import { flag } from "../flag";
 import { type FeedbackComment, FeedbackChips } from "./FeedbackChip";
 import "./UserMessageRow.css";
 
@@ -24,17 +25,12 @@ export function UserMessageRow({
   text,
   time,
   comments = [],
-  unread = false,
+  unread,
   row,
   hidden,
 }: UserMessageRowProps): ReactElement {
   return (
-    <div
-      className="mob-message"
-      hidden={hidden}
-      data-row={row}
-      data-unread={unread ? "" : undefined}
-    >
+    <div className="mob-message" hidden={hidden} data-row={row} data-unread={flag(unread)}>
       <div className="mob-message-bubble">
         {comments.length > 0 && <FeedbackChips comments={comments} />}
         <p>{text}</p>

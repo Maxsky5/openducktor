@@ -41,42 +41,38 @@ export async function sendWithPendingItems(
   if (draftHasSystemSlashCommand(draft)) return onSend(draft, mode);
 
   const { message, submissionId } = items.lock(draft);
-  let accepted = false;
-  try {
-    const result = await onSend(message, mode);
-    if (!submissionId) return result;
+  if (submissionId === null) return onSend(message, mode);
 
-    if (result !== true && result !== false && result.kind === "handoff_pending") {
-      const settled = result.settled.then((committed) => {
-        if (!committed) items.restore(submissionId);
-        else {
-          try {
-            items.complete(submissionId);
-          } catch (error) {
-            feedback.show("error", `Could not clear sent ${items.itemName}s`, {
-              description: `The message is sent. ${String(error)}`,
-            });
-          }
-        }
-        return committed;
-      });
-      return { ...result, settled };
+  const settle = (accepted: boolean): void => {
+    if (!accepted) {
+      items.restore(submissionId);
+      return;
     }
-    if (result === true) {
-      accepted = true;
+    try {
       items.complete(submissionId);
-    } else items.restore(submissionId);
-    return result;
-  } catch (error) {
-    if (accepted) {
+    } catch (error) {
       feedback.show("error", `Could not clear sent ${items.itemName}s`, {
         description: `The message is sent. ${String(error)}`,
       });
-      return true;
     }
-    if (submissionId) items.restore(submissionId);
+  };
+
+  let result: AgentChatSendResult;
+  try {
+    result = await onSend(message, mode);
+  } catch (error) {
+    items.restore(submissionId);
     throw error;
   }
+  if (result !== true && result !== false && result.kind === "handoff_pending") {
+    const settled = result.settled.then((committed) => {
+      settle(committed);
+      return committed;
+    });
+    return { ...result, settled };
+  }
+  settle(result === true);
+  return result;
 }
 
 export const hasPendingSendItems = (

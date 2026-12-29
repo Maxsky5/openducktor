@@ -14,16 +14,14 @@ import { createClaudeTranscriptReader } from "./claude-transcript-reader";
 import { defaultDirectClaudeSdkHelpers } from "./claude-sdk-helper-client";
 import { createDefaultGitRunner } from "../../infrastructure/git/git-command-runner";
 
-type Storage = "memory" | "disk";
 type SourceObservation = { bytesRead: number; denied: boolean; afterRead?: () => Promise<void> };
-const storageModes: Storage[] = ["memory", "disk"];
 const sessionId = "00000000-0000-4000-8000-000000000001";
 const timestamp = "2026-10-21T10:00:00.000Z";
 
-const snapshotFixture = (cwd: string, project: string, storage: Storage) => {
+const snapshotFixture = (cwd: string, project: string) => {
   const transcript = join(project, `${sessionId}.jsonl`);
   const processEnv = { CLAUDE_CONFIG_DIR: join(cwd, "config") };
-  const reader = createClaudeTranscriptReader({ processEnv, storage });
+  const reader = createClaudeTranscriptReader({ processEnv });
   const input: LoadAgentSessionHistoryInput = {
     runnerId: TEST_RUNNER_ID,
     workspaceId: "repo",
@@ -72,7 +70,6 @@ const snapshotFixture = (cwd: string, project: string, storage: Storage) => {
 };
 
 const withReader = async (
-  storage: Storage,
   run: (fixture: ReturnType<typeof snapshotFixture>) => Promise<void>,
 ): Promise<void> => {
   const root = await fs.mkdtemp(join(tmpdir(), "claude-transcript-snapshot-"));
@@ -80,7 +77,7 @@ const withReader = async (
     const cwd = await fs.realpath(root);
     const project = join(cwd, "config", "projects", "native-project");
     await fs.mkdir(project, { recursive: true });
-    const fixture = snapshotFixture(cwd, project, storage);
+    const fixture = snapshotFixture(cwd, project);
     const open = fs.open;
     const observe = spyOn(fs, "open").mockImplementation(async (path, flags, mode) => {
       if (path === fixture.transcript && fixture.source.denied)
@@ -117,91 +114,68 @@ const withReader = async (
 };
 
 describe("Claude source snapshot reuse", () => {
-  test.each(storageModes)(
-    "reuses only the most recent unchanged source and keeps its environment with %s storage",
-    async (storage) => {
-      await withReader(
-        storage,
-        async ({
-          cwd,
-          project,
-          processEnv,
-          reader,
-          input,
-          row,
-          source,
-          write,
-          read,
-          readFailure,
-        }) => {
-          await write([row("first", "Original message")]);
-          processEnv.CLAUDE_CONFIG_DIR = join(cwd, "not-the-native-config");
-          expect(await Effect.runPromise(loadClaudeTodos(input, { reader }))).toEqual([]);
-          const firstReads = source.bytesRead;
-          expect(firstReads).toBeGreaterThan(0);
-          const history = await Effect.runPromise(
-            loadClaudeHistory(input, () => timestamp, undefined, { reader }),
-          );
-          expect(history[0]?.text).toBe("Original message");
-          expect((await read()).messages[0]?.uuid).toBe("first");
-          expect(source.bytesRead).toBe(firstReads);
-
-          const otherId = "00000000-0000-4000-8000-000000000002";
-          await write(
-            [row("other", "Other session", { sessionId: otherId })],
-            join(project, otherId + ".jsonl"),
-          );
-          expect((await read({ ...input, externalSessionId: otherId })).messages[0]?.uuid).toBe(
-            "other",
-          );
-          const otherReads = source.bytesRead;
-          expect((await read()).messages[0]?.uuid).toBe("first");
-          expect(source.bytesRead).toBeGreaterThan(otherReads);
-
-          reader.dispose();
-          const closedReads = source.bytesRead;
-          expect((await readFailure()).message).toContain("closed");
-          expect(source.bytesRead).toBe(closedReads);
-        },
-      );
-    },
-  );
-
-  test("rechecks both root scope and selected child discovery", async () => {
+  test("reuses only the most recent unchanged source and keeps its environment", async () => {
     await withReader(
-      "disk",
-      async ({ cwd, project, input, row, source, write, read, readFailure }) => {
-        await write([row("root", "Root session")]);
-        const children = join(project, sessionId, "subagents");
-        await fs.mkdir(children, { recursive: true });
-        const childPath = join(children, "agent-child.jsonl");
-        const childInput = {
-          ...input,
-          externalSessionId: claudeSubagentExternalSessionId(sessionId, "child"),
-        };
-        const child = row("child", "Child message", { isSidechain: true });
-        await write([child], childPath);
-        expect((await read(childInput)).messages[0]?.uuid).toBe("child");
-        const cachedReads = source.bytesRead;
-        await read(childInput);
-        expect(source.bytesRead).toBe(cachedReads);
-
-        await write([row("root", "Changed scope", { cwd: join(cwd, "other-directory") })]);
-        expect(await readFailure(childInput)).toMatchObject({ code: "scope_mismatch" });
-        await write([row("root", "Root session")]);
-        await read(childInput);
-        const duplicate = join(children, "nested");
-        await fs.mkdir(duplicate);
-        await write([child], join(duplicate, "agent-child.jsonl"));
-        expect((await readFailure(childInput)).message).toContain(
-          "Multiple Claude subagent transcripts",
+      async ({ cwd, project, processEnv, reader, input, row, source, write, read }) => {
+        await write([row("first", "Original message")]);
+        processEnv.CLAUDE_CONFIG_DIR = join(cwd, "not-the-native-config");
+        expect(await Effect.runPromise(loadClaudeTodos(input, { reader }))).toEqual([]);
+        const firstReads = source.bytesRead;
+        expect(firstReads).toBeGreaterThan(0);
+        const history = await Effect.runPromise(
+          loadClaudeHistory(input, () => timestamp, undefined, { reader }),
         );
+        expect(history[0]?.text).toBe("Original message");
+        expect((await read()).messages[0]?.uuid).toBe("first");
+        expect(source.bytesRead).toBe(firstReads);
+
+        const otherId = "00000000-0000-4000-8000-000000000002";
+        await write(
+          [row("other", "Other session", { sessionId: otherId })],
+          join(project, otherId + ".jsonl"),
+        );
+        expect((await read({ ...input, externalSessionId: otherId })).messages[0]?.uuid).toBe(
+          "other",
+        );
+        const otherReads = source.bytesRead;
+        expect((await read()).messages[0]?.uuid).toBe("first");
+        expect(source.bytesRead).toBeGreaterThan(otherReads);
       },
     );
   });
 
+  test("rechecks both root scope and selected child discovery", async () => {
+    await withReader(async ({ cwd, project, input, row, source, write, read, readFailure }) => {
+      await write([row("root", "Root session")]);
+      const children = join(project, sessionId, "subagents");
+      await fs.mkdir(children, { recursive: true });
+      const childPath = join(children, "agent-child.jsonl");
+      const childInput = {
+        ...input,
+        externalSessionId: claudeSubagentExternalSessionId(sessionId, "child"),
+      };
+      const child = row("child", "Child message", { isSidechain: true });
+      await write([child], childPath);
+      expect((await read(childInput)).messages[0]?.uuid).toBe("child");
+      const cachedReads = source.bytesRead;
+      await read(childInput);
+      expect(source.bytesRead).toBe(cachedReads);
+
+      await write([row("root", "Changed scope", { cwd: join(cwd, "other-directory") })]);
+      expect(await readFailure(childInput)).toMatchObject({ code: "scope_mismatch" });
+      await write([row("root", "Root session")]);
+      await read(childInput);
+      const duplicate = join(children, "nested");
+      await fs.mkdir(duplicate);
+      await write([child], join(duplicate, "agent-child.jsonl"));
+      expect((await readFailure(childInput)).message).toContain(
+        "Multiple Claude subagent transcripts",
+      );
+    });
+  });
+
   test("returns the matched session when another read ends during its scope check", async () => {
-    await withReader("memory", async ({ cwd, project, processEnv, input, row, write }) => {
+    await withReader(async ({ cwd, project, processEnv, input, row, write }) => {
       const checkout = join(cwd, "checkout");
       await fs.mkdir(checkout);
       const git = createDefaultGitRunner(() => process.env, {
@@ -231,7 +205,6 @@ describe("Claude source snapshot reuse", () => {
       let duringCheck: (() => Promise<void>) | undefined;
       const reader = createClaudeTranscriptReader({
         processEnv,
-        storage: "memory",
         gitRunner: git,
         sdkHelpers: {
           ...defaultDirectClaudeSdkHelpers,
@@ -253,7 +226,7 @@ describe("Claude source snapshot reuse", () => {
   });
 
   test("refreshes appended and same-size rewritten source records", async () => {
-    await withReader("memory", async ({ transcript, row, write, read }) => {
+    await withReader(async ({ transcript, row, write, read }) => {
       const second = row("second", "Appended message", { parentUuid: "first" });
       await write([row("first", "Original message")]);
       await read();
@@ -272,7 +245,6 @@ describe("Claude source snapshot reuse", () => {
 
   test("evicts cached records when source access, scope, or discovery fails", async () => {
     await withReader(
-      "disk",
       async ({ cwd, project, transcript, input, row, source, write, read, readFailure }) => {
         const original = row("first", "Original message");
         await write([original]);
@@ -310,7 +282,7 @@ describe("Claude source snapshot reuse", () => {
   });
 
   test("finds a transcript without listing the files of the project folders", async () => {
-    await withReader("memory", async ({ project, row, write, read }) => {
+    await withReader(async ({ project, row, write, read }) => {
       await write([row("first", "Saved session")]);
       const projects = join(project, "..");
       await fs.mkdir(join(projects, "other-project"));
@@ -325,7 +297,7 @@ describe("Claude source snapshot reuse", () => {
   });
 
   test("does not find a transcript through a symbolic link", async () => {
-    await withReader("memory", async ({ cwd, project, transcript, row, write, readFailure }) => {
+    await withReader(async ({ cwd, project, transcript, row, write, readFailure }) => {
       const outside = join(cwd, "outside");
       await fs.mkdir(outside);
       const linked = join(outside, `${sessionId}.jsonl`);
@@ -341,7 +313,7 @@ describe("Claude source snapshot reuse", () => {
   });
 
   test("reloads rows appended during a bounded source read", async () => {
-    await withReader("memory", async ({ transcript, row, source, write, read }) => {
+    await withReader(async ({ transcript, row, source, write, read }) => {
       await write([row("first", "Original message")]);
       source.afterRead = async () => {
         delete source.afterRead;

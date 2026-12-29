@@ -1,16 +1,9 @@
-import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { createWorkspaceRecordFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { describe, expect, test } from "bun:test";
-import type { WorkspaceRecord } from "@openducktor/contracts";
 import { resolveWorkspaceSelection } from "./workspace-selection-model";
 
-const workspace = (workspaceId: string, isActive = false): WorkspaceRecord => ({
-  workspaceId,
-  workspaceName: workspaceId.toUpperCase(),
-  abbreviation: null,
-  tileColor: null,
-  isActive,
-  checkouts: testWorkspaceRecordCheckouts(`/repos/${workspaceId}`),
-});
+const workspace = (workspaceId: string, isActive = false) =>
+  createWorkspaceRecordFixture({ workspaceId, isActive });
 
 describe("workspace selection", () => {
   test("keeps the stored choice while the workspace is open", () => {

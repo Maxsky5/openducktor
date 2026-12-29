@@ -8,7 +8,6 @@ export function Disclosure({
   title,
   open,
   onOpenChange,
-  marker,
   description,
   className,
   children,
@@ -16,8 +15,6 @@ export function Disclosure({
   title: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Shown after the title, such as a problem marker. */
-  marker?: ReactNode;
   /** One muted line under the title that tells what the group holds. */
   description?: string;
   className?: string;
@@ -46,7 +43,6 @@ export function Disclosure({
             <span className="text-xs font-normal text-muted-foreground">{description}</span>
           ) : null}
         </span>
-        {marker}
       </button>
       <CssPresenceReveal open={open}>
         <div id={contentId} className="pt-3">

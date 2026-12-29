@@ -147,7 +147,6 @@ export const claudePolicyFieldsSchema = z.strictObject({
     .optional(),
 });
 export type ClaudePolicyFields = z.infer<typeof claudePolicyFieldsSchema>;
-export type ClaudePolicySource = "role" | "default" | "native";
 
 export const resolveClaudePolicy = (
   config: {
@@ -158,16 +157,12 @@ export const resolveClaudePolicy = (
 ) => {
   const defaults = config.defaults;
   const override = role ? config.roleOverrides[role] : undefined;
-  const sources: Record<string, ClaudePolicySource> = {};
   const copy = <Owner extends object, Key extends keyof Owner>(
     owner: Owner,
     key: Key,
     inherited: Owner[Key] | undefined,
     explicit: Owner[Key] | undefined,
-    path: string,
   ): void => {
-    sources[path] =
-      explicit !== undefined ? "role" : inherited !== undefined ? "default" : "native";
     const value = explicit === undefined ? inherited : explicit;
     if (value !== undefined) owner[key] = structuredClone(value);
   };
@@ -176,23 +171,10 @@ export const resolveClaudePolicy = (
       override?.toolAvailability ?? defaults.toolAvailability ?? CLAUDE_INITIAL_TOOL_AVAILABILITY,
     ),
   };
-  sources.toolAvailability = override?.toolAvailability !== undefined ? "role" : "default";
-  copy(
-    settings,
-    "permissionMode",
-    defaults.permissionMode,
-    override?.permissionMode,
-    "permissionMode",
-  );
+  copy(settings, "permissionMode", defaults.permissionMode, override?.permissionMode);
   const permissions: NonNullable<ClaudePolicyFields["permissions"]> = {};
   for (const key of ["allow", "ask", "deny"] as const)
-    copy(
-      permissions,
-      key,
-      defaults.permissions?.[key],
-      override?.permissions?.[key],
-      `permissions.${key}`,
-    );
+    copy(permissions, key, defaults.permissions?.[key], override?.permissions?.[key]);
   if (Object.keys(permissions).length) settings.permissions = permissions;
   const sandbox: NonNullable<ClaudePolicyFields["sandbox"]> = {};
   for (const key of [
@@ -201,7 +183,7 @@ export const resolveClaudePolicy = (
     "allowUnsandboxedCommands",
     "excludedCommands",
   ] as const)
-    copy(sandbox, key, defaults.sandbox?.[key], override?.sandbox?.[key], `sandbox.${key}`);
+    copy(sandbox, key, defaults.sandbox?.[key], override?.sandbox?.[key]);
   const filesystem: NonNullable<typeof sandbox.filesystem> = {};
   for (const key of ["allowWrite", "denyWrite", "denyRead", "allowRead"] as const)
     copy(
@@ -209,7 +191,6 @@ export const resolveClaudePolicy = (
       key,
       defaults.sandbox?.filesystem?.[key],
       override?.sandbox?.filesystem?.[key],
-      `sandbox.filesystem.${key}`,
     );
   if (Object.keys(filesystem).length) sandbox.filesystem = filesystem;
   const network: NonNullable<typeof sandbox.network> = {};
@@ -221,16 +202,10 @@ export const resolveClaudePolicy = (
     "allowUnixSockets",
     "allowAllUnixSockets",
   ] as const)
-    copy(
-      network,
-      key,
-      defaults.sandbox?.network?.[key],
-      override?.sandbox?.network?.[key],
-      `sandbox.network.${key}`,
-    );
+    copy(network, key, defaults.sandbox?.network?.[key], override?.sandbox?.network?.[key]);
   if (Object.keys(network).length) sandbox.network = network;
   if (Object.keys(sandbox).length) settings.sandbox = sandbox;
-  return { settings, sources };
+  return { settings };
 };
 
 // Native init still calls Agent "Task"; tool hooks use the current name.

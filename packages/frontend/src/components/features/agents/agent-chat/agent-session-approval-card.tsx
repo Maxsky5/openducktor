@@ -90,7 +90,7 @@ export function AgentSessionApprovalCard({
                 key={outcome}
                 type="button"
                 size="sm"
-                variant={getOutcomeVariant(outcome)}
+                variant={OUTCOME_BUTTON_VARIANTS[approvalOutcomeEmphasis(outcome)]}
                 disabled={disabled || isSubmitting}
                 onClick={() => {
                   void onReply(request.requestId, outcome);
@@ -117,11 +117,6 @@ const OUTCOME_BUTTON_VARIANTS = {
   secondary: "outline",
   destructive: "destructive",
 } as const;
-
-const getOutcomeVariant = (
-  outcome: RuntimeApprovalReplyOutcome,
-): "default" | "outline" | "destructive" =>
-  OUTCOME_BUTTON_VARIANTS[approvalOutcomeEmphasis(outcome)];
 
 const PATH_CLASS_NAME =
   "rounded-md border border-border bg-background px-1.5 py-0.5 font-mono text-[0.85em] text-foreground";

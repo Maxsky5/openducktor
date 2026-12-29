@@ -3,7 +3,7 @@ import { fireEvent, render } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { FreeTaskArtifact, TaskArtifact } from "@openducktor/contracts";
 import { ThemeProvider } from "@/components/layout/theme-provider";
-import { IsolatedMarkdownWrapper } from "@/test-utils/isolated-markdown-wrapper";
+import { QueryProvider } from "@/test-utils/query-provider";
 import { TaskArtifactPreview } from "./task-artifact-preview";
 
 const artifact = (mediaType: string): FreeTaskArtifact => ({
@@ -33,7 +33,7 @@ test("workflow Markdown shows code, math, and Mermaid on its first render", () =
     mediaType: "text/markdown",
   };
   const markup = renderToStaticMarkup(
-    <IsolatedMarkdownWrapper>
+    <QueryProvider>
       <ThemeProvider>
         <TaskArtifactPreview
           artifact={workflow}
@@ -45,7 +45,7 @@ test("workflow Markdown shows code, math, and Mermaid on its first render", () =
           }}
         />
       </ThemeProvider>
-    </IsolatedMarkdownWrapper>,
+    </QueryProvider>,
   );
   expect(markup.match(/<h1[^>]*>Requirements<\/h1>/g)).toHaveLength(1);
 });

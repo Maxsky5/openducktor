@@ -1,41 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import {
-  buildSession,
-  createSessionsRef,
-  createSessionUpdater,
-  getSessionMessages,
-  listenToAgentSessionEvents,
-  type SessionEvent,
-  type SessionEventAdapter,
-} from "./session-events-test-harness";
+import { getSessionMessages, observeSession } from "./session-events-test-harness";
 
 describe("agent-orchestrator transcript retraction", () => {
   test("removes subagent rows owned by a retracted assistant message", async () => {
-    const handlers: Array<(event: SessionEvent) => void> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_sessionRef, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-    const sessionsRef = createSessionsRef([buildSession()]);
+    const { handleEvent, sessionsRef } = await observeSession();
 
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession: createSessionUpdater(sessionsRef),
-      eventBatchWindowMs: 0,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
     handleEvent({
       type: "assistant_part",
       externalSessionId: "session-1",

@@ -8,15 +8,7 @@ import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
 import type { SystemOpenInToolId, SystemOpenInToolInfo } from "@openducktor/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, FolderOpen, LoaderCircle, RefreshCw } from "lucide-react";
-import {
-  type ReactElement,
-  type ReactNode,
-  type Ref,
-  useRef,
-  useId,
-  useMemo,
-  useState,
-} from "react";
+import { type ReactElement, type ReactNode, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -34,8 +26,9 @@ type OpenInMenuProps = {
   contextMode: "repository" | "worktree";
   targetPath: string | null;
   targetLabel?: string;
+  /** Why the folder cannot open. A caller without a target path always gives a reason. */
   disabledReason: string | null;
-  onOpenInTool?: ((toolId: SystemOpenInToolId) => Promise<void>) | undefined;
+  onOpenInTool: (toolId: SystemOpenInToolId) => Promise<void>;
 };
 
 export function OpenInMenu({
@@ -61,23 +54,10 @@ export function OpenInMenu({
     targetLabelOverride ?? (contextMode === "repository" ? "repository root" : "task worktree");
 
   const defaultTool = getDefaultOpenInTool(toolsQuery.data ?? [], preferredToolId);
-  const alternativeTools = useMemo(() => {
-    const tools = toolsQuery.data ?? [];
-    if (!defaultTool) {
-      return tools;
-    }
-
-    return tools.filter((tool) => tool.toolId !== defaultTool.toolId);
-  }, [defaultTool, toolsQuery.data]);
-  const resolvedDisabledReason = resolveOpenInDisabledReason({
-    runnerId,
-    contextMode,
-    targetLabel,
-    targetPath,
-    disabledReason,
-    onOpenInTool,
-  });
-  const isTriggerDisabled = resolvedDisabledReason != null || pendingToolId !== null;
+  const alternativeTools = (toolsQuery.data ?? []).filter(
+    (tool) => tool.toolId !== defaultTool?.toolId,
+  );
+  const isTriggerDisabled = disabledReason != null || pendingToolId !== null;
   const isDefaultActionDisabled =
     isTriggerDisabled || !settingsQuery.isSuccess || !toolsQuery.isSuccess;
   const hasMenuTrigger =
@@ -87,10 +67,6 @@ export function OpenInMenu({
     defaultTool == null;
 
   const handleOpenInTool = async (toolId: SystemOpenInToolId): Promise<void> => {
-    if (!targetPath || !onOpenInTool) {
-      return;
-    }
-
     setPendingToolId(toolId);
     try {
       await onOpenInTool(toolId);
@@ -104,10 +80,6 @@ export function OpenInMenu({
     }
   };
 
-  const handleRefreshTools = async (): Promise<void> => {
-    if (!isRefreshingTools) await refreshTools();
-  };
-
   const shortcutRoot = useRef<HTMLButtonElement>(null);
   const shortcutOwner = useLocalShortcuts(
     shortcutRoot,
@@ -115,7 +87,7 @@ export function OpenInMenu({
       {
         id: "content-external" as const,
         run: () => setIsOpen(true),
-        disabledReason: resolvedDisabledReason,
+        disabledReason: disabledReason,
       },
     ],
     "[data-git-view]",
@@ -130,10 +102,21 @@ export function OpenInMenu({
       hasMenuTrigger={hasMenuTrigger}
     />
   );
-  const menuTrigger = renderOpenInMenuTriggerButton({
-    disabled: isTriggerDisabled,
-    ref: shortcutRoot,
-  });
+  const menuTrigger = (
+    <ShortcutButton
+      shortcutId="content-external"
+      type="button"
+      variant="outline"
+      size="sm"
+      className="h-7 rounded-l-none border-l-0 px-1.5 text-[11px]"
+      data-testid="agent-studio-git-open-in-trigger"
+      ref={shortcutRoot}
+      aria-label="Choose a different tool"
+      disabled={isTriggerDisabled}
+    >
+      <ChevronDown className="size-3" />
+    </ShortcutButton>
+  );
   const trigger = hasMenuTrigger ? (
     <OpenInActionGroup>
       {defaultButton}
@@ -143,8 +126,8 @@ export function OpenInMenu({
     defaultButton
   );
 
-  if (resolvedDisabledReason) {
-    return <DisabledOpenInTrigger disabledReason={resolvedDisabledReason} trigger={trigger} />;
+  if (disabledReason) {
+    return <DisabledOpenInTrigger disabledReason={disabledReason} trigger={trigger} />;
   }
 
   if (!hasMenuTrigger) {
@@ -184,9 +167,7 @@ export function OpenInMenu({
           <OpenInRefreshButton
             isRefreshingTools={isRefreshingTools}
             label="Retry"
-            onRefresh={() => {
-              void handleRefreshTools();
-            }}
+            onRefresh={() => void refreshTools()}
           />
         </div>
       );
@@ -225,9 +206,7 @@ export function OpenInMenu({
               <OpenInRefreshButton
                 isRefreshingTools={isRefreshingTools}
                 label="Refresh"
-                onRefresh={() => {
-                  void handleRefreshTools();
-                }}
+                onRefresh={() => void refreshTools()}
               />
             </div>
           ) : null}
@@ -251,46 +230,22 @@ export function OpenInMenu({
               </ShortcutText>
             </TooltipContent>
           </Tooltip>
-          <OpenInMenuBody>
+          <PopoverContent align="end" className="w-80 p-0">
             <div className="border-b border-border px-3 py-2">
               <p className="text-xs font-medium text-foreground">Other tools for {targetLabel}</p>
               <p
                 className="mt-1 truncate text-[11px] text-muted-foreground"
                 title={targetPath ?? undefined}
               >
-                {targetPath ?? "Select a tool to continue."}
+                {targetPath}
               </p>
             </div>
 
             {renderMenuContent()}
-          </OpenInMenuBody>
+          </PopoverContent>
         </Popover>
       </OpenInActionGroup>
     </ShortcutScope>
-  );
-}
-
-function renderOpenInMenuTriggerButton({
-  disabled,
-  ref,
-}: {
-  disabled: boolean;
-  ref: Ref<HTMLButtonElement>;
-}): ReactElement {
-  return (
-    <ShortcutButton
-      shortcutId="content-external"
-      type="button"
-      variant="outline"
-      size="sm"
-      className="h-7 rounded-l-none border-l-0 px-1.5 text-[11px]"
-      data-testid="agent-studio-git-open-in-trigger"
-      ref={ref}
-      aria-label="Choose a different tool"
-      disabled={disabled}
-    >
-      <ChevronDown className="size-3" />
-    </ShortcutButton>
   );
 }
 
@@ -367,44 +322,6 @@ function DisabledOpenInTrigger({
       </TooltipContent>
     </Tooltip>
   );
-}
-
-function OpenInMenuBody({ children }: { children: ReactNode }): ReactElement {
-  return (
-    <PopoverContent align="end" className="w-80 p-0">
-      {children}
-    </PopoverContent>
-  );
-}
-
-function defaultUnavailableReason(contextMode: "repository" | "worktree"): string {
-  if (contextMode === "repository") {
-    return "Repository path is unavailable. Select a repository and try again.";
-  }
-
-  return "Task worktree path is unavailable. Refresh the Git panel and try again.";
-}
-
-function resolveOpenInDisabledReason({
-  contextMode,
-  targetLabel,
-  targetPath,
-  disabledReason,
-  onOpenInTool,
-}: OpenInMenuProps & { targetLabel: string }): string | null {
-  if (disabledReason) {
-    return disabledReason;
-  }
-
-  if (!targetPath) {
-    return defaultUnavailableReason(contextMode);
-  }
-
-  if (!onOpenInTool) {
-    return `Open ${targetLabel} is unavailable right now.`;
-  }
-
-  return null;
 }
 
 function OpenInActionGroup({ children }: { children: ReactNode }): ReactElement {

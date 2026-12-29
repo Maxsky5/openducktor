@@ -16,7 +16,6 @@ import {
   HostValidationError,
   type HostValidationErrorAggregate,
 } from "../../effect/host-errors";
-import type { TaskReference } from "../../ports/task-repository-ports";
 import type { RuntimeSessionOwner } from "../../ports/workspace-session-store-port";
 import type { BrowserCallerResolver } from "../browser/browser-caller-resolver";
 import type {
@@ -119,23 +118,16 @@ export const createOdtMcpToolContext = ({
       const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(workspaceId);
       return { workspaceId: repoConfig.workspaceId };
     });
-  const tasksForWorkspace = (workspaceId: string) =>
-    Effect.gen(function* () {
-      const scope = yield* workspaceScopeForWorkspace(workspaceId);
-      return yield* taskService.listTasks(scope);
-    });
-  const resolveTask = <Task extends TaskReference>(tasks: readonly Task[], taskId: string) =>
-    Effect.try({
-      try: () => resolveTaskReference(tasks, taskId),
-      catch: taskReferenceError,
-    });
   const taskScopeForWorkspace = (workspaceId: string, taskId: string) =>
     Effect.gen(function* () {
       const scope = yield* workspaceScopeForWorkspace(workspaceId);
       const exactTask = yield* taskService.findTask({ ...scope, taskId: taskId.trim() });
       if (exactTask !== null) return { ...scope, task: exactTask };
       const candidates = yield* taskService.listTaskReferences(scope);
-      const reference = yield* resolveTask(candidates, taskId);
+      const reference = yield* Effect.try({
+        try: () => resolveTaskReference(candidates, taskId),
+        catch: taskReferenceError,
+      });
       const task = yield* taskService.findTask({ ...scope, taskId: reference.id });
       if (task !== null) return { ...scope, task };
       return yield* taskReferenceError(taskNotFoundError(taskId));
@@ -153,10 +145,8 @@ export const createOdtMcpToolContext = ({
     taskService,
     workspaceSettingsService,
     workspaceScopeForWorkspace,
-    tasksForWorkspace,
     taskForWorkspace,
     taskScopeForWorkspace,
-    resolveTask,
   };
 };
 

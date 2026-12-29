@@ -35,7 +35,6 @@ const buildComposerModel = (
     key: "session-1",
     persistence: null,
   },
-  slashCommandCatalog: { commands: [COMPACT_SLASH_COMMAND] },
   slashCommands: [COMPACT_SLASH_COMMAND],
   ...overrides,
 });

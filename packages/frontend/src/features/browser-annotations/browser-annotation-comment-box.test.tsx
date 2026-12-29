@@ -3,11 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { BrowserAnnotationCommentBox } from "./browser-annotation-comment-box";
 import type { BrowserAnnotationChanges } from "./browser-annotation-store";
 
-const getButton = (name: string): HTMLButtonElement => {
-  const button = screen.getByRole("button", { name });
-  if (!(button instanceof HTMLButtonElement)) throw new Error(`Expected the ${name} button`);
-  return button;
-};
+const getButton = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
 
 const typeComment = (value: string): void => {
   fireEvent.change(screen.getByRole("textbox", { name: "Annotation comment" }), {

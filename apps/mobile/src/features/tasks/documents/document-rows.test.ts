@@ -8,14 +8,10 @@ const source = (overrides: Partial<DocumentSource>): DocumentSource => {
     key: "plan",
     title: "Implementation Plan",
     empty: "No implementation plan yet.",
-    updatedAt: "2026-10-01T10:00:00.000Z",
     exists: true,
-    isLoading: false,
-    error: null,
     blocks: document.blocks,
     definitions: document.definitions,
     imageContext: null,
-    badge: null,
     ...overrides,
   };
 };
@@ -43,23 +39,12 @@ describe("buildDocumentRows", () => {
     ]);
   });
 
-  test("shows the empty, loading, and error states", () => {
-    const states = (overrides: Partial<DocumentSource>) =>
-      buildDocumentRows([source(overrides)])[1];
-    expect(states({ exists: false })).toMatchObject({
-      state: "empty",
-      message: "No implementation plan yet.",
-    });
-    expect(states({ blocks: [] })).toMatchObject({ state: "empty" });
-    expect(states({ blocks: null })).toMatchObject({
-      state: "loading",
-      message: "Loading the implementation plan.",
-    });
-    expect(states({ error: "Host read failed." })).toMatchObject({
-      document: "plan",
-      title: "Implementation Plan",
-      state: "error",
-      message: "Host read failed.",
-    });
+  test("shows one line for a document that does not exist or has no content", () => {
+    for (const overrides of [{ exists: false }, { blocks: [] }]) {
+      expect(buildDocumentRows([source(overrides)])[1]).toMatchObject({
+        kind: "doc_state",
+        message: "No implementation plan yet.",
+      });
+    }
   });
 });

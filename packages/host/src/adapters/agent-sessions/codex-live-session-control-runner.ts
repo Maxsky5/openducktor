@@ -10,11 +10,7 @@ import {
   toStartedSessionRoot,
 } from "../../application/agent-sessions/agent-session-control-summary";
 import { commitTitleUpdate } from "../../application/agent-sessions/agent-session-title-update";
-import {
-  type HostError,
-  HostValidationError,
-  toHostOperationError,
-} from "../../effect/host-errors";
+import { type HostError, toHostOperationError } from "../../effect/host-errors";
 import type { AgentSessionTitleUpdateOutcome } from "../../ports/agent-session-live-adapter-port";
 import type { CodexSessionController } from "./codex-live-session-adapter-contract";
 
@@ -42,8 +38,8 @@ export const createCodexControlRunner = ({
       try: run,
       catch: (cause) => toHostOperationError(cause, operation, { runtimeId }),
     }).pipe(
-      Effect.flatMap((summary) =>
-        refreshCodexSummary(summary, operation, runtimeId, refreshProjection, creation),
+      Effect.tap((summary) =>
+        refreshProjection(creation ? toStartedSessionRoot(creation, summary) : undefined),
       ),
       Effect.flatMap((summary) => {
         const model = controller
@@ -72,28 +68,9 @@ export const createCodexControlRunner = ({
       Effect.flatMap((result) =>
         commitTitleUpdate(
           result,
-          (summary) => refreshCodexSummary(summary, operation, runtimeId, refreshProjection),
+          () => refreshProjection(),
           (failure) => reportProjectionFailure(ref, failure),
         ),
       ),
     ),
 });
-
-const refreshCodexSummary = (
-  summary: AgentSessionSummary,
-  operation: string,
-  runtimeId: string,
-  refreshProjection: (admittedRoot?: AgentSessionAuthorizedRoot) => Effect.Effect<void, HostError>,
-  creation?: Pick<AgentSessionAuthorizedRoot, "runnerId" | "workspaceId" | "sessionScope">,
-): Effect.Effect<AgentSessionSummary, HostError> =>
-  summary.runtimeKind === "codex"
-    ? refreshProjection(creation ? toStartedSessionRoot(creation, summary) : undefined).pipe(
-        Effect.as(summary),
-      )
-    : Effect.fail(
-        new HostValidationError({
-          field: "runtimeKind",
-          message: `Codex control '${operation}' returned runtime kind '${summary.runtimeKind}'.`,
-          details: { runtimeId },
-        }),
-      );

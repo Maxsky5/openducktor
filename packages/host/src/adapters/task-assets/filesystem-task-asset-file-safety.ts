@@ -1,10 +1,10 @@
 import { constants } from "node:fs";
 import { copyFile, link, mkdir, rename, rm, unlink, writeFile } from "node:fs/promises";
-import path from "node:path";
 import {
   defaultOpenDucktorConfigDir,
   type OpenDucktorConfigDirScope,
 } from "../../config/openducktor-config-dir";
+import { isPathInside } from "../../infrastructure/path-containment";
 import { resolvePathSymlinks } from "../../infrastructure/resolve-path-symlinks";
 
 export const createTaskAssetFileSafety = ({
@@ -24,7 +24,7 @@ export const createTaskAssetFileSafety = ({
   const assertPathAllowed = (target: string): void => {
     const resolvedTarget = resolvePathSymlinks(target);
     for (const root of liveRoots) {
-      if (isWithin(root.path, resolvedTarget)) {
+      if (isPathInside(root.path, resolvedTarget)) {
         throw new Error(
           `Test scope refuses task asset access under the ${root.label} config directory ${root.path}.`,
         );
@@ -76,11 +76,3 @@ export const createTaskAssetFileSafety = ({
 };
 
 export type TaskAssetFileChanges = ReturnType<typeof createTaskAssetFileSafety>;
-
-function isWithin(directory: string, target: string): boolean {
-  const relative = path.relative(directory, target);
-  return (
-    relative === "" ||
-    (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
-  );
-}

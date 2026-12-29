@@ -34,7 +34,7 @@ export type ElectronRendererPermissionSession = {
  * development, or `file://` in the packaged app). Empty strings, `"null"`, `about:`, `blob:`,
  * `data:`, and isolated preview custom schemes always return false.
  */
-export const isTrustedRendererOrigin = (
+const isTrustedRendererOrigin = (
   value: string | undefined,
   rendererDevUrl: string | undefined,
 ): boolean => {

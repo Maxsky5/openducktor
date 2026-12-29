@@ -1,20 +1,18 @@
 import "../../../test-support/dom-environment";
+import { catalogModel } from "../../../test-support/shared-test-fixtures";
 import { describe, expect, test } from "bun:test";
 import { OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
 import { renderHook } from "@testing-library/react";
 import { useSelectedSessionContextUsage } from "./use-selected-session-context-usage";
 
-const MODEL: AgentModelCatalog["models"][number] = {
-  id: "openai/gpt-5",
-  providerId: "openai",
-  providerName: "OpenAI",
-  modelId: "gpt-5",
-  modelName: "GPT-5",
-  variants: ["default"],
-  contextWindow: 200_000,
-  outputLimit: 8_192,
-};
+const MODEL: AgentModelCatalog["models"][number] = catalogModel(
+  "openai",
+  "OpenAI",
+  "gpt-5",
+  "GPT-5",
+  { variants: ["default"], contextWindow: 200_000, outputLimit: 8_192 },
+);
 
 const CATALOG: AgentModelCatalog = {
   runtime: OPENCODE_RUNTIME_DESCRIPTOR,

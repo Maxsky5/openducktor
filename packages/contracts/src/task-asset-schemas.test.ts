@@ -7,13 +7,10 @@ import {
   TASK_ASSET_URI_PREFIX,
   taskAssetDescriptionMutationSchema,
   taskAssetDiscardStagedInputSchema,
-  taskAssetFailureCodeSchema,
   taskAssetIdSchema,
   taskAssetMediaTypeSchema,
   taskAssetRenderContextSchema,
   taskAssetScopeSchema,
-  taskAssetStageInputSchema,
-  taskAssetStageResultSchema,
 } from "./index";
 
 const assetId = "550e8400-e29b-41d4-a716-446655440000";
@@ -30,10 +27,6 @@ describe("task asset contracts", () => {
     ]);
     expect(TASK_ASSET_MAX_FILE_BYTES).toBe(10 * 1024 * 1024);
     expect(TASK_ASSET_MAX_DESCRIPTION_ASSETS).toBe(50);
-  });
-
-  test("distinguishes filesystem failures from invalid asset requests", () => {
-    expect(taskAssetFailureCodeSchema.parse("filesystem")).toBe("filesystem");
   });
 
   test("accepts only UUID asset IDs that are safe as one path segment", () => {
@@ -89,27 +82,6 @@ describe("task asset contracts", () => {
     ).toMatchObject({ kind: "task_asset", taskAssetFailure: { assetIds } });
   });
 
-  test("keeps filesystem paths and runtime URLs out of staging results", () => {
-    const input = taskAssetStageInputSchema.parse({
-      workspaceId: "workspace-1",
-      scope: "description",
-      originalName: "diagram.png",
-      declaredMediaType: "image/png",
-      bytesBase64: "iVBORw0KGgo=",
-    });
-    expect(input.bytesBase64).toBe("iVBORw0KGgo=");
-
-    const result = taskAssetStageResultSchema.parse({
-      assetId,
-      scope: "description",
-      originalName: "diagram.png",
-      verifiedMediaType: "image/png",
-      byteSize: 8,
-    });
-    expect(result).not.toHaveProperty("path");
-    expect(result).not.toHaveProperty("url");
-  });
-
   test("validates the full ownership context used for runtime resolution", () => {
     expect(
       taskAssetRenderContextSchema.parse({
@@ -132,23 +104,5 @@ describe("task asset contracts", () => {
         assetId,
       }).success,
     ).toBe(false);
-  });
-
-  test("parses structured task asset partial-state failures", () => {
-    expect(
-      hostInvokeFailureSchema.parse({
-        kind: "task_asset",
-        taskAssetFailure: {
-          operation: "create",
-          code: "partial_state",
-          taskId: "task-1",
-          assetIds: [assetId],
-          failedPhase: "delete_created_task",
-          durableState: "created_partial",
-          retryAllowed: false,
-          message: "The task was created, but cleanup failed. Refresh before continuing.",
-        },
-      }),
-    ).toMatchObject({ kind: "task_asset" });
   });
 });

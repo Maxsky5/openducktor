@@ -32,7 +32,7 @@ const fixtureSources = async (): Promise<OpenCodeConfigSource[]> => {
   const sources: OpenCodeConfigSource[] = [];
   for (const path of [join(configDir, "opencode.json"), join(roots.repoRoot!, "opencode.json")]) {
     const text = await readFile(path, "utf8").catch(() => null);
-    if (text !== null) sources.push({ kind: "document", path, servers: [], policies: [] });
+    if (text !== null) sources.push({ path, servers: [], policies: [] });
   }
   return sources;
 };
@@ -103,7 +103,6 @@ describe("OpenCode config sources", () => {
     const resolved = adapterWith({
       listConfigSources: async () => [
         {
-          kind: "document",
           path: config,
           servers: [
             {
@@ -144,7 +143,6 @@ describe("OpenCode config sources", () => {
       adapterWith({
         listConfigSources: async () => [
           {
-            kind: "document",
             path: userConfig,
             servers: [
               {
@@ -154,7 +152,7 @@ describe("OpenCode config sources", () => {
             ],
             policies: [],
           },
-          { kind: "document", path: repoConfig, servers: [], policies: [] },
+          { path: repoConfig, servers: [], policies: [] },
         ],
       }),
     );
@@ -170,13 +168,11 @@ describe("OpenCode config sources", () => {
       listAgents: async () => [{ id: "helper", description: null, mode: "primary", hidden: false }],
       listConfigSources: async () => [
         {
-          kind: "document",
           path: userConfig,
           servers: [],
           policies: [],
         },
         {
-          kind: "document",
           path: repoConfig,
           servers: [],
           policies: [],
@@ -219,9 +215,7 @@ describe("OpenCode config sources", () => {
     await put(join(agents, "colon.md"), "---\ndescription: Review: commits\n---\nBody\n");
     await put(join(agents, "legacy.md"), "---\ntemperature: 0.25\nmodel: custom\n---\nBody\n");
     const adapter = adapterWith({
-      listConfigSources: async () => [
-        { kind: "directory", path: join(roots.repoRoot!, ".opencode") },
-      ],
+      listConfigSources: async () => [],
     });
     for (const name of ["colon", "legacy"]) {
       const [record] = named(await list(adapter), name);
@@ -264,10 +258,8 @@ describe("OpenCode config sources", () => {
     await put(userConfig, "{}");
     const adapter = adapterWith({
       listConfigSources: async () => [
-        { kind: "directory", path: configDir },
-        { kind: "document", path: userConfig, servers: [], policies: [] },
-        { kind: "document", path: repoConfig, servers: [], policies: [] },
-        { kind: "directory", path: opencode },
+        { path: userConfig, servers: [], policies: [] },
+        { path: repoConfig, servers: [], policies: [] },
       ],
       listSkills: async () => [
         {
@@ -290,9 +282,7 @@ describe("OpenCode config sources", () => {
     await put(join(agents, "review.md"), "---\ndescription: R\ndisabled: true\n---\nBody\n");
     const records = await list(
       adapterWith({
-        listConfigSources: async () => [
-          { kind: "directory", path: join(roots.repoRoot!, ".opencode") },
-        ],
+        listConfigSources: async () => [],
         listAgents: async () => [],
       }),
     );
@@ -331,10 +321,7 @@ describe("OpenCode config sources", () => {
     await put(join(opencode, "skills", "plan", "SKILL.md"), "---\ndescription: P\n---\nBody\n");
     const records = await list(
       adapterWith({
-        listConfigSources: async () => [
-          { kind: "directory", path: configDir },
-          { kind: "directory", path: opencode },
-        ],
+        listConfigSources: async () => [],
         listSkills: async () => [catalogSkill("review", userReview)],
       }),
     );
@@ -365,14 +352,11 @@ describe("OpenCode config sources", () => {
     const records = await list(
       adapterWith({
         listConfigSources: async () => [
-          { kind: "directory", path: configDir },
           {
-            kind: "document",
             path: repoConfig,
             servers: [],
             policies: [deny],
           },
-          { kind: "directory", path: opencode },
         ],
       }),
     );
@@ -392,7 +376,6 @@ describe("OpenCode config sources", () => {
       adapterWith({
         listConfigSources: async () => [
           {
-            kind: "document",
             path: repoConfig,
             servers: [],
             policies: [],
@@ -420,10 +403,7 @@ describe("OpenCode config sources", () => {
       );
       const records = await list(
         adapterWith({
-          listConfigSources: async () => [
-            { kind: "directory", path: configDir },
-            { kind: "directory", path: join(roots.repoRoot!, ".opencode") },
-          ],
+          listConfigSources: async () => [],
           listSkills: async () => [
             catalogSkill("Review", join(configDir, "skills", "Review", "SKILL.md")),
             catalogSkill(
@@ -452,9 +432,7 @@ describe("OpenCode config sources", () => {
     const records = await list(
       adapterWith({
         listConfigSources: async () => [
-          { kind: "directory", path: join(roots.repoRoot!, ".opencode") },
           {
-            kind: "document",
             path: repoConfig,
             servers: [],
             policies: [deny],
@@ -497,7 +475,6 @@ describe("OpenCode config sources", () => {
 
   test("keeps two config sources without a file apart, and the later one wins", async () => {
     const pathless = (disabled: boolean): OpenCodeConfigSource => ({
-      kind: "document",
       path: null,
       servers: [
         {

@@ -183,16 +183,8 @@ export const MarkdownBlockView = memo(
     sameImageContext(previous.imageContext ?? null, next.imageContext ?? null),
 );
 
-export type MarkdownBlocksProps = MarkdownAppearanceProps & {
+export type MarkdownBlocksProps = Omit<MarkdownBlockViewProps, "block" | "definitions"> & {
   document: MarkdownDocument;
-  onFileLinkPress?: FileLinkHandler | undefined;
-  imageContext?: TaskImageContext | null | undefined;
-  workingDirectory?: string | null | undefined;
-  runnerId?: RunnerId | null | undefined;
-  stagedImages?: ReadonlyMap<string, string> | null | undefined;
-  selectable?: boolean | undefined;
-  streaming?: boolean | undefined;
-  visibility?: MarkdownVisibility | null | undefined;
 };
 
 const gapStyles = new Map<number, ViewStyle>();
@@ -236,16 +228,13 @@ export const MarkdownBlocks = memo(function MarkdownBlocks({
   );
 });
 
-export type MarkdownViewProps = MarkdownAppearanceProps & {
+export type MarkdownViewProps = Omit<
+  MarkdownBlocksProps,
+  "document" | "streaming" | "visibility"
+> & {
   markdown: string;
   /** A message ID, or a message ID with its text revision. It keys the parse cache. */
   revision?: string | number | undefined;
-  onFileLinkPress?: FileLinkHandler | undefined;
-  imageContext?: TaskImageContext | null | undefined;
-  workingDirectory?: string | null | undefined;
-  runnerId?: RunnerId | null | undefined;
-  stagedImages?: ReadonlyMap<string, string> | null | undefined;
-  selectable?: boolean | undefined;
 };
 
 /** A whole Markdown text. For a long text, render `MarkdownBlockView` rows in a list. */

@@ -39,8 +39,6 @@ export type InPlaceSheetProps = PropsWithChildren<{
    * dismissal, and a sheet of the app root opens above a route sheet, which UIKit refuses otherwise.
    */
   separateIOSWindow?: boolean | undefined;
-  /** The sheet finished opening. Android opens the keyboard for a field only after this. */
-  onShow?: (() => void) | undefined;
   /** The native window and its closing content have left the screen. */
   onDismiss?: (() => void) | undefined;
   loading?: boolean | undefined;
@@ -66,7 +64,6 @@ export function InPlaceSheet({
   background = "grouped",
   opensImmediately = false,
   separateIOSWindow,
-  onShow,
   onDismiss,
   loading = false,
   loadingLabel,
@@ -84,7 +81,6 @@ export function InPlaceSheet({
       animationType={ios && visible && opensImmediately ? "none" : "slide"}
       presentationStyle={ios ? "pageSheet" : "overFullScreen"}
       transparent={!ios}
-      onShow={onShow}
       onDismiss={onDismiss}
       onRequestClose={() => {
         if (dismissible) onClose();

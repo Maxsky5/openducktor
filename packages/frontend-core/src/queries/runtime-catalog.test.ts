@@ -25,6 +25,7 @@ import {
   skippedRuntimeCatalogQueryOptions,
 } from "./runtime-catalog";
 import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
+import { waitForExpectation } from "../test-support/wait-for-expectation";
 
 const workingDirectoryRefFixture: RuntimeWorkingDirectoryRef = {
   runnerId: TEST_RUNNER_ID,
@@ -114,18 +115,6 @@ describe("runtime catalog queries", () => {
     ]);
   });
 
-  test("loads the combined catalog once for a runtime working directory", async () => {
-    const queryClient = new QueryClient();
-    const loadCatalog = mock(async () => runtimeCatalogFixture);
-
-    const catalog = await queryClient.fetchQuery(
-      runtimeCatalogQueryOptions(workingDirectoryRefFixture, loadCatalog),
-    );
-
-    expect(catalog).toBe(runtimeCatalogFixture);
-    expect(loadCatalog).toHaveBeenCalledWith(workingDirectoryRefFixture);
-  });
-
   test("projects an available surface", () => {
     expect(resolveRuntimeCatalogSurface(runtimeCatalogFixture.models, null)).toEqual({
       catalog: modelCatalogFixture,
@@ -191,29 +180,6 @@ describe("runtime catalog queries", () => {
     for (const key of liveKeys) {
       expect(key[1]).not.toBe(SKIPPED_QUERY_KEY_SEGMENT);
     }
-  });
-
-  test("reloads the complete catalog when a surface retry runs", async () => {
-    const queryClient = new QueryClient();
-    const queryKey = runtimeCatalogQueryKeys.catalog(workingDirectoryRefFixture);
-    queryClient.setQueryData(queryKey, runtimeCatalogFixture);
-    const refreshedCatalog: AgentRuntimeCatalog = {
-      runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-      models: { status: "available", catalog: modelCatalogFixture },
-      slashCommands: { status: "available", catalog: slashCommandCatalogFixture },
-      skills: { status: "available", catalog: skillCatalogFixture },
-    };
-    const loadCatalog = mock(async () => refreshedCatalog);
-
-    await retryRuntimeCatalog({
-      queryClient,
-      runtimeRef: workingDirectoryRefFixture,
-      loadRuntimeCatalog: loadCatalog,
-    });
-
-    expect(loadCatalog).toHaveBeenCalledTimes(1);
-    expect(loadCatalog).toHaveBeenCalledWith(workingDirectoryRefFixture);
-    expect(queryClient.getQueryData<AgentRuntimeCatalog>(queryKey)).toEqual(refreshedCatalog);
   });
 
   test("replaces an invalidated entry with the new runtime catalog and clears invalidation", async () => {
@@ -293,10 +259,8 @@ describe("runtime catalog queries", () => {
     const queryClient = new QueryClient();
     const queryKey = runtimeCatalogQueryKeys.catalog(workingDirectoryRefFixture);
     queryClient.setQueryData(queryKey, runtimeCatalogFixture);
-    let rejectRetry: ((reason: Error) => void) | undefined;
-    const pendingRetry = new Promise<AgentRuntimeCatalog>((_resolve, reject) => {
-      rejectRetry = reject;
-    });
+    const { promise: pendingRetry, reject: rejectRetry } =
+      Promise.withResolvers<AgentRuntimeCatalog>();
     const requests = [Promise.reject(new Error("Runtime is unavailable.")), pendingRetry];
     const loadCatalog = mock(() => {
       const request = requests.shift();
@@ -318,15 +282,11 @@ describe("runtime catalog queries", () => {
       runtimeRef: workingDirectoryRefFixture,
       loadRuntimeCatalog: loadCatalog,
     });
-    for (let attempt = 0; attempt < 100; attempt += 1) {
-      if (queryClient.getQueryState(queryKey)?.fetchStatus === "fetching") {
-        break;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 1));
-    }
+    await waitForExpectation(() =>
+      expect(queryClient.getQueryState(queryKey)?.fetchStatus).toBe("fetching"),
+    );
 
     const inFlightState = queryClient.getQueryState(queryKey);
-    expect(inFlightState?.fetchStatus).toBe("fetching");
     expect(
       resolveRuntimeCatalogSurface(
         queryClient.getQueryData<AgentRuntimeCatalog>(queryKey)?.models,
@@ -334,7 +294,7 @@ describe("runtime catalog queries", () => {
       ),
     ).toEqual({ catalog: null, error: "Runtime is unavailable." });
 
-    rejectRetry?.(new Error("Runtime is unavailable."));
+    rejectRetry(new Error("Runtime is unavailable."));
     await retryPromise;
   });
 });

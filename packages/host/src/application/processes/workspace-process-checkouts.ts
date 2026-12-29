@@ -81,7 +81,6 @@ export type ProcessRead = {
   readRoots: (workspace: WorkspaceRecord) => Effect.Effect<WorkspaceRoots | null, HostError>;
 };
 
-/** The helpers of one read. They resolve each path and check each folder once. */
 export const createProcessRead = (
   dependencies: ProcessCheckoutDependencies,
   refreshId: string,
@@ -106,17 +105,6 @@ type WorkspaceLinks = {
 };
 
 type LinkedRoot = ListedRoot & { owners: WorkspaceCheckoutOwner[] };
-
-type WorkspaceCoverage = {
-  checkouts: CoveredCheckout[];
-  roots: CoverageRoot[];
-  issues: WorkspaceProcessIssue[];
-};
-
-type WorkspaceRead =
-  | { kind: "read"; roots: WorkspaceRoots }
-  | { kind: "missing" }
-  | { kind: "failed"; issue: WorkspaceProcessIssue };
 
 const readIssue = (
   workspace: WorkspaceRecord,
@@ -237,7 +225,7 @@ const coverWorkspace = (
   read: ProcessRead,
   listed: WorkspaceRoots,
   links: WorkspaceLinks,
-): Effect.Effect<WorkspaceCoverage> =>
+): Effect.Effect<CheckoutCoverage> =>
   Effect.gen(function* () {
     const { workspace } = listed;
     const keyOf = (path: string) => pathKey(path, dependencies.pathPlatform);
@@ -317,14 +305,8 @@ export const readCheckoutCoverage = (
           workspaces,
           (workspace) =>
             read.readRoots(workspace).pipe(
-              Effect.match({
-                onSuccess: (roots): WorkspaceRead =>
-                  roots ? { kind: "read", roots } : { kind: "missing" },
-                onFailure: (failure): WorkspaceRead => ({
-                  kind: "failed",
-                  issue: readIssue(workspace, failure),
-                }),
-              }),
+              Effect.mapError((failure) => readIssue(workspace, failure)),
+              Effect.result,
             ),
           { concurrency: 4 },
         ),
@@ -340,8 +322,8 @@ export const readCheckoutCoverage = (
     const issues: WorkspaceProcessIssue[] = [];
     const readable: WorkspaceRoots[] = [];
     for (const entry of reads) {
-      if (entry.kind === "read") readable.push(entry.roots);
-      if (entry.kind === "failed") issues.push(entry.issue);
+      if (entry._tag === "Failure") issues.push(entry.failure);
+      else if (entry.success !== null) readable.push(entry.success);
     }
     const covered = yield* Effect.forEach(
       readable,

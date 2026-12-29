@@ -944,31 +944,10 @@ export class OpenCodeLiveMessageProjector {
         );
       }
     }
-    if (isJobNotice(message)) {
+    if (isJobNotice(message) || isShellNotice(message)) {
+      const { jobs, shells } = this.projectionContext;
       for (const owner of this.messages.values()) {
-        if (owner.type !== "assistant") continue;
-        for (const part of owner.content)
-          if (
-            part.type === "tool" &&
-            this.projectionContext.jobs.results.get(part.id)?.noticeId === message.id
-          )
-            events.push(
-              ...assistantPartEvents(
-                sessionID,
-                owner,
-                { type: "tool", id: part.id },
-                this.projectionContext,
-                this.settledInput,
-              ),
-            );
-      }
-    }
-    if (isShellNotice(message)) {
-      for (const owner of this.messages.values()) {
-        if (
-          owner.type === "shell" &&
-          this.projectionContext.shells.signals.get(owner.shellID)?.noticeId === message.id
-        ) {
+        if (owner.type === "shell" && shells.signals.get(owner.shellID)?.noticeId === message.id) {
           events.push(
             ...messageEvents(sessionID, owner, this.projectionContext, this.settledInput),
           );
@@ -977,7 +956,8 @@ export class OpenCodeLiveMessageProjector {
         for (const part of owner.content) {
           if (
             part.type !== "tool" ||
-            this.projectionContext.shells.results.get(part.id)?.noticeId !== message.id
+            (jobs.results.get(part.id)?.noticeId !== message.id &&
+              shells.results.get(part.id)?.noticeId !== message.id)
           )
             continue;
           events.push(

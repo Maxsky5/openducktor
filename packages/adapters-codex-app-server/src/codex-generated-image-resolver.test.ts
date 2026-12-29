@@ -7,10 +7,9 @@ import {
   type CodexImageGenerationPreparer,
 } from "./codex-image-generation";
 import {
-  codexThreadFixture,
   codexTurnFixture,
   createHarness,
-  RecordingTransport,
+  createHistoryTransport,
   TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 
@@ -42,23 +41,19 @@ const createImageHarness = (
   const historyStarted = Promise.withResolvers<void>();
   let deferred = false;
   const options: Parameters<typeof createHarness>[0] = {
-    transportFactory: (runtimeId) => {
-      const transport = new RecordingTransport(runtimeId, false);
+    transportFactory: () => {
+      const history = createHistoryTransport(
+        { id: threadId, cwd, status: { type: "idle" } },
+        async () => {
+          historyStarted.resolve();
+          if (deferred) await gate.promise;
+          return [codexTurnFixture({ id: "turn", status: "completed", items })];
+        },
+      );
       return {
         request: async (request) => {
           calls.push({ method: request.method, params: request.params });
-          if (request.method === "thread/read")
-            return { thread: codexThreadFixture({ id: threadId, cwd, status: { type: "idle" } }) };
-          if (request.method === "thread/turns/list") {
-            historyStarted.resolve();
-            if (deferred) await gate.promise;
-            return {
-              data: [codexTurnFixture({ id: "turn", status: "completed", items })],
-              nextCursor: null,
-              backwardsCursor: null,
-            };
-          }
-          return transport.request(request);
+          return history.request(request);
         },
       };
     },
@@ -87,17 +82,14 @@ test("source lookup uses full public history without a live snapshot or resume",
         ref,
         itemId: "image",
         turnId: "turn",
-        revision:
-          native.savedPath !== undefined
-            ? "file-digest"
-            : codexImageGenerationPart(native).output!.revision,
+        revision: "file-digest",
       }),
     ).toEqual({
       representation: "saved_file",
       path: "/generated/image.png",
       revision: "file-digest",
     });
-    expect(harness.calls.filter((call) => call.method !== "initialize")).toEqual([
+    expect(harness.calls).toEqual([
       { method: "thread/read", params: { threadId: ref.externalSessionId, includeTurns: false } },
       {
         method: "thread/turns/list",
@@ -224,47 +216,41 @@ test("canceled directory matching cannot cache saved image history", async () =>
   }
 });
 
-{
-  const source = "inline";
-  test(`concurrent ${source} reads verify each expected revision against shared history`, async () => {
-    const old = completed();
-    const current = { ...old, result: "bmV3LWltYWdl" };
-    const harness = createImageHarness([current]);
-    harness.defer();
-    await harness.adapter.prepareRuntime("runtime-live");
-    try {
-      const reads = Promise.allSettled(
-        [old, current].map((native) =>
-          harness.adapter.resolveGeneratedImageSource({
-            ref,
-            itemId: "image",
-            turnId: "turn",
-            revision:
-              native.savedPath !== undefined
-                ? "file-digest"
-                : codexImageGenerationPart(native).output!.revision,
-          }),
-        ),
-      );
-      await new Promise((resolve) => setImmediate(resolve));
-      expect(harness.calls.filter((call) => call.method === "thread/turns/list")).toHaveLength(1);
-      harness.gate.resolve();
-      expect(await reads).toEqual([
-        {
-          status: "rejected",
-          reason: expect.objectContaining({ message: expect.stringContaining("output changed") }),
-        },
-        {
-          status: "fulfilled",
-          value: { representation: "inline", base64: current.result },
-        },
-      ]);
-    } finally {
-      harness.gate.resolve();
-      harness.adapter.releaseRuntime("runtime-live");
-    }
-  });
-}
+test("concurrent inline reads verify each expected revision against shared history", async () => {
+  const old = completed();
+  const current = { ...old, result: "bmV3LWltYWdl" };
+  const harness = createImageHarness([current]);
+  harness.defer();
+  await harness.adapter.prepareRuntime("runtime-live");
+  try {
+    const reads = Promise.allSettled(
+      [old, current].map((native) =>
+        harness.adapter.resolveGeneratedImageSource({
+          ref,
+          itemId: "image",
+          turnId: "turn",
+          revision: codexImageGenerationPart(native).output!.revision,
+        }),
+      ),
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(harness.calls.filter((call) => call.method === "thread/turns/list")).toHaveLength(1);
+    harness.gate.resolve();
+    expect(await reads).toEqual([
+      {
+        status: "rejected",
+        reason: expect.objectContaining({ message: expect.stringContaining("output changed") }),
+      },
+      {
+        status: "fulfilled",
+        value: { representation: "inline", base64: current.result },
+      },
+    ]);
+  } finally {
+    harness.gate.resolve();
+    harness.adapter.releaseRuntime("runtime-live");
+  }
+});
 
 test("runtime replacement during client resolution rejects the read before history access", async () => {
   const { adapter, transports } = createHarness();
@@ -297,10 +283,7 @@ test("source verification awaits image preparation and rejects a replaced runtim
   const pending = adapter.resolveGeneratedImageSource({
     ref,
     itemId: native.id,
-    revision:
-      native.savedPath !== undefined
-        ? "file-digest"
-        : codexImageGenerationPart(native).output!.revision,
+    revision: codexImageGenerationPart(native).output!.revision,
   });
   await started.promise;
   adapter.releaseRuntime("runtime-live");
@@ -335,11 +318,10 @@ test("oversized inline output is rejected before preparation but does not replac
           path: savedPath,
           revision: "file-digest",
         });
-        expect(prepare).not.toHaveBeenCalled();
       } else {
         await expect(pending).rejects.toThrow("32 MiB");
-        expect(prepare).not.toHaveBeenCalled();
       }
+      expect(prepare).not.toHaveBeenCalled();
     } finally {
       adapter.releaseRuntime("runtime-live");
     }
@@ -362,10 +344,7 @@ for (const failure of ["wrong item", "missing", "worker failure"] as const) {
         adapter.resolveGeneratedImageSource({
           ref,
           itemId: native.id,
-          revision:
-            native.savedPath !== undefined
-              ? "file-digest"
-              : codexImageGenerationPart(native).output!.revision,
+          revision: codexImageGenerationPart(native).output!.revision,
         }),
       ).rejects.toThrow(failure === "worker failure" ? "worker failed" : "wrong item");
     } finally {

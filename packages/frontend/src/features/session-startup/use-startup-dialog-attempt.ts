@@ -52,8 +52,7 @@ function createDialogAttemptObserver(attempts: StartupAttemptStore, id: string |
             released: false,
             hasFailed: snapshot.hasFailed || attempt.status.phase === "failed",
           };
-        else if (snapshot.attempt) snapshot = { ...snapshot, released: true };
-        else return;
+        else snapshot = { ...snapshot, released: true };
         listener();
       };
       const stop = attempts.subscribe(update);

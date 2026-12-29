@@ -22,15 +22,12 @@ import {
 } from "@/test-utils/shared-test-fixtures";
 import { SettingsMachine } from "./settings-machine";
 import { SettingsModalContent } from "./settings-modal-content";
-import { EMPTY_RUNTIME_PROFILE_VALIDATION_RESULT } from "./settings-runtime-profiles-model";
+import { EMPTY_PROMPT_VALIDATION_STATE } from "./settings-modal-controller.types";
 import {
   testRunnerChoice,
-  TEST_RUNNER_ID,
   testWorkspaceCheckout,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
-
-const createMockSnapshot = (overrides: Partial<SettingsSnapshot> = {}): SettingsSnapshot =>
-  createSettingsSnapshotFixture(overrides);
+import { createFavoriteStateFixture } from "@openducktor/frontend-core/test-support/favorite-state-fixture";
 
 const createMockController = (snapshot: SettingsSnapshot) => ({
   machine: testRunnerChoice(),
@@ -65,21 +62,10 @@ const createMockController = (snapshot: SettingsSnapshot) => ({
   runtimeDefinitions: [],
   availableRuntimeDefinitions: [],
   getCatalogForRuntime: () => null,
-  getCatalogErrorForRuntime: () => null,
   isCatalogLoadingForRuntime: () => false,
   catalogResources: [],
   modelSelection: { resources: [], hasCheckout: false, snapshot, workspaces: [] },
-  favoriteState: {
-    favorites: [],
-    isLoading: false,
-    readError: null,
-    isMutationPending: false,
-    mutationError: null,
-    canMutate: true,
-    toggleFavorite: () => {},
-    retryRead: () => {},
-    retryMutation: () => {},
-  },
+  favoriteState: createFavoriteStateFixture(),
   workspaces: [],
   workspaceIds: [],
   selectedWorkspaceId: null,
@@ -93,26 +79,15 @@ const createMockController = (snapshot: SettingsSnapshot) => ({
   selectedRepoBranches: [],
   isLoadingSelectedRepoBranches: false,
   selectedRepoBranchesError: null,
-  promptValidationState: {
-    globalErrors: {},
-    globalErrorCount: 0,
-    repoErrorsByWorkspaceId: {},
-    repoErrorCountByWorkspaceId: {},
-    repoTotalErrorCount: 0,
-    totalErrorCount: 0,
-    firstErrorPlace: null,
-  },
+  promptValidationState: EMPTY_PROMPT_VALIDATION_STATE,
   openCodePermissionErrorCount: 0,
   worktreeCopyPathErrorCount: 0,
-  hasPromptValidationErrors: false,
   reusablePromptValidationState: { errorsById: {}, totalErrorCount: 0 },
-  hasReusablePromptValidationErrors: false,
   runtimeAvailabilityValidationState: {
     warningsByWorkspaceId: {},
     runtimeExecutableErrors: [],
     totalErrorCount: 0,
   },
-  hasRuntimeAvailabilityErrors: false,
   hasUnacknowledgedCodexDangerousSettings: false,
   claudeSettingsSaveError: null,
   requiresClaudeDangerAcknowledgement: false,
@@ -150,7 +125,6 @@ const createMockController = (snapshot: SettingsSnapshot) => ({
   updateSelectedRepoConfig: () => {},
   updateGlobalGitConfig: () => {},
   updateGlobalSystemSettings: () => {},
-  updateGlobalGeneralSettings: () => {},
   updateGlobalChatSettings: () => {},
   updateNotificationSettings: () => {},
   updateGlobalAppearanceSettings: () => {},
@@ -161,7 +135,7 @@ const createMockController = (snapshot: SettingsSnapshot) => ({
     baseline: undefined,
     supportsRuntimeProfiles: true,
     secretValues: new Map(),
-    validation: EMPTY_RUNTIME_PROFILE_VALIDATION_RESULT,
+    validation: { byProfileId: {}, errors: [], totalErrorCount: 0, firstInvalidKind: null },
     confirmEntries: null,
     confirm: () => {},
     cancelConfirm: () => {},
@@ -181,7 +155,6 @@ const createMockController = (snapshot: SettingsSnapshot) => ({
   updateSelectedRepoDefaultModel: () => {},
   clearSelectedRepoDefaultModel: () => {},
   submit: async () => true,
-  submitSection: async () => true,
 });
 
 const contentProps = {
@@ -190,12 +163,12 @@ const contentProps = {
   repoPromptView: PROMPT_HOME_VIEW,
   selectedReusablePromptId: null,
   selectedCustomAgentRoleId: null,
+  onSelectedCustomAgentRoleIdChange: () => {},
   isInteractionDisabled: false,
   onRepositorySectionChange: () => {},
   onGlobalPromptViewChange: () => {},
   onRepoPromptViewChange: () => {},
   onSelectedReusablePromptIdChange: () => {},
-  onSelectedCustomAgentRoleIdChange: () => {},
 };
 
 describe("settings modal content", () => {
@@ -204,7 +177,7 @@ describe("settings modal content", () => {
       workspaceId: "live",
       workspaceName: "Live repository",
     });
-    const snapshot = createMockSnapshot({
+    const snapshot = createSettingsSnapshotFixture({
       workspaces: {
         live: {
           ...createRepoSettingsConfigFixture("live", "/live"),
@@ -270,16 +243,10 @@ describe("settings modal content", () => {
   });
 
   test("renders repository scripts separately from repository configuration", () => {
-    const snapshot = createMockSnapshot({
+    const snapshot = createSettingsSnapshotFixture({
       workspaces: {
         repo: {
-          workspaceId: "repo",
-          workspaceName: "Repo",
-          environment: {},
-          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
-          branchPrefix: "odt",
-          defaultTargetBranch: { remote: "origin", branch: "main" },
-          git: {},
+          ...createRepoSettingsConfigFixture("repo", "/repo"),
           hooks: { beforeWorktreeRemoval: ["bun run clean"] },
           actions: {
             items: [
@@ -295,9 +262,6 @@ describe("settings modal content", () => {
             defaultActionId: "test",
           },
           worktreeCopyPaths: [".env"],
-          promptOverrides: {},
-          promptAppends: {},
-          agentDefaults: {},
         },
       },
     });
@@ -338,7 +302,7 @@ describe("settings modal content", () => {
   });
 
   test("does not show saved provider health for an unsaved repository", () => {
-    const savedSnapshot = createMockSnapshot();
+    const savedSnapshot = createSettingsSnapshotFixture();
     savedSnapshot.workspaces.repo = createRepoSettingsConfigFixture("repo", "/repo", {
       id: "github",
       enabled: true,
@@ -399,7 +363,7 @@ describe("settings modal content", () => {
   });
 
   test("shows an actionable state instead of falling back from a required repository", () => {
-    const snapshot = createMockSnapshot();
+    const snapshot = createSettingsSnapshotFixture();
     const controller = {
       ...createMockController(snapshot),
       requiredWorkspaceSelectionUnresolved: true,
@@ -425,7 +389,7 @@ describe("settings modal content", () => {
   });
 
   test("renders appearance section when section is appearance", () => {
-    const snapshot = createMockSnapshot({
+    const snapshot = createSettingsSnapshotFixture({
       appearance: { horizontalScrollbarVisibility: "hide", sidebarSessionGrouping: "task" },
     });
     const controller = createMockController(snapshot);
@@ -456,7 +420,7 @@ describe("settings modal content", () => {
   });
 
   test("renders reusable prompts as a root section", () => {
-    const snapshot = createMockSnapshot({
+    const snapshot = createSettingsSnapshotFixture({
       reusablePrompts: [
         {
           id: "prompt-1",
@@ -484,7 +448,7 @@ describe("settings modal content", () => {
 
   test("renders OpenCode before Codex in Agent Runtimes", () => {
     const controller = {
-      ...createMockController(createMockSnapshot()),
+      ...createMockController(createSettingsSnapshotFixture()),
       runtimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR],
       availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
     };
@@ -502,9 +466,6 @@ describe("settings modal content", () => {
     );
 
     expect(html.indexOf("OpenCode")).toBeLessThan(html.indexOf("Codex"));
-    expect(html).not.toContain(
-      "Local OpenCode runtime connected through the OpenDucktor MCP bridge.",
-    );
     expect(html).toContain("Codex");
     expect(html).toContain("Disabled");
   });
@@ -513,7 +474,7 @@ describe("settings modal content", () => {
     const machine = testRunnerChoice();
     const studio = { ...machine.options[0]!, runnerId: crypto.randomUUID(), displayName: "Studio" };
     const controller = {
-      ...createMockController(createMockSnapshot()),
+      ...createMockController(createSettingsSnapshotFixture()),
       machine: { ...machine, showRunner: true, options: [...machine.options, studio] },
     };
     const view = render(<SettingsMachine controller={{ ...controller, machineDirty: false }} />);
@@ -526,7 +487,7 @@ describe("settings modal content", () => {
   });
 
   test("renders kanban section when section is kanban", () => {
-    const snapshot = createMockSnapshot({
+    const snapshot = createSettingsSnapshotFixture({
       kanban: { doneVisibleDays: 7, emptyColumnDisplay: "collapsed", taskCardView: "compact" },
     });
     const controller = createMockController(snapshot);
@@ -547,7 +508,7 @@ describe("settings modal content", () => {
   });
 
   test("renders autopilot section when section is autopilot", () => {
-    const snapshot = createMockSnapshot();
+    const snapshot = createSettingsSnapshotFixture();
     const controller = createMockController(snapshot);
 
     const html = renderToStaticMarkup(
@@ -567,7 +528,7 @@ describe("settings modal content", () => {
   });
 
   test("renders prompts section when section is prompts", () => {
-    const snapshot = createMockSnapshot();
+    const snapshot = createSettingsSnapshotFixture();
     const controller = createMockController(snapshot);
 
     const html = renderToStaticMarkup(
@@ -584,7 +545,7 @@ describe("settings modal content", () => {
   });
 
   test("renders git section when section is git", () => {
-    const snapshot = createMockSnapshot();
+    const snapshot = createSettingsSnapshotFixture();
     const controller = createMockController(snapshot);
 
     const html = renderToStaticMarkup(

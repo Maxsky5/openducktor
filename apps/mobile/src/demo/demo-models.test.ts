@@ -1,25 +1,17 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { AgentSessionModelSelection } from "@openducktor/contracts";
 import { createManualTimers } from "../test-support/manual-timers";
 import { createDemoSessionAdapter } from "./demo-session-adapter";
 import { DEMO_RUNNER_ID } from "./demo-world";
 
-const lifetimes: AbortController[] = [];
-afterEach(() => {
-  for (const lifetime of lifetimes.splice(0)) lifetime.abort();
-});
-
-const openClient = () => {
-  const lifetime = new AbortController();
-  lifetimes.push(lifetime);
-  return createDemoSessionAdapter(lifetime.signal, createManualTimers().timers).host.client;
-};
-
 describe("demo models", () => {
   // The demo catalogs come from the sample models of the product scenes. A seeded model that the
   // catalog of its runtime does not list shows its raw ID and no effort in the model field.
   test("every sample session uses a model that the catalog of its runtime lists", async () => {
-    const client = openClient();
+    const { client } = createDemoSessionAdapter(
+      new AbortController().signal,
+      createManualTimers().timers,
+    ).host;
     const selections: AgentSessionModelSelection[] = [];
     for (const workspace of await client.workspaceList()) {
       const scope = { workspaceId: workspace.workspaceId };

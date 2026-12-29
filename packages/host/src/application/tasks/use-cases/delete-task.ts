@@ -95,12 +95,7 @@ export const createTaskDeleteUseCase = (
                 changes: { taskIds: targetTaskIds, removedTaskIds: targetTaskIds },
                 failure: error,
               })
-            : appendTaskCleanupProgress(error, {
-                operation: "task_delete",
-                removedWorktrees: cleanupProgress.removedWorktrees,
-                deletedBranches: cleanupProgress.deletedBranches,
-                completedSteps: cleanupProgress.completedSteps,
-              }),
+            : appendTaskCleanupProgress(error, { operation: "task_delete", ...cleanupProgress }),
         ),
       );
     }).pipe(Effect.scoped);

@@ -18,13 +18,9 @@ import { SessionViewContext } from "@openducktor/frontend-core/sessions/navigati
 import { useTerminals } from "@openducktor/frontend-core/terminals/use-terminals";
 import type { PanelId } from "./panel-tab-kinds";
 import { sessionPanelOwnerKey } from "./session-panel-layout";
-import {
-  entryIdOf,
-  newTaskOwner,
-  terminalTab,
-  WITHOUT_CI_CHECKS,
-} from "./session-panels-test-harness";
+import { entryIdOf, newTaskOwner, WITHOUT_CI_CHECKS } from "./session-panels-test-harness";
 import { type SessionPanelModel, useSessionPanels } from "./use-session-panels";
+import { terminalSummaryFixture } from "@openducktor/frontend-core/test-support/terminal-summary-fixture";
 
 type PanelFrame = { models: Record<PanelId, SessionPanelModel>; isBottomOpen: boolean };
 
@@ -46,7 +42,7 @@ test.each(["right", "bottom"] as const)(
       workingDirectoryError: "Missing worktree",
     };
     const terminal: TerminalSummary = {
-      ...terminalTab("new-shell").summary,
+      ...terminalSummaryFixture("new-shell"),
       context,
       lifecycle: "starting",
     };
@@ -65,7 +61,7 @@ test.each(["right", "bottom"] as const)(
       () => {
         const terminals = useTerminals(
           { scope, isScopeLoading: false },
-          { hostClient: connection.host.client, terminalBridge: bridge.terminalBridge },
+          { terminalBridge: bridge.terminalBridge },
         );
         const panels = useSessionPanels({
           owner,

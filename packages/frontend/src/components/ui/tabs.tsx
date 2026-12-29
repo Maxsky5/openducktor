@@ -20,11 +20,9 @@ const LIST_VARIANTS = {
   segmented: "h-9 gap-1 p-1",
 } as const;
 
-const TRIGGER_VARIANTS = {
-  default:
-    "h-[calc(100%-1px)] border border-transparent text-muted-foreground hover:text-foreground data-[state=active]:border-segmented-selected-border data-[state=active]:bg-segmented-selected data-[state=active]:text-segmented-selected-foreground data-[state=active]:shadow-sm",
-  segmented:
-    "h-7 border border-transparent text-muted-foreground hover:text-foreground data-[state=active]:border-segmented-selected-border data-[state=active]:bg-segmented-selected data-[state=active]:text-segmented-selected-foreground data-[state=active]:shadow-sm",
+const TRIGGER_HEIGHTS = {
+  default: "h-[calc(100%-1px)]",
+  segmented: "h-7",
 } as const;
 
 type TabsVariant = keyof typeof LIST_VARIANTS;
@@ -41,7 +39,6 @@ function TabsList({
     <TabsVariantContext value={variant}>
       <TabsPrimitive.List
         data-slot="tabs-list"
-        data-variant={variant}
         className={cn(
           "inline-flex w-fit items-center justify-center rounded-lg bg-segmented-track",
           LIST_VARIANTS[variant],
@@ -63,8 +60,8 @@ function TabsTrigger({
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        "inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
-        TRIGGER_VARIANTS[variant],
+        "inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-transparent px-2 py-1 text-xs font-medium text-muted-foreground outline-none hover:text-foreground data-[state=active]:border-segmented-selected-border data-[state=active]:bg-segmented-selected data-[state=active]:text-segmented-selected-foreground data-[state=active]:shadow-sm focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+        TRIGGER_HEIGHTS[variant],
         className,
       )}
       onMouseDown={(event) => {

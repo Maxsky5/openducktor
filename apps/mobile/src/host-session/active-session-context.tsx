@@ -193,7 +193,7 @@ export const useCommandGate = (): CommandGate => {
   return gate;
 };
 
-/** True while a control can send a host command. Outside a connection tree, no host exists. */
+/** The command gate, or null outside a connection tree, where no host exists. */
 export const useOptionalCommandGate = (): CommandGate | null => use(CommandGateContext);
 
 /**

@@ -71,7 +71,6 @@ export const filmstripScrollOffset = ({
   const contentWidth =
     paddingHorizontal * 2 + itemCount * thumbWidth + Math.max(0, itemCount - 1) * gap;
   const maxScroll = Math.max(0, contentWidth - viewportWidth);
-  if (maxScroll === 0) return 0;
   const thumbCenter = paddingHorizontal + clamped * (thumbWidth + gap) + thumbWidth / 2;
   return Math.min(maxScroll, Math.max(0, Math.round(thumbCenter - viewportWidth / 2)));
 };

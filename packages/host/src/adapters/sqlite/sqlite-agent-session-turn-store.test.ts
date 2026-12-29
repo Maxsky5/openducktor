@@ -6,15 +6,9 @@ import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
-import { builtinTaskWorkflows } from "../../test-support/task-workflows";
+import { createSharedSettingsFixture } from "../../test-support/shared-settings-fixture";
 import { createSqliteAgentSessionTurnStore } from "./sqlite-agent-session-turn-store";
-import { importHostDatabase } from "./sqlite-host-database-import";
 import { workspaces } from "./sqlite-host-settings-schema";
-import { createSqliteHostDatabaseManager } from "./sqlite-task-repository-context";
-import {
-  openHostDatabaseTestConnection,
-  toLegacyGlobalConfig,
-} from "./sqlite-task-store-test-support";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const session = {
@@ -34,23 +28,13 @@ const withStore = async (
   const repo = repoConfigFixture({
     checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: path.join(root, "repo") } }],
   });
-  const manager = createSqliteHostDatabaseManager({
-    configDir: root,
-    openConnection: openHostDatabaseTestConnection,
-    taskWorkflows: builtinTaskWorkflows,
+  const config = createDefaultGlobalConfig();
+  config.workspaces[repo.workspaceId] = repo;
+  const { manager, cleanup } = await createSharedSettingsFixture({
+    configPath: path.join(root, "config.json"),
+    config,
   });
   try {
-    const config = createDefaultGlobalConfig();
-    config.workspaces[repo.workspaceId] = repo;
-    await Effect.runPromise(
-      manager.withHostDatabase("test.initialize", (database) =>
-        importHostDatabase({
-          session: database,
-          configRoot: root,
-          config: toLegacyGlobalConfig(config),
-        }),
-      ),
-    );
     await use({
       store: createSqliteAgentSessionTurnStore(manager),
       workspaceId: repo.workspaceId,
@@ -67,7 +51,7 @@ const withStore = async (
         ),
     });
   } finally {
-    await Effect.runPromise(manager.dispose());
+    await cleanup();
     await rm(root, { recursive: true, force: true });
   }
 };

@@ -7,7 +7,10 @@ import {
   createWorkspaceActivityObserver,
   type WorkspaceActivityArchivedSessionsPort,
 } from "./workspace-activity-observer";
-import { createLiveSnapshotEnvelope } from "../test-support/agent-session-live-fixture";
+import {
+  createLiveSessionSnapshot,
+  createLiveSnapshotEnvelope,
+} from "../test-support/agent-session-live-fixture";
 import {
   testRunnersList,
   testTwoRunnerWorkspace,
@@ -17,26 +20,29 @@ import {
 
 const runtimeKind = "codex" as const;
 
+const READY_IDLE = {
+  kind: "ready",
+  statusUnavailableReason: null,
+  inputRequired: false,
+  error: false,
+  active: false,
+} as const;
+
 const snapshot = (
   repoPath: string,
   externalSessionId: string,
   overrides: Partial<AgentSessionLiveSnapshot> = {},
-): AgentSessionLiveSnapshot => ({
-  ref: {
-    runnerId: TEST_RUNNER_ID,
-    workspaceId: repoPath.slice(1),
-    runtimeKind,
-    workingDirectory: repoPath,
-    externalSessionId,
-  },
-  activity: "idle",
-  title: `Session ${externalSessionId}`,
-  startedAt: "2026-09-15T08:00:00.000Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-  ...overrides,
-});
+): AgentSessionLiveSnapshot =>
+  createLiveSessionSnapshot(
+    {
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: repoPath.slice(1),
+      runtimeKind,
+      workingDirectory: repoPath,
+      externalSessionId,
+    },
+    { title: `Session ${externalSessionId}`, ...overrides },
+  );
 
 type Harness = {
   observer: ReturnType<typeof createWorkspaceActivityObserver>;
@@ -414,13 +420,7 @@ describe("createWorkspaceActivityObserver", () => {
     expect(harness.observer.getWorkspaceActivity("alpha")).toEqual({ kind: "unknown" });
 
     await harness.settle();
-    expect(harness.observer.getWorkspaceActivity("alpha")).toEqual({
-      kind: "ready",
-      statusUnavailableReason: null,
-      inputRequired: false,
-      error: false,
-      active: true,
-    });
+    expect(harness.observer.getWorkspaceActivity("alpha")).toEqual({ ...READY_IDLE, active: true });
   });
 
   test("keeps each workspace activity scoped to its own repository", async () => {
@@ -437,20 +437,8 @@ describe("createWorkspaceActivityObserver", () => {
     );
     harness.emit("beta", createLiveSnapshotEnvelope({ workspaceId: "beta", sessions: [] }));
 
-    expect(harness.observer.getWorkspaceActivity("alpha")).toEqual({
-      kind: "ready",
-      statusUnavailableReason: null,
-      inputRequired: false,
-      error: false,
-      active: true,
-    });
-    expect(harness.observer.getWorkspaceActivity("beta")).toEqual({
-      kind: "ready",
-      statusUnavailableReason: null,
-      inputRequired: false,
-      error: false,
-      active: false,
-    });
+    expect(harness.observer.getWorkspaceActivity("alpha")).toEqual({ ...READY_IDLE, active: true });
+    expect(harness.observer.getWorkspaceActivity("beta")).toEqual(READY_IDLE);
   });
 
   test("excludes archived chats and follows a later archived list change", async () => {
@@ -500,13 +488,7 @@ describe("createWorkspaceActivityObserver", () => {
     });
 
     harness.emit("alpha", createLiveSnapshotEnvelope({ workspaceId: "alpha", sessions: [] }));
-    expect(harness.observer.getWorkspaceActivity("alpha")).toEqual({
-      kind: "ready",
-      statusUnavailableReason: null,
-      inputRequired: false,
-      error: false,
-      active: false,
-    });
+    expect(harness.observer.getWorkspaceActivity("alpha")).toEqual(READY_IDLE);
   });
 
   test("keeps workspace activity ready when one session faults", async () => {
@@ -528,13 +510,7 @@ describe("createWorkspaceActivityObserver", () => {
     });
 
     expect(harness.observer.getWorkspaceActivity("alpha")).toBe(ready);
-    expect(ready).toEqual({
-      kind: "ready",
-      statusUnavailableReason: null,
-      inputRequired: false,
-      error: false,
-      active: false,
-    });
+    expect(ready).toEqual(READY_IDLE);
   });
 
   test("reports a rejected observation start without retrying", async () => {
@@ -561,13 +537,7 @@ describe("createWorkspaceActivityObserver", () => {
 
     harness.recoverArchived("alpha");
 
-    expect(harness.observer.getWorkspaceActivity("alpha")).toEqual({
-      kind: "ready",
-      statusUnavailableReason: null,
-      inputRequired: false,
-      error: false,
-      active: false,
-    });
+    expect(harness.observer.getWorkspaceActivity("alpha")).toEqual(READY_IDLE);
   });
 
   test("reports a broken workspace session record stream and clears it on recovery", async () => {
@@ -711,13 +681,7 @@ describe("createWorkspaceActivityObserver", () => {
       }),
     );
 
-    expect(harness.observer.getWorkspaceActivity("alpha")).toEqual({
-      kind: "ready",
-      statusUnavailableReason: null,
-      inputRequired: false,
-      error: false,
-      active: true,
-    });
+    expect(harness.observer.getWorkspaceActivity("alpha")).toEqual({ ...READY_IDLE, active: true });
   });
 
   test("notifies subscribers when a workspace activity changes", async () => {

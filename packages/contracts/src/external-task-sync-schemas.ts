@@ -3,12 +3,6 @@ import { workflowReferenceSchema } from "./workflow-reference-schemas";
 import { agentRoleSchema } from "./agent-workflow-schemas";
 import { taskCardSchema, taskStatusSchema } from "./task-schemas";
 
-export const externalTaskSyncEventKindSchema = z.union([
-  z.literal("external_task_created"),
-  z.literal("tasks_updated"),
-]);
-export type ExternalTaskSyncEventKind = z.infer<typeof externalTaskSyncEventKindSchema>;
-
 const strictTaskEventValueSchema = z
   .string()
   .min(1, "Task event values must not be empty.")
@@ -245,7 +239,6 @@ export const taskEventChangeFrameSchema = z
     event: externalTaskSyncEventSchema,
   })
   .strict();
-export type TaskEventChangeFrame = z.infer<typeof taskEventChangeFrameSchema>;
 
 export const taskEventSnapshotRequiredReasonSchema = z.enum(["epoch_mismatch", "buffer_gap"]);
 export type TaskEventSnapshotRequiredReason = z.infer<typeof taskEventSnapshotRequiredReasonSchema>;
@@ -257,7 +250,6 @@ export const taskEventSnapshotRequiredFrameSchema = z
     reason: taskEventSnapshotRequiredReasonSchema,
   })
   .strict();
-export type TaskEventSnapshotRequiredFrame = z.infer<typeof taskEventSnapshotRequiredFrameSchema>;
 
 export const taskEventStreamFrameSchema = z.compile(
   z.discriminatedUnion("type", [taskEventChangeFrameSchema, taskEventSnapshotRequiredFrameSchema]),

@@ -19,10 +19,8 @@ export type Generation = { exitMessage: string | null; cleanupFailure: string | 
 
 /** The published state of a slot. Only `update` changes it, and each change is published. */
 export type SlotStatus = {
-  name: string;
   profile: RuntimeProfileSettings;
   enabled: boolean;
-  configuredExecutablePath: string;
   effectiveExecutablePath: string | null;
   version: string | null;
   state: HostRuntimeLifecycleState;
@@ -57,10 +55,8 @@ export type Slot = {
 export const createRuntimeSlot = (profile: RuntimeProfileSettings, updatedAt: string): Slot => ({
   profileId: profile.id,
   kind: profile.runtimeKind,
-  name: profile.name,
   profile,
   enabled: false,
-  configuredExecutablePath: profile.executablePath,
   effectiveExecutablePath: null,
   version: null,
   state: "disabled",
@@ -80,7 +76,7 @@ export const toStatus = (slot: Slot): HostRuntimeStatus => {
   const status: HostRuntimeStatus = {
     kind: slot.kind,
     enabled: slot.enabled,
-    configuredExecutablePath: slot.configuredExecutablePath,
+    configuredExecutablePath: slot.profile.executablePath,
     effectiveExecutablePath: slot.effectiveExecutablePath,
     version: slot.version,
     state: slot.state,
@@ -99,7 +95,7 @@ export const toStatus = (slot: Slot): HostRuntimeStatus => {
 export const toProfileEntry = (slot: Slot): RuntimeProfileEntry => ({
   id: slot.profileId,
   runtimeKind: slot.kind,
-  name: slot.name,
+  name: slot.profile.name,
   removed: false,
   revision: slot.revision,
   status: toStatus(slot),

@@ -11,7 +11,7 @@ import {
   type WorkspaceRef,
   type WorkspaceSession,
 } from "@openducktor/contracts";
-import { prepareNotificationOccurrence } from "@openducktor/core";
+import { prepareNotificationOccurrence, setBoundedMapEntry } from "@openducktor/core";
 import { Effect } from "effect";
 import { HostOperationError, type HostError } from "../../effect/host-errors";
 import type { TaskService } from "../tasks/task-service";
@@ -66,7 +66,7 @@ export const createNotificationService = ({
   let stopped = false;
   let committedConfig: SettingsConfigView | null = null;
   let startup: "pending" | "starting" | "ready" = "pending";
-  let startupInputs: Array<{ workspaceId: string; input: WorkspaceNotificationInput }> = [];
+  const startupInputs: Array<{ workspaceId: string; input: WorkspaceNotificationInput }> = [];
 
   const failure = (
     scope: string,
@@ -84,7 +84,15 @@ export const createNotificationService = ({
       message: `${message.slice(0, 850)} ${recovery}`,
     });
   };
-  const captureStartup = (workspaceId: string, input: WorkspaceNotificationInput) => {
+  /** Until the startup is ready, an input without an observer waits for its workspace. */
+  const acceptInput = (workspaceId: string, input: WorkspaceNotificationInput) => {
+    if (stopped) return;
+    const state = workspaces.get(workspaceId);
+    if (state) {
+      state.observer.accept(input);
+      return;
+    }
+    if (startup === "ready") return;
     if (startupInputs.length >= 1024) {
       failure(
         workspaceId,
@@ -114,11 +122,7 @@ export const createNotificationService = ({
           return structuredClone(previous);
         }
         const selected = { occurrence, settings: structuredClone(preferences), preferenceRevision };
-        selections.set(occurrence.occurrenceId, selected);
-        if (selections.size > 256) {
-          const oldest = selections.keys().next().value;
-          if (oldest) selections.delete(oldest);
-        }
+        setBoundedMapEntry(selections, occurrence.occurrenceId, selected, 256);
         stream.publishOccurrence(selected);
         return structuredClone(selected);
       },
@@ -165,8 +169,7 @@ export const createNotificationService = ({
         });
         workspaces.set(record.workspaceId, { record, observer });
         // Queue earlier inputs before starting the baseline read or accepting later live inputs.
-        const pending = startupInputs;
-        for (const entry of pending)
+        for (const entry of startupInputs)
           if (entry.workspaceId === record.workspaceId) observer.accept(entry.input);
         yield* observer.start();
       }
@@ -185,7 +188,7 @@ export const createNotificationService = ({
           }),
       });
       if (JSON.stringify(preferences) !== JSON.stringify(settings)) {
-        preferences = structuredClone(settings);
+        preferences = settings;
         preferenceRevision += 1;
       }
     });
@@ -222,17 +225,10 @@ export const createNotificationService = ({
         );
       }),
     acceptTask(event: ExternalTaskSyncEvent) {
-      if (stopped) return;
-      const state = workspaces.get(event.workspaceId);
-      if (state) state.observer.accept({ type: "task", event });
-      else if (startup !== "ready") captureStartup(event.workspaceId, { type: "task", event });
+      acceptInput(event.workspaceId, { type: "task", event });
     },
     acceptAutoCloseBlocked(workspace: WorkspaceRef, failure: TaskAutoCloseFailure) {
-      if (stopped) return;
-      const state = workspaces.get(workspace.workspaceId);
-      const input: WorkspaceNotificationInput = { type: "auto_close_blocked", failure };
-      if (state) state.observer.accept(input);
-      else if (startup !== "ready") captureStartup(workspace.workspaceId, input);
+      acceptInput(workspace.workspaceId, { type: "auto_close_blocked", failure });
     },
     /** Sends **Session archived**. A closed workspace sends nothing. */
     acceptSessionAutoArchived(workspace: WorkspaceRef, session: WorkspaceSession) {
@@ -257,39 +253,23 @@ export const createNotificationService = ({
      * Reads a published live change. A baseline change seeds the notifications without an alert.
      * The snapshot of a live read is no change.
      */
-    acceptLive(
-      envelope: AgentSessionLiveEnvelope,
-      provenance: "baseline" | "live" = ("provenance" in envelope && envelope.provenance) || "live",
-    ) {
-      if (stopped || envelope.type === "snapshot") return;
+    acceptLive(envelope: AgentSessionLiveEnvelope) {
+      if (envelope.type === "snapshot") return;
       const workspaceId = liveEnvelopeWorkspaceId(envelope);
       if (!workspaceId) return;
-      const input: WorkspaceNotificationInput = { type: "live", envelope, provenance };
-      const state = workspaces.get(workspaceId);
-      if (state) state.observer.accept(input);
-      else if (startup !== "ready") captureStartup(workspaceId, input);
+      const provenance = ("provenance" in envelope && envelope.provenance) || "live";
+      acceptInput(workspaceId, { type: "live", envelope, provenance });
     },
     /** Reads what a link outage hid. A live snapshot of a connected runner is no change. */
     acceptOutageRecovery(recovery: OutageRecovery) {
-      if (stopped) return;
-      const { workspaceId } = recovery.snapshot;
-      const input: WorkspaceNotificationInput = { type: "outage_recovery", recovery };
-      const state = workspaces.get(workspaceId);
-      if (state) state.observer.accept(input);
-      else if (startup !== "ready") captureStartup(workspaceId, input);
+      acceptInput(recovery.snapshot.workspaceId, { type: "outage_recovery", recovery });
     },
     acceptSubagentWork(work: SubagentWork) {
-      if (stopped) return;
-      const { workspaceId } = work.parent;
-      const input: WorkspaceNotificationInput = { type: "subagent_work", work };
-      const state = workspaces.get(workspaceId);
-      if (state) state.observer.accept(input);
-      else if (startup !== "ready") captureStartup(workspaceId, input);
+      acceptInput(work.parent.workspaceId, { type: "subagent_work", work });
     },
     acceptWorkspaceSession(workspaceId: string, session: WorkspaceSession) {
-      for (const state of workspaces.values())
-        if (!stopped && state.record.workspaceId === workspaceId)
-          state.observer.accept({ type: "association", session });
+      if (stopped) return;
+      workspaces.get(workspaceId)?.observer.accept({ type: "association", session });
     },
     acceptRunnerRemoval(runnerId: string) {
       if (stopped) return;
@@ -298,14 +278,8 @@ export const createNotificationService = ({
     },
     publishAction(
       occurrence: NotificationActionOccurrence,
-      workspaceId?: string,
     ): Effect.Effect<SelectedNotification, HostError> {
       return Effect.gen(function* () {
-        if (workspaceId !== undefined && workspaceId !== occurrence.workspaceId)
-          return yield* new HostOperationError({
-            operation: "notifications.action",
-            message: "Notification workspace identities do not match. Reload the application.",
-          });
         const state = workspaces.get(occurrence.workspaceId);
         if (!state?.observer.isActive())
           return yield* new HostOperationError({
@@ -335,11 +309,6 @@ export const createNotificationService = ({
         const previous = selections.get(boundIdentity(occurrence.occurrenceId));
         return yield* select({
           ...occurrence,
-          workspaceId: state.record.workspaceId,
-          navigationTarget:
-            occurrence.navigationTarget.type === "notification_settings"
-              ? occurrence.navigationTarget
-              : { ...occurrence.navigationTarget, workspaceId: state.record.workspaceId },
           repositoryLabel: previous?.occurrence.repositoryLabel ?? state.record.workspaceName,
         });
       });

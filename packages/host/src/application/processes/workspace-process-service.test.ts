@@ -1,10 +1,14 @@
+import {
+  workspaceCheckoutFixture,
+  workspaceRecordFixture,
+} from "../../test-support/workspace-record-fixture";
 import { pathKey } from "./process-path-keys";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { WorkspaceProcessStopRequest, WorkspaceRecord } from "@openducktor/contracts";
+import type { WorkspaceProcessStopRequest } from "@openducktor/contracts";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createTaskBranchClaimsTestDouble } from "../../test-support/task-store-test-double";
 import { Effect } from "effect";
@@ -154,25 +158,18 @@ const createInspector = (input: {
   return { inspector, stops };
 };
 
-const workspace = (): WorkspaceRecord => ({
-  workspaceId: "repo",
-  workspaceName: "Repo",
-  abbreviation: null,
-  tileColor: null,
-  isActive: true,
-  checkouts: [
-    {
-      runnerId: TEST_RUNNER_ID,
-      checkout: {
-        repoPath,
-        hasConfig: true,
-        configuredWorktreeBasePath: null,
-        defaultWorktreeBasePath: null,
-        effectiveWorktreeBasePath: join(root, "worktrees"),
+const workspace = () =>
+  workspaceRecordFixture({
+    checkouts: [
+      {
+        runnerId: TEST_RUNNER_ID,
+        checkout: {
+          ...workspaceCheckoutFixture(repoPath),
+          effectiveWorktreeBasePath: join(root, "worktrees"),
+        },
       },
-    },
-  ],
-});
+    ],
+  });
 
 const chat = (): WorktreeOwnershipChat => ({
   workspaceId: "repo",
@@ -201,6 +198,7 @@ const createService = (
   createWorkspaceProcessService({
     git: options.git ?? git,
     filesystem: {
+      // Git prints Windows paths with `/`, so the fake compares paths as the host does.
       exists: (path: string) =>
         options.unreadablePath !== undefined &&
         pathKey(path, testPathPlatform) === pathKey(options.unreadablePath, testPathPlatform)
@@ -234,7 +232,6 @@ const createService = (
       resolveConfiguredPath: (path: string) => path,
       join: (...paths: string[]) => join(...paths),
     }),
-    // Git prints Windows paths with `/`, so the fake compares paths as the host does.
     branchClaims: createTaskBranchClaimsTestDouble(),
     taskOwnership: {
       listTaskDirectoriesForWorktreeOwnership: () =>
@@ -274,7 +271,6 @@ const createService = (
     hostProcessIds: () => [104],
     managedProcesses: () => options.managed ?? new Map(),
     stopForcesExit: false,
-    stopTimeoutMs: 1_000,
   });
 
 const fixtureProcesses = (): LiveProcess[] => [
@@ -337,6 +333,14 @@ const listeners = {
 /** The MCP server of the runtime reads its input from a pipe. */
 const fixtureInputs = { 122: "pipe" } satisfies Record<number, Input>;
 
+const createFixtureInspector = (overrides: Partial<Parameters<typeof createInspector>[0]> = {}) =>
+  createInspector({
+    processes: fixtureProcesses,
+    listeners,
+    inputs: fixtureInputs,
+    ...overrides,
+  });
+
 const managed = new Map<number, ManagedProcess>([
   [105, { kind: "runtime" }],
   [107, { kind: "infrastructure" }],
@@ -344,11 +348,7 @@ const managed = new Map<number, ManagedProcess>([
 
 describe("workspace process service", () => {
   test("groups project commands by checkout and omits idle shells and managed processes", async () => {
-    const { inspector } = createInspector({
-      processes: fixtureProcesses,
-      listeners,
-      inputs: fixtureInputs,
-    });
+    const { inspector } = createFixtureInspector();
     const result = await Effect.runPromise(createService(inspector, { managed }).list());
     expect(result.issues.map((issue) => issue.message)).toEqual([
       `Git does not confirm ${staleWorktree} as a worktree of workspace Repo, so its processes are hidden.`,
@@ -668,21 +668,13 @@ describe("workspace process service", () => {
   });
 
   test("lists nothing while no workspace is open", async () => {
-    const { inspector } = createInspector({
-      processes: fixtureProcesses,
-      listeners,
-      inputs: fixtureInputs,
-    });
+    const { inspector } = createFixtureInspector();
     const result = await Effect.runPromise(createService(inspector, { open: false }).list());
     expect(result).toEqual({ groups: [], issues: [] });
   });
 
   test("reports an unreadable task worktree and keeps the other checkouts", async () => {
-    const { inspector } = createInspector({
-      processes: fixtureProcesses,
-      listeners,
-      inputs: fixtureInputs,
-    });
+    const { inspector } = createFixtureInspector();
     const result = await Effect.runPromise(
       createService(inspector, { unreadablePath: taskWorktree }).list(),
     );
@@ -756,11 +748,7 @@ describe("workspace process service", () => {
         return git.listWorktrees(...args);
       },
     };
-    const { inspector } = createInspector({
-      processes: fixtureProcesses,
-      listeners,
-      inputs: fixtureInputs,
-    });
+    const { inspector } = createFixtureInspector();
     const service = createService(inspector, { managed, git: countingGit });
     await Effect.runPromise(service.list());
     await Effect.runPromise(service.list());
@@ -793,11 +781,7 @@ describe("workspace process service", () => {
         }).pipe(Effect.andThen(result));
       },
     };
-    const { inspector } = createInspector({
-      processes: fixtureProcesses,
-      listeners,
-      inputs: fixtureInputs,
-    });
+    const { inspector } = createFixtureInspector();
     const service = createService(inspector, { managed, git: gatedGit });
 
     const overlappingList = Effect.runPromise(service.list());
@@ -845,11 +829,7 @@ describe("workspace process service", () => {
   });
 
   test("stops a verified process with its directory evidence", async () => {
-    const { inspector, stops } = createInspector({
-      processes: fixtureProcesses,
-      listeners,
-      inputs: fixtureInputs,
-    });
+    const { inspector, stops } = createFixtureInspector();
     const result = await stopOne(createService(inspector, { managed }), {
       workspaceId: "repo",
       checkoutPath: taskWorktree,
@@ -862,18 +842,14 @@ describe("workspace process service", () => {
         identity: "101000",
         evidenceKind: "cwd",
         evidencePath: join(taskWorktree, "apps"),
-        timeoutMs: 1_000,
+        timeoutMs: 5_000,
         allowPidSignal: false,
       },
     ]);
   });
 
   test("refuses stale and ineligible stop requests before the signal", async () => {
-    const { inspector, stops } = createInspector({
-      processes: fixtureProcesses,
-      listeners,
-      inputs: fixtureInputs,
-    });
+    const { inspector, stops } = createFixtureInspector();
     const service = createService(inspector, { managed });
     const stop = (checkoutPath: string, processRef: string) =>
       stopOne(service, { workspaceId: "repo", checkoutPath, processRef });
@@ -893,12 +869,7 @@ describe("workspace process service", () => {
   });
 
   test("requires the PID reuse acknowledgment on a PID-only system", async () => {
-    const { inspector, stops } = createInspector({
-      processes: fixtureProcesses,
-      inputs: fixtureInputs,
-      listeners,
-      stopMode: "pid",
-    });
+    const { inspector, stops } = createFixtureInspector({ stopMode: "pid" });
     const service = createService(inspector);
     const list = await Effect.runPromise(service.list());
     expect(list.groups[0]?.processes[0]?.stop).toEqual({
@@ -916,12 +887,7 @@ describe("workspace process service", () => {
 
   test("holds one pending stop per process instance", async () => {
     const release = Promise.withResolvers<ProcessStopOutcome>();
-    const { inspector } = createInspector({
-      processes: fixtureProcesses,
-      inputs: fixtureInputs,
-      listeners,
-      stop: () => release.promise,
-    });
+    const { inspector } = createFixtureInspector({ stop: () => release.promise });
     const service = createService(inspector);
     const request = { workspaceId: "repo", checkoutPath: repoPath, processRef: "112:112000" };
     const first = stopOne(service, request);

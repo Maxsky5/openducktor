@@ -3,30 +3,25 @@ import {
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { createHookHarness } from "../agent-studio-test-utils";
+import * as buildToolsSnapshotModule from "@/features/agent-studio-build-tools/use-agent-studio-build-tools-worktree-snapshot";
+import * as gitActionsModule from "../use-agent-studio-git-actions";
+import { useAgentsPageBuildTools } from "./use-agents-page-build-tools";
+import { createHookHarness, createSelectedSession } from "../agent-studio-test-utils";
 import {
   createBuildToolsSnapshotFixture,
   createGitActionsFixture,
 } from "./agents-page-build-tools.test-support";
 
-type BuildToolsSnapshotModule =
-  typeof import("@/features/agent-studio-build-tools/use-agent-studio-build-tools-worktree-snapshot");
-type GitActionsModule = typeof import("../use-agent-studio-git-actions");
-type BuildToolsModule = typeof import("./use-agents-page-build-tools");
-type HookArgs = Parameters<BuildToolsModule["useAgentsPageBuildTools"]>[0];
+type HookArgs = Parameters<typeof useAgentsPageBuildTools>[0];
 
-const realBuildToolsSnapshot: BuildToolsSnapshotModule =
-  await import("@/features/agent-studio-build-tools/use-agent-studio-build-tools-worktree-snapshot");
-const realGitActions: GitActionsModule = await import("../use-agent-studio-git-actions");
-let useAgentsPageBuildTools: BuildToolsModule["useAgentsPageBuildTools"];
 let testSpies: Array<{ mockRestore(): void }> = [];
 
 const snapshotState = { current: createBuildToolsSnapshotFixture() };
 const gitActionsState = { current: createGitActionsFixture(null) };
-const snapshotMock = mock<BuildToolsSnapshotModule["useAgentStudioBuildToolsWorktreeSnapshot"]>(
+const snapshotMock = mock<typeof buildToolsSnapshotModule.useAgentStudioBuildToolsWorktreeSnapshot>(
   () => snapshotState.current,
 );
-const gitActionsMock = mock<GitActionsModule["useAgentStudioGitActions"]>(
+const gitActionsMock = mock<typeof gitActionsModule.useAgentStudioGitActions>(
   () => gitActionsState.current,
 );
 const resolveGitConflict = mock(async () => false as const);
@@ -42,30 +37,7 @@ const createArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
     role: "build",
     taskId: "task-1",
     selectedTask: null,
-    selectedSession: {
-      preparation: { ready: true, error: null },
-      identity: null,
-      activityState: null,
-      selectedModel: null,
-      loadedSession: null,
-      runtimeData: {
-        modelCatalog: null,
-        todos: [],
-        isLoadingModelCatalog: false,
-        catalogError: null,
-        todosError: null,
-        runtimePolicyError: null,
-        contextError: null,
-      },
-      runtimeReadiness: {
-        state: "ready",
-        message: null,
-        isLoadingChecks: false,
-        refreshChecks: async () => {},
-      },
-      transcriptState: { kind: "visible" },
-      sessionAuxiliaryError: null,
-    },
+    selectedSession: createSelectedSession(),
   },
   isDiffsActive: true,
   isPanelOpen: true,
@@ -78,18 +50,17 @@ const createArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
   ...overrides,
 });
 
-beforeEach(async () => {
+beforeEach(() => {
   snapshotState.current = createBuildToolsSnapshotFixture();
   gitActionsState.current = createGitActionsFixture(null);
   snapshotMock.mockClear();
   gitActionsMock.mockClear();
   testSpies = [
-    spyOn(realBuildToolsSnapshot, "useAgentStudioBuildToolsWorktreeSnapshot").mockImplementation(
+    spyOn(buildToolsSnapshotModule, "useAgentStudioBuildToolsWorktreeSnapshot").mockImplementation(
       snapshotMock,
     ),
-    spyOn(realGitActions, "useAgentStudioGitActions").mockImplementation(gitActionsMock),
+    spyOn(gitActionsModule, "useAgentStudioGitActions").mockImplementation(gitActionsMock),
   ];
-  ({ useAgentsPageBuildTools } = await import("./use-agents-page-build-tools"));
 });
 
 afterEach(() => {

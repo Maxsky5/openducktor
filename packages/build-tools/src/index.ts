@@ -1,4 +1,4 @@
-import { chmod, rm } from "node:fs/promises";
+import { chmod } from "node:fs/promises";
 import process from "node:process";
 
 type RunCommandInput = {
@@ -6,10 +6,6 @@ type RunCommandInput = {
   cwd: string;
   env?: NodeJS.ProcessEnv;
   label: string;
-};
-
-export const cleanDirectory = async (path: string): Promise<void> => {
-  await rm(path, { force: true, recursive: true });
 };
 
 export const markExecutable = async (path: string): Promise<void> => {

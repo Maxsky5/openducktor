@@ -13,8 +13,6 @@ import {
   createRepoSettingsConfigFixture,
   createSettingsSnapshotFixture,
 } from "@/test-utils/shared-test-fixtures";
-import type { SettingsSaveValidation } from "./settings-modal-save-policy";
-import { type DirtySections, EMPTY_DIRTY_SECTIONS } from "./use-settings-modal-dirty-state";
 import { useSettingsModalSaveOrchestration } from "./use-settings-modal-save-orchestration";
 import {
   RUNTIME_IMPACT_CHANGED_NOTICE,
@@ -22,6 +20,7 @@ import {
 } from "@/components/features/runtimes/runtime-impact-review";
 import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { createValidation } from "./settings-save-validation.test-support";
 
 type HookArgs = Parameters<typeof useSettingsModalSaveOrchestration>[0];
 
@@ -42,37 +41,13 @@ const createSnapshot = (): SettingsSnapshot =>
     },
   });
 
-const createValidation = (
-  overrides: Partial<SettingsSaveValidation> = {},
-): SettingsSaveValidation => ({
-  openCodePermissions: [],
-  gitProvider: {
-    hasErrors: false,
-    errorCount: 0,
-    invalidWorkspaceIds: [],
-    selectedWorkspaceId: null,
-  },
-  prompt: { hasErrors: false, errorCount: 0 },
-  customAgentRoles: { hasErrors: false, errorCount: 0 },
-  worktreeCopyPaths: { errorCount: 0 },
-  reusablePrompts: { hasErrors: false, errorCount: 0 },
-  runtimeRequest: { isPending: false, error: null },
-  runtimeAvailability: { hasErrors: false, errorCount: 0, invalidKind: null },
-  hasUnacknowledgedCodexDangerousSettings: false,
-  ...overrides,
-});
-
-const createArgs = (
-  overrides: Partial<HookArgs> = {},
-  dirtySections: DirtySections = EMPTY_DIRTY_SECTIONS,
-): HookArgs => ({
+const createArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
   runnerId: TEST_RUNNER_ID,
   open: true,
   acknowledgeSave: mock(() => {}),
   retainDraft: mock(() => {}),
   loadedSnapshot: createSnapshot(),
   snapshotDraft: createSnapshot(),
-  dirtySections,
   sharedFiles: { dirty: false, save: async () => {} },
   validation: createValidation(),
   onRuntimeAvailabilityError: () => {},
@@ -91,13 +66,10 @@ describe("useSettingsModalSaveOrchestration", () => {
       savedSettingsResult(),
     );
     const harness = createHookHarness(
-      createArgs(
-        {
-          snapshotDraft: { ...createSnapshot(), system },
-          saveSettingsSnapshot: save,
-        },
-        { ...EMPTY_DIRTY_SECTIONS, appearance: true },
-      ),
+      createArgs({
+        snapshotDraft: { ...createSnapshot(), system },
+        saveSettingsSnapshot: save,
+      }),
     );
     try {
       await harness.mount();
@@ -115,17 +87,14 @@ describe("useSettingsModalSaveOrchestration", () => {
   test("saves the shared settings files first, then the local settings", async () => {
     const order: string[] = [];
     const harness = createHookHarness(
-      createArgs(
-        {
-          snapshotDraft: { ...createSnapshot(), system: { preferredOpenInToolId: "zed" } },
-          sharedFiles: { dirty: true, save: async () => void order.push("shared") },
-          saveSettingsSnapshot: mock(async () => {
-            order.push("local");
-            return savedSettingsResult();
-          }),
-        },
-        { ...EMPTY_DIRTY_SECTIONS, appearance: true },
-      ),
+      createArgs({
+        snapshotDraft: { ...createSnapshot(), system: { preferredOpenInToolId: "zed" } },
+        sharedFiles: { dirty: true, save: async () => void order.push("shared") },
+        saveSettingsSnapshot: mock(async () => {
+          order.push("local");
+          return savedSettingsResult();
+        }),
+      }),
     );
     try {
       await harness.mount();
@@ -138,16 +107,13 @@ describe("useSettingsModalSaveOrchestration", () => {
 
   test("the host checks the local settings before the shared files are written", async () => {
     const sharedSave = mock(async () => {});
-    const args = createArgs(
-      {
-        snapshotDraft: { ...createSnapshot(), system: { preferredOpenInToolId: "zed" } },
-        sharedFiles: { dirty: true, save: sharedSave },
-        previewSettingsSnapshotRuntime: mock(async () => {
-          throw new Error('qa cannot use the append of prompt "Kickoff" of workflow "Flow".');
-        }),
-      },
-      { ...EMPTY_DIRTY_SECTIONS, appearance: true },
-    );
+    const args = createArgs({
+      snapshotDraft: { ...createSnapshot(), system: { preferredOpenInToolId: "zed" } },
+      sharedFiles: { dirty: true, save: sharedSave },
+      previewSettingsSnapshotRuntime: mock(async () => {
+        throw new Error('qa cannot use the append of prompt "Kickoff" of workflow "Flow".');
+      }),
+    });
     const harness = createHookHarness(args);
     try {
       await harness.mount();
@@ -161,17 +127,15 @@ describe("useSettingsModalSaveOrchestration", () => {
   });
 
   test("a failed shared save keeps the local settings and the drafts unsaved", async () => {
-    const args = createArgs(
-      {
-        sharedFiles: {
-          dirty: true,
-          save: async () => {
-            throw new Error("Your team changed .openducktor.json while you edited it.");
-          },
+    const args = createArgs({
+      snapshotDraft: { ...createSnapshot(), system: { preferredOpenInToolId: "zed" } },
+      sharedFiles: {
+        dirty: true,
+        save: async () => {
+          throw new Error("Your team changed .openducktor.json while you edited it.");
         },
       },
-      { ...EMPTY_DIRTY_SECTIONS, appearance: true },
-    );
+    });
     const harness = createHookHarness(args);
     try {
       await harness.mount();
@@ -197,13 +161,10 @@ describe("useSettingsModalSaveOrchestration", () => {
   });
 
   test("an unavailable edited target blocks preview and Save while retaining its draft", async () => {
-    const args = createArgs(
-      {
-        unavailableTargetError:
-          "Custom role Reviewer is no longer available. Copy your edits or discard them with Cancel.",
-      },
-      { ...EMPTY_DIRTY_SECTIONS, customAgentRoles: true },
-    );
+    const args = createArgs({
+      unavailableTargetError:
+        "Custom role Reviewer is no longer available. Copy your edits or discard them with Cancel.",
+    });
     const harness = createHookHarness(args);
     try {
       await harness.mount();
@@ -236,31 +197,8 @@ describe("useSettingsModalSaveOrchestration", () => {
     await harness.unmount();
   });
 
-  test("blocks prompt validation errors before persistence", async () => {
-    const saveSettingsSnapshot = mock(async () => savedSettingsResult());
-    const harness = createHookHarness(
-      createArgs({
-        validation: createValidation({ prompt: { hasErrors: true, errorCount: 2 } }),
-        saveSettingsSnapshot,
-      }),
-    );
-
-    await harness.mount();
-
-    let didSave = true;
-    await harness.run(async (state) => {
-      didSave = await state.submit();
-    });
-
-    expect(didSave).toBe(false);
-    expect(harness.getLatest().saveError).toBe("Fix 2 prompt placeholder errors before saving.");
-    expect(saveSettingsSnapshot).toHaveBeenCalledTimes(0);
-
-    await harness.unmount();
-  });
-
   test("clears the save error when the modal closes", async () => {
-    const validation = createValidation({ prompt: { hasErrors: true, errorCount: 2 } });
+    const validation = createValidation({ prompt: { errorCount: 2 } });
     const harness = createHookHarness(createArgs({ validation }));
 
     try {
@@ -278,25 +216,23 @@ describe("useSettingsModalSaveOrchestration", () => {
     }
   });
 
-  test("saves an explicit grouping edit over a different saved shortcut value", async () => {
-    const snapshotDraft = createSnapshot();
-    snapshotDraft.appearance.sidebarSessionGrouping = "none";
-    const saveSettingsSnapshot = mock(async () => savedSettingsResult());
-    const harness = createHookHarness(
-      createArgs(
-        { snapshotDraft, saveSettingsSnapshot },
-        { ...EMPTY_DIRTY_SECTIONS, appearance: true },
-      ),
-    );
+  test.each([
+    [{ prompt: { errorCount: 2 } }, "Fix 2 prompt placeholder errors before saving."],
+    [
+      { runtimeAvailability: { errorCount: 2, invalidKind: null } },
+      "Fix 2 runtime executable errors before saving.",
+    ],
+  ])("writes no setting while a section has errors: %j", async (errors, message) => {
+    const args = createArgs({
+      snapshotDraft: { ...createSnapshot(), system: { preferredOpenInToolId: "zed" } },
+      validation: createValidation(errors),
+    });
+    const harness = createHookHarness(args);
     try {
       await harness.mount();
-      await harness.run(async (state) => expect(await state.submit()).toBe(true));
-      expect(saveSettingsSnapshot).toHaveBeenCalledWith(
-        expect.objectContaining({
-          global: { appearance: { sidebarSessionGrouping: "none" } },
-        }),
-        undefined,
-      );
+      await harness.run(async (state) => expect(await state.submit()).toBe(false));
+      expect(args.saveSettingsSnapshot).not.toHaveBeenCalled();
+      expect(harness.getLatest().saveError).toBe(message);
     } finally {
       await harness.unmount();
     }
@@ -304,21 +240,22 @@ describe("useSettingsModalSaveOrchestration", () => {
 
   test("sends only edited fields and leaves independently saved values to their owners", async () => {
     const baseline = createSnapshot();
-    const snapshotDraft = { ...baseline, chat: { ...baseline.chat, showThinkingMessages: true } };
+    const snapshotDraft = {
+      ...baseline,
+      chat: { ...baseline.chat, showThinkingMessages: true },
+      git: { ...baseline.git, defaultMergeMethod: "squash" as const },
+    };
     const save = mock(async (_input: SettingsSnapshotSaveInput, _confirmation?: string) =>
       savedSettingsResult(),
     );
     const harness = createHookHarness(
-      createArgs(
-        { loadedSnapshot: baseline, snapshotDraft, saveSettingsSnapshot: save },
-        { ...EMPTY_DIRTY_SECTIONS, chat: true },
-      ),
+      createArgs({ loadedSnapshot: baseline, snapshotDraft, saveSettingsSnapshot: save }),
     );
     try {
       await harness.mount();
       await harness.run(async (state) => expect(await state.submit()).toBe(true));
       expect(save).toHaveBeenCalledWith(
-        { global: { chat: { showThinkingMessages: true } } },
+        { global: { chat: { showThinkingMessages: true }, git: { defaultMergeMethod: "squash" } } },
         undefined,
       );
     } finally {
@@ -326,37 +263,12 @@ describe("useSettingsModalSaveOrchestration", () => {
     }
   });
 
-  test("blocks runtime executable errors before persistence", async () => {
-    const saveSettingsSnapshot = mock(async () => savedSettingsResult());
-    const harness = createHookHarness(
-      createArgs({
-        validation: createValidation({
-          runtimeAvailability: { hasErrors: true, errorCount: 2, invalidKind: null },
-        }),
-        saveSettingsSnapshot,
-      }),
-    );
-
-    await harness.mount();
-
-    let didSave = true;
-    await harness.run(async (state) => {
-      didSave = await state.submit();
-    });
-
-    expect(didSave).toBe(false);
-    expect(harness.getLatest().saveError).toBe("Fix 2 runtime executable errors before saving.");
-    expect(saveSettingsSnapshot).toHaveBeenCalledTimes(0);
-
-    await harness.unmount();
-  });
-
   test("requests focus for the first invalid runtime when save is blocked", async () => {
     const onRuntimeAvailabilityError = mock(() => {});
     const harness = createHookHarness(
       createArgs({
         validation: createValidation({
-          runtimeAvailability: { hasErrors: true, errorCount: 1, invalidKind: "codex" },
+          runtimeAvailability: { errorCount: 1, invalidKind: "codex" },
         }),
         onRuntimeAvailabilityError,
       }),
@@ -419,6 +331,34 @@ describe("useSettingsModalSaveOrchestration", () => {
     await harness.unmount();
   });
 
+  test("saves a pending profile secret without another edit", async () => {
+    const snapshot = createSnapshot();
+    const profile = {
+      id: "opencode",
+      name: "OpenCode",
+      runtimeKind: "opencode" as const,
+      enabled: true,
+      arguments: [],
+      environment: [{ name: "API_KEY", secret: true as const }],
+      executablePath: "",
+      loginFolder: null,
+    };
+    const loadedSnapshot = { ...snapshot, runtimeProfiles: [profile] };
+    const args = createArgs({
+      loadedSnapshot,
+      snapshotDraft: loadedSnapshot,
+      pendingSecrets: { opencode: { API_KEY: "secret" } },
+    });
+    const harness = createHookHarness(args);
+    try {
+      await harness.mount();
+      await harness.run(async (state) => expect(await state.submit()).toBe(true));
+      expect(args.saveSettingsSnapshot).toHaveBeenCalledTimes(1);
+    } finally {
+      await harness.unmount();
+    }
+  });
+
   test("blocks concurrent repository saves while the modal is busy", async () => {
     const deferredSave = Promise.withResolvers<void>();
     const saveSettingsSnapshot = mock(async () => {
@@ -426,19 +366,13 @@ describe("useSettingsModalSaveOrchestration", () => {
       return savedSettingsResult();
     });
     const harness = createHookHarness(
-      createArgs(
-        {
-          saveSettingsSnapshot,
-          snapshotDraft: {
-            ...createSnapshot(),
-            chat: { ...createSnapshot().chat, showThinkingMessages: true },
-          },
+      createArgs({
+        saveSettingsSnapshot,
+        snapshotDraft: {
+          ...createSnapshot(),
+          chat: { ...createSnapshot().chat, showThinkingMessages: true },
         },
-        {
-          ...EMPTY_DIRTY_SECTIONS,
-          repoSettings: true,
-        },
-      ),
+      }),
     );
 
     await harness.mount();
@@ -470,33 +404,6 @@ describe("useSettingsModalSaveOrchestration", () => {
     await harness.unmount();
   });
 
-  test("uses the same sparse Save facade for a Git setting edit", async () => {
-    const baseline = createSnapshot();
-    const snapshotDraft = {
-      ...baseline,
-      git: { ...baseline.git, defaultMergeMethod: "squash" as const },
-    };
-    const save = mock(async (_input: SettingsSnapshotSaveInput, _confirmation?: string) =>
-      savedSettingsResult(),
-    );
-    const harness = createHookHarness(
-      createArgs(
-        { loadedSnapshot: baseline, snapshotDraft, saveSettingsSnapshot: save },
-        { ...EMPTY_DIRTY_SECTIONS, globalGit: true },
-      ),
-    );
-    try {
-      await harness.mount();
-      await harness.run(async (state) => expect(await state.submit()).toBe(true));
-      expect(save).toHaveBeenCalledWith(
-        { global: { git: { defaultMergeMethod: "squash" } } },
-        undefined,
-      );
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("acknowledges shared fields and keeps the view open after a partial preference save", async () => {
     const baseline = createSnapshot();
     const snapshotDraft = {
@@ -506,22 +413,19 @@ describe("useSettingsModalSaveOrchestration", () => {
     };
     const acknowledgeSave = mock(() => {});
     const harness = createHookHarness(
-      createArgs(
-        {
-          loadedSnapshot: baseline,
-          snapshotDraft,
-          acknowledgeSave,
-          saveSettingsSnapshot: async () => ({
-            type: "partial",
-            shared: "saved",
-            preferences: { message: "Read-only preferences" },
-            workspaces: [],
-            runtimeApplications: [],
-            refreshError: null,
-          }),
-        },
-        { ...EMPTY_DIRTY_SECTIONS, chat: true, globalGit: true },
-      ),
+      createArgs({
+        loadedSnapshot: baseline,
+        snapshotDraft,
+        acknowledgeSave,
+        saveSettingsSnapshot: async () => ({
+          type: "partial",
+          shared: "saved",
+          preferences: { message: "Read-only preferences" },
+          workspaces: [],
+          runtimeApplications: [],
+          refreshError: null,
+        }),
+      }),
     );
     try {
       await harness.mount();
@@ -549,16 +453,10 @@ describe("useSettingsModalSaveOrchestration", () => {
       },
     ];
     const harness = createHookHarness(
-      createArgs(
-        {
-          snapshotDraft,
-          saveSettingsSnapshot,
-        },
-        {
-          ...EMPTY_DIRTY_SECTIONS,
-          repoSettings: true,
-        },
-      ),
+      createArgs({
+        snapshotDraft,
+        saveSettingsSnapshot,
+      }),
     );
 
     await harness.mount();
@@ -626,14 +524,11 @@ describe("useSettingsModalSaveOrchestration runtime review", () => {
     };
   };
   const runtimeArgs = (overrides: Partial<HookArgs>) =>
-    createArgs(
-      {
-        loadedSnapshot: createSnapshot(),
-        snapshotDraft: runtimeDraft(),
-        ...overrides,
-      },
-      { ...EMPTY_DIRTY_SECTIONS, agentRuntimes: true },
-    );
+    createArgs({
+      loadedSnapshot: createSnapshot(),
+      snapshotDraft: runtimeDraft(),
+      ...overrides,
+    });
 
   test("asks for review before a save that stops live sessions", async () => {
     const save = mock(async (_snapshot: SettingsSnapshotSaveInput, _confirmation?: string) =>
@@ -701,6 +596,54 @@ describe("useSettingsModalSaveOrchestration runtime review", () => {
     } finally {
       await harness.unmount();
       events.owner.stop();
+    }
+  });
+
+  test("the removal of a profile names only the live sessions of that profile", async () => {
+    const impact = impactWith("token-1", 3);
+    const [kind] = impact.kinds;
+    const [workspace] = impact.workspaces;
+    const work = "opencode-work";
+    const args = runtimeArgs({
+      previewSettingsSnapshotRuntime: mock(async () => ({
+        impact: {
+          ...impact,
+          kinds: [kind!, { ...kind!, runtimeProfileId: work }],
+          // One session uses the default profile of the runtime.
+          workspaces: [
+            {
+              ...workspace!,
+              sessions: workspace!.sessions.map((session, index) =>
+                index === 0 ? session : { ...session, runtimeProfileId: work },
+              ),
+            },
+          ],
+        },
+        profileSessionImpacts: [work, "opencode"].map((runtimeProfileId) => ({
+          runtimeProfileId,
+          runtimeKind: "opencode" as const,
+          profileName: runtimeProfileId,
+          reason: "remove" as const,
+          savedSessionCount: 0,
+        })),
+      })),
+    });
+    const harness = createHookHarness(args);
+    try {
+      await harness.mount();
+      let submitted: Promise<boolean> = Promise.resolve(true);
+      await harness.run((state) => {
+        submitted = state.submit();
+      });
+      await harness.waitFor((state) => state.profileConfirmEntries !== null);
+      expect(
+        harness.getLatest().profileConfirmEntries?.map(({ liveSessionCount }) => liveSessionCount),
+      ).toEqual([2, 1]);
+      await harness.run((state) => state.cancelProfileConfirm());
+      expect(await submitted).toBe(false);
+      expect(args.saveSettingsSnapshot).not.toHaveBeenCalled();
+    } finally {
+      await harness.unmount();
     }
   });
 
@@ -794,10 +737,10 @@ describe("useSettingsModalSaveOrchestration runtime review", () => {
   test("skips the preview when no runtime lifecycle setting changed", async () => {
     const preview = mock(async () => ({ impact: null }));
     const harness = createHookHarness(
-      createArgs(
-        { previewSettingsSnapshotRuntime: preview },
-        { ...EMPTY_DIRTY_SECTIONS, appearance: true },
-      ),
+      createArgs({
+        snapshotDraft: { ...createSnapshot(), system: { preferredOpenInToolId: "zed" } },
+        previewSettingsSnapshotRuntime: preview,
+      }),
     );
     try {
       await harness.mount();

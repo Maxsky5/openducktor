@@ -11,14 +11,12 @@ export type ProblemSink = {
   readonly problems: WorkflowProblem[];
 };
 
-export const createProblemSink = (prefix: WorkflowProblemPath = []): ProblemSink => {
+export const createProblemSink = (): ProblemSink => {
   const problems: WorkflowProblem[] = [];
   return {
     problems,
-    error: (path, message) =>
-      problems.push({ severity: "error", path: [...prefix, ...path], message }),
-    warning: (path, message) =>
-      problems.push({ severity: "warning", path: [...prefix, ...path], message }),
+    error: (path, message) => problems.push({ severity: "error", path: [...path], message }),
+    warning: (path, message) => problems.push({ severity: "warning", path: [...path], message }),
   };
 };
 

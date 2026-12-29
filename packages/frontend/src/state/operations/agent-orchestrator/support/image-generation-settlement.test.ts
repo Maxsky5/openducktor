@@ -1,5 +1,5 @@
 import { buildSession } from "@openducktor/frontend-core/sessions/agent-orchestrator/events/session-events-test-harness";
-import { applyLoadedSessionHistory } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-history-chat-messages";
+import { applyLoadedSessionHistory } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-history-page-messages";
 import { expect, test } from "bun:test";
 import type { AgentImageGenerationPart } from "@openducktor/contracts";
 import { mergeReadonlyRuntimeHistory } from "@openducktor/frontend-core/sessions/readonly-transcript/readonly-transcript-session";

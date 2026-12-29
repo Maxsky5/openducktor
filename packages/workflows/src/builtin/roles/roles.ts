@@ -5,7 +5,6 @@ import {
 } from "@openducktor/contracts";
 import { deepFreeze } from "../../deep-freeze";
 import type { BuiltinRoleId } from "./ids";
-import { ROLE_SYSTEM_PROMPT_METADATA } from "./prompt-metadata";
 import { ROLE_SYSTEM_PROMPTS } from "./prompt-templates";
 
 const taskTools = [
@@ -22,11 +21,6 @@ const taskTools = [
 /** Publishing an HTML preview in the session works the same in every role. */
 const sessionTools = ["odt_publish_html"] as const satisfies readonly AgentToolName[];
 
-const systemPrompt = (role: BuiltinRoleId) => ({
-  ...ROLE_SYSTEM_PROMPTS[role],
-  ...ROLE_SYSTEM_PROMPT_METADATA[role],
-});
-
 export type BuiltinAgentRole = AgentRoleDefinition & { id: BuiltinRoleId; tools: AgentToolName[] };
 
 /** The built-in agent roles. Any workflow can bind them by ID. */
@@ -37,7 +31,7 @@ export const BUILTIN_ROLES: readonly BuiltinAgentRole[] = deepFreeze([
     tools: [...taskTools, ...sessionTools, ...ODT_BROWSER_TOOL_NAMES],
     workspaceAccess: "read",
     runtimeScopes: ["workspace"],
-    systemPrompt: systemPrompt("spec"),
+    systemPrompt: ROLE_SYSTEM_PROMPTS.spec,
     icon: "specification",
   },
   {
@@ -46,7 +40,7 @@ export const BUILTIN_ROLES: readonly BuiltinAgentRole[] = deepFreeze([
     tools: [...taskTools, ...sessionTools, ...ODT_BROWSER_TOOL_NAMES],
     workspaceAccess: "read",
     runtimeScopes: ["workspace"],
-    systemPrompt: systemPrompt("planner"),
+    systemPrompt: ROLE_SYSTEM_PROMPTS.planner,
     icon: "planning",
   },
   {
@@ -61,7 +55,7 @@ export const BUILTIN_ROLES: readonly BuiltinAgentRole[] = deepFreeze([
     ],
     workspaceAccess: "write",
     runtimeScopes: ["build", "workspace"],
-    systemPrompt: systemPrompt("build"),
+    systemPrompt: ROLE_SYSTEM_PROMPTS.build,
     icon: "building",
     defaultPanel: "diffs",
   },
@@ -71,14 +65,7 @@ export const BUILTIN_ROLES: readonly BuiltinAgentRole[] = deepFreeze([
     tools: [...taskTools, ...sessionTools, ...ODT_BROWSER_TOOL_NAMES],
     workspaceAccess: "read",
     runtimeScopes: ["task"],
-    systemPrompt: systemPrompt("qa"),
+    systemPrompt: ROLE_SYSTEM_PROMPTS.qa,
     icon: "quality",
   },
 ] satisfies BuiltinAgentRole[]);
-
-const roleById = new Map(BUILTIN_ROLES.map((role) => [role.id, role]));
-export const builtinRole = (id: BuiltinRoleId): BuiltinAgentRole => {
-  const role = roleById.get(id);
-  if (!role) throw new Error(`The built-in role catalog has no role ${id}.`);
-  return role;
-};

@@ -15,11 +15,7 @@ import type {
   WorkspaceSessionRenameFailureReporter,
   WorkspaceSessionUpdatedPublisher,
 } from "../../../application/workspaces/workspace-session-persistence-callbacks";
-import {
-  HostOperationError,
-  HostResourceError,
-  toHostOperationError,
-} from "../../../effect/host-errors";
+import { toHostOperationError } from "../../../effect/host-errors";
 import type { HostEventBusPort } from "../../../events/host-event-bus";
 import { createWorkspaceSessionOperationGate } from "../../../application/workspaces/workspace-session-operation-gate";
 import { createLiveSessionPublisher } from "../shared/runtime-lifecycle-publisher";
@@ -43,7 +39,7 @@ export const createNodeWorkspaceSessionPersistence = ({
   | "store"
 > & {
   naming: NamingService;
-  eventBus: HostEventBusPort | undefined;
+  eventBus: HostEventBusPort;
   faultLog: AgentSessionLiveFaultLogger;
   taskStore: Pick<TaskStorePort, "recordAgentSessionActivity">;
   /** The saved Workspace Sessions and the turns of every runtime session. */
@@ -73,23 +69,12 @@ export const createNodeWorkspaceSessionPersistence = ({
         return;
       yield* Effect.try({
         try: () => {
-          if (!eventBus)
-            throw new HostResourceError({
-              resource: "host-event-bus",
-              operation: "workspaceSession.publish",
-              message: "Workspace Session updates require a configured host event bus.",
-            });
           eventBus.publish({
             channel: "openducktor://workspace-session-updated",
             payload: { workspaceId, session },
           });
         },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "workspaceSession.publish",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause,
-          }),
+        catch: (cause) => toHostOperationError(cause, "workspaceSession.publish"),
       });
     }).pipe(Effect.mapError((cause) => toHostOperationError(cause, "workspaceSession.publish")));
   const reportRenameFailure: WorkspaceSessionRenameFailureReporter = (ref, message, operation) =>
@@ -118,7 +103,7 @@ export const createNodeWorkspaceSessionPersistence = ({
       ),
       Effect.ignore,
     );
-  const workspacePersistence = createWorkspaceSessionRuntimePersistence({
+  const persistence = createWorkspaceSessionRuntimePersistence({
     ...dependencies,
     store,
     publishUpdated,
@@ -144,13 +129,12 @@ export const createNodeWorkspaceSessionPersistence = ({
             publishLiveEnvelope({ type: "task_session_records_updated", ...scope, ...records }),
           catch: (cause) => toHostOperationError(cause, "agent-session.persist-activity.publish"),
         }),
-      workspace: workspacePersistence,
+      workspace: persistence,
       readOpenWorkspace: dependencies.readOpenWorkspace,
       tasks: taskStore,
       turns: sessionTurns,
       log: (message) => faultLog(message).pipe(Effect.ignore),
     });
-  const persistence = workspacePersistence;
   return {
     persistence,
     createFactConsumer,
@@ -160,9 +144,7 @@ export const createNodeWorkspaceSessionPersistence = ({
     publishUpdated,
     operationGate,
     sessionTitleGate,
-    chatNaming: {
-      registerCreated: workspacePersistence.registerCreated,
-    },
+    chatNaming: persistence,
     isTitleSyncPending: persistence.isTitleSyncPending,
     markTitleSyncPending: persistence.markTitleSyncPending,
   };

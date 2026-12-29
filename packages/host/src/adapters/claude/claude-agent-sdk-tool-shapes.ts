@@ -27,7 +27,6 @@ type ClaudeToolUseMetadata =
     };
 
 export type ClaudeDecodedToolUse = {
-  blockType: string;
   callId: string;
   input?: ClaudeToolInput;
   metadata?: ClaudeToolUseMetadata;
@@ -88,11 +87,7 @@ export const decodeClaudeToolUseBlock = ({
   fallbackMessageId: string;
   index: number;
 }): ClaudeDecodedToolUse | null => {
-  const parsedRecord = claudeProtocolObjectSchema.safeParse(block);
-  if (!parsedRecord.success) {
-    return null;
-  }
-  const parsedFields = claudeToolUseFieldsSchema.safeParse(parsedRecord.data);
+  const parsedFields = claudeToolUseFieldsSchema.safeParse(block);
   if (!parsedFields.success) {
     return null;
   }
@@ -117,11 +112,7 @@ export const decodeClaudeToolUseBlock = ({
     metadata.serverName = candidate.server_name;
   }
 
-  const toolUse: ClaudeDecodedToolUse = {
-    blockType,
-    callId,
-    toolName,
-  };
+  const toolUse: ClaudeDecodedToolUse = { callId, toolName };
   if (input) {
     toolUse.input = input;
   }
@@ -164,36 +155,6 @@ export const createClaudeRunningToolPart = ({
   return part;
 };
 
-export const createClaudePendingToolPart = ({
-  inputStreaming = false,
-  messageId,
-  toolUse,
-}: {
-  inputStreaming?: boolean;
-  messageId: string;
-  toolUse: ClaudeDecodedToolUse;
-}): Extract<AgentStreamPart, { kind: "tool" }> => {
-  const part: Extract<AgentStreamPart, { kind: "tool" }> = {
-    kind: "tool",
-    messageId,
-    partId: toolUse.callId,
-    callId: toolUse.callId,
-    tool: toolUse.toolName,
-    ...toolPartPresentation(toolUse.toolName),
-    status: "pending",
-    inputStreaming,
-  };
-  if (toolUse.input) {
-    part.input = parseClaudeCanonicalJsonObject(toolUse.input, "claudeToolInput");
-    const preview = previewInput(toolUse.toolName, toolUse.input);
-    if (preview) part.preview = preview;
-  }
-  if (toolUse.metadata) {
-    part.metadata = toolUse.metadata;
-  }
-  return part;
-};
-
 export const timestampMs = (timestamp: string): number => {
   const parsed = Date.parse(timestamp);
   return Number.isNaN(parsed) ? Date.now() : parsed;
@@ -211,7 +172,6 @@ const stringifyToolResultContent = (value: ClaudeProtocolValue): string => {
 };
 
 /** An image block of a tool result, such as a browser screenshot or MCP image. */
-const claudeToolResultImageSchema = z.object({ type: z.literal("image") });
 const claudeAnthropicImageBlockSchema = z.object({
   type: z.literal("image"),
   source: z.object({
@@ -264,7 +224,7 @@ const toolResultBlockText = (block: ClaudeProtocolValue): string => {
     return stringifyToolResultContent(block);
   }
   // The image data is not text, so the output keeps only the text blocks.
-  if (claudeToolResultImageSchema.safeParse(record.data).success) {
+  if (record.data.type === "image") {
     return "";
   }
   return (
@@ -283,18 +243,14 @@ const claudeToolResultContentText = (value: ClaudeProtocolObject): string => {
   if (text) {
     return text;
   }
-  const content = value.content;
-  const parsedContent = claudeProtocolValueSchema.safeParse(content);
-  if (parsedContent.success && Array.isArray(parsedContent.data)) {
-    return parsedContent.data
+  const { content } = value;
+  if (Array.isArray(content)) {
+    return content
       .map(toolResultBlockText)
       .filter((entry) => entry.length > 0)
       .join("\n");
   }
-  if (parsedContent.success && parsedContent.data !== null) {
-    return stringifyToolResultContent(parsedContent.data);
-  }
-  return "";
+  return content === undefined ? "" : stringifyToolResultContent(content);
 };
 
 export const decodeClaudeToolResultValue = (
@@ -342,3 +298,12 @@ export const decodeClaudeToolResultValue = (
   }
   return result;
 };
+
+/** Puts the structured tool output beside the raw result, where the result readers look for it. */
+export const mergeTopLevelToolUseResult = (
+  result: ClaudeDecodedToolResult,
+  toolUseResult: ClaudeProtocolObject | null | undefined,
+): ClaudeDecodedToolResult =>
+  toolUseResult
+    ? { ...result, raw: { ...result.raw, structuredContent: toolUseResult, toolUseResult } }
+    : result;

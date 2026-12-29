@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import type { AgentAssetDefinition } from "@openducktor/contracts";
+import { createAgentAssetDefinitionFixture } from "@openducktor/frontend-core/test-support/agent-asset-fixtures";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -12,24 +12,12 @@ const USER_SCOPE = { runnerId: TEST_RUNNER_ID, workspace: null };
 
 type Client = NonNullable<Parameters<typeof createTestClientConnection>[0]>["client"];
 
-const server: AgentAssetDefinition = {
+const server = createAgentAssetDefinitionFixture({
   id: "docs",
   kind: "mcp_server",
   name: "docs",
-  description: null,
-  level: "user",
-  source: "user",
-  sourceLabel: null,
-  path: null,
   readers: ["codex"],
-  gitTracked: false,
-  active: true,
-  enabled: true,
-  stateReason: null,
-  actions: { edit: true, delete: true, toggle: true, toggleReason: null },
-  revision: "r1",
-  content: null,
-};
+});
 
 const renderCell = (
   cell: Parameters<typeof AgentAssetRuntimeCell>[0]["cell"],
@@ -129,14 +117,7 @@ describe("AgentAssetRuntimeCell", () => {
   });
 
   test("an enabled MCP server shows Checking while its connection loads", () => {
-    renderCell(
-      {
-        state: "enabled",
-        definition: server,
-        connection: { status: "checking" },
-      },
-      undefined,
-    );
+    renderCell({ state: "enabled", definition: server, connection: { status: "checking" } });
 
     expect(screen.getByText("Checking")).toBeTruthy();
   });

@@ -1,35 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { createSessionMessagesState } from "./messages";
-import type { AgentSessionState } from "../../../types/agent-orchestrator";
 import { toAssistantMessageMeta } from "./assistant-meta";
-import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
+import { createAgentSessionFixture } from "../../../test-support/shared-test-fixtures";
 
-const sessionFixture: AgentSessionState = {
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "opencode",
-  externalSessionId: "external-1",
-  sessionAssociation: {
-    kind: "workflow",
-    workspaceId: "workspace-1",
-    taskId: "task-1",
-    role: "build",
-  },
-  status: "running",
-  runtimeStatusMessage: null,
-  startedAt: "2026-02-22T08:00:00.000Z",
-  workingDirectory: "/tmp/repo/worktree",
-  livePresence: "unobserved",
-  historyLoadState: "not_requested",
-  messages: createSessionMessagesState("external-1"),
-  pendingApprovals: [],
-  pendingQuestions: [],
+const sessionFixture = createAgentSessionFixture({
   selectedModel: {
     runtimeKind: "opencode",
     providerId: "openai",
     modelId: "gpt-5",
     variant: "high",
   },
-};
+});
 
 describe("agent-orchestrator/support/assistant-meta", () => {
   test("does not invent assistant model metadata from current session selection", () => {

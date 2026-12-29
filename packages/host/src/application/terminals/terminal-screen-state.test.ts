@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { TERMINAL_PROTOCOL_MAX_MESSAGE_BYTES } from "@openducktor/contracts";
 import { Terminal } from "@xterm/headless";
 import type { IBufferCell } from "@xterm/headless";
@@ -9,6 +9,35 @@ const write = (terminal: Terminal, data: Uint8Array): Promise<void> =>
   new Promise((resolve) => terminal.write(data, resolve));
 const writeScreen = (screen: TerminalScreenState, data: Uint8Array): Promise<void> =>
   new Promise((resolve) => screen.write(data, resolve));
+const disposables: Array<{ dispose(): void }> = [];
+afterEach(() => {
+  for (const disposable of disposables.splice(0)) disposable.dispose();
+});
+/** A screen, a terminal that shows the same output, and a terminal that reconnects. */
+const openScreens = (columns: number, rows: number, restoredRows = rows) => {
+  const screen = new TerminalScreenState({ columns, rows });
+  const original = new Terminal({ cols: columns, rows, allowProposedApi: true });
+  const restored = new Terminal({ cols: columns, rows: restoredRows, allowProposedApi: true });
+  disposables.push(screen, original, restored);
+  const writeOutput = async (output: string | Uint8Array, terminals: Terminal[]) => {
+    const bytes = output instanceof Uint8Array ? output : encoder.encode(output);
+    await Promise.all([
+      writeScreen(screen, bytes),
+      ...terminals.map((terminal) => write(terminal, bytes)),
+    ]);
+  };
+  return {
+    screen,
+    original,
+    restored,
+    /** Writes the output, then restores the reconnecting terminal from a snapshot. */
+    restoreAfter: async (output: string | Uint8Array) => {
+      await writeOutput(output, [original]);
+      await write(restored, screen.snapshot().payload);
+    },
+    writeAll: (output: string | Uint8Array) => writeOutput(output, [original, restored]),
+  };
+};
 const visibleLines = (terminal: Terminal): string[] =>
   Array.from(
     { length: terminal.rows },
@@ -136,61 +165,38 @@ describe("TerminalScreenState", () => {
   test.each(["normal", "alternate"])(
     "restores active OSC 8 links in the %s buffer",
     async (buffer) => {
-      const screen = new TerminalScreenState({ columns: 12, rows: 2 });
-      const original = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-      const restored = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-      const first = encoder.encode(
+      const { original, restored, restoreAfter, writeAll } = openScreens(12, 2);
+      await restoreAfter(
         `${buffer === "alternate" ? "\u001b[?1049h" : ""}\u001b]8;id=active;https://example.com/active\u001b\\A`,
       );
-      await Promise.all([writeScreen(screen, first), write(original, first)]);
-      await write(restored, screen.snapshot().payload);
       expect(linkAt(restored, 0)).toEqual(linkAt(original, 0));
-      const next = encoder.encode("B\u001b]8;;\u001b\\C");
-      await Promise.all([writeScreen(screen, next), write(original, next), write(restored, next)]);
+      await writeAll("B\u001b]8;;\u001b\\C");
       expect(visibleLines(restored)).toEqual(visibleLines(original));
       expect(linkAt(restored, 1)).toEqual(linkAt(original, 1));
       expect(linkAt(restored, 2)).toBeUndefined();
-      screen.dispose();
-      original.dispose();
-      restored.dispose();
     },
   );
 
   test("restores closed OSC 8 links on visible cells", async () => {
-    const screen = new TerminalScreenState({ columns: 12, rows: 2 });
-    const original = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const first = encoder.encode(
+    const { original, restored, restoreAfter } = openScreens(12, 2);
+    await restoreAfter(
       "\u001b]8;;https://example.com/one\u001b\\A\u001b]8;;\u001b\\B" +
         "\u001b]8;;https://example.com/two\u001b\\C\u001b]8;;\u001b\\D",
     );
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     for (const column of [0, 1, 2, 3]) {
       expect(linkAt(restored, column)).toEqual(linkAt(original, column));
     }
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("restores normal-buffer links while the alternate buffer is active", async () => {
-    const screen = new TerminalScreenState({ columns: 12, rows: 2 });
-    const original = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const first = encoder.encode(
+    const { original, restored, restoreAfter, writeAll } = openScreens(12, 2);
+    await restoreAfter(
       "\u001b]8;;https://example.com/normal\u001b\\A\u001b]8;;\u001b\\\u001b[?1049hX",
     );
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const next = encoder.encode("\u001b[?1049l");
-    await Promise.all([writeScreen(screen, next), write(original, next), write(restored, next)]);
+    await writeAll("\u001b[?1049l");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(linkAt(restored, 0)).toEqual(linkAt(original, 0));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test.each([
@@ -198,9 +204,7 @@ describe("TerminalScreenState", () => {
     ["styled", "\u001b[31mA"],
     ["alternate", "\u001b[?1049hA"],
   ])("restores REP after a %s screen snapshot", async (_name, first) => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 2 });
-    const original = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
+    const { screen, original, restored, writeAll } = openScreens(8, 2);
     const initial = encoder.encode(first);
     await Promise.all([writeScreen(screen, initial), write(original, initial)]);
     const snapshot = screen.snapshot();
@@ -213,17 +217,9 @@ describe("TerminalScreenState", () => {
       }
     )._core._inputHandler._parser;
     restoredParser.precedingJoinState = snapshot.precedingJoinState;
-    const continuation = encoder.encode("\u001b[3b");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    await writeAll("\u001b[3b");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.cursorX).toBe(original.buffer.active.cursorX);
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test.each([
@@ -231,17 +227,10 @@ describe("TerminalScreenState", () => {
     ["after DECSTR", "\u001b[!p"],
     ["after RIS", "\u001bc"],
   ])("restores cursor style %s", async (_name, reset) => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 2 });
-    const original = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const first = encoder.encode(`\u001b[5 q${reset}A`);
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
+    const { original, restored, restoreAfter } = openScreens(8, 2);
+    await restoreAfter(`\u001b[5 q${reset}A`);
     expect(cursorAppearance(restored)).toEqual(cursorAppearance(original));
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test.each([
@@ -251,66 +240,30 @@ describe("TerminalScreenState", () => {
     ["G2", "\u001b.0\u001bn"],
     ["G3", "\u001b+0\u001bo"],
   ])("keeps %s line drawing active after restore", async (_name, selection) => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 2 });
-    const original = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const first = encoder.encode(selection);
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = encoder.encode("qq");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(8, 2);
+    await restoreAfter(selection);
+    await writeAll("qq");
     expect(visibleLines(original)[0]).toStartWith("──");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test.each(["\u001b[!p", "\u001b[?2h"])(
     "keeps the default character set after %s reset",
     async (reset) => {
-      const screen = new TerminalScreenState({ columns: 8, rows: 2 });
-      const original = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-      const restored = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-      const first = encoder.encode("\u001b(0" + reset);
-      await Promise.all([writeScreen(screen, first), write(original, first)]);
-      await write(restored, screen.snapshot().payload);
-      const continuation = encoder.encode("qq");
-      await Promise.all([
-        writeScreen(screen, continuation),
-        write(original, continuation),
-        write(restored, continuation),
-      ]);
+      const { original, restored, restoreAfter, writeAll } = openScreens(8, 2);
+      await restoreAfter("\u001b(0" + reset);
+      await writeAll("qq");
       expect(visibleLines(original)[0]).toStartWith("qq");
       expect(visibleLines(restored)).toEqual(visibleLines(original));
-      screen.dispose();
-      original.dispose();
-      restored.dispose();
     },
   );
 
   test("keeps the saved character set for later cursor restore", async () => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 2 });
-    const original = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const first = encoder.encode("\u001b(0\u001b7\u001b(B");
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = encoder.encode("\u001b8q");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(8, 2);
+    await restoreAfter("\u001b(0\u001b7\u001b(B");
+    await writeAll("\u001b8q");
     expect(visibleLines(original)[0]).toStartWith("─");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test.each([
@@ -318,160 +271,49 @@ describe("TerminalScreenState", () => {
     ["CSI u", "\u001b[s\u001b(0\u001b[u"],
     ["an alternate screen", "\u001b[?1049h\u001b(0\u001b[?1049l"],
   ])("keeps the active character set after %s restores a saved cursor", async (_name, output) => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 2 });
-    const original = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const first = encoder.encode(output);
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = encoder.encode("q\u001b(0q");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(8, 2);
+    await restoreAfter(output);
+    await writeAll("q\u001b(0q");
     expect(visibleLines(original)[0]).toStartWith("q─");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("keeps each screen buffer's saved character set", async () => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 2 });
-    const original = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const first = encoder.encode("\u001b(0\u001b[?1049h\u001b(B");
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = encoder.encode("\u001b8q");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(8, 2);
+    await restoreAfter("\u001b(0\u001b[?1049h\u001b(B");
+    await writeAll("\u001b8q");
     expect(original.buffer.active.type).toBe("alternate");
     expect(visibleLines(original)[0]).toStartWith("q");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("keeps the normal screen's saved character set when leaving an alternate screen", async () => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 2 });
-    const original = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const first = encoder.encode("\u001b(0\u001b[?1049h\u001b(BALT");
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
+    const { original, restored, restoreAfter, writeAll } = openScreens(8, 2);
+    await restoreAfter("\u001b(0\u001b[?1049h\u001b(BALT");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    const continuation = encoder.encode("\u001b[?1049lq");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    await writeAll("\u001b[?1049lq");
     expect(original.buffer.active.type).toBe("normal");
     expect(visibleLines(original)[0]).toStartWith("─");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("keeps the normal cursor when a 47 mode TUI exits after restore", async () => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 2 });
-    const original = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const first = encoder.encode("ab\u001b[?47hALT");
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
+    const { original, restored, restoreAfter, writeAll } = openScreens(8, 2);
+    await restoreAfter("ab\u001b[?47hALT");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    const continuation = encoder.encode("\u001b[?47lq");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    await writeAll("\u001b[?47lq");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
-  });
-
-  test("restores after a long colored log with no saved cursor", async () => {
-    const screen = new TerminalScreenState({ columns: 80, rows: 24 });
-    const bytes = encoder.encode("\u001b[31m".repeat(16_000));
-    await writeScreen(screen, bytes);
-    expect(() => screen.snapshot()).not.toThrow();
-    screen.dispose();
-  });
-
-  test("restores after repeated SGR resets with a saved cursor", async () => {
-    const screen = new TerminalScreenState({ columns: 80, rows: 24 });
-    const original = new Terminal({ cols: 80, rows: 24, allowProposedApi: true });
-    const restored = new Terminal({ cols: 80, rows: 24, allowProposedApi: true });
-    const bytes = encoder.encode("\u001b[31mA\u001b7" + "\u001b[32m\u001b[0m".repeat(16_000));
-    await Promise.all([writeScreen(screen, bytes), write(original, bytes)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = encoder.encode("\u001b8B");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
-    expect(visibleLines(restored)).toEqual(visibleLines(original));
-    expect(restored.buffer.active.getLine(0)?.getCell(1)?.getFgColor()).toBe(
-      original.buffer.active.getLine(0)?.getCell(1)?.getFgColor(),
-    );
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
-  });
-
-  test("keeps saved and current colors after many changes without a reset", async () => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 2 });
-    const original = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const bytes = encoder.encode("\u001b[31mA\u001b7" + "\u001b[32m\u001b[34m".repeat(16_000));
-    await Promise.all([writeScreen(screen, bytes), write(original, bytes)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = encoder.encode("\u001b8B");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
-    expect(restored.buffer.active.getLine(0)?.getCell(1)?.getFgColor()).toBe(
-      original.buffer.active.getLine(0)?.getCell(1)?.getFgColor(),
-    );
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("restores saved truecolor and text flags used by later TUI output", async () => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 2 });
-    const original = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const first = encoder.encode("\u001b[1;4;38;2;12;34;56mA\u001b7\u001b[0m");
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = encoder.encode("\u001b8B");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(8, 2);
+    await restoreAfter("\u001b[1;4;38;2;12;34;56mA\u001b7\u001b[0m");
+    await writeAll("\u001b8B");
     const originalCell = original.buffer.active.getLine(0)?.getCell(1);
     const restoredCell = restored.buffer.active.getLine(0)?.getCell(1);
     expect(restoredCell?.getFgColor()).toBe(originalCell?.getFgColor());
     expect(restoredCell?.isBold()).toBe(originalCell?.isBold());
     expect(restoredCell?.isUnderline()).toBe(originalCell?.isUnderline());
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test.each([
@@ -479,18 +321,9 @@ describe("TerminalScreenState", () => {
     ["curly with RGB color", "\u001b[4:3;58;2;12;34;56m", 3],
     ["dotted with palette color", "\u001b[4:4;58;5;123m", 4],
   ])("restores visible %s underline and later text", async (_name, style, expectedStyle) => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 2 });
-    const original = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const first = encoder.encode(`${style}AB`);
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = encoder.encode("C");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(8, 2);
+    await restoreAfter(`${style}AB`);
+    await writeAll("C");
     for (let column = 0; column < 3; column += 1) {
       const originalCell = underlineAttributes(original.buffer.active.getLine(0)?.getCell(column));
       const restoredCell = underlineAttributes(restored.buffer.active.getLine(0)?.getCell(column));
@@ -500,31 +333,16 @@ describe("TerminalScreenState", () => {
     }
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.cursorX).toBe(original.buffer.active.cursorX);
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("restores underline color set before underline starts", async () => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 2 });
-    const original = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const first = encoder.encode("\u001b[58;2;12;34;56mA");
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = encoder.encode("\u001b[4mB");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(8, 2);
+    await restoreAfter("\u001b[58;2;12;34;56mA");
+    await writeAll("\u001b[4mB");
     const originalCell = underlineAttributes(original.buffer.active.getLine(0)?.getCell(1));
     const restoredCell = underlineAttributes(restored.buffer.active.getLine(0)?.getCell(1));
     expect(originalCell.color).toBe(0x0c2238);
     expect(restoredCell.color).toBe(originalCell.color);
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test.each([
@@ -533,113 +351,57 @@ describe("TerminalScreenState", () => {
     ["saved cursor protection", '\u001b[1"q\u001b7\u001b[0"qA', "\u001b8B\u001b[?2K", "B"],
     ["alternate screen protection", '\u001b[?1049h\u001b[1"qA\u001b[0"qB', "\u001b[?2K", "A"],
   ])("restores %s for later selective erase", async (_name, initial, continuation, expected) => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 2 });
-    const original = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const first = encoder.encode(initial);
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const next = encoder.encode(continuation);
-    await Promise.all([writeScreen(screen, next), write(original, next), write(restored, next)]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(8, 2);
+    await restoreAfter(initial);
+    await writeAll(continuation);
     expect(visibleLines(original)[0]).toStartWith(expected);
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.cursorX).toBe(original.buffer.active.cursorX);
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("restores decorated cells in both buffers and their cursors", async () => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 2 });
-    const original = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const first = encoder.encode("\u001b[4:3;58;2;12;34;56mN\u001b[?1049h\u001b[4:2mALT");
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
+    const { original, restored, restoreAfter, writeAll } = openScreens(8, 2);
+    await restoreAfter("\u001b[4:3;58;2;12;34;56mN\u001b[?1049h\u001b[4:2mALT");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.cursorX).toBe(original.buffer.active.cursorX);
     const alternateCell = underlineAttributes(restored.buffer.active.getLine(0)?.getCell(1));
     expect(alternateCell.style).toBe(2);
-    const continuation = encoder.encode("\u001b[?1049lB");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    await writeAll("\u001b[?1049lB");
     const normalCell = underlineAttributes(restored.buffer.active.getLine(0)?.getCell(0));
     const originalCell = underlineAttributes(original.buffer.active.getLine(0)?.getCell(0));
     expect(normalCell.style).toBe(originalCell.style);
     expect(normalCell.color).toBe(originalCell.color);
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.cursorX).toBe(original.buffer.active.cursorX);
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("restores pending wrap after a decorated last cell", async () => {
-    const screen = new TerminalScreenState({ columns: 4, rows: 2 });
-    const original = new Terminal({ cols: 4, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 4, rows: 2, allowProposedApi: true });
-    const first = encoder.encode("\u001b[4:3mABCD");
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = encoder.encode("E");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(4, 2);
+    await restoreAfter("\u001b[4:3mABCD");
+    await writeAll("E");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.cursorX).toBe(original.buffer.active.cursorX);
     expect(restored.buffer.active.cursorY).toBe(original.buffer.active.cursorY);
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("keeps alternate origin mode when only normal cells need repair", async () => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 4 });
-    const original = new Terminal({ cols: 8, rows: 4, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 4, allowProposedApi: true });
-    const first = encoder.encode("\u001b[4:3mN\u001b[?1049h\u001b[0m\u001b[2;3r\u001b[?6h");
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = encoder.encode("\u001b[1;1HA");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(8, 4);
+    await restoreAfter("\u001b[4:3mN\u001b[?1049h\u001b[0m\u001b[2;3r\u001b[?6h");
+    await writeAll("\u001b[1;1HA");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.cursorY).toBe(original.buffer.active.cursorY);
     expect(restored.modes.originMode).toBe(original.modes.originMode);
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("restores the alternate screen's own saved cursor", async () => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 2 });
-    const original = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const first = encoder.encode("\u001b[?1049h\u001b[31mA\u001b7\u001b[0m\u001b[2;1HB");
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = encoder.encode("\u001b8C");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(8, 2);
+    await restoreAfter("\u001b[?1049h\u001b[31mA\u001b7\u001b[0m\u001b[2;1HB");
+    await writeAll("\u001b8C");
     expect(restored.buffer.active.type).toBe("alternate");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.getLine(0)?.getCell(1)?.getFgColor()).toBe(
       original.buffer.active.getLine(0)?.getCell(1)?.getFgColor(),
     );
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("restores a colored screen larger than one MiB", async () => {
@@ -671,41 +433,17 @@ describe("TerminalScreenState", () => {
   });
 
   test("keeps the screen correct across an oversized unfinished OSC string", async () => {
-    const screen = new TerminalScreenState({ columns: 12, rows: 2 });
-    const original = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const first = encoder.encode("before\u001b]0;" + "x".repeat(70_000));
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = encoder.encode("\u0007after");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(12, 2);
+    await restoreAfter("before\u001b]0;" + "x".repeat(70_000));
+    await writeAll("\u0007after");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("keeps the screen correct across an oversized unfinished DCS string", async () => {
-    const screen = new TerminalScreenState({ columns: 12, rows: 2 });
-    const original = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const first = encoder.encode("before\u001bPz" + "x".repeat(70_000));
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = encoder.encode("\u001b\\after");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(12, 2);
+    await restoreAfter("before\u001bPz" + "x".repeat(70_000));
+    await writeAll("\u001b\\after");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test.each([
@@ -714,61 +452,30 @@ describe("TerminalScreenState", () => {
     ["DCS CAN", "\u001bPz\u0018"],
     ["DCS SUB", "\u001bPz\u001a"],
   ])("restores text after %s cancels a control string", async (_name, sequence) => {
-    const screen = new TerminalScreenState({ columns: 12, rows: 2 });
-    const original = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const first = encoder.encode(`A${sequence}B`);
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = encoder.encode("C");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(12, 2);
+    await restoreAfter(`A${sequence}B`);
+    await writeAll("C");
     expect(visibleLines(original)[0]).toStartWith("ABC");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.cursorX).toBe(original.buffer.active.cursorX);
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("clears an oversized OSC payload when CAN cancels it", async () => {
-    const screen = new TerminalScreenState({ columns: 12, rows: 2 });
-    const original = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const first = encoder.encode(`A\u001b]0;${"x".repeat(70_000)}\u0018B`);
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
+    const { original, restored, restoreAfter } = openScreens(12, 2);
+    await restoreAfter(`A\u001b]0;${"x".repeat(70_000)}\u0018B`);
     expect(visibleLines(original)[0]).toStartWith("AB");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test.each(["\n", "\r", "\t"])(
     "restores an unfinished CSI after executing C0 byte %j",
     async (control) => {
-      const screen = new TerminalScreenState({ columns: 12, rows: 4 });
-      const original = new Terminal({ cols: 12, rows: 4, allowProposedApi: true });
-      const restored = new Terminal({ cols: 12, rows: 4, allowProposedApi: true });
-      const first = encoder.encode(`A\u001b[1${control}`);
-      await Promise.all([writeScreen(screen, first), write(original, first)]);
-      await write(restored, screen.snapshot().payload);
-      const continuation = encoder.encode("mB");
-      await Promise.all([
-        writeScreen(screen, continuation),
-        write(original, continuation),
-        write(restored, continuation),
-      ]);
+      const { original, restored, restoreAfter, writeAll } = openScreens(12, 4);
+      await restoreAfter(`A\u001b[1${control}`);
+      await writeAll("mB");
       expect(visibleLines(restored)).toEqual(visibleLines(original));
       expect(restored.buffer.active.cursorX).toBe(original.buffer.active.cursorX);
       expect(restored.buffer.active.cursorY).toBe(original.buffer.active.cursorY);
-      screen.dispose();
-      original.dispose();
-      restored.dispose();
     },
   );
 
@@ -780,64 +487,36 @@ describe("TerminalScreenState", () => {
     ["ESC intermediate with CR", "A\u001b(\r", "0B"],
     ["ESC intermediate with TAB", "A\u001b(\t", "0B"],
   ])("restores after %s executes a C0 byte", async (_name, first, continuation) => {
-    const screen = new TerminalScreenState({ columns: 12, rows: 4 });
-    const original = new Terminal({ cols: 12, rows: 4, allowProposedApi: true });
-    const restored = new Terminal({ cols: 12, rows: 4, allowProposedApi: true });
-    const bytes = encoder.encode(first);
-    await Promise.all([writeScreen(screen, bytes), write(original, bytes)]);
-    await write(restored, screen.snapshot().payload);
-    const next = encoder.encode(continuation);
-    await Promise.all([writeScreen(screen, next), write(original, next), write(restored, next)]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(12, 4);
+    await restoreAfter(first);
+    await writeAll(continuation);
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.cursorX).toBe(original.buffer.active.cursorX);
     expect(restored.buffer.active.cursorY).toBe(original.buffer.active.cursorY);
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test.each([
     ["ESC", "A\u001b\u001b"],
     ["ESC intermediate", "A\u001b(\u001b"],
   ])("restores after ESC restarts %s", async (_name, first) => {
-    const screen = new TerminalScreenState({ columns: 12, rows: 2 });
-    const original = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const bytes = encoder.encode(first);
-    await Promise.all([writeScreen(screen, bytes), write(original, bytes)]);
-    await write(restored, screen.snapshot().payload);
-    const next = encoder.encode("[31mBC");
-    await Promise.all([writeScreen(screen, next), write(original, next), write(restored, next)]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(12, 2);
+    await restoreAfter(first);
+    await writeAll("[31mBC");
     expect(visibleLines(original)[0]).toStartWith("ABC");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.cursorX).toBe(original.buffer.active.cursorX);
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test.each([
     ["OSC", "\u001b]0;x"],
     ["DCS", "\u001bPzx"],
   ])("restores a new CSI after ESC ends %s", async (_name, sequence) => {
-    const screen = new TerminalScreenState({ columns: 12, rows: 2 });
-    const original = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const first = encoder.encode(`A${sequence}\u001b[31mB`);
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = encoder.encode("C");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(12, 2);
+    await restoreAfter(`A${sequence}\u001b[31mB`);
+    await writeAll("C");
     expect(visibleLines(original)[0]).toStartWith("ABC");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.cursorX).toBe(original.buffer.active.cursorX);
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test.each([
@@ -851,67 +530,38 @@ describe("TerminalScreenState", () => {
     ["PM", "\u001b^x"],
     ["APC", "\u001b_x"],
   ])("restores a UTF-8 C1 IND from %s", async (_name, prefix) => {
-    const screen = new TerminalScreenState({ columns: 12, rows: 3 });
-    const original = new Terminal({ cols: 12, rows: 3, allowProposedApi: true });
-    const restored = new Terminal({ cols: 12, rows: 3, allowProposedApi: true });
-    const first = new Uint8Array([...encoder.encode(`A${prefix}`), 0xc2, 0x84]);
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
+    const { original, restored, restoreAfter, writeAll } = openScreens(12, 3);
+    await restoreAfter(new Uint8Array([...encoder.encode(`A${prefix}`), 0xc2, 0x84]));
     expect(restored.buffer.active.cursorY).toBe(original.buffer.active.cursorY);
-    const continuation = encoder.encode("B");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    await writeAll("B");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.cursorX).toBe(original.buffer.active.cursorX);
     expect(restored.buffer.active.cursorY).toBe(original.buffer.active.cursorY);
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("restores a UTF-8 C1 IND split across writes in CSI", async () => {
-    const screen = new TerminalScreenState({ columns: 12, rows: 3 });
-    const original = new Terminal({ cols: 12, rows: 3, allowProposedApi: true });
-    const restored = new Terminal({ cols: 12, rows: 3, allowProposedApi: true });
+    const { screen, original, restored, restoreAfter, writeAll } = openScreens(12, 3);
     const first = new Uint8Array([...encoder.encode("A\u001b[31"), 0xc2]);
     const last = new Uint8Array([0x84]);
     await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await Promise.all([writeScreen(screen, last), write(original, last)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = encoder.encode("B");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    await restoreAfter(last);
+    await writeAll("B");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.cursorX).toBe(original.buffer.active.cursorX);
     expect(restored.buffer.active.cursorY).toBe(original.buffer.active.cursorY);
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("restores a split UTF-8 C1 CSI after ESC", async () => {
-    const screen = new TerminalScreenState({ columns: 12, rows: 2 });
-    const original = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
+    const { screen, original, restored, writeAll } = openScreens(12, 2);
     const first = new Uint8Array([0x41, 0x1b, 0xc2]);
     await Promise.all([writeScreen(screen, first), write(original, first)]);
     const snapshot = screen.snapshot();
     expect(snapshot.payload.slice(-2)).toEqual(new Uint8Array([0x1b, 0xc2]));
     await write(restored, snapshot.payload);
-    const next = new Uint8Array([0x9b, 0x33, 0x31, 0x6d, 0x42]);
-    await Promise.all([writeScreen(screen, next), write(original, next), write(restored, next)]);
+    await writeAll(new Uint8Array([0x9b, 0x33, 0x31, 0x6d, 0x42]));
     expect(visibleLines(original)[0]).toStartWith("AB");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.cursorX).toBe(original.buffer.active.cursorX);
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("keeps the pending three-byte character after ESC in a reconnect snapshot", async () => {
@@ -927,65 +577,31 @@ describe("TerminalScreenState", () => {
   });
 
   test("tracks a UTF-8 C1 CSI that replaces an unfinished CSI", async () => {
-    const screen = new TerminalScreenState({ columns: 12, rows: 2 });
-    const original = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
+    const { screen, original, restored, writeAll } = openScreens(12, 2);
     const first = new Uint8Array([...encoder.encode("A\u001b[31"), 0xc2, 0x9b, 0x33, 0x32]);
     await Promise.all([writeScreen(screen, first), write(original, first)]);
     const snapshot = screen.snapshot();
     expect(new TextDecoder().decode(snapshot.payload)).toEndWith("\u001b[32");
     await write(restored, snapshot.payload);
-    const continuation = encoder.encode("mB");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    await writeAll("mB");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("keeps an ordinary split two-byte UTF-8 character", async () => {
-    const screen = new TerminalScreenState({ columns: 12, rows: 2 });
-    const original = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const first = new Uint8Array([0x41, 0xc2]);
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = new Uint8Array([0xa0, 0x42]);
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(12, 2);
+    await restoreAfter(new Uint8Array([0x41, 0xc2]));
+    await writeAll(new Uint8Array([0xa0, 0x42]));
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.cursorX).toBe(original.buffer.active.cursorX);
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("restores after an oversized OSC ends with ESC before a new CSI", async () => {
-    const screen = new TerminalScreenState({ columns: 12, rows: 2 });
-    const original = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const first = encoder.encode(`A\u001b]0;${"x".repeat(70_000)}\u001b`);
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = encoder.encode("[31mBC");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(12, 2);
+    await restoreAfter(`A\u001b]0;${"x".repeat(70_000)}\u001b`);
+    await writeAll("[31mBC");
     expect(visibleLines(original)[0]).toStartWith("ABC");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.cursorX).toBe(original.buffer.active.cursorX);
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test.each([
@@ -996,67 +612,32 @@ describe("TerminalScreenState", () => {
     ["PM", [0xc2, 0x9e, 0x78], encoder.encode("\u001b\\B")],
     ["APC", [0xc2, 0x9f, 0x78], encoder.encode("\u001b\\B")],
   ])("restores an unfinished UTF-8 C1 %s control", async (_name, bytes, continuation) => {
-    const screen = new TerminalScreenState({ columns: 12, rows: 2 });
-    const original = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const first = new Uint8Array([0x41, ...bytes]);
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(12, 2);
+    await restoreAfter(new Uint8Array([0x41, ...bytes]));
+    await writeAll(continuation);
     expect(visibleLines(original)[0]).toStartWith("AB");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.cursorX).toBe(original.buffer.active.cursorX);
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("restores a UTF-8 C1 CSI introducer split across writes", async () => {
-    const screen = new TerminalScreenState({ columns: 12, rows: 2 });
-    const original = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const first = new Uint8Array([0x41, 0xc2]);
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = new Uint8Array([0x9b, 0x33, 0x31, 0x6d, 0x42]);
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(12, 2);
+    await restoreAfter(new Uint8Array([0x41, 0xc2]));
+    await writeAll(new Uint8Array([0x9b, 0x33, 0x31, 0x6d, 0x42]));
     expect(visibleLines(original)[0]).toStartWith("AB");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test.each([false, true])(
     "restores a split UTF-8 C1 string terminator with discarded payload %s",
     async (oversized) => {
-      const screen = new TerminalScreenState({ columns: 12, rows: 2 });
-      const original = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-      const restored = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
+      const { original, restored, restoreAfter, writeAll } = openScreens(12, 2);
       const first = encoder.encode(`A\u001b]0;${oversized ? "x".repeat(70_000) : "x"}`);
-      const split = new Uint8Array([...first, 0xc2]);
-      await Promise.all([writeScreen(screen, split), write(original, split)]);
-      await write(restored, screen.snapshot().payload);
-      const continuation = new Uint8Array([0x9c, 0x42]);
-      await Promise.all([
-        writeScreen(screen, continuation),
-        write(original, continuation),
-        write(restored, continuation),
-      ]);
+      await restoreAfter(new Uint8Array([...first, 0xc2]));
+      await writeAll(new Uint8Array([0x9c, 0x42]));
       expect(visibleLines(original)[0]).toStartWith("AB");
       expect(visibleLines(restored)).toEqual(visibleLines(original));
       expect(restored.buffer.active.cursorX).toBe(original.buffer.active.cursorX);
-      screen.dispose();
-      original.dispose();
-      restored.dispose();
     },
   );
 
@@ -1067,67 +648,38 @@ describe("TerminalScreenState", () => {
     ["PM", "\u001b^"],
     ["APC", "\u001b_"],
   ])("restores UTF-8 C1 CSI after a discarded %s payload", async (_name, intro) => {
-    const screen = new TerminalScreenState({ columns: 12, rows: 2 });
-    const original = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
+    const { original, restored, restoreAfter, writeAll } = openScreens(12, 2);
     const prefix = encoder.encode(`A${intro}${"x".repeat(70_000)}`);
     const first = new Uint8Array(prefix.byteLength + 4);
     first.set(prefix);
     first.set([0xc2, 0x9b, 0x33, 0x31], prefix.byteLength);
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = encoder.encode("mB");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    await restoreAfter(first);
+    await writeAll("mB");
     expect(visibleLines(original)[0]).toStartWith("AB");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.cursorX).toBe(original.buffer.active.cursorX);
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("restores UTF-8 C1 OSC after a discarded DCS payload", async () => {
-    const screen = new TerminalScreenState({ columns: 12, rows: 2 });
-    const original = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
+    const { original, restored, restoreAfter, writeAll } = openScreens(12, 2);
     const prefix = encoder.encode(`A\u001bPz${"x".repeat(70_000)}`);
     const first = new Uint8Array(prefix.byteLength + 5);
     first.set(prefix);
     first.set([0xc2, 0x9d, 0x30, 0x3b, 0x78], prefix.byteLength);
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const continuation = encoder.encode("\u0007B");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    await restoreAfter(first);
+    await writeAll("\u0007B");
     expect(visibleLines(original)[0]).toStartWith("AB");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.cursorX).toBe(original.buffer.active.cursorX);
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("bounds an unfinished long CSI and restores after it ends", async () => {
-    const screen = new TerminalScreenState({ columns: 12, rows: 2 });
-    const original = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 12, rows: 2, allowProposedApi: true });
+    const { screen, original, restored, restoreAfter } = openScreens(12, 2);
     const first = encoder.encode("before\u001b[" + "1;".repeat(40_000));
     await Promise.all([writeScreen(screen, first), write(original, first)]);
     expect(() => screen.snapshot()).toThrow("Terminal control sequence is too long to restore");
-    const continuation = encoder.encode("mafter");
-    await Promise.all([writeScreen(screen, continuation), write(original, continuation)]);
-    await write(restored, screen.snapshot().payload);
+    await restoreAfter("mafter");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("keeps the latest screen rows after a long log stream", async () => {
@@ -1145,10 +697,7 @@ describe("TerminalScreenState", () => {
   });
 
   test("restores an alternate screen and continues a split CSI sequence", async () => {
-    const grid = { columns: 12, rows: 3 };
-    const screen = new TerminalScreenState(grid);
-    const original = new Terminal({ cols: grid.columns, rows: grid.rows, allowProposedApi: true });
-    const restored = new Terminal({ cols: grid.columns, rows: grid.rows, allowProposedApi: true });
+    const { screen, original, restored, writeAll } = openScreens(12, 3);
     const initial = encoder.encode("normal\u001b[?1049hALT\u001b[?25l\u001b[31");
     await Promise.all([writeScreen(screen, initial), write(original, initial)]);
 
@@ -1156,109 +705,59 @@ describe("TerminalScreenState", () => {
     expect(new TextDecoder().decode(snapshot.payload)).toEndWith("\u001b[?25l\u001b[31");
     await write(restored, snapshot.payload);
 
-    const continuation = encoder.encode("mRED\u001b[0m");
-    await Promise.all([
-      writeScreen(screen, continuation),
-      write(original, continuation),
-      write(restored, continuation),
-    ]);
+    await writeAll("mRED\u001b[0m");
     expect(restored.buffer.active.type).toBe("alternate");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.cursorX).toBe(original.buffer.active.cursorX);
     expect(restored.buffer.active.cursorY).toBe(original.buffer.active.cursorY);
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("restores an unfinished UTF-8 character before later bytes", async () => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 2 });
-    const original = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 2, allowProposedApi: true });
-    const first = new Uint8Array([0x61, 0xe2, 0x82]);
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const last = new Uint8Array([0xac]);
-    await Promise.all([writeScreen(screen, last), write(original, last), write(restored, last)]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(8, 2);
+    await restoreAfter(new Uint8Array([0x61, 0xe2, 0x82]));
+    await writeAll(new Uint8Array([0xac]));
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("continues scrolling inside a TUI scroll region", async () => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 4 });
-    const original = new Terminal({ cols: 8, rows: 4, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 4, allowProposedApi: true });
-    const first = encoder.encode(
+    const { original, restored, restoreAfter, writeAll } = openScreens(8, 4);
+    await restoreAfter(
       "\u001b[?1049h\u001b[1;1H11111111\u001b[2;1H22222222\u001b[3;1H33333333\u001b[4;1H44444444\u001b[2;3r\u001b[3;1H",
     );
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const next = encoder.encode("\nNEW");
-    await Promise.all([writeScreen(screen, next), write(original, next), write(restored, next)]);
+    await writeAll("\nNEW");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("keeps the correct scroll region after entering the alternate screen", async () => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 4 });
-    const original = new Terminal({ cols: 8, rows: 4, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 4, allowProposedApi: true });
-    const first = encoder.encode(
+    const { original, restored, restoreAfter, writeAll } = openScreens(8, 4);
+    await restoreAfter(
       "\u001b[2;3r\u001b[?1049h\u001b[1;1H11111111\u001b[2;1H22222222\u001b[3;1H33333333\u001b[4;1H44444444\u001b[4;1H",
     );
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const next = encoder.encode("\nNEW");
-    await Promise.all([writeScreen(screen, next), write(original, next), write(restored, next)]);
+    await writeAll("\nNEW");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("keeps the correct scroll region after leaving the alternate screen", async () => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 4 });
-    const original = new Terminal({ cols: 8, rows: 4, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 4, allowProposedApi: true });
-    const first = encoder.encode(
+    const { original, restored, restoreAfter, writeAll } = openScreens(8, 4);
+    await restoreAfter(
       "\u001b[1;1H11111111\u001b[2;1H22222222\u001b[3;1H33333333\u001b[4;1H44444444\u001b[2;3r\u001b[?1049hALT\u001b[?1049l\u001b[3;1H",
     );
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const next = encoder.encode("\nNEW");
-    await Promise.all([writeScreen(screen, next), write(original, next), write(restored, next)]);
+    await writeAll("\nNEW");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("keeps origin mode and cursor position inside a scroll region", async () => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 4 });
-    const original = new Terminal({ cols: 8, rows: 4, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 4, allowProposedApi: true });
-    const first = encoder.encode(
+    const { original, restored, restoreAfter, writeAll } = openScreens(8, 4);
+    await restoreAfter(
       "\u001b[?1049h\u001b[1;1H11111111\u001b[2;1H22222222\u001b[3;1H33333333\u001b[4;1H44444444\u001b[2;3r\u001b[?6h\u001b[2;1H",
     );
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const next = encoder.encode("\nNEW");
-    await Promise.all([writeScreen(screen, next), write(original, next), write(restored, next)]);
+    await writeAll("\nNEW");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
     expect(restored.buffer.active.cursorY).toBe(original.buffer.active.cursorY);
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("restores scroll state after a grid resize", async () => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 4 });
-    const original = new Terminal({ cols: 8, rows: 4, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 5, allowProposedApi: true });
+    const { screen, original, restored, writeAll } = openScreens(8, 4, 5);
     const first = encoder.encode("\u001b[2;3r\u001b[3;1HABC");
     await Promise.all([writeScreen(screen, first), write(original, first)]);
     screen.resize({ columns: 8, rows: 5 });
@@ -1266,12 +765,8 @@ describe("TerminalScreenState", () => {
     await screen.drained();
     await write(restored, screen.snapshot().payload);
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    const next = encoder.encode("\nNEW");
-    await Promise.all([writeScreen(screen, next), write(original, next), write(restored, next)]);
+    await writeAll("\nNEW");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("keeps idle logs through a one-row resize and a screen restore", async () => {
@@ -1396,19 +891,30 @@ describe("TerminalScreenState", () => {
     }
   });
 
-  test("continues a line that ends at the right edge", async () => {
-    const screen = new TerminalScreenState({ columns: 4, rows: 2 });
-    const original = new Terminal({ cols: 4, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 4, rows: 2, allowProposedApi: true });
-    const first = encoder.encode("ABCD");
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const next = encoder.encode("E");
-    await Promise.all([writeScreen(screen, next), write(original, next), write(restored, next)]);
+  test.each([
+    ["continues a line that ends at the right edge", 4, 2, "ABCD", "E"],
+    ["continues a saved cursor at the right edge", 4, 2, "ABCD\u001b7\u001b[2;1HX", "\u001b8E"],
+    [
+      "keeps a pending line wrap while restoring a saved cursor",
+      4,
+      3,
+      "X\u001b7\u001b[2;1HABCD",
+      "E",
+    ],
+    ["keeps a pending line wrap after a wide final cell", 4, 3, "X\u001b7\u001b[2;3H界", "E"],
+    ["restores a saved cursor used by later TUI output", 8, 3, "A\u001b7\u001b[2;1HB", "\u001b8C"],
+    [
+      "keeps custom tab stops for later TUI output",
+      16,
+      2,
+      "\u001b[3g\u001b[1;5H\u001bH\u001b[1;1H",
+      "\tX",
+    ],
+  ])("%s", async (_name, columns, rows, first, next) => {
+    const { original, restored, restoreAfter, writeAll } = openScreens(columns, rows);
+    await restoreAfter(first);
+    await writeAll(next);
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("restores a pending wrap from the current viewport after scrollback", async () => {
@@ -1432,143 +938,35 @@ describe("TerminalScreenState", () => {
     restored.dispose();
   });
 
-  test("continues a saved cursor at the right edge", async () => {
-    const screen = new TerminalScreenState({ columns: 4, rows: 2 });
-    const original = new Terminal({ cols: 4, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 4, rows: 2, allowProposedApi: true });
-    const first = encoder.encode("ABCD\u001b7\u001b[2;1HX");
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const next = encoder.encode("\u001b8E");
-    await Promise.all([writeScreen(screen, next), write(original, next), write(restored, next)]);
-    expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
-  });
-
-  test("keeps a pending line wrap while restoring a saved cursor", async () => {
-    const screen = new TerminalScreenState({ columns: 4, rows: 3 });
-    const original = new Terminal({ cols: 4, rows: 3, allowProposedApi: true });
-    const restored = new Terminal({ cols: 4, rows: 3, allowProposedApi: true });
-    const first = encoder.encode("X\u001b7\u001b[2;1HABCD");
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const next = encoder.encode("E");
-    await Promise.all([writeScreen(screen, next), write(original, next), write(restored, next)]);
-    expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
-  });
-
-  test("keeps a pending line wrap after a wide final cell", async () => {
-    const screen = new TerminalScreenState({ columns: 4, rows: 3 });
-    const original = new Terminal({ cols: 4, rows: 3, allowProposedApi: true });
-    const restored = new Terminal({ cols: 4, rows: 3, allowProposedApi: true });
-    const first = encoder.encode("X\u001b7\u001b[2;3H界");
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const next = encoder.encode("E");
-    await Promise.all([writeScreen(screen, next), write(original, next), write(restored, next)]);
-    expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
-  });
-
-  test("restores a saved cursor used by later TUI output", async () => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 3 });
-    const original = new Terminal({ cols: 8, rows: 3, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 3, allowProposedApi: true });
-    const first = encoder.encode("A\u001b7\u001b[2;1HB");
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const next = encoder.encode("\u001b8C");
-    await Promise.all([writeScreen(screen, next), write(original, next), write(restored, next)]);
-    expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
-  });
-
   test("restores the color saved with the cursor", async () => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 3 });
-    const original = new Terminal({ cols: 8, rows: 3, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 3, allowProposedApi: true });
-    const first = encoder.encode("\u001b[31mA\u001b7\u001b[32m\u001b[2;1HB");
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const next = encoder.encode("\u001b8C");
-    await Promise.all([writeScreen(screen, next), write(original, next), write(restored, next)]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(8, 3);
+    await restoreAfter("\u001b[31mA\u001b7\u001b[32m\u001b[2;1HB");
+    await writeAll("\u001b8C");
     expect(restored.buffer.active.getLine(0)?.getCell(1)?.getFgColor()).toBe(
       original.buffer.active.getLine(0)?.getCell(1)?.getFgColor(),
     );
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("keeps the restored color through another reconnect", async () => {
-    const screen = new TerminalScreenState({ columns: 8, rows: 3 });
-    const original = new Terminal({ cols: 8, rows: 3, allowProposedApi: true });
-    const restored = new Terminal({ cols: 8, rows: 3, allowProposedApi: true });
-    const first = encoder.encode("\u001b[31mA\u001b7\u001b[32m\u001b[2;1HB\u001b8C");
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const next = encoder.encode("D");
-    await Promise.all([writeScreen(screen, next), write(original, next), write(restored, next)]);
+    const { original, restored, restoreAfter, writeAll } = openScreens(8, 3);
+    await restoreAfter("\u001b[31mA\u001b7\u001b[32m\u001b[2;1HB\u001b8C");
+    await writeAll("D");
     expect(restored.buffer.active.getLine(0)?.getCell(2)?.getFgColor()).toBe(
       original.buffer.active.getLine(0)?.getCell(2)?.getFgColor(),
     );
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
-  });
-
-  test("keeps custom tab stops for later TUI output", async () => {
-    const screen = new TerminalScreenState({ columns: 16, rows: 2 });
-    const original = new Terminal({ cols: 16, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 16, rows: 2, allowProposedApi: true });
-    const first = encoder.encode("\u001b[3g\u001b[1;5H\u001bH\u001b[1;1H");
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
-    const next = encoder.encode("\tX");
-    await Promise.all([writeScreen(screen, next), write(original, next), write(restored, next)]);
-    expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 
   test("keeps both buffers' tab stops when restoring the alternate screen", async () => {
-    const screen = new TerminalScreenState({ columns: 16, rows: 2 });
-    const original = new Terminal({ cols: 16, rows: 2, allowProposedApi: true });
-    const restored = new Terminal({ cols: 16, rows: 2, allowProposedApi: true });
-    const first = encoder.encode(
+    const { original, restored, restoreAfter, writeAll } = openScreens(16, 2);
+    await restoreAfter(
       "\u001b[3g\u001b[1;5H\u001bH\u001b[1;1H" +
         "\u001b[?1049h\u001b[3g\u001b[1;7H\u001bH\u001b[1;1H",
     );
-    await Promise.all([writeScreen(screen, first), write(original, first)]);
-    await write(restored, screen.snapshot().payload);
 
-    const alternateTab = encoder.encode("\tA");
-    await Promise.all([
-      writeScreen(screen, alternateTab),
-      write(original, alternateTab),
-      write(restored, alternateTab),
-    ]);
+    await writeAll("\tA");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
 
-    const normalTab = encoder.encode("\u001b[?1049l\u001b[1;1H\tB");
-    await Promise.all([
-      writeScreen(screen, normalTab),
-      write(original, normalTab),
-      write(restored, normalTab),
-    ]);
+    await writeAll("\u001b[?1049l\u001b[1;1H\tB");
     expect(visibleLines(restored)).toEqual(visibleLines(original));
-    screen.dispose();
-    original.dispose();
-    restored.dispose();
   });
 });

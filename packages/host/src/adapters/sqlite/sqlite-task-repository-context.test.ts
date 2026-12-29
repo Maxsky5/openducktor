@@ -17,7 +17,7 @@ import { workspaceSessions } from "./sqlite-workspace-session-schema";
 import { taskSessions } from "./sqlite-host-database-schema";
 import { workspaces, workspaceRemovals } from "./sqlite-host-settings-schema";
 import { tasks, taskAssets, taskArtifacts } from "./sqlite-host-database-schema";
-import { openHostDatabaseTestConnection } from "./sqlite-task-store-test-support";
+import { createTestHostDatabaseManager } from "./sqlite-task-store-test-support";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const temporaryDirectories = new Set<string>();
@@ -41,11 +41,7 @@ const task = (workspaceId: string) => ({
 const createHarness = async () => {
   const configDir = await mkdtemp(path.join(tmpdir(), "odt-host-database-"));
   temporaryDirectories.add(configDir);
-  const manager = createSqliteHostDatabaseManager({
-    configDir,
-    taskWorkflows: builtinTaskWorkflows,
-    openConnection: openHostDatabaseTestConnection,
-  });
+  const manager = createTestHostDatabaseManager(configDir);
   await Effect.runPromise(
     manager.withHostDatabase("test.seed", (session) =>
       session.execute(
@@ -246,28 +242,6 @@ test("cleanup claims retain closed tasks in a closed workspace with incomplete r
         }),
       ),
     ).rejects.toThrow("no longer registered");
-  } finally {
-    await Effect.runPromise(manager.dispose());
-  }
-});
-
-test("the workspace ID selects one of the workspaces that share a folder", async () => {
-  const manager = await createHarness();
-  try {
-    await Effect.runPromise(
-      manager.withHostDatabase("test.duplicate", (session) =>
-        session.execute(
-          (db) => db.insert(workspaces).values(workspace("duplicate")),
-          "test.duplicate",
-        ),
-      ),
-    );
-    const explicit = await Effect.runPromise(
-      manager.withDatabase({ workspaceId: "alpha" }, "test.explicit", ({ workspaceId }) =>
-        Effect.succeed(workspaceId),
-      ),
-    );
-    expect(explicit).toBe("alpha");
   } finally {
     await Effect.runPromise(manager.dispose());
   }

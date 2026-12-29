@@ -48,17 +48,17 @@ type RuntimeImpactDialogProps = {
   runner: RunnerSummary | undefined;
   open: boolean;
   title: string;
-  description?: string;
+  description: string;
   /** For example `Restart` or `Save and apply`. */
   confirmLabel: string;
-  confirmIcon?: LucideIcon;
+  confirmIcon: LucideIcon;
   /** The reviewed impact. Null while the first read is in progress or after it failed. */
   impact: RuntimeLifecycleImpact | null;
   isLoadingImpact: boolean;
   /** A failed impact read. It prevents confirmation. */
   impactError: string | null;
   /** Shown above the sessions, for example when the impact changed and needs a new review. */
-  notice?: string | null;
+  notice: string | null;
   pathChanges?: RuntimeImpactPathChange[];
   isPending: boolean;
   /** A failed lifecycle action. */
@@ -82,11 +82,11 @@ export function RuntimeImpactDialog({
   title,
   description,
   confirmLabel,
-  confirmIcon,
+  confirmIcon: ConfirmIcon,
   impact,
   isLoadingImpact,
   impactError,
-  notice = null,
+  notice,
   pathChanges = [],
   isPending,
   error,
@@ -109,7 +109,7 @@ export function RuntimeImpactDialog({
       >
         <DialogHeader className="border-b border-border px-6 py-5 pr-14">
           <DialogTitle className="text-lg">{title}</DialogTitle>
-          {description ? <DialogDescription>{description}</DialogDescription> : null}
+          <DialogDescription>{description}</DialogDescription>
           {runner ? <RunnerStatus runner={runner} /> : null}
         </DialogHeader>
         <DialogBody className="min-h-0 space-y-4 overflow-y-auto px-6 py-5">
@@ -142,7 +142,11 @@ export function RuntimeImpactDialog({
             disabled={!canConfirm}
             onClick={onConfirm}
           >
-            <ConfirmButtonIcon isPending={isPending} icon={confirmIcon} />
+            {isPending ? (
+              <LoaderCircle className="size-4 animate-spin" />
+            ) : (
+              <ConfirmIcon className="size-4" />
+            )}
             {confirmLabel}
           </Button>
         </DialogFooter>
@@ -178,17 +182,6 @@ const BACKGROUND_BADGE: ActivityBadge = {
 
 const sessionActivityBadge = (session: RuntimeLifecycleSessionImpact): ActivityBadge =>
   session.waitingOnBackground ? BACKGROUND_BADGE : ACTIVITY_BADGES[session.activity];
-
-function ConfirmButtonIcon({
-  isPending,
-  icon: Icon = CircleCheck,
-}: {
-  isPending: boolean;
-  icon: LucideIcon | undefined;
-}): ReactElement | null {
-  if (isPending) return <LoaderCircle className="size-4 animate-spin" />;
-  return Icon ? <Icon className="size-4" /> : null;
-}
 
 function SessionRow({ session }: { session: RuntimeLifecycleSessionImpact }): ReactElement {
   const activity = sessionActivityBadge(session);

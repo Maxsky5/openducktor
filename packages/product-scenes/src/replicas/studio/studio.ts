@@ -43,9 +43,6 @@ export function studioWindow<Template extends string>(scene: Scene<Template>) {
       const tone = tones[index];
       if (!tone) throw new Error(`The workflow rail has no step ${index + 1}.`);
       step.dataset.tone = tone;
-      // The chevron before a step takes the tone of that step. The first step has none.
-      const link = root.querySelector(`[data-link="${data(step, "step")}"]`);
-      link?.setAttribute("data-tone", tone);
     });
   };
   const setSelected = (role: RoleId): void =>

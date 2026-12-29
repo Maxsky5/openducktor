@@ -11,6 +11,7 @@ import {
 import { HostTerminalClientError } from "@openducktor/host-client";
 import { act, waitFor } from "@testing-library/react";
 import { terminalTabLabel } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
+import { terminalCreation } from "@openducktor/frontend-core/test-support/terminal-bridge-fake";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import {
   bottomEntryId,
@@ -20,26 +21,19 @@ import {
   requireTab,
   selectedBottomTerminal,
   summaryForTask,
-  createdTerminal,
-  type TerminalTestDependencies,
 } from "./agent-studio-terminals-test-harness";
 
 setupTestingLibraryFakeTimers();
 
 describe("useAgentStudioTerminals", () => {
   test("enables terminals when a task version adds a worktree", async () => {
-    const baseDependencies = createTerminalTestDependencies();
     let worktreeReads = 0;
-    const dependencies: TerminalTestDependencies = {
-      ...baseDependencies,
-      hostClient: {
-        ...baseDependencies.hostClient,
-        taskWorktreeGet: async () => {
-          worktreeReads += 1;
-          return worktreeReads === 1 ? null : { workingDirectory: "/repo/worktrees/task-a" };
-        },
+    const dependencies = createTerminalTestDependencies({
+      taskWorktreeGet: async () => {
+        worktreeReads += 1;
+        return worktreeReads === 1 ? null : { workingDirectory: "/repo/worktrees/task-a" };
       },
-    };
+    });
     const view = await act(async () =>
       renderTaskTerminalPanels(dependencies, { taskVersion: "version-1" }),
     );
@@ -90,29 +84,24 @@ describe("useAgentStudioTerminals", () => {
   });
 
   test("opening an empty bottom panel creates and selects a terminal", async () => {
-    const baseDependencies = createTerminalTestDependencies();
     const terminals: TerminalSummary[] = [];
     let createCalls = 0;
-    const dependencies: TerminalTestDependencies = {
-      ...baseDependencies,
-      hostClient: {
-        ...baseDependencies.hostClient,
-        terminalList: async () => ({
-          hostInstanceId: "host-1",
-          revision: 1,
-          terminals: [...terminals],
-        }),
-        terminalCreate: async ({ context }) => {
-          createCalls += 1;
-          const terminal: TerminalSummary = {
-            ...summaryForTask("taskId" in context ? context.taskId : "unassociated"),
-            terminalId: "terminal-created",
-          };
-          terminals.push(terminal);
-          return createdTerminal(terminal, [...terminals]);
-        },
+    const dependencies = createTerminalTestDependencies({
+      terminalList: async () => ({
+        hostInstanceId: "host-1",
+        revision: 1,
+        terminals: [...terminals],
+      }),
+      terminalCreate: async ({ context }) => {
+        createCalls += 1;
+        const terminal: TerminalSummary = {
+          ...summaryForTask("taskId" in context ? context.taskId : "unassociated"),
+          terminalId: "terminal-created",
+        };
+        terminals.push(terminal);
+        return terminalCreation(terminal, [...terminals]);
       },
-    };
+    });
     const view = renderTaskTerminalPanels(dependencies);
     try {
       await waitFor(() => {
@@ -136,16 +125,11 @@ describe("useAgentStudioTerminals", () => {
   });
 
   test("uses the worktree path while a new terminal is being created", async () => {
-    const baseDependencies = createTerminalTestDependencies();
     const create = Promise.withResolvers<TerminalCreateResponse>();
-    const dependencies: TerminalTestDependencies = {
-      ...baseDependencies,
-      hostClient: {
-        ...baseDependencies.hostClient,
-        terminalList: async () => ({ hostInstanceId: "host-1", revision: 1, terminals: [] }),
-        terminalCreate: async () => create.promise,
-      },
-    };
+    const dependencies = createTerminalTestDependencies({
+      terminalList: async () => ({ hostInstanceId: "host-1", revision: 1, terminals: [] }),
+      terminalCreate: async () => create.promise,
+    });
     const view = renderTaskTerminalPanels(dependencies);
     try {
       await waitFor(() => expect(view.terminals().startBlockedReason).toBeNull());
@@ -156,43 +140,38 @@ describe("useAgentStudioTerminals", () => {
       expect(terminalTabLabel(requireTab(view.terminals().tabs[0]))).toBe("/repo/worktrees/task-a");
     } finally {
       create.resolve(
-        createdTerminal({ ...summaryForTask("task-a"), terminalId: "terminal-created" }),
+        terminalCreation({ ...summaryForTask("task-a"), terminalId: "terminal-created" }),
       );
       view.unmount();
     }
   });
 
   test("terminates a terminal whose pending creation tab was closed", async () => {
-    const baseDependencies = createTerminalTestDependencies();
     const terminals: TerminalSummary[] = [];
     const closeCalls: Array<{ runnerId: string; terminalId: string; confirmTerminate: boolean }> =
       [];
     const create = Promise.withResolvers<TerminalCreateResponse>();
-    const dependencies: TerminalTestDependencies = {
-      ...baseDependencies,
-      hostClient: {
-        ...baseDependencies.hostClient,
-        terminalList: async () => ({
-          hostInstanceId: "host-1",
-          revision: 1,
-          terminals: [...terminals],
-        }),
-        terminalCreate: async () => {
-          const created = await create.promise;
-          terminals.push(created.summary);
-          return created;
-        },
-        terminalClose: async (input) => {
-          closeCalls.push(input);
-          terminals.splice(
-            0,
-            terminals.length,
-            ...terminals.filter((terminal) => terminal.terminalId !== input.terminalId),
-          );
-          return { closed: true, list: { hostInstanceId: "host-1", revision: 3, terminals: [] } };
-        },
+    const dependencies = createTerminalTestDependencies({
+      terminalList: async () => ({
+        hostInstanceId: "host-1",
+        revision: 1,
+        terminals: [...terminals],
+      }),
+      terminalCreate: async () => {
+        const created = await create.promise;
+        terminals.push(created.summary);
+        return created;
       },
-    };
+      terminalClose: async (input) => {
+        closeCalls.push(input);
+        terminals.splice(
+          0,
+          terminals.length,
+          ...terminals.filter((terminal) => terminal.terminalId !== input.terminalId),
+        );
+        return { closed: true, list: { hostInstanceId: "host-1", revision: 3, terminals: [] } };
+      },
+    });
     const view = renderTaskTerminalPanels(dependencies);
     try {
       await waitFor(() => expect(view.terminals().startBlockedReason).toBeNull());
@@ -207,7 +186,7 @@ describe("useAgentStudioTerminals", () => {
 
       await act(async () => {
         create.resolve(
-          createdTerminal({ ...summaryForTask("task-a"), terminalId: "terminal-abandoned" }),
+          terminalCreation({ ...summaryForTask("task-a"), terminalId: "terminal-abandoned" }),
         );
         await create.promise;
       });
@@ -223,23 +202,18 @@ describe("useAgentStudioTerminals", () => {
   });
 
   test("uses the typed terminal failure code for unsupported runtimes", async () => {
-    const baseDependencies = createTerminalTestDependencies();
-    const dependencies: TerminalTestDependencies = {
-      ...baseDependencies,
-      hostClient: {
-        ...baseDependencies.hostClient,
-        terminalList: async () => ({ hostInstanceId: "host-1", revision: 1, terminals: [] }),
-        terminalCreate: async () => {
-          throw new HostTerminalClientError(
-            {
-              code: "unsupported_runtime",
-              message: "The runtime cannot launch an interactive terminal.",
-            },
-            null,
-          );
-        },
+    const dependencies = createTerminalTestDependencies({
+      terminalList: async () => ({ hostInstanceId: "host-1", revision: 1, terminals: [] }),
+      terminalCreate: async () => {
+        throw new HostTerminalClientError(
+          {
+            code: "unsupported_runtime",
+            message: "The runtime cannot launch an interactive terminal.",
+          },
+          null,
+        );
       },
-    };
+    });
     const view = renderTaskTerminalPanels(dependencies);
     try {
       await waitFor(() => expect(view.terminals().startBlockedReason).toBeNull());
@@ -265,18 +239,13 @@ describe("useAgentStudioTerminals", () => {
       label: "/repo/worktrees/task-a",
       createdAt: "2026-07-13T00:01:00.000Z",
     };
-    const baseDependencies = createTerminalTestDependencies();
     let listCalls = 0;
-    const dependencies: TerminalTestDependencies = {
-      ...baseDependencies,
-      hostClient: {
-        ...baseDependencies.hostClient,
-        terminalList: async () => {
-          listCalls += 1;
-          return { hostInstanceId: "host-1", revision: 1, terminals: [first, second] };
-        },
+    const dependencies = createTerminalTestDependencies({
+      terminalList: async () => {
+        listCalls += 1;
+        return { hostInstanceId: "host-1", revision: 1, terminals: [first, second] };
       },
-    };
+    });
     const view = renderTaskTerminalPanels(dependencies);
     try {
       await waitFor(() =>
@@ -335,25 +304,20 @@ describe("useAgentStudioTerminals", () => {
   });
 
   test("hides the bottom panel at once when its last terminal starts to close", async () => {
-    const baseDependencies = createTerminalTestDependencies();
     const terminals = [summaryForTask("task-a")];
     const close = Promise.withResolvers<TerminalCloseResponse>();
-    const dependencies: TerminalTestDependencies = {
-      ...baseDependencies,
-      hostClient: {
-        ...baseDependencies.hostClient,
-        terminalList: async () => ({
-          hostInstanceId: "host-1",
-          revision: 1,
-          terminals: [...terminals],
-        }),
-        terminalClose: async () => {
-          const result = await close.promise;
-          terminals.splice(0, terminals.length);
-          return result;
-        },
+    const dependencies = createTerminalTestDependencies({
+      terminalList: async () => ({
+        hostInstanceId: "host-1",
+        revision: 1,
+        terminals: [...terminals],
+      }),
+      terminalClose: async () => {
+        const result = await close.promise;
+        terminals.splice(0, terminals.length);
+        return result;
       },
-    };
+    });
     const view = renderTaskTerminalPanels(dependencies);
     try {
       await waitFor(() => expect(view.panels().bottom.tabs).toHaveLength(1));
@@ -381,26 +345,23 @@ describe("useAgentStudioTerminals", () => {
   });
 
   test("asks at once for a terminal that runs a command and changes nothing behind the dialog", async () => {
-    const baseDependencies = createTerminalTestDependencies();
     const closeCalls: boolean[] = [];
     let receiveFrame: ((frame: Uint8Array) => void) | null = null;
-    const dependencies: TerminalTestDependencies = {
-      ...baseDependencies,
-      hostClient: {
-        ...baseDependencies.hostClient,
+    const dependencies = createTerminalTestDependencies(
+      {
         terminalClose: async ({ confirmTerminate }) => {
           closeCalls.push(confirmTerminate);
           return { closed: true, list: { hostInstanceId: "host-1", revision: 3, terminals: [] } };
         },
       },
-      terminalBridge: {
+      {
         connect: async (onFrame, onStateChange) => {
           receiveFrame = onFrame;
           onStateChange("connected");
           return { send: async () => undefined, close: () => undefined };
         },
       },
-    };
+    );
     const receive = (message: TerminalActivityMessage): void =>
       receiveFrame?.(encodeTerminalProtocolFrame({ message, payload: new Uint8Array() }));
     // Each render of the bottom panel while the close asks for a confirmation.
@@ -451,20 +412,15 @@ describe("useAgentStudioTerminals", () => {
   });
 
   test("asks before it ends a running process and gives the tab back meanwhile", async () => {
-    const baseDependencies = createTerminalTestDependencies();
     const closeCalls: boolean[] = [];
-    const dependencies: TerminalTestDependencies = {
-      ...baseDependencies,
-      hostClient: {
-        ...baseDependencies.hostClient,
-        terminalClose: async ({ confirmTerminate }) => {
-          closeCalls.push(confirmTerminate);
-          return confirmTerminate
-            ? { closed: true, list: { hostInstanceId: "host-1", revision: 3, terminals: [] } }
-            : { closed: false, confirmationRequired: true };
-        },
+    const dependencies = createTerminalTestDependencies({
+      terminalClose: async ({ confirmTerminate }) => {
+        closeCalls.push(confirmTerminate);
+        return confirmTerminate
+          ? { closed: true, list: { hostInstanceId: "host-1", revision: 3, terminals: [] } }
+          : { closed: false, confirmationRequired: true };
       },
-    };
+    });
     const view = renderTaskTerminalPanels(dependencies);
     try {
       await waitFor(() => expect(view.panels().bottom.tabs).toHaveLength(1));
@@ -489,19 +445,14 @@ describe("useAgentStudioTerminals", () => {
   });
 
   test("hides the bottom panel when a refreshed host list no longer has its terminal", async () => {
-    const baseDependencies = createTerminalTestDependencies();
     let terminals = [summaryForTask("task-a")];
-    const dependencies: TerminalTestDependencies = {
-      ...baseDependencies,
-      hostClient: {
-        ...baseDependencies.hostClient,
-        terminalList: async () => ({
-          hostInstanceId: "host-1",
-          revision: 1,
-          terminals: [...terminals],
-        }),
-      },
-    };
+    const dependencies = createTerminalTestDependencies({
+      terminalList: async () => ({
+        hostInstanceId: "host-1",
+        revision: 1,
+        terminals: [...terminals],
+      }),
+    });
     const view = renderTaskTerminalPanels(dependencies);
     try {
       await waitFor(() => expect(view.panels().bottom.tabs).toHaveLength(1));

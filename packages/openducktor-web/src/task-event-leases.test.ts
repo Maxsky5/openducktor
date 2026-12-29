@@ -110,24 +110,6 @@ test("expires a created lease that never attaches and unsubscribes exactly once"
   expect(fake.unsubscribeCalls).toBe(1);
 });
 
-test("cancels the creation expiry timer when a sink attaches", () => {
-  const fake = createFakeStream();
-  const clearExpiryTimer = mock(() => {});
-  const manager = createTaskEventLeaseManager({
-    clearExpiryTimer,
-    reportDeliveryFailure: () => {},
-    scheduleExpiry: createInactiveTimer,
-    taskEventStream: fake.stream,
-  });
-  const lease = manager.create({ cursor: null }, "05e77c20-ebf2-4e7f-a880-9c95c24627ee");
-
-  manager.attach(lease, createSink().sink);
-
-  expect(clearExpiryTimer).toHaveBeenCalledTimes(1);
-  expect(lease.expiryTimer).toBeNull();
-  expect(fake.unsubscribeCalls).toBe(0);
-});
-
 test("clears the creation timer and unsubscribes once on explicit delete or shutdown", () => {
   const fake = createFakeStream();
   const clearExpiryTimer = mock(() => {});

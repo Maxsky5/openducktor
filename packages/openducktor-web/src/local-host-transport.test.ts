@@ -16,7 +16,9 @@ import {
   type FakeHostChannelReply,
 } from "@openducktor/host-client/remote/test-support/host-channel";
 import type { HostChannelReplay } from "@openducktor/host-client/channel";
+import { Effect } from "effect";
 import { configureBrowserRuntimeConfig } from "./browser-config";
+import { readLocalHostErrorPayloadEffect } from "./local-host-errors";
 import { createFetchFixture } from "./test-support";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type {
@@ -127,32 +129,31 @@ afterEach(() => {
 });
 
 describe("readLocalHostErrorPayload", () => {
+  const readErrorPayload = (response: Response) =>
+    Effect.runPromise(readLocalHostErrorPayloadEffect(response));
+
   test("preserves plain-text backend error bodies", async () => {
-    const { readLocalHostErrorPayload } = await import("./local-host-errors");
     const response = new Response("Plain backend error", { status: 500 });
 
-    await expect(readLocalHostErrorPayload(response)).resolves.toEqual({
+    await expect(readErrorPayload(response)).resolves.toEqual({
       message: "Plain backend error",
       payload: null,
     });
   });
 
   test("returns the trimmed structured error field of a JSON body", async () => {
-    const { readLocalHostErrorPayload } = await import("./local-host-errors");
     const response = new Response(JSON.stringify({ error: "  Structured backend error  " }), {
       status: 500,
     });
 
-    await expect(readLocalHostErrorPayload(response)).resolves.toEqual({
+    await expect(readErrorPayload(response)).resolves.toEqual({
       message: "Structured backend error",
       payload: { error: "Structured backend error" },
     });
   });
 
   test("returns the host status message when the body is empty", async () => {
-    const { readLocalHostErrorPayload } = await import("./local-host-errors");
-
-    await expect(readLocalHostErrorPayload(new Response("", { status: 502 }))).resolves.toEqual({
+    await expect(readErrorPayload(new Response("", { status: 502 }))).resolves.toEqual({
       message: "OpenDucktor web host request failed with status 502.",
       payload: null,
     });
@@ -664,24 +665,20 @@ describe("local host task and status streams", () => {
     stop();
   });
 
-  test("shares the channel with notification subscribers and replays their retained frames", async () => {
-    const cursor = { epoch: "11111111-1111-4111-8111-111111111111", sequence: 42 };
+  test("shares the channel with notification subscribers", async () => {
     const setup = setupHost();
     const { localHostConnection: host } = await loadLocalHostTransport();
     const frames = mock(() => {});
     const failures = mock(() => {});
 
-    const stopNotifications = await host.subscribeNotificationStream({ cursor }, frames, failures);
+    const stopNotifications = await host.subscribeNotificationStream(frames, failures);
     await waitFor(() => frames.mock.calls.length === 1, "the attached frame");
-    expect(setup.host().requests[0]).toMatchObject({
-      method: "events.open",
-      notificationCursor: cursor,
-    });
+    expect(setup.host().requests[0]).toMatchObject({ method: "events.open" });
     const stopRun = await host.subscribeRunEvents(() => {});
     expect(setup.socketUrls).toHaveLength(1);
 
     const late = mock(() => {});
-    const stopLate = await host.subscribeNotificationStream({ cursor: null }, late, () => {});
+    const stopLate = await host.subscribeNotificationStream(late, () => {});
     expect(late).toHaveBeenCalledWith(expect.objectContaining({ type: "attached" }));
     setup.host().closeAll();
     await waitFor(() => failures.mock.calls.length === 1, "the notification failure");

@@ -1,3 +1,4 @@
+import { requireLocalGitRepository } from "../local-repository";
 import {
   GITHUB_PROVIDER_DESCRIPTOR,
   gitRepositoryKey,
@@ -51,24 +52,7 @@ export const createGithubProviderRepositoryAdapter = ({ gitPort }: { gitPort: Gi
   return {
     detectRepository: (repoPath) =>
       Effect.gen(function* () {
-        const canonicalRepoPath = yield* gitPort.canonicalizePath(repoPath).pipe(
-          Effect.mapError(
-            (cause) =>
-              new HostValidationError({
-                field: "repoPath",
-                message: `repo_path does not exist or is not accessible: ${repoPath}`,
-                cause,
-              }),
-          ),
-        );
-        if (!(yield* gitPort.isGitRepository(canonicalRepoPath))) {
-          return yield* Effect.fail(
-            new HostValidationError({
-              field: "repoPath",
-              message: `Not a git repository: ${canonicalRepoPath}`,
-            }),
-          );
-        }
+        const canonicalRepoPath = yield* requireLocalGitRepository(gitPort, repoPath);
         const remotes = yield* gitPort.listRemotes(canonicalRepoPath);
         const repositories = uniqueRepositories(remotes.map((remote) => remote.url));
         const repository = repositories[0];

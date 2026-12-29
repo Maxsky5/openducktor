@@ -1,4 +1,5 @@
 import {
+  type WorkspaceSession,
   RUNNER_COMMAND_INPUT_SCHEMAS,
   workspaceSessionArchiveInputSchema,
   workspaceSessionForkInputSchema,
@@ -23,8 +24,20 @@ import { startupStep } from "../../application/agent-sessions/session-startup-pr
 export const createWorkspaceSessionCommandHandlers = (
   service: WorkspaceSessionService,
   publishUpdated: WorkspaceSessionUpdatedPublisher,
-) =>
-  ({
+) => {
+  /** A command that changes one session and publishes the changed session. */
+  const publishing =
+    <Input extends { workspaceId: string }, Session extends WorkspaceSession, E>(
+      schema: z.ZodType<Input>,
+      change: (input: Input) => Effect.Effect<Session, E>,
+    ) =>
+    (args: HostCommandArgs) =>
+      parseInput(schema, args).pipe(
+        Effect.flatMap((input) =>
+          change(input).pipe(Effect.tap((session) => publishUpdated(input.workspaceId, session))),
+        ),
+      );
+  return {
     workspace_session_ids_list: (args) =>
       parseInput(workspaceSessionListInputSchema, args).pipe(
         Effect.flatMap(({ workspaceId }) => service.listIds(workspaceId)),
@@ -77,63 +90,27 @@ export const createWorkspaceSessionCommandHandlers = (
             ),
         ),
       ),
-    workspace_session_set_draft_model: (args) =>
-      parseInput(workspaceSessionSetDraftModelInputSchema, args).pipe(
-        Effect.flatMap((input) =>
-          service
-            .setDraftModel(input)
-            .pipe(Effect.tap((session) => publishUpdated(input.workspaceId, session))),
-        ),
-      ),
-    workspace_session_set_draft_mcp_servers: (args) =>
-      parseInput(workspaceSessionSetDraftMcpServersInputSchema, args).pipe(
-        Effect.flatMap((input) =>
-          service
-            .setDraftMcpServers(input)
-            .pipe(Effect.tap((session) => publishUpdated(input.workspaceId, session))),
-        ),
-      ),
-    workspace_session_set_target_branch: (args) =>
-      parseInput(workspaceSessionSetTargetBranchInputSchema, args).pipe(
-        Effect.flatMap((input) =>
-          service
-            .setTargetBranch(input)
-            .pipe(Effect.tap((session) => publishUpdated(input.workspaceId, session))),
-        ),
-      ),
-    workspace_session_set_pull_request_merge_action: (args) =>
-      parseInput(workspaceSessionSetPullRequestMergeActionInputSchema, args).pipe(
-        Effect.flatMap((input) =>
-          service
-            .setPullRequestMergeAction(input)
-            .pipe(Effect.tap((session) => publishUpdated(input.workspaceId, session))),
-        ),
-      ),
-    workspace_session_rename: (args) =>
-      parseInput(workspaceSessionRenameInputSchema, args).pipe(
-        Effect.flatMap((input) =>
-          service
-            .rename(input)
-            .pipe(Effect.tap((session) => publishUpdated(input.workspaceId, session))),
-        ),
-      ),
-    workspace_session_archive: (args) =>
-      parseInput(workspaceSessionArchiveInputSchema, args).pipe(
-        Effect.flatMap((input) =>
-          service
-            .archive(input)
-            .pipe(Effect.tap((session) => publishUpdated(input.workspaceId, session))),
-        ),
-      ),
-    workspace_session_restore: (args) =>
-      parseInput(workspaceSessionRefInputSchema, args).pipe(
-        Effect.flatMap((input) =>
-          service
-            .restore(input)
-            .pipe(Effect.tap((session) => publishUpdated(input.workspaceId, session))),
-        ),
-      ),
-  }) satisfies HostCommandHandlerDefinitions;
+    workspace_session_set_draft_model: publishing(
+      workspaceSessionSetDraftModelInputSchema,
+      service.setDraftModel,
+    ),
+    workspace_session_set_draft_mcp_servers: publishing(
+      workspaceSessionSetDraftMcpServersInputSchema,
+      service.setDraftMcpServers,
+    ),
+    workspace_session_set_target_branch: publishing(
+      workspaceSessionSetTargetBranchInputSchema,
+      service.setTargetBranch,
+    ),
+    workspace_session_set_pull_request_merge_action: publishing(
+      workspaceSessionSetPullRequestMergeActionInputSchema,
+      service.setPullRequestMergeAction,
+    ),
+    workspace_session_rename: publishing(workspaceSessionRenameInputSchema, service.rename),
+    workspace_session_archive: publishing(workspaceSessionArchiveInputSchema, service.archive),
+    workspace_session_restore: publishing(workspaceSessionRefInputSchema, service.restore),
+  } satisfies HostCommandHandlerDefinitions;
+};
 
 const parseInput = <A>(schema: z.ZodType<A>, args: HostCommandArgs) =>
   Effect.try({

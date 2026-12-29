@@ -257,33 +257,22 @@ describe("OpenCode catalog", () => {
     }
   });
 
-  test("keeps other catalogs available when the model list fails", async () => {
-    const data = nativeCatalog();
-    const { catalog } = await readPreparedCatalogFixture(ref, ({ url }) => {
-      if (url.pathname === "/api/model")
-        return Response.json({ message: "Model list failed" }, { status: 503 });
-      return response(data.get(url.pathname));
-    });
+  test.each(["/api/model", "/api/provider"])(
+    "keeps other catalogs available when the read of %s fails",
+    async (path) => {
+      const data = nativeCatalog();
+      const { catalog } = await readPreparedCatalogFixture(ref, ({ url }) =>
+        url.pathname === path
+          ? Response.json({ message: "Native read failed" }, { status: 503 })
+          : response(data.get(url.pathname)),
+      );
 
-    expect(catalog.models?.status).toBe("failed");
-    expect(catalog.slashCommands?.status).toBe("available");
-    expect(catalog.subagents?.status).toBe("available");
-    expect(catalog.skills?.status).toBe("available");
-  });
-
-  test("keeps other catalogs available when provider metadata fails", async () => {
-    const data = nativeCatalog();
-    const { catalog } = await readPreparedCatalogFixture(ref, ({ url }) => {
-      if (url.pathname === "/api/provider")
-        return Response.json({ message: "Provider metadata failed" }, { status: 503 });
-      return response(data.get(url.pathname));
-    });
-
-    expect(catalog.models?.status).toBe("failed");
-    expect(catalog.slashCommands?.status).toBe("available");
-    expect(catalog.subagents?.status).toBe("available");
-    expect(catalog.skills?.status).toBe("available");
-  });
+      expect(catalog.models).toMatchObject({ status: "failed", cause: expect.any(Error) });
+      expect(catalog.slashCommands?.status).toBe("available");
+      expect(catalog.subagents?.status).toBe("available");
+      expect(catalog.skills?.status).toBe("available");
+    },
+  );
 
   test.each([
     { declared: [], expected: ["default"] },

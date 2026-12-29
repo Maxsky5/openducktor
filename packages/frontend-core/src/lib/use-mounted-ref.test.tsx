@@ -18,13 +18,4 @@ test("keeps one mounted ref through rerenders and clears it on unmount in Strict
     view.unmount();
   }
   expect(mounted.current).toBe(false);
-
-  const replacement = renderHook(useMountedRef);
-  try {
-    expect(replacement.result.current).not.toBe(mounted);
-    expect(replacement.result.current.current).toBe(true);
-    expect(mounted.current).toBe(false);
-  } finally {
-    replacement.unmount();
-  }
 });

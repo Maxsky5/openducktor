@@ -6,19 +6,11 @@ import {
   type RuntimeProfileEntry,
 } from "@openducktor/contracts";
 import { createRuntimeImpactTracker } from "@openducktor/runtime-orchestration";
-import { HostResourceError } from "../../../effect/host-errors";
 import type { HostEventBusPort } from "../../../events/host-event-bus";
 
 export const createLiveSessionPublisher =
-  (eventBus: Pick<HostEventBusPort, "publish"> | undefined) =>
+  (eventBus: Pick<HostEventBusPort, "publish">) =>
   (envelope: AgentSessionLiveEnvelope): void => {
-    if (!eventBus) {
-      throw new HostResourceError({
-        resource: "host-event-bus",
-        operation: "agent-session-live.publish",
-        message: "Live agent-session events require a configured host event bus.",
-      });
-    }
     eventBus.publish({ channel: "openducktor://agent-session-live-event", payload: envelope });
   };
 
@@ -32,23 +24,9 @@ export const createRuntimeImpactSignal = (eventBus: Pick<HostEventBusPort, "publ
   return (envelope: AgentSessionLiveEnvelope): void => {
     const impact = changed(envelope);
     if (impact.runtimeKinds.length === 0) return;
-    const payload: Extract<
-      Parameters<HostEventBusPort["publish"]>[0],
-      { channel: "openducktor://runtime-changed" }
-    >["payload"] =
-      impact.runtimeProfileIds.length > 0
-        ? {
-            type: "runtime_impact_changed",
-            runtimeKinds: impact.runtimeKinds,
-            runtimeProfileIds: impact.runtimeProfileIds,
-          }
-        : {
-            type: "runtime_impact_changed",
-            runtimeKinds: impact.runtimeKinds,
-          };
     eventBus.publish({
       channel: "openducktor://runtime-changed",
-      payload,
+      payload: { type: "runtime_impact_changed", ...impact },
     });
   };
 };

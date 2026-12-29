@@ -23,7 +23,6 @@ import {
   agentSessionLiveLoadContextResultSchema,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { setEnvironmentVariable } from "../../domain/runtimes/child-process-environment";
 import { formatRuntimeProfileLabel } from "../../domain/runtimes/runtime-profile-launch-fields";
 import { errorMessage, HostOperationError, toHostOperationError } from "../../effect/host-errors";
 import type { HostError, HostOperationErrorAggregate } from "../../effect/host-errors";
@@ -48,13 +47,7 @@ import { toCodexForkRequest, toCodexSendRequest } from "./codex-live-session-inp
 import { createCodexLiveSessionProjection } from "./codex-live-session-projection";
 import { createCodexApprovalControls } from "./codex-live-session-approvals";
 import { createCodexQuestionControls } from "./codex-live-session-questions";
-import { requireCodexStdioRuntime } from "./codex-live-session-runtime-guards";
-import { toLiveSessionRef } from "./live-session-ref";
-export type {
-  CodexLiveSessionAdapterPreparer,
-  CreateCodexLiveSessionAdapterPreparerInput,
-  PreparedCodexLiveSessionAdapter,
-};
+import { toLiveSessionRef } from "../../application/agent-sessions/live-session-ref";
 
 const defaultCreateController = (options: CodexAppServerAdapterOptions): CodexSessionController =>
   new CodexAppServerAdapter(options);
@@ -70,23 +63,12 @@ export const createCodexLiveSessionAdapterPreparer = ({
   prepareImageGenerations,
   readRuntimeVersion,
   createController = defaultCreateController,
-  readEnv,
 }: CreateCodexLiveSessionAdapterPreparerInput): CodexLiveSessionAdapterPreparer => {
   const questionHistoriesByProfile = new Map<string, CodexQuestionHistory>();
-  return (runtimeInput, options) =>
+  return (runtime, { profile, loginFolder, profileEnv }) =>
     Effect.gen(function* () {
-      const runtime = yield* requireCodexStdioRuntime(runtimeInput);
       const runtimeProfileId = runtime.runtimeProfileId;
-      const profileLabel = options?.profile ? formatRuntimeProfileLabel(options.profile) : "Codex";
-      const loginFolder = options?.loginFolder ?? null;
-      const readAgentAssetsEnv = (): NodeJS.ProcessEnv => {
-        if (options?.profileEnv) return options.profileEnv;
-        const baseEnv = readEnv();
-        if (!loginFolder) return baseEnv;
-        const env = { ...baseEnv };
-        setEnvironmentVariable(env, "CODEX_HOME", loginFolder);
-        return env;
-      };
+      const profileLabel = formatRuntimeProfileLabel(profile);
       let questionHistory = questionHistoriesByProfile.get(runtimeProfileId);
       if (!questionHistory) {
         questionHistory = new CodexQuestionHistory();
@@ -116,7 +98,7 @@ export const createCodexLiveSessionAdapterPreparer = ({
                 profileLabel,
                 loginFolder,
               ),
-            subscribeEvents: (runtimeId, listener) => eventHub.subscribe(runtimeId, listener),
+            subscribeEvents: (_runtimeId, listener) => eventHub.subscribe(listener),
             respondServerRequest: (runtimeId, requestId, result, error, onIssued) => {
               const response: CodexAppServerRespondInput = { runtimeId, requestId };
               if (onIssued) response.onIssued = onIssued;
@@ -206,10 +188,7 @@ export const createCodexLiveSessionAdapterPreparer = ({
       const images = createCodexImageSettlement(controller, runtime.runtimeId, refreshProjection);
       const releaseRuntime = (): Effect.Effect<ReadonlyArray<AgentSessionLiveRef>, HostError> =>
         projection.releaseRuntime(() => controller.releaseRuntime(runtime.runtimeId));
-      const bindControlPolicy = createCodexControlPolicyBinder(
-        runtime.runtimeId,
-        resolveRuntimePolicy,
-      );
+      const bindControlPolicy = createCodexControlPolicyBinder(resolveRuntimePolicy);
 
       const sessionError =
         (operation: string, externalSessionId: string) =>
@@ -253,10 +232,9 @@ export const createCodexLiveSessionAdapterPreparer = ({
         agentAssets: createCodexAgentAssets({
           controller,
           runtimeId: runtime.runtimeId,
-          readEnv: readAgentAssetsEnv,
+          readEnv: () => profileEnv,
         }),
         ...createCodexImageOperations(controller, sessionError),
-        supportsSessionControl: true,
         sideChatFork: (source) =>
           sideChatForkFromHistory(source, () =>
             bindControlPolicy(source, "fork-session", source.externalSessionId).pipe(
@@ -288,22 +266,11 @@ export const createCodexLiveSessionAdapterPreparer = ({
                 controller.readSessionContextUsage(runtime.runtimeId, input.externalSessionId),
                 "codex-live-session.normalize-context",
               ),
-        loadSessionDiff: (input) => {
-          const request: Parameters<typeof controller.loadSessionDiff>[0] = {
-            runnerId: input.runnerId,
-            workspaceId: input.workspaceId,
-            runtimeKind: input.runtimeKind,
-            workingDirectory: input.workingDirectory,
-            externalSessionId: input.externalSessionId,
-          };
-          if (input.runtimeHistoryAnchor !== undefined) {
-            request.runtimeHistoryAnchor = input.runtimeHistoryAnchor;
-          }
-          return Effect.tryPromise({
-            try: () => controller.loadSessionDiff(request),
+        loadSessionDiff: (input) =>
+          Effect.tryPromise({
+            try: () => controller.loadSessionDiff(input),
             catch: sessionError("codex-live-session.load-diff", input.externalSessionId),
-          });
-        },
+          }),
         predictNextPrompt: ({ ref }) =>
           Effect.tryPromise({
             try: () => controller.predictNextPrompt(ref),
@@ -354,11 +321,7 @@ export const createCodexLiveSessionAdapterPreparer = ({
           bindControlPolicy(input, "resume-session", input.externalSessionId).pipe(
             Effect.flatMap((boundInput) => {
               // Codex restores settings from its native thread.
-              const { model: _model, systemPrompt, ...requiredInput } = boundInput;
-              const request: Parameters<typeof controller.resumeSession>[0] = requiredInput;
-              if (systemPrompt !== undefined) {
-                request.systemPrompt = systemPrompt;
-              }
+              const { model: _model, ...request } = boundInput;
               return runSummary("codex-live-session.resume-session", input.runnerId, () =>
                 controller.resumeSession(request),
               );
@@ -366,22 +329,11 @@ export const createCodexLiveSessionAdapterPreparer = ({
           ),
         continueInterruptedTurn: (input) =>
           bindControlPolicy(input, "continue-interrupted-turn", input.externalSessionId).pipe(
-            Effect.flatMap((boundInput) => {
-              const { model, systemPrompt, ...requiredInput } = boundInput;
-              const request: Parameters<typeof controller.continueInterruptedTurn>[0] =
-                requiredInput;
-              if (model !== undefined) {
-                request.model = model;
-              }
-              if (systemPrompt !== undefined) {
-                request.systemPrompt = systemPrompt;
-              }
-              return runSummary(
-                "codex-live-session.continue-interrupted-turn",
-                input.runnerId,
-                () => controller.continueInterruptedTurn(request),
-              );
-            }),
+            Effect.flatMap((boundInput) =>
+              runSummary("codex-live-session.continue-interrupted-turn", input.runnerId, () =>
+                controller.continueInterruptedTurn(boundInput),
+              ),
+            ),
             Effect.mapError((cause) =>
               toAgentSessionResumeError(
                 cause,

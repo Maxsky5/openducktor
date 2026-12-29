@@ -15,18 +15,11 @@ import {
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { formatSessionLink } from "@openducktor/contracts";
 import { useAgentChatComposerEditorEvents } from "./use-agent-chat-composer-editor-events";
-import type {
-  ActiveTextSelection,
-  TextSelectionTarget,
-} from "./use-agent-chat-composer-editor-selection";
+import type { TextSelectionTarget } from "./use-agent-chat-composer-editor-selection";
 
 type EventsHookArgs = Parameters<typeof useAgentChatComposerEditorEvents>[0];
 
 type EventsTestSetupOverrides = {
-  draft?: AgentChatComposerDraft;
-  activeSelection?: ActiveTextSelection | null;
-  lineBreakTarget?: TextSelectionTarget | null;
-  disabled?: boolean;
   resolvePastedText?: EventsHookArgs["resolvePastedText"];
   rememberedSelectionTarget?: TextSelectionTarget | null;
 };
@@ -35,32 +28,6 @@ const createDraft = (text = "hello", segmentId = "segment-1"): AgentChatComposer
   segments: [createTextSegment(text, segmentId)],
   attachments: [],
 });
-
-const createActiveSelection = (
-  overrides: Partial<ActiveTextSelection> = {},
-): ActiveTextSelection => ({
-  segmentId: "segment-1",
-  element: document.createElement("div"),
-  text: "hello",
-  caretOffset: 5,
-  ...overrides,
-});
-
-const createBeforeInputEvent = (
-  root: HTMLDivElement,
-  inputType: string,
-  data: string | null = null,
-) => {
-  const nativeEvent = new InputEvent("beforeinput", { inputType, data });
-  Object.defineProperty(nativeEvent, "data", { value: data });
-
-  return {
-    currentTarget: root,
-    target: root,
-    preventDefault: mock(() => {}),
-    nativeEvent,
-  };
-};
 
 const createPasteEvent = (root: HTMLDivElement, file: File) => {
   return {
@@ -83,10 +50,7 @@ const createPasteEvent = (root: HTMLDivElement, file: File) => {
 
 const createEventsTestSetup = (overrides: EventsTestSetupOverrides = {}) => {
   const root: HTMLDivElement = document.createElement("div");
-  const sourceDraft = overrides.draft ?? createDraft();
-  const activeSelection = overrides.activeSelection ?? createActiveSelection();
-  const lineBreakTarget = overrides.lineBreakTarget ?? { segmentId: "segment-1", offset: 5 };
-  const latestDraftRef = { current: sourceDraft };
+  const latestDraftRef = { current: createDraft() };
 
   const selection: EventsHookArgs["selection"] = {
     rememberSelectionTarget: mock(() => {}),
@@ -96,9 +60,14 @@ const createEventsTestSetup = (overrides: EventsTestSetupOverrides = {}) => {
     clearPendingInputState: mock(() => {}),
     focusTextSegment: mock(() => true),
     setPendingFocusTarget: mock(() => {}),
-    resolveActiveTextSelection: mock(() => activeSelection),
+    resolveActiveTextSelection: mock(() => ({
+      segmentId: "segment-1",
+      element: document.createElement("div"),
+      text: "hello",
+      caretOffset: 5,
+    })),
     resolveActiveTextSelectionRange: mock(() => null),
-    resolveSelectionTargetForLineBreak: mock(() => lineBreakTarget),
+    resolveSelectionTargetForLineBreak: mock(() => null),
     focusTextSegmentWithMemory: mock(() => true),
   };
 
@@ -106,23 +75,21 @@ const createEventsTestSetup = (overrides: EventsTestSetupOverrides = {}) => {
   const onEditorInput = mock(() => {});
   const onAddFiles = mock(() => {});
   const onSend = mock(() => {});
-  const closeSlashMenu = mock(() => {});
-  const closeReferenceMenu = mock(() => {});
-  const closeSkillMenu = mock(() => {});
+  const closeMenus = mock(() => {});
   const syncMenusForSelectionTarget = mock(() => {});
   const moveActiveReferenceIndex = mock(() => false);
   const moveActiveSlashIndex = mock(() => false);
   const moveActiveSkillIndex = mock(() => false);
   const applyEditResult = mock((_result: ReturnType<typeof applyComposerDraftEdit>) => true);
-  const clearComposerContents = mock(() => true);
-  const insertNewlineAtSelectionTarget = mock(() => true);
+  const clearComposerContents = mock(() => {});
+  const insertNewlineAtSelectionTarget = mock(() => {});
   const selectSlashCommand = mock(() => {});
   const selectSkillReference = mock(() => {});
   const selectReference = mock(() => {});
 
   const args: EventsHookArgs = {
     prediction: null,
-    disabled: overrides.disabled ?? false,
+    disabled: false,
     onDraftChange,
     onEditorInput,
     onAddFiles,
@@ -138,10 +105,7 @@ const createEventsTestSetup = (overrides: EventsTestSetupOverrides = {}) => {
     activeSlashIndex: 0,
     activeSkillIndex: 0,
     activeReferenceIndex: 0,
-    closeSlashMenu,
-    closeReferenceMenu,
-    closeSkillMenu,
-    closePullRequestMenu: mock(() => {}),
+    closeMenus,
     pullRequestMenu: {
       state: null,
       items: [],
@@ -172,62 +136,16 @@ const createEventsTestSetup = (overrides: EventsTestSetupOverrides = {}) => {
     harness,
     root,
     latestDraftRef,
-    sourceDraft,
-    activeSelection,
-    lineBreakTarget,
     selection,
     onDraftChange,
     onEditorInput,
     onAddFiles,
-    closeSlashMenu,
-    closeReferenceMenu,
-    closeSkillMenu,
-    insertNewlineAtSelectionTarget,
+    closeMenus,
     applyEditResult,
   };
 };
 
 describe("useAgentChatComposerEditorEvents", () => {
-  test("intercepts beforeinput line breaks and routes them through draft insertion", async () => {
-    const setup = createEventsTestSetup({
-      activeSelection: createActiveSelection({ caretOffset: 2 }),
-      lineBreakTarget: { segmentId: "segment-1", offset: 2 },
-    });
-    await setup.harness.mount();
-
-    const event = createBeforeInputEvent(setup.root, "insertLineBreak");
-
-    await setup.harness.run((state) => {
-      state.handleEditorBeforeInput(event);
-    });
-
-    expect(event.preventDefault).toHaveBeenCalledTimes(1);
-    expect(setup.selection.rememberSelectionTarget).toHaveBeenCalledWith(setup.sourceDraft, {
-      segmentId: "segment-1",
-      offset: 2,
-    });
-    expect(setup.selection.setPendingInputState).toHaveBeenCalledWith({
-      segmentId: "segment-1",
-      offset: 2,
-      inputType: "insertLineBreak",
-      data: null,
-    });
-    expect(setup.closeSlashMenu).toHaveBeenCalledTimes(1);
-    expect(setup.closeReferenceMenu).toHaveBeenCalledTimes(1);
-    expect(setup.closeSkillMenu).toHaveBeenCalledTimes(1);
-    expect(setup.selection.resolveSelectionTargetForLineBreak).toHaveBeenCalledWith(
-      setup.root,
-      setup.sourceDraft,
-      setup.activeSelection,
-    );
-    expect(setup.insertNewlineAtSelectionTarget).toHaveBeenCalledWith({
-      segmentId: "segment-1",
-      offset: 2,
-    });
-
-    await setup.harness.unmount();
-  });
-
   test("treats pasted images as attachments and skips text editing", async () => {
     const setup = createEventsTestSetup();
     await setup.harness.mount();
@@ -241,9 +159,7 @@ describe("useAgentChatComposerEditorEvents", () => {
 
     expect(event.preventDefault).toHaveBeenCalledTimes(1);
     expect(setup.selection.clearPendingInputState).toHaveBeenCalledTimes(1);
-    expect(setup.closeSlashMenu).toHaveBeenCalledTimes(1);
-    expect(setup.closeReferenceMenu).toHaveBeenCalledTimes(1);
-    expect(setup.closeSkillMenu).toHaveBeenCalledTimes(1);
+    expect(setup.closeMenus).toHaveBeenCalledTimes(1);
     expect(setup.onAddFiles).toHaveBeenCalledWith([file]);
     expect(setup.onDraftChange).not.toHaveBeenCalled();
     expect(setup.onEditorInput).not.toHaveBeenCalled();
@@ -257,7 +173,6 @@ describe("useAgentChatComposerEditorEvents", () => {
     text: string,
   ): Promise<void> => {
     // The editor DOM holds one text segment, and the caret is at its end.
-    setup.root.setAttribute("data-composer-content-root", "");
     const segment = document.createElement("span");
     segment.dataset.textSegmentId = "segment-1";
     segment.textContent = "hello";

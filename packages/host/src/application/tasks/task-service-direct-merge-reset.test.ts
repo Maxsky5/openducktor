@@ -111,14 +111,6 @@ const createHarness = (
             inclusionChecks += 1;
             return targetIncludesMerge;
           }),
-        getWorktreeStatusSummaryData: () =>
-          Effect.succeed({
-            currentBranch: { name: "odt/task-1", detached: false },
-            fileStatuses: [],
-            fileStatusCounts: { total: 0, staged: 0, unstaged: 0 },
-            targetAheadBehind: { ahead: 1, behind: 0 },
-            upstreamAheadBehind: { outcome: "untracked", ahead: 1 },
-          }),
         suggestedSquashCommitMessage: () => Effect.succeed("Merge task work"),
         mergeBranch: () =>
           Effect.sync(() => {
@@ -217,7 +209,9 @@ const createHarness = (
     service: createService(),
     restart: createService,
     observations,
-    live,
+    /** The completions that a client sees in the live snapshot. */
+    completions: () =>
+      live.snapshot({ runnerId: TEST_RUNNER_ID, workspaceId: "repo" }).taskCompletions,
     mergeCalls: () => mergeCalls,
     inclusionChecks: () => inclusionChecks,
     cleanupCalls: () => cleanupCalls,
@@ -298,9 +292,9 @@ describe("task completion recovery and reset", () => {
               },
             });
           },
-          isMergeIncluded: (_cwd, source, target, evidence) => {
+          isMergeIncluded: (_cwd, target, evidence) => {
             verifiedEvidence.push(evidence);
-            return isMergeIncluded(runner, repo, source, target, evidence);
+            return isMergeIncluded(runner, repo, target, evidence);
           },
         });
         harness.allowCleanup();
@@ -402,10 +396,7 @@ describe("task completion recovery and reset", () => {
     expect(harness.mergeCalls()).toBe(1);
     expect(harness.inclusionChecks()).toBeGreaterThan(0);
     expect(harness.cleanupCalls()).toBe(0);
-    expect(
-      harness.live.snapshot({ runnerId: TEST_RUNNER_ID, workspaceId: input.workspaceId })
-        .taskCompletions[0],
-    ).toMatchObject({
+    expect(harness.completions()[0]).toMatchObject({
       failure: {
         message: expect.stringContaining("cannot confirm that the current target retains"),
       },
@@ -425,10 +416,7 @@ describe("task completion recovery and reset", () => {
           !observation.failure,
       ),
     ).toHaveLength(1);
-    expect(
-      harness.live.snapshot({ runnerId: TEST_RUNNER_ID, workspaceId: input.workspaceId })
-        .taskCompletions,
-    ).toEqual([]);
+    expect(harness.completions()).toEqual([]);
   });
 
   const resetTask = (service: ReturnType<typeof createHarness>["service"]) =>
@@ -447,10 +435,7 @@ describe("task completion recovery and reset", () => {
       expect(harness.directMerge()).toBeDefined();
       expect(harness.mergeCalls()).toBe(1);
       const priorObservations = structuredClone(harness.observations);
-      const priorLive = harness.live.snapshot({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: input.workspaceId,
-      }).taskCompletions;
+      const priorLive = harness.completions();
       expect(priorLive[0]?.failure?.stage).toBe("cleanup");
 
       harness.allowCleanup();
@@ -465,18 +450,12 @@ describe("task completion recovery and reset", () => {
       if (failure === "clear merge") {
         expect(harness.directMerge()).toBeDefined();
         expect(harness.observations).toEqual(priorObservations);
-        expect(
-          harness.live.snapshot({ runnerId: TEST_RUNNER_ID, workspaceId: input.workspaceId })
-            .taskCompletions,
-        ).toEqual(priorLive);
+        expect(harness.completions()).toEqual(priorLive);
         harness.failReset("none");
         await Effect.runPromise(resetTask(harness.service));
       }
       expect(harness.directMerge()).toBeUndefined();
-      const resetObservations = harness.live.snapshot({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: input.workspaceId,
-      }).taskCompletions;
+      const resetObservations = harness.completions();
 
       harness.failReset("none");
       harness.rebuild();
@@ -507,10 +486,7 @@ describe("task completion recovery and reset", () => {
     const interrupted = Effect.runPromise(Fiber.interrupt(worker));
     Effect.runSync(Deferred.succeed(release, undefined));
     await interrupted;
-    expect(
-      harness.live.snapshot({ runnerId: TEST_RUNNER_ID, workspaceId: input.workspaceId })
-        .taskCompletions,
-    ).toEqual([]);
+    expect(harness.completions()).toEqual([]);
     harness.rebuild();
     expect(await Effect.runPromise(harness.service.directMerge(mergeInput))).toMatchObject({
       outcome: "completed",

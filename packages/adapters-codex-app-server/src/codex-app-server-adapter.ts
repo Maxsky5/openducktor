@@ -1,119 +1,107 @@
 import { isDeepStrictEqual } from "node:util";
-import {
-  GOAL_COMMAND_ACCEPTED,
-  InterruptedTurnResumeError,
-  type UsageLimitRecovery,
-  type UsageLimitStop,
-} from "@openducktor/core";
-import { codexUsageRecovery, readCodexLatestUsageLimitStop } from "./codex-usage-limit";
-import {
-  assertAgentWorkStartCurrent,
-  goalCommandStartsWork,
-  markAgentWorkIssued,
-  markAgentWorkAccepted,
-  toClientRepositoryScope,
-} from "@openducktor/core";
-import { listCodexSessionMetadataPage, getCodexSessionMetadata } from "./codex-session-metadata";
-import type { RuntimeSessionImportSource } from "@openducktor/core";
-import {
-  codexSessionRuntimeActivity,
-  codexSubAgentSourceMetadata,
-} from "./codex-app-server-threads";
-import {
-  AgentRuntimeQueryError,
-  AgentSessionTurnActiveError,
-  assertAgentRuntimeQuerySession,
-  withSummaryTitle,
-} from "@openducktor/core";
 import type {
   AgentGeneratedImageBatch,
   AgentGeneratedImageBatchInput,
   AgentGeneratedImageDescribeInput,
+  AgentGeneratedImageReadInput,
+  AgentJsonGenerationInput,
+  AgentJsonOutputSchema,
   AgentSessionBackgroundTask,
   AgentSessionBackgroundTaskStopInput,
-  AgentSessionLiveRef,
   AgentSessionControlUpdateTitleInput,
-} from "@openducktor/contracts";
-import type {
-  AgentGeneratedImageReadInput,
+  AgentSessionLivePendingApprovalRequest,
+  AgentSessionLiveRef,
+  AgentSessionLiveSnapshot,
   CodexAppServerConfigReadResponse,
+  CodexAppServerJsonValue,
   CodexAppServerMcpServerOauthLoginResponse,
   CodexAppServerMcpServerStatus,
   CodexAppServerMcpServerStatusListResponse,
   CodexAppServerSkillsListResponse,
+  CodexAppServerThreadForkParams,
+  CodexAppServerThreadResumeParams,
+  SessionLiveMcpServer,
+  SessionLiveMcpServersResponse,
 } from "@openducktor/contracts";
-import type { CodexMcpNotificationListener } from "./codex-asset-events";
-import type { AgentGeneratedImageSource } from "@openducktor/core";
-import { CodexGeneratedImageResolver } from "./codex-generated-image-resolver";
 import {
   agentJsonAnswerMismatch,
   agentJsonOutputSchema,
-  type AgentJsonGenerationInput,
-  type AgentJsonOutputSchema,
-  type AgentSessionLivePendingApprovalRequest,
-  type AgentSessionLivePendingQuestionRequest,
-  type AgentSessionLiveSnapshot,
-  type CodexAppServerThreadResumeParams,
-  type CodexAppServerJsonValue,
   agentSessionLiveSnapshotSchema,
-  isAgentSessionTranscriptEventType,
   CODEX_RUNTIME_DESCRIPTOR,
-  MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
-  type RuntimeDescriptor,
-  slashCommandCatalogSchema,
+  isAgentSessionTranscriptEventType,
   isManagedOdtMcpServerName,
-  type SessionLiveMcpServer,
-  type SessionLiveMcpServersResponse,
+  isWorkflowDesignerSessionScope,
+  MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
+  slashCommandCatalogSchema,
 } from "@openducktor/contracts";
 import type {
   AcceptedAgentUserMessage,
   AgentCatalogPort,
   AgentEvent,
   AgentFileSearchResult,
+  AgentGeneratedImageSource,
   AgentModelCatalog,
+  AgentModelSelection,
   AgentPendingApprovalRequest,
-  AgentPendingQuestionRequest,
   AgentRuntimeCatalogRead,
+  AgentSessionGoalCommand,
   AgentSessionHistoryMessage,
   AgentSessionPort,
-  AgentSessionRuntimeSnapshot,
   AgentSessionSummary,
-  AgentModelSelection,
   AgentSessionTitleUpdateResult,
   AgentSessionTodoItem,
   AgentSkillCatalog,
   AgentSlashCommandCatalog,
   AgentWorkspaceInspectionPort,
-  EventUnsubscribe,
+  AgentWorkStartOptions,
   ContinueInterruptedAgentTurnInput,
   ForkAgentSessionInput,
-  LoadAgentRuntimeCatalogInput,
-  ListSessionRuntimeSnapshotsInput,
   LoadAgentFileStatusInput,
+  LoadAgentRuntimeCatalogInput,
   LoadAgentSessionDiffInput,
   LoadAgentSessionHistoryInput,
   LoadAgentSessionTodosInput,
-  RuntimePolicyBoundSessionRef,
-  ReadSessionRuntimeSnapshotInput,
-  ReplyApprovalInput,
   ReplyQuestionInput,
   ResumeAgentSessionInput,
+  RuntimePolicyBoundSessionRef,
+  RuntimeSessionImportSource,
   SearchAgentFilesInput,
   SendAgentUserMessageInput,
   SessionRef,
   StartAgentSessionInput,
   UpdateAgentSessionModelInput,
-  AgentSessionGoalCommand,
-  AgentWorkStartOptions,
+  UsageLimitRecovery,
+  UsageLimitStop,
 } from "@openducktor/core";
 import {
+  AgentRuntimeQueryError,
   agentSessionRefsEqual,
+  AgentSessionTurnActiveError,
+  assertAgentRuntimeQuerySession,
+  assertAgentWorkStartCurrent,
+  BACKGROUND_STOP_ROUNDS,
   classifyAgentSessionActivity,
   classifySystemSlashCommandInvocation,
+  GOAL_COMMAND_ACCEPTED,
+  goalCommandStartsWork,
+  InterruptedTurnResumeError,
+  interruptedTurnResumeError,
+  markAgentWorkAccepted,
+  markAgentWorkIssued,
   readCatalogSurface,
+  stopBackgroundWork,
+  toClientRepositoryScope,
   withAgentSessionRef,
+  withSummaryTitle,
 } from "@openducktor/core";
-import { requireCodexPendingRequestKey } from "./codex-app-server-approvals";
+import { codexUsageRecovery, readCodexLatestUsageLimitStop } from "./codex-usage-limit";
+import { listCodexSessionMetadataPage, getCodexSessionMetadata } from "./codex-session-metadata";
+import {
+  codexSessionRuntimeActivity,
+  codexSubAgentSourceMetadata,
+} from "./codex-app-server-threads";
+import type { CodexMcpNotificationListener } from "./codex-asset-events";
+import { CodexGeneratedImageResolver } from "./codex-generated-image-resolver";
 import { codexApprovalResponseForRequest } from "./codex-app-server-requests";
 import {
   type ActiveCodexTurn,
@@ -124,13 +112,7 @@ import {
 import type { CodexDeniedActionLocator } from "./codex-denied-actions";
 import type { CodexDeniedActionClaim } from "./codex-tool-denials";
 import { createCodexAcceptedUserMessage } from "./codex-app-server-streaming";
-import {
-  BACKGROUND_STOP_ROUNDS,
-  interruptedTurnResumeError,
-  stopBackgroundWork,
-} from "@openducktor/core";
-import type { CodexThreadInventory, CodexThreadStatusSnapshot } from "./codex-app-server-threads";
-import { codexTodosFromThreadRead } from "./codex-app-server-transcript";
+import { codexTodosFromThreadRead } from "./event-mappers/todo";
 import { fileDiffsFromUnifiedDiff } from "./codex-file-diffs";
 import { CodexLocalSessionState } from "./codex-local-session-state";
 import { predictCodexNextPrompt } from "./codex-next-prompt";
@@ -163,21 +145,11 @@ import {
 } from "./codex-session-lifecycle";
 import {
   assertCodexRuntimePolicyBinding,
-  codexPolicyLogEntry,
   codexTransportPolicy,
   requireCodexRuntimePolicy,
 } from "./codex-session-policy";
 import { codexSessionRef } from "./codex-session-ref";
-import {
-  codexGoalsEnabled,
-  startPersistentGoal,
-  pauseCodexGoalForStop,
-  runCodexGoalCommand,
-} from "./codex-goal-control";
-import {
-  listCodexSessionRuntimeSnapshots,
-  readCodexSessionRuntimeSnapshot,
-} from "./codex-session-runtime-snapshot-reader";
+import { codexGoalsEnabled, startPersistentGoal, runCodexGoalCommand } from "./codex-goal-control";
 import {
   type CodexSessionScopePolicy,
   resolveCodexSessionScopePolicy,
@@ -188,7 +160,6 @@ import {
   mapCodexMcpRuntimeStatus,
   resolveCodexThreadConfig,
 } from "./codex-managed-mcp";
-import { isWorkflowDesignerSessionScope } from "@openducktor/contracts";
 import {
   requireCodexWorkflowDesignerModelReview,
   reviewedThreadClient,
@@ -198,11 +169,7 @@ import {
   codexIsolationProblem,
   codexTextGenerationConfig,
 } from "./codex-isolation-config";
-import {
-  CodexSubagentLinkState,
-  type CodexSubagentRoute,
-  codexSubagentRouteEventFields,
-} from "./codex-subagent-link-state";
+import { CodexSubagentLinkState, type CodexSubagentRoute } from "./codex-subagent-link-state";
 import { CodexThreadInventoryReader } from "./codex-thread-inventory";
 import {
   requireNormalizedCodexToolInvocation,
@@ -234,13 +201,11 @@ import type {
   CodexAppServerAdapterOptions,
   CodexLiveApprovalReplyInput,
   CodexLiveQuestionReplyInput,
-  CodexServerRequestResponder,
   CodexSessionContextUsage,
   CodexSessionState,
   CodexTextGenerationFolder,
   CodexTextGenerationInput,
   CodexThreadResumeResult,
-  CodexThreadForkParams,
 } from "./types";
 import { readCodexSubagentProfile } from "./codex-subagent-profile";
 import {
@@ -270,68 +235,11 @@ const codexContinuationFailed = (
     cause,
   });
 
-const toLivePendingApproval = (
-  request: AgentPendingApprovalRequest,
-): AgentSessionLivePendingApprovalRequest => {
-  const liveRequest: AgentSessionLivePendingApprovalRequest = {
-    requestId: request.requestId,
-    requestType: request.requestType,
-    title: request.title,
-  };
-  if (request.summary !== undefined) {
-    liveRequest.summary = request.summary;
-  }
-  if (request.details !== undefined) {
-    liveRequest.details = request.details;
-  }
-  if (request.affectedPaths !== undefined) {
-    liveRequest.affectedPaths = [...request.affectedPaths];
-  }
-  if (request.command) {
-    liveRequest.command = { command: request.command.command };
-    if (request.command.workingDirectory !== undefined) {
-      liveRequest.command.workingDirectory = request.command.workingDirectory;
-    }
-  }
-  if (request.action) {
-    liveRequest.action = { name: request.action.name };
-    if (request.action.description !== undefined) {
-      liveRequest.action.description = request.action.description;
-    }
-  }
-  if (request.tool) {
-    liveRequest.tool = { name: request.tool.name };
-    if (request.tool.title !== undefined) {
-      liveRequest.tool.title = request.tool.title;
-    }
-    if (request.tool.input !== undefined) {
-      liveRequest.tool.input = request.tool.input;
-    }
-  }
-  if (request.mutation !== undefined) {
-    liveRequest.mutation = request.mutation;
-  }
-  if (request.supportedReplyOutcomes !== undefined) {
-    liveRequest.supportedReplyOutcomes = [...request.supportedReplyOutcomes];
-  }
-  return liveRequest;
-};
-
-const toLivePendingQuestion = (
-  request: AgentPendingQuestionRequest,
-): AgentSessionLivePendingQuestionRequest => {
-  const liveRequest: AgentSessionLivePendingQuestionRequest = {
-    requestId: request.requestId,
-    questions: toCodexToolQuestions(request.questions),
-  };
-  if (request.requestInstanceId !== undefined) {
-    liveRequest.requestInstanceId = request.requestInstanceId;
-  }
-  if (request.blocking !== undefined) {
-    liveRequest.blocking = request.blocking;
-  }
-  return liveRequest;
-};
+const toLivePendingApproval = ({
+  metadata: _metadata,
+  requestInstanceId: _requestInstanceId,
+  ...request
+}: AgentPendingApprovalRequest): AgentSessionLivePendingApprovalRequest => request;
 
 type CodexSendOptions = {
   onSent?: () => void;
@@ -394,13 +302,11 @@ export class CodexAppServerAdapter
       options.prepareImageGenerations,
     );
     const onLiveSessionMutation = options.onLiveSessionMutation;
-    const onCatalogInvalidated = options.onCatalogInvalidated;
-    const runtimeEventsDepsBase: Omit<
-      ConstructorParameters<typeof CodexRuntimeSessionEvents>[0],
-      "subscribeEvents" | "onRuntimeEventQueueFailure"
-    > = {
+    const runtimeEventsDeps: ConstructorParameters<typeof CodexRuntimeSessionEvents>[0] = {
       prepareImageGenerations: options.prepareImageGenerations,
       respondServerRequest: options.respondServerRequest,
+      subscribeEvents: options.subscribeEvents,
+      onRuntimeEventQueueFailure: options.onRuntimeEventQueueFailure,
       resolveWorkflowRolePolicy: options.resolveWorkflowRolePolicy,
       sessions: {
         get: (externalSessionId: string) => this.localSessions.get(externalSessionId),
@@ -430,14 +336,9 @@ export class CodexAppServerAdapter
           scope,
           options.directoriesMatch,
         ),
-      updateThreadStatus: (
-        runtimeId: string,
-        threadId: string,
-        status: CodexThreadStatusSnapshot,
-      ) => this.threadInventory.updateThreadStatus(runtimeId, threadId, status),
     };
     if (onLiveSessionMutation) {
-      runtimeEventsDepsBase.onLiveSessionMutation = ({ changedSessionIds, ...mutation }) =>
+      runtimeEventsDeps.onLiveSessionMutation = ({ changedSessionIds, ...mutation }) =>
         onLiveSessionMutation({
           ...mutation,
           snapshotMode: "delta",
@@ -445,32 +346,11 @@ export class CodexAppServerAdapter
           snapshots: this.changedLiveSessionSnapshots(mutation.runtimeId, changedSessionIds),
         });
     }
-    if (options.subscribeEvents) {
-      const runtimeEventsDeps: ConstructorParameters<typeof CodexRuntimeSessionEvents>[0] = {
-        ...runtimeEventsDepsBase,
-        subscribeEvents: options.subscribeEvents,
-        onRuntimeEventQueueFailure: options.onRuntimeEventQueueFailure,
-      };
-      if (onCatalogInvalidated) {
-        runtimeEventsDeps.onCatalogInvalidated = onCatalogInvalidated;
-      }
-      this.runtimeEvents = new CodexRuntimeSessionEvents(runtimeEventsDeps);
-    } else {
-      const runtimeEventsDeps: ConstructorParameters<typeof CodexRuntimeSessionEvents>[0] = {
-        ...runtimeEventsDepsBase,
-      };
-      if (onCatalogInvalidated) {
-        runtimeEventsDeps.onCatalogInvalidated = onCatalogInvalidated;
-      }
-      this.runtimeEvents = new CodexRuntimeSessionEvents(runtimeEventsDeps);
-    }
+    this.runtimeEvents = new CodexRuntimeSessionEvents(runtimeEventsDeps);
     this.localSessions = new CodexLocalSessionState({
       activeTurnsBySessionId: this.activeTurnsBySessionId,
       pendingInput: this.pendingInput,
       subagents: this.subagents,
-      threadStatusOverrides: {
-        clear: (runtimeId, threadId) => this.threadInventory.clearThreadStatus(runtimeId, threadId),
-      },
       sessionEvents: {
         clear: (session) => this.sessionEvents.clear(codexSessionRef(session)),
       },
@@ -478,21 +358,7 @@ export class CodexAppServerAdapter
     });
   }
 
-  getRuntimeDefinition(): RuntimeDescriptor {
-    return CODEX_RUNTIME_DESCRIPTOR;
-  }
-
-  listRuntimeDefinitions(): RuntimeDescriptor[] {
-    return [this.getRuntimeDefinition()];
-  }
-
   async prepareRuntime(runtimeId: string): Promise<void> {
-    if (!this.options.subscribeEvents) {
-      throw new Error(
-        `Cannot prepare Codex runtime '${runtimeId}' because live event subscription is unavailable.`,
-      );
-    }
-    this.requireServerRequestResponder(runtimeId);
     await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
     this.generatedImages.prepareRuntime(runtimeId);
   }
@@ -524,26 +390,15 @@ export class CodexAppServerAdapter
     this.skillReloads.delete(runtimeId);
     this.generatedImages.releaseRuntime(runtimeId);
     releaseCodexRuntimeState(runtimeId, {
-      releaseSessions: () => {
+      sessions: () => {
         this.settleGeneratedImages(runtimeId);
         this.localSessions.releaseRuntime(runtimeId);
       },
-      clearPendingInput: () => this.pendingInput.clearRuntime(runtimeId),
-      clearAsyncQuestions: () => this.asyncQuestions.clearRuntime(runtimeId),
-      clearSubagents: () => this.subagents.clearRuntime(runtimeId),
-      clearRuntimeEvents: () => this.runtimeEvents.clearRuntime(runtimeId),
-      disposeThreadInventory: () => this.threadInventory.disposeRuntime(runtimeId),
+      "pending input": () => this.pendingInput.clearRuntime(runtimeId),
+      "asynchronous questions": () => this.asyncQuestions.clearRuntime(runtimeId),
+      subagents: () => this.subagents.clearRuntime(runtimeId),
+      "runtime events": () => this.runtimeEvents.clearRuntime(runtimeId),
     });
-  }
-
-  private requireServerRequestResponder(runtimeId: string): CodexServerRequestResponder {
-    const respondServerRequest = this.options.respondServerRequest;
-    if (!respondServerRequest) {
-      throw new Error(
-        `Cannot handle Codex live input for runtime '${runtimeId}' because server-request replies are unavailable.`,
-      );
-    }
-    return respondServerRequest;
   }
 
   /** Configure live settings and bind the managed MCP servers for this thread. */
@@ -615,23 +470,6 @@ export class CodexAppServerAdapter
     return { runtimeId, client: this.sessionClient(client, sessionPolicy) };
   }
 
-  private clearThreadInventory(runtimeId: string): void {
-    this.threadInventory.clearInventory(runtimeId);
-  }
-
-  private recordInventorySubagentRoutes(
-    inventory: CodexThreadInventory,
-    runtimeId: string,
-    workingDirectory: string,
-  ): void {
-    for (const thread of inventory.threadsById.values()) {
-      if (thread.cwd !== workingDirectory) {
-        continue;
-      }
-      this.subagents.recordThread(thread, runtimeId);
-    }
-  }
-
   async startSession(input: StartAgentSessionInput): Promise<AgentSessionSummary> {
     assertCodexRuntimePolicyBinding(input, "start Codex session");
     const sessionPolicy = resolveCodexSessionScopePolicy(
@@ -655,15 +493,6 @@ export class CodexAppServerAdapter
     );
     const transportModel = toTransportModelSelection(model);
     const policy = sessionPolicy.runtimePolicy;
-
-    this.options.logSessionPolicy?.(
-      codexPolicyLogEntry({
-        operation: "thread/start",
-        policy,
-        runtimeId,
-        workingDirectory: input.workingDirectory,
-      }),
-    );
     const config: Record<string, CodexAppServerJsonValue> = await this.threadConfig(
       client,
       input,
@@ -681,7 +510,6 @@ export class CodexAppServerAdapter
       historyMode: "paginated",
       model: transportModel.model,
     });
-    this.clearThreadInventory(runtimeId);
     const title = sessionPolicy.title;
     const session = sessionStateFromThreadLaunch(
       input,
@@ -872,15 +700,6 @@ export class CodexAppServerAdapter
     await this.models.validate(client, runtimeId, model);
     const policy = sessionPolicy.runtimePolicy;
 
-    this.options.logSessionPolicy?.(
-      codexPolicyLogEntry({
-        operation: "thread/resume",
-        policy,
-        runtimeId,
-        threadId: input.externalSessionId,
-        workingDirectory: input.workingDirectory,
-      }),
-    );
     const threadResumeInput: CodexAppServerThreadResumeParams = {
       ...codexTransportPolicy(policy),
       config: await this.threadConfig(
@@ -916,7 +735,6 @@ export class CodexAppServerAdapter
         return { firstTurnCompleted, session };
       },
     );
-    this.clearThreadInventory(runtimeId);
     const repositoryTitle = sessionPolicy.kind === "repository" ? sessionPolicy.title : undefined;
     await this.applyRepositoryTitle(input, session, repositoryTitle);
 
@@ -1054,7 +872,6 @@ export class CodexAppServerAdapter
         getSession: (externalSessionId) => this.localSessions.get(externalSessionId),
         bindSession: () =>
           this.openInterruptedThread(input, sessionPolicy, client, runtimeId, model),
-        bindMissing: true,
       }),
     );
     let continuationIssued = false;
@@ -1086,15 +903,6 @@ export class CodexAppServerAdapter
     model: AgentModelSelection,
   ): Promise<CodexSessionState> {
     const policy = sessionPolicy.runtimePolicy;
-    this.options.logSessionPolicy?.(
-      codexPolicyLogEntry({
-        operation: "thread/resume",
-        policy,
-        runtimeId,
-        threadId: input.externalSessionId,
-        workingDirectory: input.workingDirectory,
-      }),
-    );
     const threadResumeInput: CodexAppServerThreadResumeParams = {
       ...codexTransportPolicy(policy),
       config: await this.threadConfig(
@@ -1128,7 +936,6 @@ export class CodexAppServerAdapter
         return opened;
       },
     );
-    this.clearThreadInventory(runtimeId);
     return session;
   }
 
@@ -1170,19 +977,9 @@ export class CodexAppServerAdapter
         ? resolveCodexReplyForkBoundary(source, input.forkPoint.messageId)
         : undefined;
     const policy = sessionPolicy.runtimePolicy;
-
-    this.options.logSessionPolicy?.(
-      codexPolicyLogEntry({
-        operation: "thread/fork",
-        policy,
-        runtimeId,
-        threadId: input.parentExternalSessionId,
-        workingDirectory: input.workingDirectory,
-      }),
-    );
     const config = await this.threadConfig(client, input, sessionPolicy, input.mcpPlan?.overrides);
     assertAgentWorkStartCurrent(input);
-    const request: CodexThreadForkParams = {
+    const request: CodexAppServerThreadForkParams = {
       ...codexTransportPolicy(policy),
       config,
       threadId: input.parentExternalSessionId,
@@ -1204,7 +1001,6 @@ export class CodexAppServerAdapter
       !isRegistered &&
       response.thread.forkedFromId === input.parentExternalSessionId;
     try {
-      this.clearThreadInventory(runtimeId);
       if (input.activeForkMessageId) {
         if (!ownsReplyFork)
           throw new Error("Codex did not return a distinct child of the selected session.");
@@ -1301,9 +1097,7 @@ export class CodexAppServerAdapter
         systemPrompt: input.systemPrompt,
       },
       { lookup: "send", context: "send user message" },
-      false,
     );
-    if (!session) throw new Error("The Codex session closed before sending. Reopen the chat.");
     return this.sendUserMessageFromBoundSession(input, session, systemInvocation, options);
   }
 
@@ -1620,9 +1414,11 @@ export class CodexAppServerAdapter
   async pauseGoalForStop(input: SessionRef): Promise<void> {
     const session = this.requireRegisteredSession(input, "stop");
     if (!this.runtimeEvents.goals.mayBeActive(session.runtimeId, session.threadId)) return;
-    await pauseCodexGoalForStop(
+    await runCodexGoalCommand(
       this.runtimeClients.clientForRuntime(session.runtimeId),
       session.threadId,
+      { kind: "pause" },
+      { failureNote: ", so the session did not stop" },
     );
     this.runtimeEvents.stopWaitingForGoalTurn(session);
   }
@@ -1634,12 +1430,7 @@ export class CodexAppServerAdapter
         `The Codex session '${input.externalSessionId}' is not attached, so OpenDucktor cannot ${action} it. Reopen the chat.`,
       );
     }
-    const sessionRef = codexSessionRef(session);
-    if (!agentSessionRefsEqual(sessionRef, input)) {
-      throw new Error(
-        `Cannot ${action} Codex session '${input.externalSessionId}' from workspace '${input.workspaceId}' and working directory '${input.workingDirectory}' because the registered session belongs to workspace '${sessionRef.workspaceId}' and working directory '${sessionRef.workingDirectory}'.`,
-      );
-    }
+    assertCodexSessionRef(session, input, action);
     return session;
   }
 
@@ -1782,9 +1573,10 @@ export class CodexAppServerAdapter
         readRunningTurnModel,
       }));
     if (toolPartRead?.history) return toolPartRead.history;
-    const mergeImage = this.options.subscribeEvents
-      ? this.runtimeEvents.prepareImageHistory(runtime.runtimeId, input.externalSessionId)
-      : undefined;
+    const mergeImage = this.runtimeEvents.prepareImageHistory(
+      runtime.runtimeId,
+      input.externalSessionId,
+    );
     const nativeHistory = await loadCodexSessionHistory({
       input,
       thread: toolPartRead?.thread,
@@ -1820,7 +1612,6 @@ export class CodexAppServerAdapter
         catalogInvalidated: false,
       });
     }
-    if (!mergeImage) return history;
     return history.map((message) =>
       message.role === "assistant"
         ? {
@@ -2175,25 +1966,14 @@ export class CodexAppServerAdapter
     return { status: "renamed", summary: session.summary };
   }
 
-  private policyBoundSession(
+  private async policyBoundSession(
     input: RuntimePolicyBoundSessionRef,
     actions: { context: string; lookup: string },
-    bindMissing: true,
-  ): CodexSessionState | Promise<CodexSessionState>;
-  private policyBoundSession(
-    input: RuntimePolicyBoundSessionRef,
-    actions: { context: string; lookup: string },
-    bindMissing: false,
-  ): CodexSessionState | undefined | Promise<CodexSessionState>;
-  private policyBoundSession(
-    input: RuntimePolicyBoundSessionRef,
-    actions: { context: string; lookup: string },
-    bindMissing: boolean,
-  ): CodexSessionState | undefined | Promise<CodexSessionState> {
-    const resolution = {
+  ): Promise<CodexSessionState> {
+    return resolveCodexPolicyBoundSession({
       input,
       actions,
-      getSession: (externalSessionId: string) => this.localSessions.get(externalSessionId),
+      getSession: (externalSessionId) => this.localSessions.get(externalSessionId),
       bindSession: async () => {
         await this.ensureSessionState(input);
         const session = this.localSessions.get(input.externalSessionId);
@@ -2202,10 +1982,7 @@ export class CodexAppServerAdapter
         }
         return session;
       },
-    };
-    return bindMissing
-      ? resolveCodexPolicyBoundSession({ ...resolution, bindMissing: true })
-      : resolveCodexPolicyBoundSession({ ...resolution, bindMissing: false });
+    });
   }
 
   /** Opens the thread of the ref, unless an open session already covers the ref. */
@@ -2334,60 +2111,18 @@ export class CodexAppServerAdapter
 
   async releaseSession(input: SessionRef): Promise<void> {
     const session = this.localSessions.get(input.externalSessionId);
-    if (session) {
-      const sessionRef = codexSessionRef(session);
-      if (!agentSessionRefsEqual(sessionRef, input)) {
-        throw new Error(
-          `Cannot release Codex session '${input.externalSessionId}' from workspace '${input.workspaceId}' and working directory '${input.workingDirectory}' because the registered session belongs to workspace '${sessionRef.workspaceId}' and working directory '${sessionRef.workingDirectory}'.`,
-        );
-      }
-    }
-    if (session) {
-      const terminals = this.runtimeEvents.backgroundTerminals(session.runtimeId);
-      const canUnload =
-        !terminals.canRunCommands(session.threadId) &&
-        canUnloadCodexThread(session, this.options.readRuntimeVersion?.() ?? null);
-      this.releaseSessionTree(session);
-      if (canUnload) void this.unloadThread(session);
-      else terminals.stayLoaded(session.threadId);
-    } else {
+    if (!session) {
       this.generatedImages.releaseSession(input);
+      return;
     }
-  }
-
-  async listSessionRuntimeSnapshots(
-    input: ListSessionRuntimeSnapshotsInput,
-  ): Promise<AgentSessionRuntimeSnapshot[]> {
-    return listCodexSessionRuntimeSnapshots(this.runtimeSnapshotReaderDeps(), input);
-  }
-
-  async readSessionRuntimeSnapshot(
-    input: ReadSessionRuntimeSnapshotInput,
-  ): Promise<AgentSessionRuntimeSnapshot> {
-    return readCodexSessionRuntimeSnapshot(this.runtimeSnapshotReaderDeps(), input);
-  }
-
-  async replyApproval(input: ReplyApprovalInput): Promise<void> {
-    assertCodexRuntimePolicyBinding(input, "reply to Codex approval");
-    requireCodexPendingRequestKey(input.requestId, "approval");
-    const session = this.policyBoundSession(
-      input,
-      { lookup: "reply to approval for", context: "reply to approval" },
-      true,
-    );
-    const reply = (boundSession: CodexSessionState) => {
-      const approvalReply: CodexLiveApprovalReplyInput = {
-        runtimeId: boundSession.runtimeId,
-        externalSessionId: input.externalSessionId,
-        requestId: input.requestId,
-        outcome: input.outcome,
-      };
-      if (input.message !== undefined) {
-        approvalReply.message = input.message;
-      }
-      return this.replyLiveApproval(approvalReply);
-    };
-    return session instanceof Promise ? session.then(reply) : reply(session);
+    assertCodexSessionRef(session, input, "release");
+    const terminals = this.runtimeEvents.backgroundTerminals(session.runtimeId);
+    const canUnload =
+      !terminals.canRunCommands(session.threadId) &&
+      canUnloadCodexThread(session, this.options.readRuntimeVersion?.() ?? null);
+    this.releaseSessionTree(session);
+    if (canUnload) void this.unloadThread(session);
+    else terminals.stayLoaded(session.threadId);
   }
 
   resolvePendingApproval(
@@ -2408,7 +2143,7 @@ export class CodexAppServerAdapter
       input.runtimeKind !== "codex"
     )
       throw new Error("The approval caller does not match its registered runtime session.");
-    const pending = this.pendingInput.requireApprovalForSession(
+    const pending = this.pendingInput.approvals.requireForSession(
       input.requestId,
       input.externalSessionId,
       input.runtimeId,
@@ -2440,12 +2175,11 @@ export class CodexAppServerAdapter
         throw new Error("The approval parent chain is not registered in this workspace.");
       root = parent;
     }
-    return { owner: owner.ref, root: root.ref, request: pending.request };
+    return { owner: owner.ref, request: pending.request };
   }
 
   async replyLiveApproval(input: CodexLiveApprovalReplyInput): Promise<void> {
-    requireCodexPendingRequestKey(input.requestId, "approval");
-    const pending = this.pendingInput.claimApprovalForSession(
+    const pending = this.pendingInput.approvals.claimForSession(
       input.requestId,
       input.externalSessionId,
       input.runtimeId,
@@ -2462,7 +2196,7 @@ export class CodexAppServerAdapter
           `Codex approval request '${input.requestId}' does not support outcome '${input.outcome}'.`,
         );
       }
-      await this.requireServerRequestResponder(pending.runtimeId)(
+      await this.options.respondServerRequest(
         pending.runtimeId,
         nativeRequest.id,
         codexApprovalResponseForRequest({
@@ -2486,10 +2220,11 @@ export class CodexAppServerAdapter
         },
       );
     } catch (error) {
-      if (!issued) this.pendingInput.releaseApprovalReplyClaim(input.requestId, pending.runtimeId);
+      if (!issued)
+        this.pendingInput.approvals.releaseReplyClaim(input.requestId, pending.runtimeId);
       throw error;
     }
-    const activeTurn = this.pendingInput.resolveApproval(input.requestId, pending.runtimeId);
+    const activeTurn = this.pendingInput.approvals.resolve(input.requestId, pending.runtimeId);
     this.runtimeEvents.forgetHandledServerRequest(
       pending.runtimeId,
       pending.threadId,
@@ -2518,23 +2253,19 @@ export class CodexAppServerAdapter
   async replyQuestion(input: ReplyQuestionInput): Promise<AgentEvent> {
     assertCodexRuntimePolicyBinding(input, "reply to Codex question");
     const mustRestoreQuestions = !this.localSessions.has(input.externalSessionId);
-    const session = this.policyBoundSession(
-      input,
-      { lookup: "reply to question for", context: "reply to question" },
-      true,
-    );
-    const reply = async (boundSession: CodexSessionState): Promise<AgentEvent> => {
-      if (mustRestoreQuestions) {
-        await this.loadSessionHistory(input);
-      }
-      return this.replyLiveQuestion({
-        runtimeId: boundSession.runtimeId,
-        externalSessionId: input.externalSessionId,
-        requestId: input.requestId,
-        answers: input.answers,
-      });
-    };
-    return session instanceof Promise ? session.then(reply) : reply(session);
+    const session = await this.policyBoundSession(input, {
+      lookup: "reply to question for",
+      context: "reply to question",
+    });
+    if (mustRestoreQuestions) {
+      await this.loadSessionHistory(input);
+    }
+    return this.replyLiveQuestion({
+      runtimeId: session.runtimeId,
+      externalSessionId: input.externalSessionId,
+      requestId: input.requestId,
+      answers: input.answers,
+    });
   }
 
   private async publishAcceptedEvents(
@@ -2637,8 +2368,7 @@ export class CodexAppServerAdapter
       await this.publishAcceptedEvents(session, accepted, completionEvents);
       return accepted;
     }
-    requireCodexPendingRequestKey(input.requestId, "question");
-    const pending = this.pendingInput.claimQuestionForSession(
+    const pending = this.pendingInput.questions.claimForSession(
       input.requestId,
       input.externalSessionId,
       input.runtimeId,
@@ -2690,17 +2420,17 @@ export class CodexAppServerAdapter
         timestamp,
         part,
       };
-      await this.requireServerRequestResponder(pending.runtimeId)(
+      await this.options.respondServerRequest(
         pending.runtimeId,
         pending.nativeRequest.id,
         { answers },
         undefined,
       );
     } catch (error) {
-      this.pendingInput.releaseQuestionReplyClaim(input.requestId, pending.runtimeId);
+      this.pendingInput.questions.releaseReplyClaim(input.requestId, pending.runtimeId);
       throw error;
     }
-    const activeTurn = this.pendingInput.resolveQuestion(input.requestId, pending.runtimeId);
+    const activeTurn = this.pendingInput.questions.resolve(input.requestId, pending.runtimeId);
     this.runtimeEvents.forgetHandledServerRequest(
       pending.runtimeId,
       pending.threadId,
@@ -2721,13 +2451,13 @@ export class CodexAppServerAdapter
   }
 
   private toLiveSessionSnapshot(session: CodexSessionState): AgentSessionLiveSnapshot {
-    const pendingApprovals = this.pendingInput
-      .pendingApprovalsForSession(session.threadId, session.runtimeId)
+    const pendingApprovals = this.pendingInput.approvals
+      .requestsForSession(session.threadId, session.runtimeId)
       .map(toLivePendingApproval);
     const pendingQuestions = [
-      ...this.pendingInput.pendingQuestionsForSession(session.threadId, session.runtimeId),
+      ...this.pendingInput.questions.requestsForSession(session.threadId, session.runtimeId),
       ...this.asyncQuestions.pendingForSession(session.runtimeId, session.threadId),
-    ].map(toLivePendingQuestion);
+    ];
     const runtimeActivity = codexSessionRuntimeActivity(session);
     const route = this.subagents.routeForChild(session.threadId, session.runtimeId);
     const snapshot: AgentSessionLiveSnapshot = {
@@ -2801,11 +2531,11 @@ export class CodexAppServerAdapter
     parentSession: CodexSessionState,
     route: CodexSubagentRoute,
   ): AgentSessionLiveSnapshot {
-    const pendingApprovals = this.pendingInput
-      .pendingApprovalsForSession(route.childExternalSessionId, parentSession.runtimeId)
+    const pendingApprovals = this.pendingInput.approvals
+      .requestsForSession(route.childExternalSessionId, parentSession.runtimeId)
       .map(toLivePendingApproval);
     const pendingQuestions = [
-      ...this.pendingInput.pendingQuestionsForSession(
+      ...this.pendingInput.questions.requestsForSession(
         route.childExternalSessionId,
         parentSession.runtimeId,
       ),
@@ -2813,7 +2543,7 @@ export class CodexAppServerAdapter
         parentSession.runtimeId,
         route.childExternalSessionId,
       ),
-    ].map(toLivePendingQuestion);
+    ];
     const contextUsage = this.runtimeEvents.latestContextUsage(
       parentSession.runtimeId,
       route.childExternalSessionId,
@@ -2857,103 +2587,6 @@ export class CodexAppServerAdapter
     return agentSessionLiveSnapshotSchema.parse(snapshot);
   }
 
-  async subscribeEvents(
-    input: RuntimePolicyBoundSessionRef,
-    listener: (event: AgentEvent) => void,
-  ): Promise<EventUnsubscribe> {
-    assertCodexRuntimePolicyBinding(input, "subscribe Codex session events");
-    const externalSessionId = input.externalSessionId;
-    const wasRetained = this.localSessions.has(externalSessionId);
-    const preparedRuntimeId = !wasRetained
-      ? await this.prepareLiveSessionSubscription(input)
-      : undefined;
-
-    const session = this.policyBoundSession(
-      input,
-      { lookup: "subscribe to events for", context: "subscribe session events" },
-      false,
-    );
-    const subscribe = (boundSession: CodexSessionState | undefined) => {
-      const registeredSessionRef = boundSession ? codexSessionRef(boundSession) : input;
-      const unsubscribe = this.sessionEvents.subscribe(registeredSessionRef, listener);
-      for (const { request: approval, route } of this.pendingInput.pendingApprovalEventsForSession(
-        externalSessionId,
-        boundSession?.runtimeId ?? preparedRuntimeId,
-      )) {
-        listener(
-          withAgentSessionRef(registeredSessionRef, {
-            ...approval,
-            type: "approval_required",
-            externalSessionId,
-            timestamp: new Date().toISOString(),
-            ...codexSubagentRouteEventFields(route),
-          }),
-        );
-      }
-      for (const { request: question, route } of this.pendingInput.pendingQuestionEventsForSession(
-        externalSessionId,
-        boundSession?.runtimeId ?? preparedRuntimeId,
-      )) {
-        listener(
-          withAgentSessionRef(registeredSessionRef, {
-            ...question,
-            type: "question_required",
-            externalSessionId,
-            timestamp: new Date().toISOString(),
-            ...codexSubagentRouteEventFields(route),
-          }),
-        );
-      }
-      return unsubscribe;
-    };
-    return session instanceof Promise ? session.then(subscribe) : subscribe(session);
-  }
-
-  private async prepareLiveSessionSubscription(
-    input: RuntimePolicyBoundSessionRef,
-  ): Promise<string> {
-    const { client, runtimeId } = await this.runtimeClients.resolve(
-      input,
-      "subscribe session events",
-    );
-    await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
-    const inventory = await this.threadInventory.refresh(client, runtimeId);
-    const thread = inventory.threadsById.get(input.externalSessionId);
-    if (thread && !(await this.options.directoriesMatch(thread.cwd, input.workingDirectory))) {
-      return runtimeId;
-    }
-    this.recordInventorySubagentRoutes(inventory, runtimeId, thread?.cwd ?? input.workingDirectory);
-    if (!thread) {
-      if (this.subagents.routeForChild(input.externalSessionId, runtimeId)) {
-        await this.ensureSessionState(input);
-        this.clearThreadInventory(runtimeId);
-      }
-      return runtimeId;
-    }
-    this.subagents.recordThread(thread, runtimeId);
-    if (thread.status.classification === "idle") {
-      const isRoutedChild = Boolean(
-        this.subagents.routeForChild(input.externalSessionId, runtimeId),
-      );
-      const hasActiveRoutedChild = this.subagents
-        .routesForParent(input.externalSessionId, runtimeId)
-        .some((route) => {
-          const childThread = inventory.threadsById.get(route.childExternalSessionId);
-          return childThread !== undefined && childThread.status.classification !== "idle";
-        });
-      if (!isRoutedChild && !hasActiveRoutedChild) {
-        return runtimeId;
-      }
-      await this.ensureSessionState(input);
-      this.clearThreadInventory(runtimeId);
-      return runtimeId;
-    }
-
-    await this.ensureSessionState(input);
-    this.clearThreadInventory(runtimeId);
-    return runtimeId;
-  }
-
   /**
    * Ends the work of the session after the host interrupted its turn. `interruptedTurnId` is the
    * turn of that interrupt, if one ran.
@@ -2963,12 +2596,7 @@ export class CodexAppServerAdapter
     if (!session) {
       throw new Error(`Unknown Codex session '${input.externalSessionId}'.`);
     }
-    const sessionRef = codexSessionRef(session);
-    if (!agentSessionRefsEqual(sessionRef, input)) {
-      throw new Error(
-        `Cannot stop Codex session '${input.externalSessionId}' from workspace '${input.workspaceId}' and working directory '${input.workingDirectory}' because the registered session belongs to workspace '${sessionRef.workspaceId}' and working directory '${sessionRef.workingDirectory}'.`,
-      );
-    }
+    assertCodexSessionRef(session, input, "stop");
 
     if (interruptedTurnId !== undefined)
       await this.runtimeEvents.waitForTurnEnd(session, interruptedTurnId);
@@ -3115,33 +2743,13 @@ export class CodexAppServerAdapter
     this.localSessions.release(session.threadId);
   }
 
-  private runtimeSnapshotReaderDeps() {
-    return {
-      runtimeClients: this.runtimeClients,
-      threadInventory: this.threadInventory,
-      sessions: this.localSessions,
-      pendingInput: this.pendingInput,
-      asyncQuestions: this.asyncQuestions,
-      directoriesMatch: this.options.directoriesMatch,
-      hasActiveTurn: (externalSessionId: string) =>
-        this.localSessions.get(externalSessionId)?.awaitingResumedTurn === true ||
-        runningTurnOf(this.activeTurnsBySessionId, externalSessionId) !== null,
-    };
-  }
-
   private emitSessionEvent(externalSessionId: string, event: AgentEvent): void {
     const session = this.localSessions.get(externalSessionId);
-    if (!session) {
-      if (event.sessionRef) {
-        this.sessionEvents.emit(event.sessionRef, event);
-      }
-      return;
-    }
-    this.sessionEvents.publish(session, event);
+    if (session) this.sessionEvents.publish(session, event);
   }
 
   private turnLifecycleContext(): CodexTurnLifecycleContext {
-    const context: CodexTurnLifecycleContext = {
+    return {
       sessions: this.localSessions,
       activeTurnsBySessionId: this.activeTurnsBySessionId,
       clientForRuntime: (runtimeId) => this.runtimeClients.clientForRuntime(runtimeId),
@@ -3150,7 +2758,7 @@ export class CodexAppServerAdapter
       bindActiveTurnId: (activeTurn, turnId, startedAtMs) =>
         this.runtimeEvents.bindActiveTurnId(activeTurn, turnId, startedAtMs),
       bindPendingInputToActiveTurn: (externalSessionId, activeTurn) =>
-        this.runtimeEvents.bindPendingInputToActiveTurn(externalSessionId, activeTurn),
+        this.pendingInput.bindActiveTurn(externalSessionId, activeTurn),
       setSessionLiveStatus: (session, liveStatus) =>
         this.runtimeEvents.setSessionLiveStatus(session, liveStatus),
       settleIdle: (session) => this.runtimeEvents.settleIdle(session),
@@ -3160,10 +2768,6 @@ export class CodexAppServerAdapter
       codexPolicyForSession: (session) =>
         requireCodexRuntimePolicy(session.runtimePolicy, "start Codex turn"),
     };
-    if (this.options.logSessionPolicy) {
-      context.logSessionPolicy = this.options.logSessionPolicy;
-    }
-    return context;
   }
 
   async loadSessionDiff(

@@ -1,19 +1,14 @@
-import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
-import { useQuery } from "@tanstack/react-query";
-import { memo, type ReactElement, useCallback, useMemo } from "react";
-import { base64ResourceFileQueryOptions } from "@/platform/resource-files";
+import { memo, type ReactElement, useMemo } from "react";
+import { base64ResourceFileQueryOptions, type ResourceFile } from "@/platform/resource-files";
 import { useResourceFiles } from "@/platform/resource-files-context";
-import { Button } from "@/ui/button";
-import { Callout } from "@/ui/callout";
-import { FittedImage } from "./fitted-image";
-import { type HostImageFile, ImagePlaceholder } from "./host-image";
+import { ImagePlaceholder, LoadedResourceImage } from "./host-image";
 import type { TaskImageContext, TaskIssueImageContext } from "./image-source";
 
 /**
  * An image that the source issue of a task attaches, as the desktop `GithubIssueImage`. The host
  * reads it with the repository credentials, and the bytes go to a device cache file. Away from the
- * viewport, the read and its file go away, and a placeholder keeps the image height.
+ * viewport, the image unmounts, and a placeholder keeps the image height.
  */
 export const IssueImage = memo(function IssueImage({
   url,
@@ -29,7 +24,7 @@ export const IssueImage = memo(function IssueImage({
   issue: TaskIssueImageContext;
   alt: string;
   visible: boolean;
-  onPress: (file: HostImageFile) => void;
+  onPress: (file: ResourceFile) => void;
   accessibilityHint: string;
 }): ReactElement {
   return visible ? (
@@ -52,16 +47,14 @@ function LoadedIssueImage({
   taskId,
   workspaceId,
   issue,
-  alt,
-  onPress,
-  accessibilityHint,
+  ...image
 }: {
   url: string;
   taskId: string;
   workspaceId: string;
   issue: TaskIssueImageContext;
   alt: string;
-  onPress: (file: HostImageFile) => void;
+  onPress: (file: ResourceFile) => void;
   accessibilityHint: string;
 }): ReactElement {
   const host = useHostClient();
@@ -79,32 +72,12 @@ function LoadedIssueImage({
       ),
     [files, host, providerId, workspaceId, taskId, url],
   );
-  const query = useQuery(options);
-  const file = query.data;
-  const press = useCallback(() => {
-    if (file !== undefined) onPress(file);
-  }, [file, onPress]);
-  if (query.isError) {
-    return (
-      <Callout
-        tone="destructive"
-        title="The image could not be loaded."
-        message={errorMessage(query.error)}
-        action={
-          <Button label="Try Again" size="sm" variant="gray" onPress={() => void query.refetch()} />
-        }
-      />
-    );
-  }
-  if (file === undefined) return <ImagePlaceholder alt={alt} loading recyclingKey={url} />;
   return (
-    <FittedImage
-      uri={file.uri}
+    <LoadedResourceImage
+      {...image}
+      options={options}
       recyclingKey={url}
-      alt={alt}
-      cachePolicy="memory"
-      onPress={press}
-      accessibilityHint={accessibilityHint}
+      failureTitle="The image could not be loaded."
     />
   );
 }

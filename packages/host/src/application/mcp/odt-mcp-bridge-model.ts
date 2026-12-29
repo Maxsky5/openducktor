@@ -17,6 +17,7 @@ import { Effect } from "effect";
 import { type JSONType, z } from "zod";
 import { normalizeLabels } from "../../domain/task/task-labels";
 import { HostValidationError } from "../../effect/host-errors";
+import { parseAdapterOutput } from "../../effect/zod-output";
 import type { TaskReference } from "../../ports/task-repository-ports";
 
 type ResponseParser<A> = Pick<z.ZodType<A>, "parse">;
@@ -57,12 +58,6 @@ export const resolveTaskReference = <Task extends TaskReference>(
   requestedTaskId: string,
 ): Task => {
   const requestedLiteral = requestedTaskId.trim();
-  if (!requestedLiteral) {
-    throw new HostValidationError({
-      field: "taskId",
-      message: "Missing taskId.",
-    });
-  }
   const requestedLower = normalizeKey(requestedLiteral);
   const requestedSlug = sanitizeSlug(requestedLiteral);
   const exact = tasks.find((task) => task.id === requestedLiteral);
@@ -108,16 +103,13 @@ export const resolveTaskReference = <Task extends TaskReference>(
     }
   }
   const byTitleContains = singleMatchOrThrow(
-    tasks
-      .filter((task) => {
-        const titleLower = normalizeKey(task.title);
-        const titleSlug = sanitizeSlug(task.title);
-        return (
-          (requestedLower && titleLower.includes(requestedLower)) ||
-          (requestedSlug && titleSlug.includes(requestedSlug))
-        );
-      })
-      .slice(0, MAX_TASK_CANDIDATES + 1),
+    tasks.filter((task) => {
+      const titleLower = normalizeKey(task.title);
+      const titleSlug = sanitizeSlug(task.title);
+      return (
+        titleLower.includes(requestedLower) || (requestedSlug && titleSlug.includes(requestedSlug))
+      );
+    }),
     requestedTaskId,
   );
   if (byTitleContains) {
@@ -129,8 +121,8 @@ export const resolveTaskReference = <Task extends TaskReference>(
       const titleLower = normalizeKey(task.title);
       const titleSlug = sanitizeSlug(task.title);
       return (
-        (requestedLower &&
-          (idLower.includes(requestedLower) || titleLower.includes(requestedLower))) ||
+        idLower.includes(requestedLower) ||
+        titleLower.includes(requestedLower) ||
         (requestedSlug && (idLower.includes(requestedSlug) || titleSlug.includes(requestedSlug)))
       );
     })
@@ -232,17 +224,7 @@ export const parseResponse = <A, O>(
   parser: ResponseParser<A>,
   output: O,
 ): Effect.Effect<A, HostValidationError<{ operation: string }>> =>
-  Effect.try({
-    try: () => parser.parse(output),
-    catch: (cause) =>
-      new HostValidationError({
-        message: cause instanceof Error ? cause.message : String(cause),
-        cause,
-        details: {
-          operation: `${toolName}.parse_response`,
-        },
-      }),
-  });
+  parseAdapterOutput(parser, output, `${toolName}.parse_response`);
 
 const labelsEqual = (left: readonly string[], right: readonly string[]): boolean =>
   left.length === right.length && left.every((value, index) => value === right[index]);

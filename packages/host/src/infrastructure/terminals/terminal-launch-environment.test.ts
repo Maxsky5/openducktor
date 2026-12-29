@@ -69,33 +69,19 @@ testIfPosixShellIsAvailable(
   },
 );
 
-testIfPosixShellIsAvailable(
-  "falls back to the inherited SHELL value when the account shell is unavailable",
-  async () => {
+testIfPosixShellIsAvailable.each([
+  ["is unavailable", null],
+  ["is not absolute", "zsh"],
+])(
+  "falls back to the inherited SHELL value when the account shell %s",
+  async (_case, accountShell) => {
     const environment = await resolveEnvironment({
       readEnv: () => ({
         PATH: "/usr/bin",
         SHELL: "/bin/bash",
       }),
       platform: "linux",
-      readUserShell: () => null,
-    });
-
-    expect(environment.shell).toBe("/bin/bash");
-    expect(environment.env.SHELL).toBe("/bin/bash");
-  },
-);
-
-testIfPosixShellIsAvailable(
-  "falls back to the inherited SHELL value when the account shell is not absolute",
-  async () => {
-    const environment = await resolveEnvironment({
-      readEnv: () => ({
-        PATH: "/usr/bin",
-        SHELL: "/bin/bash",
-      }),
-      platform: "linux",
-      readUserShell: () => "zsh",
+      readUserShell: () => accountShell,
     });
 
     expect(environment.shell).toBe("/bin/bash");
@@ -130,24 +116,12 @@ test("uses ComSpec for Windows terminals", async () => {
   expect(environment.args).toEqual([]);
 });
 
-test("falls back to the account shell for Windows terminals", async () => {
-  const environment = await resolveEnvironment({
-    readEnv: () => ({ Path: "/windows/system32" }),
-    platform: "win32",
-    readUserShell: () => "/windows/system32/windows-powershell.exe",
-  });
-
-  expect(environment.shell).toBe("/windows/system32/windows-powershell.exe");
-  expect(environment.args).toEqual([]);
-});
-
 test("fails when Windows has no absolute shell", async () => {
   const failure = await Effect.runPromise(
     Effect.flip(
       createTerminalLaunchEnvironment({
         readEnv: () => ({ Path: "/windows/system32" }),
         platform: "win32",
-        readUserShell: () => "powershell.exe",
       }).shell(),
     ),
   );

@@ -5,12 +5,19 @@ import type { HostClient } from "@openducktor/host-client";
 import { useIsFetching } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
+import type { ClientConnection } from "../connection/client-connection";
 import { ClientConnectionProvider } from "../connection/client-connection-react";
 import { createTestClientConnection } from "../test-support/test-client-connection";
 import { setupTestingLibraryFakeTimers } from "../test-support/testing-library-fake-timers";
 import { type SessionComparisonInput, useSessionComparison } from "./use-session-comparison";
 
 setupTestingLibraryFakeTimers();
+
+const wrapperOf =
+  (connection: ClientConnection) =>
+  ({ children }: PropsWithChildren) => (
+    <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
+  );
 
 const initial: SessionComparisonInput = {
   enabled: true,
@@ -32,9 +39,7 @@ test("does not restore stale comparison results after a session or target change
   );
   const connection = createTestClientConnection({ client: { gitGetComparisonTarget: read } });
   const client = connection.queryClient;
-  const wrapper = ({ children }: PropsWithChildren) => (
-    <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
-  );
+  const wrapper = wrapperOf(connection);
   const hook = renderHook(useSessionComparison, { initialProps: initial, wrapper });
   try {
     expect(hook.result.current.resolvedTarget).toBeNull();
@@ -71,9 +76,7 @@ test("keeps a checked comparison during a same-context check and removes it if t
   }));
   const connection = createTestClientConnection({ client: { gitGetComparisonTarget: read } });
   const client = connection.queryClient;
-  const wrapper = ({ children }: PropsWithChildren) => (
-    <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
-  );
+  const wrapper = wrapperOf(connection);
   const hook = renderHook(
     (input: SessionComparisonInput) => ({
       comparison: useSessionComparison(input),
@@ -124,9 +127,7 @@ test("the fetch step fetches the selected remote, and the check finds the moved 
     },
   });
   const client = connection.queryClient;
-  const wrapper = ({ children }: PropsWithChildren) => (
-    <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
-  );
+  const wrapper = wrapperOf(connection);
   const hook = renderHook(useSessionComparison, { initialProps: initial, wrapper });
   try {
     await waitFor(() => expect(hook.result.current.resolvedTarget).toBe("revision-0"));
@@ -154,9 +155,7 @@ test("reports a missing worktree without a pending comparison or host read", () 
   const read = mock(async () => ({ kind: "available" as const, reference: "refs/heads/main" }));
   const connection = createTestClientConnection({ client: { gitGetComparisonTarget: read } });
   const client = connection.queryClient;
-  const wrapper = ({ children }: PropsWithChildren) => (
-    <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
-  );
+  const wrapper = wrapperOf(connection);
   const hook = renderHook(useSessionComparison, {
     initialProps: { ...initial, workingDirectory: null },
     wrapper,
@@ -182,9 +181,7 @@ test("an upstream branch switch gets its own fetch, so it does not reuse the old
     },
   });
   const client = connection.queryClient;
-  const wrapper = ({ children }: PropsWithChildren) => (
-    <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
-  );
+  const wrapper = wrapperOf(connection);
   const upstream = { ...initial, target: { branch: "@{upstream}" } };
   const hook = renderHook(useSessionComparison, { initialProps: upstream, wrapper });
   try {
@@ -201,9 +198,7 @@ test("an upstream branch switch gets its own fetch, so it does not reuse the old
 
 test("reports a target error as a failure only when its read failed", () => {
   const connection = createTestClientConnection({});
-  const wrapper = ({ children }: PropsWithChildren) => (
-    <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
-  );
+  const wrapper = wrapperOf(connection);
   const targetError = "Choose a target branch.";
   const hook = renderHook(useSessionComparison, {
     initialProps: { ...initial, target: null, targetError },

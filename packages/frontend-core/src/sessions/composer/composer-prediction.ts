@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
 import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
+import { createListeners } from "../../lib/listeners";
 import { perConnection } from "../../lib/per-connection";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 import { useAgentSessionField } from "../session-store-hooks";
@@ -18,20 +19,15 @@ export type ComposerPredictionModel = {
  */
 const suppressionsOf = perConnection(() => {
   const turns = new Map<string, string>();
-  const listeners = new Set<() => void>();
+  const listeners = createListeners();
   return {
     read: (sessionKey: string): string | null => turns.get(sessionKey) ?? null,
     suppress: (sessionKey: string, turnId: string) => {
       if (turns.get(sessionKey) === turnId) return;
       turns.set(sessionKey, turnId);
-      for (const listener of listeners) listener();
+      listeners.notify();
     },
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
   };
 });
 

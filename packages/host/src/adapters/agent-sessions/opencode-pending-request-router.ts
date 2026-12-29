@@ -1,4 +1,8 @@
-import { liveSessionRefKey, toLiveSessionRef } from "./live-session-ref";
+import {
+  liveSessionRefKey,
+  liveSessionRefsEqual,
+  toLiveSessionRef,
+} from "../../application/agent-sessions/live-session-ref";
 import {
   type AgentSessionLivePendingApprovalRequest,
   type AgentSessionLivePendingQuestionRequest,
@@ -8,7 +12,6 @@ import {
 } from "@openducktor/contracts";
 import type { AgentPendingApprovalRequest, AgentPendingQuestionRequest } from "@openducktor/core";
 import { HostValidationError } from "../../effect/host-errors";
-import { refsEqual } from "./opencode-live-session-normalization";
 
 export type OpenCodePendingRoute = {
   readonly occurrenceId: string;
@@ -55,6 +58,20 @@ export const createOpenCodePendingRequestRouter = ({
       kind,
       ref: toLiveSessionRef(ref),
     };
+  };
+
+  const removeMissingForSession = (
+    ref: AgentSessionLiveRef,
+    activeOccurrenceIds: ReadonlySet<string>,
+  ): void => {
+    for (const [occurrenceId, route] of routesByOccurrenceId) {
+      if (liveSessionRefsEqual(route.ref, ref) && !activeOccurrenceIds.has(occurrenceId)) {
+        routesByOccurrenceId.delete(occurrenceId);
+        occurrenceIdByNativeKey.delete(
+          nativeRouteKey(route.ref, route.kind, route.nativeRequestId),
+        );
+      }
+    }
   };
 
   return {
@@ -127,7 +144,7 @@ export const createOpenCodePendingRequestRouter = ({
       kind: OpenCodePendingRoute["kind"],
     ): OpenCodePendingRoute => {
       const route = routesByOccurrenceId.get(occurrenceId);
-      if (!route || route.kind !== kind || !refsEqual(route.ref, ref)) {
+      if (!route || route.kind !== kind || !liveSessionRefsEqual(route.ref, ref)) {
         throw new HostValidationError({
           field: "requestId",
           message: `Unknown or resolved OpenCode ${kind} occurrence '${occurrenceId}' for session '${ref.externalSessionId}'.`,
@@ -144,29 +161,8 @@ export const createOpenCodePendingRequestRouter = ({
       occurrenceIdByNativeKey.delete(nativeRouteKey(route.ref, route.kind, route.nativeRequestId));
       return true;
     },
-    removeSession: (ref: AgentSessionLiveRef): void => {
-      for (const [occurrenceId, route] of routesByOccurrenceId) {
-        if (refsEqual(route.ref, ref)) {
-          routesByOccurrenceId.delete(occurrenceId);
-          occurrenceIdByNativeKey.delete(
-            nativeRouteKey(route.ref, route.kind, route.nativeRequestId),
-          );
-        }
-      }
-    },
-    removeMissingForSession: (
-      ref: AgentSessionLiveRef,
-      activeOccurrenceIds: ReadonlySet<string>,
-    ): void => {
-      for (const [occurrenceId, route] of routesByOccurrenceId) {
-        if (refsEqual(route.ref, ref) && !activeOccurrenceIds.has(occurrenceId)) {
-          routesByOccurrenceId.delete(occurrenceId);
-          occurrenceIdByNativeKey.delete(
-            nativeRouteKey(route.ref, route.kind, route.nativeRequestId),
-          );
-        }
-      }
-    },
+    removeSession: (ref: AgentSessionLiveRef): void => removeMissingForSession(ref, new Set()),
+    removeMissingForSession,
     clear: (): void => {
       routesByOccurrenceId.clear();
       occurrenceIdByNativeKey.clear();

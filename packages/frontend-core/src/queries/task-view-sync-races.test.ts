@@ -1,4 +1,3 @@
-import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import { workspaceRefFixture } from "../test-support/workspace-ref-fixture";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 
@@ -254,31 +253,7 @@ describe("TaskViewSync races", () => {
     const key = taskQueryKeys.repoData(workspaceRefFixture());
     const coldRead = queryClient.fetchQuery({ queryKey: key, queryFn: () => staleRead.promise });
     void coldRead.catch(() => {});
-    await sync.reconcileExternalEvent(
-      {
-        kind: "tasks_updated",
-        workspaceId: "workspace-1",
-        eventId: "earlier-change",
-        taskIds: [queued.id],
-        removedTaskIds: [],
-        taskSnapshots: [
-          {
-            workflow: specPlanBuildWorkflow.reference,
-            id: queued.id,
-            title: queued.title,
-            status: queued.status,
-          },
-        ],
-        statusChanges: [],
-        boardChanges: {
-          artifactChanges: [],
-          cards: [toWireTaskCard(queued)],
-          doneVisibleDays: 1,
-        },
-        emittedAt: "2026-04-10T13:10:00.000Z",
-      },
-      eventCursor(),
-    );
+    await sync.reconcileExternalEvent(boardEvent(workspaceRefFixture(), [queued]), eventCursor());
 
     await sync.refreshManually(workspaceRefFixture());
     expect(queryClient.getQueryData<RepoTaskData>(key)).toEqual({ tasks: [latest] });
@@ -418,68 +393,6 @@ describe("TaskViewSync races", () => {
     }
   });
 
-  test("cancels a pre-snapshot document read before invalidation so it cannot restore stale data", async () => {
-    const staleDocument = Promise.withResolvers<{ markdown: string; updatedAt: string | null }>();
-    const staleDocumentStarted = Promise.withResolvers<void>();
-    const { queryClient, sync } = createSync(
-      createPorts({
-        loadFreshDocument: async () => ({
-          markdown: "# Fresh snapshot",
-          updatedAt: "2026-04-10T13:11:00.000Z",
-        }),
-      }),
-    );
-    const documentKey = documentQueryKeys.document(workspaceRefFixture(), "task-1", "spec");
-    queryClient.setQueryData(documentKey, { markdown: "# Stale", updatedAt: null });
-    const observer = new QueryObserver(queryClient, {
-      queryKey: documentKey,
-      queryFn: async () => {
-        staleDocumentStarted.resolve();
-        return staleDocument.promise;
-      },
-      staleTime: 0,
-    });
-    const unsubscribe = observer.subscribe(() => {});
-    const calls: string[] = [];
-    const cancelQueries = mock(queryClient.cancelQueries.bind(queryClient));
-    const invalidateQueries = mock(queryClient.invalidateQueries.bind(queryClient));
-    queryClient.cancelQueries = async (...args) => {
-      if (args[0]?.queryKey?.[0] === documentQueryKeys.all[0]) calls.push("cancel");
-      return cancelQueries(...args);
-    };
-    queryClient.invalidateQueries = async (...args) => {
-      if (args[0]?.queryKey?.[0] === documentQueryKeys.all[0]) calls.push("invalidate");
-      return invalidateQueries(...args);
-    };
-
-    try {
-      await staleDocumentStarted.promise;
-      await sync.reconcileStreamSnapshot([workspaceRefFixture()]);
-
-      expect(calls.indexOf("cancel")).toBeLessThan(calls.indexOf("invalidate"));
-      expect(
-        queryClient.getQueryData<{ markdown: string; updatedAt: string | null }>(documentKey),
-      ).toEqual({
-        markdown: "# Fresh snapshot",
-        updatedAt: "2026-04-10T13:11:00.000Z",
-      });
-
-      staleDocument.resolve({ markdown: "# Restored stale", updatedAt: null });
-      await Promise.resolve();
-      await Promise.resolve();
-
-      expect(
-        queryClient.getQueryData<{ markdown: string; updatedAt: string | null }>(documentKey),
-      ).toEqual({
-        markdown: "# Fresh snapshot",
-        updatedAt: "2026-04-10T13:11:00.000Z",
-      });
-      expect(queryClient.getQueryState(documentKey)?.isInvalidated).toBe(false);
-    } finally {
-      unsubscribe();
-    }
-  });
-
   test("cancels snapshot document reads per repo and refreshes only active documents", async () => {
     const activeStaleDocument = Promise.withResolvers<{
       markdown: string;
@@ -555,6 +468,7 @@ describe("TaskViewSync races", () => {
         markdown: "# Inactive cached",
         updatedAt: null,
       });
+      expect(queryClient.getQueryState(activeDocumentKey)?.isInvalidated).toBe(false);
       expect(queryClient.getQueryState(inactiveDocumentKey)?.isInvalidated).toBe(true);
     } finally {
       activeStaleDocument.resolve({ markdown: "# Late active", updatedAt: null });

@@ -15,9 +15,7 @@
       background: var(--dialog);
       color: var(--popover-foreground);
       box-shadow: var(--shadow-sheet);
-    }
-    /* A card in the dialog keeps its edge and takes the dialog color, as styles.css. */
-    .diag-sheet {
+      /* A card in the dialog keeps its edge and takes the dialog color, as styles.css. */
       --card: var(--dialog);
     }
     /* SheetHeader: border-b px-6 pb-4 pt-5, with the title, Refresh, and the close button. */

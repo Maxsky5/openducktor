@@ -1,4 +1,3 @@
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { createTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionRecord } from "@openducktor/contracts";
@@ -9,6 +8,7 @@ import type {
 import { CLOSE_TASK_ACTION } from "@openducktor/frontend-core/tasks/workflow/core-task-actions";
 import { groupTaskSessions } from "@/features/tasks/details/task-sessions-model";
 import { quickActionItems, sessionHistoryItems, sideChatMenuItems } from "./session-header-menus";
+import { agentSessionRecordFixture } from "@openducktor/frontend-core/test-support/agent-session-record-fixture";
 
 describe("side chat actions", () => {
   const used = { used: true, readOnly: false };
@@ -57,19 +57,8 @@ describe("side chat actions", () => {
   });
 });
 
-const record = (
-  id: string,
-  role: AgentSessionRecord["role"],
-  startedAt: string,
-): AgentSessionRecord => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: id,
-  role,
-  startedAt,
-  runtimeKind: "opencode",
-  workingDirectory: "/wt/task-1",
-  selectedModel: null,
-});
+const record = (id: string, role: AgentSessionRecord["role"], startedAt: string) =>
+  agentSessionRecordFixture(id, { role, startedAt, workingDirectory: "/wt/task-1" });
 
 const NOW = Date.parse("2026-10-02T12:00:00.000Z");
 

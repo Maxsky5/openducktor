@@ -4,9 +4,9 @@ import type { TaskImageContext } from "../images/image-source";
 import type { MarkdownDefinitions } from "./markdown-document";
 
 /**
- * The desktop Markdown variants. `document` is the chat answer and document text: 15-point text
- * with desktop heading sizes. `compact` is the desktop `prose-sm` text of reasoning, system
- * prompts, and previews: 13-point text with small headings and tight margins.
+ * The desktop Markdown variants. `document` is the chat answer and document text, with desktop
+ * heading sizes. `compact` is the desktop `prose-sm` text of reasoning, system prompts, and
+ * previews, with small headings and tight margins.
  */
 export type MarkdownVariant = "document" | "compact";
 

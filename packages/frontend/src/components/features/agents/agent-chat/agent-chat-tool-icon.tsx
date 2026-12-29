@@ -72,47 +72,34 @@ const SESSION_TOOL_ICONS: ReadonlyMap<OdtToolName, LucideIcon> = new Map([
   [ODT_WAIT_SESSION_REPLY_TOOL_NAME, Reply],
 ]);
 
+const TOOL_TYPE_ICONS: ReadonlyMap<ToolMeta["toolType"], LucideIcon> = new Map([
+  ["read", FileText],
+  ["bash", Terminal],
+  ["list", Folder],
+  ["search", Search],
+  ["web", Globe],
+  ["todo", ListTodo],
+  ["file_edit", PencilLine],
+  ["question", CircleHelp],
+]);
+
 /** The icon of a Tool Call. The icon of an ODT tool card wins over the tool type. */
 export const toolIcon = (
   meta: Pick<ToolMeta, "tool" | "toolType">,
   odtIcon: OdtToolIconKind | null = null,
 ): ReactElement => {
-  const odtTool = readOdtToolName(meta.tool);
-  const SessionToolIcon = odtTool === null ? undefined : SESSION_TOOL_ICONS.get(odtTool);
-  if (SessionToolIcon) {
-    return <SessionToolIcon className="size-3.5" />;
-  }
-  if (odtIcon !== null) {
-    const Icon = ODT_TOOL_ICONS[odtIcon];
-    return <Icon className="size-3.5" />;
-  }
-  if (SKILL_TOOL_NAMES.has(meta.tool)) {
-    return <ScrollText className="size-3.5" />;
-  }
-  const value = meta.toolType;
-  if (value === "read") {
-    return <FileText className="size-3.5" />;
-  }
-  if (value === "bash") {
-    return <Terminal className="size-3.5" />;
-  }
-  if (value === "list") {
-    return <Folder className="size-3.5" />;
-  }
-  if (value === "search") {
-    return <Search className="size-3.5" />;
-  }
-  if (value === "web") {
-    return <Globe className="size-3.5" />;
-  }
-  if (value === "todo") {
-    return <ListTodo className="size-3.5" />;
-  }
-  if (value === "file_edit") {
-    return <PencilLine className="size-3.5" />;
-  }
-  if (value === "question") {
-    return <CircleHelp className="size-3.5" />;
-  }
-  return <Wrench className="size-3.5" />;
+  const Icon = readToolIcon(meta, odtIcon);
+  return <Icon className="size-3.5" />;
+};
+
+const readToolIcon = (
+  { tool, toolType }: Pick<ToolMeta, "tool" | "toolType">,
+  odtIcon: OdtToolIconKind | null,
+): LucideIcon => {
+  const odtTool = readOdtToolName(tool);
+  const sessionToolIcon = odtTool === null ? undefined : SESSION_TOOL_ICONS.get(odtTool);
+  if (sessionToolIcon) return sessionToolIcon;
+  if (odtIcon !== null) return ODT_TOOL_ICONS[odtIcon];
+  if (SKILL_TOOL_NAMES.has(tool)) return ScrollText;
+  return TOOL_TYPE_ICONS.get(toolType) ?? Wrench;
 };

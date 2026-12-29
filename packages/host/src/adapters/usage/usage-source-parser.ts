@@ -1,5 +1,5 @@
 import path from "node:path";
-import { Cause, Effect, Exit } from "effect";
+import { Effect } from "effect";
 import { z } from "zod";
 import { HostOperationError } from "../../effect/host-errors";
 import type { UsageUnit } from "../../domain/usage/usage-unit";
@@ -138,9 +138,7 @@ const parseOpenCode = async (
   const { parserState } = continuation;
   const previous =
     parserState === null ? null : openCodeParserStateSchema.parse(JSON.parse(parserState));
-  const exit = await Effect.runPromiseExit(readOpenCodeUsage(job.path, previous, onProgress));
-  if (Exit.isFailure(exit)) throw Cause.squash(exit.cause);
-  const read = exit.value;
+  const read = await Effect.runPromise(readOpenCodeUsage(job.path, previous, onProgress));
   if (read.kind === "unsupported") {
     // Earlier units stay. A newer OpenDucktor can read the new format.
     return {
@@ -162,9 +160,7 @@ const parseOpenCode = async (
 
 const parseAntigravity = async (job: UsageParseJob): Promise<UsageParseResult> => {
   const id = path.basename(job.path, ".db");
-  const exit = await Effect.runPromiseExit(readAntigravityUsage(job.path, id));
-  if (Exit.isFailure(exit)) throw Cause.squash(exit.cause);
-  const read = exit.value;
+  const read = await Effect.runPromise(readAntigravityUsage(job.path, id));
   if (read.kind === "unsupported")
     return {
       mode: "replace",

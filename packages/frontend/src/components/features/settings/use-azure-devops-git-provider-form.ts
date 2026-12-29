@@ -4,7 +4,7 @@ import {
   azureDevOpsRepositoryKey,
   isAzureDevOpsRepository,
 } from "@openducktor/core";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
@@ -75,15 +75,10 @@ export const useAzureDevOpsGitProviderForm = ({
   const [isDetecting, setIsDetecting] = useState(false);
   const providerEnabled = configuredProvider?.enabled === true;
 
-  const parsedRepository = useMemo(() => {
-    const result = parseAzureRepositoryDraft(draft);
-    return result.success ? result.data : undefined;
-  }, [draft]);
-  const repositoryErrors = useMemo(() => azureRepositoryDraftErrors(draft), [draft]);
-  const mappingErrors = useMemo(
-    () => azureRemoteMappingDraftListErrors(remoteMappingDrafts, parsedRepository),
-    [parsedRepository, remoteMappingDrafts],
-  );
+  const parsedDraft = parseAzureRepositoryDraft(draft);
+  const parsedRepository = parsedDraft.success ? parsedDraft.data : undefined;
+  const repositoryErrors = azureRepositoryDraftErrors(draft);
+  const mappingErrors = azureRemoteMappingDraftListErrors(remoteMappingDrafts, parsedRepository);
   const configurationFingerprint = parsedRepository
     ? azureDevOpsConnectionConfigurationFingerprint(
         selectedRepoConfig.workspaceId,
@@ -102,15 +97,14 @@ export const useAzureDevOpsGitProviderForm = ({
         repository: parsedRepository,
       }
     : null;
-  const { actionError: connectionActionError, ...connectionController } =
-    useAzureDevOpsConnectionController({
-      workspaceId: selectedRepoConfig.workspaceId,
-      selectedRepoPath,
-      providerState,
-      providerEnabled,
-      configurationFingerprint,
-      connectionInput,
-    });
+  const connectionController = useAzureDevOpsConnectionController({
+    workspaceId: selectedRepoConfig.workspaceId,
+    selectedRepoPath,
+    providerState,
+    providerEnabled,
+    configurationFingerprint,
+    connectionInput,
+  });
   const hasConnectedAccount =
     connectionController.canManageConnection &&
     connectionController.connectionState.status === "connected";
@@ -118,8 +112,6 @@ export const useAzureDevOpsGitProviderForm = ({
     selectedRepoConfig,
     connectionInput,
     configurationFingerprint,
-    providerEnabled,
-    canManageConnection: connectionController.canManageConnection,
     hasConnectedAccount,
     onUpdateSelectedRepoConfig,
   });
@@ -185,15 +177,9 @@ export const useAzureDevOpsGitProviderForm = ({
       ? providerState.context
       : null;
   const isReady = resolvedContext?.health.available === true;
-  const readinessMessage =
-    providerState.status === "error"
-      ? providerState.message
-      : (resolvedContext?.health.reason ?? defaultReadinessMessage(providerEnabled));
 
   return {
-    actionError: connectionActionError,
     ...connectionController,
-    configurationFingerprint,
     connectionInput,
     consentGranted,
     draft,
@@ -202,7 +188,6 @@ export const useAzureDevOpsGitProviderForm = ({
     mappingErrors,
     providerEnabled,
     isReady,
-    readinessMessage,
     remoteMappingDrafts,
     ...areaController,
     repositoryActionError,
@@ -309,22 +294,17 @@ const useAzureDevOpsAreaPaths = ({
   selectedRepoConfig,
   connectionInput,
   configurationFingerprint,
-  providerEnabled,
-  canManageConnection,
   hasConnectedAccount,
   onUpdateSelectedRepoConfig,
 }: Pick<UseAzureDevOpsGitProviderFormInput, "selectedRepoConfig" | "onUpdateSelectedRepoConfig"> & {
   connectionInput: AzureDevOpsConnectionInput | null;
   configurationFingerprint: string | null;
-  providerEnabled: boolean;
-  canManageConnection: boolean;
   hasConnectedAccount: boolean;
 }) => {
   const selectedAreaPath = selectedRepoConfig.git.provider?.settings?.areaPath ?? "";
   const savedAreaPath =
     useQuery(settingsSnapshotQueryOptions()).data?.workspaces[selectedRepoConfig.workspaceId]?.git
       .provider?.settings?.areaPath ?? "";
-  const canLoadAreaPaths = canManageConnection && providerEnabled && hasConnectedAccount;
   const areasQuery = useQuery({
     queryKey: [
       "azure-devops",
@@ -333,7 +313,7 @@ const useAzureDevOpsAreaPaths = ({
       configurationFingerprint,
       connectionInput?.targetRunnerId ?? null,
     ],
-    enabled: canLoadAreaPaths && connectionInput !== null,
+    enabled: hasConnectedAccount && connectionInput !== null,
     queryFn: async ({ client }) => {
       if (!connectionInput)
         throw new Error("Set an Azure DevOps project before loading its areas.");
@@ -351,7 +331,7 @@ const useAzureDevOpsAreaPaths = ({
   return {
     areaPaths: areasQuery.data ?? [],
     areaPathsError: areasQuery.isError ? errorMessage(areasQuery.error) : null,
-    canLoadAreaPaths,
+    canLoadAreaPaths: hasConnectedAccount,
     hasConnectedAccount,
     isAreaPathDirty: selectedAreaPath !== savedAreaPath,
     isLoadingAreaPaths: areasQuery.isFetching,
@@ -384,11 +364,6 @@ const configuredAzureRepository = (
   const repository = provider?.repository;
   return repository && isAzureDevOpsRepository(repository) ? repository : undefined;
 };
-
-const defaultReadinessMessage = (providerEnabled: boolean): string =>
-  providerEnabled
-    ? "Save the repository identity, then connect Azure DevOps."
-    : "Enable Azure DevOps to use pull requests and review checks.";
 
 export type AzureDevOpsGitProviderFormController = ReturnType<typeof useAzureDevOpsGitProviderForm>;
 

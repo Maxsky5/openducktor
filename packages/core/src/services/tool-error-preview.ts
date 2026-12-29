@@ -41,17 +41,8 @@ const withoutTrailingRule = (line: string): string => {
 };
 
 /** The first line with text. */
-const firstNonEmptyLine = (text: string): string => {
-  let start = 0;
-  while (start < text.length) {
-    const end = text.indexOf("\n", start);
-    const line = text.slice(start, end < 0 ? text.length : end);
-    if (line.trim().length > 0) return line;
-    if (end < 0) break;
-    start = end + 1;
-  }
-  return text;
-};
+const firstNonEmptyLine = (text: string): string =>
+  text.split("\n").find((line) => line.trim().length > 0) ?? text;
 
 /** The line of a failed output that says why it failed, and its place among the lines. */
 export type FailureLine = { text: string; index: number };
@@ -89,3 +80,18 @@ export const compactSingleLineText = (value: string, maxLength = 180): string =>
   }
   return `${normalized.slice(0, maxLength)}...`;
 };
+
+/**
+ * The tools whose output a tool summary ignores. The host drops this output from a compact history,
+ * so the host and the clients read the same list.
+ */
+export const OUTPUT_IGNORED_TOOL_NAMES: ReadonlySet<string> = new Set([
+  "read",
+  "glob",
+  "grep",
+  "find",
+  "search",
+  "list",
+  "ls",
+  "distill",
+]);

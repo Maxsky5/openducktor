@@ -2,11 +2,8 @@ import { LOCAL_ATTACHMENT_BASE64_CHARACTER_LIMIT } from "@openducktor/contracts"
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import type { LocalAttachmentEntry, LocalAttachmentPort } from "../../ports/local-attachment-port";
-import { createLocalAttachmentService as createEffectLocalAttachmentService } from "./local-attachment-service";
+import { createLocalAttachmentService } from "./local-attachment-service";
 
-const createLocalAttachmentService = (
-  ...args: Parameters<typeof createEffectLocalAttachmentService>
-) => createEffectLocalAttachmentService(...args);
 type FakeFile = {
   bytes: Uint8Array;
   modifiedTimeMs: number;
@@ -96,34 +93,11 @@ const createFakeLocalAttachmentPort = (options: FakeLocalAttachmentPortOptions =
           }),
       });
     },
-    ensureDirectory(path) {
-      return Effect.tryPromise({
-        try: async () => {
-          if (!directories.has(path)) {
-            directories.set(path, nextModifiedTime());
-          }
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    writeFile(path, bytes) {
-      return Effect.tryPromise({
-        try: async () => {
-          writeFileFixture(path, bytes);
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
+    ensureDirectory: (path) =>
+      Effect.sync(() => {
+        if (!directories.has(path)) directories.set(path, nextModifiedTime());
+      }),
+    writeFile: (path, bytes) => Effect.sync(() => writeFileFixture(path, bytes)),
     readDirectory(path) {
       return Effect.tryPromise({
         try: async () => {
@@ -286,14 +260,10 @@ describe("createLocalAttachmentService", () => {
   });
   test("shares one stale index reload across concurrent relative resolves", async () => {
     let delayReadDirectory = false;
-    let markReadDirectoryStarted: () => void = () => {};
-    let releaseReadDirectory: () => void = () => {};
-    const readDirectoryStarted = new Promise<void>((resolve) => {
-      markReadDirectoryStarted = resolve;
-    });
-    const readDirectoryReleased = new Promise<void>((resolve) => {
-      releaseReadDirectory = resolve;
-    });
+    const { promise: readDirectoryStarted, resolve: markReadDirectoryStarted } =
+      Promise.withResolvers<void>();
+    const { promise: readDirectoryReleased, resolve: releaseReadDirectory } =
+      Promise.withResolvers<void>();
     const { calls, port, writeExternalFile } = createFakeLocalAttachmentPort({
       readDirectoryDelay: async () => {
         if (!delayReadDirectory) {
@@ -369,14 +339,10 @@ describe("createLocalAttachmentService", () => {
     );
   });
   test("shares one cold index load across concurrent relative resolves", async () => {
-    let markReadDirectoryStarted: () => void = () => {};
-    let releaseReadDirectory: () => void = () => {};
-    const readDirectoryStarted = new Promise<void>((resolve) => {
-      markReadDirectoryStarted = resolve;
-    });
-    const readDirectoryReleased = new Promise<void>((resolve) => {
-      releaseReadDirectory = resolve;
-    });
+    const { promise: readDirectoryStarted, resolve: markReadDirectoryStarted } =
+      Promise.withResolvers<void>();
+    const { promise: readDirectoryReleased, resolve: releaseReadDirectory } =
+      Promise.withResolvers<void>();
     const { calls, port } = createFakeLocalAttachmentPort({
       readDirectoryDelay: async () => {
         markReadDirectoryStarted();
@@ -404,14 +370,10 @@ describe("createLocalAttachmentService", () => {
     expect(calls.readDirectory).toBe(1);
   });
   test("merges attachments staged while a cold index load is in flight", async () => {
-    let markReadDirectoryStarted: () => void = () => {};
-    let releaseReadDirectory: () => void = () => {};
-    const readDirectoryStarted = new Promise<void>((resolve) => {
-      markReadDirectoryStarted = resolve;
-    });
-    const readDirectoryReleased = new Promise<void>((resolve) => {
-      releaseReadDirectory = resolve;
-    });
+    const { promise: readDirectoryStarted, resolve: markReadDirectoryStarted } =
+      Promise.withResolvers<void>();
+    const { promise: readDirectoryReleased, resolve: releaseReadDirectory } =
+      Promise.withResolvers<void>();
     const { calls, port } = createFakeLocalAttachmentPort({
       readDirectoryDelay: async () => {
         markReadDirectoryStarted();

@@ -2,8 +2,7 @@
 // message, each step changes its state, the visitor can open the details of a step, and a clean
 // start folds the card to its title row when the session is ready.
 import { all, must } from "../../motion/dom";
-import { designPixel } from "../../motion/effects";
-import { gsap } from "../../motion/gsap";
+import { designPixel, riseIn } from "../../motion/effects";
 import type { Scene } from "../../motion/scene";
 import { EASE } from "../../motion/tokens";
 import type { StepState } from "./StartupProgress";
@@ -35,19 +34,8 @@ export function startupCard(scene: Scene, root: HTMLElement) {
   const show = (at: number): void =>
     scene.at(at, () => {
       owner.hidden = false;
-      scene.run(
-        gsap.fromTo(
-          owner,
-          { autoAlpha: 0, y: -ENTER.rise * designPixel(root) },
-          {
-            autoAlpha: 1,
-            y: 0,
-            duration: ENTER.duration,
-            ease: EASE.glide,
-            clearProps: "opacity,visibility,transform",
-          },
-        ),
-      );
+      const rise = -ENTER.rise * designPixel(root);
+      scene.run(riseIn(owner, rise, ENTER.duration, 0, EASE.glide));
     });
 
   /** Sets the state of the step `id` at `at`, and counts the completed steps. */

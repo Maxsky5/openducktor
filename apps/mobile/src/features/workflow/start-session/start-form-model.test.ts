@@ -111,7 +111,7 @@ describe("reportingChoices", () => {
     choices.onSelectRuntimeProfile("build");
     choices.onSelectModelPair({ runtimeKind: "opencode", providerId: "p", modelId: "m" });
     choices.onSelectVariant("high");
-    choices.onSelectTargetBranch?.("refs/heads/main");
+    choices.onSelectTargetBranch("refs/heads/main");
 
     expect(calls).toEqual([
       "edit",
@@ -127,13 +127,6 @@ describe("reportingChoices", () => {
       "edit",
       'branch:"refs/heads/main"',
     ]);
-  });
-
-  test("keeps a start without a target branch choice without one", () => {
-    const { handlers } = recorder();
-    const { onSelectTargetBranch: _branch, ...withoutBranch } = handlers;
-
-    expect(reportingChoices(withoutBranch, () => {}).onSelectTargetBranch).toBeUndefined();
   });
 });
 

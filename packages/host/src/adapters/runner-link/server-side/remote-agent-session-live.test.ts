@@ -1,16 +1,14 @@
+import { createTestLiveStateService } from "../../../test-support/live-state-service";
 import { testRunnerLiveDeps } from "../../../test-support/runner-live-deps";
 import { afterEach, describe, expect, test } from "bun:test";
 import type {
   AcceptedAgentInput,
   AgentSessionControlSendInput,
   AgentSessionLiveEnvelope,
-  AgentSessionLiveSnapshot,
 } from "@openducktor/contracts";
 import type { WithRuntimeSessionScope } from "@openducktor/core";
 import { Effect, Fiber } from "effect";
 import { sideChatForkFromHistory } from "../../agent-sessions/side-chat-fork";
-import { createLiveSessionAdapterRegistry } from "../../agent-sessions/live-session-adapter-registry";
-import { createAgentSessionLiveStateService } from "../../../application/agent-sessions/agent-session-live-state-service";
 import {
   withStartupProgress,
   type StartupProgressRecorder,
@@ -22,7 +20,6 @@ import {
   type AgentSessionRuntimeAdapterPort,
 } from "../../../ports/agent-session-live-adapter-port";
 import { unexpectedAgentAssets } from "../../../test-support/agent-asset-test-doubles";
-import { unbatchedPublications } from "../../../test-support/live-publication-test-double";
 import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { createTestRuntimeAdmissionGate } from "../../../test-support/runtime-admission-test-gate";
@@ -32,7 +29,7 @@ import { unexpectedTextGeneration } from "../../../test-support/text-generation-
 import { createRemoteAgentSessionLive } from "./remote-agent-session-live";
 import { createRemoteRolePolicies } from "./remote-role-policies";
 import { createWorkStartGuardRelay } from "./work-start-guard-relay";
-import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
+import { liveSessionSnapshot } from "../../../test-support/live-session-fixture";
 
 type SendInput = WithRuntimeSessionScope<AgentSessionControlSendInput>;
 type Send = AgentSessionRuntimeAdapterPort["sendUserMessage"];
@@ -51,15 +48,7 @@ const ref = {
   externalSessionId: "session-1",
 };
 
-const snapshot: AgentSessionLiveSnapshot = {
-  ref,
-  activity: "idle",
-  title: "Build session",
-  startedAt: "2026-07-16T10:00:00.000Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-};
+const snapshot = liveSessionSnapshot(ref);
 
 const accepted: AcceptedAgentInput = {
   type: "user_message",
@@ -103,7 +92,6 @@ const remoteLive = async ({
     sessionImport: unexpectedSessionImport,
     textGeneration: unexpectedTextGeneration,
     agentAssets: unexpectedAgentAssets(),
-    supportsSessionControl: true,
     beginGeneratedImageBatch: unexpected("beginGeneratedImageBatch"),
     releaseGeneratedImageBatch: unexpected("releaseGeneratedImageBatch"),
     describeGeneratedImages: unexpected("describeGeneratedImages"),
@@ -135,13 +123,9 @@ const remoteLive = async ({
   const published: AgentSessionLiveEnvelope[] = [];
   const runtimeAdmission = createTestRuntimeAdmissionGate();
   runtimeAdmission.open("opencode");
-  const live = createAgentSessionLiveStateService({
+  const live = createTestLiveStateService({
     readModelPreferences: (_, id) => Effect.succeed({ name: id, disabledModels }),
-    processStartAdmission: createInMemoryProcessStartAdmission(),
-    batchPublications: unbatchedPublications,
-    adapterRegistry: createLiveSessionAdapterRegistry(),
     runtimeAdmission,
-    faultLog: () => Effect.void,
     publish: (envelope) => published.push(envelope),
   });
   await Effect.runPromise(live.registerRuntimeAdapter(adapter));
@@ -381,19 +365,13 @@ describe("remote live sessions", () => {
   });
 
   test("fails a send that the server revoked while it ran on the runner", async () => {
-    let entered = () => {};
-    const sendStarted = new Promise<void>((resolve) => {
-      entered = resolve;
-    });
-    let release = () => {};
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const sendStarted = Promise.withResolvers<void>();
+    const released = Promise.withResolvers<void>();
     const { relay, remote } = await remoteLive({
       send: (_input, options) =>
         Effect.promise(() => {
-          entered();
-          return released;
+          sendStarted.resolve();
+          return released.promise;
         }).pipe(
           Effect.andThen(
             Effect.try({
@@ -416,10 +394,10 @@ describe("remote live sessions", () => {
     const sent = Effect.runPromise(
       Effect.flip(remote.sendUserMessage(sendInput, { assertCurrent })),
     );
-    await sendStarted;
+    await sendStarted.promise;
     current = false;
     await Effect.runPromise(relay.revokeStale());
-    release();
+    released.resolve();
 
     const failure = await sent;
     expect(failure).toBeInstanceOf(HostValidationError);
@@ -427,31 +405,22 @@ describe("remote live sessions", () => {
   });
 
   test("revokes on the runner the work start of a send whose server call ended", async () => {
-    let entered = () => {};
-    const sendStarted = new Promise<void>((resolve) => {
-      entered = resolve;
-    });
-    let release = () => {};
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let checked = (_outcome: string) => {};
-    const runnerCheck = new Promise<string>((resolve) => {
-      checked = resolve;
-    });
+    const sendStarted = Promise.withResolvers<void>();
+    const released = Promise.withResolvers<void>();
+    const runnerCheck = Promise.withResolvers<string>();
     const { remote } = await remoteLive({
       send: (_input, options) =>
         Effect.promise(() => {
-          entered();
-          return released;
+          sendStarted.resolve();
+          return released.promise;
         }).pipe(
           Effect.andThen(
             Effect.sync(() => {
               try {
                 options?.assertCurrent?.();
-                checked("current");
+                runnerCheck.resolve("current");
               } catch (cause) {
-                checked(cause instanceof Error ? cause.message : String(cause));
+                runnerCheck.resolve(cause instanceof Error ? cause.message : String(cause));
               }
             }),
           ),
@@ -460,11 +429,11 @@ describe("remote live sessions", () => {
     });
 
     const sent = Effect.runFork(remote.sendUserMessage(sendInput, { assertCurrent: () => {} }));
-    await sendStarted;
+    await sendStarted.promise;
     await Effect.runPromise(Fiber.interrupt(sent));
-    release();
+    released.resolve();
 
-    expect(await runnerCheck).toBe(
+    expect(await runnerCheck.promise).toBe(
       "OpenDucktor stopped this action before it started its work. Start the action again.",
     );
   });

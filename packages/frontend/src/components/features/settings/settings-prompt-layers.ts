@@ -147,28 +147,21 @@ export const removePromptAppend = (
 ): PromptSettingsLayers => ({ ...layers, appends: withoutKey(layers.appends, key) });
 
 /**
- * Turns on the override of a prompt. A new override starts from the inherited text and is
- * reviewed against the current built-in version.
+ * Adds the override of a prompt that has none. It starts from the inherited text and is reviewed
+ * against the current built-in version.
  */
 export const replacePrompt = (
   layers: PromptSettingsLayers,
   key: string,
   inheritedText: string,
   builtinVersion: number,
-): PromptSettingsLayers => {
-  const existing = layers.overrides[key];
-  return {
-    ...layers,
-    overrides: {
-      ...layers.overrides,
-      [key]: {
-        template: existing?.template ?? inheritedText,
-        baseVersion: existing?.baseVersion ?? builtinVersion,
-        enabled: true,
-      },
-    },
-  };
-};
+): PromptSettingsLayers => ({
+  ...layers,
+  overrides: {
+    ...layers.overrides,
+    [key]: { template: inheritedText, baseVersion: builtinVersion, enabled: true },
+  },
+});
 
 /**
  * Changes fields of an existing override, such as its text, its state, or the built-in version
@@ -191,7 +184,7 @@ export const removePromptOverride = (
 
 /**
  * The text that a new override starts from: the global override when it is on, else the built-in
- * text. On System prompts, an existing global override keeps its own text.
+ * text.
  */
 export const inheritedPromptText = (template: SettingsPromptTemplate, scope: PromptScope): string =>
   promptBase({ global: promptSettingsOfScope(scope).global }, template.key).override?.template ??

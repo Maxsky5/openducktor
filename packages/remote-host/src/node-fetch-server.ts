@@ -72,7 +72,6 @@ export type NodeFetchServer<Data> = {
 export type StartNodeFetchServerInput<Data> = {
   hostname: string;
   port: number;
-  idleTimeoutSeconds?: number;
   fetch(
     request: Request,
     server: NodeFetchServer<Data>,
@@ -88,7 +87,6 @@ export type StartNodeFetchServerInput<Data> = {
 export const startNodeFetchServer = async <Data>({
   hostname,
   port,
-  idleTimeoutSeconds,
   fetch,
   websocket,
   onError,
@@ -109,7 +107,6 @@ export const startNodeFetchServer = async <Data>({
     connections.add(socket);
     socket.on("close", () => connections.delete(socket));
   });
-  if (idleTimeoutSeconds !== undefined) server.timeout = idleTimeoutSeconds * 1000;
 
   const stop = async (force: boolean): Promise<void> => {
     const closed = new Promise<void>((resolve, reject) => {
@@ -286,7 +283,6 @@ const toRequest = (
     const value = incoming.rawHeaders[index + 1];
     if (name && value !== undefined) headers.append(name, value);
   }
-  if (!headers.has("host") && incoming.headers.host) headers.set("host", incoming.headers.host);
   const method = incoming.method ?? "GET";
   const url = new URL(incoming.url ?? "/", `http://${incoming.headers.host ?? hostname}`);
   const hasBody = method !== "GET" && method !== "HEAD";

@@ -64,6 +64,7 @@ export const createWorkspaceFilesService = (
   const textFiles = createWorkspaceTextFileService(filesystem, gitPort);
   const refreshTree = createWorkspaceTreeRefresh(filesystem, gitPort);
   return {
+    ...textFiles,
     dispose: refreshTree.dispose,
     refreshTree,
     listTree(input) {
@@ -108,14 +109,8 @@ export const createWorkspaceFilesService = (
         );
       });
     },
-    readTextFile(input) {
-      return textFiles.readTextFile(input);
-    },
     prepareDownload(input) {
       return prepareWorkspaceFileDownload(filesystem, gitPort, input);
-    },
-    writeTextFile(input) {
-      return textFiles.writeTextFile(input);
     },
   };
 };

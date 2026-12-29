@@ -41,8 +41,8 @@ import {
 import type { HostError } from "../../../effect/host-errors";
 import type { ServerLinkPort } from "../../../ports/server-request-port";
 import {
-  createStopMcpHostBridgeStep,
   type HostLifecycleLogger,
+  stopMcpHostBridge,
   writeHostLifecycleLog,
 } from "../../host-lifecycle";
 import { createMcpBridgeStatusPublisher } from "../shared/runtime-lifecycle-publisher";
@@ -53,7 +53,7 @@ export type NodeRunnerMcpBridgePorts = {
   discoveryPath: string;
   hostInstanceId: string;
   lifecycleLogger: HostLifecycleLogger;
-  /** A bridge that a test or a shell gives instead of the HTTP bridge. */
+  /** Replaces the HTTP bridge, for example in tests. */
   configured?: McpHostBridgeServer | undefined;
 };
 
@@ -65,7 +65,7 @@ export type NodeRunnerMcpRuntimeParts = {
   designerApprovals: WorkflowDesignerApprovalLedger;
   /** The bridge records `openducktor_workflows` ready calls. Antigravity waits for them. */
   workflowsReadiness: WorkflowsMcpReadiness;
-  /** The connection that the MCP processes of the runtimes of a workspace get. */
+  /** The MCP bridge connection for one workspace. */
   ensureConnection(input: {
     workspaceId: string;
   }): Effect.Effect<OpenDucktorMcpBridgeConnection, HostError>;
@@ -168,6 +168,6 @@ export const createMcpBridgeRunnerServices = ({
             ),
           ),
         ),
-    shutdown: () => createStopMcpHostBridgeStep(bridge, ports.lifecycleLogger).run(),
+    shutdown: () => stopMcpHostBridge(bridge, ports.lifecycleLogger),
   };
 };

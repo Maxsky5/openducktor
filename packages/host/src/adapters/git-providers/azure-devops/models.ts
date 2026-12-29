@@ -1,5 +1,6 @@
 import { type AzureDevOpsRepository, type PullRequest } from "@openducktor/contracts";
 import { azureDevOpsRepositoryKey, azureDevOpsResolvedRepositoryIdentity } from "@openducktor/core";
+import { Effect } from "effect";
 import { HostValidationError } from "../../../effect/host-errors";
 import type { ProviderPullRequest } from "../../../ports/git-provider-port";
 import {
@@ -11,8 +12,6 @@ import {
   type AzureDevOpsJsonRecord,
 } from "./json";
 import { azureDevOpsProjectUrl } from "./repository-identity";
-
-const jsonRecordSchema = azureDevOpsJsonRecordSchema;
 
 export type ResolvedAzureDevOpsRepository = AzureDevOpsRepository & {
   projectId: string;
@@ -83,30 +82,37 @@ export const parseAzurePullRequest = (
 export const requireAzureLinkedRepository = (
   pullRequest: PullRequest,
   repository?: ResolvedAzureDevOpsRepository,
-): void => {
+): Effect.Effect<void, HostValidationError> => {
   if (pullRequest.providerId !== "azure_devops") {
-    throw new HostValidationError({
-      field: "pullRequest.providerId",
-      message: `Pull request provider '${pullRequest.providerId}' does not match configured provider 'azure_devops'.`,
-    });
+    return Effect.fail(
+      new HostValidationError({
+        field: "pullRequest.providerId",
+        message: `Pull request provider '${pullRequest.providerId}' does not match configured provider 'azure_devops'.`,
+      }),
+    );
   }
   if (!pullRequest.repositoryIdentity) {
-    throw new HostValidationError({
-      field: "pullRequest.repositoryIdentity",
-      message:
-        "The linked Azure DevOps pull request has no repository identity. Unlink it and link it again before retrying.",
-    });
+    return Effect.fail(
+      new HostValidationError({
+        field: "pullRequest.repositoryIdentity",
+        message:
+          "The linked Azure DevOps pull request has no repository identity. Unlink it and link it again before retrying.",
+      }),
+    );
   }
   if (
     repository &&
     pullRequest.repositoryIdentity !== azureDevOpsResolvedRepositoryIdentity(repository)
   ) {
-    throw new HostValidationError({
-      field: "pullRequest.repositoryIdentity",
-      message:
-        "The linked Azure DevOps pull request belongs to another repository. Restore the original repository settings or unlink it and link the correct pull request.",
-    });
+    return Effect.fail(
+      new HostValidationError({
+        field: "pullRequest.repositoryIdentity",
+        message:
+          "The linked Azure DevOps pull request belongs to another repository. Restore the original repository settings or unlink it and link the correct pull request.",
+      }),
+    );
   }
+  return Effect.void;
 };
 
 export const headRef = (branch: string): string =>
@@ -119,13 +125,13 @@ export const requireRecord = (
   value: AzureDevOpsJson | undefined,
   field: string,
 ): AzureDevOpsJsonRecord => {
-  const parsed = jsonRecordSchema.safeParse(value);
+  const parsed = azureDevOpsJsonRecordSchema.safeParse(value);
   if (!parsed.success) throw malformed(field);
   return parsed.data;
 };
 
 export const optionalRecord = (value: AzureDevOpsJson | undefined): AzureDevOpsJsonRecord | null =>
-  jsonRecordSchema.safeParse(value).data ?? null;
+  azureDevOpsJsonRecordSchema.safeParse(value).data ?? null;
 
 export const requireString = (value: AzureDevOpsJson | undefined, field: string): string => {
   const parsed = azureDevOpsNonEmptyStringSchema.safeParse(value);
@@ -181,9 +187,7 @@ const pullRequestWebUrl = (
   repository: AzureDevOpsRepository,
   number: number,
 ): string => {
-  const links = jsonRecordSchema.safeParse(record._links).data;
-  const web = jsonRecordSchema.safeParse(links?.web).data;
-  const href = optionalString(web?.href);
+  const href = optionalString(optionalRecord(optionalRecord(record._links)?.web)?.href);
   if (href) {
     return href;
   }

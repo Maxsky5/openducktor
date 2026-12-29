@@ -22,7 +22,8 @@ import {
   gitlabReviewerSchema,
   requireGitlabLinkedPullRequest,
 } from "./models";
-import { aggregateGitlabChecks, readGitlabChecks } from "./review-checks";
+import { aggregatePullRequestChecks } from "../pull-request-checks";
+import { readGitlabChecks } from "./review-checks";
 import { readGitlabDiscussionActivities, urlOrNull } from "./review-comments";
 import { type GitlabProjectContext, type GitlabRestClient, gitlabProjectPath } from "./rest-client";
 
@@ -113,7 +114,10 @@ const readReviewActivities = (
       activities,
       authors: [
         ...approvals.approved_by.map((approval) => approval.user),
-        ...reviewers.map((reviewer) => reviewer.user),
+        // Only a reviewer with an outcome gets an activity, so only that author needs a user read.
+        ...reviewers
+          .filter((reviewer) => REVIEWER_OUTCOMES.has(reviewer.state))
+          .map((reviewer) => reviewer.user),
       ],
     };
   });
@@ -210,7 +214,7 @@ export const createGitlabReviewPort = ({
             url: mergeRequest.web_url,
             state: state === "closed_unmerged" ? "closed" : state,
           },
-          aggregateStatus: aggregateGitlabChecks(checks),
+          aggregateStatus: aggregatePullRequestChecks(checks),
           checks,
           comments,
           reviewThreads: { openCount: discussions.openThreadCount },

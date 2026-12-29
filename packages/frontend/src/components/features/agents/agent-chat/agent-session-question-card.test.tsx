@@ -1,10 +1,9 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { act, createElement } from "react";
 import type { AgentQuestionRequest } from "@openducktor/frontend-core/types/agent-orchestrator";
+import { buildQuestionRequest } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
 import { AgentSessionQuestionCard } from "./agent-session-question-card";
-
-const originalConsoleError = console.error;
 
 type CardProps = React.ComponentProps<typeof AgentSessionQuestionCard>;
 
@@ -23,21 +22,23 @@ const expectActiveTabPanel = (tab: HTMLElement): void => {
   expect(panel.getAttribute("aria-labelledby")).toBe(tab.id);
 };
 
-const buildRequest = (overrides: Partial<AgentQuestionRequest> = {}): AgentQuestionRequest => ({
-  requestId: "request-1",
-  questions: [
-    {
-      header: "Scope",
-      question: "Which area should we prioritize?",
-      options: [
-        { label: "Frontend", description: "UI and interaction work" },
-        { label: "Backend", description: "Services and persistence" },
-      ],
-      multiple: false,
-    },
-  ],
-  ...overrides,
-});
+const buildTwoQuestionRequest = (): AgentQuestionRequest =>
+  buildQuestionRequest({
+    questions: [
+      {
+        header: "First",
+        question: "Pick the first answer",
+        options: [{ label: "Frontend", description: "UI work" }],
+        multiple: false,
+      },
+      {
+        header: "Second",
+        question: "Pick the second answer",
+        options: [{ label: "Backend", description: "API work" }],
+        multiple: false,
+      },
+    ],
+  });
 
 const createCardHarness = (props: CardProps) => {
   let rendered: ReturnType<typeof render> | null = null;
@@ -93,7 +94,7 @@ const createCardHarness = (props: CardProps) => {
 
 describe("AgentSessionQuestionCard", () => {
   test("submits an empty native option value in a required multiselect", async () => {
-    const request = buildRequest({
+    const request = buildQuestionRequest({
       questions: [
         {
           header: "Choice",
@@ -122,7 +123,7 @@ describe("AgentSessionQuestionCard", () => {
     }
   });
   test("masks the answer of a secret question and submits it as typed", async () => {
-    const request = buildRequest({
+    const request = buildQuestionRequest({
       questions: [
         { header: "Token", question: "Paste the deploy token", options: [], secret: true },
       ],
@@ -144,7 +145,7 @@ describe("AgentSessionQuestionCard", () => {
   });
 
   test("submits native option values and permits an unanswered optional field", async () => {
-    const request = buildRequest({
+    const request = buildQuestionRequest({
       questions: [
         {
           header: "Choice",
@@ -183,7 +184,7 @@ describe("AgentSessionQuestionCard", () => {
     }
   });
   test("keeps unsupported forms visible and permits cancellation with failed feedback", async () => {
-    const request = buildRequest({
+    const request = buildQuestionRequest({
       canCancel: true,
       unsupportedReason: "Native numeric fields cannot be answered here.",
     });
@@ -205,9 +206,9 @@ describe("AgentSessionQuestionCard", () => {
   });
 
   test("collapse preserves answers, text, tabs, focus, and errors through a new visit", async () => {
-    const request = buildRequest({
+    const request = buildQuestionRequest({
       questions: [
-        buildRequest().questions[0]!,
+        buildQuestionRequest().questions[0]!,
         {
           header: "Details",
           question: "Give more detail",
@@ -273,7 +274,7 @@ describe("AgentSessionQuestionCard", () => {
 
   test("keeps the toggle and submission feedback available while answers are disabled", async () => {
     const harness = createCardHarness({
-      request: buildRequest(),
+      request: buildQuestionRequest(),
       disabled: true,
       isSubmitting: true,
       onSubmit: async () => {},
@@ -290,38 +291,9 @@ describe("AgentSessionQuestionCard", () => {
     }
   });
 
-  beforeEach(() => {
-    console.error = (...args: unknown[]): void => {
-      originalConsoleError(...args);
-    };
-  });
-
-  afterEach(() => {
-    console.error = originalConsoleError;
-  });
-
-  test("labels subagent question requests", async () => {
-    const harness = createCardHarness({
-      request: buildRequest({
-        source: {
-          kind: "subagent",
-          parentExternalSessionId: "parent-session",
-          childExternalSessionId: "child-session",
-        },
-      }),
-      onSubmit: async () => {},
-    });
-
-    await harness.mount();
-
-    expect(harness.asText()).toContain("Subagent request");
-
-    await harness.unmount();
-  });
-
   test("navigates from summary to a selected question tab", async () => {
     const harness = createCardHarness({
-      request: buildRequest({
+      request: buildQuestionRequest({
         questions: [
           {
             header: "Architecture",
@@ -359,22 +331,7 @@ describe("AgentSessionQuestionCard", () => {
     await harness.unmount();
   });
   test("keeps question progress and free text when the request is re-projected", async () => {
-    const request = buildRequest({
-      questions: [
-        {
-          header: "First",
-          question: "Pick the first answer",
-          options: [{ label: "Frontend", description: "UI work" }],
-          multiple: false,
-        },
-        {
-          header: "Second",
-          question: "Pick the second answer",
-          options: [{ label: "Backend", description: "API work" }],
-          multiple: false,
-        },
-      ],
-    });
+    const request = buildTwoQuestionRequest();
     const reProject = (): AgentQuestionRequest => structuredClone(request);
     const onSubmit = mock<CardProps["onSubmit"]>(async () => {});
     const harness = createCardHarness({ request, onSubmit });
@@ -404,22 +361,7 @@ describe("AgentSessionQuestionCard", () => {
   });
 
   test("advances to the next question with Next after entering a custom answer", async () => {
-    const request = buildRequest({
-      questions: [
-        {
-          header: "First",
-          question: "Pick the first answer",
-          options: [{ label: "Frontend", description: "UI work" }],
-          multiple: false,
-        },
-        {
-          header: "Second",
-          question: "Pick the second answer",
-          options: [{ label: "Backend", description: "API work" }],
-          multiple: false,
-        },
-      ],
-    });
+    const request = buildTwoQuestionRequest();
     const harness = createCardHarness({ request, onSubmit: async () => {} });
     await harness.mount();
 
@@ -437,22 +379,7 @@ describe("AgentSessionQuestionCard", () => {
   });
 
   test("reuses question tab and option nodes when the request is re-projected", async () => {
-    const request = buildRequest({
-      questions: [
-        {
-          header: "First",
-          question: "Pick the first answer",
-          options: [{ label: "Frontend", description: "UI work" }],
-          multiple: false,
-        },
-        {
-          header: "Second",
-          question: "Pick the second answer",
-          options: [{ label: "Backend", description: "API work" }],
-          multiple: false,
-        },
-      ],
-    });
+    const request = buildTwoQuestionRequest();
     const onSubmit = mock<CardProps["onSubmit"]>(async () => {});
     const harness = createCardHarness({ request, onSubmit });
     await harness.mount();
@@ -475,7 +402,7 @@ describe("AgentSessionQuestionCard", () => {
   test("hides cancellation and submits normalized answers", async () => {
     const onSubmit = mock<CardProps["onSubmit"]>(async () => {});
     const harness = createCardHarness({
-      request: buildRequest(),
+      request: buildQuestionRequest(),
       onSubmit,
     });
     await harness.mount();
@@ -496,7 +423,7 @@ describe("AgentSessionQuestionCard", () => {
 
   test("reset clears draft answers and disables submit again", async () => {
     const harness = createCardHarness({
-      request: buildRequest(),
+      request: buildQuestionRequest(),
       onSubmit: async () => {},
     });
     await harness.mount();
@@ -514,22 +441,7 @@ describe("AgentSessionQuestionCard", () => {
 
   test("moves focus to the next question tab when Next is pressed", async () => {
     const harness = createCardHarness({
-      request: buildRequest({
-        questions: [
-          {
-            header: "First",
-            question: "Pick the first answer",
-            options: [{ label: "One", description: "First option" }],
-            multiple: false,
-          },
-          {
-            header: "Second",
-            question: "Pick the second answer",
-            options: [{ label: "Two", description: "Second option" }],
-            multiple: false,
-          },
-        ],
-      }),
+      request: buildTwoQuestionRequest(),
       onSubmit: async () => {},
     });
     await harness.mount();
@@ -537,7 +449,7 @@ describe("AgentSessionQuestionCard", () => {
     await harness.clickButtonByText("Next");
 
     expect(document.activeElement?.id).toBe(screen.getByRole("tab", { name: /Second/i }).id);
-    await harness.clickButtonByText("Two");
+    await harness.clickButtonByText("Backend");
     expect(document.activeElement?.id).toBe(screen.getByRole("tab", { name: /Summary/i }).id);
     await harness.clickButtonByText("First");
     expect(document.activeElement?.id).toBe(screen.getByRole("tab", { name: /First/i }).id);
@@ -547,22 +459,7 @@ describe("AgentSessionQuestionCard", () => {
 
   test("reset returns to the first question tab", async () => {
     const harness = createCardHarness({
-      request: buildRequest({
-        questions: [
-          {
-            header: "First",
-            question: "Pick the first answer",
-            options: [{ label: "One", description: "First option" }],
-            multiple: false,
-          },
-          {
-            header: "Second",
-            question: "Pick the second answer",
-            options: [{ label: "Two", description: "Second option" }],
-            multiple: false,
-          },
-        ],
-      }),
+      request: buildTwoQuestionRequest(),
       onSubmit: async () => {},
     });
     await harness.mount();
@@ -581,7 +478,7 @@ describe("AgentSessionQuestionCard", () => {
 
   test("shows submit errors and clears them after user edits", async () => {
     const harness = createCardHarness({
-      request: buildRequest(),
+      request: buildQuestionRequest(),
       onSubmit: async () => {
         throw new Error("Submission exploded");
       },

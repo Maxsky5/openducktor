@@ -5,7 +5,7 @@
 //
 // queue.ts changes the stack: `data-count` and `--queue-count` hold the number of cards, and
 // `data-depth` and `--queue-depth` hold the place of a card, where 0 is the front card.
-import { Clock3, LoaderCircle, Pencil, Trash } from "lucide-react";
+import { Clock3, LoaderCircle, Pencil, Trash2 } from "lucide-react";
 import type { CSSProperties, ReactElement } from "react";
 import { flag } from "../flag";
 import { Zap } from "../ui/Zap";
@@ -35,9 +35,8 @@ function Actions({ hover }: { hover: boolean }): ReactElement {
       <span className="qs-action" data-queue-action="edit">
         <Pencil className="i14" />
       </span>
-      {/* Trash of lucide-react 1 is Trash2 of the app. */}
       <span className="qs-action" data-queue-action="remove">
-        <Trash className="i14" />
+        <Trash2 className="i14" />
       </span>
     </span>
   );

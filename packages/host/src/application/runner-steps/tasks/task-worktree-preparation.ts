@@ -1,6 +1,5 @@
 import type { RepoActions } from "@openducktor/contracts";
 import { Cause, Effect, Exit, Option } from "effect";
-import { HostOperationError } from "../../../effect/host-errors";
 import type { FilesystemPort } from "../../../ports/filesystem-port";
 import type { MachineGitPort, OwnedTrackingRef } from "../../../ports/git-port";
 import type { RunnerTaskBranchClaimsPort } from "../../../ports/task-branch-claims-port";
@@ -78,17 +77,12 @@ export const rollbackTaskWorktree = (
         input.ownedTrackingRef,
         input.worktreeBase,
       );
-      yield* updateStartupSteps((steps) =>
-        steps.step({
-          id: "cleanup",
-          label: "Remove new worktree",
-          state: "completed",
-          resources: [
-            { kind: "worktree", value: worktreePath, state: "removed" },
-            { kind: "branch", value: branch, state: "removed" },
-          ],
-        }),
-      );
+    }),
+    () => ({
+      resources: [
+        { kind: "worktree", value: worktreePath, state: "removed" },
+        { kind: "branch", value: branch, state: "removed" },
+      ],
     }),
   );
 };
@@ -155,12 +149,7 @@ export const prepareTaskWorktree = (
                 markCreated.pipe(Effect.andThen(Effect.fail(cause))),
               ),
             ),
-          );
-          yield* updateStartupSteps((steps) =>
-            steps.step({
-              id: "checkout",
-              label: "Create task worktree",
-              state: "completed",
+            () => ({
               resources: [
                 { kind: "worktree", value: worktreePath, state: "created" },
                 { kind: "branch", value: branch, state: "created" },
@@ -208,11 +197,3 @@ export const prepareTaskWorktree = (
       });
     }),
   );
-
-/** The rollback failure of a task worktree as a host error, which the runner link keeps. */
-export const rollbackFailureAsHostError = (failure: TaskStartRollbackError) =>
-  new HostOperationError({
-    operation: "worktreeStart.rollbackTask",
-    message: failure.message,
-    cause: failure,
-  });

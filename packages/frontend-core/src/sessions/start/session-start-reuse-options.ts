@@ -40,7 +40,6 @@ export const buildReusableSessionOptions = ({
         ["running", "starting", "waiting_input"].includes(session.activityState) && {
           active: true,
         }),
-      runtimeKind: session.runtimeKind,
       runtimeProfileId,
       label: formatAgentSessionOptionLabel({
         session,

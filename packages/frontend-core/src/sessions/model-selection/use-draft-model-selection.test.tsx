@@ -67,21 +67,6 @@ describe("useDraftModelSelectionState", () => {
     await harness.unmount();
   });
 
-  test("resolves a caller default on the first render without an imperative sync", async () => {
-    const selection = createSelection("model-a");
-    const harness = createHookHarness(
-      createBaseProps({
-        defaultSelection: selection,
-        isDefaultSelectionReady: true,
-      }),
-    );
-
-    await harness.mount();
-    expect(harness.getLatest().draftSelection).toEqual(selection);
-
-    await harness.unmount();
-  });
-
   test("resolves a ready caller default before the catalog loads", async () => {
     const selection = createSelection("model-a");
     const harness = createHookHarness(

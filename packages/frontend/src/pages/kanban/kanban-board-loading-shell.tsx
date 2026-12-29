@@ -1,18 +1,8 @@
 import type { ReactElement } from "react";
 import { KANBAN_LANE_WIDTH_CLASS } from "@/components/features/kanban/kanban-layout";
-import { LOADING_LANE_THEME } from "@/components/features/kanban/kanban-theme";
+import { LOADING_LANE_THEME } from "@/lib/task-status-presentation";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-
-const LOADING_LANE_PREVIEWS = [0, 1, 2, 3].map((id) => {
-  const theme = LOADING_LANE_THEME;
-  return {
-    id,
-    accentClass: theme.headerAccentClass,
-    surfaceClass: theme.boardSurfaceClass,
-    headerClass: theme.headerSurfaceClass,
-  };
-});
 
 export function KanbanBoardLoadingShell({
   label,
@@ -28,23 +18,25 @@ export function KanbanBoardLoadingShell({
     >
       <div className="flex h-full min-h-0 flex-col">
         <div className="flex min-h-0 min-w-max flex-1 items-stretch gap-4 pr-4">
-          {LOADING_LANE_PREVIEWS.map((preview) => (
+          {[0, 1, 2, 3].map((lane) => (
             <div
-              key={preview.id}
+              key={lane}
               data-testid="kanban-loading-lane"
               className={cn(
                 "flex flex-col overflow-hidden rounded-2xl shadow-sm",
                 KANBAN_LANE_WIDTH_CLASS,
-                preview.surfaceClass,
+                LOADING_LANE_THEME.boardSurfaceClass,
               )}
             >
               <div
                 className={cn(
                   "space-y-3 border-b border-border/80 px-4 pb-3 pt-4",
-                  preview.headerClass,
+                  LOADING_LANE_THEME.headerSurfaceClass,
                 )}
               >
-                <Skeleton className={cn("h-1.5 w-14 rounded-full", preview.accentClass)} />
+                <Skeleton
+                  className={cn("h-1.5 w-14 rounded-full", LOADING_LANE_THEME.headerAccentClass)}
+                />
                 <div className="flex items-center justify-between gap-3">
                   <Skeleton className="h-3 w-24 rounded-full bg-foreground/12 dark:bg-foreground/18" />
                   <Skeleton className="h-5 w-14 rounded-full bg-foreground/10 dark:bg-foreground/14" />

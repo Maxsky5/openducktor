@@ -17,6 +17,7 @@ import {
   ConfirmSubject,
 } from "@/components/features/confirm/confirm-dialog";
 import { useEditor, useEditorState } from "./editor-context";
+import { roleLabelsOf } from "./sender-icon";
 
 /** The names of what goes with a deleted element: the buttons of a transition, the transitions of a state. */
 const goesWith = (
@@ -105,7 +106,7 @@ export function DeleteElementDialog(): ReactElement {
   const request = useEditorState((state) => state.deleteRequest);
   const document = useEditorState((state) => state.document);
   const key = request !== null && elementExists(document, request) ? request : null;
-  const roleLabels = new Map(catalogRoles.map(({ role }) => [role.id, role.label]));
+  const roleLabels = roleLabelsOf(catalogRoles);
   const copy = key ? deleteCopy(document, key, roleLabels) : CLOSED_COPY;
   return (
     <ConfirmDialog

@@ -12,6 +12,7 @@ import { createTestOpenCodeLiveSessionAdapterPreparer as createOpenCodeLiveSessi
 import {
   createLifecycle,
   createRuntimeHarness,
+  prepareTestAdapter,
   ref,
   runtime,
   ignoreObservationLoss,
@@ -30,13 +31,7 @@ describe("OpenCode approval authorization at the host reply boundary", () => {
     "enforces %s eligibility for native requests and keeps explicit rejection available",
     async (role) => {
       const harness = createRuntimeHarness();
-      const prepared = await Effect.runPromise(
-        createOpenCodeLiveSessionAdapterPreparer({
-          resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-          liveSessionLifecycle: createLifecycle([]),
-          prepareRuntime: harness.prepareRuntime,
-        })(runtime, ignoreObservationLoss),
-      );
+      const prepared = await prepareTestAdapter(harness.prepareRuntime);
       const adapter = prepared.adapter;
       await Effect.runPromise(
         adapter.resumeSession({
@@ -134,13 +129,7 @@ describe("OpenCode approval authorization at the host reply boundary", () => {
 
   test.each(roles)("checks %s child-owned requests through the workflow ancestor", async (role) => {
     const harness = createRuntimeHarness();
-    const prepared = await Effect.runPromise(
-      createOpenCodeLiveSessionAdapterPreparer({
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        liveSessionLifecycle: createLifecycle([]),
-        prepareRuntime: harness.prepareRuntime,
-      })(runtime, ignoreObservationLoss),
-    );
+    const prepared = await prepareTestAdapter(harness.prepareRuntime);
     await Effect.runPromise(
       prepared.adapter.resumeSession({
         ...ref,
@@ -263,13 +252,7 @@ describe("OpenCode workflows tool approvals at the host reply boundary", () => {
   ];
   test.each(cases)("checks %s replies to %s", async (_label, sessionScope, permission, reply) => {
     const harness = createRuntimeHarness();
-    const prepared = await Effect.runPromise(
-      createOpenCodeLiveSessionAdapterPreparer({
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        liveSessionLifecycle: createLifecycle([]),
-        prepareRuntime: harness.prepareRuntime,
-      })(runtime, ignoreObservationLoss),
-    );
+    const prepared = await prepareTestAdapter(harness.prepareRuntime);
     await Effect.runPromise(
       prepared.adapter.resumeSession({ ...ref, resumeMode: "reattach", sessionScope }),
     );

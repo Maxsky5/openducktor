@@ -1,11 +1,7 @@
+import { storeEffect } from "./workspace-session-store-effect";
 import type { RunnerWorkspaceRef, WorkspaceRef } from "@openducktor/contracts";
 import { Effect } from "effect";
-import {
-  type HostError,
-  HostValidationError,
-  isHostError,
-  toHostOperationError,
-} from "../../effect/host-errors";
+import { type HostError, HostValidationError } from "../../effect/host-errors";
 import type { RunnerRegistryPort } from "../../ports/runner-registry-port";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
 import type { WorkspaceSessionStorePort } from "../../ports/workspace-session-store-port";
@@ -55,18 +51,14 @@ export const findWorkspaceSessionOwner = (
           "The saved session workspace no longer matches this repository. Reload the workspace before continuing.",
       });
     if (!workspace) return null;
-    const [match] = yield* store
-      .findByRuntimeSession({
+    const [match] = yield* storeEffect(
+      store.findByRuntimeSession({
         workspaces: [workspace],
         runnerId: runtimeRef.runnerId,
         runtimeKind: runtimeRef.runtimeKind,
         externalSessionId: runtimeRef.externalSessionId,
-      })
-      .pipe(
-        Effect.mapError((cause) =>
-          isHostError(cause) ? cause : toHostOperationError(cause, "workspaceSession.persist"),
-        ),
-      );
+      }),
+    );
     if (!match) return null;
     const { session, ...scope } = match;
     if (session.executionTarget.workingDirectory !== runtimeRef.workingDirectory)

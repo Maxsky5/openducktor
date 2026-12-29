@@ -7,31 +7,21 @@ import {
   ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS,
   type OdtSubagentToolName,
   parseSessionLink,
+  parseJsonWith,
 } from "@openducktor/contracts";
+import { compactSingleLineText, OUTPUT_IGNORED_TOOL_NAMES } from "@openducktor/core";
 import { z } from "zod";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import { extractAllFileEditData } from "./file-edit-tool";
 import { extractPathFromInput, readInputString } from "./tool-input-utils";
 import { getToolLifecyclePhase, hasNonEmptyText } from "./tool-lifecycle";
 import { relativizeDisplayPath, relativizeSearchSummary } from "./tool-path-utils";
-import { compactText, stripToolPrefix } from "./tool-text-utils";
+import { stripToolPrefix } from "./tool-text-utils";
 import { readDesignerToolSummary } from "./designer-tool-call";
 import { ODT_TOOL_CARDS, readOdtToolName, readOdtWorkflowsToolCallName } from "./odt-tool-call";
 import { questionToolDetails } from "./question-tool-parser";
 import { plural } from "../../lib/plural";
 import { runStatus } from "../session-view/subagent-run-details";
-import { parseToolOutput } from "./tool-output-utils";
-
-const OUTPUT_IGNORED_TOOL_NAMES = new Set([
-  "read",
-  "glob",
-  "grep",
-  "find",
-  "search",
-  "list",
-  "ls",
-  "distill",
-]);
 
 const RETIRED_DOCUMENT_READERS = new Set([
   "read_task_documents",
@@ -93,9 +83,6 @@ const summarizeSearchToolInput = (
   const path = readInputString(input, ["path", "cwd", "directory", "root", "basePath"]);
   const normalizedPath = path && path !== "." ? path : null;
 
-  if (tool === "glob" && pattern && normalizedPath) {
-    return `${pattern} in ${normalizedPath}`;
-  }
   if ((tool === "glob" || tool === "grep" || tool === "find" || tool === "search") && pattern) {
     return normalizedPath ? `${pattern} in ${normalizedPath}` : pattern;
   }
@@ -109,29 +96,9 @@ const summarizeSearchToolInput = (
 };
 
 const parseStructuredOutputSummary = (output: string): string | null => {
-  const trimmed = output.trim();
-  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) {
-    return null;
-  }
-
-  try {
-    const parsed = agentToolDataSchema.safeParse(JSON.parse(trimmed));
-    if (!parsed.success) {
-      return null;
-    }
-    const record = parsed.data;
-    if (hasNonEmptyText(record.message)) {
-      return compactText(record.message, 160);
-    }
-
-    if (hasNonEmptyText(record.result)) {
-      return compactText(record.result, 160);
-    }
-
-    return null;
-  } catch {
-    return null;
-  }
+  const record = parseJsonWith(agentToolDataSchema, output);
+  const text = [record?.message, record?.result].find(hasNonEmptyText);
+  return text === undefined ? null : compactSingleLineText(text, 160);
 };
 
 const countTodos = (value: AgentToolData[string]): number | null => {
@@ -159,17 +126,8 @@ const countTodosFromInput = (input: AgentToolData | undefined): number | null =>
   return countTodos(input.todos ?? input.items ?? null);
 };
 
-const countTodosFromOutput = (output: string | undefined): number | null => {
-  if (!output || output.trim().length === 0) {
-    return null;
-  }
-  try {
-    const parsed = z.json().parse(JSON.parse(output));
-    return countTodos(parsed);
-  } catch {
-    return null;
-  }
-};
+const countTodosFromOutput = (output: string | undefined): number | null =>
+  countTodos(parseJsonWith(z.json(), output));
 
 const normalizeDisplaySummary = (
   tool: string,
@@ -193,7 +151,7 @@ const normalizeDisplaySummary = (
 const summarizeQuestions = (meta: ToolMeta): string => {
   const questions = questionToolDetails(meta);
   if (questions.length > 1) return plural(questions.length, "question");
-  return questions[0] ? compactText(questions[0].prompt, 160) : "";
+  return questions[0] ? compactSingleLineText(questions[0].prompt, 160) : "";
 };
 
 const extractTaskId = (input: AgentToolData | undefined): string | null => {
@@ -205,7 +163,7 @@ function subagentToolSummary(tool: OdtSubagentToolName, meta: ToolMeta): string 
   const output = getToolLifecyclePhase(meta) === "completed" ? meta.output : undefined;
   switch (tool) {
     case "odt_list_subagent_models": {
-      const page = parseToolOutput(ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS[tool], output);
+      const page = parseJsonWith(ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS[tool], output);
       return [
         readInputString(meta.input, ["query"]),
         page && (page.models.length || !page.problem) ? plural(page.models.length, "model") : null,
@@ -216,7 +174,7 @@ function subagentToolSummary(tool: OdtSubagentToolName, meta: ToolMeta): string 
         .join(" · ");
     }
     case "odt_get_subagent": {
-      const run = parseToolOutput(ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS[tool], output);
+      const run = parseJsonWith(ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS[tool], output);
       return run ? `${run.title} · ${runStatus(run)}` : "";
     }
     case "odt_start_subagent":
@@ -239,7 +197,7 @@ export const buildToolSummary = (
 ): string => {
   const lifecyclePhase = getToolLifecyclePhase(meta);
   if (lifecyclePhase === "cancelled" && hasNonEmptyText(meta.error)) {
-    return compactText(meta.error, 220);
+    return compactSingleLineText(meta.error, 220);
   }
   const lowerTool = meta.tool.toLowerCase();
   const toolType = meta.toolType;
@@ -249,7 +207,7 @@ export const buildToolSummary = (
   const isDocumentRead = RETIRED_DOCUMENT_READERS.has(lowerTool);
   if (isArtifactRead || odtTool === "odt_delete_task_artifact" || isDocumentRead) {
     if (lifecyclePhase === "cancelled") {
-      return hasNonEmptyText(meta.output) ? compactText(meta.output, 220) : "";
+      return hasNonEmptyText(meta.output) ? compactSingleLineText(meta.output, 220) : "";
     }
     const taskId = extractTaskId(meta.input);
     if (!taskId) return "";
@@ -269,7 +227,7 @@ export const buildToolSummary = (
   if (odtTool !== null && ODT_TOOL_CARDS.has(odtTool)) return "";
   if (lifecyclePhase === "preparing") return "";
   if (odtTool !== null && isOdtSubagentToolName(odtTool)) {
-    return compactText(subagentToolSummary(odtTool, meta), 160);
+    return compactSingleLineText(subagentToolSummary(odtTool, meta), 160);
   }
   // A Workflow designer call names the workflow or role that it acts on, and what it changed.
   const designerTool = readOdtWorkflowsToolCallName(lowerTool);
@@ -279,7 +237,7 @@ export const buildToolSummary = (
     toolType === "file_edit" ? extractAllFileEditData(meta, workingDirectory) : [];
 
   if (odtTool !== null && isOdtSessionToolName(odtTool)) {
-    return compactText(sessionToolSummary(meta.input), 160);
+    return compactSingleLineText(sessionToolSummary(meta.input), 160);
   }
 
   if (lowerTool === "read_task" || odtTool === "odt_read_task") {
@@ -306,45 +264,40 @@ export const buildToolSummary = (
   }
 
   if (lowerTool === "execute") {
-    return compactText(readInputString(meta.input, ["code"]) ?? "", 160);
+    return compactSingleLineText(readInputString(meta.input, ["code"]) ?? "", 160);
   }
 
   const command = meta.input?.command;
   if (toolType === "bash" && hasNonEmptyText(command)) {
-    return compactText(command, 120);
+    return compactSingleLineText(command, 120);
   }
 
   if (lifecyclePhase === "completed" && fileEditData.length > 0) {
     return "";
   }
 
-  if (meta.preview !== undefined && meta.preview.trim().length > 0) {
-    return compactText(normalizeDisplaySummary(lowerTool, meta.preview, workingDirectory), 160);
-  }
-
-  if (meta.title && meta.title.trim().length > 0) {
-    return compactText(normalizeDisplaySummary(lowerTool, meta.title, workingDirectory), 160);
+  const hint = [meta.preview, meta.title].find(hasNonEmptyText);
+  if (hint !== undefined) {
+    return compactSingleLineText(normalizeDisplaySummary(lowerTool, hint, workingDirectory), 160);
   }
 
   const path = extractPathFromInput(meta.input);
   const searchSummary = summarizeSearchToolInput(lowerTool, meta.input);
   if (searchSummary) {
-    return compactText(relativizeSearchSummary(searchSummary, workingDirectory), 160);
+    return compactSingleLineText(relativizeSearchSummary(searchSummary, workingDirectory), 160);
   }
 
   if (fileEditData.length > 1) {
-    return lifecyclePhase === "completed"
-      ? `${fileEditData.length} files modified`
-      : `${fileEditData.length} files`;
+    return `${fileEditData.length} files`;
   }
 
   const singleFileEditData = fileEditData[0];
   if (singleFileEditData) {
-    return compactText(singleFileEditData.filePath, 160);
+    return compactSingleLineText(singleFileEditData.filePath, 160);
   }
 
   if (path && lowerTool !== "glob" && lowerTool !== "grep") {
-    return compactText(relativizeDisplayPath(path, workingDirectory), 160);
+    return compactSingleLineText(relativizeDisplayPath(path, workingDirectory), 160);
   }
 
   if (lifecyclePhase === "failed") {
@@ -352,19 +305,10 @@ export const buildToolSummary = (
   }
 
   if (!OUTPUT_IGNORED_TOOL_NAMES.has(lowerTool) && hasNonEmptyText(meta.output)) {
-    const structured = parseStructuredOutputSummary(meta.output);
-    if (structured) {
-      return structured;
-    }
-    return compactText(meta.output, 160);
+    return parseStructuredOutputSummary(meta.output) ?? compactSingleLineText(meta.output, 160);
   }
 
-  const fromContent = stripToolPrefix(meta.tool, content);
-  if (fromContent.length > 0) {
-    return compactText(fromContent, 160);
-  }
-
-  return "";
+  return compactSingleLineText(stripToolPrefix(meta.tool, content), 160);
 };
 
 /** The session or the filter of a session tool call, as an OpenDucktor session ID or text. */

@@ -5,7 +5,6 @@ import type {
   SettingsRepoConfig,
 } from "@openducktor/contracts";
 import { type AgentModelSelection, STANDARD_SPEED } from "@openducktor/core";
-import type { RepoSettingsInput } from "../types/session-slices";
 
 export type RepoAgentDefaultRole = string;
 
@@ -41,13 +40,6 @@ export const pickRepoAgentDefault = <T>(
   defaultModel: T | null | undefined,
 ): T | null => roleDefault ?? defaultModel ?? null;
 
-export const resolveConfiguredAgentRuntimeKind = (
-  repoSettings: RepoSettingsInput | null,
-  role: RepoAgentDefaultRole,
-): RuntimeKind | null =>
-  pickRepoAgentDefault(repoSettings?.agentDefaults[role], repoSettings?.defaultModel)
-    ?.runtimeKind ?? null;
-
 export const normalizeRepoAgentDefaultForSave = (
   role: RepoAgentDefaultRole,
   entry: RepoAgentDefaultDraft | null | undefined,
@@ -65,19 +57,7 @@ const normalizeRepoDefaultModelForSave = (
  */
 export const normalizeNamingModelForSave = (
   entry: NamingModelDraft | null | undefined,
-): NamingModel | undefined => {
-  if (!entry) return undefined;
-  return prepareModelDefault(
-    {
-      runtimeKind: entry.runtimeKind,
-      runtimeProfileId: entry.runtimeProfileId,
-      providerId: entry.providerId,
-      modelId: entry.modelId,
-      variant: entry.variant,
-    },
-    NAMING_MODEL_RUNTIME_KIND_ERROR,
-  );
-};
+): NamingModel | undefined => prepareModelDefault(entry, NAMING_MODEL_RUNTIME_KIND_ERROR);
 
 export const prepareModelDefaultsForSave = (draft: {
   defaultModel?: RepoAgentDefaultDraft | null | undefined;

@@ -37,7 +37,7 @@ import { POPOVER_EDGE } from "@/ui/popover-placement";
 import { Text } from "@/ui/text";
 import { Touchable, type TouchableProps } from "@/ui/touchable";
 import { ChildNavigationContext } from "../../child-navigation";
-import { useSessionSelector } from "../../use-session-selector";
+import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 import { useSubagentMeta } from "../transcript-row-state";
 import { useTranscriptRows } from "../transcript-rows-context";
 import { useRowVisible } from "../transcript-visibility";

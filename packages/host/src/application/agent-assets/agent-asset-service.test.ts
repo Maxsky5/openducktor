@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type {
+  AgentAssetDraft,
   AgentAssetMcpSignInResult,
   AgentAssetModelChoice,
   AgentAssetOptions,
@@ -274,6 +275,43 @@ const checkSave = (service: AgentAssetService, input: TargetSaveInput) =>
     })),
   );
 
+/** The save target of a new copy, or of the listed copy that the save updates. */
+const target = (
+  runtimeKind: RuntimeKind,
+  copy?: { id: string; revision: string },
+): TargetSaveInput["targets"][number] => ({
+  runtimeKind,
+  nativeText: "",
+  options: {},
+  model: null,
+  update: copy ? { runtimeKind, id: copy.id, revision: copy.revision } : null,
+});
+
+const mcpDraft = (
+  overrides: Partial<Extract<AgentAssetDraft, { kind: "mcp_server" }>>,
+): AgentAssetDraft => ({
+  kind: "mcp_server",
+  name: "docs",
+  transport: "stdio",
+  command: "",
+  args: [],
+  env: [],
+  url: "",
+  headers: [],
+  ...overrides,
+});
+
+const skillDraft = (
+  overrides: Partial<Extract<AgentAssetDraft, { kind: "skill" }>> = {},
+): AgentAssetDraft => ({
+  kind: "skill",
+  name: "review",
+  description: "Reviews code",
+  instructions: "Review.\n",
+  invocation: "agent_and_user",
+  ...overrides,
+});
+
 const skillSave = (
   workspace: { workspaceId: string } | null,
   overrides: Partial<TargetSaveInput> = {},
@@ -281,20 +319,8 @@ const skillSave = (
   runnerId: TEST_RUNNER_ID,
   workspace,
   level: "user",
-  draft: {
-    kind: "skill",
-    name: "review",
-    description: "Reviews code",
-    instructions: "Review.\n",
-    invocation: "agent_and_user",
-  },
-  targets: (["claude", "codex", "opencode"] as const).map((runtimeKind) => ({
-    runtimeKind,
-    nativeText: "",
-    options: {},
-    model: null,
-    update: null,
-  })),
+  draft: skillDraft(),
+  targets: [target("claude"), target("codex"), target("opencode")],
   ...overrides,
 });
 
@@ -392,19 +418,8 @@ describe("agent asset service", () => {
         runnerId: TEST_RUNNER_ID,
         workspace,
         level: "user",
-        draft: {
-          kind: "mcp_server",
-          name: "docs",
-          transport: "remote",
-          command: "",
-          args: [],
-          env: [],
-          url: "https://docs.example/mcp",
-          headers: [],
-        },
-        targets: [
-          { runtimeKind: "opencode", nativeText: "", options: {}, model: null, update: null },
-        ],
+        draft: mcpDraft({ transport: "remote", url: "https://docs.example/mcp" }),
+        targets: [target("opencode")],
       }),
     );
     expect(result.status).toBe("applied");
@@ -435,9 +450,7 @@ describe("agent asset service", () => {
               url: "https://docs.example/mcp",
               headers: [],
             },
-            targets: [
-              { runtimeKind: "codex", nativeText: "", options: {}, model: null, update: null },
-            ],
+            targets: [target("codex")],
           }),
         );
       const config = join(home, ".codex", "config.toml");
@@ -461,9 +474,7 @@ describe("agent asset service", () => {
         service,
         skillSave(workspace, {
           level: "repository",
-          targets: [
-            { runtimeKind: "claude", nativeText: "", options: {}, model: null, update: null },
-          ],
+          targets: [target("claude")],
         }),
       ),
     );
@@ -487,19 +498,8 @@ describe("agent asset service", () => {
         runnerId: TEST_RUNNER_ID,
         workspace,
         level: "repository",
-        draft: {
-          kind: "mcp_server",
-          name: "docs",
-          transport: "remote",
-          command: "",
-          args: [],
-          env: [],
-          url: "https://docs.example/mcp",
-          headers: [],
-        },
-        targets: [
-          { runtimeKind: "opencode", nativeText: "", options: {}, model: null, update: null },
-        ],
+        draft: mcpDraft({ transport: "remote", url: "https://docs.example/mcp" }),
+        targets: [target("opencode")],
       }),
     );
     expect(checked.issues.some((issue) => issue.message.includes("outside the repository"))).toBe(
@@ -507,69 +507,33 @@ describe("agent asset service", () => {
     );
   });
 
-  test("checks the definition file of a skill against the repository", async () => {
-    const { home, repo, service, workspace } = await setup();
-    await mkdir(join(repo, ".claude", "skills", "review"), { recursive: true });
-    await writeFile(join(home, "outside.md"), "---\nname: review\ndescription: A\n---\nBody\n");
-    await symlink(join(home, "outside.md"), join(repo, ".claude", "skills", "review", "SKILL.md"));
-    const claude = (await run(service.list(listInput("claude")))).definitions;
-    const review = claude.find((definition) => definition.name === "review")!;
-    const checked = await run(
-      checkSave(
-        service,
-        skillSave(workspace, {
-          level: "repository",
-          targets: [
-            {
-              runtimeKind: "claude",
-              nativeText: "",
-              options: {},
-              model: null,
-              update: { runtimeKind: "claude", id: review.id, revision: review.revision },
-            },
-          ],
-        }),
-      ),
-    );
-    expect(checked.issues.some((issue) => issue.message.includes("outside the repository"))).toBe(
-      true,
-    );
-  });
-
-  test("checks a linked skill definition before a rename moves it", async () => {
-    const { home, repo, service, workspace } = await setup();
-    await mkdir(join(repo, ".claude", "skills", "review"), { recursive: true });
-    await writeFile(join(home, "outside.md"), "---\nname: review\ndescription: A\n---\nBody\n");
-    await symlink(join(home, "outside.md"), join(repo, ".claude", "skills", "review", "SKILL.md"));
-    const claude = (await run(service.list(listInput("claude")))).definitions;
-    const review = claude.find((definition) => definition.name === "review")!;
-    const checked = await run(
-      checkSave(service, {
-        runnerId: TEST_RUNNER_ID,
-        workspace,
-        level: "repository",
-        draft: {
-          kind: "skill",
-          name: "renamed",
-          description: "A",
-          instructions: "Body\n",
-          invocation: "agent_and_user",
-        },
-        targets: [
-          {
-            runtimeKind: "claude",
-            nativeText: "",
-            options: {},
-            model: null,
-            update: { runtimeKind: "claude", id: review.id, revision: review.revision },
-          },
-        ],
-      }),
-    );
-    expect(checked.issues.some((issue) => issue.message.includes("outside the repository"))).toBe(
-      true,
-    );
-  });
+  test.each(["review", "renamed"])(
+    "checks the linked definition file of a skill against the repository before it saves the name %s",
+    async (name) => {
+      const { home, repo, service, workspace } = await setup();
+      await mkdir(join(repo, ".claude", "skills", "review"), { recursive: true });
+      await writeFile(join(home, "outside.md"), "---\nname: review\ndescription: A\n---\nBody\n");
+      await symlink(
+        join(home, "outside.md"),
+        join(repo, ".claude", "skills", "review", "SKILL.md"),
+      );
+      const claude = (await run(service.list(listInput("claude")))).definitions;
+      const review = claude.find((definition) => definition.name === "review")!;
+      const checked = await run(
+        checkSave(
+          service,
+          skillSave(workspace, {
+            level: "repository",
+            draft: skillDraft({ name }),
+            targets: [target("claude", review)],
+          }),
+        ),
+      );
+      expect(checked.issues.some((issue) => issue.message.includes("outside the repository"))).toBe(
+        true,
+      );
+    },
+  );
 
   test("allows a rename of a linked skill whose links stay in the repository", async () => {
     const { repo, service, workspace } = await setup();
@@ -589,22 +553,8 @@ describe("agent asset service", () => {
         runnerId: TEST_RUNNER_ID,
         workspace,
         level: "repository",
-        draft: {
-          kind: "skill",
-          name: "renamed",
-          description: "A",
-          instructions: "Body\n",
-          invocation: "agent_and_user",
-        },
-        targets: [
-          {
-            runtimeKind: "claude",
-            nativeText: "",
-            options: {},
-            model: null,
-            update: { runtimeKind: "claude", id: review.id, revision: review.revision },
-          },
-        ],
+        draft: skillDraft({ name: "renamed", description: "A", instructions: "Body\n" }),
+        targets: [target("claude", review)],
       }),
     );
     expect(checked.issues).toEqual([]);
@@ -627,22 +577,8 @@ describe("agent asset service", () => {
         runnerId: TEST_RUNNER_ID,
         workspace,
         level: "repository",
-        draft: {
-          kind: "skill",
-          name: "review",
-          description: "B",
-          instructions: "Body\n",
-          invocation: "agent_and_user",
-        },
-        targets: [
-          {
-            runtimeKind: "claude",
-            nativeText: "",
-            options: {},
-            model: null,
-            update: { runtimeKind: "claude", id: review.id, revision: review.revision },
-          },
-        ],
+        draft: skillDraft({ description: "B", instructions: "Body\n" }),
+        targets: [target("claude", review)],
       }),
     );
     expect(checked.issues).toEqual([]);
@@ -669,22 +605,8 @@ describe("agent asset service", () => {
       saveTargets(
         service,
         skillSave(workspace, {
-          draft: {
-            kind: "skill",
-            name: "code-review",
-            description: "Reviews code",
-            instructions: "Review.\n",
-            invocation: "agent_and_user",
-          },
-          targets: [
-            {
-              runtimeKind: "codex",
-              nativeText: "",
-              options: {},
-              model: null,
-              update: { runtimeKind: "codex", id: current.id, revision: current.revision },
-            },
-          ],
+          draft: skillDraft({ name: "code-review" }),
+          targets: [target("codex", current)],
         }),
       ),
     );
@@ -696,43 +618,22 @@ describe("agent asset service", () => {
 
   test("refuses a rename onto a name that the runtime config already takes", async () => {
     const { home, service, workspace } = await setup();
-    const skill = (folder: string, name: string) =>
-      mkdir(join(folder, name), { recursive: true }).then(() =>
-        writeFile(
-          join(folder, name, "SKILL.md"),
-          `---\nname: ${name}\ndescription: S\n---\nBody\n`,
-        ),
-      );
-    await skill(join(home, ".agents", "skills"), "beta");
-    const listed = async (runtimeKind: RuntimeKind) =>
-      (await run(service.list(listInput(runtimeKind)))).definitions;
-    const target = (runtimeKind: RuntimeKind, id: string, revision: string) => ({
-      runtimeKind,
-      nativeText: "",
-      options: {},
-      model: null,
-      update: { runtimeKind, id, revision },
-    });
-    const check = (name: string, targets: TargetSaveInput["targets"]) =>
-      run(
-        checkSave(service, {
-          runnerId: TEST_RUNNER_ID,
-          workspace,
-          level: "user",
-          draft: {
-            kind: "skill",
-            name,
-            description: "S",
-            instructions: "Body\n",
-            invocation: "agent_and_user",
-          },
-          targets,
-        }),
-      );
+    const folder = join(home, ".agents", "skills", "beta");
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, "SKILL.md"), "---\nname: beta\ndescription: S\n---\nBody\n");
     configNames.push("gamma");
     try {
-      const beta = (await listed("opencode")).find((item) => item.name === "beta")!;
-      const renamed = await check("gamma", [target("opencode", beta.id, beta.revision)]);
+      const listed = (await run(service.list(listInput("opencode")))).definitions;
+      const beta = listed.find((item) => item.name === "beta")!;
+      const renamed = await run(
+        checkSave(
+          service,
+          skillSave(workspace, {
+            draft: skillDraft({ name: "gamma" }),
+            targets: [target("opencode", beta)],
+          }),
+        ),
+      );
       expect(renamed.issues.map((item) => item.field)).toContain("name");
     } finally {
       configNames.length = 0;
@@ -761,32 +662,8 @@ describe("agent asset service", () => {
         runnerId: TEST_RUNNER_ID,
         workspace,
         level: "user",
-        draft: {
-          kind: "mcp_server",
-          name: "renamed",
-          transport: "stdio",
-          command: "a",
-          args: [],
-          env: [],
-          url: "",
-          headers: [],
-        },
-        targets: [
-          {
-            runtimeKind: "claude",
-            nativeText: "",
-            options: {},
-            model: null,
-            update: ref(claude, "claude"),
-          },
-          {
-            runtimeKind: "codex",
-            nativeText: "",
-            options: {},
-            model: null,
-            update: ref(codex, "codex"),
-          },
-        ],
+        draft: mcpDraft({ name: "renamed", command: "a" }),
+        targets: [target("claude", ref(claude, "claude")), target("codex", ref(codex, "codex"))],
       }),
     );
     expect(result.status).toBe("rejected");
@@ -827,15 +704,7 @@ describe("agent asset service", () => {
           description: "Helps more",
           instructions: "Help.",
         },
-        targets: [
-          {
-            runtimeKind: "opencode",
-            nativeText: "",
-            options: {},
-            model: null,
-            update: { runtimeKind: "opencode", id: helper.id, revision: helper.revision },
-          },
-        ],
+        targets: [target("opencode", helper)],
       }),
     );
     expect(result.status).toBe("applied");
@@ -869,17 +738,8 @@ describe("agent asset service", () => {
         runnerId: TEST_RUNNER_ID,
         workspace,
         level: "user",
-        draft: {
-          kind: "mcp_server",
-          name: "openducktor",
-          transport: "remote",
-          command: "",
-          args: [],
-          env: [],
-          url: "not a url",
-          headers: [],
-        },
-        targets: [{ runtimeKind: "codex", nativeText: "", options: {}, model: null, update: null }],
+        draft: mcpDraft({ name: "openducktor", transport: "remote", url: "not a url" }),
+        targets: [target("codex")],
       }),
     );
     expect(result.status).toBe("rejected");
@@ -909,26 +769,8 @@ describe("agent asset service", () => {
         runnerId: TEST_RUNNER_ID,
         workspace,
         level: "user",
-        draft: {
-          kind: "mcp_server",
-          name: "docs",
-          transport: "stdio",
-          command: "npx",
-          args: [],
-          env: [{ key: "TOKEN", value: { keep: true } }],
-          url: "",
-          headers: [],
-        },
-        targets: [
-          {
-            runtimeKind: "claude",
-            nativeText: "",
-            options: {},
-            model: null,
-            update: { runtimeKind: "claude", id: docs.id, revision: docs.revision },
-          },
-          { runtimeKind: "codex", nativeText: "", options: {}, model: null, update: null },
-        ],
+        draft: mcpDraft({ command: "npx", env: [{ key: "TOKEN", value: { keep: true } }] }),
+        targets: [target("claude", docs), target("codex")],
       }),
     );
     expect(save.status).toBe("applied");
@@ -947,16 +789,7 @@ describe("agent asset service", () => {
     const codex = (await run(service.list(listInput("codex")))).creatable.find(
       (item) => item.kind === "mcp_server" && item.level === "user",
     )!;
-    const draft = {
-      kind: "mcp_server" as const,
-      name: "docs",
-      transport: "stdio" as const,
-      command: "npx",
-      args: [],
-      env: [{ key: "TOKEN", value: { keep: true as const } }],
-      url: "",
-      headers: [],
-    };
+    const draft = mcpDraft({ command: "npx", env: [{ key: "TOKEN", value: { keep: true } }] });
     const file = {
       runtimes: ["codex" as const],
       target: { location: codex.location },
@@ -1002,13 +835,7 @@ describe("agent asset service", () => {
         runnerId: TEST_RUNNER_ID,
         workspace,
         level: "user",
-        draft: {
-          kind: "skill",
-          name: "lint",
-          description: "Lint",
-          instructions: "Run it.\n",
-          invocation: "agent_and_user",
-        },
+        draft: skillDraft({ name: "lint", description: "Lint", instructions: "Run it.\n" }),
         files: [
           {
             runtimes: ["codex"],
@@ -1048,13 +875,7 @@ describe("agent asset service", () => {
         runnerId: TEST_RUNNER_ID,
         workspace,
         level: "user",
-        draft: {
-          kind: "skill",
-          name: "check",
-          description: "Lint",
-          instructions: "Run it.\n",
-          invocation: "agent_and_user",
-        },
+        draft: skillDraft({ name: "check", description: "Lint", instructions: "Run it.\n" }),
         files: [
           {
             ...file,
@@ -1097,20 +918,12 @@ describe("agent asset service", () => {
         runnerId: TEST_RUNNER_ID,
         workspace,
         level: "user",
-        draft: {
-          kind: "mcp_server",
-          name: "docs",
-          transport: "stdio",
+        draft: mcpDraft({
           command: "npx",
           args: ["--fast"],
           env: [{ key: "TOKEN", value: { keep: true } }],
-          url: "",
-          headers: [],
-        },
-        targets: [
-          { runtimeKind: "claude", nativeText: "", options: {}, model: null, update: claude },
-          { runtimeKind: "codex", nativeText: "", options: {}, model: null, update: codex },
-        ],
+        }),
+        targets: [target("claude", claude), target("codex", codex)],
       }),
     );
     expect(save.status).toBe("applied");
@@ -1139,25 +952,8 @@ describe("agent asset service", () => {
         runnerId: TEST_RUNNER_ID,
         workspace,
         level: "repository",
-        draft: {
-          kind: "mcp_server",
-          name: "docs",
-          transport: "stdio",
-          command: "c",
-          args: [],
-          env: [],
-          url: "",
-          headers: [],
-        },
-        targets: [
-          {
-            runtimeKind: "claude",
-            nativeText: "",
-            options: {},
-            model: null,
-            update: { runtimeKind: "claude", id: docs.id, revision: docs.revision },
-          },
-        ],
+        draft: mcpDraft({ command: "c" }),
+        targets: [target("claude", docs)],
       }),
     );
     expect(result.status).toBe("rejected");

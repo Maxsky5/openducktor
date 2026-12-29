@@ -1,10 +1,8 @@
 import { TASK_CLOSED_STATE } from "@openducktor/contracts";
 import { taskTargetBranchFromRow } from "./sqlite-task-store-validation";
 import type { TaskWorkflowVersionCache } from "../../ports/task-workflow-port";
-import {
-  loadTaskWorkflowVersions,
-  taskVersionPublishedAtMs,
-} from "./sqlite-task-workflow-versions";
+import { loadWorkflowVersions, taskVersionPublishedAtMs } from "./sqlite-task-workflow-versions";
+import { directMergeOfTask, pullRequestOfTask } from "./sqlite-task-delivery-rows";
 import { and, asc, desc, eq, getTableColumns, ne, type SQL, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { HostResourceError } from "../../effect/host-errors";
@@ -82,50 +80,35 @@ export const taskCardRows = (
   workspaceId: string,
   where?: SQL | undefined,
 ): Effect.Effect<TaskCardRow[], SqliteTaskStoreReadError> =>
-  Effect.gen(function* () {
-    const rows = yield* session.execute(
-      (database) =>
-        database
-          .select({
-            task: tasks,
-            workflowPublishedAtMs: taskVersionPublishedAtMs,
-            pullRequest: taskPullRequests,
-            directMerge: taskDirectMerges,
-            sourceIssue: taskIssueLinks,
-            labels: sql<string>`(select json_group_array(label) from (
+  session.execute(
+    (database) =>
+      database
+        .select({
+          task: tasks,
+          workflowPublishedAtMs: taskVersionPublishedAtMs,
+          pullRequest: taskPullRequests,
+          directMerge: taskDirectMerges,
+          sourceIssue: taskIssueLinks,
+          labels: sql<string>`(select json_group_array(label) from (
               select label from task_labels
               where workspace_id = ${tasks.workspaceId} and task_id = ${tasks.id}
               order by position
             ))`.mapWith(JSON.parse),
-          })
-          .from(tasks)
-          .leftJoin(
-            taskPullRequests,
-            and(
-              eq(taskPullRequests.workspaceId, tasks.workspaceId),
-              eq(taskPullRequests.taskId, tasks.id),
-            ),
-          )
-          .leftJoin(
-            taskDirectMerges,
-            and(
-              eq(taskDirectMerges.workspaceId, tasks.workspaceId),
-              eq(taskDirectMerges.taskId, tasks.id),
-            ),
-          )
-          .leftJoin(
-            taskIssueLinks,
-            and(
-              eq(taskIssueLinks.workspaceId, tasks.workspaceId),
-              eq(taskIssueLinks.taskId, tasks.id),
-            ),
-          )
-          .where(and(eq(tasks.workspaceId, workspaceId), where))
-          .orderBy(...taskLaneOrderBy),
-      "sqliteTaskStore.taskCardRows.selectTasks",
-    );
-    return rows;
-  });
+        })
+        .from(tasks)
+        .leftJoin(taskPullRequests, pullRequestOfTask)
+        .leftJoin(taskDirectMerges, directMergeOfTask)
+        .leftJoin(
+          taskIssueLinks,
+          and(
+            eq(taskIssueLinks.workspaceId, tasks.workspaceId),
+            eq(taskIssueLinks.taskId, tasks.id),
+          ),
+        )
+        .where(and(eq(tasks.workspaceId, workspaceId), where))
+        .orderBy(...taskLaneOrderBy),
+    "sqliteTaskStore.taskCardRows.selectTasks",
+  );
 
 export const mergeCandidates = (
   session: HostDatabaseSession,
@@ -153,7 +136,7 @@ export const mergeCandidates = (
           .orderBy(...taskLaneOrderBy),
       "sqliteTaskStore.mergeCandidates.selectTasks",
     );
-    yield* loadTaskWorkflowVersions(session, taskWorkflows, rows);
+    yield* loadWorkflowVersions(session, taskWorkflows, rows);
     const checked = rows.filter((row) => taskWorkflows.forTask(row).detectsMerge(row.status));
     return yield* Effect.forEach(checked, (row) =>
       Effect.gen(function* () {
@@ -186,13 +169,21 @@ export const taskReferenceCandidates = (
 /** A task row with the `published_at_ms` of its stored version, for the version cache. */
 export type StampedTaskRow = TaskRow & { workflowPublishedAtMs: number | null };
 
-const getTaskRow = (
+export const taskNotFoundError = (workspaceId: string, taskId: string) =>
+  new HostResourceError({
+    resource: "task",
+    operation: "sqliteTaskRepository.getTask",
+    message: `Task not found: ${taskId}`,
+    details: { workspaceId, taskId },
+  });
+
+export const requireTaskRow = (
   session: HostDatabaseSession,
   workspaceId: string,
   taskId: string,
-): Effect.Effect<StampedTaskRow | null, SqliteTaskStoreReadError> =>
+): Effect.Effect<StampedTaskRow, SqliteTaskStoreReadError> =>
   Effect.gen(function* () {
-    const rows = yield* session.execute(
+    const [row] = yield* session.execute(
       (database) =>
         database
           .select({ ...getTableColumns(tasks), workflowPublishedAtMs: taskVersionPublishedAtMs })
@@ -202,23 +193,5 @@ const getTaskRow = (
       "sqliteTaskStore.getTaskRow.selectTask",
       { taskId },
     );
-    return rows[0] ?? null;
-  });
-
-export const requireTaskRow = (
-  session: HostDatabaseSession,
-  workspaceId: string,
-  taskId: string,
-): Effect.Effect<StampedTaskRow, SqliteTaskStoreReadError> =>
-  Effect.gen(function* () {
-    const row = yield* getTaskRow(session, workspaceId, taskId);
-    if (!row) {
-      return yield* new HostResourceError({
-        resource: "task",
-        operation: "sqliteTaskRepository.getTask",
-        message: `Task not found: ${taskId}`,
-        details: { workspaceId, taskId },
-      });
-    }
-    return row;
+    return row ?? (yield* taskNotFoundError(workspaceId, taskId));
   });

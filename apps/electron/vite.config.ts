@@ -37,48 +37,8 @@ export default defineConfig({
     dedupe: ["@tanstack/react-query", "react", "react-dom", "react-router"],
     alias: [
       {
-        find: "@openducktor/frontend/styles.css",
-        replacement: path.join(packagesRoot, "frontend/src/styles.css"),
-      },
-      {
         find: /^@openducktor\/frontend\/lib\/(.*)$/,
         replacement: path.join(packagesRoot, "frontend/src/lib/$1"),
-      },
-      {
-        find: "@openducktor/adapters-codex-app-server",
-        replacement: path.join(packagesRoot, "adapters-codex-app-server/src/index.ts"),
-      },
-      {
-        find: "@openducktor/adapters-opencode-sdk",
-        replacement: path.join(packagesRoot, "adapters-opencode-sdk/src/index.ts"),
-      },
-      {
-        find: "@openducktor/host-client/remote/socket",
-        replacement: path.join(packagesRoot, "host-client/src/remote/socket.ts"),
-      },
-      {
-        find: "@openducktor/host-client/channel",
-        replacement: path.join(packagesRoot, "host-client/src/channel.ts"),
-      },
-      {
-        find: "@openducktor/host-client/remote",
-        replacement: path.join(packagesRoot, "host-client/src/remote/index.ts"),
-      },
-      {
-        find: "@openducktor/host-client",
-        replacement: path.join(packagesRoot, "host-client/src/index.ts"),
-      },
-      {
-        find: /^@openducktor\/contracts$/,
-        replacement: path.join(packagesRoot, "contracts/src/index.ts"),
-      },
-      {
-        find: "@openducktor/core",
-        replacement: path.join(packagesRoot, "core/src/index.ts"),
-      },
-      {
-        find: "@openducktor/frontend",
-        replacement: path.join(packagesRoot, "frontend/src/index.ts"),
       },
       {
         find: "@",

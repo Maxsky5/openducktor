@@ -91,17 +91,14 @@ const replacedTemplate = (
 /** The prompt with the label, description, purpose, required placeholders, and template. */
 const withPromptFields = (prompt: WorkflowPrompt, edit: WorkflowPromptEdit): WorkflowPrompt => {
   const { label, description, purpose, requiredPlaceholders, template } = edit;
-  const next = withFields(prompt, { label, description, purpose, template });
-  // The editor stores no empty list of required placeholders.
-  return requiredPlaceholders === undefined
-    ? next
-    : withOptional(
-        next,
-        "requiredPlaceholders",
-        requiredPlaceholders === null || requiredPlaceholders.length === 0
-          ? undefined
-          : requiredPlaceholders,
-      );
+  return withFields(prompt, {
+    label,
+    description,
+    purpose,
+    template,
+    // The editor stores no empty list of required placeholders.
+    requiredPlaceholders: requiredPlaceholders?.length === 0 ? null : requiredPlaceholders,
+  });
 };
 
 /** Adds a base prompt from the built-in workflow, or a message prompt, as the editor does. */
@@ -195,16 +192,8 @@ export const editWorkflowPrompt = (
         ["replace"],
         "Give template to send the full text, or replace to change one part, not both.",
       );
-    const changes = [
-      edit.newPromptId,
-      edit.label,
-      edit.description,
-      edit.purpose,
-      edit.requiredPlaceholders,
-      edit.template,
-      edit.replace,
-    ];
-    if (changes.every((change) => change === undefined))
+    const { operation: _operation, promptId: _promptId, ...changes } = edit;
+    if (Object.values(changes).every((change) => change === undefined))
       rejectEdit(
         ["operation"],
         "The update changes nothing. Give at least one of newPromptId, label, description, purpose, requiredPlaceholders, template, or replace.",

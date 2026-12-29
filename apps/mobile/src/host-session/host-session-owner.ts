@@ -15,6 +15,7 @@ import {
 } from "@openducktor/frontend-core/recovery/remote-host-connection";
 import { parseRemoteHostEndpoint } from "@openducktor/frontend-core/recovery/remote-host-endpoint";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { createListeners } from "@openducktor/frontend-core/lib/listeners";
 import { createRemoteTerminalBridge } from "@openducktor/frontend-core/terminals/remote-terminal-bridge";
 import type { TerminalBridge } from "@openducktor/frontend-core/terminals/terminal-bridge";
 import type { HostClient } from "@openducktor/host-client";
@@ -166,7 +167,7 @@ export type HostSessionOwner = {
   /**
    * Connects to a new host and makes it active, or selects the saved host with that address. The
    * address of the active host fails with an `AddHostError`.
-   * `label` names a new host; without it, the host takes the name of its address.
+   * A new host takes the name of its address.
    * `confirmDraftLoss` keeps this approval while the user decides whether to discard drafts.
    * An abort of `signal` before the switch starts keeps the current host and saves nothing.
    */
@@ -174,7 +175,6 @@ export type HostSessionOwner = {
     address: string,
     options?: {
       signal?: AbortSignal;
-      label?: string;
       pairingCode?: string;
       confirmDraftLoss?: DraftLossConfirmation;
     },
@@ -219,7 +219,7 @@ const defaultLabel = (endpoint: string): string =>
   new URL(endpoint).hostname.replace(/^\[|\]$/g, "");
 
 export const createHostSessionOwner = (deps: HostSessionDependencies): HostSessionOwner => {
-  const listeners = new Set<() => void>();
+  const listeners = createListeners();
   let record: SavedHostsRecord = { activeHostId: null, hosts: [], damagedHosts: [] };
   let state: HostSessionState = { status: "no_host", hosts: [], damagedHosts: [] };
   let session: ActiveHostSession | null = null;
@@ -234,7 +234,7 @@ export const createHostSessionOwner = (deps: HostSessionDependencies): HostSessi
 
   const publish = (next: HostSessionState) => {
     state = next;
-    for (const listener of listeners) listener();
+    listeners.notify();
   };
 
   const saveRecord = (next: SavedHostsRecord) => {
@@ -457,38 +457,31 @@ export const createHostSessionOwner = (deps: HostSessionDependencies): HostSessi
     return host;
   };
 
-  const waitForConnected = (remote: RemoteHostConnection, signal?: AbortSignal) =>
-    new Promise<RemoteConnectionState>((resolve, reject) => {
-      let settled = false;
-      let stop: (() => void) | null = null;
-      const finish = (action: () => void) => {
-        if (settled) return;
-        settled = true;
-        signal?.removeEventListener("abort", onAbort);
-        // subscribeState delivers the current state at once, so stop can be null here.
-        queueMicrotask(() => stop?.());
-        action();
-      };
-      const onAbort = () => finish(() => reject(signal?.reason));
-      signal?.addEventListener("abort", onAbort, { once: true });
-      if (signal?.aborted) onAbort();
-      stop = remote.remote.subscribeState((current) => {
-        if (current.status === "connected") finish(() => resolve(current));
-        else if (current.status === "failed" || current.status === "disconnected") {
-          const failure = current.failure ?? null;
-          finish(() =>
-            reject(
-              new AddHostError(
-                failure
-                  ? failureText(failure)
-                  : "The host connection failed. Check the address and retry.",
-                failure,
-              ),
-            ),
-          );
-        }
-      });
+  const waitForConnected = async (
+    remote: RemoteHostConnection,
+    signal?: AbortSignal,
+  ): Promise<RemoteConnectionState> => {
+    const connected = Promise.withResolvers<RemoteConnectionState>();
+    const stop = remote.remote.subscribeState((current) => {
+      if (current.status === "connected") connected.resolve(current);
+      else if (current.status === "failed" || current.status === "disconnected") {
+        const failure = current.failure ?? null;
+        connected.reject(
+          new AddHostError(
+            failure
+              ? failureText(failure)
+              : "The host connection failed. Check the address and retry.",
+            failure,
+          ),
+        );
+      }
     });
+    try {
+      return await (signal ? waitWithAbort(connected.promise, signal) : connected.promise);
+    } finally {
+      stop();
+    }
+  };
 
   /**
    * The saved host answered at a new address, such as after its network or port changed. It keeps
@@ -613,7 +606,7 @@ export const createHostSessionOwner = (deps: HostSessionDependencies): HostSessi
     const candidateHost: SavedHost = {
       id,
       endpoint,
-      label: options?.label?.trim() || defaultLabel(endpoint),
+      label: defaultLabel(endpoint),
       shell: "web",
     };
     const candidate = openSession(candidateHost, deps.openHostStore(id), connectInput);
@@ -649,12 +642,7 @@ export const createHostSessionOwner = (deps: HostSessionDependencies): HostSessi
 
   const owner: HostSessionOwner = {
     getState: () => state,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     start() {
       const read = readSavedHosts(deps.appStore);
       if (!read.ok) {

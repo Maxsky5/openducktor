@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { describe, expect, test } from "bun:test";
 import { CLAUDE_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
@@ -87,16 +88,7 @@ describe("modelSummary", () => {
         status: "ready",
         catalog: {
           runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-          models: [
-            {
-              id: "opencode/flash",
-              providerId: "opencode",
-              providerName: OPENCODE_RUNTIME_DESCRIPTOR.label,
-              modelId: "flash",
-              modelName: "Flash",
-              variants: [],
-            },
-          ],
+          models: [catalogModel("opencode", OPENCODE_RUNTIME_DESCRIPTOR.label, "flash", "Flash")],
           defaultModelsByProvider: {},
         },
       },

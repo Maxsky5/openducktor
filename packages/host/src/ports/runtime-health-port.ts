@@ -1,6 +1,14 @@
-import type { RuntimeHealth, RuntimeKind } from "@openducktor/contracts";
+import type { RuntimeKind } from "@openducktor/contracts";
 import type { Effect } from "effect";
 import type { RuntimeExecutableProbeLaunch } from "./runtime-executable-probe-port";
+
+export type RuntimeHealth = {
+  kind: RuntimeKind;
+  ok: boolean;
+  executablePath: string | null;
+  version: string | null;
+  error?: string | null | undefined;
+};
 
 export type RuntimeHealthPort = {
   /**

@@ -186,16 +186,10 @@ function resolveActiveView(
       : null;
   // Moving the active draft to another workspace reuses its view in place so the draft page and
   // sidebar selection do not unmount or flicker.
-  const movesActiveDraft =
-    exact.length === 0 &&
-    activeView !== undefined &&
-    requestedDraftId !== null &&
-    activeViewDraftId === requestedDraftId;
+  const movesActiveDraft = requestedDraftId !== null && activeViewDraftId === requestedDraftId;
   // The active view stays for an address that names no selection, or less than the view.
   const keepsActive =
-    exact.length === 0 &&
-    active !== undefined &&
-    (!hasSelection(location.search, kind) || fitsAddress(active, params));
+    active !== undefined && (!hasSelection(location.search, kind) || fitsAddress(active, params));
   // The active view takes an address that adds to an empty selection, to a task without a session,
   // or replaces a retired/missing workspace draft in place with its saved session or recovery draft.
   const replacesMissingDraft =
@@ -206,7 +200,6 @@ function resolveActiveView(
     (params.has(WORKSPACE_SESSION_QUERY_KEYS.session) ||
       params.has(WORKSPACE_SESSION_QUERY_KEYS.draft));
   const growsActive =
-    exact.length === 0 &&
     active !== undefined &&
     (!hasSelection(active.search, kind) ||
       replacesMissingDraft ||
@@ -214,6 +207,7 @@ function resolveActiveView(
         activeAddress.get(TASK_SESSION_QUERY_KEYS.task) ===
           params.get(TASK_SESSION_QUERY_KEYS.task) &&
         !activeAddress.has(TASK_SESSION_QUERY_KEYS.session)));
+  // The three cases above apply only to an address that no view has exactly.
   const previous =
     (active && exact.includes(active) ? active : exact[0]) ??
     (keepsActive || growsActive ? active : undefined) ??
@@ -316,26 +310,19 @@ function hasSelection(search: string, kind: SessionsPageKind): boolean {
   );
 }
 
-/** Either address can stay partial until the resolved session's URL write commits. */
+/** The address of the view can stay partial until the resolved session's URL write commits. */
 function matchesResolvedSelection(
   view: SessionView,
   search: string,
   target: SessionNavigationTarget,
 ): boolean {
-  if (
-    view.kind !== "task" ||
-    target.kind !== "task_session" ||
-    target.workspaceId !== view.workspace.workspaceId
-  )
-    return false;
-  const resolved = new URLSearchParams(buildSessionNavigationSearch(target));
-  return [view.search, search].every((address) => {
-    const params = new URLSearchParams(address);
-    return (
-      params.get(TASK_SESSION_QUERY_KEYS.task) === target.taskId &&
-      [TASK_SESSION_QUERY_KEYS.session, TASK_SESSION_QUERY_KEYS.agent].every(
-        (key) => !params.has(key) || params.get(key) === resolved.get(key),
-      )
-    );
-  });
+  if (target.kind !== "task_session") return false;
+  const address = new URLSearchParams(view.search);
+  const resolved = new URLSearchParams(search);
+  return (
+    address.get(TASK_SESSION_QUERY_KEYS.task) === target.taskId &&
+    [TASK_SESSION_QUERY_KEYS.session, TASK_SESSION_QUERY_KEYS.agent].every(
+      (key) => !address.has(key) || address.get(key) === resolved.get(key),
+    )
+  );
 }

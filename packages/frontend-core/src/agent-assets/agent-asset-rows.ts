@@ -54,14 +54,11 @@ export type AgentAssetRow = {
   kind: AgentAssetKind;
   name: string;
   description: string | null;
-  levels: AgentAssetLevel[];
   copies: AgentAssetCopy[];
   primaryCopy: AgentAssetCopy;
   cells: Partial<Record<RuntimeKind, AgentAssetCell>>;
   searchText: string;
 };
-
-const LEVEL_ORDER: readonly AgentAssetLevel[] = ["user", "repository"];
 
 const cellFor = (
   snapshot: AgentAssetRuntimeSnapshot,
@@ -134,11 +131,9 @@ export const buildAgentAssetRows = (
       const copies = [...byId.values()];
       const primaryCopy = copies.find((copy) => copy.activeIn.length > 0) ?? copies[0];
       if (!primaryCopy) return [];
-      const definitions = copies.map((copy) => copy.definition);
       const described =
         copies.find((copy) => copy.activeIn.length > 0 && copy.definition.description) ??
         copies.find((copy) => copy.definition.description);
-      const levels = new Set(definitions.flatMap((item) => (item.level ? [item.level] : [])));
       const cells: Partial<Record<RuntimeKind, AgentAssetCell>> = {};
       for (const snapshot of snapshots) {
         cells[snapshot.runtimeKind] = cellFor(snapshot, copies, kind, name);
@@ -150,7 +145,6 @@ export const buildAgentAssetRows = (
           kind,
           name,
           description,
-          levels: LEVEL_ORDER.filter((level) => levels.has(level)),
           copies,
           primaryCopy,
           cells,

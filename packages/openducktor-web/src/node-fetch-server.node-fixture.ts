@@ -9,14 +9,8 @@ type CorkState = { socket?: Duplex; corked: boolean };
 
 const smallFrame = new Uint8Array([1]);
 const largeFrame = new Uint8Array(8 * 1024 * 1024);
-let signalSmallSend = () => {};
-let signalLargeSend = () => {};
-const smallSendCompleted = new Promise<void>((resolve) => {
-  signalSmallSend = resolve;
-});
-const largeSendCompleted = new Promise<void>((resolve) => {
-  signalLargeSend = resolve;
-});
+const { promise: smallSendCompleted, resolve: signalSmallSend } = Promise.withResolvers<void>();
+const { promise: largeSendCompleted, resolve: signalLargeSend } = Promise.withResolvers<void>();
 let queuedAtSmallCallback = 0;
 const corkState: CorkState = { corked: false };
 const originalSend = WebSocket.prototype.send;

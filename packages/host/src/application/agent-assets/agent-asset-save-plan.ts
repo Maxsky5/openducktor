@@ -181,17 +181,7 @@ const planUpdate = (context: Context, file: AgentAssetSaveFile, ref: UpdateRef):
       issue(strangers[0] ?? null, "runtimes", `${labels(strangers)} cannot read this file.`),
     );
   }
-  const clash =
-    record.name !== input.draft.name &&
-    store.readers.some((runtimeKind) =>
-      (context.records.get(runtimeKind) ?? []).some(
-        (other) =>
-          other.id !== record.id &&
-          other.kind === input.draft.kind &&
-          other.name === input.draft.name &&
-          other.level === input.level,
-      ),
-    );
+  const clash = record.name !== input.draft.name && store.readers.some(context.hasCopy);
   if (clash) {
     return refused(
       issue(

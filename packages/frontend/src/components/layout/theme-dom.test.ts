@@ -9,10 +9,10 @@ describe("theme-dom", () => {
   test("gives Midnight the dark class, so the dark styles apply, and reads it back", () => {
     applyThemeToDocument("midnight");
     expect([...document.documentElement.classList]).toEqual(["dark", "midnight"]);
-    expect(readDocumentTheme("light")).toBe("midnight");
+    expect(readDocumentTheme()).toBe("midnight");
 
     applyThemeToDocument("light");
     expect([...document.documentElement.classList]).toEqual(["light"]);
-    expect(readDocumentTheme("dark")).toBe("light");
+    expect(readDocumentTheme()).toBe("light");
   });
 });

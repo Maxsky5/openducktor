@@ -38,18 +38,13 @@ export function NotificationNavigationRegistrar(): null {
     return registerNavigator(async (target) => {
       let beforeNavigate: ((selectWorkspace: () => Promise<void>) => Promise<boolean>) | undefined;
       // Session content can hold unsaved file edits that a new target would replace.
-      if (target.type !== "notification_settings" && location.pathname === SESSIONS_PATH) {
-        const targetWorkspace = workspaces.find(
-          (entry) => entry.workspaceId === target.workspaceId,
-        );
+      if (location.pathname === SESSIONS_PATH) {
         const visibleKind = parseSessionsPageKind(
           new URLSearchParams(location.search).get(SESSIONS_QUERY_KEYS.kind),
         );
         if (
-          targetWorkspace &&
           notificationTargetReplacesContent(
             target,
-            targetWorkspace.workspaceId,
             activeWorkspace?.workspaceId ?? null,
             visibleKind,
           )

@@ -18,6 +18,28 @@ import { PullRequestSyncDialog } from "./pull-request-sync-dialog";
 
 setupTestingLibraryFakeTimers();
 
+const dialogTree = ({
+  connection,
+  chosen,
+  ...workspaceState
+}: {
+  connection: ReturnType<typeof createTestClientConnection>;
+  chosen: WorkspaceRecord;
+} & NonNullable<Parameters<typeof createWorkspaceStateFixture>[0]>) => (
+  <ClientConnectionProvider connection={connection}>
+    <WorkspaceStateContext value={createWorkspaceStateFixture(workspaceState)}>
+      <ManualPullRequestSyncProvider>
+        <PullRequestSyncDialog
+          open
+          workspace={chosen}
+          onClose={() => {}}
+          onCloseAutoFocus={(event) => event.preventDefault()}
+        />
+      </ManualPullRequestSyncProvider>
+    </WorkspaceStateContext>
+  </ClientConnectionProvider>
+);
+
 test.each([false, true])(
   "checks every open workspace before counting and syncing eligible targets, read failure=%s",
   async (failed) => {
@@ -55,20 +77,12 @@ test.each([false, true])(
     let view: ReturnType<typeof render> | undefined;
     try {
       view = render(
-        <ClientConnectionProvider connection={connection}>
-          <WorkspaceStateContext
-            value={createWorkspaceStateFixture({ workspaces, activeWorkspace: workspaces[0]! })}
-          >
-            <ManualPullRequestSyncProvider>
-              <PullRequestSyncDialog
-                open
-                workspace={workspaces[0]!}
-                onClose={() => {}}
-                onCloseAutoFocus={(event) => event.preventDefault()}
-              />
-            </ManualPullRequestSyncProvider>
-          </WorkspaceStateContext>
-        </ClientConnectionProvider>,
+        dialogTree({
+          connection,
+          workspaces,
+          activeWorkspace: workspaces[0]!,
+          chosen: workspaces[0]!,
+        }),
       );
       const chooser = within(view.baseElement).getByRole("dialog", { name: "Sync pull requests" });
       expect(within(chooser).getByRole("status")).toBeTruthy();
@@ -139,26 +153,14 @@ test.each(["closed", "identity replaced"] as const)(
       repositoryGitProviderContextQueryKeys.repo(active),
       createGitProviderContextFixture(),
     );
-    const content = (workspaces: WorkspaceRecord[], closedWorkspaces: WorkspaceRecord[] = []) => (
-      <ClientConnectionProvider connection={connection}>
-        <WorkspaceStateContext
-          value={createWorkspaceStateFixture({
-            workspaces,
-            closedWorkspaces,
-            activeWorkspace: active,
-          })}
-        >
-          <ManualPullRequestSyncProvider>
-            <PullRequestSyncDialog
-              open
-              workspace={captured}
-              onClose={() => {}}
-              onCloseAutoFocus={(event) => event.preventDefault()}
-            />
-          </ManualPullRequestSyncProvider>
-        </WorkspaceStateContext>
-      </ClientConnectionProvider>
-    );
+    const content = (workspaces: WorkspaceRecord[], closedWorkspaces: WorkspaceRecord[] = []) =>
+      dialogTree({
+        connection,
+        workspaces,
+        closedWorkspaces,
+        activeWorkspace: active,
+        chosen: captured,
+      });
     let view: ReturnType<typeof render> | undefined;
     try {
       view = render(content([captured, active]));
@@ -249,23 +251,12 @@ test.each([
     let view: ReturnType<typeof render> | undefined;
     try {
       view = render(
-        <ClientConnectionProvider connection={connection}>
-          <WorkspaceStateContext
-            value={createWorkspaceStateFixture({
-              workspaces: [workspace],
-              activeWorkspace: workspace,
-            })}
-          >
-            <ManualPullRequestSyncProvider>
-              <PullRequestSyncDialog
-                open
-                workspace={workspace}
-                onClose={() => {}}
-                onCloseAutoFocus={(event) => event.preventDefault()}
-              />
-            </ManualPullRequestSyncProvider>
-          </WorkspaceStateContext>
-        </ClientConnectionProvider>,
+        dialogTree({
+          connection,
+          workspaces: [workspace],
+          activeWorkspace: workspace,
+          chosen: workspace,
+        }),
       );
       const chooser = within(view.baseElement).getByRole("dialog", { name: "Sync pull requests" });
       expect(within(chooser).getByRole("status")).toBeTruthy();

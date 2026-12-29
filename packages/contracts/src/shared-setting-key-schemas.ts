@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseJsonWith } from "./json-text";
 
 /** The repository settings that a team can share in the settings file of a checkout. */
 export const SHARED_SETTING_NAMES = [
@@ -86,15 +87,8 @@ export const sharedSettingKey = (target: SharedSettingTarget): string =>
 
 /** The target of a shared setting key, or null when the key has another form. */
 export const parseSharedSettingKey = (key: string): SharedSettingTarget | null => {
-  let value: unknown;
-  try {
-    value = JSON.parse(key);
-  } catch {
-    return null;
-  }
-  const parsed = sharedSettingTupleSchema.safeParse(value);
-  if (!parsed.success) return null;
-  return sharedSettingKey(parsed.data) === key ? parsed.data : null;
+  const target = parseJsonWith(sharedSettingTupleSchema, key);
+  return target && sharedSettingKey(target) === key ? target : null;
 };
 
 export const sharedSettingKeySchema = z

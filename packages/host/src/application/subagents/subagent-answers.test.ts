@@ -33,9 +33,7 @@ test("parent answers follow question order and use the option value when present
 
 test("a question that outlives the turn stays answerable on the same run", async () => {
   const h = await fixture();
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   const child = h.sent[0]!;
   const state = h.snapshot(child);
   state.pendingQuestions = [
@@ -78,9 +76,7 @@ test("a question that outlives the turn stays answerable on the same run", async
 
 test("a turn that ends before its last input clears retains its reply", async () => {
   const h = await fixture();
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   const child = h.sent[0]!;
   const state = h.snapshot(child);
   state.pendingQuestions = [
@@ -214,9 +210,7 @@ test.each([false, true])(
   "a user can answer the current private request once without an instance ID (restart %s)",
   async (restart) => {
     const h = await fixture();
-    const launch = await h.start();
-    if (launch.returned !== "started") throw new Error("Missing admission");
-    await h.flush();
+    const launch = await h.startAndFlush();
     const child = h.sent[0]!;
     h.snapshot(child).pendingQuestions = [
       {
@@ -251,9 +245,7 @@ test.each([false, true])(
 
 test("a failed answer remains visible on its occurrence until confirmed resolution", async () => {
   const h = await fixture();
-  const started = await h.start();
-  if (started.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const started = await h.startAndFlush();
   const child = h.sent[0]!;
   const state = h.snapshot(child);
   state.pendingQuestions = [
@@ -284,9 +276,7 @@ test.each([true, false])(
   "cancelling an issued parent reply preserves its outcome (refused %s)",
   async (refused) => {
     const h = await fixture();
-    const started = await h.start();
-    if (started.returned !== "started") throw new Error("Missing admission");
-    await h.flush();
+    const started = await h.startAndFlush();
     const child = h.sent[0]!;
     h.snapshot(child).pendingQuestions = [
       { requestId: "q", questions: [{ header: "review", question: "Which?", options: [] }] },
@@ -328,9 +318,7 @@ test.each([true, false])(
 
 test("one question notice can steer a safe parent and does not count as final delivery", async () => {
   const h = await fixture();
-  const reply = await h.start();
-  if (reply.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const reply = await h.startAndFlush();
   h.snapshot(h.parent).activity = "running";
   const child = h.child(reply.subagentId);
   const state = h.snapshot(child);

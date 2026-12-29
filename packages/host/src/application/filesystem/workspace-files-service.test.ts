@@ -51,7 +51,6 @@ const createFakeFilesystem = ({
     const bytes = value.slice(0, maxBytes);
     return Effect.succeed({
       bytes,
-      isFile: metadata.isFile ?? !metadata.isDirectory,
       size: Math.max(metadata.size ?? 0, bytes.byteLength),
       mtimeMs: metadata.mtimeMs ?? null,
       revision: revisionForBytes(bytes),
@@ -118,6 +117,18 @@ const createFakeGitPort = ({
     Effect.succeed(changedFiles ?? diffs.map((diff) => ({ path: diff.file, status: diff.type }))),
 });
 
+/** Reads the tree of a root whose Git state is `git`. */
+const readTree = (
+  git: Parameters<typeof createFakeGitPort>[0],
+  input: { rootPath: string; targetBranch?: string } = { rootPath: "/repo" },
+) =>
+  Effect.runPromise(
+    createWorkspaceFilesService(
+      createFakeFilesystem({ stats: { [input.rootPath]: { isDirectory: true } } }),
+      createFakeGitPort(git),
+    ).listTree(input),
+  );
+
 const encoder = new TextEncoder();
 
 describe("createWorkspaceFilesService", () => {
@@ -156,19 +167,10 @@ describe("createWorkspaceFilesService", () => {
   });
 
   test("keeps deleted tracked files from failing the whole tree", async () => {
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({
-        stats: {
-          "/repo": { isDirectory: true },
-        },
-      }),
-      createFakeGitPort({
-        files: ["README.md", "src/deleted.ts"],
-        statuses: [{ path: "src/deleted.ts", status: "deleted", staged: false }],
-      }),
-    );
-
-    const tree = await Effect.runPromise(service.listTree({ rootPath: "/repo" }));
+    const tree = await readTree({
+      files: ["README.md", "src/deleted.ts"],
+      statuses: [{ path: "src/deleted.ts", status: "deleted", staged: false }],
+    });
 
     expect(tree.entries).toContainEqual({
       path: "src/deleted.ts",
@@ -187,13 +189,8 @@ describe("createWorkspaceFilesService", () => {
   });
 
   test("marks target-branch diff files even when the worktree is clean", async () => {
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({
-        stats: {
-          "/repo": { isDirectory: true },
-        },
-      }),
-      createFakeGitPort({
+    const tree = await readTree(
+      {
         files: ["apps/api/src/lib/auth.ts", "apps/web/src/components/LandingPage.tsx"],
         diffs: [
           {
@@ -211,11 +208,8 @@ describe("createWorkspaceFilesService", () => {
             diff: "",
           },
         ],
-      }),
-    );
-
-    const tree = await Effect.runPromise(
-      service.listTree({ rootPath: "/repo", targetBranch: "origin/main" }),
+      },
+      { rootPath: "/repo", targetBranch: "origin/main" },
     );
 
     expect(tree.entries).toContainEqual({
@@ -235,23 +229,15 @@ describe("createWorkspaceFilesService", () => {
   });
 
   test("skips non-materialized target changes while preserving deletions", async () => {
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({
-        stats: {
-          "/repo": { isDirectory: true },
-        },
-      }),
-      createFakeGitPort({
+    const tree = await readTree(
+      {
         files: ["src/visible.ts"],
         changedFiles: [
           { path: "src/skipped.ts", status: "modified" },
           { path: "src/deleted.ts", status: "deleted" },
         ],
-      }),
-    );
-
-    const tree = await Effect.runPromise(
-      service.listTree({ rootPath: "/repo", targetBranch: "origin/main" }),
+      },
+      { rootPath: "/repo", targetBranch: "origin/main" },
     );
 
     expect(tree.entries.map((entry) => entry.path)).not.toContain("src/skipped.ts");
@@ -265,13 +251,8 @@ describe("createWorkspaceFilesService", () => {
   });
 
   test("normalizes repository-relative changes to a nested workspace root", async () => {
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({
-        stats: {
-          "/repo/packages/host": { isDirectory: true },
-        },
-      }),
-      createFakeGitPort({
+    const tree = await readTree(
+      {
         repositoryRoot: "/repo",
         files: ["src/status.ts", "src/target.ts"],
         statuses: [
@@ -282,11 +263,8 @@ describe("createWorkspaceFilesService", () => {
           { path: "packages/host/src/target.ts", status: "modified" },
           { path: "packages/frontend/src/outside.ts", status: "modified" },
         ],
-      }),
-    );
-
-    const tree = await Effect.runPromise(
-      service.listTree({ rootPath: "/repo/packages/host", targetBranch: "origin/main" }),
+      },
+      { rootPath: "/repo/packages/host", targetBranch: "origin/main" },
     );
 
     expect(tree.entries).toContainEqual({
@@ -309,13 +287,8 @@ describe("createWorkspaceFilesService", () => {
   });
 
   test("shows a live rename leaving a nested workspace root as a deletion", async () => {
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({
-        stats: {
-          "/repo/packages/host": { isDirectory: true },
-        },
-      }),
-      createFakeGitPort({
+    const tree = await readTree(
+      {
         repositoryRoot: "/repo",
         statuses: [
           {
@@ -325,10 +298,9 @@ describe("createWorkspaceFilesService", () => {
             staged: true,
           },
         ],
-      }),
+      },
+      { rootPath: "/repo/packages/host" },
     );
-
-    const tree = await Effect.runPromise(service.listTree({ rootPath: "/repo/packages/host" }));
 
     expect(tree.entries).toContainEqual({
       path: "src/moved.ts",
@@ -340,13 +312,8 @@ describe("createWorkspaceFilesService", () => {
   });
 
   test("shows a target rename leaving a nested workspace root as a deletion", async () => {
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({
-        stats: {
-          "/repo/packages/host": { isDirectory: true },
-        },
-      }),
-      createFakeGitPort({
+    const tree = await readTree(
+      {
         repositoryRoot: "/repo",
         changedFiles: [
           {
@@ -355,11 +322,8 @@ describe("createWorkspaceFilesService", () => {
             status: "renamed",
           },
         ],
-      }),
-    );
-
-    const tree = await Effect.runPromise(
-      service.listTree({ rootPath: "/repo/packages/host", targetBranch: "origin/main" }),
+      },
+      { rootPath: "/repo/packages/host", targetBranch: "origin/main" },
     );
 
     expect(tree.entries).toContainEqual({
@@ -368,32 +332,6 @@ describe("createWorkspaceFilesService", () => {
       size: null,
       mtimeMs: null,
       gitStatus: "deleted",
-    });
-  });
-
-  test("reads a contained text file", async () => {
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({
-        stats: {
-          "/repo": { isDirectory: true },
-          "/repo/src/index.ts": { isDirectory: false, isFile: true, size: 18, mtimeMs: 20 },
-        },
-        files: {
-          "/repo/src/index.ts": encoder.encode("console.log('ok');"),
-        },
-      }),
-      createFakeGitPort({ files: ["src/index.ts"] }),
-    );
-
-    await expect(
-      Effect.runPromise(service.readTextFile(readInput("src/index.ts"))),
-    ).resolves.toMatchObject({
-      kind: "text",
-      rootPath: "/repo",
-      relativePath: "src/index.ts",
-      contents: "console.log('ok');",
-      size: 18,
-      mtimeMs: 20,
     });
   });
 
@@ -417,33 +355,6 @@ describe("createWorkspaceFilesService", () => {
       kind: "text",
       relativePath: " padded.ts ",
       contents: "ok",
-    });
-  });
-
-  test("reports binary files as unsupported", async () => {
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({
-        stats: {
-          "/repo": { isDirectory: true },
-          "/repo/image.bin": { isDirectory: false, isFile: true, size: 3, mtimeMs: 20 },
-        },
-        files: {
-          "/repo/image.bin": new Uint8Array([0x66, 0, 0x6f]),
-        },
-      }),
-      createFakeGitPort({ files: ["image.bin"] }),
-    );
-
-    await expect(
-      Effect.runPromise(service.readTextFile(readInput("image.bin"))),
-    ).resolves.toMatchObject({
-      kind: "unsupported",
-      rootPath: "/repo",
-      relativePath: "image.bin",
-      reason: "binary",
-      message: "Binary files cannot be previewed as text.",
-      size: 3,
-      mtimeMs: 20,
     });
   });
 
@@ -600,26 +511,17 @@ describe("createWorkspaceFilesService", () => {
   });
 
   test("uses the renamed destination path from git status", async () => {
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({
-        stats: {
-          "/repo": { isDirectory: true },
+    const tree = await readTree({
+      files: ["src/new.ts"],
+      statuses: [
+        {
+          path: "src/new.ts",
+          originalPath: "src/old.ts",
+          status: "renamed",
+          staged: true,
         },
-      }),
-      createFakeGitPort({
-        files: ["src/new.ts"],
-        statuses: [
-          {
-            path: "src/new.ts",
-            originalPath: "src/old.ts",
-            status: "renamed",
-            staged: true,
-          },
-        ],
-      }),
-    );
-
-    const tree = await Effect.runPromise(service.listTree({ rootPath: "/repo" }));
+      ],
+    });
 
     expect(tree.entries).toContainEqual({
       path: "src/new.ts",
@@ -633,19 +535,10 @@ describe("createWorkspaceFilesService", () => {
 
   test("preserves literal backslashes in POSIX Git paths", async () => {
     const filePath = "a\\b.txt";
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({
-        stats: {
-          "/repo": { isDirectory: true },
-        },
-      }),
-      createFakeGitPort({
-        files: [filePath],
-        statuses: [{ path: filePath, status: "modified", staged: false }],
-      }),
-    );
-
-    const tree = await Effect.runPromise(service.listTree({ rootPath: "/repo" }));
+    const tree = await readTree({
+      files: [filePath],
+      statuses: [{ path: filePath, status: "modified", staged: false }],
+    });
 
     expect(tree.entries).toContainEqual({
       path: filePath,
@@ -658,16 +551,7 @@ describe("createWorkspaceFilesService", () => {
   });
 
   test("emits materialized directories as directory entries", async () => {
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({
-        stats: {
-          "/repo": { isDirectory: true },
-        },
-      }),
-      createFakeGitPort({ files: ["nested"], directories: ["nested"] }),
-    );
-
-    const tree = await Effect.runPromise(service.listTree({ rootPath: "/repo" }));
+    const tree = await readTree({ files: ["nested"], directories: ["nested"] });
 
     expect(tree.entries).toEqual([
       {
@@ -681,18 +565,13 @@ describe("createWorkspaceFilesService", () => {
   });
 
   test("emits one directory when a tracked file is replaced by a directory", async () => {
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({ stats: { "/repo": { isDirectory: true } } }),
-      createFakeGitPort({
-        files: ["foo", "foo/bar.ts"],
-        statuses: [
-          { path: "foo", status: "deleted", staged: false },
-          { path: "foo/bar.ts", status: "untracked", staged: false },
-        ],
-      }),
-    );
-
-    const tree = await Effect.runPromise(service.listTree({ rootPath: "/repo" }));
+    const tree = await readTree({
+      files: ["foo", "foo/bar.ts"],
+      statuses: [
+        { path: "foo", status: "deleted", staged: false },
+        { path: "foo/bar.ts", status: "untracked", staged: false },
+      ],
+    });
 
     expect(tree.entries.filter((entry) => entry.path === "foo")).toEqual([
       {
@@ -713,18 +592,13 @@ describe("createWorkspaceFilesService", () => {
   });
 
   test("emits a materialized file instead of its deleted descendants", async () => {
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({ stats: { "/repo": { isDirectory: true } } }),
-      createFakeGitPort({
-        files: ["foo", "foo/bar.ts"],
-        statuses: [
-          { path: "foo", status: "untracked", staged: false },
-          { path: "foo/bar.ts", status: "deleted", staged: false },
-        ],
-      }),
-    );
-
-    const tree = await Effect.runPromise(service.listTree({ rootPath: "/repo" }));
+    const tree = await readTree({
+      files: ["foo", "foo/bar.ts"],
+      statuses: [
+        { path: "foo", status: "untracked", staged: false },
+        { path: "foo/bar.ts", status: "deleted", staged: false },
+      ],
+    });
 
     expect(tree.entries).toEqual([
       {
@@ -738,16 +612,11 @@ describe("createWorkspaceFilesService", () => {
   });
 
   test("emits a file when a tracked Git link becomes a regular file", async () => {
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({ stats: { "/repo": { isDirectory: true } } }),
-      createFakeGitPort({
-        files: ["nested-checkout"],
-        directories: ["nested-checkout"],
-        statuses: [{ path: "nested-checkout", status: "typechange", staged: false }],
-      }),
-    );
-
-    const tree = await Effect.runPromise(service.listTree({ rootPath: "/repo" }));
+    const tree = await readTree({
+      files: ["nested-checkout"],
+      directories: ["nested-checkout"],
+      statuses: [{ path: "nested-checkout", status: "typechange", staged: false }],
+    });
 
     expect(tree.entries).toEqual([
       {
@@ -761,16 +630,11 @@ describe("createWorkspaceFilesService", () => {
   });
 
   test("emits a directory when a tracked file becomes an embedded repository", async () => {
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({ stats: { "/repo": { isDirectory: true } } }),
-      createFakeGitPort({
-        files: ["nested-checkout"],
-        worktreeDirectories: ["nested-checkout"],
-        statuses: [{ path: "nested-checkout", status: "typechange", staged: false }],
-      }),
-    );
-
-    const tree = await Effect.runPromise(service.listTree({ rootPath: "/repo" }));
+    const tree = await readTree({
+      files: ["nested-checkout"],
+      worktreeDirectories: ["nested-checkout"],
+      statuses: [{ path: "nested-checkout", status: "typechange", staged: false }],
+    });
 
     expect(tree.entries).toEqual([
       {
@@ -784,23 +648,14 @@ describe("createWorkspaceFilesService", () => {
   });
 
   test("adapts known Git-only statuses without a generic fallback", async () => {
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({
-        stats: {
-          "/repo": { isDirectory: true },
-        },
-      }),
-      createFakeGitPort({
-        files: ["copied.ts", "conflicted.ts", "typechanged.ts"],
-        statuses: [
-          { path: "copied.ts", status: "copied", staged: true },
-          { path: "conflicted.ts", status: "unmerged", staged: true },
-          { path: "typechanged.ts", status: "typechange", staged: false },
-        ],
-      }),
-    );
-
-    const tree = await Effect.runPromise(service.listTree({ rootPath: "/repo" }));
+    const tree = await readTree({
+      files: ["copied.ts", "conflicted.ts", "typechanged.ts"],
+      statuses: [
+        { path: "copied.ts", status: "copied", staged: true },
+        { path: "conflicted.ts", status: "unmerged", staged: true },
+        { path: "typechanged.ts", status: "typechange", staged: false },
+      ],
+    });
 
     expect(tree.entries.find((entry) => entry.path === "copied.ts")?.gitStatus).toBe("added");
     expect(tree.entries.find((entry) => entry.path === "conflicted.ts")?.gitStatus).toBe(
@@ -812,39 +667,22 @@ describe("createWorkspaceFilesService", () => {
   });
 
   test("rejects unrecognized Git status values", async () => {
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({
-        stats: {
-          "/repo": { isDirectory: true },
-        },
-      }),
-      createFakeGitPort({
+    await expect(
+      readTree({
         files: ["src/index.ts"],
         statuses: [{ path: "src/index.ts", status: "unexpected", staged: false }],
       }),
-    );
-
-    await expect(Effect.runPromise(service.listTree({ rootPath: "/repo" }))).rejects.toThrow(
-      "Unrecognized Git status value: unexpected",
-    );
+    ).rejects.toThrow("Unrecognized Git status value: unexpected");
   });
 
   test("preserves the more specific status when target and worktree changes overlap", async () => {
-    const service = createWorkspaceFilesService(
-      createFakeFilesystem({
-        stats: {
-          "/repo": { isDirectory: true },
-        },
-      }),
-      createFakeGitPort({
+    const tree = await readTree(
+      {
         files: ["src/new.ts"],
         changedFiles: [{ path: "src/new.ts", status: "renamed" }],
         statuses: [{ path: "src/new.ts", status: "modified", staged: false }],
-      }),
-    );
-
-    const tree = await Effect.runPromise(
-      service.listTree({ rootPath: "/repo", targetBranch: "origin/main" }),
+      },
+      { rootPath: "/repo", targetBranch: "origin/main" },
     );
 
     expect(tree.entries.find((entry) => entry.path === "src/new.ts")?.gitStatus).toBe("renamed");

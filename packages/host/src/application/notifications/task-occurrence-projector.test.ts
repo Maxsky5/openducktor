@@ -4,6 +4,15 @@ import { builtinTaskWorkflows, reviewTaskWorkflows } from "../../test-support/ta
 import type { ExternalTaskSyncEvent } from "@openducktor/contracts";
 import { createTaskOccurrenceProjector } from "./task-occurrence-projector";
 
+const createProjector = (taskWorkflows = builtinTaskWorkflows) =>
+  createTaskOccurrenceProjector({ taskWorkflows, repositoryLabel: "Repo" });
+
+const statusChange = (
+  previousStatus: string,
+  status: string,
+  workflow = specPlanBuildReference(),
+) => ({ previousStatus, task: { workflow, id: "task-1", title: "Task", status } });
+
 const event = (
   eventId: string,
   status: string,
@@ -16,7 +25,7 @@ const event = (
   boardChanges: null,
   taskIds: ["task-1"],
   removedTaskIds: [],
-  statusChanges: [{ previousStatus, task: { workflow, id: "task-1", title: "Task", status } }],
+  statusChanges: [statusChange(previousStatus, status, workflow)],
   taskSnapshots: [{ workflow, id: "task-1", title: "Task", status }],
   emittedAt: "2026-08-31T10:00:00.000Z",
 });
@@ -26,10 +35,7 @@ describe("task occurrence projector", () => {
     ["blocked", "build"],
     ["blocked", "qa"],
   ] as const)("routes Human Review from %s to its source role %s", (previousStatus, sourceRole) => {
-    const projector = createTaskOccurrenceProjector({
-      taskWorkflows: builtinTaskWorkflows,
-      repositoryLabel: "Repo",
-    });
+    const projector = createProjector();
     const update = event("review", "human_review", previousStatus);
     update.statusChanges[0]!.sourceRole = sourceRole;
     expect(projector.projectChange(update).occurrences).toMatchObject([
@@ -51,10 +57,7 @@ describe("task occurrence projector", () => {
     ["ai_review", "workflow.ai_review", "build"],
     ["human_review", "workflow.human_review", "qa"],
   ] as const)("projects a live transition to %s", (status, kind, preferredRole) => {
-    const projector = createTaskOccurrenceProjector({
-      taskWorkflows: builtinTaskWorkflows,
-      repositoryLabel: "Repo",
-    });
+    const projector = createProjector();
 
     expect(projector.projectChange(event(`event-${status}`, status)).occurrences).toMatchObject([
       {
@@ -71,10 +74,7 @@ describe("task occurrence projector", () => {
   });
 
   test("routes Closed to the exact Kanban details sheet", () => {
-    const projector = createTaskOccurrenceProjector({
-      taskWorkflows: builtinTaskWorkflows,
-      repositoryLabel: "Repo",
-    });
+    const projector = createProjector();
 
     expect(projector.projectChange(event("event-closed", "closed")).occurrences).toMatchObject([
       {
@@ -84,63 +84,22 @@ describe("task occurrence projector", () => {
     ]);
   });
 
-  test("does not notify for unchanged status, metadata-only updates, or Open", () => {
-    const projector = createTaskOccurrenceProjector({
-      taskWorkflows: builtinTaskWorkflows,
-      repositoryLabel: "Repo",
-    });
+  test("does not notify for unchanged status or Open", () => {
+    const projector = createProjector();
     expect(projector.projectChange(event("event-same", "blocked", "blocked")).occurrences).toEqual(
       [],
     );
     expect(projector.projectChange(event("event-open", "open")).occurrences).toEqual([]);
-
-    const newTaskProjector = createTaskOccurrenceProjector({
-      taskWorkflows: builtinTaskWorkflows,
-      repositoryLabel: "Repo",
-    });
-    expect(
-      newTaskProjector.projectChange({
-        ...event("event-metadata", "spec_ready"),
-        statusChanges: [],
-      }).occurrences,
-    ).toEqual([]);
   });
 });
 
 test("keeps repeated destinations within one mutation distinct and suppresses replay", () => {
-  const projector = createTaskOccurrenceProjector({
-    taskWorkflows: builtinTaskWorkflows,
-    repositoryLabel: "Repo",
-  });
+  const projector = createProjector();
   const update = event("multi-change", "blocked");
   update.statusChanges = [
-    {
-      previousStatus: "in_progress",
-      task: {
-        workflow: specPlanBuildReference(),
-        id: "task-1",
-        title: "Task",
-        status: "blocked",
-      },
-    },
-    {
-      previousStatus: "blocked",
-      task: {
-        workflow: specPlanBuildReference(),
-        id: "task-1",
-        title: "Task",
-        status: "in_progress",
-      },
-    },
-    {
-      previousStatus: "in_progress",
-      task: {
-        workflow: specPlanBuildReference(),
-        id: "task-1",
-        title: "Task",
-        status: "blocked",
-      },
-    },
+    statusChange("in_progress", "blocked"),
+    statusChange("blocked", "in_progress"),
+    statusChange("in_progress", "blocked"),
   ];
   const { accepted, occurrences } = projector.projectChange(update);
   expect(accepted).toBe(true);
@@ -154,20 +113,14 @@ test("keeps repeated destinations within one mutation distinct and suppresses re
 });
 
 test("accepts a silent event once so callers can skip its repeated ownership work", () => {
-  const projector = createTaskOccurrenceProjector({
-    taskWorkflows: builtinTaskWorkflows,
-    repositoryLabel: "Repo",
-  });
-  const update = { ...event("metadata", "open"), statusChanges: [] };
+  const projector = createProjector();
+  const update = { ...event("metadata", "spec_ready"), statusChanges: [] };
   expect(projector.projectChange(update)).toEqual({ accepted: true, occurrences: [] });
   expect(projector.projectChange(update)).toEqual({ accepted: false, occurrences: [] });
 });
 
 test("projects the state notifications of a custom workflow", () => {
-  const projector = createTaskOccurrenceProjector({
-    taskWorkflows: reviewTaskWorkflows,
-    repositoryLabel: "Repo",
-  });
+  const projector = createProjector(reviewTaskWorkflows);
 
   expect(
     projector.projectChange(event("review", "reviewing", "writing", { id: "review", revision: 1 }))

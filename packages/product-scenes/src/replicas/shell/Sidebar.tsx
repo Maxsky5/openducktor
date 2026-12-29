@@ -143,7 +143,7 @@ export function Sidebar({ nav, keys, version, page }: SidebarProps): ReactElemen
                 </b>
                 <ChevronDown className="sb-group-chevron" />
               </span>
-              <ul className="sb-list" hidden={collapsed.includes(group)} data-nav-list={group}>
+              <ul hidden={collapsed.includes(group)} data-nav-list={group}>
                 {entries.map((entry) => (
                   <NavRow entry={entry} hint={hintOf(entry.id)} key={entry.id} />
                 ))}

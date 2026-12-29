@@ -31,9 +31,7 @@ type ImmediateSessionEvent = Extract<
 
 export type QueuedSessionEvent = Exclude<SessionEvent, ImmediateSessionEvent>;
 
-type QueuedSessionEventEntry<
-  Item extends QueuedSessionEventBatchItem = QueuedSessionEventBatchItem,
-> = {
+type QueuedSessionEventEntry<Item extends QueuedSessionEventBatchItem> = {
   key: string;
   item: Item;
 };
@@ -237,9 +235,7 @@ export type QueuedSessionEventBatchItem<Event extends QueuedSessionEvent = Queue
   firstTimestamp?: string;
 };
 
-type PreparedQueuedSessionEvents<
-  Item extends QueuedSessionEventBatchItem = QueuedSessionEventBatchItem,
-> = {
+type PreparedQueuedSessionEvents<Item extends QueuedSessionEventBatchItem> = {
   readyEvents: Item[];
   deferredEvents: Item[];
   nextDelayMs: number | null;
@@ -279,28 +275,18 @@ export const createSessionEventBatcher = (
           continue;
         }
         const minEmitIntervalMs = queuedSessionEventMinEmitIntervalMs(entry.item.event);
-        if (!minEmitIntervalMs) {
-          lastEmittedAtByKey.set(entry.key, emittedAtMs);
-          readyEvents.push(entry.item);
-          continue;
-        }
-
         const lastEmittedAt = lastEmittedAtByKey.get(entry.key);
-        if (lastEmittedAt === undefined) {
-          lastEmittedAtByKey.set(entry.key, emittedAtMs);
-          readyEvents.push(entry.item);
-          continue;
-        }
-
-        const elapsedMs = emittedAtMs - lastEmittedAt;
-        if (elapsedMs >= minEmitIntervalMs) {
+        const remainingMs =
+          minEmitIntervalMs !== null && lastEmittedAt !== undefined
+            ? minEmitIntervalMs - (emittedAtMs - lastEmittedAt)
+            : 0;
+        if (remainingMs <= 0) {
           lastEmittedAtByKey.set(entry.key, emittedAtMs);
           readyEvents.push(entry.item);
           continue;
         }
 
         deferredEvents.push(entry.item);
-        const remainingMs = minEmitIntervalMs - elapsedMs;
         nextDelayMs = nextDelayMs === null ? remainingMs : Math.min(nextDelayMs, remainingMs);
       }
 

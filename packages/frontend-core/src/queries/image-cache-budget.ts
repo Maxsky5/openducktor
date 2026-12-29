@@ -4,30 +4,23 @@ import { hashKey, type QueryClient, type QueryKey } from "@tanstack/react-query"
  * Maximum total bytes of inactive (unobserved) cached image queries retained in TanStack Query per
  * host connection. Active images on screen are never evicted while observed.
  */
-export const DEFAULT_IMAGE_CACHE_BUDGET_BYTES = 64 * 1024 * 1024;
+const IMAGE_CACHE_BUDGET_BYTES = 64 * 1024 * 1024;
 
 type CachedImageBudgetEntry = {
   readonly queryHash: string;
-  bytes: number;
+  readonly bytes: number;
 };
 
 type BudgetController = {
-  budgetBytes: number;
   readonly entries: Map<string, CachedImageBudgetEntry>;
 };
 
 const controllersByClient = new WeakMap<QueryClient, BudgetController>();
 
-const ensureController = (
-  client: QueryClient,
-  budgetBytes = DEFAULT_IMAGE_CACHE_BUDGET_BYTES,
-): BudgetController => {
+const ensureController = (client: QueryClient): BudgetController => {
   const existing = controllersByClient.get(client);
   if (existing) return existing;
-  const controller: BudgetController = {
-    budgetBytes,
-    entries: new Map(),
-  };
+  const controller: BudgetController = { entries: new Map() };
   controllersByClient.set(client, controller);
   client.getQueryCache().subscribe((event) => {
     const queryHash = event.query.queryHash;
@@ -69,23 +62,14 @@ const pruneInactiveEntries = (client: QueryClient, controller: BudgetController)
       inactive.push(entry);
     }
   }
-  if (inactiveBytes <= controller.budgetBytes) return;
+  if (inactiveBytes <= IMAGE_CACHE_BUDGET_BYTES) return;
   for (const entry of inactive) {
-    if (inactiveBytes <= controller.budgetBytes) break;
+    if (inactiveBytes <= IMAGE_CACHE_BUDGET_BYTES) break;
     const query = queryCache.get(entry.queryHash);
     controller.entries.delete(entry.queryHash);
     inactiveBytes -= entry.bytes;
     if (query) queryCache.remove(query);
   }
-};
-
-/** Attaches the bounded inactive image LRU cache controller to a QueryClient. */
-export const attachImageCacheBudget = (
-  client: QueryClient,
-  budgetBytes = DEFAULT_IMAGE_CACHE_BUDGET_BYTES,
-): void => {
-  const controller = ensureController(client, budgetBytes);
-  controller.budgetBytes = budgetBytes;
 };
 
 /**
@@ -98,14 +82,6 @@ export const recordCachedImageBytes = (
   bytes: number,
 ): void => {
   const controller = ensureController(client);
-  const queryHash = hashKey(queryKey);
-  const normalizedBytes = Math.max(0, Math.round(bytes));
-  const existing = controller.entries.get(queryHash);
-  if (existing) {
-    existing.bytes = normalizedBytes;
-    touchEntry(controller, existing);
-  } else {
-    controller.entries.set(queryHash, { queryHash, bytes: normalizedBytes });
-  }
+  touchEntry(controller, { queryHash: hashKey(queryKey), bytes });
   pruneInactiveEntries(client, controller);
 };

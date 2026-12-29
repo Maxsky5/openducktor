@@ -3,50 +3,14 @@ import { LOCAL_ATTACHMENT_BYTE_LIMIT } from "@openducktor/contracts";
 import type {
   AttachmentToCheck,
   AgentAttachmentKind,
-  AgentAttachmentReference,
   AgentModelAttachmentSupport,
   AgentModelCatalog,
-  AgentUserMessageDisplayPart,
 } from "@openducktor/core";
-import { basenameForPath } from "@openducktor/path-support";
 import type { DeviceFileReference } from "../platform/device-file";
 import {
   type AgentChatComposerAttachment,
   createComposerAttachment,
 } from "./agent-chat-composer-draft";
-
-export type { AttachmentToCheck } from "@openducktor/core";
-
-const ATTACHMENT_EXTENSION_KIND = new Map<string, AgentAttachmentKind>([
-  [".avif", "image"],
-  [".png", "image"],
-  [".jpg", "image"],
-  [".jpeg", "image"],
-  [".gif", "image"],
-  [".heic", "image"],
-  [".heif", "image"],
-  [".tif", "image"],
-  [".tiff", "image"],
-  [".webp", "image"],
-  [".svg", "image"],
-  [".bmp", "image"],
-  [".mp3", "audio"],
-  [".wav", "audio"],
-  [".m4a", "audio"],
-  [".aac", "audio"],
-  [".ogg", "audio"],
-  [".oga", "audio"],
-  [".opus", "audio"],
-  [".flac", "audio"],
-  [".mp4", "video"],
-  [".m4v", "video"],
-  [".mov", "video"],
-  [".webm", "video"],
-  [".ogv", "video"],
-  [".mkv", "video"],
-  [".avi", "video"],
-  [".pdf", "pdf"],
-]);
 
 const ATTACHMENT_MIME_EXTENSION = new Map<string, string>();
 for (const [extension, mime] of ATTACHMENT_EXTENSION_MIME) {
@@ -78,30 +42,21 @@ const readFileExtension = (name: string): string => {
   return lastDot >= 0 ? name.slice(lastDot).toLowerCase() : "";
 };
 
-export const readAttachmentNameFromPath = (path: string): string => basenameForPath(path) || path;
+const kindOfMime = (mime: string | undefined): AgentAttachmentKind | null => {
+  if (mime?.startsWith("image/")) return "image";
+  if (mime?.startsWith("audio/")) return "audio";
+  if (mime?.startsWith("video/")) return "video";
+  return mime === "application/pdf" ? "pdf" : null;
+};
 
 export const classifyAttachment = (input: {
   name: string;
   mime?: string;
 }): AgentAttachmentKind | null => {
-  const mime = input.mime?.trim().toLowerCase();
-  if (mime) {
-    if (mime.startsWith("image/")) {
-      return "image";
-    }
-    if (mime.startsWith("audio/")) {
-      return "audio";
-    }
-    if (mime.startsWith("video/")) {
-      return "video";
-    }
-    if (mime === "application/pdf") {
-      return "pdf";
-    }
-  }
-
-  const extension = readFileExtension(input.name);
-  return ATTACHMENT_EXTENSION_KIND.get(extension) ?? null;
+  return (
+    kindOfMime(input.mime?.trim().toLowerCase()) ??
+    kindOfMime(ATTACHMENT_EXTENSION_MIME.get(readFileExtension(input.name)))
+  );
 };
 
 export const inferAttachmentMime = (name: string, mime?: string): string | undefined => {
@@ -130,40 +85,7 @@ export const readAttachmentFileName = (input: {
     return input.name;
   }
 
-  const classificationInput: Parameters<typeof classifyAttachment>[0] = { name: input.name };
-  if (input.mime) {
-    classificationInput.mime = input.mime;
-  }
-  return buildGeneratedAttachmentName(
-    input.kind ?? classifyAttachment(classificationInput),
-    input.mime,
-  );
-};
-
-export const buildComposerAttachmentFromPath = (
-  path: string,
-  metadata?: Pick<AgentChatComposerAttachment, "kind" | "mime" | "name">,
-): AgentChatComposerAttachment | null => {
-  const name = metadata?.name ?? readAttachmentNameFromPath(path);
-  const classificationInput: Parameters<typeof classifyAttachment>[0] = { name };
-  if (metadata?.mime) {
-    classificationInput.mime = metadata.mime;
-  }
-  const kind = metadata?.kind ?? classifyAttachment(classificationInput);
-  if (!kind) {
-    return null;
-  }
-  const mime = inferAttachmentMime(name, metadata?.mime);
-
-  const attachment: Parameters<typeof createComposerAttachment>[0] = {
-    name,
-    kind,
-    path,
-  };
-  if (mime) {
-    attachment.mime = mime;
-  }
-  return createComposerAttachment(attachment);
+  return buildGeneratedAttachmentName(input.kind ?? classifyAttachment(input), input.mime);
 };
 
 /**
@@ -236,27 +158,4 @@ export const validateComposerAttachments = (
     }
     return acc;
   }, {});
-};
-
-type TranscriptAttachmentReference = AgentAttachmentReference & {
-  localPreviewAvailable?: boolean;
-};
-
-/** Copies the attachment fields that a transcript chip shows. */
-export const toTranscriptAttachment = (
-  attachment: Extract<AgentUserMessageDisplayPart, { kind: "attachment" }>["attachment"],
-): TranscriptAttachmentReference => {
-  const reference: TranscriptAttachmentReference = {
-    id: attachment.id,
-    path: attachment.path,
-    name: attachment.name,
-    kind: attachment.kind,
-  };
-  if (attachment.mime !== undefined) {
-    reference.mime = attachment.mime;
-  }
-  if (attachment.localPreviewAvailable !== undefined) {
-    reference.localPreviewAvailable = attachment.localPreviewAvailable;
-  }
-  return reference;
 };

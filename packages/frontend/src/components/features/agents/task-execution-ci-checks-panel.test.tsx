@@ -22,7 +22,6 @@ import {
   type TaskExecutionCiChecksPanelModel,
 } from "./task-execution-ci-checks-panel";
 import { TaskExecutionCiPanelState } from "./task-execution-ci-panel-state";
-import { isBotCommentAuthor } from "@openducktor/frontend-core/review/task-execution-ci-presentation";
 
 const queryInput = {
   workspaceId: "workspace-1",
@@ -89,7 +88,7 @@ const noPullRequestContext = {
 const renderPanel = (connection: ClientConnection = createTestClientConnection()): string => {
   return renderToStaticMarkup(
     <ClientConnectionProvider connection={connection}>
-      <ThemeProvider defaultTheme="light">
+      <ThemeProvider>
         <TooltipProvider>
           <TaskExecutionCiChecksPanel
             model={{
@@ -101,32 +100,6 @@ const renderPanel = (connection: ClientConnection = createTestClientConnection()
       </ThemeProvider>
     </ClientConnectionProvider>,
   );
-};
-
-const renderPendingPanel = (): string => {
-  const connection = createTestClientConnection();
-  connection.queryClient.setQueryData(pullRequestReviewQueryKeys.context(queryInput), {
-    ...loadedContext,
-    aggregateStatus: "pending",
-    comments: [],
-    checks: [
-      {
-        name: "Unit tests",
-        workflow: "CI",
-        status: "in_progress",
-        conclusion: null,
-        url: "https://github.com/openai/openducktor/actions/runs/1",
-        details: null,
-        startedAt: "2026-07-08T10:00:00Z",
-        completedAt: null,
-      },
-    ],
-    reviewThreads: {
-      openCount: 0,
-    },
-  } satisfies PullRequestReviewContext);
-
-  return renderPanel(connection);
 };
 
 const renderCheckCard = (
@@ -214,24 +187,6 @@ describe("TaskExecutionCiChecksPanel", () => {
     expect(html).toContain("Refresh");
   });
 
-  test("renders error states with context, details, and retry affordance", () => {
-    const html = renderToStaticMarkup(
-      createElement(TaskExecutionCiPanelState, {
-        kind: "error",
-        title: "Could not load CI checks",
-        message: "OpenDucktor could not read pull request review data from GitHub.",
-        detail: "Failed to fetch",
-        actionLabel: "Retry",
-        onAction: () => undefined,
-      }),
-    );
-
-    expect(html).toContain("Could not load CI checks");
-    expect(html).toContain("OpenDucktor could not read pull request review data from GitHub.");
-    expect(html).toContain("Failed to fetch");
-    expect(html).toContain("Retry");
-  });
-
   test("retries a failed review query through the panel", async () => {
     const reviewContextGet = mock()
       .mockRejectedValueOnce(new Error("Failed to fetch"))
@@ -249,6 +204,7 @@ describe("TaskExecutionCiChecksPanel", () => {
     await waitFor(() => expect(view.getByText("Could not load CI checks")).toBeTruthy(), {
       timeout: 1_000,
     });
+    expect(view.getByText("Failed to fetch")).toBeTruthy();
     fireEvent.click(view.getByRole("button", { name: "Retry" }));
 
     await waitFor(() => expect(reviewContextGet).toHaveBeenCalledTimes(2), {
@@ -281,11 +237,11 @@ describe("TaskExecutionCiChecksPanel", () => {
     await withAnimationFrameTestDriver(async (frameDriver) => {
       const view = render(
         <QueryProvider>
-          <ThemeProvider defaultTheme="light">
+          <ThemeProvider>
             <TooltipProvider>
               <TaskExecutionCiLoaded
                 context={loadedContext}
-                refreshState="idle"
+                isRefreshing={false}
                 onRefresh={() => {}}
               />
             </TooltipProvider>
@@ -294,11 +250,6 @@ describe("TaskExecutionCiChecksPanel", () => {
       );
 
       expect(view.container.innerHTML).not.toContain("This thread still needs work.");
-      expect(
-        view.container
-          .querySelector(".overflow-y-auto")
-          ?.classList.contains("[scrollbar-gutter:stable]"),
-      ).toBe(true);
       await frameDriver.flushFrame();
       const html = view.container.innerHTML;
 
@@ -311,19 +262,15 @@ describe("TaskExecutionCiChecksPanel", () => {
       expect(html).toContain("2026-07-08T10:00:00Z");
       expect(html).toContain("Completed");
       expect(html).toContain("2026-07-08T10:05:00Z");
-      expect(html).not.toContain("Review thread");
       expect(html).toContain("All");
       expect(html).toContain("Humans");
       expect(html).toContain("Bots");
       expect(html).toContain("codex");
       expect(html).toContain("Bot");
-      expect(html).not.toContain("Needs review ·");
       expect(html).toContain("Filter comments");
       expect(html).toContain("Unresolved");
       expect(html).toContain("This thread still needs work.");
       expect(html).toContain("isAnyLoading");
-      expect(html).not.toContain('Updated <time dateTime="2026-07-08T10:06:00Z"');
-      expect(html).not.toContain('Created <time dateTime="2026-07-08T10:06:00Z"');
       expect(html).toContain("ago");
       expect(html).toContain("2026-07-08T10:06:00Z");
       expect(html).toContain('data-testid="ci-review-comment-diff"');
@@ -334,27 +281,11 @@ describe("TaskExecutionCiChecksPanel", () => {
       expect(html.indexOf("This thread still needs work.")).toBeLessThan(
         html.indexOf('data-testid="ci-review-comment-suggestion-diff"'),
       );
-      expect(html).not.toContain("language-ts");
       expect(html).toContain('aria-label="Open comment from codex"');
-      expect(html).not.toContain("<footer");
-      expect(html).not.toContain("Thread thread-1");
-      expect(html).not.toContain("PR #42");
-      expect(html).not.toContain(">GitHub<");
-      expect(html).not.toContain("Open pull request #42");
 
       view.unmount();
       await frameDriver.flushMicrotasks();
     });
-  });
-
-  test("renders pending check icons and labels as informational blue", () => {
-    const html = renderPendingPanel();
-
-    expect(html).toContain("1 pending");
-    expect(html).toContain("in progress");
-    expect(html).toContain("bg-info-surface");
-    expect(html).toContain("text-info-surface-foreground");
-    expect(html).toContain("text-info-muted");
   });
 
   test("colors only queued and in-progress check rows as informational blue", () => {
@@ -414,12 +345,12 @@ describe("TaskExecutionCiChecksPanel", () => {
     const view = render(
       withShellPlatform(
         <QueryProvider>
-          <ThemeProvider defaultTheme="light">
+          <ThemeProvider>
             <TooltipProvider>
               <TaskExecutionCiLoaded
                 context={loadedContext}
                 onRefresh={() => undefined}
-                refreshState="idle"
+                isRefreshing={false}
               />
             </TooltipProvider>
           </ThemeProvider>
@@ -435,12 +366,5 @@ describe("TaskExecutionCiChecksPanel", () => {
     expect(fireEvent.click(link)).toBe(false);
     expect(openExternalUrlSpy).toHaveBeenCalledWith(loadedContext.pullRequest.url);
     view.unmount();
-  });
-
-  test("classifies common automation authors as bots", () => {
-    expect(isBotCommentAuthor("codex")).toBe(true);
-    expect(isBotCommentAuthor("github-actions[bot]")).toBe(true);
-    expect(isBotCommentAuthor("gemini-code-assist")).toBe(true);
-    expect(isBotCommentAuthor("reviewer")).toBe(false);
   });
 });

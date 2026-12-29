@@ -53,34 +53,9 @@ const isReplyRow = (message: AgentChatMessage): boolean =>
 const runtimeMessageId = (message: AgentChatMessage): string =>
   (message.meta?.kind === "assistant" ? message.meta.sourceMessageId : undefined) ?? message.id;
 
-/** The reply rows of one runtime message, in transcript order. */
-function* replyRowsOf(
-  messages: readonly AgentChatMessage[],
-  messageId: string,
-): Generator<AgentChatMessage> {
-  for (const message of messages) {
-    if (isReplyRow(message) && runtimeMessageId(message) === messageId) yield message;
-  }
-}
-
 /** A finished assistant reply that the user can cite. */
 export const isCitableReply = (message: AgentChatMessage, streaming: boolean): boolean =>
   !streaming && isReplyRow(message);
-
-/** The citation source of a transcript row, or null when the row is no reply. */
-export const readCitationSource = (
-  messages: readonly AgentChatMessage[],
-  message: AgentChatMessage,
-): ChatCitationSource | null => {
-  if (!isReplyRow(message)) return null;
-  const messageId = runtimeMessageId(message);
-  let textIndex = 0;
-  for (const row of replyRowsOf(messages, messageId)) {
-    if (row.id === message.id) return { kind: "reply", messageId, textIndex };
-    textIndex += 1;
-  }
-  return null;
-};
 
 /** The citation source of each reply row of a transcript, by its message ID, in one pass. */
 export const readCitationSources = (
@@ -108,8 +83,9 @@ export const findCitationSourceMessage = (
 ): AgentChatMessage | null => {
   if (source.kind === "artifact") return null;
   let textIndex = 0;
-  for (const row of replyRowsOf(messages, source.messageId)) {
-    if (textIndex === source.textIndex) return row;
+  for (const message of messages) {
+    if (!isReplyRow(message) || runtimeMessageId(message) !== source.messageId) continue;
+    if (textIndex === source.textIndex) return message;
     textIndex += 1;
   }
   return null;

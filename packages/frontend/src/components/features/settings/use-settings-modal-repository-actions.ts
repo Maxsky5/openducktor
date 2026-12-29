@@ -1,6 +1,5 @@
 import {
   GITHUB_PROVIDER_DESCRIPTOR,
-  type GitProviderConfig,
   type GitProviderRepository,
   type SettingsRepoConfig,
   type WorkspaceRef,
@@ -40,19 +39,8 @@ export const useSettingsModalRepositoryActions = ({
 
     updateSelectedRepoConfig((repoConfig) => {
       if (repoConfig.workspaceId !== selectedWorkspace.workspaceId) return repoConfig;
-      const configuredProvider = repoConfig.git.provider;
-      if (
-        configuredProvider !== undefined &&
-        configuredProvider.id !== GITHUB_PROVIDER_DESCRIPTOR.id
-      ) {
-        return repoConfig;
-      }
-      const currentGithub: GitProviderConfig = configuredProvider ?? {
-        id: GITHUB_PROVIDER_DESCRIPTOR.id,
-        enabled: false,
-        autoDetected: false,
-      };
-      const hasExistingRepository = Boolean(currentGithub.repository);
+      const { provider } = repoConfig.git;
+      if (provider && provider.id !== GITHUB_PROVIDER_DESCRIPTOR.id) return repoConfig;
 
       return {
         ...repoConfig,
@@ -60,7 +48,7 @@ export const useSettingsModalRepositoryActions = ({
           ...repoConfig.git,
           provider: {
             id: GITHUB_PROVIDER_DESCRIPTOR.id,
-            enabled: hasExistingRepository ? currentGithub.enabled : true,
+            enabled: provider?.repository ? provider.enabled : true,
             autoDetected: true,
             repository: detected,
           },

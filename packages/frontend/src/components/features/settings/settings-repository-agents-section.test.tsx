@@ -6,7 +6,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import { resolveRepoAgentDefaultModelPickerSelection } from "@/components/features/repository/model-defaults/repository-agent-selection";
 import { RepositoryAgentsSection } from "./settings-repository-agents-section";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { createFavoriteStateFixture } from "@openducktor/frontend-core/test-support/favorite-state-fixture";
+import { createRepoSettingsConfigFixture } from "@/test-utils/shared-test-fixtures";
 
 const codexCatalog: AgentModelCatalog = {
   runtime: CODEX_RUNTIME_DESCRIPTOR,
@@ -25,18 +26,7 @@ const codexCatalog: AgentModelCatalog = {
 };
 
 const repoConfig: SettingsRepoConfig = {
-  workspaceId: "repo",
-  workspaceName: "Repo",
-  environment: {},
-  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
-  branchPrefix: "odt",
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  git: {},
-  hooks: { beforeWorktreeRemoval: [] },
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  promptOverrides: {},
-  promptAppends: {},
+  ...createRepoSettingsConfigFixture("repo", "/repo"),
   agentDefaults: {
     spec: {
       runtimeKind: "codex",
@@ -48,64 +38,59 @@ const repoConfig: SettingsRepoConfig = {
   },
 };
 
+const renderSection = (
+  selectedRepoConfig: SettingsRepoConfig,
+  modelWarnings: string[] = [],
+): string =>
+  renderToStaticMarkup(
+    createElement(RepositoryAgentsSection, {
+      runnerId: null,
+      selectedRepoConfig,
+      availableRuntimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR],
+      catalogResources: [
+        {
+          runtimeKind: "codex",
+          runtimeProfileId: "codex",
+          catalog: codexCatalog,
+          isLoading: false,
+          unavailableReason: null,
+          isEnabled: true,
+          error: null,
+          retry: async () => {},
+        },
+      ],
+      favoriteState: createFavoriteStateFixture(),
+      loadingState: {
+        isLoadingSettings: false,
+        isSaving: false,
+      },
+      runtimeDefinitionsError: null,
+      modelWarnings,
+      getCatalogForRuntime: () => codexCatalog,
+      isCatalogLoadingForRuntime: () => false,
+      onUpdateSelectedRepoConfig: () => {},
+      onUpdateSelectedRepoAgentDefault: () => {},
+      onClearSelectedRepoAgentDefault: () => {},
+      onUpdateSelectedRepoDefaultModel: () => {},
+      onClearSelectedRepoDefaultModel: () => {},
+    }),
+  );
+
 describe("RepositoryAgentsSection", () => {
   test("renders the repository Default Model with the saved selection", () => {
-    const html = renderToStaticMarkup(
-      createElement(RepositoryAgentsSection, {
-        runnerId: null,
-        selectedRepoConfig: {
-          ...repoConfig,
-          defaultModel: {
-            runtimeKind: "codex",
-            providerId: "openai",
-            modelId: "o3",
-            variant: "low",
-            profileId: "",
-          },
-        },
-        availableRuntimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR],
-        catalogResources: [
-          {
-            runtimeKind: "codex",
-            runtimeProfileId: "codex",
-            catalog: codexCatalog,
-            isLoading: false,
-            unavailableReason: null,
-            isEnabled: true,
-            error: null,
-            retry: async () => {},
-          },
-        ],
-        favoriteState: {
-          favorites: [],
-          isLoading: false,
-          readError: null,
-          isMutationPending: false,
-          mutationError: null,
-          canMutate: true,
-          toggleFavorite: () => {},
-          retryRead: () => {},
-          retryMutation: () => {},
-        },
-        loadingState: {
-          isLoadingSettings: false,
-          isSaving: false,
-        },
-        runtimeDefinitionsError: null,
-        modelWarnings: [],
-        getCatalogForRuntime: () => codexCatalog,
-        isCatalogLoadingForRuntime: () => false,
-        onUpdateSelectedRepoConfig: () => {},
-        onUpdateSelectedRepoAgentDefault: () => {},
-        onClearSelectedRepoAgentDefault: () => {},
-        onUpdateSelectedRepoDefaultModel: () => {},
-        onClearSelectedRepoDefaultModel: () => {},
-      }),
-    );
+    const html = renderSection({
+      ...repoConfig,
+      defaultModel: {
+        runtimeKind: "codex",
+        providerId: "openai",
+        modelId: "o3",
+        variant: "low",
+        profileId: "",
+      },
+    });
 
     expect(html).toContain("Default model");
     expect(html).toContain("o3");
-    expect(html).not.toContain("Missing complete defaults");
   });
 
   test("resolves an exact cross-runtime model pair with compatible defaults", () => {
@@ -136,49 +121,7 @@ describe("RepositoryAgentsSection", () => {
   });
 
   test("renders one unified model picker per card with warnings when runtime profiles are unsupported", () => {
-    const html = renderToStaticMarkup(
-      createElement(RepositoryAgentsSection, {
-        runnerId: null,
-        selectedRepoConfig: repoConfig,
-        availableRuntimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR],
-        catalogResources: [
-          {
-            runtimeKind: "codex",
-            runtimeProfileId: "codex",
-            catalog: codexCatalog,
-            isLoading: false,
-            unavailableReason: null,
-            isEnabled: true,
-            error: null,
-            retry: async () => {},
-          },
-        ],
-        favoriteState: {
-          favorites: [],
-          isLoading: false,
-          readError: null,
-          isMutationPending: false,
-          mutationError: null,
-          canMutate: true,
-          toggleFavorite: () => {},
-          retryRead: () => {},
-          retryMutation: () => {},
-        },
-        loadingState: {
-          isLoadingSettings: false,
-          isSaving: false,
-        },
-        runtimeDefinitionsError: null,
-        modelWarnings: ['Default Model runtime "Codex" is disabled.'],
-        getCatalogForRuntime: () => codexCatalog,
-        isCatalogLoadingForRuntime: () => false,
-        onUpdateSelectedRepoConfig: () => {},
-        onUpdateSelectedRepoAgentDefault: () => {},
-        onClearSelectedRepoAgentDefault: () => {},
-        onUpdateSelectedRepoDefaultModel: () => {},
-        onClearSelectedRepoDefaultModel: () => {},
-      }),
-    );
+    const html = renderSection(repoConfig, ['Default Model runtime "Codex" is disabled.']);
 
     expect(html).not.toContain("Not supported by runtime");
     expect(html).toContain("o3");

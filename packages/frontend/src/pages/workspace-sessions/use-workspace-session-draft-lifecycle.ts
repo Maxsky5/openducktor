@@ -38,7 +38,7 @@ import {
   useWorkspaceSessionStartupPending,
   useWorkspaceSessionStartupTitle,
 } from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
-import { buildWorkspaceSessionDraftHref } from "@/features/session-navigation/sessions-route";
+import { buildSessionNavigationHref } from "@/features/session-navigation/sessions-route";
 import { useWorkspaceState } from "@/state/app-state-provider";
 import { useWorkspaceSessionNavigation } from "./use-workspace-session-navigation";
 import type { HeaderChromeReveal } from "./workspace-session-header";
@@ -102,11 +102,9 @@ export function useWorkspaceSessionDraftLifecycle({
   const shownDraftIdRef = useRef<string | null>(null);
   const switchingDraftIdRef = useRef<string | null>(null);
   const workspaceIdRef = useRef(workspaceId);
-  const isActiveRef = useRef(isLive);
   const currentDraftIdRef = useRef<string | null>(isLive ? draftId : null);
   useLayoutEffect(() => {
     workspaceIdRef.current = workspaceId;
-    isActiveRef.current = isLive;
     currentDraftIdRef.current = isLive ? draftId : null;
     if (matchingDraftId !== null) shownDraftIdRef.current = matchingDraftId;
     if (!isLive || matchingDraftId !== null) {
@@ -187,7 +185,6 @@ export function useWorkspaceSessionDraftLifecycle({
         () => {
           if (
             !mounted.current ||
-            !isActiveRef.current ||
             workspaceIdRef.current !== workspaceId ||
             currentDraftIdRef.current !== matchingDraftId ||
             !draftStore.getDraft(matchingDraftId)
@@ -216,9 +213,16 @@ export function useWorkspaceSessionDraftLifecycle({
             ...counted(removedCommentCount, "1 diff comment", "diff comments"),
             ...counted(removedAnnotationCount, "1 page annotation", "page annotations"),
           ]);
-          void navigate(buildWorkspaceSessionDraftHref(nextWorkspaceId, matchingDraftId), {
-            replace: true,
-          });
+          void navigate(
+            buildSessionNavigationHref({
+              kind: "workspace_session_draft",
+              workspaceId: nextWorkspaceId,
+              draftId: matchingDraftId,
+            }),
+            {
+              replace: true,
+            },
+          );
         },
         { immediate: true },
       ).catch(() => {});
@@ -271,19 +275,16 @@ export function useWorkspaceSessionDraftLifecycle({
   }
 
   const handleSavedDraftRecord = useCallback(
-    (record: WorkspaceSession, _startupAttemptId: string, savedDraftId: string): boolean => {
+    (record: WorkspaceSession, savedDraftId: string): void => {
       if (
         mounted.current &&
-        isActiveRef.current &&
         workspaceIdRef.current === workspaceId &&
         currentDraftIdRef.current === savedDraftId
       ) {
         switchingDraftIdRef.current = savedDraftId;
         setHandedOffSession({ id: record.id, workspaceId, record, revealed: false });
         updateNavigation({ draftId: null, sessionId: record.id }, true);
-        return true;
       }
-      return false;
     },
     [mounted, updateNavigation, workspaceId],
   );

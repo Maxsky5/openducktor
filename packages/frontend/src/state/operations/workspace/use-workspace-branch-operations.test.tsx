@@ -50,8 +50,6 @@ type BranchHarnessArgs = {
 };
 
 const createBranchHarness = (initialArgs: BranchHarnessArgs, client: Partial<HostClient> = {}) => {
-  let latest: ReturnType<typeof useWorkspaceBranchOperations> | null = null;
-  let currentArgs = initialArgs;
   // The connection uses `workspaceHost` itself, so a test can replace a command after it mounts.
   const connection = createTestClientConnection({
     host: { ...createTestHostConnection(), client: Object.assign(workspaceHost, client) },
@@ -61,8 +59,7 @@ const createBranchHarness = (initialArgs: BranchHarnessArgs, client: Partial<Hos
     <QueryProvider connection={connection}>{children}</QueryProvider>
   );
 
-  const Harness = ({ args }: { args: BranchHarnessArgs }) => {
-    const { activeRepo, checkouts } = args;
+  const useBranchOperations = ({ activeRepo, checkouts }: BranchHarnessArgs) => {
     const activeWorkspace = useMemo(
       (): ActiveWorkspace | null =>
         activeRepo === null
@@ -74,52 +71,18 @@ const createBranchHarness = (initialArgs: BranchHarnessArgs, client: Partial<Hos
             },
       [activeRepo, checkouts],
     );
-    latest = useWorkspaceBranchOperations({
+    return useWorkspaceBranchOperations({
       activeWorkspace,
       updateBranchSyncDegradedForWorkspace: () => {},
     });
-    return null;
   };
 
-  const sharedHarness = createHookHarness(Harness, { args: currentArgs }, { wrapper });
-
+  const harness = createHookHarness(useBranchOperations, initialArgs, { wrapper });
   return {
-    mount: async () => {
-      await sharedHarness.mount();
-    },
-    updateArgs: async (nextArgs: BranchHarnessArgs) => {
-      currentArgs = nextArgs;
-      await sharedHarness.update({ args: currentArgs });
-    },
-    run: async (
-      fn: (value: ReturnType<typeof useWorkspaceBranchOperations>) => Promise<void> | void,
-    ) => {
-      const hook = latest;
-      if (!hook) {
-        throw new Error("Hook not mounted");
-      }
-
-      await sharedHarness.run(async () => {
-        await fn(hook);
-      });
-    },
-    getLatest: () => {
-      if (!latest) {
-        throw new Error("Hook not mounted");
-      }
-
-      return latest;
-    },
+    ...harness,
+    updateArgs: harness.update,
     getQueryClient: () => connection.queryClient,
     runnerSelection: connection.runnerSelection,
-    waitFor: async (
-      predicate: (value: ReturnType<typeof useWorkspaceBranchOperations>) => boolean,
-    ) => {
-      await sharedHarness.waitFor(() => Boolean(latest && predicate(latest)));
-    },
-    unmount: async () => {
-      await sharedHarness.unmount();
-    },
   };
 };
 
@@ -161,21 +124,23 @@ describe("use-workspace-branch-operations", () => {
     const harness = createBranchHarness({ activeRepo: "/repo-a" });
     try {
       await harness.mount();
-      await harness.run((value) => value.refreshBranches(false));
+      await harness.run((value) => value.refreshBranches());
       await harness.waitFor((value) => value.activeBranch?.name === "main");
       read.mockImplementationOnce(() => pending.promise);
       await harness.run((value) => {
-        void value.refreshBranches(false);
+        void value.refreshBranches();
       });
       await harness.updateArgs({ activeRepo: "/repo-b" });
-      await harness.run((value) => value.refreshBranches(false));
+      expect(harness.getLatest().activeBranch).toBeNull();
+      await harness.run((value) => value.refreshBranches());
       branch = "feature";
       await harness.updateArgs({ activeRepo: "/repo-a" });
       expect(harness.getLatest().activeBranch?.name).toBe("main");
+      expect(harness.getLatest().branches.map((entry) => entry.name)).toEqual(["main"]);
       expect(harness.getLatest().isLoadingBranches).toBe(false);
       let refresh: Promise<void> | undefined;
       await harness.run((value) => {
-        refresh = value.refreshBranches(false);
+        refresh = value.refreshBranches();
       });
       expect(read).toHaveBeenCalledTimes(4);
       pending.resolve({ name: "main", detached: false });
@@ -291,9 +256,9 @@ describe("use-workspace-branch-operations", () => {
 
     try {
       await harness.mount();
-      let refreshPromise: Promise<void> | null = null;
+      let refresh: Promise<void> | undefined;
       await harness.run((value) => {
-        refreshPromise = value.refreshBranches();
+        refresh = value.refreshBranches();
       });
       await harness.run(flush);
 
@@ -301,15 +266,10 @@ describe("use-workspace-branch-operations", () => {
       expect(harness.getLatest().branches).toHaveLength(0);
       expect(harness.getLatest().isLoadingBranches).toBe(true);
 
-      if (!refreshPromise) {
-        throw new Error("refreshBranches promise was not captured");
-      }
-
-      const pendingRefresh = refreshPromise;
       await harness.run(async () => {
         currentBranchDeferred.resolve({ name: "main", detached: false });
         branchesDeferred.resolve([{ name: "main", isCurrent: true, isRemote: false }]);
-        await pendingRefresh;
+        await refresh;
         await flush();
       });
 
@@ -317,124 +277,6 @@ describe("use-workspace-branch-operations", () => {
     } finally {
       currentBranchDeferred.resolve({ name: "main", detached: false });
       branchesDeferred.resolve([]);
-      await harness.unmount();
-    }
-  });
-
-  test("clears branch state on real repository transitions", async () => {
-    workspaceHost.gitGetCurrentBranch = mock(async () => ({
-      name: "main",
-      detached: false,
-    }));
-    workspaceHost.gitGetBranches = mock(async () => [
-      {
-        name: "main",
-        isCurrent: true,
-        isRemote: false,
-      },
-    ]);
-
-    const harness = createBranchHarness({
-      activeRepo: "/repo-a",
-    });
-
-    try {
-      await harness.mount();
-      await harness.run(async (value) => {
-        await value.refreshBranches();
-      });
-      await harness.waitFor((value) => value.activeBranch?.name === "main");
-
-      expect(harness.getLatest().activeBranch).toEqual({
-        name: "main",
-        detached: false,
-      });
-
-      await harness.updateArgs({
-        activeRepo: "/repo-b",
-      });
-
-      expect(harness.getLatest().activeBranch).toBeNull();
-      expect(harness.getLatest().branches).toHaveLength(0);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("restores cached branch data while revalidating the repository", async () => {
-    const currentBranches = new Map([
-      ["/repo-a", { name: "main", detached: false }],
-      ["/repo-b", { name: "develop", detached: false }],
-    ]);
-    const repoABranches = [
-      {
-        name: "main",
-        isCurrent: true,
-        isRemote: false,
-      },
-    ];
-    const repoBranches = new Map([
-      ["/repo-a", repoABranches],
-      [
-        "/repo-b",
-        [
-          {
-            name: "develop",
-            isCurrent: true,
-            isRemote: false,
-          },
-        ],
-      ],
-    ]);
-    const gitGetCurrentBranch = mock(async (ref: RunnerWorkspaceRef) => {
-      const repoPath = pathOf(ref);
-      const current = currentBranches.get(repoPath);
-      if (!current) {
-        throw new Error(`Missing current branch fixture for ${repoPath}`);
-      }
-      return current;
-    });
-    const gitGetBranches = mock(async (ref: RunnerWorkspaceRef) => {
-      const repoPath = pathOf(ref);
-      const branches = repoBranches.get(repoPath);
-      if (!branches) {
-        throw new Error(`Missing branch list fixture for ${repoPath}`);
-      }
-      return branches;
-    });
-    workspaceHost.gitGetCurrentBranch = gitGetCurrentBranch;
-    workspaceHost.gitGetBranches = gitGetBranches;
-
-    const harness = createBranchHarness({
-      activeRepo: "/repo-a",
-    });
-
-    try {
-      await harness.mount();
-      await harness.run(async (value) => {
-        await value.refreshBranches();
-      });
-
-      await harness.updateArgs({ activeRepo: "/repo-b" });
-      await harness.run(async (value) => {
-        await value.refreshBranches();
-      });
-      await harness.updateArgs({ activeRepo: "/repo-a" });
-
-      expect(harness.getLatest().activeBranch).toEqual({
-        name: "main",
-        detached: false,
-      });
-      expect(harness.getLatest().branches).toEqual(repoABranches);
-      expect(harness.getLatest().isLoadingBranches).toBe(false);
-
-      await harness.run(async (value) => {
-        await value.refreshBranches();
-      });
-
-      expect(gitGetCurrentBranch).toHaveBeenCalledTimes(3);
-      expect(gitGetBranches).toHaveBeenCalledTimes(3);
-    } finally {
       await harness.unmount();
     }
   });
@@ -478,132 +320,7 @@ describe("use-workspace-branch-operations", () => {
     }
   });
 
-  test("revalidates each partial branch cache independently", async () => {
-    const gitGetCurrentBranch = mock(
-      async (ref: RunnerWorkspaceRef): Promise<GitCurrentBranch> => ({
-        name: pathOf(ref) === "/repo-a" ? "develop" : "release",
-        detached: false,
-      }),
-    );
-    const gitGetBranches = mock(async (ref: RunnerWorkspaceRef): Promise<GitBranch[]> => [
-      {
-        name: pathOf(ref) === "/repo-a" ? "develop" : "release",
-        isCurrent: true,
-        isRemote: false,
-      },
-    ]);
-    workspaceHost.gitGetCurrentBranch = gitGetCurrentBranch;
-    workspaceHost.gitGetBranches = gitGetBranches;
-    const harness = createBranchHarness({ activeRepo: "/repo-a" });
-
-    try {
-      await harness.mount();
-      await harness.run(() => {
-        harness.getQueryClient().setQueryData(gitQueryKeys.currentBranch(checkoutOf("/repo-a")), {
-          name: "main",
-          detached: false,
-        });
-      });
-      await harness.run(async (value) => {
-        await value.refreshBranches();
-      });
-      await harness.waitFor((value) => value.activeBranch?.name === "develop");
-
-      expect(gitGetCurrentBranch).toHaveBeenCalledWith(testRunnerWorkspace("repo-a"));
-      expect(harness.getLatest().activeBranch?.name).toBe("develop");
-
-      await harness.updateArgs({ activeRepo: "/repo-b" });
-      await harness.run(() => {
-        harness
-          .getQueryClient()
-          .setQueryData(gitQueryKeys.branches(checkoutOf("/repo-b")), [
-            { name: "main", isCurrent: true, isRemote: false },
-          ]);
-      });
-      await harness.run(async (value) => {
-        await value.refreshBranches();
-      });
-      await harness.waitFor((value) => value.branches[0]?.name === "release");
-
-      expect(gitGetBranches).toHaveBeenCalledWith(checkoutOf("/repo-b"));
-      expect(harness.getLatest().branches).toEqual([
-        { name: "release", isCurrent: true, isRemote: false },
-      ]);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("refreshes cached branches when repository reactivation finds a branch change", async () => {
-    const currentBranches = new Map<string, GitCurrentBranch>([
-      ["/repo-a", { name: "main", detached: false, revision: "abc123" }],
-      ["/repo-b", { name: "develop", detached: false, revision: "def456" }],
-    ]);
-    const repoBranches = new Map<string, GitBranch[]>([
-      ["/repo-a", [{ name: "main", isCurrent: true, isRemote: false }]],
-      ["/repo-b", [{ name: "develop", isCurrent: true, isRemote: false }]],
-    ]);
-    const gitGetCurrentBranch = mock(async (ref: RunnerWorkspaceRef) => {
-      const repoPath = pathOf(ref);
-      const current = currentBranches.get(repoPath);
-      if (!current) {
-        throw new Error(`Missing current branch fixture for ${repoPath}`);
-      }
-      return current;
-    });
-    const gitGetBranches = mock(async (ref: RunnerWorkspaceRef) => {
-      const repoPath = pathOf(ref);
-      const branches = repoBranches.get(repoPath);
-      if (!branches) {
-        throw new Error(`Missing branch list fixture for ${repoPath}`);
-      }
-      return branches;
-    });
-    workspaceHost.gitGetCurrentBranch = gitGetCurrentBranch;
-    workspaceHost.gitGetBranches = gitGetBranches;
-    const harness = createBranchHarness({ activeRepo: "/repo-a" });
-
-    try {
-      await harness.mount();
-      await harness.run(async (value) => {
-        await value.refreshBranches();
-      });
-      await harness.updateArgs({ activeRepo: "/repo-b" });
-      await harness.run(async (value) => {
-        await value.refreshBranches();
-      });
-
-      currentBranches.set("/repo-a", {
-        name: "feature/reactivation",
-        detached: false,
-        revision: "ghi789",
-      });
-      repoBranches.set("/repo-a", [
-        { name: "main", isCurrent: false, isRemote: false },
-        { name: "feature/reactivation", isCurrent: true, isRemote: false },
-      ]);
-      await harness.updateArgs({ activeRepo: "/repo-a" });
-
-      expect(harness.getLatest().activeBranch?.name).toBe("main");
-      expect(harness.getLatest().isLoadingBranches).toBe(false);
-
-      await harness.run(async (value) => {
-        await value.refreshBranches();
-      });
-
-      await harness.waitFor((value) => value.activeBranch?.name === "feature/reactivation");
-      expect(harness.getLatest().branches).toEqual([
-        { name: "main", isCurrent: false, isRemote: false },
-        { name: "feature/reactivation", isCurrent: true, isRemote: false },
-      ]);
-      expect(gitGetCurrentBranch).toHaveBeenCalledTimes(3);
-      expect(gitGetBranches).toHaveBeenCalledTimes(3);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("keeps cached branch data visible during a forced refresh", async () => {
+  test("keeps cached branch data visible during a refresh", async () => {
     const currentBranchDeferred = Promise.withResolvers<{ name: string; detached: boolean }>();
     const branchesDeferred = Promise.withResolvers<GitBranch[]>();
     const gitGetCurrentBranch = mock(async () => ({ name: "main", detached: false }));
@@ -632,9 +349,9 @@ describe("use-workspace-branch-operations", () => {
         await value.refreshBranches();
       });
 
-      let refreshPromise: Promise<void> | null = null;
+      let refresh: Promise<void> | undefined;
       await harness.run((value) => {
-        refreshPromise = value.refreshBranches(true);
+        refresh = value.refreshBranches();
       });
       await harness.run(flush);
 
@@ -645,11 +362,6 @@ describe("use-workspace-branch-operations", () => {
       expect(harness.getLatest().branches).toEqual(initialBranches);
       expect(harness.getLatest().isLoadingBranches).toBe(false);
 
-      if (!refreshPromise) {
-        throw new Error("refreshBranches promise was not captured");
-      }
-
-      const pendingRefresh = refreshPromise;
       await harness.run(async () => {
         currentBranchDeferred.resolve({ name: "develop", detached: false });
         branchesDeferred.resolve([
@@ -659,7 +371,7 @@ describe("use-workspace-branch-operations", () => {
             isRemote: false,
           },
         ]);
-        await pendingRefresh;
+        await refresh;
         await flush();
       });
 
@@ -671,7 +383,7 @@ describe("use-workspace-branch-operations", () => {
     }
   });
 
-  test("keeps a successful branch switch authoritative over an older forced refresh", async () => {
+  test("keeps a successful branch switch authoritative over an older refresh", async () => {
     const currentBranchDeferred = Promise.withResolvers<{ name: string; detached: boolean }>();
     const branchesDeferred = Promise.withResolvers<GitBranch[]>();
     const mainBranches = [
@@ -720,26 +432,20 @@ describe("use-workspace-branch-operations", () => {
         await value.refreshBranches();
       });
 
-      let refreshPromise: Promise<void> | null = null;
+      let refresh: Promise<void> | undefined;
       await harness.run((value) => {
-        refreshPromise = value.refreshBranches(true);
+        refresh = value.refreshBranches();
       });
       await harness.run(flush);
 
-      let switchPromise: Promise<void> | null = null;
+      let branchSwitch: Promise<void> | undefined;
       await harness.run((value) => {
-        switchPromise = value.switchBranch("feature");
+        branchSwitch = value.switchBranch("feature");
       });
       await harness.run(flush);
 
-      if (!refreshPromise || !switchPromise) {
-        throw new Error("Branch operation promises were not captured");
-      }
-
-      const pendingRefresh = refreshPromise;
-      const pendingSwitch = switchPromise;
       await harness.run(async () => {
-        await Promise.all([pendingRefresh, pendingSwitch]);
+        await Promise.all([refresh, branchSwitch]);
         await flush();
       });
       await harness.run(async () => {
@@ -791,9 +497,9 @@ describe("use-workspace-branch-operations", () => {
         await value.refreshBranches();
       });
 
-      let switchPromise: Promise<void> | null = null;
+      let branchSwitch: Promise<void> | undefined;
       await harness.run((value) => {
-        switchPromise = value.switchBranch("feature");
+        branchSwitch = value.switchBranch("feature");
       });
       await harness.run(flush);
       expect(harness.getLatest().isSwitchingBranch).toBe(true);
@@ -802,14 +508,9 @@ describe("use-workspace-branch-operations", () => {
         await value.refreshBranches();
       });
 
-      if (!switchPromise) {
-        throw new Error("switchBranch promise was not captured");
-      }
-
-      const pendingSwitch = switchPromise;
       await harness.run(async () => {
         switchDeferred.resolve({ name: "feature", detached: false });
-        await pendingSwitch;
+        await branchSwitch;
         await flush();
       });
 
@@ -848,21 +549,16 @@ describe("use-workspace-branch-operations", () => {
         await value.refreshBranches();
       });
 
-      let switchPromise: Promise<void> | null = null;
+      let branchSwitch: Promise<void> | undefined;
       await harness.run((value) => {
-        switchPromise = value.switchBranch("feature");
+        branchSwitch = value.switchBranch("feature");
         value.clearBranchData("repo-a");
       });
       await harness.updateArgs({ activeRepo: "/repo-b" });
 
-      if (!switchPromise) {
-        throw new Error("switchBranch promise was not captured");
-      }
-
-      const pendingSwitch = switchPromise;
       await harness.run(async () => {
         switchDeferred.resolve({ name: "feature", detached: false });
-        await pendingSwitch;
+        await branchSwitch;
         await flush();
       });
 
@@ -947,13 +643,13 @@ describe("use-workspace-branch-operations", () => {
     try {
       await harness.mount();
 
-      let repoASwitchPromise: Promise<void> | null = null;
+      let repoASwitchPromise: Promise<void> | undefined;
       await harness.run((value) => {
         repoASwitchPromise = value.switchBranch("feature/repo-a");
       });
       await harness.updateArgs({ activeRepo: "/repo-b" });
 
-      let repoBSwitchPromise: Promise<void> | null = null;
+      let repoBSwitchPromise: Promise<void> | undefined;
       await harness.run((value) => {
         repoBSwitchPromise = value.switchBranch("feature/repo-b");
       });
@@ -965,16 +661,10 @@ describe("use-workspace-branch-operations", () => {
       });
       expect(gitSwitchBranch).toHaveBeenCalledTimes(2);
 
-      if (!repoASwitchPromise || !repoBSwitchPromise) {
-        throw new Error("Branch switch promises were not captured");
-      }
-
-      const pendingRepoASwitch = repoASwitchPromise;
-      const pendingRepoBSwitch = repoBSwitchPromise;
       await harness.run(async () => {
         repoASwitch.resolve({ name: "feature/repo-a", detached: false });
         repoBSwitch.resolve({ name: "feature/repo-b", detached: false });
-        await Promise.all([pendingRepoASwitch, pendingRepoBSwitch]);
+        await Promise.all([repoASwitchPromise, repoBSwitchPromise]);
         await flush();
       });
 
@@ -1013,9 +703,9 @@ describe("use-workspace-branch-operations", () => {
     try {
       await harness.mount();
 
-      let refreshPromise: Promise<void> | null = null;
+      let refresh: Promise<void> | undefined;
       await harness.run((value) => {
-        refreshPromise = value.refreshBranches();
+        refresh = value.refreshBranches();
       });
 
       await harness.updateArgs({
@@ -1023,17 +713,12 @@ describe("use-workspace-branch-operations", () => {
       });
       await harness.run(flush);
 
-      if (!refreshPromise) {
-        throw new Error("refreshBranches promise was not captured");
-      }
-
-      const pendingRefresh = refreshPromise;
       await harness.run(async () => {
         currentBranchDeferred.resolve({
           name: "main",
           detached: false,
         });
-        await pendingRefresh;
+        await refresh;
         await flush();
       });
 
@@ -1054,22 +739,17 @@ describe("use-workspace-branch-operations", () => {
 
     try {
       await harness.mount();
-      let refreshPromise: Promise<void> | null = null;
+      let refresh: Promise<void> | undefined;
       await harness.run((value) => {
-        refreshPromise = value.refreshBranches();
+        refresh = value.refreshBranches();
       });
       await harness.updateArgs({ activeRepo: "/repo-b" });
 
-      if (!refreshPromise) {
-        throw new Error("refreshBranches promise was not captured");
-      }
-
       const caughtErrors = new Array<Error>();
-      const pendingRefresh = refreshPromise;
       await harness.run(async () => {
         currentBranchDeferred.reject(refreshError);
         try {
-          await pendingRefresh;
+          await refresh;
         } catch (cause) {
           if (!(cause instanceof Error)) {
             throw new Error("Expected branch refresh to reject with Error.", { cause });
@@ -1123,7 +803,7 @@ describe("use-workspace-branch-operations", () => {
     }
   });
 
-  test("restores the prior branch snapshot and reports the error when switching fails", async () => {
+  test("keeps the current branch and reports the error when switching fails", async () => {
     const switchError = new Error("branch checkout failed");
     const toastError = spyOn(toast, "error").mockImplementation(() => "toast-id");
     const onSwitched = mock(() => {});

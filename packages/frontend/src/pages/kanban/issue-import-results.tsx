@@ -39,7 +39,7 @@ export function IssueImportResults({
   onToggle,
   onOpenSource,
   onPageChange,
-}: IssueImportResultsProps): ReactElement | null {
+}: IssueImportResultsProps): ReactElement {
   if (searchPending || query.isPending || query.isFetching) {
     return (
       <div
@@ -62,8 +62,6 @@ export function IssueImportResults({
       </div>
     );
   }
-
-  if (!query.data) return null;
 
   return (
     <IssueResultPage
@@ -168,9 +166,7 @@ function IssueResultPagination({
           variant="outline"
           size="sm"
           disabled={!nextCursor}
-          onClick={() => {
-            if (nextCursor) onPageChange(pageIndex + 1, nextCursor);
-          }}
+          onClick={() => onPageChange(pageIndex + 1, nextCursor)}
         >
           {ISSUE_IMPORT_LABELS.nextPage}
         </Button>

@@ -41,11 +41,6 @@ export const build: SceneBuilder = (scene) => {
   // Start: the first screen. The prompt has no append, so it has no badge.
   overview.hidden = false;
   pane.hidden = true;
-  home.hidden = false;
-  workflowPage.hidden = true;
-  gsap.set(workflowPage, { clearProps: "transform" });
-  workflowRow.removeAttribute("data-hover");
-  target.removeAttribute("data-hover");
   pane.removeAttribute("data-scrolled");
   controls.hidden = true;
   typed.textContent = "";

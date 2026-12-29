@@ -24,8 +24,7 @@ export const useBrowserSurfacePlacement = (
   slots: BrowserSurfaceRegistry<BrowserSlot>,
   key: string,
 ): BrowserSurfacePlacement => {
-  useSyncExternalStore(slots.subscribe, slots.version);
-  const slot = slots.get(key);
+  const slot = useSyncExternalStore(slots.subscribe, () => slots.get(key));
   const [placement, setPlacement] = useState<BrowserSurfacePlacement>({
     visible: false,
     left: 0,
@@ -68,31 +67,16 @@ export const useBrowserSurfacePlacement = (
     measure();
     tracker.wake();
 
-    let resizeObserver: ResizeObserver | null = null;
-    const ResizeObserverCtor = globalThis.ResizeObserver;
-    if (ResizeObserverCtor) {
-      resizeObserver = new ResizeObserverCtor(tracker.wake);
-      let current: Element | null = slot.element;
-      while (current) {
-        resizeObserver.observe(current);
-        current = current.parentElement;
-      }
-    }
-
-    let ancestorObserver: MutationObserver | null = null;
-    const MutationObserverCtor = globalThis.MutationObserver;
-    if (MutationObserverCtor) {
-      ancestorObserver = new MutationObserverCtor(tracker.wake);
-      let current: Element | null = slot.element;
-      while (current) {
-        ancestorObserver.observe(current, { attributes: true, childList: true });
-        current = current.parentElement;
-      }
+    const resizeObserver = new ResizeObserver(tracker.wake);
+    const ancestorObserver = new MutationObserver(tracker.wake);
+    for (let current: Element | null = slot.element; current; current = current.parentElement) {
+      resizeObserver.observe(current);
+      ancestorObserver.observe(current, { attributes: true, childList: true });
     }
 
     return () => {
-      resizeObserver?.disconnect();
-      ancestorObserver?.disconnect();
+      resizeObserver.disconnect();
+      ancestorObserver.disconnect();
       tracker.dispose();
     };
   }, [slot]);

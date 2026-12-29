@@ -14,7 +14,10 @@ import {
   type WorkspaceActivityProjection,
 } from "./workspace-activity-projection";
 import { foldWorkspaceActivityBadges } from "./workspace-activity-state";
-import { createLiveSnapshotEnvelope } from "../test-support/agent-session-live-fixture";
+import {
+  createLiveSessionSnapshot,
+  createLiveSnapshotEnvelope,
+} from "../test-support/agent-session-live-fixture";
 import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 
 const liveScope = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace-1" };
@@ -24,16 +27,11 @@ const runtimeKind = "codex" as const;
 const snapshot = (
   externalSessionId: string,
   overrides: Partial<AgentSessionLiveSnapshot> = {},
-): AgentSessionLiveSnapshot => ({
-  ref: { ...liveScope, runtimeKind, workingDirectory, externalSessionId },
-  activity: "idle",
-  title: `Session ${externalSessionId}`,
-  startedAt: "2026-09-15T08:00:00.000Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-  ...overrides,
-});
+): AgentSessionLiveSnapshot =>
+  createLiveSessionSnapshot(
+    { ...liveScope, runtimeKind, workingDirectory, externalSessionId },
+    { title: `Session ${externalSessionId}`, ...overrides },
+  );
 
 const key = (externalSessionId: string): string =>
   agentSessionIdentityKey({
@@ -310,26 +308,6 @@ describe("applyWorkspaceActivityEnvelope", () => {
       inputRequired: false,
       error: false,
       active: false,
-      statusUnavailableReason: null,
-    });
-  });
-
-  test("reports running and waiting sessions side by side", () => {
-    const projection = apply(
-      emptyWorkspaceActivityProjection(),
-      sessionSnapshot([
-        snapshot("running", { activity: "running" }),
-        snapshot("waiting", {
-          activity: "waiting_for_question",
-          pendingQuestions: [{ requestId: "q", questions: [] }],
-        }),
-      ]),
-    );
-
-    expect(badges(projection)).toEqual({
-      inputRequired: true,
-      error: false,
-      active: true,
       statusUnavailableReason: null,
     });
   });

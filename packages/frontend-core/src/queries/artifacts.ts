@@ -1,6 +1,5 @@
-import { workspaceScopeValue } from "./workspace-scope";
-import { queryMatchesWorkspace } from "./workspace-scope";
-import { type WorkspaceRef } from "@openducktor/contracts";
+import { queryMatchesWorkspace, workspaceScopeValue } from "./workspace-scope";
+import { decodeBase64 } from "../lib/base64";
 import { unfilteredRepoTaskDataQueryOptions } from "./tasks";
 import type {
   ArtifactSaveResult,
@@ -10,6 +9,7 @@ import type {
   TaskArtifactChange,
   TaskArtifactCollection,
   TaskEventCursor,
+  WorkspaceRef,
 } from "@openducktor/contracts";
 import {
   CancelledError,
@@ -250,21 +250,3 @@ const scopeFilter = (workspace: WorkspaceRef, taskIds?: readonly string[]) => ({
     queryMatchesWorkspace(query, workspace) &&
     (!taskIds || taskIds.includes(String(query.queryKey[3]))),
 });
-
-const decodedByteSize = (value: string): number =>
-  (value.length / 4) * 3 - (value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0);
-
-const decodeBase64 = (value: string): Uint8Array => {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  const output = new Uint8Array(decodedByteSize(value));
-  for (let index = 0, offset = 0; index < value.length; index += 4) {
-    const bits =
-      (alphabet.indexOf(value[index]!) << 18) |
-      (alphabet.indexOf(value[index + 1]!) << 12) |
-      ((alphabet.indexOf(value[index + 2]!) & 63) << 6) |
-      (alphabet.indexOf(value[index + 3]!) & 63);
-    for (const shift of [16, 8, 0])
-      if (offset < output.length) output[offset++] = (bits >> shift) & 255;
-  }
-  return output;
-};

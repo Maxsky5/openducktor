@@ -3,19 +3,3 @@ export const now = (): string => new Date().toISOString();
 export const sanitizeStreamingText = (value: string): string => {
   return value.replace(/\n{3,}/g, "\n\n").trimStart();
 };
-
-type RefValue<T> = { current: T };
-
-export const createRepoStaleGuard = ({
-  workspaceId,
-  repoEpochRef,
-  currentWorkspaceIdRef,
-}: {
-  workspaceId: string;
-  repoEpochRef: RefValue<number>;
-  currentWorkspaceIdRef: RefValue<string | null>;
-}): (() => boolean) => {
-  const repoEpochAtStart = repoEpochRef.current;
-  return (): boolean =>
-    repoEpochRef.current !== repoEpochAtStart || currentWorkspaceIdRef.current !== workspaceId;
-};

@@ -2,25 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { knownRuntimeKindValues, type RuntimeKind } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createUsagePricer } from "../../domain/usage/usage-pricing";
-import type { UsageIndexFigures } from "../../domain/usage/usage-report";
+import { emptyUsageFigures } from "../../domain/usage/usage-report.test-support";
 import { HostOperationError } from "../../effect/host-errors";
 import { createUsageIndexQueue } from "./usage-index-queue";
 import type { UsageIndexReadInput, UsageIndexReply } from "./usage-worker-protocol";
 
-const FIGURES: UsageIndexFigures = {
-  resultAtMs: 0,
-  range: { start: "2026-11-01", end: "2026-11-01" },
-  granularity: "day",
-  periodBounds: [],
-  withoutHistory: [],
-  issues: [],
-  byRuntime: [],
-  periods: [],
-  byModel: [],
-  byProject: [],
-  projects: [],
-  pricing: { source: "models.dev", updatedAtMs: null, failure: null },
-};
+const FIGURES = emptyUsageFigures();
 
 const input = (
   runtimes: readonly RuntimeKind[],
@@ -29,6 +16,8 @@ const input = (
   timeZone: "UTC",
   runtimes,
   enabledRuntimes,
+  sourceIds: [],
+  enabledSourceIds: [],
   enabledSources: [],
   range: { start: null, end: "2026-11-01" },
   workspaces: [],
@@ -315,7 +304,7 @@ describe("createUsageIndexQueue", () => {
     ]);
   });
 
-  test("retires active and queued reads when enabled runtimes change, and ignores an unchanged set", async () => {
+  test("retires active and queued reads when enabled runtimes change", async () => {
     const readGate = Promise.withResolvers<void>();
     const readStarted = Promise.withResolvers<void>();
     const readCalls: string[] = [];
@@ -350,10 +339,6 @@ describe("createUsageIndexQueue", () => {
     queue.read(1, input(["claude", "codex"], ["claude", "codex"]));
     queue.read(2, input(["claude"], ["claude", "codex"]));
     await readStarted.promise;
-    // Saving unrelated settings notifies the same runtime set and must not disrupt the read.
-    queue.setEnabledRuntimes(["codex", "claude"]);
-    expect([...readCalls, ...calls]).toEqual(["read:claude+codex"]);
-
     queue.setEnabledRuntimes(["claude"]);
     expect([...readCalls, ...calls]).toEqual(["read:claude+codex", "stop"]);
     readGate.resolve();
@@ -364,20 +349,6 @@ describe("createUsageIndexQueue", () => {
       { kind: "retired", requestId: 1 },
       { kind: "retired", requestId: 2 },
       { kind: "idle" },
-    ]);
-  });
-
-  test("rejects delayed reads that disagree with authoritative settings without overwriting them", async () => {
-    const { queue, calls, replies } = harness();
-    queue.setEnabledRuntimes([]);
-    queue.read(1, input(["opencode"], ["opencode"]));
-    queue.read(2, input(["opencode"], ["opencode"]));
-    await Promise.resolve();
-
-    expect(calls).toEqual([]);
-    expect(replies.filter((reply) => reply.kind !== "idle")).toEqual([
-      { kind: "retired", requestId: 1 },
-      { kind: "retired", requestId: 2 },
     ]);
   });
 

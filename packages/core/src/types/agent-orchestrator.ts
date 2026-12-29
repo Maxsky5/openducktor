@@ -1,92 +1,41 @@
 import type {
-  AgentDescriptor as ContractsAgentDescriptor,
-  AgentModelAttachmentSupport as ContractsAgentModelAttachmentSupport,
-  AgentModelCatalog as ContractsAgentModelCatalog,
-  AgentModelDescriptor as ContractsAgentModelDescriptor,
-  AgentRuntimeEvent as ContractsAgentRuntimeEvent,
-  AgentRuntimeCatalog as ContractsAgentRuntimeCatalog,
-  AgentRuntimeCatalogSurface as ContractsAgentRuntimeCatalogSurface,
-  AgentSessionActivity as ContractsAgentSessionActivity,
-  AgentSessionContextUsage as ContractsAgentSessionContextUsage,
-  AgentSessionLiveEnvelope as ContractsAgentSessionLiveEnvelope,
-  AgentSessionLiveListInput as ContractsAgentSessionLiveListInput,
-  AgentSessionLiveLoadContextInput as ContractsAgentSessionLiveLoadContextInput,
-  AgentSessionLiveLoadContextResult as ContractsAgentSessionLiveLoadContextResult,
-  AgentSessionLivePendingApprovalRequest as ContractsAgentSessionLivePendingApprovalRequest,
-  AgentSessionLivePendingQuestionRequest as ContractsAgentSessionLivePendingQuestionRequest,
-  AgentSessionLiveReadInput as ContractsAgentSessionLiveReadInput,
-  AgentSessionLiveReadResult as ContractsAgentSessionLiveReadResult,
-  AgentSessionLiveRef as ContractsAgentSessionLiveRef,
-  AgentSessionLiveRefreshInput as ContractsAgentSessionLiveRefreshInput,
-  AgentSessionLiveReplyApprovalInput as ContractsAgentSessionLiveReplyApprovalInput,
-  AgentSessionLiveReplyQuestionInput as ContractsAgentSessionLiveReplyQuestionInput,
-  AgentSessionLiveScope as ContractsAgentSessionLiveScope,
-  AgentSessionLiveSnapshot as ContractsAgentSessionLiveSnapshot,
-  AgentSessionStartMode as ContractsAgentSessionStartMode,
-  AgentSessionTranscriptEvent as ContractsAgentSessionTranscriptEvent,
-  AgentToolName as ContractsAgentToolName,
-  AgentTranscriptModelSelection as ContractsAgentTranscriptModelSelection,
-  AgentUserMessageState as ContractsAgentUserMessageState,
-  AgentTranscriptPendingApprovalRequest as ContractsAgentTranscriptPendingApprovalRequest,
-  AgentTranscriptPendingQuestionRequest as ContractsAgentTranscriptPendingQuestionRequest,
-  AgentTranscriptSessionStatus as ContractsAgentTranscriptSessionStatus,
-  AgentTranscriptSessionTodoItem as ContractsAgentTranscriptSessionTodoItem,
-  AgentTranscriptStreamPart as ContractsAgentTranscriptStreamPart,
-  AgentTranscriptUserMessageDisplayPart as ContractsAgentTranscriptUserMessageDisplayPart,
-  KnownGitProviderId as ContractsKnownGitProviderId,
-  RuntimeSubagentExecutionMode as ContractsRuntimeSubagentExecutionMode,
-  SkillCatalog as ContractsSkillCatalog,
-  SkillDescriptor as ContractsSkillDescriptor,
-  SlashCommandCatalog as ContractsSlashCommandCatalog,
-  SlashCommandDescriptor as ContractsSlashCommandDescriptor,
-  SubagentCatalog as ContractsSubagentCatalog,
-  SubagentDescriptor as ContractsSubagentDescriptor,
+  AgentSessionUserMessagePart,
+  AgentTranscriptStreamPart,
   RepoRuntimeRef,
+  SubagentDescriptor,
 } from "@openducktor/contracts";
 
-export type { RepoRuntimeRef, RuntimeKind } from "@openducktor/contracts";
-
-export type AgentSessionActivity = ContractsAgentSessionActivity;
-export type AgentSessionContextUsage = ContractsAgentSessionContextUsage;
-export type AgentSessionLiveEnvelope = ContractsAgentSessionLiveEnvelope;
-export type AgentSessionLiveListInput = ContractsAgentSessionLiveListInput;
-export type AgentSessionLiveLoadContextInput = ContractsAgentSessionLiveLoadContextInput;
-export type AgentSessionLiveLoadContextResult = ContractsAgentSessionLiveLoadContextResult;
-export type AgentSessionLivePendingApprovalRequest =
-  ContractsAgentSessionLivePendingApprovalRequest;
-export type AgentSessionLivePendingQuestionRequest =
-  ContractsAgentSessionLivePendingQuestionRequest;
-export type AgentSessionLiveReadInput = ContractsAgentSessionLiveReadInput;
-export type AgentSessionLiveReadResult = ContractsAgentSessionLiveReadResult;
-export type AgentSessionLiveRef = ContractsAgentSessionLiveRef;
-export type AgentSessionLiveRefreshInput = ContractsAgentSessionLiveRefreshInput;
-export type AgentSessionLiveReplyApprovalInput = ContractsAgentSessionLiveReplyApprovalInput;
-export type AgentSessionLiveReplyQuestionInput = ContractsAgentSessionLiveReplyQuestionInput;
-export type AgentSessionLiveScope = ContractsAgentSessionLiveScope;
-export type AgentSessionLiveSnapshot = ContractsAgentSessionLiveSnapshot;
-export type AgentSessionTranscriptEvent = ContractsAgentSessionTranscriptEvent;
+export type {
+  AgentModelAttachmentSupport,
+  AgentModelCatalog,
+  AgentModelDescriptor,
+  AgentRuntimeCatalog,
+  AgentRuntimeCatalogSurface,
+  AgentSessionActivity,
+  AgentSessionLiveRef as SessionRef,
+  AgentSessionStartMode,
+  AgentSessionUserMessagePart as AgentUserMessagePart,
+  AgentToolName,
+  AgentTranscriptModelSelection as AgentModelSelection,
+  AgentTranscriptPendingApprovalRequest as AgentPendingApprovalRequest,
+  AgentTranscriptPendingQuestionRequest as AgentPendingQuestionRequest,
+  AgentTranscriptSessionTodoItem as AgentSessionTodoItem,
+  AgentTranscriptStreamPart as AgentStreamPart,
+  AgentTranscriptUserMessageDisplayPart as AgentUserMessageDisplayPart,
+  RepoRuntimeRef,
+  RuntimeKind,
+  RuntimeSubagentExecutionMode as AgentSubagentExecutionMode,
+  SkillCatalog as AgentSkillCatalog,
+  SkillDescriptor as AgentSkillReference,
+  SlashCommandCatalog as AgentSlashCommandCatalog,
+  SlashCommandDescriptor as AgentSlashCommand,
+  SubagentCatalog as AgentSubagentCatalog,
+  SubagentDescriptor as AgentSubagentReference,
+} from "@openducktor/contracts";
 
 /** A role of the task workflow. */
 export type AgentRole = string;
-export type KnownGitProviderId = ContractsKnownGitProviderId;
-export type AgentSessionStartMode = ContractsAgentSessionStartMode;
-export type AgentToolName = ContractsAgentToolName;
 
-export type AgentModelSelection = ContractsAgentTranscriptModelSelection;
-
-export type AgentModelDescriptor = ContractsAgentModelDescriptor;
-export type AgentDescriptor = ContractsAgentDescriptor;
-export type AgentModelCatalog = ContractsAgentModelCatalog;
-export type AgentRuntimeCatalog = ContractsAgentRuntimeCatalog;
-export type AgentRuntimeCatalogSurface<Catalog> = ContractsAgentRuntimeCatalogSurface<Catalog>;
-
-export type AgentSkillReference = ContractsSkillDescriptor;
-export type AgentSkillCatalog = ContractsSkillCatalog;
-export type AgentSlashCommand = ContractsSlashCommandDescriptor;
-export type AgentSlashCommandCatalog = ContractsSlashCommandCatalog;
-export type AgentSubagentReference = ContractsSubagentDescriptor;
-export type AgentSubagentCatalog = ContractsSubagentCatalog;
-export type AgentSubagentExecutionMode = ContractsRuntimeSubagentExecutionMode;
 export type AgentSubagentStatus = "pending" | "running" | "completed" | "cancelled" | "error";
 export type ExternalSessionId = string;
 export type RuntimeHistoryAnchor = string;
@@ -94,62 +43,20 @@ export type RuntimePendingInputRequestId = string;
 export type RuntimeWorkingDirectoryRef = RepoRuntimeRef & {
   workingDirectory: string;
 };
-export type SessionRef = ContractsAgentSessionLiveRef;
 
-export type AgentFileSearchResultKind =
-  | "directory"
-  | "css"
-  | "code"
-  | "image"
-  | "video"
-  | "default";
-
-export type AgentFileReference = {
-  id: string;
-  path: string;
-  name: string;
-  kind: AgentFileSearchResultKind;
-};
+export type AgentFileReference = Extract<
+  AgentSessionUserMessagePart,
+  { kind: "file_reference" }
+>["file"];
+export type AgentFileSearchResultKind = AgentFileReference["kind"];
 
 export type AgentFileSearchResult = AgentFileReference;
 
-export type AgentAttachmentKind = "image" | "audio" | "video" | "pdf";
-
-export type AgentModelAttachmentSupport = ContractsAgentModelAttachmentSupport;
-
-export type AgentAttachmentReference = {
-  id: string;
-  path: string;
-  name: string;
-  kind: AgentAttachmentKind;
-  mime?: string;
-};
-
-export type AgentUserMessagePart =
-  | {
-      kind: "text";
-      text: string;
-    }
-  | {
-      kind: "slash_command";
-      command: AgentSlashCommand;
-    }
-  | {
-      kind: "file_reference";
-      file: AgentFileReference;
-    }
-  | {
-      kind: "skill_mention";
-      skill: AgentSkillReference;
-    }
-  | {
-      kind: "subagent_reference";
-      subagent: AgentSubagentReference;
-    }
-  | {
-      kind: "attachment";
-      attachment: AgentAttachmentReference;
-    };
+export type AgentAttachmentReference = Extract<
+  AgentSessionUserMessagePart,
+  { kind: "attachment" }
+>["attachment"];
+export type AgentAttachmentKind = AgentAttachmentReference["kind"];
 
 export type AgentUserMessageSourceText = {
   value: string;
@@ -157,51 +64,25 @@ export type AgentUserMessageSourceText = {
   end: number;
 };
 
-export type AgentUserMessageDisplayPart = ContractsAgentTranscriptUserMessageDisplayPart;
-
 export type AgentUserMessagePromptFileReference = {
   file: AgentFileReference;
   sourceText: AgentUserMessageSourceText;
 };
 
 export type AgentUserMessagePromptSubagentReference = {
-  subagent: AgentSubagentReference;
+  subagent: SubagentDescriptor;
   sourceText: AgentUserMessageSourceText;
 };
 
-export type AgentSessionTodoStatus = "pending" | "in_progress" | "completed" | "cancelled";
-export type AgentSessionTodoPriority = "high" | "medium" | "low";
-
-export type AgentSessionTodoItem = ContractsAgentTranscriptSessionTodoItem;
-
 /** See `agentUserMessageStateSchema`: no reader treats a `pending` message as accepted. */
-export type AgentUserMessageState = ContractsAgentUserMessageState;
+export type { AgentUserMessageState } from "@openducktor/contracts";
 
 export type AgentApprovalMutation = "mutating" | "read_only" | "unknown";
 
-export type AgentPendingApprovalRequest = ContractsAgentTranscriptPendingApprovalRequest;
-
-export type AgentPendingQuestionRequest = ContractsAgentTranscriptPendingQuestionRequest;
-
-export type AgentStreamPart = ContractsAgentTranscriptStreamPart;
-
-export type AgentToolType =
-  | "bash"
-  | "read"
-  | "list"
-  | "search"
-  | "web"
-  | "todo"
-  | "file_edit"
-  | "workflow"
-  | "question"
-  | "computer_use"
-  | "generic";
-
-export type AgentSessionStatus = ContractsAgentTranscriptSessionStatus;
+export type AgentToolType = Extract<AgentTranscriptStreamPart, { kind: "tool" }>["toolType"];
 
 /**
  * Runtime adapters may emit this contract before a session ref is attached.
  * Host publication upgrades it to AgentSessionTranscriptEvent, where the ref is required.
  */
-export type AgentEvent = ContractsAgentRuntimeEvent;
+export type { AgentRuntimeEvent as AgentEvent } from "@openducktor/contracts";

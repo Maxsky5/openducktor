@@ -27,15 +27,17 @@ test("wrangler.json deploys only the static files of dist/client to the existing
 
 describe("client/_headers", () => {
   const blocks = read("client/_headers").trimEnd().split("\n\n");
-  const lines = (blocks[0] ?? "").split("\n");
-  const headers = new Map(
-    lines
-      .filter((line) => line.startsWith("  "))
-      .map((line) => {
-        const separator = line.indexOf(":");
-        return [line.slice(0, separator).trim(), line.slice(separator + 1).trim()];
-      }),
-  );
+  const blockHeaders = (block: string) =>
+    Object.fromEntries(
+      block
+        .split("\n")
+        .filter((line) => line.startsWith("  ") && !line.trimStart().startsWith("!"))
+        .map((line) => {
+          const separator = line.indexOf(":");
+          return [line.slice(0, separator).trim(), line.slice(separator + 1).trim()];
+        }),
+    );
+  const headers = new Map(Object.entries(blockHeaders(blocks[0] ?? "")));
   const policy = new Map(
     (headers.get("Content-Security-Policy") ?? "").split(";").map((directive) => {
       const [name = "", ...sources] = directive.trim().split(/\s+/);
@@ -44,7 +46,7 @@ describe("client/_headers", () => {
   );
 
   test("applies to every path of the site", () => {
-    expect(lines[0]).toBe("/*");
+    expect(blocks[0]?.split("\n")[0]).toBe("/*");
   });
 
   test("allows WebAssembly and blocks framing, external scripts, JavaScript eval, and form posts", () => {
@@ -70,16 +72,6 @@ describe("client/_headers", () => {
   test("gives each preview bootstrap only its own response headers", () => {
     const dedicatedHeaders = (response: Response) =>
       Object.fromEntries([...response.headers].map(([name, value]) => [name.toLowerCase(), value]));
-    const blockHeaders = (block: string) =>
-      Object.fromEntries(
-        block
-          .split("\n")
-          .filter((line) => line.startsWith("  ") && !line.trimStart().startsWith("!"))
-          .map((line) => {
-            const separator = line.indexOf(":");
-            return [line.slice(0, separator).trim(), line.slice(separator + 1).trim()];
-          }),
-      );
     expect(blocks.slice(1).map((block) => block.split("\n")[0])).toEqual([
       ARTIFACT_PREVIEW_BOOTSTRAP_PATH,
       HTML_PREVIEW_BOOTSTRAP_PATH,

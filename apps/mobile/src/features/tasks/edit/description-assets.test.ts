@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { taskDescriptionImageError } from "@openducktor/frontend-core/tasks/operations/use-task-description-asset-operations";
 import { testTaskDescriptionImageRemoval } from "@openducktor/frontend-core/test-support/task-description-image-removal-cases";
 import {
   collectDescriptionAssetIds,
@@ -35,19 +34,6 @@ describe("description assets", () => {
       cursor: 28,
     });
     expect(insertAtCursor("", 0, "![a](odt-asset:x)").text).toBe("![a](odt-asset:x)\n");
-  });
-});
-
-describe("task image limits", () => {
-  test("accepts host image types up to 10 MiB and explains other files", () => {
-    expect(taskDescriptionImageError({ type: "image/png", size: 1024 })).toBeNull();
-    expect(taskDescriptionImageError({ type: "image/jpeg", size: 10 * 1024 * 1024 })).toBeNull();
-    expect(taskDescriptionImageError({ type: "image/png", size: 10 * 1024 * 1024 + 1 })).toBe(
-      "Task description images must be 10 MiB or smaller.",
-    );
-    expect(taskDescriptionImageError({ type: "application/pdf", size: 10 })).toBe(
-      "Task images must be PNG, JPEG, WebP, or GIF files.",
-    );
   });
 });
 

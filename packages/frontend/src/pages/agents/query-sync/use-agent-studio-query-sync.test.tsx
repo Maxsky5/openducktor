@@ -22,7 +22,6 @@ type HookArgs = {
   navigationType?: Parameters<typeof useAgentStudioQuerySync>[0]["navigationType"];
   isLoadingAgentStudioState?: boolean;
   agentStudioStateError?: Error | null;
-  retry?: () => void;
   onRender?: (state: ReturnType<typeof useAgentStudioQuerySync>) => void;
   onCommit?: (state: ReturnType<typeof useAgentStudioQuerySync>) => void;
   setSearchParams?: SetURLSearchParams;
@@ -38,7 +37,6 @@ const useHookHarness = ({
   navigationType = "REPLACE",
   isLoadingAgentStudioState = false,
   agentStudioStateError = null,
-  retry = () => {},
   onRender,
   onCommit,
   setSearchParams = noopSetSearchParams,
@@ -49,7 +47,6 @@ const useHookHarness = ({
     agentStudioState,
     isLoadingAgentStudioState,
     agentStudioStateError,
-    retryAgentStudioStateLoad: retry,
     locationKey,
     locationState,
     navigationType,
@@ -246,6 +243,37 @@ describe("useAgentStudioQuerySync", () => {
     await harness.unmount();
   });
 
+  test("keeps the task and session of the URL over the saved workspace selection", async () => {
+    const setSearchParams = mock<SetURLSearchParams>(() => {});
+    const harness = createHookHarness({
+      activeWorkspaceId: "repo-a",
+      agentStudioState: {
+        openTaskIds: ["task-saved"],
+        activeTask: {
+          taskId: "task-saved",
+          role: "planner",
+          externalSessionId: "session-saved",
+        },
+      },
+      searchParams: new URLSearchParams("task=task-url&session=native&agent=qa"),
+      setSearchParams,
+    });
+
+    try {
+      await harness.mount();
+
+      expect(harness.getLatest()).toMatchObject({
+        taskIdParam: "task-url",
+        sessionExternalIdParam: "native",
+        roleFromQuery: "qa",
+        isNavigationPending: false,
+      });
+      expect(setSearchParams).not.toHaveBeenCalled();
+    } finally {
+      await harness.unmount();
+    }
+  });
+
   test("keeps an explicit URL selection while a different workspace selection loads", async () => {
     const props: HookArgs = {
       activeWorkspaceId: "repo-a",
@@ -340,23 +368,6 @@ describe("useAgentStudioQuerySync", () => {
 
     expect(harness.getLatest().sessionExternalIdParam).toBeNull();
     expect(harness.getLatest().roleFromQuery).toBe("build");
-    await harness.unmount();
-  });
-
-  test("surfaces load errors and exposes manual retry", async () => {
-    const retry = mock(() => {});
-    const error = new Error("Workspace state could not be loaded.");
-    const harness = createHookHarness({
-      activeWorkspaceId: "repo-a",
-      agentStudioState: null,
-      agentStudioStateError: error,
-      retry,
-    });
-
-    await harness.mount();
-    expect(harness.getLatest().navigationPersistenceError).toBe(error);
-    harness.getLatest().retryNavigationPersistence();
-    expect(retry).toHaveBeenCalledTimes(1);
     await harness.unmount();
   });
 });

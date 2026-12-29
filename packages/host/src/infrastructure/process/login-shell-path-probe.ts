@@ -32,15 +32,8 @@ const readPath = (stdout: Buffer): string | null => {
     return null;
   }
 
-  const payload = stdout.subarray(start + START_MARKER.length, end);
-  for (const entry of payload.toString("utf8").split("\0")) {
-    const separator = entry.indexOf("=");
-    if (separator > 0 && entry.slice(0, separator) === "PATH") {
-      return entry.slice(separator + 1);
-    }
-  }
-
-  return null;
+  const entry = stdout.subarray(start + START_MARKER.length, end).toString("utf8");
+  return entry.startsWith("PATH=") ? entry.slice("PATH=".length) : null;
 };
 
 const isMissingProcess = (cause: unknown): boolean =>

@@ -3,12 +3,12 @@ import {
   publicTaskSchema,
   SearchTasksInputSchema,
   searchTasksResultSchema,
+  parseJsonWith,
 } from "@openducktor/contracts";
 import { z } from "zod";
 import type { AgentChatTaskToolName } from "../send/agent-chat.types";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import { getToolLifecyclePhase, hasNonEmptyInput, hasNonEmptyText } from "./tool-lifecycle";
-import { parseToolOutput } from "./tool-output-utils";
 
 // Non-strict projection so transcripts stay readable across summary schema changes (for example,
 // older outputs that echoed description).
@@ -64,7 +64,7 @@ const taskSearchSummary = (meta: ToolMeta): string => {
   const phase = getToolLifecyclePhase(meta);
   // A runtime can report a finished MCP call without its result, so only a result can be invalid.
   if (phase === "completed" && hasToolOutput(meta)) {
-    const result = parseToolOutput(transcriptSearchTasksResultSchema, meta.output);
+    const result = parseJsonWith(transcriptSearchTasksResultSchema, meta.output);
     if (result) {
       const { totalCount, results } = result;
       const count = `${totalCount} ${totalCount === 1 ? "result" : "results"}`;
@@ -85,7 +85,7 @@ export const resolveTaskToolTask = (
 ): TranscriptTaskToolTask | null => {
   if (tool !== "create_task" && tool !== "update_task") return null;
   if (getToolLifecyclePhase(meta) !== "completed") return null;
-  const task = parseToolOutput(transcriptTaskSummarySchema, meta.output)?.task;
+  const task = parseJsonWith(transcriptTaskSummarySchema, meta.output)?.task;
   if (!task) return null;
   if (task.description !== undefined) return task;
   const inputDescription = readInputDescription(meta);

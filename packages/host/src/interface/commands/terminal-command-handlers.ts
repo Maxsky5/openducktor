@@ -9,7 +9,7 @@ import {
 import { Effect } from "effect";
 import type { TerminalService } from "../../application/terminals/terminal-service";
 import type { HostCommandHandlerDefinitions } from "../router/host-command-router";
-import { commandInputRecordSchema, requireRecord } from "./command-inputs";
+import { parseCommandInput } from "./command-inputs";
 
 export const createTerminalCommandHandlers = (
   terminalService: Pick<
@@ -20,38 +20,27 @@ export const createTerminalCommandHandlers = (
   ({
     terminal_create: (args) =>
       terminalService.create(
-        terminalCreateRequestSchema.parse(
-          requireRecord(commandInputRecordSchema.safeParse(args), "terminal_create input"),
-        ),
+        parseCommandInput(terminalCreateRequestSchema, args, "terminal_create"),
       ),
     terminal_list: (args) =>
       terminalService.list(
-        terminalListRequestSchema.parse(
-          requireRecord(commandInputRecordSchema.safeParse(args), "terminal_list input"),
-        ).filter,
+        parseCommandInput(terminalListRequestSchema, args, "terminal_list").filter,
       ),
     terminal_prepare_path_input: (args) =>
       terminalService.preparePathInput(
-        terminalPreparePathInputRequestSchema.parse(
-          requireRecord(
-            commandInputRecordSchema.safeParse(args),
-            "terminal_prepare_path_input input",
-          ),
+        parseCommandInput(
+          terminalPreparePathInputRequestSchema,
+          args,
+          "terminal_prepare_path_input",
         ),
       ),
     terminal_restart: (args) =>
       terminalService.restart(
-        terminalRestartRequestSchema.parse(
-          requireRecord(commandInputRecordSchema.safeParse(args), "terminal_restart input"),
-        ),
+        parseCommandInput(terminalRestartRequestSchema, args, "terminal_restart"),
       ),
     terminal_close: (args) =>
       terminalService
-        .close(
-          terminalCloseRequestSchema.parse(
-            requireRecord(commandInputRecordSchema.safeParse(args), "terminal_close input"),
-          ),
-        )
+        .close(parseCommandInput(terminalCloseRequestSchema, args, "terminal_close"))
         .pipe(
           Effect.map((list) => ({ closed: true, list }) satisfies TerminalCloseResponse),
           Effect.catchIf(

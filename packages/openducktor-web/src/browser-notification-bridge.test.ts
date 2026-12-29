@@ -5,7 +5,6 @@ import type {
   NotificationSettings,
 } from "@openducktor/contracts";
 import {
-  type BrowserNotificationConstructor,
   type BrowserNotificationInstance,
   createBrowserNotificationBridge,
 } from "./browser-notification-bridge";
@@ -38,6 +37,31 @@ const createCoordinator = () => ({
   isAnyTabFocused: mock(async () => false),
   dispose: mock(() => {}),
 });
+
+/** A fake Notification class that keeps its instances and the arguments that made them. */
+const createTestNotification = (
+  readPermission: () => NotificationPermission = () => "granted",
+  requestPermission = async (): Promise<NotificationPermission> => readPermission(),
+) =>
+  class TestNotification implements BrowserNotificationInstance {
+    static readonly instances: TestNotification[] = [];
+    static get permission(): NotificationPermission {
+      return readPermission();
+    }
+    static readonly requestPermission = requestPermission;
+    onclick: ((event: Event) => void) | null = null;
+    onclose: ((event: Event) => void) | null = null;
+    onerror: ((event: Event) => void) | null = null;
+    onshow: ((event: Event) => void) | null = null;
+    silent: boolean | null = null;
+    constructor(
+      readonly title: string,
+      readonly options?: NotificationOptions,
+    ) {
+      TestNotification.instances.push(this);
+    }
+    close(): void {}
+  };
 
 describe("browser notification bridge", () => {
   test("does not claim that it can open browser notification settings", async () => {
@@ -76,20 +100,7 @@ describe("browser notification bridge", () => {
       permission = "granted";
       return permission;
     });
-    class TestNotification implements BrowserNotificationInstance {
-      static get permission(): NotificationPermission {
-        return permission;
-      }
-      static requestPermission = requestPermission;
-      onclick: ((event: Event) => void) | null = null;
-      onclose: ((event: Event) => void) | null = null;
-      onerror: ((event: Event) => void) | null = null;
-      onshow: ((event: Event) => void) | null = null;
-      silent: boolean | null = null;
-      close(): void {}
-      constructor(_title: string, _options?: NotificationOptions) {}
-    }
-    const NativeNotification: BrowserNotificationConstructor = TestNotification;
+    const NativeNotification = createTestNotification(() => permission, requestPermission);
     const bridge = createBrowserNotificationBridge({
       NativeNotification,
       coordinator: createCoordinator(),
@@ -118,18 +129,8 @@ describe("browser notification bridge", () => {
   ] as const)(
     "blocks delivery with %s browser permission as %s permission",
     async (browserPermission, permission, message) => {
-      class TestNotification implements BrowserNotificationInstance {
-        static permission: NotificationPermission = browserPermission;
-        static requestPermission = async (): Promise<NotificationPermission> => browserPermission;
-        onclick: ((event: Event) => void) | null = null;
-        onclose: ((event: Event) => void) | null = null;
-        onerror: ((event: Event) => void) | null = null;
-        onshow: ((event: Event) => void) | null = null;
-        silent: boolean | null = null;
-        close(): void {}
-      }
       const bridge = createBrowserNotificationBridge({
-        NativeNotification: TestNotification,
+        NativeNotification: createTestNotification(() => browserPermission),
         coordinator: createCoordinator(),
         canGuaranteeSilent: true,
         focusWindow: () => {},
@@ -151,22 +152,9 @@ describe("browser notification bridge", () => {
     const failureMessage: string | null = "Lock snapshot failed.";
     const coordinator = createCoordinator();
     coordinator.getFailureMessage.mockImplementation(() => failureMessage);
-    const instances: BrowserNotificationInstance[] = [];
-    class TestNotification implements BrowserNotificationInstance {
-      static permission: NotificationPermission = "granted";
-      static requestPermission = async (): Promise<NotificationPermission> => "granted";
-      onclick: ((event: Event) => void) | null = null;
-      onclose: ((event: Event) => void) | null = null;
-      onerror: ((event: Event) => void) | null = null;
-      onshow: ((event: Event) => void) | null = null;
-      silent: boolean | null = null;
-      close(): void {}
-      constructor(_title: string, _options?: NotificationOptions) {
-        instances.push(this);
-      }
-    }
+    const NativeNotification = createTestNotification();
     const bridge = createBrowserNotificationBridge({
-      NativeNotification: TestNotification,
+      NativeNotification,
       coordinator,
       canGuaranteeSilent: true,
       focusWindow: () => {},
@@ -189,7 +177,7 @@ describe("browser notification bridge", () => {
       navigationTarget: occurrence.navigationTarget,
     });
     await Promise.resolve();
-    instances[0]?.onshow?.(new Event("show"));
+    NativeNotification.instances[0]?.onshow?.(new Event("show"));
 
     await expect(delivery).resolves.toEqual({ status: "shown" });
     expect(await bridge.getCapability()).toEqual({
@@ -203,29 +191,7 @@ describe("browser notification bridge", () => {
   });
 
   test("sends one silent notification and publishes its exact click target", async () => {
-    const construct = mock((_title: string, _options?: NotificationOptions) => {
-      return { onclick: null, onclose: null, onerror: null, onshow: null, close: () => {} };
-    });
-    const instances: BrowserNotificationInstance[] = [];
-    class TestNotification implements BrowserNotificationInstance {
-      static permission: NotificationPermission = "granted";
-      static requestPermission = async (): Promise<NotificationPermission> => "granted";
-      onclick: ((event: Event) => void) | null = null;
-      onclose: ((event: Event) => void) | null = null;
-      onerror: ((event: Event) => void) | null = null;
-      onshow: ((event: Event) => void) | null = null;
-      silent: boolean | null = null;
-      close(): void {}
-      constructor(title: string, options?: NotificationOptions) {
-        const created = construct(title, options);
-        this.onclick = created.onclick;
-        this.onclose = created.onclose;
-        this.onerror = created.onerror;
-        this.onshow = created.onshow;
-        instances.push(this);
-      }
-    }
-    const NativeNotification: BrowserNotificationConstructor = TestNotification;
+    const NativeNotification = createTestNotification();
     const focusWindow = mock(() => {});
     const bridge = createBrowserNotificationBridge({
       NativeNotification,
@@ -245,12 +211,14 @@ describe("browser notification bridge", () => {
 
     const delivery = bridge.showOsNotification(request);
     await Promise.resolve();
-    const shownNotification = instances[0];
+    const shownNotification = NativeNotification.instances[0];
     if (!shownNotification) throw new Error("The browser notification was not constructed.");
     shownNotification.onshow?.(new Event("show"));
 
     await expect(delivery).resolves.toEqual({ status: "shown" });
-    expect(construct).toHaveBeenCalledWith(request.title, {
+    expect(NativeNotification.instances).toHaveLength(1);
+    expect(shownNotification.title).toBe(request.title);
+    expect(shownNotification.options).toEqual({
       body: request.body,
       data: request.navigationTarget,
       silent: true,
@@ -263,20 +231,8 @@ describe("browser notification bridge", () => {
   test("reports cross-tab coordination as unsupported without weaker delivery", async () => {
     const coordinator = createCoordinator();
     coordinator.supported = false;
-    class TestNotification implements BrowserNotificationInstance {
-      static permission: NotificationPermission = "granted";
-      static requestPermission = async (): Promise<NotificationPermission> => "granted";
-      onclick: ((event: Event) => void) | null = null;
-      onclose: ((event: Event) => void) | null = null;
-      onerror: ((event: Event) => void) | null = null;
-      onshow: ((event: Event) => void) | null = null;
-      silent: boolean | null = null;
-      close(): void {}
-      constructor(_title: string, _options?: NotificationOptions) {}
-    }
-    const NativeNotification: BrowserNotificationConstructor = TestNotification;
     const bridge = createBrowserNotificationBridge({
-      NativeNotification,
+      NativeNotification: createTestNotification(),
       coordinator,
       canGuaranteeSilent: false,
       focusWindow: () => {},

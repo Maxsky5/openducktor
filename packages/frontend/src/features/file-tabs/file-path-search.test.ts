@@ -10,8 +10,8 @@ const entry = (path: string, kind: "file" | "directory" = "file"): WorkspaceFile
   gitStatus: null,
 });
 
-const search = (paths: string[], query: string, limit?: number) =>
-  searchFilePaths(buildFilePathIndex(paths.map((path) => entry(path))), query, limit).map(
+const search = (paths: string[], query: string) =>
+  searchFilePaths(buildFilePathIndex(paths.map((path) => entry(path))), query).map(
     (match) => match.path,
   );
 
@@ -82,7 +82,7 @@ describe("searchFilePaths", () => {
 
   test("keeps the best matches up to the limit", () => {
     const paths = Array.from({ length: 80 }, (_unused, index) => `dir/${"x".repeat(index)}a.ts`);
-    const results = search(paths, "a", 50);
+    const results = search(paths, "a");
     expect(results).toHaveLength(50);
     expect(results[0]).toBe("dir/a.ts");
   });

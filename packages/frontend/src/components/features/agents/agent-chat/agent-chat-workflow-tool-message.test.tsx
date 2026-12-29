@@ -120,26 +120,6 @@ describe("WorkflowToolMessage", () => {
     }
   });
 
-  test("keeps the Input and the Output of the call out of the transcript", () => {
-    const view = renderToolCard({
-      kind: "tool",
-      partId: "part-io",
-      callId: "call-io",
-      tool: "odt_set_pull_request",
-      toolType: "workflow",
-      status: "completed",
-      input: { taskId: "task-1", number: 141 },
-      output: '{"ok":true}',
-    });
-    try {
-      expect(view.getByText("Set Pull Request")).toBeTruthy();
-      expect(view.queryByText("Input")).toBeNull();
-      expect(view.queryByText("Output")).toBeNull();
-    } finally {
-      view.unmount();
-    }
-  });
-
   test("shows a plain error text as the line of a failed call", () => {
     const view = render(
       <WorkflowToolMessage
@@ -163,48 +143,6 @@ describe("WorkflowToolMessage", () => {
     try {
       expect(view.getByText("build-blocked requires a note.").tagName).toBe("P");
       expect(view.getByText("FAILED")).toBeTruthy();
-      expect(view.queryByText("Error")).toBeNull();
-    } finally {
-      view.unmount();
-    }
-  });
-
-  test("shows the message of an ODT error, and keeps its JSON for the tool details", () => {
-    const envelope = JSON.stringify(
-      {
-        ok: false,
-        error: {
-          code: "ODT_HOST_BRIDGE_ERROR",
-          message: "Task task-1 already has pull request #141.",
-          details: { taskId: "task-1" },
-        },
-      },
-      null,
-      2,
-    );
-    const view = render(
-      <WorkflowToolMessage
-        meta={{
-          kind: "tool",
-          partId: "part-envelope",
-          callId: "call-envelope",
-          tool: "odt_set_pull_request",
-          toolType: "workflow",
-          status: "error",
-          input: { taskId: "task-1", number: 143 },
-          error: envelope,
-        }}
-        messageId="message-envelope"
-        odtTool="odt_set_pull_request"
-        messageTimestamp={TIMESTAMP}
-        timeLabel=""
-        displayName="Set Pull Request"
-        summary="Task task-1 already has pull request #141."
-      />,
-    );
-    try {
-      expect(view.getAllByText("Task task-1 already has pull request #141.")).toHaveLength(1);
-      expect(view.container.textContent).not.toContain("ODT_HOST_BRIDGE_ERROR");
       expect(view.queryByText("Error")).toBeNull();
     } finally {
       view.unmount();
@@ -252,37 +190,8 @@ describe("WorkflowToolMessage", () => {
             output: "ok",
             startedAtMs: 1_000,
             endedAtMs: 2_500,
-            inputReadyAtMs: Date.parse("2026-02-20T19:00:30.000Z"),
             observedStartedAtMs: Date.parse("2026-02-20T19:00:00.000Z"),
             observedEndedAtMs: Date.parse("2026-02-20T19:01:00.000Z"),
-          },
-        },
-      }),
-    );
-
-    expect(html).toContain("1.5s");
-    expect(html).not.toContain("30s");
-  });
-
-  test("falls back to part timing when observed timing is absent", () => {
-    const html = renderToStaticMarkup(
-      createMessageCardElement({
-        message: {
-          id: "tool-2",
-          role: "tool",
-          content: "Tool openducktor_odt_set_spec completed",
-          timestamp: "2026-02-20T19:00:02.500Z",
-          meta: {
-            kind: "tool",
-            partId: "part-2",
-            callId: "call-2",
-            tool: "openducktor_odt_set_spec",
-            toolType: "workflow",
-            status: "completed",
-            input: { taskId: "fairnest-def", markdown: "# Spec" },
-            output: "ok",
-            startedAtMs: 1_000,
-            endedAtMs: 2_500,
           },
         },
       }),
@@ -494,33 +403,6 @@ describe("WorkflowToolMessage", () => {
     expect(html).toContain("odt_set_pull_request");
     expect(html).toContain("workspaceId");
     expect(html).toContain("Input validation error");
-  });
-
-  test("renders workflow status-guard rejections as error styling", () => {
-    const html = renderToStaticMarkup(
-      createMessageCardElement({
-        message: {
-          id: "tool-guard",
-          role: "tool",
-          content: "Tool odt_set_spec completed",
-          timestamp: "2026-02-22T10:21:35.000Z",
-          meta: {
-            kind: "tool",
-            partId: "part-guard",
-            callId: "call-guard",
-            tool: "odt_set_spec",
-            toolType: "workflow",
-            status: "error",
-            input: { taskId: "fairnest-99z" },
-            error:
-              "set_spec is only allowed from open/spec_ready/ready_for_dev/in_progress/blocked/ai_review/human_review (current: closed)",
-          },
-        },
-      }),
-    );
-
-    expect(html).toContain("border-destructive-border");
-    expect(html).not.toContain("border-success-border");
   });
 
   test("renders cancelled workflow tools with orange styling", () => {

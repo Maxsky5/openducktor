@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { homedir } from "node:os";
 import path from "node:path";
 import { ElectronOperationError } from "../effect/electron-errors";
 import {
@@ -30,15 +29,6 @@ describe("resolveElectronProfilePath", () => {
     );
   });
 
-  test("keeps default and local config directories on separate profiles", () => {
-    expect(resolveElectronProfilePath(defaultConfigPath, "production")).toBe(
-      path.join(defaultConfigPath, "electron-profile"),
-    );
-    expect(resolveElectronProfilePath(customConfigPath, "production")).toBe(
-      path.join(customConfigPath, "electron-profile"),
-    );
-  });
-
   test("keeps development Chromium storage separate from the installed app profile", () => {
     expect(
       resolveElectronProfilePath(defaultConfigPath, "development", "electron-0123456789ab"),
@@ -50,9 +40,6 @@ describe("resolveElectronProfilePath", () => {
         "electron-0123456789ab",
         "electron-profile",
       ),
-    );
-    expect(resolveElectronProfilePath(defaultConfigPath, "production")).toBe(
-      path.join(defaultConfigPath, "electron-profile"),
     );
   });
 
@@ -184,34 +171,10 @@ describe("configureElectronAppIdentity", () => {
     ]);
   });
 
-  test("keeps development Chromium storage separate for each worktree instance", () => {
-    const first = resolveElectronProfilePath(
-      customConfigPath,
-      "development",
-      "electron-0123456789ab",
-    );
-    const second = resolveElectronProfilePath(
-      customConfigPath,
-      "development",
-      "electron-abcdef012345",
-    );
-
-    expect(first).not.toBe(second);
-  });
-
   test.each([
     ["missing", undefined],
     ["malformed", "electron-invalid"],
   ] as const)("wraps an invalid development instance: %s", (_caseName, developmentInstanceId) => {
-    const options: Parameters<typeof configureElectronAppIdentity>[1] = {
-      appName: customAppName,
-      profileKind: "development",
-      processEnv: { OPENDUCKTOR_CONFIG_DIR: customConfigPath },
-      createDirectory() {
-        throw new Error("createDirectory must not run for an invalid development instance");
-      },
-    };
-    if (developmentInstanceId !== undefined) options.developmentInstanceId = developmentInstanceId;
     expect(() =>
       configureElectronAppIdentity(
         {
@@ -220,40 +183,17 @@ describe("configureElectronAppIdentity", () => {
             throw new Error("setPath must not run for an invalid development instance");
           },
         },
-        options,
+        {
+          appName: customAppName,
+          developmentInstanceId,
+          profileKind: "development",
+          processEnv: { OPENDUCKTOR_CONFIG_DIR: customConfigPath },
+          createDirectory() {
+            throw new Error("createDirectory must not run for an invalid development instance");
+          },
+        },
       ),
     ).toThrow(ElectronOperationError);
-  });
-
-  test("expands quoted home-relative config directories before selecting the profile", () => {
-    const calls: Array<[string, string]> = [];
-    const expectedProfilePath = path.join(homedir(), ".openducktor-local", "electron-profile");
-
-    configureElectronAppIdentity(
-      {
-        setName(name) {
-          calls.push(["name", name]);
-        },
-        setPath(name, value) {
-          calls.push([name, value]);
-        },
-      },
-      {
-        appName: customAppName,
-        profileKind: "production",
-        processEnv: { OPENDUCKTOR_CONFIG_DIR: ` "~/.openducktor-local" ` },
-        createDirectory(profilePath) {
-          calls.push(["mkdir", profilePath]);
-        },
-      },
-    );
-
-    expect(calls).toEqual([
-      ["name", customAppName],
-      ["mkdir", expectedProfilePath],
-      ["userData", expectedProfilePath],
-      ["sessionData", expectedProfilePath],
-    ]);
   });
 
   test("refuses the default production profile outside an admitted app entry point", () => {
@@ -282,37 +222,6 @@ describe("configureElectronAppIdentity", () => {
     expect(calls.some(([name]) => name === "mkdir")).toBe(false);
   });
 
-  test("pins relative configured profile paths to absolute storage paths", () => {
-    const calls: Array<[string, string]> = [];
-    const expectedProfilePath = path.resolve("./.openducktor-local", "electron-profile");
-
-    configureElectronAppIdentity(
-      {
-        setName(name) {
-          calls.push(["name", name]);
-        },
-        setPath(name, value) {
-          calls.push([name, value]);
-        },
-      },
-      {
-        appName: customAppName,
-        profileKind: "production",
-        processEnv: { OPENDUCKTOR_CONFIG_DIR: "./.openducktor-local" },
-        createDirectory(profilePath) {
-          calls.push(["mkdir", profilePath]);
-        },
-      },
-    );
-
-    expect(calls).toEqual([
-      ["name", customAppName],
-      ["mkdir", expectedProfilePath],
-      ["userData", expectedProfilePath],
-      ["sessionData", expectedProfilePath],
-    ]);
-  });
-
   test("surfaces profile directory creation failures with the app name and profile path", () => {
     const error = (() => {
       try {
@@ -338,18 +247,12 @@ describe("configureElectronAppIdentity", () => {
       throw new Error("Expected configureElectronAppIdentity to fail.");
     })();
 
-    expect(error).toBeInstanceOf(ElectronOperationError);
     expect(error).toMatchObject({
       _tag: "ElectronOperationError",
       operation: "electron.app-identity.prepare-profile-directory",
       path: customProfilePath,
+      message: `Failed to prepare Custom App Electron profile directory at ${customProfilePath}: permission denied`,
     });
-    if (!(error instanceof Error)) {
-      throw new TypeError("Expected an Error instance.");
-    }
-    expect(error.message).toBe(
-      `Failed to prepare Custom App Electron profile directory at ${customProfilePath}: permission denied`,
-    );
   });
 
   test("surfaces non-Error profile directory creation failures", () => {

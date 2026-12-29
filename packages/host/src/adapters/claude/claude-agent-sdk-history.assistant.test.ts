@@ -54,8 +54,6 @@ describe("claude-agent-sdk-history assistant turns", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "draft",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:14.000Z",
           message: {
             id: "response-1",
@@ -67,8 +65,6 @@ describe("claude-agent-sdk-history assistant turns", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "final",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:15.000Z",
           message: {
             id: "response-1",
@@ -104,8 +100,6 @@ describe("claude-agent-sdk-history assistant turns", () => {
       toSessionMessage({
         type: "user",
         uuid: "task-user",
-        session_id: "session-1",
-        parent_tool_use_id: null,
         timestamp: "2026-06-26T11:03:11.000Z",
         message: { role: "user", content: "A task finished" },
         origin: { kind: "task-notification" },
@@ -113,8 +107,6 @@ describe("claude-agent-sdk-history assistant turns", () => {
       toSessionMessage({
         type: "assistant",
         uuid: "task-assistant",
-        session_id: "session-1",
-        parent_tool_use_id: null,
         timestamp: "2026-06-26T11:03:12.000Z",
         message: {
           role: "assistant",
@@ -155,8 +147,6 @@ describe("claude-agent-sdk-history assistant turns", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-thinking",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:14.000Z",
           message: {
             id: responseId,
@@ -168,8 +158,6 @@ describe("claude-agent-sdk-history assistant turns", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-draft",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:15.000Z",
           message: {
             id: responseId,
@@ -181,8 +169,6 @@ describe("claude-agent-sdk-history assistant turns", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-final",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:16.000Z",
           message: {
             id: responseId,
@@ -233,8 +219,6 @@ describe("claude-agent-sdk-history assistant turns", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-text-tool",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:16.000Z",
           message: {
             role: "assistant",
@@ -270,8 +254,6 @@ describe("claude-agent-sdk-history assistant turns", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-draft",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:15.000Z",
           message: {
             role: "assistant",
@@ -333,8 +315,6 @@ describe("claude-agent-sdk-history assistant turns", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-final",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:16.000Z",
           message: {
             role: "assistant",
@@ -373,16 +353,12 @@ describe("claude-agent-sdk-history assistant turns", () => {
         toSessionMessage({
           type: "user",
           uuid: "human-user",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:10.000Z",
           message: { role: "user", content: "Review the task" },
         }),
         toSessionMessage({
           type: "assistant",
           uuid: "human-assistant",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:11.000Z",
           message: {
             role: "assistant",
@@ -417,8 +393,6 @@ describe("claude-agent-sdk-history assistant turns", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "first-task-assistant",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:12.200Z",
           message: {
             role: "assistant",
@@ -456,8 +430,6 @@ describe("claude-agent-sdk-history assistant turns", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "peer-assistant",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:14.000Z",
           message: {
             role: "assistant",
@@ -496,8 +468,6 @@ describe("claude-agent-sdk-history assistant turns", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "task-assistant",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:17.000Z",
           message: {
             role: "assistant",
@@ -547,16 +517,12 @@ describe("claude-agent-sdk-history assistant turns", () => {
         toSessionMessage({
           type: "user",
           uuid: "user-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-07-11T20:00:07.197Z",
           message: { role: "user", content: "Persist the specification" },
         }),
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-reasoning-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-07-11T20:05:55.612Z",
           message: {
             role: "assistant",
@@ -568,8 +534,6 @@ describe("claude-agent-sdk-history assistant turns", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-final",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-07-11T20:06:00.682Z",
           message: {
             role: "assistant",
@@ -598,8 +562,6 @@ describe("claude-agent-sdk-history assistant turns", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-draft",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:16.000Z",
           message: {
             id: "response-draft",
@@ -651,8 +613,6 @@ describe("claude-agent-sdk-history assistant turns", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-refused",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:16.000Z",
           message: {
             role: "assistant",
@@ -671,7 +631,6 @@ describe("claude-agent-sdk-history assistant turns", () => {
         toSessionMessage({
           type: "user",
           uuid: "tool-result-refused",
-          session_id: "session-1",
           parent_tool_use_id: "tool-refused",
           timestamp: "2026-06-26T11:03:17.000Z",
           tool_use_result: {
@@ -688,8 +647,6 @@ describe("claude-agent-sdk-history assistant turns", () => {
         toSessionMessage({
           type: "assistant",
           uuid: "assistant-canonical",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:03:18.000Z",
           supersedes: ["assistant-refused", "tool-result-refused"],
           message: {
@@ -730,8 +687,6 @@ describe("claude-agent-sdk-history assistant turns", () => {
         toSessionMessage({
           type: "user",
           uuid: "user-1",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:04:10.000Z",
           message: {
             role: "user",
@@ -753,8 +708,6 @@ describe("claude-agent-sdk-history assistant turns", () => {
         toSessionMessage({
           type: "user",
           uuid: "user-2",
-          session_id: "session-1",
-          parent_tool_use_id: null,
           timestamp: "2026-06-26T11:04:12.000Z",
           message: {
             role: "user",

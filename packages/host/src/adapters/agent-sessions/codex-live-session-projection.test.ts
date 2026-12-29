@@ -4,9 +4,9 @@ import {
   AgentSessionLiveRegistration,
 } from "../../ports/agent-session-live-adapter-port";
 import { expect, spyOn, test } from "bun:test";
-import type { AgentSessionLiveSnapshot } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createCodexLiveSessionProjection } from "./codex-live-session-projection";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 
 const codexRepoAScope = {
   runnerId: TEST_RUNNER_ID,
@@ -19,32 +19,33 @@ const codexRepoBScope = {
   runtimeKind: "codex",
 } as const;
 
-const snapshot = (externalSessionId: string, workspaceId = "repo"): AgentSessionLiveSnapshot => ({
-  ref: {
+const snapshot = (externalSessionId: string, workspaceId = "repo") =>
+  liveSessionSnapshot({
     runnerId: TEST_RUNNER_ID,
     workspaceId,
     workingDirectory: `/${workspaceId}`,
     runtimeKind: "codex",
     externalSessionId,
-  },
-  activity: "idle",
-  title: externalSessionId,
-  startedAt: "2026-07-16T10:00:00.000Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-});
+  });
 
-test("empty deltas retain idle sessions and only explicit removals delete them", async () => {
-  const projection = createCodexLiveSessionProjection({
+const recordingProjection = (changes: AgentSessionLiveAdapterChange[]) =>
+  createCodexLiveSessionProjection({
     runtime: { runtimeId: "runtime", runtimeProfileId: "codex" },
     liveSessionLifecycle: {
       createRuntimeRegistration: (binding) =>
         new AgentSessionLiveRegistration(binding, (mutation) =>
-          mutation.pipe(Effect.map((result) => result.value)),
+          mutation.pipe(
+            Effect.map((result) => {
+              changes.push(...result.changes);
+              return result.value;
+            }),
+          ),
         ),
     },
   });
+
+test("empty deltas retain idle sessions and only explicit removals delete them", async () => {
+  const projection = recordingProjection([]);
   const base = { runtimeId: "runtime", transcriptEvents: [], catalogInvalidated: false };
   const sessions = Array.from({ length: 50 }, (_, index) => snapshot(`thread-${index}`));
   await Effect.runPromise(
@@ -68,15 +69,7 @@ test("empty deltas retain idle sessions and only explicit removals delete them",
 });
 
 test("invalid removal refs reject the whole delta before any state changes", async () => {
-  const projection = createCodexLiveSessionProjection({
-    runtime: { runtimeId: "runtime", runtimeProfileId: "codex" },
-    liveSessionLifecycle: {
-      createRuntimeRegistration: (binding) =>
-        new AgentSessionLiveRegistration(binding, (mutation) =>
-          mutation.pipe(Effect.map((result) => result.value)),
-        ),
-    },
-  });
+  const projection = recordingProjection([]);
   const base = { runtimeId: "runtime", transcriptEvents: [], catalogInvalidated: false };
   const initial = snapshot("thread-0");
   await Effect.runPromise(
@@ -99,22 +92,6 @@ test("invalid removal refs reject the whole delta before any state changes", asy
     expect(await Effect.runPromise(projection.listSnapshots())).toEqual([initial]);
   }
 });
-
-const recordingProjection = (changes: AgentSessionLiveAdapterChange[]) =>
-  createCodexLiveSessionProjection({
-    runtime: { runtimeId: "runtime", runtimeProfileId: "codex" },
-    liveSessionLifecycle: {
-      createRuntimeRegistration: (binding) =>
-        new AgentSessionLiveRegistration(binding, (mutation) =>
-          mutation.pipe(
-            Effect.map((result) => {
-              changes.push(...result.changes);
-              return result.value;
-            }),
-          ),
-        ),
-    },
-  });
 
 test("keeps the sessions of every repository on the shared runtime", async () => {
   const changes: AgentSessionLiveAdapterChange[] = [];
@@ -325,20 +302,7 @@ test("delivers text deltas in order without serializing unchanged snapshots", ()
 
 test("sends the snapshot that settles a turn after the final reply of the turn", () => {
   const changes: AgentSessionLiveAdapterChange[] = [];
-  const projection = createCodexLiveSessionProjection({
-    runtime: { runtimeId: "runtime", runtimeProfileId: "codex" },
-    liveSessionLifecycle: {
-      createRuntimeRegistration: (binding) =>
-        new AgentSessionLiveRegistration(binding, (mutation) =>
-          mutation.pipe(
-            Effect.map((result) => {
-              changes.push(...result.changes);
-              return result.value;
-            }),
-          ),
-        ),
-    },
-  });
+  const projection = recordingProjection(changes);
   const base = { runtimeId: "runtime", transcriptEvents: [], catalogInvalidated: false };
   const running = { ...snapshot("thread-0"), activity: "running" as const };
   Effect.runSync(projection.applyMutation({ ...base, snapshotMode: "full", snapshots: [running] }));

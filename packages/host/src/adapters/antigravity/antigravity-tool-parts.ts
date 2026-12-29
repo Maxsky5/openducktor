@@ -10,11 +10,7 @@ import {
   type AgentToolPart,
   type FileDiff,
 } from "@openducktor/contracts";
-import {
-  buildToolResultImageContent,
-  countRenderableFileDiffLines,
-  hasSavedBrowserScreenshotPath,
-} from "@openducktor/core";
+import { buildToolResultImageContent, countRenderableFileDiffLines } from "@openducktor/core";
 import { createTwoFilesPatch } from "diff";
 import {
   type AntigravityMcpCall,
@@ -186,12 +182,7 @@ export const toAntigravityToolPart = (
   if (input) part.input = input;
   if (output) part.output = output;
   const isBrowserTool = managedMcp && mcp !== null && isOdtBrowserToolName(mcp.toolName);
-  if (
-    !declined &&
-    state.status !== "failed" &&
-    part.toolType !== "read" &&
-    !(isBrowserTool && hasSavedBrowserScreenshotPath(output))
-  ) {
+  if (!declined && state.status !== "failed" && part.toolType !== "read") {
     const resultContent = buildToolResultImageContent({
       text: output || null,
       images: contentImages(state.content),

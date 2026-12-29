@@ -14,18 +14,12 @@ import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-f
 export const LONG_TRANSCRIPT_SAMPLE =
   "supercalifragilisticexpialidocioussupercalifragilisticexpialidocious";
 
-export const createDefaultTestChatSettings = () => createChatSettingsFixture();
-
-const DEFAULT_RUNTIME_PRESENTATION: ComponentProps<
-  typeof AgentChatMessageCard
->["runtimePresentation"] = resolveAgentChatRuntimePresentation({
+const DEFAULT_RUNTIME_PRESENTATION = resolveAgentChatRuntimePresentation({
   runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
   runtimeKind: "opencode",
 });
 
-const CODEX_RUNTIME_PRESENTATION: ComponentProps<
-  typeof AgentChatMessageCard
->["runtimePresentation"] = resolveAgentChatRuntimePresentation({
+const CODEX_RUNTIME_PRESENTATION = resolveAgentChatRuntimePresentation({
   runtimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR],
   runtimeKind: "codex",
 });
@@ -41,7 +35,7 @@ type AgentChatMessageCardTestProps = Omit<
   ComponentProps<typeof AgentChatMessageCard>,
   "sessionIdentity" | "runtimePresentation"
 > & {
-  chatSettings?: ReturnType<typeof createDefaultTestChatSettings>;
+  chatSettings?: ReturnType<typeof createChatSettingsFixture>;
   sessionIdentity?: AgentSessionTranscriptTarget | null;
   openSubagent?: (row: NativeRow) => void;
   runtimePresentation?: ComponentProps<typeof AgentChatMessageCard>["runtimePresentation"];
@@ -61,7 +55,7 @@ export const createCodexMessageCardTestProps = (): Pick<
 });
 
 export const createMessageCardElement = ({
-  chatSettings = createDefaultTestChatSettings(),
+  chatSettings = createChatSettingsFixture(),
   sessionIdentity = createDefaultTestSessionIdentity(),
   openSubagent,
   runtimePresentation = DEFAULT_RUNTIME_PRESENTATION,

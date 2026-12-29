@@ -77,7 +77,6 @@ export const StructuredQuestionCard = memo(function StructuredQuestionCard({
   const send = (answers: string[][], failureTitle: string): void => {
     haptics.light();
     setFailure(null);
-    draft.clearSubmitError();
     onSubmit(request.requestId, answers).catch((cause: unknown) => {
       setFailure(toCommandFailure(cause, failureTitle));
     });
@@ -86,20 +85,19 @@ export const StructuredQuestionCard = memo(function StructuredQuestionCard({
     haptics.selection();
     draft.setActiveTabId(tabId);
   };
-  const blocked = disabled && Boolean(blockedReason);
 
   return (
     <RequestCard
       kind="question"
       description={firstQuestion?.header.trim() || firstQuestion?.question}
       isSubagent={request.source?.kind === "subagent"}
-      status={questionAnsweredStatus(draft.answeredCount, draft.requiredCount)}
+      status={questionAnsweredStatus(draft.answeredCount, request.questions.length)}
       feedback={
-        failure || isSubmitting || blocked ? (
+        failure || isSubmitting || blockedReason ? (
           <QuestionFeedback
             failure={failure}
             isSubmitting={isSubmitting}
-            blockedReason={disabled ? blockedReason : null}
+            blockedReason={blockedReason}
           />
         ) : null
       }

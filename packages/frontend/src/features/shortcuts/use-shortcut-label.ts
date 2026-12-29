@@ -21,7 +21,7 @@ export function useShortcutLabel(
 ): string | null {
   const store = use(CommandPaletteRegistryContext)?.shortcutLabels;
   // A control without a shortcut never shows a label, so it does not listen to label changes.
-  const label = useSyncExternalStore(
+  return useSyncExternalStore(
     (id && store?.subscribe) || noSubscription,
     () => {
       const value = id ? store?.getSnapshot().get(id) : null;
@@ -34,5 +34,4 @@ export function useShortcutLabel(
     },
     emptySnapshot,
   );
-  return label;
 }

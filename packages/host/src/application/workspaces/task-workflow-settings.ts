@@ -9,11 +9,7 @@ import {
   type WorkflowSettingsSource,
 } from "../../config/workflow-settings";
 import { HostValidationError, type HostOperationErrorAggregate } from "../../effect/host-errors";
-import type {
-  ServerRepoConfig,
-  SettingsConfigError,
-  SettingsConfigPort,
-} from "../../ports/settings-config-port";
+import type { SettingsConfigPort } from "../../ports/settings-config-port";
 
 /** Reads the latest workflow versions and the role catalog from the database. */
 export type ReadWorkflowSettingsSource = () => Effect.Effect<
@@ -37,13 +33,6 @@ export const withTaskWorkflowSettings = (
           ? cause
           : new HostValidationError({ message: String(cause), cause }),
     });
-  const readRepoValidated = (read: Effect.Effect<ServerRepoConfig | null, SettingsConfigError>) =>
-    Effect.gen(function* () {
-      const workspace = yield* read;
-      if (workspace === null) return null;
-      const source = yield* readSource();
-      return yield* validate(() => validateRepoTaskWorkflowSettings(workspace, source, "read"));
-    });
   // A write reads the workflow owners first. Another host can publish a version meanwhile, so a
   // key of that version fails until the next save.
   const change =
@@ -65,7 +54,13 @@ export const withTaskWorkflowSettings = (
         const source = yield* readSource();
         return yield* validate(() => applyGlobalTaskWorkflowSettings(config, source, "read"));
       }),
-    readRepoConfig: (workspaceId) => readRepoValidated(settingsConfig.readRepoConfig(workspaceId)),
+    readRepoConfig: (workspaceId) =>
+      Effect.gen(function* () {
+        const workspace = yield* settingsConfig.readRepoConfig(workspaceId);
+        if (workspace === null) return null;
+        const source = yield* readSource();
+        return yield* validate(() => validateRepoTaskWorkflowSettings(workspace, source, "read"));
+      }),
     // The saved preferences lack the defaults that a read adds, so the result gets them too.
     updatePreferences: (change) =>
       Effect.gen(function* () {

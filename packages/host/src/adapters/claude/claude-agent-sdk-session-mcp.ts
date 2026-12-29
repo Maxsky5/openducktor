@@ -1,4 +1,4 @@
-import type { McpServerConfig, Query } from "@anthropic-ai/claude-agent-sdk";
+import type { McpServerConfig, McpServerStatus, Query } from "@anthropic-ai/claude-agent-sdk";
 import {
   type AgentAssetMcpConnectionState,
   CLAUDE_RUNTIME_DESCRIPTOR,
@@ -9,7 +9,8 @@ import {
 } from "@openducktor/contracts";
 import { compareRuntimeVersion, type StartAgentSessionInput } from "@openducktor/core";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
-import { INIT_TIMEOUT_MS, withTimeout } from "./claude-agent-sdk-utils";
+import { INIT_TIMEOUT_MS } from "./claude-agent-sdk-utils";
+import { withTimeout } from "../../infrastructure/with-timeout";
 
 const CLAUDE_INITIALIZE_MCP_MIN_VERSION = "2.1.332";
 
@@ -164,7 +165,7 @@ export const verifyClaudeSessionMcpOverrides = async (input: {
 };
 
 export const mapClaudeMcpConnectionState = (
-  status: "connected" | "failed" | "needs-auth" | "pending" | "disabled",
+  status: McpServerStatus["status"],
 ): AgentAssetMcpConnectionState => {
   switch (status) {
     case "needs-auth":
@@ -177,11 +178,7 @@ export const mapClaudeMcpConnectionState = (
 };
 
 export const mapClaudeLiveMcpStatuses = (
-  statuses: ReadonlyArray<{
-    name: string;
-    status: "connected" | "failed" | "needs-auth" | "pending" | "disabled";
-    error?: string;
-  }>,
+  statuses: ReadonlyArray<Pick<McpServerStatus, "name" | "status" | "error">>,
 ): Extract<SessionLiveMcpServersResponse, { availability: "live" }> => ({
   availability: "live",
   note: null,

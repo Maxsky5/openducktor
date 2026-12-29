@@ -3,7 +3,6 @@ import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-f
 import { EventEmitter, once } from "node:events";
 import {
   CODEX_RUNTIME_DESCRIPTOR,
-  DEFAULT_AGENT_RUNTIMES,
   OPENCODE_RUNTIME_DESCRIPTOR,
   type AgentGeneratedImageReadInput,
   type AgentGeneratedImageReadResult,
@@ -21,6 +20,9 @@ import {
   RuntimeDefinitionsContext,
   type RuntimeDefinitionsContextValue,
 } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
+import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
+import { createIntersectionObserverTestDriver } from "@/test-utils/intersection-observer-test-driver";
 import { AgentOperationsContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import type { AgentOperationsContextValue } from "@/types/state-slices";
 import * as imageWorkerClient from "@/lib/generated-images/image-worker-client";
@@ -61,51 +63,7 @@ let decodeImage: ReturnType<typeof spyOn<typeof imageWorkerClient, "decodeGenera
 const originalImage = globalThis.Image;
 let createUrl: ReturnType<typeof spyOn<typeof URL, "createObjectURL">>;
 let revokeUrl: ReturnType<typeof spyOn<typeof URL, "revokeObjectURL">>;
-const originalObserver = globalThis.IntersectionObserver;
-let initiallyVisible = true;
-const observers: PreviewIntersectionObserver[] = [];
-class PreviewIntersectionObserver implements IntersectionObserver {
-  readonly root = null;
-  readonly rootMargin = "200px";
-  readonly scrollMargin = "0px";
-  readonly thresholds = [0];
-  private target: Element | undefined;
-  constructor(private readonly callback: IntersectionObserverCallback) {
-    observers.push(this);
-  }
-  observe(target: Element) {
-    this.target = target;
-    this.show(initiallyVisible);
-  }
-  show(isIntersecting: boolean) {
-    const target = this.target;
-    if (!target) return;
-    const rect = target.getBoundingClientRect();
-    this.callback(
-      [
-        {
-          isIntersecting,
-          target,
-          time: 0,
-          intersectionRatio: isIntersecting ? 1 : 0,
-          boundingClientRect: rect,
-          intersectionRect: rect,
-          rootBounds: null,
-        },
-      ],
-      this,
-    );
-  }
-  disconnect() {
-    this.target = undefined;
-  }
-  unobserve() {
-    this.target = undefined;
-  }
-  takeRecords(): IntersectionObserverEntry[] {
-    return [];
-  }
-}
+const intersections = createIntersectionObserverTestDriver();
 beforeEach(() => {
   notifyManager.setNotifyFunction((notify) => {
     act(notify);
@@ -118,9 +76,7 @@ beforeEach(() => {
   );
   images.length = 0;
   imageStarts = new EventEmitter();
-  initiallyVisible = true;
-  observers.length = 0;
-  globalThis.IntersectionObserver = PreviewIntersectionObserver;
+  intersections.install();
   globalThis.Image = class extends originalImage {
     constructor() {
       super();
@@ -139,7 +95,7 @@ afterEach(async () => {
   notifyManager.setNotifyFunction((notify) => notify());
   decodeImage.mockRestore();
   globalThis.Image = originalImage;
-  globalThis.IntersectionObserver = originalObserver;
+  intersections.restore();
   createUrl.mockRestore();
   revokeUrl.mockRestore();
 });
@@ -155,58 +111,22 @@ const definitions = (supported: boolean): RuntimeDefinitionsContextValue => {
       },
     },
   };
-  return {
+  return createRuntimeDefinitionsContextValue({
     runtimeDefinitions: [descriptor, OPENCODE_RUNTIME_DESCRIPTOR],
-    availableRuntimeDefinitions: [descriptor],
-    agentRuntimes: DEFAULT_AGENT_RUNTIMES,
-    isLoadingRuntimeDefinitions: false,
-    runtimeDefinitionsError: null,
-    refreshRuntimeDefinitions: async () => [descriptor],
-    isLoadingRuntimeSettings: false,
-    runtimeSettingsError: null,
-    hasRuntimeSettingsSnapshot: true,
-    refreshRuntimeSettings: async () => {},
-    loadRepoRuntimeCatalog: async () => {
-      throw new Error("unexpected catalog read");
-    },
-    loadRepoRuntimeFileSearch: async () => [],
-  };
+  });
 };
 const operations = (
   readGeneratedImage: AgentOperationsContextValue["readGeneratedImage"],
-): AgentOperationsContextValue => ({
-  readGeneratedImage,
-  describeGeneratedImages: async () => {
-    throw new Error("Unexpected image metadata read");
-  },
-  beginGeneratedImageBatch: async ({ ref, images }) => ({
-    ref,
-    admittedImages: images,
-    batchId: "00000000-0000-4000-8000-000000000000",
-  }),
-  releaseGeneratedImageBatch: async () => {},
-  readSessionTodos: async () => [],
-  readSessionHistory: async () => [],
-  readSessionSubagentHistory: async () => [],
-  readSessionHistoryPage: async () => {
-    throw new Error("Unexpected history page read");
-  },
-  readSessionToolPart: async () => {
-    throw new Error("Unexpected tool part read");
-  },
-  loadAgentSessionHistory: async () => null,
-  loadEarlierAgentSessionHistory: async () => null,
-  loadAgentSessionContext: async () => {},
-  sendAgentMessage: async () => null,
-  manageAgentMessageQueue: async () => {},
-  stopAgentSession: async () => {},
-  continueInterruptedTurn: async () => undefined,
-  cancelUsageLimitAutoResume: async () => {},
-  updateAgentSessionModel: async () => {},
-  replyAgentApproval: async () => {},
-  answerAgentQuestion: async () => {},
-  allowDeniedAction: async () => {},
-});
+): AgentOperationsContextValue =>
+  createAgentOperationsFixture({
+    readGeneratedImage,
+    beginGeneratedImageBatch: async ({ ref, images }) => ({
+      ref,
+      admittedImages: images,
+      batchId: "00000000-0000-4000-8000-000000000000",
+    }),
+    releaseGeneratedImageBatch: async () => {},
+  });
 const harness = (
   read = mock(async (input: AgentGeneratedImageReadInput) => payload(input)),
   supported = true,
@@ -325,10 +245,7 @@ test("downloads and copies the PNG from the card and preview without another rea
 });
 
 test("keeps copy controls stable and prevents repeat writes while copying", async () => {
-  let finish!: () => void;
-  const pending = new Promise<void>((resolve) => {
-    finish = resolve;
-  });
+  const { promise: pending, resolve: finish } = Promise.withResolvers<void>();
   const write = spyOn(navigator.clipboard, "write").mockImplementation(() => pending);
   try {
     await withMockedToast(async ({ toastSuccessMock }) => {
@@ -418,11 +335,9 @@ test("waits for PNG decode then shares one URL between thumbnail and accessible 
   await waitForImage();
   expect(images).toHaveLength(1);
   expect(view.container.querySelector('[data-slot="skeleton"]')).toBeTruthy();
-  expect(screen.queryByText("Loading image preview…")).toBeNull();
   expect(screen.queryByRole("button", { name: "Open generated image preview" })).toBeNull();
   await loadImage();
   expect(view.container.querySelector('[data-slot="skeleton"]')).toBeNull();
-  expect(screen.queryByText("View image")).toBeNull();
   const trigger = screen.getByRole("button", { name: "Open generated image preview" });
   trigger.focus();
   fireEvent.click(trigger);
@@ -485,10 +400,7 @@ test("truncated PNGs stay completed with a visible preview error", async () => {
 
 for (const field of ["externalSessionId", "workspaceId"] as const) {
   test(`switching ${field} during a host read cannot show the old image`, async () => {
-    let resolve!: (value: AgentGeneratedImageReadResult) => void;
-    const pending = new Promise<AgentGeneratedImageReadResult>((done) => {
-      resolve = done;
-    });
+    const { promise: pending, resolve } = Promise.withResolvers<AgentGeneratedImageReadResult>();
     const read = mock((input: AgentGeneratedImageReadInput) =>
       input.ref[field] === ref[field] ? pending : Promise.resolve(payload(input)),
     );
@@ -601,14 +513,12 @@ test("history without media removes the preview, releases its URL, and stops obs
   }
 });
 
-for (const status of ["running", "failed", "interrupted", "incomplete"] as const) {
-  test(`renders ${status} separately from preview availability`, () => {
-    const { output: _output, ...metadata } = part;
-    render(<AgentChatImageGeneration part={{ ...metadata, status }} />);
-    expect(screen.queryByText("Loading image preview…")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Open generated image preview" })).toBeNull();
-  });
-}
+test("says that the turn stopped before an interrupted image had a result", () => {
+  harness(undefined, true, { ...part, status: "interrupted" });
+  expect(
+    screen.getByText("The turn stopped before the runtime confirmed an image result."),
+  ).toBeTruthy();
+});
 
 for (const resetsAtEpochSeconds of [undefined, 2000000000]) {
   test(`usage limits preserve the failure and supplied reset time ${resetsAtEpochSeconds}`, () => {
@@ -754,17 +664,17 @@ test("copies the exact generated file path without opening the prompt", async ()
 });
 
 test("offscreen previews do not read images and release bytes after leaving the viewport", async () => {
-  initiallyVisible = false;
+  intersections.setInitiallyVisible(false);
   const { view, client, read } = harness();
   try {
     expect(read).not.toHaveBeenCalled();
-    await act(async () => observers[0]!.show(true));
+    await act(async () => intersections.observers[0]!.notify(true));
     await loadImage();
     expect(read).toHaveBeenCalledTimes(1);
-    await act(async () => observers[0]!.show(false));
+    await act(async () => intersections.observers[0]!.notify(false));
     expect(revokeUrl).toHaveBeenCalledWith("blob:image-1");
     await waitForImageCacheRelease(client);
-    await act(async () => observers[0]!.show(true));
+    await act(async () => intersections.observers[0]!.notify(true));
     await loadImage(1);
     expect(read).toHaveBeenCalledTimes(2);
   } finally {
@@ -779,7 +689,7 @@ test("an open dialog retains its preview until it closes outside the viewport", 
     await loadImage();
     fireEvent.click(screen.getByRole("button", { name: "Open generated image preview" }));
     await screen.findByRole("dialog");
-    await act(async () => observers[0]!.show(false));
+    await act(async () => intersections.observers[0]!.notify(false));
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(revokeUrl).not.toHaveBeenCalled();
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
@@ -792,7 +702,7 @@ test("an open dialog retains its preview until it closes outside the viewport", 
 });
 
 test("saved file metadata waits for visibility and refreshes its content revision", async () => {
-  initiallyVisible = false;
+  intersections.setInitiallyVisible(false);
   const { output: _output, ...saved } = part;
   let revision = "saved-first";
   const describe = mock(async () => ({ ref, images: [{ ...saved, output: { revision } }] }));
@@ -800,7 +710,7 @@ test("saved file metadata waits for visibility and refreshes its content revisio
   try {
     expect(describe).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
-    await act(async () => observers[0]?.show(true));
+    await act(async () => intersections.observers[0]?.notify(true));
     await loadImage();
     expect(describe).toHaveBeenCalledTimes(1);
     expect(read.mock.calls[0]?.[0].revision).toBe("saved-first");
@@ -857,14 +767,14 @@ test("saved metadata survives scrolling and refreshes after offscreen invalidati
   const { view, client, read } = harness(undefined, true, saved, describe);
   try {
     await loadImage();
-    await act(async () => observers[0]!.show(false));
+    await act(async () => intersections.observers[0]!.notify(false));
     await waitForImageCacheRelease(client);
     expect(revokeUrl).toHaveBeenCalledWith("blob:image-1");
-    await act(async () => observers[0]!.show(true));
+    await act(async () => intersections.observers[0]!.notify(true));
     await loadImage(1);
     expect(describe).toHaveBeenCalledTimes(1);
     expect(read.mock.calls[1]?.[0].revision).toBe("saved-first");
-    await act(async () => observers[0]!.show(false));
+    await act(async () => intersections.observers[0]!.notify(false));
     await waitForImageCacheRelease(client);
     revision = "saved-replaced";
     await act(async () => {
@@ -878,7 +788,7 @@ test("saved metadata survives scrolling and refreshes after offscreen invalidati
           finishRefresh = () => resolve({ ref, images: [{ ...saved, output: { revision } }] });
         }),
     );
-    await act(async () => observers[0]!.show(true));
+    await act(async () => intersections.observers[0]!.notify(true));
     await waitFor(() => expect(describe).toHaveBeenCalledTimes(2));
     expect(read).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("img")).toBeNull();

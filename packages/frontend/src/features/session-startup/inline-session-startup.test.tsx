@@ -164,7 +164,6 @@ test("keeps a ready trace visible across StrictMode remounts and same-commit own
     await act(async () => {});
     expect(h.connection.startupAttempts.getAttempt(h.id)).not.toBeNull();
     const trigger = view.getByRole("button", { name: /^Builder session ready\./ });
-    expect(trigger).toBeDefined();
     // Subsequent mounts for the same attempt skip the entrance animation to avoid handoff blink.
     expect(trigger.closest(".inline-startup-enter")).toBeNull();
   } finally {
@@ -208,11 +207,12 @@ test("keeps an inspectable trace expanded when a prepared session has an asynchr
   try {
     expect(h.connection.startupAttempts.isReadyForHandoff(h.id)).toBe(true);
     expect(h.connection.startupAttempts.getAttempt(h.id)).not.toBeNull();
-    const details = view.getByRole("button", {
-      expanded: true,
-      name: /^Builder session ready with a setup error/,
-    });
-    expect(details.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      view.getByRole("button", {
+        expanded: true,
+        name: /^Builder session ready with a setup error/,
+      }),
+    ).toBeDefined();
     expect(view.getByRole("list", { name: "Session startup steps" })).toBeDefined();
     fireEvent.click(view.getByRole("button", { name: /Run setup.*Failed/ }));
     expect(view.getByText("Command ended with signal SIGTERM.")).toBeDefined();
@@ -240,11 +240,12 @@ test("keeps a ready trace with a step warning expanded and visible", async () =>
   await h.connection.startupAttempts.complete(h.id);
   const view = h.render();
   try {
-    const trigger = view.getByRole("button", {
-      expanded: true,
-      name: /^Builder session ready with a warning\./,
-    });
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      view.getByRole("button", {
+        expanded: true,
+        name: /^Builder session ready with a warning\./,
+      }),
+    ).toBeDefined();
     expect(view.getByText("Branch naming model failed; used fallback branch name.")).toBeDefined();
     view.unmount();
     // Warning attempts stay retained until dismissed rather than silently clearing on leave.

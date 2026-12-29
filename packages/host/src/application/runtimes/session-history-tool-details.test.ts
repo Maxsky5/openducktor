@@ -94,7 +94,7 @@ describe("withToolDetailsOnDemand", () => {
       expect(compactPart(part)).toBe(part);
   });
 
-  test("keeps the parsed outputs of task tools in every runtime", () => {
+  test("keeps the whole outputs of task tools and odt_publish_html in every runtime", () => {
     for (const tool of [
       "odt_search_tasks",
       "openducktor_odt_create_task",
@@ -103,6 +103,10 @@ describe("withToolDetailsOnDemand", () => {
       "odt_start_subagent",
       "mcp__openducktor__odt_start_subagent",
       "openducktor_odt_start_subagent",
+      "odt_publish_html",
+      "openducktor_odt_publish_html",
+      "functions.openducktor_odt_publish_html",
+      "mcp__openducktor__odt_publish_html",
     ])
       expect(
         compactPart(
@@ -129,33 +133,6 @@ describe("withToolDetailsOnDemand", () => {
         detailsOmitted: { output: true },
       }),
     );
-  });
-
-  test("keeps the output of odt_publish_html whole while compacting large inline input", () => {
-    for (const tool of [
-      "odt_publish_html",
-      "openducktor_odt_publish_html",
-      "functions.openducktor_odt_publish_html",
-      "mcp__openducktor__odt_publish_html",
-    ])
-      expect(
-        compactPart(
-          toolPart({
-            tool,
-            toolType: "workflow",
-            input: { title: "Budget report", html: long },
-            output: long,
-          }),
-        ),
-      ).toEqual(
-        toolPart({
-          tool,
-          toolType: "workflow",
-          input: { title: "Budget report", html: preview },
-          output: long,
-          detailsOmitted: { input: true },
-        }),
-      );
   });
 });
 

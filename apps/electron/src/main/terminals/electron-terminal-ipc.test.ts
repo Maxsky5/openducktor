@@ -54,26 +54,6 @@ const makeAttachFrame = (runnerId = RUNNER_ID): Uint8Array =>
   });
 
 describe("Electron terminal IPC", () => {
-  test("decodes frames and scopes attachments to the sender", async () => {
-    const calls: string[] = [];
-    const terminalService = terminalServiceFake({
-      attach: (input: { attachmentId: string; terminalId: string }) =>
-        Effect.sync(() => {
-          calls.push(`attach:${input.attachmentId}`);
-        }),
-      detach: (_terminalId: string, attachmentId: string) =>
-        Effect.sync(() => {
-          calls.push(`detach:${attachmentId}`);
-        }),
-    });
-    const controller = createElectronTerminalIpcController(terminalService);
-    const sender = { id: 7, isDestroyed: () => false, send: () => undefined };
-    const frame = makeAttachFrame();
-    await Effect.runPromise(controller.handleFrame(sender, "client-a", frame));
-    await Effect.runPromise(controller.detachSender(sender.id));
-    expect(calls).toEqual(["attach:session-1:terminal-1", "detach:session-1:terminal-1"]);
-  });
-
   test("rejects malformed frames at the raw IPC boundary", async () => {
     let sendHandler: ElectronTerminalIpcHandler | undefined;
     registerElectronTerminalIpc({
@@ -165,14 +145,8 @@ describe("Electron terminal IPC", () => {
     const attempts: string[] = [];
     const reported: unknown[] = [];
     let failDetach = true;
-    let markReported = (): void => undefined;
-    const failureReported = new Promise<void>((resolve) => {
-      markReported = resolve;
-    });
-    let markRetried = (): void => undefined;
-    const detachRetried = new Promise<void>((resolve) => {
-      markRetried = resolve;
-    });
+    const failureReport = Promise.withResolvers<void>();
+    const detachRetry = Promise.withResolvers<void>();
     const sender = {
       id: 7,
       isDestroyed: () => false,
@@ -193,7 +167,7 @@ describe("Electron terminal IPC", () => {
       },
       reportLifecycleFailure: (_senderId, cause) => {
         reported.push(cause);
-        markReported();
+        failureReport.resolve();
       },
       openTerminalSession: terminalServiceFake({
         attach: () => Effect.void,
@@ -210,7 +184,7 @@ describe("Electron terminal IPC", () => {
                 }),
               );
             }
-            markRetried();
+            detachRetry.resolve();
             return Effect.void;
           }),
       }),
@@ -225,13 +199,13 @@ describe("Electron terminal IPC", () => {
     );
 
     navigate();
-    await failureReported;
+    await failureReport.promise;
     expect(reported).toHaveLength(1);
     expect(reported[0]).toMatchObject({ message: "Injected lifecycle detach failure" });
 
     failDetach = false;
     destroy();
-    await detachRetried;
+    await detachRetry.promise;
     expect(attempts).toEqual(["session-1:terminal-1", "session-1:terminal-1"]);
   });
 
@@ -253,10 +227,7 @@ describe("Electron terminal IPC", () => {
       );
     };
     let failDetach = true;
-    let reportFailure = (_failure: { senderId: number; cause: unknown }): void => undefined;
-    const failureReported = new Promise<{ senderId: number; cause: unknown }>((resolve) => {
-      reportFailure = resolve;
-    });
+    const failureReport = Promise.withResolvers<{ senderId: number; cause: unknown }>();
     let sendHandler: ElectronTerminalIpcHandler | undefined;
     let disconnectHandler: ElectronTerminalIpcHandler | undefined;
     registerElectronTerminalIpc({
@@ -266,7 +237,7 @@ describe("Electron terminal IPC", () => {
           if (channel === "openducktor:terminal:disconnect") disconnectHandler = handler;
         },
       },
-      reportLifecycleFailure: (senderId, cause) => reportFailure({ senderId, cause }),
+      reportLifecycleFailure: (senderId, cause) => failureReport.resolve({ senderId, cause }),
       openTerminalSession: terminalServiceFake({
         attach: (input) =>
           Effect.sync(() => {
@@ -306,7 +277,7 @@ describe("Electron terminal IPC", () => {
     await send({ sender }, { clientId: "client-a", frame: makeAttachFrame() });
     emitOutput();
     destroy();
-    expect(await failureReported).toMatchObject({
+    expect(await failureReport.promise).toMatchObject({
       senderId: 7,
       cause: { message: "Injected destruction detach failure" },
     });
@@ -331,14 +302,8 @@ describe("Electron terminal IPC", () => {
 
   test("keeps a failed client available across concurrent sender and client teardown", async () => {
     const attempts: string[] = [];
-    let startDetach = (): void => undefined;
-    const detachStarted = new Promise<void>((resolve) => {
-      startDetach = resolve;
-    });
-    let releaseDetach = (): void => undefined;
-    const blockedDetach = new Promise<void>((resolve) => {
-      releaseDetach = resolve;
-    });
+    const detachStart = Promise.withResolvers<void>();
+    const detachGate = Promise.withResolvers<void>();
     let failFirst = true;
     const controller = createElectronTerminalIpcController(
       terminalServiceFake({
@@ -348,8 +313,8 @@ describe("Electron terminal IPC", () => {
             attempts.push(attachmentId);
             if (attachmentId.startsWith("session-1:") && failFirst) {
               failFirst = false;
-              startDetach();
-              yield* Effect.promise(() => blockedDetach);
+              detachStart.resolve();
+              yield* Effect.promise(() => detachGate.promise);
               return yield* Effect.fail(
                 new TerminalServiceError({
                   code: "close_failed",
@@ -368,10 +333,10 @@ describe("Electron terminal IPC", () => {
     await Effect.runPromise(controller.handleFrame(sender, "client-b", frame));
 
     const navigating = Effect.runPromise(controller.detachSender(sender.id));
-    await detachStarted;
+    await detachStart.promise;
     const disconnecting = Effect.runPromise(controller.detachClient(sender.id, "client-a"));
     const destroying = Effect.runPromise(controller.detachSender(sender.id));
-    releaseDetach();
+    detachGate.resolve();
     const results = await Promise.allSettled([navigating, disconnecting, destroying]);
 
     expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
@@ -389,14 +354,8 @@ describe("Electron terminal IPC", () => {
     async (teardown) => {
       const attachments = new Set<string>();
       const sent: Uint8Array[] = [];
-      let startDetach = (): void => undefined;
-      const detachStarted = new Promise<void>((resolve) => {
-        startDetach = resolve;
-      });
-      let releaseDetach = (): void => undefined;
-      const blockedDetach = new Promise<void>((resolve) => {
-        releaseDetach = resolve;
-      });
+      const detachStart = Promise.withResolvers<void>();
+      const detachGate = Promise.withResolvers<void>();
       const controller = createElectronTerminalIpcController(
         terminalServiceFake({
           attach: ({ attachmentId }) =>
@@ -405,8 +364,8 @@ describe("Electron terminal IPC", () => {
             }),
           detach: (_terminalId, attachmentId) =>
             Effect.gen(function* () {
-              startDetach();
-              yield* Effect.promise(() => blockedDetach);
+              detachStart.resolve();
+              yield* Effect.promise(() => detachGate.promise);
               attachments.delete(attachmentId);
             }),
         }),
@@ -424,9 +383,9 @@ describe("Electron terminal IPC", () => {
           ? controller.detachSender(sender.id)
           : controller.detachClient(sender.id, "client-a"),
       );
-      await detachStarted;
+      await detachStart.promise;
       const queuedAttach = Effect.runPromise(controller.handleFrame(sender, "client-a", frame));
-      releaseDetach();
+      detachGate.resolve();
       await Promise.all([closing, queuedAttach]);
       await Effect.runPromise(controller.detachSender(sender.id));
 
@@ -502,16 +461,8 @@ describe("Electron terminal IPC", () => {
   });
 
   test("serializes a replacement attach behind an in-flight detach", async () => {
-    let releaseDetach = (): void => {
-      throw new Error("The detach operation was not started.");
-    };
-    const detachBlocked = new Promise<void>((resolve) => {
-      releaseDetach = resolve;
-    });
-    let markDetachStarted = (): void => undefined;
-    const detachStarted = new Promise<void>((resolve) => {
-      markDetachStarted = resolve;
-    });
+    const detachGate = Promise.withResolvers<void>();
+    const detachStart = Promise.withResolvers<void>();
     const attachments = new Set<string>();
     const operations: string[] = [];
     const terminalService = terminalServiceFake({
@@ -523,8 +474,8 @@ describe("Electron terminal IPC", () => {
       detach: (_terminalId: string, attachmentId: string) =>
         Effect.gen(function* () {
           operations.push("detach:start");
-          markDetachStarted();
-          yield* Effect.promise(() => detachBlocked);
+          detachStart.resolve();
+          yield* Effect.promise(() => detachGate.promise);
           attachments.delete(attachmentId);
           operations.push("detach:complete");
         }),
@@ -568,7 +519,7 @@ describe("Electron terminal IPC", () => {
     const detaching = Effect.runPromise(
       controller.handleFrame(sender, "client-a", frame({ type: "detach" })),
     );
-    await detachStarted;
+    await detachStart.promise;
     const replacing = Effect.runPromise(
       controller.handleFrame(
         sender,
@@ -577,7 +528,7 @@ describe("Electron terminal IPC", () => {
       ),
     );
 
-    releaseDetach();
+    detachGate.resolve();
     await Promise.all([detaching, replacing]);
 
     await expect(

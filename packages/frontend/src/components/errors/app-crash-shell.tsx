@@ -17,15 +17,12 @@ export function AppCrashShell({
 
   const reportRef = useRef<FatalErrorReport | null>(null);
 
-  const reportFatal = useCallback(
-    (report: FatalErrorReport, cause: unknown, componentStack?: string): void => {
-      if (reportRef.current !== null) return;
-      reportRef.current = report;
-      logFatalError(report, cause, componentStack);
-      setFatalReport(report);
-    },
-    [],
-  );
+  const reportFatal = useCallback((report: FatalErrorReport, cause: unknown): void => {
+    if (reportRef.current !== null) return;
+    reportRef.current = report;
+    logFatalError(report, cause);
+    setFatalReport(report);
+  }, []);
 
   useEffect(() => {
     const onError = (event: Event): void => {
@@ -52,22 +49,18 @@ export function AppCrashShell({
     };
   }, [reportFatal]);
 
-  const handleRetry = useCallback(() => {
+  const handleRetry = (): void => {
     reportRef.current = null;
     setFatalReport(null);
     setResetKey((k) => k + 1);
-  }, []);
-
-  const handleNavigateToKanban = useCallback(() => {
-    window.location.replace(kanbanLocation);
-  }, [kanbanLocation]);
+  };
 
   if (fatalReport) {
     return (
       <FatalErrorPage
         report={fatalReport}
         onRetry={handleRetry}
-        onNavigateToKanban={handleNavigateToKanban}
+        onNavigateToKanban={() => window.location.replace(kanbanLocation)}
       />
     );
   }

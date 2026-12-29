@@ -3,14 +3,8 @@ import { REMOTE_CONNECTION_HEADER, TERMINAL_PROTOCOL_SUBPROTOCOL } from "@opendu
 import { createBrowserRemoteTransport } from "../../frontend/src/lib/remote/transport";
 
 test("canceling socket setup closes the pending WebSocket", async () => {
-  let requestStarted!: () => void;
-  const started = new Promise<void>((resolve) => {
-    requestStarted = resolve;
-  });
-  let finishRequest!: (response: Response) => void;
-  const response = new Promise<Response>((resolve) => {
-    finishRequest = resolve;
-  });
+  const { promise: started, resolve: requestStarted } = Promise.withResolvers<void>();
+  const { promise: response, resolve: finishRequest } = Promise.withResolvers<Response>();
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,

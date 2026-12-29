@@ -44,7 +44,7 @@ export const STEPS = [
 export const MENU_TITLE = `Builder · Codex · ${modelPath(BUILDER_SESSION)} · ${BUILDER_SESSION.effort}`;
 
 /** The session menu of a task session. */
-export const SESSION_ACTIONS: readonly MenuAction[] = [
+export const SESSION_ACTIONS = [
   { id: "task-details", title: "Task Details", icon: ClipboardList },
   { id: "copy-task-id", title: "Copy Task ID", icon: Copy },
   { id: "copy-session-link", title: "Copy Session Link", icon: Link },
@@ -55,7 +55,7 @@ export const SESSION_ACTIONS: readonly MenuAction[] = [
   { id: "terminals", title: "Terminals", icon: Terminal },
   { id: "mcp-servers", title: "MCP Servers", icon: Cable },
   { id: "side-chats", title: "Side chats", icon: MessagesSquare },
-];
+] as const satisfies readonly MenuAction[];
 
 /** The menu of a changed file that is not deleted. */
 export const FILE_ACTIONS: readonly MenuAction[] = [

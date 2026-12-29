@@ -107,7 +107,6 @@ export const buildQueueItemView = (
     actionRuns,
     commandsOpen,
     maintenanceOpen = commandsOpen,
-    dismissAvailable = true,
   }: {
     steerContext: QueuedMessageSteerContext;
     /** True while a queue action of this message runs. */
@@ -115,7 +114,6 @@ export const buildQueueItemView = (
     /** False while the host connection cannot take commands. */
     commandsOpen: boolean;
     maintenanceOpen?: boolean;
-    dismissAvailable?: boolean;
   },
 ): QueueItemView => {
   const { parts, citations } = readQueuedMessage(entry.parts);
@@ -140,8 +138,7 @@ export const buildQueueItemView = (
     steerBlockedReason,
     canEdit: idle,
     canRemove: isQueued && maintenanceOpen && !actionRuns,
-    canDismiss:
-      entry.state === "acceptance_unknown" && dismissAvailable && maintenanceOpen && !actionRuns,
+    canDismiss: entry.state === "acceptance_unknown" && maintenanceOpen && !actionRuns,
     unavailableAttachmentIds: entry.unavailableAttachmentIds ?? [],
     error: entry.error ?? null,
   };

@@ -104,11 +104,9 @@ function CanvasFlow({ size, toolbar }: { size: CanvasSize; toolbar: ReactNode })
   const [showMinimap, setShowMinimap] = useState(false);
 
   const fitTo = useCallback(
-    (bounds: Box | null, minZoom?: number) => {
-      const { width, height } = viewportStore.getState();
-      mover.move(readableViewport(bounds, { width, height }, minZoom), true);
-    },
-    [viewportStore, mover],
+    (bounds: Box | null, minZoom?: number) =>
+      mover.move(readableViewport(bounds, canvasSize(), minZoom), true),
+    [canvasSize, mover],
   );
 
   const onNodesChange = useCallback((changes: NodeChangeset<StateNodeType>) => {
@@ -133,10 +131,7 @@ function CanvasFlow({ size, toolbar }: { size: CanvasSize; toolbar: ReactNode })
     [store],
   );
   const onEdgeClick = useCallback<EdgeMouseHandler<EventEdgeType>>(
-    (_, edge) => {
-      const state = store.getState();
-      if (edge.data) state.select(lineSelection(edge.data, state.selection?.key ?? null));
-    },
+    (_, edge) => edge.data && store.getState().select(lineSelection(edge.data)),
     [store],
   );
   const onPaneClick = useCallback(() => store.getState().select(null), [store]);
@@ -145,7 +140,7 @@ function CanvasFlow({ size, toolbar }: { size: CanvasSize; toolbar: ReactNode })
     [store],
   );
   const onEdgeMouseEnter = useCallback<EdgeMouseHandler<EventEdgeType>>(
-    (_, edge) => edge.data && store.getState().hover(lineSelection(edge.data, null)),
+    (_, edge) => edge.data && store.getState().hover(lineSelection(edge.data)),
     [store],
   );
   const onLeave = useCallback(() => store.getState().hover(null), [store]);

@@ -47,20 +47,15 @@ export const AgentChatMessageCard = memo(function AgentChatMessageCard({
     sessionRuntimeKind: sessionRuntimeKind ?? null,
     toolCallPresentation,
   });
-  const sessionErrorMeta =
-    message.meta?.kind === "session_notice" && message.meta.reason === "session_error"
-      ? message.meta
-      : null;
-  const sessionErrorAttentionId = sessionErrorMeta
-    ? (sessionErrorMeta.attentionId ?? message.timestamp)
-    : null;
+  const isSessionError =
+    message.meta?.kind === "session_notice" && message.meta.reason === "session_error";
   return (
     <article
       className={vm.articleClassName}
-      {...(sessionErrorMeta
+      {...(isSessionError
         ? {
             "data-notification-attention-kind": "error",
-            "data-notification-attention-id": sessionErrorAttentionId,
+            "data-notification-attention-id": message.timestamp,
             tabIndex: -1,
           }
         : {})}
@@ -69,7 +64,6 @@ export const AgentChatMessageCard = memo(function AgentChatMessageCard({
         message={message}
         timeLabel={vm.timeLabel}
         showHeader={vm.showSharedHeader}
-        assistantRole={vm.assistantRole}
         compactPadding={vm.isRichCardMessage && !vm.isRegularToolMessage}
       />
       <MessageBody

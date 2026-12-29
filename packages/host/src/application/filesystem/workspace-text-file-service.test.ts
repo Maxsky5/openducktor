@@ -5,6 +5,7 @@ import {
   mkdtemp,
   readFile,
   readlink,
+  realpath,
   truncate,
   rename,
   rm,
@@ -281,6 +282,12 @@ describe("createWorkspaceTextFileService", () => {
       service.readTextFile({ runnerId: TEST_RUNNER_ID, rootPath, relativePath: "file.txt" }),
     );
     if (loaded.kind !== "text") throw new Error("Expected text.");
+    expect(loaded).toMatchObject({
+      rootPath: await realpath(rootPath),
+      contents: "before",
+      size: 6,
+    });
+    expect(loaded.mtimeMs).toBeGreaterThan(0);
 
     const saved = await Effect.runPromise(
       service.writeTextFile({

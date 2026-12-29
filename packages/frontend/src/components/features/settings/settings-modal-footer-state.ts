@@ -13,14 +13,14 @@ type SettingsModalFooterSaveState = {
 type SettingsModalFooterValidationSummary = {
   customAgentRoleFieldErrorCount: number;
   /** The invalid paths of Files copied to worktrees. */
-  worktreeCopyPathErrorCount?: number | undefined;
+  worktreeCopyPathErrorCount: number;
   promptPlaceholderErrorCount: number;
   /** Where the first prompt placeholder error is, such as "Fix Kickoff (Bug Triage, System prompts)". */
   promptPlaceholderErrorPlace: string | null;
   reusablePromptFieldErrorCount: number;
   runtimeAvailabilityErrorCount: number;
-  runtimeProfileErrorCount?: number | undefined;
-  claudeSettingsError?: string | null | undefined;
+  runtimeProfileErrorCount: number;
+  claudeSettingsError: string | null;
   openCodePermissionErrorCount: number;
   hasUnacknowledgedCodexDangerousSettings: boolean;
 };
@@ -57,13 +57,13 @@ const promptErrors = (count: number, place: string | null | undefined): string |
 
 const validationMessage = (summary: SettingsModalFooterValidationSummary): string | null =>
   fieldErrors(summary.openCodePermissionErrorCount, "OpenCode permission field") ??
-  (summary.worktreeCopyPathErrorCount
+  (summary.worktreeCopyPathErrorCount > 0
     ? buildCopyPathSaveError(summary.worktreeCopyPathErrorCount)
     : null) ??
   promptErrors(summary.promptPlaceholderErrorCount, summary.promptPlaceholderErrorPlace) ??
   fieldErrors(summary.reusablePromptFieldErrorCount, "reusable prompt field") ??
   fieldErrors(summary.runtimeAvailabilityErrorCount, "runtime executable") ??
-  fieldErrors(summary.runtimeProfileErrorCount ?? 0, "runtime profile field") ??
+  fieldErrors(summary.runtimeProfileErrorCount, "runtime profile field") ??
   summary.claudeSettingsError ??
   (summary.hasUnacknowledgedCodexDangerousSettings
     ? "Confirm the Codex safety acknowledgement before saving."
@@ -75,6 +75,9 @@ export function resolveSettingsModalFooter({
   errors,
   location,
 }: SettingsModalFooterState) {
+  const roles = fieldErrors(validationSummary.customAgentRoleFieldErrorCount, "custom role field");
+  const validation = validationMessage(validationSummary);
+  // A validation error disables Save also while a save error hides its message.
   const isSaveDisabled =
     saveState.isSaving ||
     saveState.isLoadingSettings ||
@@ -83,25 +86,13 @@ export function resolveSettingsModalFooter({
     saveState.isLoadingRuntimeConfiguration ||
     Boolean(errors.catalogError) ||
     Boolean(errors.runtimeExecutablesError) ||
-    validationSummary.openCodePermissionErrorCount > 0 ||
-    validationSummary.promptPlaceholderErrorCount > 0 ||
-    validationSummary.reusablePromptFieldErrorCount > 0 ||
-    validationSummary.customAgentRoleFieldErrorCount > 0 ||
-    (validationSummary.worktreeCopyPathErrorCount ?? 0) > 0 ||
-    validationSummary.runtimeAvailabilityErrorCount > 0 ||
-    (validationSummary.runtimeProfileErrorCount ?? 0) > 0 ||
-    Boolean(validationSummary.claudeSettingsError) ||
-    validationSummary.hasUnacknowledgedCodexDangerousSettings;
+    roles !== null ||
+    validation !== null;
   const messages: Array<{ id: string; text: string }> = [];
   if (errors.saveError) {
     messages.push({ id: "save", text: errors.saveError });
   } else {
-    const roles = fieldErrors(
-      validationSummary.customAgentRoleFieldErrorCount,
-      "custom role field",
-    );
     if (roles) messages.push({ id: "roles", text: roles });
-    const validation = validationMessage(validationSummary);
     if (validation) messages.push({ id: "validation", text: validation });
   }
   if (

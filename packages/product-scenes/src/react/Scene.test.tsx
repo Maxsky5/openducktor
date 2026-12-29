@@ -12,7 +12,9 @@ const loadModules = () =>
   Promise.all([
     import("react"),
     import("react-dom/client"),
-    import("./Scene"),
+    Promise.all([import("./create-scene-player"), import("../views"), import("../registry")]).then(
+      ([{ createScenePlayer }, { VIEWS }, { SCENES }]) => createScenePlayer(VIEWS, SCENES),
+    ),
     import("../motion/gsap"),
     import("./PageScene"),
     import("../motion/preference"),

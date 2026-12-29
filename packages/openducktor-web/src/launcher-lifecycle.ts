@@ -37,8 +37,7 @@ export type WebSignalShutdownRequest = {
 };
 
 type StopResourcesInput = {
-  closeFrontend(server: FrontendServer | null): Effect.Effect<void, WebError>;
-  frontendServer: FrontendServer | null;
+  closeFrontend: Effect.Effect<void, WebError>;
   hostBackend: TypescriptHostBackend | null;
 };
 
@@ -80,7 +79,7 @@ type TerminationState =
 
 export type WebLauncherLifecycle = {
   completeAfterHostExit(): Effect.Effect<void, WebError>;
-  handleTermination(signal: NodeJS.Signals, exitCode: number): Promise<void>;
+  handleTermination(signal: NodeJS.Signals, exitCode: number): void;
   registerFrontend(server: FrontendServer): Effect.Effect<void, WebError>;
   registerHost(backend: TypescriptHostBackend): Effect.Effect<void, WebError>;
   release(): Effect.Effect<void>;
@@ -130,15 +129,10 @@ export const createWebLauncherLifecycle = (
           }
         }
 
-        const frontendServer = frontendState._tag === "open" ? frontendState.server : null;
         const hostBackend = hostState._tag === "open" ? hostState.backend : null;
         hostState = { _tag: "closed" };
         const stopExit = yield* Effect.exit(
-          options.stopResources({
-            closeFrontend: () => closeFrontendOnce(),
-            frontendServer,
-            hostBackend,
-          }),
+          options.stopResources({ closeFrontend: closeFrontendOnce(), hostBackend }),
         );
         if (stopExit._tag === "Failure") {
           failures.push(causeToWebBoundaryError(stopExit.cause));
@@ -227,9 +221,14 @@ export const createWebLauncherLifecycle = (
       return terminationState.duplicateLog;
     };
 
-    const startTermination = (signal: NodeJS.Signals, exitCode: number): Promise<void> => {
-      if (terminationState._tag !== "idle") {
-        return terminationState.shutdown;
+    const handleTermination = (signal: NodeJS.Signals, exitCode: number): void => {
+      if (terminationState._tag === "active") {
+        if (terminationState.admission === "open") {
+          terminationState.duplicateLog ??= runWebBoundary(
+            logDuplicateWebTerminationNotice(options.logger, options.reportFailure),
+          );
+        }
+        return;
       }
       terminationState = {
         _tag: "active",
@@ -237,7 +236,7 @@ export const createWebLauncherLifecycle = (
         duplicateLog: null,
         shutdown: Promise.resolve(),
       };
-      const shutdown = options
+      terminationState.shutdown = options
         .runSignalShutdown({
           awaitDuplicateTerminationLog,
           closeDuplicateTerminationLogAdmission,
@@ -247,21 +246,6 @@ export const createWebLauncherLifecycle = (
           stop: stop(),
         })
         .catch(options.onSignalShutdownFailure);
-      terminationState.shutdown = shutdown;
-      return shutdown;
-    };
-
-    const handleTermination = (signal: NodeJS.Signals, exitCode: number): Promise<void> => {
-      if (terminationState._tag === "idle") {
-        return startTermination(signal, exitCode);
-      }
-      if (terminationState.admission === "closed" || terminationState.duplicateLog !== null) {
-        return terminationState.shutdown;
-      }
-      terminationState.duplicateLog = runWebBoundary(
-        logDuplicateWebTerminationNotice(options.logger, options.reportFailure),
-      );
-      return terminationState.shutdown;
     };
 
     return {
@@ -280,8 +264,7 @@ export const createWebLauncherLifecycle = (
           if (stopState._tag !== "running") {
             hostState = { _tag: "closed" };
             return options.stopResources({
-              closeFrontend: () => Effect.void,
-              frontendServer: null,
+              closeFrontend: Effect.void,
               hostBackend: backend,
             });
           }

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { CodexAppServerThreadItem, CodexAppServerUserInput } from "@openducktor/contracts";
 import type { AgentPendingQuestionRequest, AgentSessionHistoryMessage } from "@openducktor/core";
+import { CodexThreadStates } from "./codex-thread-states";
 import type { NormalizedCodexToolInvocation } from "./codex-tool-normalizer";
 
 const OPEN_TAG = "<send_user_message_question_reply>";
@@ -81,9 +82,6 @@ export const parseCodexAsyncQuestionItem = (
 export const encodeCodexAsyncQuestionReplies = (
   replies: readonly CodexAsyncQuestionReply[],
 ): string => {
-  if (replies.length === 0) {
-    throw new Error("Codex async question replies cannot be empty.");
-  }
   return `${OPEN_TAG}${JSON.stringify(replies.length === 1 ? replies[0] : replies)}${CLOSE_TAG}`;
 };
 
@@ -214,23 +212,15 @@ type BackgroundQuestionState = {
   replyClaims: Set<string>;
 };
 
-const sessionKey = (runtimeId: string, threadId: string): string =>
-  JSON.stringify([runtimeId, threadId]);
-
 export class CodexAsyncQuestionState {
-  private readonly sessions = new Map<string, BackgroundQuestionState>();
+  private readonly sessions = new CodexThreadStates<BackgroundQuestionState>();
 
   private state(runtimeId: string, threadId: string): BackgroundQuestionState {
-    const key = sessionKey(runtimeId, threadId);
-    const existing = this.sessions.get(key);
-    if (existing) return existing;
-    const created: BackgroundQuestionState = {
+    return this.sessions.ensure(runtimeId, threadId, () => ({
       pending: new Map(),
       handled: new Set(),
       replyClaims: new Set(),
-    };
-    this.sessions.set(key, created);
-    return created;
+    }));
   }
 
   add(runtimeId: string, threadId: string, request: AgentPendingQuestionRequest): void {
@@ -248,7 +238,7 @@ export class CodexAsyncQuestionState {
   }
 
   pendingForSession(runtimeId: string, threadId: string): AgentPendingQuestionRequest[] {
-    return [...(this.sessions.get(sessionKey(runtimeId, threadId))?.pending.values() ?? [])];
+    return [...(this.sessions.get(runtimeId, threadId)?.pending.values() ?? [])];
   }
 
   loadHistory(
@@ -283,7 +273,7 @@ export class CodexAsyncQuestionState {
     requestId: string,
     answers: readonly string[][],
   ): CodexAsyncQuestionReply[] | null {
-    const state = this.sessions.get(sessionKey(runtimeId, threadId));
+    const state = this.sessions.get(runtimeId, threadId);
     if (!state) return null;
     const request = state.pending.get(requestId);
     if (!request) return null;
@@ -309,17 +299,14 @@ export class CodexAsyncQuestionState {
   }
 
   releaseReplyClaim(runtimeId: string, threadId: string, requestId: string): void {
-    this.sessions.get(sessionKey(runtimeId, threadId))?.replyClaims.delete(requestId);
+    this.sessions.get(runtimeId, threadId)?.replyClaims.delete(requestId);
   }
 
   clearSession(runtimeId: string, threadId: string): void {
-    this.sessions.delete(sessionKey(runtimeId, threadId));
+    this.sessions.delete(runtimeId, threadId);
   }
 
   clearRuntime(runtimeId: string): void {
-    for (const key of this.sessions.keys()) {
-      const parsed: unknown = JSON.parse(key);
-      if (Array.isArray(parsed) && parsed[0] === runtimeId) this.sessions.delete(key);
-    }
+    this.sessions.clearRuntime(runtimeId);
   }
 }

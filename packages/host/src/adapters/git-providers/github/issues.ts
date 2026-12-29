@@ -86,27 +86,34 @@ const readableDescription = (body: string): string => {
   );
 };
 
-const parseIssue = (value: z.infer<typeof githubIssueSchema>, scope: string): SourceIssue => {
-  if (value.pull_request !== undefined || value.state !== "open") {
-    throw new HostValidationError({
-      field: "sourceId",
-      message: `GitHub item #${value.number} is not an open Issue. Refresh the list and choose an open Issue.`,
-    });
-  }
-  return {
-    providerId: "github",
-    scope,
-    sourceId: String(value.number),
-    number: String(value.number),
-    url: value.html_url,
-    title: value.title,
-    description: readableDescription(value.body ?? ""),
-    creator: value.user?.login ?? "Unknown",
-    updatedAt: value.updated_at,
-    tags: value.labels.map((label) => label.name),
-    revision: value.updated_at,
-  };
-};
+type GithubIssue = z.infer<typeof githubIssueSchema>;
+
+const isOpenIssue = (value: GithubIssue): boolean =>
+  value.state === "open" && value.pull_request === undefined;
+
+const toSourceIssue = (value: GithubIssue, scope: string): SourceIssue => ({
+  providerId: "github",
+  scope,
+  sourceId: String(value.number),
+  number: String(value.number),
+  url: value.html_url,
+  title: value.title,
+  description: readableDescription(value.body ?? ""),
+  creator: value.user?.login ?? "Unknown",
+  updatedAt: value.updated_at,
+  tags: value.labels.map((label) => label.name),
+  revision: value.updated_at,
+});
+
+const requireIssueNumber = (sourceId: string) =>
+  /^[1-9]\d*$/u.test(sourceId)
+    ? Effect.void
+    : Effect.fail(
+        new HostValidationError({
+          field: "sourceId",
+          message: "Choose a valid GitHub Issue number.",
+        }),
+      );
 
 const parsePayload = <T>(text: string, schema: z.ZodType<T>, operation: string) =>
   Effect.try({
@@ -128,7 +135,6 @@ const repositoryScope = (
 ) =>
   Effect.gen(function* () {
     const payload = yield* runGithubApi(githubCli, repoConfig.repoPath, repository.host, [
-      "api",
       `repos/${encodeURIComponent(repository.owner)}/${encodeURIComponent(repository.name)}`,
     ]).pipe(
       Effect.mapError(
@@ -273,7 +279,6 @@ export const createGithubIssueReader = ({
         input.scope ?? (yield* repositoryScope(githubCli, input.repoConfig, repository));
       const query = `repo:${repository.owner}/${repository.name} is:issue is:open${search ? ` in:title ${JSON.stringify(search)}` : ""}`;
       const payload = yield* runGithubApi(githubCli, input.repoConfig.repoPath, repository.host, [
-        "api",
         "search/issues",
         "-X",
         "GET",
@@ -289,20 +294,7 @@ export const createGithubIssueReader = ({
         `page=${input.page}`,
       ]);
       const response = yield* parsePayload(payload, githubSearchSchema, "github.issues.list");
-      const items = yield* Effect.try({
-        try: () =>
-          response.items
-            .filter((item) => item.state === "open" && item.pull_request === undefined)
-            .map((item) => parseIssue(item, scope)),
-        catch: (cause) =>
-          cause instanceof HostValidationError
-            ? cause
-            : new HostOperationError({
-                operation: "github.issues.list",
-                message: "GitHub returned an invalid open Issue. Retry the search.",
-                cause,
-              }),
-      });
+      const items = response.items.filter(isOpenIssue).map((item) => toSourceIssue(item, scope));
       const visibleTotal = Math.min(response.total_count, 1_000);
       return {
         items,
@@ -314,30 +306,20 @@ export const createGithubIssueReader = ({
   get(input) {
     return Effect.gen(function* () {
       const repository = yield* repositoryPort.getRepository(input.repoConfig);
-      if (!/^[1-9]\d*$/u.test(input.sourceId)) {
-        return yield* new HostValidationError({
-          field: "sourceId",
-          message: "Choose a valid GitHub Issue number.",
-        });
-      }
+      yield* requireIssueNumber(input.sourceId);
       const payload = yield* runGithubApi(githubCli, input.repoConfig.repoPath, repository.host, [
-        "api",
         `repos/${encodeURIComponent(repository.owner)}/${encodeURIComponent(repository.name)}/issues/${input.sourceId}`,
       ]);
       const issue = yield* parsePayload(payload, githubIssueSchema, "github.issues.get");
       const scope =
         input.scope ?? (yield* repositoryScope(githubCli, input.repoConfig, repository));
-      return yield* Effect.try({
-        try: () => parseIssue(issue, scope),
-        catch: (cause) =>
-          cause instanceof HostValidationError
-            ? cause
-            : new HostOperationError({
-                operation: "github.issues.get",
-                message: "GitHub returned an invalid Issue. Refresh and try again.",
-                cause,
-              }),
-      });
+      if (!isOpenIssue(issue)) {
+        return yield* new HostValidationError({
+          field: "sourceId",
+          message: `GitHub item #${issue.number} is not an open Issue. Refresh the list and choose an open Issue.`,
+        });
+      }
+      return toSourceIssue(issue, scope);
     });
   },
   prepareGet(repoConfig, scope) {
@@ -348,12 +330,7 @@ export const createGithubIssueReader = ({
   readImage(input) {
     return Effect.gen(function* () {
       const repository = yield* repositoryPort.getRepository(input.repoConfig);
-      if (!/^[1-9]\d*$/u.test(input.sourceId)) {
-        return yield* new HostValidationError({
-          field: "sourceId",
-          message: "Choose a valid GitHub Issue number.",
-        });
-      }
+      yield* requireIssueNumber(input.sourceId);
       if (!URL.canParse(input.url)) {
         return yield* new HostValidationError({
           field: "url",
@@ -375,7 +352,6 @@ export const createGithubIssueReader = ({
       let description = input.savedDescription;
       if (description === undefined) {
         const payload = yield* runGithubApi(githubCli, input.repoConfig.repoPath, repository.host, [
-          "api",
           `repos/${encodeURIComponent(repository.owner)}/${encodeURIComponent(repository.name)}/issues/${input.sourceId}`,
         ]);
         const issue = yield* parsePayload(payload, imageBodySchema, "github.issues.readImage");

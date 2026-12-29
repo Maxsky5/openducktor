@@ -1,14 +1,14 @@
-import { copyFile } from "node:fs/promises";
+import { copyFile, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanDirectory, markExecutable, runCommand } from "@openducktor/build-tools";
+import { markExecutable, runCommand } from "@openducktor/build-tools";
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const packageRoot = resolve(scriptDirectory, "..");
 const outputPath = join(packageRoot, "dist", "index.js");
 
 if (import.meta.main) {
-  await cleanDirectory(join(packageRoot, "dist"));
+  await rm(join(packageRoot, "dist"), { force: true, recursive: true });
   await runCommand({
     command: [
       "bun",

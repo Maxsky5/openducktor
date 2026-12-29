@@ -49,7 +49,7 @@ export const recordCommittedTaskStatusChange = ({
   task: TaskRecord;
   previousStatus: string;
   cause?: TransitionCause | undefined;
-}): Effect.Effect<TaskRecord> =>
+}): Effect.Effect<void> =>
   Effect.gen(function* () {
     const collection = yield* CurrentStatusChanges;
     if (collection && previousStatus !== task.status) {
@@ -61,7 +61,6 @@ export const recordCommittedTaskStatusChange = ({
       collection.changes.push(change);
       collection.committed(change, cause?.signal, { ...metadata, workflow });
     }
-    return task;
   });
 
 /** Record only after SQLite commits, before a pending interruption can reach the caller. */

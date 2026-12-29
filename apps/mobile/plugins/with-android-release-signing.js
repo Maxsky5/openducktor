@@ -61,4 +61,3 @@ const withAndroidReleaseSigning = (config) =>
   });
 
 module.exports = withAndroidReleaseSigning;
-module.exports.applyReleaseSigning = applyReleaseSigning;

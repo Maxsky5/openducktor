@@ -2,17 +2,16 @@ import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import type { BrowserPrompt } from "@openducktor/contracts";
 import { Deferred, Effect, Exit } from "effect";
-import type {
-  BrowserAutomationPage,
-  BrowserAutomationPort,
-} from "../../ports/browser-automation-port";
+import type { BrowserAutomationPage } from "../../ports/browser-automation-port";
 import type { CdpPayload, CdpSession } from "../../ports/browser-engine-port";
 import { createBrowserAgentPages } from "./browser-agent-pages";
 import { createBrowserPagePrompts } from "./browser-page-prompts";
 import { createBrowserPromptBook } from "./browser-prompt-book";
 import { createBrowserTabRegistry } from "./browser-tab-registry";
 import {
+  automationPageDouble,
   createBrowserServiceHarness,
+  openInput,
   tabId,
   tabSummary,
   taskOwner,
@@ -34,30 +33,30 @@ const fakeSession = (
   };
 };
 
-const unused = () => Effect.die(new Error("The test does not use this page call."));
-
 /** A page whose calls the test does not use, and that counts its closes. */
 const fakePage = () => {
   let closes = 0;
-  const page: BrowserAutomationPage = {
-    snapshot: unused,
-    elementPoint: unused,
-    click: unused,
-    hover: unused,
-    fill: unused,
-    press: unused,
-    selectOptions: unused,
-    scrollIntoView: unused,
-    scrollBy: unused,
-    screenshot: unused,
-    waitFor: unused,
+  const page = automationPageDouble({
     close: () =>
       Effect.sync(() => {
         closes += 1;
       }),
-  };
+  });
   return { page, closes: () => closes };
 };
+
+const createPages = (session: CdpSession, page: BrowserAutomationPage) =>
+  createBrowserAgentPages({
+    engine: {
+      openSession: () => Effect.succeed(session),
+      holdWake: () => Effect.void,
+      reloadPage: () => Effect.void,
+      captureScreenshot: () => Effect.succeed({}),
+    },
+    automation: { connect: () => Effect.succeed(page) },
+    registry: { get: () => undefined, update: () => {}, subscribe: () => () => {} },
+    runJob: (job) => void Effect.runFork(job),
+  });
 
 describe("browser agent actions", () => {
   test("emulates page focus only while an agent action runs", async () => {
@@ -73,17 +72,7 @@ describe("browser agent actions", () => {
           return {};
         }),
     };
-    const pages = createBrowserAgentPages({
-      engine: {
-        openSession: () => Effect.succeed(session),
-        holdWake: () => Effect.void,
-        reloadPage: () => Effect.void,
-        captureScreenshot: () => Effect.succeed({}),
-      },
-      automation: { connect: () => Effect.succeed(page) },
-      registry: { get: () => undefined, update: () => {}, subscribe: () => () => {} },
-      runJob: (job) => void Effect.runFork(job),
-    });
+    const pages = createPages(session, page);
     const act = () =>
       pages.act(tabId(1), Effect.void, () =>
         Effect.sync(() => {
@@ -99,18 +88,7 @@ describe("browser agent actions", () => {
 
   test("a release lets the running action finish, stops the queued action, then closes the client", async () => {
     const { page, closes } = fakePage();
-    const automation: BrowserAutomationPort = { connect: () => Effect.succeed(page) };
-    const pages = createBrowserAgentPages({
-      engine: {
-        openSession: () => Effect.succeed(fakeSession()),
-        holdWake: () => Effect.void,
-        reloadPage: () => Effect.void,
-        captureScreenshot: () => Effect.succeed({}),
-      },
-      automation,
-      registry: { get: () => undefined, update: () => {}, subscribe: () => () => {} },
-      runJob: (job) => void Effect.runFork(job),
-    });
+    const pages = createPages(fakeSession(), page);
     const started = Deferred.makeUnsafe<void>();
     const running = Deferred.makeUnsafe<void>();
 
@@ -185,14 +163,7 @@ describe("browser agent actions", () => {
 
   test("an agent navigation marks agent activity while it runs", async () => {
     const harness = createBrowserServiceHarness();
-    await Effect.runPromise(
-      harness.service.openTab({
-        runnerId: TEST_RUNNER_ID,
-        owner: taskOwner,
-        tabId: tabId(1),
-        address: null,
-      }),
-    );
+    await Effect.runPromise(harness.service.openTab(openInput(taskOwner, 1)));
     await Effect.runPromise(
       harness.service.setShared({ runnerId: TEST_RUNNER_ID, tabId: tabId(1), shared: true }),
     );

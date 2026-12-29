@@ -7,13 +7,14 @@ import type { Options, Query } from "@anthropic-ai/claude-agent-sdk";
 import { type RuntimeSessionScope, withAgentSessionTitle } from "@openducktor/core";
 import { Effect } from "effect";
 import { errorMessage, HostOperationError, HostValidationError } from "../../effect/host-errors";
-import { INIT_TIMEOUT_MS, toClaudeServiceError, withTimeout } from "./claude-agent-sdk-utils";
+import { INIT_TIMEOUT_MS, toClaudeServiceError } from "./claude-agent-sdk-utils";
 import { loadClaudeTodos } from "./claude-agent-sdk-todos";
 import type {
   ClaudeSessionInput,
   CreateClaudeAgentSdkServiceInput,
 } from "./claude-agent-sdk-types";
 import type { ClaudeTranscriptReadOwner } from "./claude-transcript-read-owner";
+import { withTimeout } from "../../infrastructure/with-timeout";
 
 export const requireClaudeSessionScope = (
   scope: RuntimeSessionScope | undefined,
@@ -54,6 +55,12 @@ export type ClaudeSessionLaunchInput = {
   title?: string;
 };
 
+/** A launch that creates a session. The other launches attach to an existing one. */
+export const isNewClaudeSessionLaunch = (launch: ClaudeSessionLaunchInput): boolean =>
+  !launch.options.resume ||
+  launch.options.forkSession === true ||
+  launch.forkSourceWorkingDirectory !== undefined;
+
 export const loadClaudeSessionLaunchState = (
   input: ClaudeSessionInput,
   launch: ClaudeSessionLaunchInput,
@@ -61,12 +68,8 @@ export const loadClaudeSessionLaunchState = (
   reader: ClaudeTranscriptReadOwner,
 ) =>
   Effect.gen(function* () {
-    const isNew =
-      !launch.options.resume ||
-      launch.options.forkSession === true ||
-      launch.forkSourceWorkingDirectory !== undefined;
     const claudePolicy =
-      isNew || input.sessionScope.subagent
+      isNewClaudeSessionLaunch(launch) || input.sessionScope.subagent
         ? yield* policy.resolve({
             role: input.sessionScope.kind === "workflow" ? input.sessionScope.role : null,
           })

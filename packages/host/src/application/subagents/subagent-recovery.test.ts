@@ -9,7 +9,7 @@ import { Deferred, Effect } from "effect";
 import { agentSessionMessageFingerprint } from "../../domain/agent-session-message-fingerprint";
 import { runtimeQueryError } from "../../ports/runtime-query-error";
 import { runOnTestRunner } from "../../test-support/test-runner";
-import { sessionLiveRef } from "../agent-sessions/agent-session-continuation-errors";
+import { toLiveSessionRef } from "../agent-sessions/live-session-ref";
 import { createSessionFactConsumer } from "../agent-sessions/session-fact-consumer";
 import { createOutageRecovery } from "../runners/outage-recovery";
 import { request, setupSubagentTests, timestamp, transcript } from "./test-support/coordinator";
@@ -68,7 +68,7 @@ const setup = async () => {
       h.snapshot(ref).activity = "running";
       journal.push({
         kind: "user_message_accepted",
-        ref: sessionLiveRef(ref),
+        ref: toLiveSessionRef(ref),
         userMessageId: `native-${id}`,
         userMessageHash: agentSessionMessageFingerprint(text),
         startedAtMs,
@@ -85,7 +85,7 @@ const setup = async () => {
       h.snapshot(ref).activity = "idle";
       journal.push({
         kind: "turn_ended",
-        ref: sessionLiveRef(ref),
+        ref: toLiveSessionRef(ref),
         completedAtMs: at,
         outcome,
         turn: { userMessageId, durationMs: 1, finalMessageId: messageId, interruption: null },

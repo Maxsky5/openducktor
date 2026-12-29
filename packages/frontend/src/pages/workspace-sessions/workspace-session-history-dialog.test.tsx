@@ -1,8 +1,6 @@
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
-import {
-  TEST_RUNNER_ID,
-  testWorkspaceRecordCheckouts,
-} from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { describe, expect, spyOn, test } from "bun:test";
 import {
   type EffectiveRepoConfig,
@@ -10,6 +8,8 @@ import {
   type WorkspaceSession,
 } from "@openducktor/contracts";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
+import type { ComponentProps } from "react";
+import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import { createClientQueryClient } from "@openducktor/frontend-core/connection/client-query-client";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
@@ -23,21 +23,35 @@ import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-supp
 
 setupTestingLibraryFakeTimers();
 
-const archivedRecord = (index: number): WorkspaceSession => ({
-  runnerId: TEST_RUNNER_ID,
-  id: `session-${index}`,
-  runtimeKind: "codex",
-  externalSessionId: `native-${index}`,
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: `Chat ${index}`,
-  manualTitle: null,
-  targetBranch: null,
-  createdAt: 1000,
-  updatedAt: 1000,
-  archivedAt: 2000 - index,
-});
+const archivedRecord = (index: number): WorkspaceSession =>
+  workspaceSessionRecord(`session-${index}`, {
+    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
+    generatedTitle: `Chat ${index}`,
+    archivedAt: 2000 - index,
+  });
+
+const renderHistory = (
+  connection: ClientConnection,
+  workspaceId: string,
+  props: Pick<
+    ComponentProps<typeof WorkspaceSessionHistoryDialog>,
+    "initialSessionId" | "initialSideChatId"
+  > = {},
+) =>
+  render(
+    <ClientConnectionProvider connection={connection}>
+      <WorkspaceSessionHistoryDialog
+        workspace={{
+          workspaceId,
+          workspaceName: "Workspace",
+          checkouts: testWorkspaceRecordCheckouts("/repo"),
+        }}
+        onOpenSession={() => {}}
+        onClose={() => {}}
+        {...props}
+      />
+    </ClientConnectionProvider>,
+  );
 
 describe("Workspace Session archive refresh", () => {
   test.each([0, 1, "removed worktree"] as const)(
@@ -66,19 +80,7 @@ describe("Workspace Session archive refresh", () => {
           }),
         })),
       );
-      const view = render(
-        <ClientConnectionProvider connection={connection}>
-          <WorkspaceSessionHistoryDialog
-            workspace={{
-              workspaceId: "repo",
-              workspaceName: "Workspace",
-              checkouts: testWorkspaceRecordCheckouts("/repo"),
-            }}
-            onOpenSession={() => {}}
-            onClose={() => {}}
-          />
-        </ClientConnectionProvider>,
-      );
+      const view = renderHistory(connection, "repo");
       try {
         expect(view.getByRole("dialog").hasAttribute("aria-busy")).toBe(false);
         expect(view.getByRole("searchbox")).toBeDefined();
@@ -102,20 +104,7 @@ describe("Workspace Session archive refresh", () => {
       workspaceSessionQueryKeys.list("repo", true),
       Array.from({ length: 80 }, (_, index) => archivedRecord(index + 1)),
     );
-    const view = render(
-      <ClientConnectionProvider connection={connection}>
-        <WorkspaceSessionHistoryDialog
-          workspace={{
-            workspaceId: "repo",
-            workspaceName: "Workspace",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          }}
-          initialSessionId="session-70"
-          onOpenSession={() => {}}
-          onClose={() => {}}
-        />
-      </ClientConnectionProvider>,
-    );
+    const view = renderHistory(connection, "repo", { initialSessionId: "session-70" });
     try {
       const row = async (index: number) =>
         (
@@ -159,19 +148,7 @@ describe("Workspace Session archive refresh", () => {
         },
       },
     });
-    const view = render(
-      <ClientConnectionProvider connection={connection}>
-        <WorkspaceSessionHistoryDialog
-          workspace={{
-            workspaceId: "A",
-            workspaceName: "Workspace",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          }}
-          onOpenSession={() => {}}
-          onClose={() => {}}
-        />
-      </ClientConnectionProvider>,
-    );
+    const view = renderHistory(connection, "A");
     try {
       await view.findByRole("button", { name: "Restore Chat 1" }, { timeout: 800 });
       expect(view.getAllByRole("button", { name: /^Restore Chat / })).toHaveLength(100);
@@ -226,19 +203,7 @@ describe("Workspace Session archive refresh", () => {
           },
         },
       });
-      const view = render(
-        <ClientConnectionProvider connection={connection}>
-          <WorkspaceSessionHistoryDialog
-            workspace={{
-              workspaceId: "A",
-              workspaceName: "Workspace",
-              checkouts: testWorkspaceRecordCheckouts("/repo"),
-            }}
-            onOpenSession={() => {}}
-            onClose={() => {}}
-          />
-        </ClientConnectionProvider>,
-      );
+      const view = renderHistory(connection, "A");
       try {
         fireEvent.click(
           await view.findByRole("button", { name: "Restore Chat 1" }, { timeout: 800 }),
@@ -328,19 +293,7 @@ test("a session with a removed worktree restores from another branch after a fai
       },
     },
   });
-  const view = render(
-    <ClientConnectionProvider connection={connection}>
-      <WorkspaceSessionHistoryDialog
-        workspace={{
-          workspaceId: "A",
-          workspaceName: "Workspace",
-          checkouts: testWorkspaceRecordCheckouts("/repo"),
-        }}
-        onOpenSession={() => {}}
-        onClose={() => {}}
-      />
-    </ClientConnectionProvider>,
-  );
+  const view = renderHistory(connection, "A");
   try {
     fireEvent.click(await view.findByRole("button", { name: "Restore Chat 1" }, { timeout: 800 }));
     expect(view.getByText(/New worktree from origin\/release/)).toBeDefined();
@@ -389,20 +342,7 @@ test("lists sessions without their side chats, also after the link of a missing 
       ],
     },
   });
-  const view = render(
-    <ClientConnectionProvider connection={connection}>
-      <WorkspaceSessionHistoryDialog
-        workspace={{
-          workspaceId: "repo",
-          workspaceName: "Project",
-          checkouts: testWorkspaceRecordCheckouts(),
-        }}
-        initialSideChatId="missing"
-        onOpenSession={() => {}}
-        onClose={() => {}}
-      />
-    </ClientConnectionProvider>,
-  );
+  const view = renderHistory(connection, "repo", { initialSideChatId: "missing" });
   try {
     const back = await view.findByRole(
       "button",

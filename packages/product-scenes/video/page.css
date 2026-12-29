@@ -24,9 +24,8 @@
   font-display: block;
   src: url("@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2") format("woff2");
 }
-/* The brand color and the page colors of apps/marketing-website/src/styles/tokens.css. */
+/* The page colors of apps/marketing-website/src/styles/tokens.css. */
 :root {
-  --brand: #5100ff;
   --video-page: #fafbfe;
   color-scheme: light;
 }

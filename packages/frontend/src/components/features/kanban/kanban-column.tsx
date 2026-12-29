@@ -14,7 +14,7 @@ import type {
   KanbanTaskSession,
 } from "@openducktor/frontend-core/tasks/board/kanban-task-activity";
 import { KanbanTaskCard } from "@/components/features/kanban/kanban-task-card";
-import { laneTheme } from "@/components/features/kanban/kanban-theme";
+import { laneTheme } from "@/lib/task-status-presentation";
 import {
   getCardLayout,
   type WorkflowPendingState,
@@ -70,14 +70,14 @@ export function KanbanColumn({
             taskSessions: taskSessionsByTaskId.get(task.id) ?? EMPTY_TASK_SESSIONS,
             historicalSessions:
               historicalSessionsByTaskId.get(task.id) ?? EMPTY_HISTORICAL_SESSIONS,
-            hasActiveSession: Boolean(context),
             activeSessionRole: context?.role,
             taskActivityState: getRequiredTaskActivityState(taskActivityStateByTaskId, task.id),
             pendingState,
             mergedTarget: mergedTargetByTaskId.get(task.id),
             autoCloseFailure: autoCloseFailureByTaskId.get(task.id),
           };
-          return [task.id, getCardLayout(inputs)];
+          const layout = getCardLayout({ ...inputs, hasActiveSession: Boolean(context) });
+          return [task.id, { inputs, ...layout }];
         }),
       ),
     [
@@ -103,28 +103,15 @@ export function KanbanColumn({
   });
   const isVirtualized = renderModel.kind === "virtualized";
   const renderCard = (task: KanbanColumnData["tasks"][number]): ReactElement => {
-    const context = activeTaskSessionContextByTaskId.get(task.id);
-    const cardProps: CardProps = {
-      task,
-      taskCardView,
-      pendingState,
-      taskSessions: taskSessionsByTaskId.get(task.id) ?? EMPTY_TASK_SESSIONS,
-      historicalSessions: historicalSessionsByTaskId.get(task.id) ?? EMPTY_HISTORICAL_SESSIONS,
-      hasActiveSession: Boolean(context),
-      taskActivityState: getRequiredTaskActivityState(taskActivityStateByTaskId, task.id),
-      onOpenDetails,
-    };
-    if (context?.role) cardProps.activeSessionRole = context.role;
-    const mergedTarget = mergedTargetByTaskId.get(task.id);
-    if (mergedTarget !== undefined) cardProps.mergedTarget = mergedTarget;
-    const autoCloseFailure = autoCloseFailureByTaskId.get(task.id);
-    if (autoCloseFailure !== undefined) cardProps.autoCloseFailure = autoCloseFailure;
+    // The card gets the inputs that its layout revision describes.
+    const { inputs, contentRevision } = cardLayoutsByTaskId.get(task.id)!;
+    const cardProps: CardProps = { ...inputs, taskCardView, onOpenDetails };
     if (!isVirtualized) return <KanbanTaskCard key={task.id} {...cardProps} />;
     return (
       <MeasuredCard
         key={task.id}
         {...cardProps}
-        contentRevision={cardLayoutsByTaskId.get(task.id)!.contentRevision}
+        contentRevision={contentRevision}
         measurementVersion={measurementVersion}
         onMeasuredHeight={handleMeasuredHeight}
       />
@@ -163,9 +150,7 @@ export function KanbanColumn({
         workflows={mixedBoard?.columnWorkflows.get(column.id) ?? null}
       />
       <div ref={cardsViewportRef} className="flex-1 p-3">
-        {column.tasks.length === 0 ? <LaneEmptyState theme={theme} /> : null}
-
-        {column.tasks.length > 0 ? cards : null}
+        {column.tasks.length === 0 ? <LaneEmptyState theme={theme} /> : cards}
       </div>
     </section>
   );
@@ -202,14 +187,7 @@ const MeasuredCard = memo(function MeasuredCard({
       }
     };
 
-    if (globalThis.window === undefined) {
-      reportHeight();
-      return;
-    }
-
-    const frameHandle = window.requestAnimationFrame(() => {
-      reportHeight();
-    });
+    const frameHandle = window.requestAnimationFrame(reportHeight);
 
     return () => {
       window.cancelAnimationFrame(frameHandle);

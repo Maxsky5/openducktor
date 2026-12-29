@@ -258,18 +258,17 @@ const buildSessionDirectorySources = (input: {
   for (const { taskId, agentSessions } of input.taskSessions) addTask(taskId, agentSessions);
   for (const chat of input.chats) addChat(chat);
   if (input.sideChats.length === 0) return sources;
-  const children = new Map<string, (typeof input.sideChats)[number][]>();
-  for (const child of input.sideChats) {
-    const ref = child.parent;
-    const id = formatSessionId(
-      ref.kind === "workspace_session"
-        ? { kind: "workspace", workspaceSessionId: ref.sessionId }
-        : { kind: "task", taskId: ref.taskId, externalSessionId: ref.first.externalSessionId },
-    );
-    const group = children.get(id) ?? [];
-    group.push(child);
-    children.set(id, group);
-  }
+  const children = Map.groupBy(input.sideChats, ({ parent }) =>
+    formatSessionId(
+      parent.kind === "workspace_session"
+        ? { kind: "workspace", workspaceSessionId: parent.sessionId }
+        : {
+            kind: "task",
+            taskId: parent.taskId,
+            externalSessionId: parent.first.externalSessionId,
+          },
+    ),
+  );
   // Each added source can have children. Visit every branch once, even if rows arrived out of order.
   for (const { entry: root, memberIds } of sources) {
     for (const id of [root.sessionId, ...memberIds]) {

@@ -12,8 +12,9 @@ import { editBuiltinTaskWorkflow } from "../../test-support/workflow-fixtures";
 import type { SessionTargetOptions } from "../board/session-target-resolution";
 import {
   availableWorktreeResetAction,
-  eventActionStep,
+  eventCollectsFeedback,
   resolveTaskActionDestination,
+  type TaskActionDestination,
   taskActionSendsCommand,
 } from "./task-action-destination";
 
@@ -31,18 +32,6 @@ const BUILTIN_ACTIONS = [
 ];
 
 describe("resolveTaskActionDestination", () => {
-  test("starts the task-declared launch", () => {
-    const task = createTaskCardFixture({
-      id: "T-1",
-      availableActions: ["set_spec"],
-      issueType: "feature",
-    });
-    expect(resolveTaskActionDestination(task, "set_spec")).toEqual({
-      kind: "launch",
-      launchActionId: "spec_initial",
-    });
-  });
-
   test("maps an approval action of any ID to the existing approval flow", () => {
     const taskWorkflow = editBuiltinTaskWorkflow(({ definition }) => {
       const action = definition.actions.find(({ id }) => id === "human_approve")!;
@@ -140,7 +129,6 @@ describe("resolveTaskActionDestination", () => {
     const task = createTaskCardFixture({ id: "T-1", availableActions: ["reset_implementation"] });
     expect(resolveTaskActionDestination(task, "reset_implementation")).toEqual({
       kind: "confirm",
-      action: "reset_implementation",
       eventId: "reset-implementation",
       continuation: undefined,
     });
@@ -156,7 +144,6 @@ describe("resolveTaskActionDestination", () => {
     });
     expect(resolveTaskActionDestination(task, "drop_review")).toEqual({
       kind: "confirm",
-      action: "reset_implementation",
       eventId: "drop-review",
       continuation: undefined,
     });
@@ -170,10 +157,9 @@ describe("resolveTaskActionDestination", () => {
       eventId: "hold",
       launchActionIds: [],
     });
-    expect(eventActionStep(workflow, "drop_review")).toBe("confirm");
-    expect(eventActionStep(workflow, "request_rewrite")).toBe("feedback");
-    expect(eventActionStep(workflow, "hold")).toBe("none");
-    expect(eventActionStep(workflow, "approve")).toBeNull();
+    expect(eventCollectsFeedback(workflow, "request_rewrite")).toBe(true);
+    for (const action of ["drop_review", "hold", "approve"])
+      expect(eventCollectsFeedback(workflow, action)).toBe(false);
     expect(availableWorktreeResetAction(task)).toEqual({
       eventId: "drop-review",
       label: "Drop review",
@@ -197,135 +183,29 @@ const builder: SessionTargetOptions = {
 const sessions = (role: AgentRole) => (role === "build" ? builder : undefined);
 
 describe("resolveTaskActionDestination of built-in actions", () => {
-  test("opens the start sheet for actions that start a session", () => {
-    expect(
-      resolveTaskActionDestination(
-        createTaskCardFixture({
-          id: "T-1",
-          availableActions: BUILTIN_ACTIONS,
-        }),
-        "set_spec",
-        sessions,
-      ),
-    ).toEqual({
-      kind: "launch",
-      launchActionId: "spec_initial",
-    });
-    expect(
-      resolveTaskActionDestination(
-        createTaskCardFixture({
-          id: "T-1",
-          availableActions: BUILTIN_ACTIONS,
-        }),
-        "set_plan",
-        sessions,
-      ),
-    ).toEqual({
-      kind: "launch",
-      launchActionId: "planner_initial",
-    });
-    expect(
-      resolveTaskActionDestination(
-        createTaskCardFixture({
-          id: "T-1",
-          availableActions: BUILTIN_ACTIONS,
-        }),
-        "build_start",
-        sessions,
-      ),
-    ).toEqual({
-      kind: "launch",
-      launchActionId: "build_implementation_start",
-    });
-    expect(
-      resolveTaskActionDestination(
-        createTaskCardFixture({
-          id: "T-1",
-          availableActions: BUILTIN_ACTIONS,
-        }),
-        "qa_start",
-        sessions,
-      ),
-    ).toEqual({
-      kind: "launch",
-      launchActionId: "qa_review",
-    });
-  });
-
-  test("opens the session of a role, or reports that the role has none", () => {
-    expect(
-      resolveTaskActionDestination(
-        createTaskCardFixture({
-          id: "T-1",
-          availableActions: BUILTIN_ACTIONS,
-        }),
-        "open_builder",
-        sessions,
-      ),
-    ).toEqual({
-      kind: "open_session",
-      role: "build",
-      options: builder,
-    });
-    expect(
-      resolveTaskActionDestination(
-        createTaskCardFixture({
-          id: "T-1",
-          availableActions: BUILTIN_ACTIONS,
-        }),
-        "open_qa",
-        sessions,
-      ),
-    ).toEqual({
-      kind: "no_session",
-      role: "qa",
-    });
-  });
-
-  test("routes review and override actions to their sheets and confirmations", () => {
-    expect(
-      resolveTaskActionDestination(
-        createTaskCardFixture({
-          id: "T-1",
-          availableActions: BUILTIN_ACTIONS,
-        }),
-        "human_approve",
-        sessions,
-      ),
-    ).toEqual({
-      kind: "approve",
-    });
-    expect(
-      resolveTaskActionDestination(
-        createTaskCardFixture({
-          id: "T-1",
-          availableActions: BUILTIN_ACTIONS,
-        }),
-        "human_request_changes",
-        sessions,
-      ),
-    ).toEqual({
-      kind: "feedback",
-      eventId: "human-request-changes",
-      continuation: {
-        workflow: createTaskCardFixture().workflow,
-        launchActionIds: ["build_after_human_request_changes"],
+  const task = createTaskCardFixture({ id: "T-1", availableActions: BUILTIN_ACTIONS });
+  test.each<[string, TaskActionDestination]>([
+    ["set_spec", { kind: "launch", launchActionId: "spec_initial" }],
+    ["set_plan", { kind: "launch", launchActionId: "planner_initial" }],
+    ["build_start", { kind: "launch", launchActionId: "build_implementation_start" }],
+    ["qa_start", { kind: "launch", launchActionId: "qa_review" }],
+    ["open_builder", { kind: "open_session", role: "build", options: builder }],
+    ["open_qa", { kind: "no_session", role: "qa" }],
+    ["human_approve", { kind: "approve" }],
+    [
+      "human_request_changes",
+      {
+        kind: "feedback",
+        eventId: "human-request-changes",
+        continuation: {
+          workflow: task.workflow,
+          launchActionIds: ["build_after_human_request_changes"],
+        },
       },
-    });
-    expect(
-      resolveTaskActionDestination(
-        createTaskCardFixture({
-          id: "T-1",
-          availableActions: BUILTIN_ACTIONS,
-        }),
-        "reset_implementation",
-        sessions,
-      ),
-    ).toEqual({
-      kind: "confirm",
-      action: "reset_implementation",
-      eventId: "reset-implementation",
-    });
+    ],
+    ["reset_implementation", { kind: "confirm", eventId: "reset-implementation" }],
+  ])("%s", (action, destination) => {
+    expect(resolveTaskActionDestination(task, action, sessions)).toEqual(destination);
   });
 });
 

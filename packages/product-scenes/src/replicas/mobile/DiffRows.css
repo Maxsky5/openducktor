@@ -2,8 +2,6 @@
   :where(.stage) {
     /* The colors of PIERRE_COLORS: the page, the line washes, the gutters, the selection, and
        the syntax of the pierre-light and pierre-dark themes. */
-    .mob-diff,
-    .mob-diff-comment,
     .mob-review-page {
       --pierre-page: #ffffff;
       --pierre-text: #0a0a0a;
@@ -19,7 +17,7 @@
       --pierre-function: #693acf;
       --pierre-comment: #737373;
     }
-    :where([data-theme="dark"]) & :is(.mob-diff, .mob-diff-comment, .mob-review-page) {
+    :where([data-theme="dark"]) & .mob-review-page {
       --pierre-page: #0a0a0a;
       --pierre-text: #fafafa;
       --pierre-add: #5ecc71;

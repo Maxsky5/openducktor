@@ -518,29 +518,59 @@ describe("AntigravityTranscript", () => {
     expect(editPart?.kind === "tool" ? editPart.output : null).toBeUndefined();
   });
 
-  test("names a managed tool of the session MCP server by its OpenDucktor tool name", () => {
-    const transcript = createTranscript();
-    const [event] = transcript.applyUpdate(
-      {
-        sessionUpdate: "tool_call",
-        toolCallId: "mcp-2",
-        title: "Run mcp_openducktor_c324d862_odt_read_task",
-        name: "mcp_openducktor_c324d862_odt_read_task",
-        kind: "other",
-        status: "completed",
-        rawInput: { taskId: "task-1", toolSummary: "Read task task-1" },
-      },
-      "live",
-    );
-
-    expect(event?.type === "assistant_part" ? event.part : null).toMatchObject({
+  test.each([
+    {
+      call: "a managed tool",
+      name: "mcp_openducktor_c324d862_odt_read_task",
+      title: "Run mcp_openducktor_c324d862_odt_read_task",
+      kind: "other" as const,
+      rawInput: { taskId: "task-1", toolSummary: "Read task task-1" },
       tool: "odt_read_task",
       toolType: "workflow",
       input: { taskId: "task-1" },
-    });
-    const part = event?.type === "assistant_part" ? event.part : null;
-    expect(part?.kind === "tool" ? part.input : null).not.toHaveProperty("toolSummary");
-  });
+    },
+    {
+      call: "an unknown tool",
+      name: "mcp_openducktor_odt_unknown",
+      title: "Run mcp_openducktor_odt_unknown",
+      kind: "other" as const,
+      tool: "mcp_openducktor_odt_unknown",
+      toolType: "generic",
+    },
+    {
+      call: "a call_mcp_tool call of a managed tool",
+      name: "call_mcp_tool",
+      title: "odt_publish_html",
+      rawInput: {
+        ServerName: "openducktor",
+        ToolName: "odt_publish_html",
+        Arguments: { html: "<p>Hi</p>", title: "Hi", toolSummary: "Publish a preview" },
+      },
+      tool: "odt_publish_html",
+      toolType: "workflow",
+      input: { html: "<p>Hi</p>", title: "Hi" },
+    },
+    {
+      call: "a call_mcp_tool call of an unknown tool",
+      name: "call_mcp_tool",
+      title: "odt_unknown",
+      rawInput: { ServerName: "openducktor", ToolName: "odt_unknown", Arguments: {} },
+      tool: "openducktor.odt_unknown",
+      toolType: "generic",
+    },
+  ])(
+    "names $call of the session MCP server $tool",
+    ({ call: _call, tool, toolType, input, ...entry }) => {
+      const [event] = createTranscript().applyUpdate(
+        { sessionUpdate: "tool_call", toolCallId: "mcp-1", status: "completed", ...entry },
+        "live",
+      );
+
+      const part = event?.type === "assistant_part" ? event.part : null;
+      expect(part).toMatchObject({ tool, toolType, status: "completed" });
+      if (input) expect(part?.kind === "tool" ? part.input : null).toEqual(input);
+    },
+  );
 
   test("drops a title that only names the tool", () => {
     const transcript = createTranscript();
@@ -558,74 +588,6 @@ describe("AntigravityTranscript", () => {
 
     const part = event?.type === "assistant_part" ? event.part : null;
     expect(part?.kind === "tool" ? part.title : "missing").toBeUndefined();
-  });
-
-  test("keeps an unknown tool of the session MCP server a generic tool", () => {
-    const transcript = createTranscript();
-    const [event] = transcript.applyUpdate(
-      {
-        sessionUpdate: "tool_call",
-        toolCallId: "mcp-3",
-        title: "Run mcp_openducktor_odt_unknown",
-        name: "mcp_openducktor_odt_unknown",
-        kind: "other",
-        status: "completed",
-      },
-      "live",
-    );
-
-    expect(event?.type === "assistant_part" ? event.part : null).toMatchObject({
-      tool: "mcp_openducktor_odt_unknown",
-      toolType: "generic",
-    });
-  });
-
-  test("names a call_mcp_tool call of the session MCP server by its OpenDucktor tool name", () => {
-    const transcript = createTranscript();
-    const [event] = transcript.applyUpdate(
-      {
-        sessionUpdate: "tool_call",
-        toolCallId: "mcp-1",
-        title: "odt_publish_html",
-        name: "call_mcp_tool",
-        status: "completed",
-        rawInput: {
-          ServerName: "openducktor",
-          ToolName: "odt_publish_html",
-          Arguments: { html: "<p>Hi</p>", title: "Hi", toolSummary: "Publish a preview" },
-        },
-      },
-      "live",
-    );
-
-    const part = event?.type === "assistant_part" ? event.part : null;
-    expect(part).toMatchObject({
-      tool: "odt_publish_html",
-      toolType: "workflow",
-      input: { html: "<p>Hi</p>", title: "Hi" },
-      status: "completed",
-    });
-    expect(part?.kind === "tool" ? part.input : null).not.toHaveProperty("toolSummary");
-  });
-
-  test("keeps a call_mcp_tool call of an unknown session server tool a server tool", () => {
-    const transcript = createTranscript();
-    const [event] = transcript.applyUpdate(
-      {
-        sessionUpdate: "tool_call",
-        toolCallId: "mcp-4",
-        title: "odt_unknown",
-        name: "call_mcp_tool",
-        status: "completed",
-        rawInput: { ServerName: "openducktor", ToolName: "odt_unknown", Arguments: {} },
-      },
-      "live",
-    );
-
-    expect(event?.type === "assistant_part" ? event.part : null).toMatchObject({
-      tool: "openducktor.odt_unknown",
-      toolType: "generic",
-    });
   });
 
   test("captures raster MCP image content blocks while skipping file-backed reads and browser screenshots", () => {

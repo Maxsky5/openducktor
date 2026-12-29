@@ -26,13 +26,13 @@ import type {
   OdtSessionToolResult,
   WorkspaceScopedOdtToolResult,
 } from "../../application/mcp/odt-mcp-bridge-service";
+import { toHostOperationError } from "../../effect/host-errors";
 import { readMcpBridgeRequestBody } from "./mcp-bridge-request-body";
 import {
   bridgeErrorPayload,
   bridgeMessagePayload,
   errorMessage,
   type McpHostBridgeError,
-  toMcpHostBridgeError,
 } from "../../application/mcp/mcp-host-bridge-errors";
 
 type BridgeHttpResponse = {
@@ -192,7 +192,7 @@ export const createBridgeResponder =
       return result._tag === "Success" ? result.success : bridgeErrorResponse(result.failure);
     } catch (error) {
       signal.throwIfAborted();
-      return bridgeErrorResponse(toMcpHostBridgeError(error, "mcpHostBridge.serializeResponse"));
+      return bridgeErrorResponse(toHostOperationError(error, "mcpHostBridge.serializeResponse"));
     }
   };
 

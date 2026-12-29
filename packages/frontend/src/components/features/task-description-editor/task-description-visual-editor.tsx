@@ -1,6 +1,10 @@
 import "katex/dist/katex.min.css";
 import "./task-description-visual-editor.css";
-import type { TaskAssetRenderContext, TaskAssetStageResult } from "@openducktor/contracts";
+import {
+  type TaskAssetRenderContext,
+  type TaskAssetStageResult,
+  taskAssetMediaTypeSchema,
+} from "@openducktor/contracts";
 import type { Editor } from "@tiptap/core";
 import { Mathematics } from "@tiptap/extension-mathematics";
 import { EditorContent, ReactNodeViewRenderer, useEditor, useEditorState } from "@tiptap/react";
@@ -74,7 +78,6 @@ export default function TaskDescriptionVisualEditor({
   const uploading = uploads.some((upload) => upload.status === "uploading");
   const canEdit = !disabled && !uploading;
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const uploadFilesRef = useRef<(files: File[]) => void>(() => {});
   const disabledRef = useRef(disabled);
   const canEditRef = useRef(canEdit);
   const hydratedBody = useRef(body);
@@ -166,37 +169,30 @@ export default function TaskDescriptionVisualEditor({
     editor.setEditable(canEdit, false);
   }, [canEdit, editor]);
 
-  const uploadFiles = useCallback(
-    (files: File[]): void => {
-      if (!editor || !canEdit || !onUpload || files.length === 0) return;
-      const insertAt = editor.state.selection.from;
-      void Promise.allSettled(files.map((file) => onUpload(file))).then((results) => {
-        if (editor.isDestroyed || disabledRef.current) return;
-        const images = results.flatMap((result, index) => {
-          const file = files[index];
-          if (result.status === "rejected" || !file) return [];
-          return [
-            {
-              type: "image",
-              attrs: {
-                src: `odt-asset:${result.value.assetId}`,
-                alt: file.name.replace(/\.[^.]+$/, ""),
-                title: file.name,
-              },
+  const uploadFiles = (files: File[]): void => {
+    if (!editor || !canEdit || !onUpload || files.length === 0) return;
+    const insertAt = editor.state.selection.from;
+    void Promise.allSettled(files.map((file) => onUpload(file))).then((results) => {
+      if (editor.isDestroyed || disabledRef.current) return;
+      const images = results.flatMap((result, index) => {
+        const file = files[index];
+        if (result.status === "rejected" || !file) return [];
+        return [
+          {
+            type: "image",
+            attrs: {
+              src: `odt-asset:${result.value.assetId}`,
+              alt: file.name.replace(/\.[^.]+$/, ""),
+              title: file.name,
             },
-          ];
-        });
-        if (images.length > 0) {
-          editor.chain().focus().insertContentAt(insertAt, images).run();
-        }
+          },
+        ];
       });
-    },
-    [canEdit, editor, onUpload],
-  );
-
-  useEffect(() => {
-    uploadFilesRef.current = uploadFiles;
-  }, [uploadFiles]);
+      if (images.length > 0) {
+        editor.chain().focus().insertContentAt(insertAt, images).run();
+      }
+    });
+  };
 
   const uploadImages = (files: FileList, preventDefault: () => void): void => {
     if (!canEdit) {
@@ -207,7 +203,7 @@ export default function TaskDescriptionVisualEditor({
     const images = Array.from(files).filter((file) => file.type.startsWith("image/"));
     if (images.length === 0) return;
     preventDefault();
-    uploadFilesRef.current(images);
+    uploadFiles(images);
   };
 
   const toolbar = useEditorState({
@@ -283,10 +279,10 @@ export default function TaskDescriptionVisualEditor({
                 aria-label="Task description images"
                 type="file"
                 className="sr-only"
-                accept="image/png,image/jpeg,image/webp,image/gif"
+                accept={taskAssetMediaTypeSchema.options.join(",")}
                 multiple
                 onChange={(event) => {
-                  uploadFilesRef.current(Array.from(event.currentTarget.files ?? []));
+                  uploadFiles(Array.from(event.currentTarget.files ?? []));
                   event.currentTarget.value = "";
                 }}
               />

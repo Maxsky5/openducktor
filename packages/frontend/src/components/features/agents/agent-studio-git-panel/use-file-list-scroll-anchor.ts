@@ -152,7 +152,7 @@ type PendingAnchor = VisibleRowAnchor & {
 
 /**
  * Scrolls toward an anchor row that is not rendered. Returns false when the anchor must be dropped.
- * react-window 2.3.3 sizes the list as the row count times the mean height of the rows that it has placed,
+ * react-window sizes the list as the row count times the mean height of the rows that it has placed,
  * so the browser can cut a far scroll short. Each later render estimates again from the new heights.
  */
 function scrollTowardRow(list: HTMLElement, anchor: PendingAnchor, rowStart: number): boolean {

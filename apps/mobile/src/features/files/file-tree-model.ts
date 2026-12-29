@@ -1,4 +1,5 @@
 import type { WorkspaceFileGitStatus, WorkspaceFileTreeEntry } from "@openducktor/contracts";
+import { nameOf, parentDirectory } from "./file-path-parts";
 
 type FileTreeKind = "directory" | "file";
 
@@ -21,12 +22,10 @@ export type FileTreeIndex = {
   readonly changedDirectories: ReadonlySet<string>;
   /** Every file, by path in any letter case, so a search filters it without a sort. */
   readonly files: readonly FileTreeNode[];
-  readonly fileCount: number;
 };
 
 /** One row of a folder or of a search. */
 export type FileTreeRow = {
-  key: string;
   path: string;
   name: string;
   kind: FileTreeKind;
@@ -52,13 +51,6 @@ export const FILE_GIT_STATUS_PRESENTATION = {
   untracked: { letter: "U", label: "Untracked" },
   ignored: { letter: null, label: "Ignored" },
 } satisfies Record<WorkspaceFileGitStatus, { letter: string | null; label: string }>;
-
-const parentDirectory = (path: string): string => {
-  const slash = path.lastIndexOf("/");
-  return slash < 0 ? "" : path.slice(0, slash);
-};
-
-const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 
 /**
  * Compares by code unit, which costs far less than `localeCompare` on Hermes. A tree can hold
@@ -94,7 +86,6 @@ const toNode = (
  */
 export const buildFileTreeIndex = (entries: readonly WorkspaceFileTreeEntry[]): FileTreeIndex => {
   const nodes = new Map<string, FileTreeNode>();
-  let fileCount = 0;
   const addDirectory = (path: string): void => {
     if (path === "" || nodes.has(path)) return;
     nodes.set(path, toNode(path, "directory", null, null));
@@ -103,7 +94,6 @@ export const buildFileTreeIndex = (entries: readonly WorkspaceFileTreeEntry[]): 
   for (const entry of entries) {
     const path = entry.path.replace(/\/+$/, "");
     if (path.length === 0) continue;
-    if (entry.kind === "file") fileCount += 1;
     const existing = nodes.get(path);
     nodes.set(
       path,
@@ -130,7 +120,7 @@ export const buildFileTreeIndex = (entries: readonly WorkspaceFileTreeEntry[]): 
       }
     }
   }
-  return { nodes, children, changedDirectories, files, fileCount };
+  return { nodes, children, changedDirectories, files };
 };
 
 /**
@@ -152,7 +142,6 @@ const toRow = (
   node: FileTreeNode,
   directory: string | null,
 ): FileTreeRow => ({
-  key: node.path,
   path: node.path,
   name: node.name,
   kind: node.kind,

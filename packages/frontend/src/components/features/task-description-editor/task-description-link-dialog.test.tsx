@@ -1,22 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { fireEvent, render } from "@testing-library/react";
 import { TaskDescriptionLinkDialog } from "./task-description-link-dialog";
-
-const pressEnter = (element: HTMLElement): void => {
-  element.focus();
-  const defaultAllowed = fireEvent.keyDown(element, { key: "Enter", code: "Enter" });
-  if (defaultAllowed) {
-    if (element.tagName === "BUTTON") {
-      fireEvent.click(element);
-    } else {
-      const form = element.closest<HTMLFormElement>("form");
-      if (!form) {
-        throw new Error("Expected the dialog field to belong to a form.");
-      }
-      fireEvent.submit(form);
-    }
-  }
-};
+import { pressEnter } from "@/test-utils/press-enter";
 
 describe("TaskDescriptionLinkDialog", () => {
   test("validates unsafe or lossy destinations before insertion", async () => {

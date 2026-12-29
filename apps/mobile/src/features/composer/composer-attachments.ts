@@ -21,6 +21,13 @@ export const ATTACHMENT_KIND_ICONS = {
   pdf: "file-text",
 } as const satisfies Record<AgentAttachmentKind, IconName>;
 
+export const ATTACHMENT_KIND_LABELS = {
+  image: "Image",
+  audio: "Audio",
+  video: "Video",
+  pdf: "PDF",
+} satisfies Record<AgentAttachmentKind, string>;
+
 const KIND_NAMES = {
   image: "images",
   audio: "audio files",

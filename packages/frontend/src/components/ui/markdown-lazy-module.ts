@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { createStore } from "zustand/vanilla";
 
 export type LazyModuleState<T> =
   | { status: "loading" }
@@ -11,26 +12,18 @@ export type LazyModuleState<T> =
  * view that mounts after the load uses the module at once.
  */
 export const createLazyModule = <T>(load: () => Promise<T>) => {
-  let state: LazyModuleState<T> = { status: "loading" };
+  const { getState, setState, subscribe } = createStore<LazyModuleState<T>>(() => ({
+    status: "loading",
+  }));
   let started = false;
-  const listeners = new Set<() => void>();
-  const settle = (next: LazyModuleState<T>): void => {
-    state = next;
-    for (const listener of Array.from(listeners)) listener();
-  };
   const start = (): void => {
     if (started) return;
     started = true;
     load().then(
-      (value) => settle({ status: "ready", value }),
-      (cause: unknown) => settle({ status: "failed", message: errorMessage(cause) }),
+      (value) => setState({ status: "ready", value }, true),
+      (cause: unknown) => setState({ status: "failed", message: errorMessage(cause) }, true),
     );
   };
-  const subscribe = (listener: () => void): (() => void) => {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-  };
-  const getState = (): LazyModuleState<T> => state;
   /** The state of the module. The module starts to load when `needed` is true. */
   const useModule = (needed: boolean): LazyModuleState<T> => {
     useEffect(() => {

@@ -15,10 +15,7 @@ import { readTaskLabels, replaceTaskLabels, taskRelationScope } from "./sqlite-t
 import { HostValidationError } from "../../effect/host-errors";
 import { requireTaskRow } from "./sqlite-task-queries";
 import { getTaskRecord } from "./sqlite-task-card-read-model";
-import {
-  SqliteTaskStoreDataError,
-  type SqliteTaskStoreWriteError,
-} from "./sqlite-task-store-errors";
+import { type SqliteTaskStoreWriteError } from "./sqlite-task-store-errors";
 import {
   type TaskInsert,
   type HostDatabaseSession,
@@ -241,15 +238,12 @@ export const applyTaskPatch = (
       }
     }
     if (input.patch.targetBranch !== undefined) {
-      const parsed = gitTargetBranchSchema.safeParse(input.patch.targetBranch);
-      if (!parsed.success) {
-        return yield* new SqliteTaskStoreDataError({
-          message: `Invalid SQLite task-store targetBranchJson: ${parsed.error.message}`,
-          field: "targetBranchJson",
-          details: { taskId: input.taskId },
-        });
-      }
-      const targetBranch = parsed.data;
+      const targetBranch = yield* validateWithSchema(
+        gitTargetBranchSchema,
+        input.patch.targetBranch,
+        "targetBranchJson",
+        { taskId: input.taskId },
+      );
       if (
         current.targetBranch !== targetBranch.branch ||
         current.targetRemote !== (targetBranch.remote ?? null)

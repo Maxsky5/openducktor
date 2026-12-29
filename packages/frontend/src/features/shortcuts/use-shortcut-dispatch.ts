@@ -194,7 +194,7 @@ export function useShortcutDispatch({
       new Map(
         Array.from(compiled?.byId ?? [], ([id, binding]) => [
           id,
-          shortcutControlLabel(binding.combination, platform, undefined),
+          shortcutControlLabel(binding.combination, platform),
         ]),
       ),
     [compiled, platform],
@@ -202,7 +202,7 @@ export function useShortcutDispatch({
   const [retryRevision, setRetryRevision] = useState(0);
 
   const inputFocus = useRef<Element | null>(null);
-  const latest = useRef({ state, publishLabels: () => {}, refreshFrames: () => {} });
+  const latest = useRef({ publishLabels: () => {}, refreshFrames: () => {} });
   const focusInput = useCallback((element: Element | null) => {
     if (inputFocus.current === element) return;
     inputFocus.current = element;
@@ -281,7 +281,7 @@ export function useShortcutDispatch({
     const tabId = electron ? null : embeddedTabId(focus);
     const embedded = Boolean(tabId || focus?.matches("[data-browser-tab-id]"));
     const typing = isTyping(focus, embedded, state.paletteOpen);
-    labelStore?.replace(
+    labelStore.replace(
       new Map(
         compiled && frames.isReady(tabId)
           ? Array.from(compiled.byId, ([id, binding]) => [
@@ -296,7 +296,7 @@ export function useShortcutDispatch({
     );
   };
   useLayoutEffect(() => {
-    latest.current = { state, publishLabels, refreshFrames: frames.refresh };
+    latest.current = { publishLabels, refreshFrames: frames.refresh };
   });
   const frameInstallations = frames.installations;
   useEffect(() => {
@@ -318,7 +318,7 @@ export function useShortcutDispatch({
       window.removeEventListener("blur", blur);
     };
   }, [electron, focusInput]);
-  useLayoutEffect(() => () => labelStore?.replace(new Map()), [labelStore]);
+  useLayoutEffect(() => () => labelStore.replace(new Map()), [labelStore]);
 
   // Only unreadable preferences turn every shortcut off; other failures affect one source.
   const sourceError = preferences.updatesError ?? native.error ?? frames.error;

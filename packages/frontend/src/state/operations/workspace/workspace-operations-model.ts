@@ -3,15 +3,13 @@ import { z } from "zod";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 
 type ProbeBranchChangeParams = {
-  /** The active workspace when it has a checkout on this computer. */
-  activeCheckoutWorkspaceId: string | null;
   isSwitchingWorkspace: boolean;
   isSwitchingBranch: boolean;
   isLoadingBranches: boolean;
   isSyncInFlight: boolean;
 };
 
-export const BRANCH_PROBE_ERROR_TOAST_THROTTLE_MS = 120000;
+const BRANCH_PROBE_ERROR_TOAST_THROTTLE_MS = 120000;
 
 export type BranchProbeStage = "current_branch_probe" | "branch_refresh";
 
@@ -25,12 +23,11 @@ export type BranchProbeError = {
   code: BranchProbeErrorCode;
   stage: BranchProbeStage;
   message: string;
-  cause: unknown;
 };
 
 export type BranchProbeOutcome =
   | {
-      status: "skipped" | "unchanged" | "synced";
+      status: "skipped" | "synced";
     }
   | {
       status: "degraded";
@@ -43,20 +40,12 @@ export const shouldResetBranchStateForWorkspaceChange = (
 ): boolean => previousWorkspaceId !== null && previousWorkspaceId !== nextWorkspaceId;
 
 export const shouldProbeExternalBranchChange = ({
-  activeCheckoutWorkspaceId,
   isSwitchingWorkspace,
   isSwitchingBranch,
   isLoadingBranches,
   isSyncInFlight,
-}: ProbeBranchChangeParams): boolean => {
-  return Boolean(
-    activeCheckoutWorkspaceId &&
-    !isSwitchingWorkspace &&
-    !isSwitchingBranch &&
-    !isLoadingBranches &&
-    !isSyncInFlight,
-  );
-};
+}: ProbeBranchChangeParams): boolean =>
+  !isSwitchingWorkspace && !isSwitchingBranch && !isLoadingBranches && !isSyncInFlight;
 
 export const shouldSkipBranchSwitch = (
   activeBranch: GitCurrentBranch | null,
@@ -135,7 +124,6 @@ export const classifyBranchProbeError = (
     code: classifyBranchProbeErrorCode(message, structuredHint),
     stage,
     message,
-    cause,
   };
 };
 
@@ -144,7 +132,6 @@ export const branchProbeErrorSignature = (error: BranchProbeError): string =>
 
 type ShouldReportBranchProbeErrorParams = {
   nowMs: number;
-  throttleMs: number;
   errorSignature: string;
   lastReportedAtMs: number | null;
   lastReportedSignature: string | null;
@@ -152,7 +139,6 @@ type ShouldReportBranchProbeErrorParams = {
 
 export const shouldReportBranchProbeError = ({
   nowMs,
-  throttleMs,
   errorSignature,
   lastReportedAtMs,
   lastReportedSignature,
@@ -165,5 +151,5 @@ export const shouldReportBranchProbeError = ({
     return true;
   }
 
-  return nowMs - lastReportedAtMs >= throttleMs;
+  return nowMs - lastReportedAtMs >= BRANCH_PROBE_ERROR_TOAST_THROTTLE_MS;
 };

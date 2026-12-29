@@ -21,7 +21,7 @@ export type SettingsDialogHandoff = (openDialog: (returnFocus: HTMLElement | nul
 
 export const SettingsDialogHandoffContext = createContext<SettingsDialogHandoff | null>(null);
 
-/** Returns the handoff of the shared Settings, or `null` in a `SettingsModal` without a provider. */
+/** Returns the handoff of the open Settings, or `null` outside of it. */
 export function useSettingsDialogHandoff(): SettingsDialogHandoff | null {
   return useContext(SettingsDialogHandoffContext);
 }

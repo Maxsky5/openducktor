@@ -7,12 +7,9 @@ import { localFiles } from "./local-file-system";
 // Only this module knows the device URI of a picked file. A reference is never a host path.
 const pickedUris = new WeakMap<DeviceFileReference, string>();
 
-const registerPickedFile = (file: {
-  name: string;
-  type: string;
-  size: number;
-  uri: string;
-}): DeviceFileReference => {
+type PickedFile = DeviceFileReference & { uri: string };
+
+const registerPickedFile = (file: PickedFile): DeviceFileReference => {
   const reference: DeviceFileReference = { name: file.name, type: file.type, size: file.size };
   pickedUris.set(reference, file.uri);
   return reference;
@@ -41,12 +38,7 @@ const isHeif = (name: string, type: string) =>
  * Converts a HEIC or HEIF photo to JPEG, because the host accepts PNG, JPEG, WebP, and GIF images.
  * A normal device photo then attaches without a format error.
  */
-const toHostImage = async (file: {
-  name: string;
-  type: string;
-  size: number;
-  uri: string;
-}): Promise<{ name: string; type: string; size: number; uri: string }> => {
+const toHostImage = async (file: PickedFile): Promise<PickedFile> => {
   if (!isHeif(file.name, file.type)) return file;
   const image = await ImageManipulator.manipulate(file.uri).renderAsync();
   const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.9 });

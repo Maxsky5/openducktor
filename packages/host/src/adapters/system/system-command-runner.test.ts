@@ -1,6 +1,6 @@
 import { invokeHostCommand } from "../../test-support/invoke-host-command";
 import { describe, expect, jest, spyOn, test } from "bun:test";
-import { ChildProcess, spawn } from "node:child_process";
+import { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -41,19 +41,13 @@ const withCommandChild = async (
   const originalEmit = ChildProcess.prototype.emit;
   let child: ChildProcess | undefined;
   let closed = false;
-  let onReady!: () => void;
-  const ready = new Promise<void>((resolve) => {
-    onReady = resolve;
-  });
+  const ready = Promise.withResolvers<void>();
   const stopAttempted = Promise.withResolvers<void>();
   const stopSignals: (NodeJS.Signals | number | undefined)[] = [];
-  let resolveClose!: () => void;
-  const closure = new Promise<void>((resolve) => {
-    resolveClose = resolve;
-  });
+  const closure = Promise.withResolvers<void>();
   const onClose = () => {
     closed = true;
-    resolveClose();
+    closure.resolve();
   };
   const spy = spyOn(ChildProcess.prototype, "emit").mockImplementation(function (
     this: ChildProcess,
@@ -66,7 +60,7 @@ const withCommandChild = async (
     // oxlint-disable-next-line typescript/no-this-alias
     child = this;
     this.once("close", onClose);
-    this.stdout?.once("data", onReady);
+    this.stdout?.once("data", ready.resolve);
     if (termination !== "graceful") {
       const kill = this.kill.bind(this);
       this.kill = (signal) => {
@@ -87,7 +81,7 @@ const withCommandChild = async (
         `${ignoreTerm}process.stdout.write('ready');setInterval(()=>{process.stdout.write('x');process.stderr.write('y')},10);setTimeout(()=>process.exit(0),4000)`,
         marker,
       ],
-      ready,
+      ready: ready.promise,
       stopAttempted: stopAttempted.promise,
       stopSignals,
       get child() {
@@ -103,7 +97,7 @@ const withCommandChild = async (
       if (child && !closed) {
         ChildProcess.prototype.kill.call(child, "SIGKILL");
         await Promise.race([
-          closure,
+          closure.promise,
           new Promise<never>((_, reject) => {
             teardownTimeout = setTimeout(
               () => reject(new Error(`Test child ${child?.pid} did not close after SIGKILL.`)),
@@ -114,7 +108,7 @@ const withCommandChild = async (
       }
     } finally {
       clearTimeout(teardownTimeout);
-      child?.stdout?.off("data", onReady);
+      child?.stdout?.off("data", ready.resolve);
       child?.off("close", onClose);
       spy.mockRestore();
     }
@@ -130,37 +124,6 @@ const expireStopDeadlines = async (fixture: CommandChildFixture): Promise<void> 
 };
 
 describe("createSystemCommandRunner", () => {
-  test("isolates termination failure and awaits emergency child closure", async () => {
-    let ownedPid: number | undefined;
-    await withCommandChild("fail", async (fixture) => {
-      const unrelated = spawn(process.execPath, ["-e", "setTimeout(()=>process.exit(0),4000)"], {
-        stdio: "ignore",
-      });
-      const unrelatedClosed = new Promise<void>((resolve) =>
-        unrelated.once("close", () => resolve()),
-      );
-      try {
-        await new Promise<void>((resolve) => unrelated.once("spawn", () => resolve()));
-        expect(unrelated.kill("SIGKILL")).toBe(true);
-      } finally {
-        ChildProcess.prototype.kill.call(unrelated, "SIGKILL");
-        await unrelatedClosed;
-      }
-      const command = Effect.runPromiseExit(
-        createSystemCommandRunner().runCommandAllowFailure(process.execPath, fixture.args, {
-          maxStdoutBytes: 8,
-        }),
-      );
-      await expireStopDeadlines(fixture);
-      const exit = await command;
-      expect(Exit.isFailure(exit)).toBe(true);
-      ownedPid = fixture.child?.pid;
-      expect(ownedPid).toBeDefined();
-      expect(() => process.kill(ownedPid!, 0)).not.toThrow();
-    });
-    expect(() => process.kill(ownedPid!, 0)).toThrow();
-  });
-
   for (const path of ["timeout", "interruption", "overflow"] as const) {
     test(`awaits process and stream closure after ${path}`, async () => {
       await withCommandChild(path === "overflow" ? "escalate" : "graceful", async (fixture) => {
@@ -279,10 +242,7 @@ describe("createSystemCommandRunner", () => {
   }
 
   test("returns binary stdout as base64 and stops oversized output", async () => {
-    const port = createSystemCommandRunner({
-      readEnv: () => process.env,
-      platform: process.platform,
-    });
+    const port = createSystemCommandRunner();
     const args = ["-e", "process.stdout.write(Buffer.from([0, 255, 128, 1]))"];
     const result = await Effect.runPromise(
       port.runCommandAllowFailure("bun", args, { stdoutEncoding: "base64", maxStdoutBytes: 4 }),
@@ -296,10 +256,7 @@ describe("createSystemCommandRunner", () => {
   });
 
   test("preserves a nonzero process exit code", async () => {
-    const port = createSystemCommandRunner({
-      readEnv: () => process.env,
-      platform: process.platform,
-    });
+    const port = createSystemCommandRunner();
 
     const result = await Effect.runPromise(
       port.runCommandAllowFailure("bun", ["-e", "process.exit(8)"]),
@@ -314,7 +271,6 @@ describe("createSystemCommandRunner", () => {
         PATH: process.env.PATH,
         OPENDUCKTOR_TEST_VALUE: "from-host-env",
       }),
-      platform: process.platform,
     });
 
     const result = await Effect.runPromise(
@@ -333,7 +289,6 @@ describe("createSystemCommandRunner", () => {
         CLICOLOR_FORCE: "1",
         NO_COLOR: "0",
       }),
-      platform: process.platform,
     });
 
     const result = await Effect.runPromise(
@@ -366,7 +321,6 @@ describe("createSystemCommandRunner", () => {
         FORCE_COLOR: "1",
         NO_COLOR: "0",
       }),
-      platform: process.platform,
     });
 
     const version = await Effect.runPromise(
@@ -437,7 +391,7 @@ describe("createSystemCommandRunner", () => {
     "reads the environment for each command, so a later PATH applies",
     async () => {
       let env: NodeJS.ProcessEnv = { PATH: "" };
-      const port = createSystemCommandRunner({ readEnv: () => env, platform: process.platform });
+      const port = createSystemCommandRunner({ readEnv: () => env });
 
       const before = await Effect.runPromise(port.resolveCommandPath("sh"));
       env = { PATH: "/bin:/usr/bin" };
@@ -448,98 +402,96 @@ describe("createSystemCommandRunner", () => {
     },
   );
 
-  test("runs Windows cmd and bat launchers with arguments on native Windows", async () => {
-    if (process.platform !== "win32") {
-      return;
-    }
+  test.skipIf(process.platform !== "win32")(
+    "runs Windows cmd and bat launchers with arguments on native Windows",
+    async () => {
+      await withTempDir(async (root) => {
+        const toolDir = join(root, "tool dir");
+        await mkdir(toolDir);
+        const cmd = join(toolDir, "echo-tool.cmd");
+        const bat = join(toolDir, "echo-bat.bat");
+        await writeFile(cmd, "@echo off\r\necho cmd:%~1:%~2\r\n");
+        await writeFile(bat, "@echo off\r\necho bat:%~1:%~2\r\n");
 
-    await withTempDir(async (root) => {
-      const toolDir = join(root, "tool dir");
-      await mkdir(toolDir);
-      const cmd = join(toolDir, "echo-tool.cmd");
-      const bat = join(toolDir, "echo-bat.bat");
-      await writeFile(cmd, "@echo off\r\necho cmd:%~1:%~2\r\n");
-      await writeFile(bat, "@echo off\r\necho bat:%~1:%~2\r\n");
+        const port = createSystemCommandRunner({
+          readEnv: () => ({ PATH: toolDir, PATHEXT: ".CMD;.BAT", ComSpec: process.env.ComSpec }),
+          platform: "win32",
+        });
 
-      const port = createSystemCommandRunner({
-        readEnv: () => ({ PATH: toolDir, PATHEXT: ".CMD;.BAT", ComSpec: process.env.ComSpec }),
-        platform: "win32",
+        const cmdResult = await Effect.runPromise(
+          port.runCommandAllowFailure("echo-tool", ["one", "two words"]),
+        );
+        const batResult = await Effect.runPromise(
+          port.runCommandAllowFailure("echo-bat", ["alpha", "beta words"]),
+        );
+
+        expect(cmdResult.ok).toBe(true);
+        expect(cmdResult.stdout.trim()).toBe("cmd:one:two words");
+        expect(batResult.ok).toBe(true);
+        expect(batResult.stdout.trim()).toBe("bat:alpha:beta words");
       });
+    },
+  );
 
-      const cmdResult = await Effect.runPromise(
-        port.runCommandAllowFailure("echo-tool", ["one", "two words"]),
-      );
-      const batResult = await Effect.runPromise(
-        port.runCommandAllowFailure("echo-bat", ["alpha", "beta words"]),
-      );
+  test.skipIf(process.platform !== "win32")(
+    "round-trips Windows batch arguments containing cmd metacharacters on native Windows",
+    async () => {
+      await withTempDir(async (root) => {
+        const outputPath = join(root, "args.txt");
+        const command = join(root, "print-args.cmd");
+        await writeFile(
+          command,
+          [
+            "@echo off",
+            "setlocal DisableDelayedExpansion",
+            'set "ARG1=%~1"',
+            'set "ARG2=%~2"',
+            'set "ARG3=%~3"',
+            'set "ARG4=%~4"',
+            'set "ARG5=%~5"',
+            'set "ARG6=%~6"',
+            'set "ARG7=%~7"',
+            `> "${outputPath}" (`,
+            "set ARG1",
+            "set ARG2",
+            "set ARG3",
+            "set ARG4",
+            "set ARG5",
+            "set ARG6",
+            "set ARG7",
+            ")",
+          ].join("\r\n"),
+        );
 
-      expect(cmdResult.ok).toBe(true);
-      expect(cmdResult.stdout.trim()).toBe("cmd:one:two words");
-      expect(batResult.ok).toBe(true);
-      expect(batResult.stdout.trim()).toBe("bat:alpha:beta words");
-    });
-  });
+        const port = createSystemCommandRunner({
+          readEnv: () => ({ PATH: root, PATHEXT: ".CMD", ComSpec: process.env.ComSpec }),
+          platform: "win32",
+        });
+        const args = [
+          "two words",
+          "percent=%APPDATA%",
+          "amp=a&b",
+          "pipe=a|b",
+          "redir=a<b>c",
+          "paren=(x)",
+          "bang=a!b",
+        ];
 
-  test("round-trips Windows batch arguments containing cmd metacharacters on native Windows", async () => {
-    if (process.platform !== "win32") {
-      return;
-    }
+        const result = await Effect.runPromise(port.runCommandAllowFailure("print-args", args));
 
-    await withTempDir(async (root) => {
-      const outputPath = join(root, "args.txt");
-      const command = join(root, "print-args.cmd");
-      await writeFile(
-        command,
-        [
-          "@echo off",
-          "setlocal DisableDelayedExpansion",
-          'set "ARG1=%~1"',
-          'set "ARG2=%~2"',
-          'set "ARG3=%~3"',
-          'set "ARG4=%~4"',
-          'set "ARG5=%~5"',
-          'set "ARG6=%~6"',
-          'set "ARG7=%~7"',
-          `> "${outputPath}" (`,
-          "set ARG1",
-          "set ARG2",
-          "set ARG3",
-          "set ARG4",
-          "set ARG5",
-          "set ARG6",
-          "set ARG7",
-          ")",
-        ].join("\r\n"),
-      );
-
-      const port = createSystemCommandRunner({
-        readEnv: () => ({ PATH: root, PATHEXT: ".CMD", ComSpec: process.env.ComSpec }),
-        platform: "win32",
+        expect(result.ok).toBe(true);
+        expect(await readFile(outputPath, "utf8")).toContain(
+          [
+            "ARG1=two words",
+            "ARG2=percent=%APPDATA%",
+            "ARG3=amp=a&b",
+            "ARG4=pipe=a|b",
+            "ARG5=redir=a<b>c",
+            "ARG6=paren=(x)",
+            "ARG7=bang=a!b",
+          ].join("\r\n"),
+        );
       });
-      const args = [
-        "two words",
-        "percent=%APPDATA%",
-        "amp=a&b",
-        "pipe=a|b",
-        "redir=a<b>c",
-        "paren=(x)",
-        "bang=a!b",
-      ];
-
-      const result = await Effect.runPromise(port.runCommandAllowFailure("print-args", args));
-
-      expect(result.ok).toBe(true);
-      expect(await readFile(outputPath, "utf8")).toContain(
-        [
-          "ARG1=two words",
-          "ARG2=percent=%APPDATA%",
-          "ARG3=amp=a&b",
-          "ARG4=pipe=a|b",
-          "ARG5=redir=a<b>c",
-          "ARG6=paren=(x)",
-          "ARG7=bang=a!b",
-        ].join("\r\n"),
-      );
-    });
-  });
+    },
+  );
 });

@@ -40,24 +40,5 @@ export const createOpenCodeRuntimeProbes = (connection: OpenCodeRuntimeConnectio
         hasLiveSession: Boolean(active[ref.externalSessionId]) || inbox.length > 0,
       };
     },
-    probeMcpStatus: async (workingDirectory: string, serverName: string) => {
-      const servers = await requester.request({ workingDirectory }, "read MCP status", () =>
-        client.mcp.list({ location: { directory: workingDirectory } }),
-      );
-      const server = servers.data.find((item) => item.name === serverName);
-      return {
-        supported: true,
-        connected: server?.status.status === "connected",
-        serverStatus: server?.status.status ?? null,
-        toolIds: [],
-        detail:
-          server?.status.status === "connected"
-            ? "OpenCode V2 reports the connection state but does not expose a public tool ID catalog."
-            : server && "error" in server.status
-              ? requester.redact(server.status.error)
-              : `MCP server '${serverName}' is ${server?.status.status ?? "missing"}.`,
-        failureKind: server?.status.status === "connected" ? null : ("error" as const),
-      };
-    },
   };
 };

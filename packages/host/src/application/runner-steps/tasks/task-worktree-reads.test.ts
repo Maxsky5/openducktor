@@ -1,3 +1,4 @@
+import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { describe, expect, test } from "bun:test";
 import { createGitPortTestDouble } from "../../../test-support/service-test-doubles";
 import type { RepoConfig } from "@openducktor/contracts";
@@ -52,23 +53,11 @@ const createTaskWorktreeService = ({
 const repoConfig = ({
   worktreeBasePath,
   ...overrides
-}: Partial<RepoConfig> & { worktreeBasePath?: string } = {}): RepoConfig => ({
-  workspaceId: "repo",
-  workspaceName: "Repo",
-  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo", worktreeBasePath } }],
-  environment: {},
-  branchPrefix: "odt",
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  git: {},
-  hooks: { beforeWorktreeRemoval: [] },
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  promptOverrides: {},
-  promptAppends: {},
-  agentDefaults: {},
-  agentStudioState: { openTaskIds: [] },
-  ...overrides,
-});
+}: Partial<RepoConfig> & { worktreeBasePath?: string } = {}): RepoConfig =>
+  repoConfigFixture({
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo", worktreeBasePath } }],
+    ...overrides,
+  });
 /** The settings and the path checks of a machine with `existingPaths`. */
 const createPathPorts = ({
   existingPaths = new Set<string>(),

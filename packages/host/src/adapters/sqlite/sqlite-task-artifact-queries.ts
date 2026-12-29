@@ -5,6 +5,7 @@ import type {
   ArtifactStoreReference,
   StoredArtifactContent,
 } from "../../ports/task-repository-ports";
+import { taskRelationScope } from "./sqlite-task-relations";
 import { validateWithSchema } from "./sqlite-task-store-validation";
 import {
   SqliteTaskStoreDataError,
@@ -68,6 +69,13 @@ export const listArtifactsInDatabase = (
     return yield* Effect.forEach(rows, artifactMetadataFromRow);
   });
 
+/** The stored revisions of one artifact. */
+export const artifactScope = (workspaceId: string, input: ArtifactStoreReference) =>
+  and(
+    taskRelationScope(taskArtifacts, workspaceId, input.taskId),
+    eq(taskArtifacts.artifactId, input.artifactId),
+  );
+
 export const readArtifactInDatabase = (
   session: HostDatabaseSession,
   workspaceId: string,
@@ -83,13 +91,7 @@ export const readArtifactInDatabase = (
             content: taskArtifacts.content,
           })
           .from(taskArtifacts)
-          .where(
-            and(
-              eq(taskArtifacts.workspaceId, workspaceId),
-              eq(taskArtifacts.taskId, input.taskId),
-              eq(taskArtifacts.artifactId, input.artifactId),
-            ),
-          )
+          .where(artifactScope(workspaceId, input))
           .orderBy(desc(taskArtifacts.revision))
           .limit(1),
       "sqliteTaskRepository.readArtifact.selectContent",
@@ -139,7 +141,6 @@ export const artifactMetadataFromRow = (
   }
   const workflow = {
     ...base,
-    artifactId: row.artifactId,
     code: row.code,
     mediaType: "text/markdown",
   };

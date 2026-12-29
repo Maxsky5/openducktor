@@ -7,7 +7,7 @@ import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useAsyncActivityTracker } from "@openducktor/frontend-core/lib/use-async-activity-tracker";
 import {
   filesystemQueryKeys,
-  invalidateWorkspaceFileQueries,
+  refreshWorkspaceFileQueries,
 } from "@openducktor/frontend-core/queries/filesystem";
 import {
   currentBranchQueryOptions,
@@ -32,7 +32,7 @@ type UseWorkspaceBranchOperationsArgs = {
   updateBranchSyncDegradedForWorkspace: (workspaceId: string | null, value: boolean) => void;
 };
 
-type UseWorkspaceBranchOperationsResult = {
+export type UseWorkspaceBranchOperationsResult = {
   branches: GitBranch[];
   activeBranch: GitCurrentBranch | null;
   isLoadingBranches: boolean;
@@ -220,7 +220,7 @@ export function useWorkspaceBranchOperations({
         if (currentCheckoutKeyRef.current === target) onSwitched?.();
         await Promise.all([
           invalidateGitWorkingDirectoryQueries(queryClient, checkout, checkout.repoPath),
-          invalidateWorkspaceFileQueries(queryClient, checkout.runnerId, checkout.repoPath),
+          refreshWorkspaceFileQueries(queryClient, checkout.runnerId, checkout.repoPath, "full"),
         ]);
         if (currentCheckoutKeyRef.current === target) {
           updateBranchSyncDegradedForWorkspace(workspaceId, false);

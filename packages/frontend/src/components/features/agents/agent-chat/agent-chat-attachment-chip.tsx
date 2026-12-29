@@ -45,11 +45,8 @@ function AttachmentName({ name }: { name: string }): ReactElement {
 
 const buildAttachmentPreviewMedia = (
   attachment: { id: string; kind: AgentAttachmentReference["kind"]; name: string },
-  previewSrc: string | null,
+  previewSrc: string,
 ): MediaPreviewItem[] => {
-  if (previewSrc === null) {
-    return [];
-  }
   if (attachment.kind === "video") {
     return [
       {
@@ -63,50 +60,35 @@ const buildAttachmentPreviewMedia = (
   return [{ id: attachment.id, kind: "image", src: previewSrc, alt: attachment.name }];
 };
 
-type DraftAttachmentChipProps = {
-  variant: "draft";
+export function AgentChatAttachmentChip({
+  attachment,
+  error = null,
+  onRemove,
+  className,
+}: {
   attachment: AgentChatAttachmentPreviewTarget;
   error?: string | null;
-  onRemove: () => void;
+  onRemove?: () => void;
   className?: string;
-};
-
-type TranscriptAttachmentChipProps = {
-  variant: "transcript";
-  attachment: AgentAttachmentReference;
-  error?: string | null;
-  className?: string;
-};
-
-export function AgentChatAttachmentChip(
-  props: DraftAttachmentChipProps | TranscriptAttachmentChipProps,
-): ReactElement {
-  const { variant, attachment, className } = props;
+}): ReactElement {
   const Icon = ATTACHMENT_ICON[attachment.kind];
-  const draftProps = variant === "draft" ? props : null;
   const {
     dialogOpen,
     setDialogOpen,
     resolvedPreviewSrc,
-    previewError,
     effectiveError,
     isResolvingPreview,
     previewable,
-    showResolvedPreview,
     requestPreviewOpen,
     markPreviewUnavailable,
   } = useAgentChatAttachmentPreview({
     attachment,
-    externalError: props.error ?? null,
+    externalError: error,
   });
-  const removable = variant === "draft";
-  const onRemove = draftProps?.onRemove ?? null;
 
   const handleDialogPreviewMediaError = (media: MediaPreviewItem): void => {
     markPreviewUnavailable(media.src);
   };
-
-  const previewMedia = buildAttachmentPreviewMedia(attachment, resolvedPreviewSrc);
 
   const handleOpenPreview = (): void => {
     const previewError = requestPreviewOpen();
@@ -129,7 +111,7 @@ export function AgentChatAttachmentChip(
           className,
         )}
       >
-        {removable && onRemove ? (
+        {onRemove ? (
           <Button
             type="button"
             size="icon"
@@ -154,7 +136,6 @@ export function AgentChatAttachmentChip(
                 kind={attachment.kind}
                 name={attachment.name}
                 resolvedPreviewSrc={resolvedPreviewSrc}
-                showResolvedPreview={showResolvedPreview}
                 isResolvingPreview={isResolvingPreview}
                 onUnavailable={markPreviewUnavailable}
               />
@@ -178,13 +159,13 @@ export function AgentChatAttachmentChip(
         ) : null}
       </div>
 
-      {previewable && resolvedPreviewSrc && !previewError ? (
+      {resolvedPreviewSrc ? (
         <MediaPreviewDialog
           open={dialogOpen}
           onOpenChange={setDialogOpen}
           title={attachment.name}
           description={attachment.kind === "image" ? "Image preview" : "Video preview"}
-          media={previewMedia}
+          media={buildAttachmentPreviewMedia(attachment, resolvedPreviewSrc)}
           onMediaError={handleDialogPreviewMediaError}
         />
       ) : null}
@@ -197,7 +178,6 @@ const AttachmentThumbnail = ({
   kind,
   name,
   resolvedPreviewSrc,
-  showResolvedPreview,
   isResolvingPreview,
   onUnavailable,
 }: {
@@ -205,32 +185,28 @@ const AttachmentThumbnail = ({
   kind: AgentAttachmentReference["kind"];
   name: string;
   resolvedPreviewSrc: string | null;
-  showResolvedPreview: boolean;
   isResolvingPreview: boolean;
   onUnavailable: (failingSrc?: string) => void;
 }): ReactElement => {
   const handleMediaError = (event: SyntheticEvent<HTMLImageElement | HTMLVideoElement>): void => {
-    const failingSrc =
-      event.currentTarget.currentSrc ||
-      event.currentTarget.getAttribute("src") ||
-      resolvedPreviewSrc ||
-      undefined;
-    onUnavailable(failingSrc);
+    onUnavailable(
+      event.currentTarget.currentSrc || event.currentTarget.getAttribute("src") || undefined,
+    );
   };
-  if (showResolvedPreview && kind === "image") {
+  if (resolvedPreviewSrc && kind === "image") {
     return (
       <img
-        src={resolvedPreviewSrc ?? undefined}
+        src={resolvedPreviewSrc}
         alt={name}
         className="h-full w-full object-cover"
         onError={handleMediaError}
       />
     );
   }
-  if (showResolvedPreview && kind === "video") {
+  if (resolvedPreviewSrc && kind === "video") {
     return (
       <video
-        src={resolvedPreviewSrc ?? undefined}
+        src={resolvedPreviewSrc}
         aria-label={`Preview video ${name}`}
         className="h-full w-full object-cover"
         muted

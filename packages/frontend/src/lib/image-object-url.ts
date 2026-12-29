@@ -88,18 +88,6 @@ export const warmDecodedImage = (url: string): Promise<void> => {
   return probe.decode ? probe.decode().catch(() => {}) : Promise.resolve();
 };
 
-const encodeThumbnailBlob = async (canvas: OffscreenCanvas): Promise<Blob | null> => {
-  try {
-    return await canvas.convertToBlob({ type: "image/webp", quality: 0.85 });
-  } catch {
-    try {
-      return await canvas.convertToBlob({ type: "image/png" });
-    } catch {
-      return null;
-    }
-  }
-};
-
 const buildThumbnailUrl = async (
   owner: CachedImageOwner,
   mediaType: string,
@@ -119,13 +107,11 @@ const buildThumbnailUrl = async (
       resizeHeight: THUMBNAIL_MAX_HEIGHT_PX,
       resizeQuality: "medium",
     });
-    if (bitmap.width <= 0 || bitmap.height <= 0) return undefined;
     const canvas = new globalThis.OffscreenCanvas(bitmap.width, bitmap.height);
     const context = canvas.getContext("2d");
     if (!context) return undefined;
     context.drawImage(bitmap, 0, 0);
-    const thumbBlob = await encodeThumbnailBlob(canvas);
-    if (!thumbBlob) return undefined;
+    const thumbBlob = await canvas.convertToBlob({ type: "image/webp", quality: 0.85 });
     // If the owning query was evicted while downscaling ran, discard the thumbnail immediately.
     if (!objectUrlByOwner.has(owner)) return undefined;
     // Revoked together with `objectUrlByOwner` when the owning QueryCache entry leaves cache.

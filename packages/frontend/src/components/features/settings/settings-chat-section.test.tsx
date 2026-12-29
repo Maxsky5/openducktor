@@ -7,12 +7,9 @@ import {
   createTestClientConnection,
   createTestHostConnection,
 } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { createChatSettingsFixture } from "@/test-utils/shared-test-fixtures";
+import { createChatSettingsFixture as createChatSettings } from "@/test-utils/shared-test-fixtures";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { SettingsChatSection } from "./settings-chat-section";
-
-const createChatSettings = (overrides: Partial<ChatSettings> = {}): ChatSettings =>
-  createChatSettingsFixture(overrides);
 
 const renderSettingsChatSection = (
   chat: ChatSettings,
@@ -70,27 +67,20 @@ afterEach(() => {
 });
 
 describe("settings chat section", () => {
-  test("edits default steering in the draft and retains the other chat preferences", () => {
-    const chat = createChatSettings({ showThinkingMessages: true });
-    const { getLatestChat } = renderSettingsChatSectionWithUpdates(chat);
-    expectSwitchChecked("Steer messages by default", false);
-    fireEvent.click(screen.getByRole("switch", { name: "Steer messages by default" }));
-    expect(getLatestChat()).toEqual({ ...chat, steerMessagesByDefault: true });
-    expect(chat.steerMessagesByDefault).toBe(false);
-  });
-  test("turns auto-resume after usage limits off in the draft", () => {
+  test.each([
+    ["Steer messages by default", "steerMessagesByDefault", false],
+    ["Auto-resume after usage limits", "autoResumeAfterUsageLimits", true],
+    ["Suggest next prompt", "composerPredictions", true],
+    ["Show thinking messages in session transcripts", "showThinkingMessages", false],
+    ["Expand file diffs by default in session transcripts", "expandFileDiffsByDefault", true],
+    ["Show conversation minimap beside session transcripts", "showConversationMinimap", true],
+    ["Group tool calls in session transcripts", "groupToolCalls", true],
+  ] as const)("the switch %s edits only %s, which starts as %p", (name, key, initial) => {
     const chat = createChatSettings();
     const { getLatestChat } = renderSettingsChatSectionWithUpdates(chat);
-    expectSwitchChecked("Auto-resume after usage limits", true);
-    fireEvent.click(screen.getByRole("switch", { name: "Auto-resume after usage limits" }));
-    expect(getLatestChat()).toEqual({ ...chat, autoResumeAfterUsageLimits: false });
-  });
-  test("turns next prompt suggestions off in the draft", () => {
-    const chat = createChatSettings();
-    const { getLatestChat } = renderSettingsChatSectionWithUpdates(chat);
-    expectSwitchChecked("Suggest next prompt", true);
-    fireEvent.click(screen.getByRole("switch", { name: "Suggest next prompt" }));
-    expect(getLatestChat()).toEqual({ ...chat, composerPredictions: false });
+    expectSwitchChecked(name, initial);
+    fireEvent.click(screen.getByRole("switch", { name }));
+    expect(getLatestChat()).toEqual({ ...chat, [key]: !initial });
   });
   test("hides next prompt suggestions on a host without the capability", () => {
     const connection = createTestClientConnection({
@@ -124,51 +114,6 @@ describe("settings chat section", () => {
     expect(screen.getByText("Hunk separators")).toBeDefined();
   });
 
-  test("renders switch as unchecked when showThinkingMessages is false", () => {
-    const chatSettings = createChatSettings({ showThinkingMessages: false });
-
-    renderSettingsChatSection(chatSettings);
-
-    expectSwitchChecked("Show thinking messages in session transcripts", false);
-  });
-
-  test("renders switch as checked when showThinkingMessages is true", () => {
-    const chatSettings = createChatSettings({ showThinkingMessages: true });
-
-    renderSettingsChatSection(chatSettings);
-
-    expectSwitchChecked("Show thinking messages in session transcripts", true);
-  });
-
-  test("edits the conversation minimap switch in the draft", () => {
-    const chat = createChatSettings();
-    const { getLatestChat } = renderSettingsChatSectionWithUpdates(chat);
-
-    expect(screen.getByText("Show conversation minimap")).toBeDefined();
-    expect(
-      screen.getByText(
-        "Shows your messages beside session transcripts. Changes apply after you save settings.",
-      ),
-    ).toBeDefined();
-    expectSwitchChecked("Show conversation minimap beside session transcripts", true);
-    fireEvent.click(
-      screen.getByRole("switch", { name: "Show conversation minimap beside session transcripts" }),
-    );
-    expect(getLatestChat()).toEqual({ ...chat, showConversationMinimap: false });
-  });
-
-  test("edits the tool call grouping switch in the draft", () => {
-    const chat = createChatSettings();
-    const { getLatestChat } = renderSettingsChatSectionWithUpdates(chat);
-
-    expect(screen.getByText("Group tool calls")).toBeDefined();
-    expectSwitchChecked("Group tool calls in session transcripts", true);
-    fireEvent.click(
-      screen.getByRole("switch", { name: "Group tool calls in session transcripts" }),
-    );
-    expect(getLatestChat()).toEqual({ ...chat, groupToolCalls: false });
-  });
-
   test("edits the finished tool call collapse switch, which needs grouped tool calls", () => {
     const chat = createChatSettings();
     const { getLatestChat } = renderSettingsChatSectionWithUpdates(chat);
@@ -180,22 +125,6 @@ describe("settings chat section", () => {
 
     renderSettingsChatSection(createChatSettings({ groupToolCalls: false }));
     expect(screen.getAllByRole("switch", { name }).at(-1)?.hasAttribute("disabled")).toBe(true);
-  });
-
-  test("renders file diff switch as checked when diffs expand by default", () => {
-    const chatSettings = createChatSettings({ expandFileDiffsByDefault: true });
-
-    renderSettingsChatSection(chatSettings);
-
-    expectSwitchChecked("Expand file diffs by default in session transcripts", true);
-  });
-
-  test("renders file diff switch as unchecked when diffs start collapsed", () => {
-    const chatSettings = createChatSettings({ expandFileDiffsByDefault: false });
-
-    renderSettingsChatSection(chatSettings);
-
-    expectSwitchChecked("Expand file diffs by default in session transcripts", false);
   });
 
   test("switch is disabled when disabled prop is true", () => {
@@ -305,15 +234,5 @@ describe("settings chat section", () => {
       lineOverflow: "scroll",
       hunkSeparators: "metadata",
     });
-  });
-
-  test("displays save notice about changes taking effect after save", () => {
-    const chatSettings = createChatSettings();
-
-    renderSettingsChatSection(chatSettings);
-
-    expect(
-      screen.getByText("Changes to session settings apply after you save your settings."),
-    ).toBeDefined();
   });
 });

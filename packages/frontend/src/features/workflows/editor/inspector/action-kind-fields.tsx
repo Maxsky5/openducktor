@@ -6,6 +6,7 @@ import { LINK_BUTTON_CLASS } from "../panels/new-element-button";
 import { useInspector } from "./inspector-context";
 import { IdListField, SelectField } from "./reference-fields";
 import { useElementEdit } from "./use-element-edit";
+import { roleLabelsOf } from "../sender-icon";
 
 type Action = WorkflowActionDefinition;
 
@@ -20,7 +21,7 @@ function TransitionLink({ eventId }: { eventId: string }): ReactElement | null {
   const event = document.definition.events.find(({ id }) => id === eventId);
   if (!event) return null;
   const reset = event.effects?.find(({ id }) => id === "worktree.reset");
-  const roleLabels = new Map(catalogRoles.map(({ role }) => [role.id, role.label]));
+  const roleLabels = roleLabelsOf(catalogRoles);
   const roles = (reset?.clearsSessionsOf ?? []).map((id) => roleLabels.get(id) ?? id);
   return (
     <div className="-mt-2 flex flex-col gap-2">
@@ -104,7 +105,6 @@ export function ActionKindFields({ action }: { action: Action }): ReactElement |
         values={action.launchActionIds ?? []}
         options={options.launchActions}
         min={moves ? 0 : 1}
-        ordered
         addLabel="Add a way to start"
         hint={
           (action.launchActionIds ?? []).length > 1

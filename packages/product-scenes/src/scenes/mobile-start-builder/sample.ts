@@ -28,9 +28,6 @@ export const STARTUP_STEPS = [
 /** The origin of the start under its phase: the workspace and the task. */
 export const STARTUP_ORIGIN = `${WORKSPACE} · ${taskId("k3x9")}`;
 
-/** The effort levels of the model, in the order of the track. */
-export const EFFORTS = ["low", "medium", "high", "xhigh"] as const;
-
 /** The steps of the step list, one for each part of the scene. */
 export const STEPS = [
   "The Tasks tab shows the board one lane at a time.",
@@ -61,6 +58,7 @@ export const COUNTS = {
 
 const START_SPEC = { label: "Start Spec", role: "spec", appearance: "outline" } as const;
 const START_PLANNER = { label: "Start Planner", role: "planner", appearance: "outline" } as const;
+const START_BUILDER = { label: "Start Builder", role: "build", appearance: "filled" } as const;
 
 /** The cards of the lanes that the visitor sees. */
 export const CARDS = {
@@ -80,10 +78,10 @@ export const CARDS = {
     {
       task: "k3x9",
       card: "shortcut",
-      start: { label: "Start Builder", role: "build", appearance: "filled" },
+      start: START_BUILDER,
     },
-    { task: "b8t1", start: { label: "Start Builder", role: "build", appearance: "filled" } },
-    { task: "h4t8", start: { label: "Start Builder", role: "build", appearance: "filled" } },
+    { task: "b8t1", start: START_BUILDER },
+    { task: "h4t8", start: START_BUILDER },
   ],
 } as const satisfies Partial<Record<LaneId, readonly BoardCard[]>>;
 

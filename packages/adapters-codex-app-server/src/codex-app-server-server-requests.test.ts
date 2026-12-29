@@ -63,8 +63,8 @@ const createRequestContext = ({
   subagents,
   sessionForThreadId: (threadId) => sessions.get(threadId),
   bindActiveTurnId,
-  emitSessionEvent: (externalSessionId: string, event: AgentEvent) =>
-    events.push({ ...event, emittedExternalSessionId: externalSessionId }),
+  emitRoutedRequestEvent: (targetSession, event) =>
+    events.push({ ...event, emittedExternalSessionId: targetSession.threadId }),
   emitRetainedSessionFailure: (session, message) =>
     events.push({
       type: "session_error",
@@ -74,6 +74,15 @@ const createRequestContext = ({
       emittedExternalSessionId: session.threadId,
     }),
 });
+
+const handleRequest = (
+  context: CodexServerRequestHandlerContext,
+  session: CodexSessionState,
+  request: CodexServerRequestRecord,
+  handledRequestKeys: Set<string>,
+  targetSession = session,
+) =>
+  handleCodexServerRequest(context, session, request, handledRequestKeys, undefined, targetSession);
 
 const mcpToolApprovalRequest = ({
   id,
@@ -124,11 +133,11 @@ describe("handleCodexServerRequest", () => {
       sessions: new Map([[session.threadId, session]]),
     });
     let failDelivery = true;
-    context.emitSessionEvent = (externalSessionId, event) => {
+    context.emitRoutedRequestEvent = (targetSession, event) => {
       if (failDelivery) {
         throw new Error("simulated live delivery failure");
       }
-      events.push({ ...event, emittedExternalSessionId: externalSessionId });
+      events.push({ ...event, emittedExternalSessionId: targetSession.threadId });
     };
     const request = mcpToolApprovalRequest({
       id: 28,
@@ -137,14 +146,12 @@ describe("handleCodexServerRequest", () => {
       threadId: session.threadId,
     });
 
-    await expect(
-      handleCodexServerRequest(context, session, request, handledRequestKeys),
-    ).rejects.toThrow("simulated live delivery failure");
+    await expect(handleRequest(context, session, request, handledRequestKeys)).rejects.toThrow(
+      "simulated live delivery failure",
+    );
 
     failDelivery = false;
-    await expect(
-      handleCodexServerRequest(context, session, request, handledRequestKeys),
-    ).resolves.toBe(true);
+    await expect(handleRequest(context, session, request, handledRequestKeys)).resolves.toBe(true);
     const pending = pendingInput.nativeRequest("runtime-live", session.threadId, 28);
     expect(pending?.kind).toBe("approval");
     expect(events).toContainEqual(
@@ -175,12 +182,10 @@ describe("handleCodexServerRequest", () => {
       threadId: session.threadId,
     });
 
-    await expect(
-      handleCodexServerRequest(context, session, request, handledRequestKeys),
-    ).rejects.toThrow("simulated post-response delivery failure");
-    await expect(
-      handleCodexServerRequest(context, session, request, handledRequestKeys),
-    ).resolves.toBe(false);
+    await expect(handleRequest(context, session, request, handledRequestKeys)).rejects.toThrow(
+      "simulated post-response delivery failure",
+    );
+    await expect(handleRequest(context, session, request, handledRequestKeys)).resolves.toBe(false);
 
     expect(respondServerRequest).toHaveBeenCalledTimes(1);
   });
@@ -191,7 +196,7 @@ describe("handleCodexServerRequest", () => {
     const events: EmittedAgentEvent[] = [];
 
     await expect(
-      handleCodexServerRequest(
+      handleRequest(
         createRequestContext({ events, pendingInput, respondServerRequest }),
         createSession(null),
         {
@@ -241,7 +246,7 @@ describe("handleCodexServerRequest", () => {
     const pendingInput = new CodexPendingInputState();
     const events: EmittedAgentEvent[] = [];
 
-    await handleCodexServerRequest(
+    await handleRequest(
       createRequestContext({ events, pendingInput, respondServerRequest }),
       createSession(null),
       {
@@ -276,7 +281,7 @@ describe("handleCodexServerRequest", () => {
     const events: EmittedAgentEvent[] = [];
 
     await expect(
-      handleCodexServerRequest(
+      handleRequest(
         createRequestContext({ events, pendingInput, respondServerRequest }),
         createSession("spec"),
         mcpToolApprovalRequest({ id: 31, serverName: "semble", toolName: "search" }),
@@ -301,7 +306,7 @@ describe("handleCodexServerRequest", () => {
     const events: EmittedAgentEvent[] = [];
 
     await expect(
-      handleCodexServerRequest(
+      handleRequest(
         createRequestContext({ events, pendingInput, respondServerRequest }),
         createSession("spec"),
         {
@@ -354,7 +359,7 @@ describe("handleCodexServerRequest", () => {
     const events: EmittedAgentEvent[] = [];
 
     await expect(
-      handleCodexServerRequest(
+      handleRequest(
         createRequestContext({ events, pendingInput, respondServerRequest }),
         createSession("spec"),
         mcpToolApprovalRequest({
@@ -378,7 +383,7 @@ describe("handleCodexServerRequest", () => {
     const events: EmittedAgentEvent[] = [];
 
     await expect(
-      handleCodexServerRequest(
+      handleRequest(
         createRequestContext({ events, pendingInput }),
         parentSession,
         mcpToolApprovalRequest({
@@ -401,7 +406,7 @@ describe("handleCodexServerRequest", () => {
     const events: EmittedAgentEvent[] = [];
 
     await expect(
-      handleCodexServerRequest(
+      handleRequest(
         createRequestContext({ events, pendingInput, respondServerRequest }),
         createSession("spec"),
         mcpToolApprovalRequest({
@@ -430,76 +435,23 @@ describe("handleCodexServerRequest", () => {
     );
   });
 
-  test("automatically approves OpenDucktor workflow MCP tools allowed for the bound role", async () => {
-    const respondServerRequest = mock(async () => {});
-    const pendingInput = new CodexPendingInputState();
-    const events: EmittedAgentEvent[] = [];
-
-    await expect(
-      handleCodexServerRequest(
-        createRequestContext({ events, pendingInput, respondServerRequest }),
-        createSession("build"),
-        mcpToolApprovalRequest({
-          id: 36,
-          serverName: "openducktor",
-          toolName: "odt_read_task",
-          threadId: "thread-build",
-        }),
-        new Set(),
-      ),
-    ).resolves.toBe(false);
-
-    expect(pendingInput.nativeRequest("runtime-live", "thread-build", 36)).toBeUndefined();
-    expect(respondServerRequest).toHaveBeenCalledWith(
-      "runtime-live",
-      36,
-      expect.objectContaining({ action: "accept" }),
-      undefined,
-    );
-    expect(events).toEqual([]);
-  });
-
-  test.each(["odt_create_task", "odt_search_tasks"])(
-    "automatically approves trusted workflow %s for the spec role",
-    async (toolName) => {
-      const respondServerRequest = mock(async () => {});
-      const pendingInput = new CodexPendingInputState();
-      const events: EmittedAgentEvent[] = [];
-
-      await expect(
-        handleCodexServerRequest(
-          createRequestContext({ events, pendingInput, respondServerRequest }),
-          createSession("spec"),
-          mcpToolApprovalRequest({ id: 37, serverName: "openducktor", toolName }),
-          new Set(),
-        ),
-      ).resolves.toBe(false);
-
-      expect(pendingInput.nativeRequest("runtime-live", "thread-spec", 37)).toBeUndefined();
-      expect(respondServerRequest).toHaveBeenCalledWith(
-        "runtime-live",
-        37,
-        expect.objectContaining({ action: "accept" }),
-        undefined,
-      );
-      expect(events).toEqual([]);
-    },
-  );
-
   test.each([
     ["spec", "odt_browser_open"],
     ["planner", "odt_browser_snapshot"],
     ["build", "odt_browser_click"],
     ["qa", "odt_browser_type"],
+    ["build", "odt_read_task"],
+    ["spec", "odt_create_task"],
+    ["spec", "odt_search_tasks"],
   ] as const)(
-    "automatically approves trusted browser tools for the %s role: %s",
+    "automatically approves trusted tools for the %s role: %s",
     async (role, toolName) => {
       const respondServerRequest = mock(async () => {});
       const pendingInput = new CodexPendingInputState();
       const events: EmittedAgentEvent[] = [];
 
       await expect(
-        handleCodexServerRequest(
+        handleRequest(
           createRequestContext({ events, pendingInput, respondServerRequest }),
           createSession(role),
           mcpToolApprovalRequest({
@@ -533,7 +485,7 @@ describe("handleCodexServerRequest", () => {
       repositorySession.summary.sessionAssociation = { kind: "repository", workspaceId: "repo" };
 
       await expect(
-        handleCodexServerRequest(
+        handleRequest(
           createRequestContext({ events, pendingInput, respondServerRequest }),
           repositorySession,
           mcpToolApprovalRequest({
@@ -565,7 +517,7 @@ describe("handleCodexServerRequest", () => {
     repositorySession.summary.sessionAssociation = { kind: "repository", workspaceId: "repo" };
 
     await expect(
-      handleCodexServerRequest(
+      handleRequest(
         createRequestContext({ events, pendingInput, respondServerRequest }),
         repositorySession,
         mcpToolApprovalRequest({
@@ -587,37 +539,6 @@ describe("handleCodexServerRequest", () => {
     );
   });
 
-  test("rejects producer-shaped OpenDucktor MCP approvals without titles for retained repository sessions", async () => {
-    const respondServerRequest = mock(async () => {});
-    const pendingInput = new CodexPendingInputState();
-    const events: EmittedAgentEvent[] = [];
-    const repositorySession = createSession(null, "thread-repository");
-    repositorySession.summary.sessionAssociation = { kind: "repository", workspaceId: "repo" };
-
-    await expect(
-      handleCodexServerRequest(
-        createRequestContext({ events, pendingInput, respondServerRequest }),
-        repositorySession,
-        mcpToolApprovalRequest({
-          id: 37,
-          serverName: "openducktor",
-          toolName: "odt_read_task",
-          threadId: "thread-repository",
-          includeToolTitle: false,
-        }),
-        new Set(),
-      ),
-    ).resolves.toBe(false);
-
-    expect(pendingInput.nativeRequest("runtime-live", "thread-repository", 37)).toBeUndefined();
-    expect(respondServerRequest).toHaveBeenCalledWith(
-      "runtime-live",
-      37,
-      expect.objectContaining({ action: "decline" }),
-      undefined,
-    );
-  });
-
   test("rejects producer-shaped OpenDucktor MCP approvals without titles for workflow sessions", async () => {
     const respondServerRequest = mock(async () => {});
     const pendingInput = new CodexPendingInputState();
@@ -625,7 +546,7 @@ describe("handleCodexServerRequest", () => {
     const session = createSession("build");
 
     await expect(
-      handleCodexServerRequest(
+      handleRequest(
         createRequestContext({ events, pendingInput, respondServerRequest }),
         session,
         mcpToolApprovalRequest({
@@ -648,7 +569,7 @@ describe("handleCodexServerRequest", () => {
     );
   });
 
-  test("mirrors child MCP approvals to the linked parent while keeping the child as owner", async () => {
+  test("routes child MCP approvals to the child with the route of its linked parent", async () => {
     const parentSession = createSession("build", "parent-thread");
     const childSession = createSession("build", "child-thread");
     const sessions = new Map([
@@ -657,6 +578,7 @@ describe("handleCodexServerRequest", () => {
     ]);
     const subagents = new CodexSubagentLinkState();
     subagents.upsertLink({
+      runtimeId: "runtime-live",
       parentThreadId: "parent-thread",
       childThreadId: "child-thread",
       itemId: "spawn-1",
@@ -666,7 +588,7 @@ describe("handleCodexServerRequest", () => {
     const events: EmittedAgentEvent[] = [];
 
     await expect(
-      handleCodexServerRequest(
+      handleRequest(
         createRequestContext({ events, pendingInput, sessions, subagents }),
         parentSession,
         mcpToolApprovalRequest({
@@ -676,6 +598,7 @@ describe("handleCodexServerRequest", () => {
           threadId: "child-thread",
         }),
         new Set(),
+        childSession,
       ),
     ).resolves.toBe(true);
 
@@ -698,22 +621,15 @@ describe("handleCodexServerRequest", () => {
         childExternalSessionId: "child-thread",
       }),
     );
-    expect(events).toContainEqual(
-      expect.objectContaining({
-        emittedExternalSessionId: "parent-thread",
-        type: "approval_required",
-        externalSessionId: "parent-thread",
-        parentExternalSessionId: "parent-thread",
-        childExternalSessionId: "child-thread",
-      }),
-    );
   });
 
   test("accepts child question requests when parent linkage proves the owner", async () => {
     const parentSession = createSession("build", "parent-thread");
+    const childSession = createSession("build", "child-thread");
     const sessions = new Map([[parentSession.threadId, parentSession]]);
     const subagents = new CodexSubagentLinkState();
     subagents.upsertLink({
+      runtimeId: "runtime-live",
       parentThreadId: "parent-thread",
       childThreadId: "child-thread",
       itemId: "spawn-1",
@@ -728,13 +644,12 @@ describe("handleCodexServerRequest", () => {
       turnStartPromise: null,
       isTurnSettled: () => false,
       markTurnSettled: () => {},
-      handledRequestKeys: new Set(),
       model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
     };
     const bindActiveTurnId = mock(() => true);
 
     await expect(
-      handleCodexServerRequest(
+      handleRequest(
         createRequestContext({
           events,
           pendingInput,
@@ -761,6 +676,7 @@ describe("handleCodexServerRequest", () => {
           },
         },
         new Set(),
+        childSession,
       ),
     ).resolves.toBe(true);
 
@@ -777,18 +693,12 @@ describe("handleCodexServerRequest", () => {
     });
     expect(events).toContainEqual(
       expect.objectContaining({
-        emittedExternalSessionId: "parent-thread",
-        type: "question_required",
-        requestInstanceId: pending?.entry.request.requestId,
-        externalSessionId: "parent-thread",
-        parentExternalSessionId: "parent-thread",
-        childExternalSessionId: "child-thread",
-      }),
-    );
-    expect(events).not.toContainEqual(
-      expect.objectContaining({
         emittedExternalSessionId: "child-thread",
         type: "question_required",
+        requestInstanceId: pending?.entry.request.requestId,
+        externalSessionId: "child-thread",
+        parentExternalSessionId: "parent-thread",
+        childExternalSessionId: "child-thread",
       }),
     );
     expect(bindActiveTurnId).not.toHaveBeenCalled();
@@ -818,7 +728,7 @@ describe("handleCodexServerRequest", () => {
     const firstEvents: EmittedAgentEvent[] = [];
     const secondEvents: EmittedAgentEvent[] = [];
 
-    await handleCodexServerRequest(
+    await handleRequest(
       createRequestContext({
         events: firstEvents,
         sessions: new Map([[firstSession.threadId, firstSession]]),
@@ -827,7 +737,7 @@ describe("handleCodexServerRequest", () => {
       request,
       new Set(),
     );
-    await handleCodexServerRequest(
+    await handleRequest(
       createRequestContext({
         events: secondEvents,
         sessions: new Map([[secondSession.threadId, secondSession]]),
@@ -892,7 +802,7 @@ describe("handleCodexServerRequest for openducktor_workflows", () => {
     const session = designerSession("thread-designer");
 
     await expect(
-      handleCodexServerRequest(
+      handleRequest(
         createRequestContext({
           events,
           pendingInput,

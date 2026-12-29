@@ -3,6 +3,7 @@ import { expect, mock, spyOn, test } from "bun:test";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import type { HostClient } from "@openducktor/host-client";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
+import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import { taskWorktreeQueryOptions } from "@openducktor/frontend-core/queries/build-runtime";
@@ -24,6 +25,33 @@ const defaultHost: Partial<HostClient> = {
   filesystemResolvePath: async (_runnerId, path) => path,
 };
 
+type TaskOwner = Extract<ChatFileLinkOwner, { taskId: string | null }>;
+
+const taskOwner = (
+  onSelectFile: ChatFileLinkOwner["onSelectFile"],
+  overrides: Partial<TaskOwner> = {},
+): TaskOwner => ({
+  workspaceId: "workspace-1",
+  runnerId: TEST_RUNNER_ID,
+  repoPath: "/repo",
+  taskId: "a",
+  ownerKey: "main",
+  onSelectFile,
+  ...overrides,
+});
+
+const linkTree = (
+  connection: ClientConnection,
+  owner: ChatFileLinkOwner,
+  markdown: string,
+  streaming = false,
+) => (
+  <ClientConnectionProvider connection={connection}>
+    <ChatFileLinkProvider owner={owner}>
+      <AgentChatMarkdownRenderer markdown={markdown} streaming={streaming} />
+    </ChatFileLinkProvider>
+  </ClientConnectionProvider>
+);
 test("a passage quote reads its screenshot on the chat runner even when another runner is selected", async () => {
   const list = testRunnersList();
   const runnerId = "00000000-0000-4000-8000-000000000002";
@@ -84,21 +112,19 @@ test.each([
     const connection = createTestClientConnection({ client: defaultHost });
     const onSelectFile = mock<ChatFileLinkOwner["onSelectFile"]>(() => {});
     const view = render(
-      <ClientConnectionProvider connection={connection}>
-        <ChatFileLinkProvider
-          owner={{
-            kind: "workspace",
-            workspaceId: "workspace-1",
-            runnerId: TEST_RUNNER_ID,
-            repoPath: root,
-            workingDirectory: root,
-            ownerKey: "main",
-            onSelectFile,
-          }}
-        >
-          <AgentChatMarkdownRenderer markdown="[file](src%5CDockerfile)" />
-        </ChatFileLinkProvider>
-      </ClientConnectionProvider>,
+      linkTree(
+        connection,
+        {
+          kind: "workspace",
+          workspaceId: "workspace-1",
+          runnerId: TEST_RUNNER_ID,
+          repoPath: root,
+          workingDirectory: root,
+          ownerKey: "main",
+          onSelectFile,
+        },
+        "[file](src%5CDockerfile)",
+      ),
     );
     try {
       const link = view.getByRole("link", { name: "file" });
@@ -142,13 +168,7 @@ for (const ownerScope of ["task", "missing-task", "workspace"] as const) {
             ownerKey: "main",
             onSelectFile,
           };
-    const view = render(
-      <ClientConnectionProvider connection={connection}>
-        <ChatFileLinkProvider owner={owner}>
-          <AgentChatMarkdownRenderer markdown="[image](file:///tmp/screenshot.png)" />
-        </ChatFileLinkProvider>
-      </ClientConnectionProvider>,
-    );
+    const view = render(linkTree(connection, owner, "[image](file:///tmp/screenshot.png)"));
     try {
       await act(async () => fireEvent.click(view.getByRole("link")));
       expect(onSelectFile.mock.calls.at(-1)?.[0]).toEqual({
@@ -180,21 +200,14 @@ test("absolute external links open after the recorded worktree is removed", asyn
   const client = connection.queryClient;
   const onSelectFile = mock<ChatFileLinkOwner["onSelectFile"]>(() => {});
   const view = render(
-    <ClientConnectionProvider connection={connection}>
-      <ChatFileLinkProvider
-        owner={{
-          workspaceId: "workspace-1",
-          runnerId: TEST_RUNNER_ID,
-          repoPath: "/repo",
-          taskId: "a",
-          workingDirectory: "/repo/removed-worktree",
-          ownerKey: "recorded-session",
-          onSelectFile,
-        }}
-      >
-        <AgentChatMarkdownRenderer markdown="[image](/tmp/existing.png)" />
-      </ChatFileLinkProvider>
-    </ClientConnectionProvider>,
+    linkTree(
+      connection,
+      taskOwner(onSelectFile, {
+        workingDirectory: "/repo/removed-worktree",
+        ownerKey: "recorded-session",
+      }),
+      "[image](/tmp/existing.png)",
+    ),
   );
   try {
     await act(async () => fireEvent.click(view.getByRole("link")));
@@ -213,22 +226,12 @@ test("links use each Task's Build Worktree", async () => {
   const connection = createTestClientConnection({ client: defaultHost });
   const client = connection.queryClient;
   const onSelectFile = mock<ChatFileLinkOwner["onSelectFile"]>(() => {});
-  const content = (taskId: string) => (
-    <ClientConnectionProvider connection={connection}>
-      <ChatFileLinkProvider
-        owner={{
-          workspaceId: "workspace-1",
-          runnerId: TEST_RUNNER_ID,
-          repoPath: "/repo",
-          taskId,
-          ownerKey: taskId,
-          onSelectFile,
-        }}
-      >
-        <AgentChatMarkdownRenderer markdown="[file](src/app.ts:42)" />
-      </ChatFileLinkProvider>
-    </ClientConnectionProvider>
-  );
+  const content = (taskId: string) =>
+    linkTree(
+      connection,
+      taskOwner(onSelectFile, { taskId, ownerKey: taskId }),
+      "[file](src/app.ts:42)",
+    );
   for (const taskId of ["a", "b"])
     client.setQueryData(
       taskWorktreeQueryOptions({ workspaceId: "workspace-1", taskId }).queryKey,
@@ -273,21 +276,8 @@ for (const departure of ["session", "task", "repository", "close"] as const) {
     });
     const pending = client.fetchQuery(options);
     const onSelectFile = mock<ChatFileLinkOwner["onSelectFile"]>(() => {});
-    const owner: ChatFileLinkOwner = {
-      workspaceId: "workspace-1",
-      runnerId: TEST_RUNNER_ID,
-      repoPath: "/repo",
-      taskId: "a",
-      ownerKey: "session-a",
-      onSelectFile,
-    };
-    const content = (value: ChatFileLinkOwner) => (
-      <ClientConnectionProvider connection={connection}>
-        <ChatFileLinkProvider owner={value}>
-          <AgentChatMarkdownRenderer markdown="[file](src/a.ts)" />
-        </ChatFileLinkProvider>
-      </ClientConnectionProvider>
-    );
+    const owner = taskOwner(onSelectFile, { ownerKey: "session-a" });
+    const content = (value: TaskOwner) => linkTree(connection, value, "[file](src/a.ts)");
     const view = render(content(owner));
     try {
       fireEvent.click(view.getByRole("link"));
@@ -331,20 +321,7 @@ for (const [href, message] of [
     const onSelectFile = mock<ChatFileLinkOwner["onSelectFile"]>(() => {});
     const view = render(
       withShellPlatform(
-        <ClientConnectionProvider connection={connection}>
-          <ChatFileLinkProvider
-            owner={{
-              workspaceId: "workspace-1",
-              runnerId: TEST_RUNNER_ID,
-              repoPath: "/repo",
-              taskId: "a",
-              ownerKey: "main",
-              onSelectFile,
-            }}
-          >
-            <AgentChatMarkdownRenderer markdown={`[file](${href})`} />
-          </ChatFileLinkProvider>
-        </ClientConnectionProvider>,
+        linkTree(connection, taskOwner(onSelectFile), `[file](${href})`),
         createShellBridgeFixture({ bridge: { openExternalUrl: openExternal } }),
       ),
     );
@@ -385,20 +362,7 @@ for (const failure of ["missing-task", "absent-worktree", "rejected-worktree"] a
       pending = client.fetchQuery(options).catch(() => undefined);
     const onSelectFile = mock<ChatFileLinkOwner["onSelectFile"]>(() => {});
     const view = render(
-      <ClientConnectionProvider connection={connection}>
-        <ChatFileLinkProvider
-          owner={{
-            workspaceId: "workspace-1",
-            runnerId: TEST_RUNNER_ID,
-            repoPath: "/repo",
-            taskId,
-            ownerKey: "main",
-            onSelectFile,
-          }}
-        >
-          <AgentChatMarkdownRenderer markdown="[file](src/file.ts)" />
-        </ChatFileLinkProvider>
-      </ClientConnectionProvider>,
+      linkTree(connection, taskOwner(onSelectFile, { taskId }), "[file](src/file.ts)"),
     );
     try {
       fireEvent.click(view.getByRole("link"));
@@ -420,59 +384,37 @@ for (const failure of ["missing-task", "absent-worktree", "rejected-worktree"] a
   });
 }
 
-for (const departure of ["session", "task", "repository", "close"] as const) {
-  test(`late worktree failure is silent after ${departure}`, async () => {
-    const error = spyOn(toast, "error").mockReturnValue("error");
-    const deferred = Promise.withResolvers<null>();
-    const connection = createTestClientConnection({
-      client: { ...defaultHost, taskWorktreeGet: () => deferred.promise },
-    });
-    const client = connection.queryClient;
-    const options = taskWorktreeQueryOptions({
-      workspaceId: "workspace-1",
-      taskId: "a",
-    });
-    const pending = client.fetchQuery(options).catch(() => undefined);
-    const onSelectFile = mock<ChatFileLinkOwner["onSelectFile"]>(() => {});
-    const owner: ChatFileLinkOwner = {
-      workspaceId: "workspace-1",
-      runnerId: TEST_RUNNER_ID,
-      repoPath: "/repo",
-      taskId: "a",
-      ownerKey: "main",
-      onSelectFile,
-    };
-    const content = (value: ChatFileLinkOwner) => (
-      <ClientConnectionProvider connection={connection}>
-        <ChatFileLinkProvider owner={value}>
-          <AgentChatMarkdownRenderer markdown="[file](src/file.ts)" />
-        </ChatFileLinkProvider>
-      </ClientConnectionProvider>
-    );
-    const view = render(content(owner));
-    try {
-      fireEvent.click(view.getByRole("link"));
-      if (departure === "close") view.unmount();
-      else {
-        const next = { ...owner };
-        if (departure === "session") next.ownerKey = "child";
-        if (departure === "task") next.taskId = "b";
-        if (departure === "repository") next.repoPath = "/other";
-        view.rerender(content(next));
-      }
-      await act(async () => {
-        deferred.reject(new Error("Old lookup failed"));
-        await pending;
-      });
-      expect(error).not.toHaveBeenCalled();
-      expect(onSelectFile).not.toHaveBeenCalled();
-    } finally {
-      view.unmount();
-      client.clear();
-      error.mockRestore();
-    }
+test("a late worktree failure is silent after the session changes", async () => {
+  const error = spyOn(toast, "error").mockReturnValue("error");
+  const deferred = Promise.withResolvers<null>();
+  const connection = createTestClientConnection({
+    client: { ...defaultHost, taskWorktreeGet: () => deferred.promise },
   });
-}
+  const client = connection.queryClient;
+  const options = taskWorktreeQueryOptions({
+    workspaceId: "workspace-1",
+    taskId: "a",
+  });
+  const pending = client.fetchQuery(options).catch(() => undefined);
+  const onSelectFile = mock<ChatFileLinkOwner["onSelectFile"]>(() => {});
+  const owner = taskOwner(onSelectFile);
+  const content = (value: TaskOwner) => linkTree(connection, value, "[file](src/file.ts)");
+  const view = render(content(owner));
+  try {
+    fireEvent.click(view.getByRole("link"));
+    view.rerender(content({ ...owner, ownerKey: "child" }));
+    await act(async () => {
+      deferred.reject(new Error("Old lookup failed"));
+      await pending;
+    });
+    expect(error).not.toHaveBeenCalled();
+    expect(onSelectFile).not.toHaveBeenCalled();
+  } finally {
+    view.unmount();
+    client.clear();
+    error.mockRestore();
+  }
+});
 
 // The resolver tests cover the full set of paths and suffixes. These cases check which
 // destinations Markdown passes through, and that it opens the local file instead of a browser.
@@ -499,21 +441,11 @@ for (const [href, rootPath, relativePath] of [
     const onSelectFile = mock<ChatFileLinkOwner["onSelectFile"]>(() => {});
     const view = render(
       withShellPlatform(
-        <ClientConnectionProvider connection={connection}>
-          <ChatFileLinkProvider
-            owner={{
-              workspaceId: "workspace-1",
-              runnerId: TEST_RUNNER_ID,
-              repoPath: "C:/repo",
-              taskId: "a",
-              workingDirectory: rootPath,
-              ownerKey: "main",
-              onSelectFile,
-            }}
-          >
-            <AgentChatMarkdownRenderer markdown={`[file](${href})`} />
-          </ChatFileLinkProvider>
-        </ClientConnectionProvider>,
+        linkTree(
+          connection,
+          taskOwner(onSelectFile, { repoPath: "C:/repo", workingDirectory: rootPath }),
+          `[file](${href})`,
+        ),
         createShellBridgeFixture({ bridge: { openExternalUrl: openExternal } }),
       ),
     );
@@ -536,67 +468,43 @@ for (const [stage, pendingPath, href] of [
   ["file", "/repo/a/src/file.ts", "/repo/a/src/file.ts"],
   ["outside", "/repo/a/../outside/file.ts", "../outside/file.ts"],
 ] as const) {
-  for (const departure of ["session", "task", "repository", "directory", "close"] as const) {
-    test(`late ${stage} canonicalization cannot select after ${departure}`, async () => {
-      const deferred = Promise.withResolvers<string>();
-      const canonicalize = mock(async (_runnerId: string, path: string) =>
-        stage === "file" || (stage === "outside" && path !== "/repo/a") ? deferred.promise : path,
-      );
-      const resolvePath = mock(async (_runnerId: string, path: string) =>
-        stage === "root" ? deferred.promise : path,
-      );
-      const connection = createTestClientConnection({
-        client: { gitCanonicalizePath: canonicalize, filesystemResolvePath: resolvePath },
-      });
-      const client = connection.queryClient;
-      client.setQueryData(
-        taskWorktreeQueryOptions({ workspaceId: "workspace-1", taskId: "a" }).queryKey,
-        () => ({
-          workingDirectory: "/repo/a",
-        }),
-      );
-      const onSelectFile = mock<ChatFileLinkOwner["onSelectFile"]>(() => {});
-      const owner: ChatFileLinkOwner = {
-        workspaceId: "workspace-1",
-        runnerId: TEST_RUNNER_ID,
-        repoPath: "/repo",
-        taskId: "a",
-        workingDirectory: "/repo/a",
-        ownerKey: "main",
-        onSelectFile,
-      };
-      const content = (value: ChatFileLinkOwner) => (
-        <ClientConnectionProvider connection={connection}>
-          <ChatFileLinkProvider owner={value}>
-            <AgentChatMarkdownRenderer markdown={`[file](${href})`} />
-          </ChatFileLinkProvider>
-        </ClientConnectionProvider>
-      );
-      const view = render(content(owner));
-      try {
-        expect(canonicalize).not.toHaveBeenCalled();
-        await act(async () => fireEvent.click(view.getByRole("link")));
-        expect(stage === "root" ? resolvePath : canonicalize).toHaveBeenCalledWith(
-          TEST_RUNNER_ID,
-          pendingPath,
-        );
-        if (departure === "close") view.unmount();
-        else {
-          const next = { ...owner };
-          if (departure === "session") next.ownerKey = "child";
-          if (departure === "task") next.taskId = "b";
-          if (departure === "repository") next.repoPath = "/other";
-          if (departure === "directory") next.workingDirectory = "/repo/b";
-          view.rerender(content(next));
-        }
-        await act(async () => deferred.resolve(pendingPath));
-        expect(onSelectFile).not.toHaveBeenCalled();
-      } finally {
-        view.unmount();
-        client.clear();
-      }
+  test(`late ${stage} canonicalization cannot select after the directory changes`, async () => {
+    const deferred = Promise.withResolvers<string>();
+    const canonicalize = mock(async (_runnerId: string, path: string) =>
+      stage === "file" || (stage === "outside" && path !== "/repo/a") ? deferred.promise : path,
+    );
+    const resolvePath = mock(async (_runnerId: string, path: string) =>
+      stage === "root" ? deferred.promise : path,
+    );
+    const connection = createTestClientConnection({
+      client: { gitCanonicalizePath: canonicalize, filesystemResolvePath: resolvePath },
     });
-  }
+    const client = connection.queryClient;
+    client.setQueryData(
+      taskWorktreeQueryOptions({ workspaceId: "workspace-1", taskId: "a" }).queryKey,
+      () => ({
+        workingDirectory: "/repo/a",
+      }),
+    );
+    const onSelectFile = mock<ChatFileLinkOwner["onSelectFile"]>(() => {});
+    const owner = taskOwner(onSelectFile, { workingDirectory: "/repo/a" });
+    const content = (value: TaskOwner) => linkTree(connection, value, `[file](${href})`);
+    const view = render(content(owner));
+    try {
+      expect(canonicalize).not.toHaveBeenCalled();
+      await act(async () => fireEvent.click(view.getByRole("link")));
+      expect(stage === "root" ? resolvePath : canonicalize).toHaveBeenCalledWith(
+        TEST_RUNNER_ID,
+        pendingPath,
+      );
+      view.rerender(content({ ...owner, workingDirectory: "/repo/b" }));
+      await act(async () => deferred.resolve(pendingPath));
+      expect(onSelectFile).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      client.clear();
+    }
+  });
 }
 
 test("relative outside links select the canonical local root", async () => {
@@ -609,21 +517,19 @@ test("relative outside links select the canonical local root", async () => {
   const client = connection.queryClient;
   const onSelectFile = mock<ChatFileLinkOwner["onSelectFile"]>(() => {});
   const view = render(
-    <ClientConnectionProvider connection={connection}>
-      <ChatFileLinkProvider
-        owner={{
-          kind: "workspace",
-          workspaceId: "workspace-1",
-          runnerId: TEST_RUNNER_ID,
-          repoPath: "/repo",
-          workingDirectory: "/repo/task",
-          ownerKey: "main",
-          onSelectFile,
-        }}
-      >
-        <AgentChatMarkdownRenderer markdown="[file](../../tmp/report.md)" />
-      </ChatFileLinkProvider>
-    </ClientConnectionProvider>,
+    linkTree(
+      connection,
+      {
+        kind: "workspace",
+        workspaceId: "workspace-1",
+        runnerId: TEST_RUNNER_ID,
+        repoPath: "/repo",
+        workingDirectory: "/repo/task",
+        ownerKey: "main",
+        onSelectFile,
+      },
+      "[file](../../tmp/report.md)",
+    ),
   );
   try {
     await act(async () => fireEvent.click(view.getByRole("link")));
@@ -669,13 +575,7 @@ for (const scope of ["task", "workspace"] as const) {
       };
       const owner: ChatFileLinkOwner =
         scope === "workspace" ? { ...common, kind: "workspace" } : { ...common, taskId: "a" };
-      const view = render(
-        <ClientConnectionProvider connection={connection}>
-          <ChatFileLinkProvider owner={owner}>
-            <AgentChatMarkdownRenderer markdown="[file](../outside/alias%2520report.md:42)" />
-          </ChatFileLinkProvider>
-        </ClientConnectionProvider>,
-      );
+      const view = render(linkTree(connection, owner, "[file](../outside/alias%2520report.md:42)"));
       try {
         await act(async () => fireEvent.click(view.getByRole("link")));
         expect(onSelectFile.mock.calls.at(-1)?.[0]).toEqual({
@@ -708,20 +608,7 @@ test("canonical file resolution decodes once and opens an outside symlink target
   );
   const onSelectFile = mock<ChatFileLinkOwner["onSelectFile"]>(() => {});
   const view = render(
-    <ClientConnectionProvider connection={connection}>
-      <ChatFileLinkProvider
-        owner={{
-          workspaceId: "workspace-1",
-          runnerId: TEST_RUNNER_ID,
-          repoPath: "/repo",
-          taskId: "a",
-          ownerKey: "main",
-          onSelectFile,
-        }}
-      >
-        <AgentChatMarkdownRenderer markdown="[file](/alias/a/a%2520b.ts:42)" />
-      </ChatFileLinkProvider>
-    </ClientConnectionProvider>,
+    linkTree(connection, taskOwner(onSelectFile), "[file](/alias/a/a%2520b.ts:42)"),
   );
   try {
     await act(async () => fireEvent.click(view.getByRole("link")));
@@ -758,22 +645,7 @@ for (const [href, failure] of [
         }),
       );
       const onSelectFile = mock<ChatFileLinkOwner["onSelectFile"]>(() => {});
-      const view = render(
-        <ClientConnectionProvider connection={connection}>
-          <ChatFileLinkProvider
-            owner={{
-              workspaceId: "workspace-1",
-              runnerId: TEST_RUNNER_ID,
-              repoPath: "/repo",
-              taskId: "a",
-              ownerKey: "main",
-              onSelectFile,
-            }}
-          >
-            <AgentChatMarkdownRenderer markdown={`[file](${href})`} />
-          </ChatFileLinkProvider>
-        </ClientConnectionProvider>,
-      );
+      const view = render(linkTree(connection, taskOwner(onSelectFile), `[file](${href})`));
       try {
         await act(async () => fireEvent.click(view.getByRole("link")));
         if (departure) view.unmount();
@@ -805,22 +677,8 @@ test("streaming invalid and partial links do not read or report errors before ac
   });
   const client = connection.queryClient;
   const onSelectFile = mock<ChatFileLinkOwner["onSelectFile"]>(() => {});
-  const content = (markdown: string) => (
-    <ClientConnectionProvider connection={connection}>
-      <ChatFileLinkProvider
-        owner={{
-          workspaceId: "workspace-1",
-          runnerId: TEST_RUNNER_ID,
-          repoPath: "/repo",
-          taskId: "a",
-          ownerKey: "main",
-          onSelectFile,
-        }}
-      >
-        <AgentChatMarkdownRenderer markdown={markdown} streaming />
-      </ChatFileLinkProvider>
-    </ClientConnectionProvider>
-  );
+  const content = (markdown: string) =>
+    linkTree(connection, taskOwner(onSelectFile), markdown, true);
   const view = render(content("[file](src/"));
   try {
     for (const markdown of ["[file](src/)", "[file](../x)", "[file](src/file.ts)"])

@@ -9,7 +9,6 @@ import {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { z } from "zod";
-import { HostResourceError } from "../../effect/host-errors";
 import { and, eq } from "drizzle-orm";
 import { taskTargetBranchFromRow, validateWithSchema } from "./sqlite-task-store-validation";
 import { readTaskSessions } from "./sqlite-task-relations";
@@ -26,7 +25,13 @@ import {
   taskPullRequests,
   tasks,
 } from "./sqlite-host-database-schema";
-import { directMergeFromRow, pullRequestFromRow } from "./sqlite-task-delivery-rows";
+import {
+  directMergeFromRow,
+  directMergeOfTask,
+  pullRequestFromRow,
+  pullRequestOfTask,
+} from "./sqlite-task-delivery-rows";
+import { taskNotFoundError } from "./sqlite-task-queries";
 
 export const taskMetadata = (
   session: HostDatabaseSession,
@@ -79,30 +84,12 @@ export const taskDelivery = (session: HostDatabaseSession, workspaceId: string, 
         database
           .select({ pullRequest: taskPullRequests, directMerge: taskDirectMerges })
           .from(tasks)
-          .leftJoin(
-            taskPullRequests,
-            and(
-              eq(taskPullRequests.workspaceId, tasks.workspaceId),
-              eq(taskPullRequests.taskId, tasks.id),
-            ),
-          )
-          .leftJoin(
-            taskDirectMerges,
-            and(
-              eq(taskDirectMerges.workspaceId, tasks.workspaceId),
-              eq(taskDirectMerges.taskId, tasks.id),
-            ),
-          )
+          .leftJoin(taskPullRequests, pullRequestOfTask)
+          .leftJoin(taskDirectMerges, directMergeOfTask)
           .where(and(eq(tasks.workspaceId, workspaceId), eq(tasks.id, taskId))),
       "sqliteTaskStore.taskMetadata.selectDelivery",
     );
-    if (!row)
-      return yield* new HostResourceError({
-        resource: "task",
-        operation: "sqliteTaskRepository.getTask",
-        message: `Task not found: ${taskId}`,
-        details: { workspaceId, taskId },
-      });
+    if (!row) return yield* taskNotFoundError(workspaceId, taskId);
     return yield* validateWithSchema(
       z.object({
         pullRequest: pullRequestSchema.optional(),
@@ -117,18 +104,11 @@ export const taskDelivery = (session: HostDatabaseSession, workspaceId: string, 
     );
   });
 
-const toIso = (value: Date | null): string | undefined => {
-  if (value === null) {
-    return undefined;
-  }
-  return value.toISOString();
-};
-
 export const toMetadataArtifact = (row: WorkflowArtifactRow): TaskMetadataArtifact => {
   const artifact: TaskMetadataArtifact = {
     markdown: row.markdown,
     revision: row.revision,
-    updatedAt: toIso(row.updatedAt),
+    updatedAt: row.updatedAt?.toISOString(),
   };
   if (row.verdict !== null) artifact.verdict = row.verdict;
   return artifact;

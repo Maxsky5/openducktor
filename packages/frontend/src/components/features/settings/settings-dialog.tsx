@@ -1,6 +1,6 @@
 import type { RuntimeKind } from "@openducktor/contracts";
 import { X } from "lucide-react";
-import { type ReactElement, type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { type ReactElement, useCallback, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -22,9 +22,7 @@ import { SettingsModalContent } from "./settings-modal-content";
 import { SettingsDialogHandoffContext, type SettingsDialogHandoff } from "./settings-modal-context";
 import { SettingsConfirmationDialogs, SettingsRefreshErrorAlert } from "./settings-modal-dialogs";
 import { SettingsModalFooter } from "./settings-modal-footer";
-import { isSettingsInteractionDisabled } from "./settings-modal-model";
 import {
-  INITIAL_NAVIGATION,
   getOpenState,
   type Navigation,
   selectRepositorySection,
@@ -32,57 +30,45 @@ import {
 } from "./settings-modal-open-state";
 import { SettingsSectionPicker, SettingsSidebar } from "./settings-modal-sidebars";
 import type { PromptView } from "./settings-prompt-owners";
-import type { SettingsWorkspaceSelectionPolicy } from "./settings-workspace-selection";
 import {
   type SettingsModalController,
   useSettingsModalController,
 } from "./use-settings-modal-controller";
 import { type ShortcutDraft, ShortcutDraftContext, useShortcutDraft } from "./use-shortcut-draft";
 
-/**
- * Where Settings returns the focus on close. `trigger`: the Radix trigger of `LocalSettingsModal`
- * gets it, and Settings has no handoff. `opener`: the shared Settings returns it to the element
- * that opened Settings, or gives that element to a dialog that opens in its place. `element` is
- * `null` when no element had the focus.
- */
-type SettingsFocusReturn = { kind: "trigger" } | { kind: "opener"; element: HTMLElement | null };
-
 type SettingsDialogProps = {
-  children?: ReactNode;
   deepLink?: SettingsDeepLink | undefined;
-  focusReturn: SettingsFocusReturn;
-  initialNavigation?: Navigation;
-  onOpenChange: (open: boolean, navigation: Navigation) => void;
-  open: boolean;
+  /** The element that had the focus when Settings opened, or null. It gets the focus on close. */
+  opener: HTMLElement | null;
+  initialNavigation: Navigation;
+  onClose: (navigation: Navigation) => void;
 };
 
 type SettingsDialogHandoffState = {
-  handoff: SettingsDialogHandoff | null;
-  onCloseAutoFocus: ((event: Event) => void) | undefined;
+  handoff: SettingsDialogHandoff;
+  onCloseAutoFocus: (event: Event) => void;
 };
 
 /**
- * The handoff of the shared Settings to a dialog that opens in its place, and the focus return of
+ * The handoff of Settings to a dialog that opens in its place, and the focus return of
  * Settings. The next dialog returns the focus to the opener, so Settings must not move it first.
  */
 function useSettingsDialogHandoffState(
-  focusReturn: SettingsFocusReturn,
+  opener: HTMLElement | null,
   close: () => void,
 ): SettingsDialogHandoffState {
   const handedOffRef = useRef(false);
-  const hasOpener = focusReturn.kind === "opener";
-  const opener = hasOpener ? focusReturn.element : null;
-  return useMemo(() => {
-    if (!hasOpener) return { handoff: null, onCloseAutoFocus: undefined };
-    return {
+  return useMemo(
+    () => ({
       handoff: (openDialog) => {
         handedOffRef.current = true;
         openDialog(opener);
         close();
       },
       onCloseAutoFocus: returnFocusOnClose(() => (handedOffRef.current ? null : opener)),
-    };
-  }, [close, hasOpener, opener]);
+    }),
+    [close, opener],
+  );
 }
 
 function buildSettingsFooterProps(
@@ -125,17 +111,12 @@ function buildSettingsFooterProps(
 }
 
 export function SettingsDialog({
-  children,
   deepLink,
-  initialNavigation = INITIAL_NAVIGATION,
-  focusReturn,
-  onOpenChange,
-  open,
+  initialNavigation,
+  opener,
+  onClose,
 }: SettingsDialogProps): ReactElement {
-  const initial = getOpenState(deepLink, initialNavigation);
-  const [workspaceSelectionPolicy, setWorkspaceSelectionPolicy] = useState<
-    SettingsWorkspaceSelectionPolicy | undefined
-  >(initial.workspaceSelectionPolicy);
+  const [initial] = useState(() => getOpenState(deepLink, initialNavigation));
   const [focusRequest, setFocusRequest] = useState<SettingsContentFocusRequest | null>(
     initial.focusRequest,
   );
@@ -145,14 +126,15 @@ export function SettingsDialog({
     setFocusRequest({ kind: "runtime-executable", runtimeKind });
   }, []);
   const controller = useSettingsModalController({
-    open,
+    open: true,
     section: navigation.section,
-    workspaceSelectionPolicy,
+    workspaceSelectionPolicy: initial.workspaceSelectionPolicy,
     onRuntimeAvailabilityError: handleRuntimeAvailabilityError,
   });
   // Keyboard shortcuts have their own host API, so their draft saves after the settings snapshot.
   const shortcutDraft = useShortcutDraft();
-  const isInteractionDisabled = isSettingsInteractionDisabled(controller) || shortcutDraft.saving;
+  const isInteractionDisabled =
+    controller.isLoadingSettings || controller.isSaving || shortcutDraft.saving;
   const handleSectionChange = (section: SettingsSectionId): void => {
     setNavigation((current) => selectSection(current, section));
   };
@@ -179,11 +161,7 @@ export function SettingsDialog({
     setFocusRequest((current) => (current === request ? null : current));
   }, []);
 
-  const close = useCallback((): void => {
-    setWorkspaceSelectionPolicy(undefined);
-    setFocusRequest(null);
-    onOpenChange(false, navigation);
-  }, [navigation, onOpenChange]);
+  const close = useCallback((): void => onClose(navigation), [navigation, onClose]);
 
   const form = settingsForm(controller, shortcutDraft, close);
   const footerProps = buildSettingsFooterProps(controller, form, navigation);
@@ -197,20 +175,7 @@ export function SettingsDialog({
     close();
   }, [close, isSaving, retainDraft]);
 
-  const handleOpenChange = (nextOpen: boolean): void => {
-    if (!nextOpen) {
-      dismiss();
-      return;
-    }
-
-    const next = getOpenState(deepLink, navigation);
-    setWorkspaceSelectionPolicy(next.workspaceSelectionPolicy);
-    setNavigation(next.navigation);
-    setFocusRequest(next.focusRequest);
-    onOpenChange(true, next.navigation);
-  };
-
-  const { handoff, onCloseAutoFocus } = useSettingsDialogHandoffState(focusReturn, dismiss);
+  const { handoff, onCloseAutoFocus } = useSettingsDialogHandoffState(opener, dismiss);
   const saveButtonRef = useRef<HTMLButtonElement>(null);
   const sidebar = {
     runners: controller.machine.list?.runners,
@@ -221,9 +186,7 @@ export function SettingsDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      {children}
-
+    <Dialog open onOpenChange={dismiss}>
       <DialogContent
         motion="instant"
         positionerClassName="grid-cols-1 grid-rows-1 overflow-clip p-0"

@@ -45,15 +45,14 @@ export function FileRowMenu({
 }): ReactElement {
   const menuRef = useShortcutPortalOwner(shortcutOwner, onShortcut);
   const fileContext = useSessionFileTabs()?.context;
-  const canView = onViewFile !== null && !isDeleted;
+  const viewFile = isDeleted ? null : onViewFile;
   const leading =
-    canView || rowActions ? (
+    viewFile || rowActions ? (
       <FileRowGitItems
         filePath={filePath}
-        canView={canView}
         rowActions={rowActions}
         discardUnavailable={discardUnavailable}
-        onViewFile={onViewFile}
+        onViewFile={viewFile}
       />
     ) : null;
   const runnerId = fileContext?.runnerId;
@@ -89,13 +88,11 @@ export function FileRowMenu({
 /** `View file` and the Git actions of a row, above its file actions. */
 function FileRowGitItems({
   filePath,
-  canView,
   rowActions,
   discardUnavailable,
   onViewFile,
 }: {
   filePath: string;
-  canView: boolean;
   rowActions: GitFileRowActions | null;
   discardUnavailable: string | null;
   onViewFile: ((filePath: string) => void) | null;
@@ -103,11 +100,11 @@ function FileRowGitItems({
   const disabled = rowActions?.disabledReason != null;
   return (
     <>
-      {canView ? (
+      {onViewFile ? (
         <ShortcutMenuItem
           shortcutId="git-open-file"
           className="cursor-pointer"
-          onSelect={() => onViewFile?.(filePath)}
+          onSelect={() => onViewFile(filePath)}
         >
           <Eye />
           View file

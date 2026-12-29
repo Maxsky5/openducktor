@@ -4,6 +4,7 @@ import { InterruptedTurnResumeError } from "@openducktor/core";
 import { openCodeLatestTurn } from "./opencode-interrupted-turn";
 import { projectMessages } from "./opencode-message-projection";
 import {
+  acceptedPrompt,
   createController,
   cursorPage,
   noContent,
@@ -33,7 +34,6 @@ const continuationRow = user("msg_continue", "");
 
 const controllerFor = (messages: SessionMessageInfo[], active = false) =>
   createController(({ url, method, body }) => {
-    if (url.pathname.endsWith("/migration/v1")) return Response.json({ status: "completed" });
     if (url.pathname === "/api/session/active")
       return response(active ? { [ref.externalSessionId]: { type: "busy" } } : {});
     if (url.pathname.endsWith("/message"))
@@ -41,14 +41,7 @@ const controllerFor = (messages: SessionMessageInfo[], active = false) =>
         url.searchParams.get("order") === "desc" ? messages.toReversed() : messages,
       );
     if (url.pathname.endsWith("/prompt"))
-      return response({
-        id: "msg_continue",
-        sessionID: ref.externalSessionId,
-        type: "user",
-        payload: { text: body.text },
-        delivery: "prompt",
-        time: { created: 8 },
-      });
+      return acceptedPrompt({ id: "msg_continue", payload: { text: body.text } });
     if (method === "PATCH" || method === "PUT") return noContent();
     if (url.pathname === "/api/session/ses_saved") return response(session());
     throw new Error(`Unexpected request ${method} ${url.pathname}`);

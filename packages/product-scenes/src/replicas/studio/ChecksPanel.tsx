@@ -23,8 +23,6 @@ type ChecksPanelProps = {
   title: string;
   updated: string;
   checks: readonly CiCheck[];
-  /** The name of the check that shows its rows. */
-  open?: string;
   /** The Checks section is closed and shows only its summary. */
   checksClosed?: boolean;
   /** The comments section, such as CommentsList. */
@@ -44,7 +42,7 @@ export const CHECKS_TEXT = {
 
 function CheckRows({ info }: { info: CheckInfo }): ReactElement {
   return (
-    <dl className="st-check-info" data-check-info="">
+    <dl className="st-check-info">
       <dt>Workflow</dt>
       <dd>{info.workflow}</dd>
       <dt>Details</dt>
@@ -57,14 +55,9 @@ function CheckRows({ info }: { info: CheckInfo }): ReactElement {
   );
 }
 
-function CheckItem({ check, open }: { check: CiCheck; open: boolean }): ReactElement {
+function CheckItem({ check }: { check: CiCheck }): ReactElement {
   return (
-    <div
-      className="st-check-item"
-      data-check={check.name}
-      data-state={check.state}
-      data-open={flag(open)}
-    >
+    <div className="st-check-item" data-check={check.name} data-state={check.state}>
       <div className="st-check" data-check-row="">
         <ChevronRight className="i14 st-check-chevron" />
         <CircleCheck className="when-success tone" />
@@ -103,7 +96,6 @@ export function ChecksPanel({
   title,
   updated,
   checks,
-  open,
   checksClosed = false,
   comments,
 }: ChecksPanelProps): ReactElement {
@@ -136,7 +128,7 @@ export function ChecksPanel({
           </div>
           <div className="st-checks-rows">
             {checks.map((check) => (
-              <CheckItem check={check} open={check.name === open} key={check.name} />
+              <CheckItem check={check} key={check.name} />
             ))}
           </div>
         </div>

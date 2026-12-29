@@ -1,6 +1,5 @@
 import {
   defaultRuntimeProfileId,
-  knownRuntimeKindValues,
   type AgentRuntimesPatch,
   type RuntimeKind,
   type RuntimeProfileId,
@@ -8,7 +7,10 @@ import {
   type RuntimeProfilesPatch,
 } from "@openducktor/contracts";
 import { Effect, Exit } from "effect";
-import { checkRuntimeProfileKindMatch } from "../../domain/runtimes/runtime-profile-launch-fields";
+import {
+  checkRuntimeProfileKindMatch,
+  type RuntimeProfileLaunchSettings,
+} from "../../domain/runtimes/runtime-profile-launch-fields";
 import {
   HostValidationError,
   type HostError,
@@ -27,10 +29,7 @@ import {
   runtimeProfileDisabledError,
   runtimeProfileRemovedError,
 } from "./runtime-orchestration-errors";
-import {
-  resolveRuntimeProfileLaunchSettings,
-  type RuntimeProfileLaunchSettings,
-} from "./runtime-profile-launch";
+import { resolveRuntimeProfileLaunchSettings } from "./runtime-profile-launch";
 import {
   planRuntimeProfilePatch,
   type PreparedRuntimeProfilePlan,
@@ -51,14 +50,8 @@ type RequireProfileForKindOptions = {
 };
 
 export type RuntimeProfileService = {
-  listProfiles(options?: {
-    includeRemoved?: boolean;
-  }): Effect.Effect<StoredRuntimeProfile[], RuntimeProfileServiceError>;
   listActiveProfiles(): Effect.Effect<RuntimeProfileSettings[], RuntimeProfileServiceError>;
   listRemovedSummaries(): Effect.Effect<RemovedRuntimeProfileSummary[], RuntimeProfileServiceError>;
-  getProfile(
-    profileId: RuntimeProfileId,
-  ): Effect.Effect<StoredRuntimeProfile | null, RuntimeProfileServiceError>;
   requireProfileForKind(
     kind: RuntimeKind,
     profileId?: RuntimeProfileId | undefined,
@@ -108,9 +101,7 @@ export const createRuntimeProfileService = ({
   createId?: (runtimeKind: RuntimeKind) => RuntimeProfileId;
 }): RuntimeProfileService => {
   const listActiveProfiles: RuntimeProfileService["listActiveProfiles"] = () =>
-    profileStore
-      .list({ includeRemoved: false })
-      .pipe(Effect.map((profiles) => profiles.map(stripStoredRuntimeProfile)));
+    profileStore.list().pipe(Effect.map((profiles) => profiles.map(stripStoredRuntimeProfile)));
 
   const requireProfileForKind: RuntimeProfileService["requireProfileForKind"] = (
     kind,
@@ -152,11 +143,9 @@ export const createRuntimeProfileService = ({
         return { profileId, profile };
       }
       if (options?.rejectMissing) {
-        const inferredKind =
-          knownRuntimeKindValues.find((candidate) => candidate === profileId) ?? kind;
         return yield* runtimeProfileRemovedError({
           operation: options.operation ?? "runtimeProfiles.requireProfileForKind",
-          runtimeKind: inferredKind,
+          runtimeKind: kind,
           runtimeProfileId: profileId,
         });
       }
@@ -241,10 +230,8 @@ export const createRuntimeProfileService = ({
     });
 
   return {
-    listProfiles: (options) => profileStore.list(options),
     listActiveProfiles,
     listRemovedSummaries: () => profileStore.listRemovedSummaries(),
-    getProfile: (profileId) => profileStore.getById(profileId),
     requireProfileForKind,
     planPatch: (edit) => plan(edit, createId).pipe(Effect.map((planned) => planned.plan)),
     commitPatch,
@@ -253,13 +240,9 @@ export const createRuntimeProfileService = ({
       Effect.gen(function* () {
         const profile = yield* profileStore.getById(profileId);
         if (!profile || profile.removed) {
-          const runtimeKind =
-            profile?.runtimeKind ??
-            knownRuntimeKindValues.find((candidate) => candidate === profileId) ??
-            null;
           return yield* runtimeProfileRemovedError({
             operation: "runtimeProfiles.resolveLaunchSettings",
-            runtimeKind,
+            runtimeKind: profile?.runtimeKind ?? null,
             runtimeProfileId: profileId,
             profileName: profile?.name,
           });

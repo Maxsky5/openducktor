@@ -76,7 +76,6 @@ export function BrowserAnnotationCommentBox({
         "flex w-80 max-w-full flex-col gap-2 rounded-lg border border-border bg-card p-3 text-card-foreground shadow-lg",
         className,
       )}
-      data-testid="browser-annotation-comment-box"
       onKeyDown={handleKeyDown}
       onSubmit={(event) => {
         event.preventDefault();

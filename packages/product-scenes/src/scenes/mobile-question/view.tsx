@@ -32,7 +32,6 @@ import {
   TITLE,
   TOOLS,
 } from "./sample";
-import "./view.css";
 
 export function MobileQuestionView(props: SceneViewProps): ReactElement {
   const options = QUESTION.options.map((option) => option.label).join(", ");

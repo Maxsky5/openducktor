@@ -10,16 +10,7 @@
 /* An empty state waits for the last group to fold away, then fades in. It does not move, so it
    never overflows the list. */
 .process-empty-enter {
-  animation: process-empty-fade 260ms var(--motion-ease-out) 180ms both;
-}
-
-@keyframes process-empty-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+  animation: fade-in 260ms var(--motion-ease-out) 180ms both;
 }
 
 @media (prefers-reduced-motion: reduce) {

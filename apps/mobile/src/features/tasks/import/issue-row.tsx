@@ -198,13 +198,7 @@ const styles = StyleSheet.create((theme) => ({
       },
     },
   },
-  pressLayer: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-  },
+  pressLayer: { ...StyleSheet.absoluteFillObject },
   check: { paddingTop: 1 },
   checkbox: {
     width: CHECK_SIZE,

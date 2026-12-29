@@ -20,6 +20,7 @@ import {
   runGit,
   runGitAllowFailure,
 } from "./git-command-runner";
+import { mergeConflictOrError } from "./git-merge";
 import {
   getCurrentBranchUnchecked,
   getStatusUnchecked,
@@ -108,28 +109,10 @@ export const pullBranch = (
     const commandResult = yield* runGitAllowFailure(runner, workingDirectory, command.args);
     const output = combineOptionalOutput(commandResult.stdout, commandResult.stderr);
     if (!commandResult.ok) {
-      const detail = output.length > 0 ? output : `No output from ${command.name}`;
-      const conflictedFiles = (yield* getStatusUnchecked(runner, workingDirectory))
-        .filter((statusEntry) => statusEntry.status === "unmerged")
-        .map((statusEntry) => statusEntry.path);
-      if (conflictedFiles.length > 0) {
-        return {
-          outcome: "conflicts",
-          conflictedFiles,
-          output: detail,
-        };
-      }
-      return yield* Effect.fail(
-        gitOperationError(`${command.name} failed: ${detail}`, command.name),
-      );
+      return yield* mergeConflictOrError(runner, workingDirectory, command.name, output);
     }
     const afterHead = yield* runGit(runner, workingDirectory, ["rev-parse", "HEAD"]);
-    if (beforeHead === afterHead) {
-      return {
-        outcome: "up_to_date",
-        output,
-      };
-    }
+    if (beforeHead === afterHead) return { outcome: "up_to_date", output };
     return {
       outcome: "pulled",
       output,
@@ -221,18 +204,7 @@ export const rebaseBranch = (
         output,
       };
     }
-    const detail = output.length > 0 ? output : "No output from git rebase";
-    const conflictedFiles = (yield* getStatusUnchecked(runner, workingDirectory))
-      .filter((statusEntry) => statusEntry.status === "unmerged")
-      .map((statusEntry) => statusEntry.path);
-    if (conflictedFiles.length > 0) {
-      return {
-        outcome: "conflicts",
-        conflictedFiles,
-        output: detail,
-      };
-    }
-    return yield* Effect.fail(gitOperationError(`git rebase failed: ${detail}`, "git.rebase"));
+    return yield* mergeConflictOrError(runner, workingDirectory, "git rebase", output);
   });
 export const rebaseAbort = (
   runner: GitCommandRunner,

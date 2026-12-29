@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import type { AgentChatSendResult } from "@openducktor/frontend-core/sessions/send/agent-chat-send-result";
 import { describe, expect, mock, test } from "bun:test";
 import {
@@ -34,24 +35,28 @@ import {
 import type { SessionStartWorkflowResult } from "@openducktor/frontend-core/sessions/start/session-start-workflow";
 import { createTaskCardFixture } from "../agent-studio-test-utils";
 import { useAgentStudioSendTarget } from "./use-agent-studio-send-target";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  sessionIdentityFixture,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
-const selectedModelDescriptor: AgentModelCatalog["models"][number] = {
-  id: "openai/gpt-5",
-  providerId: "openai",
-  providerName: "OpenAI",
-  modelId: "gpt-5",
-  modelName: "GPT-5",
-  variants: ["default"],
-  contextWindow: 200_000,
-  outputLimit: 8_192,
-  attachmentSupport: {
-    image: false,
-    audio: false,
-    video: false,
-    pdf: true,
+const selectedModelDescriptor: AgentModelCatalog["models"][number] = catalogModel(
+  "openai",
+  "OpenAI",
+  "gpt-5",
+  "GPT-5",
+  {
+    variants: ["default"],
+    contextWindow: 200_000,
+    outputLimit: 8_192,
+    attachmentSupport: {
+      image: false,
+      audio: false,
+      video: false,
+      pdf: true,
+    },
   },
-};
+);
 
 type HookArgs = Parameters<typeof useAgentStudioSendTarget>[0] & {
   reusablePrompts: ReusablePrompt[];
@@ -142,15 +147,8 @@ const createAttachmentDraft = () => {
   } satisfies AgentChatComposerDraft;
 };
 
-const sessionIdentity = (externalSessionId: string) => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId,
-  runtimeKind: "opencode" as const,
-  workingDirectory: `/repo/worktrees/${externalSessionId}`,
-});
-
 const createSelectedSessionIdentity = (externalSessionId: string | null) =>
-  externalSessionId ? sessionIdentity(externalSessionId) : null;
+  externalSessionId ? sessionIdentityFixture(externalSessionId) : null;
 
 const createBaseArgs = (): HookArgs => ({
   workspaceId: "workspace-1",
@@ -165,7 +163,7 @@ const createBaseArgs = (): HookArgs => ({
   selectedTask: createTaskCardFixture({ id: "task-1" }),
   canStartSession: true,
   startPreparedSession: async () => ({
-    ...sessionIdentity("session-new"),
+    ...sessionIdentityFixture("session-new"),
     postStartActionError: null,
   }),
   scheduleQueryUpdate: () => {},
@@ -310,7 +308,7 @@ describe("useAgentStudioSendTarget", () => {
       ]);
       expect(sendAgentMessage).toHaveBeenCalledTimes(1);
       expect(sendAgentMessage).toHaveBeenCalledWith(
-        sessionIdentity("session-existing"),
+        sessionIdentityFixture("session-existing"),
         [
           { kind: "text", text: "please review" },
           {
@@ -386,7 +384,10 @@ describe("useAgentStudioSendTarget", () => {
     },
   );
 
-  test("blocks a goal command without a selected session", async () => {
+  test.each([
+    [createGoalDraft, "/goal requires an existing selected session."],
+    [createCompactionDraft, "/compact requires an existing selected session."],
+  ])("blocks a system command without a selected session: %#", async (createCommand, message) => {
     const sendAgentMessage = mock(async () => null);
     const runSessionStartWorkflow = mock(createBaseArgs().startPreparedSession);
     const harness = createTaskHarness({
@@ -398,31 +399,7 @@ describe("useAgentStudioSendTarget", () => {
 
     await harness.mount();
     await harness.run(async (state) => {
-      await expect(state.onSend(createGoalDraft(), "default")).rejects.toThrow(
-        "/goal requires an existing selected session.",
-      );
-    });
-
-    expect(sendAgentMessage).not.toHaveBeenCalled();
-    expect(runSessionStartWorkflow).not.toHaveBeenCalled();
-    await harness.unmount();
-  });
-
-  test("blocks system compaction without a selected session", async () => {
-    const sendAgentMessage = mock(async () => null);
-    const runSessionStartWorkflow = mock(createBaseArgs().startPreparedSession);
-    const harness = createTaskHarness({
-      ...createBaseArgs(),
-      selectedSessionIdentity: null,
-      sendAgentMessage,
-      startPreparedSession: runSessionStartWorkflow,
-    });
-
-    await harness.mount();
-    await harness.run(async (state) => {
-      await expect(state.onSend(createCompactionDraft(), "default")).rejects.toThrow(
-        "/compact requires an existing selected session.",
-      );
+      await expect(state.onSend(createCommand(), "default")).rejects.toThrow(message);
     });
 
     expect(sendAgentMessage).not.toHaveBeenCalled();
@@ -529,7 +506,7 @@ describe("useAgentStudioSendTarget", () => {
         isCurrent: expect.any(Function),
       });
       await harness.run(async () => {
-        launched.resolve({ ...sessionIdentity("session-new"), postStartActionError: null });
+        launched.resolve({ ...sessionIdentityFixture("session-new"), postStartActionError: null });
         expect(await firstSend).toBe(true);
       });
       expect(scheduleQueryUpdate).toHaveBeenCalledWith({
@@ -544,11 +521,11 @@ describe("useAgentStudioSendTarget", () => {
       expect(runSessionStartWorkflow).toHaveBeenCalledTimes(1);
       await harness.update({
         ...initialArgs,
-        selectedSessionIdentity: sessionIdentity("session-new"),
+        selectedSessionIdentity: sessionIdentityFixture("session-new"),
       });
       await harness.update(initialArgs);
       runSessionStartWorkflow.mockResolvedValue({
-        ...sessionIdentity("session-newer"),
+        ...sessionIdentityFixture("session-newer"),
         postStartActionError: null,
       });
       await harness.run(async (state) => {
@@ -586,7 +563,7 @@ describe("useAgentStudioSendTarget", () => {
         expect(() => input?.request.assertBeforeLaunch?.()).not.toThrow();
         const nextArgs = { ...args };
         if (context === "old session")
-          nextArgs.selectedSessionIdentity = sessionIdentity("session-existing");
+          nextArgs.selectedSessionIdentity = sessionIdentityFixture("session-existing");
         else nextArgs.taskId = "task-2";
         await harness.update(nextArgs);
         if (context === "task round trip") await harness.update(args);
@@ -595,13 +572,16 @@ describe("useAgentStudioSendTarget", () => {
           "The original session is no longer selected.",
         );
         await harness.run(async () => {
-          launched.resolve({ ...sessionIdentity("session-new"), postStartActionError: null });
+          launched.resolve({
+            ...sessionIdentityFixture("session-new"),
+            postStartActionError: null,
+          });
           expect(await pending).toBe(true);
         });
         expect(scheduleQueryUpdate).not.toHaveBeenCalled();
         if (context !== "task round trip") await harness.update(args);
         runSessionStartWorkflow.mockResolvedValue({
-          ...sessionIdentity("session-newer"),
+          ...sessionIdentityFixture("session-newer"),
           postStartActionError: null,
         });
         await harness.run(async (state) => {
@@ -624,7 +604,10 @@ describe("useAgentStudioSendTarget", () => {
     const runSessionStartWorkflow = mock<RunSessionStartWorkflow>((input) =>
       input.request.taskId === "task-1"
         ? launched.promise
-        : Promise.resolve({ ...sessionIdentity("session-newer"), postStartActionError: null }),
+        : Promise.resolve({
+            ...sessionIdentityFixture("session-newer"),
+            postStartActionError: null,
+          }),
     );
     const scheduleQueryUpdate = mock(() => {});
     const args: HookArgs = {
@@ -646,7 +629,7 @@ describe("useAgentStudioSendTarget", () => {
         expect(await state.onSend(createDraft("second task"), "default")).toBe(true);
       });
       await harness.run(async () => {
-        launched.resolve({ ...sessionIdentity("session-new"), postStartActionError: null });
+        launched.resolve({ ...sessionIdentityFixture("session-new"), postStartActionError: null });
         expect(await pending).toBe(true);
       });
       await harness.run(async (state) => {
@@ -673,7 +656,7 @@ describe("useAgentStudioSendTarget", () => {
   test("consumes the first draft after a launch error with unknown delivery", async () => {
     const sendAgentMessage = mock(async () => null);
     const workflow: SessionStartWorkflowResult = {
-      ...sessionIdentity("session-new"),
+      ...sessionIdentityFixture("session-new"),
       postStartActionError: new Error("Inspect the session before sending again."),
     };
     const runSessionStartWorkflow = mock<RunSessionStartWorkflow>(async () => workflow);
@@ -707,7 +690,6 @@ describe("useAgentStudioSendTarget", () => {
           message: "The remote launch did not return.",
           nextAction: "Read current host state before sending again.",
         }),
-        true,
       );
       const runSessionStartWorkflow = mock<RunSessionStartWorkflow>(async () => {
         throw error;
@@ -805,12 +787,12 @@ describe("useAgentStudioSendTarget", () => {
 
     expect(sendAgentMessage).toHaveBeenCalledTimes(2);
     expect(sendAgentMessage).toHaveBeenCalledWith(
-      sessionIdentity("session-existing"),
+      sessionIdentityFixture("session-existing"),
       [{ kind: "text", text: "first" }],
       expect.objectContaining({ mode: "default", assertCanSubmit: expect.any(Function) }),
     );
     expect(sendAgentMessage).toHaveBeenCalledWith(
-      sessionIdentity("session-other"),
+      sessionIdentityFixture("session-other"),
       [{ kind: "text", text: "second" }],
       expect.objectContaining({ mode: "default", assertCanSubmit: expect.any(Function) }),
     );
@@ -860,7 +842,7 @@ describe("useAgentStudioSendTarget", () => {
 
   test("allows active-turn steering when next-turn speed is blocked while blocking new turns", async () => {
     const sendAgentMessage = mock(async () => null);
-    const activeSession = sessionIdentity("session-running");
+    const activeSession = sessionIdentityFixture("session-running");
     const harness = createTaskHarness({
       ...createBaseArgs(),
       selectedSessionIdentity: activeSession,

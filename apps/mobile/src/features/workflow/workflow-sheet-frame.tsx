@@ -17,12 +17,11 @@ import { routeParam } from "@/navigation/route-params";
 export type WorkflowSheetParams = {
   workspaceId: string | null;
   taskId: string | null;
-  action: string | null;
   /** What the human feedback sheet does: `launch` or `event`. */
   mode: string | null;
   /** The workflow event that the human feedback sheet applies in the `event` mode. */
   event: string | null;
-  /** The session launch action of a quick action, which the start sheet runs instead. */
+  /** The session launch action that the start sheet or the human feedback sheet runs. */
   launch: string | null;
   continuation: TaskWorkflowContinuation | undefined;
 };
@@ -31,7 +30,6 @@ export const useWorkflowSheetParams = (): WorkflowSheetParams => {
   const params = useLocalSearchParams<{
     workspaceId: string;
     taskId: string;
-    action: string;
     mode: string;
     event: string;
     launch: string;
@@ -40,7 +38,6 @@ export const useWorkflowSheetParams = (): WorkflowSheetParams => {
   return {
     workspaceId: routeParam(params.workspaceId),
     taskId: routeParam(params.taskId),
-    action: routeParam(params.action),
     mode: routeParam(params.mode),
     event: routeParam(params.event),
     launch: routeParam(params.launch),

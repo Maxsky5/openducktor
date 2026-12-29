@@ -20,11 +20,8 @@ export const createOpenCodeCreationSettings = (
       Effect.map((agentRuntimes): OpenCodeCreationSettings => {
         const opencode = agentRuntimes.opencode;
         return {
-          defaults: opencode.defaults.rules.map((rule) => ({ ...rule })),
-          role:
-            scope.kind === "workflow"
-              ? (opencode.roleOverrides[scope.role]?.rules ?? []).map((rule) => ({ ...rule }))
-              : [],
+          defaults: opencode.defaults.rules,
+          role: scope.kind === "workflow" ? (opencode.roleOverrides[scope.role]?.rules ?? []) : [],
         };
       }),
     ),

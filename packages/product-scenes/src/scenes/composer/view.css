@@ -14,10 +14,6 @@
       padding-top: calc(34 * var(--u));
       background: var(--card);
     }
-    .cv-column {
-      flex: 1;
-      min-height: 0;
-    }
     /* A phone stage shows a narrower window. The composer and the transcript take their phone
        rules from their replicas. */
     @container stage (width <= 500px) {

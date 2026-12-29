@@ -15,16 +15,12 @@ export const normalizeSessionErrorMessage = (value: string): string => {
   }
 
   try {
-    const parsed = z.json().parse(JSON.parse(withoutQuotes));
-    const record = agentToolDataSchema.safeParse(parsed);
-    if (!record.success) {
-      return withoutQuotes;
-    }
-    const messageResult = stringValueSchema.safeParse(record.data.message);
+    const envelope = agentToolDataSchema.parse(JSON.parse(withoutQuotes));
+    const messageResult = stringValueSchema.safeParse(envelope.message);
     if (messageResult.success && messageResult.data.trim().length > 0) {
       return messageResult.data.trim();
     }
-    const nestedError = agentToolDataSchema.safeParse(record.data.error);
+    const nestedError = agentToolDataSchema.safeParse(envelope.error);
     if (nestedError.success) {
       const nestedMessageResult = stringValueSchema.safeParse(nestedError.data.message);
       if (nestedMessageResult.success) {

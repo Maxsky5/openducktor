@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import {
   type AgentSessionLiveSnapshot,
   applyGlobalSettingsPatch,
-  defaultRuntimeProfileId,
   type GlobalConfig,
   globalConfigSchema,
   type RuntimeProfileSettings,
@@ -16,18 +15,19 @@ import {
   createRuntimeOrchestrator,
 } from "@openducktor/runtime-orchestration";
 import { Effect } from "effect";
-import { checkRuntimeProfileKindMatch } from "../../domain/runtimes/runtime-profile-launch-fields";
 import {
   HostOperationError,
   HostResourceError,
   HostValidationError,
 } from "../../effect/host-errors";
-import { runtimeProfileRemovedError } from "./runtime-orchestration-errors";
 import {
   createTestRuntimeDrivers,
   testRuntimeHandle,
 } from "../../test-support/runtime-orchestrator-test-support";
-import { defaultRuntimeProfilesFromAgentRuntimes } from "../../test-support/runtime-profile-test-support";
+import {
+  createInMemorySecretStore,
+  defaultRuntimeProfilesFromAgentRuntimes,
+} from "../../test-support/runtime-profile-test-support";
 import { createSettingsConfigTestDouble } from "../../test-support/service-test-doubles";
 import {
   createLiveSessionInventory,
@@ -40,13 +40,12 @@ import {
   createRunnerRuntimeService,
   createRuntimeSettingsChanges,
 } from "./host-runtime-service";
+import { createRuntimeProfileService } from "./runtime-profile-service";
 import { createSerialLane } from "../../effect/serial-gate";
-import {
-  stripStoredRuntimeProfile,
-  type StoredRuntimeProfile,
-} from "../../ports/runtime-profile-store-port";
+import type { StoredRuntimeProfile } from "../../ports/runtime-profile-store-port";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 import { serviceOnTestRunner } from "../../test-support/test-runner";
 
 const repoPath = "/repos/alpha";
@@ -70,24 +69,17 @@ const configWith = (
     },
   });
 
-const snapshot = (
-  externalSessionId: string,
-  activity: AgentSessionLiveSnapshot["activity"],
-): AgentSessionLiveSnapshot => ({
-  ref: {
-    runnerId: TEST_RUNNER_ID,
-    workspaceId: "alpha",
-    runtimeKind: "opencode",
-    workingDirectory: `${repoPath}/wt`,
-    externalSessionId,
-  },
-  activity,
-  title: `Session ${externalSessionId}`,
-  startedAt: "2026-10-03T10:00:00.000Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-});
+const snapshot = (externalSessionId: string, activity: AgentSessionLiveSnapshot["activity"]) =>
+  liveSessionSnapshot(
+    {
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "alpha",
+      runtimeKind: "opencode",
+      workingDirectory: `${repoPath}/wt`,
+      externalSessionId,
+    },
+    { activity },
+  );
 
 const storedProfile = (
   overrides: Partial<StoredRuntimeProfile> & {
@@ -188,48 +180,27 @@ const createHarness = (
       message:
         "Host database settings are not initialized. Restart the host and complete database migration.",
     });
-  const runtimeProfileService = {
-    getProfile: (profileId: string) =>
-      Effect.sync(() => profiles.find((profile) => profile.id === profileId) ?? null),
-    requireProfileForKind: (
-      kind: RuntimeKind,
-      runtimeProfileId?: string,
-      options?: { readonly rejectRemoved?: boolean | undefined; readonly operation?: string },
-    ) =>
-      Effect.gen(function* () {
-        const profileId = runtimeProfileId ?? defaultRuntimeProfileId(kind);
-        if (runtimeProfileId === undefined) return { profileId, profile: null };
-        const profile = profiles.find((entry) => entry.id === profileId) ?? null;
-        if (profile) {
-          const mismatch = checkRuntimeProfileKindMatch(profile, kind);
-          if (mismatch) return yield* mismatch;
-          if (options?.rejectRemoved && profile.removed) {
-            return yield* runtimeProfileRemovedError({
-              operation: options.operation ?? "runtime.requireReady",
-              runtimeKind: profile.runtimeKind,
-              runtimeProfileId: profile.id,
-              profileName: profile.name,
-            });
-          }
-        }
-        return { profileId, profile };
-      }),
-    listRemovedSummaries: () =>
-      Effect.sync(() =>
-        profiles
-          .filter((profile) => profile.removed)
-          .map(({ id, runtimeKind, name }) => ({ id, runtimeKind, name })),
-      ),
-    listActiveProfiles: () =>
-      Effect.suspend(() => {
-        if (!config) return Effect.fail(missingConfigError());
-        return Effect.succeed(
+  const runtimeProfileService = createRuntimeProfileService({
+    profileStore: {
+      list: () =>
+        Effect.suspend(() =>
+          config
+            ? Effect.succeed(profiles.filter((profile) => !profile.removed))
+            : Effect.fail(missingConfigError()),
+        ),
+      listRemovedSummaries: () =>
+        Effect.sync(() =>
           profiles
-            .filter((profile) => !profile.removed)
-            .map((profile) => ({ ...stripStoredRuntimeProfile(profile) })),
-        );
-      }),
-  };
+            .filter((profile) => profile.removed)
+            .map(({ id, runtimeKind, name }) => ({ id, runtimeKind, name })),
+        ),
+      getById: (profileId) =>
+        Effect.sync(() => profiles.find((profile) => profile.id === profileId) ?? null),
+    },
+    secretStore: createInMemorySecretStore(),
+    readEnv: () => ({}),
+    checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
+  });
   const settingsConfig = createSettingsConfigTestDouble({
     readConfig: () => (config ? Effect.succeed(config) : Effect.fail(missingConfigError())),
   });

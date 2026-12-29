@@ -1,7 +1,7 @@
 import type { SessionChipRuntime } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import { RuntimeIcon } from "@/ui/brand-icons";
 import type { AgentFileSearchResultKind } from "@openducktor/core";
-import { memo, type ReactElement, type ReactNode } from "react";
+import { memo, type ReactElement } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
@@ -36,8 +36,6 @@ export type ReferenceChipProps = {
   fileKind?: AgentFileSearchResultKind | undefined;
   /** `compact` is the desktop message queue size: 20 high with 11-point text. */
   size?: "default" | "compact";
-  /** A control at the end of the chip, such as a remove button in the composer. */
-  trailing?: ReactNode;
   /** Shows a chip that opens nothing in muted colors, such as a session that is not available. */
   unavailable?: boolean;
   runtime?: SessionChipRuntime | undefined;
@@ -54,7 +52,6 @@ export const ReferenceChip = memo(function ReferenceChip({
   label,
   fileKind = "default",
   size = "default",
-  trailing,
   unavailable = false,
   runtime,
   sessionRole = null,
@@ -90,7 +87,6 @@ export const ReferenceChip = memo(function ReferenceChip({
       >
         {label}
       </Text>
-      {trailing}
     </View>
   );
 });

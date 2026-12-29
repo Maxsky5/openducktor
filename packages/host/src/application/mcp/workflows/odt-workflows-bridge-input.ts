@@ -24,10 +24,9 @@ export class OdtWorkflowsInputError extends Data.TaggedError("OdtWorkflowsInputE
   readonly issues: readonly OdtToolErrorIssue[];
 }> {}
 
-/** The parsed bridge body of one tool: the tool input, the workspace, and the request caller. */
+/** The parsed bridge body of one tool: the tool input and the workspace. */
 type OdtWorkflowsBridgeCall<Name extends OdtWorkflowDesignerToolName> = {
   readonly workspaceId: string;
-  readonly caller: OdtRequestCaller;
   readonly input: OdtWorkflowDesignerToolInputs[Name];
 };
 
@@ -80,7 +79,7 @@ export const parseWorkflowsBridgeBody = <Name extends OdtWorkflowDesignerToolNam
         ...callerIssues,
         ...(input.success ? [] : issuesOf(input.error)),
       ]);
-    return { workspaceId: fields.data.workspaceId, caller, input: input.data };
+    return { workspaceId: fields.data.workspaceId, input: input.data };
   });
 
 const callerDescription = (owner: RuntimeSessionOwner): string =>

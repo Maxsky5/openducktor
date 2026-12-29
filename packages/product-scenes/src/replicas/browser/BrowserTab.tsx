@@ -9,31 +9,21 @@ import { Globe, X } from "lucide-react";
 import type { ReactElement } from "react";
 import { AGENT_BADGE, SHARED_BADGE } from "../../sample/browser";
 import { flag } from "../flag";
-import type { BrowserAccess } from "./model";
+import type { BrowserOwner } from "./model";
 import "../studio/PanelTab.css";
 import "./BrowserTab.css";
 
-type BrowserTabProps = {
-  label: string;
-  active?: boolean;
-  favicon?: boolean;
-  access: BrowserAccess;
-};
+type BrowserTabProps = { label: string; owner: BrowserOwner };
 
-export function BrowserTab({
-  label,
-  active = true,
-  favicon = true,
-  access,
-}: BrowserTabProps): ReactElement {
+export function BrowserTab({ label, owner }: BrowserTabProps): ReactElement {
   return (
     <span
       className="ptab bw-tab"
       data-ptab="browser"
-      data-active={flag(active)}
-      data-favicon={flag(favicon)}
-      data-shared={flag(access.owner === "user" && access.shared)}
-      data-owner={access.owner}
+      data-active=""
+      data-favicon=""
+      data-shared={flag(owner === "user")}
+      data-owner={owner}
     >
       <span className="ptab-icon">
         <Globe className="bw-tab-globe" />
@@ -50,7 +40,7 @@ export function BrowserTab({
         {label}
       </span>
       <span className="bw-tab-badge" data-bw-badge="">
-        {access.owner === "agent" ? AGENT_BADGE : SHARED_BADGE}
+        {owner === "agent" ? AGENT_BADGE : SHARED_BADGE}
       </span>
       <span className="ptab-close">
         <X />

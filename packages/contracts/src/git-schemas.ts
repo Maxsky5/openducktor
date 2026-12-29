@@ -1,7 +1,7 @@
 import { runnerIdSchema, checkoutBindingsSchema } from "./runner-id-schemas";
-import { workspaceIdSchema } from "./workspace-id-schemas";
-import { workspaceRefSchema } from "./workspace-id-schemas";
+import { workspaceIdSchema, workspaceRefSchema } from "./workspace-id-schemas";
 import { z } from "zod";
+import { nullableToOptional } from "./string-schemas";
 import {
   azureDevOpsProviderSettingsSchema,
   azureDevOpsRepositorySchema,
@@ -48,9 +48,9 @@ export const gitBranchSchema = z.object({
 export type GitBranch = z.infer<typeof gitBranchSchema>;
 
 export const gitCurrentBranchSchema = z.object({
-  name: z.preprocess((value) => (value === null ? undefined : value), z.string().optional()),
+  name: nullableToOptional(z.string()),
   detached: z.boolean(),
-  revision: z.preprocess((value) => (value === null ? undefined : value), z.string().optional()),
+  revision: nullableToOptional(z.string()),
 });
 export type GitCurrentBranch = z.infer<typeof gitCurrentBranchSchema>;
 
@@ -83,7 +83,6 @@ export const gitProviderCapabilitiesSchema = z
       });
     }
   });
-export type GitProviderCapabilities = z.infer<typeof gitProviderCapabilitiesSchema>;
 
 export const gitProviderDescriptorSchema = z
   .object({
@@ -125,10 +124,7 @@ export type GitProviderRepository = z.infer<typeof gitProviderRepositorySchema>;
 export const UPSTREAM_TARGET_BRANCH = "@{upstream}";
 
 export const gitTargetBranchSchema = z.object({
-  remote: z.preprocess(
-    (value) => (value === null ? undefined : value),
-    z.string().trim().min(1).optional(),
-  ),
+  remote: nullableToOptional(z.string().trim().min(1)),
   branch: z.string().trim().min(1),
 });
 export type GitTargetBranch = z.infer<typeof gitTargetBranchSchema>;
@@ -156,10 +152,7 @@ export const gitProviderConfigSchema = z
   .object({
     id: gitProviderIdSchema,
     enabled: z.boolean().default(false),
-    repository: z.preprocess(
-      (value) => (value === null ? undefined : value),
-      gitProviderRepositorySchema.optional(),
-    ),
+    repository: nullableToOptional(gitProviderRepositorySchema),
     autoDetected: z.boolean().default(false),
     settings: gitProviderSettingsSchema.optional(),
   })
@@ -254,12 +247,9 @@ export const pullRequestSchema = z.object({
   state: gitPullRequestStateSchema,
   createdAt: z.string(),
   updatedAt: z.string(),
-  lastSyncedAt: z.preprocess(
-    (value) => (value === null ? undefined : value),
-    z.string().optional(),
-  ),
-  mergedAt: z.preprocess((value) => (value === null ? undefined : value), z.string().optional()),
-  closedAt: z.preprocess((value) => (value === null ? undefined : value), z.string().optional()),
+  lastSyncedAt: nullableToOptional(z.string()),
+  mergedAt: nullableToOptional(z.string()),
+  closedAt: nullableToOptional(z.string()),
 });
 export type PullRequest = z.infer<typeof pullRequestSchema>;
 
@@ -301,9 +291,8 @@ export const gitProviderAvailabilitySchema = z.object({
   providerId: gitProviderIdSchema,
   enabled: z.boolean(),
   available: z.boolean(),
-  reason: z.preprocess((value) => (value === null ? undefined : value), z.string().optional()),
+  reason: nullableToOptional(z.string()),
 });
-export type GitProviderAvailability = z.infer<typeof gitProviderAvailabilitySchema>;
 
 export const gitProviderHealthSchema = gitProviderAvailabilitySchema.extend({
   executablePath: z.string().nullable(),
@@ -373,32 +362,17 @@ export type TaskDirectMergeCompleteIntent = z.infer<typeof taskDirectMergeComple
 export const taskApprovalContextSchema = z.object({
   taskId: z.string(),
   taskStatus: z.string(),
-  workingDirectory: z.preprocess(
-    (value) => (value === null ? undefined : value),
-    z.string().trim().min(1).optional(),
-  ),
+  workingDirectory: nullableToOptional(z.string().trim().min(1)),
   sourceBranch: z.string().trim().min(1),
   targetBranch: gitTargetBranchSchema,
-  publishTarget: z.preprocess(
-    (value) => (value === null ? undefined : value),
-    gitTargetBranchSchema.optional(),
-  ),
+  publishTarget: nullableToOptional(gitTargetBranchSchema),
   defaultMergeMethod: gitMergeMethodSchema,
   publicationPreview: gitPublicationPreviewSchema.optional(),
   hasUncommittedChanges: z.boolean().default(false),
   uncommittedFileCount: z.number().int().nonnegative().default(0),
-  pullRequest: z.preprocess(
-    (value) => (value === null ? undefined : value),
-    pullRequestSchema.optional(),
-  ),
-  directMerge: z.preprocess(
-    (value) => (value === null ? undefined : value),
-    directMergeRecordSchema.optional(),
-  ),
-  suggestedSquashCommitMessage: z.preprocess(
-    (value) => (value === null ? undefined : value),
-    z.string().trim().min(1).optional(),
-  ),
+  pullRequest: nullableToOptional(pullRequestSchema),
+  directMerge: nullableToOptional(directMergeRecordSchema),
+  suggestedSquashCommitMessage: nullableToOptional(z.string().trim().min(1)),
 });
 export type TaskApprovalContext = z.infer<typeof taskApprovalContextSchema>;
 
@@ -434,15 +408,14 @@ export type GitPushBranchResult = z.infer<typeof gitPushBranchResultSchema>;
 export const gitPullBranchRequestSchema = z.object({
   runnerId: runnerIdSchema,
   workspaceId: workspaceIdSchema,
-  workingDir: z.preprocess((value) => (value === null ? undefined : value), z.string().optional()),
+  workingDir: nullableToOptional(z.string()),
 });
-export type GitPullBranchRequest = z.infer<typeof gitPullBranchRequestSchema>;
 
 export const gitFetchRemoteRequestSchema = z.object({
   runnerId: runnerIdSchema,
   workspaceId: workspaceIdSchema,
   targetBranch: z.string().trim().min(1),
-  workingDir: z.preprocess((value) => (value === null ? undefined : value), z.string().optional()),
+  workingDir: nullableToOptional(z.string()),
   /** A manual Refresh fetches always. Otherwise a fetch of the last 5 minutes is current enough. */
   force: z.boolean(),
 });
@@ -484,14 +457,11 @@ export type GitPullBranchResult = z.infer<typeof gitPullBranchResultSchema>;
 
 export const gitConflictSchema = z.object({
   operation: gitConflictOperationSchema,
-  currentBranch: z.preprocess(
-    (value) => (value === null ? undefined : value),
-    z.string().trim().min(1).optional(),
-  ),
+  currentBranch: nullableToOptional(z.string().trim().min(1)),
   targetBranch: z.string().trim().min(1),
   conflictedFiles: z.array(z.string()).default([]),
   output: z.string(),
-  workingDir: z.preprocess((value) => (value === null ? undefined : value), z.string().optional()),
+  workingDir: nullableToOptional(z.string()),
 });
 export type GitConflict = z.infer<typeof gitConflictSchema>;
 
@@ -499,9 +469,8 @@ export const gitConflictAbortRequestSchema = z.object({
   runnerId: runnerIdSchema,
   workspaceId: workspaceIdSchema,
   operation: gitConflictOperationSchema,
-  workingDir: z.preprocess((value) => (value === null ? undefined : value), z.string().optional()),
+  workingDir: nullableToOptional(z.string()),
 });
-export type GitConflictAbortRequest = z.infer<typeof gitConflictAbortRequestSchema>;
 
 export const gitConflictAbortResultSchema = z.object({
   output: z.string(),
@@ -566,13 +535,6 @@ export const fileStatusSchema = z.object({
 });
 export type FileStatus = z.infer<typeof fileStatusSchema>;
 
-export const gitFileStatusCountsSchema = z.object({
-  total: z.number().int().nonnegative(),
-  staged: z.number().int().nonnegative(),
-  unstaged: z.number().int().nonnegative(),
-});
-export type GitFileStatusCounts = z.infer<typeof gitFileStatusCountsSchema>;
-
 /** Commits ahead/behind a reference branch (from `git rev-list --left-right`). */
 export const commitsAheadBehindSchema = z.object({
   ahead: z.number(),
@@ -617,10 +579,7 @@ export const gitWorktreeStatusSchema = z.object({
   fileDiffs: z.array(gitFileDiffSchema),
   targetAheadBehind: commitsAheadBehindSchema,
   upstreamAheadBehind: gitUpstreamAheadBehindSchema,
-  gitConflict: z.preprocess(
-    (value) => (value === null ? undefined : value),
-    gitConflictSchema.optional(),
-  ),
+  gitConflict: nullableToOptional(gitConflictSchema),
   snapshot: gitWorktreeStatusSnapshotSchema,
 });
 export type GitWorktreeStatus = z.infer<typeof gitWorktreeStatusSchema>;
@@ -632,10 +591,7 @@ export const gitResetSnapshotSchema = z.object({
 });
 export type GitResetSnapshot = z.infer<typeof gitResetSnapshotSchema>;
 
-const optionalWorkingDirSchema = z.preprocess(
-  (value) => (value === null ? undefined : value),
-  z.string().optional(),
-);
+const optionalWorkingDirSchema = nullableToOptional(z.string());
 
 /** Staged content is HEAD to index. Unstaged content is index to working files. */
 export const gitChangeGroupSchema = z.enum(["unstaged", "staged"]);
@@ -646,7 +602,6 @@ export const gitLocalChangeGroupSchema = z.object({
   fileDiffs: z.array(gitFileDiffSchema),
   snapshot: gitResetSnapshotSchema,
 });
-export type GitLocalChangeGroup = z.infer<typeof gitLocalChangeGroupSchema>;
 
 export const gitLocalChangesRequestSchema = z.object({
   runnerId: runnerIdSchema,
@@ -686,10 +641,7 @@ export const gitLocalChangesSchema = z.object({
     fileDiffs: z.array(gitFileDiffSchema),
   }),
   upstreamAheadBehind: gitUpstreamAheadBehindSchema,
-  gitConflict: z.preprocess(
-    (value) => (value === null ? undefined : value),
-    gitConflictSchema.optional(),
-  ),
+  gitConflict: nullableToOptional(gitConflictSchema),
   snapshot: gitWorktreeStatusSnapshotSchema,
 });
 export type GitLocalChanges = z.infer<typeof gitLocalChangesSchema>;
@@ -756,7 +708,6 @@ export const gitCommitAllRequestSchema = z.object({
   /** When present, the host commits only if the checkout still matches. */
   expectedBranch: gitCurrentBranchSchema.optional(),
 });
-export type GitCommitAllRequest = z.infer<typeof gitCommitAllRequestSchema>;
 
 export const gitCommitStagedRequestSchema = z.object({
   runnerId: runnerIdSchema,
@@ -860,10 +811,9 @@ export type GitCommitAllResult = z.infer<typeof gitCommitAllResultSchema>;
 export const gitRebaseBranchRequestSchema = z.object({
   runnerId: runnerIdSchema,
   workspaceId: workspaceIdSchema,
-  workingDir: z.preprocess((value) => (value === null ? undefined : value), z.string().optional()),
+  workingDir: nullableToOptional(z.string()),
   targetBranch: z.string(),
 });
-export type GitRebaseBranchRequest = z.infer<typeof gitRebaseBranchRequestSchema>;
 
 export const gitRebaseBranchResultSchema = z.discriminatedUnion("outcome", [
   z.object({
@@ -885,9 +835,8 @@ export type GitRebaseBranchResult = z.infer<typeof gitRebaseBranchResultSchema>;
 export const gitRebaseAbortRequestSchema = z.object({
   runnerId: runnerIdSchema,
   workspaceId: workspaceIdSchema,
-  workingDir: z.preprocess((value) => (value === null ? undefined : value), z.string().optional()),
+  workingDir: nullableToOptional(z.string()),
 });
-export type GitRebaseAbortRequest = z.infer<typeof gitRebaseAbortRequestSchema>;
 
 export const gitRebaseAbortResultSchema = z.object({
   outcome: z.literal("aborted"),

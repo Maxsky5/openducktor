@@ -36,6 +36,7 @@ export type ClaudeEventSession = ClaudeBackgroundToolState &
     pendingQuestions?: Map<string, PendingQuestion>;
     pendingUserTurnCount?: number;
     sdkInitiatedTurnActive?: boolean;
+    /** A successful result waits for the SDK idle state, which then completes its turn. */
     resultAwaitsSdkIdle?: boolean;
     retractedSubagentTaskIds?: Set<string>;
     retractedToolUseIds?: Set<string>;
@@ -89,39 +90,19 @@ export type ClaudeBackgroundWorkSession = ClaudeNativeActivityState & {
 export const userTurnIndex = (
   session: Pick<ClaudeEventSession, "acceptedUserMessages" | "pendingUserTurnCount">,
 ): number => {
-  const accepted = Array.isArray(session.acceptedUserMessages)
-    ? session.acceptedUserMessages.length
-    : 0;
+  const accepted = session.acceptedUserMessages?.length ?? 0;
   const pending = session.pendingUserTurnCount ?? 0;
   return pending > 0 ? accepted - pending + 1 : accepted;
 };
 
-export const hasActiveClaudeBackgroundTools = (session: ClaudeBackgroundWorkSession): boolean => {
-  if ((session.backgroundToolActiveTaskIds?.size ?? 0) > 0) {
-    return true;
-  }
-  for (const child of childSessions(session)) {
-    if (hasActiveClaudeBackgroundTools(child)) {
-      return true;
-    }
-  }
-  return false;
-};
+export const hasActiveClaudeBackgroundTools = (session: ClaudeBackgroundWorkSession): boolean =>
+  (session.backgroundToolActiveTaskIds?.size ?? 0) > 0 ||
+  childSessions(session).some(hasActiveClaudeBackgroundTools);
 
-export const hasActiveClaudeBackgroundWork = (session: ClaudeBackgroundWorkSession): boolean => {
-  if (
-    (session.activeBackgroundSubagentTaskIds?.size ?? 0) > 0 ||
-    (session.backgroundToolActiveTaskIds?.size ?? 0) > 0
-  ) {
-    return true;
-  }
-  for (const childSession of childSessions(session)) {
-    if (hasActiveClaudeBackgroundWork(childSession)) {
-      return true;
-    }
-  }
-  return false;
-};
+export const hasActiveClaudeBackgroundWork = (session: ClaudeBackgroundWorkSession): boolean =>
+  (session.activeBackgroundSubagentTaskIds?.size ?? 0) > 0 ||
+  (session.backgroundToolActiveTaskIds?.size ?? 0) > 0 ||
+  childSessions(session).some(hasActiveClaudeBackgroundWork);
 
 export const claudeSubagentEventSession = (
   session: ClaudeEventSession,

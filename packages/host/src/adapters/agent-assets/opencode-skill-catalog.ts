@@ -26,8 +26,7 @@ export const skillRank = (
   storeOrder: number | null,
 ): number | null => {
   if (record.origin === "api") return 0;
-  if (record.path === null) return null;
-  return unusedSkillReason(context, record.path) === null ? (storeOrder ?? -1) : null;
+  return unusedSkillReason(context, record.entry.path) === null ? (storeOrder ?? -1) : null;
 };
 
 export const catalogSkillRecords = (
@@ -52,10 +51,7 @@ export const catalogSkillRecords = (
         source: "other",
         sourceLabel: skill.path,
         path: skill.path,
-        level: configSourceLevel(
-          { path: skill.path, realPath: skill.realPath },
-          context.settings.levelRoots,
-        ),
+        level: configSourceLevel(skill, context.settings.levelRoots),
         enabled: true,
         toggleReason:
           "OpenCode removes a skill that a policy turns off from its catalog, so the page could not turn this skill on again. Change the policy by hand.",

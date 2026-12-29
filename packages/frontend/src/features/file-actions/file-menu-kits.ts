@@ -17,8 +17,6 @@ import {
 type MenuItemProps = {
   disabled?: boolean;
   onSelect?: (event: Event) => void;
-  className?: string;
-  title?: string;
   children: ReactNode;
 };
 

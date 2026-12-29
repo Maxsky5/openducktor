@@ -1,6 +1,5 @@
 import {
   type BoardTaskOrder,
-  type IssueType,
   type SharedBoardState,
   type TaskCard,
   type WorkflowStepProjection,
@@ -23,7 +22,6 @@ export type ResolvedTaskCard = Omit<TaskCard, "workflowSteps"> & {
   sharedState: SharedBoardState;
 };
 export type WorkflowRoleId = string;
-export type WorkflowIssueTypeId = IssueType;
 export type WorkflowLaunchActionId = string;
 export type WorkflowDocumentCode = string;
 

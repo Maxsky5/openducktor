@@ -24,8 +24,7 @@ import { SessionFact } from "./session-fact";
 
 /**
  * The desktop `SessionHoverCardBody`: the workspace of a session, its runtime with its model and
- * effort, the branch of its folder, and its last activity. Every fact comes from the entry that
- * the chip already loaded.
+ * effort, the branch of its folder, and its last activity.
  */
 function SessionCardFacts({
   entry,

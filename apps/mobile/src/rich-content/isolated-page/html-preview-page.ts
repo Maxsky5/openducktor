@@ -2,6 +2,7 @@ import {
   buildHtmlPreviewHostControllerScript,
   HTML_PREVIEW_CONTENT_SECURITY_POLICY,
   HTML_PREVIEW_MOBILE_MAX_INLINE_HEIGHT,
+  parseJsonWith,
 } from "@openducktor/contracts";
 import { buildHtmlPreviewDocument } from "@openducktor/frontend-core/sessions/html-preview-document";
 import { z } from "zod";
@@ -48,24 +49,10 @@ export const parseHtmlPreviewWebViewMessage = (
   expectedToken: string,
 ): HtmlPreviewWebViewMessage | null => {
   if (expectedToken.length === 0) return null;
-  let raw: unknown;
-  try {
-    raw = JSON.parse(rawData);
-  } catch {
-    return null;
-  }
-  const parsed = webViewMessageSchema.safeParse(raw);
-  if (!parsed.success || parsed.data.token !== expectedToken) return null;
-  if (parsed.data.type === "displayed") {
-    return { type: "displayed" };
-  }
-  if (parsed.data.type === "resize") {
-    return { type: "resize", height: parsed.data.height };
-  }
-  if (parsed.data.type === "open-link") {
-    return { type: "open-link", url: parsed.data.url };
-  }
-  return { type: "failed" };
+  const parsed = parseJsonWith(webViewMessageSchema, rawData);
+  if (!parsed) return null;
+  const { token, ...message } = parsed;
+  return token === expectedToken ? message : null;
 };
 
 const scriptJson = (value: string): string =>
@@ -110,7 +97,6 @@ export const buildHtmlPreviewWrapper = ({
   });
   const pageHtml = buildHtmlPreviewDocument(html, themeCss, {
     containScroll: isInline,
-    maxContentHeight: HTML_PREVIEW_MOBILE_MAX_INLINE_HEIGHT,
     allowVerticalScrollAtMaxHeight: false,
   });
   return `<!doctype html>
@@ -149,16 +135,11 @@ iframe{display:block;width:100%;height:100%;border:0}
     },
   });
   window.__odtApplyTheme = (nextCss, nextBackground, nextForeground) => {
-    if (typeof nextBackground === "string" && nextBackground.length <= 100 && CSS.supports("background-color", nextBackground)) {
-      document.documentElement.style.background = nextBackground;
-      if (document.body) document.body.style.background = nextBackground;
-      const err = document.getElementById("error");
-      if (err) err.style.background = nextBackground;
-    }
-    if (typeof nextForeground === "string" && nextForeground.length <= 100 && CSS.supports("color", nextForeground)) {
-      const err = document.getElementById("error");
-      if (err) err.style.color = nextForeground;
-    }
+    const error = document.getElementById("error");
+    document.documentElement.style.background = nextBackground;
+    document.body.style.background = nextBackground;
+    error.style.background = nextBackground;
+    error.style.color = nextForeground;
     controller.setTheme(nextCss);
   };
   controller.setTheme(${scriptJson(themeCss)});

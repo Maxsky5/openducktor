@@ -1,3 +1,4 @@
+import { createTestLiveStateService } from "../../../test-support/live-state-service";
 import {
   mergeActionSettingsConfig,
   unconfiguredGitProviderResolver,
@@ -18,9 +19,9 @@ import {
 import { workspaceSessionOwnership } from "../../../test-support/workspace-session-ownership";
 import { builtinTaskWorkflows } from "../../../test-support/task-workflows";
 import { commandPreparationFixture } from "../../agent-sessions/test-support/command-preparation-fixture";
+import { unexpectedTaskDependencies } from "../../agent-sessions/test-support/unexpected-task-dependencies";
 import { createWorkspaceSessionLaunchService } from "../workspace-session-launch-service";
 import { resolveSessionMessageParts } from "../../attachments/resolve-session-message-parts";
-import { unbatchedPublications } from "../../../test-support/live-publication-test-double";
 import type {
   AcceptedAgentUserMessage,
   AgentSessionControlResumeInput,
@@ -39,7 +40,6 @@ import { assertAgentWorkStartCurrent } from "@openducktor/core";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import { savedRepoSettingsReads } from "../../../test-support/repo-settings-test-doubles";
 import { Effect } from "effect";
-import { createLiveSessionAdapterRegistry } from "../../../adapters/agent-sessions/live-session-adapter-registry";
 import type { SqliteTaskStoreTestHarness } from "../../../adapters/sqlite/sqlite-task-store-test-support";
 import { createSqliteWorkspaceSessionStore } from "../../../adapters/sqlite/sqlite-workspace-session-store";
 import {
@@ -55,7 +55,6 @@ import { createSessionFactConsumer } from "../../agent-sessions/session-fact-con
 import { createInProcessSessionFacts } from "../../agent-sessions/test-support/in-process-session-facts";
 import { createMemoryAgentSessionTurnStore } from "../../../ports/agent-session-turn-store.test-support";
 import { createAgentSessionCommandService } from "../../agent-sessions/agent-session-command-service";
-import { createAgentSessionLiveStateService } from "../../agent-sessions/agent-session-live-state-service";
 import {
   createTaskSessionLifecycleCoordinator,
   createWorktreeGates,
@@ -70,7 +69,19 @@ import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { workspaceCheckoutCatalog } from "./workspace-checkout-catalog";
 import { createNamingTestDependencies } from "../../../test-support/naming-test-doubles";
-import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
+
+type LaunchDependencies = Parameters<typeof createWorkspaceSessionLaunchService>[0];
+
+/** The ports that a test replaces. The runner ports also use the machine ports and the paths. */
+type WorkspaceServiceOverrides = Partial<
+  Pick<Parameters<typeof createTestRunnerPorts>[0], "paths"> &
+    Pick<WorkspaceSessionServiceDependencies, "checkoutSettings" | "live" | "store"> &
+    Pick<RuntimeRegistryPort, "requireReady"> & {
+      git: ReturnType<typeof createGitPortTestDouble>;
+      filesystem: ReturnType<typeof createFilesystemPortTestDouble>;
+      worktreeFiles: ReturnType<typeof createWorktreeFilePortTestDouble>;
+    }
+>;
 
 type NativeTitleState = { nativeTitle: string | null };
 
@@ -168,7 +179,6 @@ export const createPersistenceHarness = async (
     failSnapshot: false,
     failModel: false,
     failModelSave: false,
-    failTargetSave: false,
     failRestore: false,
     failTitle: false,
     failTitleAfterWrite: false,
@@ -181,9 +191,6 @@ export const createPersistenceHarness = async (
     registered: true,
     beforeResolveParts: Effect.void,
     nativeStart,
-    beforeNativeWork: Effect.void,
-    afterNativeWork: Effect.void,
-    beforeSnapshot: Effect.void,
     beforeBind,
     beforeControl,
     beforeModelSave: Effect.void,
@@ -201,16 +208,10 @@ export const createPersistenceHarness = async (
     work: Effect.Effect<A>,
   ) =>
     Effect.uninterruptible(
-      state.beforeNativeWork.pipe(
-        Effect.andThen(
-          Effect.try({
-            try: () => assertAgentWorkStartCurrent(input),
-            catch: (cause) => toHostOperationError(cause, "test.native-work"),
-          }),
-        ),
-        Effect.andThen(work),
-        Effect.ensuring(state.afterNativeWork),
-      ),
+      Effect.try({
+        try: () => assertAgentWorkStartCurrent(input),
+        catch: (cause) => toHostOperationError(cause, "test.native-work"),
+      }).pipe(Effect.andThen(work)),
     );
   const accepted = (
     text = "First accepted prompt",
@@ -238,7 +239,13 @@ export const createPersistenceHarness = async (
   const naming = createNamingTestDependencies({
     settings: savedRepoSettingsReads(() => config),
   });
-  const workspacePersistence = createWorkspaceSessionRuntimePersistence({
+  const git = createGitPortTestDouble({
+    canonicalizePath: (value) => Effect.succeed(value),
+    isGitRepository: () => Effect.succeed(true),
+    readCheckout: (path: string) => Effect.succeed({ root: path, commonDirectory: "/shared/.git" }),
+    isRegisteredWorktree: () => Effect.succeed(state.registered),
+  });
+  const persistence = createWorkspaceSessionRuntimePersistence({
     sessionMcp: passthroughSessionMcpService(),
     naming,
     updateRuntimeSessionTitle: ({ title }) =>
@@ -257,8 +264,6 @@ export const createPersistenceHarness = async (
             : input.generatedTitle === null
               ? store.recordAcceptedMessage(input)
               : state.beforeTitleSave.pipe(Effect.andThen(store.recordAcceptedMessage(input))),
-      setExecutionTarget: (input) =>
-        state.failTargetSave ? failure("target save failed") : store.setExecutionTarget(input),
       setSelectedModel: (input) =>
         state.beforeModelSave.pipe(
           Effect.andThen(
@@ -274,15 +279,7 @@ export const createPersistenceHarness = async (
     },
     readOpenWorkspace: () => Effect.succeed(database.scope),
     settings: savedRepoSettingsReads(() => config),
-    checkoutReads: createTestRunnerPorts({
-      git: createGitPortTestDouble({
-        canonicalizePath: (value) => Effect.succeed(value),
-        isGitRepository: () => Effect.succeed(true),
-        readCheckout: (path: string) =>
-          Effect.succeed({ root: path, commonDirectory: "/shared/.git" }),
-        isRegisteredWorktree: () => Effect.succeed(state.registered),
-      }),
-    }).checkoutReads,
+    checkoutReads: createTestRunnerPorts({ git }).checkoutReads,
     publishUpdated: (workspaceId, session) =>
       Effect.suspend(() =>
         state.failPublish
@@ -296,9 +293,8 @@ export const createPersistenceHarness = async (
         renameFailures.push(message);
       }),
   });
-  const persistence = workspacePersistence;
   const sessionFacts = createSessionFactConsumer({
-    workspace: workspacePersistence,
+    workspace: persistence,
     readOpenWorkspace: () => Effect.succeed({ workspaceId: database.workspaceId }),
     turns: createMemoryAgentSessionTurnStore().store,
     tasks: database.store,
@@ -309,14 +305,8 @@ export const createPersistenceHarness = async (
     reportPersistenceFault: (ref, message) => live.reportPersistenceFault(ref, message),
     log: () => Effect.void,
   });
-  const live = createAgentSessionLiveStateService({
-    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-    processStartAdmission: createInMemoryProcessStartAdmission(),
-    batchPublications: unbatchedPublications,
-    adapterRegistry: createLiveSessionAdapterRegistry(),
-    runtimeAdmission: { admit: (_runtimeKind, effect) => effect },
+  const live = createTestLiveStateService({
     persistence: createInProcessSessionFacts(sessionFacts),
-    faultLog: () => Effect.void,
     publish: (event) => {
       events.push(event);
     },
@@ -331,30 +321,25 @@ export const createPersistenceHarness = async (
     live.registerRuntimeAdapter(
       createAgentSessionRuntimeAdapterTestDouble(registration, {
         listSnapshots: () => Effect.succeed([]),
-        listRetainedSnapshots: () => Effect.succeed([]),
         readSnapshot: (ref) =>
-          state.beforeSnapshot.pipe(
-            Effect.andThen(
-              state.failSnapshot
-                ? failure("snapshot read failed")
-                : Effect.succeed(
-                    nativeAttached
-                      ? {
-                          type: "live" as const,
-                          session: {
-                            ref,
-                            title: "Stored chat",
-                            startedAt: "2026-09-07T10:00:00Z",
-                            activity: "idle" as const,
-                            pendingApprovals: [],
-                            pendingQuestions: [],
-                            contextUsage: null,
-                          },
-                        }
-                      : { type: "missing" as const, ref },
-                  ),
-            ),
-          ),
+          state.failSnapshot
+            ? failure("snapshot read failed")
+            : Effect.succeed(
+                nativeAttached
+                  ? {
+                      type: "live" as const,
+                      session: {
+                        ref,
+                        title: "Stored chat",
+                        startedAt: "2026-09-07T10:00:00Z",
+                        activity: "idle" as const,
+                        pendingApprovals: [],
+                        pendingQuestions: [],
+                        contextUsage: null,
+                      },
+                    }
+                  : { type: "missing" as const, ref },
+              ),
         releaseSession: (input) =>
           Effect.sync(() => {
             nativeAttached = false;
@@ -469,19 +454,7 @@ export const createPersistenceHarness = async (
     pauseForStop: () => Effect.void,
     runtime: live,
     repositoryPolicy: persistence,
-    taskReader: { getTask: () => Effect.die(new Error("unexpected task read")) },
-    tasks: {
-      agentSessionsList: () => Effect.die(new Error("unexpected task session read")),
-      agentSessionUpsert: () => Effect.die(new Error("unexpected task session write")),
-      agentSessionUpdateModel: () => Effect.die(new Error("unexpected task model write")),
-      applyStartEvent: () => Effect.die(new Error("unexpected task transition")),
-    },
-    taskLifecycle: { acquireLifecycle: () => Effect.die(new Error("unexpected task lifecycle")) },
-    taskSessionStart: {
-      prepare: () => Effect.die(new Error("unexpected task start")),
-      complete: () => Effect.die(new Error("unexpected task completion")),
-    },
-    persistTaskModel: () => Effect.die(new Error("unexpected task model write")),
+    ...unexpectedTaskDependencies,
   });
   const emitEffect = (event: AgentSessionTranscriptEvent) =>
     registration.runMutation(
@@ -494,7 +467,7 @@ export const createPersistenceHarness = async (
       commands
         .prepareUserMessage({
           ...ref,
-          sessionScope: { kind: "repository", workspaceId: "fairnest" },
+          sessionScope,
           parts: [{ kind: "text", text }],
         })
         .pipe(
@@ -503,6 +476,10 @@ export const createPersistenceHarness = async (
           ),
         ),
     );
+  const sessionScope = { kind: "repository" as const, workspaceId: "fairnest" };
+  const updateModel = (model: AgentSessionControlUpdateModelInput["model"]) =>
+    commands.updateSessionModel({ ...ref, sessionScope, model });
+  const resume = () => commands.resumeSession({ resumeMode: "reattach", ...ref, sessionScope });
   const get = () => Effect.runPromise(store.get(storeRef));
   const config = repoConfigFixture({
     workspaceId: "fairnest",
@@ -516,22 +493,27 @@ export const createPersistenceHarness = async (
     resumeSession: commands.resumeSession,
     forkSession: commands.prepareSessionCreation.forkSession,
   };
-  const workspaceDependencies = (): WorkspaceSessionServiceDependencies & {
+  const workspaceDependencies = ({
+    paths,
+    requireReady = () =>
+      Effect.succeed({
+        runtimeId: "runtime",
+        kind: runtimeKind,
+        descriptor: RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind],
+        runtimeRoute: { type: "local_http", endpoint: "http://localhost:1234" },
+        startedAt: "2026-09-07T10:00:00Z",
+      }),
+    ...overrides
+  }: WorkspaceServiceOverrides = {}): WorkspaceSessionServiceDependencies & {
     runnerId: string;
     runtime: Pick<RuntimeRegistryPort, "status">;
   } => {
     const machine = {
-      git: createGitPortTestDouble({
-        canonicalizePath: (value) => Effect.succeed(value),
-        isGitRepository: () => Effect.succeed(true),
-        readCheckout: (path: string) =>
-          Effect.succeed({ root: path, commonDirectory: "/shared/.git" }),
-        isRegisteredWorktree: () => Effect.succeed(state.registered),
-      }),
-      filesystem: createFilesystemPortTestDouble({}),
-      worktreeFiles: createWorktreeFilePortTestDouble({}),
+      git: overrides.git ?? git,
+      filesystem: overrides.filesystem ?? createFilesystemPortTestDouble({}),
+      worktreeFiles: overrides.worktreeFiles ?? createWorktreeFilePortTestDouble({}),
     };
-    const runner = createTestRunnerPorts(machine);
+    const runner = createTestRunnerPorts({ ...machine, ...(paths && { paths }) });
     return {
       ...machine,
       ...workspaceLaunchModels(),
@@ -570,17 +552,11 @@ export const createPersistenceHarness = async (
         listCustomAgentRoles: () => Effect.succeed([]),
       },
       runtime: {
-        requireReady: () =>
-          Effect.succeed({
-            runtimeId: "runtime",
-            kind: runtimeKind,
-            descriptor: RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind],
-            runtimeRoute: { type: "local_http", endpoint: "http://localhost:1234" },
-            startedAt: "2026-09-07T10:00:00Z",
-          }),
+        requireReady,
         status: () => Effect.succeed(runtimeStatusFixture(runtimeKind, state.runtimeVersion)),
       },
       live: workspaceLive,
+      ...overrides,
     };
   };
   return {
@@ -608,20 +584,29 @@ export const createPersistenceHarness = async (
     emitEffect,
     emit,
     send,
+    updateModel,
+    resume,
     get,
     starts,
     releases,
     stops,
-    workspaceService: () => createWorkspaceSessionService(workspaceDependencies()),
-    launchService: (models = workspaceLaunchModels()) =>
+    workspaceService: (overrides?: WorkspaceServiceOverrides) =>
+      createWorkspaceSessionService(workspaceDependencies(overrides)),
+    launchService: (
+      models = workspaceLaunchModels(),
+      {
+        live: launchLive = live,
+        ...overrides
+      }: Omit<WorkspaceServiceOverrides, "live"> & Partial<Pick<LaunchDependencies, "live">> = {},
+    ) =>
       createWorkspaceSessionLaunchService({
-        ...workspaceDependencies(),
+        ...workspaceDependencies(overrides),
         ...models,
         chatNaming: {
           registerCreated: persistence.registerCreated,
         },
         naming: naming.service,
-        live,
+        live: launchLive,
         commands,
         resolveParts: (parts) =>
           state.beforeResolveParts.pipe(

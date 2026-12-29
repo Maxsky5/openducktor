@@ -1,6 +1,7 @@
+import { createSqliteWorkflowLibraryStore } from "./sqlite-workflow-library-store";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { promptOverrideKey, type AgentRoleDefinition } from "@openducktor/contracts";
+import { type AgentRoleDefinition } from "@openducktor/contracts";
 import { resolveWorkspaceBoard, specPlanBuildWorkflow } from "@openducktor/workflows";
 import {
   reviewTaskDefinition,
@@ -15,7 +16,6 @@ import {
 import type { TaskWorkflowVersionCache, WorkflowVersionKey } from "../../ports/task-workflow-port";
 import type { WorkflowLibraryStorePort } from "../../ports/workflow-library-store-port";
 import {
-  createTestWorkflowLibraryStore,
   publishReviewWorkflow,
   publishTestWorkflow,
   reviewVersionDocument,
@@ -39,7 +39,7 @@ let library: WorkflowLibraryStorePort;
 beforeEach(async () => {
   cache = createTaskWorkflowVersionCache();
   harness = await createSqliteTaskStoreHarness({ taskWorkflows: cache });
-  library = createTestWorkflowLibraryStore({ ...harness, cache });
+  library = createSqliteWorkflowLibraryStore({ ...harness, cache });
 });
 
 afterEach(async () => {
@@ -70,12 +70,8 @@ const createTask = (title: string, workflow = BUILTIN_TASK_ASSIGNMENT, status = 
   );
 
 const sql = (query: string, ...params: (string | number | null)[]) => {
-  const database = new Database(harness.databasePath);
-  try {
-    database.run(query, params);
-  } finally {
-    database.close();
-  }
+  using database = new Database(harness.databasePath);
+  database.run(query, params);
 };
 
 /** Sets the default workflow, and offers the review workflow to the test workspace or not. */
@@ -195,11 +191,6 @@ describe("workflow library store", () => {
 
   test("deletes a role and a workflow with the settings keyed by them", async () => {
     await run(publishReviewWorkflow(library));
-    const rolePrompt = promptOverrideKey({
-      ownerKind: "role",
-      ownerId: "editor",
-      promptId: "instructions",
-    });
     sql(
       "INSERT INTO global_prompt_overrides (owner_kind, owner_id, prompt_id, template, base_version) VALUES ('role', 'editor', 'instructions', 'x', 1), ('workflow', 'review', 'workflow.rules', 'y', 1)",
     );
@@ -219,8 +210,8 @@ describe("workflow library store", () => {
         }),
       ),
     );
-    const database = new Database(harness.databasePath, { readonly: true });
-    try {
+    {
+      using database = new Database(harness.databasePath, { readonly: true });
       const count = (query: string) => database.query<{ count: number }, []>(query).get()?.count;
       expect(count("SELECT count(*) AS count FROM global_prompt_overrides")).toBe(0);
       expect(count("SELECT count(*) AS count FROM workspace_role_defaults")).toBe(0);
@@ -235,10 +226,7 @@ describe("workflow library store", () => {
         )
         .get();
       expect(JSON.parse(policy!.policy)).toEqual({ defaults: {}, roleOverrides: { writer: {} } });
-    } finally {
-      database.close();
     }
-    expect(rolePrompt).toContain("editor");
   });
 
   test("reads without the kept version of a deleted workflow after its role is deleted", async () => {
@@ -275,17 +263,13 @@ describe("workflow library store", () => {
         ),
       );
     const overrides = () => {
-      const database = new Database(harness.databasePath, { readonly: true });
-      try {
-        const row = database
-          .query<{ policy: string }, []>(
-            "SELECT policy_json AS policy FROM agent_runtime_settings WHERE runtime_kind = 'codex'",
-          )
-          .get();
-        return JSON.parse(row!.policy).roleOverrides;
-      } finally {
-        database.close();
-      }
+      using database = new Database(harness.databasePath, { readonly: true });
+      const row = database
+        .query<{ policy: string }, []>(
+          "SELECT policy_json AS policy FROM agent_runtime_settings WHERE runtime_kind = 'codex'",
+        )
+        .get();
+      return JSON.parse(row!.policy).roleOverrides;
     };
     await saveEditor("read");
     expect(overrides()).toEqual({ editor: { sandboxMode: "read-only", model: "gpt" } });
@@ -327,7 +311,7 @@ describe("version cache on task reads", () => {
     // Another host published the versions, so this host has none of them.
     await run(
       publishReviewWorkflow(
-        createTestWorkflowLibraryStore({ ...harness, cache: createTaskWorkflowVersionCache() }),
+        createSqliteWorkflowLibraryStore({ ...harness, cache: createTaskWorkflowVersionCache() }),
         [1, 2],
       ),
     );
@@ -550,7 +534,7 @@ describe("workspace workflows", () => {
     expect((await editorOf()).workspaceAccess).toBe("read");
 
     const editor = reviewTaskRoles.find(({ id }) => id === "editor")!;
-    const otherHost = createTestWorkflowLibraryStore({
+    const otherHost = createSqliteWorkflowLibraryStore({
       ...harness,
       cache: createTaskWorkflowVersionCache(),
     });
@@ -603,7 +587,7 @@ describe("version cache after a workflow is deleted and created again", () => {
     }
 
     // Another host deletes the workflow, then creates and publishes it again with other content.
-    const deleting = createTestWorkflowLibraryStore({ ...harness, cache: caches.deleting });
+    const deleting = createSqliteWorkflowLibraryStore({ ...harness, cache: caches.deleting });
     await run(deleting.transact("test.delete", (store) => store.deleteWorkflow("review")));
     expect(caches.deleting.cached(reviewKey)).toBeUndefined();
     const recreated = reviewVersionDocument();

@@ -10,10 +10,7 @@ import type {
   RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
 import type { QueryClient } from "@tanstack/react-query";
-import {
-  retryRuntimeCatalog,
-  type RuntimeCatalogRef,
-} from "@openducktor/frontend-core/queries/runtime-catalog";
+import { retryRuntimeCatalog } from "@openducktor/frontend-core/queries/runtime-catalog";
 import type {
   RuntimeCatalogProfileTarget,
   RuntimeModelCatalogQueryResource,
@@ -83,18 +80,15 @@ export const buildAgentStudioModelPickerRuntimes = ({
           "A workspace and session are required to refresh the session model catalog.",
         );
       }
-      const retryRef: RuntimeCatalogRef = {
-        runnerId: selectedSessionIdentity.runnerId,
-        workspaceId,
-        runtimeKind: selectedSessionIdentity.runtimeKind,
-        workingDirectory: selectedSessionIdentity.workingDirectory,
-      };
-      if (selectedSessionProfileId) {
-        retryRef.runtimeProfileId = selectedSessionProfileId;
-      }
       await retryRuntimeCatalog({
         queryClient,
-        runtimeRef: retryRef,
+        runtimeRef: {
+          runnerId: selectedSessionIdentity.runnerId,
+          workspaceId,
+          runtimeKind: selectedSessionIdentity.runtimeKind,
+          workingDirectory: selectedSessionIdentity.workingDirectory,
+          runtimeProfileId: selectedSessionProfileId,
+        },
         loadRuntimeCatalog,
       });
     },
@@ -108,24 +102,21 @@ export function buildPromptInputRuntimeSource(
   selectedComposerProfileId: RuntimeProfileId | null,
 ): ChatComposerPromptInputRuntimeSource {
   if (selectedSessionIdentity) {
-    const source: ChatComposerPromptInputRuntimeSource = {
+    return {
       kind: "session",
       session: selectedSessionIdentity,
+      runtimeProfileId:
+        selectedSessionProfileId === selectedSessionIdentity.runtimeKind
+          ? undefined
+          : selectedSessionProfileId,
     };
-    if (
-      selectedSessionProfileId &&
-      selectedSessionProfileId !== selectedSessionIdentity.runtimeKind
-    ) {
-      source.runtimeProfileId = selectedSessionProfileId;
-    }
-    return source;
   }
-  const source: ChatComposerPromptInputRuntimeSource = {
+  return {
     kind: "repo",
     runtimeKind: selectedTargetRuntimeKind,
+    runtimeProfileId:
+      selectedComposerProfileId === selectedTargetRuntimeKind
+        ? undefined
+        : selectedComposerProfileId,
   };
-  if (selectedComposerProfileId && selectedComposerProfileId !== selectedTargetRuntimeKind) {
-    source.runtimeProfileId = selectedComposerProfileId;
-  }
-  return source;
 }

@@ -40,22 +40,8 @@ export const selectPendingAgentSessionRequestValues = <Value>(
   sessionKey: string,
   pendingRequestIds: readonly string[],
 ): Record<string, Value> => {
-  const sessionRequests = source[sessionKey];
-  if (!sessionRequests) {
-    return {};
-  }
-
-  const pendingRequestIdSet = new Set(pendingRequestIds);
-  let changed = false;
-  const next: Record<string, Value> = {};
-
-  for (const [requestId, value] of Object.entries(sessionRequests)) {
-    if (!pendingRequestIdSet.has(requestId)) {
-      changed = true;
-      continue;
-    }
-    next[requestId] = value;
-  }
-
-  return changed ? next : sessionRequests;
+  const pending = new Set(pendingRequestIds);
+  return Object.fromEntries(
+    Object.entries(source[sessionKey] ?? {}).filter(([requestId]) => pending.has(requestId)),
+  );
 };

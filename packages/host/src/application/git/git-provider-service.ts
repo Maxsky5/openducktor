@@ -1,7 +1,6 @@
 import type {
   GitProviderId,
   GitProviderRepository,
-  RepoConfig,
   RepositoryGitProviderContext,
   WorkspaceRef,
 } from "@openducktor/contracts";
@@ -44,7 +43,9 @@ export const createGitProviderService = ({
     return Effect.gen(function* () {
       const repoConfig = yield* workspaceSettingsService.getLocalRepoConfig(input);
       const { repoPath } = yield* requireCheckout(repoConfig);
-      const provider = yield* resolver.resolve(detectionConfig(repoConfig, input.providerId));
+      const provider = yield* resolver.resolve({
+        git: { provider: { id: input.providerId, enabled: true, autoDetected: false } },
+      });
       return yield* provider.repository().detectRepository(repoPath);
     });
   },
@@ -65,22 +66,3 @@ export const createGitProviderService = ({
     });
   },
 });
-
-const detectionConfig = <Config extends Pick<RepoConfig, "git">>(
-  repoConfig: Config,
-  providerId: GitProviderId,
-): Config => {
-  const configuredProvider = repoConfig.git.provider;
-  const matchingProvider = configuredProvider?.id === providerId ? configuredProvider : undefined;
-  return {
-    ...repoConfig,
-    git: {
-      provider: {
-        ...matchingProvider,
-        id: providerId,
-        enabled: true,
-        autoDetected: matchingProvider?.autoDetected ?? false,
-      },
-    },
-  };
-};

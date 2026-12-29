@@ -35,7 +35,7 @@ export type SimulatedAdmission =
  */
 export const createSimulatedRemoteHost = (options?: {
   shell?: RemoteHostDescriptor["shell"];
-  /** The stable host ID of the discovery reply. Without it, the host acts as an older host. */
+  /** The stable host ID of the discovery reply. Without it, each origin gets a generated ID. */
   hostId?: string;
   /** Enforces one code approval per host origin when a test needs real pairing behavior. */
   pairingCode?: string;
@@ -56,20 +56,16 @@ export const createSimulatedRemoteHost = (options?: {
       identities.set(origin, identities.size === 0 ? TEST_HOST_ID : crypto.randomUUID());
     return options?.hostId ?? identities.get(origin)!;
   };
-  const descriptor = (url: string): RemoteHostDescriptor => {
-    const reply: RemoteHostDescriptor = {
-      shell: options?.shell ?? "electron",
-      appVersion: "host-test",
-      hostInstanceId: "host-run-1",
-      hostId: hostIdFor(url),
-      accessPolicy: "pairing",
-      protocols: [
-        { version: REMOTE_PROTOCOL_VERSION, capabilities: [...REMOTE_BASELINE_CAPABILITIES] },
-      ],
-    };
-    if (options?.hostId) reply.hostId = options.hostId;
-    return reply;
-  };
+  const descriptor = (url: string): RemoteHostDescriptor => ({
+    shell: options?.shell ?? "electron",
+    appVersion: "host-test",
+    hostInstanceId: "host-run-1",
+    hostId: hostIdFor(url),
+    accessPolicy: "pairing",
+    protocols: [
+      { version: REMOTE_PROTOCOL_VERSION, capabilities: [...REMOTE_BASELINE_CAPABILITIES] },
+    ],
+  });
 
   const json = <Value>(value: Value, status = 200): RemoteHttpResponse => ({
     status,
@@ -146,7 +142,5 @@ export const createSimulatedRemoteHost = (options?: {
     },
     /** The host channels that the client holds open now. */
     openStreamCount: () => channel.sockets.filter((socket) => !socket.closed).length,
-    /** The fake host channel, to send events and drop channels. */
-    channel,
   };
 };

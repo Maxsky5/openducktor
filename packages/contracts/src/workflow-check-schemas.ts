@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { issueTypeSchema } from "./issue-type-schemas";
 import { workflowNotificationKindSchema } from "./notification-schemas";
+import { taskWorkflowStepStateSchema } from "./task-schemas";
 import { workflowArtifactIdSchema, workflowIdSchema } from "./workflow-condition-schemas";
 import { workflowProblemSchema } from "./workflow-library-schemas";
 
@@ -118,13 +119,6 @@ const workflowSimulationArtifactSchema = z.strictObject({
   verdict: workflowIdSchema.optional(),
 });
 
-const workflowSimulationStepStateSchema = z.strictObject({
-  id: workflowIdSchema,
-  required: z.boolean(),
-  available: z.boolean(),
-  completed: z.boolean(),
-});
-
 /** The simulated task at one point. */
 export const workflowSimulationSnapshotSchema = z.strictObject({
   state: workflowIdSchema,
@@ -134,7 +128,7 @@ export const workflowSimulationSnapshotSchema = z.strictObject({
   /** The launch actions that the task can start now, in launch order. */
   launches: z.array(workflowIdSchema),
   artifacts: z.record(workflowArtifactIdSchema, workflowSimulationArtifactSchema),
-  workflowSteps: z.array(workflowSimulationStepStateSchema),
+  workflowSteps: z.array(taskWorkflowStepStateSchema),
 });
 export type WorkflowSimulationSnapshot = z.infer<typeof workflowSimulationSnapshotSchema>;
 
@@ -144,7 +138,6 @@ export const workflowSimulationNotificationSchema = z.strictObject({
   body: z.string(),
   preferredRole: workflowIdSchema.optional(),
 });
-export type WorkflowSimulationNotification = z.infer<typeof workflowSimulationNotificationSchema>;
 
 /** The result of one input, and the task after it. A denied input changes nothing. */
 export const workflowSimulationStepResultSchema = workflowSimulationSnapshotSchema.extend({

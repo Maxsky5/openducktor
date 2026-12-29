@@ -19,14 +19,6 @@ const validateExpectedSnapshot = (
   current: FilesystemFileSnapshot,
   input: Pick<ConditionalFileReplaceInput, "inputPath" | "expectedRevision" | "maxCurrentBytes">,
 ): void => {
-  if (!current.isFile) {
-    throw new FilesystemFileOperationError({
-      code: "unavailable_file",
-      operation: "replace",
-      path: input.inputPath,
-      message: "The selected path is not a file.",
-    });
-  }
   if (current.bytes.byteLength > input.maxCurrentBytes) {
     throw new FilesystemFileOperationError({
       code: "too_large",
@@ -45,11 +37,6 @@ const validateExpectedSnapshot = (
   }
 };
 
-const bytesEqual = (left: Uint8Array, right: Uint8Array): boolean => {
-  if (left.byteLength !== right.byteLength) return false;
-  return left.every((byte, index) => byte === right[index]);
-};
-
 export const conditionallyReplaceOpenFile = async (
   input: ConditionalFileReplaceInput,
 ): Promise<FilesystemFileSnapshot> => {
@@ -64,7 +51,7 @@ export const conditionallyReplaceOpenFile = async (
   await input.write(input.bytes);
   await input.sync();
   const saved = await input.snapshot();
-  if (!bytesEqual(saved.bytes, input.bytes)) {
+  if (Buffer.compare(saved.bytes, input.bytes) !== 0) {
     throw new FilesystemFileOperationError({
       code: "stale_revision",
       operation: "replace",

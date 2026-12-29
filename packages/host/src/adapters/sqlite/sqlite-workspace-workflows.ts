@@ -38,7 +38,7 @@ import {
   readAvailability,
   readCustomRoles,
   readDefaultWorkflowId,
-} from "./sqlite-workflow-library-store";
+} from "./sqlite-workflow-library-reads";
 import { workflows, workflowVersions } from "./sqlite-workflow-library-schema";
 
 /**
@@ -105,7 +105,6 @@ const readDisplayVersions = (
 const readAvailableWorkflows = (
   session: HostDatabaseSession,
   workspaceId: string,
-  builtin: TaskWorkflow,
   latest: ReadonlyMap<string, TaskWorkflow>,
   repositoryWorkflows: readonly TaskWorkflow[] = [],
 ) =>
@@ -125,7 +124,7 @@ const readAvailableWorkflows = (
     return yield* orderAvailableWorkflows(
       workspaceId,
       { defaultWorkflowId, rules, listedIds: new Set(listed.map(({ id }) => id)) },
-      builtin,
+      specPlanBuildWorkflow,
       latest,
       repositoryWorkflows,
     );
@@ -137,14 +136,12 @@ export const createSqliteWorkspaceWorkflows = ({
   databasePath,
   cache,
   hostInstanceId,
-  builtin = specPlanBuildWorkflow,
 }: {
   withDatabase: SqliteTaskRepositoryContextProvider;
   withHostDatabase: SqliteHostDatabaseProvider;
   databasePath: string;
   cache: TaskWorkflowVersionCache;
   hostInstanceId: string;
-  builtin?: TaskWorkflow;
 }): WorkspaceWorkflowStore => {
   const readHost = <A>(
     operation: string,
@@ -167,7 +164,6 @@ export const createSqliteWorkspaceWorkflows = ({
             const available = yield* readAvailableWorkflows(
               transaction,
               workspaceId,
-              builtin,
               hostLatest,
               repositoryWorkflows,
             );
@@ -190,7 +186,7 @@ export const createSqliteWorkspaceWorkflows = ({
             return {
               hostInstanceId,
               ...composeWorkspaceWorkflows({
-                builtin,
+                builtin: specPlanBuildWorkflow,
                 latest,
                 available,
                 used: used.map(cache.forTask),
@@ -236,12 +232,7 @@ export const createSqliteWorkspaceWorkflows = ({
         session.readTransaction("workspaceWorkflows.newTaskWorkflow", (transaction) =>
           Effect.gen(function* () {
             const latest = yield* readLatestWorkflows(transaction, cache);
-            const available = yield* readAvailableWorkflows(
-              transaction,
-              workspaceId,
-              builtin,
-              latest,
-            );
+            const available = yield* readAvailableWorkflows(transaction, workspaceId, latest);
             if (workflowId === undefined) return available[0]!;
             const chosen = available.find(({ reference }) => reference.id === workflowId);
             if (!chosen)
@@ -276,7 +267,7 @@ export const createSqliteWorkspaceWorkflows = ({
           return {
             hostInstanceId,
             ...composeWorkflowCatalog({
-              builtin,
+              builtin: specPlanBuildWorkflow,
               customRoles: roles.map(({ role }) => role),
               versions: [
                 ...latest.values(),
@@ -293,7 +284,7 @@ export const createSqliteWorkspaceWorkflows = ({
           const latest = yield* readLatestWorkflows(session, cache);
           const roles = yield* readCustomRoles(session);
           return composeSettingsOwners({
-            builtin,
+            builtin: specPlanBuildWorkflow,
             hostLatest: [...latest.values()],
             customRoles: roles.map(({ role }) => role),
             repositoryVersions: yield* readAllRepositoryVersions(session, cache),

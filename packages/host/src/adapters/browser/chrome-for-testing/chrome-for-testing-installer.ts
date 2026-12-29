@@ -58,14 +58,11 @@ export type ChromeForTestingInstallation = {
   ): Effect.Effect<void, ChromeForTestingInstallError>;
 };
 
-const chromeForTestingInstallRoot = (configRoot: string): string =>
-  path.join(configRoot, "browser", "chrome-for-testing");
-
 export const createChromeForTestingInstallation = (
   input: ChromeForTestingInstallationInput,
 ): ChromeForTestingInstallation => {
   const { archive } = input;
-  const root = chromeForTestingInstallRoot(input.configRoot);
+  const root = path.join(input.configRoot, "browser", "chrome-for-testing");
   const versionDirectory = path.join(root, CHROME_FOR_TESTING_VERSION);
   const markerFile = path.join(versionDirectory, INSTALL_MARKER);
   const stagingDirectory = path.join(root, `.download-${CHROME_FOR_TESTING_VERSION}`);
@@ -264,9 +261,7 @@ const installMarkerSchema = z.object({
 });
 
 const installError = (message: string, cause?: unknown): ChromeForTestingInstallError =>
-  cause === undefined
-    ? new ChromeForTestingInstallError({ message })
-    : new ChromeForTestingInstallError({ message, cause });
+  new ChromeForTestingInstallError({ message, cause });
 
 const fileOperation = <A>(message: string, run: () => Promise<A>) =>
   Effect.tryPromise({

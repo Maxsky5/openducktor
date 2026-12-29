@@ -7,11 +7,11 @@ import {
   loadingAgentSessionReadModelLoadState,
   readyAgentSessionReadModelLoadState,
 } from "../../types/agent-session-read-model";
-import type { RepoSettingsInput } from "../../types/session-slices";
 import { toAgentSessionSummary } from "../agent-sessions-store";
 import {
   type AgentSessionFixtureOverrides,
   createAgentSessionFixture as createSharedAgentSessionFixture,
+  createRepoSettingsInputFixture,
   createTaskCardFixture as createSharedTaskCardFixture,
 } from "../../test-support/shared-test-fixtures";
 import {
@@ -38,14 +38,7 @@ const createAgentSessionSummaryFixture = (overrides: AgentSessionFixtureOverride
 
 const workspaceId = "workspace-1";
 const readModelLoadState = readyAgentSessionReadModelLoadState(workspaceId);
-const repoSettings = {
-  worktreeBasePath: "",
-  branchPrefix: "",
-  defaultModel: null,
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  beforeWorktreeRemovalHooks: [],
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
+const repoSettings = createRepoSettingsInputFixture({
   agentDefaults: {
     spec: null,
     planner: null,
@@ -58,28 +51,21 @@ const repoSettings = {
     },
     qa: null,
   },
-} satisfies RepoSettingsInput;
+});
 
 type ProjectionInput = Parameters<typeof deriveSelectedSessionViewProjection>[0];
 
-type ProjectOverrides = Partial<ProjectionInput>;
-
-const project = (overrides: ProjectOverrides = {}) => {
-  const projectionOverrides = overrides;
-  const selectedSessionIdentity = projectionOverrides.selectedSessionIdentity ?? null;
-  const selectedTask = projectionOverrides.selectedTask ?? null;
-
-  return deriveSelectedSessionViewProjection({
+const project = (overrides: Partial<ProjectionInput> = {}) =>
+  deriveSelectedSessionViewProjection({
+    selectedSessionIdentity: null,
+    selectedTask: null,
     session: null,
     sessionSummary: null,
     sessionFault: null,
     readModelLoadState,
     runtimeReadinessState: "ready",
-    ...projectionOverrides,
-    selectedSessionIdentity,
-    selectedTask,
+    ...overrides,
   });
-};
 
 describe("selected-session-view-projection", () => {
   test("uses the loaded session as the selected-session projection when available", () => {

@@ -14,8 +14,6 @@ import type {
 import type { DeviceFileReference } from "../platform/device-file";
 import { isValidTerminalExcerpt, type TerminalExcerpt } from "../terminals/terminal-excerpt";
 
-export type { TerminalExcerpt } from "../terminals/terminal-excerpt";
-
 export type AgentChatComposerTextSegment = {
   id: string;
   kind: "text";
@@ -110,42 +108,24 @@ export type OutgoingComposerDraft = AgentChatComposerDraft & {
   sender?: AgentMessageSender;
 };
 
-export type AgentChatSlashTriggerMatch = {
+type AgentChatTriggerMatch = {
   query: string;
   rangeStart: number;
   rangeEnd: number;
 };
 
-export type AgentChatFileTriggerMatch = {
-  query: string;
-  rangeStart: number;
-  rangeEnd: number;
-};
-
-export type AgentChatSkillTriggerMatch = {
-  query: string;
-  rangeStart: number;
-  rangeEnd: number;
-};
-
-type AgentChatTriggerMatch = AgentChatSkillTriggerMatch;
-
-const hasExistingSlashCommandSegment = (draft: AgentChatComposerDraft): boolean => {
+export const draftHasSlashCommandSegment = (draft: AgentChatComposerDraft): boolean => {
   return draft.segments.some((segment) => segment.kind === "slash_command");
 };
+
+/** True for a chip, and for text that is not only whitespace. */
+export const isMeaningfulSegment = (segment: AgentChatComposerSegment): boolean =>
+  segment.kind !== "text" || segment.text.trim().length > 0;
 
 const hasMeaningfulContentBeforeSegment = (
   draft: AgentChatComposerDraft,
   segmentIndex: number,
-): boolean => {
-  return draft.segments.slice(0, segmentIndex).some((segment) => {
-    if (segment.kind === "text") {
-      return segment.text.trim().length > 0;
-    }
-
-    return true;
-  });
-};
+): boolean => draft.segments.slice(0, segmentIndex).some(isMeaningfulSegment);
 
 export type AgentChatComposerFocusTarget = {
   segmentId: string;
@@ -199,7 +179,6 @@ export type AgentChatComposerDraftEdit =
       rangeEnd: number;
       target: ModelTarget;
     }
-  | { type: "remove_model_mention"; segmentId: string }
   | {
       type: "insert_pull_request_reference";
       textSegmentId: string;
@@ -215,34 +194,7 @@ export type AgentChatComposerDraftEdit =
       session: SessionAddress;
       label: string;
     }
-  | {
-      type: "remove_slash_command";
-      segmentId: string;
-    }
-  | {
-      type: "remove_file_reference";
-      segmentId: string;
-    }
-  | {
-      type: "remove_skill_reference";
-      segmentId: string;
-    }
-  | {
-      type: "remove_subagent_reference";
-      segmentId: string;
-    }
-  | {
-      type: "remove_terminal_excerpt";
-      segmentId: string;
-    }
-  | {
-      type: "remove_pull_request_reference";
-      segmentId: string;
-    }
-  | {
-      type: "remove_session_mention";
-      segmentId: string;
-    }
+  | { type: "remove_chip"; segmentId: string }
   | {
       type: "remove_segment_range";
       startTextSegmentId: string;
@@ -256,12 +208,7 @@ export type AgentChatComposerDraftEditResult = {
   focusTarget: AgentChatComposerFocusTarget | null;
 };
 
-const createSegmentId = (): string => {
-  if (globalThis.crypto !== undefined && crypto.randomUUID !== undefined) {
-    return crypto.randomUUID();
-  }
-  return `segment-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-};
+const createSegmentId = (): string => crypto.randomUUID();
 
 export const createTextSegment = (
   text = "",
@@ -401,9 +348,6 @@ export const normalizeComposerDraft = <Draft extends AgentChatComposerDraft>(
       continue;
     }
 
-    if (normalized.length === 0) {
-      normalized.push(createTextSegment(""));
-    }
     if (normalized[normalized.length - 1]?.kind !== "text") {
       normalized.push(createTextSegment(""));
     }
@@ -415,20 +359,7 @@ export const normalizeComposerDraft = <Draft extends AgentChatComposerDraft>(
     }
   }
 
-  if (normalized.length === 0) {
-    return {
-      ...draft,
-      ...createEmptyComposerDraft(),
-      attachments: draft.attachments ?? [],
-    };
-  }
-
-  if (normalized[0]?.kind !== "text") {
-    normalized.unshift(createTextSegment(""));
-  }
-  if (normalized[normalized.length - 1]?.kind !== "text") {
-    normalized.push(createTextSegment(""));
-  }
+  if (normalized.length === 0) normalized.push(createTextSegment(""));
 
   return {
     ...draft,
@@ -436,14 +367,6 @@ export const normalizeComposerDraft = <Draft extends AgentChatComposerDraft>(
     attachments: draft.attachments ?? [],
   };
 };
-
-const withDraftSegments = (
-  draft: AgentChatComposerDraft,
-  segments: AgentChatComposerSegment[],
-): AgentChatComposerDraft => ({
-  ...draft,
-  segments,
-});
 
 const updateTextSegmentInDraft = (
   draft: AgentChatComposerDraft,
@@ -480,10 +403,10 @@ const insertNewlineInTextSegment = (
 const removeNonTextSegmentFromDraft = (
   draft: AgentChatComposerDraft,
   segmentId: string,
-  expectedKind: AgentChatComposerSegment["kind"],
 ): AgentChatComposerDraftEditResult | null => {
   const index = draft.segments.findIndex((segment) => segment.id === segmentId);
-  if (index < 0 || draft.segments[index]?.kind !== expectedKind) {
+  const kind = draft.segments[index]?.kind;
+  if (kind === undefined || kind === "text") {
     return null;
   }
 
@@ -498,47 +421,12 @@ const removeNonTextSegmentFromDraft = (
   segments.splice(index - 1, 3, createTextSegment(mergedText, previous.id));
 
   return {
-    draft: withDraftSegments(draft, segments),
+    draft: { ...draft, segments },
     focusTarget: {
       segmentId: previous.id,
       offset: previous.text.length,
     },
   };
-};
-
-const removeSlashCommandSegmentFromDraft = (
-  draft: AgentChatComposerDraft,
-  segmentId: string,
-): AgentChatComposerDraftEditResult | null => {
-  return removeNonTextSegmentFromDraft(draft, segmentId, "slash_command");
-};
-
-const removeFileReferenceSegmentFromDraft = (
-  draft: AgentChatComposerDraft,
-  segmentId: string,
-): AgentChatComposerDraftEditResult | null => {
-  return removeNonTextSegmentFromDraft(draft, segmentId, "file_reference");
-};
-
-const removeSkillReferenceSegmentFromDraft = (
-  draft: AgentChatComposerDraft,
-  segmentId: string,
-): AgentChatComposerDraftEditResult | null => {
-  return removeNonTextSegmentFromDraft(draft, segmentId, "skill_mention");
-};
-
-const removeSubagentReferenceSegmentFromDraft = (
-  draft: AgentChatComposerDraft,
-  segmentId: string,
-): AgentChatComposerDraftEditResult | null => {
-  return removeNonTextSegmentFromDraft(draft, segmentId, "subagent_reference");
-};
-
-const removeTerminalExcerptSegmentFromDraft = (
-  draft: AgentChatComposerDraft,
-  segmentId: string,
-): AgentChatComposerDraftEditResult | null => {
-  return removeNonTextSegmentFromDraft(draft, segmentId, "terminal_excerpt");
 };
 
 const removeSegmentRangeFromDraft = (
@@ -578,7 +466,7 @@ const removeSegmentRangeFromDraft = (
   );
 
   return {
-    draft: withDraftSegments(draft, segments),
+    draft: { ...draft, segments },
     focusTarget: {
       segmentId: startSegment.id,
       offset: boundedStartOffset,
@@ -613,7 +501,7 @@ const replaceTextRangeWithSegment = (
   );
 
   return {
-    draft: withDraftSegments(draft, segments),
+    draft: { ...draft, segments },
     focusTarget: {
       segmentId: afterSegment.id,
       offset: 0,
@@ -633,7 +521,7 @@ const replaceTextRangeWithSlashCommand = (
   if (index < 0 || !segment || segment.kind !== "text") {
     return null;
   }
-  if (hasExistingSlashCommandSegment(draft)) {
+  if (draftHasSlashCommandSegment(draft)) {
     return null;
   }
   if (hasMeaningfulContentBeforeSegment(draft, index)) {
@@ -651,71 +539,6 @@ const replaceTextRangeWithSlashCommand = (
     createSlashCommandSegment(command),
   );
 };
-
-const replaceTextRangeWithFileReference = (
-  draft: AgentChatComposerDraft,
-  textSegmentId: string,
-  rangeStart: number,
-  rangeEnd: number,
-  file: AgentFileReference,
-): AgentChatComposerDraftEditResult | null => {
-  return replaceTextRangeWithSegment(
-    draft,
-    textSegmentId,
-    rangeStart,
-    rangeEnd,
-    createFileReferenceSegment(file),
-  );
-};
-
-const replaceTextRangeWithSkillReference = (
-  draft: AgentChatComposerDraft,
-  textSegmentId: string,
-  rangeStart: number,
-  rangeEnd: number,
-  skill: AgentSkillReference,
-): AgentChatComposerDraftEditResult | null => {
-  return replaceTextRangeWithSegment(
-    draft,
-    textSegmentId,
-    rangeStart,
-    rangeEnd,
-    createSkillReferenceSegment(skill),
-  );
-};
-
-const replaceTextRangeWithSubagentReference = (
-  draft: AgentChatComposerDraft,
-  textSegmentId: string,
-  rangeStart: number,
-  rangeEnd: number,
-  subagent: AgentSubagentReference,
-): AgentChatComposerDraftEditResult | null => {
-  return replaceTextRangeWithSegment(
-    draft,
-    textSegmentId,
-    rangeStart,
-    rangeEnd,
-    createSubagentReferenceSegment(subagent),
-  );
-};
-
-/** Replaces `@query` with the session chip and one space, as the menu selection does. */
-const replaceTextRangeWithSessionMention = (
-  draft: AgentChatComposerDraft,
-  textSegmentId: string,
-  rangeStart: number,
-  rangeEnd: number,
-  session: SessionAddress,
-  label: string,
-): AgentChatComposerDraftEditResult | null =>
-  replaceTextRangeWithSegment(
-    draft,
-    textSegmentId,
-    rangeStart,
-    rangeEnd,
-    createSessionMentionSegment(session, label),
-  );
 
 export const applyComposerDraftEdit = (
   draft: AgentChatComposerDraft,
@@ -745,28 +568,28 @@ export const applyComposerDraftEdit = (
         edit.command,
       );
     case "insert_file_reference":
-      return replaceTextRangeWithFileReference(
+      return replaceTextRangeWithSegment(
         draft,
         edit.textSegmentId,
         edit.rangeStart,
         edit.rangeEnd,
-        edit.file,
+        createFileReferenceSegment(edit.file),
       );
     case "insert_skill_reference":
-      return replaceTextRangeWithSkillReference(
+      return replaceTextRangeWithSegment(
         draft,
         edit.textSegmentId,
         edit.rangeStart,
         edit.rangeEnd,
-        edit.skill,
+        createSkillReferenceSegment(edit.skill),
       );
     case "insert_subagent_reference":
-      return replaceTextRangeWithSubagentReference(
+      return replaceTextRangeWithSegment(
         draft,
         edit.textSegmentId,
         edit.rangeStart,
         edit.rangeEnd,
-        edit.subagent,
+        createSubagentReferenceSegment(edit.subagent),
       );
     case "insert_model_mention":
       return replaceTextRangeWithSegment(
@@ -776,8 +599,6 @@ export const applyComposerDraftEdit = (
         edit.rangeEnd,
         createModelMentionSegment(edit.target),
       );
-    case "remove_model_mention":
-      return removeNonTextSegmentFromDraft(draft, edit.segmentId, "model_mention");
     case "insert_pull_request_reference":
       return replaceTextRangeWithSegment(
         draft,
@@ -787,28 +608,15 @@ export const applyComposerDraftEdit = (
         createPullRequestReferenceSegment(edit.pullRequest),
       );
     case "insert_session_mention":
-      return replaceTextRangeWithSessionMention(
+      return replaceTextRangeWithSegment(
         draft,
         edit.textSegmentId,
         edit.rangeStart,
         edit.rangeEnd,
-        edit.session,
-        edit.label,
+        createSessionMentionSegment(edit.session, edit.label),
       );
-    case "remove_slash_command":
-      return removeSlashCommandSegmentFromDraft(draft, edit.segmentId);
-    case "remove_file_reference":
-      return removeFileReferenceSegmentFromDraft(draft, edit.segmentId);
-    case "remove_skill_reference":
-      return removeSkillReferenceSegmentFromDraft(draft, edit.segmentId);
-    case "remove_subagent_reference":
-      return removeSubagentReferenceSegmentFromDraft(draft, edit.segmentId);
-    case "remove_terminal_excerpt":
-      return removeTerminalExcerptSegmentFromDraft(draft, edit.segmentId);
-    case "remove_pull_request_reference":
-      return removeNonTextSegmentFromDraft(draft, edit.segmentId, "pull_request_reference");
-    case "remove_session_mention":
-      return removeNonTextSegmentFromDraft(draft, edit.segmentId, "session_mention");
+    case "remove_chip":
+      return removeNonTextSegmentFromDraft(draft, edit.segmentId);
     case "remove_segment_range":
       return removeSegmentRangeFromDraft(
         draft,
@@ -819,8 +627,6 @@ export const applyComposerDraftEdit = (
       );
   }
 };
-
-export const draftHasSlashCommandSegment = hasExistingSlashCommandSegment;
 
 /** System commands, such as `/compact`, never carry pending review comments or annotations. */
 export const draftHasSystemSlashCommand = (draft: AgentChatComposerDraft): boolean =>
@@ -844,22 +650,12 @@ export const appendTextToDraft = (
     );
   }
 
-  const hasMeaningfulExistingContent = normalizedDraft.segments.some(
-    (segment) => segment.kind !== "text" || segment.text.trim().length > 0,
-  );
-  const separator = hasMeaningfulExistingContent ? "\n\n" : "";
+  const text = normalizedDraft.segments.some(isMeaningfulSegment)
+    ? `${lastSegment.text}\n\n${appendedText}`
+    : appendedText;
   return {
     ...normalizedDraft,
-    segments: normalizedDraft.segments.map((segment, index) =>
-      index === normalizedDraft.segments.length - 1 && segment.kind === "text"
-        ? {
-            ...segment,
-            text: hasMeaningfulExistingContent
-              ? `${segment.text}${separator}${appendedText}`
-              : appendedText,
-          }
-        : segment,
-    ),
+    segments: [...normalizedDraft.segments.slice(0, -1), { ...lastSegment, text }],
   };
 };
 
@@ -901,22 +697,7 @@ export const insertTerminalExcerptInDraft = (
   );
   const afterSegment = createTextSegment(needsTrailingSpace ? ` ${afterText}` : afterText);
   const segments = normalizedDraft.segments.slice();
-  segments.splice(
-    index,
-    1,
-    beforeSegment,
-    {
-      id,
-      kind: "terminal_excerpt",
-      excerpt: {
-        terminalName: excerpt.terminalName,
-        firstRow: excerpt.firstRow,
-        lastRow: excerpt.lastRow,
-        text: excerpt.text,
-      },
-    },
-    afterSegment,
-  );
+  segments.splice(index, 1, beforeSegment, createTerminalExcerptSegment(excerpt, id), afterSegment);
 
   return {
     draft: normalizeComposerDraft({
@@ -928,22 +709,6 @@ export const insertTerminalExcerptInDraft = (
       offset: 0,
     },
   };
-};
-
-export const appendTerminalExcerptToDraft = (
-  draft: AgentChatComposerDraft,
-  excerpt: TerminalExcerpt,
-  id = createSegmentId(),
-): AgentChatComposerDraft => {
-  return insertTerminalExcerptInDraft(draft, excerpt, null, id)?.draft ?? draft;
-};
-
-export const removeTerminalExcerptFromDraft = (
-  draft: AgentChatComposerDraft,
-  excerptId: string,
-): AgentChatComposerDraft => {
-  const result = removeNonTextSegmentFromDraft(draft, excerptId, "terminal_excerpt");
-  return result ? result.draft : draft;
 };
 
 export const appendAttachmentsToDraft = (
@@ -967,8 +732,8 @@ export const readSlashTriggerMatchForDraft = (
   textSegmentId: string,
   caretOffset: number,
   textOverride?: string,
-): AgentChatSlashTriggerMatch | null => {
-  if (hasExistingSlashCommandSegment(draft)) {
+): AgentChatTriggerMatch | null => {
+  if (draftHasSlashCommandSegment(draft)) {
     return null;
   }
 
@@ -983,7 +748,7 @@ export const readSlashTriggerMatchForDraft = (
   }
 
   const segmentText = textOverride ?? segment.text;
-  const match = readSlashTriggerMatch(segmentText, caretOffset);
+  const match = readTriggerMatch(segmentText, caretOffset, "/", SLASH_QUERY_ALLOWED_PATTERN);
   if (!match) {
     return null;
   }
@@ -1048,25 +813,18 @@ const textSegmentValueForTrigger = (
   return textOverride ?? segment.text;
 };
 
-const readSlashTriggerMatch = (
-  text: string,
-  caretOffset: number,
-): AgentChatSlashTriggerMatch | null => {
-  return readTriggerMatch(text, caretOffset, "/", SLASH_QUERY_ALLOWED_PATTERN);
-};
-
 export const readFileTriggerMatchForDraft = (
   draft: AgentChatComposerDraft,
   textSegmentId: string,
   caretOffset: number,
   textOverride?: string,
-): AgentChatFileTriggerMatch | null => {
+): AgentChatTriggerMatch | null => {
   const text = textSegmentValueForTrigger(draft, textSegmentId, textOverride);
   if (text === null) {
     return null;
   }
 
-  return readFileTriggerMatch(text, caretOffset);
+  return readTriggerMatch(text, caretOffset, "@", FILE_QUERY_ALLOWED_PATTERN);
 };
 
 export const readSkillTriggerMatchForDraft = (
@@ -1074,27 +832,13 @@ export const readSkillTriggerMatchForDraft = (
   textSegmentId: string,
   caretOffset: number,
   textOverride?: string,
-): AgentChatSkillTriggerMatch | null => {
+): AgentChatTriggerMatch | null => {
   const text = textSegmentValueForTrigger(draft, textSegmentId, textOverride);
   if (text === null) {
     return null;
   }
 
-  return readSkillTriggerMatch(text, caretOffset);
-};
-
-const readSkillTriggerMatch = (
-  text: string,
-  caretOffset: number,
-): AgentChatSkillTriggerMatch | null => {
   return readTriggerMatch(text, caretOffset, "$", SKILL_QUERY_ALLOWED_PATTERN);
-};
-
-const readFileTriggerMatch = (
-  text: string,
-  caretOffset: number,
-): AgentChatFileTriggerMatch | null => {
-  return readTriggerMatch(text, caretOffset, "@", FILE_QUERY_ALLOWED_PATTERN);
 };
 
 /**

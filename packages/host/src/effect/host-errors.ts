@@ -1,4 +1,8 @@
-import { runtimeOperationFailureSchema, type HostErrorResponse } from "@openducktor/contracts";
+import {
+  runtimeOperationFailureSchema,
+  type HostErrorResponse,
+  type RuntimeOperationFailure,
+} from "@openducktor/contracts";
 import { Cause, Data, Option } from "effect";
 import { z } from "zod";
 
@@ -171,7 +175,14 @@ export const causeMessage = (cause: Cause.Cause<unknown>): string =>
 
 const nodeErrorCodeSchema = z.object({ code: z.string() });
 
-const nodeErrorCode = (cause: unknown): string | null => {
+/** Keeps a validation error. Any other cause becomes a validation error with its message. */
+export const toHostValidationError = (cause: unknown): HostValidationErrorAggregate =>
+  cause instanceof HostValidationError
+    ? cause
+    : new HostValidationError({ message: errorMessage(cause), cause });
+
+/** The error code of a failed Node.js API, such as `ENOENT`. */
+export const nodeErrorCode = (cause: unknown): string | null => {
   const parsed = nodeErrorCodeSchema.safeParse(cause);
   return parsed.success ? parsed.data.code : null;
 };
@@ -278,14 +289,8 @@ export function toHostOperationError<Details extends object>(
   operation: string,
   details?: HostErrorDetails<Details>,
 ): HostOperationError<Details> | HostOperationErrorAggregate {
-  if (isHostError(cause)) {
-    if (cause instanceof HostOperationError) {
-      return cause;
-    }
-    if (details === undefined) {
-      return new HostOperationError({ operation, message: cause.message, cause });
-    }
-    return new HostOperationError({ operation, message: cause.message, cause, details });
+  if (cause instanceof HostOperationError) {
+    return cause;
   }
 
   const message = errorMessage(cause);
@@ -312,12 +317,7 @@ export const causeToHostBoundaryError = <Failure>(
 
 export const readRuntimeOperationFailure = (
   cause: unknown,
-):
-  | {
-      kind: "runtime_operation";
-      runtimeOperationFailure: import("@openducktor/contracts").RuntimeOperationFailure;
-    }
-  | undefined => {
+): { kind: "runtime_operation"; runtimeOperationFailure: RuntimeOperationFailure } | undefined => {
   const parsed = z
     .object({
       failure: z.object({

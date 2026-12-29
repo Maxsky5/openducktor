@@ -80,15 +80,7 @@ const COPY_ID = "copy_id";
  * the sessions to open, and Copy Task ID, which the desktop card shows next to the ID.
  */
 const menuItems = (model: TaskCardModel): ActionMenuItem[] => [
-  ...model.menu.map((item) => ({
-    id: item.id,
-    title: item.title,
-    icon: item.icon,
-
-    destructive: item.destructive,
-    disabled: item.disabled,
-    command: item.command,
-  })),
+  ...model.menu,
   ...model.shortcuts.map((shortcut): ActionMenuItem => ({
     id: `${SHORTCUT_PREFIX}${shortcut.role}`,
     title: `Open ${shortcut.label}`,
@@ -212,14 +204,13 @@ export const TaskCard = memo(function TaskCard({
           importantForAccessibility="no-hide-descendants"
         >
           <Text variant="headline" numberOfLines={2} style={styles.title}>
-            {model.title}
+            {task.title}
           </Text>
         </View>
         <TaskStatusChips
           task={task}
           reviewRejected={model.reviewRejected}
           mergedTarget={mergedTarget}
-          size="sm"
         />
         {model.visibleLabels.length > 0 ? (
           // The desktop label row: the first labels, then a "+N" count of the others. The card
@@ -234,7 +225,7 @@ export const TaskCard = memo(function TaskCard({
               <TaskLabelChip key={label} label={label} size="sm" />
             ))}
             {model.hiddenLabels.length > 0 ? (
-              <TaskLabelCountChip count={model.hiddenLabels.length} size="sm" />
+              <TaskLabelCountChip count={model.hiddenLabels.length} />
             ) : null}
           </View>
         ) : null}
@@ -289,7 +280,7 @@ function TaskCardFooter({
           <PriorityBadge priority={task.priority} size="sm" />
         </View>
         <Text variant="monoSmall" numberOfLines={1} style={styles.id}>
-          {model.taskId}
+          {task.id}
         </Text>
       </View>
       <View

@@ -5,7 +5,6 @@ import {
   validateRuntimeProfileArgumentsIssues,
   validateRuntimeProfileEnvironment,
   validateRuntimeProfileEnvironmentIssues,
-  validateRuntimeProfileVariableName,
   validateRuntimeProfileVariableNameIssue,
 } from "./runtime-profile-rules";
 
@@ -24,7 +23,8 @@ describe("runtime-profile-rules", () => {
     ["claude", "odt_allowed_tools", "reserved"],
     ["codex", "CODEX_MANAGED_FOO", "CODEX_MANAGED_FOO"],
   ])("validates %s variable %s", (kind, name, expectedError) => {
-    const error = validateRuntimeProfileVariableName(kind, name, "Work");
+    const error =
+      validateRuntimeProfileVariableNameIssue(kind, name, "Work")?.summaryMessage ?? null;
     if (expectedError === null) expect(error).toBeNull();
     else expect(error).toContain(expectedError);
   });
@@ -110,6 +110,7 @@ describe("runtime-profile-rules", () => {
     ["codex", ["-c", 'mcp_servers."openducktor".enabled=false'], "mcp_servers.openducktor"],
     ["codex", ["-c", "mcp_servers . openducktor . enabled = false"], "mcp_servers.openducktor"],
     ["codex", ["--config=mcp_servers.openducktor.command=bad"], "mcp_servers.openducktor"],
+    ["codex", ["-c=mcp_servers.openducktor.command=bad"], "mcp_servers.openducktor"],
     ["claude", ["--"], '"--"'],
     ["claude", ["-r123"], "-r"],
     ["claude", ["-w/tmp/wt"], "-w"],

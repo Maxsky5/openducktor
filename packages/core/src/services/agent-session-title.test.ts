@@ -1,22 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
   agentSessionTitle,
-  formatWorkflowAgentSessionTitle,
   withAgentSessionTitle,
   withSummaryTitle,
   withoutSummaryTitle,
 } from "./agent-session-title";
-
-describe("formatWorkflowAgentSessionTitle", () => {
-  test("formats workflow session titles from role and task id", () => {
-    expect(formatWorkflowAgentSessionTitle("build", "task-1")).toBe("BUILD task-1");
-  });
-
-  test("preserves caller-provided task id text", () => {
-    expect(formatWorkflowAgentSessionTitle("build", "")).toBe("BUILD ");
-    expect(formatWorkflowAgentSessionTitle("build", "task-!@#")).toBe("BUILD task-!@#");
-  });
-});
 
 describe("Agent Session scope presentation", () => {
   test("reads the repository title from the scope and formats a workflow title", () => {

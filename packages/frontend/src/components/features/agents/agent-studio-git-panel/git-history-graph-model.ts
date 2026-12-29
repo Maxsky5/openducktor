@@ -44,31 +44,17 @@ const firstFreeLane = (lanes: (OpenLane | null)[]): number => {
 };
 
 /**
- * Where a branch tip, a commit without a child row, starts its lane.
- * - `dedicated`: a new lane right of every lane above it, so a branch never continues the column
- *   of commits that another branch merged. A comparison of two branches uses it.
- * - `firstFree`: the first free lane, so a graph of many branches stays narrow.
- */
-export type TipLane = "dedicated" | "firstFree";
-
-/**
  * Places each commit in a lane. Rows come children first, so a lane waits for the next parent.
  * The layout of a row depends only on the rows above it, so later pages keep earlier lanes.
+ *
+ * A branch tip, a commit without a child row, starts a lane right of every lane above it, so a
+ * branch never continues the column of commits that another branch merged. The line of a tip in
+ * `mainTips`, such as a compared branch, takes the main color of its side. Another tip, such as a
+ * branch that a rebase rewrites, takes a stable color from its commit ID.
  */
 export function layoutHistoryGraph(
   commits: readonly GitHistoryCommit[],
-  {
-    tipLane,
-    mainTips,
-  }: {
-    tipLane: TipLane;
-    /**
-     * Tips whose line takes the main color of its side, such as the compared branches. Another
-     * tip, such as a branch that a rebase rewrites, takes a stable color from its commit ID.
-     * Without this set, every tip takes the main color.
-     */
-    mainTips?: ReadonlySet<string>;
-  },
+  mainTips: ReadonlySet<string>,
 ): GraphLayout {
   const membershipByOid = new Map(commits.map((commit) => [commit.oid, commit.membership]));
   const lanes: (OpenLane | null)[] = [];
@@ -82,11 +68,11 @@ export function layoutHistoryGraph(
       const edges = open.oid === commit.oid ? incoming : passThrough;
       edges.push({ lane: index, tone: open.tone, color: open.color });
     });
-    const lane = incoming[0]?.lane ?? (tipLane === "dedicated" ? laneCount : firstFreeLane(lanes));
+    const lane = incoming[0]?.lane ?? laneCount;
     const color =
       incoming[0]?.color ??
-      (!mainTips || mainTips.has(commit.oid) ? MAIN_LINE_COLOR : mergedLineColor(commit.oid));
-    // Lanes between the open lanes and a dedicated tip lane stay free for later merges.
+      (mainTips.has(commit.oid) ? MAIN_LINE_COLOR : mergedLineColor(commit.oid));
+    // Lanes between the open lanes and the lane of a tip stay free for later merges.
     while (lanes.length < lane) lanes.push(null);
     for (const edge of incoming) lanes[edge.lane] = null;
 
@@ -139,19 +125,19 @@ export function layoutHistoryGraph(
 }
 
 const relativeFormat = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
-const RELATIVE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
-  ["year", 365 * 24 * 3600],
-  ["month", 30 * 24 * 3600],
-  ["week", 7 * 24 * 3600],
-  ["day", 24 * 3600],
-  ["hour", 3600],
-  ["minute", 60],
+const AGE_UNITS: { unit: Intl.RelativeTimeFormatUnit; short: string; seconds: number }[] = [
+  { unit: "year", short: "y", seconds: 365 * 24 * 3600 },
+  { unit: "month", short: "mo", seconds: 30 * 24 * 3600 },
+  { unit: "week", short: "w", seconds: 7 * 24 * 3600 },
+  { unit: "day", short: "d", seconds: 24 * 3600 },
+  { unit: "hour", short: "h", seconds: 3600 },
+  { unit: "minute", short: "m", seconds: 60 },
 ];
 
 /** For example `3 hours ago`. */
 export function formatRelativeCommitDate(authorDate: string, nowMs: number): string {
   const seconds = Math.round((Date.parse(authorDate) - nowMs) / 1000);
-  for (const [unit, size] of RELATIVE_UNITS) {
+  for (const { unit, seconds: size } of AGE_UNITS) {
     if (Math.abs(seconds) >= size) return relativeFormat.format(Math.round(seconds / size), unit);
   }
   return relativeFormat.format(0, "minute");
@@ -168,20 +154,11 @@ export function formatExactCommitDate(authorDate: string): string {
   return `${match[1]} ${match[2]} ${offset}`;
 }
 
-const COMPACT_UNITS: [string, number][] = [
-  ["y", 365 * 24 * 3600],
-  ["mo", 30 * 24 * 3600],
-  ["w", 7 * 24 * 3600],
-  ["d", 24 * 3600],
-  ["h", 3600],
-  ["m", 60],
-];
-
 /** A short age for a narrow column, for example `3h` or `2mo`. */
 export function formatCompactCommitAge(authorDate: string, nowMs: number): string {
   const seconds = Math.max(0, Math.round((nowMs - Date.parse(authorDate)) / 1000));
-  for (const [unit, size] of COMPACT_UNITS) {
-    if (seconds >= size) return `${Math.floor(seconds / size)}${unit}`;
+  for (const { short, seconds: size } of AGE_UNITS) {
+    if (seconds >= size) return `${Math.floor(seconds / size)}${short}`;
   }
   return "now";
 }

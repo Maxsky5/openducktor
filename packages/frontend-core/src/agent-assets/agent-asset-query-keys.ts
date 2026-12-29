@@ -31,22 +31,14 @@ export const agentAssetQueryKeys = {
     scope: AgentAssetScope,
     workingDirectory?: string | null,
   ) =>
-    workingDirectory
-      ? ([
-          AGENT_ASSETS_KEY,
-          "mcp-connections",
-          runtimeKind,
-          scope.runnerId,
-          scopeKey(scope),
-          workingDirectory,
-        ] as const)
-      : ([
-          AGENT_ASSETS_KEY,
-          "mcp-connections",
-          runtimeKind,
-          scope.runnerId,
-          scopeKey(scope),
-        ] as const),
+    [
+      AGENT_ASSETS_KEY,
+      "mcp-connections",
+      runtimeKind,
+      scope.runnerId,
+      scopeKey(scope),
+      ...(workingDirectory ? [workingDirectory] : []),
+    ] as const,
   skippedMcpConnections: (runtimeKind: RuntimeKind) =>
     [AGENT_ASSETS_KEY, "mcp-connections", SKIPPED_QUERY_KEY_SEGMENT, runtimeKind] as const,
   sessionMcpOptions: ({
@@ -56,24 +48,15 @@ export const agentAssetQueryKeys = {
     runtimeProfileId,
     target,
   }: SessionMcpOptionsInput) =>
-    runtimeProfileId
-      ? ([
-          AGENT_ASSETS_KEY,
-          "session-mcp-options",
-          runtimeKind,
-          runnerId,
-          workspace.workspaceId,
-          targetKey(target),
-          runtimeProfileId,
-        ] as const)
-      : ([
-          AGENT_ASSETS_KEY,
-          "session-mcp-options",
-          runtimeKind,
-          runnerId,
-          workspace.workspaceId,
-          targetKey(target),
-        ] as const),
+    [
+      AGENT_ASSETS_KEY,
+      "session-mcp-options",
+      runtimeKind,
+      runnerId,
+      workspace.workspaceId,
+      targetKey(target),
+      ...(runtimeProfileId ? [runtimeProfileId] : []),
+    ] as const,
   matchesRuntimeKind: (key: QueryKey, runtimeKind: RuntimeKind): boolean =>
     key[0] === AGENT_ASSETS_KEY && key[2] === runtimeKind,
 };

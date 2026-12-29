@@ -1,24 +1,5 @@
 import type { RuntimeDescriptor, RuntimeKind } from "@openducktor/contracts";
 
-const runtimeSupportsPromptInput = (
-  runtimeDefinitions: RuntimeDescriptor[],
-  runtimeKind: RuntimeKind | null,
-  capability:
-    | "supportsAttachments"
-    | "supportsSlashCommands"
-    | "supportsFileSearch"
-    | "supportsSkillReferences"
-    | "supportsSubagentReferences",
-): boolean => {
-  if (!runtimeKind) {
-    return false;
-  }
-  return (
-    runtimeDefinitions.find((definition) => definition.kind === runtimeKind)?.capabilities
-      .promptInput[capability] ?? false
-  );
-};
-
 export const resolveRuntimePromptInputSupport = ({
   runtimeDefinitions,
   runtimeKind,
@@ -26,37 +7,13 @@ export const resolveRuntimePromptInputSupport = ({
   runtimeDefinitions: RuntimeDescriptor[];
   runtimeKind: RuntimeKind | null;
 }) => {
+  const promptInput = runtimeDefinitions.find((definition) => definition.kind === runtimeKind)
+    ?.capabilities.promptInput;
   return {
-    supportsAttachments: runtimeSupportsPromptInput(
-      runtimeDefinitions,
-      runtimeKind,
-      "supportsAttachments",
-    ),
-    runtimeSupportsSlashCommands: runtimeSupportsPromptInput(
-      runtimeDefinitions,
-      runtimeKind,
-      "supportsSlashCommands",
-    ),
-    supportsFileSearch: runtimeSupportsPromptInput(
-      runtimeDefinitions,
-      runtimeKind,
-      "supportsFileSearch",
-    ),
-    supportsSkillReferences: runtimeSupportsPromptInput(
-      runtimeDefinitions,
-      runtimeKind,
-      "supportsSkillReferences",
-    ),
-    supportsSubagentReferences: runtimeSupportsPromptInput(
-      runtimeDefinitions,
-      runtimeKind,
-      "supportsSubagentReferences",
-    ),
-  } satisfies {
-    supportsAttachments: boolean;
-    runtimeSupportsSlashCommands: boolean;
-    supportsFileSearch: boolean;
-    supportsSkillReferences: boolean;
-    supportsSubagentReferences: boolean;
+    supportsAttachments: promptInput?.supportsAttachments ?? false,
+    runtimeSupportsSlashCommands: promptInput?.supportsSlashCommands ?? false,
+    supportsFileSearch: promptInput?.supportsFileSearch ?? false,
+    supportsSkillReferences: promptInput?.supportsSkillReferences ?? false,
+    supportsSubagentReferences: promptInput?.supportsSubagentReferences ?? false,
   };
 };

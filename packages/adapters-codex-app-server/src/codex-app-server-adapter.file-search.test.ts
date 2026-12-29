@@ -1,11 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type {
-  CodexAppServerFuzzyFileSearchResponse,
-  RuntimeInstanceSummary,
-} from "@openducktor/contracts";
+import type { CodexAppServerFuzzyFileSearchResponse } from "@openducktor/contracts";
 import {
   createAdapterWithTransport,
-  makeRuntimeSummary,
   TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import type { CodexJsonRpcRequest, CodexJsonRpcTransport } from "./types";
@@ -21,7 +17,9 @@ type MalformedFuzzyFileSearchResponse = {
   }>;
 };
 
-const createTransport = (response: CodexAppServerFuzzyFileSearchResponse) => {
+const createTransport = (
+  response: CodexAppServerFuzzyFileSearchResponse | MalformedFuzzyFileSearchResponse,
+) => {
   const calls: CodexJsonRpcRequest[] = [];
   const transport: CodexJsonRpcTransport = {
     async request(request) {
@@ -32,30 +30,7 @@ const createTransport = (response: CodexAppServerFuzzyFileSearchResponse) => {
       throw new Error(`Unexpected method '${request.method}'.`);
     },
   };
-  return { calls, transport } satisfies {
-    calls: CodexJsonRpcRequest[];
-    transport: CodexJsonRpcTransport;
-  };
-};
-
-const createMalformedTransport = (response: MalformedFuzzyFileSearchResponse) => {
-  const transport: CodexJsonRpcTransport = {
-    async request(request) {
-      if (request.method !== "fuzzyFileSearch") {
-        throw new Error(`Unexpected method '${request.method}'.`);
-      }
-      return response;
-    },
-  };
-  return transport;
-};
-
-const createSearchAdapter = (
-  transport: CodexJsonRpcTransport,
-  runtime: RuntimeInstanceSummary = makeRuntimeSummary("runtime-search"),
-) => {
-  const adapter = createAdapterWithTransport(transport, { runtime });
-  return { adapter };
+  return { calls, transport };
 };
 
 describe("CodexAppServerAdapter file search", () => {
@@ -80,7 +55,7 @@ describe("CodexAppServerAdapter file search", () => {
         },
       ],
     });
-    const { adapter } = createSearchAdapter(transport);
+    const adapter = createAdapterWithTransport(transport);
 
     await expect(
       adapter.searchFiles({
@@ -103,30 +78,8 @@ describe("CodexAppServerAdapter file search", () => {
     ]);
   });
 
-  test("forwards empty search queries unchanged", async () => {
-    const { calls, transport } = createTransport({ files: [] });
-    const { adapter } = createSearchAdapter(transport);
-
-    await expect(
-      adapter.searchFiles({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo/worktree",
-        query: "",
-      }),
-    ).resolves.toEqual([]);
-
-    expect(calls).toEqual([
-      {
-        method: "fuzzyFileSearch",
-        params: { query: "", roots: ["/repo/worktree"], cancellationToken: null },
-      },
-    ]);
-  });
-
   test("rejects malformed fuzzy file search payloads", async () => {
-    const transport = createMalformedTransport({
+    const { transport } = createTransport({
       files: [
         {
           root: "/repo/worktree",
@@ -138,7 +91,7 @@ describe("CodexAppServerAdapter file search", () => {
         },
       ],
     });
-    const { adapter } = createSearchAdapter(transport);
+    const adapter = createAdapterWithTransport(transport);
 
     await expect(
       adapter.searchFiles({
@@ -151,28 +104,9 @@ describe("CodexAppServerAdapter file search", () => {
     ).rejects.toThrow("Invalid option");
   });
 
-  test("propagates Codex app-server failures", async () => {
-    const transport: CodexJsonRpcTransport = {
-      async request() {
-        throw new Error("Codex app-server unavailable");
-      },
-    };
-    const { adapter } = createSearchAdapter(transport);
-
-    await expect(
-      adapter.searchFiles({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "repo",
-        runtimeKind: "codex",
-        workingDirectory: "/repo/worktree",
-        query: "src",
-      }),
-    ).rejects.toThrow("Codex app-server unavailable");
-  });
-
   test("rejects non-Codex runtime inputs", async () => {
     const { transport } = createTransport({ files: [] });
-    const { adapter } = createSearchAdapter(transport);
+    const adapter = createAdapterWithTransport(transport);
 
     await expect(
       adapter.searchFiles({

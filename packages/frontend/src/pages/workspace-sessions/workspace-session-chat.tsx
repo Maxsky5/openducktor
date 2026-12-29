@@ -19,7 +19,6 @@ import {
 import { useSessionPromptInput } from "@openducktor/frontend-core/sessions/composer/prompt-input/use-session-prompt-input";
 import type { ChatSettings, ReusablePrompt, WorkspaceSession } from "@openducktor/contracts";
 import type { AgentUserMessagePart } from "@openducktor/core";
-import { branchNamingNotice } from "@openducktor/frontend-core/workspace-sessions/chat/workspace-session-branch-naming";
 import { type ReactElement, useMemo } from "react";
 import { InlineStartup } from "@/features/session-startup/inline-session-startup";
 import { AgentChatSurface } from "@/components/features/agents/agent-chat/agent-chat";
@@ -59,7 +58,7 @@ import {
   projectAcceptedWorkspaceChat,
   useRuntimeHandoff,
 } from "@openducktor/frontend-core/sessions/send/runtime-handoff";
-import { useWorkspaceSessionToolRefresh } from "./use-workspace-session-tool-refresh";
+import { useToolCompletionRefresh } from "@/features/agent-studio-build-tools/use-tool-completion-refresh";
 
 type WorkspaceSessionChatProps = {
   isActive: boolean;
@@ -141,7 +140,7 @@ function useWorkspaceSessionChatSurface({
   const identity = useStableAgentSessionIdentity(workspaceSessionIdentity(record));
   const session = useAgentSession(identity);
   const composerPrediction = useSessionComposerPrediction(identity);
-  useWorkspaceSessionToolRefresh(session, onToolRefresh);
+  useToolCompletionRefresh(session, onToolRefresh);
   const chatDrafts = useClientConnection().drafts.chat;
   const sessionMentionScope = useSessionMentionScope(
     workspace.workspaceId,
@@ -269,7 +268,6 @@ function useWorkspaceSessionChatSurface({
     runtimeReadiness,
     readModel,
     loadHistory: operations.loadAgentSessionHistory,
-    branchNaming: branchNamingNotice(record, session),
     suppressLoadingNotice: isStartupPending,
   });
   const descriptor =

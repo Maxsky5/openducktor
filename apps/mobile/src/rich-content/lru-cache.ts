@@ -6,15 +6,7 @@
 export class LruCache<Key, Value> {
   private readonly entries = new Map<Key, Value>();
 
-  constructor(readonly limit: number) {
-    if (!Number.isInteger(limit) || limit < 1) {
-      throw new Error(`An LRU cache needs a limit of 1 or more, not ${limit}.`);
-    }
-  }
-
-  get size(): number {
-    return this.entries.size;
-  }
+  constructor(readonly limit: number) {}
 
   get(key: Key): Value | undefined {
     const value = this.entries.get(key);

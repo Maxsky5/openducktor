@@ -56,16 +56,7 @@ export const createGithubPullRequestReviewAdapter = ({
           repository: repositoryResult.success,
           pullRequestNumber: input.linkedPullRequest.number,
         });
-      }).pipe(
-        Effect.mapError((cause) =>
-          cause instanceof HostValidationError
-            ? cause
-            : new HostValidationError({
-                message: errorMessage(cause),
-                cause,
-              }),
-        ),
-      );
+      });
     },
   };
 };

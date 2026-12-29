@@ -6,7 +6,6 @@ import {
 } from "../../test-support/service-test-doubles";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import type { TaskMetadataArtifact } from "@openducktor/contracts";
-import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { Effect } from "effect";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
@@ -36,6 +35,21 @@ const createSessionTaskService = (
     runnerCheckouts: runnerCheckoutsOfSettings(input.workspaceSettingsService),
   });
 
+/** A session service of /repo with the worktree base /worktrees/repo. */
+const createUpsertService = (taskStore: TaskStorePort, existingPaths: string[]) =>
+  createSessionTaskService({
+    taskStore,
+    gitPort: createGitPortTestDouble({
+      readCheckout: (path) => Effect.succeed({ root: path, commonDirectory: "/repo/.git" }),
+    }),
+    settingsConfig: createAgentSessionSettingsConfig(),
+    filesystem: createExistingPathsFilesystemTestDouble(new Set(existingPaths)),
+    workspaceSettingsService: createAgentSessionWorkspaceSettingsService({
+      repoPath: "/repo",
+      effectiveWorktreeBasePath: "/worktrees/repo",
+    }),
+  });
+
 describe("createTaskService list and session reads", () => {
   test("loads Kanban tasks with zero and default host-owned retention settings", async () => {
     const calls: Array<Parameters<NonNullable<TaskStorePort["listTasks"]>>[0]> = [];
@@ -63,7 +77,6 @@ describe("createTaskService list and session reads", () => {
         },
       });
       const service = createTaskService({
-        taskWorkflows: builtinTaskWorkflows,
         taskStore,
         workspaceSettingsService,
         settingsConfig: createSettingsConfigTestDouble({
@@ -94,7 +107,7 @@ describe("createTaskService list and session reads", () => {
         return Effect.succeed(["task-open", "task-closed-long-ago"]);
       },
     };
-    const service = createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore });
+    const service = createTaskService({ taskStore });
 
     await expect(Effect.runPromise(service.listTaskIds({ workspaceId: "repo" }))).resolves.toEqual([
       "task-open",
@@ -109,7 +122,6 @@ describe("createTaskService list and session reads", () => {
       message: "Cannot read task IDs.",
     });
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
       taskStore: { listTaskIds: () => Effect.fail(failure) },
     });
 
@@ -130,7 +142,6 @@ describe("createTaskService list and session reads", () => {
       message: "Failed to promote a staged task asset.",
     });
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
       taskStore: {
         createTask: () => Effect.fail(failure),
       },
@@ -145,7 +156,6 @@ describe("createTaskService list and session reads", () => {
     const session = createAgentSessionRecord();
     const calls: Array<Parameters<NonNullable<TaskStorePort["listAgentSessionsForTasks"]>>[0]> = [];
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
       taskStore: {
         listAgentSessionsForTasks(input) {
           calls.push(input);
@@ -168,85 +178,24 @@ describe("createTaskService list and session reads", () => {
   test("loads tasks and enriches available actions and workflow state", async () => {
     const calls: Array<Parameters<NonNullable<TaskStorePort["listTasks"]>>[0]> = [];
     const taskStore: TaskStorePort = {
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
+      listTasks: (input) =>
+        Effect.sync(() => {
+          calls.push(input);
+          return [
+            task({
+              id: "feature-1",
+              issueType: "feature",
+              status: "human_review",
+              artifactSummary: {
+                spec: { present: true, updatedAt: "2026-01-03T00:00:00Z" },
+                plan: { present: true, updatedAt: "2026-01-04T00:00:00Z" },
+                qaReport: { present: false },
+              },
             }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      listTasks(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push(input);
-            return [
-              task({
-                id: "feature-1",
-                issueType: "feature",
-                status: "human_review",
-                artifactSummary: {
-                  spec: { present: true, updatedAt: "2026-01-03T00:00:00Z" },
-                  plan: { present: true, updatedAt: "2026-01-04T00:00:00Z" },
-                  qaReport: { present: false },
-                },
-              }),
-            ];
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+          ];
+        }),
     };
-    const service = createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore });
+    const service = createTaskService({ taskStore });
     const tasks = await Effect.runPromise(
       service.listTasks({ workspaceId: "repo", doneVisibleDays: 3 }),
     );
@@ -274,95 +223,21 @@ describe("createTaskService list and session reads", () => {
   test("loads task metadata through the task store", async () => {
     const calls: unknown[] = [];
     const taskStore: TaskStorePort = {
-      getTaskMetadata(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push(input);
-            return {
-              artifacts: {
-                spec: { markdown: "# Spec", updatedAt: "2026-05-10T10:00:00.000Z", revision: 1 },
-                plan: { markdown: "# Plan" },
-              },
-              agentSessions: [],
-            };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected list");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      getTaskMetadata: (input) =>
+        Effect.sync(() => {
+          calls.push(input);
+          return {
+            artifacts: {
+              spec: { markdown: "# Spec", updatedAt: "2026-05-10T10:00:00.000Z", revision: 1 },
+              plan: { markdown: "# Plan" },
+            },
+            agentSessions: [],
+          };
+        }),
     };
     await expect(
       Effect.runPromise(
-        createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).getTaskMetadata({
+        createTaskService({ taskStore }).getTaskMetadata({
           workspaceId: "repo",
           taskId: "task-1",
         }),
@@ -389,7 +264,7 @@ describe("createTaskService list and session reads", () => {
         return Effect.succeed(artifacts.get(code) ?? { markdown: "" });
       },
     };
-    const service = createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore });
+    const service = createTaskService({ taskStore });
     for (const code of ["spec", "plan", "qaReport"] as const) {
       expect(
         await Effect.runPromise(
@@ -406,19 +281,7 @@ describe("createTaskService list and session reads", () => {
   test("upserts an agent session after validating a repository working directory", async () => {
     const calls: unknown[] = [];
     const taskStore = createAgentSessionTaskStore(calls);
-    const service = createSessionTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      taskStore,
-      gitPort: createGitPortTestDouble({
-        readCheckout: (path) => Effect.succeed({ root: path, commonDirectory: "/repo/.git" }),
-      }),
-      settingsConfig: createAgentSessionSettingsConfig(),
-      filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo", "/repo/task-1"])),
-      workspaceSettingsService: createAgentSessionWorkspaceSettingsService({
-        repoPath: "/repo",
-        effectiveWorktreeBasePath: "/worktrees/repo",
-      }),
-    });
+    const service = createUpsertService(taskStore, ["/repo", "/repo/task-1"]);
     await expect(
       Effect.runPromise(
         service.agentSessionUpsert({
@@ -449,7 +312,6 @@ describe("createTaskService list and session reads", () => {
       effectiveWorktreeBasePath: "/worktrees/repo",
     });
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
       taskStore: createAgentSessionTaskStore(calls),
       gitPort: createGitPortTestDouble({
         readCheckout: (path) => Effect.succeed({ root: path, commonDirectory: "/repo/.git" }),
@@ -495,7 +357,7 @@ describe("createTaskService list and session reads", () => {
         });
       },
     };
-    const service = createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore });
+    const service = createTaskService({ taskStore });
     const identity = {
       runnerId: TEST_RUNNER_ID,
       externalSessionId: "session-1",
@@ -574,21 +436,11 @@ describe("createTaskService list and session reads", () => {
   });
   test("upserts an agent session from the repository default worktree base", async () => {
     const calls: unknown[] = [];
-    const service = createSessionTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      taskStore: createAgentSessionTaskStore(calls),
-      gitPort: createGitPortTestDouble({
-        readCheckout: (path) => Effect.succeed({ root: path, commonDirectory: "/repo/.git" }),
-      }),
-      settingsConfig: createAgentSessionSettingsConfig(),
-      filesystem: createExistingPathsFilesystemTestDouble(
-        new Set(["/repo", "/repo-default-worktrees/repo", "/repo-default-worktrees/repo/task-1"]),
-      ),
-      workspaceSettingsService: createAgentSessionWorkspaceSettingsService({
-        repoPath: "/repo",
-        effectiveWorktreeBasePath: "/worktrees/repo",
-      }),
-    });
+    const service = createUpsertService(createAgentSessionTaskStore(calls), [
+      "/repo",
+      "/repo-default-worktrees/repo",
+      "/repo-default-worktrees/repo/task-1",
+    ]);
     await expect(
       Effect.runPromise(
         service.agentSessionUpsert({
@@ -604,19 +456,10 @@ describe("createTaskService list and session reads", () => {
   });
   test("rejects agent sessions outside the repository and worktree bases", async () => {
     const calls: unknown[] = [];
-    const service = createSessionTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      taskStore: createAgentSessionTaskStore(calls),
-      gitPort: createGitPortTestDouble({
-        readCheckout: (path) => Effect.succeed({ root: path, commonDirectory: "/repo/.git" }),
-      }),
-      settingsConfig: createAgentSessionSettingsConfig(),
-      filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo", "/outside/task-1"])),
-      workspaceSettingsService: createAgentSessionWorkspaceSettingsService({
-        repoPath: "/repo",
-        effectiveWorktreeBasePath: "/worktrees/repo",
-      }),
-    });
+    const service = createUpsertService(createAgentSessionTaskStore(calls), [
+      "/repo",
+      "/outside/task-1",
+    ]);
     await expect(
       Effect.runPromise(
         service.agentSessionUpsert({

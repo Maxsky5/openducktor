@@ -54,6 +54,23 @@ const createHarness = (runtimeOptions: SessionMcpRuntimeOptions) => {
   return { service, readyProfiles, resolvedScopes };
 };
 
+type Overrides = Record<string, boolean>;
+
+const strict = (
+  service: ReturnType<typeof createHarness>["service"],
+  overrides: Overrides,
+  inheritedOverrides?: Overrides,
+) =>
+  Effect.runPromise(
+    service.resolveStrict({
+      workspaceId: "ws-1",
+      runtimeKind: "claude",
+      sessionDirectory: "/repo",
+      overrides,
+      inheritedOverrides,
+    }),
+  );
+
 describe("SessionMcpService", () => {
   const baseOptions: SessionMcpRuntimeOptions = {
     note: null,
@@ -120,14 +137,7 @@ describe("SessionMcpService", () => {
   test("resolveStrict builds launch plan, omits default-matching overrides, and rejects unknown, locked, or reserved names", async () => {
     const { service } = createHarness(baseOptions);
 
-    const resolved = await Effect.runPromise(
-      service.resolveStrict({
-        workspaceId: "ws-1",
-        runtimeKind: "claude",
-        sessionDirectory: "/repo",
-        overrides: { github: true, linear: true },
-      }),
-    );
+    const resolved = await strict(service, { github: true, linear: true });
     expect(resolved.effectiveOverrides).toEqual({ linear: true });
     expect(resolved.plan).toEqual({
       onRuntimeFailure: "fail",
@@ -140,27 +150,11 @@ describe("SessionMcpService", () => {
       ],
     });
 
-    await expect(
-      Effect.runPromise(
-        service.resolveStrict({
-          workspaceId: "ws-1",
-          runtimeKind: "claude",
-          sessionDirectory: "/repo",
-          overrides: { unknownServer: false },
-        }),
-      ),
-    ).rejects.toBeInstanceOf(HostValidationError);
+    await expect(strict(service, { unknownServer: false })).rejects.toBeInstanceOf(
+      HostValidationError,
+    );
 
-    await expect(
-      Effect.runPromise(
-        service.resolveStrict({
-          workspaceId: "ws-1",
-          runtimeKind: "claude",
-          sessionDirectory: "/repo",
-          overrides: { managed: true },
-        }),
-      ),
-    ).rejects.toBeInstanceOf(HostValidationError);
+    await expect(strict(service, { managed: true })).rejects.toBeInstanceOf(HostValidationError);
   });
 
   test("resolveLenient prunes removed servers, reports notices for locked overrides, and preserves valid overrides", async () => {
@@ -192,14 +186,10 @@ describe("SessionMcpService", () => {
     const { service } = createHarness(baseOptions);
 
     // Unchanged inherited removed + newly locked entries do not block toggling an available server.
-    const reconciled = await Effect.runPromise(
-      service.resolveStrict({
-        workspaceId: "ws-1",
-        runtimeKind: "claude",
-        sessionDirectory: "/repo",
-        overrides: { removedServer: false, managed: true, github: false },
-        inheritedOverrides: { removedServer: false, managed: true },
-      }),
+    const reconciled = await strict(
+      service,
+      { removedServer: false, managed: true, github: false },
+      { removedServer: false, managed: true },
     );
     expect(reconciled.effectiveOverrides).toEqual({ managed: true, github: false });
     expect(reconciled.notices.map((notice) => notice.serverName)).toEqual([
@@ -213,29 +203,13 @@ describe("SessionMcpService", () => {
 
     // Fresh choice for a removed server is still strictly rejected.
     await expect(
-      Effect.runPromise(
-        service.resolveStrict({
-          workspaceId: "ws-1",
-          runtimeKind: "claude",
-          sessionDirectory: "/repo",
-          overrides: { removedServer: false, brandNewUnknown: false },
-          inheritedOverrides: { removedServer: false },
-        }),
-      ),
+      strict(service, { removedServer: false, brandNewUnknown: false }, { removedServer: false }),
     ).rejects.toBeInstanceOf(HostValidationError);
 
     // Fresh choice for a locked server (not unchanged from inherited) is still strictly rejected.
-    await expect(
-      Effect.runPromise(
-        service.resolveStrict({
-          workspaceId: "ws-1",
-          runtimeKind: "claude",
-          sessionDirectory: "/repo",
-          overrides: { managed: true },
-          inheritedOverrides: {},
-        }),
-      ),
-    ).rejects.toBeInstanceOf(HostValidationError);
+    await expect(strict(service, { managed: true }, {})).rejects.toBeInstanceOf(
+      HostValidationError,
+    );
   });
 
   test("options resolves against the requested named runtimeProfileId instead of the default profile", async () => {

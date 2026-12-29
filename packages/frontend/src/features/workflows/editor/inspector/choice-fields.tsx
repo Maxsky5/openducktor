@@ -76,7 +76,6 @@ type CheckboxGroupFieldProps<Value extends string> = {
   onChange: (values: Value[]) => void;
   /** The fewest values that the field keeps. The last ones cannot be removed. */
   min?: number;
-  hint?: ReactNode;
   /** The icon of an option that is off. */
   Icon?: LucideIcon;
   color?: ChipColor;
@@ -93,13 +92,12 @@ export function CheckboxGroupField<Value extends string>({
   options,
   onChange,
   min = 0,
-  hint,
   Icon = Plus,
   color = "sky",
 }: CheckboxGroupFieldProps<Value>): ReactElement {
   const id = useId();
   return (
-    <FieldShell label={label} path={path} labelId={`${id}-label`} hint={hint}>
+    <FieldShell label={label} path={path} labelId={`${id}-label`}>
       <ToggleChips
         label={label}
         values={values}
@@ -134,8 +132,8 @@ export function OptionalBooleanField({
   value,
   onChange,
   defaultLabel,
-  onLabel = "Yes",
-  offLabel = "No",
+  onLabel,
+  offLabel,
   hint,
 }: {
   label: string;
@@ -143,8 +141,8 @@ export function OptionalBooleanField({
   value: boolean | undefined;
   onChange: (value: boolean | undefined) => void;
   defaultLabel: string;
-  onLabel?: string;
-  offLabel?: string;
+  onLabel: string;
+  offLabel: string;
   hint?: ReactNode;
 }): ReactElement {
   return (

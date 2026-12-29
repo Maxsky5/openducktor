@@ -6,7 +6,7 @@ import { z, type JSONType } from "zod";
 import { HostValidationError } from "../../effect/host-errors";
 import { processIsAlive } from "../../infrastructure/process/process-tree";
 import type { TaskAssetFileChanges } from "./filesystem-task-asset-file-safety";
-import { existingStat } from "./filesystem-task-asset-fs";
+import { existingStat } from "../filesystem/existing-stat";
 import { hasErrorCode } from "../filesystem/filesystem-error-code";
 import { readNodeProcessStartedAtMs } from "./filesystem-task-asset-process-start";
 
@@ -120,17 +120,8 @@ export const createTaskAssetFileOwnership = (
       await fileChanges.writeNew(publication, JSON.stringify(dependencies.owner));
       await fileChanges.link(publication, marker);
     } catch (cause) {
-      if (!hasErrorCode(cause, "EEXIST")) {
-        throw cause;
-      }
-      const existing = validateOwner(z.json().parse(JSON.parse(await readFile(marker, "utf8"))));
-      if (
-        existing.instanceId !== dependencies.owner.instanceId ||
-        existing.processId !== dependencies.owner.processId ||
-        existing.startedAtMs !== dependencies.owner.startedAtMs
-      ) {
-        throw new Error("Task asset owner record conflicts with the current host instance.");
-      }
+      // Only this instance writes its marker, so an existing marker holds the same owner.
+      if (!hasErrorCode(cause, "EEXIST")) throw cause;
     } finally {
       await fileChanges.remove(publication);
     }

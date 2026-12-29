@@ -8,10 +8,8 @@ import { useCopyToClipboard } from "./use-copy-to-clipboard";
 const writeClipboardMock = mock(async (_value: string) => {});
 let restoreClipboard: (() => void) | null = null;
 
-function ClipboardHookHarness({ resetDelayMs }: { resetDelayMs: number }): ReactElement {
-  const { copied, copyToClipboard } = useCopyToClipboard({
-    resetDelayMs,
-  });
+function ClipboardHookHarness(): ReactElement {
+  const { copied, copyToClipboard } = useCopyToClipboard();
 
   return (
     <button
@@ -39,11 +37,11 @@ describe("useCopyToClipboard", () => {
     restoreClipboard = null;
   });
 
-  test("resets copied state after the configured delay", async () => {
+  test("resets copied state after two seconds", async () => {
     jest.useFakeTimers();
     try {
       await withMockedToast(async () => {
-        const rendered = render(createElement(ClipboardHookHarness, { resetDelayMs: 5 }));
+        const rendered = render(createElement(ClipboardHookHarness));
 
         try {
           const button = rendered.getByTestId("copy-harness");
@@ -56,7 +54,7 @@ describe("useCopyToClipboard", () => {
           expect(button.getAttribute("data-copied")).toBe("true");
 
           act(() => {
-            jest.advanceTimersByTime(5);
+            jest.advanceTimersByTime(2_000);
           });
           expect(button.getAttribute("data-copied")).toBe("false");
         } finally {
@@ -74,7 +72,7 @@ describe("useCopyToClipboard", () => {
       await withMockedToast(async () => {
         const harness = (mode: "visible" | "hidden") => (
           <Activity mode={mode}>
-            <ClipboardHookHarness resetDelayMs={5} />
+            <ClipboardHookHarness />
           </Activity>
         );
         const rendered = render(harness("visible"));
@@ -89,11 +87,11 @@ describe("useCopyToClipboard", () => {
 
           rendered.rerender(harness("hidden"));
           act(() => {
-            jest.advanceTimersByTime(5);
+            jest.advanceTimersByTime(2_000);
           });
           rendered.rerender(harness("visible"));
           act(() => {
-            jest.advanceTimersByTime(5);
+            jest.advanceTimersByTime(2_000);
           });
           expect(button.getAttribute("data-copied")).toBe("false");
         } finally {

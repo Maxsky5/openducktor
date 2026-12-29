@@ -69,7 +69,6 @@ afterAll(() => rmSync(fixtureDirectory, { recursive: true, force: true }));
 
 const toolDiscovery: ToolDiscoveryPort = {
   discoverTool: () => Effect.die(new Error("Unexpected tool discovery.")),
-  resolveTool: () => Effect.die(new Error("Unexpected tool discovery.")),
   resolveToolPath: () => Effect.die(new Error("Unexpected tool discovery.")),
   validateToolPath: (_toolId, executablePath) =>
     Effect.succeed({
@@ -139,10 +138,7 @@ const createStarter = (
     runtimeId: () => "runtime-1",
   });
   const exits: string[] = [];
-  let notifyExit = () => {};
-  const exited = new Promise<void>((resolve) => {
-    notifyExit = resolve;
-  });
+  const { promise: exited, resolve: notifyExit } = Promise.withResolvers<void>();
   const cleanups: Array<Effect.Effect<void, unknown>> = [];
   const start = starter.startRuntime({
     runtimeKind: "antigravity",
@@ -157,7 +153,6 @@ const createStarter = (
       environment: [],
     },
     descriptor: structuredClone(RUNTIME_DESCRIPTORS_BY_KIND.antigravity),
-    configuredExecutablePath: fakeAgyPath,
     // The host owns the cleanup of a start, also when the start fails.
     ownCleanup: (cleanup) => void cleanups.push(cleanup),
     onRuntimeExit: (message) => {
@@ -184,7 +179,7 @@ describeOnPosix("createAntigravityRuntimeStarter", () => {
       const handle = await Effect.runPromise(start);
       expect(handle.antigravitySessionFork).toBe(true);
       const adapter = registered[0];
-      if (!adapter?.supportsSessionControl) throw new Error("Expected a session adapter.");
+      if (!adapter) throw new Error("Expected a session adapter.");
       failure = await Effect.runPromise(
         Effect.flip(
           adapter.startSession({

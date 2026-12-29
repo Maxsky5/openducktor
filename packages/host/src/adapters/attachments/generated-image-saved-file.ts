@@ -5,6 +5,7 @@ import { LOCAL_ATTACHMENT_BYTE_LIMIT } from "@openducktor/contracts";
 import { Effect, Exit } from "effect";
 import { type HostError, HostOperationError } from "../../effect/host-errors";
 import { invalidImage } from "./generated-image-decode";
+import { readBoundedFileBytes } from "../filesystem/bounded-file-read";
 
 const imageReadError =
   (itemId: string): (() => HostOperationError<{ itemId: string }>) =>
@@ -46,24 +47,18 @@ export const readSavedImage = (
             invalidImage(itemId, "output exceeds the 32 MiB preview limit."),
           );
         // One extra byte detects growth after stat; the allocation stays within the limit plus one.
-        const bytes = Buffer.alloc(metadata.size + 1);
-        let offset = 0;
-        while (offset < bytes.length) {
-          const result = yield* Effect.tryPromise({
-            try: () => handle.read(bytes, offset, bytes.length - offset, offset),
-            catch: imageReadError(itemId),
-          });
-          if (result.bytesRead === 0) break;
-          offset += result.bytesRead;
-        }
-        if (offset > metadata.size)
+        const bytes = yield* Effect.tryPromise({
+          try: () => readBoundedFileBytes(handle, metadata.size + 1),
+          catch: imageReadError(itemId),
+        });
+        if (bytes.length > metadata.size)
           return yield* Effect.fail(
             invalidImage(
               itemId,
               "the saved image grew during the read. Reopen the preview after the runtime finishes saving it.",
             ),
           );
-        return bytes.subarray(0, offset);
+        return bytes;
       });
       const readExit = yield* Effect.exit(restore(read));
       const closeExit = yield* Effect.exit(

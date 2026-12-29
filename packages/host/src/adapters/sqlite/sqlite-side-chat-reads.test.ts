@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { WorkspaceSession } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { openSqliteDrizzleConnection } from "../../infrastructure/sqlite/sqlite-drizzle-client";
-import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
+import { createAgentSessionRecord } from "../../ports/task-store-port-contract-fixtures";
 import type { SideChatStorePort } from "../../ports/side-chat-store-port";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { hostDatabaseSchema } from "./sqlite-host-database-schema";
@@ -268,7 +268,6 @@ describe("reads that separate chats from side chats", () => {
         Effect.gen(function* () {
           const { session } = yield* openSqliteDrizzleConnection({
             databasePath: h.databasePath,
-            configureWal: false,
             config: {
               schema: hostDatabaseSchema,
               logger: { logQuery: (sql, params) => void queries.push({ sql, params }) },

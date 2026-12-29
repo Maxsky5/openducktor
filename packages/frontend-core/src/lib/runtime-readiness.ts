@@ -50,7 +50,7 @@ export const runtimeReadinessTargetForRuntime = (
 
 export type RuntimeStatusReadinessInput = Pick<
   HostRuntimeStatusContextValue,
-  "statusByKind" | "statusByProfileId" | "profilesById" | "isCurrent" | "readError" | "streamError"
+  "statusByKind" | "profilesById" | "isCurrent" | "readError" | "streamError"
 >;
 
 /**
@@ -60,14 +60,14 @@ export type RuntimeStatusReadinessInput = Pick<
 export const readRuntimeProfileStatus = (
   {
     statusByKind,
-    statusByProfileId,
-  }: Pick<RuntimeStatusReadinessInput, "statusByKind" | "statusByProfileId">,
+    profilesById,
+  }: Pick<RuntimeStatusReadinessInput, "statusByKind" | "profilesById">,
   runtimeKind: RuntimeKind,
   runtimeProfileId: RuntimeProfileId | null | undefined,
 ): HostRuntimeStatus | undefined => {
   const profileId = resolveRuntimeProfileId(runtimeKind, runtimeProfileId);
   return (
-    statusByProfileId?.[profileId] ??
+    profilesById?.[profileId]?.status ??
     (isDefaultRuntimeProfileId(runtimeKind, profileId) ? statusByKind[runtimeKind] : undefined)
   );
 };
@@ -128,7 +128,9 @@ export const deriveRuntimeReadiness = ({
             ? [readRuntimeProfileReadiness(runtimeStatus, definition, profile.id)]
             : [];
         })
-      : runtimeDefinitions.map((definition) => readRuntimeKindReadiness(runtimeStatus, definition));
+      : runtimeDefinitions.map((definition) =>
+          readRuntimeProfileReadiness(runtimeStatus, definition),
+        );
   // A profile that is still checking can become ready, so it wins over a blocked profile.
   return (
     entries.find((entry) => entry.state === "ready") ??
@@ -141,8 +143,8 @@ export const deriveRuntimeReadiness = ({
 };
 
 /**
- * Readiness of one exact runtime profile. Only a current `ready` host status allows session
- * actions and runtime reads.
+ * Readiness of one exact runtime profile, or of the default profile without an ID. Only a current
+ * `ready` host status allows session actions and runtime reads.
  */
 export const readRuntimeProfileReadiness = (
   runtimeStatus: RuntimeStatusReadinessInput,
@@ -170,8 +172,7 @@ export const readRuntimeProfileReadiness = (
       message: `${displayLabel} was removed. Choose another runtime profile in Settings or start a new session.`,
     };
   }
-  const status =
-    profileEntry?.status ?? readRuntimeProfileStatus(runtimeStatus, runtime.kind, profileId);
+  const status = readRuntimeProfileStatus(runtimeStatus, runtime.kind, profileId);
   if (status === undefined || !runtimeStatus.isCurrent) {
     return { state: "checking", message: "Loading runtime status..." };
   }
@@ -193,12 +194,3 @@ export const readRuntimeProfileReadiness = (
       };
   }
 };
-
-/**
- * Readiness of one exact kind (its default profile). Only a current `ready` host status allows
- * session actions and runtime reads. The label names the runtime in the message.
- */
-export const readRuntimeKindReadiness = (
-  runtimeStatus: RuntimeStatusReadinessInput,
-  runtime: Pick<RuntimeDescriptor, "kind" | "label">,
-): RuntimeReadinessSnapshot => readRuntimeProfileReadiness(runtimeStatus, runtime);

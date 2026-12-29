@@ -5,6 +5,7 @@ import {
   ODT_MCP_BRIDGE_VERSION,
   ODT_TOOL_SCHEMAS,
   ODT_SUBAGENT_TOOL_NAMES,
+  isOdtBrowserToolName,
   isOdtSubagentToolName,
   ODT_WORKFLOW_DESIGNER_TOOL_NAMES,
   ODT_WORKFLOWS_MCP_CONNECTED_COMMAND,
@@ -16,10 +17,7 @@ import {
   type OdtWorkflowsMcpConnectedInput,
   odtWorkflowsHostBridgeReadySchema,
   type OdtCaller,
-  type OdtBrowserToolName,
-  type OdtBrowserToolResult,
   type OdtHostBridgeReady,
-  type OdtSessionToolName,
   ODT_SEND_SESSION_MESSAGE_TOOL_NAME,
   ODT_WAIT_SESSION_REPLY_TOOL_NAME,
   type OdtToolName,
@@ -27,24 +25,14 @@ import {
   odtToolErrorPayloadSchema,
   type WorkspaceScopedOdtToolName,
 } from "@openducktor/contracts";
-import { z } from "zod";
-import { normalizeBaseUrl } from "./path-utils";
-import { type McpToolPayload, OdtToolError } from "./tool-results";
+import type { z } from "zod";
+import { type McpToolPayload, OdtToolError, summarizeIssue, toErrorMessage } from "./tool-results";
 
 type ToolInput<Name extends OdtToolName> = z.infer<(typeof ODT_TOOL_SCHEMAS)[Name]>;
 type ToolOutput<Name extends OdtToolName> = z.infer<
   (typeof ODT_HOST_BRIDGE_RESPONSE_SCHEMAS)[Name]
 >;
-/** Workspace task tools. Managed artifact writes and workflow events also send their native caller. */
-export type WorkspaceTaskToolName = Exclude<
-  WorkspaceScopedOdtToolName,
-  OdtBrowserToolName | OdtSessionToolName
->;
 type OdtToolInput = ToolInput<OdtToolName> & { caller?: OdtCaller; callerWorkspaceId?: string };
-type BrowserBridgeBody = ToolInput<OdtBrowserToolName> & {
-  workspaceId: string;
-  caller: OdtCaller;
-};
 /**
  * A workflows tool input after MCP validation, with the workspace and the native caller. The host
  * checks the whole body.
@@ -62,26 +50,13 @@ type BridgeRequestHeaders = {
 export type OdtHostBridgeClientPort = {
   ready(): Promise<OdtHostBridgeReady>;
   listWorkspaces(): Promise<ListWorkspacesResult>;
-  call<Name extends WorkspaceTaskToolName>(
+  /** The host reads the calling session of a managed runtime from `caller`. */
+  call<Name extends WorkspaceScopedOdtToolName>(
     toolName: Name,
     workspaceId: string,
     input: ToolInput<Name>,
     caller?: OdtCaller,
   ): Promise<ToolOutput<Name>>;
-  /** A managed session names itself as `caller`. Another client sends none. */
-  callSessionTool<Name extends OdtSessionToolName>(
-    toolName: Name,
-    workspaceId: string,
-    input: ToolInput<Name>,
-    caller?: OdtCaller,
-  ): Promise<ToolOutput<Name>>;
-  /** The host resolves the task or Workspace Session of the call from `caller`. */
-  callBrowserTool<Name extends OdtBrowserToolName>(
-    toolName: Name,
-    workspaceId: string,
-    input: ToolInput<Name>,
-    caller: OdtCaller,
-  ): Promise<OdtBrowserToolResult>;
 };
 
 export type OdtHostBridgeClientOptions = {
@@ -97,49 +72,19 @@ export type OdtHostBridgeClientDeps = {
 };
 
 const DEFAULT_TIMEOUT_MS = 10_000;
+/**
+ * The time limit of a tool call. A wait can hold the call for its whole time limit, as a browser
+ * wait does, and a send can reattach its target first. A short limit would end a send that the host
+ * still delivers.
+ */
+const toolTimeoutMs = (toolName: OdtToolName): number =>
+  isOdtBrowserToolName(toolName) ||
+  isOdtSubagentToolName(toolName) ||
+  toolName === ODT_WAIT_SESSION_REPLY_TOOL_NAME ||
+  toolName === ODT_SEND_SESSION_MESSAGE_TOOL_NAME
+    ? ODT_BROWSER_BRIDGE_TIMEOUT_MS
+    : DEFAULT_TIMEOUT_MS;
 const READY_TOOL_NAME = "odt_mcp_ready";
-const causeTextSchema = z.string();
-const causePrimitiveSchema = z.union([
-  z.number(),
-  z.nan(),
-  z.literal(Infinity),
-  z.literal(-Infinity),
-  z.boolean(),
-]);
-const issuePathEntrySchema = z.union([z.string(), z.number()]);
-
-const toCauseMessage = (cause: unknown): string => {
-  if (cause instanceof Error && cause.message.trim().length > 0) {
-    return cause.message;
-  }
-  const text = causeTextSchema.safeParse(cause);
-  if (text.success && text.data.trim().length > 0) {
-    return text.data.trim();
-  }
-  const primitive = causePrimitiveSchema.safeParse(cause);
-  if (primitive.success) {
-    return String(primitive.data);
-  }
-  return "Unknown bridge error";
-};
-
-const toIssueDetails = (
-  error: z.ZodError,
-): Array<{
-  path: Array<string | number>;
-  message: string;
-  code: string;
-}> => {
-  return error.issues.map((issue) => ({
-    path: issue.path.flatMap((entry) => {
-      const parsed = issuePathEntrySchema.safeParse(entry);
-      return parsed.success ? [parsed.data] : [];
-    }),
-    message: issue.message,
-    code: issue.code,
-  }));
-};
-
 const parseHostResponse = <Output>(
   schema: z.ZodType<Output>,
   payload: McpToolPayload,
@@ -154,7 +99,7 @@ const parseHostResponse = <Output>(
     code: "ODT_HOST_RESPONSE_INVALID",
     message: `Invalid response from host ${command}: ${parsed.error.message}`,
     details: { command },
-    issues: toIssueDetails(parsed.error),
+    issues: parsed.error.issues.map(summarizeIssue),
   });
 };
 
@@ -200,7 +145,7 @@ const createBridgeTransportError = (action: string, cause: unknown): OdtToolErro
   return new OdtToolError(
     {
       code: "ODT_HOST_BRIDGE_ERROR",
-      message: `${action} failed: ${toCauseMessage(cause)}`,
+      message: `${action} failed: ${toErrorMessage(cause)}`,
       details: { action },
     },
     { cause },
@@ -211,7 +156,7 @@ const createBridgeJsonError = (action: string, cause: unknown): OdtToolError => 
   return new OdtToolError(
     {
       code: "ODT_HOST_RESPONSE_INVALID",
-      message: `Invalid JSON response from ${action}: ${toCauseMessage(cause)}`,
+      message: `Invalid JSON response from ${action}: ${toErrorMessage(cause)}`,
       details: { action },
     },
     { cause },
@@ -240,7 +185,7 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
   private readonly fetchImpl: NonNullable<OdtHostBridgeClientDeps["fetchImpl"]>;
 
   constructor(options: OdtHostBridgeClientOptions, deps: OdtHostBridgeClientDeps = {}) {
-    this.baseUrl = normalizeBaseUrl(options.baseUrl);
+    this.baseUrl = options.baseUrl;
     this.appToken = options.appToken;
     this.fetchImpl = deps.fetchImpl ?? fetch;
   }
@@ -267,7 +212,7 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
     return this.invokeJson("odt_list_workspaces", {});
   }
 
-  async call<Name extends WorkspaceTaskToolName>(
+  async call<Name extends WorkspaceScopedOdtToolName>(
     toolName: Name,
     workspaceId: string,
     input: ToolInput<Name>,
@@ -279,23 +224,6 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
     };
     if (caller) {
       body.caller = caller;
-    }
-    return this.invokeJson(
-      toolName,
-      body,
-      isOdtSubagentToolName(toolName) ? ODT_BROWSER_BRIDGE_TIMEOUT_MS : DEFAULT_TIMEOUT_MS,
-    );
-  }
-
-  async callSessionTool<Name extends OdtSessionToolName>(
-    toolName: Name,
-    workspaceId: string,
-    input: ToolInput<Name>,
-    caller?: OdtCaller,
-  ): Promise<ToolOutput<Name>> {
-    const body: OdtToolInput = { ...input, workspaceId };
-    if (caller) {
-      body.caller = caller;
       if (
         toolName === "odt_list_sessions" &&
         input.workspaceId &&
@@ -305,40 +233,14 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
         body.workspaceId = input.workspaceId;
       }
     }
-    // A wait can hold the call for its whole time limit, as a browser wait does, and a send can
-    // reattach its target first. A short limit would end a send that the host still delivers.
-    return toolName === ODT_WAIT_SESSION_REPLY_TOOL_NAME ||
-      toolName === ODT_SEND_SESSION_MESSAGE_TOOL_NAME
-      ? this.invokeJson(toolName, body, ODT_BROWSER_BRIDGE_TIMEOUT_MS)
-      : this.invokeJson(toolName, body);
+    return this.invokeJson(toolName, body);
   }
 
-  async callBrowserTool<Name extends OdtBrowserToolName>(
-    toolName: Name,
-    workspaceId: string,
-    input: ToolInput<Name>,
-    caller: OdtCaller,
-  ): Promise<OdtBrowserToolResult> {
-    const body: BrowserBridgeBody = { ...input, workspaceId, caller };
-    return this.invokeJson(toolName, body, ODT_BROWSER_BRIDGE_TIMEOUT_MS);
-  }
-
-  private async invokeJson<Name extends OdtBrowserToolName>(
-    command: Name,
-    input: BrowserBridgeBody,
-    timeoutMs: number,
-  ): Promise<OdtBrowserToolResult>;
   private async invokeJson<Name extends OdtToolName>(
     command: Name,
     input: OdtToolInput,
-    timeoutMs?: number,
-  ): Promise<ToolOutput<Name>>;
-  private async invokeJson(
-    command: OdtToolName,
-    input: OdtToolInput | BrowserBridgeBody,
-    timeoutMs = DEFAULT_TIMEOUT_MS,
-  ): Promise<ToolOutput<OdtToolName>> {
-    const response = await this.post(command, input, timeoutMs);
+  ): Promise<ToolOutput<Name>> {
+    const response = await this.post(command, input, toolTimeoutMs(command));
     const payload = await this.readResponseJson(response, `host ${command}`);
     return parseToolResponse(command, payload);
   }
@@ -382,7 +284,6 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
     input:
       | Record<string, never>
       | OdtToolInput
-      | BrowserBridgeBody
       | OdtWorkflowsBridgeBody
       | OdtWorkflowsHostBridgeReadyInput
       | OdtWorkflowsMcpConnectedInput,
@@ -452,7 +353,7 @@ export class OdtHostBridgeClient implements OdtHostBridgeClientPort {
         code: "ODT_HOST_RESPONSE_INVALID",
         message: `The OpenDucktor host bridge ${incompatible}. Update the host and MCP client together to bridge version ${ODT_MCP_BRIDGE_VERSION}.`,
         details: { command },
-        issues: toIssueDetails(ready.error),
+        issues: ready.error.issues.map(summarizeIssue),
       });
     }
     return ready.data;

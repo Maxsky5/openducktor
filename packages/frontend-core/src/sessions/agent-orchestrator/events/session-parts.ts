@@ -8,12 +8,12 @@ import {
   replaceSessionMessageById,
   upsertSessionMessage,
 } from "../support/messages";
-import { type SubagentMeta, upsertSubagentMessage } from "../support/subagent-messages";
+import { toSubagentMeta, upsertSubagentMessage } from "../support/subagent-messages";
 import type {
   SessionEvent,
   SessionPart,
   SessionPartEvent,
-  SessionPartEventContext,
+  SessionEventContext,
 } from "./session-event-types";
 import { createPrePartTodoSettlement, eventTimestampMs } from "./session-helpers";
 import { handleToolPart } from "./session-tool-parts";
@@ -25,7 +25,7 @@ const isInactiveSessionStatus = (status: AgentSessionState["status"]): boolean =
 };
 
 const shouldRecordPartAsTurnActivity = (
-  context: SessionPartEventContext,
+  context: SessionEventContext,
   part: SessionPart,
 ): boolean => {
   if (part.kind !== "subagent") {
@@ -68,30 +68,9 @@ const appendSanitizedStreamingDelta = (baseContent: string, delta: string): stri
 };
 
 const resolvePartModelSelection = (
-  context: SessionPartEventContext,
+  context: SessionEventContext,
   current: AgentSessionState,
-  existingMessage: AgentChatMessage | undefined,
 ): AgentSessionState["selectedModel"] | null => {
-  if (existingMessage?.meta?.kind === "assistant") {
-    if (!existingMessage.meta.providerId || !existingMessage.meta.modelId) {
-      return null;
-    }
-    const selection: NonNullable<AgentSessionState["selectedModel"]> = {
-      providerId: existingMessage.meta.providerId,
-      modelId: existingMessage.meta.modelId,
-    };
-    if (existingMessage.meta.variant) {
-      selection.variant = existingMessage.meta.variant;
-    }
-    if (existingMessage.meta.profileId) {
-      selection.profileId = existingMessage.meta.profileId;
-    }
-    if (current.selectedModel?.runtimeKind) {
-      selection.runtimeKind = current.selectedModel.runtimeKind;
-    }
-    return selection;
-  }
-
   const turnModel = context.turn.turnMetadata.readModel(context.session.key);
   return turnModel ?? current.selectedModel ?? null;
 };
@@ -126,9 +105,7 @@ const upsertLiveAssistantMessage = ({
   }
 
   const existingMessage =
-    providedExistingMessage !== undefined
-      ? providedExistingMessage
-      : findSessionMessageById(current, replacedMessageId ?? messageId);
+    providedExistingMessage ?? findSessionMessageById(current, replacedMessageId ?? messageId);
   const assistantMeta =
     existingMessage?.meta?.kind === "assistant"
       ? existingMessage.meta
@@ -156,8 +133,6 @@ const upsertLiveAssistantMessage = ({
     const stored = nextMessages.items[nextMessages.items.length - 1];
     if (stored?.id === messageId && stored.content === text) {
       sanitizedStreamingMessages.add(stored);
-    } else {
-      sanitizedStreamingMessages.add(nextMessage);
     }
   }
   return {
@@ -167,38 +142,33 @@ const upsertLiveAssistantMessage = ({
 };
 
 export const handleAssistantDelta = (
-  context: SessionPartEventContext,
+  context: SessionEventContext,
   event: Extract<SessionEvent, { type: "assistant_delta" }>,
 ): void => {
   context.turn.recordTurnActivityTimestamp(context.session.key, event.timestamp);
-  if (event.channel === "text") {
-    if (!event.messageId || event.delta.length === 0) {
-      return;
-    }
-    const messageId = event.messageId;
-    context.store.updateSession(context.session.identity, (current) => {
-      const existingMessage = findSessionMessageById(current, messageId);
-      const baseContent = existingMessage?.role === "assistant" ? existingMessage.content : "";
-      const text =
-        baseContent.length > 0 && existingMessage && sanitizedStreamingMessages.has(existingMessage)
-          ? appendSanitizedStreamingDelta(baseContent, event.delta)
-          : sanitizeStreamingText(`${baseContent}${event.delta}`);
-      return upsertLiveAssistantMessage({
-        current,
-        existingMessage,
-        markSanitized: true,
-        model: resolvePartModelSelection(context, current, existingMessage),
-        messageId,
-        text,
-        timestamp: event.timestamp,
-      });
+  const { messageId } = event;
+  if (event.channel !== "text" || !messageId || event.delta.length === 0) return;
+  context.store.updateSession(context.session.identity, (current) => {
+    const existingMessage = findSessionMessageById(current, messageId);
+    const baseContent = existingMessage?.role === "assistant" ? existingMessage.content : "";
+    const text =
+      baseContent.length > 0 && existingMessage && sanitizedStreamingMessages.has(existingMessage)
+        ? appendSanitizedStreamingDelta(baseContent, event.delta)
+        : sanitizeStreamingText(`${baseContent}${event.delta}`);
+    return upsertLiveAssistantMessage({
+      current,
+      existingMessage,
+      markSanitized: true,
+      model: resolvePartModelSelection(context, current),
+      messageId,
+      text,
+      timestamp: event.timestamp,
     });
-    return;
-  }
+  });
 };
 
 const handleTextPart = (
-  context: SessionPartEventContext,
+  context: SessionEventContext,
   event: SessionPartEvent,
   part: Extract<SessionPart, { kind: "text" }>,
   prepareCurrent: PrepareCurrent,
@@ -217,7 +187,7 @@ const handleTextPart = (
       prepared.runtimeKind === "claude" || prepared.runtimeKind === "opencode";
     const input: UpsertLiveAssistantMessageInput = {
       current: prepared,
-      model: resolvePartModelSelection(context, prepared, sourceMessage),
+      model: resolvePartModelSelection(context, prepared),
       messageId: usesPartIdentity ? toTextMessageId(part.messageId, part.partId) : part.messageId,
       text: part.text,
       timestamp: event.timestamp,
@@ -234,7 +204,7 @@ const handleTextPart = (
 };
 
 const handleReasoningPart = (
-  context: SessionPartEventContext,
+  context: SessionEventContext,
   event: SessionPartEvent,
   part: Extract<SessionPart, { kind: "reasoning" }>,
   prepareCurrent: PrepareCurrent,
@@ -266,7 +236,7 @@ const handleReasoningPart = (
 };
 
 const handleSubagentPart = (
-  context: SessionPartEventContext,
+  context: SessionEventContext,
   event: SessionPartEvent,
   part: Extract<SessionPart, { kind: "subagent" }>,
   prepareCurrent: PrepareCurrent,
@@ -275,46 +245,11 @@ const handleSubagentPart = (
 
   context.store.updateSession(context.session.identity, (current) => {
     const prepared = prepareCurrent(current);
-    const incomingMeta: SubagentMeta = {
-      kind: "subagent",
-      partId: part.partId,
-      correlationKey: part.correlationKey,
-      sourceMessageId: part.messageId,
-      status: part.status,
-    };
-    if (part.agent !== undefined) {
-      incomingMeta.agent = part.agent;
-    }
-    if (part.prompt !== undefined) {
-      incomingMeta.prompt = part.prompt;
-    }
-    if (part.description !== undefined) {
-      incomingMeta.description = part.description;
-    }
-    if (part.responsePreview) incomingMeta.responsePreview = part.responsePreview;
-    if (part.error !== undefined) {
-      incomingMeta.error = part.error;
-    }
-    if (part.externalSessionId !== undefined) {
-      incomingMeta.externalSessionId = part.externalSessionId;
-    }
-    if (part.executionMode) {
-      incomingMeta.executionMode = part.executionMode;
-    }
-    if (part.metadata) {
-      incomingMeta.metadata = part.metadata;
-    }
-    if (part.startedAtMs !== undefined) {
-      incomingMeta.startedAtMs = part.startedAtMs;
-    }
-    if (part.endedAtMs !== undefined) {
-      incomingMeta.endedAtMs = part.endedAtMs;
-    }
     return {
       ...prepared,
       messages: upsertSubagentMessage({
         owner: prepared,
-        incomingMeta,
+        incomingMeta: toSubagentMeta(part, part.messageId),
         timestamp: event.timestamp,
         startedAtMsFallback: eventTimestamp,
       }),
@@ -323,7 +258,7 @@ const handleSubagentPart = (
 };
 
 export const handleAssistantPart = (
-  context: SessionPartEventContext,
+  context: SessionEventContext,
   event: SessionPartEvent,
   firstTimestamp = event.timestamp,
 ): void => {
@@ -343,8 +278,7 @@ export const handleAssistantPart = (
         : event.timestamp;
     context.turn.recordTurnActivityTimestamp(context.session.key, activityTimestamp);
   }
-  const preparePart = createPrePartTodoSettlement(part, event.timestamp);
-  const prepareCurrent = preparePart;
+  const prepareCurrent = createPrePartTodoSettlement(part, event.timestamp);
 
   switch (part.kind) {
     case "text":

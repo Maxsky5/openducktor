@@ -11,6 +11,7 @@ import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/loca
 import { ChatFileLinkContext, type ChatFileLinkOwner } from "./agent-chat-file-link-context";
 import { canonicalPathQueryOptions } from "@openducktor/frontend-core/queries/git";
 import {
+  type ChatFileLink,
   isWindowsChatPath,
   parseChatFileLink,
   resolveChatFileLink,
@@ -64,7 +65,6 @@ export function ChatFileLinkProvider({
   const activeIdentity = useRef<LinkOwnerIdentity | null>(null);
   useLayoutEffect(() => {
     activeIdentity.current = identity;
-    generation.current += 1;
     return () => {
       activeIdentity.current = null;
       generation.current += 1;
@@ -80,6 +80,13 @@ export function ChatFileLinkProvider({
       if (destination.kind === "invalid") throw new Error(destination.message);
       if (destination.kind !== "path") return null;
       if (!runnerId) throw new Error("The workspace directory is unavailable.");
+      const rootKind = isWorkspace ? "workspace" : "task";
+      const toTarget = (link: ChatFileLink): FileActionTarget | null => {
+        if (link.kind === "invalid") throw new Error(link.message);
+        return link.kind === "file"
+          ? fileActionTarget(runnerId, link.file, workspaceSession)
+          : null;
+      };
       if (destination.absolute) {
         const path = await queryClient.fetchQuery(
           canonicalPathQueryOptions(runnerId, destination.path),
@@ -89,15 +96,7 @@ export function ChatFileLinkProvider({
           ? await queryClient.fetchQuery(resolvedPathQueryOptions(runnerId, workingDirectory))
           : null;
         if (!isCurrent()) return null;
-        const result = resolveChatFileLink(
-          { ...destination, path },
-          rootPath,
-          isWorkspace ? "workspace" : "task",
-        );
-        if (result.kind === "invalid") throw new Error(result.message);
-        return result.kind === "file"
-          ? fileActionTarget(runnerId, result.file, workspaceSession)
-          : null;
+        return toTarget(resolveChatFileLink({ ...destination, path }, rootPath, rootKind));
       }
       let root = workingDirectory;
       if (isWorkspace) {
@@ -114,23 +113,16 @@ export function ChatFileLinkProvider({
       }
       const rootPath = await queryClient.fetchQuery(canonicalPathQueryOptions(runnerId, root));
       if (!isCurrent()) return null;
-      let result = resolveChatFileLink(destination, rootPath, isWorkspace ? "workspace" : "task");
+      let result = resolveChatFileLink(destination, rootPath, rootKind);
       if (result.kind === "file" && result.file.access === "local") {
         // A symlink can change both the parent directory and file name.
         const path = await queryClient.fetchQuery(
           canonicalPathQueryOptions(runnerId, `${rootPath}/${destination.path}`),
         );
         if (!isCurrent()) return null;
-        result = resolveChatFileLink(
-          { ...destination, path, absolute: true },
-          rootPath,
-          isWorkspace ? "workspace" : "task",
-        );
+        result = resolveChatFileLink({ ...destination, path, absolute: true }, rootPath, rootKind);
       }
-      if (result.kind === "invalid") throw new Error(result.message);
-      return result.kind === "file"
-        ? fileActionTarget(runnerId, result.file, workspaceSession)
-        : null;
+      return toTarget(result);
     },
     [
       isWorkspace,

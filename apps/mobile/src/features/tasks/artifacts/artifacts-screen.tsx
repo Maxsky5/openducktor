@@ -19,7 +19,7 @@ import { SkeletonFrame } from "@/ui/placeholders";
 import { useScreenEndSpace } from "@/ui/screen";
 import { EmptyState, ErrorState } from "@/ui/states";
 import { ListRow, ListRowPlaceholder, ListSection } from "@/ui/surfaces";
-import { artifactDetail, artifactIcon, workflowDocumentKey } from "./artifact-list-model";
+import { artifactDetail, artifactIcon } from "./artifact-list-model";
 
 /** The Artifacts view of a task: its workflow documents and the files that people and agents saved. */
 export function ArtifactsScreen(): ReactElement {
@@ -111,7 +111,7 @@ function TaskArtifactList({ owner, taskId }: { owner: WorkOwner; taskId: string 
               key={artifact.artifactId}
               artifact={artifact}
               task={owner.task!}
-              href={routes.documents(workspaceId, taskId, workflowDocumentKey(artifact.code))}
+              href={routes.documents(workspaceId, taskId, artifact.code)}
             />
           ))}
         </ListSection>

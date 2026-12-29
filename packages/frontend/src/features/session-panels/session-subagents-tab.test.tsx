@@ -7,7 +7,10 @@ import {
 } from "@openducktor/frontend-core/sessions/session-contexts";
 import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
 import { buildMessage } from "@openducktor/frontend-core/test-support/agent-chat-transcript-fixtures";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  subagentHistoryOf as historyOf,
+  subagentParent as parent,
+} from "@openducktor/frontend-core/test-support/subagent-tree-fixture";
 import { createSettingsSnapshotFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { createAgentSessionFixture } from "@/test-utils/shared-test-fixtures";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
@@ -22,14 +25,6 @@ import { formatSubagentCounts, treeConnectors } from "./subagent-tree-layout";
 // The time of a running subagent changes on each second of the clock.
 setupTestingLibraryFakeTimers();
 
-const parent = {
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "codex" as const,
-  workingDirectory: "/repo",
-  externalSessionId: "root",
-  sessionScope: { kind: "repository" as const, workspaceId: "workspace" },
-};
-
 const subagentMeta = (id: string, status: "running" | "completed", startedAtMs: number) =>
   ({
     kind: "subagent",
@@ -41,27 +36,6 @@ const subagentMeta = (id: string, status: "running" | "completed", startedAtMs: 
     startedAtMs,
     ...(status === "completed" && { endedAtMs: startedAtMs + 2_000 }),
   }) as const;
-
-const historyOf = (...ids: string[]): AgentSessionHistoryMessage[] =>
-  ids.map((id) => ({
-    messageId: `message:${id}`,
-    role: "assistant",
-    timestamp: "2026-12-21T08:00:00.000Z",
-    text: "",
-    parts: [
-      {
-        kind: "subagent",
-        messageId: `message:${id}`,
-        partId: id,
-        correlationKey: id,
-        status: "completed",
-        description: `Task ${id}`,
-        externalSessionId: id,
-        startedAtMs: 1_000,
-        endedAtMs: 2_000,
-      },
-    ],
-  }));
 
 const renderTab = (reads: Record<string, AgentSessionHistoryMessage[] | Error>) => {
   const connection = createTestClientConnection({

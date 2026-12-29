@@ -18,10 +18,8 @@ import type { SqliteHostDatabaseManager } from "./sqlite-task-repository-context
 
 const readOperation = "runtimeProfiles.read";
 
-const storeError =
-  (operation: string) =>
-  (cause: unknown): RuntimeProfileStoreError =>
-    cause instanceof HostValidationError ? cause : toHostOperationError(cause, operation);
+const storeError = (cause: unknown): RuntimeProfileStoreError =>
+  cause instanceof HostValidationError ? cause : toHostOperationError(cause, readOperation);
 
 const countSavedSessionsInSession = (
   session: HostDatabaseSession,
@@ -67,7 +65,7 @@ export const createSqliteRuntimeProfileSessions = ({
             countSavedSessionsInSession(tx, runnerId, profileIds),
           ),
         )
-        .pipe(Effect.mapError(storeError(readOperation))),
+        .pipe(Effect.mapError(storeError)),
     ),
   findSessionProfileId: ({ runtimeKind, externalSessionId, workingDirectory }) =>
     Effect.flatMap(selectedRunnerId, (runnerId) =>
@@ -99,7 +97,7 @@ export const createSqliteRuntimeProfileSessions = ({
         )
         .pipe(
           Effect.map((rows) => rows[0]?.[0] ?? null),
-          Effect.mapError(storeError(readOperation)),
+          Effect.mapError(storeError),
         ),
     ),
 });

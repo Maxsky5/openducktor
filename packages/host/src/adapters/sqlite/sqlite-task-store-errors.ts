@@ -1,17 +1,7 @@
 import { Data } from "effect";
 import { DrizzleQueryError } from "drizzle-orm/errors";
-import {
-  errorMessage,
-  HostDependencyError,
-  HostInvariantError,
-  HostOperationError,
-  HostPathAccessError,
-  HostPathNotFoundError,
-  HostResourceError,
-  HostValidationError,
-} from "../../effect/host-errors";
-import { TaskAssetError } from "../../effect/task-asset-error";
-import type { TaskStoreError } from "../../ports/task-repository-ports";
+import { errorMessage, HostOperationError, toHostOperationError } from "../../effect/host-errors";
+import { TASK_STORE_ERRORS, type TaskStoreError } from "../../ports/task-repository-ports";
 
 export type SqliteTaskStoreReadError = SqliteTaskStoreDataError | TaskStoreError;
 export type SqliteTaskStoreWriteError = SqliteTaskStoreDataError | TaskStoreError;
@@ -40,14 +30,7 @@ export class SqliteTaskStoreDataError extends Data.TaggedError("SqliteTaskStoreD
 }> {}
 
 const isTaskStoreError = (cause: unknown): cause is TaskStoreError =>
-  cause instanceof TaskAssetError ||
-  cause instanceof HostDependencyError ||
-  cause instanceof HostInvariantError ||
-  cause instanceof HostOperationError ||
-  cause instanceof HostPathAccessError ||
-  cause instanceof HostPathNotFoundError ||
-  cause instanceof HostResourceError ||
-  cause instanceof HostValidationError;
+  TASK_STORE_ERRORS.some((ErrorClass) => cause instanceof ErrorClass);
 
 export const mapSqliteTaskStoreAdapterError = (
   operation: string,
@@ -85,10 +68,5 @@ export const mapSqliteTaskStoreAdapterError = (
     return cause;
   }
 
-  return new HostOperationError({
-    operation,
-    message: errorMessage(cause),
-    cause,
-    details: { databasePath },
-  });
+  return toHostOperationError(cause, operation, { databasePath });
 };

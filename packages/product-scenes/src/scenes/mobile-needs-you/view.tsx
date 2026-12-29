@@ -20,7 +20,6 @@ import { BUILD_KICKOFF_TIME, BUILDER_PLAN, BUILDER_REQUEST } from "../../sample/
 import { BUILDER_SESSION, KICKOFF } from "../../sample/studio";
 import { TASKS } from "../../sample/tasks";
 import { LAST_SESSIONS, PASSED, RAIL, READY, RUNS, STEPS, TOOLS } from "./sample";
-import "./view.css";
 
 export function MobileNeedsYouView(props: SceneViewProps): ReactElement {
   return (

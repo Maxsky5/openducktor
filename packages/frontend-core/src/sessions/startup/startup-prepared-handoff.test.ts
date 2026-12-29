@@ -1,9 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import type {
-  AgentSessionLiveEnvelope,
-  AgentSessionLiveSnapshot,
-  StartupOperationSnapshot,
-} from "@openducktor/contracts";
+import { createLiveSessionSnapshot } from "../../test-support/agent-session-live-fixture";
+import type { AgentSessionLiveEnvelope, StartupOperationSnapshot } from "@openducktor/contracts";
 import { QueryClient } from "@tanstack/react-query";
 import {
   adoptStartupPreparedHandoff,
@@ -26,15 +23,7 @@ const ref = {
   workingDirectory: "/repo",
   externalSessionId: "session",
 };
-const live: AgentSessionLiveSnapshot = {
-  ref,
-  activity: "idle",
-  title: "Session",
-  startedAt: "2026-10-26T00:00:00.000Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-};
+const live = createLiveSessionSnapshot(ref, { startedAt: "2026-10-26T00:00:00.000Z" });
 const progress = (): StartupOperationSnapshot => ({
   context: { startupAttemptId: "attempt", operationId: "operation" },
   hostInstanceId: "host",

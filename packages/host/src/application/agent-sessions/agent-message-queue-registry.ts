@@ -14,7 +14,7 @@ import {
 } from "./agent-message-queue-model";
 
 /**
- * Owns the live message queues of all sessions. It numbers their revisions and edits, publishes
+ * Owns the live message queues of all sessions. It numbers their revisions, publishes
  * their snapshots, and forgets a queue that has nothing left to keep.
  */
 export const createQueueRegistry = ({
@@ -92,7 +92,6 @@ export const createQueueRegistry = ({
       queue.entries = position === "first" ? [entry, ...queue.entries] : [...queue.entries, entry];
       return entry;
     },
-    nextEditId: (): string => crypto.randomUUID(),
     /** Lists the queues of one workspace checkout that still keep messages or a pause. */
     list: (scope: RunnerWorkspaceRef): AgentMessageQueueSnapshot[] =>
       [...queues.values()]

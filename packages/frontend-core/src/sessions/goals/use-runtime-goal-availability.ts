@@ -18,16 +18,16 @@ export const useRuntimeGoalAvailability = (
   runtimeProfileId?: RuntimeProfileId | null,
   runnerId?: string | null,
 ): AgentDeliveryAvailability | null => {
-  const { allRuntimeDefinitions } = useRuntimeAvailabilityContext(runnerId);
+  const { allRuntimeDefinitions: runtimeDefinitions } = useRuntimeAvailabilityContext(runnerId);
   const runtimeStatus = useHostRuntimeStatusContext(runnerId);
   const version = runtimeKind
     ? (readRuntimeProfileStatus(runtimeStatus, runtimeKind, runtimeProfileId)?.version ?? null)
     : null;
   return useMemo(() => {
     if (!runtimeKind) return null;
-    const descriptor = allRuntimeDefinitions.find(({ kind }) => kind === runtimeKind);
+    const descriptor = runtimeDefinitions.find(({ kind }) => kind === runtimeKind);
     return descriptor ? resolveRuntimeGoalAvailability(descriptor, version) : MISSING_RUNTIME;
-  }, [allRuntimeDefinitions, runtimeKind, version]);
+  }, [runtimeDefinitions, runtimeKind, version]);
 };
 
 /** Tells if the runtime of a selected session has goals. Without a session, it has none. */

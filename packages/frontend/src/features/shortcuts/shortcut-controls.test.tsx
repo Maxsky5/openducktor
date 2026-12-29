@@ -1,17 +1,17 @@
 import { AgentChatForkButton } from "@/components/features/agents/agent-chat/agent-chat-fork-actions";
 import { AgentChatForkActionsContext } from "@/components/features/agents/agent-chat/agent-chat-fork-context";
-import { expect, test, spyOn } from "bun:test";
+import { expect, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import type { ShortcutPreferences } from "@openducktor/contracts";
-import { ShortcutTestProviders } from "@/test-utils/shortcut-providers";
+import { ShortcutTestProviders, useTestShortcutDispatch } from "@/test-utils/shortcut-providers";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
 import { SidebarNavigation } from "@/components/layout/sidebar/sidebar-navigation";
 import { useCommandPalettePageCommands } from "../command-palette/command-palette-context";
 import { ShortcutButton } from "./shortcut-controls";
-import { useShortcutDispatch } from "./use-shortcut-dispatch";
 import { useShortcutPreferences } from "./use-shortcut-preferences";
+import { mockVisible } from "@/test-utils/visible-element";
 
 setupTestingLibraryFakeTimers();
 
@@ -44,13 +44,7 @@ test("shared controls follow committed assignments across the palette subtree an
   const appCommands = ids.map((id) => ({ id, run: () => {}, localOnly: true, appWide: true }));
   function RoutingOwner() {
     useCommandPalettePageCommands(appCommands);
-    useShortcutDispatch({
-      platform: "linux",
-      isOpen: false,
-      open: () => {},
-      close: () => {},
-      runAfterClose: (run) => run(),
-    });
+    useTestShortcutDispatch("linux");
     const { save } = useShortcutPreferences();
     return (
       <>
@@ -125,13 +119,7 @@ test("only the focused message advertises and receives its fork shortcut", async
   });
   const calls: string[] = [];
   function Routing() {
-    useShortcutDispatch({
-      platform: "linux",
-      isOpen: false,
-      open: () => {},
-      close: () => {},
-      runAfterClose: (run) => run(),
-    });
+    useTestShortcutDispatch("linux");
     return null;
   }
   const view = render(
@@ -153,14 +141,7 @@ test("only the focused message advertises and receives its fork shortcut", async
     </ShortcutTestProviders>,
   );
   const buttons = screen.getAllByRole("button", { name: "Fork from this reply" });
-  const rects = buttons.map((button) =>
-    spyOn(button.parentElement!, "getClientRects").mockReturnValue({
-      0: new DOMRect(),
-      length: 1,
-      item: () => new DOMRect(),
-      [Symbol.iterator]: () => [new DOMRect()][Symbol.iterator](),
-    }),
-  );
+  const rects = buttons.map((button) => mockVisible(button.parentElement!));
   try {
     act(() => screen.getByTestId("message-A").focus());
     await waitFor(() => expect(buttons[0]!.title).toContain("Ctrl+Shift+F9"));

@@ -1,4 +1,6 @@
 import {
+  defaultRuntimeProfileFromSetting,
+  knownRuntimeKindValues,
   RUNTIME_DESCRIPTORS_BY_KIND,
   type RuntimeKind,
   type RuntimeProfileSettings,
@@ -30,7 +32,6 @@ export const testRuntimeHandle = (
     startedAt: "2026-10-03T10:00:00.000Z",
     descriptor: RUNTIME_DESCRIPTORS_BY_KIND[kind],
   },
-  configuredExecutablePath: kind,
   effectiveExecutablePath: `/bin/${kind}`,
   stop: () => Effect.sync(() => void events.push(`stop:${runtimeId}`)),
 });
@@ -61,13 +62,9 @@ export const createTestRuntimeDrivers = (
 export const testRuntimeProfiles = (
   enabled: Partial<Record<RuntimeKind, string>> = {},
 ): RuntimeProfileSettings[] =>
-  (["opencode", "codex", "claude", "antigravity"] as const).map((kind) => ({
-    id: kind,
-    runtimeKind: kind,
-    name: RUNTIME_DESCRIPTORS_BY_KIND[kind].label,
-    enabled: kind in enabled,
-    executablePath: enabled[kind] ?? "",
-    loginFolder: null,
-    arguments: [],
-    environment: [],
-  }));
+  knownRuntimeKindValues.map((kind) =>
+    defaultRuntimeProfileFromSetting(kind, {
+      enabled: kind in enabled,
+      executablePath: enabled[kind] ?? "",
+    }),
+  );

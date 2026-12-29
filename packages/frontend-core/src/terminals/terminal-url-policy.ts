@@ -24,7 +24,6 @@ export const checkHttpUrl = (text: string): string | null => {
 export const findHttpUrls = (text: string): UrlMatch[] => {
   const matches: UrlMatch[] = [];
   for (const match of text.matchAll(HTTP_URL)) {
-    if (match.index === undefined) continue;
     const urlText = trimUrlEnd(match[0]);
     const url = checkHttpUrl(urlText);
     if (!url) continue;

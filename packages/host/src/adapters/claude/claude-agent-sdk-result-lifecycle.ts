@@ -46,9 +46,6 @@ const readClaudeResultTerminalReason = (message: ClaudeResultLike): string | und
   return parsedTerminalReason.success ? parsedTerminalReason.data : undefined;
 };
 
-const readClaudeResultStopReason = (message: ClaudeResultLike): string | undefined =>
-  message.stop_reason ?? undefined;
-
 /**
  * Claude Code 2.1.352 marks a finished turn as an error when auto mode could not check some of
  * its tool calls, also calls of a subagent that went on without them. Each such error ends with
@@ -146,8 +143,7 @@ export const finishReasonForClaudeStopReason = (
 };
 
 export const finishReasonForClaudeResult = (message: ClaudeResultLike): string | null => {
-  const stopReason = readClaudeResultStopReason(message);
-  const stopFinishReason = finishReasonForClaudeStopReason(stopReason);
+  const stopFinishReason = finishReasonForClaudeStopReason(message.stop_reason);
   if (stopFinishReason) {
     return stopFinishReason;
   }

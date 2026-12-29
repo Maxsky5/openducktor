@@ -7,8 +7,7 @@
 import { Cpu, PictureInPicture, PictureInPicture2, X } from "lucide-react";
 import type { ReactElement } from "react";
 import { Button } from "../ui/Button";
-import type { ProcessCommand, ProcessGroup } from "./model";
-import { PROCESSES_LABELS } from "./model";
+import { type ProcessCommand, type ProcessGroup, PROCESSES_LABELS } from "./model";
 import { ProcessesPanel } from "./ProcessesPanel";
 import { StopConfirm } from "./StopConfirm";
 import "./ProcessesSurfaces.css";

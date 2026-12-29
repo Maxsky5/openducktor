@@ -3,7 +3,6 @@ import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, realpath, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type WorkspaceSession } from "@openducktor/contracts";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { Effect } from "effect";
 import { createGitCliAdapter } from "../../adapters/git/git-cli-adapter";
@@ -25,6 +24,7 @@ import {
   scopeFilesToChats,
 } from "../workspaces/workspace-session-file-access";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixture";
 
 const git = createGitCliAdapter({
   readEnv: () => gitFixtureEnv,
@@ -160,26 +160,14 @@ test("Git requests and chat file reads of one refresh share their Git reads", as
           };
         }),
     });
-    const session: WorkspaceSession = {
-      runnerId: TEST_RUNNER_ID,
-      id: "chat",
-      runtimeKind: "opencode",
-      externalSessionId: null,
+    const session = workspaceSessionRecord("chat", {
       executionTarget: {
         kind: "local_worktree",
         workingDirectory: worktree,
         branchName: "feature",
         worktreeState: "present",
       },
-      roleSnapshot: null,
-      selectedModel: null,
-      generatedTitle: null,
-      manualTitle: null,
-      targetBranch: null,
-      createdAt: 1,
-      updatedAt: 1,
-      archivedAt: null,
-    };
+    });
     const text = {
       kind: "text" as const,
       rootPath: worktree,

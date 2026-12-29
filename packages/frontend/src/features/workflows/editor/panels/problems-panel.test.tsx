@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkflowDocument } from "@openducktor/contracts";
-import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
 import { addEvent, elementKey, newWorkflowDocument, updateElement } from "@openducktor/workflows";
 import {
   act,
@@ -12,21 +11,12 @@ import {
   within,
 } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { EditorContext, type EditorEnvironment } from "../editor-context";
+import { EditorContext } from "../editor-context";
 import { InspectorPanel } from "../inspector/inspector-panel";
-import type { EditorCheckContext } from "../model/editor-derivation";
-import { createViewOf } from "../use-editor-derivation";
 import { createEditorStore, type EditorStore } from "../model/editor-store";
 import { ProblemsPanel } from "./problems-panel";
 import { readiness } from "./readiness";
-
-const CONTEXT: EditorCheckContext = {
-  roles: builtinCompiledCatalogFixture.roles,
-  otherWorkflows: [],
-  takenWorkflowIds: new Set(),
-  sharedStateIds: new Set(),
-  sharedStates: new Map(),
-};
+import { editorEnvironmentFixture } from "../editor.test-support";
 
 /** A draft with one event whose outcome names a state that does not exist. */
 const brokenDocument = (): WorkflowDocument => {
@@ -49,17 +39,8 @@ const createStore = (document: WorkflowDocument): EditorStore =>
   );
 
 function Harness({ store }: { store: EditorStore }): ReactElement {
-  const environment: EditorEnvironment = {
-    store,
-    viewOf: createViewOf(CONTEXT, true),
-    catalogRoles: [],
-    roles: { newRole: () => {}, editRole: () => {}, duplicateRole: () => {} },
-    published: false,
-    takenWorkflowIds: new Set(),
-    sharedStates: new Map(),
-  };
   return (
-    <EditorContext value={environment}>
+    <EditorContext value={editorEnvironmentFixture(store)}>
       <ProblemsPanel />
       <InspectorPanel />
     </EditorContext>

@@ -15,23 +15,14 @@ import { workspaceSessionArchivePreviewQueryOptions } from "./workspace-session-
 import { observeWorkspaceSessionRecords } from "./workspace-session-updates";
 import { connectionReconnectedEvent } from "../recovery/connection-control-events";
 import type { WorkspaceSessionUpdateListener } from "../connection/host-connection";
-import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
+import { workspaceSessionRecord } from "../test-support/workspace-session-fixtures";
 
-const session = (id: string, updatedAt = 1000): WorkspaceSession => ({
-  id,
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "codex",
-  externalSessionId: `native-${id}`,
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: null,
-  manualTitle: null,
-  targetBranch: null,
-  createdAt: 1000,
-  updatedAt,
-  archivedAt: null,
-});
+const session = (id: string, updatedAt = 1000): WorkspaceSession =>
+  workspaceSessionRecord(id, {
+    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
+    generatedTitle: null,
+    updatedAt,
+  });
 
 describe("Workspace Session query cache", () => {
   test("a lost record stream invalidates archive previews after reconnect", () => {
@@ -261,14 +252,9 @@ describe("Workspace Session query cache", () => {
   });
 
   test("a late background read cannot overwrite newer metadata", async () => {
-    let resolveRead!: (value: WorkspaceSession[]) => void;
+    const baseline = Promise.withResolvers<WorkspaceSession[]>();
     const { queryClient: client } = createTestClientConnection({
-      client: {
-        workspaceSessionListActive: () =>
-          new Promise((resolve) => {
-            resolveRead = resolve;
-          }),
-      },
+      client: { workspaceSessionListActive: () => baseline.promise },
     });
     try {
       const entry = session("first");
@@ -278,7 +264,7 @@ describe("Workspace Session query cache", () => {
         .catch(() => undefined);
       const updated = { ...entry, manualTitle: "New name" };
       updateWorkspaceSessionQueries(client, "A", updated);
-      resolveRead([entry]);
+      baseline.resolve([entry]);
       await read;
       expect(
         client.getQueryData<WorkspaceSession[]>(workspaceSessionQueryKeys.list("A", false)),
@@ -290,32 +276,25 @@ describe("Workspace Session query cache", () => {
 
   test("an event during the initial read joins the complete baseline without another read", async () => {
     const entry = session("first");
-    let resolveOld!: (value: WorkspaceSession[]) => void;
+    const baseline = Promise.withResolvers<WorkspaceSession[]>();
     let reads = 0;
     const { queryClient: client } = createTestClientConnection({
       client: {
         workspaceSessionListActive: () => {
           reads += 1;
-          if (reads === 1)
-            return new Promise((resolve) => {
-              resolveOld = resolve;
-            });
-          return Promise.resolve([entry]);
+          return baseline.promise;
         },
       },
     });
     const observer = new QueryObserver(client, workspaceSessionListQueryOptions("A", false));
-    let ready!: () => void;
-    const loaded = new Promise<void>((resolve) => {
-      ready = resolve;
-    });
+    const loaded = Promise.withResolvers<void>();
     const unsubscribe = observer.subscribe((result) => {
-      if (result.isSuccess) ready();
+      if (result.isSuccess) loaded.resolve();
     });
     try {
       updateWorkspaceSessionQueries(client, "A", entry);
-      resolveOld([]);
-      await loaded;
+      baseline.resolve([]);
+      await loaded.promise;
       expect(reads).toBe(1);
       expect(
         client.getQueryData<WorkspaceSession[]>(workspaceSessionQueryKeys.list("A", false)),

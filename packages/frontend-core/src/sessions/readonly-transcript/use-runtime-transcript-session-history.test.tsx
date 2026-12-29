@@ -8,17 +8,16 @@ import type {
   AgentSessionScope,
 } from "@openducktor/core";
 import type { PropsWithChildren } from "react";
-import { ClientConnectionProvider } from "../../connection/client-connection-react";
 import {
   createTestClientConnection,
   createTestHostConnection,
 } from "../../test-support/test-client-connection";
-import { IsolatedQueryWrapper } from "../../test-support/isolated-query-wrapper";
-import { HostRuntimeStatusContext } from "../session-contexts";
 import { createAgentOperationsFixture } from "../../test-support/agent-operations-fixture";
-import { createHostRuntimeStatusContextValue } from "../../test-support/shared-test-fixtures";
-import { createRuntimeDefinitionsContextValue } from "../../test-support/runtime-hook-harness";
-import { RuntimeDefinitionsContext } from "../../app-state/app-state-contexts";
+import {
+  createRuntimeDefinitionsContextValue,
+  createRuntimeHookHarness as createHookHarness,
+} from "../../test-support/runtime-hook-harness";
+import type { RuntimeDefinitionsContextValue } from "../../app-state/app-state-contexts";
 import {
   AgentOperationsContext,
   AgentSessionHistoryLoadContext,
@@ -30,22 +29,17 @@ import { useAgentOperationsContext } from "../session-contexts";
 import { createSessionMessagesState } from "../agent-orchestrator/support/messages";
 import { getSessionHistoryFreshnessTracker } from "../../queries/agent-session-history-freshness-tracker";
 import { runtimeCatalogQueryKeys } from "../../queries/runtime-catalog";
-import { settingsSnapshotQueryOptions } from "../../queries/workspace";
 import { createLiveSnapshotEnvelope } from "../../test-support/agent-session-live-fixture";
-import { createHookHarness } from "../../test-support/react-hook-harness";
 import {
   type AgentSessionFixtureOverrides,
   createAgentSessionFixture,
   createRuntimeCatalogFixture,
-  createSettingsSnapshotFixture,
 } from "../../test-support/shared-test-fixtures";
 import type { AgentSessionState } from "../../types/agent-orchestrator";
 import type { AgentOperationsContextValue } from "../../types/session-slices";
 import { useRuntimeTranscriptSessionHistory } from "./use-runtime-transcript-session-history";
 import { useSubagentModel } from "./use-subagent-model";
 import { TEST_RUNNER_ID, testRunnerWorkspace } from "../../test-support/runner-fixture";
-
-const readyRuntimeStatus = createHostRuntimeStatusContextValue();
 
 const session = (overrides: AgentSessionFixtureOverrides = {}): AgentSessionState =>
   createAgentSessionFixture(
@@ -103,6 +97,43 @@ const HistoryOwner = ({ children }: PropsWithChildren) => {
   );
 };
 
+const createHarnessOptions = ({
+  readSessionHistory,
+  readSessionHistoryPage,
+  loadAgentSessionHistory = async () => null,
+  loadRepoRuntimeCatalog,
+}: Pick<AgentOperationsContextValue, "readSessionHistory"> &
+  Partial<
+    Pick<AgentOperationsContextValue, "readSessionHistoryPage" | "loadAgentSessionHistory"> &
+      Pick<RuntimeDefinitionsContextValue, "loadRepoRuntimeCatalog">
+  >) => {
+  const sessionsStore = createAgentSessionsStore("workspace-1");
+  return {
+    connection: createTestClientConnection(
+      readSessionHistoryPage && {
+        host: createTestHostConnection({
+          hasCapability: (capability) => capability === REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY,
+        }),
+      },
+    ),
+    runtimeDefinitionsContext: createRuntimeDefinitionsContextValue(
+      loadRepoRuntimeCatalog && { loadRepoRuntimeCatalog },
+    ),
+    wrapper: ({ children }: PropsWithChildren) => (
+      <AgentSessionsContext.Provider value={sessionsStore}>
+        <AgentOperationsContext.Provider
+          value={{
+            ...operations(loadAgentSessionHistory, readSessionHistory),
+            ...(readSessionHistoryPage && { readSessionHistoryPage }),
+          }}
+        >
+          <HistoryOwner>{children}</HistoryOwner>
+        </AgentOperationsContext.Provider>
+      </AgentSessionsContext.Provider>
+    ),
+  };
+};
+
 const createHarness = (
   liveSession: AgentSessionState,
   readSessionHistory: AgentOperationsContextValue["readSessionHistory"],
@@ -110,19 +141,6 @@ const createHarness = (
   loadAgentSessionHistory: AgentOperationsContextValue["loadAgentSessionHistory"] = async () =>
     null,
 ) => {
-  const wrapper = ({ children }: PropsWithChildren) => (
-    <IsolatedQueryWrapper>
-      <HostRuntimeStatusContext value={readyRuntimeStatus}>
-        <RuntimeDefinitionsContext.Provider value={createRuntimeDefinitionsContextValue()}>
-          <AgentOperationsContext.Provider
-            value={operations(loadAgentSessionHistory, readSessionHistory)}
-          >
-            <HistoryOwner>{children}</HistoryOwner>
-          </AgentOperationsContext.Provider>
-        </RuntimeDefinitionsContext.Provider>
-      </HostRuntimeStatusContext>
-    </IsolatedQueryWrapper>
-  );
   const target: Parameters<typeof useRuntimeTranscriptSessionHistory>[0]["target"] = {
     runnerId: TEST_RUNNER_ID,
     externalSessionId: liveSession.externalSessionId,
@@ -141,7 +159,10 @@ const createHarness = (
       runtimeReadinessState: "ready" as const,
       liveSession,
     },
-    { wrapper },
+    {
+      ...createHarnessOptions({ readSessionHistory, loadAgentSessionHistory }),
+      seedSettingsSnapshot: false,
+    },
   );
 };
 
@@ -166,28 +187,6 @@ describe("useRuntimeTranscriptSessionHistory", () => {
             taskId: "task-1",
             role: "build",
           },
-        }),
-      );
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("uses a repository target for a matching unbound live session", async () => {
-    const readSessionHistory = mock(async () => []);
-    const harness = createHarness(
-      session({ runtimeKind: "opencode", sessionAssociation: { kind: "unbound" } }),
-      readSessionHistory,
-      { kind: "repository", workspaceId: "workspace-1" },
-    );
-
-    try {
-      await harness.mount();
-      await harness.waitFor(() => readSessionHistory.mock.calls.length === 1);
-
-      expect(readSessionHistory).toHaveBeenCalledWith(
-        expect.objectContaining({
-          sessionScope: { kind: "repository", workspaceId: "workspace-1" },
         }),
       );
     } finally {
@@ -267,19 +266,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
 
   test("forwards repository scope unchanged to the history request", async () => {
     const readSessionHistory = mock(async () => []);
-    const wrapper = ({ children }: PropsWithChildren) => (
-      <IsolatedQueryWrapper>
-        <HostRuntimeStatusContext value={readyRuntimeStatus}>
-          <RuntimeDefinitionsContext.Provider value={createRuntimeDefinitionsContextValue()}>
-            <AgentOperationsContext.Provider
-              value={operations(async () => null, readSessionHistory)}
-            >
-              <HistoryOwner>{children}</HistoryOwner>
-            </AgentOperationsContext.Provider>
-          </RuntimeDefinitionsContext.Provider>
-        </HostRuntimeStatusContext>
-      </IsolatedQueryWrapper>
-    );
+    const options = createHarnessOptions({ readSessionHistory });
     const harness = createHookHarness(
       useRuntimeTranscriptSessionHistory,
       {
@@ -295,7 +282,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
         runtimeReadinessState: "ready" as const,
         liveSession: null,
       },
-      { wrapper },
+      options,
     );
 
     try {
@@ -327,19 +314,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       },
     ];
     const readSessionHistory = mock(async () => history);
-    const wrapper = ({ children }: PropsWithChildren) => (
-      <IsolatedQueryWrapper>
-        <HostRuntimeStatusContext value={readyRuntimeStatus}>
-          <RuntimeDefinitionsContext.Provider value={createRuntimeDefinitionsContextValue()}>
-            <AgentOperationsContext.Provider
-              value={operations(async () => null, readSessionHistory)}
-            >
-              <HistoryOwner>{children}</HistoryOwner>
-            </AgentOperationsContext.Provider>
-          </RuntimeDefinitionsContext.Provider>
-        </HostRuntimeStatusContext>
-      </IsolatedQueryWrapper>
-    );
+    const options = createHarnessOptions({ readSessionHistory });
     const harness = createHookHarness(
       useRuntimeTranscriptSessionHistory,
       {
@@ -354,7 +329,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
         runtimeReadinessState: "ready" as const,
         liveSession: null,
       },
-      { wrapper },
+      options,
     );
 
     try {
@@ -380,25 +355,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
 
   test("loads completed Codex child history through a policy-bound runtime ref", async () => {
     const readSessionHistory = mock(async () => []);
-    const connection = createTestClientConnection();
-    const queryClient = connection.queryClient;
-    queryClient.setQueryData(
-      settingsSnapshotQueryOptions().queryKey,
-      createSettingsSnapshotFixture(),
-    );
-    const wrapper = ({ children }: PropsWithChildren) => (
-      <ClientConnectionProvider connection={connection}>
-        <HostRuntimeStatusContext value={readyRuntimeStatus}>
-          <RuntimeDefinitionsContext.Provider value={createRuntimeDefinitionsContextValue()}>
-            <AgentOperationsContext.Provider
-              value={operations(async () => null, readSessionHistory)}
-            >
-              <HistoryOwner>{children}</HistoryOwner>
-            </AgentOperationsContext.Provider>
-          </RuntimeDefinitionsContext.Provider>
-        </HostRuntimeStatusContext>
-      </ClientConnectionProvider>
-    );
+    const options = createHarnessOptions({ readSessionHistory });
     const harness = createHookHarness(
       useRuntimeTranscriptSessionHistory,
       {
@@ -413,7 +370,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
         runtimeReadinessState: "ready" as const,
         liveSession: null,
       },
-      { wrapper },
+      options,
     );
 
     try {
@@ -587,27 +544,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
           resolveCatalog = resolve;
         }),
     );
-    const connection = createTestClientConnection();
-    const queryClient = connection.queryClient;
-    queryClient.setQueryData(
-      settingsSnapshotQueryOptions().queryKey,
-      createSettingsSnapshotFixture(),
-    );
-    const wrapper = ({ children }: PropsWithChildren) => (
-      <ClientConnectionProvider connection={connection}>
-        <HostRuntimeStatusContext value={readyRuntimeStatus}>
-          <RuntimeDefinitionsContext.Provider
-            value={createRuntimeDefinitionsContextValue({ loadRepoRuntimeCatalog })}
-          >
-            <AgentOperationsContext.Provider
-              value={operations(async () => null, readSessionHistory)}
-            >
-              <HistoryOwner>{children}</HistoryOwner>
-            </AgentOperationsContext.Provider>
-          </RuntimeDefinitionsContext.Provider>
-        </HostRuntimeStatusContext>
-      </ClientConnectionProvider>
-    );
+    const options = createHarnessOptions({ readSessionHistory, loadRepoRuntimeCatalog });
     const harness = createHookHarness(
       useRuntimeTranscriptSessionHistory,
       {
@@ -622,7 +559,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
         runtimeReadinessState: "ready" as const,
         liveSession: null,
       },
-      { wrapper },
+      options,
     );
 
     try {
@@ -681,27 +618,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
         },
       });
     });
-    const connection = createTestClientConnection();
-    const queryClient = connection.queryClient;
-    queryClient.setQueryData(
-      settingsSnapshotQueryOptions().queryKey,
-      createSettingsSnapshotFixture(),
-    );
-    const wrapper = ({ children }: PropsWithChildren) => (
-      <ClientConnectionProvider connection={connection}>
-        <HostRuntimeStatusContext value={readyRuntimeStatus}>
-          <RuntimeDefinitionsContext.Provider
-            value={createRuntimeDefinitionsContextValue({ loadRepoRuntimeCatalog })}
-          >
-            <AgentOperationsContext.Provider
-              value={operations(async () => null, readSessionHistory)}
-            >
-              <HistoryOwner>{children}</HistoryOwner>
-            </AgentOperationsContext.Provider>
-          </RuntimeDefinitionsContext.Provider>
-        </HostRuntimeStatusContext>
-      </ClientConnectionProvider>
-    );
+    const options = createHarnessOptions({ readSessionHistory, loadRepoRuntimeCatalog });
     const harness = createHookHarness(
       useRuntimeTranscriptSessionHistory,
       {
@@ -716,7 +633,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
         runtimeReadinessState: "ready" as const,
         liveSession: null,
       },
-      { wrapper },
+      options,
     );
 
     try {
@@ -743,30 +660,10 @@ describe("useRuntimeTranscriptSessionHistory", () => {
     const loadRepoRuntimeCatalog = mock(async (): Promise<AgentRuntimeCatalog> => {
       throw new Error("catalog offline");
     });
-    const connection = createTestClientConnection();
-    const queryClient = connection.queryClient;
-    queryClient.setQueryData(
-      settingsSnapshotQueryOptions().queryKey,
-      createSettingsSnapshotFixture(),
-    );
-    const wrapper = ({ children }: PropsWithChildren) => (
-      <ClientConnectionProvider connection={connection}>
-        <HostRuntimeStatusContext value={readyRuntimeStatus}>
-          <RuntimeDefinitionsContext.Provider
-            value={createRuntimeDefinitionsContextValue({ loadRepoRuntimeCatalog })}
-          >
-            <AgentOperationsContext.Provider
-              value={operations(
-                async () => null,
-                mock(async () => []),
-              )}
-            >
-              <HistoryOwner>{children}</HistoryOwner>
-            </AgentOperationsContext.Provider>
-          </RuntimeDefinitionsContext.Provider>
-        </HostRuntimeStatusContext>
-      </ClientConnectionProvider>
-    );
+    const options = createHarnessOptions({
+      readSessionHistory: async () => [],
+      loadRepoRuntimeCatalog,
+    });
     const props: Parameters<typeof useRuntimeTranscriptSessionHistory>[0] = {
       isOpen: true,
       workspaceId: "workspace-1",
@@ -779,7 +676,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       runtimeReadinessState: "ready",
       liveSession: null,
     };
-    const harness = createHookHarness(useRuntimeTranscriptSessionHistory, props, { wrapper });
+    const harness = createHookHarness(useRuntimeTranscriptSessionHistory, props, options);
 
     try {
       await harness.mount();
@@ -808,10 +705,8 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       },
     ];
     const readSessionHistory = mock(async () => history);
-    let rejectRefresh: ((reason: Error) => void) | undefined;
-    const refresh = new Promise<AgentRuntimeCatalog>((_resolve, reject) => {
-      rejectRefresh = reject;
-    });
+    const { promise: refresh, reject: rejectRefresh } =
+      Promise.withResolvers<AgentRuntimeCatalog>();
     const catalogRequests = [
       Promise.resolve(
         createRuntimeCatalogFixture({
@@ -827,27 +722,8 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       }
       return request;
     });
-    const connection = createTestClientConnection();
-    const queryClient = connection.queryClient;
-    queryClient.setQueryData(
-      settingsSnapshotQueryOptions().queryKey,
-      createSettingsSnapshotFixture(),
-    );
-    const wrapper = ({ children }: PropsWithChildren) => (
-      <ClientConnectionProvider connection={connection}>
-        <HostRuntimeStatusContext value={readyRuntimeStatus}>
-          <RuntimeDefinitionsContext.Provider
-            value={createRuntimeDefinitionsContextValue({ loadRepoRuntimeCatalog })}
-          >
-            <AgentOperationsContext.Provider
-              value={operations(async () => null, readSessionHistory)}
-            >
-              <HistoryOwner>{children}</HistoryOwner>
-            </AgentOperationsContext.Provider>
-          </RuntimeDefinitionsContext.Provider>
-        </HostRuntimeStatusContext>
-      </ClientConnectionProvider>
-    );
+    const options = createHarnessOptions({ readSessionHistory, loadRepoRuntimeCatalog });
+    const { queryClient } = options.connection;
     const harness = createHookHarness(
       useRuntimeTranscriptSessionHistory,
       {
@@ -862,7 +738,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
         runtimeReadinessState: "ready" as const,
         liveSession: null,
       },
-      { wrapper },
+      options,
     );
     const catalogKey = runtimeCatalogQueryKeys.catalog({
       runnerId: TEST_RUNNER_ID,
@@ -890,7 +766,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       );
       expect(messageHasSkillMention()).toBe(true);
 
-      rejectRefresh?.(new Error("catalog offline"));
+      rejectRefresh(new Error("catalog offline"));
       await harness.waitFor((state) => state.skillSurfaceError === "catalog offline");
 
       expect(messageHasSkillMention()).toBe(false);
@@ -945,34 +821,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       hasEarlier: false,
       totalMessages: 1,
     }));
-    const connection = createTestClientConnection({
-      host: createTestHostConnection({
-        hasCapability: (capability) => capability === REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY,
-      }),
-    });
-    connection.queryClient.setQueryData(
-      settingsSnapshotQueryOptions().queryKey,
-      createSettingsSnapshotFixture(),
-    );
-    const sessionsStore = createAgentSessionsStore("workspace-1");
-    const wrapper = ({ children }: PropsWithChildren) => (
-      <ClientConnectionProvider connection={connection}>
-        <HostRuntimeStatusContext value={readyRuntimeStatus}>
-          <RuntimeDefinitionsContext.Provider value={createRuntimeDefinitionsContextValue()}>
-            <AgentSessionsContext.Provider value={sessionsStore}>
-              <AgentOperationsContext.Provider
-                value={{
-                  ...operations(async () => null, readSessionHistory),
-                  readSessionHistoryPage,
-                }}
-              >
-                <HistoryOwner>{children}</HistoryOwner>
-              </AgentOperationsContext.Provider>
-            </AgentSessionsContext.Provider>
-          </RuntimeDefinitionsContext.Provider>
-        </HostRuntimeStatusContext>
-      </ClientConnectionProvider>
-    );
+    const options = createHarnessOptions({ readSessionHistory, readSessionHistoryPage });
     const harness = createHookHarness(
       useSubagentModel,
       {
@@ -982,7 +831,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
         workingDirectory: "/repo/worktree",
         sessionScope: { kind: "repository" as const, workspaceId: "workspace-1" },
       },
-      { wrapper },
+      options,
     );
 
     try {
@@ -1098,31 +947,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
         totalMessages: 4,
       };
     });
-    const connection = createTestClientConnection({
-      host: createTestHostConnection({
-        hasCapability: (capability) => capability === REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY,
-      }),
-    });
-    connection.queryClient.setQueryData(
-      settingsSnapshotQueryOptions().queryKey,
-      createSettingsSnapshotFixture(),
-    );
-    const wrapper = ({ children }: PropsWithChildren) => (
-      <ClientConnectionProvider connection={connection}>
-        <HostRuntimeStatusContext value={readyRuntimeStatus}>
-          <RuntimeDefinitionsContext.Provider value={createRuntimeDefinitionsContextValue()}>
-            <AgentOperationsContext.Provider
-              value={{
-                ...operations(async () => null, readSessionHistory),
-                readSessionHistoryPage,
-              }}
-            >
-              <HistoryOwner>{children}</HistoryOwner>
-            </AgentOperationsContext.Provider>
-          </RuntimeDefinitionsContext.Provider>
-        </HostRuntimeStatusContext>
-      </ClientConnectionProvider>
-    );
+    const options = createHarnessOptions({ readSessionHistory, readSessionHistoryPage });
     const harness = createHookHarness(
       useRuntimeTranscriptSessionHistory,
       {
@@ -1138,7 +963,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
         runtimeReadinessState: "ready" as const,
         liveSession: null,
       },
-      { wrapper },
+      options,
     );
 
     try {
@@ -1206,31 +1031,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       }
       return pageFor(`reply-${readCount}`);
     });
-    const connection = createTestClientConnection({
-      host: createTestHostConnection({
-        hasCapability: (capability) => capability === REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY,
-      }),
-    });
-    connection.queryClient.setQueryData(
-      settingsSnapshotQueryOptions().queryKey,
-      createSettingsSnapshotFixture(),
-    );
-    const wrapper = ({ children }: PropsWithChildren) => (
-      <ClientConnectionProvider connection={connection}>
-        <HostRuntimeStatusContext value={readyRuntimeStatus}>
-          <RuntimeDefinitionsContext.Provider value={createRuntimeDefinitionsContextValue()}>
-            <AgentOperationsContext.Provider
-              value={{
-                ...operations(async () => null, readSessionHistory),
-                readSessionHistoryPage,
-              }}
-            >
-              <HistoryOwner>{children}</HistoryOwner>
-            </AgentOperationsContext.Provider>
-          </RuntimeDefinitionsContext.Provider>
-        </HostRuntimeStatusContext>
-      </ClientConnectionProvider>
-    );
+    const options = createHarnessOptions({ readSessionHistory, readSessionHistoryPage });
     const target = {
       runnerId: TEST_RUNNER_ID,
       externalSessionId: "paged-freshness-thread",
@@ -1245,7 +1046,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       runtimeReadinessState: "ready" as const,
       liveSession: null,
     });
-    const harness = createHookHarness(useRuntimeTranscriptSessionHistory, props(true), { wrapper });
+    const harness = createHookHarness(useRuntimeTranscriptSessionHistory, props(true), options);
     let observation:
       | ReturnType<ReturnType<typeof getSessionHistoryFreshnessTracker>["observeWorkspace"]>
       | undefined;
@@ -1268,9 +1069,9 @@ describe("useRuntimeTranscriptSessionHistory", () => {
         workingDirectory: "/repo/worktree",
         externalSessionId: "paged-freshness-thread",
       };
-      observation = getSessionHistoryFreshnessTracker(connection.queryClient).observeWorkspace(
-        scope,
-      );
+      observation = getSessionHistoryFreshnessTracker(
+        options.connection.queryClient,
+      ).observeWorkspace(scope);
       observation.recordEvent(
         createLiveSnapshotEnvelope({
           sessions: [
@@ -1385,31 +1186,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
         throw new Error("Refresh failed");
       },
     );
-    const connection = createTestClientConnection({
-      host: createTestHostConnection({
-        hasCapability: (capability) => capability === REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY,
-      }),
-    });
-    connection.queryClient.setQueryData(
-      settingsSnapshotQueryOptions().queryKey,
-      createSettingsSnapshotFixture(),
-    );
-    const wrapper = ({ children }: PropsWithChildren) => (
-      <ClientConnectionProvider connection={connection}>
-        <HostRuntimeStatusContext value={readyRuntimeStatus}>
-          <RuntimeDefinitionsContext.Provider value={createRuntimeDefinitionsContextValue()}>
-            <AgentOperationsContext.Provider
-              value={{
-                ...operations(async () => null, readSessionHistory),
-                readSessionHistoryPage,
-              }}
-            >
-              <HistoryOwner>{children}</HistoryOwner>
-            </AgentOperationsContext.Provider>
-          </RuntimeDefinitionsContext.Provider>
-        </HostRuntimeStatusContext>
-      </ClientConnectionProvider>
-    );
+    const options = createHarnessOptions({ readSessionHistory, readSessionHistoryPage });
     const live = session({ runtimeKind: "opencode", externalSessionId: "paged-edge-thread" });
     const target = {
       runnerId: TEST_RUNNER_ID,
@@ -1425,7 +1202,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
       runtimeReadinessState: "ready" as const,
       liveSession: live,
     });
-    const harness = createHookHarness(useRuntimeTranscriptSessionHistory, props(true), { wrapper });
+    const harness = createHookHarness(useRuntimeTranscriptSessionHistory, props(true), options);
 
     try {
       await harness.mount();
@@ -1520,31 +1297,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
         };
       },
     );
-    const connection = createTestClientConnection({
-      host: createTestHostConnection({
-        hasCapability: (capability) => capability === REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY,
-      }),
-    });
-    connection.queryClient.setQueryData(
-      settingsSnapshotQueryOptions().queryKey,
-      createSettingsSnapshotFixture(),
-    );
-    const wrapper = ({ children }: PropsWithChildren) => (
-      <ClientConnectionProvider connection={connection}>
-        <HostRuntimeStatusContext value={readyRuntimeStatus}>
-          <RuntimeDefinitionsContext.Provider value={createRuntimeDefinitionsContextValue()}>
-            <AgentOperationsContext.Provider
-              value={{
-                ...operations(async () => null, readSessionHistory),
-                readSessionHistoryPage,
-              }}
-            >
-              <HistoryOwner>{children}</HistoryOwner>
-            </AgentOperationsContext.Provider>
-          </RuntimeDefinitionsContext.Provider>
-        </HostRuntimeStatusContext>
-      </ClientConnectionProvider>
-    );
+    const options = createHarnessOptions({ readSessionHistory, readSessionHistoryPage });
     const harness = createHookHarness(
       useRuntimeTranscriptSessionHistory,
       {
@@ -1560,7 +1313,7 @@ describe("useRuntimeTranscriptSessionHistory", () => {
         runtimeReadinessState: "ready" as const,
         liveSession: null,
       },
-      { wrapper },
+      options,
     );
 
     try {

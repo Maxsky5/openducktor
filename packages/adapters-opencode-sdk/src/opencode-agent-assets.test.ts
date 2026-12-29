@@ -46,7 +46,7 @@ const credentialSwitched = (
 });
 
 describe("OpenCode agent assets", () => {
-  test("lists the config documents and folders in load order", async () => {
+  test("lists the config documents in load order, without the folders", async () => {
     const { assets, requests } = fixture(() =>
       Response.json([
         {
@@ -74,7 +74,6 @@ describe("OpenCode agent assets", () => {
 
     expect(await assets.listConfigSources(directory)).toEqual([
       {
-        kind: "document",
         path: "/Library/Application Support/opencode/opencode.json",
         servers: [{ name: "docs", disabled: true }],
         policies: [
@@ -82,8 +81,7 @@ describe("OpenCode agent assets", () => {
           { action: "skill.use", resource: "b", effect: "allow" },
         ],
       },
-      { kind: "directory", path: "/repo/.opencode" },
-      { kind: "document", path: "/repo/opencode.json", servers: [], policies: [] },
+      { path: "/repo/opencode.json", servers: [], policies: [] },
     ]);
     expect(requests.map(({ url }) => url.pathname)).toEqual(["/api/config"]);
   });
@@ -226,10 +224,9 @@ describe("OpenCode agent assets", () => {
   });
 
   test("reports the failure that the attempt status gives", async () => {
-    const { assets, channel } = signInFixture("auto", { status: "failed", message: "Denied" });
+    const { assets } = signInFixture("auto", { status: "failed", message: "Denied" });
 
     const started = await assets.startMcpSignIn(directory, "docs");
-    channel.push(integrationUpdated());
 
     expect(await started.completion).toEqual({
       outcome: "failed",

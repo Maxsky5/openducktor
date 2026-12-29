@@ -37,7 +37,6 @@ type FilePreviewBodyProps = {
   editable: boolean;
   active: boolean;
   previewHtml: boolean;
-  hasPendingDiscard: boolean;
   editorRef: RefObject<EditorFocus | null>;
   takeFocusOnOpen: TakeFocusOnOpen;
 };
@@ -50,7 +49,6 @@ export function FilePreviewBody({
   editable,
   active,
   previewHtml,
-  hasPendingDiscard,
   editorRef,
   takeFocusOnOpen,
 }: FilePreviewBodyProps): ReactElement {
@@ -82,7 +80,7 @@ export function FilePreviewBody({
         contents={editable ? editor.draftContents : snapshot.result.contents}
         runnerId={runnerId}
         file={snapshot.selectedFile}
-        disabled={!editable || hasPendingDiscard || editor.isSaving}
+        disabled={!editable || editor.isSaving}
         onChange={editor.onContentsChange}
         editorRef={editorRef}
         takeFocusOnOpen={takeFocusOnOpen}
@@ -159,7 +157,7 @@ function MarkdownFileEditor({
   const setEditor = useCallback(
     (handle: EditorFocus | null) => {
       editorRef.current = handle;
-      if (handle && takeFocusOnOpen("markdown")) handle.focus({ preventScroll: true });
+      if (handle && takeFocusOnOpen()) handle.focus({ preventScroll: true });
     },
     [editorRef, takeFocusOnOpen],
   );

@@ -27,7 +27,6 @@ export const NewCommentForm = ({
         placeholder={placeholder}
         requiresText
         editing={{ text: value, onChange, onCancel, onSave }}
-        surface="card"
       />
     </div>
   );

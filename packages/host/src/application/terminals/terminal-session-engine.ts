@@ -15,6 +15,7 @@ import { TerminalServiceError } from "./terminal-service-error";
 import { isCommandRunning, isLiveTerminal, type TerminalSession } from "./terminal-session";
 import {
   createTerminalSessionLifecycle,
+  type TerminalOperation,
   terminalFailure,
   terminalOperationFailure,
 } from "./terminal-session-lifecycle";
@@ -46,7 +47,7 @@ export const createTerminalSessionEngine = ({
   hostInstanceId: string;
   now: () => Date;
   ptyPort: TerminalPtyPort;
-  scheduleTitleSettlement?: TerminalTitleSettlementScheduler;
+  scheduleTitleSettlement?: TerminalTitleSettlementScheduler | undefined;
 }) => {
   const sessions = new Map<string, TerminalSession>();
   const metadata = createTerminalMetadata(runnerId, sessions);
@@ -66,6 +67,25 @@ export const createTerminalSessionEngine = ({
     metadata,
     scheduleTitleSettlement,
   });
+
+  const findSession = (terminalId: string, operation: TerminalOperation) =>
+    Effect.try({
+      try: () => getSession(terminalId, operation),
+      catch: (cause) => terminalOperationFailure(cause, operation),
+    });
+  const resumeOutput = (session: TerminalSession, operation: "ack" | "detach") =>
+    session.output.resumeIfUnblocked(session.resources.handle).pipe(
+      Effect.mapError((cause) =>
+        terminalFailure(
+          "output_overflow",
+          operation,
+          cause.message,
+          session.summary.terminalId,
+          cause,
+        ),
+      ),
+      Effect.map((events) => applyStreamEvents(session, events)),
+    );
 
   return {
     observeActivity: metadata.observeActivity,
@@ -133,10 +153,7 @@ export const createTerminalSessionEngine = ({
     ...producer,
     restart: (terminalId: string, expectedCommand: string) =>
       Effect.gen(function* () {
-        const session = yield* Effect.try({
-          try: () => getSession(terminalId, "restart"),
-          catch: (cause) => terminalOperationFailure(cause, "restart"),
-        });
+        const session = yield* findSession(terminalId, "restart");
         yield* restartCommand(session, expectedCommand);
       }),
     list: (filter: TerminalListFilter) => {
@@ -157,7 +174,6 @@ export const createTerminalSessionEngine = ({
           return formatTerminalPathInput(session.shell, paths);
         },
         catch: (cause) => {
-          if (cause instanceof TerminalServiceError) return cause;
           if (cause instanceof TerminalPathInputError) {
             return terminalFailure(
               cause.code,
@@ -172,10 +188,7 @@ export const createTerminalSessionEngine = ({
       }),
     attach: (input: TerminalSessionAttachInput): Effect.Effect<void, TerminalServiceError> =>
       Effect.gen(function* () {
-        const session = yield* Effect.try({
-          try: () => getSession(input.terminalId, "attach"),
-          catch: (cause) => terminalOperationFailure(cause, "attach"),
-        });
+        const session = yield* findSession(input.terminalId, "attach");
         const needsRestore =
           (input.lastConsumedSequence ?? 0) < session.output.earliestRetainedSequence;
         const attachAfterDrain = Effect.tryPromise({
@@ -191,31 +204,12 @@ export const createTerminalSessionEngine = ({
           },
           catch: (cause) => {
             if (cause instanceof TerminalServiceError) return cause;
-            if (cause instanceof TerminalOutputStateError) {
-              return terminalFailure(
-                "protocol_error",
-                "attach",
-                cause.message,
-                input.terminalId,
-                cause,
-              );
-            }
             const message = cause instanceof Error ? cause.message : String(cause);
             return terminalFailure("protocol_error", "attach", message, input.terminalId, cause);
           },
         });
         const handle = session.resources.handle;
         if (!needsRestore || !handle || !isLiveTerminal(session)) return yield* attachAfterDrain;
-        if (!handle.supportsOutputPause) {
-          return yield* Effect.fail(
-            terminalFailure(
-              "unsupported_runtime",
-              "attach",
-              "Terminal output cannot pause for a correct screen restore. Update OpenDucktor, then reconnect.",
-              input.terminalId,
-            ),
-          );
-        }
         return yield* Effect.acquireUseRelease(
           Effect.sync(() => session.output.beginSnapshotHold()),
           () =>
@@ -236,10 +230,7 @@ export const createTerminalSessionEngine = ({
       }),
     write: (terminalId: string, data: Uint8Array): Effect.Effect<void, TerminalServiceError> =>
       Effect.gen(function* () {
-        const session = yield* Effect.try({
-          try: () => getSession(terminalId, "write"),
-          catch: (cause) => terminalOperationFailure(cause, "write"),
-        });
+        const session = yield* findSession(terminalId, "write");
         if (data.byteLength === 0 || data.byteLength > TERMINAL_LIMITS.inputBytes)
           return yield* Effect.fail(
             terminalFailure(
@@ -306,10 +297,7 @@ export const createTerminalSessionEngine = ({
       }),
     resize: (terminalId: string, grid: TerminalGrid): Effect.Effect<void, TerminalServiceError> =>
       Effect.gen(function* () {
-        const session = yield* Effect.try({
-          try: () => getSession(terminalId, "resize"),
-          catch: (cause) => terminalOperationFailure(cause, "resize"),
-        });
+        const session = yield* findSession(terminalId, "resize");
         // A command terminal has no process for a short time between its command and its shell.
         if (session.summary.lifecycle === "starting")
           return yield* Effect.fail(
@@ -358,10 +346,7 @@ export const createTerminalSessionEngine = ({
       sequenceEnd: number,
     ): Effect.Effect<void, TerminalServiceError> =>
       Effect.gen(function* () {
-        const session = yield* Effect.try({
-          try: () => getSession(terminalId, "ack"),
-          catch: (cause) => terminalOperationFailure(cause, "ack"),
-        });
+        const session = yield* findSession(terminalId, "ack");
         yield* Effect.try({
           try: () => session.output.acknowledge(attachmentId, sequenceEnd),
           catch: (cause) => {
@@ -377,52 +362,20 @@ export const createTerminalSessionEngine = ({
             );
           },
         });
-        const events = yield* session.output
-          .resumeIfUnblocked(session.resources.handle)
-          .pipe(
-            Effect.mapError((cause) =>
-              terminalFailure(
-                "output_overflow",
-                "ack",
-                cause.message,
-                session.summary.terminalId,
-                cause,
-              ),
-            ),
-          );
-        applyStreamEvents(session, events);
+        yield* resumeOutput(session, "ack");
       }),
     detach: (terminalId: string, attachmentId: string): Effect.Effect<void, TerminalServiceError> =>
       Effect.gen(function* () {
-        const session = yield* Effect.try({
-          try: () => getSession(terminalId, "detach"),
-          catch: (cause) => terminalOperationFailure(cause, "detach"),
-        });
+        const session = yield* findSession(terminalId, "detach");
         session.output.detach(attachmentId);
-        const events = yield* session.output
-          .resumeIfUnblocked(session.resources.handle)
-          .pipe(
-            Effect.mapError((cause) =>
-              terminalFailure(
-                "output_overflow",
-                "detach",
-                cause.message,
-                session.summary.terminalId,
-                cause,
-              ),
-            ),
-          );
-        applyStreamEvents(session, events);
+        yield* resumeOutput(session, "detach");
       }),
     close: (
       terminalId: string,
       confirmTerminate: boolean,
     ): Effect.Effect<ReturnType<typeof metadata.snapshot>, TerminalServiceError> =>
       Effect.gen(function* () {
-        const session = yield* Effect.try({
-          try: () => getSession(terminalId, "close"),
-          catch: (cause) => terminalOperationFailure(cause, "close"),
-        });
+        const session = yield* findSession(terminalId, "close");
         yield* closeSession(session, confirmTerminate);
         return metadata.snapshot(terminalListFilterForContext(session.summary.context));
       }),

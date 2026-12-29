@@ -33,7 +33,6 @@ export function DiagRow({
   value,
   details,
   status,
-  restart = false,
 }: DiagCheck): ReactElement {
   const Tool = tool ? TOOLS[tool] : undefined;
   return (
@@ -50,19 +49,19 @@ export function DiagRow({
           {details.map((detail) => (
             <p className="diag-detail" key={`${detail.label ?? ""}-${detail.value}`}>
               {detail.label && <span>{detail.label}</span>}
-              <span className={detail.path ? "path" : undefined}>{detail.value}</span>
+              <span>{detail.value}</span>
             </p>
           ))}
         </div>
         <DiagStatus status={status} />
-        {restart && (
+        {runtime && (
           <span className="diag-restart">
             <RotateCcw className="i14" />
             Restart
           </span>
         )}
       </div>
-      {restart && (
+      {runtime && (
         <p className="diag-progress" hidden data-diag-progress="">
           <LoaderCircle className="i12 spin" />
           Starting the runtime…

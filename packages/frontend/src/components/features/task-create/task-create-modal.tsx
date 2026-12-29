@@ -1,3 +1,4 @@
+import { WorkflowSourceTabs } from "@/components/features/task-create/workflow-source-tabs";
 import { ArrowLeft, ArrowRight, Flag, Loader2, RotateCcw, SquarePlus, Save } from "lucide-react";
 import { type ReactElement, useEffect, useId, useRef } from "react";
 import { preloadVisualEditor } from "@/components/features/task-description-editor/task-description-visual-editor-loader";
@@ -12,11 +13,13 @@ import {
   TaskCreateWorkspaceHint,
   TaskCreateWorkspacePicker,
 } from "@/components/features/task-create/task-create-workspace-picker";
+import { PRIORITY_SELECT_OPTIONS } from "@openducktor/frontend-core/tasks/create/task-composer-options";
 import type { TaskCreateWorkspacePicker as TaskCreateWorkspacePickerModel } from "@openducktor/frontend-core/tasks/create/use-task-create-workspace";
 import { WorkflowPicker } from "@/components/features/task-create/workflow-picker";
-import { WorkflowSourceTabs } from "@/components/features/task-create/workflow-source-tabs";
-import { useTaskCreateModalController } from "@/components/features/task-create/use-task-create-modal-controller";
-import type { TaskCreateDestination } from "@openducktor/frontend-core/tasks/create/use-task-create-workspace";
+import {
+  useTaskCreateModalController,
+  type DesktopTaskCreateModalControllerOptions,
+} from "@/components/features/task-create/use-task-create-modal-controller";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -29,7 +32,6 @@ import {
 } from "@/components/ui/dialog";
 import { returnFocusOnClose } from "@/components/ui/open-dialogs";
 import { cn } from "@/lib/utils";
-import type { EditTaskSection } from "@openducktor/frontend-core/tasks/create/task-composer-types";
 import {
   workflowArtifactLabel,
   workflowArtifactShortLabel,
@@ -37,18 +39,8 @@ import {
   type ResolvedTaskCard as TaskCard,
 } from "@openducktor/workflows";
 
-type TaskCreateModalProps = {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  tasks: TaskCard[];
+type TaskCreateModalProps = Omit<DesktopTaskCreateModalControllerOptions, "task"> & {
   task?: TaskCard | null;
-  destination?: TaskCreateDestination | null;
-  initialTitle?: string;
-  /** The workflow that a new task starts with. */
-  initialWorkflowId?: string | null;
-  initialEditSection?: EditTaskSection;
-  /** Opens this form again after a failed background save. The failure message offers it. */
-  onReopen?: () => void;
 };
 
 type TaskCreateModalController = ReturnType<typeof useTaskCreateModalController>;
@@ -288,7 +280,7 @@ function TaskCreateModalSectionContent({
       issueTypeAction={controller.issueTypeAction}
       disabled={controller.isSaveOrRecoveryLocked}
       state={controller.state}
-      priorityOptions={controller.priorityOptions}
+      priorityOptions={PRIORITY_SELECT_OPTIONS}
       knownLabels={controller.knownLabels}
       labelsError={controller.labelsError}
       onStateChange={controller.updateState}
@@ -314,35 +306,15 @@ function TaskCreateModalSectionContent({
 const createDescription = ({ target }: TaskCreateWorkspacePickerModel): string =>
   target ? `Create a task in ${target.workspaceName}.` : "Choose a workspace for the task.";
 
-export function TaskCreateModal({
-  open,
-  onOpenChange,
-  tasks,
-  task = null,
-  destination = null,
-  initialTitle = "",
-  initialWorkflowId = null,
-  initialEditSection = "details",
-  onReopen,
-}: TaskCreateModalProps): ReactElement {
+export function TaskCreateModal({ task = null, ...options }: TaskCreateModalProps): ReactElement {
   const openerRef = useRef<HTMLElement | null>(null);
   const hintId = useId();
   // The details step shows the Visual editor, so its code loads while the user picks a type.
   useEffect(preloadVisualEditor, []);
-  const controller = useTaskCreateModalController({
-    open,
-    onOpenChange,
-    tasks,
-    task,
-    destination,
-    initialTitle,
-    initialWorkflowId,
-    initialEditSection,
-    onReopen,
-  });
+  const controller = useTaskCreateModalController({ ...options, task });
   return (
     <>
-      <Dialog open={open} onOpenChange={controller.onDialogOpenChange}>
+      <Dialog open={options.open} onOpenChange={controller.onDialogOpenChange}>
         <DialogContent
           className="grid max-h-[92vh] max-w-6xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden p-0"
           onOpenAutoFocus={() => {
@@ -427,11 +399,6 @@ export function TaskCreateModal({
 
       <TaskCreateDiscardDialog
         intent={controller.pendingDiscardIntent}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) {
-            controller.clearPendingDiscardIntent();
-          }
-        }}
         onKeepEditing={controller.clearPendingDiscardIntent}
         onDiscardChanges={controller.confirmDiscard}
       />

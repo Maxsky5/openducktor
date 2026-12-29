@@ -5,7 +5,7 @@ import { BrowserSiteMenu, type BrowserSiteMenuProps } from "./browser-site-menu"
 
 const renderMenu = (overrides: Partial<BrowserSiteMenuProps> = {}) => {
   const onReset = mock((_permission: BrowserPermissionKind | null) => {});
-  render(
+  const { unmount } = render(
     <BrowserSiteMenu
       origin="http://localhost:3000"
       permissions={[
@@ -18,7 +18,7 @@ const renderMenu = (overrides: Partial<BrowserSiteMenuProps> = {}) => {
       {...overrides}
     />,
   );
-  return { onReset };
+  return { onReset, unmount };
 };
 
 describe("BrowserSiteMenu", () => {
@@ -49,52 +49,20 @@ describe("BrowserSiteMenu", () => {
   });
 
   test("shows the loading, empty, error, and no-site states", () => {
-    const { unmount } = render(
-      <BrowserSiteMenu
-        origin="http://localhost:3000"
-        permissions={null}
-        loading
-        error={null}
-        onReset={() => {}}
-      />,
-    );
+    const { unmount } = renderMenu({ permissions: null, loading: true });
     expect(screen.getByRole("status").textContent).toBe("Loading saved choices...");
     unmount();
 
-    const empty = render(
-      <BrowserSiteMenu
-        origin="http://localhost:3000"
-        permissions={[]}
-        loading={false}
-        error={null}
-        onReset={() => {}}
-      />,
-    );
+    const empty = renderMenu({ permissions: [] });
     expect(screen.getByText(/No saved choices/)).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
     empty.unmount();
 
-    const failed = render(
-      <BrowserSiteMenu
-        origin="http://localhost:3000"
-        permissions={null}
-        loading={false}
-        error="The host cannot read site settings."
-        onReset={() => {}}
-      />,
-    );
+    const failed = renderMenu({ permissions: null, error: "The host cannot read site settings." });
     expect(screen.getByRole("alert").textContent).toBe("The host cannot read site settings.");
     failed.unmount();
 
-    render(
-      <BrowserSiteMenu
-        origin={null}
-        permissions={null}
-        loading={false}
-        error={null}
-        onReset={() => {}}
-      />,
-    );
+    renderMenu({ origin: null, permissions: null });
     expect(screen.getByText("This page has no site settings.")).toBeTruthy();
   });
 });

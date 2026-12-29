@@ -112,7 +112,6 @@ type CreateWorkspaceLifecycleServiceInput = {
   admission: Pick<
     WorkspaceAdmissionService,
     | "blockWorkspace"
-    | "forgetWorkspace"
     | "releaseReservation"
     | "reserveWorkspace"
     | "unblockWorkspace"
@@ -237,7 +236,7 @@ export const createWorkspaceLifecycleService = ({
       new HostOperationError({
         operation: `workspace.removeWorkspace.${phase}`,
         message,
-        cause: cause instanceof Error ? cause : new Error(String(cause)),
+        cause,
         details: { failedPath, phase, removedWorktrees, workspaceId },
       }),
     );
@@ -376,7 +375,7 @@ export const createWorkspaceLifecycleService = ({
       const catalog = yield* workspaceSettingsService.removeWorkspaceRegistration(workspaceId);
       yield* onRemoved(workspaceId);
       yield* storage.releaseWorkspaceAccounts(saved);
-      admission.forgetWorkspace(workspaceId);
+      admission.unblockWorkspace(workspaceId);
       return { catalog, result: { removedWorktrees } };
     });
 

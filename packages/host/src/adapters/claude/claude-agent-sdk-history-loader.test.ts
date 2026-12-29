@@ -12,6 +12,7 @@ import {
 } from "./claude-agent-sdk-history-loader";
 import { claudeSubagentEventSession } from "./claude-agent-sdk-event-session";
 import { createClaudeSession } from "./claude-agent-sdk-session-io.test-support";
+import { createClaudeTranscriptReader } from "./claude-transcript-reader";
 
 const claudeRepoScope = {
   runnerId: TEST_RUNNER_ID,
@@ -120,6 +121,7 @@ describe("loadClaudeHistory", () => {
             source: "fresh",
             userMessages: [],
           },
+          { reader: createClaudeTranscriptReader() },
         ),
       ),
     ).resolves.toEqual([
@@ -157,6 +159,11 @@ describe("loadClaudeHistory", () => {
                 },
               ],
             },
+            {
+              reader: createClaudeTranscriptReader({
+                processEnv: { CLAUDE_CONFIG_DIR: workingDirectory },
+              }),
+            },
           ),
         ),
       ).resolves.toEqual([
@@ -171,90 +178,45 @@ describe("loadClaudeHistory", () => {
         },
       ]);
     });
-    // Reads the real transcript store through the Agent SDK, which can outlast the host budget on Windows.
-  }, 10_000);
-
-  test("throws for a missing transcript after fresh live work stops", async () => {
-    await expect(
-      Effect.runPromise(
-        loadClaudeHistory(
-          {
-            ...claudeRepoScope,
-            workingDirectory: "/missing-worktree",
-            externalSessionId: "fresh-session",
-            runtimePolicy: { kind: "claude" },
-          },
-          () => "2026-07-17T10:01:01.000Z",
-          {
-            activeBackgroundTaskIds: () => new Set(),
-            hasActiveWork: () => false,
-            source: "fresh",
-            userMessages: [
-              {
-                messageId: "user-1",
-                text: "Inspect the prompt builder.",
-                timestamp: "2026-07-17T10:01:00.000Z",
-              },
-            ],
-          },
-        ),
-      ),
-    ).rejects.toMatchObject({ code: "request_failed" });
   });
 
-  test("rechecks fresh work after the transcript read starts", async () => {
-    let hasActiveWork = true;
+  test.each([
+    ["fresh work stops during the read", "fresh", true],
+    ["fresh work has stopped", "fresh", false],
+    ["a resumed session has no new turns", "persisted", false],
+  ] as const)("rejects a missing transcript when %s", async (_, source, initiallyActive) => {
+    let hasActiveWork = initiallyActive;
     const history = Effect.runPromise(
       loadClaudeHistory(
         {
           ...claudeRepoScope,
           workingDirectory: "/missing-worktree",
-          externalSessionId: "fresh-session",
+          externalSessionId: source === "fresh" ? "fresh-session" : "resumed-session",
           runtimePolicy: { kind: "claude" },
         },
         () => "2026-07-17T10:01:01.000Z",
         {
           activeBackgroundTaskIds: () => new Set(),
           hasActiveWork: () => hasActiveWork,
-          source: "fresh",
-          userMessages: [
-            {
-              messageId: "user-1",
-              text: "Inspect the prompt builder.",
-              timestamp: "2026-07-17T10:01:00.000Z",
-            },
-          ],
+          source,
+          userMessages:
+            source === "persisted"
+              ? []
+              : [
+                  {
+                    messageId: "user-1",
+                    text: "Inspect the prompt builder.",
+                    timestamp: "2026-07-17T10:01:00.000Z",
+                  },
+                ],
         },
+        { reader: createClaudeTranscriptReader() },
       ),
     );
 
     hasActiveWork = false;
 
     await expect(history).rejects.toMatchObject({ code: "request_failed" });
-  });
-
-  test("imports persisted history for a resumed live session without new user turns", async () => {
-    await expect(
-      Effect.runPromise(
-        loadClaudeHistory(
-          {
-            ...claudeRepoScope,
-            workingDirectory: "/missing-worktree",
-            externalSessionId: "resumed-session",
-            runtimePolicy: { kind: "claude" },
-          },
-          () => "2026-07-17T10:01:01.000Z",
-          {
-            activeBackgroundTaskIds: () => new Set(),
-            hasActiveWork: () => false,
-            source: "persisted",
-            userMessages: [],
-          },
-        ),
-      ),
-    ).rejects.toMatchObject({
-      code: "request_failed",
-    });
   });
 });
 

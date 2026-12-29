@@ -1,16 +1,12 @@
 import type {
   AgentRuntimes,
   RuntimeDescriptor,
-  RuntimeKind,
   RuntimeProfileId,
   RuntimeProfileSettings,
   SettingsSnapshot,
 } from "@openducktor/contracts";
 import { useCallback, useMemo, useState } from "react";
-import type {
-  RuntimeExecutableValidationResult,
-  RuntimeExecutableValidationState,
-} from "@openducktor/frontend-core/queries/use-runtime-executable-validation";
+import type { RuntimeExecutableValidationState } from "@openducktor/frontend-core/queries/use-runtime-executable-validation";
 import { invalidEnabledRuntime } from "@/state/operations/runtime-executables/runtime-executable-validation";
 import { buildNewCodexDangerousSelectionKey } from "./settings-codex-risk-policy";
 import { validateGitProviderDrafts } from "./settings-modal-save-policy";
@@ -48,6 +44,7 @@ export type RuntimeProfilesControllerSlice = {
 };
 import type { SettingsWorkspaceSelectionPolicy } from "./settings-workspace-selection";
 import { useSettingsModalRuntimeValidation } from "./use-settings-modal-runtime-validation";
+import { useDangerAcknowledgement } from "./use-danger-acknowledgement";
 
 export const useRuntimeProfileSecretsState = ({
   open,
@@ -66,9 +63,7 @@ export const useRuntimeProfileSecretsState = ({
     setPreviousOpenForSecrets(open);
     if (!open) {
       setValues(new Map());
-      if (activeIncompleteEnvironmentRow !== null) {
-        setActiveIncompleteEnvironmentRow(null);
-      }
+      setActiveIncompleteEnvironmentRow(null);
     }
   }
 
@@ -173,13 +168,6 @@ export const useGitProviderValidation = ({
   };
 };
 
-type CodexDangerState = {
-  hasUnacknowledgedCodexDangerousSettings: boolean;
-  requiresCodexDangerAcknowledgement: boolean;
-  isCodexDangerAcknowledged: boolean;
-  setCodexDangerAcknowledged: (acknowledged: boolean) => void;
-};
-
 export const useCodexDangerState = ({
   open,
   baseline,
@@ -188,29 +176,15 @@ export const useCodexDangerState = ({
   open: boolean;
   baseline: AgentRuntimes["codex"] | null;
   draft: AgentRuntimes["codex"] | null;
-}): CodexDangerState => {
-  const key = useMemo(
-    () => (open && draft ? buildNewCodexDangerousSelectionKey({ baseline, draft }) : ""),
-    [baseline, draft, open],
+}) => {
+  const danger = useDangerAcknowledgement(
+    open && draft ? buildNewCodexDangerousSelectionKey({ baseline, draft }) : "",
   );
-  const [acknowledgedKey, setAcknowledgedKey] = useState("");
-  if (acknowledgedKey && acknowledgedKey !== key) {
-    setAcknowledgedKey("");
-  }
-
-  const requiresCodexDangerAcknowledgement = key !== "";
-  const isCodexDangerAcknowledged = requiresCodexDangerAcknowledgement && acknowledgedKey === key;
-  const setCodexDangerAcknowledged = useCallback(
-    (acknowledged: boolean): void => setAcknowledgedKey(acknowledged ? key : ""),
-    [key],
-  );
-
   return {
-    hasUnacknowledgedCodexDangerousSettings:
-      requiresCodexDangerAcknowledgement && !isCodexDangerAcknowledged,
-    requiresCodexDangerAcknowledgement,
-    isCodexDangerAcknowledged,
-    setCodexDangerAcknowledged,
+    hasUnacknowledgedCodexDangerousSettings: danger.required && !danger.acknowledged,
+    requiresCodexDangerAcknowledgement: danger.required,
+    isCodexDangerAcknowledged: danger.acknowledged,
+    setCodexDangerAcknowledged: danger.setAcknowledged,
   };
 };
 
@@ -221,13 +195,6 @@ export const useWorkspacePolicy = (
   const kind = policy?.kind ?? "preferred";
   const workspaceId = policy === undefined ? activeWorkspaceId : policy.workspaceId;
   return useMemo(() => ({ kind, workspaceId }), [kind, workspaceId]);
-};
-
-type RuntimeValidationHookInput = {
-  runtimeDefinitions: RuntimeDescriptor[];
-  snapshotDraft: SettingsSnapshot | null;
-  runtimeExecutableResults?: RuntimeExecutableValidationResult[];
-  checkingRuntimeKinds?: readonly RuntimeKind[];
 };
 
 export const useRuntimeState = ({
@@ -241,19 +208,16 @@ export const useRuntimeState = ({
   runtimeExecutableValidation: RuntimeExecutableValidationState;
   selectedWorkspaceId: string | null;
 }) => {
-  const input: RuntimeValidationHookInput = {
+  const { results, checkingRuntimeKinds } = runtimeExecutableValidation;
+  const validation = useSettingsModalRuntimeValidation({
     runtimeDefinitions,
     snapshotDraft,
-    checkingRuntimeKinds: runtimeExecutableValidation.checkingRuntimeKinds,
-  };
-  if (runtimeExecutableValidation.results.length > 0) {
-    input.runtimeExecutableResults = runtimeExecutableValidation.results;
-  }
-
-  const validation = useSettingsModalRuntimeValidation(input);
+    // Without a result yet, no runtime counts as invalid.
+    runtimeExecutableResults: results.length > 0 ? results : undefined,
+    checkingRuntimeKinds,
+  });
   const invalidRuntimeKind = snapshotDraft
-    ? (invalidEnabledRuntime(snapshotDraft.agentRuntimes, runtimeExecutableValidation.results)
-        ?.kind ?? null)
+    ? (invalidEnabledRuntime(snapshotDraft.agentRuntimes, results)?.kind ?? null)
     : null;
   const selectedRepoModelWarnings = selectedWorkspaceId
     ? (validation.warningsByWorkspaceId[selectedWorkspaceId] ?? [])
@@ -261,7 +225,6 @@ export const useRuntimeState = ({
 
   return {
     runtimeAvailabilityValidationState: validation,
-    hasRuntimeAvailabilityErrors: validation.totalErrorCount > 0,
     invalidRuntimeKind,
     selectedRepoModelWarnings,
   };

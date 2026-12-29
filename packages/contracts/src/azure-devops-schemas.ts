@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const azureDevOpsDeploymentSchema = z.enum(["services", "server"]);
+const azureDevOpsDeploymentSchema = z.enum(["services", "server"]);
 export type AzureDevOpsDeployment = z.infer<typeof azureDevOpsDeploymentSchema>;
 
 export const azureDevOpsRepositorySchema = z

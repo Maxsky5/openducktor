@@ -1,12 +1,9 @@
 import type { AgentToolData } from "@openducktor/contracts";
 import { isCancelledToolErrorText } from "@openducktor/core";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
+import { isStringValue } from "./tool-input-utils";
 
 type AgentToolValue = AgentToolData[string];
-
-const isStringValue = (value: AgentToolValue): value is string =>
-  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- AgentToolData has already passed boundary validation.
-  typeof value === "string";
 
 const isNumberOrBooleanValue = (value: AgentToolValue): value is number | boolean =>
   // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Preserve the finite-number rule without allocating parse errors.
@@ -115,7 +112,7 @@ const readToolLifecyclePhase = (meta: ToolMeta): ToolLifecyclePhase => {
     return "executing";
   }
   if (meta.status === "completed") {
-    return isToolMessageFailure(meta) ? "failed" : "completed";
+    return "completed";
   }
   if (meta.denial) return "blocked";
   return isToolMessageCancelled(meta) ? "cancelled" : "failed";

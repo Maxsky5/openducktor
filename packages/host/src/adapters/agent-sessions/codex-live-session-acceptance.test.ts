@@ -5,7 +5,7 @@ import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
 import { expect, test } from "bun:test";
 import { CodexAppServerAdapter } from "@openducktor/adapters-codex-app-server";
-import { DEFAULT_CODEX_RUNTIME_POLICY, type CodexAppServerThread } from "@openducktor/contracts";
+import { DEFAULT_CODEX_RUNTIME_POLICY } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
   AgentSessionAcceptanceUnknownError,
@@ -13,91 +13,17 @@ import {
 } from "../../ports/agent-session-send-error";
 import { createCodexAppServerTransport } from "../codex/codex-app-server-transport";
 import { createCodexAppServerTransportRegistry } from "../codex/codex-app-server-transport-registry";
+import { codexNativeResults, codexThreadStartResult } from "./codex-native-results.test-support";
 import { toCodexMessageSendError } from "./codex-live-session-acceptance";
 import { createCodexRuntimeTransport } from "./codex-runtime-transport";
+import { codexThreadFixture } from "../../test-support/codex-thread-fixture";
 
 const runtimeId = "runtime-send";
 const threadId = "thread-send";
-const thread: CodexAppServerThread = {
-  id: threadId,
-  extra: null,
-  sessionId: threadId,
-  forkedFromId: null,
-  parentThreadId: null,
-  preview: "",
-  ephemeral: false,
-  section: null,
-  sectionEnteredAt: null,
-  projectId: null,
-  historyMode: "paginated",
-  modelProvider: "openai",
-  model: null,
-  reasoningEffort: null,
-  createdAt: 1_778_112_000,
-  updatedAt: 1_778_112_000,
-  recencyAt: 1_778_112_000,
-  status: { type: "idle" },
-  path: null,
-  cwd: "/repo",
-  cliVersion: "0.156.0-test",
-  source: "appServer",
-  canAcceptDirectInput: true,
-  threadSource: null,
-  agentNickname: null,
-  agentRole: null,
-  gitInfo: null,
-  name: null,
-  turns: [],
-};
-const model = {
-  id: "gpt-5",
-  additionalSpeedTiers: [],
-  availabilityNux: null,
-  model: "gpt-5",
-  displayName: "GPT-5",
-  description: "GPT-5 model",
-  hidden: false,
-  supportedReasoningEfforts: [{ reasoningEffort: "medium", description: "Balanced reasoning" }],
-  defaultReasoningEffort: "medium",
-  defaultServiceTier: null,
-  inputModalities: ["text"],
-  modelSpecialty: null,
-  multiAgentVersion: null,
-  serviceTiers: [],
-  supportsPersonality: true,
-  isDefault: true,
-  upgrade: null,
-  upgradeInfo: null,
-};
+const thread = codexThreadFixture({ id: threadId });
 const nativeResults = {
-  initialize: {
-    codexHome: "/tmp/codex-home",
-    platformFamily: "unix",
-    platformOs: "macos",
-    userAgent: "codex_cli_rs/0.156.0-test",
-  },
-  "model/list": { data: [model], nextCursor: null },
-  "thread/start": {
-    approvalPolicy: "on-request",
-    approvalsReviewer: "user",
-    activePermissionProfile: null,
-    cwd: "/repo",
-    instructionSources: [],
-    model: "gpt-5",
-    modelProvider: "openai",
-    multiAgentMode: "explicitRequestOnly",
-    reasoningEffort: "medium",
-    runtimeWorkspaceRoots: ["/repo"],
-    sandbox: {
-      type: "workspaceWrite",
-      excludeSlashTmp: false,
-      excludeTmpdirEnvVar: false,
-      networkAccess: false,
-      writableRoots: ["/repo"],
-    },
-    serviceTier: null,
-    thread,
-  },
+  ...codexNativeResults,
+  "thread/start": codexThreadStartResult(thread),
 };
 const ref = {
   runnerId: TEST_RUNNER_ID,

@@ -9,6 +9,7 @@ import {
   createTestClientConnection,
   createTestHostConnection,
 } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { repoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 import { createHostConnectionStore } from "@openducktor/frontend-core/connection/host-connection-state";
 import { HostUnreachableError } from "@openducktor/host-client";
 import { RemoteRefusalError } from "@openducktor/host-client/remote";
@@ -19,22 +20,13 @@ import { useAgentStudioWorkspaceStateSave } from "./use-agent-studio-workspace-s
 
 type HookArgs = Parameters<typeof useAgentStudioWorkspaceStateSave>[0];
 
-const createRepoConfig = (agentStudioState: WorkspaceAgentStudioState): RepoConfig => ({
-  workspaceId: "repo-a",
-  workspaceName: "Repo A",
-  environment: {},
-  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo-a" } }],
-  branchPrefix: "odt",
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  git: {},
-  hooks: { beforeWorktreeRemoval: [] },
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  promptOverrides: {},
-  promptAppends: {},
-  agentDefaults: {},
-  agentStudioState,
-});
+const createRepoConfig = (agentStudioState: WorkspaceAgentStudioState): RepoConfig =>
+  repoConfigFixture({
+    workspaceId: "repo-a",
+    workspaceName: "Repo A",
+    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo-a" } }],
+    agentStudioState,
+  });
 
 const asApplyHost = (
   replace: (workspaceId: string, state: WorkspaceAgentStudioState) => Promise<RepoConfig>,

@@ -40,10 +40,7 @@ export const useTaskRuntimeHandoff = (
   const records = useQuery(
     stableScope
       ? agentSessionListQueryOptions(stableScope, stableScope.taskId)
-      : skippedQueryOptions<
-          import("@openducktor/contracts").AgentSessionRecord[],
-          ReturnType<typeof agentSessionQueryKeys.list>
-        >({
+      : skippedQueryOptions<AgentSessionRecord[], ReturnType<typeof agentSessionQueryKeys.list>>({
           queryKey: agentSessionQueryKeys.list({ workspaceId: "" }, ""),
           staleTime: Number.POSITIVE_INFINITY,
         }),

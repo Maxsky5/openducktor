@@ -38,10 +38,8 @@ const linkedTask = (
 
 export const createSqliteIssueImportStore = ({
   contextProvider: withDatabase,
-  now = () => new Date(),
 }: {
   contextProvider: SqliteTaskRepositoryContextProvider;
-  now?: () => Date;
 }): IssueImportStorePort => {
   return {
     getSourceIssue: (input) =>
@@ -200,7 +198,7 @@ export const createSqliteIssueImportStore = ({
             const existing = yield* linkedTask(session, context.workspaceId, input.sourceIssue);
             if (existing) return { value: { outcome: "duplicate" as const, taskId: existing } };
             const taskId = yield* insertTaskFromCreateInput({
-              createdAt: now(),
+              createdAt: new Date(),
               session,
               status: input.status,
               workflow: input.workflow,

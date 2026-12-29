@@ -244,9 +244,6 @@ export function useFileTabsLeaveController({
     const leave = pending.current;
     if (leave && phaseRef.current === "asking") finish(leave, true);
   }, [finish]);
-  const cancelPending = useCallback(() => {
-    keepEditing();
-  }, [keepEditing]);
 
   const dialog = useMemo<FileTabsLeaveDialog>(
     () => ({
@@ -259,8 +256,8 @@ export function useFileTabsLeaveController({
     [fileCount, keepEditing, onDiscard, phase],
   );
   return useMemo(
-    () => ({ requestContextTransition, cancelPending, dialog }),
-    [cancelPending, dialog, requestContextTransition],
+    () => ({ requestContextTransition, cancelPending: keepEditing, dialog }),
+    [dialog, keepEditing, requestContextTransition],
   );
 }
 

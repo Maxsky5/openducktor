@@ -11,6 +11,7 @@ import {
   type NotificationCursor,
   type NotificationHealth,
 } from "@openducktor/contracts";
+import { prepareNotificationOccurrence } from "@openducktor/core";
 import type { NotificationBridge } from "../platform/notification-bridge";
 import {
   createShellOsNotificationAdapter,
@@ -18,13 +19,13 @@ import {
   type SoundNotificationAdapter,
 } from "./notification-delivery-ports";
 import { boundNotificationOccurrenceId } from "./notification-occurrence-id";
-import { prepareNotificationOccurrence } from "./notification-occurrence";
 import {
   createNotificationPolicy,
   type NotificationDispatchFailure,
   type NotificationDispatchContext,
 } from "./notification-policy";
 import { isConnectionFailure } from "../lib/command-outcome";
+import { errorMessage } from "../lib/errors";
 
 type CoordinationFailurePhase = "stream" | "publication" | "external_delivery";
 
@@ -38,7 +39,6 @@ export const createNotificationRuntime = ({
   onCoordinationRecovered,
   onPermissionGranted = () => {},
   onOsShown = () => {},
-  onSettingsRecovered = () => {},
   onSoundPlayed = () => {},
   inApp,
   sound,
@@ -46,7 +46,6 @@ export const createNotificationRuntime = ({
   bridge: NotificationBridge;
   publishAction(occurrence: NotificationOccurrence): Promise<SelectedNotification>;
   subscribeStream(
-    input: { cursor: NotificationCursor | null },
     onFrame: (frame: NotificationStreamFrame) => void,
     onFailure: (cause: unknown) => void,
   ): Promise<() => void>;
@@ -56,7 +55,6 @@ export const createNotificationRuntime = ({
   onCoordinationRecovered(): void;
   onPermissionGranted?: () => void;
   onOsShown?: () => void;
-  onSettingsRecovered?: () => void;
   onSoundPlayed?: () => void;
   inApp: InAppNotificationAdapter;
   sound: SoundNotificationAdapter;
@@ -83,7 +81,6 @@ export const createNotificationRuntime = ({
     os,
     sound: { play: playSound },
     onFailure,
-    onSettingsRecovered,
   });
 
   const testOccurrence: NotificationOccurrence = {
@@ -98,12 +95,9 @@ export const createNotificationRuntime = ({
     },
   };
 
-  const playConfiguredCue = async (
-    settings: NotificationSettings,
-    cue: NotificationCue = settings.globalCue,
-  ): Promise<void> => {
+  const playConfiguredCue = async (settings: NotificationSettings): Promise<void> => {
     if (settings.volumePercent > 0) {
-      await playSound(cue, settings.volumePercent);
+      await playSound(settings.globalCue, settings.volumePercent);
     }
   };
 
@@ -115,13 +109,12 @@ export const createNotificationRuntime = ({
     // The host connection state shows a lost connection.
     if (isConnectionFailure(cause)) return;
     activeCoordinationFailures.add(phase);
-    const message = cause instanceof Error ? cause.message : String(cause);
     onFailure({
       channel: "coordination",
       kind: occurrence.kind,
       occurrenceId: occurrence.occurrenceId,
       workspaceId: occurrence.workspaceId,
-      message: message.slice(0, 500),
+      message: errorMessage(cause).slice(0, 500),
     });
   };
 
@@ -139,12 +132,12 @@ export const createNotificationRuntime = ({
   const dispatch = async (
     rawOccurrence: NotificationOccurrence,
     suppliedSettings: NotificationSettings,
-    errorMessage?: string,
+    localErrorMessage?: string,
     inAppFeedbackHandled = false,
   ): Promise<boolean> => {
     const occurrence = notificationOccurrenceSchema.parse(rawOccurrence);
     const context: NotificationDispatchContext = { phase: "local", inAppFeedbackHandled };
-    if (errorMessage !== undefined) context.errorMessage = errorMessage;
+    if (localErrorMessage !== undefined) context.errorMessage = localErrorMessage;
     const localResult = await policy.dispatch(occurrence, context, suppliedSettings);
     const externalPlan = localResult.externalPlan;
     if (!coordinatedOccurrences.has(occurrence.occurrenceId)) {
@@ -264,45 +257,41 @@ export const createNotificationRuntime = ({
       let cursor: NotificationCursor | null = null;
       const reportStreamFailure = (cause: unknown) =>
         reportCoordinationFailure("stream", testOccurrence, cause);
-      void subscribeStream(
-        { cursor },
-        (frame) => {
-          if (disposed) return;
-          if (frame.type === "attached") {
-            cursor = frame.cursor;
-            if (frame.reason === "gap" || frame.reason === "epoch_changed")
-              reportStreamFailure(
-                new Error(
-                  "Notification replay is unavailable. Earlier alerts were not restored. Live notification delivery continues.",
-                ),
-              );
-            else recoverCoordinationFailure("stream");
-            const currentHealth = new Set(frame.health.map(healthKey));
-            // Attachment replaces host health, including clears missed while disconnected.
-            for (const [key, health] of activeHealth)
-              if (!currentHealth.has(key)) reportHealth({ ...health, message: null });
-            for (const health of frame.health) reportHealth(health);
-            return;
-          }
-          if (
-            cursor &&
-            cursor.epoch === frame.cursor.epoch &&
-            frame.cursor.sequence <= cursor.sequence
-          )
-            return;
+      void subscribeStream((frame) => {
+        if (disposed) return;
+        if (frame.type === "attached") {
           cursor = frame.cursor;
-          if (frame.type === "health") {
-            reportHealth(frame.health);
-            return;
-          }
-          const { occurrence, settings } = frame.selected;
-          if (!localPublications.has(occurrence.occurrenceId))
-            void dispatchHostOccurrence(occurrence, settings).catch((cause) =>
-              reportCoordinationFailure("publication", occurrence, cause),
+          if (frame.reason === "gap" || frame.reason === "epoch_changed")
+            reportStreamFailure(
+              new Error(
+                "Notification replay is unavailable. Earlier alerts were not restored. Live notification delivery continues.",
+              ),
             );
-        },
-        reportStreamFailure,
-      )
+          else recoverCoordinationFailure("stream");
+          const currentHealth = new Set(frame.health.map(healthKey));
+          // Attachment replaces host health, including clears missed while disconnected.
+          for (const [key, health] of activeHealth)
+            if (!currentHealth.has(key)) reportHealth({ ...health, message: null });
+          for (const health of frame.health) reportHealth(health);
+          return;
+        }
+        if (
+          cursor &&
+          cursor.epoch === frame.cursor.epoch &&
+          frame.cursor.sequence <= cursor.sequence
+        )
+          return;
+        cursor = frame.cursor;
+        if (frame.type === "health") {
+          reportHealth(frame.health);
+          return;
+        }
+        const { occurrence, settings } = frame.selected;
+        if (!localPublications.has(occurrence.occurrenceId))
+          void dispatchHostOccurrence(occurrence, settings).catch((cause) =>
+            reportCoordinationFailure("publication", occurrence, cause),
+          );
+      }, reportStreamFailure)
         .then((stop) => {
           if (disposed) stop();
           else stopStream = stop;
@@ -327,9 +316,7 @@ export const createNotificationRuntime = ({
     getCapability: () => bridge.getCapability(),
     requestPermission,
     openSystemSettings: () => bridge.openSystemSettings(),
-    previewCue(cue: NotificationCue, volumePercent: number): Promise<void> {
-      return playSound(cue, volumePercent);
-    },
+    previewCue: playSound,
     async testInApp(rawSettings: NotificationSettings): Promise<void> {
       const settings = notificationSettingsSchema.parse(rawSettings);
       await inApp.deliver(

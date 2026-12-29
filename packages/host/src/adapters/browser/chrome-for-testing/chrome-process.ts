@@ -7,6 +7,7 @@ import type { CdpConnection } from "../cdp/cdp-target-session";
 import { type ChromePipeConnection, createChromePipeConnection } from "./chrome-pipe-connection";
 import { CHROME_FOR_TESTING_DEBIAN_PACKAGES } from "./chrome-for-testing-pin";
 import { trackManagedProcess } from "../../../infrastructure/process/managed-processes";
+import { waitForObservedState } from "../../../infrastructure/process/process-tree";
 
 const START_TIMEOUT_MS = 30_000;
 const STOP_TIMEOUT_MS = 5_000;
@@ -227,22 +228,12 @@ const exitDetail = (exit: ChromeProcessExit): string =>
     : `The process ended with signal ${exit.signal}.`;
 
 const waitForExit = (child: ChildProcess, timeoutMs: number): Effect.Effect<boolean> =>
-  Effect.callback<boolean>((resume) => {
-    if (child.exitCode !== null || child.signalCode !== null) {
-      resume(Effect.succeed(true));
-      return;
-    }
-    const onExit = () => {
-      clearTimeout(timer);
-      resume(Effect.succeed(true));
-    };
-    const timer = setTimeout(() => {
-      child.off("exit", onExit);
-      resume(Effect.succeed(false));
-    }, timeoutMs);
-    child.once("exit", onExit);
-    return Effect.sync(() => {
-      clearTimeout(timer);
-      child.off("exit", onExit);
-    });
+  waitForObservedState({
+    isComplete: () => child.exitCode !== null || child.signalCode !== null,
+    // Chrome helper processes can keep the pipes open after the exit, so `close` can come late.
+    subscribe: (listener) => {
+      child.once("exit", listener);
+      return () => child.off("exit", listener);
+    },
+    timeoutMs,
   });

@@ -91,7 +91,7 @@ export const requireRuntimeWorkingDirectoryOf = (
     );
   });
 
-function canonicalizeWorktreeBasePath(
+export function canonicalizeWorktreeBasePath(
   filesystem: RuntimeWorkingDirectoryDependencies["filesystem"],
   worktreeBasePath: string,
 ): Effect.Effect<string | null, HostOperationErrorAggregate> {

@@ -11,21 +11,19 @@ export type IconButtonProps = {
   /** Required: an icon alone has no accessible name. */
   accessibilityLabel: string;
   onPress: () => void;
-  onLongPress?: (() => void) | undefined;
   disabled?: boolean | undefined;
   command?: boolean | undefined;
   color?: ThemeColorName | undefined;
   /**
    * `plain` shows only the icon. `filled` puts it in a gray circle, as a sheet close control.
-   * `tinted` puts it in a violet circle. `outline` is the white outlined square of desktop
+   * `outline` is the white outlined square of desktop
    * secondary buttons. `primary` is the violet square of the main action of a screen.
    */
-  variant?: "plain" | "filled" | "tinted" | "outline" | "primary" | undefined;
+  variant?: "plain" | "filled" | "outline" | "primary" | undefined;
   selected?: boolean | undefined;
   /** For a control that opens or folds content. */
   expanded?: boolean | undefined;
   size?: number | undefined;
-  testID?: string | undefined;
 };
 
 type IconButtonVariant = NonNullable<IconButtonProps["variant"]>;
@@ -33,13 +31,12 @@ type IconButtonVariant = NonNullable<IconButtonProps["variant"]>;
 const DEFAULT_COLORS = {
   plain: "label",
   filled: "secondaryLabel",
-  tinted: "tint",
   outline: "label",
   primary: "onTint",
 } as const satisfies Record<IconButtonVariant, ThemeColorName>;
 
 /** The drawn size of each variant with a background. A plain icon fills its touch area itself. */
-const VARIANT_SIZE = { filled: 30, tinted: 34, outline: 36, primary: 36 } as const;
+const VARIANT_SIZE = { filled: 30, outline: 36, primary: 36 } as const;
 
 /** Squares have the medium corner radius, circles a full one, and a plain icon none. */
 const variantRadius = (variant: IconButtonVariant, mediumRadius: number): number => {
@@ -58,7 +55,6 @@ export function IconButton({
   icon,
   accessibilityLabel,
   onPress,
-  onLongPress,
   disabled = false,
   command = false,
   color,
@@ -66,7 +62,6 @@ export function IconButton({
   selected,
   expanded,
   size = 22,
-  testID,
 }: IconButtonProps): ReactElement {
   const blocked = useCommandBlocked(command, accessibilityLabel);
   const inactive = disabled || blocked;
@@ -75,10 +70,8 @@ export function IconButton({
   if (expanded !== undefined) accessibilityState.expanded = expanded;
   return (
     <Touchable
-      testID={testID}
       feedback={variant === "plain" ? "opacity" : "scale"}
       onPress={onPress}
-      onLongPress={onLongPress}
       disabled={inactive}
       radius={variantRadius(variant, radius.md)}
       hitSlop={variant === "plain" ? 4 : touchSlop(VARIANT_SIZE[variant])}
@@ -108,13 +101,6 @@ const styles = StyleSheet.create((theme) => ({
     width: VARIANT_SIZE.filled,
     height: VARIANT_SIZE.filled,
     backgroundColor: theme.colors.fillStrong,
-  },
-  tinted: {
-    width: VARIANT_SIZE.tinted,
-    height: VARIANT_SIZE.tinted,
-    backgroundColor: theme.colors.tintSoft,
-    borderWidth: 1,
-    borderColor: theme.colors.tintBorder,
   },
   outline: {
     width: VARIANT_SIZE.outline,

@@ -1,6 +1,5 @@
 import { workspaceScopeKey, workspaceScopeValue } from "./workspace-scope";
-import { type WorkspaceRef } from "@openducktor/contracts";
-import type { ExternalTaskSyncEvent } from "@openducktor/contracts";
+import type { ExternalTaskSyncEvent, WorkspaceRef } from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import type { HostClient } from "@openducktor/host-client";
 import { getAgentSessionListBatch } from "./agent-session-list-batch";

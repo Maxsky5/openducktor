@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Effect } from "effect";
 import { removeTestDirectory } from "../../test-support/temp-directory";
-import { readOpenCodeUsage } from "./usage-opencode-reader";
+import { type OpenCodeParserState, readOpenCodeUsage } from "./usage-opencode-reader";
 import type { OpenCodeProgress } from "./usage-worker-protocol";
 
 let directory = "";
@@ -80,10 +80,42 @@ afterEach(async () => {
   await removeTestDirectory(directory);
 });
 
+/** Reads the database, which must hold the known tables. */
+const readUnits = async (
+  previous: OpenCodeParserState | null,
+  onProgress?: (progress: OpenCodeProgress) => void,
+) => {
+  const read = await Effect.runPromise(readOpenCodeUsage(databasePath, previous, onProgress));
+  if (read.kind !== "units") throw new Error("Expected units.");
+  return read;
+};
+
+/** Copies message `m1` into a new fork session. */
+const insertFork = (database: Database, copyId: string, sessionId: string) => {
+  database.run("INSERT INTO session_v2 VALUES (?, NULL, '/scratch', 'global', '2.3.2')", [
+    sessionId,
+  ]);
+  database.run("INSERT INTO session_message VALUES (?, ?, 'assistant', 1, 1000, 1000, ?)", [
+    copyId,
+    sessionId,
+    assistant(TOKENS),
+  ]);
+};
+
+/** Adds more rows than one identity batch holds. */
+const fillRows = () => {
+  using database = new Database(databasePath);
+  const insert = database.prepare(
+    "INSERT INTO session_message VALUES (?, 'root', 'user', 0, 1, 1, '{}')",
+  );
+  database.transaction(() => {
+    for (let index = 0; index < 25_000; index++) insert.run(`u${index}`);
+  })();
+};
+
 describe("readOpenCodeUsage", () => {
   test("reads settled assistant messages under their root session and folder", async () => {
-    const read = await Effect.runPromise(readOpenCodeUsage(databasePath, null));
-    if (read.kind !== "units") throw new Error("Expected units.");
+    const read = await readUnits(null);
     expect(read.mode).toBe("replace");
     // A settled message with zero tokens or without tokens is still model activity.
     expect(
@@ -108,8 +140,7 @@ describe("readOpenCodeUsage", () => {
   });
 
   test("reads only changed rows, and everything again after a deletion", async () => {
-    const first = await Effect.runPromise(readOpenCodeUsage(databasePath, null));
-    if (first.kind !== "units") throw new Error("Expected units.");
+    const first = await readUnits(null);
     {
       using database = new Database(databasePath);
       database.run(
@@ -117,26 +148,15 @@ describe("readOpenCodeUsage", () => {
         [assistant(TOKENS)],
       );
     }
-    const next = await Effect.runPromise(readOpenCodeUsage(databasePath, first.state));
-    if (next.kind !== "units") throw new Error("Expected units.");
+    const next = await readUnits(first.state);
     expect(next.mode).toBe("append");
     expect(next.units).toHaveLength(1);
     {
       // A fork copies a message with its old update time; its new row ID shows it.
       using database = new Database(databasePath);
-      database.run("INSERT INTO session_v2 VALUES ('fork2', NULL, '/scratch', 'global', '2.3.2')");
-      database.run("INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?, ?)", [
-        "copy2",
-        "fork2",
-        "assistant",
-        1,
-        1000,
-        1000,
-        assistant(TOKENS),
-      ]);
+      insertFork(database, "copy2", "fork2");
     }
-    const forked = await Effect.runPromise(readOpenCodeUsage(databasePath, next.state));
-    if (forked.kind !== "units") throw new Error("Expected units.");
+    const forked = await readUnits(next.state);
     expect(forked.mode).toBe("append");
     expect(forked.units.map((unit) => unit.session)).toContain("fork2");
     {
@@ -147,8 +167,7 @@ describe("readOpenCodeUsage", () => {
       insert.run("n1", "root", "assistant", 7, 8000, 8000, assistant({ ...TOKENS, input: 1 }));
       insert.run("n2", "root", "assistant", 8, 8001, 8001, assistant({ ...TOKENS, input: 2 }));
     }
-    const after = await Effect.runPromise(readOpenCodeUsage(databasePath, forked.state));
-    if (after.kind !== "units") throw new Error("Expected units.");
+    const after = await readUnits(forked.state);
     expect(after.mode).toBe("replace");
     expect(after.units.map((unit) => unit.tokens?.input)).not.toContain(99);
     expect(after.units).toHaveLength(9);
@@ -157,36 +176,16 @@ describe("readOpenCodeUsage", () => {
   test("reads everything again when a replacement row takes the row ID of a deleted one", async () => {
     {
       using database = new Database(databasePath);
-      database.run("INSERT INTO session_v2 VALUES ('forkA', NULL, '/scratch', 'global', '2.3.2')");
-      database.run("INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?, ?)", [
-        "copyA",
-        "forkA",
-        "assistant",
-        1,
-        1000,
-        1000,
-        assistant(TOKENS),
-      ]);
+      insertFork(database, "copyA", "forkA");
     }
-    const first = await Effect.runPromise(readOpenCodeUsage(databasePath, null));
-    if (first.kind !== "units") throw new Error("Expected units.");
+    const first = await readUnits(null);
     {
       // The latest fork goes, and another fork of the same history takes its row ID.
       using database = new Database(databasePath);
       database.run("DELETE FROM session_message WHERE id = 'copyA'");
-      database.run("INSERT INTO session_v2 VALUES ('forkB', NULL, '/scratch', 'global', '2.3.2')");
-      database.run("INSERT INTO session_message VALUES (?, ?, ?, ?, ?, ?, ?)", [
-        "copyB",
-        "forkB",
-        "assistant",
-        1,
-        1000,
-        1000,
-        assistant(TOKENS),
-      ]);
+      insertFork(database, "copyB", "forkB");
     }
-    const next = await Effect.runPromise(readOpenCodeUsage(databasePath, first.state));
-    if (next.kind !== "units") throw new Error("Expected units.");
+    const next = await readUnits(first.state);
     expect(next.mode).toBe("replace");
     const sessions = next.units.map((unit) => unit.session);
     expect(sessions).toContain("forkB");
@@ -194,45 +193,23 @@ describe("readOpenCodeUsage", () => {
   });
 
   test("digests tables larger than one identity batch", async () => {
-    {
-      using database = new Database(databasePath);
-      const insert = database.prepare(
-        "INSERT INTO session_message VALUES (?, 'root', 'user', 0, 1, 1, '{}')",
-      );
-      database.transaction(() => {
-        for (let index = 0; index < 25_000; index++) insert.run(`u${index}`);
-      })();
-    }
-    const first = await Effect.runPromise(readOpenCodeUsage(databasePath, null));
-    if (first.kind !== "units") throw new Error("Expected units.");
-    const same = await Effect.runPromise(readOpenCodeUsage(databasePath, first.state));
-    if (same.kind !== "units") throw new Error("Expected units.");
+    fillRows();
+    const first = await readUnits(null);
+    const same = await readUnits(first.state);
     expect(same.mode).toBe("append");
     {
       // A deletion in a later batch still shows.
       using database = new Database(databasePath);
       database.run("DELETE FROM session_message WHERE id = 'u20000'");
     }
-    const after = await Effect.runPromise(readOpenCodeUsage(databasePath, same.state));
-    if (after.kind !== "units") throw new Error("Expected units.");
+    const after = await readUnits(same.state);
     expect(after.mode).toBe("replace");
   });
 
   test("reports the share of its scan and the root sessions that it passed", async () => {
-    {
-      using database = new Database(databasePath);
-      const insert = database.prepare(
-        "INSERT INTO session_message VALUES (?, 'root', 'user', 0, 1, 1, '{}')",
-      );
-      database.transaction(() => {
-        for (let index = 0; index < 25_000; index++) insert.run(`u${index}`);
-      })();
-    }
+    fillRows();
     const events: OpenCodeProgress[] = [];
-    const first = await Effect.runPromise(
-      readOpenCodeUsage(databasePath, null, (progress) => events.push(progress)),
-    );
-    if (first.kind !== "units") throw new Error("Expected units.");
+    const first = await readUnits(null, (progress) => events.push(progress));
     // A first read knows its two root sessions at once, and the share only grows.
     expect(events.every((event) => event.sessions.total === 2)).toBe(true);
     const fractions = events.map((event) => event.fraction);
@@ -242,9 +219,7 @@ describe("readOpenCodeUsage", () => {
     expect(events.at(-1)).toEqual({ fraction: 1, sessions: { done: 2, total: 2 } });
     // A read that continues from a cursor adds rows to sessions that a read already counted.
     const next: OpenCodeProgress[] = [];
-    await Effect.runPromise(
-      readOpenCodeUsage(databasePath, first.state, (progress) => next.push(progress)),
-    );
+    await readUnits(first.state, (progress) => next.push(progress));
     expect(next.at(-1)).toEqual({ fraction: 1, sessions: { done: 0, total: 0 } });
   });
 

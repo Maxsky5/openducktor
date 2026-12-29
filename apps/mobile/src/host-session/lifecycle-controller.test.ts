@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { RemoteFailure } from "@openducktor/contracts";
 import type { RemoteConnectionState } from "@openducktor/host-client/remote";
+import { manualSource } from "../test-support/manual-source";
 import {
   type AppActivity,
   type AppActivitySource,
@@ -10,40 +11,27 @@ import {
   startLifecycleController,
 } from "./lifecycle-controller";
 
-const source = <Value>(initial: Value) => {
-  let value = initial;
-  const listeners = new Set<(next: Value) => void>();
-  return {
-    current: () => value,
-    subscribe(listener: (next: Value) => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    emit(next: Value) {
-      value = next;
-      for (const listener of listeners) listener(next);
-    },
-  };
-};
-
-const setup = (
-  activity: AppActivity = "foreground",
+const setup = ({
+  activity = "foreground",
   online = true,
-  networkType: DeviceNetwork["type"] = "WIFI",
+  networkType = "WIFI",
   backgroundGraceMs = 0,
-) => {
-  const activitySource = source<AppActivity>(activity);
+}: {
+  activity?: AppActivity;
+  online?: boolean;
+  networkType?: DeviceNetwork["type"];
+  backgroundGraceMs?: number;
+} = {}) => {
+  const activitySource = manualSource<AppActivity>(activity);
   let refreshes = 0;
   const networkSource = {
-    ...source<DeviceNetwork>({ isConnected: online, type: networkType }),
+    ...manualSource<DeviceNetwork>({ isConnected: online, type: networkType }),
     refresh: () => {
       refreshes += 1;
     },
   };
   const calls: string[] = [];
-  const connection = source<RemoteConnectionState>({ status: "connected", generation: 1 });
+  const connection = manualSource<RemoteConnectionState>({ status: "connected", generation: 1 });
   let save = Promise.withResolvers<void>();
   const failures: unknown[] = [];
   let retryFailure: Error | null = null;
@@ -160,22 +148,8 @@ describe("lifecycle controller", () => {
     expect(calls.at(-1)).toBe("setActive:true");
   });
 
-  test("keeps the connection when the app returns within the grace period", async () => {
-    const { activitySource, calls, resolveSave } = setup("foreground", true, "WIFI", 60_000);
-    activitySource.emit("background");
-    await resolveSave();
-    activitySource.emit("foreground");
-    await flush();
-    expect(calls).toEqual(["setActive:true", "saveDrafts"]);
-  });
-
   test("restarts a connection that stayed open longer than the grace period", async () => {
-    const { activitySource, calls, resolveSave, controller } = setup(
-      "foreground",
-      true,
-      "WIFI",
-      60_000,
-    );
+    const { activitySource, calls, resolveSave, controller } = setup({ backgroundGraceMs: 60_000 });
     activitySource.emit("background");
     // A suspended app runs no timers, so only the clock moves.
     setSystemTime(new Date(Date.now() + 120_000));
@@ -188,12 +162,9 @@ describe("lifecycle controller", () => {
   });
 
   test("checks the stream after a pause and keeps a stream that delivers its heartbeat", async () => {
-    const { activitySource, calls, resolveSave, streamCheckCount, controller } = setup(
-      "foreground",
-      true,
-      "WIFI",
-      60_000,
-    );
+    const { activitySource, calls, resolveSave, streamCheckCount, controller } = setup({
+      backgroundGraceMs: 60_000,
+    });
     activitySource.emit("background");
     setSystemTime(new Date(Date.now() + 20_000));
     activitySource.emit("foreground");
@@ -206,12 +177,9 @@ describe("lifecycle controller", () => {
   });
 
   test("restarts a stream that stays silent after a pause, and resumes until an outcome", async () => {
-    const { activitySource, connection, calls, resolveSave, silenceStream, controller } = setup(
-      "foreground",
-      true,
-      "WIFI",
-      60_000,
-    );
+    const { activitySource, connection, calls, resolveSave, silenceStream, controller } = setup({
+      backgroundGraceMs: 60_000,
+    });
     silenceStream();
     activitySource.emit("background");
     setSystemTime(new Date(Date.now() + 20_000));
@@ -226,23 +194,22 @@ describe("lifecycle controller", () => {
   });
 
   test("checks no stream after a short absence", async () => {
-    const { activitySource, streamCheckCount, resolveSave, controller } = setup(
-      "foreground",
-      true,
-      "WIFI",
-      60_000,
-    );
+    const { activitySource, calls, streamCheckCount, resolveSave, controller } = setup({
+      backgroundGraceMs: 60_000,
+    });
     activitySource.emit("background");
     setSystemTime(new Date(Date.now() + 2_000));
     activitySource.emit("foreground");
     await flush();
     expect(streamCheckCount()).toBe(0);
+    expect(calls).toEqual(["setActive:true", "saveDrafts"]);
+    expect(controller.resuming()).toBe(false);
     await resolveSave();
     controller.stop();
   });
 
   test("restarts a connection that stayed open when the link type changed meanwhile", () => {
-    const { activitySource, networkSource, calls } = setup("foreground", true, "WIFI", 60_000);
+    const { activitySource, networkSource, calls } = setup({ backgroundGraceMs: 60_000 });
     activitySource.emit("background");
     networkSource.emit({ isConnected: true, type: "CELLULAR" });
     expect(calls).toEqual(["setActive:true", "saveDrafts"]);
@@ -251,7 +218,7 @@ describe("lifecycle controller", () => {
   });
 
   test("restarts a connection that stayed open when the link dropped and came back meanwhile", () => {
-    const { activitySource, networkSource, calls } = setup("foreground", true, "WIFI", 60_000);
+    const { activitySource, networkSource, calls } = setup({ backgroundGraceMs: 60_000 });
     activitySource.emit("background");
     networkSource.emit({ isConnected: false, type: "NONE" });
     networkSource.emit({ isConnected: true, type: "WIFI" });
@@ -261,7 +228,10 @@ describe("lifecycle controller", () => {
   });
 
   test("keeps the connection after a short absence with no link change, as for a photo picker", () => {
-    const { activitySource, networkSource, calls } = setup("foreground", true, null, 60_000);
+    const { activitySource, networkSource, calls } = setup({
+      networkType: null,
+      backgroundGraceMs: 60_000,
+    });
     activitySource.emit("background");
     // The first device read only gives the link type. It is not a link change.
     networkSource.emit({ isConnected: true, type: "WIFI" });
@@ -270,12 +240,7 @@ describe("lifecycle controller", () => {
   });
 
   test("restarts a connection that failed in the background and resumes until an outcome", () => {
-    const { activitySource, connection, calls, controller } = setup(
-      "foreground",
-      true,
-      "WIFI",
-      60_000,
-    );
+    const { activitySource, connection, calls, controller } = setup({ backgroundGraceMs: 60_000 });
     const resuming: boolean[] = [];
     controller.subscribeResuming((value) => resuming.push(value));
     activitySource.emit("background");
@@ -296,7 +261,7 @@ describe("lifecycle controller", () => {
   });
 
   test("keeps resuming through a failure soon after the return, as a VPN wakes up", () => {
-    const { activitySource, connection, controller } = setup("foreground", true, "WIFI", 60_000);
+    const { activitySource, connection, controller } = setup({ backgroundGraceMs: 60_000 });
     activitySource.emit("background");
     connection.emit({ status: "disconnected", generation: 1, failure: unreachable });
     activitySource.emit("foreground");
@@ -309,7 +274,7 @@ describe("lifecycle controller", () => {
   });
 
   test("ends resuming with a failure after the grace, so the phase shows it", () => {
-    const { activitySource, connection, controller } = setup("foreground", true, "WIFI", 60_000);
+    const { activitySource, connection, controller } = setup({ backgroundGraceMs: 60_000 });
     activitySource.emit("background");
     connection.emit({ status: "disconnected", generation: 1, failure: unreachable });
     activitySource.emit("foreground");
@@ -321,18 +286,11 @@ describe("lifecycle controller", () => {
   });
 
   test("ends resuming at once with a permanent failure", () => {
-    const { activitySource, connection, controller } = setup("foreground", true, "WIFI", 60_000);
+    const { activitySource, connection, controller } = setup({ backgroundGraceMs: 60_000 });
     activitySource.emit("background");
     connection.emit({ status: "disconnected", generation: 1, failure: unreachable });
     activitySource.emit("foreground");
     connection.emit({ status: "failed", generation: 2, failure: unreachable });
-    expect(controller.resuming()).toBe(false);
-  });
-
-  test("does not resume when the connection stayed connected", () => {
-    const { activitySource, controller } = setup("foreground", true, "WIFI", 60_000);
-    activitySource.emit("background");
-    activitySource.emit("foreground");
     expect(controller.resuming()).toBe(false);
   });
 
@@ -373,7 +331,7 @@ describe("lifecycle controller", () => {
   });
 
   test("keeps the startup attempt when the first device read gives the link type", () => {
-    const { networkSource, calls } = setup("foreground", true, null);
+    const { networkSource, calls } = setup({ networkType: null });
     networkSource.emit({ isConnected: true, type: "WIFI" });
     expect(calls).toEqual(["setActive:true"]);
     networkSource.emit({ isConnected: true, type: "CELLULAR" });
@@ -381,11 +339,11 @@ describe("lifecycle controller", () => {
   });
 
   test("starts inactive in the background or without a link", () => {
-    const background = setup("background");
+    const background = setup({ activity: "background" });
     expect(background.calls).toEqual(["setActive:false"]);
     background.activitySource.emit("foreground");
     expect(background.calls).toEqual(["setActive:false", "setActive:true"]);
-    expect(setup("foreground", false).calls).toEqual(["setActive:false"]);
+    expect(setup({ online: false }).calls).toEqual(["setActive:false"]);
   });
 
   test("stops listening when stopped", () => {

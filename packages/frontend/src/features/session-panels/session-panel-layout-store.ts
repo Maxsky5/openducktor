@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import { createListeners } from "@openducktor/frontend-core/lib/listeners";
 import type { ClientStorage } from "@openducktor/frontend-core/platform/client-storage";
 import { perConnection } from "@openducktor/frontend-core/lib/per-connection";
 import { isToolTabKind, type PanelId, TOOL_TAB_KINDS } from "./panel-tab-kinds";
@@ -133,7 +134,7 @@ export const createSessionPanelLayoutStore = (
   isSessionDraft: (owner: SessionPanelOwner) => boolean = () => false,
 ): SessionPanelLayoutStore => {
   const entries = new Map<string, StoreEntry>();
-  const listeners = new Set<() => void>();
+  const listeners = createListeners();
   const pruneListeners = new Set<(owners: readonly SessionPanelOwner[]) => void>();
   let snapshot: ReadonlyMap<string, SessionPanelLayout> = new Map();
   let pruneFailure: string | null = null;
@@ -141,12 +142,9 @@ export const createSessionPanelLayoutStore = (
   const reportedWriteFailures = new Set<string>();
   const reportedReadErrors = new Set<string>();
 
-  const emit = (): void => {
-    for (const listener of listeners) listener();
-  };
   const notify = (): void => {
     snapshot = new Map([...entries].map(([ownerKey, entry]) => [ownerKey, entry.layout]));
-    emit();
+    listeners.notify();
   };
 
   /** Saves the record of an owner when it changed. The new state stays in memory on a failure. */
@@ -186,7 +184,7 @@ export const createSessionPanelLayoutStore = (
     entry.panels = panels;
     save(entry);
     // The layouts do not change, so the layout snapshot stays.
-    emit();
+    listeners.notify();
   };
 
   const removeOwner = (owner: SessionPanelOwner): void => {
@@ -231,12 +229,7 @@ export const createSessionPanelLayoutStore = (
   };
 
   return {
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     snapshot: () => snapshot,
     read: (owner) => entryFor(owner).layout,
     takeReadError: (owner) => {

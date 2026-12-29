@@ -1,7 +1,6 @@
 import { type RemoteAccessSettings, remoteAccessSettingsSchema } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { parseConfig } from "../../config/parse-config";
-import { serverConfigSchema } from "../../config/server-settings";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
 
@@ -19,10 +18,7 @@ export const createHostIdentitySettingsMethods = (
   saveRemoteAccessSettings(rawSettings: RemoteAccessSettings) {
     return Effect.gen(function* () {
       const remoteAccess = yield* parseConfig(remoteAccessSettingsSchema, rawSettings);
-      yield* settingsConfig.updateConfig(
-        (current) => serverConfigSchema.parse({ ...current, remoteAccess }),
-        [],
-      );
+      yield* settingsConfig.updateConfig((current) => ({ ...current, remoteAccess }), []);
     });
   },
 });

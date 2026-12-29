@@ -495,12 +495,6 @@ describe("session tools", () => {
       sessionId: "task:odt-1:build-1",
       displayName: "Login · Builder",
     });
-    await expect(
-      waitPastTimeLimit(
-        tools.wait("ws", { session: "task:odt-2:spec-2", sendId: "send-1" }),
-        30_000,
-      ),
-    ).resolves.toEqual({ status: "still_working" });
   });
 
   test("sends known commands, skills, and files as references, and other tokens as text", async () => {

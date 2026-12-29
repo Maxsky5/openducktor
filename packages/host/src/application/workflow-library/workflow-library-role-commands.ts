@@ -12,7 +12,6 @@ import {
   errorCount,
   type Inputs,
   invalid,
-  joinNames,
   requireVersion,
   type Result,
   type WorkflowLibraryServiceDeps,
@@ -25,7 +24,7 @@ type ClearableRoleField = "icon" | "defaultPanel";
  * an optional field.
  */
 export type WorkflowRolePatch = {
-  readonly [Field in keyof WorkflowRoleInput]?:
+  readonly [Field in keyof Omit<WorkflowRoleInput, "id">]?:
     | WorkflowRoleInput[Field]
     | (Field extends ClearableRoleField ? null : never)
     | undefined;
@@ -114,11 +113,6 @@ export const createWorkflowRoleCommands = ({
           `Built-in role "${roleId}" is read-only. Create a custom role instead.`,
           "roleId",
         );
-      if (patch.id !== undefined && patch.id !== roleId)
-        return yield* invalid(
-          `The ID of role "${roleId}" cannot change. Create a new role with ID "${patch.id}" instead.`,
-          "id",
-        );
       const nowMs = yield* Clock.currentTimeMillis;
       const result = yield* store.transact("workflow-library.role-update", (transaction) =>
         Effect.gen(function* () {
@@ -170,7 +164,7 @@ export const createWorkflowRoleCommands = ({
               ? " A deleted workflow keeps the versions that its closed tasks use, so delete those tasks first."
               : "";
             return yield* invalid(
-              `Role "${input.roleId}" cannot be deleted while workflows bind it: ${joinNames(names)}. Remove the role from those drafts, or delete those workflows first.${keptVersions}`,
+              `Role "${input.roleId}" cannot be deleted while workflows bind it: ${names.join(", ")}. Remove the role from those drafts, or delete those workflows first.${keptVersions}`,
               "roleId",
             );
           }

@@ -1,6 +1,4 @@
 import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
-import { createWireTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
-import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
 import { WorkflowTestProvider } from "@/test-utils/workflow-provider";
 import { TaskArtifactWorkflowScope } from "@/components/features/task-artifacts/task-artifact-workflow-context";
 import { describe, expect, mock, test } from "bun:test";
@@ -19,90 +17,21 @@ import {
 import { TaskWorkflowActionsContext } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { WorkflowArtifactControls } from "@/components/features/task-artifacts/artifact-controls";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { WorkspaceStateContext } from "@/state/app-state-contexts";
 import {
   createTaskCardFixture,
   createTaskWorkflowActionsFixture,
+  createTasksStateFixture,
+  createWorkspaceRecordFixture,
 } from "@/test-utils/shared-test-fixtures";
-import type {
-  DocumentStateContextValue,
-  TasksStateContextValue,
-} from "@openducktor/frontend-core/types/state-slices";
-import type { WorkspaceStateContextValue } from "@/types/state-slices";
+import type { DocumentStateContextValue } from "@openducktor/frontend-core/types/state-slices";
 import { useTaskCreateModalController } from "./use-task-create-modal-controller";
 
-const workspaceState = {
-  isSwitchingWorkspace: false,
-  closedWorkspaces: [],
-  incompleteRemovals: [],
-  closeWorkspace: async () => {},
-  removeWorkspace: async () => {},
-  reopenWorkspace: async () => {},
-  resolveWorkspacePath: async () => ({ kind: "new" }),
-  isLoadingBranches: false,
-  isSwitchingBranch: false,
-  branchSyncDegraded: false,
-  workspaces: [],
-  activeWorkspace: {
-    workspaceId: "workspace-1",
-    workspaceName: "Workspace",
-    abbreviation: null,
-    tileColor: null,
-    isActive: true,
-    checkouts: testWorkspaceRecordCheckouts(),
-  },
-  branches: [],
-  activeBranch: null,
-  commitWorkspaceProviderSetup: async () => {
-    throw new Error("Not used");
-  },
-  selectWorkspace: async () => {},
-  reorderWorkspaces: async () => {},
-  refreshBranches: async () => {},
-  switchBranch: async () => {},
-  loadRepoSettings: async () => {
-    throw new Error("Not used in this test.");
-  },
-  detectGithubRepository: async () => null,
-  previewSettingsSnapshotRuntime: async () => ({ impact: null }),
-  saveSettingsSnapshot: async () => savedSettingsResult(),
-  saveAgentModelFavorites: async () => {
-    throw new Error("saveAgentModelFavorites is not used in this test");
-  },
-} satisfies WorkspaceStateContextValue;
+const activeWorkspace = createWorkspaceRecordFixture({ workspaceName: "Workspace" });
 
 const documentState = {
   loadDocument: async () => ({ markdown: "", updatedAt: null }),
   saveDocument: async () => ({ updatedAt: "2026-07-25T10:00:00.000Z" }),
 } satisfies DocumentStateContextValue;
-
-const createTasksState = (
-  updateTask: TasksStateContextValue["updateTask"],
-  createTask: TasksStateContextValue["createTask"] = async () => {},
-): TasksStateContextValue => ({
-  tasksAreCurrent: true,
-  isForegroundLoadingTasks: false,
-  isRefreshingTasksInBackground: false,
-  isLoadingTasks: false,
-  detectingPullRequestTaskIds: new Set<string>(),
-  linkingMergedPullRequestTaskId: null,
-  unlinkingPullRequestTaskIds: new Set<string>(),
-  pendingMergedPullRequest: null,
-  tasks: [],
-  refreshTasks: async () => {},
-  syncPullRequests: async () => {},
-  linkMergedPullRequest: async () => {},
-  cancelLinkMergedPullRequest: () => {},
-  unlinkPullRequest: async () => {},
-  createTask,
-  updateTask,
-  setTaskTargetBranch: async () => {},
-  deleteTask: async () => {},
-  closeTask: async (taskId: string) => createWireTaskCardFixture({ id: taskId, status: "closed" }),
-  removeTaskWorktree: async () => {},
-  resetTaskImplementation: async (taskId: string) => createWireTaskCardFixture({ id: taskId }),
-  resetTask: async (taskId: string) => createWireTaskCardFixture({ id: taskId }),
-});
 
 type Controller = ReturnType<typeof useTaskCreateModalController>;
 
@@ -115,7 +44,7 @@ describe("workflow artifact editor shortcuts", () => {
     async ({ section, label, markdown }) => {
       const task = createTaskCardFixture({ id: "task-edit-shortcut" });
       const tasks = [task];
-      const workspace = workspaceState.activeWorkspace;
+      const workspace = activeWorkspace;
       let controller: Controller;
       const getController = () => controller;
       const documents = {
@@ -157,21 +86,19 @@ describe("workflow artifact editor shortcuts", () => {
       };
       const view = render(
         <WorkflowTestProvider>
-          <WorkspaceStateContext.Provider value={workspaceState}>
-            <WorkspaceScopeContext.Provider
-              value={{ workspaces: [workspace], activeWorkspace: workspace }}
+          <WorkspaceScopeContext.Provider
+            value={{ workspaces: [workspace], activeWorkspace: workspace }}
+          >
+            <ActiveWorkspaceContext.Provider
+              value={{ activeWorkspace: workspace, setActiveWorkspace: () => {} }}
             >
-              <ActiveWorkspaceContext.Provider
-                value={{ activeWorkspace: workspace, setActiveWorkspace: () => {} }}
-              >
-                <TasksStateContext.Provider value={createTasksState(async () => {})}>
-                  <DocumentStateContext.Provider value={documents}>
-                    <EditorFlow />
-                  </DocumentStateContext.Provider>
-                </TasksStateContext.Provider>
-              </ActiveWorkspaceContext.Provider>
-            </WorkspaceScopeContext.Provider>
-          </WorkspaceStateContext.Provider>
+              <TasksStateContext.Provider value={createTasksStateFixture()}>
+                <DocumentStateContext.Provider value={documents}>
+                  <EditorFlow />
+                </DocumentStateContext.Provider>
+              </TasksStateContext.Provider>
+            </ActiveWorkspaceContext.Provider>
+          </WorkspaceScopeContext.Provider>
         </WorkflowTestProvider>,
       );
       try {
@@ -197,16 +124,13 @@ describe("task workflow editor save ownership", () => {
     async (replacement) => {
       const taskA = createTaskCardFixture({ id: "task-a", title: "Task A" });
       const taskB = createTaskCardFixture({ id: "task-b", title: "Task B" });
-      const workspaceA = workspaceState.activeWorkspace;
+      const workspaceA = activeWorkspace;
       const workspaceB = {
         ...workspaceA,
         workspaceId: "workspace-2",
         checkouts: testWorkspaceRecordCheckouts("/other"),
       };
-      let resolveSave = (): void => {};
-      const pendingSave = new Promise<void>((resolve) => {
-        resolveSave = resolve;
-      });
+      const { promise: pendingSave, resolve: resolveSave } = Promise.withResolvers<void>();
       const updateTask = mock(async () => {
         await pendingSave;
       });
@@ -236,23 +160,21 @@ describe("task workflow editor save ownership", () => {
       };
       const tree = (workspace: typeof workspaceA, task: typeof taskA): ReactElement => (
         <WorkflowTestProvider>
-          <WorkspaceStateContext.Provider value={{ ...workspaceState, activeWorkspace: workspace }}>
-            <WorkspaceScopeContext.Provider
-              value={{ workspaces: [workspaceA, workspaceB], activeWorkspace: workspace }}
+          <WorkspaceScopeContext.Provider
+            value={{ workspaces: [workspaceA, workspaceB], activeWorkspace: workspace }}
+          >
+            <ActiveWorkspaceContext.Provider
+              value={{ activeWorkspace: workspace, setActiveWorkspace: () => {} }}
             >
-              <ActiveWorkspaceContext.Provider
-                value={{ activeWorkspace: workspace, setActiveWorkspace: () => {} }}
+              <TasksStateContext.Provider
+                value={createTasksStateFixture({ updateTask, tasks: [task] })}
               >
-                <TasksStateContext.Provider
-                  value={{ ...createTasksState(updateTask), tasks: [task] }}
-                >
-                  <DocumentStateContext.Provider value={documentState}>
-                    <ComposerProbe workspace={workspace} task={task} />
-                  </DocumentStateContext.Provider>
-                </TasksStateContext.Provider>
-              </ActiveWorkspaceContext.Provider>
-            </WorkspaceScopeContext.Provider>
-          </WorkspaceStateContext.Provider>
+                <DocumentStateContext.Provider value={documentState}>
+                  <ComposerProbe workspace={workspace} task={task} />
+                </DocumentStateContext.Provider>
+              </TasksStateContext.Provider>
+            </ActiveWorkspaceContext.Provider>
+          </WorkspaceScopeContext.Provider>
         </WorkflowTestProvider>
       );
       const view = render(tree(workspaceA, taskA));

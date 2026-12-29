@@ -19,8 +19,9 @@ import {
   settingsSnapshotQueryOptions,
   writeAgentModelFavoritesToQueries,
 } from "../../queries/workspace";
-import { AGENT_MODEL_FAVORITES_MUTATION_KEY } from "./agent-model-favorites";
 import type { ModelPickerFavoriteState } from "./model-picker-model";
+
+const AGENT_MODEL_FAVORITES_MUTATION_KEY = ["agent-model-favorites"] as const;
 
 export type AgentModelFavoritesState = ModelPickerFavoriteState & {
   isFavorite: (model: ModelProfileRef) => boolean;

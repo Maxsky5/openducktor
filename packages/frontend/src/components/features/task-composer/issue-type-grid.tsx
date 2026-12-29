@@ -1,8 +1,8 @@
+import type { IssueType } from "@openducktor/contracts";
 import { Check } from "lucide-react";
 import type { ReactElement } from "react";
 import { issueTypeOptions } from "@/components/features/task-composer/constants";
 import { cn } from "@/lib/utils";
-import type { WorkflowIssueTypeId as IssueType } from "@openducktor/workflows";
 
 type IssueTypeGridProps = {
   choices: Parameters<typeof issueTypeOptions>[0];

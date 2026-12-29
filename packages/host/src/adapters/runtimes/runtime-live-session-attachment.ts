@@ -19,6 +19,10 @@ import type {
   RuntimeLiveSessionLifecyclePort,
 } from "../../ports/runtime-live-session-lifecycle-port";
 
+export type ProfiledRuntimeSummary = RuntimeInstanceSummary & {
+  readonly runtimeProfileId: RuntimeProfileId;
+};
+
 /** Builds and validates the summary of one runtime generation. */
 export const createRuntimeSummary = (input: {
   kind: RuntimeKind;
@@ -28,7 +32,7 @@ export const createRuntimeSummary = (input: {
   descriptor: RuntimeDescriptor;
   startedAt: Date;
 }): Effect.Effect<
-  RuntimeInstanceSummary,
+  ProfiledRuntimeSummary,
   HostValidationError<{
     runtimeKind: RuntimeKind;
     runtimeProfileId: RuntimeProfileId;
@@ -36,8 +40,8 @@ export const createRuntimeSummary = (input: {
   }>
 > =>
   Effect.try({
-    try: () =>
-      runtimeInstanceSummarySchema.parse({
+    try: () => ({
+      ...runtimeInstanceSummarySchema.parse({
         kind: input.kind,
         runtimeProfileId: input.runtimeProfileId,
         runtimeId: input.runtimeId,
@@ -45,6 +49,8 @@ export const createRuntimeSummary = (input: {
         startedAt: input.startedAt.toISOString(),
         descriptor: input.descriptor,
       } satisfies RuntimeInstanceSummary),
+      runtimeProfileId: input.runtimeProfileId,
+    }),
     catch: (cause) =>
       new HostValidationError({
         message: cause instanceof Error ? cause.message : String(cause),

@@ -10,12 +10,7 @@ export * from "./agent-session-live-schemas";
 export * from "./workflow-operation-schemas";
 export * from "./agent-chat-handoff-schemas";
 export * from "./agent-chat-handoff-command-schemas";
-export {
-  workflowIdSchema,
-  workflowValueSchema,
-  workflowFactDefinitionSchema,
-  workflowConditionSchema,
-} from "./workflow-condition-schemas";
+export { workflowIdSchema, workflowConditionSchema } from "./workflow-condition-schemas";
 export type {
   WorkflowValue,
   WorkflowFactDefinition,
@@ -29,10 +24,7 @@ export * from "./agent-workflow-schemas";
 export * from "./app-update-schemas";
 export * from "./attachment-limits";
 export {
-  autopilotOutcomeSchema,
   autopilotRecoveryClaimInputSchema,
-  autopilotRecoveryClaimResultSchema,
-  autopilotRunEventSchema,
   autopilotStateReadInputSchema,
   autopilotStateSchema,
 } from "./autopilot-schemas";
@@ -46,35 +38,24 @@ export * from "./browser-frame-protocol";
 export * from "./browser-tab-schemas";
 export * from "./local-attachment-error-schemas";
 export {
-  azureDevOpsDeploymentSchema,
   azureDevOpsRepositorySchema,
   azureDevOpsRemoteMappingSchema,
   azureDevOpsProviderSettingsSchema,
-  azureDevOpsDeviceCodeSchema,
-  azureDevOpsConnectionStateSchema,
 } from "./azure-devops-schemas";
 export type * from "./azure-devops-schemas";
 export {
   GITLAB_COM_INSTANCE_URL,
   GITLAB_MINIMUM_VERSION,
   gitlabAccountAddTokenInputSchema,
-  gitlabAccountSchema,
   GITLAB_ACCOUNT_REFUSED_REASON,
   gitlabAccountRefusedDetailsSchema,
   gitlabAccountsListInputSchema,
-  gitlabAccountsListResultSchema,
-  gitlabAuthKindSchema,
   gitlabConnectionStatusInputSchema,
-  gitlabConnectionStatusSchema,
-  gitlabDeviceCodeSchema,
-  gitlabFixActionSchema,
   gitlabInstanceUrlSchema,
   gitlabProblemSchema,
   gitlabProjectPathSchema,
-  gitlabProviderSettingsSchema,
   gitlabRepositorySchema,
   gitlabSignInPollInputSchema,
-  gitlabSignInPollResultSchema,
 } from "./gitlab-schemas";
 export type * from "./gitlab-schemas";
 export * from "./agent-asset-schemas";
@@ -86,28 +67,13 @@ export * from "./agent-text-generation-schemas";
 export * from "./runtime-query-failure-schemas";
 export * from "./runtime-operation-failure-schemas";
 export type * from "./codex-app-server-catalog-schemas";
-export {
-  codexAppServerCommandActionSchema,
-  codexAppServerCommandExecutionRequestApprovalParamsSchema,
-  codexAppServerCurrentTimeReadParamsSchema,
-  codexAppServerCurrentTimeReadResponseSchema,
-  codexAppServerExecCommandApprovalParamsSchema,
-  codexAppServerLegacyParsedCommandSchema,
-  codexAppServerMcpServerElicitationRequestParamsSchema,
-  codexAppServerPermissionsRequestApprovalParamsSchema,
-  codexAppServerRequestPermissionProfileSchema,
-} from "./codex-app-server-permission-schemas";
+export { codexAppServerMcpServerElicitationRequestParamsSchema } from "./codex-app-server-permission-schemas";
 export type * from "./codex-app-server-permission-schemas";
 export {
-  CODEX_APP_SERVER_COMMAND_REQUEST_METHODS,
-  CODEX_APP_SERVER_FILE_MUTATION_REQUEST_METHODS,
-  CODEX_APP_SERVER_PERMISSION_REQUEST_METHODS,
-  CODEX_APP_SERVER_SERVER_NOTIFICATION_METHODS,
   CODEX_APP_SERVER_SERVER_REQUEST_METHOD,
   CODEX_APP_SERVER_SERVER_REQUEST_METHODS,
   isCodexAppServerCommandRequestMethod,
   isCodexAppServerFileMutationRequestMethod,
-  isCodexAppServerPermissionRequestMethod,
 } from "./codex-app-server-protocol";
 export type * from "./codex-app-server-protocol";
 export {
@@ -117,33 +83,17 @@ export {
   parseCodexAppServerClientRequest,
 } from "./codex-app-server-request-schemas";
 export type * from "./codex-app-server-request-schemas";
-export {
-  codexAppServerRequestResultSchemaFor,
-  parseCodexAppServerRequestResult,
-} from "./codex-app-server-result-schemas";
+export { parseCodexAppServerRequestResult } from "./codex-app-server-result-schemas";
 export type * from "./codex-app-server-result-schemas";
 export {
   codexAppServerConsumedRuntimeNotificationSchema,
-  codexAppServerRuntimeNotificationRecordSchema,
   codexAppServerRuntimeNotificationSchema,
-  codexAppServerRuntimeServerRequestRecordSchema,
-  codexAppServerRuntimeServerRequestSchema,
   codexAppServerRuntimeStreamEventSchema,
-  codexAppServerServerNotificationSchema,
   codexAppServerServerRequestSchema,
-  codexAppServerUnconsumedRuntimeNotificationSchema,
   isCodexAppServerConsumedRuntimeNotification,
-  parseCodexAppServerRuntimeNotificationRecord,
-  parseCodexAppServerRuntimeServerRequestRecord,
-  parseCodexAppServerRuntimeStreamEvent,
 } from "./codex-app-server-runtime-schemas";
 export type * from "./codex-app-server-runtime-schemas";
-export {
-  codexAppServerAccountRateLimitsResponseSchema,
-  codexAppServerAccountRateLimitsUpdatedSchema,
-} from "./codex-app-server-account-schemas";
 export type * from "./codex-app-server-account-schemas";
-export { codexAppServerTurnSchema } from "./codex-app-server-thread-schemas";
 export type * from "./codex-app-server-thread-schemas";
 export * from "./config-directory";
 export * from "./config-schemas";
@@ -169,6 +119,7 @@ export * from "./pull-request-search-schemas";
 export * from "./local-image-schemas";
 export * from "./host-event-schemas";
 export * from "./settings-patch-schema";
+export * from "./json-text";
 export * from "./json-values-equal";
 export {
   applySettingsSnapshotPatch,

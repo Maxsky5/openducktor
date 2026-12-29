@@ -13,12 +13,7 @@ import {
   type TerminalSummary,
   type TerminalRestartRequest,
   type TerminalRestartResponse,
-  terminalRestartRequestSchema,
   type TerminalActivityMessage,
-  terminalCloseRequestSchema,
-  terminalCreateRequestSchema,
-  terminalListFilterSchema,
-  terminalPreparePathInputRequestSchema,
 } from "@openducktor/contracts";
 import { Effect, type Scope } from "effect";
 import type { TerminalGrid, TerminalPtyPort } from "../../ports/terminal-pty-port";
@@ -45,8 +40,6 @@ import { createTerminalTargetResolver, type TerminalTargetServices } from "./ter
 
 const DEFAULT_GRID: TerminalGrid = { columns: 80, rows: 24 };
 
-type TerminalAttachInput = TerminalSessionAttachInput;
-
 export type TerminalListObserver = {
   snapshot(list: TerminalListResponse): void;
   updated(summary: TerminalSummary, revision: number): void;
@@ -72,7 +65,7 @@ export type TerminalService = {
   preparePathInput(
     input: TerminalPreparePathInputRequest,
   ): Effect.Effect<TerminalPreparePathInputResponse, TerminalServiceError>;
-  attach(input: TerminalAttachInput): Effect.Effect<void, TerminalServiceError>;
+  attach(input: TerminalSessionAttachInput): Effect.Effect<void, TerminalServiceError>;
   write(terminalId: string, data: Uint8Array): Effect.Effect<void, TerminalServiceError>;
   resize(terminalId: string, grid: TerminalGrid): Effect.Effect<void, TerminalServiceError>;
   acknowledge(
@@ -85,9 +78,6 @@ export type TerminalService = {
     input: TerminalRestartRequest,
   ): Effect.Effect<TerminalRestartResponse, TerminalServiceError>;
   close(input: TerminalCloseRequest): Effect.Effect<TerminalListResponse, TerminalServiceError>;
-  closeByTaskScope(
-    scope: TerminalTaskScope,
-  ): Effect.Effect<TerminalCloseByTaskResult, TerminalServiceError>;
   acquireTaskCleanup(
     scope: TerminalTaskScope,
   ): Effect.Effect<TerminalCloseByTaskResult, TerminalServiceError, Scope.Scope>;
@@ -131,16 +121,13 @@ export const createTerminalService = ({
 }: CreateTerminalServiceInput): Effect.Effect<TerminalService & TerminalCommandService> =>
   Effect.sync(() => {
     const hostInstanceId = hostInstanceIdFactory();
-    const engineInput: Parameters<typeof createTerminalSessionEngine>[0] = {
+    const engine = createTerminalSessionEngine({
       runnerId,
       hostInstanceId,
       now,
       ptyPort,
-    };
-    if (scheduleTitleSettlement) {
-      engineInput.scheduleTitleSettlement = scheduleTitleSettlement;
-    }
-    const engine = createTerminalSessionEngine(engineInput);
+      scheduleTitleSettlement,
+    });
     const launch = createTerminalLaunchPolicy({ filesystem, environment: launchEnvironment });
     const variables = (context: TerminalContext) =>
       "workspaceId" in context
@@ -168,8 +155,6 @@ export const createTerminalService = ({
       taskWorktrees,
       workspaceSessions,
     });
-    const parseListFilter = (rawFilter: TerminalListFilter) =>
-      Effect.sync(() => terminalListFilterSchema.parse(rawFilter));
 
     // Task contexts bind after target resolution finds their worktree.
     const withCreationReservation = <A>(
@@ -265,16 +250,13 @@ export const createTerminalService = ({
     const service: TerminalService & TerminalCommandService = {
       runnerId,
       hostInstanceId,
-      create: (rawInput) =>
-        Effect.gen(function* () {
-          const input = terminalCreateRequestSchema.parse(rawInput);
-          return yield* withCreationReservation(input.context, (reservation) =>
-            Effect.gen(function* () {
-              const { context, workingDir } = yield* target.resolve(input);
-              return yield* startShellTerminal(reservation, context, workingDir);
-            }),
-          );
-        }),
+      create: (input) =>
+        withCreationReservation(input.context, (reservation) =>
+          Effect.gen(function* () {
+            const { context, workingDir } = yield* target.resolve(input);
+            return yield* startShellTerminal(reservation, context, workingDir);
+          }),
+        ),
       startCommand: (request) =>
         withCreationReservation(request.context, (reservation) =>
           Effect.gen(function* () {
@@ -290,24 +272,18 @@ export const createTerminalService = ({
           { exceedsSessionLimit: true },
         ),
       readOutputTail: engine.readOutputTail,
-      list: (rawFilter) =>
-        Effect.gen(function* () {
-          const filter = yield* parseListFilter(rawFilter);
-          return { hostInstanceId, ...engine.listSnapshot(filter) };
-        }),
+      list: (filter) => Effect.sync(() => ({ hostInstanceId, ...engine.listSnapshot(filter) })),
       observeActivity: (listener) => Effect.sync(() => engine.observeActivity(listener)),
-      observeList: (rawFilter, observer) =>
-        Effect.gen(function* () {
-          const filter = yield* parseListFilter(rawFilter);
-          return engine.observeList(filter, {
+      observeList: (filter, observer) =>
+        Effect.sync(() =>
+          engine.observeList(filter, {
             ...observer,
             snapshot: (list) => observer.snapshot({ hostInstanceId, ...list }),
-          });
-        }),
+          }),
+        ),
       inspectWorkspaceActivity: engine.inspectWorkspaceActivity,
-      preparePathInput: (rawInput) =>
+      preparePathInput: (input) =>
         Effect.gen(function* () {
-          const input = terminalPreparePathInputRequestSchema.parse(rawInput);
           const text = yield* engine.preparePathInput(input.terminalId, input.paths);
           return { text };
         }),
@@ -331,9 +307,8 @@ export const createTerminalService = ({
           }
           return yield* engine.write(terminalId, data);
         }),
-      restart: (rawInput) =>
+      restart: (input) =>
         Effect.gen(function* () {
-          const input = terminalRestartRequestSchema.parse(rawInput);
           const context = engine.getContext(input.terminalId);
           const restart = engine.restart(input.terminalId, input.expectedCommand);
           yield* context ? withRepositoryAdmission(context, "restart", restart) : restart;
@@ -342,16 +317,10 @@ export const createTerminalService = ({
       resize: engine.resize,
       acknowledge: engine.acknowledge,
       detach: engine.detach,
-      close: (rawInput) =>
+      close: (input) =>
         Effect.gen(function* () {
-          const input = terminalCloseRequestSchema.parse(rawInput);
           const list = yield* engine.close(input.terminalId, input.confirmTerminate);
           return { hostInstanceId, ...list };
-        }),
-      closeByTaskScope: (scope) =>
-        Effect.gen(function* () {
-          const closedTerminalIds = yield* engine.closeByTaskScope(scope);
-          return { closedTerminalIds };
         }),
       acquireTaskCleanup: (scope) =>
         Effect.gen(function* () {

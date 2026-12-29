@@ -35,7 +35,6 @@ import { NotFoundPage } from "@/pages/not-found-page";
 import { SessionsPage } from "@/pages/sessions/sessions-page";
 import { WorkflowsPage } from "@/pages/workflows/workflows-page";
 import { AppStateProvider } from "@/state";
-import { KanbanBoardLoadingShell } from "./pages/kanban/kanban-board-loading-shell";
 import { UsagePageFrame } from "./pages/usage/usage-layout";
 import { UsageHeaderSkeleton, UsagePageSkeleton } from "./pages/usage/usage-page-skeleton";
 
@@ -48,22 +47,6 @@ type AppRouterMode = "browser" | "hash";
 type AppProps = {
   routerMode?: AppRouterMode;
 };
-
-function KanbanRouteFallback(): ReactElement {
-  return (
-    <div className="flex h-full min-h-full min-w-0 flex-col gap-4 py-4 pl-4">
-      <div className="flex items-center justify-between pr-4">
-        <div className="space-y-2">
-          <div className="h-6 w-32 rounded-full bg-muted" />
-          <div className="h-4 w-24 rounded-full bg-muted" />
-        </div>
-      </div>
-      <section className="relative min-h-0 min-w-0 flex-1" aria-busy="true">
-        <KanbanBoardLoadingShell label="Loading tasks…" testId="kanban-route-loading-overlay" />
-      </section>
-    </div>
-  );
-}
 
 function UsageRouteFallback(): ReactElement {
   return (
@@ -103,7 +86,7 @@ const routes = createRoutesFromElements(
     <Route element={<AppShell />}>
       <Route path="/" element={<Navigate to="/kanban" replace />} />
       <Route path="/onboarding" element={<Navigate to="/kanban" replace />} />
-      <Route path="/kanban" element={withRouteFallback(<KanbanPage />, <KanbanRouteFallback />)} />
+      <Route path="/kanban" element={<KanbanPage />} />
       <Route path="/sessions" element={<SessionsPage />} />
       <Route
         path={AGENT_ASSETS_PATH}

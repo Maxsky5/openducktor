@@ -1,4 +1,3 @@
-export { createCodexAppServerClient } from "./app-server-client";
 export { CodexAppServerAdapter } from "./codex-app-server-adapter";
 export { toCatalog as toCodexModelCatalog } from "./model-catalog";
 export { CodexSteerTurnEndedError } from "./codex-turn-lifecycle";
@@ -8,12 +7,8 @@ export type { CodexDeniedActionLocator } from "./codex-denied-actions";
 export type { CodexDeniedActionClaim } from "./codex-tool-denials";
 export type {
   CodexAppServerAdapterOptions,
-  CodexAppServerClient,
-  CodexAppServerFuzzyFileSearchParams,
-  CodexAppServerFuzzyFileSearchResponse,
   CodexJsonRpcRequest,
   CodexJsonRpcTransport,
-  CodexLiveSessionLocator,
   CodexLiveSessionMutation,
   CodexSessionContextUsage,
 } from "./types";

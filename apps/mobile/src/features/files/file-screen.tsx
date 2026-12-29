@@ -11,21 +11,15 @@ import { useQuery } from "@tanstack/react-query";
 import { EmptyState, ErrorState, LoadingState } from "@/ui/states";
 import { fileActionTarget } from "@openducktor/frontend-core/files/file-actions";
 import { FileMenuButton } from "./file-menu";
+import { nameOf, parentDirectory } from "./file-path-parts";
 import { FileViewer } from "./file-viewer";
 import { fileScopeOf, resolveFileScreenLink } from "./file-scope";
-
-const fileName = (path: string): string => path.slice(path.lastIndexOf("/") + 1) || path;
-
-const directoryOf = (path: string): string | null => {
-  const slash = path.lastIndexOf("/");
-  return slash > 0 ? path.slice(0, slash) : null;
-};
 
 /** One file of the Files view on a phone. Wide screens show it next to the folder. */
 export function FileScreen(): ReactElement {
   const { path } = useLocalSearchParams<{ path?: string }>();
   return (
-    <WorkOwnerScreen title={path ? fileName(path) : "File"} diffs={false} needsCheckout>
+    <WorkOwnerScreen title={path ? nameOf(path) : "File"} diffs={false} needsCheckout>
       {(owner) => {
         if (!path) {
           return (
@@ -84,11 +78,13 @@ function renderFile(owner: CheckedOutWorkOwner, link: ChatFileLink): ReactElemen
     <>
       <Stack.Screen
         options={{
-          title: fileName(relativePath),
+          title: nameOf(relativePath),
           headerTitle: () => (
             <WorkHeaderTitle
-              title={fileName(relativePath)}
-              subtitle={access === "local" ? target.file.rootPath : directoryOf(relativePath)}
+              title={nameOf(relativePath)}
+              subtitle={
+                access === "local" ? target.file.rootPath : parentDirectory(relativePath) || null
+              }
             />
           ),
           headerRight: () => <FileMenuButton target={target} />,

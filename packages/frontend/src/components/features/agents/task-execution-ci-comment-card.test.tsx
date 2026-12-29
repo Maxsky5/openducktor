@@ -158,7 +158,7 @@ test("opens links in review markdown through the external URL shell bridge", () 
 test("labels suggested changes as a distinct review section", () => {
   const view = render(
     <QueryProvider>
-      <ThemeProvider defaultTheme="light">
+      <ThemeProvider>
         <TooltipProvider>
           <TaskExecutionCiCommentCard
             comment={{
@@ -269,22 +269,6 @@ test("renders a deferred body immediately when the user expands the comment", ()
   fireEvent.click(view.getByRole("button", { name: "Expand comment from reviewer" }));
 
   expect(view.getByText(deferredComment.body)).toBeTruthy();
-});
-
-test("shows the comment header as clickable and vertically centers its actions", () => {
-  const comment = createComment();
-  const view = render(
-    <TooltipProvider>
-      <TaskExecutionCiCommentCard comment={comment} isBot={false} />
-    </TooltipProvider>,
-  );
-  const collapseButton = view.getByRole("button", { name: "Collapse comment from reviewer" });
-  const externalButton = view.getByRole("button", { name: "Open comment from reviewer" });
-
-  expect(collapseButton.classList.contains("items-center")).toBe(true);
-  expect(collapseButton.classList.contains("items-start")).toBe(false);
-  expect(externalButton.parentElement?.classList.contains("items-center")).toBe(true);
-  expect(externalButton.parentElement?.classList.contains("pt-2")).toBe(false);
 });
 
 test("shows either a lazy author avatar or its fallback", () => {

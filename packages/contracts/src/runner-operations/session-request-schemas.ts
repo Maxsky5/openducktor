@@ -3,10 +3,8 @@ import { runtimeKindSchema } from "../agent-runtime-schemas";
 import { agentSessionWorkflowScopeSchema } from "../agent-session-schemas";
 import { runtimeProfileIdSchema } from "../runtime-profile-schemas";
 import { runnerWorkspaceRefSchema, workspaceIdSchema } from "../workspace-id-schemas";
-import {
-  agentSessionAuthorizedRootSchema,
-  workflowRolePolicySchema,
-} from "./live-operation-schemas";
+import { workflowRolePolicySchema } from "../subagent-policy-schemas";
+import { agentSessionAuthorizedRootSchema } from "./live-operation-schemas";
 import { voidOperationResultSchema, type RunnerLinkOperationSchema } from "./runner-operation-base";
 
 // The role policies that the live sessions of a runner keep, and the server data that the live

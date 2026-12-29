@@ -1,14 +1,11 @@
 import type { TaskWorkflow } from "@openducktor/workflows";
 import { Effect } from "effect";
 import { requireCheckout } from "../../../domain/workspace-checkout";
-import { HostDependencyError } from "../../../effect/host-errors";
 import type { TaskRecord } from "../../../ports/task-repository-ports";
 import { requireShared } from "../../workspaces/shared-repo-settings-reads";
 import { cleanupSettings } from "../../workspaces/shared-setting-needs";
 import type { TaskServiceUseCaseInput } from "../task-service";
 import { taskCleanupRunner } from "../worktrees/task-placement";
-import { requireDependencies } from "./required-task-dependencies";
-import { requireTaskDeleteDependencies } from "./task-cleanup-dependencies";
 import { planTaskCleanup } from "./task-cleanup-plan";
 import {
   stopTaskSessionsWithProgress,
@@ -20,8 +17,6 @@ import { loadTaskSessions } from "./task-sessions";
 /** Delete and reset stop sessions only after the owner check. A task without a runner has no checkout to clean. */
 export const prepareManagedTaskCleanup = (
   {
-    gitPort,
-    settingsConfig,
     workspaceSettingsService,
     taskStore,
     taskActivityGuard,
@@ -52,22 +47,11 @@ export const prepareManagedTaskCleanup = (
       };
     }
     const taskId = task.id;
-    const dependencies = yield* requireDependencies(() =>
-      requireTaskDeleteDependencies(gitPort, settingsConfig, workspaceSettingsService),
-    );
     const sessions = yield* loadTaskSessions(taskStore, { workspaceId, taskId });
     const hasWorkflowSessions = sessions.length > 0;
-    if (hasWorkflowSessions && !taskActivityGuard) {
-      return yield* new HostDependencyError({
-        dependency: "taskActivityGuard",
-        operation: `task_${operation}`,
-        message: `task_${operation} requires runtime session activity checks for tasks with workflow sessions.`,
-        details: { workspaceId, taskId },
-      });
-    }
     const workflowRoles = taskCleanupRoles(workflow, sessions);
     const repoConfig = yield* requireShared(
-      yield* dependencies.workspaceSettingsService.readRepoSettings({ workspaceId }),
+      yield* workspaceSettingsService.readRepoSettings({ workspaceId }),
       cleanupSettings([task]),
     );
     const { repoPath: checkoutRepoPath } = yield* requireCheckout(repoConfig);
@@ -87,7 +71,7 @@ export const prepareManagedTaskCleanup = (
         branchOperationLabel,
       },
     );
-    if (hasWorkflowSessions && taskActivityGuard) {
+    if (hasWorkflowSessions) {
       yield* stopTaskSessionsWithProgress(
         progress,
         taskActivityGuard.cleanupTaskSessions({

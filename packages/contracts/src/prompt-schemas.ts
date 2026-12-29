@@ -26,7 +26,7 @@ export const agentPromptPlaceholderSchema = z.enum(agentPromptPlaceholderValues)
 export type AgentPromptPlaceholder = z.infer<typeof agentPromptPlaceholderSchema>;
 const AGENT_PROMPT_PLACEHOLDER_SET = new Set<string>(agentPromptPlaceholderValues);
 
-const PLACEHOLDER_PATTERN = /{{\s*([a-zA-Z0-9_.-]+)\s*}}/g;
+export const PLACEHOLDER_PATTERN = /{{\s*([a-zA-Z0-9_.-]+)\s*}}/g;
 
 /** A piece of a template: plain text, or a `{{placeholder}}` with its name. */
 export type PromptTemplatePiece = { text: string; placeholder?: string };
@@ -44,21 +44,9 @@ export const splitPromptTemplate = (template: string): PromptTemplatePiece[] => 
   return pieces;
 };
 
-export const extractPromptTemplatePlaceholders = (template: string): string[] => {
-  const tokens: string[] = [];
-  const seen = new Set<string>();
-
-  for (const match of template.matchAll(PLACEHOLDER_PATTERN)) {
-    const token = match[1];
-    if (!token || seen.has(token)) {
-      continue;
-    }
-    seen.add(token);
-    tokens.push(token);
-  }
-
-  return tokens;
-};
+export const extractPromptTemplatePlaceholders = (template: string): string[] => [
+  ...new Set(splitPromptTemplate(template).flatMap(({ placeholder }) => placeholder ?? [])),
+];
 
 /**
  * The template that declares the placeholders supplies the required ones. A supported placeholder

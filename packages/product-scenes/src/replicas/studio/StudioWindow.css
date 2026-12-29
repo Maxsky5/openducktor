@@ -26,10 +26,6 @@
       flex-direction: column;
       min-width: 0;
     }
-    .st-main > .st-chat {
-      flex: 1;
-      min-height: 0;
-    }
     .st-panel {
       display: flex;
       flex: 1;

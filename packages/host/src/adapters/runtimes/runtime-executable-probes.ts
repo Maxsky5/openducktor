@@ -8,19 +8,11 @@ export const createRuntimeExecutableProbes = ({
   clientVersion,
   readEnv,
 }: {
-  clientVersion?: string;
+  clientVersion: string;
   readEnv: () => NodeJS.ProcessEnv;
-}): RuntimeExecutableProbesByKind => {
-  const codexInput: Parameters<typeof createCodexExecutableProbe>[0] = { readEnv };
-  if (clientVersion) {
-    codexInput.clientVersion = clientVersion;
-  }
-  return {
-    antigravity: createAntigravityExecutableProbe(
-      clientVersion ? { readEnv, clientVersion } : { readEnv },
-    ),
-    claude: createClaudeExecutableProbe({ readEnv }),
-    codex: createCodexExecutableProbe(codexInput),
-    opencode: createOpenCodeExecutableProbe({ readEnv }),
-  };
-};
+}): RuntimeExecutableProbesByKind => ({
+  antigravity: createAntigravityExecutableProbe({ readEnv, clientVersion }),
+  claude: createClaudeExecutableProbe({ readEnv }),
+  codex: createCodexExecutableProbe({ readEnv, clientVersion }),
+  opencode: createOpenCodeExecutableProbe({ readEnv }),
+});

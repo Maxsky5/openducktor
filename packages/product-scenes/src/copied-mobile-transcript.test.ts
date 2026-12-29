@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import * as lucide from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import { QUESTION_ROW_ICONS } from "./replicas/mobile/QuestionToolRow";
 import { type MobileCall, moreLinesText, TOOL_ICONS } from "./replicas/mobile/ToolRun";
 import { ICON_SWAP_IN } from "./replicas/mobile/icon-swap";
@@ -14,7 +12,7 @@ import * as pullRequest from "./scenes/mobile-pull-request/sample";
 import * as question from "./scenes/mobile-question/sample";
 import * as startBuilder from "./scenes/mobile-start-builder/sample";
 import * as steer from "./scenes/mobile-steer/sample";
-import { lucideName } from "./test-support/lucide-name";
+import { componentName, exportNames, lucideName } from "./test-support/lucide-name";
 import { importProduct, readProduct } from "./test-support/product-source";
 
 type ToolMeta = {
@@ -168,17 +166,6 @@ const questionMeta = (answered: boolean): QuestionMeta => {
   if (answered) meta.output = JSON.stringify({ answers: [[answer]] });
   return meta;
 };
-
-/** The lucide-react name of the Lucide icon `name`, such as CircleCheck for circle-check. */
-const componentName = (name: string | undefined): string =>
-  (name ?? "")
-    .split("-")
-    .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
-    .join("");
-
-/** The names that lucide-react exports `Icon` under, such as CircleHelp and CircleQuestionMark. */
-const exportNames = (Icon: LucideIcon): string[] =>
-  Object.entries(lucide).flatMap(([name, value]) => (value === Icon ? [name] : []));
 
 describe("the transcript of the mobile app copied in the replicas", () => {
   test("a Codex command shows as bash with its command and the icon of its action", () => {

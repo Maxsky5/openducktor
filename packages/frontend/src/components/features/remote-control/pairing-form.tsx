@@ -13,7 +13,7 @@ import { useSingleFlight } from "@openducktor/frontend-core/lib/use-single-fligh
 import { Button } from "@/components/ui/button";
 import type { ShellBridge } from "@/lib/shell-bridge";
 import { ConnectedView, ConnectionFailureAlert, PairingCodeField } from "./connection-feedback";
-import { incompleteCodeFailure, waitForConnectedView } from "./connection-flow";
+import { waitForConnectedView } from "./connection-flow";
 import { RemoteNetworkNotice } from "./remote-network-notice";
 
 type PairingFormProps = {
@@ -62,10 +62,6 @@ export function PairingForm({
   const flight = useSingleFlight();
   const submit = (pairingCode: string) =>
     flight.start(async () => {
-      if (!isPairingCode(pairingCode)) {
-        setFailure(incompleteCodeFailure);
-        return;
-      }
       setPending(true);
       try {
         await pair(pairingCode);

@@ -4,14 +4,13 @@ import {
   createUpdateError,
   markAvailable,
   markChecking,
-  markDisabledManualCheck,
   markDownloaded,
   markDownloadedInstallError,
   markDownloadedInstallRequested,
   markDownloadedInstallRetryDisabled,
   markDownloading,
   markDownloadProgress,
-  markErrorManualCheck,
+  markManualCheck,
   markUpdateError,
   markUpToDate,
   updateErrorCodeForOperation,
@@ -25,7 +24,7 @@ describe("app update state machine", () => {
       reason: "No update feed.",
     });
 
-    expect(markDisabledManualCheck(disabled, "menu", "2026-07-08T22:00:00.000Z")).toEqual({
+    expect(markManualCheck(disabled, "menu", "2026-07-08T22:00:00.000Z")).toEqual({
       status: "disabled",
       currentVersion: "0.4.2",
       disabledCode: "missing_update_config",
@@ -101,7 +100,7 @@ describe("app update state machine", () => {
       },
     };
 
-    expect(markErrorManualCheck(state, "settings", "2026-07-08T22:00:00.000Z")).toEqual({
+    expect(markManualCheck(state, "settings", "2026-07-08T22:00:00.000Z")).toEqual({
       ...state,
       checkInitiator: "settings",
       checkedAt: "2026-07-08T22:00:00.000Z",

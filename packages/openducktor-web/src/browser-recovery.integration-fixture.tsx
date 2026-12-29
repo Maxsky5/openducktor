@@ -2,6 +2,7 @@ import {
   TEST_HOST_ID,
   TEST_CONNECTION_TOKEN,
   savedTestAuthorization,
+  testJsonResponse,
 } from "../../host-client/src/remote/test-support/authorization";
 import assert from "node:assert/strict";
 import { waitForRemoteConnection } from "./test-support";
@@ -17,9 +18,8 @@ import {
   type HostRuntimeSnapshot,
   type AutopilotState,
   type RemoteHostDescriptor,
-  type RemoteNegotiationResult,
 } from "@openducktor/contracts";
-import type { RemoteTransport, RemoteHttpResponse } from "@openducktor/host-client/remote";
+import type { RemoteTransport } from "@openducktor/host-client/remote";
 import { openRemoteSocket } from "@openducktor/host-client/remote/socket";
 import {
   createFakeHostChannel,
@@ -103,16 +103,6 @@ const host: RemoteHostDescriptor = {
     { version: REMOTE_PROTOCOL_VERSION, capabilities: [...REMOTE_BASELINE_CAPABILITIES] },
   ],
 };
-const json = (
-  value: RemoteHostDescriptor | RemoteNegotiationResult | null,
-  status = 200,
-): RemoteHttpResponse => ({
-  status,
-  headers: {},
-  body: (async function* () {
-    if (status !== 204) yield new TextEncoder().encode(JSON.stringify(value));
-  })(),
-});
 const readReply = async (
   read: Promise<HostRuntimeSnapshot | AutopilotState>,
 ): Promise<FakeHostChannelReply> => {
@@ -202,9 +192,9 @@ try {
     });
     const transport: RemoteTransport = {
       async request(method, url, headers) {
-        if (method === "DELETE") return json(null, 204);
+        if (method === "DELETE") return testJsonResponse(null, 204);
         if (url.endsWith("/connections"))
-          return json({
+          return testJsonResponse({
             status: "accepted",
             connectionToken: TEST_CONNECTION_TOKEN,
             authorization: headers.authorization ? undefined : savedTestAuthorization(),
@@ -213,7 +203,7 @@ try {
             protocolVersion: REMOTE_PROTOCOL_VERSION,
             missingOptionalCapabilities: [],
           });
-        if (url.endsWith("/remote")) return json(host);
+        if (url.endsWith("/remote")) return testJsonResponse(host);
         throw new Error(`Unexpected request: ${method} ${url}`);
       },
       async openSocket(_url, protocol, headers, signal, onFrame, onClose) {

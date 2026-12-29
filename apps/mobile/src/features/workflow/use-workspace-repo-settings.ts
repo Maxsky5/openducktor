@@ -76,7 +76,6 @@ export function useWorkspaceRepoSettings(workspace: WorkspaceRecord, task?: Task
   );
   return {
     repoSettings,
-    repoSettingsReady: config.data !== undefined,
     repoSettingsError: config.data === undefined ? config.error : null,
     repoSettingsRefreshError: config.data !== undefined ? config.error : null,
     retryRepoSettings,

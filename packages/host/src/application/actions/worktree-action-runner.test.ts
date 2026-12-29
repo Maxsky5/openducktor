@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { RepoAction, RepoActions } from "@openducktor/contracts";
+import type { RepoAction, RepoActions, TerminalCommandResult } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { TestClock } from "effect/testing";
-import type { TerminalCommandResult } from "../terminals/terminal-command";
 import { TerminalServiceError } from "../terminals/terminal-service-error";
 import { createWorktreeActionRunner, type WorktreeActionTerminals } from "./worktree-action-runner";
 
@@ -107,9 +106,8 @@ const makeTerminals = () => {
     failOutputTail: () => {
       failOutputTail = true;
     },
-    failClose: (terminalId: string, failure: TerminalServiceError | null) => {
-      if (failure) closeFailures.set(terminalId, failure);
-      else closeFailures.delete(terminalId);
+    failClose: (terminalId: string, failure: TerminalServiceError) => {
+      closeFailures.set(terminalId, failure);
     },
   };
 };

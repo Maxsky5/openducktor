@@ -6,16 +6,15 @@ import {
   type SessionNotificationKind,
   notificationKindSettingOf,
   TASK_NOTIFICATION_KIND_VALUES,
-  notificationCueSchema,
-  notificationSoundSchema,
   type NotificationCue,
+  type NotificationKind,
   type NotificationKindSetting,
   type NotificationSettings,
   type NotificationTarget,
 } from "@openducktor/contracts";
 import { useHostCapability } from "@openducktor/frontend-core/connection/use-host-capability";
 import { Bell, BellRing } from "lucide-react";
-import { memo, useCallback, useMemo, type ReactElement } from "react";
+import { memo, useMemo, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { ToggleTabs, ToggleTabsItem } from "@/components/ui/toggle-tabs";
@@ -25,7 +24,6 @@ import { useWorkflowSettings } from "@openducktor/frontend-core/queries/workflow
 import {
   NOTIFICATION_KIND_DESCRIPTIONS,
   NOTIFICATION_KIND_LABELS,
-  type SettingsNotificationKind,
 } from "@openducktor/frontend-core/notifications/catalogue";
 import { useNotificationContext } from "@/state/notifications/notification-context";
 import {
@@ -51,7 +49,7 @@ type NotificationKindEntry = {
 
 /** A kind of `kinds`. */
 const kindEntry = (
-  id: SettingsNotificationKind,
+  id: NotificationKind,
   label: string,
   description: string,
 ): NotificationKindEntry => ({
@@ -108,7 +106,6 @@ const deliveryFailureLabels = {
   in_app: "Last in-app error",
   os: "Last system notification error",
   sound: "Last sound error",
-  settings: "Last notification settings error",
   coordination: "Last browser notification coordination error",
 };
 
@@ -202,7 +199,7 @@ function NotificationKindRow({
           value={selectedSound}
           options={createNotificationSoundOptions(settings.globalCue)}
           disabled={disabled || !kindSettings.enabled}
-          onValueChange={(sound) => updateKind({ sound: notificationSoundSchema.parse(sound) })}
+          onValueChange={(sound) => updateKind({ sound })}
           onPreview={onPreview}
         />
       </div>
@@ -360,18 +357,12 @@ export function SettingsNotificationsSection({
     requestPermission,
     status: testStatus,
     testNotification,
-    previewCue: previewNotificationCue,
+    previewCue,
   } = useNotificationTestControls(notifications);
   const isOsTestDisabled = capability?.supported === false;
   const actionsDisabled = disabled || isOpeningSettings || isTesting || isRequestingPermission;
   const deliveryFailure = notificationRuntime.deliveryFailure;
   const osDenied = deliveryFailure?.channel === "os" && deliveryFailure.osStatus === "denied";
-  const previewCue = useCallback(
-    (cue: NotificationCue): void => {
-      void previewNotificationCue(cue);
-    },
-    [previewNotificationCue],
-  );
 
   return (
     <div className="grid gap-6 p-4">
@@ -452,11 +443,8 @@ export function SettingsNotificationsSection({
               value={resolveNotificationCuePickerValue(notifications.globalCue)}
               options={notificationCueOptions}
               disabled={disabled}
-              onValueChange={(value) =>
-                onUpdateNotifications((current) => ({
-                  ...current,
-                  globalCue: notificationCueSchema.parse(value),
-                }))
+              onValueChange={(globalCue) =>
+                onUpdateNotifications((current) => ({ ...current, globalCue }))
               }
               onPreview={previewCue}
             />

@@ -11,7 +11,6 @@ import {
 } from "../../../application/tasks/sync/task-sync-service";
 import type { TaskServiceWithMutationProgress } from "../../../application/tasks/task-service";
 import type { CommittedTaskStatusChangeObserver } from "../../../application/tasks/task-mutation-operation";
-import type { WorkspaceSettingsService } from "../../../application/workspaces/workspace-settings-model";
 import { HostOperationError, type HostOperationErrorAggregate } from "../../../effect/host-errors";
 import { createTaskEventStream, type TaskEventStreamPort } from "../../../events/task-event-stream";
 import type { HostLifecycleLogger } from "../../host-lifecycle";
@@ -24,32 +23,26 @@ export type NodeTaskEventServices = {
 
 export const createNodeTaskEventServices = ({
   baseTaskService,
-  acceptNotificationInput,
-  notifyAutoCloseBlocked,
-  openPullRequestPass,
-  syncSessionPullRequests,
-  observeStatusChanges,
   lifecycleLogger,
-  mergeDetection,
   onBackgroundFailure,
   taskEventPublicationReporter,
-  workspaceSettingsService,
-  settingsConfig,
-}: {
+  ...syncInput
+}: Omit<
+  CreateTaskSyncServiceInput,
+  | "eventIdFactory"
+  | "intervalMs"
+  | "logger"
+  | "observeStatusChanges"
+  | "onBackgroundFailure"
+  | "publicationReporter"
+  | "taskEventStream"
+  | "taskService"
+> & {
   baseTaskService: TaskServiceWithMutationProgress;
-  acceptNotificationInput?:
-    | ((event: import("@openducktor/contracts").ExternalTaskSyncEvent) => void)
-    | undefined;
-  notifyAutoCloseBlocked?: CreateTaskSyncServiceInput["notifyAutoCloseBlocked"];
-  openPullRequestPass: CreateTaskSyncServiceInput["openPullRequestPass"];
-  syncSessionPullRequests: CreateTaskSyncServiceInput["syncSessionPullRequests"];
   observeStatusChanges: CommittedTaskStatusChangeObserver;
   lifecycleLogger: HostLifecycleLogger;
-  mergeDetection: CreateTaskSyncServiceInput["mergeDetection"];
   onBackgroundFailure(failure: HostOperationErrorAggregate): Effect.Effect<void, never>;
   taskEventPublicationReporter: TaskEventPublicationReporter;
-  workspaceSettingsService: WorkspaceSettingsService;
-  settingsConfig: CreateTaskSyncServiceInput["settingsConfig"];
 }): NodeTaskEventServices => {
   const taskEventStream = createTaskEventStream({
     reporter: {
@@ -67,19 +60,12 @@ export const createNodeTaskEventServices = ({
     },
   });
   const taskSyncService = createTaskSyncService({
-    acceptNotificationInput,
-    notifyAutoCloseBlocked,
-    openPullRequestPass,
-    syncSessionPullRequests,
-    observeStatusChanges,
+    ...syncInput,
     logger: lifecycleLogger,
-    mergeDetection,
     onBackgroundFailure,
     publicationReporter: taskEventPublicationReporter,
     taskEventStream,
     taskService: baseTaskService,
-    workspaceSettingsService,
-    settingsConfig,
   });
 
   return {

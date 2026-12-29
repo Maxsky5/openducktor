@@ -45,6 +45,7 @@ beforeEach(() => {
   // SAFETY: The test preload registers happy-dom, which adds `happyDOM` to the global window.
   (window as HappyDomWindow).happyDOM.setURL("http://localhost/");
   root = document.createElement("div");
+  root.id = "root";
   document.body.append(root);
 });
 
@@ -110,7 +111,6 @@ const mountShell = async (
         navigate,
         ...remote,
       },
-      rootElement: root,
     });
   });
   await waitFor(() => expect(connection).not.toBeNull());

@@ -47,7 +47,7 @@ export function CreateMenu({ importLabel, keys }: CreateMenuProps): ReactElement
       { action: "import-session", label: CREATE_LABELS.importSession, Icon: Import },
     ];
   return (
-    <div className="nc" data-create-menu="">
+    <div className="nc">
       {items.map(({ action, label, Icon, hint }) => (
         <span className="nc-item" data-create-item={action} key={action}>
           <Icon />

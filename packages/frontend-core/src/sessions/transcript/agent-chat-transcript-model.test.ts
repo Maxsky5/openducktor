@@ -88,18 +88,11 @@ describe("agent chat transcript model", () => {
         buildMessage("assistant", "Inherited parent answer", { id: "parent-assistant" }),
         buildMessage("system", "Session forked here", {
           id: "fork-boundary",
-          meta: {
-            kind: "session_notice",
-            tone: "info",
-            reason: "session_forked",
-            title: "Session forked here",
-            parentExternalSessionId: "parent-thread",
-          },
+          meta: FORK_NOTICE_META,
         }),
         buildMessage("user", "Child task", { id: "child-user" }),
         buildMessage("assistant", "Child result", { id: "child-assistant" }),
       ],
-      pendingQuestions: [],
     });
 
     const model = buildAgentChatTranscriptModel(session, { showThinkingMessages: true });
@@ -215,7 +208,6 @@ describe("agent chat transcript model", () => {
         }),
         buildMessage("user", "Follow-up", { id: "user-1" }),
       ],
-      pendingQuestions: [],
     });
 
     const rows = buildAgentChatTranscriptModel(session, { showThinkingMessages: true }).rows;
@@ -236,7 +228,6 @@ describe("agent chat transcript model", () => {
         buildMessage("user", "Question 2", { id: "user-2" }),
         buildMessage("assistant", "Answer 2", { id: "assistant-2" }),
       ],
-      pendingQuestions: [],
     });
 
     const rows = buildAgentChatTranscriptModel(session, { showThinkingMessages: true }).rows;
@@ -266,13 +257,11 @@ describe("agent chat transcript model", () => {
       runtimeKind: "opencode",
       externalSessionId: "session-a",
       messages: [buildMessage("assistant", "A", { id: "message-1" })],
-      pendingQuestions: [],
     });
     const secondSession = buildSession({
       runtimeKind: "opencode",
       externalSessionId: "session-b",
       messages: [buildMessage("assistant", "B", { id: "message-1" })],
-      pendingQuestions: [],
     });
 
     const firstKeys = buildAgentChatTranscriptModel(firstSession, {
@@ -290,14 +279,12 @@ describe("agent chat transcript model", () => {
         buildMessage("user", "First", { id: "message-1" }),
         buildMessage("user", "Second", { id: "message-1" }),
       ],
-      pendingQuestions: [],
     });
 
     const model = buildAgentChatTranscriptModel(session, { showThinkingMessages: true });
 
     expect(new Set(model.rows.map((row) => row.key)).size).toBe(model.rows.length);
     expect(model.turnAnchors.map((turn) => turn.key)).toEqual(model.rows.map((row) => row.key));
-    expect(model.lastUserMessageKey).toBe(model.rows[1]?.key ?? null);
   });
 
   test("buildAgentChatTranscriptModel omits reasoning rows when showThinkingMessages is false", () => {
@@ -307,7 +294,6 @@ describe("agent chat transcript model", () => {
         buildMessage("thinking", "Reasoning", { id: "thinking-1" }),
         buildMessage("assistant", "Answer", { id: "assistant-1" }),
       ],
-      pendingQuestions: [],
     });
 
     const visibleRows = buildAgentChatTranscriptModel(session, {
@@ -403,12 +389,8 @@ describe("agent chat transcript model", () => {
       previousTranscriptModel,
       startMessageIndex: previousSession.messages.items.length,
       mode: "append",
-    });
+    })!;
 
-    expect(nextTranscriptModel).not.toBeNull();
-    if (!nextTranscriptModel) {
-      return;
-    }
     expect(nextTranscriptModel.rows[0]).toBe(prefixRow);
     expect(nextTranscriptModel.rows.map((row) => row.key)).toEqual(
       buildAgentChatTranscriptModel(nextSession, { showThinkingMessages: false }).rows.map(
@@ -457,12 +439,8 @@ describe("agent chat transcript model", () => {
       previousTranscriptModel,
       startMessageIndex: 1,
       mode: "replace-tail",
-    });
+    })!;
 
-    expect(nextTranscriptModel).not.toBeNull();
-    if (!nextTranscriptModel) {
-      return;
-    }
     expect(nextTranscriptModel.rows[0]).toBe(prefixRow);
     expect(nextTranscriptModel.rows.map((row) => row.key)).toEqual(
       buildAgentChatTranscriptModel(nextSession, { showThinkingMessages: false }).rows.map(
@@ -537,25 +515,7 @@ describe("agent chat transcript model", () => {
       externalSessionId: "session-prefix-trimmed-metadata",
       messages: [
         buildMessage("assistant", "Prelude", { id: "assistant-0" }),
-        buildMessage("user", "Attached tail", {
-          id: "user-tail",
-          meta: {
-            kind: "user",
-            state: "read",
-            parts: [
-              {
-                kind: "attachment",
-                attachment: {
-                  id: "attachment-1",
-                  kind: "pdf",
-                  mime: "application/pdf",
-                  name: "tail.pdf",
-                  path: "/tmp/tail.pdf",
-                },
-              },
-            ],
-          },
-        }),
+        buildMessage("user", "Tail", { id: "user-tail" }),
         buildMessage("assistant", "Working", {
           id: "assistant-tail",
           meta: { kind: "assistant", isFinal: false },
@@ -569,13 +529,10 @@ describe("agent chat transcript model", () => {
       ...previousSession,
       messages: [
         buildMessage("assistant", "Prelude", { id: "assistant-0" }),
-        buildMessage("user", "Tail without attachment", {
-          id: "user-tail",
-          meta: { kind: "user", state: "read", parts: [] },
-        }),
-        buildMessage("assistant", "Still working", {
+        buildMessage("user", "Changed tail", { id: "user-tail" }),
+        buildMessage("assistant", "Done", {
           id: "assistant-tail",
-          meta: { kind: "assistant", isFinal: false },
+          meta: { kind: "assistant", isFinal: true },
         }),
       ],
     });
@@ -588,12 +545,8 @@ describe("agent chat transcript model", () => {
       mode: "replace-tail",
     });
 
-    expect(nextTranscriptModel?.hasAttachmentMessages).toBe(false);
-    expect(nextTranscriptModel?.lastUserMessageKey).toBe(
-      nextTranscriptModel?.rows.findLast(
-        (row) => row.kind === "message" && row.message.role === "user",
-      )?.key,
-    );
+    expect(previousTranscriptModel.activeStreamingAssistantMessageId).toBe("assistant-tail");
+    expect(nextTranscriptModel?.activeStreamingAssistantMessageId).toBeNull();
   });
 
   test("buildAgentChatTranscriptModel skips turn duration rows for non-final assistant messages", () => {
@@ -610,7 +563,6 @@ describe("agent chat transcript model", () => {
           },
         }),
       ],
-      pendingQuestions: [],
     });
 
     const rows = buildAgentChatTranscriptModel(session, { showThinkingMessages: true }).rows;
@@ -632,7 +584,6 @@ describe("agent chat transcript model", () => {
           },
         }),
       ],
-      pendingQuestions: [],
     });
 
     const rows = buildAgentChatTranscriptModel(session, { showThinkingMessages: true }).rows;
@@ -693,7 +644,6 @@ describe("agent chat transcript model", () => {
           meta: { kind: "user", state: "queued" },
         }),
       ],
-      pendingQuestions: [],
     });
 
     const model = buildAgentChatTranscriptModel(session, { showThinkingMessages: false });

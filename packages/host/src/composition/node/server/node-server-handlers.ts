@@ -106,7 +106,7 @@ export type NodeServerServices = {
   readonly runtimeDefinitionsService: RuntimeDefinitionsService;
   readonly runtimeSettings: HostRuntimeSettingsService;
   readonly runnerRemoval: RunnerRemoval;
-  readonly eventBus: HostEventBusPort | undefined;
+  readonly eventBus: HostEventBusPort;
   readonly logFailure: FailureLog;
 };
 
@@ -146,7 +146,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
       ...createNotificationCommandHandlers(notificationService),
       ...createAutopilotCommandHandlers(services.autopilot),
       ...createWorkflowLibraryCommandHandlers(taskSessions.workflowLibrary),
-      ...createWorkflowReadCommandHandlers(taskSessions.workflowReads),
+      ...createWorkflowReadCommandHandlers(workspaceWorkflows),
       ...createAgentSessionLiveCommandHandlers(
         {
           ...services.launchCommands,
@@ -182,7 +182,6 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
       ...createRuntimeDefinitionsCommandHandlers(services.runtimeDefinitionsService),
       ...createRuntimeCommandHandlers(
         createTaskSessionStopService({
-          runtimeDefinitionsService: services.runtimeDefinitionsService,
           sessionControls: {
             read: runner.live.read,
             stopSession: services.launchCommands.stopSession,
@@ -279,7 +278,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
           if (!isServerRecordChange(envelope.payload))
             services.sessionSnoozes.acceptLive(envelope.payload);
         }
-        eventBus?.publish(envelope);
+        eventBus.publish(envelope);
       },
       messageQueues: {
         listQueues: messageDelivery.listQueues,

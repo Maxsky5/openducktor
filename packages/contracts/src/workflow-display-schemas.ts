@@ -42,14 +42,3 @@ export type WorkflowActionEmphasis = z.infer<typeof workflowActionEmphasisSchema
 
 export const workflowActionSurfaceSchema = z.enum(["kanban", "details", "studio", "palette"]);
 export type WorkflowActionSurface = z.infer<typeof workflowActionSurfaceSchema>;
-
-export const workflowSessionActivitySchema = z.enum([
-  "none",
-  "starting",
-  "running",
-  "idle",
-  "stopped",
-  "error",
-  "waiting_input",
-]);
-export type WorkflowSessionActivity = z.infer<typeof workflowSessionActivitySchema>;

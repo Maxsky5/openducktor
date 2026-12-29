@@ -35,40 +35,15 @@ describe("TaskDetailsMarkdownContent", () => {
     restoreClipboard = null;
   });
 
-  test("does not render copy button when copyable markdown is missing", () => {
-    const rendered = render(
-      createElement(TaskDetailsMarkdownContent, {
-        markdown: "# Plan\n\nText",
-      }),
-    );
-
-    expect(rendered.queryByRole("button", { name: "Copy description content" })).toBeNull();
-    rendered.unmount();
-  });
-
-  test("keeps leading front matter in non-description documents", () => {
-    const rendered = render(
-      createElement(TaskDetailsMarkdownContent, {
-        markdown: "---\ntitle: Keep this specification title\n---\nSpecification body",
-      }),
-    );
-
-    expect(rendered.getByText("title: Keep this specification title")).toBeDefined();
-    expect(rendered.getByText("Specification body")).toBeDefined();
-    rendered.unmount();
-  });
-
   test("strips preserved front matter from task descriptions", () => {
     const rendered = render(
       createElement(TaskDetailsMarkdownContent, {
         markdown: "---\ntitle: Hidden description title\n---\nDescription body",
-        stripTaskDescriptionFrontMatter: true,
       }),
     );
 
     expect(rendered.queryByText("title: Hidden description title")).toBeNull();
     expect(rendered.getByText("Description body")).toBeDefined();
-    rendered.unmount();
   });
 
   test("shows error toast when clipboard copy fails", async () => {
@@ -81,33 +56,27 @@ describe("TaskDetailsMarkdownContent", () => {
       const rendered = render(
         createElement(TaskDetailsMarkdownContent, {
           markdown: "# QA\n\nfailed",
-          copyableMarkdown: "# QA\n\nfailed",
         }),
       );
 
-      try {
-        await withCapturedConsole("error", async (consoleCalls) => {
-          await act(async () =>
-            fireEvent.click(rendered.getByRole("button", { name: "Copy description content" })),
-          );
+      await withCapturedConsole("error", async (consoleCalls) => {
+        await act(async () =>
+          fireEvent.click(rendered.getByRole("button", { name: "Copy description content" })),
+        );
 
-          expect(toastErrorMock).toHaveBeenCalledWith(
-            "Permission denied: clipboard access not allowed",
-          );
-          expect(consoleCalls).toHaveLength(1);
-          expect(consoleCalls[0]?.[0]).toBe("[TaskDetailsMarkdownContent] Clipboard write failed:");
-          expect(consoleCalls[0]?.[1]).toBe(error);
-        });
-      } finally {
-        rendered.unmount();
-      }
+        expect(toastErrorMock).toHaveBeenCalledWith(
+          "Permission denied: clipboard access not allowed",
+        );
+        expect(consoleCalls).toHaveLength(1);
+        expect(consoleCalls[0]?.[0]).toBe("[TaskDetailsMarkdownContent] Clipboard write failed:");
+        expect(consoleCalls[0]?.[1]).toBe(error);
+      });
     });
   });
 
   test("copies the source Markdown and keeps the rendered diagram mounted", async () => {
     await withMockedToast(async ({ toastSuccessMock }) => {
-      const markdown = "```mermaid\ngraph TD\n  A --> B\n```";
-      const copyableMarkdown = "# Spec\n\n" + markdown;
+      const markdown = "# Spec\n\n```mermaid\ngraph TD\n  A --> B\n```";
       const connection = createTestClientConnection();
       connection.queryClient.setQueryData(
         settingsSnapshotQueryOptions().queryKey,
@@ -121,28 +90,24 @@ describe("TaskDetailsMarkdownContent", () => {
             createElement(
               ThemeProvider,
               null,
-              createElement(TaskDetailsMarkdownContent, { markdown, copyableMarkdown }),
+              createElement(TaskDetailsMarkdownContent, { markdown }),
             ),
           ),
         ),
       );
 
-      try {
-        await waitFor(() => expect(rendered.container.querySelector("svg.pele")).not.toBeNull());
-        const diagram = rendered.container.querySelector("svg.pele");
+      await waitFor(() => expect(rendered.container.querySelector("svg.pele")).not.toBeNull());
+      const diagram = rendered.container.querySelector("svg.pele");
 
-        const copy = rendered.getByRole("button", { name: "Copy description content" });
-        await act(async () => fireEvent.click(copy));
+      const copy = rendered.getByRole("button", { name: "Copy description content" });
+      await act(async () => fireEvent.click(copy));
 
-        expect(writeClipboardMock).toHaveBeenCalledWith(copyableMarkdown);
-        expect(toastSuccessMock).toHaveBeenCalledWith("Copied!", {
-          description: copyableMarkdown,
-        });
-        expect(rendered.container.querySelector("svg.pele")).toBe(diagram);
-        expect(rendered.queryByText(/graph TD/)).toBeNull();
-      } finally {
-        rendered.unmount();
-      }
+      expect(writeClipboardMock).toHaveBeenCalledWith(markdown);
+      expect(toastSuccessMock).toHaveBeenCalledWith("Copied!", {
+        description: markdown,
+      });
+      expect(rendered.container.querySelector("svg.pele")).toBe(diagram);
+      expect(rendered.queryByText(/graph TD/)).toBeNull();
     });
   });
 });

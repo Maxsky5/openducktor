@@ -67,7 +67,6 @@ export const build: SceneBuilder<ApproveMergedTemplate> = (scene) => {
   // and Done when the card moves there.
   dialog.reset();
   showOnBoard(track, lane("human_review"));
-  scene.mark("merged", 0.3);
 
   // The pointer comes onto the card, whose border takes the hover color, and rests on the Merged
   // badge. After the delay of the tooltip, the tooltip shows the target branch on the top side.
@@ -81,7 +80,6 @@ export const build: SceneBuilder<ApproveMergedTemplate> = (scene) => {
   const left = pointed + TIP_DELAY + TIP_READ;
   scene.at(left + 0.05, () => tip.hide());
   const clicked = cursor.click(() => must(card, "[data-card-action]"), left, 0.55);
-  scene.mark("close", clicked);
   const opened = clicked + 0.1;
   scene.at(opened, () => card.removeAttribute("data-hover"));
   const read = dialog.open(opened, LOAD);
@@ -92,7 +90,6 @@ export const build: SceneBuilder<ApproveMergedTemplate> = (scene) => {
   const confirmed = cursor.click(dialog.confirm, read + REVIEW, 0.9);
   dialog.close(confirmed);
   cursor.hide(confirmed + 0.2);
-  scene.mark("confirm", confirmed);
   const ended = CLOSE_STEPS.reduce(
     (at, { id }) => close.step(id, at, STEP_SECONDS[id]),
     confirmed + TRACKED.started,
@@ -114,6 +111,5 @@ export const build: SceneBuilder<ApproveMergedTemplate> = (scene) => {
       setLaneCount(lane(status), laneCount(lane(status)));
     showOnBoard(track, done);
   });
-  scene.mark("closed", closed);
   scene.endAt(closed + 0.4 + HOLD + 1);
 };

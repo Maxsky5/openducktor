@@ -14,7 +14,6 @@ import {
 } from "./panel-presence";
 import type { PanelId } from "./panel-tab-kinds";
 
-export type { PanelMotion, PanelPresence } from "./panel-presence";
 import {
   type BottomPanelFacts,
   bottomStateAfterChoice,

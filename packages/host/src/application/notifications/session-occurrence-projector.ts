@@ -5,10 +5,14 @@ import type {
   AgentSessionScope,
   AgentTurnOutcome,
 } from "@openducktor/contracts";
-import { agentSessionRefKey, normalizeSessionErrorMessage } from "@openducktor/core";
+import {
+  agentSessionRefKey,
+  pendingInputIdentity,
+  normalizeSessionErrorMessage,
+} from "@openducktor/core";
 import type { OutageRecovery } from "../runners/outage-recovery";
 import type { SubagentWork } from "../subagents/subagent-work";
-import { pendingInputIdentity, pendingRequestsByIdentity } from "./pending-input-identity";
+import { pendingRequestsByIdentity } from "./pending-input-identity";
 import {
   projectPendingInput,
   sessionOccurrence,
@@ -231,10 +235,7 @@ export const createSessionOccurrenceProjector = ({
           ...projectDeferredChildQuestions(),
         ];
       }
-      return [
-        ...(association ? flushOwnedInputs(projection) : []),
-        ...projectDeferredChildQuestions(),
-      ];
+      return projectDeferredChildQuestions();
     }
 
     const ownershipResolved = !projection.association && association !== null;

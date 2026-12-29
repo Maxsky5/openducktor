@@ -1,3 +1,4 @@
+import { createListeners } from "../lib/listeners";
 import type {
   AgentSessionLiveEnvelope,
   RunnersListResult,
@@ -122,7 +123,7 @@ export const createWorkspaceActivityObserver = ({
   archivedSessions: WorkspaceActivityArchivedSessionsPort;
 }): WorkspaceActivityObserver => {
   const observations = new Map<string, Observation>();
-  const listeners = new Set<() => void>();
+  const listeners = createListeners();
   const cache = new Map<string, { version: number; state: WorkspaceActivityState }>();
   let sessionRecordsError: string | null = null;
   let stopArchivedSubscription: (() => void) | null = null;
@@ -131,9 +132,7 @@ export const createWorkspaceActivityObserver = ({
 
   const emit = (): void => {
     version += 1;
-    for (const listener of listeners) {
-      listener();
-    }
+    listeners.notify();
   };
 
   const computeWorkspaceActivity = (workspaceId: string): WorkspaceActivityState => {
@@ -287,12 +286,7 @@ export const createWorkspaceActivityObserver = ({
       sessionRecordsError = message;
       emit();
     },
-    subscribe(listener: () => void): () => void {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     // Returns a stable object identity while the state is unchanged, so a tile
     // subscribed through useSyncExternalStore does not re-render needlessly.
     getWorkspaceActivity(workspaceId: string): WorkspaceActivityState {

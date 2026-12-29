@@ -20,9 +20,10 @@ import { FIELD_LABEL_CLASS } from "./field-shell";
 import { SelectField } from "./reference-fields";
 import { useInspector } from "./inspector-context";
 import { ChipsField } from "./toggle-chips";
-import { InspectorSection } from "./inspector-section";
+import { PanelCard } from "./panel-card";
 import { MoreRules } from "./more-rules";
 import { useElementEdit } from "./use-element-edit";
+import { roleLabelsOf } from "../sender-icon";
 
 /** The access of a role in plain words. */
 const accessText = (role: WorkflowLibraryRole["role"]): string => {
@@ -93,7 +94,7 @@ function RoleProfile({ entry }: { entry: WorkflowLibraryRole }): ReactElement {
   const granted = new Set(entry.role.tools);
   const writes = entry.role.workspaceAccess === "write";
   return (
-    <InspectorSection
+    <PanelCard
       title="Tools and files"
       Icon={Bot}
       color="emerald"
@@ -146,7 +147,7 @@ function RoleProfile({ entry }: { entry: WorkflowLibraryRole }): ReactElement {
           Duplicate the role
         </button>
       </div>
-    </InspectorSection>
+    </PanelCard>
   );
 }
 
@@ -160,12 +161,9 @@ function RoleResets({ roleId }: { roleId: string }): ReactElement | null {
     ),
   );
   if (resets.length === 0) return null;
-  const names = eventNames(
-    definition,
-    new Map(catalogRoles.map(({ role }) => [role.id, role.label])),
-  );
+  const names = eventNames(definition, roleLabelsOf(catalogRoles));
   return (
-    <InspectorSection title="Resets" Icon={RotateCcw} color="rose">
+    <PanelCard title="Resets" Icon={RotateCcw} color="rose">
       <ul className="flex flex-col gap-1">
         {resets.map((event) => (
           <li key={event.id}>
@@ -180,7 +178,7 @@ function RoleResets({ roleId }: { roleId: string }): ReactElement | null {
           </li>
         ))}
       </ul>
-    </InspectorSection>
+    </PanelCard>
   );
 }
 
@@ -212,7 +210,7 @@ export function RoleInspector({ binding }: { binding: WorkflowRoleDefinition }):
         </div>
       )}
 
-      <InspectorSection title="Documents" Icon={FileText} color="rose">
+      <PanelCard title="Documents" Icon={FileText} color="rose">
         <ChipsField
           label="Can save"
           emptyText="No artifact yet. Add one under Artifacts in the element list."
@@ -233,7 +231,7 @@ export function RoleInspector({ binding }: { binding: WorkflowRoleDefinition }):
             edit((current) => withOptional(current, "defaultArtifact", defaultArtifact))
           }
         />
-      </InspectorSection>
+      </PanelCard>
 
       <RoleResets roleId={binding.id} />
 

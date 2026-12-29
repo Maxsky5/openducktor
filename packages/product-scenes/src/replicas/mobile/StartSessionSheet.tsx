@@ -11,11 +11,11 @@
 // progress of the start, Run in background becomes Continue in background, which stays enabled,
 // and the model hint of a reuse says that the start runs. A start that sets up a worktree shows
 // its startup progress in the place of the form. The title follows
-// use-session-start-modal-coordinator.ts in packages/frontend-core.
+// session-start-modal-text.ts in packages/frontend-core.
 import { Cable, GitBranch, Layers, MessageSquare, Play, ZapOff } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import type { Session } from "../../sample/sessions";
-import { effortLabel, modelName, RUNTIME_LABELS } from "../../sample/models";
+import { effortLabel, modelEfforts, modelName, RUNTIME_LABELS } from "../../sample/models";
 import { RuntimeIcon } from "../ui/RuntimeIcon";
 import type { Role } from "../vocabulary";
 import { FormField, SegmentedControl, SelectTrigger, SwitchCard } from "./FormRows";
@@ -78,8 +78,6 @@ type StartSessionSheetProps = {
   session: Session;
   /** The target branch, as the branch picker names it. */
   target: string;
-  /** The effort levels of the model. */
-  efforts: readonly string[];
   /** The start modes of a launch with more than one. A launch with one start mode has none. */
   startModes?: StartModes;
   /** The launch offers Goal mode, such as Start Implementation. */
@@ -93,13 +91,13 @@ export function StartSessionSheet({
   role,
   session,
   target,
-  efforts,
   startModes,
   goal = false,
   progress,
   hidden,
 }: StartSessionSheetProps): ReactElement {
   const model = modelName(session);
+  const efforts = modelEfforts(session);
   const reuse = startModes?.selected === "reuse";
   return (
     <WorkflowSheet

@@ -10,6 +10,7 @@ import type {
 } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import { createAgentMessageQueueSnapshot } from "@openducktor/frontend-core/test-support/agent-message-send-fixture";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { createFavoriteStateFixture } from "@openducktor/frontend-core/test-support/favorite-state-fixture";
 
 export const buildModel = () => ({
   displayedSessionKey: "session-1",
@@ -43,16 +44,13 @@ export const buildModel = () => ({
   supportsFileSearch: true,
   supportsSkillReferences: false,
   supportsSubagentReferences: false,
-  slashCommandCatalog: { commands: [] },
   slashCommands: [],
   slashCommandsError: null,
   isSlashCommandsLoading: false,
   isMcpPromptsLoading: false,
-  skillCatalog: null,
   skills: [],
   skillsError: null,
   isSkillsLoading: false,
-  subagentCatalog: null,
   subagents: [],
   subagentsError: null,
   isSubagentsLoading: false,
@@ -69,17 +67,7 @@ export const buildModel = () => ({
     runtimes: [],
     value: { runtimeKind: "opencode" as const, providerId: "openai", modelId: "gpt-5" },
     selectionPolicy: { kind: "editable" as const },
-    favoriteState: {
-      favorites: [],
-      isLoading: false,
-      readError: null,
-      isMutationPending: false,
-      mutationError: null,
-      canMutate: true,
-      toggleFavorite: () => {},
-      retryRead: () => {},
-      retryMutation: () => {},
-    },
+    favoriteState: createFavoriteStateFixture(),
     onValueChange: () => {},
     onOpenChange: () => {},
   },
@@ -97,26 +85,18 @@ export const buildModel = () => ({
   scrollToBottomOnSendRef: { current: null } satisfies { current: (() => void) | null },
 });
 
-type TestStorage = Pick<Storage, "length" | "key" | "getItem" | "setItem" | "removeItem">;
+export const getEditorRoot = (container: HTMLElement): HTMLElement => {
+  const editorRoot = container.querySelector('[contenteditable="true"]');
+  if (!(editorRoot instanceof HTMLElement)) {
+    throw new Error("Expected editable composer root");
+  }
+  return editorRoot;
+};
 
-export const createMemoryStorage = (spies?: { getItem?: (key: string) => void }): TestStorage => {
-  const store = new Map<string, string>();
-  return {
-    get length() {
-      return store.size;
-    },
-    key: (index) => Array.from(store.keys())[index] ?? null,
-    getItem: (key) => {
-      spies?.getItem?.(key);
-      return store.get(key) ?? null;
-    },
-    setItem: (key, value) => {
-      store.set(key, value);
-    },
-    removeItem: (key) => {
-      store.delete(key);
-    },
-  };
+export const attachFile = (container: HTMLElement, file: File): void => {
+  const input = container.querySelector('input[type="file"]');
+  if (!(input instanceof HTMLInputElement)) throw new Error("Expected hidden attachment input");
+  fireEvent.change(input, { target: { files: [file] } });
 };
 
 export const typeIntoComposer = (container: HTMLElement, value: string): void => {

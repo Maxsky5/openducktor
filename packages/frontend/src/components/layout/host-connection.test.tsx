@@ -2,59 +2,43 @@ import { expect, mock, test } from "bun:test";
 import { act } from "react";
 import { fireEvent, render, waitFor, within } from "@testing-library/react";
 import type { RemoteConnectionState } from "@openducktor/host-client/remote";
-import type { RemoteAccessBridge, RemoteAccessState } from "@openducktor/contracts";
+import type { RemoteAccessState } from "@openducktor/contracts";
 import { QueryProvider } from "@/test-utils/query-provider";
-import { ShellStateProvider } from "@/state/app-state-provider";
+import { RemoteAccessProvider } from "@/state/remote-access-provider";
 import { SettingsRemoteAccessSection } from "../features/settings/settings-remote-access-section";
 import { HostConnectionProvider, HostSwitcher } from "./host-connection";
+import {
+  remoteAccessBridgeFixture,
+  REMOTE_ACCESS_OFF,
+  REMOTE_ACCESS_CONFIGURATION,
+  hostSelectionFixture,
+} from "@/test-utils/host-connection-fixtures";
+
+const available = (connectedClients: number): RemoteAccessState => ({
+  ...REMOTE_ACCESS_OFF,
+  status: "available",
+  configuration: REMOTE_ACCESS_CONFIGURATION,
+  connectedClients,
+});
 
 test("the rail, host modal, and Settings share live client counts and host addresses", async () => {
   let publish = (_state: RemoteAccessState) => {};
-  const configuration = {
-    listenHost: "192.168.1.9",
-    listenPort: 14328,
-    publicEndpoint: "http://192.168.1.9:14328",
-    webOrigins: [],
-  };
   const snapshot = Promise.withResolvers<RemoteAccessState>();
   const rejected = Promise.withResolvers<RemoteAccessState>();
   const disabled = Promise.withResolvers<RemoteAccessState>();
   const stop = mock(() => {});
-  const bridge: RemoteAccessBridge = {
+  const bridge = remoteAccessBridgeFixture(REMOTE_ACCESS_OFF, {
     readState: () => snapshot.promise,
-    readNetworks: async () => [],
-    enable: async () => {
-      throw new Error("This test uses the live state stream.");
-    },
-    revokeClient: async () => ({
-      status: "disabled",
-      configuration: null,
-      pairing: null,
-      clients: [],
-      connectedClients: 0,
-    }),
     disable: mock(() => rejected.promise),
-    startPairing: async () => {
-      throw new Error("This test does not pair.");
-    },
-    stopPairing: async () => {
-      throw new Error("This test does not pair.");
-    },
     subscribeState: mock(async (listener: (state: RemoteAccessState) => void) => {
       publish = listener;
       return stop;
     }),
-  };
-  const selection = {
-    target: { kind: "local" } as const,
-    localHost: "web" as const,
-    confirm: async (endpoint: string) => endpoint,
-    select: async () => {},
-    disconnect: async () => {},
-  };
+  });
+  const selection = hostSelectionFixture();
   const content = (settings: boolean, remote: boolean) => (
     <QueryProvider>
-      <ShellStateProvider remoteAccess={bridge}>
+      <RemoteAccessProvider bridge={bridge}>
         <HostConnectionProvider
           selection={
             remote
@@ -66,19 +50,13 @@ test("the rail, host modal, and Settings share live client counts and host addre
           <HostSwitcher />
           {settings ? <SettingsRemoteAccessSection /> : null}
         </HostConnectionProvider>
-      </ShellStateProvider>
+      </RemoteAccessProvider>
     </QueryProvider>
   );
   const view = render(content(false, false));
   const control = await view.findByRole("button", { name: "Host connection: Web runner host" });
   await act(async () => {
-    publish({
-      status: "available",
-      configuration,
-      pairing: null,
-      clients: [],
-      connectedClients: 0,
-    });
+    publish(available(0));
   });
   expect(control.getAttribute("aria-label")).toContain(
     "Remote control is on. No devices connected.",
@@ -94,26 +72,14 @@ test("the rail, host modal, and Settings share live client counts and host addre
   expect(within(dialog).queryByText(/^Pairing code \d/)).toBeNull();
   expect(within(dialog).getByRole("button", { name: "Add device" })).toBeDefined();
   await act(async () => {
-    publish({
-      status: "available",
-      configuration,
-      pairing: null,
-      clients: [],
-      connectedClients: 2,
-    });
+    publish(available(2));
   });
   expect(within(dialog).getByText("2 devices connected")).toBeDefined();
   expect(control.getAttribute("aria-label")).toContain("2 devices connected.");
   expect(control.getAttribute("title")).toBe(control.getAttribute("aria-label"));
   expect(control.textContent).toBe("");
   await act(async () => {
-    snapshot.resolve({
-      status: "disabled",
-      configuration: null,
-      pairing: null,
-      clients: [],
-      connectedClients: 0,
-    });
+    snapshot.resolve(REMOTE_ACCESS_OFF);
     await snapshot.promise;
   });
   expect(control.getAttribute("aria-label")).toContain("2 devices connected.");
@@ -122,13 +88,7 @@ test("the rail, host modal, and Settings share live client counts and host addre
   await view.findByText("On. 2 devices connected.");
   expect(bridge.subscribeState).toHaveBeenCalledTimes(1);
   await act(async () => {
-    publish({
-      status: "available",
-      configuration,
-      pairing: null,
-      clients: [],
-      connectedClients: 1,
-    });
+    publish(available(1));
   });
   expect(control.getAttribute("aria-label")).toContain("1 device connected.");
   view.rerender(content(false, true));
@@ -163,15 +123,8 @@ test("the rail, host modal, and Settings share live client counts and host addre
   fireEvent.click(view.getByRole("switch", { name: "Enable Remote Control" }));
   await view.findByText("Turning off remote control...");
   await act(async () => {
-    const next: RemoteAccessState = {
-      status: "disabled",
-      configuration: null,
-      pairing: null,
-      clients: [],
-      connectedClients: 0,
-    };
-    publish(next);
-    disabled.resolve(next);
+    publish(REMOTE_ACCESS_OFF);
+    disabled.resolve(REMOTE_ACCESS_OFF);
   });
   expect(control.getAttribute("aria-label")).toBe("Host connection: Web runner host");
   expect(control.textContent).toBe("");
@@ -195,52 +148,20 @@ test("opens remote control settings without changing the selected host", async (
     openedFromRail = document.activeElement === control;
   });
   const select = mock(async (_endpoint: string | null) => {});
-  const bridge: RemoteAccessBridge = {
-    readState: async () => ({
-      status: "disabled",
-      configuration: null,
-      pairing: null,
-      clients: [],
-      connectedClients: 0,
-    }),
-    readNetworks: async () => [],
-    enable: async () => {
-      throw new Error("Not used by this test.");
-    },
-    revokeClient: async () => ({
-      status: "disabled",
-      configuration: null,
-      pairing: null,
-      clients: [],
-      connectedClients: 0,
-    }),
-    disable: async () => {
-      throw new Error("Not used by this test.");
-    },
-    startPairing: async () => {
-      throw new Error("Not used by this test.");
-    },
-    stopPairing: async () => {
-      throw new Error("Not used by this test.");
-    },
-    subscribeState: async () => () => {},
-  };
+  const bridge = remoteAccessBridgeFixture();
   const view = render(
     <QueryProvider>
-      <ShellStateProvider remoteAccess={bridge}>
+      <RemoteAccessProvider bridge={bridge}>
         <HostConnectionProvider
-          selection={{
-            target: { kind: "local" },
+          selection={hostSelectionFixture({
             localHost: "electron",
-            confirm: async (endpoint: string) => endpoint,
             select,
-            disconnect: async () => {},
-          }}
+          })}
           connection={undefined}
         >
           <HostSwitcher onOpenSettings={openSettings} />
         </HostConnectionProvider>
-      </ShellStateProvider>
+      </RemoteAccessProvider>
     </QueryProvider>,
   );
   const control = view.getByRole("button", { name: "Host connection: Desktop app host" });
@@ -271,13 +192,9 @@ test("opens remote control settings without changing the selected host", async (
 test("keeps all host actions in the modal footer", () => {
   const view = render(
     <HostConnectionProvider
-      selection={{
+      selection={hostSelectionFixture({
         target: { kind: "remote", endpoint: "https://host.test" },
-        localHost: "web",
-        confirm: async (endpoint: string) => endpoint,
-        select: async () => {},
-        disconnect: async () => {},
-      }}
+      })}
       connection={undefined}
     >
       <HostSwitcher />
@@ -296,13 +213,10 @@ test("Cancel keeps the current host and returns keyboard focus to the rail contr
   const disconnect = mock(async () => {});
   const view = render(
     <HostConnectionProvider
-      selection={{
-        target: { kind: "local" },
-        localHost: "web",
-        confirm: async (endpoint: string) => endpoint,
+      selection={hostSelectionFixture({
         select,
         disconnect,
-      }}
+      })}
       connection={undefined}
     >
       <HostSwitcher />
@@ -333,13 +247,10 @@ test("starts host work only after connection and keeps host selection in navigat
   const view = await act(async () =>
     render(
       <HostConnectionProvider
-        selection={{
+        selection={hostSelectionFixture({
           target: { kind: "remote", endpoint: "https://host.test" },
           localHost: null,
-          confirm: async (endpoint: string) => endpoint,
-          select: async () => {},
-          disconnect: async () => {},
-        }}
+        })}
         connection={{
           readState: () => state,
           subscribeState: (listener) => {
@@ -374,13 +285,10 @@ test("the host picker stays usable while the current host connection changes", a
   const select = mock(async (_endpoint: string | null) => {});
   const view = render(
     <HostConnectionProvider
-      selection={{
+      selection={hostSelectionFixture({
         target: { kind: "remote", endpoint: "https://host.test/remote" },
-        localHost: "web",
-        confirm: async (endpoint: string) => endpoint,
         select,
-        disconnect: async () => {},
-      }}
+      })}
       connection={{
         readState: () => state,
         subscribeState: (listener) => {
@@ -442,13 +350,10 @@ test.each(["new", "returning"])(
     });
     const view = render(
       <HostConnectionProvider
-        selection={{
+        selection={hostSelectionFixture({
           target: { kind: "remote", endpoint: "https://host.test" },
           localHost: null,
-          confirm: async (endpoint: string) => endpoint,
-          select: async () => {},
-          disconnect: async () => {},
-        }}
+        })}
         connection={{
           readState: () => state,
           subscribeState: (listener) => {

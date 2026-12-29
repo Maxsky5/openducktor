@@ -1,17 +1,8 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import type { RenderResult } from "@testing-library/react";
-import { render } from "@testing-library/react";
-import { act, createElement, type ReactElement } from "react";
 import { createTaskCardFixture } from "@/test-utils/shared-test-fixtures";
 import { createHookHarness as createSharedHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import { withAnimationFrameTestDriver } from "@openducktor/frontend-core/test-support/animation-frame-test-driver";
 import { useKanbanVirtualization } from "./use-kanban-virtualization";
-
-Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
-  configurable: true,
-  value: true,
-  writable: true,
-});
 
 type ProductionHookArgs = Parameters<typeof useKanbanVirtualization>[0];
 type HookArgs = Omit<ProductionHookArgs, "cardLayoutsByTaskId"> &
@@ -77,58 +68,6 @@ const attachContainer = async (
   await harness.run(() => {
     harness.getLatest().containerRef(createContainerElement());
   });
-};
-
-const createPairHarness = (initialPropsList: [HookArgs, HookArgs]) => {
-  let latestStates: HookState[] = [];
-
-  const HarnessGroup = ({
-    firstHook,
-    secondHook,
-  }: {
-    firstHook: HookArgs;
-    secondHook: HookArgs;
-  }): ReactElement | null => {
-    const firstState = useTestKanbanVirtualization(firstHook);
-    const secondState = useTestKanbanVirtualization(secondHook);
-    latestStates = [firstState, secondState];
-    return null;
-  };
-
-  let rendered: RenderResult | null = null;
-
-  const mount = async (): Promise<void> => {
-    await act(async () => {
-      rendered = render(
-        createElement(HarnessGroup, {
-          firstHook: initialPropsList[0],
-          secondHook: initialPropsList[1],
-        }),
-      );
-    });
-  };
-
-  const getLatestStates = (): HookState[] => latestStates;
-
-  const run = async (fn: () => void): Promise<void> => {
-    await act(async () => {
-      fn();
-    });
-  };
-
-  const unmount = async (): Promise<void> => {
-    if (!rendered) {
-      return;
-    }
-    const mounted = rendered;
-    rendered = null;
-
-    await act(async () => {
-      mounted.unmount();
-    });
-  };
-
-  return { mount, getLatestStates, run, unmount };
 };
 
 const installMockWindow = ({
@@ -528,12 +467,18 @@ describe("useKanbanVirtualization", () => {
     });
     const scrollContainerAddEventListener = spyOn(scrollContainer, "addEventListener");
     const scrollContainerRemoveEventListener = spyOn(scrollContainer, "removeEventListener");
-    const harness = createPairHarness([{ tasks: createTasks(30) }, { tasks: createTasks(30) }]);
+    const harness = createSharedHookHarness(
+      ({ first, second }: { first: HookArgs; second: HookArgs }) => [
+        useTestKanbanVirtualization(first),
+        useTestKanbanVirtualization(second),
+      ],
+      { first: { tasks: createTasks(30) }, second: { tasks: createTasks(30) } },
+    );
 
     try {
       await harness.mount();
       await harness.run(() => {
-        for (const state of harness.getLatestStates()) {
+        for (const state of harness.getLatest()) {
           state.containerRef(
             createContainerElement({
               closest: () => scrollContainer,
@@ -545,7 +490,7 @@ describe("useKanbanVirtualization", () => {
       expect(mockWindow.addEventListener).toHaveBeenCalledTimes(2);
       expect(mockWindow.requestAnimationFrame).toHaveBeenCalledTimes(1);
       expect(scrollContainerAddEventListener).toHaveBeenCalledTimes(1);
-      expect(harness.getLatestStates()).toHaveLength(2);
+      expect(harness.getLatest()).toHaveLength(2);
 
       await harness.unmount();
       expect(mockWindow.removeEventListener).toHaveBeenCalledTimes(2);

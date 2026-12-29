@@ -16,9 +16,10 @@ import { Thread } from "../../replicas/transcript/Thread";
 import { ToolRun } from "../../replicas/transcript/ToolRun";
 import { UserMessage } from "../../replicas/transcript/UserMessage";
 import { signature } from "../../sample/sessions";
-import { KICKOFF } from "../../sample/studio";
+import { BUILDER_SESSION, KICKOFF } from "../../sample/studio";
 import { BUILD_CALLS } from "../../sample/transcripts";
-import { HELP_SEARCH, KEYMAP_TESTS, QUEUE_SESSION, QUEUED, SENT } from "./sample";
+import { HELP_SEARCH, KEYMAP_TESTS, QUEUED, SENT } from "./sample";
+import "../../replicas/shell/AppWindow.css";
 import "./view.css";
 
 /** The turn of the Builder until the search tests run, in one long tool run. */
@@ -48,7 +49,7 @@ function LaterRows(): ReactElement {
       </div>
       <ToolRun calls={[KEYMAP_TESTS]} hidden />
       <div hidden data-row="final">
-        <AgentText signature={signature(QUEUE_SESSION)} worked="2m45s">
+        <AgentText signature={signature(BUILDER_SESSION)} worked="2m45s">
           <p>
             All 9 tests of <code>src/search</code> and <code>src/app</code> pass. I committed the
             change on the task branch.
@@ -70,14 +71,14 @@ export function QueueView(props: SceneViewProps): ReactElement {
       name="queue"
       alt={`The Builder session of a task runs the search tests. While the agent works, the developer types two messages and presses Enter after each one. Each message goes into a queue above the composer: a stack of cards with the newest card in front. The pointer rests on the stack, which opens and shows both messages. On the card of ${QUEUED.steer.text} the developer clicks Steer now, and the message goes to the running work at once. The agent adds the keymap tests to its test run. When the turn ends, the next queued message, ${QUEUED.next.text} goes to the agent by itself, and a new turn starts.`}
     >
-      <Replica className="qv-panel" data-runtime={QUEUE_SESSION.runtime}>
+      <Replica className="app-window qv-panel" data-runtime={BUILDER_SESSION.runtime}>
         <ChatColumn className="qv-column">
           <Thread>
             <BuildRows />
             <LaterRows />
           </Thread>
           <Composer
-            session={QUEUE_SESSION}
+            session={BUILDER_SESSION}
             activity="working"
             keys={props.keys}
             queue={<QueueStack cards={[QUEUED.next, { ...QUEUED.steer, hover: true }]} spread />}

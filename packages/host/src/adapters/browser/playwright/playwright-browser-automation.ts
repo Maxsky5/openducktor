@@ -6,13 +6,13 @@ import {
   errors,
   type Page,
 } from "playwright-core";
-import { z } from "zod";
 import {
   BrowserAutomationError,
   type BrowserAutomationTransport,
   type BrowserAutomationPage,
   type BrowserAutomationPort,
 } from "../../../ports/browser-automation-port";
+import { cdpClientMessageSchema } from "../../../ports/browser-cdp-schemas";
 import { StaleRefError, toAutomationError } from "./playwright-automation-errors";
 import { markRequiredSnapshotFields, snapshotFieldRefs } from "./playwright-snapshot-fields";
 import { waitForVisibleText } from "./playwright-text-wait";
@@ -27,7 +27,8 @@ export const createPlaywrightBrowserAutomation = (): BrowserAutomationPort => ({
     Effect.gen(function* () {
       const transport: ConnectOverCDPTransport = {
         // Playwright leaves `undefined` fields in params. A JSON round trip drops them like a socket would.
-        send: (message) => proxy.send(commandSchema.parse(JSON.parse(JSON.stringify(message)))),
+        send: (message) =>
+          proxy.send(cdpClientMessageSchema.parse(JSON.parse(JSON.stringify(message)))),
         // A socket reports its own close too. `browser.close()` waits for `onclose`, and the
         // proxy reports only the end of the page.
         close: () => {
@@ -54,13 +55,6 @@ export const createPlaywrightBrowserAutomation = (): BrowserAutomationPort => ({
       }
       return createPage(browser, page);
     }),
-});
-
-const commandSchema = z.object({
-  id: z.number().int(),
-  method: z.string(),
-  params: z.record(z.string(), z.json()).optional(),
-  sessionId: z.string().optional(),
 });
 
 const attempt = <A>(action: string, run: () => Promise<A>) =>

@@ -61,7 +61,7 @@ export const build: SceneBuilder = (scene) => {
   const modUp = jump + 0.5;
   held.hold([keys.mod], modDown);
   scene.mark("hold", modDown);
-  scene.mark("hints", hints.hold(modDown, modUp));
+  hints.hold(modDown, modUp);
 
   // Mod 3 opens the third session of the sidebar, and its page takes the place of the first page.
   held.hold([keys.mod, JUMP_DIGIT], jump);
@@ -74,7 +74,6 @@ export const build: SceneBuilder = (scene) => {
   scene.mark("jump", jump);
   held.hold([keys.mod], jump + 0.2);
   held.release(modUp);
-  scene.mark("mod-up", modUp);
   // The marks of each wait keep a short margin to the changes of the screen, so a film can play the
   // wait at another speed: the rests and the travels of the pointer. The end marks of the keys of
   // the jump and of Open Settings come a moment after the visitor releases them.
@@ -104,7 +103,6 @@ export const build: SceneBuilder = (scene) => {
   const searched = cursor.click(shortcuts.search, section + 0.6, 0.6);
   shortcuts.focusSearch(searched);
   const typing = searched + 0.3;
-  scene.mark("search", typing);
   scene.mark("to-search", typing - 0.9);
   scene.mark("to-search-end", typing - 0.3);
   const typed = shortcuts.type(SEARCH, typing, TYPING);
@@ -116,7 +114,6 @@ export const build: SceneBuilder = (scene) => {
   shortcuts.record(RECORDED.id, record);
   shortcuts.leave(RECORDED.id, record);
   cursor.hide(record + 0.25);
-  scene.mark("record", record);
   scene.mark("search-rest", record - 1.15);
   scene.mark("to-record", record - 0.75);
   scene.mark("to-record-end", record - 0.05);
@@ -143,7 +140,6 @@ export const build: SceneBuilder = (scene) => {
   const saved = cursor.click(dialog.saveButton, down + 0.9, 0.8);
   shortcuts.disable(saved);
   dialog.saveAndClose(saved, saved + SAVE);
-  scene.mark("saved", saved + SAVE);
   cursor.hide(saved + SAVE + 0.2);
   scene.endAt(saved + SAVE + END_HOLD);
 };

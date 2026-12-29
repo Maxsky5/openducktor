@@ -1,19 +1,11 @@
 import { agentGeneratedImageReadResultSchema } from "@openducktor/contracts";
-import {
-  imageWorkerResponseSchema,
-  type ImageWorkerRequest,
-  type ImageWorkerResponse,
-} from "./image-worker-protocol";
+import { type ImageWorkerRequest, imageWorkerResponseSchema } from "./image-worker-protocol";
 
-const runImageWorker = (
-  request: ImageWorkerRequest,
-  signal?: AbortSignal,
-): Promise<ImageWorkerResponse> => {
-  signal?.throwIfAborted();
-  return new Promise((resolve, reject) => {
+const runImageWorker = (request: ImageWorkerRequest, signal: AbortSignal): Promise<ArrayBuffer> =>
+  new Promise((resolve, reject) => {
     const worker = new Worker(new URL("./image-worker.ts", import.meta.url), { type: "module" });
     const cleanup = () => {
-      signal?.removeEventListener("abort", abort);
+      signal.removeEventListener("abort", abort);
       worker.terminate();
     };
     const fail = (error: Error) => {
@@ -22,9 +14,7 @@ const runImageWorker = (
     };
     const abort = () =>
       fail(
-        signal?.reason instanceof Error
-          ? signal.reason
-          : new Error("Image decoding was cancelled."),
+        signal.reason instanceof Error ? signal.reason : new Error("Image decoding was cancelled."),
       );
     worker.onmessage = ({ data: raw }: MessageEvent<unknown>) => {
       const parsed = imageWorkerResponseSchema.safeParse(raw);
@@ -35,14 +25,12 @@ const runImageWorker = (
       const data = parsed.data;
       cleanup();
       if (data.kind === "error") reject(new Error(data.message));
-      else if (data.kind !== request.kind)
-        reject(new Error("Image preparation returned an invalid result. Reload this session."));
-      else resolve(data);
+      else resolve(data.bytes);
     };
     worker.onerror = () => fail(new Error("The image worker failed. Reload this session."));
     worker.onmessageerror = () =>
       fail(new Error("The image worker response could not be read. Reload this session."));
-    signal?.addEventListener("abort", abort, { once: true });
+    signal.addEventListener("abort", abort, { once: true });
     try {
       worker.postMessage(request);
     } catch (cause) {
@@ -53,7 +41,6 @@ const runImageWorker = (
       );
     }
   });
-};
 
 const imageDecodePayloadSchema = agentGeneratedImageReadResultSchema.pick({
   base64: true,
@@ -62,17 +49,15 @@ const imageDecodePayloadSchema = agentGeneratedImageReadResultSchema.pick({
 });
 
 export const decodeGeneratedImage = async (
-  data: Omit<Extract<ImageWorkerRequest, { kind: "decode" }>, "kind">,
+  data: ImageWorkerRequest,
   signal: AbortSignal,
 ): Promise<ArrayBuffer> => {
   signal.throwIfAborted();
   if (!imageDecodePayloadSchema.safeParse(data).success)
     throw new Error("The generated image response has invalid content. Check the runtime output.");
-  const result = await runImageWorker({ kind: "decode", ...data }, signal);
+  const bytes = await runImageWorker(data, signal);
   signal.throwIfAborted();
-  if (result.kind !== "decode")
-    throw new Error("Image decoding returned an invalid result. Reload this session.");
-  if (result.bytes.byteLength !== data.byteLength)
+  if (bytes.byteLength !== data.byteLength)
     throw new Error("Image decoding returned an invalid byte count. Reload this session.");
-  return result.bytes;
+  return bytes;
 };

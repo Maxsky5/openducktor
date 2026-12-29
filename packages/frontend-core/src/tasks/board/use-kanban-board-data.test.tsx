@@ -1,5 +1,3 @@
-import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
-import { createWireTaskCardFixture } from "../../test-support/shared-test-fixtures";
 import { workspaceRefFixture } from "../../test-support/workspace-ref-fixture";
 import { workflowQueryKeys } from "../../queries/workflows";
 import {
@@ -9,7 +7,7 @@ import {
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import "../../test-support/dom-environment";
 import { describe, expect, test } from "bun:test";
-import type { AgentSessionRecord, SettingsSnapshot } from "@openducktor/contracts";
+import type { SettingsSnapshot } from "@openducktor/contracts";
 import type { PropsWithChildren, ReactElement } from "react";
 import { TasksStateContext } from "../../app-state/app-state-contexts";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
@@ -19,45 +17,11 @@ import { createHookHarness } from "../../test-support/react-hook-harness";
 import {
   createSettingsSnapshotFixture,
   createTaskCardFixture,
+  createTasksStateFixture,
 } from "../../test-support/shared-test-fixtures";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
-import type { TasksStateContextValue } from "../../types/state-slices";
 import { useKanbanBoardData } from "./use-kanban-board-data";
-
-const tasksState = (tasks: TaskCard[]): TasksStateContextValue => ({
-  tasksAreCurrent: true,
-  isForegroundLoadingTasks: false,
-  isRefreshingTasksInBackground: false,
-  isLoadingTasks: false,
-  detectingPullRequestTaskIds: new Set<string>(),
-  linkingMergedPullRequestTaskId: null,
-  unlinkingPullRequestTaskIds: new Set<string>(),
-  pendingMergedPullRequest: null,
-  tasks,
-  refreshTasks: async () => {},
-  syncPullRequests: async () => {},
-  linkMergedPullRequest: async () => {},
-  cancelLinkMergedPullRequest: () => {},
-  unlinkPullRequest: async () => {},
-  createTask: async () => {},
-  updateTask: async () => {},
-  setTaskTargetBranch: async () => {},
-  deleteTask: async () => {},
-  closeTask: async (taskId: string) => createWireTaskCardFixture({ id: taskId, status: "closed" }),
-  removeTaskWorktree: async () => {},
-  resetTaskImplementation: async (taskId: string) => createWireTaskCardFixture({ id: taskId }),
-  resetTask: async (taskId: string) => createWireTaskCardFixture({ id: taskId }),
-});
-
-const session = (externalSessionId: string): AgentSessionRecord => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId,
-  role: "build",
-  startedAt: "2026-10-01T08:00:00.000Z",
-  runtimeKind: "opencode",
-  workingDirectory: "/repo",
-  selectedModel: null,
-});
+import { agentSessionRecordFixture } from "../../test-support/agent-session-record-fixture";
 
 const renderBoardData = (
   tasks: TaskCard[],
@@ -76,7 +40,9 @@ const renderBoardData = (
   seed(connection);
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <ClientConnectionProvider connection={connection}>
-      <TasksStateContext.Provider value={tasksState(tasks)}>{children}</TasksStateContext.Provider>
+      <TasksStateContext.Provider value={createTasksStateFixture({ tasks })}>
+        {children}
+      </TasksStateContext.Provider>
     </ClientConnectionProvider>
   );
   return {
@@ -103,7 +69,7 @@ describe("useKanbanBoardData", () => {
         );
         connection.queryClient.setQueryData(
           agentSessionQueryKeys.list(workspaceRefFixture(), "TASK-1"),
-          [session("build-1")],
+          [agentSessionRecordFixture("build-1")],
         );
       },
     );
@@ -169,6 +135,31 @@ describe("useKanbanBoardData", () => {
     }
   });
 
+  test("loads in the foreground during a task refresh that the user started", async () => {
+    const connection = createTestClientConnection({
+      client: { workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture() },
+    });
+    const harness = createHookHarness(useKanbanBoardData, BOARD, {
+      wrapper: ({ children }: PropsWithChildren) => (
+        <ClientConnectionProvider connection={connection}>
+          <TasksStateContext value={createTasksStateFixture({ isForegroundLoadingTasks: true })}>
+            {children}
+          </TasksStateContext>
+        </ClientConnectionProvider>
+      ),
+    });
+    try {
+      await harness.mount();
+      await harness.waitFor(
+        (board) => board.settingsQuery.isSuccess && board.workflowQuery.isSuccess,
+      );
+      expect(harness.getLatest().isLoadingTasks).toBe(true);
+    } finally {
+      await harness.unmount();
+      await connection.dispose();
+    }
+  });
+
   test("stops the foreground loader when workflow metadata fails before tasks load", async () => {
     const connection = createTestClientConnection({
       client: {
@@ -181,7 +172,7 @@ describe("useKanbanBoardData", () => {
     const harness = createHookHarness(useKanbanBoardData, BOARD, {
       wrapper: ({ children }: PropsWithChildren) => (
         <ClientConnectionProvider connection={connection}>
-          <TasksStateContext value={{ ...tasksState([]), isForegroundLoadingTasks: true }}>
+          <TasksStateContext value={createTasksStateFixture({ isForegroundLoadingTasks: true })}>
             {children}
           </TasksStateContext>
         </ClientConnectionProvider>
@@ -222,7 +213,7 @@ describe("useKanbanBoardData", () => {
     const harness = createHookHarness(useKanbanBoardData, BOARD, {
       wrapper: ({ children }: PropsWithChildren) => (
         <ClientConnectionProvider connection={connection}>
-          <TasksStateContext value={tasksState([])}>{children}</TasksStateContext>
+          <TasksStateContext value={createTasksStateFixture()}>{children}</TasksStateContext>
         </ClientConnectionProvider>
       ),
     });

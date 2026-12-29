@@ -116,7 +116,7 @@ describe("useAgentStudioGitConflictController", () => {
     }
   });
   test.each(["assistanceContextKey", "contextKey"] as const)(
-    "reserves assistance synchronously and cancels a request after switching %s away and back",
+    "cancels an assistance request after switching %s away and back",
     async (contextKey) => {
       const prepared = Promise.withResolvers<void>();
       let submissions = 0;
@@ -142,8 +142,6 @@ describe("useAgentStudioGitConflictController", () => {
         let pending!: Promise<void>;
         await harness.run((state) => {
           pending = state.askBuilderToResolveGitConflict();
-          void state.askBuilderToResolveGitConflict();
-          void state.abortGitConflict();
         });
         await harness.update({ ...original, [contextKey]: "other" });
         await harness.update(original);
@@ -152,7 +150,6 @@ describe("useAgentStudioGitConflictController", () => {
           await pending;
         });
         expect(submissions).toBe(0);
-        expect(gitAbortConflictMock).not.toHaveBeenCalled();
         expect(toastSuccessMock).not.toHaveBeenCalled();
         expect(toastErrorMock).not.toHaveBeenCalled();
         expect(harness.getLatest().activeGitConflict).toEqual(createConflict());
@@ -162,90 +159,6 @@ describe("useAgentStudioGitConflictController", () => {
       }
     },
   );
-  test("hydrates persisted conflicts without auto-opening the modal", async () => {
-    const harness = createHookHarness(
-      useAgentStudioGitConflictController,
-      createBaseArgs({
-        detectedConflictedFiles: ["AGENTS.md"],
-        workingDir: "/tmp/worktree/task-10",
-      }),
-    );
-
-    try {
-      await harness.mount();
-
-      expect(harness.getLatest().activeGitConflict).toEqual({
-        operation: null,
-        currentBranch: "feature/task-10",
-        targetBranch: "",
-        conflictedFiles: ["AGENTS.md"],
-        output:
-          "Git could not identify the operation. Resolve the conflicting files in your repository before continuing.",
-        workingDir: "/tmp/worktree/task-10",
-      });
-      expect(harness.getLatest().gitConflictAutoOpenNonce).toBe(0);
-      expect(harness.getLatest().gitConflictCloseNonce).toBe(0);
-      expect(harness.getLatest().isGitActionsLocked).toBe(true);
-      expect(harness.getLatest().showLockReasonBanner).toBe(true);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("captures fresh conflicts and emits an auto-open nonce", async () => {
-    const harness = createHookHarness(
-      useAgentStudioGitConflictController,
-      createBaseArgs({
-        worktreeStatusSnapshotKey: "1:aaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbb",
-      }),
-    );
-
-    try {
-      await harness.mount();
-
-      await harness.run((state) => {
-        state.captureFreshConflict(createConflict());
-      });
-
-      expect(harness.getLatest().activeGitConflict).toEqual(createConflict());
-      expect(harness.getLatest().gitConflictAutoOpenNonce).toBe(1);
-      expect(harness.getLatest().gitConflictCloseNonce).toBe(0);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("closes a local conflict after a newer clean snapshot arrives", async () => {
-    const harness = createHookHarness(
-      useAgentStudioGitConflictController,
-      createBaseArgs({
-        workingDir: "/tmp/worktree/task-10",
-        worktreeStatusSnapshotKey: "1:aaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbb",
-      }),
-    );
-
-    try {
-      await harness.mount();
-
-      await harness.run((state) => {
-        state.captureFreshConflict(createConflict({ conflictedFiles: ["AGENTS.md"] }));
-      });
-
-      await harness.update(
-        createBaseArgs({
-          workingDir: "/tmp/worktree/task-10",
-          detectedConflictedFiles: [],
-          worktreeStatusSnapshotKey: "1:cccccccccccccccc:dddddddddddddddd",
-        }),
-      );
-
-      await harness.waitFor((state) => state.activeGitConflict === null);
-      expect(harness.getLatest().gitConflictCloseNonce).toBe(1);
-      expect(harness.getLatest().isGitActionsLocked).toBe(false);
-    } finally {
-      await harness.unmount();
-    }
-  });
 
   test("shows a local conflict only in the worktree where it happened", async () => {
     const firstTaskArgs = createBaseArgs({

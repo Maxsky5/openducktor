@@ -16,18 +16,6 @@ import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/a
 import { resolveAgentSessionAccentColor } from "../agent-accent-color";
 import type { AgentChatDraftScope } from "@openducktor/frontend-core/sessions/send/agent-chat-draft-scope";
 
-type StopAgentSession = (session: AgentSessionIdentity) => Promise<void>;
-
-export const invokeStopAgentSession = (
-  session: AgentSessionIdentity | null,
-  stopAgentSession: StopAgentSession | undefined,
-): void => {
-  if (!session || !stopAgentSession) {
-    return;
-  }
-  void stopAgentSession(session).catch(() => undefined);
-};
-
 export type AgentChatComposerConfig = {
   handoff?: AgentChatComposerModel["handoff"];
   displayedSessionKey: string | null;
@@ -37,7 +25,7 @@ export type AgentChatComposerConfig = {
   isWaitingInput: boolean;
   waitingInputPlaceholder: string | null;
   canStopSession: boolean;
-  stopAgentSession: StopAgentSession;
+  stopAgentSession: (session: AgentSessionIdentity) => Promise<void>;
   isResumingSession: boolean;
   isReadOnly: boolean;
   canSend?: boolean;
@@ -64,24 +52,20 @@ export type AgentChatComposerConfig = {
   selectedModelSelection: AgentModelSelection | null;
   speed: AgentChatComposerModel["speed"];
   selectedModelDescriptor?: AgentModelCatalog["models"][number] | null | undefined;
-  supportsProfiles?: boolean;
   supportsAttachments: boolean;
   supportsSlashCommands: boolean;
   supportsFileSearch: boolean;
   supportsSkillReferences: boolean;
   supportsSubagentReferences: boolean;
-  slashCommandCatalog: AgentChatComposerModel["slashCommandCatalog"];
   slashCommands: AgentChatComposerModel["slashCommands"];
   slashCommandsError: string | null;
   isSlashCommandsLoading: boolean;
   isMcpPromptsLoading: boolean;
   retrySlashCommands: (() => void) | null;
-  skillCatalog: AgentChatComposerModel["skillCatalog"];
   skills: AgentChatComposerModel["skills"];
   skillsError: string | null;
   isSkillsLoading: boolean;
   retrySkills: (() => void) | null;
-  subagentCatalog: AgentChatComposerModel["subagentCatalog"];
   subagents: AgentChatComposerModel["subagents"];
   subagentsError: string | null;
   isSubagentsLoading: boolean;
@@ -159,18 +143,15 @@ export function useAgentChatComposerModel({
       supportsFileSearch: composer.supportsFileSearch,
       supportsSkillReferences: composer.supportsSkillReferences,
       supportsSubagentReferences: composer.supportsSubagentReferences,
-      slashCommandCatalog: composer.slashCommandCatalog,
       slashCommands: composer.slashCommands,
       slashCommandsError: composer.slashCommandsError,
       isSlashCommandsLoading: composer.isSlashCommandsLoading,
       isMcpPromptsLoading: composer.isMcpPromptsLoading,
       retrySlashCommands: composer.retrySlashCommands,
-      skillCatalog: composer.skillCatalog,
       skills: composer.skills,
       skillsError: composer.skillsError,
       isSkillsLoading: composer.isSkillsLoading,
       retrySkills: composer.retrySkills,
-      subagentCatalog: composer.subagentCatalog,
       subagents: composer.subagents,
       subagentsError: composer.subagentsError,
       isSubagentsLoading: composer.isSubagentsLoading,
@@ -192,8 +173,11 @@ export function useAgentChatComposerModel({
       }),
       contextUsage: composer.contextUsage,
       canStopSession: composer.canStopSession,
-      onStopSession: () =>
-        invokeStopAgentSession(composer.selectedSession, composer.stopAgentSession),
+      onStopSession: () => {
+        if (!composer.selectedSession) return;
+        // The stop operation shows its own error.
+        void composer.stopAgentSession(composer.selectedSession).catch(() => undefined);
+      },
       isResumingSession: composer.isResumingSession,
       composerFormRef,
       composerEditorRef,
@@ -205,9 +189,6 @@ export function useAgentChatComposerModel({
     }
     if (composer.selectedModelDescriptor !== undefined) {
       model.selectedModelDescriptor = composer.selectedModelDescriptor;
-    }
-    if (composer.supportsProfiles !== undefined) {
-      model.supportsProfiles = composer.supportsProfiles;
     }
     if (readConversationMessages) {
       model.readConversationMessages = readConversationMessages;

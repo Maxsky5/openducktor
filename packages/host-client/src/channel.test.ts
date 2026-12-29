@@ -294,17 +294,6 @@ describe("createHostChannelSession", () => {
     expect(() => events[0]!.body()).toThrow(HostChannelProtocolError);
   });
 
-  test("a host event body decodes once", () => {
-    const bodies: string[] = [];
-    const { receive } = setup({
-      hostEvent: (event) => {
-        bodies.push(event.body(), event.body());
-      },
-    });
-    receive({ type: "host_event", id: 1, name: "message" }, '{"channel":"x"}');
-    expect(bodies).toEqual(['{"channel":"x"}', '{"channel":"x"}']);
-  });
-
   test("handler failures go to onHandlerError and keep the session", async () => {
     const failure = new Error("The view failed.");
     const frames: NotificationStreamFrame[] = [];

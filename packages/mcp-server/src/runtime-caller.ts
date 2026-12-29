@@ -18,12 +18,12 @@ const RUNTIME_CALLER_BINDING_ID_ENV = "ODT_RUNTIME_CALLER_BINDING_ID";
 /** Finds the runtime session that made a tool call from the `_meta` of the call. */
 export type RuntimeCallerResolver = (meta: RequestMeta | undefined) => OdtCaller;
 
-/** How the managed runtime that started this MCP process names the calling session. */
+/** How a managed runtime names the calling session. */
 export type ManagedRuntimeCaller = {
   readonly resolveCaller: RuntimeCallerResolver;
   /**
-   * The caller in the process environment: the session or the caller binding of the activation
-   * that started the process. Undefined when the runtime names the caller in each call.
+   * The session or caller binding in the MCP server settings.
+   * Undefined when the runtime names the caller in each call.
    */
   readonly environmentCaller: OdtCaller | undefined;
 };
@@ -48,7 +48,7 @@ const unmanagedCallerError = (reason: string): OdtToolError =>
     message: `This tool needs a managed OpenDucktor session: ${reason}. Run the tool from an agent session that OpenDucktor started.`,
   });
 
-/** The managed runtime that started this MCP process. External MCP clients set none. */
+/** The runtime in the MCP server settings. External MCP clients set none. */
 const readManagedRuntime = (env: McpServerProcess["env"]): RuntimeKind | undefined => {
   const rawRuntime = normalizeOptionalInput(env[RUNTIME_KIND_ENV]);
   if (rawRuntime === undefined) {
@@ -63,7 +63,7 @@ const readManagedRuntime = (env: McpServerProcess["env"]): RuntimeKind | undefin
   return parsedRuntime.data;
 };
 
-/** The caller in the process environment: the session, or the caller binding of the activation. */
+/** The session or caller binding in the server settings. */
 const readEnvironmentCaller = (
   env: McpServerProcess["env"],
   runtime: RuntimeKind,
@@ -80,10 +80,8 @@ const readEnvironmentCaller = (
       };
 
 /**
- * Reads the managed runtime that started this MCP process once, and returns how it names the
- * calling session, as the `mcpCaller` of its host traits says: in the environment of the process,
- * as the session or as a host-issued caller binding, or in the `_meta` of each call. Tool input
- * never selects the caller. External MCP clients set no runtime.
+ * The `mcpCaller` host trait selects the source of the caller ID. Tool input never selects
+ * the caller. External MCP clients set no runtime.
  */
 export const readRuntimeCaller = (
   env: McpServerProcess["env"],
@@ -111,7 +109,7 @@ export const readRuntimeCaller = (
   };
 };
 
-/** The caller of a tool that needs one. A process that no OpenDucktor runtime started has none. */
+/** The caller of a tool that needs one. External MCP clients have none. */
 export const requireRuntimeCaller = (
   resolveCaller: RuntimeCallerResolver | undefined,
   meta: RequestMeta | undefined,

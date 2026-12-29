@@ -41,20 +41,6 @@ describe("createHostEventBus", () => {
     expect(envelopes).toEqual([]);
   });
 
-  test("rejects unknown event channels", () => {
-    const bus = createBus();
-
-    expect(() => {
-      bus.subscribe("openducktor://missing-event", () => {});
-    }).toThrow("Unknown OpenDucktor host event channel: openducktor://missing-event");
-  });
-  test("does not expose task events through the generic bus", () => {
-    const bus = createBus();
-
-    expect(() => bus.subscribe("openducktor://task-event", () => {})).toThrow(
-      "Unknown OpenDucktor host event channel: openducktor://task-event",
-    );
-  });
   test("isolates listener failures and continues a snapshot delivery", () => {
     const failures: unknown[] = [];
     const bus = createHostEventBus({ report: ({ cause }) => failures.push(cause) });

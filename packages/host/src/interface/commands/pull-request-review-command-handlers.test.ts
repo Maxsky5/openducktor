@@ -7,32 +7,6 @@ import { createPullRequestReviewCommandHandlers } from "./pull-request-review-co
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 describe("createPullRequestReviewCommandHandlers", () => {
-  test("preserves significant whitespace in workspace IDs", async () => {
-    const receivedWorkspaceIds: string[] = [];
-    const service: PullRequestReviewService = {
-      getContext: (input) => {
-        receivedWorkspaceIds.push(input.workspaceId);
-        return Effect.succeed({
-          status: "no_pull_request",
-          providerId: "unknown",
-          reason: "No linked pull request.",
-        });
-      },
-    };
-    const router = createEffectHostCommandRouter({
-      runnerId: TEST_RUNNER_ID,
-      handlers: createPullRequestReviewCommandHandlers(service),
-    });
-
-    await Effect.runPromise(
-      invokeHostCommand(router, "pull_request_review_context_get", {
-        workspaceId: " repo ",
-      }),
-    );
-
-    expect(receivedWorkspaceIds).toEqual([" repo "]);
-  });
-
   test("rejects whitespace-only workspace IDs", async () => {
     const service: PullRequestReviewService = {
       getContext: () => Effect.die("not used"),

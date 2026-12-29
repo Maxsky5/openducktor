@@ -10,7 +10,7 @@ import type { HostError } from "../../effect/host-errors";
 import {
   type AgentSessionAcceptanceUnknownError,
   type AgentSessionCommandAcceptedError,
-  AgentSessionMessageAcceptedError,
+  type AgentSessionMessageAcceptedError,
   AgentSessionBusyError,
   type AgentSessionMessageRejectedError,
   messageAcceptedFailure,
@@ -43,7 +43,7 @@ export const toCodexMessageSendError = (
   return toAgentSessionSendError(cause);
 };
 
-const refreshAcceptedCodexMessage = (
+export const refreshAcceptedCodexMessage = (
   acceptedMessage: AcceptedAgentUserMessage,
   sessionRef: AgentSessionLiveRef,
   refreshProjection: RefreshProjection,
@@ -51,13 +51,7 @@ const refreshAcceptedCodexMessage = (
 ): Effect.Effect<AcceptedAgentUserMessage, HostError> =>
   refreshProjection(transcriptEvents).pipe(
     Effect.as(acceptedMessage),
-    Effect.mapError(
-      (cause) =>
-        new AgentSessionMessageAcceptedError(
-          { sessionRef, acceptedMessage, stage: "live_update" },
-          cause,
-        ),
-    ),
+    Effect.mapError(messageAcceptedFailure(sessionRef, acceptedMessage, "live_update")),
   );
 
 export const publishAcceptedCodexMessage = (
@@ -68,10 +62,3 @@ export const publishAcceptedCodexMessage = (
   refreshAcceptedCodexMessage(acceptedMessage, sessionRef, refreshProjection, [
     { ...acceptedMessage, sessionRef },
   ]);
-
-export const refreshAfterAcceptedCodexMessage = (
-  acceptedMessage: AcceptedAgentUserMessage,
-  sessionRef: AgentSessionLiveRef,
-  refreshProjection: RefreshProjection,
-): Effect.Effect<AcceptedAgentUserMessage, HostError> =>
-  refreshAcceptedCodexMessage(acceptedMessage, sessionRef, refreshProjection);

@@ -33,7 +33,7 @@ import { Touchable } from "@/ui/touchable";
 import { useOpenedOnce } from "@/ui/use-opened-once";
 import { useSessionTarget } from "../session-target";
 import { useSessionChat, useSessionTranscript } from "../use-session-transcript";
-import { useSessionSelector } from "../use-session-selector";
+import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 import {
   subagentRowLabel,
   subagentsMenuItemDetail,
@@ -41,15 +41,13 @@ import {
   subagentTreeRow,
 } from "./subagent-rows";
 
-const NO_SUBAGENTS: readonly SessionSubagent[] = Object.freeze([]);
 // One list for each messages array, so a store update without new messages costs nothing.
 const subagentsByMessages = new WeakMap<readonly AgentChatMessage[], readonly SessionSubagent[]>();
 
 const listedSubagents = (messages: readonly AgentChatMessage[]): readonly SessionSubagent[] => {
   let subagents = subagentsByMessages.get(messages);
   if (!subagents) {
-    const listed = listSessionSubagents(messages);
-    subagents = listed.length > 0 ? listed : NO_SUBAGENTS;
+    subagents = listSessionSubagents(messages);
     subagentsByMessages.set(messages, subagents);
   }
   return subagents;

@@ -92,10 +92,7 @@ test("retention gaps and changed epochs attach at the current boundary with scop
 test("a subscriber that exceeds its bounded queue fails instead of losing frames silently", async () => {
   const stream = watchStream();
   const failures: unknown[] = [];
-  let report = () => {};
-  const failed = new Promise<void>((resolve) => {
-    report = resolve;
-  });
+  const { promise: failed, resolve: report } = Promise.withResolvers<void>();
   stream.subscribe(
     { cursor: null },
     () => {},

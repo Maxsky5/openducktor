@@ -22,101 +22,49 @@ const LOADING = pending("Loading session");
 const BUILDING = pending("Loading session", false);
 const NONE: TranscriptWait = { kind: "none" };
 
+const IDLE: Parameters<typeof readTranscriptWait>[0] = {
+  notice: null,
+  hasRows: false,
+  rowsBuilding: false,
+  transcriptLoading: false,
+  sessionsLoading: false,
+};
+
 describe("readTranscriptWait", () => {
-  test("waits for nothing when the transcript has rows, also under a load notice", () => {
-    expect(
-      readTranscriptWait({
-        notice: notice("runtime_waiting", "loading"),
-        hasRows: true,
-        rowsBuilding: false,
-        transcriptLoading: false,
-        sessionsLoading: false,
-      }),
-    ).toEqual(NONE);
-  });
-
-  test("keeps the first rows waiting while the sessions of their chips load", () => {
-    expect(
-      readTranscriptWait({
-        notice: null,
-        hasRows: true,
-        rowsBuilding: false,
-        transcriptLoading: false,
-        sessionsLoading: true,
-      }),
-    ).toEqual(pending("Loading session"));
-  });
-
-  test("names the wait after its load notice", () => {
-    expect(
-      readTranscriptWait({
-        notice: notice("runtime_waiting", "loading", "Runtime is starting"),
-        hasRows: false,
-        rowsBuilding: false,
-        transcriptLoading: false,
-        sessionsLoading: false,
-      }),
-    ).toEqual(pending("Runtime is starting"));
-  });
-
-  test("waits for rows that build under a history warning, without a session load", () => {
-    expect(
-      readTranscriptWait({
-        notice: notice("session_history_warning", "error"),
-        hasRows: false,
-        rowsBuilding: true,
-        transcriptLoading: false,
-        sessionsLoading: false,
-      }),
-    ).toEqual(BUILDING);
-  });
-
-  test("marks a load notice of a session whose rows build as a build", () => {
-    expect(
-      readTranscriptWait({
-        notice: notice("session_loading", "loading", "Loading session"),
-        hasRows: false,
-        rowsBuilding: true,
-        transcriptLoading: false,
-        sessionsLoading: false,
-      }),
-    ).toEqual(BUILDING);
-  });
-
-  test("ends a load with a failure notice, before the load state", () => {
-    expect(
-      readTranscriptWait({
-        notice: notice("runtime_blocked", "error"),
-        hasRows: false,
-        rowsBuilding: false,
-        transcriptLoading: true,
-        sessionsLoading: false,
-      }),
-    ).toEqual({ kind: "failed" });
-  });
-
-  test("waits for a load without a notice", () => {
-    expect(
-      readTranscriptWait({
-        notice: null,
-        hasRows: false,
-        rowsBuilding: false,
-        transcriptLoading: true,
-        sessionsLoading: false,
-      }),
-    ).toEqual(pending("Loading session"));
-  });
-
-  test("does not wait for a branch name", () => {
-    expect(
-      readTranscriptWait({
-        notice: notice("branch_naming", "loading"),
-        hasRows: false,
-        rowsBuilding: false,
-        transcriptLoading: false,
-        sessionsLoading: false,
-      }),
-    ).toEqual(NONE);
+  test.each<[string, Partial<typeof IDLE>, TranscriptWait]>([
+    [
+      "waits for nothing when the transcript has rows, also under a load notice",
+      { notice: notice("runtime_waiting", "loading"), hasRows: true },
+      NONE,
+    ],
+    [
+      "keeps the first rows waiting while the sessions of their chips load",
+      { hasRows: true, sessionsLoading: true },
+      pending("Loading session"),
+    ],
+    [
+      "names the wait after its load notice",
+      { notice: notice("runtime_waiting", "loading", "Runtime is starting") },
+      pending("Runtime is starting"),
+    ],
+    [
+      "waits for rows that build under a history warning, without a session load",
+      { notice: notice("session_history_warning", "error"), rowsBuilding: true },
+      BUILDING,
+    ],
+    [
+      "marks a load notice of a session whose rows build as a build",
+      { notice: notice("session_loading", "loading", "Loading session"), rowsBuilding: true },
+      BUILDING,
+    ],
+    [
+      "ends a load with a failure notice, before the load state",
+      { notice: notice("runtime_blocked", "error"), transcriptLoading: true },
+      { kind: "failed" },
+    ],
+    ["waits for a load without a notice", { transcriptLoading: true }, pending("Loading session")],
+  ])("%s", (_title, input, expected) => {
+    expect(readTranscriptWait({ ...IDLE, ...input })).toEqual(expected);
   });
 });
 

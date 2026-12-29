@@ -49,31 +49,7 @@ type InlineStartupScope =
       draftId?: string | null | undefined;
     };
 
-type InlineStartupProps = {
-  scope: InlineStartupScope;
-  className?: string;
-};
-
-export function InlineStartup({ scope, className }: InlineStartupProps): ReactElement | null {
-  const scopeKey =
-    scope.kind === "task"
-      ? JSON.stringify(["task", scope.workspaceId, scope.taskId, scope.role])
-      : JSON.stringify([
-          "workspace",
-          scope.workspaceId,
-          scope.sessionId ?? null,
-          scope.draftId ?? null,
-        ]);
-  return <InlineStartupOwner key={scopeKey} scope={scope} className={className} />;
-}
-
-function InlineStartupOwner({
-  scope,
-  className,
-}: {
-  scope: InlineStartupScope;
-  className?: string | undefined;
-}): ReactElement | null {
+export function InlineStartup({ scope }: { scope: InlineStartupScope }): ReactElement | null {
   const active = useSessionViewActive();
   const matchingInline = useInlineStartupAttempts(scope, active);
   useInlineStartupLease({ scope }, active, {
@@ -82,7 +58,7 @@ function InlineStartupOwner({
 
   if (!active || matchingInline.length === 0) return null;
   return (
-    <div className={cn("mb-4 flex w-full flex-col gap-2", className)}>
+    <div className="mb-4 flex w-full flex-col gap-2">
       {matchingInline.map((attempt) => (
         <InlineTraceCard key={attempt.id} attempt={attempt} scope={scope} />
       ))}
@@ -120,15 +96,12 @@ function inlineCardBorderClass(attempt: StartupAttempt, hasWarningOrFailure: boo
 }
 
 function isAlreadyViewingSavedSession(attempt: StartupAttempt, scope: InlineStartupScope): boolean {
-  if (attempt.ownership.state !== "saved") return false;
-  if (scope.kind === "workspace") {
-    return (
-      Boolean(scope.sessionId) &&
-      attempt.ownership.target.kind === "workspace" &&
-      attempt.ownership.target.record.id === scope.sessionId
-    );
-  }
-  return false;
+  return (
+    scope.kind === "workspace" &&
+    attempt.ownership.state === "saved" &&
+    attempt.ownership.target.kind === "workspace" &&
+    attempt.ownership.target.record.id === scope.sessionId
+  );
 }
 
 type InlineSummaryLine = {

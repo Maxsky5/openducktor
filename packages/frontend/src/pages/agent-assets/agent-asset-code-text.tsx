@@ -13,19 +13,10 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const TOKEN_PATTERN = new RegExp(`(${TOKEN.source})`);
 const BACKTICKS = /`([^`]+)`/;
 
-/** The patterns of the value lists, which every row of one option shares. */
-const valuePatterns = new Map<string, RegExp>();
-
-const patternOf = (values: readonly string[]): RegExp => {
-  if (values.length === 0) return TOKEN_PATTERN;
-  const alternatives = values.map(escape).join("|");
-  let pattern = valuePatterns.get(alternatives);
-  if (!pattern) {
-    pattern = new RegExp(`(${TOKEN.source}|\\b(?:${alternatives})\\b)`);
-    valuePatterns.set(alternatives, pattern);
-  }
-  return pattern;
-};
+const patternOf = (values: readonly string[]): RegExp =>
+  values.length === 0
+    ? TOKEN_PATTERN
+    : new RegExp(`(${TOKEN.source}|\\b(?:${values.map(escape).join("|")})\\b)`);
 
 /** Prose with its `backticked` spans, its native tokens, and the given values as inline code. */
 export function CodeText({

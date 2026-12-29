@@ -1,31 +1,24 @@
-import type { AgentEvent } from "@openducktor/core";
-import { codexNotificationThreadId } from "./codex-app-server-requests";
-import { MAX_CODEX_BUFFERED_THREAD_COUNT, trimOldestMapKeys } from "./codex-app-server-shared";
+import { type AgentEvent, setBoundedMapEntry } from "@openducktor/core";
+import { MAX_CODEX_BUFFERED_THREAD_COUNT } from "./codex-app-server-shared";
 import type { CodexSessionLookup } from "./codex-local-session-state";
 import {
   type CodexSubagentLifecycleUpdate,
   codexSubagentLifecycleUpdateFromNotification,
 } from "./codex-subagent-lifecycle";
-import type {
-  CodexSubagentLinkInput,
-  CodexSubagentLinkState,
-  CodexSubagentRoute,
+import {
+  type CodexSubagentLinkInput,
+  type CodexSubagentLinkState,
+  type CodexSubagentRoute,
+  isTerminalSubagentStatus,
+  SUBAGENT_STATUS_PRECEDENCE,
 } from "./codex-subagent-link-state";
-import type { CodexNotificationRecord, CodexSessionState } from "./types";
+import type { CodexNotificationRecord } from "./types";
 
 type CodexSubagentLifecycleProjectorDeps = {
   sessions: CodexSessionLookup;
   subagents: CodexSubagentLinkState;
   emitParentSessionEvent: (externalSessionId: string, event: AgentEvent) => void;
 };
-
-const LIFECYCLE_STATUS_PRECEDENCE = {
-  pending: 0,
-  running: 1,
-  cancelled: 2,
-  completed: 3,
-  error: 4,
-} satisfies Record<CodexSubagentLifecycleUpdate["status"], number>;
 
 const isNewerLifecycleUpdate = (
   existing: CodexSubagentLifecycleUpdate,
@@ -37,16 +30,7 @@ const isNewerLifecycleUpdate = (
   if (incoming.allowStatusRestart !== existing.allowStatusRestart) {
     return incoming.allowStatusRestart;
   }
-  return (
-    LIFECYCLE_STATUS_PRECEDENCE[incoming.status] >= LIFECYCLE_STATUS_PRECEDENCE[existing.status]
-  );
-};
-
-const hasLifecycleStatus = (notification: CodexNotificationRecord): boolean => {
-  if (notification.method !== "turn/started" && notification.method !== "turn/completed") {
-    return false;
-  }
-  return notification.params.turn.status.length > 0;
+  return SUBAGENT_STATUS_PRECEDENCE[incoming.status] >= SUBAGENT_STATUS_PRECEDENCE[existing.status];
 };
 
 export class CodexSubagentLifecycleProjector {
@@ -57,21 +41,11 @@ export class CodexSubagentLifecycleProjector {
 
   constructor(private readonly deps: CodexSubagentLifecycleProjectorDeps) {}
 
-  projectBufferedForParent(parentSession: CodexSessionState): void {
-    for (const route of this.deps.subagents.routesForParent(
-      parentSession.threadId,
-      parentSession.runtimeId,
-    )) {
-      this.projectBufferedRoute(route);
-    }
-  }
-
   projectBufferedRoute(route: CodexSubagentRoute): void {
-    const parentSession = this.deps.sessions.get(route.parentExternalSessionId);
-    if (!parentSession) {
+    if (!this.deps.sessions.get(route.parentExternalSessionId)) {
       return;
     }
-    const runtimeId = route.runtimeId ?? parentSession.runtimeId;
+    const { runtimeId } = route;
     const update = this.pendingLifecycleByRuntimeId
       .get(runtimeId)
       ?.get(route.childExternalSessionId);
@@ -87,14 +61,8 @@ export class CodexSubagentLifecycleProjector {
     if (notification.method !== "turn/started" && notification.method !== "turn/completed") {
       return;
     }
-    const childThreadId = codexNotificationThreadId(notification);
-    if (!childThreadId) {
-      throw new Error(`Codex ${notification.method} notification is missing threadId.`);
-    }
+    const { threadId: childThreadId } = notification.params;
     const route = this.deps.subagents.routeForChild(childThreadId, runtimeId);
-    if (!route && !hasLifecycleStatus(notification)) {
-      return;
-    }
     const update = codexSubagentLifecycleUpdateFromNotification(notification);
     if (!update) {
       return;
@@ -128,11 +96,6 @@ export class CodexSubagentLifecycleProjector {
     update: CodexSubagentLifecycleUpdate,
     route: CodexSubagentRoute,
   ): boolean {
-    if (route.runtimeId && route.runtimeId !== runtimeId) {
-      throw new Error(
-        `Cannot project Codex subagent lifecycle for thread '${childThreadId}' from runtime '${runtimeId}' because its route belongs to runtime '${route.runtimeId}'.`,
-      );
-    }
     const parentSession = this.deps.sessions.get(route.parentExternalSessionId);
     if (parentSession && parentSession.runtimeId !== runtimeId) {
       throw new Error(
@@ -160,9 +123,8 @@ export class CodexSubagentLifecycleProjector {
     if (!parentSession) {
       return false;
     }
-    const isTerminal =
-      part.status === "completed" || part.status === "cancelled" || part.status === "error";
-    const isSameTerminalLifecycle = isTerminal && part.status === update.status;
+    const isSameTerminalLifecycle =
+      isTerminalSubagentStatus(part.status) && part.status === update.status;
     if (part.status === previousStatus && !isSameTerminalLifecycle) {
       return true;
     }
@@ -183,11 +145,19 @@ export class CodexSubagentLifecycleProjector {
     const lifecycleByThreadId = this.pendingLifecycleByRuntimeId.get(runtimeId) ?? new Map();
     const existing = lifecycleByThreadId.get(childThreadId);
     if (!existing || isNewerLifecycleUpdate(existing, update)) {
-      lifecycleByThreadId.set(childThreadId, update);
+      setBoundedMapEntry(
+        lifecycleByThreadId,
+        childThreadId,
+        update,
+        MAX_CODEX_BUFFERED_THREAD_COUNT,
+      );
     }
-    trimOldestMapKeys(lifecycleByThreadId, MAX_CODEX_BUFFERED_THREAD_COUNT);
-    this.pendingLifecycleByRuntimeId.set(runtimeId, lifecycleByThreadId);
-    trimOldestMapKeys(this.pendingLifecycleByRuntimeId, MAX_CODEX_BUFFERED_THREAD_COUNT);
+    setBoundedMapEntry(
+      this.pendingLifecycleByRuntimeId,
+      runtimeId,
+      lifecycleByThreadId,
+      MAX_CODEX_BUFFERED_THREAD_COUNT,
+    );
   }
 
   private deletePendingLifecycle(runtimeId: string, childThreadId: string): void {

@@ -13,6 +13,7 @@ import {
   workspaceSessionLocationSchema,
   type WorkspaceSessionRefInput,
   type WorkspaceSessionWorktreeInput,
+  parseJsonWith,
 } from "@openducktor/contracts";
 import { z } from "zod";
 import type { ClientStorage } from "../platform/client-storage";
@@ -231,7 +232,6 @@ export type NewWorkspaceSessionDraftStoreOptions = {
     /** Restarts the expiry of the saved diff comments of a draft. */
     refreshComments(owner: WorkspaceSessionRefInput): void;
   };
-  reportPersistenceError?: (error: Error) => void;
   now?: () => Date;
 };
 
@@ -283,7 +283,6 @@ export const createNewWorkspaceSessionDraftStore = ({
   chatDrafts,
   startupAttempts,
   tools,
-  reportPersistenceError = (error) => console.error(error),
   now = () => new Date(),
 }: NewWorkspaceSessionDraftStoreOptions): NewWorkspaceSessionDraftStore => {
   const records = new Map<string, DraftRecord>();
@@ -293,15 +292,13 @@ export const createNewWorkspaceSessionDraftStore = ({
   let snapshot: readonly WorkspaceSessionDraft[] = [];
   let hydrated = false;
 
-  const reportError = (cause: unknown): void => {
-    reportPersistenceError(cause instanceof Error ? cause : new Error(String(cause)));
-  };
-
   const removeKey = (key: string): void => {
     try {
       storage.removeItem(key);
     } catch (cause) {
-      reportError(new Error(`Failed to remove new session draft storage key "${key}".`, { cause }));
+      console.error(
+        new Error(`Failed to remove new session draft storage key "${key}".`, { cause }),
+      );
     }
   };
 
@@ -357,7 +354,7 @@ export const createNewWorkspaceSessionDraftStore = ({
       }
       record.persistedStorageKey = key;
     } catch (cause) {
-      reportError(new Error(`Failed to persist new session draft "${key}".`, { cause }));
+      console.error(new Error(`Failed to persist new session draft "${key}".`, { cause }));
     }
   };
 
@@ -368,7 +365,7 @@ export const createNewWorkspaceSessionDraftStore = ({
       );
       return parsed.success ? parsed.data : "local_repo_root";
     } catch (cause) {
-      reportError(new Error("Failed to read last workspace session work location.", { cause }));
+      console.error(new Error("Failed to read last workspace session work location.", { cause }));
       return "local_repo_root";
     }
   };
@@ -383,7 +380,7 @@ export const createNewWorkspaceSessionDraftStore = ({
         if (key?.startsWith(DRAFT_KEY_PREFIX)) keys.push(key);
       }
     } catch (cause) {
-      reportError(new Error("Failed to read stored new session drafts.", { cause }));
+      console.error(new Error("Failed to read stored new session drafts.", { cause }));
       return;
     }
     const nowMs = now().getTime();
@@ -393,24 +390,14 @@ export const createNewWorkspaceSessionDraftStore = ({
       try {
         raw = storage.getItem(key);
       } catch (cause) {
-        reportError(new Error(`Failed to read new session draft storage key "${key}".`, { cause }));
+        console.error(
+          new Error(`Failed to read new session draft storage key "${key}".`, { cause }),
+        );
         continue;
       }
       if (!raw) continue;
-      let json: unknown;
-      try {
-        json = JSON.parse(raw);
-      } catch {
-        removeKey(key);
-        continue;
-      }
-      const parsed = persistedDraftSchema.safeParse(json);
-      if (!parsed.success) {
-        removeKey(key);
-        continue;
-      }
-      const data = parsed.data;
-      if (toNewWorkspaceSessionDraftStorageKey(data.workspaceId, data.id) !== key) {
+      const data = parseJsonWith(persistedDraftSchema, raw);
+      if (!data || toNewWorkspaceSessionDraftStorageKey(data.workspaceId, data.id) !== key) {
         removeKey(key);
         continue;
       }
@@ -675,7 +662,9 @@ export const createNewWorkspaceSessionDraftStore = ({
         try {
           storage.setItem(NEW_WORKSPACE_SESSION_LAST_LOCATION_STORAGE_KEY, nextOptions.location);
         } catch (cause) {
-          reportError(new Error("Failed to save last workspace session work location.", { cause }));
+          console.error(
+            new Error("Failed to save last workspace session work location.", { cause }),
+          );
         }
       }
       changeDraft(record, { options: nextOptions, updatedAt: now().getTime() });
@@ -722,7 +711,7 @@ export const createNewWorkspaceSessionDraftStore = ({
         location: record.draft.options.location,
         customAgentRoleId: record.draft.options.customAgentRoleId,
       };
-      retainDraftFiles(nextComposer, reportError);
+      retainDraftFiles(nextComposer, console.error);
       chatDrafts.clear(chatIdentityFor(record.draft.workspaceId, draftId));
       if (draftHasMeaningfulContent(nextComposer)) {
         chatDrafts.set(chatIdentityFor(nextWorkspaceId, draftId), null, nextComposer);
@@ -843,7 +832,7 @@ export const createNewWorkspaceSessionDraftStore = ({
         const key = toNewWorkspaceSessionDraftStorageKey(workspaceId, draftId);
         return storage.getItem(key) !== null;
       } catch (cause) {
-        reportError(new Error("Failed to read stored new session drafts.", { cause }));
+        console.error(new Error("Failed to read stored new session drafts.", { cause }));
         // The draft can exist, so its saved panels stay.
         return true;
       }

@@ -61,11 +61,7 @@ export const createSavedOwnerResolver = ({
           (owner) =>
             owner.runtimeKind === chain.runtimeKind &&
             externalSessionIds.includes(owner.externalSessionId) &&
-            !saved.some(
-              (record) =>
-                record.runtimeKind === owner.runtimeKind &&
-                record.externalSessionId === owner.externalSessionId,
-            ),
+            !saved.some((record) => record.externalSessionId === owner.externalSessionId),
         ),
       ];
       // The first session of the chain with an owner is the root that the caller works for.

@@ -51,7 +51,7 @@ const trimBoundaryTextPart = (
   };
 };
 
-const collapseLeadingWhitespaceAfterSkippedPart = (
+export const collapseLeadingWhitespaceAfterSkippedPart = (
   existingText: string,
   nextText: string,
   skippedStructuredPart: boolean,
@@ -82,10 +82,6 @@ export const normalizeAgentUserMessageParts = (
     acc.push(part.kind === "text" ? { ...part } : part);
     return acc;
   }, []);
-
-  if (merged.length === 0) {
-    return [];
-  }
 
   const normalized = merged.map((part, index) => {
     if (options.preserveTextWhitespace) {

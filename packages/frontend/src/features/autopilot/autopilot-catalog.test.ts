@@ -34,7 +34,7 @@ const createAutopilotSettings = (): AutopilotSettings => ({
 });
 
 describe("autopilot-catalog", () => {
-  test("a built-in rule edit keeps another workflow's matching local IDs", () => {
+  test("a built-in rule edit keeps every other rule and setting", () => {
     const settings = createAutopilotSettings();
     const foreign = {
       workflowId: "other",
@@ -49,13 +49,11 @@ describe("autopilot-catalog", () => {
       "taskProgressedToSpecReady",
       "action:startBuilder",
     );
-    expect(updated.rules.find((rule) => rule.workflowId === "other")).toEqual(foreign);
-    expect(
-      updated.rules.find(
-        (rule) =>
-          rule.workflowId === "openducktor-spec-plan-build" && rule.eventId === foreign.eventId,
-      )?.actionIds,
-    ).toEqual(["startBuilder", "startPlanner"]);
+    const [, edited, ...rest] = settings.rules;
+    expect(updated).toEqual({
+      ...settings,
+      rules: [foreign, { ...edited!, actionIds: ["startBuilder", "startPlanner"] }, ...rest],
+    });
   });
 
   test("returns the original settings object when the selected action is unchanged", () => {
@@ -69,32 +67,5 @@ describe("autopilot-catalog", () => {
         "action:startPlanner",
       ),
     ).toBe(settings);
-  });
-
-  test("preserves only the supplied rules when updating a partial settings payload", () => {
-    const nextSettings = setAutopilotRuleAction(
-      {
-        alwaysStartQaReviewsFresh: false,
-        rules: [
-          {
-            workflowId: "openducktor-spec-plan-build",
-            eventId: "taskProgressedToSpecReady",
-            actionIds: ["startPlanner"],
-          },
-        ],
-      },
-      "openducktor-spec-plan-build",
-      "taskProgressedToSpecReady",
-      "action:startBuilder",
-    );
-
-    expect(nextSettings.rules).toEqual([
-      {
-        workflowId: "openducktor-spec-plan-build",
-        eventId: "taskProgressedToSpecReady",
-        actionIds: ["startBuilder", "startPlanner"],
-      },
-    ]);
-    expect(nextSettings.alwaysStartQaReviewsFresh).toBe(false);
   });
 });

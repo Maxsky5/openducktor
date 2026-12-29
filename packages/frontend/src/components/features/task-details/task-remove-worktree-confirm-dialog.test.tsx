@@ -13,7 +13,7 @@ const renderDialog = (impact: Partial<TaskWorktreeImpact>, isPreparing = false) 
       onOpenChange={() => {}}
       onCancel={() => {}}
       onConfirm={() => {}}
-      operation={{ isPending: false, error: null, errorOutcomeUnknown: false }}
+      operation={{ isPending: false, error: null }}
       taskId="TASK-1"
       impact={{
         worktreePaths: ["/worktrees/TASK-1"],

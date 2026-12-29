@@ -6,16 +6,15 @@ import {
   formatCount,
   formatCountOf,
   formatShare,
-  formatUsageSourceLabel,
   hasMultipleUsageSourcesForAnyRuntime,
-  orderUsageSources,
-  USAGE_RUNTIME_COLORS,
-  USAGE_RUNTIME_LABELS,
-  usageSeriesColor,
+  runtimeToSeriesItem,
+  sourcesToSeriesItems,
+  type UsageSeriesItem,
 } from "./usage-format";
 import type { UsageProgressState } from "./use-usage-progress";
 
 type RuntimeProgress = UsageIndexProgress["runtimes"][number];
+type RowProgress = Pick<RuntimeProgress, "progress" | "done" | "sessions">;
 
 /** The sessions read of all runtimes, with their total once every runtime knows its total. */
 const sessionsOf = (runtimes: readonly RuntimeProgress[]) => {
@@ -90,26 +89,20 @@ function ProgressRing({ fraction }: { fraction: number }): ReactElement {
   );
 }
 
-/** One runtime or usage source: its bar in its series color, its share, and its sessions. */
-function RuntimeRow({
-  entry,
-  label,
-  color,
-  note,
-}: {
-  entry: RuntimeProgress;
-  label?: string;
-  color?: string;
+type FirstReadRow = {
+  item: UsageSeriesItem;
+  entry: RowProgress;
   /** Replaces the sessions line of a runtime that the read has no sources of. */
-  note?: string | undefined;
-}): ReactElement {
-  const rowLabel = label ?? USAGE_RUNTIME_LABELS[entry.runtime];
-  const rowColor = color ?? USAGE_RUNTIME_COLORS[entry.runtime];
+  note: string | undefined;
+};
+
+/** One runtime or usage source: its bar in its series color, its share, and its sessions. */
+function RuntimeRow({ item, entry, note }: FirstReadRow): ReactElement {
   return (
     <li className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1.5 py-3">
-      <AgentRuntimeIcon runtimeKind={entry.runtime} className="size-5" />
+      <AgentRuntimeIcon runtimeKind={item.runtime} className="size-5" />
       <div className="flex min-w-0 items-baseline justify-between gap-3">
-        <span className="truncate text-sm font-medium">{rowLabel}</span>
+        <span className="truncate text-sm font-medium">{item.label}</span>
         <span className="flex items-center gap-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
           {entry.done ? (
             <>
@@ -123,7 +116,7 @@ function RuntimeRow({
       </div>
       <div
         role="progressbar"
-        aria-label={`${rowLabel} history read`}
+        aria-label={`${item.label} history read`}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(entry.progress * 100)}
@@ -132,7 +125,7 @@ function RuntimeRow({
         <div
           className="h-full origin-left rounded-full transition-transform duration-500 ease-out"
           style={{
-            backgroundColor: rowColor,
+            backgroundColor: item.color,
             transform: `scaleX(${entry.progress})`,
           }}
         />
@@ -154,68 +147,33 @@ const firstReadHeading = (preparing: boolean, summarizing: boolean): string => {
   return summarizing ? "Building the daily totals" : "Reading your agent history";
 };
 
-const EMPTY_USAGE_SOURCES: readonly UsageSource[] = [];
-
-type FirstReadRow = {
-  key: string;
-  entry: RuntimeProgress;
-  label?: string;
-  color?: string;
-  note?: string | undefined;
-};
-
 const buildFirstReadRows = (
   progress: UsageProgressState["progress"],
   runtimes: readonly RuntimeKind[],
   sources: readonly UsageSource[],
   preparing: boolean,
 ): FirstReadRow[] => {
-  const effectiveSources =
-    sources.length > 0 ? sources : (progress.availableSources ?? EMPTY_USAGE_SOURCES);
-  if (hasMultipleUsageSourcesForAnyRuntime(effectiveSources)) {
-    const progressBySource = new Map(
-      (progress.sources ?? []).map((entry) => [entry.source, entry]),
-    );
-    const indexByKind = new Map<RuntimeKind, number>();
-    return orderUsageSources(effectiveSources).map((source): FirstReadRow => {
-      const idx = indexByKind.get(source.runtimeKind) ?? 0;
-      indexByKind.set(source.runtimeKind, idx + 1);
-      const matched = progressBySource.get(source.id);
-      return {
-        key: source.id,
-        label: formatUsageSourceLabel(source, effectiveSources),
-        color: usageSeriesColor(source.runtimeKind, idx),
-        entry: matched
-          ? {
-              runtime: source.runtimeKind,
-              progress: matched.progress,
-              done: matched.done,
-              sessions: matched.sessions,
-            }
-          : {
-              runtime: source.runtimeKind,
-              progress: preparing ? 0 : 1,
-              done: !preparing,
-              sessions: { done: 0, total: 0 },
-            },
-        note: matched ? undefined : emptyRuntimeNote(preparing, progress.first),
-      };
-    });
-  }
+  const showSources = hasMultipleUsageSourcesForAnyRuntime(sources);
   // Every enabled runtime keeps its row, so the card keeps its size from the first event on.
-  const entries = new Map(progress.runtimes.map((entry) => [entry.runtime, entry]));
-  return runtimes.map((runtime) => {
-    const entry = entries.get(runtime);
-    if (entry) return { key: runtime, entry, note: undefined };
+  const items = showSources
+    ? sourcesToSeriesItems(sources, sources)
+    : runtimes.map(runtimeToSeriesItem);
+  const entries = new Map<string, RowProgress>(
+    showSources
+      ? (progress.sources ?? []).map((entry) => [entry.source, entry])
+      : progress.runtimes.map((entry) => [entry.runtime, entry]),
+  );
+  const idle = {
+    progress: preparing ? 0 : 1,
+    done: !preparing,
+    sessions: { done: 0, total: 0 },
+  };
+  return items.map((item) => {
+    const entry = entries.get(item.id);
     return {
-      key: runtime,
-      entry: {
-        runtime,
-        progress: preparing ? 0 : 1,
-        done: !preparing,
-        sessions: { done: 0, total: 0 },
-      },
-      note: emptyRuntimeNote(preparing, progress.first),
+      item,
+      entry: entry ?? idle,
+      note: entry ? undefined : emptyRuntimeNote(preparing, progress.first),
     };
   });
 };
@@ -227,11 +185,11 @@ const buildFirstReadRows = (
 export function UsageFirstRead({
   state,
   runtimes,
-  sources = EMPTY_USAGE_SOURCES,
+  sources,
 }: {
   state: UsageProgressState;
   runtimes: readonly RuntimeKind[];
-  sources?: readonly UsageSource[];
+  sources: readonly UsageSource[];
 }): ReactElement {
   const { progress, seenSinceMs, summarizing } = state;
   const preparing = progress.phase === "preparing";
@@ -277,14 +235,8 @@ export function UsageFirstRead({
         </div>
       </dl>
       <ul className="flex flex-col divide-y divide-border">
-        {rows.map(({ key, entry, label, color, note }) => (
-          <RuntimeRow
-            key={key}
-            entry={entry}
-            {...(label ? { label } : {})}
-            {...(color ? { color } : {})}
-            note={note}
-          />
+        {rows.map((row) => (
+          <RuntimeRow key={row.item.id} {...row} />
         ))}
       </ul>
     </section>

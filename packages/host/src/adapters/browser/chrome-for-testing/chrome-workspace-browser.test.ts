@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
-import type { BrowserEngineEvent } from "../../../ports/browser-engine-port";
+import type { BrowserEngineEvent, CdpPayload } from "../../../ports/browser-engine-port";
 import { CHROME_PAGE_BINDING, chromePageAnswerExpression } from "./chrome-page-script";
 import { startChromeWorkspaceBrowser } from "./chrome-workspace-browser";
-import { createFakeChrome, settle } from "./test-support/fake-chrome";
+import { createFakeChrome, type FakeChrome, settle } from "./test-support/fake-chrome";
 
 const TAB_ID = "11111111-1111-4111-8111-111111111111";
 const ORIGIN = "http://localhost:3000";
@@ -26,15 +26,27 @@ const start = async () => {
   return { fake, events, browser, unexpectedExits: () => unexpectedExits };
 };
 
+/** Reports a call of the page script binding from an execution context of `S1`. */
+const callBinding = (fake: FakeChrome, message: CdpPayload, executionContextId = 7) =>
+  fake.emit(
+    "Runtime.bindingCalled",
+    { name: CHROME_PAGE_BINDING, payload: JSON.stringify(message), executionContextId },
+    "S1",
+  );
+
+/** Reports the main world of a frame in `S1`. */
+const createContext = (fake: FakeChrome, id: number, origin: string, frameId: string) =>
+  fake.emit(
+    "Runtime.executionContextCreated",
+    { context: { id, name: "", origin, auxData: { frameId, isDefault: true } } },
+    "S1",
+  );
+
 /** Opens one tab on `T1` with the engine session `S1`, at a page of `ORIGIN`. */
 const startWithTab = async () => {
   const started = await start();
   await Effect.runPromise(started.browser.createTab(TAB_ID, `${ORIGIN}/`, DESKTOP));
-  started.fake.emit(
-    "Runtime.executionContextCreated",
-    { context: { id: 7, name: "", origin: ORIGIN, auxData: { frameId: "T1", isDefault: true } } },
-    "S1",
-  );
+  createContext(started.fake, 7, ORIGIN, "T1");
   started.events.length = 0;
   return started;
 };
@@ -220,9 +232,21 @@ describe("startChromeWorkspaceBrowser", () => {
     expect(fake.sent("Target.closeTarget")[0]?.params).toEqual({ targetId: orphan.targetId });
   });
 
+  test("createTab fails with the reason when the page cannot start", async () => {
+    const { fake, events, browser } = await start();
+    fake.respond("Runtime.runIfWaitingForDebugger", () => Promise.reject(new Error("No session.")));
+
+    const failure = await Effect.runPromise(
+      Effect.flip(browser.createTab(TAB_ID, `${ORIGIN}/`, null)),
+    );
+
+    expect(failure.message).toContain("No session.");
+    expect(events).toEqual([]);
+    expect(browser.liveTabCount()).toBe(0);
+  });
+
   test("closeTab closes the page", async () => {
     const { fake, events, browser } = await startWithTab();
-    events.length = 0;
 
     await Effect.runPromise(browser.closeTab(TAB_ID));
     fake.emit("Target.detachedFromTarget", { sessionId: "S1", targetId: "T1" });
@@ -234,7 +258,6 @@ describe("startChromeWorkspaceBrowser", () => {
 
   test("a page that closes by itself reports tab_ended until the host closes it", async () => {
     const { fake, events, browser } = await startWithTab();
-    events.length = 0;
 
     fake.emit("Target.detachedFromTarget", { sessionId: "S1", targetId: "T1" });
 
@@ -299,15 +322,7 @@ describe("startChromeWorkspaceBrowser", () => {
   test("a permission request saves the answer for the origin, then lets the page call continue", async () => {
     const { fake, events } = await startWithTab();
 
-    fake.emit(
-      "Runtime.bindingCalled",
-      {
-        name: CHROME_PAGE_BINDING,
-        payload: JSON.stringify({ type: "permission", requestId: 3, permission: "clipboard_read" }),
-        executionContextId: 7,
-      },
-      "S1",
-    );
+    callBinding(fake, { type: "permission", requestId: 3, permission: "clipboard_read" });
     const event = events[0];
     expect(event).toMatchObject({
       type: "permission_requested",
@@ -342,28 +357,9 @@ describe("startChromeWorkspaceBrowser", () => {
   test("a frame of another origin asks for its own origin inside the top-level origin", async () => {
     const { fake, events } = await startWithTab();
     const frameOrigin = "http://localhost:3001";
-    fake.emit(
-      "Runtime.executionContextCreated",
-      {
-        context: {
-          id: 9,
-          name: "",
-          origin: frameOrigin,
-          auxData: { frameId: "F2", isDefault: true },
-        },
-      },
-      "S1",
-    );
+    createContext(fake, 9, frameOrigin, "F2");
 
-    fake.emit(
-      "Runtime.bindingCalled",
-      {
-        name: CHROME_PAGE_BINDING,
-        payload: JSON.stringify({ type: "permission", requestId: 2, permission: "camera" }),
-        executionContextId: 9,
-      },
-      "S1",
-    );
+    callBinding(fake, { type: "permission", requestId: 2, permission: "camera" }, 9);
     const event = events[0];
     expect(event).toMatchObject({ type: "permission_requested", origin: frameOrigin });
     if (event?.type !== "permission_requested") throw new Error("No permission request.");
@@ -387,15 +383,7 @@ describe("startChromeWorkspaceBrowser", () => {
   test("a reset sets the permissions of a site back to prompt and stops its notifications", async () => {
     const { fake, events, browser } = await startWithTab();
     const ask = (requestId: number, permission: string) => {
-      fake.emit(
-        "Runtime.bindingCalled",
-        {
-          name: CHROME_PAGE_BINDING,
-          payload: JSON.stringify({ type: "permission", requestId, permission }),
-          executionContextId: 7,
-        },
-        "S1",
-      );
+      callBinding(fake, { type: "permission", requestId, permission });
       const request = events.at(-1);
       if (request?.type !== "permission_requested") throw new Error("No permission request.");
       request.respond(true);
@@ -406,15 +394,7 @@ describe("startChromeWorkspaceBrowser", () => {
     events.length = 0;
 
     await Effect.runPromise(browser.revokeSitePermissions(ORIGIN, "notifications"));
-    fake.emit(
-      "Runtime.bindingCalled",
-      {
-        name: CHROME_PAGE_BINDING,
-        payload: JSON.stringify({ type: "notification", title: "Done", body: "" }),
-        executionContextId: 7,
-      },
-      "S1",
-    );
+    callBinding(fake, { type: "notification", title: "Done", body: "" });
     await Effect.runPromise(browser.revokeSitePermissions(ORIGIN, null));
     await Effect.runPromise(browser.revokeSitePermissions(ORIGIN, null));
 
@@ -438,27 +418,8 @@ describe("startChromeWorkspaceBrowser", () => {
   test("a frame request ends with its document, and a late answer grants nothing", async () => {
     const { fake, events } = await startWithTab();
     const frameOrigin = "http://localhost:3001";
-    fake.emit(
-      "Runtime.executionContextCreated",
-      {
-        context: {
-          id: 2,
-          name: "",
-          origin: frameOrigin,
-          auxData: { frameId: "F2", isDefault: true },
-        },
-      },
-      "S1",
-    );
-    fake.emit(
-      "Runtime.bindingCalled",
-      {
-        name: CHROME_PAGE_BINDING,
-        payload: JSON.stringify({ type: "permission", requestId: 5, permission: "geolocation" }),
-        executionContextId: 2,
-      },
-      "S1",
-    );
+    createContext(fake, 2, frameOrigin, "F2");
+    callBinding(fake, { type: "permission", requestId: 5, permission: "geolocation" }, 2);
     const request = events[0];
     if (request?.type !== "permission_requested") throw new Error("No permission request.");
     let endedEarly = false;
@@ -467,7 +428,6 @@ describe("startChromeWorkspaceBrowser", () => {
     });
 
     fake.emit("Runtime.executionContextDestroyed", { executionContextId: 2 }, "S1");
-    fake.emit("Page.frameDetached", { frameId: "F2" }, "S1");
     let endedLate = false;
     request.onEnded(() => {
       endedLate = true;
@@ -486,14 +446,10 @@ describe("startChromeWorkspaceBrowser", () => {
     const { fake, events } = await startWithTab();
     const ask = (requestId: number, executionContextId = 7) => {
       const before = events.length;
-      fake.emit(
-        "Runtime.bindingCalled",
-        {
-          name: CHROME_PAGE_BINDING,
-          payload: JSON.stringify({ type: "permission", requestId, permission: "camera" }),
-          executionContextId,
-        },
-        "S1",
+      callBinding(
+        fake,
+        { type: "permission", requestId, permission: "camera" },
+        executionContextId,
       );
       expect(events.length).toBe(before + 1);
       const request = events.at(-1);
@@ -507,11 +463,7 @@ describe("startChromeWorkspaceBrowser", () => {
 
     const cleared = ask(1);
     fake.emit("Runtime.executionContextsCleared", {}, "S1");
-    fake.emit(
-      "Runtime.executionContextCreated",
-      { context: { id: 8, name: "", origin: ORIGIN, auxData: { frameId: "T1", isDefault: true } } },
-      "S1",
-    );
+    createContext(fake, 8, ORIGIN, "T1");
     const closed = ask(2, 8);
     fake.emit("Target.detachedFromTarget", { sessionId: "S1", targetId: "T1" });
 
@@ -520,15 +472,7 @@ describe("startChromeWorkspaceBrowser", () => {
 
   test("a reset right after an answer reaches Chrome after the grant", async () => {
     const { fake, events, browser } = await startWithTab();
-    fake.emit(
-      "Runtime.bindingCalled",
-      {
-        name: CHROME_PAGE_BINDING,
-        payload: JSON.stringify({ type: "permission", requestId: 1, permission: "camera" }),
-        executionContextId: 7,
-      },
-      "S1",
-    );
+    callBinding(fake, { type: "permission", requestId: 1, permission: "camera" });
     const request = events[0];
     if (request?.type !== "permission_requested") throw new Error("No permission request.");
 
@@ -544,28 +488,12 @@ describe("startChromeWorkspaceBrowser", () => {
   test("reports page notifications only for origins that the engine granted", async () => {
     const { fake, events } = await startWithTab();
     const notify = () =>
-      fake.emit(
-        "Runtime.bindingCalled",
-        {
-          name: CHROME_PAGE_BINDING,
-          payload: JSON.stringify({ type: "notification", title: "Done", body: "Build passed" }),
-          executionContextId: 7,
-        },
-        "S1",
-      );
+      callBinding(fake, { type: "notification", title: "Done", body: "Build passed" });
 
     notify();
     expect(events).toEqual([]);
 
-    fake.emit(
-      "Runtime.bindingCalled",
-      {
-        name: CHROME_PAGE_BINDING,
-        payload: JSON.stringify({ type: "permission", requestId: 1, permission: "notifications" }),
-        executionContextId: 7,
-      },
-      "S1",
-    );
+    callBinding(fake, { type: "permission", requestId: 1, permission: "notifications" });
     const request = events[0];
     if (request?.type !== "permission_requested") throw new Error("No permission request.");
     request.respond(true);
@@ -589,15 +517,7 @@ describe("startChromeWorkspaceBrowser", () => {
       { name: CHROME_PAGE_BINDING, payload: "{not json", executionContextId: 7 },
       "S1",
     );
-    fake.emit(
-      "Runtime.bindingCalled",
-      {
-        name: CHROME_PAGE_BINDING,
-        payload: JSON.stringify({ type: "permission", requestId: 1, permission: "usb" }),
-        executionContextId: 7,
-      },
-      "S1",
-    );
+    callBinding(fake, { type: "permission", requestId: 1, permission: "usb" });
 
     expect(events).toEqual([]);
   });

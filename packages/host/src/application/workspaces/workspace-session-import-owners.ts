@@ -8,7 +8,6 @@ import type {
 } from "../../ports/workspace-session-store-port";
 import type { WorkspaceSettingsService } from "./workspace-settings-model";
 
-/** The open workspaces at this repository path. A path has at most one. */
 export type RuntimeOwnershipScopeDependencies = {
   settings: Pick<WorkspaceSettingsService, "getWorkspaceCatalog">;
   checkoutReads: Pick<CheckoutReadPort, "readCommonDirectories">;

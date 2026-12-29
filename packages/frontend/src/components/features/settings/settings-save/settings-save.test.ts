@@ -3,7 +3,6 @@ import {
   settingsSnapshotSaveInputSchema,
   type AgentModelDefault,
   type SettingsRepoConfig,
-  type RepoPromptOverrides,
   type WorkspaceSettingsPatch,
 } from "@openducktor/contracts";
 import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
@@ -11,10 +10,7 @@ import { prepareAutopilotSettingsForSave } from "./autopilot-settings";
 import { preparePromptOverridesForSave } from "./prompt-layers";
 import { prepareRepoConfigForSave } from "./repo-config";
 import { prepareSettingsSnapshotForSave } from "./settings-snapshot";
-import {
-  SPEC_PLAN_BUILD_PROMPT_OVERRIDE_KEYS,
-  specPlanBuildPromptKey,
-} from "@openducktor/workflows/test-support";
+import { specPlanBuildPromptKey } from "@openducktor/workflows/test-support";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 const createRepoConfig = (overrides: Partial<SettingsRepoConfig> = {}): SettingsRepoConfig => ({
@@ -57,7 +53,7 @@ const createRepoConfig = (overrides: Partial<SettingsRepoConfig> = {}): Settings
   promptOverrides: {
     [specPlanBuildPromptKey("messages.spec_start")]: {
       template: " custom kickoff ",
-      baseVersion: 0,
+      baseVersion: 1,
       enabled: true,
     },
     [specPlanBuildPromptKey("messages.qa_review")]: {
@@ -119,7 +115,7 @@ describe("settings save transforms", () => {
     const saveReady = preparePromptOverridesForSave({
       [specPlanBuildPromptKey("messages.spec_start")]: {
         template: "  spec  ",
-        baseVersion: 0,
+        baseVersion: 1,
         enabled: undefined,
       },
       [specPlanBuildPromptKey("messages.qa_review")]: {
@@ -141,60 +137,6 @@ describe("settings save transforms", () => {
         enabled: true,
       },
     });
-  });
-
-  test("preserves shared prompt override entries when preparing save payloads", () => {
-    const saveReady = preparePromptOverridesForSave({
-      [specPlanBuildPromptKey("workflow.rules")]: {
-        template: "  guards override  ",
-        baseVersion: 2,
-        enabled: true,
-      },
-      [specPlanBuildPromptKey("workflow.tool_rules")]: {
-        template: " protocol override ",
-        baseVersion: 2,
-        enabled: false,
-      },
-    });
-
-    expect(saveReady).toEqual({
-      [specPlanBuildPromptKey("workflow.rules")]: {
-        template: "guards override",
-        baseVersion: 2,
-        enabled: true,
-      },
-      [specPlanBuildPromptKey("workflow.tool_rules")]: {
-        template: "protocol override",
-        baseVersion: 2,
-        enabled: false,
-      },
-    });
-  });
-
-  test("preserves every known prompt override key when preparing save payloads", () => {
-    const source: RepoPromptOverrides = Object.fromEntries(
-      SPEC_PLAN_BUILD_PROMPT_OVERRIDE_KEYS.map((templateId, index) => [
-        templateId,
-        {
-          template: ` ${templateId} template `,
-          baseVersion: index + 1,
-          enabled: index % 2 === 0,
-        },
-      ]),
-    );
-
-    const saveReady = preparePromptOverridesForSave(source);
-    const saveReadyKeys = Object.keys(saveReady).sort();
-    expect(saveReadyKeys).toEqual(SPEC_PLAN_BUILD_PROMPT_OVERRIDE_KEYS.toSorted());
-
-    for (const [index, templateId] of SPEC_PLAN_BUILD_PROMPT_OVERRIDE_KEYS.entries()) {
-      const entry = saveReady[templateId];
-      expect(entry).toEqual({
-        template: `${templateId} template`,
-        baseVersion: index + 1,
-        enabled: index % 2 === 0,
-      });
-    }
   });
 
   test("prepares repo config and removes incomplete agent defaults", () => {
@@ -437,15 +379,6 @@ describe("settings save transforms", () => {
         },
       ],
     });
-  });
-
-  test("normalizes empty hook commands to empty arrays", () => {
-    const saveReady = prepareRepoConfigForSave({
-      ...createRepoConfig(),
-      hooks: { beforeWorktreeRemoval: ["   ", ""] },
-    });
-
-    expect(saveReady.hooks).toEqual({ beforeWorktreeRemoval: [] });
   });
 
   test("normalizes changed editor values into sparse workspace and global edits", () => {

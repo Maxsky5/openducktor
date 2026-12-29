@@ -27,15 +27,9 @@ test("one workspace keeps mixed-workflow projections and mutations separate in s
   };
   // Each task names its stored workflow. The test cache holds both versions.
   const resolver: TaskWorkflowVersionCache = {
+    ...singleTaskWorkflow(alpha),
     forTask: ({ workflowId }) => workflowOf(workflowId),
     forReference: ({ id }) => workflowOf(id),
-    missing: () => [],
-    cached: () => undefined,
-    put: () => {},
-    dropRole: () => {},
-    dropWorkflow: () => {},
-    noteTasks: () => {},
-    forTaskId: () => undefined,
   };
   const workspaceWorkflows: WorkspaceWorkflowPort = {
     ...testWorkspaceWorkflows(singleTaskWorkflow(alpha)),

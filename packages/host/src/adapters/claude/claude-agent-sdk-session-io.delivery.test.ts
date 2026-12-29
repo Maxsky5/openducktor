@@ -1,5 +1,4 @@
-import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import {
   type AgentEvent,
@@ -12,9 +11,9 @@ import { AsyncInputQueue } from "./claude-agent-sdk-queue";
 import { handleClaudeSdkMessage } from "./claude-agent-sdk-events";
 import { sendClaudeUserMessage } from "./claude-agent-sdk-session-io";
 import {
-  createClaudeQueryFixture,
   createClaudeSession,
   createNonAdmittingClaudeSession,
+  messageInput,
 } from "./claude-agent-sdk-session-io.test-support";
 import {
   applyClaudeUserMessageSignal,
@@ -25,24 +24,6 @@ import type { ClaudeSession } from "./claude-agent-sdk-types";
 
 const FIRST_MESSAGE_ID = "00000000-0000-4000-8000-000000000001";
 const SENT_MESSAGE_ID = "00000000-0000-4000-8000-000000000003";
-
-type MessageOverrides = {
-  delivery?: SendAgentUserMessageInput["delivery"];
-  parts?: SendAgentUserMessageInput["parts"];
-};
-
-const messageInput = (overrides: MessageOverrides = {}): SendAgentUserMessageInput => ({
-  externalSessionId: "session-1",
-  runnerId: TEST_RUNNER_ID,
-  workspaceId: "repo",
-  runtimeKind: "claude",
-  workingDirectory: "/repo",
-  runtimePolicy: { kind: "claude" },
-  sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-  delivery: "new_turn",
-  parts: [{ kind: "text", text: "Continue" }],
-  ...overrides,
-});
 
 const recordingQueue = () => {
   const pushed: SDKUserMessage[] = [];
@@ -452,10 +433,6 @@ describe("Claude session I/O message delivery", () => {
         runtimeKind: "claude",
         variant: "high",
       },
-      query: createClaudeQueryFixture({
-        applyFlagSettings: mock(async () => {}),
-        setModel: mock(async (_model?: string) => {}),
-      }),
       queue,
     });
 

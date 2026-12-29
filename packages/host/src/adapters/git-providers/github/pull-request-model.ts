@@ -10,18 +10,6 @@ import { z, type JSONType } from "zod";
 
 const GITHUB_PROVIDER_ID = GITHUB_PROVIDER_DESCRIPTOR.id;
 
-export const combinedCommandOutput = (stdout: string, stderr: string): string => {
-  const trimmedStdout = stdout.trim();
-  const trimmedStderr = stderr.trim();
-  if (!trimmedStdout) {
-    return trimmedStderr;
-  }
-  if (!trimmedStderr) {
-    return trimmedStdout;
-  }
-  return `${trimmedStdout}\n${trimmedStderr}`;
-};
-
 const nonBlankStringSchema = z
   .string()
   .refine((value) => value.length > 0 && value === value.trim(), {
@@ -162,7 +150,3 @@ const parseGithubPullList = (payload: string): GithubPullResponse[] => {
 
 export const parseGithubPullResponse = (payload: string): ProviderPullRequest =>
   normalizeGithubPullRequest(parseGithubPullPayload(parseGithubJson(payload, "pull request")));
-
-export const isEditablePullRequest = (pullRequest: PullRequest | undefined): boolean =>
-  pullRequest?.providerId === GITHUB_PROVIDER_ID &&
-  (pullRequest.state === "open" || pullRequest.state === "draft");

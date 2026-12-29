@@ -4,8 +4,8 @@ import type { Options, SpawnedProcess } from "@anthropic-ai/claude-agent-sdk";
 import { redactError } from "../../domain/runtimes/secret-redaction";
 import { errorMessage, HostOperationError } from "../../effect/host-errors";
 import type { ClaudeSessionContext } from "./claude-agent-sdk-types";
-import { withTimeout } from "./claude-agent-sdk-utils";
 import { trackManagedProcess } from "../../infrastructure/process/managed-processes";
+import { withTimeout } from "../../infrastructure/with-timeout";
 
 type ProcessState = {
   closing: boolean;
@@ -24,19 +24,8 @@ const states = new WeakMap<ClaudeSessionContext, ProcessState>();
  */
 const insertClaudeProfileArguments = (
   sdkArgs: readonly string[],
-  profileArguments: readonly string[] = [],
-): string[] => {
-  if (profileArguments.length === 0) return [...sdkArgs];
-  const outputFormatIndex = sdkArgs.indexOf("--output-format");
-  if (outputFormatIndex >= 0) {
-    return [
-      ...sdkArgs.slice(0, outputFormatIndex),
-      ...profileArguments,
-      ...sdkArgs.slice(outputFormatIndex),
-    ];
-  }
-  return [...profileArguments, ...sdkArgs];
-};
+  profileArguments: readonly string[],
+): string[] => sdkArgs.toSpliced(sdkArgs.indexOf("--output-format"), 0, ...profileArguments);
 
 const spawnManagedClaudeProcess = (
   {
@@ -94,7 +83,6 @@ export const createClaudeProfileProcessSpawner = (options: {
 /** Keep actual process exit separate from the SDK's bounded query cleanup. */
 export const createClaudeNativeProcessSpawner = (
   session: ClaudeSessionContext,
-  stderr?: Options["stderr"],
   options?: {
     readonly profileArguments?: readonly string[] | undefined;
     readonly redact?: ((text: string) => string) | undefined;
@@ -114,9 +102,7 @@ export const createClaudeNativeProcessSpawner = (
   return (spawnOptions) => {
     if (state.closing) throw new Error("Claude session closed before its process started.");
     const child = spawnManagedClaudeProcess(spawnOptions, profileArguments, (text) => {
-      const redacted = redact(text);
-      state.stderrTail = redact(state.stderrTail + redacted).slice(-8_192);
-      stderr?.(redacted);
+      state.stderrTail = redact(state.stderrTail + redact(text)).slice(-8_192);
     });
     state.process = child;
     const confirmExit = (): void => {

@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { ChildSurfaceContext } from "@/features/session-panels/session-child-tabs";
 import { sideChatEntry } from "@/features/session-panels/session-panel-layout";
 import { SessionChildView } from "@/features/session-panels/session-child-view";
@@ -16,14 +17,13 @@ import {
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
-  DEFAULT_AGENT_RUNTIMES,
   DEFAULT_CHAT_SETTINGS,
   CLAUDE_RUNTIME_DESCRIPTOR,
   CODEX_RUNTIME_DESCRIPTOR,
   OPENCODE_RUNTIME_DESCRIPTOR,
   type WorkspaceSession,
 } from "@openducktor/contracts";
-import { act, type ReactElement, type ReactNode, useState } from "react";
+import { act, type ComponentProps, type ReactElement, type ReactNode, useState } from "react";
 import { fireEvent, render, renderHook, waitFor, within } from "@testing-library/react";
 import { useIsFetching } from "@tanstack/react-query";
 import * as messageContent from "@/components/features/agents/agent-chat/agent-chat-message-card-content";
@@ -40,7 +40,7 @@ import {
 import { createAgentMessageQueuesStore } from "@openducktor/frontend-core/sessions/agent-message-queues-store";
 import { createAgentSessionsStore } from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import { toInlineCommentDraftStorageKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-storage";
-import { toBrowserAnnotationOwnerKey } from "@/features/browser-annotations";
+import { toInlineCommentDraftOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { browserAnnotationStoreOf } from "@/features/browser-annotations/browser-annotation-store";
 import { buildCapture } from "@/features/browser-annotations/browser-annotation-test-support";
 import { createSessionMessagesState } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
@@ -49,7 +49,6 @@ import { createSessionHistoryReadGeneration } from "@openducktor/frontend-core/s
 import {
   RuntimeDefinitionsContext,
   ActiveWorkspaceContext,
-  type RuntimeDefinitionsContextValue,
 } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import {
   AgentMessageQueuesContext,
@@ -61,6 +60,7 @@ import {
 } from "@openducktor/frontend-core/sessions/session-contexts";
 import { createAgentMessageSendReceipt } from "@openducktor/frontend-core/test-support/agent-message-send-fixture";
 import {
+  type AgentSessionFixtureOverrides,
   createAgentSessionFixture,
   createHostRuntimeStatusContextValue,
   createHostRuntimeStatusFixture,
@@ -72,6 +72,8 @@ import type {
   AgentSessionReadModelStateContextValue,
 } from "@/types/state-slices";
 import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
+import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
 import { WorkspaceSessionChat } from "./workspace-session-chat";
 import { WorkspaceSessionChatPane } from "./workspace-session-chat-pane";
 import type { HostRuntimeStatusContextValue } from "@openducktor/frontend-core/types/session-slices";
@@ -131,6 +133,34 @@ function QueryStatus() {
   );
 }
 
+/** The chat with the props that no test changes. */
+function TestChat({
+  isActive = true,
+  ...props
+}: Pick<ComponentProps<typeof WorkspaceSessionChat>, "workspace" | "record"> & {
+  isActive?: boolean;
+}): ReactElement {
+  return (
+    <WorkspaceSessionChat
+      {...props}
+      isActive={isActive}
+      chatSettings={DEFAULT_CHAT_SETTINGS}
+      reusablePrompts={[]}
+      onToolRefresh={() => {}}
+      isMounted={() => true}
+    />
+  );
+}
+
+/** A saved chat in the folder of the test workspace, without a title. */
+const chatRecord = (id: string, overrides: Partial<WorkspaceSession> = {}): WorkspaceSession =>
+  workspaceSessionRecord(id, {
+    runtimeKind: "opencode",
+    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
+    generatedTitle: null,
+    ...overrides,
+  });
+
 test.each(["local_repo_root", "local_worktree"] as const)(
   "keeps the pending items for a typed /goal, then sends them, from a prepared %s chat",
   async (kind) => {
@@ -148,22 +178,7 @@ test.each(["local_repo_root", "local_worktree"] as const)(
             branchName: "comments",
             worktreeState: "present",
           };
-    const entry: WorkspaceSession = {
-      id: "draft-comments",
-      runtimeKind: "opencode",
-      runtimeProfileId: "work",
-      runnerId: TEST_RUNNER_ID,
-      externalSessionId: "native-comments",
-      executionTarget,
-      selectedModel: null,
-      roleSnapshot: null,
-      generatedTitle: null,
-      manualTitle: null,
-      targetBranch: null,
-      createdAt: 1000,
-      updatedAt: 1000,
-      archivedAt: null,
-    };
+    const entry = chatRecord("comments", { runtimeProfileId: "work", executionTarget });
     const session = createAgentSessionFixture({
       runtimeKind: entry.runtimeKind,
       externalSessionId: "native-comments",
@@ -184,7 +199,7 @@ test.each(["local_repo_root", "local_worktree"] as const)(
       workspaceId: workspace.workspaceId,
       sessionId: entry.id,
     };
-    const annotationKey = toBrowserAnnotationOwnerKey(annotationOwner);
+    const annotationKey = toInlineCommentDraftOwnerKey(annotationOwner);
     if (!annotationKey) throw new Error("Expected an annotation owner key");
     const [element] = buildCapture().elements;
     if (!element) throw new Error("Expected an element fixture");
@@ -193,8 +208,6 @@ test.each(["local_repo_root", "local_worktree"] as const)(
       entry,
       session,
       store,
-      scenario: "draft",
-      counters: { runtimeReads: 0, baselineLoads: 0, revalidations: 0 },
       client: preparedChatClient(entry, session),
       sendAgentMessage: async (identity, parts) => {
         sends.push([identity, parts]);
@@ -203,7 +216,16 @@ test.each(["local_repo_root", "local_worktree"] as const)(
       // Only the profile of the session has goals.
       runtimeStatus: createHostRuntimeStatusContextValue({
         statusByKind: { opencode: createHostRuntimeStatusFixture({ version: "2.0.24" }) },
-        statusByProfileId: { work: createHostRuntimeStatusFixture({ version: "2.2.1" }) },
+        profilesById: {
+          work: {
+            id: "work",
+            runtimeKind: "opencode",
+            name: "Work",
+            removed: false,
+            revision: 1,
+            status: createHostRuntimeStatusFixture({ version: "2.2.1" }),
+          },
+        },
       }),
     });
     browserAnnotationStoreOf(connection)
@@ -278,27 +300,14 @@ test.each(["local_repo_root", "local_worktree"] as const)(
   5000,
 );
 
-type WorkspaceChatScenario =
-  | "retry"
-  | "streaming"
-  | "draft"
-  | "record-failure"
-  | "switch-return"
-  | "observation-failure";
-
-type WorkspaceChatCounters = {
-  runtimeReads: number;
-  baselineLoads: number;
-  revalidations: number;
-};
+type WorkspaceChatFault = "retry" | "record-failure" | "observation-failure";
 
 const createWorkspaceChatHarness = ({
   workspace,
   entry,
   session,
   store,
-  scenario,
-  counters,
+  fault,
   client,
   stageAttachment,
   runtimeStatus = createHostRuntimeStatusContextValue(),
@@ -310,8 +319,7 @@ const createWorkspaceChatHarness = ({
   entry: WorkspaceSession;
   session: AgentSessionState;
   store: ReturnType<typeof createAgentSessionsStore>;
-  scenario: WorkspaceChatScenario;
-  counters: WorkspaceChatCounters;
+  fault?: WorkspaceChatFault | undefined;
   client?: Partial<HostClient>;
   stageAttachment?: AttachmentStager | undefined;
   runtimeStatus?: HostRuntimeStatusContextValue;
@@ -326,56 +334,36 @@ const createWorkspaceChatHarness = ({
   if (stageAttachment) connectionOptions.stageAttachment = stageAttachment;
   const connection = createTestClientConnection(connectionOptions);
   const operations = createAgentOperationsFixture({
-    readSessionTodos: async () => {
-      counters.runtimeReads += 1;
-      return [];
-    },
-    loadAgentSessionHistory: async () => {
-      counters.runtimeReads += 1;
-      return session;
-    },
-    loadAgentSessionContext: async () => {
-      counters.runtimeReads += 1;
-    },
+    readSessionTodos: async () => [],
+    loadAgentSessionHistory: async () => session,
+    loadAgentSessionContext: async () => {},
     sendAgentMessage,
   });
-  const definitions: RuntimeDefinitionsContextValue = {
+  const definitions = createRuntimeDefinitionsContextValue({
     runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
     availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-    agentRuntimes: DEFAULT_AGENT_RUNTIMES,
-    isLoadingRuntimeDefinitions: false,
-    runtimeDefinitionsError: null,
-    refreshRuntimeDefinitions: async () => [OPENCODE_RUNTIME_DESCRIPTOR],
-    isLoadingRuntimeSettings: false,
-    runtimeSettingsError: null,
-    hasRuntimeSettingsSnapshot: true,
-    refreshRuntimeSettings: async () => {},
     loadRepoRuntimeCatalog: async () => ({
       models: {
         status: "available",
         catalog: { models: [], defaultModelsByProvider: {} },
       },
     }),
-    loadRepoRuntimeFileSearch: async () => [],
-  };
+  });
+  const counters = { baselineLoads: 0, revalidations: 0 };
   const messageQueues = createAgentMessageQueuesStore();
   let completeObservation = (): void => {};
   let failObservation = (): void => {};
   let observationRetries = 0;
 
   function Harness({ children }: { children?: ReactNode }): ReactElement {
-    const [phase, setPhase] = useState<"fault" | "loading" | "ready">(
-      scenario === "retry" || scenario === "record-failure" || scenario === "observation-failure"
-        ? "fault"
-        : "ready",
-    );
+    const [phase, setPhase] = useState<"fault" | "loading" | "ready">(fault ? "fault" : "ready");
     completeObservation = () => setPhase("ready");
     failObservation = () => setPhase("fault");
     const readModel: AgentSessionReadModelStateContextValue = {
       workspaceSessionRecordsError:
-        scenario === "record-failure" && phase !== "ready" ? "Chat records failed" : null,
+        fault === "record-failure" && phase !== "ready" ? "Chat records failed" : null,
       sessionReadModelLoadState:
-        scenario === "observation-failure" && phase === "fault"
+        fault === "observation-failure" && phase === "fault"
           ? {
               kind: "failed",
               workspaceId: workspace.workspaceId,
@@ -387,7 +375,7 @@ const createWorkspaceChatHarness = ({
               workspaceId: workspace.workspaceId,
             },
       getSessionFault: () =>
-        phase === "fault" && scenario === "retry"
+        phase === "fault" && fault === "retry"
           ? { source: "workspace-target", message: "Runtime directory mismatch" }
           : null,
       reloadSessionReadModel: () => {
@@ -415,17 +403,7 @@ const createWorkspaceChatHarness = ({
                   <AgentSessionReadModelStateContext value={readModel}>
                     <AgentSessionsContext value={store}>
                       <AgentMessageQueuesContext value={messageQueues}>
-                        {children ?? (
-                          <WorkspaceSessionChat
-                            isActive
-                            workspace={workspace}
-                            record={entry}
-                            chatSettings={DEFAULT_CHAT_SETTINGS}
-                            reusablePrompts={[]}
-                            onToolRefresh={() => {}}
-                            isMounted={() => true}
-                          />
-                        )}
+                        {children ?? <TestChat workspace={workspace} record={entry} />}
                       </AgentMessageQueuesContext>
                     </AgentSessionsContext>
                   </AgentSessionReadModelStateContext>
@@ -443,6 +421,7 @@ const createWorkspaceChatHarness = ({
     connection,
     operations,
     definitions,
+    counters,
     observationRetries: () => observationRetries,
     completeObservation: () => completeObservation(),
     failObservation: () => failObservation(),
@@ -452,28 +431,22 @@ const createWorkspaceChatHarness = ({
 const createPresentationScenario = (
   runtimeKind: WorkspaceSession["runtimeKind"] = "opencode",
   messages: AgentSessionState["messages"]["items"] = [],
-  stageAttachment?: AttachmentStager,
+  {
+    fault,
+    session: sessionOverrides = {},
+    stageAttachment,
+  }: {
+    fault?: WorkspaceChatFault | undefined;
+    session?: AgentSessionFixtureOverrides;
+    stageAttachment?: AttachmentStager | undefined;
+  } = {},
 ) => {
   const workspace = {
     workspaceId: "A",
     workspaceName: "Test",
     checkouts: testWorkspaceRecordCheckouts("/repo"),
   };
-  const entry: WorkspaceSession = {
-    id: "presentation-session",
-    runtimeKind,
-    runnerId: TEST_RUNNER_ID,
-    externalSessionId: "native-parent",
-    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-    roleSnapshot: null,
-    selectedModel: null,
-    generatedTitle: null,
-    manualTitle: null,
-    targetBranch: null,
-    createdAt: 1000,
-    updatedAt: 1000,
-    archivedAt: null,
-  };
+  const entry = chatRecord("presentation-session", { runtimeKind });
   const session = createAgentSessionFixture({
     runtimeKind,
     externalSessionId: entry.externalSessionId!,
@@ -485,6 +458,7 @@ const createPresentationScenario = (
     messages: [...messages],
     pendingApprovals: [],
     pendingQuestions: [],
+    ...sessionOverrides,
   });
   const store = createAgentSessionsStore(workspace.workspaceId);
   store.replaceSession(session);
@@ -498,8 +472,7 @@ const createPresentationScenario = (
       entry,
       session,
       store,
-      scenario: "streaming",
-      counters: { runtimeReads: 0, baselineLoads: 0, revalidations: 0 },
+      fault,
       stageAttachment,
     }),
   };
@@ -550,14 +523,7 @@ test("loads scoped Claude history before preparation completes and keeps Send lo
       status: "available",
       catalog: {
         models: [
-          {
-            id: "claude/claude-haiku-5-5",
-            providerId: "claude",
-            providerName: "Claude",
-            modelId: "claude-haiku-5-5",
-            modelName: "Haiku 5.5",
-            variants: ["low"],
-          },
+          catalogModel("claude", "Claude", "claude-haiku-5-5", "Haiku 5.5", { variants: ["low"] }),
         ],
         defaultModelsByProvider: {},
       },
@@ -602,15 +568,7 @@ test("loads scoped Claude history before preparation completes and keeps Send lo
         }}
       >
         <SessionViewContext value={{ id: entry.id, isActive: visible }}>
-          <WorkspaceSessionChat
-            isActive={visible && !archiving}
-            workspace={workspace}
-            record={entry}
-            chatSettings={DEFAULT_CHAT_SETTINGS}
-            reusablePrompts={[]}
-            onToolRefresh={() => {}}
-            isMounted={() => true}
-          />
+          <TestChat isActive={visible && !archiving} workspace={workspace} record={entry} />
         </SessionViewContext>
       </AgentSessionHistoryLoadContext>
     </Harness>
@@ -689,15 +647,12 @@ test.each([OPENCODE_RUNTIME_DESCRIPTOR, CLAUDE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME
       models: {
         status: "available",
         catalog: {
-          models: ["first", "second"].map((modelId) => ({
-            id: `provider/${modelId}`,
-            providerId: "provider",
-            providerName: "Provider",
-            modelId,
-            modelName: modelId,
-            variants: ["low", "high"],
-            speedLevels: [{ id: "fast", label: "Fast" }],
-          })),
+          models: ["first", "second"].map((modelId) =>
+            catalogModel("provider", "Provider", modelId, modelId, {
+              variants: ["low", "high"],
+              speedLevels: [{ id: "fast", label: "Fast" }],
+            }),
+          ),
           defaultModelsByProvider: {},
         },
       },
@@ -708,15 +663,7 @@ test.each([OPENCODE_RUNTIME_DESCRIPTOR, CLAUDE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME
     connection.host.client.workspaceSessionStart = start;
     const chat = (record: WorkspaceSession) => (
       <Harness>
-        <WorkspaceSessionChat
-          isActive
-          workspace={workspace}
-          record={record}
-          chatSettings={DEFAULT_CHAT_SETTINGS}
-          reusablePrompts={[]}
-          onToolRefresh={() => {}}
-          isMounted={() => true}
-        />
+        <TestChat workspace={workspace} record={record} />
       </Harness>
     );
     const view = render(chat(entry));
@@ -791,14 +738,15 @@ test.each(["model", "effort", "profile"] as const)(
       models: {
         status: "available",
         catalog: {
-          models: modelIds.map((modelId) => ({
-            id: `${providerId}/${modelId}`,
-            providerId,
-            providerName: descriptor.kind === "claude" ? "Anthropic" : "OpenAI",
-            modelId,
-            modelName: modelId,
-            variants: ["low", "high"],
-          })),
+          models: modelIds.map((modelId) =>
+            catalogModel(
+              providerId,
+              descriptor.kind === "claude" ? "Anthropic" : "OpenAI",
+              modelId,
+              modelId,
+              { variants: ["low", "high"] },
+            ),
+          ),
           profiles:
             control === "profile"
               ? [
@@ -829,17 +777,7 @@ test.each(["model", "effort", "profile"] as const)(
     function Chat() {
       const [record, setRecord] = useState(entry);
       updateRecord = setRecord;
-      return (
-        <WorkspaceSessionChat
-          isActive
-          workspace={workspace}
-          record={record}
-          chatSettings={DEFAULT_CHAT_SETTINGS}
-          reusablePrompts={[]}
-          onToolRefresh={() => {}}
-          isMounted={() => true}
-        />
-      );
+      return <TestChat workspace={workspace} record={record} />;
     }
     const view = await act(async () =>
       render(
@@ -852,10 +790,9 @@ test.each(["model", "effort", "profile"] as const)(
       await waitFor(() => expect(view.getByLabelText("Pending queries").textContent).toBe("0"));
       await view.findByRole("button", { name: "Send message" });
       const editor = view.getByRole("combobox", { name: "Message composer" });
-      const resume = view.queryByRole("button", { name: "Resume" });
       // Every runtime of this test supports Resume, OpenCode included.
-      expect(resume).not.toBeNull();
-      expect(resume?.hasAttribute("disabled")).toBe(false);
+      const resume = view.getByRole("button", { name: "Resume" });
+      expect(resume.hasAttribute("disabled")).toBe(false);
       typeIntoComposer(view.container, "Unsent draft");
       const card = editor.closest(".rounded-xl");
       expect(card).not.toBeNull();
@@ -891,10 +828,8 @@ test.each(["model", "effort", "profile"] as const)(
       expect(view.getByRole("button", { name: "Send message" }).hasAttribute("disabled")).toBe(
         false,
       );
-      if (resume) {
-        expect(resume.isConnected).toBe(true);
-        expect(resume.hasAttribute("disabled")).toBe(false);
-      }
+      expect(resume.isConnected).toBe(true);
+      expect(resume.hasAttribute("disabled")).toBe(false);
       expect(
         view.queryByText("Wait for the current send or session change before resuming."),
       ).toBeNull();
@@ -915,24 +850,20 @@ test.each(["model", "effort", "profile"] as const)(
       expect(editor.isConnected).toBe(true);
       expect(editor.textContent).toContain("Unsent draft edited while saving");
       expect(card?.className).toBe(cardClass);
-      if (resume) {
-        expect(resume.isConnected).toBe(true);
-        expect(resume.hasAttribute("disabled")).toBe(false);
-      }
+      expect(resume.isConnected).toBe(true);
+      expect(resume.hasAttribute("disabled")).toBe(false);
       expect(view.getByRole("button", { name: "Send message" }).hasAttribute("disabled")).toBe(
         false,
       );
       expect(view.getByRole("button", { name: nextTriggerBase })).toBeTruthy();
-      if (resume) {
-        await act(async () => fireEvent.click(resume));
-        expect(resumeTurn).toHaveBeenCalledTimes(1);
-        expect(resumeTurn).toHaveBeenCalledWith({
-          runnerId: TEST_RUNNER_ID,
-          runtimeKind: session.runtimeKind,
-          externalSessionId: session.externalSessionId,
-          workingDirectory: session.workingDirectory,
-        });
-      } else expect(view.queryByRole("button", { name: "Resume" })).toBeNull();
+      await act(async () => fireEvent.click(resume));
+      expect(resumeTurn).toHaveBeenCalledTimes(1);
+      expect(resumeTurn).toHaveBeenCalledWith({
+        runnerId: TEST_RUNNER_ID,
+        runtimeKind: session.runtimeKind,
+        externalSessionId: session.externalSessionId,
+        workingDirectory: session.workingDirectory,
+      });
     } finally {
       save.resolve();
       view.unmount();
@@ -1001,7 +932,6 @@ test("workspace child attention follows live input for its exact session", async
               kind: "subagent",
               parentExternalSessionId: "native-parent",
               childExternalSessionId: "native-child",
-              subagentCorrelationKey: "subagent-message",
             },
           }),
         ],
@@ -1075,15 +1005,7 @@ test("workspace Recheck disables repeat input and shows pending feedback", async
     });
     return (
       <HostRuntimeStatusContext value={status}>
-        <WorkspaceSessionChat
-          isActive
-          workspace={workspace}
-          record={entry}
-          chatSettings={DEFAULT_CHAT_SETTINGS}
-          reusablePrompts={[]}
-          onToolRefresh={() => {}}
-          isMounted={() => true}
-        />
+        <TestChat workspace={workspace} record={entry} />
       </HostRuntimeStatusContext>
     );
   }
@@ -1122,24 +1044,10 @@ test("a missing workspace session retries observation, keeps failure visible, an
     workspaceName: "Test",
     checkouts: testWorkspaceRecordCheckouts("/repo"),
   };
-  const entry: WorkspaceSession = {
-    id: "missing-session",
-    runtimeKind: "opencode",
-    runnerId: TEST_RUNNER_ID,
-    externalSessionId: "missing-native",
-    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-    roleSnapshot: null,
-    selectedModel: null,
-    generatedTitle: null,
-    manualTitle: null,
-    targetBranch: null,
-    createdAt: 1000,
-    updatedAt: 1000,
-    archivedAt: null,
-  };
+  const entry = chatRecord("missing-session");
   const session = createAgentSessionFixture({
     runtimeKind: "opencode",
-    externalSessionId: "missing-native",
+    externalSessionId: entry.externalSessionId!,
     workingDirectory: "/repo",
     sessionAssociation: { kind: "repository", workspaceId: "A" },
     historyLoadState: "loaded",
@@ -1159,8 +1067,7 @@ test("a missing workspace session retries observation, keeps failure visible, an
     entry,
     session,
     store,
-    scenario: "observation-failure",
-    counters: { runtimeReads: 0, baselineLoads: 0, revalidations: 0 },
+    fault: "observation-failure",
   });
   const history = spyOn(h.operations, "loadAgentSessionHistory");
   const view = render(<h.Harness />);
@@ -1187,50 +1094,15 @@ test("a missing workspace session retries observation, keeps failure visible, an
 });
 
 test("returning to a retained chat expands requests without clearing drafts, while a preview keeps collapse choices", async () => {
-  const workspace = {
-    workspaceId: "A",
-    workspaceName: "Test",
-    checkouts: testWorkspaceRecordCheckouts("/repo"),
-  };
-  const entry: WorkspaceSession = {
-    id: "session-1",
-    runtimeKind: "opencode",
-    runnerId: TEST_RUNNER_ID,
-    externalSessionId: "native-1",
-    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-    roleSnapshot: null,
-    selectedModel: null,
-    generatedTitle: null,
-    manualTitle: null,
-    targetBranch: null,
-    createdAt: 1000,
-    updatedAt: 1000,
-    archivedAt: null,
-  };
-  const session = createAgentSessionFixture({
-    runtimeKind: "opencode",
-    externalSessionId: "native-1",
-    workingDirectory: "/repo",
-    sessionAssociation: { kind: "repository", workspaceId: "A" },
-    historyLoadState: "loaded",
-    livePresence: "present",
-    status: "idle",
-    pendingQuestions: [
-      buildQuestionRequest({
-        questions: [{ header: "Draft", question: "Enter an answer", options: [] }],
-      }),
-    ],
-    pendingApprovals: [buildApprovalRequest()],
-  });
-  const store = createAgentSessionsStore(workspace.workspaceId);
-  store.replaceSession(session);
-  const { Harness } = createWorkspaceChatHarness({
-    workspace,
-    entry,
-    session,
-    store,
-    scenario: "switch-return",
-    counters: { runtimeReads: 0, baselineLoads: 0, revalidations: 0 },
+  const { Harness, workspace, entry } = createPresentationScenario("opencode", [], {
+    session: {
+      pendingQuestions: [
+        buildQuestionRequest({
+          questions: [{ header: "Draft", question: "Enter an answer", options: [] }],
+        }),
+      ],
+      pendingApprovals: [buildApprovalRequest()],
+    },
   });
   const other = { ...entry, id: "session-2", externalSessionId: null };
   const onToolRefresh = () => {};
@@ -1297,58 +1169,20 @@ test("returning to a retained chat expands requests without clearing drafts, whi
 test.each(["retry", "streaming", "record-failure"] as const)(
   "workspace chat %s preserves readiness and completed turns",
   async (scenario) => {
-    const workspace = {
-      workspaceId: "A",
-      workspaceName: "Test",
-      checkouts: testWorkspaceRecordCheckouts("/repo"),
-    };
-    const entry: WorkspaceSession = {
-      id: "session-1",
-      runtimeKind: "opencode",
-      runnerId: TEST_RUNNER_ID,
-      externalSessionId: "native-1",
-      executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-      roleSnapshot: null,
-      selectedModel: null,
-      generatedTitle: null,
-      manualTitle: null,
-      targetBranch: null,
-      createdAt: 1000,
-      updatedAt: 1000,
-      archivedAt: null,
-    };
     const messages = [
       buildMessage("user", "First question", { id: "user-1" }),
       buildMessage("assistant", "Completed answer", { id: "assistant-1" }),
       buildMessage("user", "Second question", { id: "user-2" }),
       buildMessage("assistant", "Current answer", { id: "assistant-2" }),
     ];
-    const session = createAgentSessionFixture({
-      runtimeKind: "opencode",
-      externalSessionId: "native-1",
-      workingDirectory: "/repo",
-      sessionAssociation: { kind: "repository", workspaceId: "A" },
-      historyLoadState: "loaded",
-      status: scenario === "streaming" ? "running" : "idle",
-      messages,
-      pendingApprovals: [],
-      pendingQuestions: [],
-    });
-    const store = createAgentSessionsStore(workspace.workspaceId);
-    store.replaceSession(session);
-    const counters: WorkspaceChatCounters = {
-      runtimeReads: 0,
-      baselineLoads: 0,
-      revalidations: 0,
-    };
-    const { Harness, connection, completeObservation } = createWorkspaceChatHarness({
-      workspace,
-      entry,
-      session,
-      store,
-      scenario,
-      counters,
-    });
+    const { Harness, connection, workspace, entry, session, store, completeObservation } =
+      createPresentationScenario("opencode", messages, {
+        fault: scenario === "streaming" ? undefined : scenario,
+        session: {
+          livePresence: "unobserved",
+          status: scenario === "streaming" ? "running" : "idle",
+        },
+      });
     const renderCounts = new Map<string, number>();
     const OriginalMessageBody = messageContent.MessageBody;
     const body = spyOn(messageContent, "MessageBody").mockImplementation((props) => {
@@ -1377,7 +1211,7 @@ test.each(["retry", "streaming", "record-failure"] as const)(
           store.replaceSession({
             ...session,
             messages: createSessionMessagesState(
-              "native-1",
+              session.externalSessionId,
               [
                 ...session.messages.items.slice(0, 3),
                 { ...session.messages.items[3]!, content: "Current answer with another token" },
@@ -1440,52 +1274,11 @@ test.each(["retry", "streaming", "record-failure"] as const)(
 );
 
 test("workspace chat reuses its loaded transcript when the view remounts", async () => {
-  const workspace = {
-    workspaceId: "A",
-    workspaceName: "Test",
-    checkouts: testWorkspaceRecordCheckouts("/repo"),
-  };
-  const entry: WorkspaceSession = {
-    id: "session-1",
-    runtimeKind: "opencode",
-    runnerId: TEST_RUNNER_ID,
-    externalSessionId: "native-1",
-    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-    roleSnapshot: null,
-    selectedModel: null,
-    generatedTitle: null,
-    manualTitle: null,
-    targetBranch: null,
-    createdAt: 1000,
-    updatedAt: 1000,
-    archivedAt: null,
-  };
-  const session = createAgentSessionFixture({
-    runtimeKind: "opencode",
-    externalSessionId: "native-1",
-    workingDirectory: "/repo",
-    sessionAssociation: { kind: "repository", workspaceId: "A" },
-    historyLoadState: "loaded",
-    status: "idle",
-    messages: [buildMessage("assistant", "Retained answer", { id: "assistant-1" })],
-    pendingApprovals: [],
-    pendingQuestions: [],
-  });
-  const store = createAgentSessionsStore(workspace.workspaceId);
-  store.replaceSession(session);
-  const counters: WorkspaceChatCounters = {
-    runtimeReads: 0,
-    baselineLoads: 0,
-    revalidations: 0,
-  };
-  const { Harness } = createWorkspaceChatHarness({
-    workspace,
-    entry,
-    session,
-    store,
-    scenario: "switch-return",
-    counters,
-  });
+  const { Harness, counters } = createPresentationScenario(
+    "opencode",
+    [buildMessage("assistant", "Retained answer", { id: "assistant-1" })],
+    { session: { livePresence: "unobserved" } },
+  );
 
   const view = await act(async () => render(<Harness />));
   try {
@@ -1516,15 +1309,10 @@ const savedModel: AgentModelSelection = {
 const preparationCatalog = (): AgentModelCatalog => ({
   runtime: OPENCODE_RUNTIME_DESCRIPTOR,
   models: [
-    {
-      id: "openai/gpt-5",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "gpt-5",
-      modelName: "GPT 5",
+    catalogModel("openai", "OpenAI", "gpt-5", "GPT 5", {
       variants: ["low", "high"],
       speedLevels: [{ id: "priority", label: "Fast" }],
-    },
+    }),
   ],
   defaultModelsByProvider: { openai: "gpt-5" },
   profiles: [
@@ -1537,7 +1325,7 @@ function createPreparationScenario(
   selection: AgentModelSelection = savedModel,
   stageAttachment?: AttachmentStager,
 ) {
-  const h = createPresentationScenario("opencode", [], stageAttachment);
+  const h = createPresentationScenario("opencode", [], { stageAttachment });
   h.entry.selectedModel = { ...selection, runtimeKind: "opencode" };
   h.session.selectedModel = { ...selection };
   h.store.replaceSession(h.session);
@@ -1804,17 +1592,7 @@ test("Mention in parent updates the draft without a toast or a send", async () =
     },
     undefined,
   );
-  const chat = (record: WorkspaceSession) => (
-    <WorkspaceSessionChat
-      isActive
-      workspace={workspace}
-      record={record}
-      chatSettings={DEFAULT_CHAT_SETTINGS}
-      reusablePrompts={[]}
-      onToolRefresh={() => {}}
-      isMounted={() => true}
-    />
-  );
+  const chat = (record: WorkspaceSession) => <TestChat workspace={workspace} record={record} />;
   const send = mock<AgentOperationsContextValue["sendAgentMessage"]>(async () => null);
   operations.sendAgentMessage = send;
   const view = await act(async () =>

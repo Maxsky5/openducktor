@@ -2,25 +2,11 @@ import { useCallback, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import type { DiagnosticsToastIssue } from "@openducktor/frontend-core/diagnostics/check-diagnostics";
 
-export type DiagnosticsToastApi = {
-  error: (
-    message: string,
-    options?: { description?: string; id?: string; duration?: number },
-  ) => void;
-  dismiss: (toastId?: string | number) => void;
-};
-
-export function useDiagnosticsToasts(
-  diagnosticsToastIssues: DiagnosticsToastIssue[],
-  toastApi: DiagnosticsToastApi = toast,
-): void {
-  const issueSignaturesRef = useRef<Map<string, string> | null>(null);
-  if (issueSignaturesRef.current === null) {
-    issueSignaturesRef.current = new Map<string, string>();
-  }
-  const issueSignatures = issueSignaturesRef.current;
+export function useDiagnosticsToasts(diagnosticsToastIssues: DiagnosticsToastIssue[]): void {
+  const issueSignaturesRef = useRef(new Map<string, string>());
 
   useEffect(() => {
+    const issueSignatures = issueSignaturesRef.current;
     const nextIssueIds = new Set(diagnosticsToastIssues.map((issue) => issue.id));
 
     for (const issueId of issueSignatures.keys()) {
@@ -28,7 +14,7 @@ export function useDiagnosticsToasts(
         continue;
       }
 
-      toastApi.dismiss(issueId);
+      toast.dismiss(issueId);
       issueSignatures.delete(issueId);
     }
 
@@ -38,7 +24,7 @@ export function useDiagnosticsToasts(
         continue;
       }
 
-      toastApi.error(issue.title, {
+      toast.error(issue.title, {
         id: issue.id,
         description: issue.description,
         duration: Number.POSITIVE_INFINITY,
@@ -46,14 +32,15 @@ export function useDiagnosticsToasts(
 
       issueSignatures.set(issue.id, signature);
     }
-  }, [diagnosticsToastIssues, issueSignatures, toastApi]);
+  }, [diagnosticsToastIssues]);
 
   const dismissTrackedIssues = useCallback(() => {
+    const issueSignatures = issueSignaturesRef.current;
     for (const issueId of issueSignatures.keys()) {
-      toastApi.dismiss(issueId);
+      toast.dismiss(issueId);
     }
     issueSignatures.clear();
-  }, [issueSignatures, toastApi]);
+  }, []);
 
   useEffect(() => dismissTrackedIssues, [dismissTrackedIssues]);
 }

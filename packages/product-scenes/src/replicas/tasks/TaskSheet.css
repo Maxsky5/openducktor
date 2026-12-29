@@ -1,6 +1,6 @@
 @layer replica {
   :where(.stage) {
-    /* The sheet and its overlay cover the window: bg-black/45 with backdrop-blur-sm. */
+    /* The sheet and its overlay cover the window: bg-scrim with backdrop-blur-sm. */
     .ts-layer {
       position: absolute;
       inset: 0;
@@ -25,9 +25,7 @@
       border-left: calc(1 * var(--u)) solid var(--overlay-border);
       background: var(--dialog);
       box-shadow: var(--shadow-xl);
-    }
-    /* A card in the dialog keeps its edge and takes the dialog color, as styles.css. */
-    .ts-sheet {
+      /* A card in the dialog keeps its edge and takes the dialog color, as styles.css. */
       --card: var(--dialog);
     }
     /* The header: px-5 py-4 with a bottom border. */

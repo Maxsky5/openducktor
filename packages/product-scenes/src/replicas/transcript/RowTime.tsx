@@ -1,5 +1,5 @@
-// The timing of an ODT tool card: ToolMessageTiming of agent-chat-tool-message-timing.tsx. A
-// running card shows moving bars and no duration yet.
+// The timing of an ODT tool card or a browser tool card: ToolMessageTiming of
+// agent-chat-tool-message-timing.tsx. A running card shows moving bars and no duration yet.
 import type { ReactElement } from "react";
 import { RunningBars } from "./RunningBars";
 import "./RowTime.css";

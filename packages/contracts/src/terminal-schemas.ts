@@ -5,11 +5,7 @@ import { withMaxUtf16Length } from "./string-schemas";
 
 const terminalCommandFailureDetailsSchema = z.record(z.string(), z.json());
 
-export const TERMINAL_ID_MAX_LENGTH = 128;
-export const terminalIdSchema = withMaxUtf16Length(
-  z.string().trim().min(1),
-  TERMINAL_ID_MAX_LENGTH,
-);
+export const terminalIdSchema = withMaxUtf16Length(z.string().trim().min(1), 128);
 export const terminalTaskIdSchema = z.string().trim().min(1);
 const terminalWorkspaceIdSchema = z.string().trim().min(1);
 const terminalSessionIdSchema = z.string().trim().min(1);
@@ -34,6 +30,9 @@ export const terminalContextSchema = z.union([
   workspaceSessionTerminalContextSchema,
 ]);
 export type TerminalContext = z.infer<typeof terminalContextSchema>;
+
+/** The host runs at most this many terminals for one task or chat. */
+export const MAX_OWNER_TERMINALS = 8;
 
 export const terminalOwnedContextSchema = z.union([
   taskTerminalContextSchema,
@@ -79,7 +78,6 @@ export const terminalExitSchema = z
     exitedAt: z.string().min(1),
   })
   .strict();
-export type TerminalExit = z.infer<typeof terminalExitSchema>;
 
 export const terminalCommandResultSchema = z.discriminatedUnion("type", [
   z.strictObject({
@@ -187,21 +185,9 @@ export type TerminalRunActionRequest = z.infer<typeof terminalRunActionRequestSc
 
 export const terminalListFilterSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("all") }).strict(),
-  z
-    .object({
-      kind: z.literal("task"),
-      workspaceId: terminalWorkspaceIdSchema,
-      taskId: terminalTaskIdSchema,
-    })
-    .strict(),
+  taskTerminalContextSchema.extend({ kind: z.literal("task") }),
   z.object({ kind: z.literal("unassociated") }).strict(),
-  z
-    .object({
-      kind: z.literal("workspace_session"),
-      workspaceId: terminalWorkspaceIdSchema,
-      sessionId: terminalSessionIdSchema,
-    })
-    .strict(),
+  workspaceSessionTerminalContextSchema,
 ]);
 export type TerminalListFilter = z.infer<typeof terminalListFilterSchema>;
 

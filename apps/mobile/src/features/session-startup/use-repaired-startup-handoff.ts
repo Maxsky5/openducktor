@@ -8,7 +8,6 @@ import { useVisibleHandoff } from "./use-visible-handoff";
 /** A completed repair has no original command callback left to open its saved session. */
 export const useRepairedStartupHandoff = (
   attempt: StartupAttempt | null,
-  commandPending = false,
   onInlineReady?: (attemptId: string) => void,
 ): void => {
   const failedIds = useRef(new Set<string>());
@@ -22,8 +21,7 @@ export const useRepairedStartupHandoff = (
       attempt &&
       startupAttempts.isReadyForHandoff(attempt.id) &&
       (attempt.presentation === "dialog" || (attempt.presentation === "inline" && onInlineReady)) &&
-      failedIds.current.has(attempt.id) &&
-      !commandPending
+      failedIds.current.has(attempt.id)
     )
       void visibleHandoff(() => {
         const current = startupAttempts.getAttempt(attempt.id);
@@ -36,13 +34,5 @@ export const useRepairedStartupHandoff = (
         if (current.presentation === "inline") onInlineReady?.(current.id);
         else openSession(current.id);
       });
-  }, [
-    attempt,
-    commandPending,
-    navigation,
-    onInlineReady,
-    openSession,
-    startupAttempts,
-    visibleHandoff,
-  ]);
+  }, [attempt, navigation, onInlineReady, openSession, startupAttempts, visibleHandoff]);
 };

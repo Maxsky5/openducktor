@@ -9,7 +9,7 @@ import {
   type ClaudeHistoryMessage,
   type ClaudeHistoryReadFailure,
 } from "./claude-agent-sdk-history-messages";
-import type { ClaudeTranscriptReadOptions } from "./claude-transcript-reader";
+import type { ClaudeTranscriptReader } from "./claude-transcript-reader";
 import { hasFinalStopStep, type ClaudeLiveUserMessage } from "./claude-agent-sdk-history-support";
 import { isClaudeSubagentTranscriptTarget } from "./claude-agent-sdk-subagent-transcripts";
 import type { ClaudeEventSession } from "./claude-agent-sdk-event-session";
@@ -72,15 +72,16 @@ export const finalizeClaudeHistory = (
   );
 };
 
-export type ClaudeHistoryLoadOptions = ClaudeTranscriptReadOptions & {
+type ClaudeHistoryLoadOptions = {
+  reader: ClaudeTranscriptReader;
   redact?: (text: string) => string;
 };
 
 export const loadClaudeHistory = (
   input: LoadAgentSessionHistoryInput,
   now: () => string,
-  liveContext?: ClaudeLiveHistoryContext,
-  options: ClaudeHistoryLoadOptions = {},
+  liveContext: ClaudeLiveHistoryContext | undefined,
+  options: ClaudeHistoryLoadOptions,
 ): Effect.Effect<AgentSessionHistoryMessage[], ClaudeHistoryReadFailure> =>
   projectClaudeHistory(
     input,
@@ -98,8 +99,8 @@ type ClaudeHistorySnapshot = {
 export const loadClaudeHistorySnapshot = (
   input: LoadAgentSessionHistoryInput,
   now: () => string,
-  liveContext?: ClaudeLiveHistoryContext,
-  options: ClaudeHistoryLoadOptions = {},
+  liveContext: ClaudeLiveHistoryContext | undefined,
+  options: ClaudeHistoryLoadOptions,
 ): Effect.Effect<ClaudeHistorySnapshot, ClaudeHistoryReadFailure> =>
   Effect.gen(function* () {
     const projectionInput = yield* loadClaudeHistoryProjectionInput(input, options);

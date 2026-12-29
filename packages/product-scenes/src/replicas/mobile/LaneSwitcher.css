@@ -8,11 +8,6 @@
      * theme, and the secondary text. The board wash mixes the light wash 70 % into the canvas, or
      * the dark accent 7 %.
      */
-    .mob-phone {
-      --slate-400: oklch(70.4% 0.04 256.788);
-      --slate-500: oklch(55.4% 0.046 257.417);
-      --neutral-500: oklch(55.6% 0 0);
-    }
     .mob-phone [data-tone] {
       --lane-soft: var(--muted);
       --lane-border: var(--border);
@@ -66,7 +61,7 @@
       --lane-wash: color-mix(in srgb, var(--lane-soft) 70%, var(--chat-background));
     }
     :where([data-theme="dark"]) & .mob-phone [data-tone] {
-      --lane-accent: var(--neutral-500);
+      --lane-accent: oklch(55.6% 0 0);
     }
     :where([data-theme="dark"]) & .mob-phone [data-tone="pending"] {
       --lane-border: var(--violet-800);

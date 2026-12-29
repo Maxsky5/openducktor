@@ -16,7 +16,7 @@ const autopilotOutcomeFieldsSchema = z.strictObject({
 });
 
 /** The result of one automatic attempt. A canceled launch is a failure. */
-export const autopilotOutcomeSchema = z.discriminatedUnion("kind", [
+const autopilotOutcomeSchema = z.discriminatedUnion("kind", [
   autopilotOutcomeFieldsSchema.extend({
     kind: z.literal("started"),
     launch: workflowLaunchResultSchema,

@@ -15,22 +15,6 @@ import {
   Workflow,
 } from "lucide-react";
 
-export type SettingsSectionId =
-  | "keyboard-shortcuts"
-  | "general"
-  | "remote-access"
-  | "runners"
-  | "git"
-  | "runtimes"
-  | "repositories"
-  | "prompts"
-  | "reusable-prompts"
-  | "custom-agent-roles"
-  | "appearance"
-  | "chat"
-  | "kanban"
-  | "autopilot"
-  | "notifications";
 export type RepositorySectionId = "configuration" | "scripts" | "git" | "agents" | "prompts";
 
 export const SETTINGS_DESCRIPTION = "Manage your agents, workspaces and app preferences.";
@@ -47,11 +31,7 @@ export const REPOSITORY_PROMPTS_TITLE = "Repository prompts";
 export const WORKFLOW_PROMPTS_DESCRIPTION =
   "The prompts that this workflow uses in its steps. A change applies to every task of this workflow.";
 
-export const SETTINGS_SECTIONS: ReadonlyArray<{
-  id: SettingsSectionId;
-  label: string;
-  icon: LucideIcon;
-}> = [
+export const SETTINGS_SECTIONS = [
   { id: "general", label: "General", icon: SlidersHorizontal },
   { id: "keyboard-shortcuts", label: "Keyboard shortcuts", icon: Keyboard },
   { id: "appearance", label: "Appearance", icon: Palette },
@@ -65,9 +45,11 @@ export const SETTINGS_SECTIONS: ReadonlyArray<{
   { id: "custom-agent-roles", label: "Custom agent roles", icon: MessageSquareText },
   { id: "chat", label: "Sessions", icon: MessageSquare },
   { id: "notifications", label: "Notifications", icon: Bell },
-  { id: "kanban" as const, label: "Kanban", icon: Columns3 },
+  { id: "kanban", label: "Kanban", icon: Columns3 },
   { id: "autopilot", label: "Autopilot", icon: Workflow },
-];
+] as const satisfies ReadonlyArray<{ id: string; label: string; icon: LucideIcon }>;
+
+export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]["id"];
 
 export const REPOSITORY_SECTIONS: ReadonlyArray<{
   id: RepositorySectionId;

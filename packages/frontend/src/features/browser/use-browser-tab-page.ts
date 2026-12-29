@@ -44,7 +44,6 @@ export const useBrowserTabPage = ({
     },
     slotProps: {
       ref: setSlot,
-      "data-browser-slot": surfaceKey,
       "data-browser-tab-id": tabId,
       ...pageFocus.slotProps,
     },

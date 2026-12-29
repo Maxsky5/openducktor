@@ -53,10 +53,6 @@ const gitRebaseBranchMock = mock<HostClient["gitRebaseBranch"]>(async () => ({
 const gitAbortConflictMock = mock<HostClient["gitAbortConflict"]>(async () => ({
   output: "aborted",
 }));
-const gitRebaseAbortMock = mock<HostClient["gitRebaseAbort"]>(async () => ({
-  outcome: "aborted",
-  output: "aborted",
-}));
 /** A Git result. Each `observedAtMs` gives its own snapshots, so a test can see which one a request used. */
 const createChangeResult = (observedAtMs = 2, affectedPaths = ["src/main.ts"]): GitChangeResult => {
   const localChanges = createLocalChanges();
@@ -183,7 +179,6 @@ beforeEach(async () => {
       gitPullBranch: gitPullBranchMock,
       gitRebaseBranch: gitRebaseBranchMock,
       gitAbortConflict: gitAbortConflictMock,
-      gitRebaseAbort: gitRebaseAbortMock,
       gitChangeSelection: gitChangeSelectionMock,
     },
   });
@@ -207,31 +202,9 @@ beforeEach(() => {
   gitPullBranchMock.mockClear();
   gitRebaseBranchMock.mockClear();
   gitAbortConflictMock.mockClear();
-  gitRebaseAbortMock.mockClear();
   gitChangeSelectionMock.mockClear();
   toastSuccessMock.mockClear();
   toastErrorMock.mockClear();
-  gitCommitAllMock.mockImplementation(async () => ({
-    outcome: "committed",
-    commitHash: "abc123",
-    output: "committed",
-  }));
-  gitCommitStagedMock.mockImplementation(async () => ({
-    outcome: "committed",
-    commitHash: "def456",
-    output: "committed",
-  }));
-  gitPushBranchMock.mockImplementation(async () => ({
-    outcome: "pushed",
-    remote: "origin",
-    branch: "feature/task-10",
-    output: "done",
-  }));
-  gitPullBranchMock.mockImplementation(async () => ({ outcome: "pulled", output: "updated" }));
-  gitRebaseBranchMock.mockImplementation(async () => ({ outcome: "rebased", output: "rebased" }));
-  gitAbortConflictMock.mockImplementation(async () => ({ output: "aborted" }));
-  gitRebaseAbortMock.mockImplementation(async () => ({ outcome: "aborted", output: "aborted" }));
-  gitChangeSelectionMock.mockImplementation(async () => createChangeResult());
 });
 
 describe("useAgentStudioGitActions", () => {
@@ -1401,19 +1374,6 @@ describe("useAgentStudioGitActions", () => {
     }
   });
 
-  test("does not request a lock banner when git actions are unlocked", async () => {
-    const harness = createHookHarness(createBaseArgs());
-
-    try {
-      await harness.mount();
-
-      expect(harness.getLatest().isGitActionsLocked).toBe(false);
-      expect(harness.getLatest().showLockReasonBanner).toBe(false);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("reports clear pull error when branch is unavailable", async () => {
     const harness = createHookHarness(createBaseArgs({ branch: null }));
 
@@ -1532,14 +1492,15 @@ describe("useAgentStudioGitActions", () => {
           await state.rebaseOntoTarget();
         });
 
-        expect(harness.getLatest().gitConflict).toEqual({
+        const conflict: GitConflict = {
           operation: "rebase",
           currentBranch: "feature/task-10",
           targetBranch: "origin/main",
           conflictedFiles: ["src/main.ts", "src/lib.ts"],
           output: "CONFLICT (content): Merge conflict in src/main.ts",
           workingDir: conflictDirectory,
-        });
+        };
+        expect(harness.getLatest().gitConflict).toEqual(conflict);
         expect(harness.getLatest().gitConflictAutoOpenNonce).toBe(1);
         expect(harness.getLatest().rebaseError).toBeNull();
         expect(refreshDiffData).toHaveBeenCalledTimes(1);
@@ -1548,25 +1509,8 @@ describe("useAgentStudioGitActions", () => {
           await state.askBuilderToResolveGitConflict();
         });
 
-        expect(onResolveGitConflict).toHaveBeenCalledWith(
-          {
-            operation: "rebase",
-            currentBranch: "feature/task-10",
-            targetBranch: "origin/main",
-            conflictedFiles: ["src/main.ts", "src/lib.ts"],
-            output: "CONFLICT (content): Merge conflict in src/main.ts",
-            workingDir: conflictDirectory,
-          },
-          expect.any(Function),
-        );
-        expect(harness.getLatest().gitConflict).toEqual({
-          operation: "rebase",
-          currentBranch: "feature/task-10",
-          targetBranch: "origin/main",
-          conflictedFiles: ["src/main.ts", "src/lib.ts"],
-          output: "CONFLICT (content): Merge conflict in src/main.ts",
-          workingDir: conflictDirectory,
-        });
+        expect(onResolveGitConflict).toHaveBeenCalledWith(conflict, expect.any(Function));
+        expect(harness.getLatest().gitConflict).toEqual(conflict);
         if (workingDir === null) {
           await harness.run((state) => state.abortGitConflict());
           expect(gitAbortConflictMock).toHaveBeenCalledWith(CHECKOUT, "rebase", "/repo");
@@ -1670,7 +1614,7 @@ describe("useAgentStudioGitActions", () => {
     }
   });
 
-  test("tracks ask-builder action lifecycle while request is pending", async () => {
+  test("sends one conflict request and blocks other conflict actions while it is pending", async () => {
     const resolveDeferred =
       Promise.withResolvers<ReturnType<typeof createAgentMessageSendReceipt>>();
     const onResolveGitConflict = mock(async () => resolveDeferred.promise);
@@ -1695,6 +1639,8 @@ describe("useAgentStudioGitActions", () => {
 
       await harness.run((state) => {
         void state.askBuilderToResolveGitConflict();
+        void state.askBuilderToResolveGitConflict();
+        void state.abortGitConflict();
       });
 
       await harness.waitFor(
@@ -1708,6 +1654,8 @@ describe("useAgentStudioGitActions", () => {
       await harness.waitFor((state) => !state.isHandlingGitConflict);
       expect(harness.getLatest().gitConflictAction).toBeNull();
       expect(harness.getLatest().gitConflict).not.toBeNull();
+      expect(onResolveGitConflict).toHaveBeenCalledTimes(1);
+      expect(gitAbortConflictMock).not.toHaveBeenCalled();
       expect(toastSuccessMock).toHaveBeenCalledWith("Conflict request sent to Builder");
     } finally {
       await harness.unmount();

@@ -16,8 +16,6 @@ import type { ClaudeGoalEvent, ClaudeSessionContext } from "./claude-agent-sdk-t
 
 const OBJECTIVE = "All tests pass";
 
-/** An SDK stream frame with the fields that the goal observer reads. */
-type ClaudeFrameFixture = ClaudeProtocolObject;
 const SESSION_ID = "6f4b8d1e-0c2a-4f3e-9a7b-1d2c3e4f5a6b";
 
 const goalRecord = (
@@ -115,7 +113,7 @@ const createSession = async (records: ClaudeProtocolObject[] = []) => {
   };
   const events: ClaudeGoalEvent[] = [];
   const failures: Error[] = [];
-  const observe = (frame: ClaudeFrameFixture) =>
+  const observe = (frame: ClaudeProtocolObject) =>
     observeClaudeGoalFrame({
       session,
       // SAFETY: The observer reads frames through its own schemas, like live SDK frames.

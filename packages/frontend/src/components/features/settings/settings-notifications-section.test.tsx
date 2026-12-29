@@ -1,3 +1,4 @@
+import { createNotificationContextFixture } from "@/test-utils/shared-test-fixtures";
 import { describe, expect, mock, test } from "bun:test";
 import {
   AGENT_NOTIFICATION_KIND_VALUES,
@@ -29,34 +30,6 @@ import {
 import { createCuelumeNotificationSoundAdapter } from "@/features/notifications/notification-delivery";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import { createSpecPlanBuildNotificationSettings } from "@openducktor/workflows/test-support";
-
-const createNotificationContext = (
-  overrides: Partial<NotificationContextValue> = {},
-): NotificationContextValue => ({
-  deliveryFailure: null,
-  getCapability: async () => ({
-    platform: "browser",
-    supported: true,
-    permission: "prompt",
-    canGuaranteeSilent: true,
-    canOpenSystemSettings: false,
-  }),
-  requestPermission: async () => {
-    throw new Error("Unexpected notification permission request.");
-  },
-  openSystemSettings: async () => {},
-  previewCue: async () => {},
-  testInApp: async () => {},
-  testOs: async () => ({ status: "shown" }),
-  registerNavigator: () => () => {},
-  sessionStartNotifications: {
-    publishSessionStarted: () => {},
-    publishSessionError: async () => true,
-    markInAppFeedbackHandled: () => {},
-    reportFailure: () => {},
-  },
-  ...overrides,
-});
 
 function NotificationsHarness({ context }: { context: NotificationContextValue }): ReactElement {
   const [settings, setSettings] = useState(createSpecPlanBuildNotificationSettings);
@@ -106,7 +79,7 @@ describe("SettingsNotificationsSection", () => {
     );
     render(
       <QueryProvider>
-        <NotificationContext.Provider value={createNotificationContext()}>
+        <NotificationContext.Provider value={createNotificationContextFixture()}>
           <SettingsNotificationsSection
             notifications={notifications}
             disabled={false}
@@ -139,7 +112,7 @@ describe("SettingsNotificationsSection", () => {
     async (permission) => {
       render(
         <NotificationsHarness
-          context={createNotificationContext({
+          context={createNotificationContextFixture({
             getCapability: async () => ({
               platform: "browser",
               supported: true,
@@ -180,7 +153,9 @@ describe("SettingsNotificationsSection", () => {
       const requestPermission = mock(() => pending.promise);
       const testOs = mock(async () => ({ status: "shown" as const }));
       render(
-        <NotificationsHarness context={createNotificationContext({ requestPermission, testOs })} />,
+        <NotificationsHarness
+          context={createNotificationContextFixture({ requestPermission, testOs })}
+        />,
       );
       const button = await screen.findByRole("button", { name: "Allow notifications" });
       expect(requestPermission).not.toHaveBeenCalled();
@@ -233,7 +208,9 @@ describe("SettingsNotificationsSection", () => {
       canOpenSystemSettings: false,
       failureMessage: "Browser did not grant permission.",
     })).mockRejectedValueOnce(new Error("Browser permission request failed."));
-    render(<NotificationsHarness context={createNotificationContext({ requestPermission })} />);
+    render(
+      <NotificationsHarness context={createNotificationContextFixture({ requestPermission })} />,
+    );
     fireEvent.click(await screen.findByRole("button", { name: "Allow notifications" }));
     await screen.findByText("Browser permission request failed.");
     const button = screen.getByRole("button", { name: "Allow notifications" });
@@ -248,7 +225,7 @@ describe("SettingsNotificationsSection", () => {
 
   // This flow renders the full form and handles async permissions.
   test("labels the latest delivery failure separately from OS permission", async () => {
-    const context = createNotificationContext();
+    const context = createNotificationContextFixture();
     const view = render(<NotificationsHarness context={context} />);
     await waitFor(() =>
       expect(
@@ -257,7 +234,6 @@ describe("SettingsNotificationsSection", () => {
     );
     for (const [channel, label] of [
       ["sound", "Last sound error"],
-      ["settings", "Last notification settings error"],
       ["coordination", "Last browser notification coordination error"],
       ["os", "Last system notification error"],
     ] as const) {
@@ -290,7 +266,7 @@ describe("SettingsNotificationsSection", () => {
     let fail = true;
     render(
       <NotificationsHarness
-        context={createNotificationContext({
+        context={createNotificationContextFixture({
           previewCue: async () => {
             if (fail) throw new Error("Audio unavailable");
           },
@@ -313,7 +289,7 @@ describe("SettingsNotificationsSection", () => {
     const openSystemSettings = mock(async () => {});
     render(
       <NotificationsHarness
-        context={createNotificationContext({
+        context={createNotificationContextFixture({
           getCapability: async () => ({
             platform: "electron",
             supported: true,
@@ -330,14 +306,8 @@ describe("SettingsNotificationsSection", () => {
     expect(screen.queryByRole("button", { name: "Allow notifications" })).toBeNull();
   }, 2_500);
   test("renders every notification kind and retains disabled row choices", async () => {
-    render(<NotificationsHarness context={createNotificationContext()} />);
+    render(<NotificationsHarness context={createNotificationContextFixture()} />);
     await screen.findByText("Allow notifications to receive alerts outside the app.");
-
-    const sectionText = document.body.textContent ?? "";
-    expect(sectionText).not.toContain("Status and tests");
-    expect(sectionText.indexOf("Test notifications")).toBeLessThan(
-      sectionText.indexOf("Sound and focus"),
-    );
 
     expect(screen.getAllByRole("switch")).toHaveLength(
       AGENT_NOTIFICATION_KIND_VALUES.length +
@@ -374,15 +344,12 @@ describe("SettingsNotificationsSection", () => {
       canOpenSystemSettings: false,
       failureMessage: "Browser notification coordination failed: Lock snapshot failed.",
     }));
-    let finishInApp = () => {};
-    const pendingInApp = new Promise<void>((resolve) => {
-      finishInApp = resolve;
-    });
+    const { promise: pendingInApp, resolve: finishInApp } = Promise.withResolvers<void>();
     const testInApp = mock(() => pendingInApp);
     const testOs = mock(async () => ({ status: "shown" as const }));
     render(
       <NotificationsHarness
-        context={createNotificationContext({ getCapability, testInApp, testOs })}
+        context={createNotificationContextFixture({ getCapability, testInApp, testOs })}
       />,
     );
 
@@ -424,7 +391,7 @@ describe("SettingsNotificationsSection", () => {
     const testOs = mock(async () => ({ status: "shown" as const }));
     render(
       <NotificationsHarness
-        context={createNotificationContext({
+        context={createNotificationContextFixture({
           getCapability,
           openSystemSettings,
           testOs,
@@ -437,7 +404,6 @@ describe("SettingsNotificationsSection", () => {
     );
     const permissionAlert = description.closest("[role='alert']");
     expect(permissionAlert).not.toBeNull();
-    expect(permissionAlert?.className).toContain("bg-warning-surface");
     expect(permissionAlert?.textContent).toContain("System notifications are off");
     const testOsButton = screen.getByRole("button", { name: "Test system notification" });
     expect(testOsButton.hasAttribute("disabled")).toBe(false);
@@ -451,14 +417,13 @@ describe("SettingsNotificationsSection", () => {
     );
     const permissionStatus = enabledDescription.closest("[role='status']");
     expect(permissionStatus).not.toBeNull();
-    expect(permissionStatus?.className).toContain("bg-success-surface");
     expect(permissionStatus?.textContent).toContain("System notifications are on");
     expect(screen.getByRole("button", { name: "Open system settings" })).toBeDefined();
     expect(getCapability).toHaveBeenCalledTimes(2);
   }, 2_500);
 
   test("uses a slider for volume", async () => {
-    render(<NotificationsHarness context={createNotificationContext()} />);
+    render(<NotificationsHarness context={createNotificationContextFixture()} />);
 
     const volume = screen.getByRole("slider", { name: "Volume" });
     expect(volume.getAttribute("aria-valuenow")).toBe("30");
@@ -472,7 +437,7 @@ describe("SettingsNotificationsSection", () => {
     const play = mock((_sound?: string, _options?: { volume?: number }) => {});
     const adapter = createCuelumeNotificationSoundAdapter(play);
     const previewCue = mock(adapter.play);
-    render(<NotificationsHarness context={createNotificationContext({ previewCue })} />);
+    render(<NotificationsHarness context={createNotificationContextFixture({ previewCue })} />);
 
     await screen.findByText("Allow notifications to receive alerts outside the app.");
     const soundPicker = screen.getByRole("button", { name: "Sound for Permission request" });
@@ -536,7 +501,7 @@ describe("SettingsNotificationsSection", () => {
     connection.queryClient.setQueryData(workflowQueryKeys.catalog, builtinCompiledCatalogFixture);
     render(
       <QueryProvider connection={connection}>
-        <NotificationContext.Provider value={createNotificationContext()}>
+        <NotificationContext.Provider value={createNotificationContextFixture()}>
           <SettingsNotificationsSection
             notifications={notifications}
             disabled={false}

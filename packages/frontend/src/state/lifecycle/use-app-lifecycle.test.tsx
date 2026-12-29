@@ -5,7 +5,7 @@ import { describe, expect, mock, test } from "bun:test";
 import type { TaskStoreCheck } from "@openducktor/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { waitFor } from "@testing-library/react";
-import { type PropsWithChildren, StrictMode, useMemo } from "react";
+import { type PropsWithChildren, StrictMode } from "react";
 import { toast } from "sonner";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { type RepoTaskData, taskQueryKeys } from "@openducktor/frontend-core/queries/tasks";
@@ -14,6 +14,7 @@ import {
   type TaskSnapshotResult,
   type TaskViewSync,
 } from "@openducktor/frontend-core/queries/task-view-sync";
+import type { AgentSessionViewSync } from "@openducktor/frontend-core/queries/agent-session-view-sync";
 import {
   boardEvent,
   eventCursor,
@@ -67,32 +68,68 @@ const taskViewSync: TaskViewSync = {
   releaseWorkspace: async () => {},
 };
 
+const workspaceA = {
+  workspaceId: "workspace-a",
+  workspaceName: "A",
+  checkouts: testWorkspaceRecordCheckouts("/repo-a"),
+};
+const workspaceB = {
+  workspaceId: "workspace-b",
+  workspaceName: "B",
+  checkouts: testWorkspaceRecordCheckouts("/repo-b"),
+};
+const repoWorkspace = {
+  workspaceId: "workspace-1",
+  workspaceName: "Repository",
+  checkouts: testWorkspaceRecordCheckouts("/repo"),
+};
+const idleController: TaskStreamControllerFactory = () => ({
+  start: async () => {},
+  stop: async () => {},
+  releaseWorkspace: async () => {},
+});
+
+/** Gives the lifecycle its own query client unless the test supplies one. */
+const renderLifecycle = (
+  queryClient: QueryClient | null,
+  initialArgs: Parameters<typeof useAppLifecycle>[0],
+) =>
+  createHookHarness(
+    (args: Parameters<typeof useAppLifecycle>[0]) => useAppLifecycle(args),
+    initialArgs,
+    {
+      wrapper: ({ children }: PropsWithChildren) =>
+        queryClient ? (
+          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        ) : (
+          <QueryProvider>{children}</QueryProvider>
+        ),
+    },
+  );
+
+const agentSessionViewSync: AgentSessionViewSync = {
+  admitExternalEvent: async (event) => ({
+    workspace: { workspaceId: event.workspaceId },
+    changedTaskIds: [],
+  }),
+  completeExternalEvents: async () => {},
+  cancelReads: () => {},
+  reconcileStreamSnapshot: async () => new Map(),
+  releaseWorkspace: async () => {},
+};
+
 describe("useAppLifecycle task stream", () => {
   test("keeps repository reads running when only workspace metadata changes", async () => {
     const refreshBranches = mock(async () => {});
     const refreshTaskStoreCheckForRepo = mock(async () => makeTaskStoreCheck());
     const initialArgs: Parameters<typeof useAppLifecycle>[0] = {
       ...lifecycleArgs,
-      activeWorkspace: {
-        workspaceId: "workspace-a",
-        workspaceName: "Old name",
-        checkouts: testWorkspaceRecordCheckouts("/repo-a"),
-      },
+      activeWorkspace: { ...workspaceA, workspaceName: "Old name" },
       refreshBranches,
       refreshTaskStoreCheckForRepo,
-      taskStreamControllerFactory: () => ({
-        start: async () => {},
-        stop: async () => {},
-        releaseWorkspace: async () => {},
-      }),
+      taskStreamControllerFactory: idleController,
     };
-    const harness = createHookHarness(
-      (args: Parameters<typeof useAppLifecycle>[0]) => useAppLifecycle(args),
-      initialArgs,
-      {
-        wrapper: ({ children }) => <QueryProvider>{children}</QueryProvider>,
-      },
-    );
+    const harness = renderLifecycle(null, initialArgs);
     try {
       await harness.mount();
       await waitFor(() => expect(refreshBranches).toHaveBeenCalledTimes(1));
@@ -115,21 +152,11 @@ describe("useAppLifecycle task stream", () => {
     });
     const initialArgs: Parameters<typeof useAppLifecycle>[0] = {
       ...lifecycleArgs,
-      activeWorkspace: {
-        workspaceId: "workspace-a",
-        workspaceName: "Repository A",
-        checkouts: testWorkspaceRecordCheckouts("/repo-a"),
-      },
+      activeWorkspace: workspaceA,
       loadWorkspaceTasks,
       taskStreamControllerFactory: factory,
     };
-    const harness = createHookHarness(
-      (args: Parameters<typeof useAppLifecycle>[0]) => useAppLifecycle(args),
-      initialArgs,
-      {
-        wrapper: ({ children }) => <QueryProvider>{children}</QueryProvider>,
-      },
-    );
+    const harness = renderLifecycle(null, initialArgs);
 
     try {
       await harness.mount();
@@ -137,11 +164,7 @@ describe("useAppLifecycle task stream", () => {
 
       await harness.update({
         ...initialArgs,
-        activeWorkspace: {
-          workspaceId: "workspace-b",
-          workspaceName: "Repository B",
-          checkouts: testWorkspaceRecordCheckouts("/repo-b"),
-        },
+        activeWorkspace: workspaceB,
       });
 
       await waitFor(() =>
@@ -167,13 +190,7 @@ describe("useAppLifecycle task stream", () => {
       loadWorkspaceTasks,
       taskStreamControllerFactory: factory,
     };
-    const harness = createHookHarness(
-      (args: Parameters<typeof useAppLifecycle>[0]) => useAppLifecycle(args),
-      initialArgs,
-      {
-        wrapper: ({ children }) => <QueryProvider>{children}</QueryProvider>,
-      },
-    );
+    const harness = renderLifecycle(null, initialArgs);
 
     try {
       await harness.mount();
@@ -181,11 +198,7 @@ describe("useAppLifecycle task stream", () => {
 
       await harness.update({
         ...initialArgs,
-        activeWorkspace: {
-          workspaceId: "workspace-a",
-          workspaceName: "Repository A",
-          checkouts: testWorkspaceRecordCheckouts("/repo-a"),
-        },
+        activeWorkspace: workspaceA,
       });
 
       await waitFor(() =>
@@ -218,24 +231,13 @@ describe("useAppLifecycle task stream", () => {
         releaseWorkspace: async () => {},
       };
     };
-    const activeWorkspace = {
-      workspaceId: "workspace-a",
-      workspaceName: "Repository A",
-      checkouts: testWorkspaceRecordCheckouts("/repo-a"),
-    };
     const initialArgs: Parameters<typeof useAppLifecycle>[0] = {
       ...lifecycleArgs,
-      activeWorkspace,
+      activeWorkspace: workspaceA,
       loadWorkspaceTasks,
       taskStreamControllerFactory: factory,
     };
-    const harness = createHookHarness(
-      (args: Parameters<typeof useAppLifecycle>[0]) => useAppLifecycle(args),
-      initialArgs,
-      {
-        wrapper: ({ children }) => <QueryProvider>{children}</QueryProvider>,
-      },
-    );
+    const harness = renderLifecycle(null, initialArgs);
 
     try {
       await harness.mount();
@@ -246,7 +248,7 @@ describe("useAppLifecycle task stream", () => {
       });
 
       await harness.update({ ...initialArgs, activeWorkspace: null });
-      await harness.update({ ...initialArgs, activeWorkspace });
+      await harness.update({ ...initialArgs, activeWorkspace: workspaceA });
 
       await waitFor(() =>
         expect(loadWorkspaceTasks).toHaveBeenCalledWith(lifecycleScope("/repo-a")),
@@ -267,18 +269,12 @@ describe("useAppLifecycle task stream", () => {
     });
     const args = {
       ...lifecycleArgs,
-      activeWorkspace: {
-        workspaceId: "workspace-1",
-        workspaceName: "Repository",
-        checkouts: testWorkspaceRecordCheckouts("/repo"),
-      },
+      activeWorkspace: repoWorkspace,
       loadWorkspaceTasks,
       refreshTaskStoreCheckForRepo,
       taskStreamControllerFactory: factory,
     };
-    const harness = createHookHarness(() => useAppLifecycle(args), undefined, {
-      wrapper: ({ children }) => <QueryProvider>{children}</QueryProvider>,
-    });
+    const harness = renderLifecycle(null, args);
 
     try {
       await harness.mount();
@@ -300,7 +296,6 @@ describe("useAppLifecycle task stream", () => {
     const loadWorkspaceTasks = mock(async () => {});
     const refreshTaskStoreCheckForRepo = mock(async (_scope: WorkspaceRef, force = false) =>
       createTaskStoreCheckFixture(
-        {},
         force
           ? {}
           : {
@@ -343,16 +338,7 @@ describe("useAppLifecycle task stream", () => {
           },
         },
         taskViewSync: { ...taskViewSync, reconcileStreamSnapshot },
-        agentSessionViewSync: {
-          admitExternalEvent: async (event) => ({
-            workspace: { workspaceId: event.workspaceId },
-            changedTaskIds: [],
-          }),
-          completeExternalEvents: async () => {},
-          cancelReads: () => {},
-          reconcileStreamSnapshot: async () => new Map(),
-          releaseWorkspace: async () => {},
-        },
+        agentSessionViewSync,
         getOpenWorkspaces,
         onDegraded,
         onSnapshotFinished,
@@ -361,18 +347,12 @@ describe("useAppLifecycle task stream", () => {
       });
     const args = {
       ...lifecycleArgs,
-      activeWorkspace: {
-        workspaceId: "workspace-1",
-        workspaceName: "Repository",
-        checkouts: testWorkspaceRecordCheckouts("/repo"),
-      },
+      activeWorkspace: repoWorkspace,
       loadWorkspaceTasks,
       refreshTaskStoreCheckForRepo,
       taskStreamControllerFactory: factory,
     };
-    const harness = createHookHarness(() => useAppLifecycle(args), undefined, {
-      wrapper: ({ children }) => <QueryProvider>{children}</QueryProvider>,
-    });
+    const harness = renderLifecycle(null, args);
 
     try {
       await harness.mount();
@@ -396,17 +376,11 @@ describe("useAppLifecycle task stream", () => {
     });
     const args = {
       ...lifecycleArgs,
-      activeWorkspace: {
-        workspaceId: "workspace-1",
-        workspaceName: "Repository",
-        checkouts: testWorkspaceRecordCheckouts("/repo"),
-      },
+      activeWorkspace: repoWorkspace,
       loadWorkspaceTasks,
       taskStreamControllerFactory: factory,
     };
-    const harness = createHookHarness(() => useAppLifecycle(args), undefined, {
-      wrapper: ({ children }) => <QueryProvider>{children}</QueryProvider>,
-    });
+    const harness = renderLifecycle(null, args);
 
     try {
       await harness.mount();
@@ -426,15 +400,7 @@ describe("useAppLifecycle task stream", () => {
       return { start, stop: unsubscribe, releaseWorkspace: async () => {} };
     });
     const args = { ...lifecycleArgs, taskStreamControllerFactory: factory };
-
-    const Harness = () => {
-      const lifecycle = useMemo(() => args, []);
-      useAppLifecycle(lifecycle);
-      return null;
-    };
-    const harness = createHookHarness(Harness, undefined, {
-      wrapper: ({ children }) => <QueryProvider>{children}</QueryProvider>,
-    });
+    const harness = renderLifecycle(null, args);
 
     await harness.mount();
     expect(factory).toHaveBeenCalledTimes(1);
@@ -461,13 +427,7 @@ describe("useAppLifecycle task stream", () => {
     const originalToastError = toast.error;
     toast.error = toastError;
     const args = { ...lifecycleArgs, taskStreamControllerFactory: factory };
-    const Harness = () => {
-      useAppLifecycle(args);
-      return null;
-    };
-    const harness = createHookHarness(Harness, undefined, {
-      wrapper: ({ children }) => <QueryProvider>{children}</QueryProvider>,
-    });
+    const harness = renderLifecycle(null, args);
 
     try {
       await harness.mount();
@@ -485,29 +445,17 @@ describe("useAppLifecycle task stream", () => {
   });
 
   test("gives the stream controller the open workspaces and the active one", async () => {
-    const factory = mock<TaskStreamControllerFactory>(() => ({
-      start: async () => {},
-      stop: async () => {},
-      releaseWorkspace: async () => {},
-    }));
+    const factory = mock<TaskStreamControllerFactory>(idleController);
     const initialArgs: Parameters<typeof useAppLifecycle>[0] = {
       ...lifecycleArgs,
-      activeWorkspace: {
-        workspaceId: "workspace-a",
-        workspaceName: "A",
-        checkouts: testWorkspaceRecordCheckouts("/repo-a"),
-      },
+      activeWorkspace: workspaceA,
       openWorkspaces: [
         openWorkspace("workspace-a", "/repo-a", true),
         openWorkspace("workspace-b", "/repo-b", false),
       ],
       taskStreamControllerFactory: factory,
     };
-    const harness = createHookHarness(
-      (args: Parameters<typeof useAppLifecycle>[0]) => useAppLifecycle(args),
-      initialArgs,
-      { wrapper: ({ children }) => <QueryProvider>{children}</QueryProvider> },
-    );
+    const harness = renderLifecycle(null, initialArgs);
 
     try {
       await harness.mount();
@@ -521,11 +469,7 @@ describe("useAppLifecycle task stream", () => {
 
       await harness.update({
         ...initialArgs,
-        activeWorkspace: {
-          workspaceId: "workspace-b",
-          workspaceName: "B",
-          checkouts: testWorkspaceRecordCheckouts("/repo-b"),
-        },
+        activeWorkspace: workspaceB,
         openWorkspaces: [
           openWorkspace("workspace-a", "/repo-a", false),
           openWorkspace("workspace-b", "/repo-b", true),
@@ -538,21 +482,13 @@ describe("useAppLifecycle task stream", () => {
   });
 
   test("names the workspaces that a snapshot could not refresh", async () => {
-    const factory = mock<TaskStreamControllerFactory>(() => ({
-      start: async () => {},
-      stop: async () => {},
-      releaseWorkspace: async () => {},
-    }));
+    const factory = mock<TaskStreamControllerFactory>(idleController);
     const toastError = mock<typeof toast.error>(() => "toast");
     const originalToastError = toast.error;
     toast.error = toastError;
     const args = {
       ...lifecycleArgs,
-      activeWorkspace: {
-        workspaceId: "workspace-a",
-        workspaceName: "A",
-        checkouts: testWorkspaceRecordCheckouts("/repo-a"),
-      },
+      activeWorkspace: workspaceA,
       // The description names an open workspace with its repository folder.
       openWorkspaces: [
         openWorkspace("workspace-a", "/repo-a", true),
@@ -560,9 +496,7 @@ describe("useAppLifecycle task stream", () => {
       ],
       taskStreamControllerFactory: factory,
     };
-    const harness = createHookHarness(() => useAppLifecycle(args), undefined, {
-      wrapper: ({ children }) => <QueryProvider>{children}</QueryProvider>,
-    });
+    const harness = renderLifecycle(null, args);
 
     try {
       await harness.mount();
@@ -609,29 +543,13 @@ describe("useAppLifecycle task stream", () => {
             }),
         },
         taskViewSync,
-        agentSessionViewSync: {
-          admitExternalEvent: async (event) => ({
-            workspace: { workspaceId: event.workspaceId },
-            changedTaskIds: [],
-          }),
-          completeExternalEvents: async () => {},
-          cancelReads: () => {},
-          reconcileStreamSnapshot: async () => new Map(),
-          releaseWorkspace: async () => {},
-        },
+        agentSessionViewSync,
         getOpenWorkspaces,
         onDegraded,
         onWorkspaceFailures,
       });
-    const Harness = () => {
-      const lifecycle = useMemo(
-        () => ({ ...lifecycleArgs, taskStreamControllerFactory: factory }),
-        [],
-      );
-      useAppLifecycle(lifecycle);
-      return null;
-    };
-    const harness = createHookHarness(Harness, undefined, {
+    const args = { ...lifecycleArgs, taskStreamControllerFactory: factory };
+    const harness = createHookHarness(() => useAppLifecycle(args), undefined, {
       wrapper: ({ children }) => (
         <StrictMode>
           <QueryProvider>{children}</QueryProvider>
@@ -662,36 +580,6 @@ describe("useAppLifecycle task stream", () => {
 });
 
 describe("useAppLifecycle open workspaces", () => {
-  const workspaceA = {
-    workspaceId: "workspace-a",
-    workspaceName: "A",
-    checkouts: testWorkspaceRecordCheckouts("/repo-a"),
-  };
-  const workspaceB = {
-    workspaceId: "workspace-b",
-    workspaceName: "B",
-    checkouts: testWorkspaceRecordCheckouts("/repo-b"),
-  };
-  const idleController: TaskStreamControllerFactory = () => ({
-    start: async () => {},
-    stop: async () => {},
-    releaseWorkspace: async () => {},
-  });
-
-  const renderLifecycle = (
-    queryClient: QueryClient,
-    initialArgs: Parameters<typeof useAppLifecycle>[0],
-  ) =>
-    createHookHarness(
-      (args: Parameters<typeof useAppLifecycle>[0]) => useAppLifecycle(args),
-      initialArgs,
-      {
-        wrapper: ({ children }: PropsWithChildren) => (
-          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-        ),
-      },
-    );
-
   test("keeps an inactive open workspace current past its cache time and shows it at once", async () => {
     // Without an observer, an unused list leaves the cache at once.
     const queryClient = createConnectedQueryClient({

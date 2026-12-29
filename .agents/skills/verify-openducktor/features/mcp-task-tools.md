@@ -1,6 +1,6 @@
 # MCP task tools
 
-Agents read and change tasks through the `odt_*` tools of the OpenDucktor MCP server (`packages/openducktor-mcp`). An external MCP client finds a dev host through `<config dir>/runtime/dev-instances/<instance>/mcp-bridge.json`. `docs/external-mcp.md` owns the contract.
+Agents read and change tasks through the `odt_*` tools of the OpenDucktor MCP server (`packages/mcp-server`). An external MCP client finds a dev host through `<config dir>/runtime/dev-instances/<instance>/mcp-bridge.json`. `docs/external-mcp.md` owns the contract.
 
 ## Sub-features
 

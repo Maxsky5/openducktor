@@ -101,20 +101,13 @@ export const decideClaudePersistedContinuation = (
       `Claude session '${externalSessionId}' has no unfinished user turn to continue.`,
     );
   }
-  let hasUnfinishedAfterFinal = false;
-  for (let index = history.length - 1; index > latestUserIndex; index -= 1) {
-    const message = history[index];
-    if (!message) continue;
-    if (hasFinalAssistantHistory(message)) {
-      if (hasUnfinishedAfterFinal) return { kind: "allow" };
-      return reject(
-        "completed_turn",
-        `Claude session '${externalSessionId}' has a final assistant result.`,
-      );
-    }
-    if (hasUnfinishedHistoryAfterFinal(message)) {
-      hasUnfinishedAfterFinal = true;
-    }
+  const turn = history.slice(latestUserIndex + 1);
+  const finalIndex = turn.findLastIndex(hasFinalAssistantHistory);
+  if (finalIndex >= 0 && !turn.slice(finalIndex + 1).some(hasUnfinishedHistoryAfterFinal)) {
+    return reject(
+      "completed_turn",
+      `Claude session '${externalSessionId}' has a final assistant result.`,
+    );
   }
   return { kind: "allow" };
 };

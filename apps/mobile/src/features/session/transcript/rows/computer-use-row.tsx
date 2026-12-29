@@ -13,7 +13,7 @@ import { memo, type ReactElement, useCallback, useMemo } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import type { ImageGalleryItem } from "@/rich-content/images/gallery-model";
-import { useOptionalImageGallery } from "@/rich-content/images/image-gallery-context";
+import { useImageGallery } from "@/rich-content/images/image-gallery-context";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { sansWeight } from "@/theme/tokens";
 import { Icon } from "@/ui/icon";
@@ -57,7 +57,7 @@ const buildComputerUseGalleryItems = (
 };
 
 const useComputerUseGallery = (meta: ToolMeta, rowKey: string) => {
-  const gallery = useOptionalImageGallery();
+  const gallery = useImageGallery();
   const { visibleRows } = useTranscriptRows();
   const toolPartSession = useToolPartSession();
   const stripImages = computerUseToolImages(meta);
@@ -69,17 +69,12 @@ const useComputerUseGallery = (meta: ToolMeta, rowKey: string) => {
     [stripImages],
   );
   const rowVisible = useRowVisible(visibleRows, deferredImages.length > 0 ? rowKey : null);
-  const deferredById = useDeferredToolImages(
-    deferredImages,
-    rowVisible && deferredImages.length > 0,
-    toolPartSession,
-  );
+  const deferredById = useDeferredToolImages(deferredImages, rowVisible, toolPartSession);
   const galleryItems = useMemo(
     () => buildComputerUseGalleryItems(stripImages, deferredById),
     [deferredById, stripImages],
   );
   const openScreenshots = useCallback(() => {
-    if (!gallery || galleryItems.length === 0) return;
     gallery.openGallery(galleryItems, 0);
   }, [gallery, galleryItems]);
   return { stripImages, galleryReady: galleryItems.length > 0, openScreenshots };

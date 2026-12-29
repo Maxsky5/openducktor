@@ -6,33 +6,14 @@ import {
   type PersistedInlineCommentDraft,
 } from "./inline-comment-draft-storage";
 import type { ScheduleTask } from "../lib/scheduling";
-import type { ClientStorage } from "../platform/client-storage";
+import { type ClientStorage, createMemoryClientStorage } from "../platform/client-storage";
 import {
   type AddInlineCommentDraftInput,
   createInlineCommentDraftStore,
   type InlineCommentDraftStoreApi,
 } from "./inline-comment-draft-store";
 
-type TestStorage = ClientStorage;
-
-const createMemoryStorage = (): TestStorage => {
-  const store = new Map<string, string>();
-  return {
-    get length() {
-      return store.size;
-    },
-    key: (index) => Array.from(store.keys())[index] ?? null,
-    getItem: (key) => store.get(key) ?? null,
-    setItem: (key, value) => {
-      store.set(key, value);
-    },
-    removeItem: (key) => {
-      store.delete(key);
-    },
-  };
-};
-
-const createThrowingStorage = (): TestStorage => ({
+const createThrowingStorage = (): ClientStorage => ({
   get length(): number {
     throw new Error("Storage is unavailable.");
   },
@@ -48,7 +29,7 @@ const createThrowingStorage = (): TestStorage => ({
   },
 });
 
-const createSwitchableStorage = (initial: TestStorage) => {
+const createSwitchableStorage = (initial: ClientStorage) => {
   let target = initial;
   return {
     get length() {
@@ -58,7 +39,7 @@ const createSwitchableStorage = (initial: TestStorage) => {
     getItem: (key: string) => target.getItem(key),
     setItem: (key: string, value: string) => target.setItem(key, value),
     removeItem: (key: string) => target.removeItem(key),
-    use: (next: TestStorage) => {
+    use: (next: ClientStorage) => {
       target = next;
     },
   };
@@ -101,7 +82,7 @@ const buildStoredComment = (
 });
 
 const writeStoredPayload = (
-  storage: TestStorage,
+  storage: ClientStorage,
   ownerKey: string,
   comments: PersistedInlineCommentDraft[],
   updatedAt = new Date().toISOString(),
@@ -127,7 +108,7 @@ const createDrafts = ({
   storage,
   scheduleTask = () => () => {},
 }: {
-  storage: TestStorage;
+  storage: ClientStorage;
   scheduleTask?: ScheduleTask;
 }): InlineCommentDraftStoreApi => {
   drafts = createInlineCommentDraftStore({
@@ -152,7 +133,7 @@ const requireDraftRevision = (ownerKey: string, index: number): number => {
 describe("use-inline-comment-draft-store", () => {
   beforeEach(() => {
     persistenceErrors = [];
-    createDrafts({ storage: createMemoryStorage() });
+    createDrafts({ storage: createMemoryClientStorage() });
   });
 
   afterEach(() => {
@@ -180,23 +161,10 @@ describe("use-inline-comment-draft-store", () => {
 
     const addedState = drafts.getState();
     expect(addedState.getDraftCount(OWNER)).toBe(2);
-    expect(addedState.getFileDraftCount(OWNER, "packages/frontend/src/file-a.ts")).toBe(2);
-    expect(
-      addedState.getFileDraftCount(OWNER, "packages/frontend/src/file-a.ts", "uncommitted"),
-    ).toBe(1);
-    expect(addedState.getFileDraftCount(OWNER, "packages/frontend/src/file-a.ts", "target")).toBe(
-      1,
-    );
-    expect(
-      addedState
-        .getDraftsForFile(OWNER, "packages/frontend/src/file-a.ts")
-        .map((draft) => draft.id),
-    ).toEqual([secondId, firstId]);
-    expect(
-      addedState
-        .getDraftsForFile(OWNER, "packages/frontend/src/file-a.ts", "uncommitted")
-        .map((draft) => draft.id),
-    ).toEqual([firstId]);
+    expect(addedState.getPendingDrafts(OWNER).map((draft) => draft.id)).toEqual([
+      secondId,
+      firstId,
+    ]);
 
     addedState.updateDraft(OWNER, firstId, "Updated note");
     expect(
@@ -216,7 +184,6 @@ describe("use-inline-comment-draft-store", () => {
 
     const submittedState = drafts.getState();
     expect(submittedState.getDraftCount(OWNER)).toBe(0);
-    expect(submittedState.getFileDraftCount(OWNER, "packages/frontend/src/file-a.ts")).toBe(0);
     expect(submittedState.draftsByOwner[OWNER]).toEqual([]);
   });
 
@@ -446,7 +413,7 @@ describe("use-inline-comment-draft-store", () => {
   });
 
   test("schedules a coalesced background write and persists on flush", () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const scheduledTasks: Array<() => void> = [];
     createDrafts({
       storage,
@@ -478,7 +445,7 @@ describe("use-inline-comment-draft-store", () => {
   });
 
   test("saveAll reports a failed write and keeps the unsaved drafts", () => {
-    const storage = createSwitchableStorage(createMemoryStorage());
+    const storage = createSwitchableStorage(createMemoryClientStorage());
     createDrafts({ storage, scheduleTask: () => () => {} });
     drafts.getState().addDraft(OWNER, buildInput());
     storage.use(createThrowingStorage());
@@ -489,15 +456,14 @@ describe("use-inline-comment-draft-store", () => {
     drafts.dispose();
 
     expect(drafts.getState().getDraftCount(OWNER)).toBe(1);
-    storage.use(createMemoryStorage());
+    storage.use(createMemoryClientStorage());
     drafts.getState().flush();
     expect(inlineCommentDraftCodec.read({ storage, ownerKey: OWNER }).status).toBe("restored");
   });
 
   test("hydrates stored comments as pending and keeps in-memory owners", () => {
-    const storage = createMemoryStorage();
-    const updatedAt = new Date();
-    writeStoredPayload(storage, OWNER, [buildStoredComment()], updatedAt.toISOString());
+    const storage = createMemoryClientStorage();
+    writeStoredPayload(storage, OWNER, [buildStoredComment()]);
     writeStoredPayload(storage, OTHER_OWNER, [buildStoredComment({ id: "other-comment" })]);
     createDrafts({ storage });
 
@@ -524,7 +490,6 @@ describe("use-inline-comment-draft-store", () => {
       codeContext: [{ lineNumber: 5, text: "stored line", isSelected: true }],
       language: "ts",
       createdAt: 1_700_000_000_000,
-      updatedAt: updatedAt.getTime(),
       submissionId: null,
       status: "pending",
     });
@@ -536,7 +501,7 @@ describe("use-inline-comment-draft-store", () => {
   });
 
   test("drops comments for files missing from a loaded scope once and writes immediately", () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     createDrafts({ storage });
     drafts.getState().addDraft(OWNER, buildInput({ filePath: "packages/frontend/src/present.ts" }));
     drafts.getState().addDraft(OWNER, buildInput({ filePath: "packages/frontend/src/missing.ts" }));
@@ -569,7 +534,7 @@ describe("use-inline-comment-draft-store", () => {
   });
 
   test("keeps comments in memory and warns when a write is oversized", () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     createDrafts({ storage });
     drafts.getState().addDraft(OWNER, buildInput({ text: "x".repeat(131_072) }));
 
@@ -581,7 +546,7 @@ describe("use-inline-comment-draft-store", () => {
   });
 
   test("keeps an oversized owner unsaved after a background flush and each final save", () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const scheduledTasks: Array<() => void> = [];
     createDrafts({
       storage,
@@ -628,7 +593,7 @@ describe("use-inline-comment-draft-store", () => {
     drafts.getState().hydrate(OWNER);
     expect(drafts.getState().getPersistenceWarning(OWNER)).toBe("storage_unavailable");
 
-    storage.use(createMemoryStorage());
+    storage.use(createMemoryClientStorage());
     drafts.getState().addDraft(OWNER, buildInput());
     drafts.getState().flush();
 
@@ -644,7 +609,7 @@ describe("use-inline-comment-draft-store", () => {
       workspaceId: "workspace-2",
       workspaceSessionId: "task-1",
     });
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const read = storage.getItem;
     storage.getItem = (key) => {
       if (key === OWNER) throw new Error("Task storage failed");

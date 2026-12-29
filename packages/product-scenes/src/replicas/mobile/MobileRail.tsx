@@ -3,44 +3,21 @@
 // each with the role icon and the mark of its state over the role name. Only the step of the
 // session has a solid fill, in the color of its tone. The connectors between the steps are neutral.
 // A scene changes `data-tone` and `data-mark` of a step.
-import {
-  Check,
-  Circle,
-  CircleDashed,
-  CircleDotDashed,
-  LoaderCircle,
-  TriangleAlert,
-} from "lucide-react";
+import { Check, Circle, CircleDashed, CircleDotDashed, LoaderCircle } from "lucide-react";
 import { Fragment, type ReactElement } from "react";
 import { flag } from "../flag";
 import { RoleIcon } from "../ui/RoleIcon";
 import { ROLE_LABELS, ROLES, type RoleId } from "../vocabulary";
 import "./MobileRail.css";
 
-/** The workflow tones of a step, as WorkflowStepTone. */
-type RailTone =
-  | "in_progress"
-  | "done"
-  | "available"
-  | "optional"
-  | "rejected"
-  | "waiting_input"
-  | "failed"
-  | "blocked";
+/** The workflow tones of a step that the scenes show, from WorkflowStepTone. */
+type RailTone = "in_progress" | "done" | "waiting_input" | "available" | "blocked";
 
 /**
  * The mark after the role icon, as stateMark: done, a session that waits for input, a working or
- * a paused step, an available or optional step, an alert, or none.
+ * a paused step, an available step, or none.
  */
-type RailMark =
-  | "done"
-  | "waiting"
-  | "working"
-  | "paused"
-  | "available"
-  | "optional"
-  | "alert"
-  | "none";
+type RailMark = "done" | "waiting" | "working" | "paused" | "available" | "none";
 
 export type RailStep = { tone: RailTone; mark: RailMark };
 
@@ -72,8 +49,6 @@ export function MobileRail({ steps, selected }: MobileRailProps): ReactElement {
                 <LoaderCircle className="mob-rail-mark spin" data-for="working" />
                 <CircleDotDashed className="mob-rail-mark" data-for="paused" />
                 <Circle className="mob-rail-mark" data-for="available" />
-                <CircleDashed className="mob-rail-mark" data-for="optional" />
-                <TriangleAlert className="mob-rail-mark" data-for="alert" />
               </span>
               <span className="mob-rail-label">{ROLE_LABELS[role]}</span>
             </span>

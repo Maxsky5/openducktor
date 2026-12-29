@@ -34,8 +34,6 @@ import {
   isPureTranscriptPrepend,
   reduceTranscriptFollow,
   type TranscriptFollowEvent,
-  type TranscriptFollowState,
-  transcriptContentKey,
 } from "./transcript-follow";
 import { usePublishToolCallSource } from "./tool-call-sources";
 import { TranscriptFullViewSheet } from "./transcript-full-view";
@@ -76,7 +74,6 @@ export type TranscriptListProps = {
   rows: readonly AgentChatTranscriptRow[];
   managed: readonly SubagentMeta[];
   activeStreamingMessageId: string | null;
-  messagesVersion: number;
   notice: AgentChatTranscriptNotice | null;
   startupAttemptId?: string | null | undefined;
   presentToolCall: PresentToolCall;
@@ -116,43 +113,14 @@ const useShownRows = (
  * Tracks changes to the live tail separately from earlier-page prepends so loading earlier
  * history while scrolled up does not trigger a false "New activity" pill.
  */
-const useTailActivityKey = (
-  rows: readonly AgentChatTranscriptRow[],
-  messagesVersion: number,
-): string => {
-  const [tracked, setTracked] = useState(() => ({
-    rows,
-    messagesVersion,
-    tailRowCount: rows.length,
-    tailVersion: 0,
-  }));
-  if (tracked.rows !== rows || tracked.messagesVersion !== messagesVersion) {
-    const purePrepend = isPureTranscriptPrepend(tracked.rows, rows);
-    const nextTracked = purePrepend
-      ? {
-          rows,
-          messagesVersion,
-          tailRowCount: tracked.tailRowCount,
-          tailVersion: tracked.tailVersion,
-        }
-      : {
-          rows,
-          messagesVersion,
-          tailRowCount: rows.length,
-          tailVersion: tracked.tailVersion + 1,
-        };
-    setTracked(nextTracked);
-    return transcriptContentKey({
-      rowCount: nextTracked.tailRowCount,
-      lastRowKey: rows[rows.length - 1]?.key ?? null,
-      messagesVersion: nextTracked.tailVersion,
-    });
-  }
-  return transcriptContentKey({
-    rowCount: tracked.tailRowCount,
-    lastRowKey: rows[rows.length - 1]?.key ?? null,
-    messagesVersion: tracked.tailVersion,
-  });
+const useTailActivityKey = (rows: readonly AgentChatTranscriptRow[]): string => {
+  const [tracked, setTracked] = useState(() => ({ rows, version: 0 }));
+  if (tracked.rows === rows) return String(tracked.version);
+  const version = isPureTranscriptPrepend(tracked.rows, rows)
+    ? tracked.version
+    : tracked.version + 1;
+  setTracked({ rows, version });
+  return String(version);
 };
 
 /**
@@ -188,7 +156,6 @@ export function TranscriptList({
   rows,
   managed,
   activeStreamingMessageId,
-  messagesVersion,
   notice,
   startupAttemptId = null,
   presentToolCall,
@@ -230,13 +197,12 @@ export function TranscriptList({
     firstB: LIST_START,
   });
 
-  const contentKey = useTailActivityKey(rows, messagesVersion);
+  const contentKey = useTailActivityKey(rows);
   // React runs a reducer component again for each dispatch, even when its state stays the same.
   // Scroll events and streamed changes come many times a second, so the state renders again only
   // when the follow reducer returns a new state.
-  const [initialFollow] = useState(() => initialTranscriptFollowState(contentKey));
-  const followRef = useRef<TranscriptFollowState>(initialFollow);
-  const [follow, setFollow] = useState(initialFollow);
+  const [follow, setFollow] = useState(() => initialTranscriptFollowState(contentKey));
+  const followRef = useRef(follow);
   const dispatch = useCallback((event: TranscriptFollowEvent) => {
     const current = followRef.current;
     const next = reduceTranscriptFollow(current, event);
@@ -297,7 +263,6 @@ export function TranscriptList({
             partId: view.partId,
             callId: view.callId,
             title: view.title,
-            mode: view.mode,
           }).params,
         );
         return;
@@ -331,16 +296,14 @@ export function TranscriptList({
   const checkedAt = useRef<number | null>(null);
   const notifyViewport = useCallback(
     (place: ListPlace | null) => {
-      const offset = place?.fromTop ?? null;
       if (
         place !== null &&
-        offset !== null &&
         checkedAt.current !== null &&
-        Math.abs(offset - checkedAt.current) < place.viewportHeight / 4
+        Math.abs(place.fromTop - checkedAt.current) < place.viewportHeight / 4
       ) {
         return;
       }
-      checkedAt.current = offset;
+      checkedAt.current = place?.fromTop ?? null;
       checkViewport();
     },
     [checkViewport],

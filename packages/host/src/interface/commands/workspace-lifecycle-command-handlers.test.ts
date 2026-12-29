@@ -1,14 +1,12 @@
-import { invokeHostCommand } from "../../test-support/invoke-host-command";
+import {
+  createTestHostCommandRouter,
+  invokeHostCommand,
+} from "../../test-support/invoke-host-command";
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceCatalog } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { WorkspaceLifecycleService } from "../../application/workspaces/workspace-lifecycle-service";
 import { createWorkspaceSettingsServiceTestDouble } from "../../test-support/service-test-doubles";
-import {
-  type CreateHostCommandRouterInput,
-  createEffectHostCommandRouter,
-  toPromiseHostCommandRouter,
-} from "../router/host-command-router";
 import { createWorkspaceLifecycleCommandHandlers } from "./workspace-lifecycle-command-handlers";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
@@ -18,9 +16,6 @@ const catalog: WorkspaceCatalog = {
   closedWorkspaces: [],
   incompleteRemovals: [],
 };
-
-const createRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
 
 describe("createWorkspaceLifecycleCommandHandlers", () => {
   test("routes catalog and resolve-path reads through the settings service", async () => {
@@ -32,15 +27,12 @@ describe("createWorkspaceLifecycleCommandHandlers", () => {
         return Effect.succeed({ kind: "new" });
       },
     });
-    const lifecycleService: Pick<
-      WorkspaceLifecycleService,
-      "closeWorkspace" | "reopenWorkspace" | "removeWorkspace"
-    > = {
+    const lifecycleService: WorkspaceLifecycleService = {
       closeWorkspace: () => Effect.succeed(catalog),
       reopenWorkspace: () => Effect.succeed(catalog),
       removeWorkspace: () => Effect.succeed({ catalog, result: { removedWorktrees: [] } }),
     };
-    const router = createRouter({
+    const router = createTestHostCommandRouter({
       handlers: createWorkspaceLifecycleCommandHandlers(settingsService, lifecycleService),
     });
 
@@ -60,10 +52,7 @@ describe("createWorkspaceLifecycleCommandHandlers", () => {
     const closeInputs: Array<{ workspaceId: string }> = [];
     const reopenInputs: Array<{ workspaceId: string }> = [];
     const settingsService = createWorkspaceSettingsServiceTestDouble({});
-    const lifecycleService: Pick<
-      WorkspaceLifecycleService,
-      "closeWorkspace" | "reopenWorkspace" | "removeWorkspace"
-    > = {
+    const lifecycleService: WorkspaceLifecycleService = {
       closeWorkspace: (input) => {
         closeInputs.push(input);
         return Effect.succeed(catalog);
@@ -74,7 +63,7 @@ describe("createWorkspaceLifecycleCommandHandlers", () => {
       },
       removeWorkspace: () => Effect.succeed({ catalog, result: { removedWorktrees: [] } }),
     };
-    const router = createRouter({
+    const router = createTestHostCommandRouter({
       handlers: createWorkspaceLifecycleCommandHandlers(settingsService, lifecycleService),
     });
 
@@ -98,10 +87,7 @@ describe("createWorkspaceLifecycleCommandHandlers", () => {
       removeTaskWorktrees: boolean;
     }> = [];
     const settingsService = createWorkspaceSettingsServiceTestDouble({});
-    const lifecycleService: Pick<
-      WorkspaceLifecycleService,
-      "closeWorkspace" | "reopenWorkspace" | "removeWorkspace"
-    > = {
+    const lifecycleService: WorkspaceLifecycleService = {
       closeWorkspace: () => Effect.succeed(catalog),
       reopenWorkspace: () => Effect.succeed(catalog),
       removeWorkspace: (input) => {
@@ -109,7 +95,7 @@ describe("createWorkspaceLifecycleCommandHandlers", () => {
         return Effect.succeed({ catalog, result: { removedWorktrees: ["/worktrees/task-1"] } });
       },
     };
-    const router = createRouter({
+    const router = createTestHostCommandRouter({
       handlers: createWorkspaceLifecycleCommandHandlers(settingsService, lifecycleService),
     });
 

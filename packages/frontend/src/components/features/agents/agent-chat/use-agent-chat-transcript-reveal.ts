@@ -39,10 +39,7 @@ const collectParts = (element: HTMLElement, view: DOMRect, parts: HTMLElement[])
   if (parts.length < MAX_SPLIT_PARTS && box.height > view.height * SPLIT_SHARE) {
     const blocks = readBlocks(element);
     if (blocks.length > 0) {
-      for (let index = blocks.length - 1; index >= 0; index -= 1) {
-        const block = blocks[index];
-        if (block) collectParts(block, view, parts);
-      }
+      for (const block of blocks.toReversed()) collectParts(block, view, parts);
       return;
     }
   }
@@ -84,9 +81,7 @@ export function useAgentChatTranscriptReveal({
     // Read every box before the first animation starts, so the reads share one layout. From the
     // latest row up; the rows above the first row out of view are out of view too.
     const parts: HTMLElement[] = [];
-    for (let index = rows.length - 1; index >= 0; index -= 1) {
-      const row = rows[index];
-      if (!row) continue;
+    for (const row of rows.toReversed()) {
       if (row.getBoundingClientRect().bottom <= view.top) break;
       collectParts(row, view, parts);
     }

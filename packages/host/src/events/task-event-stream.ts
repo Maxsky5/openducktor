@@ -39,7 +39,6 @@ type TaskEventStreamSubscription = {
 };
 
 export type TaskEventStreamPort = {
-  cursor(): TaskEventCursor;
   reset(): TaskEventCursor;
   publish(event: ExternalTaskSyncEvent): TaskEventCursor;
   subscribe(
@@ -73,7 +72,7 @@ export const createTaskEventStream = ({
 }: CreateTaskEventStreamInput): TaskEventStreamPort => {
   const epoch = epochFactory();
   const subscribers = new Map<string, Subscription>();
-  let buffer: { frame: TaskEventStreamFrame; bytes: number }[] = [];
+  const buffer: { frame: TaskEventStreamFrame; bytes: number }[] = [];
   let bufferBytes = 0;
   let replayFloor = 0;
   let sequence = 0;
@@ -155,11 +154,10 @@ export const createTaskEventStream = ({
   };
 
   return {
-    cursor: currentCursor,
     reset() {
       sequence += 1;
       replayFloor = sequence;
-      buffer = [];
+      buffer.length = 0;
       bufferBytes = 0;
       for (const subscription of subscribers.values()) {
         subscription.snapshotBoundary = null;
@@ -174,7 +172,7 @@ export const createTaskEventStream = ({
           issues: jsonIssues(parsed.error.issues),
         });
       }
-      const frame = freezeFrame({
+      const frame: TaskEventStreamFrame = deepFreeze({
         type: "change",
         cursor: { epoch, sequence: ++sequence },
         event: parsed.data,
@@ -231,15 +229,8 @@ export const createTaskEventStream = ({
         subscriptionId: subscriptionIdFactory(),
       };
       subscribers.set(subscription.subscriptionId, subscription);
-      if (cursor === null) {
-        enqueueSnapshot(subscription, "buffer_gap");
-      } else if (cursor.epoch !== epoch) {
-        enqueueSnapshot(subscription, "epoch_mismatch");
-      } else if (canReplayFrom(cursor)) {
-        enqueueReplay(subscription);
-      } else {
-        enqueueSnapshot(subscription, "buffer_gap");
-      }
+      if (cursor && cursor.epoch !== epoch) enqueueSnapshot(subscription, "epoch_mismatch");
+      else enqueueReplay(subscription);
       return {
         subscriptionId: subscription.subscriptionId,
         resume: () => resume(subscription),
@@ -347,58 +338,14 @@ const cursorEquals = (left: TaskEventCursor, right: TaskEventCursor): boolean =>
 
 const freezeCursor = (cursor: TaskEventCursor): TaskEventCursor => Object.freeze({ ...cursor });
 
-const freezeBoard = (
-  board: ExternalTaskSyncEvent["boardChanges"],
-): ExternalTaskSyncEvent["boardChanges"] => {
-  if (!board) return null;
-  const freeze = <T>(value: T): T => {
-    // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Traverse an already schema-validated value to freeze its nested fields.
-    if (value !== null && typeof value === "object") {
-      for (const child of Object.values(value)) freeze(child);
-      Object.freeze(value);
-    }
-    return value;
-  };
-  return freeze(board);
-};
-
-const freezeEvent = (event: ExternalTaskSyncEvent): ExternalTaskSyncEvent => {
-  const boardChanges = freezeBoard(event.boardChanges);
-  if (event.kind === "external_task_created") {
-    return Object.freeze({
-      ...event,
-      boardChanges,
-      taskSnapshot: Object.freeze({ ...event.taskSnapshot }),
-    });
+const deepFreeze = <T>(value: T): T => {
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Traverse an already schema-validated value to freeze its nested fields.
+  if (value !== null && typeof value === "object") {
+    for (const child of Object.values(value)) deepFreeze(child);
+    Object.freeze(value);
   }
-  const taskIds = [...event.taskIds];
-  const removedTaskIds = [...event.removedTaskIds];
-  const taskSnapshots = event.taskSnapshots.map((task) => Object.freeze({ ...task }));
-  const statusChanges = event.statusChanges.map((change) =>
-    Object.freeze({ ...change, task: Object.freeze({ ...change.task }) }),
-  );
-  Object.freeze(taskIds);
-  Object.freeze(removedTaskIds);
-  Object.freeze(taskSnapshots);
-  Object.freeze(statusChanges);
-  return Object.freeze({
-    ...event,
-    boardChanges,
-    taskIds,
-    removedTaskIds,
-    taskSnapshots,
-    statusChanges,
-  });
+  return value;
 };
-
-const freezeFrame = (frame: TaskEventStreamFrame): TaskEventStreamFrame =>
-  frame.type === "change"
-    ? Object.freeze({
-        ...frame,
-        cursor: freezeCursor(frame.cursor),
-        event: freezeEvent(frame.event),
-      })
-    : Object.freeze({ ...frame, cursor: freezeCursor(frame.cursor) });
 
 const validationError = <Details extends object>(
   message: string,

@@ -30,14 +30,7 @@ export class TaskPolicyError extends Data.TaggedError("TaskPolicyError")<{
     return new TaskPolicyError(details ? { message, details } : { message });
   }
 
-  static transitionNotAllowed(
-    message: string,
-    details?: Readonly<TaskPolicyErrorDetails>,
-  ): TaskPolicyError {
-    return new TaskPolicyError(
-      details
-        ? { code: "TASK_TRANSITION_NOT_ALLOWED", message, details }
-        : { code: "TASK_TRANSITION_NOT_ALLOWED", message },
-    );
+  static transitionNotAllowed(message: string): TaskPolicyError {
+    return new TaskPolicyError({ code: "TASK_TRANSITION_NOT_ALLOWED", message });
   }
 }

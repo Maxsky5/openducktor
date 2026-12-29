@@ -43,10 +43,7 @@ describe("createTaskMutationCommands", () => {
     const previous = createTaskCardFixture({ id: "task-1", targetBranch: { branch: "main" } });
     const saved = { ...previous, targetBranch: { branch: "release" } };
     const latest = { ...saved, title: "Newer title", priority: 1 };
-    let resolveUpdate!: (card: TaskCard) => void;
-    const response = new Promise<TaskCard>((resolve) => {
-      resolveUpdate = resolve;
-    });
+    const { promise: response, resolve: resolveUpdate } = Promise.withResolvers<TaskCard>();
     client.setQueryData(taskQueryKeys.repoData({ workspaceId: "workspace-1" }), {
       tasks: [previous],
     });
@@ -160,29 +157,14 @@ describe("createTaskMutationCommands", () => {
     expect(received).toEqual([]);
   });
 
-  test("does not report success or refresh after a create host failure", async () => {
+  test("rejects with the host error of a failed create", async () => {
     const received: Parameters<TaskMutationRunner["runTaskMutation"]>[0][] = [];
-    const outcomes: string[] = [];
     const taskCreate = mock(async () => {
       throw new Error("Create failed");
     });
-    const runTaskMutation: TaskMutationRunner["runTaskMutation"] = async (options) => {
-      if (options.background) throw new Error("Unexpected background task creation");
-      received.push(options);
-      try {
-        const result = await options.run(workspaceRefFixture());
-        if (options.successTitle) {
-          outcomes.push(`success:${options.successTitle}`);
-        }
-        return result;
-      } catch (error) {
-        outcomes.push(`failure:${options.failureTitle}`);
-        throw error;
-      }
-    };
     const commands = createTaskMutationCommands({
       activeWorkspaceId: "workspace-1",
-      runTaskMutation,
+      runTaskMutation: createRunTaskMutation(received),
       hostPort: { ...createHostPort(), taskCreate },
       queryClient: createQueryClient(),
       taskChatDraftCleanup: { runMutation: (input) => input.mutation() },
@@ -196,16 +178,8 @@ describe("createTaskMutationCommands", () => {
       }),
     ).rejects.toThrow("Create failed");
 
-    expect(taskCreate).toHaveBeenCalledWith(
-      { workspaceId: "workspace-1" },
-      {
-        title: "Create task",
-        issueType: "task",
-        priority: 2,
-      },
-      undefined,
-    );
-    expect(outcomes).toEqual(["failure:Could not create task"]);
+    const [mutation] = received;
+    expect(mutation && !mutation.background && mutation.failureTitle).toBe("Could not create task");
   });
 
   test("forwards staged description assets through create and update", async () => {

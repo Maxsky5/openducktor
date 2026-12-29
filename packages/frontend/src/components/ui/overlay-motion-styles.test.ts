@@ -26,10 +26,6 @@ function createStyledDocument(file: MotionFile): Document {
   return styleDocument;
 }
 
-function readRootProperty(file: MotionFile, name: string): string {
-  return getComputedStyle(createStyledDocument(file).documentElement).getPropertyValue(name);
-}
-
 function readMotion(
   file: MotionFile,
   attributes: Record<string, string>,
@@ -73,8 +69,6 @@ describe("popover motion", () => {
       "popover-scale-in 250ms cubic-bezier(0.22, 1, 0.36, 1) backwards",
     );
     expect(opened.transformOrigin).toBe("0px 100%");
-    expect(readRootProperty("popover.css", "--popover-scale")).toBe("0.97");
-    expect(readRootProperty("popover.css", "--popover-scale-close")).toBe("0.99");
     expect(
       animationFor("popover.css", { "data-slot": "popover-content", "data-state": "closed" }),
     ).toBe("popover-scale-out 150ms cubic-bezier(0.22, 1, 0.36, 1) both");
@@ -89,33 +83,23 @@ describe("tooltip motion", () => {
     });
 
     expect(delayed.animation).toBe("tooltip-scale-in 150ms ease-out backwards");
-    expect(readRootProperty("tooltip.css", "--tooltip-scale")).toBe("0.98");
     expect(
       animationFor("tooltip.css", { "data-slot": "tooltip-content", "data-state": "instant-open" }),
     ).toBe("");
     expect(
       animationFor("tooltip.css", { "data-slot": "tooltip-content", "data-state": "closed" }),
-    ).toBe("tooltip-fade-out 50ms ease-out both");
+    ).toBe("fade-out 50ms ease-out both");
   });
 });
 
 describe("sheet motion", () => {
-  test("slides each side in from its own edge", () => {
-    const offsets = {
-      right: "translateX(100%)",
-      left: "translateX(-100%)",
-      top: "translateY(-100%)",
-      bottom: "translateY(100%)",
-    };
-
-    for (const [side, offset] of Object.entries(offsets)) {
-      const { sheetOffset } = readMotion("sheet.css", {
-        "data-slot": "sheet-content",
-        "data-side": side,
-        "data-state": "open",
-      });
-      expect(sheetOffset).toBe(offset);
-    }
+  test("slides in from the right edge", () => {
+    const { sheetOffset } = readMotion("sheet.css", {
+      "data-slot": "sheet-content",
+      "data-side": "right",
+      "data-state": "open",
+    });
+    expect(sheetOffset).toBe("translateX(100%)");
   });
 
   test("closes the content and both overlay paths faster than it opens them", () => {
@@ -128,11 +112,11 @@ describe("sheet motion", () => {
       animationFor("sheet.css", { "data-slot": "sheet-content", "data-state": "closed" }),
     ).toBe(`sheet-slide-out 200ms ${ease} both`);
     expect(animationFor("sheet.css", { "data-slot": "sheet-overlay", "data-state": "open" })).toBe(
-      `sheet-fade-in 300ms ${ease} both`,
+      `fade-in 300ms ${ease} both`,
     );
     expect(
       animationFor("sheet.css", { "data-slot": "sheet-overlay", "data-state": "closed" }),
-    ).toBe(`sheet-fade-out 200ms ${ease} both`);
+    ).toBe(`fade-out 200ms ${ease} both`);
   });
 });
 

@@ -3,7 +3,6 @@ import {
   type ArtifactDeleteResult,
   type TaskMetadataArtifact,
   type TaskEventCursor,
-  type TaskChangeSet,
   type WorkspaceRef,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -51,7 +50,7 @@ export const createArtifactPublishingMethods = (
     input: WorkspaceRef & { taskId: string },
     mutation: Effect.Effect<Omit<ArtifactSaveResult, "cursor">, TaskServiceError>,
   ): Effect.Effect<ArtifactSaveResult, TaskServiceError> =>
-    publishMutation(operation, input, changeForTask(input.taskId), mutation, {
+    publishMutation(operation, input, mutation, {
       artifactChanges: (result) => [
         {
           taskId: input.taskId,
@@ -71,39 +70,22 @@ export const createArtifactPublishingMethods = (
     replaceTaskArtifact: (input) =>
       publishArtifactSave("replace-artifact", input, taskService.replaceTaskArtifact(input)),
     deleteTaskArtifact: (input) =>
-      publishMutation(
-        "delete-artifact",
-        input,
-        changeForTask(input.taskId),
-        taskService.deleteTaskArtifact(input),
-        {
-          artifactChanges: () => [
-            {
-              taskId: input.taskId,
-              artifactIds: [input.artifactId],
-              removedArtifactIds: [input.artifactId],
-            },
-          ],
-        },
-      ).pipe(Effect.map(({ value, cursor }) => ({ ...value, cursor }))),
+      publishMutation("delete-artifact", input, taskService.deleteTaskArtifact(input), {
+        artifactChanges: () => [
+          {
+            taskId: input.taskId,
+            artifactIds: [input.artifactId],
+            removedArtifactIds: [input.artifactId],
+          },
+        ],
+      }).pipe(Effect.map(({ value, cursor }) => ({ ...value, cursor }))),
     workflowArtifactGet: (input) => taskService.workflowArtifactGet(input),
     workflowArtifactSave: (input) =>
-      publishMutation(
-        "save-workflow-artifact",
-        input,
-        changeForTask(input.taskId),
-        Effect.suspend(() => taskService.workflowArtifactSave(input)),
-        {
-          changes: (result) => result.changes,
-          artifactChanges: () => [workflowArtifactChange(input.taskId, input.code)],
-        },
-      ).pipe(
+      publishMutation("save-workflow-artifact", input, taskService.workflowArtifactSave(input), {
+        changes: (result) => result.changes,
+        artifactChanges: () => [workflowArtifactChange(input.taskId, input.code)],
+      }).pipe(
         Effect.map(({ value, cursor }) => ({ ...value, artifact: { ...value.artifact, cursor } })),
       ),
   };
 };
-
-const changeForTask = (taskId: string): TaskChangeSet => ({
-  taskIds: [taskId],
-  removedTaskIds: [],
-});

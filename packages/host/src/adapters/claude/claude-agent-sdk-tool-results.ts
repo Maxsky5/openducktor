@@ -16,7 +16,6 @@ import {
   rememberClaudeTodoToolResult,
 } from "./claude-agent-sdk-todos";
 import {
-  type ClaudeToolResultIngress,
   type ClaudeUserToolResultIngress,
   parseClaudeUserToolResultIngress,
 } from "./claude-agent-sdk-ingress-schemas";
@@ -24,6 +23,7 @@ import {
   type ClaudeDecodedToolResult,
   type ClaudeDecodedToolUse,
   decodeClaudeToolResultValue,
+  mergeTopLevelToolUseResult,
   timestampMs,
 } from "./claude-agent-sdk-tool-shapes";
 import { isClaudeToolUseRetracted } from "./claude-agent-sdk-transcript-correlation";
@@ -46,23 +46,6 @@ type ClaudeToolResultSession = ClaudeBackgroundToolState & {
   toolStartedAtMsByCallId: Map<string, number>;
   todoProjection?: ClaudeTodoProjection;
   todosById: ClaudeTodoState;
-};
-
-const mergeTopLevelToolUseResult = (
-  result: ClaudeDecodedToolResult,
-  toolUseResult: ClaudeToolResultIngress["structuredOutput"],
-): ClaudeDecodedToolResult => {
-  if (!toolUseResult) {
-    return result;
-  }
-  return {
-    ...result,
-    raw: {
-      ...result.raw,
-      structuredContent: toolUseResult,
-      toolUseResult,
-    },
-  };
 };
 
 const readToolUseResults = (message: ClaudeUserToolResultIngress): ClaudeDecodedToolResult[] => {
@@ -106,8 +89,6 @@ export const handleClaudeUserToolResultMessage = ({
     const startedAtMs = session.toolStartedAtMsByCallId.get(result.toolUseId);
     const endedAtMs =
       session.toolEndedAtMsByCallId?.get(result.toolUseId) ?? timestampMs(timestamp);
-    session.toolEndedAtMsByCallId ??= new Map();
-    session.toolEndedAtMsByCallId.set(result.toolUseId, endedAtMs);
     rememberClaudeTodoToolResult({
       callId: result.toolUseId,
       input,
@@ -116,9 +97,10 @@ export const handleClaudeUserToolResultMessage = ({
       state: session,
       tool,
     });
-    const completedResultInput: Parameters<typeof projectClaudeCompletedToolResult>[0] = {
+    const { part: completedPart, todos } = projectClaudeCompletedToolResult({
       callId: result.toolUseId,
       endedAtMs,
+      input,
       isError: result.isError,
       messageId,
       raw: result.raw,
@@ -126,16 +108,10 @@ export const handleClaudeUserToolResultMessage = ({
         result.isError && session.disabledTools?.has(tool)
           ? `${disabledToolReason(tool)}\n${result.text}`
           : result.text,
+      startedAtMs,
       state: session.todosById,
       tool,
-    };
-    if (input) {
-      completedResultInput.input = input;
-    }
-    if (startedAtMs !== undefined) {
-      completedResultInput.startedAtMs = startedAtMs;
-    }
-    const { part: completedPart, todos } = projectClaudeCompletedToolResult(completedResultInput);
+    });
     const part = projectClaudeBackgroundToolResult(
       session,
       result.toolUseId,

@@ -12,7 +12,7 @@ const APPLY_PATCH_FILE_HEADER = /^\*\*\* (?:Add|Update|Delete) File: /m;
 const trimPatch = (value: string): string => value.trimStart().replace(/[\r\n]+$/, "");
 
 function applyPatchFileContentDiff(candidate: string, filePath: string): string | null {
-  const lines = trimPatch(candidate).split("\n");
+  const lines = candidate.split("\n");
   const header = lines[0] ?? "";
   const isAdd = header.startsWith("*** Add File: ");
   const isDelete = header.startsWith("*** Delete File: ");
@@ -35,18 +35,14 @@ function applyPatchFileContentDiff(candidate: string, filePath: string): string 
   );
 }
 
+/** Makes a patch of one trimmed candidate that Pierre can parse. */
 function normalizePatchCandidate(candidate: string, filePath: string): string {
-  const trimmed = trimPatch(candidate);
-  if (trimmed.length === 0) {
-    return "";
-  }
-
-  const applyPatchDiff = applyPatchFileContentDiff(trimmed, filePath);
+  const applyPatchDiff = applyPatchFileContentDiff(candidate, filePath);
   if (applyPatchDiff) {
     return applyPatchDiff;
   }
 
-  const lines = trimmed.split("\n");
+  const lines = candidate.split("\n");
   const markerIndex = lines.findIndex(
     (line) => line.startsWith("diff --git ") || line.startsWith("--- ") || line.startsWith("@@"),
   );
@@ -66,13 +62,10 @@ function normalizePatchCandidate(candidate: string, filePath: string): string {
 }
 
 function splitTrimmedNonEmpty(value: string, separator: RegExp): string[] {
-  return value.split(separator).reduce<string[]>((chunks, chunk) => {
-    const trimmed = trimPatch(chunk);
-    if (trimmed.length > 0) {
-      chunks.push(trimmed);
-    }
-    return chunks;
-  }, []);
+  return value
+    .split(separator)
+    .map(trimPatch)
+    .filter((chunk) => chunk.length > 0);
 }
 
 function splitPatchCandidates(rawDiff: string): string[] {
@@ -144,9 +137,7 @@ export function selectRenderableDiff(rawDiff: string, filePath: string): string 
     if (parseRenderablePatch(normalizedCandidate) !== null) {
       return normalizedCandidate;
     }
-    if (fallbackPatch === null && normalizedCandidate.trim().length > 0) {
-      fallbackPatch = normalizedCandidate;
-    }
+    fallbackPatch ??= normalizedCandidate;
   }
 
   return fallbackPatch;

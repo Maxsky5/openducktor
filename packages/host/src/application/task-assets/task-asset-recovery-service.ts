@@ -23,7 +23,7 @@ export const createTaskAssetRecoveryService = ({
   taskStore,
 }: {
   filePort: RecoveryFilePort;
-  isWorkspaceBlocked?: (workspaceId: string) => boolean;
+  isWorkspaceBlocked?: ((workspaceId: string) => boolean) | undefined;
   registry: RecoveryRegistryPort;
   resolveWorkspaceId: (workspaceId: string) => Effect.Effect<string, TaskStoreError>;
   taskStore: Pick<TaskStorePort, "deleteTask">;

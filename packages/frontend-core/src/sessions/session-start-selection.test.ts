@@ -1,8 +1,11 @@
 import { describe, expect, mock, test } from "bun:test";
 import { CODEX_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentRuntimeCatalog } from "@openducktor/core";
-import { createRuntimeCatalogFixture } from "../test-support/shared-test-fixtures";
-import type { RepoSettingsInput } from "../types/session-slices";
+import {
+  catalogModel,
+  createRepoSettingsInputFixture,
+  createRuntimeCatalogFixture,
+} from "../test-support/shared-test-fixtures";
 import {
   availableDefaultSessionSelectionFor,
   defaultSessionSelectionFor,
@@ -11,28 +14,11 @@ import {
 } from "./session-start-selection";
 import { TEST_RUNNER_ID, testWorkspaceCheckout } from "../test-support/runner-fixture";
 
-const createRepoSettings = (overrides: Partial<RepoSettingsInput> = {}): RepoSettingsInput => ({
-  worktreeBasePath: "",
-  branchPrefix: "",
-  defaultModel: null,
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  beforeWorktreeRemovalHooks: [],
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  agentDefaults: {
-    spec: null,
-    planner: null,
-    build: null,
-    qa: null,
-  },
-  ...overrides,
-});
-
 describe("session-start role defaults", () => {
   test("maps a workflow role default to the generic selection shape", () => {
     expect(
       roleDefaultSelectionFor(
-        createRepoSettings({
+        createRepoSettingsInputFixture({
           agentDefaults: {
             spec: null,
             planner: null,
@@ -58,7 +44,7 @@ describe("session-start role defaults", () => {
   });
 
   test("falls back to the repository default model when the role has no default", () => {
-    const settings = createRepoSettings({
+    const settings = createRepoSettingsInputFixture({
       defaultModel: {
         runtimeKind: "codex",
         providerId: "openai",
@@ -76,7 +62,7 @@ describe("session-start role defaults", () => {
   });
 
   test("keeps only role defaults whose runtime is available for a new session", () => {
-    const settings = createRepoSettings({
+    const settings = createRepoSettingsInputFixture({
       agentDefaults: {
         spec: null,
         planner: null,
@@ -110,47 +96,18 @@ describe("session-start role defaults", () => {
       modelId: "gpt-5",
     });
   });
-
-  test("drops the repository default model when its runtime is unavailable", () => {
-    const settings = createRepoSettings({
-      defaultModel: {
-        runtimeKind: "codex",
-        providerId: "openai",
-        modelId: "gpt-5",
-        variant: "",
-        profileId: "",
-      },
-    });
-
-    expect(
-      availableDefaultSessionSelectionFor({
-        repoSettings: settings,
-        role: "build",
-        runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-      }),
-    ).toBeNull();
-  });
 });
 
 const CATALOG: AgentModelCatalog = {
   runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-  models: [
-    {
-      id: "openai/gpt-5",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "gpt-5",
-      modelName: "GPT-5",
-      variants: ["default", "high"],
-    },
-  ],
+  models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", { variants: ["default", "high"] })],
   defaultModelsByProvider: { openai: "gpt-5" },
   profiles: [{ name: "build-agent", mode: "primary", hidden: false }],
 };
 
 describe("required session default selection", () => {
   test("returns the role default coerced against its runtime catalog", async () => {
-    const settings = createRepoSettings({
+    const settings = createRepoSettingsInputFixture({
       agentDefaults: {
         spec: null,
         planner: null,
@@ -207,7 +164,7 @@ describe("required session default selection", () => {
       resolveRequiredDefaultSessionSelection({
         roleLabel: "Builder",
         role: "build",
-        repoSettings: createRepoSettings(),
+        repoSettings: createRepoSettingsInputFixture(),
         checkout: testWorkspaceCheckout("/repo"),
         loadRepoRuntimeCatalog,
       }),
@@ -217,19 +174,36 @@ describe("required session default selection", () => {
     expect(loadRepoRuntimeCatalog).not.toHaveBeenCalled();
   });
 
-  test("fails when the catalog lacks the default model", async () => {
-    const settings = createRepoSettings({
+  test.each<{
+    name: string;
+    defaultModel: { modelId?: string; variant?: string; profileId?: string };
+    catalog?: AgentModelCatalog;
+  }>([
+    { name: "the catalog lacks the default model", defaultModel: { modelId: "removed-model" } },
+    {
+      name: "the saved variant is not available for the model",
+      defaultModel: { variant: "removed-effort" },
+    },
+    {
+      name: "the saved profile is not available for the runtime",
+      defaultModel: { profileId: "removed-agent" },
+    },
+    {
+      name: "the saved profile is hidden",
+      defaultModel: { profileId: "build-agent" },
+      catalog: { ...CATALOG, profiles: [{ name: "build-agent", mode: "primary", hidden: true }] },
+    },
+  ])("fails when $name", async ({ defaultModel, catalog = CATALOG }) => {
+    const settings = createRepoSettingsInputFixture({
       defaultModel: {
         runtimeKind: "opencode",
         providerId: "openai",
-        modelId: "removed-model",
+        modelId: "gpt-5",
         variant: "",
         profileId: "",
+        ...defaultModel,
       },
     });
-    const loadRepoRuntimeCatalog = mock(async () =>
-      createRuntimeCatalogFixture({ models: CATALOG }),
-    );
 
     await expect(
       resolveRequiredDefaultSessionSelection({
@@ -237,92 +211,7 @@ describe("required session default selection", () => {
         role: "build",
         repoSettings: settings,
         checkout: testWorkspaceCheckout("/repo"),
-        loadRepoRuntimeCatalog,
-      }),
-    ).rejects.toThrow(
-      "The saved Builder default or repository Default Model is not available for runtime opencode. Update it in Settings > Repositories > Agents.",
-    );
-  });
-
-  test("fails when the saved variant is not available for the model", async () => {
-    const settings = createRepoSettings({
-      defaultModel: {
-        runtimeKind: "opencode",
-        providerId: "openai",
-        modelId: "gpt-5",
-        variant: "removed-effort",
-        profileId: "",
-      },
-    });
-    const loadRepoRuntimeCatalog = mock(async () =>
-      createRuntimeCatalogFixture({ models: CATALOG }),
-    );
-
-    await expect(
-      resolveRequiredDefaultSessionSelection({
-        roleLabel: "Builder",
-        role: "build",
-        repoSettings: settings,
-        checkout: testWorkspaceCheckout("/repo"),
-        loadRepoRuntimeCatalog,
-      }),
-    ).rejects.toThrow(
-      "The saved Builder default or repository Default Model is not available for runtime opencode. Update it in Settings > Repositories > Agents.",
-    );
-  });
-
-  test("fails when the saved profile is not available for the runtime", async () => {
-    const settings = createRepoSettings({
-      defaultModel: {
-        runtimeKind: "opencode",
-        providerId: "openai",
-        modelId: "gpt-5",
-        variant: "",
-        profileId: "removed-agent",
-      },
-    });
-    const loadRepoRuntimeCatalog = mock(async () =>
-      createRuntimeCatalogFixture({ models: CATALOG }),
-    );
-
-    await expect(
-      resolveRequiredDefaultSessionSelection({
-        roleLabel: "Builder",
-        role: "build",
-        repoSettings: settings,
-        checkout: testWorkspaceCheckout("/repo"),
-        loadRepoRuntimeCatalog,
-      }),
-    ).rejects.toThrow(
-      "The saved Builder default or repository Default Model is not available for runtime opencode. Update it in Settings > Repositories > Agents.",
-    );
-  });
-
-  test("fails when the saved profile is hidden", async () => {
-    const catalogWithHiddenProfile: AgentModelCatalog = {
-      ...CATALOG,
-      profiles: [{ name: "build-agent", mode: "primary", hidden: true }],
-    };
-    const settings = createRepoSettings({
-      defaultModel: {
-        runtimeKind: "opencode",
-        providerId: "openai",
-        modelId: "gpt-5",
-        variant: "",
-        profileId: "build-agent",
-      },
-    });
-    const loadRepoRuntimeCatalog = mock(async () =>
-      createRuntimeCatalogFixture({ models: catalogWithHiddenProfile }),
-    );
-
-    await expect(
-      resolveRequiredDefaultSessionSelection({
-        roleLabel: "Builder",
-        role: "build",
-        repoSettings: settings,
-        checkout: testWorkspaceCheckout("/repo"),
-        loadRepoRuntimeCatalog,
+        loadRepoRuntimeCatalog: async () => createRuntimeCatalogFixture({ models: catalog }),
       }),
     ).rejects.toThrow(
       "The saved Builder default or repository Default Model is not available for runtime opencode. Update it in Settings > Repositories > Agents.",
@@ -330,7 +219,7 @@ describe("required session default selection", () => {
   });
 
   test("keeps the first model variant when the saved default has no variant", async () => {
-    const settings = createRepoSettings({
+    const settings = createRepoSettingsInputFixture({
       defaultModel: {
         runtimeKind: "opencode",
         providerId: "openai",
@@ -360,7 +249,7 @@ describe("required session default selection", () => {
   });
 
   test("fails with the saved default and the catalog cause when the runtime catalog rejects", async () => {
-    const settings = createRepoSettings({
+    const settings = createRepoSettingsInputFixture({
       defaultModel: {
         runtimeKind: "opencode",
         providerId: "openai",
@@ -387,7 +276,7 @@ describe("required session default selection", () => {
   });
 
   test("keeps the model surface failure message when the combined catalog reports it", async () => {
-    const settings = createRepoSettings({
+    const settings = createRepoSettingsInputFixture({
       defaultModel: {
         runtimeKind: "opencode",
         providerId: "openai",

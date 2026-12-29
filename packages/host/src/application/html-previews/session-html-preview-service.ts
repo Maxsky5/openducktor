@@ -56,7 +56,6 @@ export type CreateSessionHtmlPreviewServiceInput = {
   workspaceSettingsService: Pick<WorkspaceSettingsService, "getLocalRepoConfig">;
   /** The worktree folders of the runner. */
   worktreeBases: Pick<WorktreeBasesPort, "managedBase">;
-  createPreviewId?: () => string;
 };
 
 export const createSessionHtmlPreviewService = ({
@@ -64,7 +63,6 @@ export const createSessionHtmlPreviewService = ({
   filePort,
   workspaceSettingsService,
   worktreeBases,
-  createPreviewId = () => crypto.randomUUID(),
 }: CreateSessionHtmlPreviewServiceInput): SessionHtmlPreviewService => ({
   publish: ({ workspaceId, title, source }) =>
     Effect.gen(function* () {
@@ -95,19 +93,18 @@ export const createSessionHtmlPreviewService = ({
         });
       }
 
-      const previewId = createPreviewId();
-      const saved = yield* store.save({
+      const previewId = crypto.randomUUID();
+      yield* store.save({
         workspaceId: repoConfig.workspaceId,
         previewId,
         html: inlinedHtml,
-        byteSize,
       });
 
       return {
         htmlPreview: {
-          previewId: saved.previewId,
+          previewId,
           title,
-          byteSize: saved.byteSize,
+          byteSize,
         },
       };
     }),

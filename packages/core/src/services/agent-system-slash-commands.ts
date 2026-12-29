@@ -113,11 +113,7 @@ export const classifySystemSlashCommandInvocation = (
   if (!slashCommands.some(isManualSessionCompactionSlashCommand)) {
     return { kind: "not_system" };
   }
-  if (
-    normalizedParts.length !== 1 ||
-    normalizedParts[0]?.kind !== "slash_command" ||
-    slashCommands.length !== 1
-  ) {
+  if (normalizedParts.length !== 1) {
     throw new Error(
       `/${MANUAL_SESSION_COMPACTION_SLASH_COMMAND.trigger} must be sent without arguments or references.`,
     );

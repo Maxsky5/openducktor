@@ -10,11 +10,6 @@ import { hostErrorResponse } from "../../router/host-invoke-failure";
 import { openTestRunnerLink, type TestRunnerLink } from "../../../test-support/test-runner-link";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import {
-  unservedRunnerOperations,
-  ignoreSessionFacts,
-  unservedServerRequests,
-} from "../../../test-support/runner-link-stubs";
-import {
   createEffectHostCommandRouter,
   type CreateHostCommandRouterInput,
 } from "../../router/host-command-router";
@@ -32,20 +27,7 @@ afterEach(() => {
 /** An embedded link to a runner with `runnerHandlers`. */
 const openLink = async (runnerHandlers: Handlers) => {
   const runner = createRunnerCommandRunner({ runnerId: TEST_RUNNER_ID, handlers: runnerHandlers });
-  const link = await openTestRunnerLink({
-    runnerId: TEST_RUNNER_ID,
-    appVersion: "1.0.0",
-    runnerSide: () => ({ operations: unservedRunnerOperations(), ...runner }),
-    serverSide: () => ({
-      requests: unservedServerRequests(),
-      onHostEvent: () => {},
-      onHostEventBatch: () => {},
-      applySessionFact: ignoreSessionFacts,
-    }),
-    reportFailure: (cause) => {
-      throw cause;
-    },
-  });
+  const link = await openTestRunnerLink({ runnerSide: () => runner });
   links.push(link);
   return link;
 };

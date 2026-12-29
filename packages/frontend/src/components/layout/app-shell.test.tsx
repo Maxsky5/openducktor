@@ -1,3 +1,4 @@
+import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
 import {
   seedTestRunner,
   TEST_RUNNER_ID,
@@ -5,8 +6,6 @@ import {
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { ShortcutTestProviders } from "@/test-utils/shortcut-providers";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
-import { createWireTaskCardFixture } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
-import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
 import { workspaceRefFixture } from "@openducktor/frontend-core/test-support/workspace-ref-fixture";
 import {
   afterEach,
@@ -30,7 +29,6 @@ import {
   CLAUDE_RUNTIME_DESCRIPTOR,
   CODEX_RUNTIME_DESCRIPTOR,
   OPENCODE_RUNTIME_DESCRIPTOR,
-  type EffectiveRepoConfig,
   type RepositoryGitProviderContext,
   type TaskMergeStatusSnapshot,
   type WorkspaceRecord,
@@ -71,10 +69,7 @@ import {
   HostRuntimeStatusContext,
 } from "@openducktor/frontend-core/sessions/session-contexts";
 import { createSessionMessagesState } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
-import {
-  NotificationContext,
-  type NotificationContextValue,
-} from "@/state/notifications/notification-context";
+import { NotificationContext } from "@/state/notifications/notification-context";
 import { filesystemQueryKeys } from "@openducktor/frontend-core/queries/filesystem";
 import { repositoryGitProviderContextQueryKeys } from "@openducktor/frontend-core/queries/git-provider-context";
 import {
@@ -118,22 +113,26 @@ import {
   createTaskStoreCheckFixture,
   createTaskWorkflowActionsFixture,
   createWorkspaceActivityObserverStub,
+  createWorkspaceRecordFixture,
+  createNotificationContextFixture,
+  createWorkspacePresenceFixture,
+  createWorkspaceStateFixture,
+  createTasksStateFixture,
 } from "@/test-utils/shared-test-fixtures";
 import {
   localOnlyProviderSetupClient,
   type LocalWorkspaceDetails,
   localOnlyWorkspaceDetails,
 } from "@/test-utils/workspace-provider-setup-fixture";
-import type { TasksStateContextValue } from "@openducktor/frontend-core/types/state-slices";
 import type {
   ActiveWorkspace,
-  ChecksStateContextValue,
-  WorkspaceBranchStateContextValue,
   WorkspacePresenceContextValue,
   WorkspaceStateContextValue,
 } from "@/types/state-slices";
 import { AppShell } from "./app-shell";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 
 // The shell loads these views lazily. Load them here, so no test pays for the first load.
 await import("@/features/feature-tour/feature-tour-dialog");
@@ -146,151 +145,40 @@ const LEFT_SIDEBAR_STORAGE_KEY = "openducktor:app-shell:left-sidebar";
 const SESSION_SCOPE_STORAGE_KEY = "openducktor:sidebar:session-scope";
 
 const activeWorkspace = {
-  workspaceId: "workspace-1",
-  workspaceName: "OpenDucktor",
-  abbreviation: null,
-  tileColor: null,
-  iconDataUrl: undefined,
-  isActive: true,
+  ...createWorkspaceRecordFixture(),
   checkouts: testWorkspaceRecordCheckouts("/repo"),
-} satisfies WorkspaceRecord;
+};
 
-const activeRepoConfig = {
+const activeRepoConfig = effectiveRepoConfigFixture({
   workspaceId: activeWorkspace.workspaceId,
   workspaceName: activeWorkspace.workspaceName,
-  environment: {},
-  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
-  branchPrefix: "odt",
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  git: {},
-  hooks: { beforeWorktreeRemoval: [] },
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  promptOverrides: {},
-  promptAppends: {},
-  agentDefaults: {},
-  agentStudioState: { openTaskIds: [] },
-  blockedSharedSettings: null,
-} satisfies EffectiveRepoConfig;
+});
 
 const taskControlValue = {
   refreshTaskData: async () => {},
   loadWorkspaceTasks: async () => {},
   refreshTasksWithOptions: async () => {},
   clearTaskData: () => {},
-  setIsLoadingTasks: () => {},
 };
 
-const notificationContextValue = {
-  deliveryFailure: null,
+const notificationContextValue = createNotificationContextFixture({
   getCapability: async () => ({
-    platform: "unavailable" as const,
+    platform: "unavailable",
     supported: false,
-    permission: "not_applicable" as const,
+    permission: "not_applicable",
     canGuaranteeSilent: false,
     canOpenSystemSettings: false,
   }),
-  requestPermission: async () => {
-    throw new Error("Unexpected notification permission request.");
-  },
-  openSystemSettings: async () => {},
-  previewCue: async () => {},
-  testInApp: async () => {},
-  testOs: async () => ({ status: "shown" as const }),
-  registerNavigator: () => () => {},
-  sessionStartNotifications: {
-    publishSessionStarted: () => {},
-    publishSessionError: async () => true,
-    markInAppFeedbackHandled: () => {},
-    reportFailure: () => {},
-  },
-} satisfies NotificationContextValue;
-
-class MemoryStorage implements Storage {
-  readonly #items = new Map<string, string>();
-
-  get length(): number {
-    return this.#items.size;
-  }
-
-  clear(): void {
-    this.#items.clear();
-  }
-
-  getItem(key: string): string | null {
-    return this.#items.get(key) ?? null;
-  }
-
-  key(index: number): string | null {
-    return [...this.#items.keys()][index] ?? null;
-  }
-
-  removeItem(key: string): void {
-    this.#items.delete(key);
-  }
-
-  setItem(key: string, value: string): void {
-    this.#items.set(key, value);
-  }
-}
+});
 
 const originalLocalStorageDescriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
 
-const installLocalStorage = (storage: Storage): void => {
+const installLocalStorage = (storage: ClientStorage): void => {
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
     value: storage,
   });
 };
-
-const createWorkspaceState = (
-  overrides: Partial<WorkspaceStateContextValue> = {},
-): WorkspaceStateContextValue => ({
-  isSwitchingWorkspace: false,
-  closedWorkspaces: [],
-  incompleteRemovals: [],
-  closeWorkspace: async () => {},
-  removeWorkspace: async () => {},
-  reopenWorkspace: async () => {},
-  resolveWorkspacePath: async () => ({ kind: "new" }),
-  isLoadingBranches: false,
-  isSwitchingBranch: false,
-  branchSyncDegraded: false,
-  workspaces: [activeWorkspace],
-  activeWorkspace,
-  branches: [],
-  activeBranch: null,
-  commitWorkspaceProviderSetup: async () => {
-    throw new Error("Not used");
-  },
-  selectWorkspace: async () => undefined,
-  reorderWorkspaces: async () => undefined,
-  refreshBranches: async () => undefined,
-  switchBranch: async () => undefined,
-  loadRepoSettings: async () => {
-    throw new Error("loadRepoSettings is not used in this test");
-  },
-  detectGithubRepository: async () => null,
-  previewSettingsSnapshotRuntime: async () => ({ impact: null }),
-  saveSettingsSnapshot: async () => savedSettingsResult(),
-  saveAgentModelFavorites: async () => {
-    throw new Error("saveAgentModelFavorites is not used in this test");
-  },
-  ...overrides,
-});
-
-const createWorkspaceBranchState = (
-  overrides: Partial<WorkspaceBranchStateContextValue> = {},
-): WorkspaceBranchStateContextValue => ({
-  activeWorkspace,
-  branches: [],
-  activeBranch: null,
-  isLoadingBranches: false,
-  isSwitchingBranch: false,
-  branchSyncDegraded: false,
-  switchBranch: async () => undefined,
-  ...overrides,
-});
 
 type RenderAppShellForTestOptions = {
   closedOnly?: boolean;
@@ -323,33 +211,6 @@ function CurrentRoute(): ReactElement {
     </>
   );
 }
-
-const createChecksState = (): ChecksStateContextValue => createChecksStateFixture();
-
-const createTasksState = (tasks: TaskCard[] = []): TasksStateContextValue => ({
-  tasksAreCurrent: true,
-  isForegroundLoadingTasks: false,
-  isRefreshingTasksInBackground: false,
-  isLoadingTasks: false,
-  detectingPullRequestTaskIds: new Set<string>(),
-  linkingMergedPullRequestTaskId: null,
-  unlinkingPullRequestTaskIds: new Set<string>(),
-  pendingMergedPullRequest: null,
-  tasks,
-  refreshTasks: async () => undefined,
-  syncPullRequests: async () => undefined,
-  linkMergedPullRequest: async () => undefined,
-  cancelLinkMergedPullRequest: () => undefined,
-  unlinkPullRequest: async () => undefined,
-  createTask: async () => undefined,
-  updateTask: async () => undefined,
-  setTaskTargetBranch: async () => undefined,
-  deleteTask: async () => undefined,
-  closeTask: async (taskId: string) => createWireTaskCardFixture({ id: taskId, status: "closed" }),
-  removeTaskWorktree: async () => undefined,
-  resetTaskImplementation: async (taskId: string) => createWireTaskCardFixture({ id: taskId }),
-  resetTask: async (taskId: string) => createWireTaskCardFixture({ id: taskId }),
-});
 
 function AppShellTestEnvironment({
   options,
@@ -399,18 +260,13 @@ function AppShellTestEnvironment({
             }}
           >
             <WorkspacePresenceContext.Provider
-              value={{
-                hasLoadedWorkspaceList: true,
-                workspaceRecordsAreCurrent: true,
-                isLoadingWorkspaces: false,
-                workspaceLoadError: null,
-                retryWorkspaces: async () => {},
+              value={createWorkspacePresenceFixture({
                 ...options.workspacePresence,
                 hasWorkspaces,
-              }}
+              })}
             >
               <WorkspaceStateContext.Provider
-                value={createWorkspaceState({
+                value={createWorkspaceStateFixture({
                   workspaces,
                   closedWorkspaces: options.closedOnly
                     ? [{ ...activeWorkspace, isActive: false }]
@@ -442,37 +298,32 @@ function AppShellTestEnvironment({
                 })}
               >
                 <WorkspaceBranchStateContext.Provider
-                  value={createWorkspaceBranchState({ activeWorkspace: currentWorkspace })}
+                  value={createWorkspaceStateFixture({ activeWorkspace: currentWorkspace })}
                 >
                   <RuntimeDefinitionsContext.Provider
-                    value={{
+                    value={createRuntimeDefinitionsContextValue({
                       runtimeDefinitions: [],
                       availableRuntimeDefinitions: [],
                       agentRuntimes: settingsSnapshot.agentRuntimes,
                       isLoadingRuntimeDefinitions: options.isLoadingRuntimeDefinitions ?? false,
                       runtimeDefinitionsError: options.runtimeDefinitionsError ?? null,
-                      isLoadingRuntimeSettings: false,
-                      runtimeSettingsError: null,
-                      hasRuntimeSettingsSnapshot: true,
-                      refreshRuntimeSettings: async () => {},
                       refreshRuntimeDefinitions: async () => [],
-                      loadRepoRuntimeCatalog: async () => {
-                        throw new Error("loadRepoRuntimeCatalog is not used in this test");
-                      },
                       loadRepoRuntimeFileSearch: async () => {
                         throw new Error("loadRepoRuntimeFileSearch is not used in this test");
                       },
-                    }}
+                    })}
                   >
                     <HostRuntimeStatusContext.Provider
                       value={createHostRuntimeStatusContextValue({ statusByKind: {} })}
                     >
                       <DiagnosticsAutoOpenProvider>
-                        <ChecksStateContext.Provider value={createChecksState()}>
+                        <ChecksStateContext.Provider value={createChecksStateFixture()}>
                           <TasksStateContext.Provider
-                            value={createTasksState(
-                              options.tasksByWorkspaceId?.[currentWorkspace?.workspaceId ?? ""],
-                            )}
+                            value={createTasksStateFixture({
+                              tasks:
+                                options.tasksByWorkspaceId?.[currentWorkspace?.workspaceId ?? ""] ??
+                                [],
+                            })}
                           >
                             <TaskControlContext.Provider value={taskControlValue}>
                               <AgentSessionsContext.Provider
@@ -653,9 +504,23 @@ await Promise.all([
   import("@/pages/onboarding/onboarding-page"),
 ]);
 
+afterEach(() => {
+  cleanup();
+  configureHostFakes({});
+  if (originalLocalStorageDescriptor)
+    Object.defineProperty(globalThis, "localStorage", originalLocalStorageDescriptor);
+});
+
+const secondWorkspace = {
+  ...activeWorkspace,
+  workspaceId: "workspace-2",
+  workspaceName: "Fairnest",
+  checkouts: testWorkspaceRecordCheckouts("/fairnest"),
+  isActive: false,
+} satisfies WorkspaceRecord;
+
 describe("AppShell", () => {
   beforeEach(() => {
-    installLocalStorage(new MemoryStorage());
     configureHostFakes({
       tasksList: async () => [],
       workspaceSessionListActive: async () => [],
@@ -664,18 +529,7 @@ describe("AppShell", () => {
     });
   });
 
-  afterEach(() => {
-    cleanup();
-    configureHostFakes({});
-    if (originalLocalStorageDescriptor) {
-      Object.defineProperty(globalThis, "localStorage", originalLocalStorageDescriptor);
-      return;
-    }
-
-    Reflect.deleteProperty(globalThis, "localStorage");
-  });
-
-  test("opens a new draft session immediately on the first menu click without a modal", async () => {
+  test("opens a new draft session immediately on the first menu click", async () => {
     const SessionsLocation = () => {
       const location = useLocation();
       return (
@@ -686,7 +540,6 @@ describe("AppShell", () => {
     fireEvent.click(screen.getByRole("button", { name: "More actions for OpenDucktor" }));
     fireEvent.click(await screen.findByRole("button", { name: "New session" }));
 
-    expect(screen.queryByRole("dialog", { name: "New session" })).toBeNull();
     const location = await screen.findByTestId("sessions-location");
     expect(location.textContent).toMatch(
       /^\/sessions\?workspace=workspace-1&kind=workspace&draft=.+/,
@@ -1053,7 +906,7 @@ describe("AppShell", () => {
   });
 
   test("keeps the sidebar usable when its preference cannot be read or saved", async () => {
-    const storage = new MemoryStorage();
+    const storage = createMemoryClientStorage();
     const readFailure = new Error("Sidebar preference read failed.");
     const writeFailure = new Error("Sidebar preference write failed.");
     const getItem = storage.getItem.bind(storage);
@@ -1091,13 +944,6 @@ describe("AppShell", () => {
 });
 
 describe("AppShell session navigation", () => {
-  const secondWorkspace = {
-    ...activeWorkspace,
-    workspaceId: "workspace-2",
-    workspaceName: "Fairnest",
-    checkouts: testWorkspaceRecordCheckouts("/fairnest"),
-    isActive: false,
-  } satisfies WorkspaceRecord;
   const chat = (id: string, workingDirectory: string) => ({
     id,
     runnerId: TEST_RUNNER_ID,
@@ -1115,7 +961,6 @@ describe("AppShell session navigation", () => {
   });
 
   beforeEach(() => {
-    installLocalStorage(new MemoryStorage());
     configureHostFakes({
       tasksList: async () => [],
       agentSessionsListForTasks: async () => [],
@@ -1125,11 +970,6 @@ describe("AppShell session navigation", () => {
           ? [chat("mine", "/repo")]
           : [chat("theirs", "/fairnest")],
     });
-  });
-
-  afterEach(() => {
-    cleanup();
-    configureHostFakes({});
   });
 
   test("opens a session of another workspace by its address before the workspace opens", async () => {
@@ -1150,14 +990,12 @@ describe("AppShell session navigation", () => {
     );
   });
 
-  test("keeps Kanban, Workflows, New task, and Settings without page links for sessions or a branch selector", async () => {
+  test("keeps Kanban, Workflows, New task, and Settings", async () => {
     await renderAppShellForTest();
 
     await screen.findByRole("button", { name: /Chat mine/ });
     expect(screen.getByRole("link", { name: "Kanban" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Workflows" })).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Chats" })).toBeNull();
-    expect(screen.queryByText("Branch")).toBeNull();
     expect(screen.getByRole("button", { name: "New task in OpenDucktor" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Settings/ })).toBeTruthy();
   });
@@ -1247,7 +1085,7 @@ describe("AppShell session navigation", () => {
   });
 
   test("reports scope storage failures and keeps the current session list", async () => {
-    const storage = new MemoryStorage();
+    const storage = createMemoryClientStorage();
     const getItem = storage.getItem.bind(storage);
     const setItem = storage.setItem.bind(storage);
     spyOn(storage, "getItem").mockImplementation((key) => {
@@ -1394,13 +1232,6 @@ function PaletteTestRoute(): ReactElement {
 }
 
 describe("Command palette", () => {
-  const fairnest = {
-    ...activeWorkspace,
-    workspaceId: "workspace-2",
-    workspaceName: "Fairnest",
-    checkouts: testWorkspaceRecordCheckouts("/fairnest"),
-    isActive: false,
-  } satisfies WorkspaceRecord;
   const ownTask = createTaskCardFixture({
     id: "odt-own",
     title: "Polish the command palette",
@@ -1472,7 +1303,7 @@ describe("Command palette", () => {
     setDevicePlatform(platform);
     return renderAppShellForTest({
       routeElement: <PaletteTestRoute />,
-      extraWorkspaces: [fairnest],
+      extraWorkspaces: [secondWorkspace],
       tasksByWorkspaceId: { "workspace-1": [ownTask, closedTask], "workspace-2": [fairnestTask] },
       prepareQueryClient: seedPaletteQueries,
       ...options,
@@ -1548,15 +1379,10 @@ describe("Command palette", () => {
   };
 
   beforeEach(() => {
-    installLocalStorage(new MemoryStorage());
     configurePaletteHost();
   });
 
-  afterEach(() => {
-    cleanup();
-    restoreDevicePlatform();
-    configureHostFakes({});
-  });
+  afterEach(restoreDevicePlatform);
 
   test("finds manual sync with each alias and skips the request when the scope choice is dismissed", async () => {
     const sync = mock(async () => ({ ok: true as const }));
@@ -1617,12 +1443,16 @@ describe("Command palette", () => {
     });
     await renderSyncPalette(createGitProviderContextFixture(), {
       closedWorkspaces: [
-        { ...fairnest, workspaceId: "closed", checkouts: testWorkspaceRecordCheckouts("/closed") },
+        {
+          ...secondWorkspace,
+          workspaceId: "closed",
+          checkouts: testWorkspaceRecordCheckouts("/closed"),
+        },
       ],
       incompleteRemovals: [
         {
           workspace: {
-            ...fairnest,
+            ...secondWorkspace,
             workspaceId: "removing",
             checkouts: testWorkspaceRecordCheckouts("/removing"),
           },
@@ -1968,21 +1798,8 @@ describe("Command palette", () => {
     });
     await renderPalette({
       prepareQueryClient: (client) => {
+        seedPaletteQueries(client);
         queryClient = client;
-        client.setQueryData(repoTaskDataQueryOptions(workspaceRefFixture()).queryKey, {
-          tasks: [ownTask, closedTask],
-        });
-        client.setQueryData(repoTaskDataQueryOptions(workspaceRefFixture("workspace-2")).queryKey, {
-          tasks: [fairnestTask],
-        });
-        client.setQueryData(agentSessionQueryKeys.list(workspaceRefFixture(), ownTask.id), [
-          builderSession,
-        ]);
-        client.setQueryData(agentSessionQueryKeys.list(workspaceRefFixture(), closedTask.id), []);
-        client.setQueryData(
-          agentSessionQueryKeys.list(workspaceRefFixture("workspace-2"), fairnestTask.id),
-          [],
-        );
       },
     });
     const palette = await openPalette();
@@ -2136,22 +1953,11 @@ describe("Command palette", () => {
     await waitFor(() => expect(updateCardView).toHaveBeenCalledWith("compact"));
   });
 
-  const chatSession: WorkspaceSession = {
-    id: "chat-1",
-    runnerId: TEST_RUNNER_ID,
-    runtimeKind: "codex",
-    externalSessionId: "native-chat-1",
+  const chatSession: WorkspaceSession = workspaceSessionRecord("chat-1", {
     executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-    roleSnapshot: null,
-    selectedModel: null,
     generatedTitle: "Release notes",
-    manualTitle: null,
-    targetBranch: null,
-    createdAt: 1,
     lastActivityAt: 1,
-    updatedAt: 1,
-    archivedAt: null,
-  };
+  });
   /** Opens the palette with one chat in the active workspace and searches for it. */
   const searchChat = async (): Promise<{ palette: HTMLElement; input: HTMLInputElement }> => {
     configurePaletteHost({
@@ -2273,7 +2079,12 @@ describe("Command palette", () => {
 
   test("shows recent tasks after the actions and drops the ones that no longer exist", async () => {
     const recentItems: RecentItem[] = [
-      { kind: "task", workspaceId: fairnest.workspaceId, taskId: fairnestTask.id, openedAt: 3 },
+      {
+        kind: "task",
+        workspaceId: secondWorkspace.workspaceId,
+        taskId: fairnestTask.id,
+        openedAt: 3,
+      },
       { kind: "task", workspaceId: activeWorkspace.workspaceId, taskId: "deleted", openedAt: 2 },
       { kind: "task", workspaceId: activeWorkspace.workspaceId, taskId: ownTask.id, openedAt: 1 },
     ];

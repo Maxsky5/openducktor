@@ -1,16 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { createToolMeta } from "../../test-support/agent-chat-transcript-fixtures";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import { questionToolDetails } from "./question-tool-parser";
-
-const createToolMeta = (overrides: Partial<ToolMeta> = {}): ToolMeta => ({
-  kind: "tool",
-  partId: "part-1",
-  callId: "call-1",
-  tool: "bash",
-  toolType: "bash",
-  status: "completed",
-  ...overrides,
-});
 
 describe("questionToolDetails", () => {
   const plainQuestion = (prompt: string, answers: string[]) => ({
@@ -102,21 +93,6 @@ describe("questionToolDetails", () => {
       plainQuestion("Pick first", ["alpha"]),
       plainQuestion("Pick second", ["beta"]),
     ]);
-  });
-
-  test("falls back to metadata answer groups when output answers are absent", () => {
-    const details = questionToolDetails(
-      createToolMeta({
-        tool: "question",
-        toolType: "question",
-        metadata: {
-          questions: [{ question: "Approve?" }],
-          answers: [["yes"]],
-        },
-      }),
-    );
-
-    expect(details).toEqual([plainQuestion("Approve?", ["yes"])]);
   });
 
   test("returns prompts with empty answers when no answer groups exist", () => {

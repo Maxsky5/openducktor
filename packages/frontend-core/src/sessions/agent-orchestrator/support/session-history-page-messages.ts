@@ -1,11 +1,15 @@
-import type { AgentSessionHistoryPage } from "@openducktor/core";
+import { sameItems } from "../../../lib/same-items";
+import {
+  projectSessionHistoryBackgroundQuestions,
+  type AgentSessionHistoryMessage,
+  type AgentSessionHistoryPage,
+} from "@openducktor/core";
 import { replaceEqualDeep } from "@tanstack/react-query";
 import type {
   AgentChatMessage,
   AgentSessionState,
   SessionHistoryPaginationState,
 } from "../../../types/agent-orchestrator";
-import { projectBackgroundQuestions } from "./background-questions";
 import { confirmsLocalAcceptedUserMessage, mergeHistoryMessages } from "./history-message-merge";
 import { matchesLoadedTool } from "./history-tool-message-merge";
 import { settleImageGenerationMessages } from "./image-generation-settlement";
@@ -153,55 +157,29 @@ const findTailOverlap = (
   return { kind: "none" };
 };
 
+const COMPLETE_HISTORY: SessionHistoryPaginationState = {
+  hasEarlier: false,
+  nextBeforeMessageId: null,
+  loadingEarlier: false,
+  earlierError: null,
+};
+
 const resolveRefreshedPagination = (
   previous: SessionHistoryPaginationState | undefined,
   page: AgentSessionHistoryPage,
   overlap: TailOverlap,
 ): SessionHistoryPaginationState => {
-  const retainLoadingEarlier = (nextCursor: string | null): boolean =>
-    Boolean(
-      previous?.loadingEarlier &&
-      nextCursor !== null &&
-      previous.nextBeforeMessageId === nextCursor,
-    );
-  if (!page.hasEarlier) {
-    return {
-      hasEarlier: false,
-      nextBeforeMessageId: null,
-      loadingEarlier: false,
-      earlierError: null,
-    };
-  }
+  if (!page.hasEarlier) return COMPLETE_HISTORY;
+  // A live-streamed session from scratch kept its complete prefix from message 0.
+  if (overlap.kind === "after_prefix") return previous ?? COMPLETE_HISTORY;
 
-  if (overlap.kind === "after_prefix") {
-    if (previous === undefined) {
-      // A live-streamed session from scratch kept its complete prefix from message 0.
-      return {
-        hasEarlier: false,
-        nextBeforeMessageId: null,
-        loadingEarlier: false,
-        earlierError: null,
-      };
-    }
-    const nextCursor = previous.hasEarlier ? previous.nextBeforeMessageId : null;
-    return {
-      hasEarlier: previous.hasEarlier,
-      nextBeforeMessageId: nextCursor,
-      loadingEarlier: retainLoadingEarlier(nextCursor),
-      earlierError: previous.hasEarlier ? previous.earlierError : null,
-    };
-  }
-
-  const defaultNextCursor = page.nextBeforeMessageId ?? null;
-  const nextEarlierError =
-    defaultNextCursor !== null && previous?.nextBeforeMessageId === defaultNextCursor
-      ? (previous.earlierError ?? null)
-      : null;
+  const nextCursor = page.nextBeforeMessageId ?? null;
+  const sameCursor = nextCursor !== null && previous?.nextBeforeMessageId === nextCursor;
   return {
-    hasEarlier: defaultNextCursor !== null,
-    nextBeforeMessageId: defaultNextCursor,
-    loadingEarlier: retainLoadingEarlier(defaultNextCursor),
-    earlierError: nextEarlierError,
+    hasEarlier: nextCursor !== null,
+    nextBeforeMessageId: nextCursor,
+    loadingEarlier: sameCursor && previous.loadingEarlier,
+    earlierError: sameCursor ? previous.earlierError : null,
   };
 };
 
@@ -305,10 +283,7 @@ export const applyLoadedSessionHistoryPage = (
       reconciledTailItems.push(item);
     }
     const combined = [...nextEarlierPrefix, ...reconciledTailItems];
-    const unchanged =
-      combined.length === session.messages.items.length &&
-      combined.every((message, index) => message === session.messages.items[index]);
-    mergedBase = unchanged
+    mergedBase = sameItems(combined, session.messages.items)
       ? session.messages
       : createSessionMessagesState(
           session.externalSessionId,
@@ -340,7 +315,8 @@ export const applyLoadedSessionHistoryPage = (
     messages: mergedBase,
   });
   const historyPagination = resolveRefreshedPagination(session.historyPagination, page, overlap);
-  const rawQuestions = page.pendingQuestions ?? projectBackgroundQuestions(page.messages);
+  const rawQuestions =
+    page.pendingQuestions ?? projectSessionHistoryBackgroundQuestions(page.messages);
 
   return {
     ...session,
@@ -355,6 +331,20 @@ export const applyLoadedSessionHistoryPage = (
     messages: mergedMessages,
   };
 };
+
+/** Applies a complete history, which has no earlier page. */
+export const applyLoadedSessionHistory = (
+  session: AgentSessionState,
+  history: AgentSessionHistoryMessage[],
+  messagesAtReadStart?: AgentSessionState["messages"],
+  questionsAtReadStart?: AgentSessionState["pendingQuestions"],
+): AgentSessionState =>
+  applyLoadedSessionHistoryPage(
+    session,
+    { messages: history, hasEarlier: false, totalMessages: history.length },
+    messagesAtReadStart,
+    questionsAtReadStart,
+  );
 
 export const prependEarlierSessionHistoryPage = (
   session: AgentSessionState,

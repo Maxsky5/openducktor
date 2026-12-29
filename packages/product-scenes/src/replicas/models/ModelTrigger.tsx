@@ -4,16 +4,16 @@
 // field that names the speed. The trigger holds the four runtime marks and every part, and
 // `modelTrigger` of model-trigger.ts shows another selection without new markup.
 import { ChevronsUpDown } from "lucide-react";
-import type { ComponentProps, ReactElement } from "react";
+import type { ReactElement } from "react";
 import { effortLabel, type ModelChoice, modelName, RUNTIMES } from "../../sample/models";
-import { classes } from "../classes";
 import { flag } from "../flag";
 import { RuntimeIcon } from "../ui/RuntimeIcon";
 import { Zap } from "../ui/Zap";
 import "./ModelTrigger.css";
 
-type ModelTriggerProps = Omit<ComponentProps<"span">, "children"> & {
+type ModelTriggerProps = {
   value: ModelChoice;
+  hidden?: boolean;
   variant: "composer" | "form";
   /** A read-only picker: cursor-not-allowed opacity-50. */
   disabled?: boolean;
@@ -23,16 +23,15 @@ export function ModelTrigger({
   value,
   variant,
   disabled = false,
-  className,
-  ...attributes
+  hidden,
 }: ModelTriggerProps): ReactElement {
   return (
     <span
-      className={classes("mt", className)}
+      className="mt"
+      hidden={hidden}
       data-variant={variant}
       data-disabled={flag(disabled)}
       data-model-trigger=""
-      {...attributes}
     >
       <span className="mt-summary">
         <span className="mt-logos" data-runtime={value.runtime} data-runtime-logos="">

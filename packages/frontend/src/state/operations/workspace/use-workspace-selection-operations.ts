@@ -13,7 +13,6 @@ import type {
   WorkspaceRecord,
   WorkspaceRemovalInput,
   WorkspaceProviderSetupCommit,
-  WorkspaceProviderSetupProgress,
 } from "@openducktor/contracts";
 import {
   isCancelledError,
@@ -25,7 +24,7 @@ import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useSt
 import { toast } from "sonner";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { repositoryGitProviderContextQueryKeys } from "@openducktor/frontend-core/queries/git-provider-context";
-import type { ActiveWorkspace } from "@/types/state-slices";
+import type { ActiveWorkspace, WorkspaceActions } from "@/types/state-slices";
 import {
   dropWorkspaceQueries,
   dropWorkspaceConfigQueries,
@@ -48,7 +47,7 @@ type UseWorkspaceSelectionOperationsArgs = {
   clearBranchData: (workspaceId?: string | null) => void;
 };
 
-type UseWorkspaceSelectionOperationsResult = {
+export type UseWorkspaceSelectionOperationsResult = WorkspaceActions & {
   workspaces: WorkspaceRecord[];
   closedWorkspaces: WorkspaceRecord[];
   incompleteRemovals: IncompleteWorkspaceRemoval[];
@@ -59,53 +58,18 @@ type UseWorkspaceSelectionOperationsResult = {
   workspaceLoadError: Error | null;
   isSwitchingWorkspace: boolean;
   refreshWorkspaces: () => Promise<void>;
-  commitWorkspaceProviderSetup: (
-    input: WorkspaceProviderSetupCommit,
-  ) => Promise<WorkspaceProviderSetupProgress>;
-  selectWorkspace: (
-    workspaceId: string,
-    onSelected?: () => void,
-    options?: { immediate?: boolean },
-  ) => Promise<void>;
-  closeWorkspace: (input: WorkspaceLifecycleTargetInput) => Promise<void>;
-  removeWorkspace: (input: WorkspaceRemovalInput) => Promise<void>;
-  reopenWorkspace: (input: WorkspaceLifecycleTargetInput & { runnerId?: string }) => Promise<void>;
-  resolveWorkspacePath: (repoPath: string, runnerId?: string) => Promise<WorkspacePathResolution>;
-  reorderWorkspaces: (workspaceIds: string[]) => Promise<void>;
   applyWorkspaceRecords: (records: WorkspaceRecord[]) => void;
-  applyWorkspaceRecord: (record: WorkspaceRecord) => void;
 };
 
 const orderWorkspaceRecords = (
   records: WorkspaceRecord[],
   workspaceIds: string[],
 ): WorkspaceRecord[] | null => {
-  if (records.length !== workspaceIds.length) {
-    return null;
-  }
-
-  if (new Set(workspaceIds).size !== workspaceIds.length) {
-    return null;
-  }
-
   const recordsById = new Map(records.map((record) => [record.workspaceId, record]));
-  if (recordsById.size !== records.length) {
-    return null;
-  }
-
-  const orderedRecords = workspaceIds.reduce<WorkspaceRecord[]>((ordered, workspaceId) => {
-    const record = recordsById.get(workspaceId);
-    if (record) {
-      ordered.push(record);
-    }
-    return ordered;
-  }, []);
-
-  if (orderedRecords.length !== records.length) {
-    return null;
-  }
-
-  return orderedRecords;
+  const orderedRecords = workspaceIds.flatMap((workspaceId) => recordsById.get(workspaceId) ?? []);
+  const hasSameWorkspaces =
+    records.length === workspaceIds.length && orderedRecords.length === records.length;
+  return hasSameWorkspaces ? orderedRecords : null;
 };
 
 const restoreWorkspaceOrder = (
@@ -117,10 +81,6 @@ const restoreWorkspaceOrder = (
     const currentRecord = recordsById.get(record.workspaceId);
     return currentRecord ? [currentRecord] : [];
   });
-
-  if (orderedRecords.length === records.length) {
-    return orderedRecords;
-  }
 
   const orderedIds = new Set(orderedRecords.map((record) => record.workspaceId));
   return [...orderedRecords, ...records.filter((record) => !orderedIds.has(record.workspaceId))];
@@ -182,27 +142,13 @@ export function useWorkspaceSelectionOperations({
   const workspaces = workspaceListQuery.data ?? [];
   const closedWorkspaces = workspaceCatalogQuery.data?.closedWorkspaces ?? [];
   const incompleteRemovals = workspaceCatalogQuery.data?.incompleteRemovals ?? [];
-  const workspaceQueryError =
+  const workspaceLoadError =
     ignoreCancelledError(workspaceListQuery.error) ??
     ignoreCancelledError(workspaceCatalogQuery.error);
-  const workspaceLoadError = workspaceQueryError
-    ? new Error(errorMessage(workspaceQueryError), { cause: workspaceQueryError })
-    : null;
 
   useLayoutEffect(() => {
     activeWorkspaceRef.current = activeWorkspace;
   }, [activeWorkspace]);
-
-  const writeWorkspaceRecords = useCallback(
-    (
-      recordsOrUpdater:
-        | WorkspaceRecord[]
-        | ((current: WorkspaceRecord[] | undefined) => WorkspaceRecord[]),
-    ): void => {
-      writeWorkspaceListToQuery(queryClient, recordsOrUpdater);
-    },
-    [queryClient],
-  );
 
   const clearStateForWorkspaceTransition = useCallback(
     (nextWorkspace: ActiveWorkspace | WorkspaceRecord | null): void => {
@@ -233,15 +179,15 @@ export function useWorkspaceSelectionOperations({
 
   const applyWorkspaceRecords = useCallback(
     (records: WorkspaceRecord[]): void => {
-      writeWorkspaceRecords(records);
+      writeWorkspaceListToQuery(queryClient, records);
       applyActiveWorkspaceFromRecords(records);
     },
-    [applyActiveWorkspaceFromRecords, writeWorkspaceRecords],
+    [applyActiveWorkspaceFromRecords, queryClient],
   );
 
   const applyWorkspaceRecord = useCallback(
     (record: WorkspaceRecord): void => {
-      writeWorkspaceRecords((current = []) => {
+      writeWorkspaceListToQuery(queryClient, (current = []) => {
         const next = current.map((entry) => {
           if (entry.workspaceId === record.workspaceId) {
             return record;
@@ -271,20 +217,20 @@ export function useWorkspaceSelectionOperations({
         setActiveWorkspace(record);
       }
     },
-    [clearStateForWorkspaceTransition, setActiveWorkspace, writeWorkspaceRecords],
+    [clearStateForWorkspaceTransition, queryClient, setActiveWorkspace],
   );
 
   const applyLifecycleCatalog = useCallback(
     (catalog: WorkspaceCatalog): void => {
       writeWorkspaceCatalogToQuery(queryClient, catalog);
-      writeWorkspaceRecords(catalog.openWorkspaces);
+      writeWorkspaceListToQuery(queryClient, catalog.openWorkspaces);
       const selected = catalog.openWorkspaces.find((workspace) => workspace.isActive) ?? null;
       if (selected?.workspaceId !== activeWorkspaceRef.current?.workspaceId) {
         clearStateForWorkspaceTransition(selected);
       }
       setActiveWorkspace(selected);
     },
-    [clearStateForWorkspaceTransition, queryClient, setActiveWorkspace, writeWorkspaceRecords],
+    [clearStateForWorkspaceTransition, queryClient, setActiveWorkspace],
   );
 
   useLayoutEffect(() => {
@@ -298,14 +244,14 @@ export function useWorkspaceSelectionOperations({
   }, [applyActiveWorkspaceFromRecords, queryClient, workspaceListQuery.data]);
 
   useEffect(() => {
-    if (!workspaceQueryError) {
+    if (!workspaceLoadError) {
       return;
     }
 
     toast.error("Workspace load failed", {
-      description: errorMessage(workspaceQueryError),
+      description: workspaceLoadError.message,
     });
-  }, [workspaceQueryError]);
+  }, [workspaceLoadError]);
 
   const reorderWorkspaces = useCallback(
     async (workspaceIds: string[]): Promise<void> => {
@@ -316,7 +262,7 @@ export function useWorkspaceSelectionOperations({
       const optimisticRecords = orderWorkspaceRecords(previousRecords, workspaceIds);
 
       if (optimisticRecords) {
-        writeWorkspaceRecords(optimisticRecords);
+        writeWorkspaceListToQuery(queryClient, optimisticRecords);
       }
 
       try {
@@ -342,7 +288,7 @@ export function useWorkspaceSelectionOperations({
         throw error;
       }
     },
-    [applyWorkspaceRecords, hostClient, queryClient, writeWorkspaceRecords],
+    [applyWorkspaceRecords, hostClient, queryClient],
   );
 
   const refreshWorkspaces = useCallback(async (): Promise<void> => {
@@ -544,6 +490,5 @@ export function useWorkspaceSelectionOperations({
     resolveWorkspacePath,
     reorderWorkspaces,
     applyWorkspaceRecords,
-    applyWorkspaceRecord,
   };
 }

@@ -1,6 +1,6 @@
 import { taskAssetRenderContextSchema, workspaceIdSchema } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { TaskAssetError } from "../../application/task-assets/task-asset-error";
+import { TaskAssetError } from "../../effect/task-asset-error";
 
 type TaskAssetMutationOperation = "create" | "update";
 type TaskAssetFileOperation = TaskAssetMutationOperation | "delete" | "serve" | "startup_sweep";
@@ -29,17 +29,11 @@ const createFileError = (input: {
     durableState: "unchanged",
     retryAllowed: true,
     message: input.message,
-  } satisfies Omit<ConstructorParameters<typeof TaskAssetError>[0], "taskId" | "cause">;
-  if (input.taskId && input.cause !== undefined) {
-    return new TaskAssetError({ ...fields, taskId: input.taskId, cause: input.cause });
-  }
-  if (input.taskId) {
-    return new TaskAssetError({ ...fields, taskId: input.taskId });
-  }
-  if (input.cause !== undefined) {
-    return new TaskAssetError({ ...fields, cause: input.cause });
-  }
-  return new TaskAssetError(fields);
+    cause: input.cause,
+  } satisfies Omit<ConstructorParameters<typeof TaskAssetError>[0], "taskId">;
+  return input.taskId
+    ? new TaskAssetError({ ...fields, taskId: input.taskId })
+    : new TaskAssetError(fields);
 };
 
 const taskAssetTaskContextSchema = taskAssetRenderContextSchema.pick({

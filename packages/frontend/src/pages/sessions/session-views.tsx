@@ -288,7 +288,7 @@ const SessionView = memo(function SessionView({
       contentView.kind === "task" ? (
         <AgentsPage />
       ) : (
-        <WorkspaceSessionsPage workspace={contentView.workspace} isWorkspaceReady />
+        <WorkspaceSessionsPage workspace={contentView.workspace} />
       ),
     [contentView.kind, contentView.workspace],
   );

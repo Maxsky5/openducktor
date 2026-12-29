@@ -75,7 +75,6 @@ function startupActionButtons(
       actions.push({
         label: "Continue in background",
         icon: "layers",
-        variant: "outline",
         onPress: onContinueInBackground,
       });
   } else {

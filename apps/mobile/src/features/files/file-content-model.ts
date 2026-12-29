@@ -3,7 +3,7 @@ import type { WorkspaceTextFileReadResult } from "@openducktor/contracts";
 /** What the file viewer shows for a host file read. */
 export type FileContentView =
   | { kind: "text"; contents: string }
-  | { kind: "image"; uri: string; mime: string }
+  | { kind: "image"; uri: string }
   | { kind: "message"; title: string; message: string };
 
 /**
@@ -17,11 +17,7 @@ export const fileContentView = (result: WorkspaceTextFileReadResult): FileConten
         ? { kind: "message", title: "Empty File", message: "The file has no content." }
         : { kind: "text", contents: result.contents };
     case "image":
-      return {
-        kind: "image",
-        uri: `data:${result.mime};base64,${result.base64}`,
-        mime: result.mime,
-      };
+      return { kind: "image", uri: `data:${result.mime};base64,${result.base64}` };
     case "media":
       return {
         kind: "message",

@@ -2,7 +2,6 @@ import process from "node:process";
 import type {
   CodexAppServerFileUpdateChange,
   CodexAppServerJsonValue,
-  CodexAppServerThreadItem,
   FileDiff,
 } from "@openducktor/contracts";
 import {
@@ -20,12 +19,6 @@ export class CodexFileDiffParseError extends Error {
     this.name = "CodexFileDiffParseError";
   }
 }
-
-type CodexFileChangeItem = Extract<CodexAppServerThreadItem, { type: "fileChange" }>;
-
-export const codexFileChangeEntries = (
-  value: CodexFileChangeItem,
-): CodexAppServerFileUpdateChange[] => value.changes;
 
 const CODEX_DIFF_TYPES = {
   add: "added",
@@ -216,23 +209,17 @@ const finishApplyPatchEntry = (entry: ApplyPatchFileEntry): FileDiff | null => {
 };
 
 export const codexApplyPatchFileDiffs = (patch: string): FileDiff[] => {
-  const diffs: FileDiff[] = [];
-  let current: ApplyPatchFileEntry | null = null;
+  const entries: ApplyPatchFileEntry[] = [];
 
   for (const rawLine of patch.split("\n")) {
     const line = rawLine.replace(/\r$/, "");
     const header = applyPatchFileHeader(line);
     if (header) {
-      if (current) {
-        const diff = finishApplyPatchEntry(current);
-        if (diff) {
-          diffs.push(diff);
-        }
-      }
-      current = { ...header, lines: [] };
+      entries.push({ ...header, lines: [] });
       continue;
     }
 
+    const current = entries.at(-1);
     if (!current || line === "*** Begin Patch" || line === "*** End Patch") {
       continue;
     }
@@ -246,25 +233,9 @@ export const codexApplyPatchFileDiffs = (patch: string): FileDiff[] => {
     current.lines.push(line);
   }
 
-  if (current) {
-    const diff = finishApplyPatchEntry(current);
-    if (diff) {
-      diffs.push(diff);
-    }
-  }
-
-  return diffs;
+  return entries.map(finishApplyPatchEntry).filter((diff) => diff !== null);
 };
 
-const patchInputFromObject = (
-  value: Record<string, CodexAppServerJsonValue> | null | undefined,
-): string | null =>
-  value
-    ? (extractStringField(value, ["patch"]) ??
-      extractStringField(value, ["patchText", "patch_text"]) ??
-      null)
-    : null;
-
 export const codexPatchInputFromToolPayload = (
-  input: Record<string, CodexAppServerJsonValue> | null | undefined,
-): string | null => patchInputFromObject(input);
+  input: Record<string, CodexAppServerJsonValue> | null,
+): string | null => extractStringField(input, ["patch", "patchText", "patch_text"]);

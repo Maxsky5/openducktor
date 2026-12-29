@@ -12,14 +12,12 @@ import {
   type RemoteConnectionRequest,
   type RuntimeProfileSettings,
 } from "@openducktor/contracts";
-import { type TaskAssetReadService } from "@openducktor/host";
 import { Effect } from "effect";
 import { createFilesystemAdapter } from "../../host/src/adapters/filesystem/filesystem-adapter";
 import { createRepositoryFilesAdapter } from "../../host/src/adapters/filesystem/repository-files-adapter";
 import { createNotificationStream } from "../../host/src/application/notifications/notification-stream";
 import { createWorkspaceSettingsService } from "../../host/src/application/workspaces/workspace-settings-service";
 import { createDefaultGlobalConfig } from "../../host/src/config/global-config";
-import { createTaskEventStream } from "../../host/src/events/task-event-stream";
 import { createWorkspaceSettingsCommandHandlers } from "../../host/src/interface/commands/workspace-settings-command-handlers";
 import { createEffectHostCommandRouter } from "../../host/src/interface/router/host-command-router";
 import { TEST_RUNNER_ID } from "../../host/src/test-support/runner-id";
@@ -33,7 +31,7 @@ import {
   testWorkflowSettings,
 } from "../../host/src/test-support/task-workflows";
 import { openRemoteChannelClient } from "./host-channel.test-support";
-import { BufferedHostEventBus } from "./host-event-bus";
+import { testRemoteHostServices } from "./remote-host-services.test-support";
 import { createHostCommandLifetime } from "./host-command-lifetime";
 import { hostWebSocketHandler } from "./host-websocket-handler";
 import { startNodeFetchServer } from "./node-fetch-server";
@@ -119,16 +117,11 @@ test("remote host shields named-profile favorites from clients without model.fav
   const work = createRemoteWorkInterface(
     {
       ...router,
+      ...testRemoteHostServices(),
       dispatch: commands.dispatch,
       hostInstanceId: "host-favorites-test",
       hostSettings: workspaceSettings,
-      taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
       notificationStream: notifications,
-      taskAssetReadService: {
-        read: () => Effect.succeed(null),
-        readBatch: () => Effect.succeed({ kind: "missing", assetIds: [] }),
-      } satisfies TaskAssetReadService,
-      eventBus: new BufferedHostEventBus({ report: () => {} }),
       ...testRunnerServices(),
     },
     {

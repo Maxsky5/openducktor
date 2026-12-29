@@ -1,38 +1,30 @@
-import { createHostEventBus } from "../../../events/host-event-bus";
 import { describe, expect, test } from "bun:test";
-import type { AgentSessionLiveSnapshot, HostEventEnvelope } from "@openducktor/contracts";
+import type { HostEventEnvelope } from "@openducktor/contracts";
 import {
   createLiveSessionPublisher,
   createMcpBridgeStatusPublisher,
   createRuntimeImpactSignal,
 } from "./runtime-lifecycle-publisher";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+import { liveSessionSnapshot } from "../../../test-support/live-session-fixture";
 
-const snapshot = (externalSessionId: string): AgentSessionLiveSnapshot => ({
-  ref: {
-    runnerId: TEST_RUNNER_ID,
-    workspaceId: "repo-a",
-    runtimeKind: "codex",
-    workingDirectory: "/repo-a/worktree",
-    externalSessionId,
-  },
-  activity: "running",
-  title: `Session ${externalSessionId}`,
-  startedAt: "2026-10-03T10:00:00.000Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-});
+const snapshot = (externalSessionId: string) =>
+  liveSessionSnapshot(
+    {
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "repo-a",
+      runtimeKind: "codex",
+      workingDirectory: "/repo-a/worktree",
+      externalSessionId,
+    },
+    { activity: "running" },
+  );
 
 const createBus = () => {
   const published: HostEventEnvelope[] = [];
   return {
     published,
-    bus: {
-      ...createHostEventBus({ report: () => {} }),
-      publish: (envelope: HostEventEnvelope) => void published.push(envelope),
-      subscribe: () => () => {},
-    },
+    bus: { publish: (envelope: HostEventEnvelope) => void published.push(envelope) },
   };
 };
 

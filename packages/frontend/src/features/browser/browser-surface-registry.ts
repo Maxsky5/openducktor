@@ -1,3 +1,5 @@
+import { createListeners } from "@openducktor/frontend-core/lib/listeners";
+
 /** Where a surface must show: the panel slot element of a page or of docked DevTools. */
 export type BrowserSlot = {
   readonly element: HTMLElement;
@@ -13,33 +15,23 @@ export type BrowserSlot = {
  */
 export const createBrowserSurfaceRegistry = <Value>() => {
   const values = new Map<string, Value>();
-  const listeners = new Set<() => void>();
-  let version = 0;
-
-  const changed = (): void => {
-    version += 1;
-    for (const listener of Array.from(listeners)) listener();
-  };
+  const listeners = createListeners();
 
   return {
     /** Registers the value of a surface key and returns its removal. */
     register(key: string, value: Value): () => void {
       values.set(key, value);
-      changed();
+      listeners.notify();
       return () => {
         if (values.get(key) === value) {
           values.delete(key);
-          changed();
+          listeners.notify();
         }
       };
     },
     get: (key: string): Value | undefined => values.get(key),
     keys: (): string[] => Array.from(values.keys()),
-    version: (): number => version,
-    subscribe(listener: () => void): () => void {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
+    subscribe: listeners.subscribe,
   };
 };
 

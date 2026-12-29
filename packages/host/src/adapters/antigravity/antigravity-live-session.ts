@@ -44,7 +44,7 @@ import {
 } from "./antigravity-live-change";
 
 import {
-  allowAntigravityPermissionOnce,
+  toAntigravityPermissionResponse,
   AntigravityPendingRequests,
   decideAntigravityPermission,
   rejectAntigravityPermission,
@@ -131,7 +131,7 @@ export class AntigravityLiveSession {
       transcript: input.transcript,
       model: this.model,
       publish: (events) => this.publishInBackground(events),
-      cancelPendingInput: () => this.cancelPendingInput(),
+      cancelPendingInput: () => this.pending.cancelAll(),
       background: this.background,
     });
   }
@@ -342,7 +342,8 @@ export class AntigravityLiveSession {
       approvesRequests: this.approvals.approvesRequests,
       delegation: this.sessionScope.subagent?.binding,
     });
-    if (decision.kind === "allow") return Promise.resolve(allowAntigravityPermissionOnce(params));
+    if (decision.kind === "allow")
+      return Promise.resolve(toAntigravityPermissionResponse(params, "approve_once"));
     if (decision.kind === "refuse") {
       const toolCallId = params.toolCall.toolCallId;
       this.publishInBackground([
@@ -401,11 +402,6 @@ export class AntigravityLiveSession {
   replyQuestion(requestId: string, answers: string[][]): Promise<void> {
     this.pending.replyQuestion(requestId, answers);
     return this.publish([]);
-  }
-
-  /** Closes the pending approvals and questions of the session without a user reply. */
-  private cancelPendingInput(): void {
-    this.pending.cancelAll();
   }
 
   /** Sends one message as a new turn or as a steer of the running turn. */

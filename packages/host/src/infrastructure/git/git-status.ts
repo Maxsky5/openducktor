@@ -1,9 +1,4 @@
-import type {
-  CommitsAheadBehind,
-  FileStatus,
-  GitBranch,
-  GitFileStatusCounts,
-} from "@openducktor/contracts";
+import type { CommitsAheadBehind, GitBranch } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
 import type { GitFileStatus } from "../../ports/git-port";
@@ -73,7 +68,8 @@ export const listBranchRefsUnchecked = (runner: GitCommandRunner, workingDirecto
 
 export const listBranchesUnchecked = (runner: GitCommandRunner, workingDirectory: string) =>
   Effect.map(listBranchRefsUnchecked(runner, workingDirectory), ({ branches }) => branches);
-export const parseRemoteNames = (output: string): string[] =>
+/** The trimmed lines of a Git output, without the empty ones. */
+export const nonEmptyLines = (output: string): string[] =>
   output
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -139,10 +135,6 @@ const parsePorcelainRecord = (line: string): PorcelainEntry[] => {
 };
 
 export const parsePorcelainEntries = (output: string): PorcelainEntry[] => {
-  if (!output.includes("\0")) {
-    return output.split(/\r?\n/).flatMap(parsePorcelainRecord);
-  }
-
   const records = output.split("\0");
   const entries: PorcelainEntry[] = [];
   for (let index = 0; index < records.length; index += 1) {
@@ -169,10 +161,8 @@ export const statusFromEntry = ({
   const status = (value: string, staged: boolean): GitFileStatus =>
     originalPath ? { path, status: value, staged, originalPath } : { path, status: value, staged };
   if (index === "?" && worktree === "?") return status("untracked", false);
-  if (index === "!" && worktree === "!") return status("ignored", false);
   if (isUnmergedStatusPair(index, worktree)) return status("unmerged", true);
   if (worktree === "D" || worktree === "T") return status(porcelainCharToStatus(worktree), false);
-  if (index !== " " && worktree === " ") return status(porcelainCharToStatus(index), true);
   if (index === " " && worktree !== " ") return status(porcelainCharToStatus(worktree), false);
   return status(porcelainCharToStatus(index), true);
 };
@@ -180,28 +170,15 @@ export const statusFromEntry = ({
 /** One status for each changed path, as the HEAD worktree status shows it. */
 const parseStatusPorcelain = (output: string): GitFileStatus[] =>
   parsePorcelainEntries(output).map(statusFromEntry);
-export const fileStatusCounts = (fileStatuses: FileStatus[]): GitFileStatusCounts => {
-  const total = fileStatuses.length;
-  const staged = fileStatuses.filter((status) => status.staged).length;
-  return { total, staged, unstaged: total - staged };
-};
 export const getCurrentBranchUnchecked = (runner: GitCommandRunner, workingDirectory: string) =>
   Effect.gen(function* () {
     const output = yield* runGit(runner, workingDirectory, ["branch", "--show-current"]);
-    const name = output
-      .split(/\r?\n/)
-      .find((line) => line.trim().length > 0)
-      ?.trim();
+    const name = output.trim() || undefined;
     const revisionResult = yield* runGitAllowFailure(runner, workingDirectory, [
       "rev-parse",
       "HEAD",
     ]);
-    const revision = revisionResult.ok
-      ? revisionResult.stdout
-          .split(/\r?\n/)
-          .find((line) => line.trim().length > 0)
-          ?.trim()
-      : undefined;
+    const revision = revisionResult.ok ? revisionResult.stdout.trim() || undefined : undefined;
     return {
       detached: name === undefined,
       name,

@@ -1,52 +1,24 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentChatMessage } from "../../../types/agent-orchestrator";
 import { createSessionMessagesState } from "./messages";
-import { appendHistorySubagentMessage, upsertSubagentMessage } from "./subagent-messages";
-
-type SubagentMessage = AgentChatMessage & {
-  role: "system";
-  meta: Extract<NonNullable<AgentChatMessage["meta"]>, { kind: "subagent" }>;
-};
+import {
+  appendHistorySubagentMessage,
+  type SubagentMessage,
+  upsertSubagentMessage,
+} from "./subagent-messages";
 
 const makeSubagentMessage = (
   input: Partial<SubagentMessage["meta"]> & {
     correlationKey: string;
     status: SubagentMessage["meta"]["status"];
   },
-): SubagentMessage => {
-  const meta: SubagentMessage["meta"] = {
-    kind: "subagent",
-    partId: input.partId ?? "subagent-part",
-    correlationKey: input.correlationKey,
-    status: input.status,
-  };
-  if (input.agent) {
-    meta.agent = input.agent;
-  }
-  if (input.prompt) {
-    meta.prompt = input.prompt;
-  }
-  if (input.description) {
-    meta.description = input.description;
-  }
-  if (input.externalSessionId) {
-    meta.externalSessionId = input.externalSessionId;
-  }
-  if (input.startedAtMs !== undefined) {
-    meta.startedAtMs = input.startedAtMs;
-  }
-  if (input.endedAtMs !== undefined) {
-    meta.endedAtMs = input.endedAtMs;
-  }
-
-  return {
-    id: `subagent:${input.correlationKey}`,
-    role: "system",
-    content: input.description ?? "Subagent activity",
-    timestamp: "2026-02-22T08:00:02.000Z",
-    meta,
-  };
-};
+): SubagentMessage => ({
+  id: `subagent:${input.correlationKey}`,
+  role: "system",
+  content: input.description ?? "Subagent activity",
+  timestamp: "2026-02-22T08:00:02.000Z",
+  meta: { kind: "subagent", partId: "subagent-part", ...input },
+});
 
 const expectOnlySubagentStatus = (
   messages: AgentChatMessage[],
@@ -71,7 +43,7 @@ const expectMergedSubagentStatus = ({
 }): void => {
   const messages: AgentChatMessage[] = [
     makeSubagentMessage({
-      correlationKey: "part:m1:p-subagent",
+      correlationKey: "codex-subagent:m1:p-subagent",
       status: existingStatus,
       agent: "build",
       prompt: "Review changes",
@@ -82,7 +54,7 @@ const expectMergedSubagentStatus = ({
   appendHistorySubagentMessage(
     messages,
     makeSubagentMessage({
-      correlationKey: "part:m1:p-subagent",
+      correlationKey: "codex-subagent:m1:p-subagent",
       status: incomingStatus,
       agent: "build",
       prompt: "Review changes",
@@ -120,7 +92,7 @@ describe("appendHistorySubagentMessage", () => {
 
   test("keeps a completed subagent when a late cancelled update arrives", () => {
     const completed = makeSubagentMessage({
-      correlationKey: "session:m1:session-child-1",
+      correlationKey: "codex-subagent:m1:session-child-1",
       status: "completed",
       externalSessionId: "session-child-1",
       startedAtMs: 100,
@@ -131,7 +103,7 @@ describe("appendHistorySubagentMessage", () => {
     appendHistorySubagentMessage(
       messages,
       makeSubagentMessage({
-        correlationKey: "session:m1:session-child-1",
+        correlationKey: "codex-subagent:m1:session-child-1",
         status: "cancelled",
         externalSessionId: "session-child-1",
         endedAtMs: 9_000,
@@ -145,7 +117,7 @@ describe("appendHistorySubagentMessage", () => {
   test("merges an identified row into the earlier unidentified row", () => {
     const messages: AgentChatMessage[] = [
       makeSubagentMessage({
-        correlationKey: "part:m1:p-subagent-running",
+        correlationKey: "codex-subagent:m1:p-subagent-running",
         status: "running",
         agent: "build",
         prompt: "Review changes",
@@ -157,7 +129,7 @@ describe("appendHistorySubagentMessage", () => {
     appendHistorySubagentMessage(
       messages,
       makeSubagentMessage({
-        correlationKey: "session:m1:session-child-1",
+        correlationKey: "codex-subagent:m1:session-child-1",
         status: "completed",
         agent: "build",
         prompt: "Review changes",
@@ -173,8 +145,8 @@ describe("appendHistorySubagentMessage", () => {
     if (subagent?.meta?.kind !== "subagent") {
       throw new Error("Expected subagent metadata");
     }
-    expect(subagent.id).toBe("subagent:session:m1:session-child-1");
-    expect(subagent.meta.correlationKey).toBe("session:m1:session-child-1");
+    expect(subagent.id).toBe("subagent:codex-subagent:m1:session-child-1");
+    expect(subagent.meta.correlationKey).toBe("codex-subagent:m1:session-child-1");
     expect(subagent.meta.externalSessionId).toBe("session-child-1");
     expect(subagent.meta.status).toBe("completed");
   });
@@ -182,7 +154,7 @@ describe("appendHistorySubagentMessage", () => {
   test("ignores a later unidentified duplicate once an identified row exists", () => {
     const messages: AgentChatMessage[] = [
       makeSubagentMessage({
-        correlationKey: "session:m1:session-child-1",
+        correlationKey: "codex-subagent:m1:session-child-1",
         status: "completed",
         agent: "build",
         prompt: "Review changes",
@@ -194,7 +166,7 @@ describe("appendHistorySubagentMessage", () => {
     appendHistorySubagentMessage(
       messages,
       makeSubagentMessage({
-        correlationKey: "part:m1:p-subagent-running",
+        correlationKey: "codex-subagent:m1:p-subagent-running",
         status: "running",
         agent: "build",
         prompt: "Review changes",
@@ -207,7 +179,7 @@ describe("appendHistorySubagentMessage", () => {
     if (messages[0]?.meta?.kind !== "subagent") {
       throw new Error("Expected subagent metadata");
     }
-    expect(messages[0].meta.correlationKey).toBe("session:m1:session-child-1");
+    expect(messages[0].meta.correlationKey).toBe("codex-subagent:m1:session-child-1");
     expect(messages[0].meta.externalSessionId).toBe("session-child-1");
     expect(messages[0].meta.status).toBe("completed");
   });

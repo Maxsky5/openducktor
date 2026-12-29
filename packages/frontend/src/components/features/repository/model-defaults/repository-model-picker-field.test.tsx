@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { expect, mock, test } from "bun:test";
 import { OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
@@ -5,34 +6,16 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { act } from "react";
 import type { ModelPickerFavoriteState } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import type { RuntimeModelCatalogQueryResource } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
+import { createFavoriteStateFixture } from "@openducktor/frontend-core/test-support/favorite-state-fixture";
 import { RepositoryModelPickerField } from "./repository-model-picker-field";
 
 const catalog: AgentModelCatalog = {
   runtime: OPENCODE_RUNTIME_DESCRIPTOR,
-  models: [
-    {
-      id: "openai/gpt-5",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "gpt-5",
-      modelName: "GPT Five",
-      variants: [],
-    },
-  ],
+  models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT Five")],
   defaultModelsByProvider: {},
 };
 
-const favoriteState: ModelPickerFavoriteState = {
-  favorites: [],
-  isLoading: false,
-  readError: null,
-  isMutationPending: false,
-  mutationError: null,
-  canMutate: true,
-  toggleFavorite: () => {},
-  retryRead: () => {},
-  retryMutation: () => {},
-};
+const favoriteState: ModelPickerFavoriteState = createFavoriteStateFixture();
 
 const resource = (
   overrides: Partial<RuntimeModelCatalogQueryResource> = {},

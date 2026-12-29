@@ -28,6 +28,7 @@ import {
   type AgentToolDenial,
   type AgentToolResultContent,
   type AgentUserMessageOrigin,
+  parseJsonWith,
 } from "@openducktor/contracts";
 import {
   completedOpenCodeReplies,
@@ -440,14 +441,7 @@ export const messageProjectionContext = (
  * text: the claude-agent provider sends none, and OpenCode fails a tool with malformed text and
  * reports it. `session.tool.called` then brings the parsed arguments.
  */
-const settledToolInput = (text: string) => {
-  if (!text) return undefined;
-  try {
-    return agentToolDataSchema.safeParse(JSON.parse(text)).data;
-  } catch {
-    return undefined;
-  }
-};
+const settledToolInput = (text: string) => parseJsonWith(agentToolDataSchema, text) ?? undefined;
 
 /**
  * OpenCode records that the transcript shows elsewhere or that only the model reads. A switch of
@@ -775,15 +769,6 @@ export const projectMessage = (
               : "The turn failed."
             : "Turn completed.";
       break;
-    case "agent-switched":
-      text = `Agent selected: ${message.agent}`;
-      break;
-    case "model-switched":
-      text = `Model selected: ${message.model.providerID}/${message.model.id}`;
-      break;
-    case "location-switched":
-      text = `Location selected: ${message.location.directory}`;
-      break;
     default:
       throw new Error(
         `Unsupported native message type: ${z.object({ type: z.string() }).parse(message).type}. Update OpenDucktor before opening this history.`,
@@ -897,10 +882,7 @@ export const messageEvents = (
       ];
     }
     if (message.status === "completed") {
-      const summary =
-        projected.role === "system" && projected.notice?.reason === "session_compacted"
-          ? projected.notice.summary
-          : undefined;
+      const summary = message.summary.trim();
       const event: Extract<AgentEvent, { type: "session_compacted" }> = {
         ...base,
         type: "session_compacted",

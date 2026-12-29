@@ -6,10 +6,10 @@ import {
   type TerminalServerMessage,
 } from "@openducktor/contracts";
 import type { TerminalFrameListener } from "@openducktor/frontend-core/terminals/terminal-transport-controller";
-import type { TerminalFrameScheduler } from "@openducktor/frontend-core/terminals/terminal-viewport-policy";
 import { remoteError } from "@openducktor/host-client/remote";
-import { decodeBase64 } from "@/rich-content/isolated-page/terminal-bytes";
+import { decodeBase64 } from "@openducktor/frontend-core/lib/base64";
 import type { TerminalPageInbound } from "@/rich-content/isolated-page/terminal-page-messages";
+import { createManualFrames } from "@/test-support/manual-frames";
 import {
   createTerminalSession,
   type TerminalSessionOptions,
@@ -21,25 +21,6 @@ const version = TERMINAL_PROTOCOL_VERSION;
 const encode = (text: string) => new TextEncoder().encode(text);
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
-
-const createManualFrames = (): TerminalFrameScheduler & { run(): void } => {
-  const callbacks = new Map<number, (time: number) => void>();
-  let nextId = 1;
-  return {
-    requestFrame: (callback) => {
-      callbacks.set(nextId, callback);
-      return nextId++;
-    },
-    cancelFrame: (id) => {
-      callbacks.delete(id);
-    },
-    run: () => {
-      const due = [...callbacks.values()];
-      callbacks.clear();
-      for (const callback of due) callback(16);
-    },
-  };
-};
 
 const setup = (overrides: Partial<TerminalSessionOptions> = {}) => {
   const calls: string[] = [];

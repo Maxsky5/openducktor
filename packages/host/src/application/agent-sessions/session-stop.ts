@@ -16,7 +16,7 @@ export const createSessionStop =
     stopRuntime: (input: AgentSessionControlStopInput) => Effect.Effect<void, HostError>;
   }) =>
   (
-    input: AgentSessionControlStopInput,
+    ref: AgentSessionControlStopInput,
     options?: {
       /**
        * Runs after the stop validated the session and canceled its controls, before the stop
@@ -27,7 +27,6 @@ export const createSessionStop =
   ) =>
     owner.supervise(
       Effect.gen(function* () {
-        const ref = input;
         const root = yield* owner.root(ref);
         owner.cancel(ref);
         cancelModelUpdate(ref);

@@ -1,14 +1,12 @@
 import type { PullRequestReviewActivity } from "@openducktor/contracts";
 import { ChevronRight, CircleAlert, ExternalLink, Lightbulb, MessageSquare } from "lucide-react";
 import type { ReactElement } from "react";
-import { memo, useCallback, useMemo, useState } from "react";
-import { toast } from "sonner";
+import { memo, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import type { MarkdownLinks } from "@/components/ui/markdown-html";
 import { MarkdownRenderer } from "@/components/ui/markdown-renderer";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { useOpenExternalUrl } from "@/lib/open-external-url";
+import { useOpenExternalUrlOrToast } from "@/lib/open-external-url";
 import { PierrePreloadedDiffViewer } from "./pierre-diff-viewer";
 import {
   commentLocationLabel,
@@ -16,21 +14,9 @@ import {
 } from "@openducktor/frontend-core/review/task-execution-ci-presentation";
 import { TaskExecutionCiRelativeTime } from "./task-execution-ci-relative-time";
 
-function useOpenReviewUrl(): (url: string, failureMessage: string) => void {
-  const openExternalUrl = useOpenExternalUrl();
-  return useCallback(
-    (url: string, failureMessage: string): void => {
-      void openExternalUrl(url).catch((error) => {
-        toast.error(failureMessage, { description: errorMessage(error) });
-      });
-    },
-    [openExternalUrl],
-  );
-}
-
 /** Links of a review comment open in the system browser, as its other review links do. */
 function useReviewMarkdownLinks(): MarkdownLinks {
-  const openReviewUrl = useOpenReviewUrl();
+  const openReviewUrl = useOpenExternalUrlOrToast();
   return useMemo(
     () => ({ open: (href: string) => openReviewUrl(href, "Failed to open link") }),
     [openReviewUrl],
@@ -159,33 +145,29 @@ type TaskExecutionCiCommentCardProps = {
 };
 
 type CommentDisclosureState = {
-  commentId: string;
   hasRequestedBody: boolean;
   isOpen: boolean;
   isResolved: boolean | null;
 };
 
 /**
- * Opens an unresolved comment and closes a resolved one. A new comment or a change in its resolution
- * resets the choice. The body loads once the user opens the comment.
+ * Opens an unresolved comment and closes a resolved one. A change in its resolution resets the
+ * choice. The body loads once the user opens the comment.
  */
 function useCommentDisclosure(comment: PullRequestReviewActivity) {
   const [disclosure, setDisclosure] = useState<CommentDisclosureState>(() => ({
-    commentId: comment.id,
     hasRequestedBody: false,
     isOpen: comment.isResolved !== true,
     isResolved: comment.isResolved,
   }));
-  const disclosureIsCurrent =
-    disclosure.commentId === comment.id && disclosure.isResolved === comment.isResolved;
+  const disclosureIsCurrent = disclosure.isResolved === comment.isResolved;
   const isOpen = disclosureIsCurrent ? disclosure.isOpen : comment.isResolved !== true;
   const hasRequestedBody = disclosureIsCurrent
     ? disclosure.hasRequestedBody
-    : disclosure.commentId === comment.id && comment.isResolved !== true;
+    : comment.isResolved !== true;
 
   const toggle = (): void => {
     setDisclosure({
-      commentId: comment.id,
       hasRequestedBody: hasRequestedBody || !isOpen,
       isOpen: !isOpen,
       isResolved: comment.isResolved,
@@ -273,7 +255,7 @@ function CiCommentOpenButton({
   activityName: string;
   author: string;
 }): ReactElement {
-  const openReviewUrl = useOpenReviewUrl();
+  const openReviewUrl = useOpenExternalUrlOrToast();
   return (
     <div className="flex items-center pr-3">
       <Tooltip>

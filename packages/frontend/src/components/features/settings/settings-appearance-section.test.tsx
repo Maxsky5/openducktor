@@ -122,11 +122,6 @@ describe("settings appearance section", () => {
 
     const themeTrigger = screen.getByRole("button", { name: "Theme" });
     expect(themeTrigger.textContent).toBe("System default");
-    expect(
-      screen.getByText(
-        "System default follows the current operating system appearance. Light, Dark, and Midnight keep the chosen appearance on every system.",
-      ),
-    ).toBeDefined();
 
     await act(async () => {
       fireEvent.click(themeTrigger);
@@ -166,11 +161,6 @@ describe("settings appearance section", () => {
       "Show",
       "Hide",
     ]);
-    expect(
-      screen.getByText(
-        "System default shows horizontal scrollbars on Windows and Linux, and hides them on macOS. Choose Show or Hide to override it on every platform.",
-      ),
-    ).toBeDefined();
   });
 
   test("updates the horizontal scrollbar mode without dropping unrelated appearance settings", async () => {

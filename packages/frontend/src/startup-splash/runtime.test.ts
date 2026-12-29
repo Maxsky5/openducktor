@@ -26,7 +26,7 @@ const createMediaQueryList = (media: string, matches: boolean): MediaQueryList =
 
 const renderStartupSplash = (): HTMLElement => {
   document.body.innerHTML = `
-    <div id="openducktor-startup" class="odt-startup" role="status" aria-live="polite">
+    <div id="openducktor-startup" class="odt-startup" role="status">
       <p data-odt-startup-status></p>
     </div>
   `;
@@ -63,6 +63,10 @@ const captureScheduledTimeout = () => {
     },
   };
 };
+
+/** The first clock read is the start of the splash. Later reads are after the minimum time. */
+const mockElapsedMinimumTime = () =>
+  spyOn(performance, "now").mockReturnValueOnce(0).mockReturnValue(1_001);
 
 beforeEach(() => {
   window.matchMedia = (query: string) => createMediaQueryList(query, false);
@@ -124,11 +128,7 @@ describe("startup splash", () => {
 
   test("starts leaving at once when startup already took one second", () => {
     const splash = renderStartupSplash();
-    let nowCallCount = 0;
-    const nowSpy = spyOn(performance, "now").mockImplementation(() => {
-      nowCallCount += 1;
-      return nowCallCount === 1 ? 0 : 1_001;
-    });
+    const nowSpy = mockElapsedMinimumTime();
     const scheduledTimeout = captureScheduledTimeout();
 
     try {
@@ -143,11 +143,7 @@ describe("startup splash", () => {
 
   test("removes the splash if the opacity transition event does not fire", () => {
     const splash = renderStartupSplash();
-    let nowCallCount = 0;
-    const nowSpy = spyOn(performance, "now").mockImplementation(() => {
-      nowCallCount += 1;
-      return nowCallCount === 1 ? 0 : 1_001;
-    });
+    const nowSpy = mockElapsedMinimumTime();
     const scheduledTimeout = captureScheduledTimeout();
 
     try {
@@ -184,7 +180,6 @@ describe("startup splash", () => {
     expect(scheduledTimeout.isCleared()).toBe(true);
     expect(splash.classList.contains("odt-startup--failed")).toBe(true);
     expect(splash.getAttribute("role")).toBe("alert");
-    expect(splash.getAttribute("aria-live")).toBeNull();
     expect(splash.getAttribute("aria-hidden")).toBeNull();
     expect(splash.textContent).toContain("OpenDucktor could not start");
 
@@ -194,11 +189,7 @@ describe("startup splash", () => {
 
   test("cancels active removal and keeps the startup failure visible", () => {
     const splash = renderStartupSplash();
-    let nowCallCount = 0;
-    const nowSpy = spyOn(performance, "now").mockImplementation(() => {
-      nowCallCount += 1;
-      return nowCallCount === 1 ? 0 : 1_001;
-    });
+    const nowSpy = mockElapsedMinimumTime();
     const scheduledTimeout = captureScheduledTimeout();
 
     try {

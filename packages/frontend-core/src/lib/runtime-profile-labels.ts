@@ -9,11 +9,7 @@ import {
   type RuntimeProfileId,
   type RuntimeProfileSettings,
 } from "@openducktor/contracts";
-import type {
-  HostRuntimeProfileEntryMap,
-  HostRuntimeProfileStatusMap,
-  HostStatusSnapshot,
-} from "../types/diagnostics";
+import type { HostRuntimeProfileEntryMap, HostStatusSnapshot } from "../types/diagnostics";
 
 export type RuntimeProfileDescriptorLike = Pick<
   RuntimeProfileEntry | RuntimeProfileSettings,
@@ -49,18 +45,6 @@ export const toProfileById = (
   const byId: HostRuntimeProfileEntryMap = {};
   for (const entry of runtimeProfilesOfSnapshot(snapshot)) {
     byId[entry.id] = entry;
-  }
-  return byId;
-};
-
-export const toStatusByProfileId = (
-  snapshot: HostStatusSnapshot | null | undefined,
-): HostRuntimeProfileStatusMap => {
-  const byId: HostRuntimeProfileStatusMap = {};
-  for (const entry of runtimeProfilesOfSnapshot(snapshot)) {
-    if (entry.status) {
-      byId[entry.id] = entry.status;
-    }
   }
   return byId;
 };
@@ -164,8 +148,6 @@ export type FormattedRuntimeProfileLabel = {
   readonly label: string;
   /** The profile display name, or the harness label when unknown. */
   readonly profileName: string;
-  /** The harness display label (e.g. "Codex"). */
-  readonly harnessLabel: string;
   /** True when the profile name should be shown alongside the harness label. */
   readonly showProfileName: boolean;
   /** True when the profile was removed on the host. */
@@ -208,7 +190,6 @@ export const formatRuntimeProfileLabel = ({
   return {
     label,
     profileName,
-    harnessLabel,
     showProfileName,
     removed,
   };

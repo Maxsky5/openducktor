@@ -29,7 +29,6 @@ type UseAgentsPageOrchestrationShellModelArgs = {
   gitProviderReadError: string | null;
   workspaceName: string | null;
   workspaceCheckout: WorkspaceCheckoutRef | null;
-  isForegroundLoadingTasks: boolean;
   routeSession: AgentsPageRouteSessionModel;
   openTaskDetails: () => void;
   runTaskQuickAction: (action: AgentStudioTaskQuickAction) => void;
@@ -51,7 +50,6 @@ export type AgentsPageOrchestrationShellModel = {
   renderSideChat: (row: SideChatRow, fileOwner: ChatFileLinkOwner) => ReactElement | null;
   sideChatController: TaskSideChatController;
   orchestration: ReturnType<typeof useAgentStudioOrchestrationController>;
-  orchestrationSelection: Parameters<typeof useAgentStudioOrchestrationController>[0]["selection"];
   handleResolveRebaseConflict: ReturnType<
     typeof useAgentStudioRebaseConflictResolution
   >["handleResolveRebaseConflict"];
@@ -66,7 +64,6 @@ export function useAgentsPageOrchestrationShellModel({
   gitProviderReadError,
   workspaceName,
   workspaceCheckout,
-  isForegroundLoadingTasks,
   routeSession,
   openTaskDetails,
   runTaskQuickAction,
@@ -104,30 +101,14 @@ export function useAgentsPageOrchestrationShellModel({
     ],
   );
 
-  const orchestrationSelection = useMemo<
-    AgentsPageOrchestrationShellModel["orchestrationSelection"]
-  >(
-    () => ({
-      ...selection,
-      isLoadingTasks: isForegroundLoadingTasks,
-    }),
-    [isForegroundLoadingTasks, selection],
-  );
   const actions = useMemo<TaskSideChatController["actions"]>(
     () => ({
+      ...agentOperations,
       scheduleQueryUpdate,
       openTaskDetails,
       runTaskQuickAction,
       runSessionStartWorkflow,
-      sendAgentMessage: agentOperations.sendAgentMessage,
       assertCanPrepareSession,
-      continueInterruptedTurn: agentOperations.continueInterruptedTurn,
-      cancelUsageLimitAutoResume: agentOperations.cancelUsageLimitAutoResume,
-      stopAgentSession: agentOperations.stopAgentSession,
-      loadAgentSessionHistory: agentOperations.loadAgentSessionHistory,
-      updateAgentSessionModel: agentOperations.updateAgentSessionModel,
-      replyAgentApproval: agentOperations.replyAgentApproval,
-      answerAgentQuestion: agentOperations.answerAgentQuestion,
       selectAgentStudioSelection,
     }),
     [
@@ -150,7 +131,7 @@ export function useAgentsPageOrchestrationShellModel({
       gitProviderReadError,
       workspaceName,
       workspaceCheckout,
-      selection: orchestrationSelection,
+      selection,
       composer,
       actions,
     }),
@@ -160,7 +141,7 @@ export function useAgentsPageOrchestrationShellModel({
       composer,
       gitProviderContext,
       gitProviderReadError,
-      orchestrationSelection,
+      selection,
       repoSettings,
       runtimeDefinitions,
       sideChats,
@@ -187,7 +168,6 @@ export function useAgentsPageOrchestrationShellModel({
     renderSideChat,
     sideChatController: controllerInput,
     orchestration,
-    orchestrationSelection,
     handleResolveRebaseConflict,
   };
 }

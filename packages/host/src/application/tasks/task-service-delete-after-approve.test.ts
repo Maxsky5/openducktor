@@ -5,7 +5,6 @@ import {
   createWorktreeFilePortTestDouble,
   noWorktreeOwners,
 } from "../../test-support/service-test-doubles";
-import type { TaskWorkflowAssignment } from "../../ports/task-workflow-port";
 import { createTaskWorktreeOwnerReader } from "../workspaces/task-worktree-owner-reader";
 import type {
   AgentSessionLiveSnapshot,
@@ -33,8 +32,6 @@ import {
 } from "./test-support/task-workflow-harness";
 import { createTestWorktreeOwnerPaths } from "../../test-support/worktree-bases";
 import { serviceOnTestRunner } from "../../test-support/test-runner";
-
-type StoredTaskCard = import("@openducktor/contracts").TaskCard & TaskWorkflowAssignment;
 
 const repoPath = "/repo";
 const worktreePath = "/worktrees/repo/task-1";
@@ -125,7 +122,7 @@ const createHarness = (worktreeOwners: TaskWorktreeOwnerReader = noWorktreeOwner
   const settingsConfig = createBuildSettingsConfig();
   const filesystem = createExistingPathsFilesystemTestDouble(existingPaths);
   const live = createLiveSessions(existingPaths);
-  let current: StoredTaskCard = task({ status: "ai_review" });
+  let current = task({ status: "ai_review" });
   let directMerge: DirectMergeRecord | null = null;
   let deleted = false;
   const gitPort = createDirectMergeGitPort({
@@ -159,14 +156,6 @@ const createHarness = (worktreeOwners: TaskWorktreeOwnerReader = noWorktreeOwner
     ),
     gitPort: extendGitPort(gitPort, {
       suggestedSquashCommitMessage: () => Effect.succeed("Merge task"),
-      getWorktreeStatusSummaryData: () =>
-        Effect.succeed({
-          currentBranch: { name: "odt/task-1", detached: false },
-          fileStatuses: [],
-          fileStatusCounts: { total: 0, staged: 0, unstaged: 0 },
-          targetAheadBehind: { ahead: 1, behind: 0 },
-          upstreamAheadBehind: { outcome: "untracked", ahead: 1 },
-        }),
       mergeBranch: () => Effect.succeed({ outcome: "merged", output: "merged" }),
       removeWorktree: (repo, path, force) =>
         gitPort.removeWorktree(repo, path, force).pipe(

@@ -76,18 +76,13 @@ export type TaskWorkflowVersionCache = TaskWorkflowResolver & {
   readonly dropRole: (roleId: string) => void;
   /** Drops the cached versions of the workflow. Call it after a workflow delete commits. */
   readonly dropWorkflow: (workflowId: string) => void;
-  /** Keeps the assignment of each task that a database read returned, by workspace and task ID. */
-  readonly noteTasks: (tasks: Iterable<StoredTask & { readonly workspaceId: string }>) => void;
-  /** The workflow of the task that a database read of this host returned last, or undefined. */
-  readonly forTaskId: (workspaceId: string, taskId: string) => TaskWorkflow | undefined;
 };
 
 /** A valid workflow file of a checkout, with host IDs for the workflow and its bundled roles. */
 export type RepositoryWorkflowBundle = {
-  readonly path: string;
+  readonly text: string;
   readonly authoredWorkflowId: string;
   readonly workflowId: string;
-  readonly text: string;
   readonly document: WorkflowDocument;
   readonly roles: readonly AgentRoleDefinition[];
   /** Identifies the normalized content. Equal content gives an equal digest. */

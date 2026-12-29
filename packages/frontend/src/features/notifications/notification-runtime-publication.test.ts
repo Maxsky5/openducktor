@@ -1,4 +1,3 @@
-import { builtinNotificationPresentation } from "@openducktor/frontend-core/test-support/workflow-fixtures";
 import { describe, expect, mock, test } from "bun:test";
 import {
   type NotificationOccurrence,
@@ -47,8 +46,6 @@ describe("notification publication and coordination", () => {
         },
       }),
       selectSettings: async () => createSpecPlanBuildNotificationSettings(),
-      navigate: async () => {},
-      onFailure: () => {},
       inApp: { dismiss: () => {}, deliver: deliverInApp },
     });
     const stop = runtime.subscribe();
@@ -92,16 +89,16 @@ describe("notification publication and coordination", () => {
           },
         }),
         selectSettings: async () => createSpecPlanBuildNotificationSettings(),
-        navigate: async () => {},
-        onFailure: () => {},
       });
-      expect(
-        await runtime.publishAndWait({
-          ...workflowClosedOccurrence(requestId),
-          kind: inputKind === "permission" ? "agent.permission_requested" : "agent.question_asked",
-          navigationTarget: target,
-        }),
-      ).toBe(true);
+      const occurrence: NotificationOccurrence = {
+        ...workflowClosedOccurrence(requestId),
+        kind: inputKind === "permission" ? "agent.permission_requested" : "agent.question_asked",
+        navigationTarget: target,
+      };
+      expect(await runtime.publishAndWait(occurrence)).toBe(true);
+      // The bounded ID is the same each time, so the same occurrence is published once.
+      await runtime.publishAndWait(occurrence);
+      expect(published).toHaveLength(1);
       expect(published[0]?.occurrenceId).toStartWith("sha256:");
       expect(published[0]?.navigationTarget).toEqual(target);
       expect(requests[0]?.navigationTarget).toEqual(target);
@@ -109,24 +106,18 @@ describe("notification publication and coordination", () => {
   );
 
   test("bounds display text before publishing the occurrence", async () => {
-    let resolvePublished = (_occurrence: NotificationOccurrence): void => {};
-    const publishedOccurrence = new Promise<NotificationOccurrence>((resolve) => {
-      resolvePublished = resolve;
-    });
     const publishOccurrence = mock(
-      async (published: NotificationOccurrence, settings: NotificationSettings) => {
-        resolvePublished(published);
-        return { occurrence: published, settings };
-      },
+      async (occurrence: NotificationOccurrence, settings: NotificationSettings) => ({
+        occurrence,
+        settings,
+      }),
     );
     const runtime = createNotificationRuntime({
       bridge: createBridge({ publishOccurrence }),
       selectSettings: async () => createSpecPlanBuildNotificationSettings(),
-      navigate: async () => {},
-      onFailure: () => {},
     });
 
-    runtime.publish({
+    await runtime.publishAndWait({
       occurrenceId: "occurrence-long-copy",
       kind: "agent.session_idle",
       workspaceId: "workspace-1",
@@ -146,48 +137,17 @@ describe("notification publication and coordination", () => {
       },
     });
 
-    const published = await publishedOccurrence;
+    const published = publishOccurrence.mock.calls[0]?.[0];
     expect(published?.repositoryLabel).toHaveLength(120);
     expect(published?.task?.title).toHaveLength(240);
     expect(published?.sessionLabel).toHaveLength(120);
-  });
-
-  test("publishes the settings snapshot selected for the occurrence", async () => {
-    const settings = createSpecPlanBuildNotificationSettings();
-    settings.kinds["workflow.closed"] = { enabled: true, target: "in_app", sound: "none" };
-    let resolvePublished = (_settings: NotificationSettings | undefined): void => {};
-    const published = new Promise<NotificationSettings | undefined>((resolve) => {
-      resolvePublished = resolve;
-    });
-    const publishOccurrence = mock(
-      async (occurrence: NotificationOccurrence, publishedSettings: NotificationSettings) => {
-        resolvePublished(publishedSettings);
-        return { occurrence, settings: publishedSettings };
-      },
-    );
-    const delivery = createDeliveryAdapters();
-    const runtime = createNotificationRuntime({
-      bridge: createBridge({ publishOccurrence }),
-      selectSettings: async () => settings,
-      navigate: async () => {},
-      onFailure: () => {},
-      inApp: delivery.inApp,
-      sound: delivery.sound,
-    });
-
-    runtime.publish(workflowClosedOccurrence("event-settings-snapshot"));
-
-    expect(await published).toEqual(settings);
   });
 
   test("uses one settings snapshot when another tab receives the occurrence", async () => {
     let receiveOccurrence:
       | ((occurrence: NotificationOccurrence, settings: NotificationSettings) => void)
       | null = null;
-    let resolveDelivery = (): void => {};
-    const delivered = new Promise<void>((resolve) => {
-      resolveDelivery = resolve;
-    });
+    const { promise: delivered, resolve: resolveDelivery } = Promise.withResolvers<void>();
     const recipientInApp = mock(async () => resolveDelivery());
     const recipientLoadSettings = mock(async () => {
       const settings = createSpecPlanBuildNotificationSettings();
@@ -202,8 +162,6 @@ describe("notification publication and coordination", () => {
         },
       }),
       selectSettings: recipientLoadSettings,
-      navigate: async () => {},
-      onFailure: () => {},
       inApp: { dismiss: () => {}, deliver: recipientInApp },
       sound: { play: async () => {} },
     });
@@ -224,8 +182,6 @@ describe("notification publication and coordination", () => {
         },
       }),
       selectSettings: async () => publisherSettings,
-      navigate: async () => {},
-      onFailure: () => {},
       inApp: publisherDelivery.inApp,
       sound: publisherDelivery.sound,
     });
@@ -310,20 +266,10 @@ describe("notification publication and coordination", () => {
         settings.kinds["workflow.closed"] = { enabled: true, target: "both", sound: "inherit" };
         return settings;
       },
-      navigate: async () => {},
       onFailure,
     });
 
-    await runtime.publishAndWait({
-      occurrenceId: "workflow.closed:/repo:task-1:event-1",
-      kind: "workflow.closed",
-      ...builtinNotificationPresentation("workflow.closed"),
-      workspaceId: "workspace-1",
-      repositoryLabel: "Repo",
-      task: { id: "task-1", title: "Build notifications" },
-      status: "Task moved to Closed.",
-      navigationTarget: { type: "kanban_task", workspaceId: "workspace-1", taskId: "task-1" },
-    });
+    await runtime.publishAndWait(workflowClosedOccurrence("event-1"));
 
     expect(showOsNotification).not.toHaveBeenCalled();
     expect(withExternalDeliveryOwnership).toHaveBeenCalledWith(
@@ -352,7 +298,6 @@ describe("notification publication and coordination", () => {
         settings.kinds["workflow.closed"] = { enabled: true, target: "both", sound: "inherit" };
         return settings;
       },
-      navigate: async () => {},
       onFailure,
       inApp: delivery.inApp,
       sound: delivery.sound,
@@ -385,8 +330,6 @@ describe("notification publication and coordination", () => {
         },
       }),
       selectSettings: async () => createSpecPlanBuildNotificationSettings(),
-      navigate: async () => {},
-      onFailure: () => {},
       onCoordinationRecovered,
     });
     const occurrence = workflowClosedOccurrence("event-coordination-recovery");
@@ -400,16 +343,8 @@ describe("notification publication and coordination", () => {
 
   test("reports publication recovery after a later non-owner publication succeeds", async () => {
     let publishAttempt = 0;
-    let resolveFailure = (): void => {};
-    const failed = new Promise<void>((resolve) => {
-      resolveFailure = resolve;
-    });
-    let resolveDelivery = (): void => {};
-    const delivered = new Promise<void>((resolve) => {
-      resolveDelivery = resolve;
-    });
     const onCoordinationRecovered = mock(() => {});
-    const onFailure = mock(() => resolveFailure());
+    const onFailure = mock(() => {});
     const runtime = createNotificationRuntime({
       bridge: createBridge({
         async publishOccurrence(publishedOccurrence, publishedSettings) {
@@ -422,15 +357,11 @@ describe("notification publication and coordination", () => {
         withExternalDeliveryOwnership: async (_occurrenceId, dispatch) => dispatch(false),
       }),
       selectSettings: async () => createSpecPlanBuildNotificationSettings(),
-      navigate: async () => {},
       onFailure,
       onCoordinationRecovered,
-      inApp: { dismiss: () => {}, deliver: async () => resolveDelivery() },
-      sound: { play: async () => {} },
     });
 
-    runtime.publish(workflowClosedOccurrence("event-publication-failure"));
-    await failed;
+    await runtime.publishAndWait(workflowClosedOccurrence("event-publication-failure"));
     expect(onFailure).toHaveBeenCalledWith({
       channel: "coordination",
       kind: "workflow.closed",
@@ -439,7 +370,6 @@ describe("notification publication and coordination", () => {
       message: "Occurrence publication failed.",
     });
     await runtime.publishAndWait(workflowClosedOccurrence("event-publication-recovery"));
-    await delivered;
 
     expect(onCoordinationRecovered).toHaveBeenCalledTimes(1);
   });
@@ -463,8 +393,6 @@ describe("notification publication and coordination", () => {
         settings.kinds["workflow.closed"] = { enabled: true, target: "both", sound: "inherit" };
         return settings;
       },
-      navigate: async () => {},
-      onFailure: () => {},
       inApp: delivery.inApp,
       sound: delivery.sound,
     });
@@ -487,7 +415,6 @@ describe("notification publication and coordination", () => {
     const runtime = createNotificationRuntime({
       bridge: createBridge({ isAppFocused, withExternalDeliveryOwnership }),
       selectSettings: async () => createSpecPlanBuildNotificationSettings(),
-      navigate: async () => {},
       onFailure,
       inApp: delivery.inApp,
       sound: delivery.sound,
@@ -505,55 +432,14 @@ describe("notification publication and coordination", () => {
     expect(onFailure).not.toHaveBeenCalled();
   });
 
-  test("publishes valid long source identities with bounded deterministic occurrence IDs", async () => {
-    const longPath = `/repo/${"nested/".repeat(200)}`;
-    const published: NotificationOccurrence[] = [];
-    const onFailure = mock(() => {});
-    const runtime = createNotificationRuntime({
-      bridge: createBridge({
-        publishOccurrence: async (item, settings) => {
-          published.push(item);
-          return { occurrence: item, settings };
-        },
-      }),
-      selectSettings: async () => createSpecPlanBuildNotificationSettings(),
-      navigate: async () => {},
-      onFailure,
-    });
-    const item: NotificationOccurrence = {
-      occurrenceId: `workflow.closed:${longPath}:task-1:event-1`,
-      kind: "workflow.closed",
-      ...builtinNotificationPresentation("workflow.closed"),
-      workspaceId: "workspace-1",
-      repositoryLabel: "Repo",
-      status: "Closed",
-      navigationTarget: { type: "kanban_task", workspaceId: "workspace-1", taskId: "task-1" },
-    };
-    await runtime.publishAndWait(item);
-    await runtime.publishAndWait(item);
-    expect(onFailure).not.toHaveBeenCalled();
-    expect(published).toHaveLength(1);
-    expect(published[0]?.occurrenceId.length).toBeLessThan(1024);
-    expect(published[0]?.workspaceId).toBe("workspace-1");
-  });
-
   test("reports malformed fire-and-forget publications without an unhandled rejection", async () => {
     const onFailure = mock(() => {});
     const runtime = createNotificationRuntime({
       bridge: createBridge(),
       selectSettings: async () => createSpecPlanBuildNotificationSettings(),
-      navigate: async () => {},
       onFailure,
     });
-    const item: NotificationOccurrence = {
-      occurrenceId: "invalid-occurrence",
-      kind: "workflow.closed",
-      ...builtinNotificationPresentation("workflow.closed"),
-      workspaceId: "",
-      repositoryLabel: "Repo",
-      status: "Closed",
-      navigationTarget: { type: "kanban_task", workspaceId: "workspace-1", taskId: "task-1" },
-    };
+    const item = { ...workflowClosedOccurrence("invalid"), workspaceId: "" };
     expect(await runtime.publishAndWait(item)).toBe(false);
     expect(onFailure).toHaveBeenCalledTimes(1);
   });

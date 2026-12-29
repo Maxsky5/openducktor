@@ -9,6 +9,7 @@ import {
   createAgentSessionSummaryFixture,
   createTaskCardFixture,
   taskSelectionFixture,
+  createWorkflowAssociationFixture,
 } from "./agent-studio-test-utils";
 import {
   createAgentStudioRouteSelectionState,
@@ -29,10 +30,6 @@ const createSession = (taskId: string, externalSessionId: string) =>
     },
   });
 
-const sessionExternalIdParam = (
-  session: ReturnType<typeof createAgentSessionSummaryFixture>,
-): string => session.externalSessionId;
-
 const createNavigationState = (
   overrides: Partial<Parameters<typeof resolveAgentStudioNavigationState>[0]> = {},
 ) => {
@@ -44,8 +41,7 @@ const createNavigationState = (
     sessions: [],
     taskIdParam: "task-1",
     sessionExternalIdParam: null,
-    hasExplicitRoleParam: false,
-    roleFromQuery: "spec" as const,
+    roleFromQuery: null,
     ...overrides,
   };
   return resolveAgentStudioNavigationState({
@@ -56,7 +52,6 @@ const createNavigationState = (
         isWorkspaceRestorePending: base.isWorkspaceRestorePending,
         taskIdParam: base.taskIdParam,
         sessionExternalIdParam: base.sessionExternalIdParam,
-        hasExplicitRoleParam: base.hasExplicitRoleParam,
         roleFromQuery: base.roleFromQuery,
       }),
   });
@@ -73,6 +68,29 @@ describe("resolveAgentStudioNavigationState", () => {
     expect(state.view.selectedTask).toBeNull();
   });
 
+  test("lists the sessions of the selected task with the newest first", () => {
+    const at = (externalSessionId: string, startedAt: string, taskId = "task-1") =>
+      createAgentSessionSummaryFixture({
+        externalSessionId,
+        startedAt,
+        sessionAssociation: createWorkflowAssociationFixture("spec", taskId),
+      });
+    const state = createNavigationState({
+      sessions: [
+        at("middle", "2026-02-22T10:00:00.000Z"),
+        at("newest", "2026-02-22T11:00:00.000Z"),
+        at("other-task", "2026-02-22T12:00:00.000Z", "task-2"),
+        at("oldest", "2026-02-22T09:00:00.000Z"),
+      ],
+    });
+
+    expect(state.view.sessionsForTask.map((session) => session.externalSessionId)).toEqual([
+      "newest",
+      "middle",
+      "oldest",
+    ]);
+  });
+
   test("does not resolve an external session id without its task id", () => {
     const selectedSession = createSession("task-2", "session-2");
 
@@ -80,7 +98,7 @@ describe("resolveAgentStudioNavigationState", () => {
       tasks: [createTask("task-1"), createTask("task-2")],
       sessions: [selectedSession],
       taskIdParam: "",
-      sessionExternalIdParam: sessionExternalIdParam(selectedSession),
+      sessionExternalIdParam: selectedSession.externalSessionId,
     });
 
     expect(state.routeSessionResolution).toEqual({
@@ -146,7 +164,7 @@ describe("resolveAgentStudioNavigationState", () => {
       tasks: [createTask("task-1"), createTask("task-2")],
       sessions: [selectedSession],
       taskIdParam: "task-1",
-      sessionExternalIdParam: sessionExternalIdParam(selectedSession),
+      sessionExternalIdParam: selectedSession.externalSessionId,
     });
 
     expect(state.routeSessionResolution.kind).toBe("missing");
@@ -168,7 +186,7 @@ describe("resolveAgentStudioNavigationState", () => {
     expect(
       createNavigationState({
         taskIdParam: "task-1",
-        sessionExternalIdParam: sessionExternalIdParam(resolvedSession),
+        sessionExternalIdParam: resolvedSession.externalSessionId,
         sessions: [resolvedSession],
         roleFromQuery: "spec",
       }).queryUpdate,
@@ -194,7 +212,6 @@ describe("resolveAgentStudioNavigationState", () => {
       sessions: [resolvedSession],
       taskIdParam: "task-1",
       sessionExternalIdParam: "session-1",
-      hasExplicitRoleParam: true,
       roleFromQuery: "build",
       selectionState: toAgentStudioSessionSelection({
         runnerId: TEST_RUNNER_ID,
@@ -243,8 +260,7 @@ describe("resolveAgentStudioNavigationState", () => {
         tasks: [createTask("task-1"), createTask("task-2")],
         sessions: [routeSession],
         taskIdParam: "task-1",
-        sessionExternalIdParam: sessionExternalIdParam(routeSession),
-        hasExplicitRoleParam: true,
+        sessionExternalIdParam: routeSession.externalSessionId,
         roleFromQuery: "spec",
         selectionState: taskSelectionFixture("task-2"),
       }).queryUpdate,
@@ -252,36 +268,27 @@ describe("resolveAgentStudioNavigationState", () => {
   });
 });
 
+/** Two sessions of one task with the same external ID, on two runtimes. */
+const first = createAgentSessionSummaryFixture({
+  runnerId: TEST_RUNNER_ID,
+  externalSessionId: "shared",
+  runtimeKind: "opencode",
+  workingDirectory: "/repo/first",
+  sessionAssociation: createWorkflowAssociationFixture("spec"),
+});
+const second = createAgentSessionSummaryFixture({
+  runnerId: TEST_RUNNER_ID,
+  externalSessionId: "shared",
+  runtimeKind: "codex",
+  workingDirectory: "/repo/second",
+  sessionAssociation: createWorkflowAssociationFixture("build"),
+});
+
 test("resolves the exact notification session when native IDs collide", () => {
-  const first = createAgentSessionSummaryFixture({
-    runnerId: TEST_RUNNER_ID,
-    externalSessionId: "shared",
-    runtimeKind: "opencode",
-    workingDirectory: "/repo/first",
-    sessionAssociation: {
-      kind: "workflow",
-      workspaceId: "workspace-1",
-      taskId: "task-1",
-      role: "spec",
-    },
-  });
-  const second = createAgentSessionSummaryFixture({
-    runnerId: TEST_RUNNER_ID,
-    externalSessionId: "shared",
-    runtimeKind: "codex",
-    workingDirectory: "/repo/second",
-    sessionAssociation: {
-      kind: "workflow",
-      workspaceId: "workspace-1",
-      taskId: "task-1",
-      role: "build",
-    },
-  });
   const state = createNavigationState({
     sessions: [first, second],
     taskIdParam: "task-1",
     sessionExternalIdParam: "shared",
-    hasExplicitRoleParam: true,
     roleFromQuery: "build",
     selectionState: toAgentStudioSessionSelection({ ...second, taskId: "task-1", role: "build" }),
   });
@@ -296,30 +303,6 @@ test("resolves the exact notification session when native IDs collide", () => {
 });
 
 test("reports an address without identity that matches more than one session", () => {
-  const first = createAgentSessionSummaryFixture({
-    runnerId: TEST_RUNNER_ID,
-    externalSessionId: "shared",
-    runtimeKind: "opencode",
-    workingDirectory: "/repo/first",
-    sessionAssociation: {
-      kind: "workflow",
-      workspaceId: "workspace-1",
-      taskId: "task-1",
-      role: "spec",
-    },
-  });
-  const second = createAgentSessionSummaryFixture({
-    runnerId: TEST_RUNNER_ID,
-    externalSessionId: "shared",
-    runtimeKind: "codex",
-    workingDirectory: "/repo/second",
-    sessionAssociation: {
-      kind: "workflow",
-      workspaceId: "workspace-1",
-      taskId: "task-1",
-      role: "build",
-    },
-  });
   const state = createNavigationState({
     sessions: [first, second],
     taskIdParam: "task-1",

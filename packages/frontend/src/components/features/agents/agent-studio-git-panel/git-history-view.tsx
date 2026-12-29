@@ -37,7 +37,6 @@ import { type GraphLayout, layoutHistoryGraph } from "./git-history-graph-model"
 import { type HistoryFooter, historyFooter } from "./git-history-footer";
 import {
   HISTORY_READ,
-  HistoryLoading,
   HistoryMessage,
   HistoryRefreshFailure,
   RetainedHistoryMessage,
@@ -118,7 +117,7 @@ export const GitHistoryView = memo(function GitHistoryView(
   }
   const inputs = ready ?? (props.pending ? shown : null);
   // The loader shows only while History has no graph to show.
-  if (!inputs) return <HistoryLoading label="Loading History..." />;
+  if (!inputs) return <HistoryMessage title="Loading History..." tone="muted" />;
   return (
     <GitHistoryComparisonView
       {...inputs}
@@ -154,17 +153,17 @@ function GitHistoryComparisonView({
   // The compared branches use the main colors. A branch that a rebase rewrites gets its own.
   const layout = useMemo(
     () =>
-      layoutHistoryGraph(commits, {
-        tipLane: "dedicated",
-        mainTips: new Set(comparison ? [comparison.currentTip, comparison.targetTip] : []),
-      }),
+      layoutHistoryGraph(
+        commits,
+        new Set(comparison ? [comparison.currentTip, comparison.targetTip] : []),
+      ),
     [commits, comparison],
   );
   const currentLabel = checkout.detached ? "Detached HEAD" : (checkout.name ?? "Current branch");
   const queryClient = useQueryClient();
   // A retry reads the checkout too, so a branch that moved since the last read reads again.
   const retry = useCallback(() => {
-    void refreshGitWorkingDirectory(queryClient, repo, workingDir).catch(() => undefined);
+    void refreshGitWorkingDirectory(queryClient, repo, workingDir);
   }, [queryClient, repo, workingDir]);
   const { fetchNextPage } = history;
   // A page load during a refresh joins that refresh instead of cancelling it.
@@ -201,7 +200,7 @@ function GitHistoryComparisonView({
     isReading: history.isPending,
   });
 
-  if (history.isPending) return <HistoryLoading label="Loading History..." />;
+  if (history.isPending) return <HistoryMessage title="Loading History..." tone="muted" />;
   if (history.isError && !firstPage) {
     return (
       <HistoryMessage title="History could not load" tone="error">

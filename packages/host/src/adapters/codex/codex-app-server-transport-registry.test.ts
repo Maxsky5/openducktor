@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { HostValidationError } from "../../effect/host-errors";
 import { createCodexAppServerTransportRegistry } from "./codex-app-server-transport-registry";
 
 describe("createCodexAppServerTransportRegistry", () => {
@@ -8,48 +9,6 @@ describe("createCodexAppServerTransportRegistry", () => {
     port.registerTransport("runtime-1", {
       request(input) {
         calls.push({ method: "request", input });
-        if (input.method === "thread/loaded/list") {
-          return Effect.succeed({ data: ["session-1"], nextCursor: null });
-        }
-        if (input.method === "thread/list") {
-          return Effect.succeed({
-            data: [
-              {
-                id: "session-1",
-                extra: null,
-                sessionId: "session-1",
-                forkedFromId: null,
-                parentThreadId: null,
-                preview: "Preview",
-                ephemeral: false,
-                section: null,
-                sectionEnteredAt: null,
-                projectId: null,
-                historyMode: "paginated",
-                modelProvider: "openai",
-                model: null,
-                reasoningEffort: null,
-                createdAt: 1,
-                updatedAt: 1,
-                recencyAt: 1,
-                status: { type: "active", activeFlags: [] },
-                cwd: "/repo",
-                path: null,
-                cliVersion: "0.0.0-test",
-                source: "appServer",
-                canAcceptDirectInput: null,
-                threadSource: null,
-                agentNickname: null,
-                agentRole: null,
-                gitInfo: null,
-                name: null,
-                turns: [],
-              },
-            ],
-            nextCursor: null,
-            backwardsCursor: null,
-          });
-        }
         return Effect.succeed({ data: [], nextCursor: null });
       },
       respond(input) {
@@ -68,18 +27,6 @@ describe("createCodexAppServerTransportRegistry", () => {
     ).resolves.toEqual({ data: [], nextCursor: null });
     await expect(
       Effect.runPromise(
-        port.listLoadedThreads({ runtimeId: "runtime-1", cursor: null, limit: 100 }),
-      ),
-    ).resolves.toEqual({ data: ["session-1"], nextCursor: null });
-    await expect(
-      Effect.runPromise(port.listThreads({ runtimeId: "runtime-1", cursor: null, limit: 100 })),
-    ).resolves.toEqual({
-      data: [{ id: "session-1", cwd: "/repo", status: "active" }],
-      nextCursor: null,
-      backwardsCursor: null,
-    });
-    await expect(
-      Effect.runPromise(
         port.respond({
           runtimeId: "runtime-1",
           requestId: 7,
@@ -92,29 +39,39 @@ describe("createCodexAppServerTransportRegistry", () => {
         method: "request",
         input: { method: "model/list", params: {} },
       },
-      {
-        method: "request",
-        input: { method: "thread/loaded/list", params: { cursor: null, limit: 100 } },
-      },
-      {
-        method: "request",
-        input: { method: "thread/list", params: { cursor: null, limit: 100 } },
-      },
       { method: "respond", input: { requestId: 7, result: { decision: "approved" } } },
     ]);
+  });
+  test("reports a history page that Codex sent in a wrong form as an invalid runtime response", async () => {
+    const port = createCodexAppServerTransportRegistry();
+    port.registerTransport("runtime-1", {
+      request: () => Effect.fail(new HostValidationError({ message: "data must be a list" })),
+      respond: () => Effect.void,
+    });
+
+    const error = await Effect.runPromise(
+      Effect.flip(
+        port.listThreadTurns({
+          runtimeId: "runtime-1",
+          threadId: "thread-1",
+          cursor: null,
+          limit: 10,
+          sortDirection: "desc",
+          itemsView: "full",
+        }),
+      ),
+    );
+
+    expect(error.failure).toMatchObject({
+      code: "invalid_runtime_response",
+      summary: "Codex returned invalid conversation history.",
+      detail: "data must be a list",
+    });
   });
   test("fails fast when a runtime transport is missing or duplicated", async () => {
     const port = createCodexAppServerTransportRegistry();
     await expect(
       Effect.runPromise(port.request({ runtimeId: "runtime-1", method: "model/list", params: {} })),
-    ).rejects.toThrow("Codex app-server transport not found for runtime runtime-1");
-    await expect(
-      Effect.runPromise(
-        port.listLoadedThreads({ runtimeId: "runtime-1", cursor: null, limit: 100 }),
-      ),
-    ).rejects.toThrow("Codex app-server transport not found for runtime runtime-1");
-    await expect(
-      Effect.runPromise(port.listThreads({ runtimeId: "runtime-1", cursor: null, limit: 100 })),
     ).rejects.toThrow("Codex app-server transport not found for runtime runtime-1");
     await expect(
       Effect.runPromise(

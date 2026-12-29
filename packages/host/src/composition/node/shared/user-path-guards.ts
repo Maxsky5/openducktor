@@ -1,8 +1,8 @@
 import type { PersistedGlobalConfigV2 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { RuntimeConfigInitializer } from "../../../application/runtimes/runtime-config-initializer";
-import type { ModelCatalogPreviewReader } from "../../../application/runtimes/model-catalog-preview-service";
 import { HostOperationError } from "../../../effect/host-errors";
+import type { ModelCatalogPreviewReader } from "../../../ports/model-catalog-preview-port";
 import type { RuntimeStarterPort } from "../../../ports/runtime-registry-port";
 import type { UserEnvironmentPort, UserPathError } from "../../../ports/user-environment-port";
 

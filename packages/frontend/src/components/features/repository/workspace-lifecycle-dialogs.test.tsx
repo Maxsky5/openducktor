@@ -1,31 +1,16 @@
+import { checkoutBinding } from "@openducktor/contracts";
+import { createWorkspaceRecordFixture } from "@/test-utils/shared-test-fixtures";
 import { afterAll, expect, mock, spyOn, test } from "bun:test";
-import { checkoutBinding, type WorkspaceRecord } from "@openducktor/contracts";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import * as appStateProvider from "@/state/app-state-provider";
 import {
-  TEST_RUNNER_ID,
+  testWorkspaceRecordCheckouts,
   testWorkspaceRecordCheckout,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 
-const workspace: WorkspaceRecord = {
-  workspaceId: "workspace-1",
-  workspaceName: "OpenDucktor",
-  abbreviation: null,
-  tileColor: null,
-  isActive: true,
-  checkouts: [
-    {
-      runnerId: TEST_RUNNER_ID,
-      checkout: {
-        repoPath: "/repos/openducktor",
-        hasConfig: true,
-        configuredWorktreeBasePath: null,
-        defaultWorktreeBasePath: "/worktrees",
-        effectiveWorktreeBasePath: "/worktrees",
-      },
-    },
-  ],
-};
+const workspace = createWorkspaceRecordFixture({
+  checkouts: testWorkspaceRecordCheckouts("/repos/openducktor"),
+});
 
 // SAFETY: These dialogs read only the two workspace actions in this test.
 const workspaceState = Object.assign(Object.create(null), {

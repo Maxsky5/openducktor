@@ -186,10 +186,10 @@ describe("logFatalError", () => {
 
   test("includes component stack when provided", () => {
     const rawError = new Error("crash");
-    const report = buildFatalErrorReport(rawError, "boundary");
     const componentStack = "\n    at BrokenComponent\n    at App";
+    const report = { ...buildFatalErrorReport(rawError, "boundary"), componentStack };
 
-    logFatalError(report, rawError, componentStack);
+    logFatalError(report, rawError);
 
     expect(consoleErrorMock.mock.calls[0]?.at(-1)).toEqual(
       expect.objectContaining({ componentStack }),

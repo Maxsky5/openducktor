@@ -22,7 +22,7 @@ const validateLinkDestination = (href: string): string | null => {
   }
   try {
     const url = new URL(href);
-    if ((url.protocol !== "https:" && url.protocol !== "http:") || !url.hostname) {
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
       return "Enter a full web address that starts with http:// or https://.";
     }
   } catch {

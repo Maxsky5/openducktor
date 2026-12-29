@@ -3,11 +3,11 @@ import {
   type OdtWorkflowDesignerToolName,
   type WorkflowProblem,
 } from "@openducktor/contracts";
-import type { ZodType } from "zod";
+import { plural } from "../../lib/plural";
 import type { ToolMeta } from "./agent-chat-message-card-model.types";
 import { readInputString } from "./tool-input-utils";
 import { getToolLifecyclePhase } from "./tool-lifecycle";
-import { parseToolOutput } from "./tool-output-utils";
+import { parseCompletedToolOutput } from "./tool-output-utils";
 
 /**
  * The icon of a Workflow designer tool card. Each client draws it with the icon of the matching
@@ -65,13 +65,7 @@ export const designerToolTitle = (tool: OdtWorkflowDesignerToolName): string =>
 export const designerToolIconKind = (tool: OdtWorkflowDesignerToolName): DesignerToolIconKind =>
   DESIGNER_TOOL_CARDS[tool].iconKind;
 
-/** The result of a completed call, or null before the end or for an output in another form. */
-const readResult = <Result>(schema: ZodType<Result>, meta: ToolMeta): Result | null =>
-  getToolLifecyclePhase(meta) === "completed" ? parseToolOutput(schema, meta.output) : null;
-
 const TOOLS = ODT_WORKFLOW_DESIGNER_TOOLS;
-
-const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 /** The problem count of a draft, as the editor problems bar counts them. */
 const problemsText = (problems: readonly WorkflowProblem[]): string => {
@@ -86,16 +80,7 @@ const problemsText = (problems: readonly WorkflowProblem[]): string => {
     .join(", ");
 };
 
-type EditBatchTool =
-  | "odt_edit_workflow_states"
-  | "odt_edit_workflow_transitions"
-  | "odt_edit_workflow_buttons"
-  | "odt_edit_workflow_steps"
-  | "odt_edit_workflow_artifacts"
-  | "odt_edit_workflow_roles"
-  | "odt_edit_workflow_autopilot";
-
-const EDIT_BATCH_TOOLS: ReadonlySet<OdtWorkflowDesignerToolName> = new Set<EditBatchTool>([
+const EDIT_BATCH_TOOL_NAMES = [
   "odt_edit_workflow_states",
   "odt_edit_workflow_transitions",
   "odt_edit_workflow_buttons",
@@ -103,7 +88,9 @@ const EDIT_BATCH_TOOLS: ReadonlySet<OdtWorkflowDesignerToolName> = new Set<EditB
   "odt_edit_workflow_artifacts",
   "odt_edit_workflow_roles",
   "odt_edit_workflow_autopilot",
-]);
+] as const;
+type EditBatchTool = (typeof EDIT_BATCH_TOOL_NAMES)[number];
+const EDIT_BATCH_TOOLS: ReadonlySet<OdtWorkflowDesignerToolName> = new Set(EDIT_BATCH_TOOL_NAMES);
 
 const isEditBatchTool = (tool: OdtWorkflowDesignerToolName): tool is EditBatchTool =>
   EDIT_BATCH_TOOLS.has(tool);
@@ -111,7 +98,7 @@ const isEditBatchTool = (tool: OdtWorkflowDesignerToolName): tool is EditBatchTo
 /** What a completed call did, such as `1 added · 2 updated · no problems`. */
 const resultDetails = (tool: OdtWorkflowDesignerToolName, meta: ToolMeta): (string | null)[] => {
   if (isEditBatchTool(tool)) {
-    const result = readResult(TOOLS[tool].result, meta);
+    const result = parseCompletedToolOutput(TOOLS[tool].result, meta);
     if (result === null) return [];
     const counts = [
       [result.added.length, "added"],
@@ -127,39 +114,39 @@ const resultDetails = (tool: OdtWorkflowDesignerToolName, meta: ToolMeta): (stri
   }
   switch (tool) {
     case "odt_create_workflow": {
-      const result = readResult(TOOLS[tool].result, meta);
+      const result = parseCompletedToolOutput(TOOLS[tool].result, meta);
       const from = readInputString(meta.input, ["from"]);
       return result
         ? [result.name, from ? `copy of ${from}` : null, problemsText(result.problems)]
         : [];
     }
     case "odt_update_workflow": {
-      const result = readResult(TOOLS[tool].result, meta);
+      const result = parseCompletedToolOutput(TOOLS[tool].result, meta);
       return result ? [problemsText(result.problems)] : [];
     }
     case "odt_edit_workflow_prompt": {
-      const result = readResult(TOOLS[tool].result, meta);
+      const result = parseCompletedToolOutput(TOOLS[tool].result, meta);
       return result ? [`${result.promptId} ${result.outcome}`, problemsText(result.problems)] : [];
     }
     case "odt_discard_workflow_draft": {
-      const result = readResult(TOOLS[tool].result, meta);
+      const result = parseCompletedToolOutput(TOOLS[tool].result, meta);
       if (result === null) return [];
       return [result.outcome === "deleted" ? "workflow deleted" : "back to the latest version"];
     }
     case "odt_publish_workflow": {
-      const result = readResult(TOOLS[tool].result, meta);
+      const result = parseCompletedToolOutput(TOOLS[tool].result, meta);
       if (result === null) return [];
       return result.outcome === "published"
         ? [`version ${result.version}`, `${plural(result.movedCount, "task")} moved`]
         : [problemsText(result.problems)];
     }
     case "odt_set_workflow_availability": {
-      const result = readResult(TOOLS[tool].result, meta);
+      const result = parseCompletedToolOutput(TOOLS[tool].result, meta);
       return result?.isDefault ? ["default workflow"] : [];
     }
     case "odt_create_role":
     case "odt_update_role": {
-      const result = readResult(TOOLS[tool].result, meta);
+      const result = parseCompletedToolOutput(TOOLS[tool].result, meta);
       if (result === null) return [];
       return result.outcome === "saved" ? [result.role.label] : [problemsText(result.problems)];
     }
@@ -196,13 +183,13 @@ export const readDesignerToolWorkflowId = (
 ): string | null => {
   if (getToolLifecyclePhase(meta) !== "completed") return null;
   if (tool === "odt_create_workflow")
-    return readResult(TOOLS[tool].result, meta)?.workflowId ?? null;
+    return parseCompletedToolOutput(TOOLS[tool].result, meta)?.workflowId ?? null;
   if (tool === "odt_delete_workflow") return null;
   if (tool === "odt_discard_workflow_draft") {
-    const result = readResult(TOOLS[tool].result, meta);
+    const result = parseCompletedToolOutput(TOOLS[tool].result, meta);
     return result?.outcome === "kept" ? result.workflowId : null;
   }
   if (tool === "odt_update_workflow")
-    return readResult(TOOLS[tool].result, meta)?.workflowId ?? null;
+    return parseCompletedToolOutput(TOOLS[tool].result, meta)?.workflowId ?? null;
   return readInputString(meta.input, ["workflowId"]);
 };

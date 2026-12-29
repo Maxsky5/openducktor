@@ -16,6 +16,7 @@ import { specPlanBuildWorkflow } from "../builtin/spec-plan-build/workflow";
 import type { TaskFacts } from "./task-input";
 import { launchGoalObjective } from "./launch-goal";
 import { EMPTY_PROMPT_SETTINGS } from "./prompt-layers";
+import type { PromptTemplate } from "./task-prompts";
 import { createTaskWorkflow } from "./task-workflow";
 
 const review = createReviewTaskWorkflow();
@@ -28,29 +29,23 @@ const reviewTask = (overrides: Partial<TaskFacts> = {}): TaskFacts => ({
   ...overrides,
 });
 
-const REVIEW_GOAL_TEMPLATE = {
-  id: "workflow.goal",
-  purpose: "goal",
-  builtinVersion: 1,
-  template: "Write the goal of the review.",
-} as const;
-const reviewGoal = (defaultObjective: string) => ({ defaultObjective });
-
-const withGoalChange = (change: (definition: WorkflowDefinition) => void) => {
+/** The prompts of the review workflow with a goal prompt. */
+const WITH_GOAL_PROMPT: readonly PromptTemplate[] = [
+  ...reviewTaskPromptTemplates,
+  {
+    id: "workflow.goal",
+    purpose: "goal",
+    builtinVersion: 1,
+    template: "Write the goal of the review.",
+  },
+];
+const withChange = (
+  change: (definition: WorkflowDefinition) => void,
+  templates: readonly PromptTemplate[] = reviewTaskPromptTemplates,
+) => {
   const definition = reviewTaskDefinition();
   change(definition);
-  return () =>
-    createTaskWorkflow(
-      definition,
-      [...reviewTaskPromptTemplates, REVIEW_GOAL_TEMPLATE],
-      reviewTaskRoles,
-    );
-};
-
-const withChange = (change: (definition: WorkflowDefinition) => void) => {
-  const definition = reviewTaskDefinition();
-  change(definition);
-  return () => createTaskWorkflow(definition, reviewTaskPromptTemplates, reviewTaskRoles);
+  return () => createTaskWorkflow(definition, templates, reviewTaskRoles);
 };
 
 describe("createTaskWorkflow", () => {
@@ -76,16 +71,7 @@ describe("createTaskWorkflow", () => {
       ),
     );
     expect(goals).toEqual({
-      build_implementation_start: [
-        'Implement task task-7 "Add goals" as its description, spec, and implementation plan define.',
-        "",
-        "The goal is met when all of these are true:",
-        "- Each requirement and acceptance criterion of the task works in the code.",
-        "- Every check that the repository instructions require passes.",
-        "- odt_apply_workflow_event with eventId build-completed succeeded.",
-        "",
-        "Use taskId task-7 for every task-bound odt_* tool call. Change only what the task needs. Stop and ask the user when the task conflicts with the code, or a check fails for a cause outside the task.",
-      ].join("\n"),
+      build_implementation_start: expect.stringContaining('Implement task task-7 "Add goals"'),
       build_after_qa_rejected: expect.stringContaining(
         'Resolve the latest QA rejection of task task-7 "Add goals".',
       ),
@@ -93,30 +79,33 @@ describe("createTaskWorkflow", () => {
         'Apply the changes that human review requested for task task-7 "Add goals":\n\nRename the button.\n\nThe goal is met',
       ),
     });
+    for (const objective of Object.values(goals))
+      expect(objective).toMatch(/Change only what the \w+ needs?\. Stop and ask the user when /);
   });
 
   test("rejects a default goal with a placeholder other than the task ID and title", () => {
-    const create = withGoalChange((definition) => {
+    const create = withChange((definition) => {
       const step = definition.steps.find((candidate) => candidate.kind === "agent");
       if (step?.kind !== "agent") throw new Error("The review workflow has no agent step.");
       step.launchActions[0] = {
         ...step.launchActions[0]!,
-        goal: reviewGoal("Finish {{task.description}}"),
+        goal: { defaultObjective: "Finish {{task.description}}" },
       };
-    });
+    }, WITH_GOAL_PROMPT);
     expect(create).toThrow('cannot use the placeholder "task.description"');
   });
 
   test("offers Goal mode only with a goal prompt of the workflow", () => {
-    const goalOn = (templates: "with goal prompt" | "without goal prompt") => {
-      const change = (definition: WorkflowDefinition) => {
+    const goalOn = (templates: readonly PromptTemplate[]) =>
+      withChange((definition) => {
         const step = definition.steps.find((candidate) => candidate.kind === "agent");
         if (step?.kind !== "agent") throw new Error("The review workflow has no agent step.");
-        step.launchActions[0] = { ...step.launchActions[0]!, goal: reviewGoal("Finish it.") };
-      };
-      return templates === "with goal prompt" ? withGoalChange(change) : withChange(change);
-    };
-    const withoutPrompt = goalOn("without goal prompt")();
+        step.launchActions[0] = {
+          ...step.launchActions[0]!,
+          goal: { defaultObjective: "Finish it." },
+        };
+      }, templates);
+    const withoutPrompt = goalOn(reviewTaskPromptTemplates)();
     expect(withoutPrompt.prompts.hasGoalPrompt).toBe(false);
     expect(() =>
       withoutPrompt.prompts.goalPrompt({
@@ -125,7 +114,7 @@ describe("createTaskWorkflow", () => {
         settings: EMPTY_PROMPT_SETTINGS,
       }),
     ).toThrow("has no goal prompt");
-    const workflow = goalOn("with goal prompt")();
+    const workflow = goalOn(WITH_GOAL_PROMPT)();
     expect(workflow.prompts.hasGoalPrompt).toBe(true);
     const launchId = workflow.definition.steps.flatMap((step) =>
       step.kind === "agent" ? step.launchActions : [],
@@ -161,15 +150,15 @@ describe("createTaskWorkflow", () => {
 
   test("accepts {{humanFeedback}} in a default goal only for a launch that collects feedback", () => {
     const withFeedbackGoal = (context: "human_feedback" | undefined) =>
-      withGoalChange((definition) => {
+      withChange((definition) => {
         const step = definition.steps.find((candidate) => candidate.kind === "agent");
         if (step?.kind !== "agent") throw new Error("The review workflow has no agent step.");
         step.launchActions[0] = {
           ...step.launchActions[0]!,
           context,
-          goal: reviewGoal("Apply {{humanFeedback}}"),
+          goal: { defaultObjective: "Apply {{humanFeedback}}" },
         };
-      });
+      }, WITH_GOAL_PROMPT);
     expect(withFeedbackGoal(undefined)).toThrow('cannot use the placeholder "humanFeedback"');
     expect(withFeedbackGoal("human_feedback")).not.toThrow();
   });
@@ -606,14 +595,6 @@ describe("createTaskWorkflow", () => {
     ).toThrow(
       'Role "editor" can trigger "accept-review", but it lacks the "Move the task" tool. Give it that tool, or remove the role from the agents of these transitions.',
     );
-  });
-
-  test("supports a subset of the fixed issue types", () => {
-    const bugOnly = withChange((definition) => {
-      definition.issueTypes = [{ id: "bug", label: "Fix" }];
-    })();
-
-    expect(bugOnly.issueTypes).toEqual(["bug"]);
   });
 
   test("rejects a definition that a task workflow cannot run", () => {

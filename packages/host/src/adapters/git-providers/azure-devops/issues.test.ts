@@ -48,7 +48,7 @@ const workItem = {
   },
 };
 
-const fixture = (ids: number[] = [17]) => {
+const fixture = (ids: number[] = [17], item = workItem) => {
   const requests: AzureDevOpsRequest[] = [];
   const client: AzureDevOpsRestClient = {
     request: (_config, _repository, request) => {
@@ -72,9 +72,9 @@ const fixture = (ids: number[] = [17]) => {
                     ? {
                         value: String(request.query?.ids ?? "")
                           .split(",")
-                          .map((id) => ({ ...workItem, id: Number(id) })),
+                          .map((id) => ({ ...item, id: Number(id) })),
                       }
-                    : workItem
+                    : item
                   : null;
       return Effect.succeed({ body, continuationToken: null });
     },
@@ -189,27 +189,18 @@ describe("Azure DevOps issue reader", () => {
       ...workItem,
       fields: { ...workItem.fields, "System.AreaPath": "Desktop App\\Other" },
     };
-    const client: AzureDevOpsRestClient = {
-      request: (_config, _repository, request) =>
-        Effect.succeed({
-          body:
-            request.path === "wit/classificationnodes/Areas"
-              ? { name: "Desktop App", children: [{ name: "Client" }] }
-              : request.path === "wit/workitemtypes"
-                ? { value: [{ name: "Bug" }] }
-                : request.path === "wit/workitemtypes/Bug/states"
-                  ? { value: [{ name: "Active", category: "InProgress" }] }
-                  : moved,
-          continuationToken: null,
-        }),
-      readContinuationPages: () => Effect.die("Unexpected continuation request"),
-      readOffsetPage: () => Effect.die("Unexpected offset page request"),
-      readOffsetPages: () => Effect.die("Unexpected offset request"),
-    };
-    const movedReader = createAzureDevOpsIssueReader({ client, repositoryPort });
-    await expect(
-      Effect.runPromise(movedReader.get({ repoConfig, sourceId: "17" })),
-    ).rejects.toThrow("no longer open in area");
+    const { reader } = fixture([17], moved);
+    await expect(Effect.runPromise(reader.get({ repoConfig, sourceId: "17" }))).rejects.toThrow(
+      "no longer open in area",
+    );
+  });
+
+  test("refuses an invalid work item ID before it reads the server", async () => {
+    const { reader, requests } = fixture();
+    await expect(Effect.runPromise(reader.get({ repoConfig, sourceId: "bad" }))).rejects.toThrow(
+      "Choose a valid Azure DevOps work item ID.",
+    );
+    expect(requests).toEqual([]);
   });
 
   test("reads the states of eight types together and reports the first type that fails", async () => {

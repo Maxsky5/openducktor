@@ -55,7 +55,6 @@ import {
   memo,
   type ReactElement,
   type ReactNode,
-  useCallback,
   useContext,
   useId,
   useMemo,
@@ -84,6 +83,7 @@ import {
 import { Dot, OUTLINE_ROW_CLASS, OutlineSection, RowIcon } from "./outline-group";
 import { OutlineSearchContext, outlineItems } from "./outline-items";
 import { ProblemMarker } from "./problem-marker";
+import { roleLabelsOf } from "../sender-icon";
 
 type Create = (make: (current: WorkflowDocument) => CreatedElement) => void;
 
@@ -92,10 +92,7 @@ const buttonEffect = (
   definition: WorkflowDocumentDefinition,
   action: WorkflowDocumentDefinition["actions"][number],
 ): string => {
-  const stateName = (id: string) => {
-    const state = definition.states.find((item) => item.id === id);
-    return state ? state.label || state.id : id;
-  };
+  const stateName = (id: string) => definition.states.find((item) => item.id === id)?.label || id;
   const stepOfLaunch = (launchId: string | undefined) =>
     definition.steps.find(
       (step) => step.kind === "agent" && step.launchActions.some(({ id }) => id === launchId),
@@ -220,6 +217,26 @@ function WorkflowSettingsRow(): ReactElement {
   );
 }
 
+/** The button that opens a picker. The popover needs the element itself, not a component. */
+const addPickerTrigger = (variant: "icon" | "link", label: string): ReactElement =>
+  variant === "icon" ? (
+    <Button
+      type="button"
+      size="icon"
+      variant="ghost"
+      className="size-6 text-muted-foreground hover:text-foreground"
+      aria-label={label}
+      title={label}
+    >
+      <Plus className="size-4" />
+    </Button>
+  ) : (
+    <button type="button" className={LINK_BUTTON_CLASS}>
+      <Plus aria-hidden="true" className="size-3.5" />
+      {label}
+    </button>
+  );
+
 /** Adds a role of the host to the workflow, or creates a new role. */
 function AddRole({ create, variant }: { create: Create; variant: "icon" | "link" }): ReactElement {
   const { catalogRoles, roles } = useEditor();
@@ -227,24 +244,6 @@ function AddRole({ create, variant }: { create: Create; variant: "icon" | "link"
   const [open, setOpen] = useState(false);
   const added = new Set(definition.roles.map(({ id }) => id));
   const available = catalogRoles.filter(({ role }) => !added.has(role.id));
-  const trigger =
-    variant === "icon" ? (
-      <Button
-        type="button"
-        size="icon"
-        variant="ghost"
-        className="size-6 text-muted-foreground hover:text-foreground"
-        aria-label="Add a role"
-        title="Add a role"
-      >
-        <Plus className="size-4" />
-      </Button>
-    ) : (
-      <button type="button" className={LINK_BUTTON_CLASS}>
-        <Plus aria-hidden="true" className="size-3.5" />
-        Add a role
-      </button>
-    );
   return (
     <Combobox
       value=""
@@ -275,7 +274,7 @@ function AddRole({ create, variant }: { create: Create; variant: "icon" | "link"
           Create a new role
         </Button>
       }
-      trigger={trigger}
+      trigger={addPickerTrigger(variant, "Add a role")}
     />
   );
 }
@@ -291,24 +290,6 @@ function AddIssueType({
   const issueTypes = useEditorState((state) => state.document.definition.issueTypes);
   const added = new Set(issueTypes.map(({ id }) => id));
   const available = [...BUILTIN_ISSUE_TYPES.values()].filter(({ id }) => !added.has(id));
-  const trigger =
-    variant === "icon" ? (
-      <Button
-        type="button"
-        size="icon"
-        variant="ghost"
-        className="size-6 text-muted-foreground hover:text-foreground"
-        aria-label="Add an issue type"
-        title="Add an issue type"
-      >
-        <Plus className="size-4" />
-      </Button>
-    ) : (
-      <button type="button" className={LINK_BUTTON_CLASS}>
-        <Plus aria-hidden="true" className="size-3.5" />
-        Add an issue type
-      </button>
-    );
   return (
     <Combobox
       value=""
@@ -325,7 +306,7 @@ function AddIssueType({
         if (picked) create((current) => addIssueType(current, picked.id));
       }}
       className={CONTENT_MENU_CLASS}
-      trigger={trigger}
+      trigger={addPickerTrigger(variant, "Add an issue type")}
     />
   );
 }
@@ -389,18 +370,12 @@ function AdvancedGroup({ children }: { children: ReactNode }): ReactElement {
 }
 
 /** Adds an element in one undo step and selects it. */
-const useCreate = (): Create => {
-  const { store } = useEditor();
-  return useCallback((make) => store.getState().create(make), [store]);
-};
+const useCreate = (): Create => useEditor().store.getState().create;
 
 /** The label of each role of the host catalog. */
 const useRoleLabels = (): ReadonlyMap<string, string> => {
   const { catalogRoles } = useEditor();
-  return useMemo(
-    () => new Map(catalogRoles.map(({ role }) => [role.id, role.label])),
-    [catalogRoles],
-  );
+  return useMemo(() => roleLabelsOf(catalogRoles), [catalogRoles]);
 };
 
 // Each section reads only the lists that it shows, so an edit renders only the sections that

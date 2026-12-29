@@ -20,16 +20,10 @@ import { GOAL_CHIP_LABEL, ReferenceChip } from "../../replicas/transcript/Refere
 import { Thread } from "../../replicas/transcript/Thread";
 import { ToolRun } from "../../replicas/transcript/ToolRun";
 import { UserMessage } from "../../replicas/transcript/UserMessage";
+import { GOAL_COMMAND } from "../../sample/commands";
 import { signature } from "../../sample/sessions";
-import {
-  AGENT,
-  COMMAND_SESSION,
-  FIX_PATH,
-  GOAL_CALLS,
-  GOAL_COMMAND,
-  GOAL_TIME,
-  OBJECTIVE,
-} from "./sample";
+import { AGENT, COMMAND_SESSION, FIX_PATH, GOAL_CALLS, GOAL_TIME, OBJECTIVE } from "./sample";
+import "../../replicas/shell/AppWindow.css";
 import "./view.css";
 
 /** The end of the earlier turn, then the goal message and the goal turn, whose calls folded. */
@@ -64,7 +58,7 @@ export function GoalCommandView(props: SceneViewProps): ReactElement {
       name="goal-command"
       alt={`The chat of a Builder session on OpenCode. The visitor types /go in the composer. The slash menu shows /goal, a system command, with the hints objective, pause, resume, or clear, and the text Keep working until the objective is met. The visitor presses Enter, and a blue Goal chip takes the place of the command. The visitor types the objective ${OBJECTIVE} and presses Enter. The message shows in the chat with the Goal chip. A goal row rises above the composer: Goal, Active, and the objective, with Pause goal and Clear goal. The agent reads the file, changes the code and its test, and runs the tests. While the agent works, the visitor sends /goal pause in the same way. The goal row shows Paused in amber, with Resume goal and Clear goal. The agent ends its turn and does not start another one.`}
     >
-      <Replica className="gcm-panel" data-runtime={COMMAND_SESSION.runtime}>
+      <Replica className="app-window gcm-panel" data-runtime={COMMAND_SESSION.runtime}>
         <ChatColumn className="gcm-column">
           <GoalThread />
           <Composer
@@ -84,7 +78,7 @@ export function GoalCommandView(props: SceneViewProps): ReactElement {
                 />
               </ComposerMenu>
             }
-            goal={<GoalRow objective={OBJECTIVE} status="paused" pausable />}
+            goal={<GoalRow objective={OBJECTIVE} status="paused" />}
           >
             <ComposerDraft>
               <ReferenceChip kind="goal" label={GOAL_CHIP_LABEL} hidden data-chip="" />

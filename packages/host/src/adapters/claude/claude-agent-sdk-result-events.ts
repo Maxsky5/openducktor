@@ -23,7 +23,6 @@ import {
 } from "./claude-agent-sdk-result-lifecycle";
 import { timestampMs } from "./claude-agent-sdk-tool-shapes";
 import { createClaudeCompletedToolPart } from "./claude-agent-sdk-transcript-parts";
-import type { ClaudeToolInput } from "./claude-agent-sdk-types";
 import { claudeReplyDurationMs } from "./claude-agent-sdk-message-timestamp";
 import { disabledToolReason } from "./claude-tool-availability";
 import type {
@@ -85,9 +84,8 @@ type PermissionDeniedToolPartInput = {
   permission: {
     toolName: string;
     toolUseId: string;
-    input?: ClaudeToolInput;
     message: string;
-    metadata?: Extract<AgentStreamPart, { kind: "tool" }>["metadata"];
+    metadata: NonNullable<Extract<AgentStreamPart, { kind: "tool" }>["metadata"]>;
   };
   session: ClaudeResultEventSession;
   timestamp: string;
@@ -212,42 +210,32 @@ const emitClaudePermissionDeniedToolPart = ({
   session,
   timestamp,
 }: PermissionDeniedToolPartInput): void => {
-  const cachedInput = session.toolInputsByCallId.get(permission.toolUseId);
-  const input = permission.input ?? cachedInput;
+  const input = session.toolInputsByCallId.get(permission.toolUseId);
   const messageId =
     session.toolMessageIdsByCallId.get(permission.toolUseId) ??
     `permission-denied:${permission.toolUseId}`;
   const toolName = session.toolNamesByCallId.get(permission.toolUseId) ?? permission.toolName;
   session.toolMessageIdsByCallId.set(permission.toolUseId, messageId);
   session.toolNamesByCallId.set(permission.toolUseId, toolName);
-  if (input) {
-    session.toolInputsByCallId.set(permission.toolUseId, input);
-  }
   const startedAtMs = session.toolStartedAtMsByCallId.get(permission.toolUseId);
-  const completedToolInput: Parameters<typeof createClaudeCompletedToolPart>[0] = {
+  const part = createClaudeCompletedToolPart({
     callId: permission.toolUseId,
     endedAtMs: timestampMs(timestamp),
+    input,
     isError: true,
     messageId,
+    metadata: permission.metadata,
+    startedAtMs,
     text: session.disabledTools?.has(toolName)
       ? `${disabledToolReason(toolName)}\n${permission.message}`
       : permission.message,
     tool: toolName,
-  };
-  if (input) {
-    completedToolInput.input = input;
-  }
-  if (permission.metadata) {
-    completedToolInput.metadata = permission.metadata;
-  }
-  if (startedAtMs !== undefined) {
-    completedToolInput.startedAtMs = startedAtMs;
-  }
+  });
   emit({
     type: "assistant_part",
     externalSessionId: session.externalSessionId,
     timestamp,
-    part: createClaudeCompletedToolPart(completedToolInput),
+    part,
   });
 };
 
@@ -275,7 +263,7 @@ export const handleClaudePermissionDeniedMessage = ({
     permissionSession = subagentSession;
   }
   const input = permissionSession.toolInputsByCallId.get(message.tool_use_id);
-  const permissionMetadata: NonNullable<PermissionDeniedToolPartInput["permission"]["metadata"]> = {
+  const permissionMetadata: PermissionDeniedToolPartInput["permission"]["metadata"] = {
     source: "permission_denied",
   };
   const permission: PermissionDeniedToolPartInput["permission"] = {
@@ -284,9 +272,6 @@ export const handleClaudePermissionDeniedMessage = ({
     message: message.message,
     metadata: permissionMetadata,
   };
-  if (input) {
-    permission.input = input;
-  }
   if (message.agent_id) {
     permissionMetadata.agentId = message.agent_id;
   }

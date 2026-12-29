@@ -52,7 +52,7 @@ export type SessionTranscriptProps = {
   onOpenSubagent: (target: AgentSessionTranscriptTarget) => void;
   /** Loads the next earlier history page when the transcript was loaded page by page. */
   onLoadEarlier?: (() => void) | null | undefined;
-  /** Increases after the user sends a message. The list then jumps to the latest message. */
+  /** Fires after the user sends a message. The list then jumps to the latest message. */
   latestSignal: JumpToLatestSignal;
 };
 
@@ -144,7 +144,6 @@ export const SessionTranscript = memo(function SessionTranscript({
                 rows={rows}
                 managed={managed}
                 activeStreamingMessageId={transcriptState.activeStreamingAssistantMessageId}
-                messagesVersion={body.session.messages.version}
                 notice={notice}
                 startupAttemptId={startupAttemptId}
                 presentToolCall={runtimePresentation.presentToolCall}
@@ -232,7 +231,7 @@ function EmptyTranscriptScroll({
         <TranscriptEarlierEdge pagination={historyPagination} onLoadEarlier={onLoadEarlier} />
       ) : null}
       {notice ? <TranscriptNotice notice={notice} /> : null}
-      {/* Work that the notice shows, such as branch naming, brings the first message. */}
+      {/* The work that a loading notice shows brings the messages. */}
       {notice?.severity === "loading" || startupAttemptId || showEarlier ? null : (
         <EmptyTranscript />
       )}

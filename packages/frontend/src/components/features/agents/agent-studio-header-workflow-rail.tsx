@@ -122,10 +122,9 @@ function WorkflowStepButton({
         compact
           ? "h-7 min-w-0 flex-1 gap-1 rounded-md px-1.5 text-[11px] [&_svg]:size-3 [&_svg]:shrink-0"
           : "h-9 shrink-0 gap-2 rounded-lg px-4 text-sm @max-[480px]/workflow:gap-1 @max-[480px]/workflow:px-1.5 @max-[480px]/workflow:text-xs @max-[480px]/workflow:[&_svg]:size-3",
-        workflowStepClassName(step.state),
+        WORKFLOW_STEP_CLASSES[step.state.tone],
         AGENT_WORKFLOW_TONE_TEXT_CLASSES[step.state.tone],
-        workflowBorderStyleClassName(step.state),
-        workflowSelectionClassName(isSelected, step.state),
+        isSelected && WORKFLOW_SELECTION_CLASSES[step.state.tone],
       )}
       disabled={disabled || step.human}
       aria-pressed={isSelected}
@@ -212,7 +211,7 @@ const WORKFLOW_STEP_CLASSES = {
   in_progress: "border-info-border bg-info-tint hover:bg-info-tint shadow-sm",
   done: "border-success-border bg-success-tint hover:bg-success-tint shadow-sm",
   available: "border-input bg-card hover:bg-card",
-  optional: "border-input bg-card hover:bg-card",
+  optional: "border-dashed border-input bg-card hover:bg-card",
   rejected: "border-rejected-border bg-rejected-tint shadow-sm hover:bg-rejected-tint",
   waiting_input: "border-warning-border bg-warning-tint hover:bg-warning-tint shadow-sm",
   failed: "border-destructive-border bg-destructive-tint hover:bg-destructive-tint shadow-sm",
@@ -240,31 +239,3 @@ const WORKFLOW_SELECTION_CLASSES = {
   failed: DESTRUCTIVE_VIEWED,
   blocked: NEUTRAL_VIEWED,
 } satisfies Record<WorkflowStepPresentation["tone"], string>;
-
-const requireWorkflowToneClass = (
-  classes: Record<WorkflowStepPresentation["tone"], string>,
-  tone: WorkflowStepPresentation["tone"],
-  context: string,
-): string => {
-  const className = classes[tone];
-  if (!className) {
-    throw new Error(`Unknown workflow tone for ${context}: ${tone}`);
-  }
-  return className;
-};
-
-const workflowStepClassName = (state: WorkflowStepPresentation): string =>
-  requireWorkflowToneClass(WORKFLOW_STEP_CLASSES, state.tone, "workflow step");
-
-const workflowSelectionClassName = (
-  isSelected: boolean,
-  state: WorkflowStepPresentation,
-): string => {
-  if (!isSelected) {
-    return "";
-  }
-  return requireWorkflowToneClass(WORKFLOW_SELECTION_CLASSES, state.tone, "workflow selection");
-};
-
-const workflowBorderStyleClassName = (state: WorkflowStepPresentation): string =>
-  state.tone === "optional" ? "border-dashed" : "";

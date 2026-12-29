@@ -32,6 +32,7 @@ import { installStartupSessionRepair } from "../../sessions/startup/repair-start
 import {
   findDraftStartupAttempt,
   startupIsPending,
+  startupPhaseEnded,
 } from "../../sessions/startup/startup-navigation";
 import {
   observeStartupPreparation,
@@ -59,6 +60,7 @@ export type WorkspaceSessionDraftLaunchArgs = DraftAliveCheck & {
   /** The checkout of the workspace on the runner that runs the new session. */
   checkout: RunnerWorkspaceRef;
   draftId: string;
+  /** The text that the user wrote. It gives the title, the first bubble, and a recovered draft. */
   submittedComposer: AgentChatComposerDraft;
   request: WorkspaceSessionLaunchRequest;
   onSavedRecord?: (record: WorkspaceSession, startupAttemptId: string) => void;
@@ -72,14 +74,7 @@ export type WorkspaceSessionDraftLaunchOutcome = {
   error: Error | null;
 };
 
-export type SubmitWorkspaceSessionDraftArgs = DraftAliveCheck & {
-  connection: ClientConnection;
-  sessions: AgentSessionsStore;
-  /** The checkout of the workspace on the runner that runs the new session. */
-  checkout: RunnerWorkspaceRef;
-  draftId: string;
-  /** The text that the user wrote. It gives the title, the first bubble, and a recovered draft. */
-  submittedComposer: AgentChatComposerDraft;
+export type SubmitWorkspaceSessionDraftArgs = Omit<WorkspaceSessionDraftLaunchArgs, "request"> & {
   /** The text with the pending items, such as diff comments. The host gets this message. */
   messageComposer?: AgentChatComposerDraft | undefined;
   /** The session takes the ID of the draft, so the panels of the draft stay with it. */
@@ -94,9 +89,6 @@ export type SubmitWorkspaceSessionDraftArgs = DraftAliveCheck & {
   buildLaunchRequest: WorkspaceSessionDraftValidation["buildLaunchRequest"];
   /** Changes the first message parts before the launch, as `useAgentChatSend` does for a send. */
   decorateParts?: (parts: AgentUserMessagePart[]) => AgentUserMessagePart[];
-  onSavedRecord?: (record: WorkspaceSession, startupAttemptId: string) => void;
-  onBoundRecord?: (record: WorkspaceSession, startupAttemptId: string) => void;
-  onPreSaveError?: (error: Error) => void;
 };
 
 /**
@@ -145,12 +137,7 @@ const commentsBeingSent = (
  * request validation.
  */
 export async function submitWorkspaceSessionDraft({
-  connection,
-  sessions,
-  checkout,
-  draftId,
-  submittedComposer,
-  messageComposer = submittedComposer,
+  messageComposer,
   reserveSessionId = false,
   reusablePrompts,
   modelDescriptor,
@@ -159,17 +146,19 @@ export async function submitWorkspaceSessionDraft({
   sessionMentionScope,
   buildLaunchRequest,
   decorateParts,
-  isDraftAlive,
-  onSavedRecord,
-  onBoundRecord,
-  onPreSaveError,
+  ...launch
 }: SubmitWorkspaceSessionDraftArgs): Promise<WorkspaceSessionDraftLaunchOutcome | null> {
+  const { connection, draftId, checkout, submittedComposer, isDraftAlive } = launch;
   if (isDraftAlive && !isDraftAlive()) return null;
   const initial = buildLaunchRequest({ draftId, parts: [] });
   if (!initial) return null;
   if (initial.runnerId !== checkout.runnerId || initial.workspaceId !== checkout.workspaceId)
     throw new Error("The checkout changed. Review the draft before sending it.");
-  const captured = await readSubmissionFiles(connection, checkout.runnerId, messageComposer);
+  const captured = await readSubmissionFiles(
+    connection,
+    checkout.runnerId,
+    messageComposer ?? submittedComposer,
+  );
   const draft = !sessionMentionScope?.directory
     ? captured
     : await resolveDraftSessionReferences({
@@ -206,19 +195,11 @@ export async function submitWorkspaceSessionDraft({
       }),
     }),
   };
-  const launchArgs: WorkspaceSessionDraftLaunchArgs = {
-    connection,
-    sessions,
-    checkout: { runnerId: checkout.runnerId, workspaceId: checkout.workspaceId },
-    draftId,
+  return launchWorkspaceSessionDraft({
+    ...launch,
     submittedComposer: withReadFiles(submittedComposer, captured),
     request,
-  };
-  if (isDraftAlive) launchArgs.isDraftAlive = isDraftAlive;
-  if (onSavedRecord) launchArgs.onSavedRecord = onSavedRecord;
-  if (onBoundRecord) launchArgs.onBoundRecord = onBoundRecord;
-  if (onPreSaveError) launchArgs.onPreSaveError = onPreSaveError;
-  return launchWorkspaceSessionDraft(launchArgs);
+  });
 }
 
 /**
@@ -385,7 +366,7 @@ export async function launchWorkspaceSessionDraft(
       });
     }
     const latest = startupAttempts.getAttempt(startupAttemptId);
-    if (latest && !["ready", "failed", "canceled"].includes(latest.status.phase)) {
+    if (latest && !startupPhaseEnded(latest)) {
       startupAttempts.fail(startupAttemptId, err.message, true);
     }
     const settled = startupAttempts.getAttempt(startupAttemptId);

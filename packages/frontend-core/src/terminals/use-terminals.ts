@@ -10,6 +10,7 @@ import type {
   TerminalOwnedLaunchSpec,
   RunnerId,
 } from "@openducktor/contracts";
+import { MAX_OWNER_TERMINALS } from "@openducktor/contracts";
 import { type HostClient, HostTerminalClientError } from "@openducktor/host-client";
 import { isOutcomeUnknown } from "../lib/command-outcome";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -43,18 +44,16 @@ import { useDismissibleNotice } from "../lib/use-dismissible-notice";
 
 export type { TerminalTab } from "./terminal-presentation-state";
 
-export type TerminalHostClient = Pick<
+type TerminalHostClient = Pick<
   HostClient,
   "terminalClose" | "terminalCreate" | "terminalRunAction"
 >;
 
 type TerminalCloseResult = TerminalCloseResponse | { closed: true };
 
-export type TerminalDependencies = {
+type TerminalDependencies = {
   /** The terminal transport of the connection. One controller serves each bridge. */
   terminalBridge: TerminalBridge;
-  /** The host commands. The default is the host client of the connection. */
-  hostClient?: TerminalHostClient | undefined;
 };
 
 export type TerminalScope = {
@@ -105,7 +104,7 @@ export type TerminalSessionsModel = {
   /** Starts a terminal, or runs the action in one. Returns its tab ID, or null when start is blocked. */
   createTerminal: (action?: RepoAction) => string | null;
   onRetryDiscovery: () => void;
-  onRetryCreate: (scopeKey: string, tabId: string, actionId: string | null) => void;
+  onRetryCreate: (scopeKey: string, tabId: string) => void;
   onTitleChange: (scopeKey: string, terminalId: string, title: string) => void;
   onClose: (tab: TerminalTab, confirmTerminate: boolean) => Promise<TerminalCloseResult>;
   onLifecycle: (scopeKey: string, terminalId: string, lifecycle: TerminalLifecycle) => void;
@@ -145,10 +144,9 @@ export const useTerminals = (
     scopeError?: string | null;
     retryScope?: () => void;
   },
-  { terminalBridge, hostClient: suppliedHostClient }: TerminalDependencies,
+  { terminalBridge }: TerminalDependencies,
 ): TerminalSessionsModel => {
-  const connectionHostClient = useHostClient();
-  const hostClient = suppliedHostClient ?? connectionHostClient;
+  const hostClient = useHostClient();
   const scopeKey = scope?.key ?? null;
   const scopeRunnerId = scope?.runnerId ?? null;
   const queryClient = useQueryClient();
@@ -300,11 +298,11 @@ export const useTerminals = (
     if (scopeError !== null) retryScope?.();
   }, [refetch, retryScope, scopeError, scopeKey]);
   const retryCreate = useCallback(
-    (ownerScopeKey: string, tabId: string, actionId: string | null): void => {
+    (ownerScopeKey: string, tabId: string): void => {
       if (ownerScopeKey !== scopeKey) return;
       const tab = readState().tabs.find((candidate) => candidate.tabId === tabId);
       if (!tab || !canRetryTerminalCreation(tab)) return;
-      void startTerminal({ tabId, retry: true, actionId, label: null });
+      void startTerminal({ tabId, retry: true, actionId: tab.actionId, label: null });
     },
     [readState, scopeKey, startTerminal],
   );
@@ -496,9 +494,6 @@ const startHostTerminal = (
     ? hostClient.terminalCreate({ runnerId, workingDir, context, ...(draft && { draft }) })
     : hostClient.terminalRunAction({ runnerId, workingDir, context, actionId });
 
-/** The host starts at most this many terminals for one task or chat. */
-export const MAX_SCOPE_TERMINALS = 8;
-
 // A start during discovery or another start could duplicate a terminal or run a command twice.
 const terminalStartBlockedReason = ({
   scope,
@@ -518,8 +513,8 @@ const terminalStartBlockedReason = ({
   if (isLoading) return "Terminals are loading.";
   if (discoveryError !== null) return "Terminal discovery failed. Retry terminal discovery.";
   if (isCreating) return "A terminal is starting.";
-  if (tabCount >= MAX_SCOPE_TERMINALS) {
-    return `Close a terminal to start another. The limit is ${MAX_SCOPE_TERMINALS} terminals.`;
+  if (tabCount >= MAX_OWNER_TERMINALS) {
+    return `Close a terminal to start another. The limit is ${MAX_OWNER_TERMINALS} terminals.`;
   }
   return null;
 };

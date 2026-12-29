@@ -1,3 +1,5 @@
+import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { AgentSessionContextUsage } from "@openducktor/contracts";
 import type { LoadAgentSessionHistoryInput } from "@openducktor/core";
 import { Effect } from "effect";
 import { redactError } from "../../domain/runtimes/secret-redaction";
@@ -6,31 +8,22 @@ import { loadClaudeDetachedSessionContextUsage } from "./claude-agent-sdk-detach
 import { requireClaudeOpenDucktorMcpForScope } from "./claude-agent-sdk-session-policy";
 import { assertClaudeSessionRef } from "./claude-agent-sdk-session-shape";
 import type {
-  ClaudeAgentSdkEvent,
   ClaudeAgentSdkEventEmitter,
   ClaudeSession,
   ClaudeSessionStore,
   CreateClaudeAgentSdkServiceInput,
 } from "./claude-agent-sdk-types";
 import { parseClaudeTranscriptTarget } from "./claude-agent-sdk-subagent-transcripts";
-import { contextUsageFromClaudeControlResponse } from "./claude-agent-sdk-usage";
-import { fromPromise, withTimeout } from "./claude-agent-sdk-utils";
-import type { ClaudeSdkMessageProjection } from "./claude-agent-sdk-message-projection";
+import { fromPromise } from "./claude-agent-sdk-utils";
+import { withTimeout } from "../../infrastructure/with-timeout";
 
-export const CLAUDE_CONTEXT_USAGE_TIMEOUT_MS = 30_000;
-const CONTEXT_USAGE_REFRESH_MIN_INTERVAL_MS = process.env.NODE_ENV === "test" ? 0 : 250;
+/** A real SDK context usage read can take several seconds. */
+const CLAUDE_CONTEXT_USAGE_TIMEOUT_MS = 30_000;
+const CONTEXT_USAGE_REFRESH_MIN_INTERVAL_MS = 250;
 
 type ContextUsageRefreshState = {
-  inFlight: boolean;
   promise?: Promise<void>;
   queuedTimestamp?: string;
-};
-
-type EmitContextUsageInput = {
-  externalSessionId: string;
-  query: Pick<ClaudeSession["query"], "getContextUsage">;
-  timestamp: string;
-  emit: (event: ClaudeAgentSdkEvent) => void;
 };
 
 type LiveContextUsageRefreshInput = {
@@ -47,12 +40,8 @@ type ClaudeContextUsageResponse = Pick<
 
 const refreshStates = new WeakMap<ClaudeSession, ContextUsageRefreshState>();
 
-const waitBeforeNextContextUsageRefresh = async (): Promise<void> => {
-  if (CONTEXT_USAGE_REFRESH_MIN_INTERVAL_MS <= 0) {
-    return;
-  }
-  await new Promise<void>((resolve) => setTimeout(resolve, CONTEXT_USAGE_REFRESH_MIN_INTERVAL_MS));
-};
+const waitBeforeNextContextUsageRefresh = (): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, CONTEXT_USAGE_REFRESH_MIN_INTERVAL_MS));
 
 /**
  * The count of the fixed content can be larger than its estimate, mostly for text that is not in a
@@ -78,6 +67,8 @@ const isMeasuredContextUsage = ({
   return measuredTokens >= FIXED_CONTENT_ESTIMATE_MARGIN * estimatedFixedTokens;
 };
 
+const isPositiveNumber = (value: number): boolean => Number.isFinite(value) && value > 0;
+
 /**
  * Reads the context usage of a session. Full detail sends a token count request for each tool,
  * agent, and memory file, so the read uses it only when a summary has no exact total. A caller
@@ -88,7 +79,7 @@ export const readClaudeContextUsageFromQuery = async (
     getContextUsage(options?: { detail: "summary" }): Promise<ClaudeContextUsageResponse>;
   },
   detail?: "summary",
-): Promise<{ usedTokens: number; maxTokens: number } | null> => {
+): Promise<AgentSessionContextUsage | null> => {
   const read = (response: Promise<ClaudeContextUsageResponse>) =>
     withTimeout(
       response,
@@ -96,37 +87,13 @@ export const readClaudeContextUsageFromQuery = async (
       "Claude Agent SDK context usage read timed out.",
     );
   const summary = await read(sdkQuery.getContextUsage({ detail: "summary" }));
-  const contextUsage = contextUsageFromClaudeControlResponse(
+  const { totalTokens, maxTokens } =
     detail === "summary" || isMeasuredContextUsage(summary)
       ? summary
-      : await read(sdkQuery.getContextUsage()),
-  );
-  if (contextUsage.usedTokens === undefined || contextUsage.maxTokens === undefined) {
-    return null;
-  }
-  return {
-    usedTokens: contextUsage.usedTokens,
-    maxTokens: contextUsage.maxTokens,
-  };
-};
-
-const emitClaudeContextUsageFromQuery = async ({
-  emit,
-  externalSessionId,
-  query: sdkQuery,
-  timestamp,
-}: EmitContextUsageInput): Promise<void> => {
-  const contextUsage = await readClaudeContextUsageFromQuery(sdkQuery);
-  if (!contextUsage) {
-    return;
-  }
-  emit({
-    type: "session_context_updated",
-    externalSessionId,
-    timestamp,
-    totalTokens: contextUsage.usedTokens,
-    contextWindow: contextUsage.maxTokens,
-  });
+      : await read(sdkQuery.getContextUsage());
+  return isPositiveNumber(totalTokens) && isPositiveNumber(maxTokens)
+    ? { totalTokens, contextWindow: maxTokens }
+    : null;
 };
 
 const emitContextRefreshError = ({
@@ -158,11 +125,15 @@ const refreshClaudeLiveContextUsage = async ({
   session,
   timestamp,
 }: Pick<LiveContextUsageRefreshInput, "emit" | "session" | "timestamp">): Promise<void> => {
-  await emitClaudeContextUsageFromQuery({
+  const contextUsage = await readClaudeContextUsageFromQuery(session.query);
+  if (!contextUsage) {
+    return;
+  }
+  emit(session, {
+    type: "session_context_updated",
     externalSessionId: session.externalSessionId,
-    query: session.query,
     timestamp,
-    emit: (event) => emit(session, event),
+    ...contextUsage,
   });
 };
 
@@ -191,12 +162,12 @@ export const scheduleClaudeLiveContextUsageRefresh = ({
   timestamp,
 }: LiveContextUsageRefreshInput): void => {
   const existing = refreshStates.get(session);
-  if (existing?.inFlight) {
+  if (existing) {
     existing.queuedTimestamp = timestamp;
     return;
   }
 
-  const state: ContextUsageRefreshState = { inFlight: true };
+  const state: ContextUsageRefreshState = {};
   refreshStates.set(session, state);
 
   const refreshPromise = (async () => {
@@ -217,7 +188,6 @@ export const scheduleClaudeLiveContextUsageRefresh = ({
     }
   })();
   state.promise = refreshPromise.finally(() => {
-    state.inFlight = false;
     refreshStates.delete(session);
   });
   void state.promise.catch((cause) => {
@@ -229,19 +199,14 @@ export const flushClaudeLiveContextUsageRefresh = async (session: ClaudeSession)
   await refreshStates.get(session)?.promise;
 };
 
-const readStreamEventType = (message: ClaudeSdkMessageProjection): string | undefined =>
-  message.type === "stream_event" ? message.event.type : undefined;
-
-export const shouldRefreshClaudeContextUsageForMessage = (
-  message: ClaudeSdkMessageProjection,
-): boolean => {
+export const shouldRefreshClaudeContextUsageForMessage = (message: SDKMessage): boolean => {
   if (message.type === "assistant" || message.type === "user") {
     return true;
   }
   if (message.type === "result") {
     return message.stop_reason !== "tool_use";
   }
-  return readStreamEventType(message) === "message_stop";
+  return message.type === "stream_event" && message.event.type === "message_stop";
 };
 
 export type ClaudeContextUsageDependencies = {
@@ -280,27 +245,17 @@ export const loadClaudeSessionContextUsage = ({
             runtimeId: session.runtimeId,
           });
         }
-        const usage = await readClaudeContextUsageFromQuery(session.query, input.contextDetail);
-        return usage ? { totalTokens: usage.usedTokens, contextWindow: usage.maxTokens } : null;
+        return readClaudeContextUsageFromQuery(session.query, input.contextDetail);
       });
     }
-    const detachedUsageInput: Parameters<
-      ClaudeContextUsageDependencies["loadDetachedSessionContextUsage"]
-    >[0] = {
-      claudeExecutablePath: serviceInput.claudeExecutablePath,
-      externalSessionId: target.sessionId,
-      workingDirectory: input.workingDirectory,
-    };
-    if (serviceInput.processEnv) {
-      detachedUsageInput.processEnv = serviceInput.processEnv;
-    }
-    if (serviceInput.profileArguments) {
-      detachedUsageInput.profileArguments = serviceInput.profileArguments;
-    }
-    if (serviceInput.redact) {
-      detachedUsageInput.redact = serviceInput.redact;
-    }
     return yield* fromPromise("claudeRuntime.loadSessionContextUsage", () =>
-      dependencies.loadDetachedSessionContextUsage(detachedUsageInput),
+      dependencies.loadDetachedSessionContextUsage({
+        claudeExecutablePath: serviceInput.claudeExecutablePath,
+        externalSessionId: target.sessionId,
+        processEnv: serviceInput.processEnv,
+        profileArguments: serviceInput.profileArguments,
+        redact: serviceInput.redact,
+        workingDirectory: input.workingDirectory,
+      }),
     );
   });

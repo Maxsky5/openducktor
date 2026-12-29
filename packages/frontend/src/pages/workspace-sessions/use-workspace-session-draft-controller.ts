@@ -11,7 +11,7 @@ import { sessionDraftStartFolder } from "@openducktor/frontend-core/workspace-se
 import { type ReactNode, useCallback, useMemo } from "react";
 import { usePendingSendContext } from "@/features/agent-chat-composer/use-pending-send-context";
 import { documentVisibility } from "@/features/session-navigation/document-visibility";
-import type { SessionMcpControlProps } from "@/components/features/agents/session-mcp/session-mcp-control";
+import type { EditableSessionMcpControlProps } from "@/components/features/agents/session-mcp/session-mcp-control";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import { useWorkspaceDraftRunner } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-draft-runner";
 import { useCreateModelPickerProps } from "./use-workspace-session-model-picker";
@@ -27,17 +27,13 @@ export type WorkspaceSessionDraftViewProps = {
   /** The host keeps the panels of the draft for its session, under the ID of the draft. */
   supportsTools: boolean;
   onDiscard: () => void;
-  onSwitchWorkspace?: ((workspaceId: string) => void) | undefined;
+  onSwitchWorkspace: (workspaceId: string) => void;
   /**
    * Runs `apply`, which moves the draft to another runner. It first closes the terminals and the
    * pages of the draft, and asks when the user would lose work.
    */
   onSwitchRunner: (apply: () => void) => void;
-  onSavedRecord: (
-    record: WorkspaceSession,
-    startupAttemptId: string,
-    draftId: string,
-  ) => boolean | void;
+  onSavedRecord: (record: WorkspaceSession, draftId: string) => void;
 };
 
 export function useWorkspaceSessionDraftController({
@@ -79,9 +75,7 @@ export function useWorkspaceSessionDraftController({
         // The draft keeps the text of the user, without the pending items, until the host saves it.
         submittedComposer: composerPersistence.hydrate(),
         messageComposer,
-        onSavedRecord: (record, startupAttemptId) => {
-          onSavedRecord(record, startupAttemptId, draft.id);
-        },
+        onSavedRecord: (record) => onSavedRecord(record, draft.id),
       });
       if (outcome === null) return false;
       if (!outcome.error) return true;
@@ -122,29 +116,16 @@ export function useWorkspaceSessionDraftController({
   );
   const draftMcpTarget = useMemo(() => resolveDraftMcpTarget(draft.options), [draft.options]);
   const { onChangeMcpServerOverrides, options: effectiveDraftOptions } = core.optionsModel;
-  const mcpControl = useMemo<SessionMcpControlProps>(
-    () => ({
-      mode: "editable",
-      workspace: target,
-      runtimeKind: picker.runtimeKind,
-      runtimeProfileId: core.model.runtimeProfileId ?? undefined,
-      target: draftMcpTarget,
-      overrides: effectiveDraftOptions.mcpServerOverrides,
-      onChangeOverrides: onChangeMcpServerOverrides,
-      disabled: !choice.ready || startup.isStarting || startup.showingTranscript,
-    }),
-    [
-      choice.ready,
-      core.model.runtimeProfileId,
-      draftMcpTarget,
-      effectiveDraftOptions.mcpServerOverrides,
-      onChangeMcpServerOverrides,
-      picker.runtimeKind,
-      startup.isStarting,
-      startup.showingTranscript,
-      target,
-    ],
-  );
+  const mcpControl: EditableSessionMcpControlProps = {
+    mode: "editable",
+    workspace: target,
+    runtimeKind: picker.runtimeKind,
+    runtimeProfileId: core.model.runtimeProfileId ?? undefined,
+    target: draftMcpTarget,
+    overrides: effectiveDraftOptions.mcpServerOverrides,
+    onChangeOverrides: onChangeMcpServerOverrides,
+    disabled: !choice.ready || startup.isStarting || startup.showingTranscript,
+  };
   const composerModel = useNewDraftComposerModel({
     displayedSessionKey: `workspace-draft:${draft.id}`,
     pullRequestSource,
@@ -157,11 +138,6 @@ export function useWorkspaceSessionDraftController({
     sessionMentionScope: core.sessionMentionScope,
     pendingSend,
   });
-
-  const { refetch: refetchRepoConfig } = core.optionsModel.repoConfig;
-  const retryRepoConfig = useCallback((): void => {
-    void refetchRepoConfig();
-  }, [refetchRepoConfig]);
 
   return {
     composerModel,
@@ -178,7 +154,7 @@ export function useWorkspaceSessionDraftController({
     banners: {
       // The bar already tells that the runner is offline.
       repoConfigError: choice.ready ? core.optionsModel.repoConfig.error : null,
-      onRetryRepoConfig: retryRepoConfig,
+      onRetryRepoConfig: () => void core.optionsModel.repoConfig.refetch(),
       preSaveError: core.hostValidationError ? null : core.preSaveError,
     },
   };

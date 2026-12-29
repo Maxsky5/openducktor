@@ -43,7 +43,6 @@ export type TasksStateContextValue = TaskPullRequestOperations &
     tasksAreCurrent: boolean;
     isForegroundLoadingTasks: boolean;
     isRefreshingTasksInBackground: boolean;
-    isLoadingTasks: boolean;
     tasks: TaskCard[];
     refreshTasks: () => Promise<void>;
     resetTaskImplementation: (taskId: string, eventId: string) => Promise<WireTaskCard>;

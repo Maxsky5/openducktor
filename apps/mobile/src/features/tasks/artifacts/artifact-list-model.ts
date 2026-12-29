@@ -4,7 +4,6 @@ import {
   artifactFormatLabel,
   formatFileSize,
 } from "@openducktor/frontend-core/tasks/artifacts/artifact-presentation";
-import type { HostDocumentKey } from "@/features/tasks/documents/document-rows";
 import type { IconName } from "@/ui/icon";
 
 /** The icon of an artifact, as the desktop collection shows it. */
@@ -24,5 +23,3 @@ export const artifactDetail = (artifact: TaskArtifact, now: number): string =>
   ]
     .filter((part) => part !== null)
     .join(" · ");
-
-export const workflowDocumentKey = (code: string): HostDocumentKey => code;

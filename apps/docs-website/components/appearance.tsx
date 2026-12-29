@@ -65,13 +65,13 @@ export function useAppearance(): AppearanceState {
  * it without scripts. It holds both icons, and the `dark` class of the page root shows one, so the
  * server markup shows the correct icon before the page hydrates.
  */
-export function AppearanceSwitch({ className }: { className?: string | undefined }) {
+export function AppearanceSwitch() {
   const { appearance, select } = useAppearance();
   const dark = appearance === "dark";
   return (
     <button
       type="button"
-      className={`docs-icon-button docs-appearance-switch ${className ?? ""}`}
+      className="docs-icon-button"
       aria-label="Dark appearance"
       aria-pressed={appearance ? dark : undefined}
       onClick={() => select(dark ? "light" : "dark")}

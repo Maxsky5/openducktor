@@ -1,5 +1,5 @@
 import type { WorkspaceCatalog } from "@openducktor/contracts";
-import { TEST_RUNNER_ID } from "./runner-id";
+import { workspaceRecordFixture } from "./workspace-record-fixture";
 import type {
   RuntimeOwnershipScope,
   WorkspaceSessionStoreScope,
@@ -15,25 +15,10 @@ export const workspaceSessionOwnership = (
 export const workspaceSessionCatalog = (scope: WorkspaceSessionStoreScope): WorkspaceCatalog => ({
   catalogRevision: 0,
   openWorkspaces: [
-    {
-      ...scope,
+    workspaceRecordFixture({
+      workspaceId: scope.workspaceId,
       workspaceName: scope.workspaceId,
-      abbreviation: null,
-      tileColor: null,
-      isActive: true,
-      checkouts: [
-        {
-          runnerId: TEST_RUNNER_ID,
-          checkout: {
-            repoPath: "/repo",
-            hasConfig: true,
-            configuredWorktreeBasePath: null,
-            defaultWorktreeBasePath: null,
-            effectiveWorktreeBasePath: null,
-          },
-        },
-      ],
-    },
+    }),
   ],
   closedWorkspaces: [],
   incompleteRemovals: [],

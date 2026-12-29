@@ -1,6 +1,6 @@
 import { TEST_RUNNER_ID } from "../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
-import { TERMINAL_PROTOCOL_VERSION } from "@openducktor/contracts";
+import { type AppPlatform, TERMINAL_PROTOCOL_VERSION } from "@openducktor/contracts";
 import { createTerminalOutputSequencer } from "./terminal-output-sequencer";
 import {
   createLatestResizeScheduler,
@@ -15,10 +15,6 @@ import {
   resolveTerminalKeyAction,
   type TerminalKeyEvent,
 } from "./terminal-keyboard-policy";
-
-interface ClipboardStateContract {
-  resolve: ((text: string) => void) | null;
-}
 
 const keyEvent = (overrides: Partial<TerminalKeyEvent>): TerminalKeyEvent => ({
   type: "keydown",
@@ -125,10 +121,7 @@ describe("InteractiveTerminal policies", () => {
   test("drops prepared input when its terminal becomes inactive", async () => {
     const inputWrites: number[][] = [];
     let active = true;
-    let releaseInput: (data: Uint8Array) => void = () => undefined;
-    const preparedInput = new Promise<Uint8Array>((resolve) => {
-      releaseInput = resolve;
-    });
+    const { promise: preparedInput, resolve: releaseInput } = Promise.withResolvers<Uint8Array>();
     const sequenceInput = createTerminalInputSequencer({
       isActive: () => active,
       writeInput: async (data) => {
@@ -146,67 +139,21 @@ describe("InteractiveTerminal policies", () => {
     expect(inputWrites).toEqual([]);
   });
 
-  test("maps macOS navigation shortcuts to standard shell editing sequences", async () => {
-    const inputWrites: number[][] = [];
-    let inputIdle = Promise.resolve();
-    const sequenceInput = createTerminalInputSequencer({
-      isActive: () => true,
-      writeInput: async (data) => {
-        inputWrites.push([...data]);
-      },
-      reportFailure: () => undefined,
+  test.each<[AppPlatform, Partial<TerminalKeyEvent>, number[]]>([
+    ["darwin", { key: "ArrowLeft", metaKey: true }, [1]],
+    ["darwin", { key: "ArrowRight", metaKey: true }, [5]],
+    ["darwin", { key: "Backspace", metaKey: true }, [21]],
+    ["darwin", { key: "ArrowLeft", altKey: true }, [27, 98]],
+    ["darwin", { key: "ArrowRight", altKey: true }, [27, 102]],
+    ["linux", { key: "ArrowLeft", ctrlKey: true }, [27, 98]],
+    ["linux", { key: "ArrowRight", ctrlKey: true }, [27, 102]],
+    ["linux", { key: "Backspace", ctrlKey: true }, [23]],
+    ["linux", { key: "Delete", ctrlKey: true }, [27, 100]],
+  ])("maps the %s navigation shortcut %j to a shell editing sequence", (platform, chord, bytes) => {
+    expect(resolveTerminalKeyAction(keyEvent(chord), platform, false)).toEqual({
+      type: "input",
+      bytes,
     });
-    const handleKey = createTerminalKeyEventHandler({
-      getPlatform: () => "darwin",
-      hasSelection: () => false,
-      getSelection: () => "",
-      writeClipboard: async () => undefined,
-      enqueueInput: (operation) => {
-        inputIdle = sequenceInput(operation);
-        return inputIdle;
-      },
-      reportFailure: () => undefined,
-    });
-
-    expect(handleKey(keyEvent({ key: "ArrowLeft", metaKey: true }))).toBe(false);
-    expect(handleKey(keyEvent({ key: "ArrowRight", metaKey: true }))).toBe(false);
-    expect(handleKey(keyEvent({ key: "Backspace", metaKey: true }))).toBe(false);
-    expect(handleKey(keyEvent({ altKey: true, key: "ArrowLeft" }))).toBe(false);
-    expect(handleKey(keyEvent({ altKey: true, key: "ArrowRight" }))).toBe(false);
-    await inputIdle;
-
-    expect(inputWrites).toEqual([[1], [5], [21], [27, 98], [27, 102]]);
-  });
-
-  test("maps Linux Ctrl navigation shortcuts to portable shell editing sequences", async () => {
-    const inputWrites: number[][] = [];
-    let inputIdle = Promise.resolve();
-    const sequenceInput = createTerminalInputSequencer({
-      isActive: () => true,
-      writeInput: async (data) => {
-        inputWrites.push([...data]);
-      },
-      reportFailure: () => undefined,
-    });
-    const handleKey = createTerminalKeyEventHandler({
-      getPlatform: () => "linux",
-      hasSelection: () => false,
-      getSelection: () => "",
-      writeClipboard: async () => undefined,
-      enqueueInput: (operation) => {
-        inputIdle = sequenceInput(operation);
-        return inputIdle;
-      },
-      reportFailure: () => undefined,
-    });
-
-    expect(handleKey(keyEvent({ ctrlKey: true, key: "ArrowLeft" }))).toBe(false);
-    expect(handleKey(keyEvent({ ctrlKey: true, key: "ArrowRight" }))).toBe(false);
-    expect(handleKey(keyEvent({ ctrlKey: true, key: "Backspace" }))).toBe(false);
-    expect(handleKey(keyEvent({ ctrlKey: true, key: "Delete" }))).toBe(false);
-    await inputIdle;
-
-    expect(inputWrites).toEqual([[27, 98], [27, 102], [23], [27, 100]]);
   });
 
   test("delegates Windows Ctrl navigation shortcuts to xterm's native VT encoding", () => {
@@ -366,10 +313,7 @@ describe("InteractiveTerminal policies", () => {
 
   test("preserves paste ordering before later typed input", async () => {
     const writes: string[] = [];
-    const clipboardState: ClipboardStateContract = { resolve: null };
-    const clipboard = new Promise<string>((resolve) => {
-      clipboardState.resolve = resolve;
-    });
+    const clipboard = Promise.withResolvers<string>();
     const enqueueInput = createTerminalInputSequencer({
       isActive: () => true,
       writeInput: async (data) => {
@@ -378,11 +322,9 @@ describe("InteractiveTerminal policies", () => {
       reportFailure: () => undefined,
     });
 
-    const paste = enqueueInput(async () => new TextEncoder().encode(await clipboard));
+    const paste = enqueueInput(async () => new TextEncoder().encode(await clipboard.promise));
     const typed = enqueueInput(() => new TextEncoder().encode("typed"));
-    const resolveClipboard = clipboardState.resolve;
-    if (!resolveClipboard) throw new Error("Expected clipboard resolver.");
-    resolveClipboard("pasted");
+    clipboard.resolve("pasted");
     await Promise.all([paste, typed]);
 
     expect(writes).toEqual(["pasted", "typed"]);

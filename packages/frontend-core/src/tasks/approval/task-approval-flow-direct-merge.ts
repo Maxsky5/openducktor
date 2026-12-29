@@ -1,15 +1,16 @@
 import { requireWorkspaceRef } from "../operations/task-operations-model";
 import { resolveTaskCards } from "../../queries/workflows";
 import { TASK_CLOSED_STATE, taskStatusSchema } from "@openducktor/contracts";
-import type { TaskApprovalContext, TaskCard } from "@openducktor/contracts";
+import type {
+  GitConflict as HostGitConflict,
+  TaskApprovalContext,
+  TaskCard,
+} from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import type { GitConflict } from "../../git/contracts";
 import { canonicalTargetBranch } from "../../lib/target-branch";
 import { runTaskMutationWithChatDraftCleanup } from "../operations/task-chat-draft-cleanup";
-import {
-  invalidateTaskApprovalContextQuery,
-  loadTaskApprovalContextFromQuery,
-} from "../../queries/task-approval";
+import { loadTaskApprovalContextFromQuery } from "../../queries/task-approval";
 import type { TaskApprovalFlowReadyState } from "./task-approval-flow-state";
 import { connectionHost } from "../../connection/client-connection";
 import type { HostClient } from "@openducktor/host-client";
@@ -37,15 +38,7 @@ export type SubmitDirectMergeApprovalResult =
       approvalContext: TaskApprovalContext;
     };
 
-const normalizeConflict = (
-  conflict: NonNullable<
-    Awaited<ReturnType<HostClient["taskDirectMerge"]>> extends infer TResult
-      ? TResult extends { outcome: "conflicts"; conflict: infer TConflict }
-        ? TConflict
-        : never
-      : never
-  >,
-): GitConflict => ({
+const normalizeConflict = (conflict: HostGitConflict): GitConflict => ({
   ...conflict,
   currentBranch: conflict.currentBranch ?? null,
   workingDir: conflict.workingDir ?? null,
@@ -63,7 +56,7 @@ export async function submitDirectMergeApproval({
   const directMergeResult = await runTaskMutationWithChatDraftCleanup({
     agentSessionReadPort: host,
     queryClient,
-    workspaceId,
+    workspaceId: scope.workspaceId,
     taskIds: [approval.taskId],
     mutation: async () => {
       const result = await host.taskDirectMerge(scope, approval.taskId, {
@@ -103,7 +96,6 @@ export async function submitDirectMergeApproval({
     };
   }
 
-  await invalidateTaskApprovalContextQuery(queryClient, scope, approval.taskId);
   const nextApprovalContext = await loadTaskApprovalContextFromQuery(
     queryClient,
     scope,
@@ -140,7 +132,7 @@ export async function completeDirectMergeApproval({
   const committed = await runTaskMutationWithChatDraftCleanup({
     agentSessionReadPort: host,
     queryClient,
-    workspaceId,
+    workspaceId: scope.workspaceId,
     taskIds: [approval.taskId],
     mutation: async () => {
       let publicationConsent: Parameters<HostClient["taskDirectMergeComplete"]>[3];

@@ -1,41 +1,25 @@
 import { useWorkflowSettings } from "@openducktor/frontend-core/queries/workflow-settings";
-import type { RuntimeDescriptor, RuntimeKind, RuntimeProfileId } from "@openducktor/contracts";
-import type { AgentModelCatalog } from "@openducktor/core";
 import { type ReactElement, useMemo } from "react";
-import { toast } from "sonner";
-import type { ModelPickerFavoriteState } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import { filterRuntimeDefinitionsForDefaultSelection } from "@openducktor/frontend-core/lib/agent-runtime";
-import type { RuntimeModelCatalogQueryResource } from "@openducktor/frontend-core/queries/use-runtime-model-catalogs";
 import type { WorkspaceModelDefaultsDraft, WorkspaceModelDefaultsView } from "@/types/state-slices";
-import type { ModelDefaultsPresentation, RepoAgentDefaultField } from "./model-defaults-model";
-import { RepositoryModelBlock } from "./repository-model-block";
-import {
-  applyPickedModelDraft,
-  REPOSITORY_SPEED_RESET_DESCRIPTION,
-  REPOSITORY_SPEED_RESET_NOTICE,
-} from "./repository-agent-selection";
+import type { RepoAgentDefaultField } from "./model-defaults-model";
+import { RepositoryModelBlock, type RepositoryModelBlockProps } from "./repository-model-block";
+import { applyPickedModelDraft } from "./repository-agent-selection";
 
 const DEFAULT_MODEL = { name: "defaultModel" } as const;
 
-type RepositoryDefaultModelBlockProps = {
-  presentation?: ModelDefaultsPresentation;
-  runnerId: string | null;
+type RepositoryDefaultModelBlockProps = Pick<
+  RepositoryModelBlockProps,
+  | "presentation"
+  | "runnerId"
+  | "catalogResources"
+  | "favoriteState"
+  | "loadingState"
+  | "getCatalogForRuntime"
+  | "isCatalogLoadingForRuntime"
+> & {
   selectedRepoConfig: WorkspaceModelDefaultsView;
-  availableRuntimeDefinitions: RuntimeDescriptor[];
-  catalogResources: RuntimeModelCatalogQueryResource[];
-  favoriteState: ModelPickerFavoriteState;
-  loadingState: {
-    isLoadingSettings: boolean;
-    isSaving: boolean;
-  };
-  getCatalogForRuntime: (
-    runtimeKind: RuntimeKind,
-    runtimeProfileId?: RuntimeProfileId,
-  ) => AgentModelCatalog | null;
-  isCatalogLoadingForRuntime: (
-    runtimeKind: RuntimeKind,
-    runtimeProfileId?: RuntimeProfileId,
-  ) => boolean;
+  availableRuntimeDefinitions: RepositoryModelBlockProps["runtimeDefinitions"];
   onUpdateSelectedRepoConfig: (
     updater: (current: WorkspaceModelDefaultsDraft) => WorkspaceModelDefaultsDraft,
   ) => void;
@@ -97,10 +81,6 @@ export function RepositoryDefaultModelBlock({
           value,
           applyNext: (config, next) => ({ ...config, defaultModel: next }),
           updateConfig: onUpdateSelectedRepoConfig,
-          onSpeedReset: () =>
-            toast.info(REPOSITORY_SPEED_RESET_NOTICE, {
-              description: REPOSITORY_SPEED_RESET_DESCRIPTION,
-            }),
         })
       }
       onUpdateField={onUpdateSelectedRepoDefaultModel}

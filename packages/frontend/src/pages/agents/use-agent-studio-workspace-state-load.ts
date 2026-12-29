@@ -30,7 +30,7 @@ export function useAgentStudioWorkspaceStateLoad({
       buildAgentStudioStateLoad({
         activeWorkspaceId,
         repoConfig: repoConfigQuery.data,
-        queryError: repoConfigQuery.error,
+        error: repoConfigQuery.error,
         isQueryPending: repoConfigQuery.isPending,
         tasks,
         isLoadingTasks,

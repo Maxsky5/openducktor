@@ -1,6 +1,7 @@
 import type {
   AgentAssetMcpConnectionState,
   RuntimeKind,
+  RuntimeMcpConnection,
   RuntimeProfileId,
   SessionLiveMcpServer,
   SessionMcpNotice,
@@ -24,7 +25,6 @@ import {
 import { readTerminalText } from "@openducktor/frontend-core/sessions/messages/terminal-text";
 import type { WorkspaceRunnerRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import {
-  AlertCircle,
   ArrowUpRight,
   Check,
   ChevronRight,
@@ -52,9 +52,7 @@ import {
   SessionMcpQueryState,
 } from "./session-mcp-popover";
 
-type SessionMcpTriggerVariant = "bar" | "header";
-
-type EditableSessionMcpControlProps = {
+export type EditableSessionMcpControlProps = {
   mode: "editable";
   /** The workspace on the runner that runs the session. */
   workspace: WorkspaceRunnerRef | null;
@@ -64,35 +62,23 @@ type EditableSessionMcpControlProps = {
   overrides: SessionMcpServerOverrides | undefined;
   onChangeOverrides: (next: SessionMcpServerOverrides | undefined) => void;
   disabled?: boolean;
-  variant?: SessionMcpTriggerVariant;
-  popoverSide?: "top" | "bottom";
-  popoverAlign?: "start" | "end";
-  onNavigateAway?: (() => void) | undefined;
-  className?: string;
 };
 
 type ReadOnlySessionMcpControlProps = {
   mode: "readonly";
   session: SessionRef;
   mcpNotices?: readonly SessionMcpNotice[] | undefined;
-  variant?: SessionMcpTriggerVariant;
-  popoverSide?: "top" | "bottom";
-  popoverAlign?: "start" | "end";
-  className?: string;
 };
 
 export type SessionMcpControlProps =
   | EditableSessionMcpControlProps
   | ReadOnlySessionMcpControlProps;
 
-export function SessionMcpControl(props: SessionMcpControlProps): ReactElement | null {
+/** The MCP servers popover of a session that has not started. */
+export function SessionMcpControl(props: EditableSessionMcpControlProps): ReactElement | null {
   const supported = useSessionMcpCapability();
   if (!supported) return null;
-  return props.mode === "editable" ? (
-    <EditableSessionMcpControl {...props} />
-  ) : (
-    <ReadOnlySessionMcpControl {...props} />
-  );
+  return <EditableSessionMcpControl {...props} />;
 }
 
 const BARE_ANSI_SGR_PATTERN = /\[(?:\d{1,3}(?:;\d{1,3})*)m/g;
@@ -260,7 +246,7 @@ function EditableServerLockedDetails({
   );
 }
 
-export function EditableServerRow({
+function EditableServerRow({
   option,
   runtimeNote,
   enabled,
@@ -274,12 +260,7 @@ export function EditableServerRow({
   runtimeNote: string | null | undefined;
   enabled: boolean;
   overridden: boolean;
-  connection: ReturnType<typeof useSessionMcpOptions>["connectionsByName"] extends ReadonlyMap<
-    string,
-    infer Value
-  >
-    ? Value | undefined
-    : never;
+  connection: RuntimeMcpConnection | undefined;
   disabled: boolean;
   onToggle: (nextEnabled: boolean) => void;
   onOpenAgentAssets: () => void;
@@ -332,59 +313,102 @@ export function EditableServerRow({
   );
 }
 
+/** The configured MCP servers with a switch for each server that the session can change. */
+export function EditableServerList({
+  optionsQuery,
+  connectionsByName,
+  overrides,
+  onChangeOverrides,
+  disabled,
+  onOpenAgentAssets,
+}: ReturnType<typeof useSessionMcpOptions> & {
+  overrides: SessionMcpServerOverrides | undefined;
+  onChangeOverrides: (next: SessionMcpServerOverrides | undefined) => void;
+  disabled: boolean;
+  onOpenAgentAssets: () => void;
+}): ReactElement {
+  const servers = optionsQuery.data?.servers ?? [];
+  return (
+    <SessionMcpQueryState
+      isPending={optionsQuery.isPending}
+      isError={optionsQuery.isError}
+      error={optionsQuery.error}
+      onRetry={() => {
+        void optionsQuery.refetch();
+      }}
+      loadingLabel="Loading MCP servers…"
+      isEmpty={servers.length === 0}
+      emptyLabel="No MCP servers configured for this runtime."
+    >
+      <ul className="space-y-0.5">
+        {servers.map((option) => (
+          <EditableServerRow
+            key={option.name}
+            option={option}
+            runtimeNote={optionsQuery.data?.note}
+            enabled={effectiveSessionMcpEnabled(overrides, option)}
+            overridden={option.lockedReason === null && overrides?.[option.name] !== undefined}
+            connection={connectionsByName.get(option.name)}
+            disabled={disabled}
+            onToggle={(nextEnabled) =>
+              onChangeOverrides(toggleSessionMcpOverride(overrides, option, nextEnabled))
+            }
+            onOpenAgentAssets={onOpenAgentAssets}
+          />
+        ))}
+      </ul>
+    </SessionMcpQueryState>
+  );
+}
+
+/** The enabled and configured counts, such as `2/3`, or null without a configured server. */
+const enabledServersSummary = (
+  servers: readonly SessionMcpServerOption[],
+  overrides: SessionMcpServerOverrides | undefined,
+): string | null => {
+  if (servers.length === 0) return null;
+  const enabledCount = servers.filter((option) =>
+    effectiveSessionMcpEnabled(overrides, option),
+  ).length;
+  return `${enabledCount}/${servers.length}`;
+};
+
 const renderEditableMcpTrigger = ({
-  variant,
   disabled,
   overrideCount,
   summary,
   onPrefetch,
-  className,
 }: {
-  variant: SessionMcpTriggerVariant;
   disabled: boolean;
   overrideCount: number;
   summary: string | null;
   onPrefetch: () => void;
-  className?: string | undefined;
-}): ReactElement => {
-  const isHeader = variant === "header";
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      disabled={disabled}
-      onPointerEnter={onPrefetch}
-      onFocus={onPrefetch}
-      data-testid="session-mcp-trigger"
-      aria-label={overrideCount > 0 ? `MCP servers (${overrideCount} overridden)` : "MCP servers"}
-      className={cn(
-        isHeader
-          ? "h-7 gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground data-[state=open]:bg-muted data-[state=open]:text-foreground"
-          : [
-              COMPOSER_QUIET_CONTROL_CLASS_NAME,
-              "h-8 gap-1.5 rounded-lg border-transparent bg-transparent px-2 text-xs font-medium hover:bg-muted/70 data-[state=open]:bg-muted/70 data-[state=open]:text-foreground",
-            ],
-        overrideCount > 0 && "text-foreground",
-        className,
-      )}
-    >
-      <Plug className="size-3.5 shrink-0" aria-hidden="true" />
-      <span className={cn(isHeader && "@max-[640px]/session-header:hidden")}>MCP</span>
-      {overrideCount > 0 ? (
-        <span
-          data-testid="session-mcp-override-count"
-          className="text-muted-foreground tabular-nums"
-        >
-          ({summary ?? overrideCount})
-        </span>
-      ) : null}
-      {!isHeader ? (
-        <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      ) : null}
-    </Button>
-  );
-};
+}): ReactElement => (
+  <Button
+    type="button"
+    variant="ghost"
+    size="sm"
+    disabled={disabled}
+    onPointerEnter={onPrefetch}
+    onFocus={onPrefetch}
+    data-testid="session-mcp-trigger"
+    aria-label={overrideCount > 0 ? `MCP servers (${overrideCount} overridden)` : "MCP servers"}
+    className={cn(
+      COMPOSER_QUIET_CONTROL_CLASS_NAME,
+      "h-8 gap-1.5 rounded-lg border-transparent bg-transparent px-2 text-xs font-medium hover:bg-muted/70 data-[state=open]:bg-muted/70 data-[state=open]:text-foreground",
+      overrideCount > 0 && "text-foreground",
+    )}
+  >
+    <Plug className="size-3.5 shrink-0" aria-hidden="true" />
+    <span>MCP</span>
+    {overrideCount > 0 ? (
+      <span data-testid="session-mcp-override-count" className="text-muted-foreground tabular-nums">
+        ({summary ?? overrideCount})
+      </span>
+    ) : null}
+    <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+  </Button>
+);
 
 function EditableSessionMcpControl({
   workspace,
@@ -394,11 +418,6 @@ function EditableSessionMcpControl({
   overrides,
   onChangeOverrides,
   disabled = false,
-  variant = "bar",
-  popoverSide = "top",
-  popoverAlign = "end",
-  onNavigateAway,
-  className,
 }: EditableSessionMcpControlProps): ReactElement {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -408,22 +427,15 @@ function EditableSessionMcpControl({
     runtimeKind,
     runtimeProfileId,
     target,
-    enabled: true,
     loadConnections: open || prefetched,
   });
 
   const compacted = compactSessionMcpOverrides(overrides);
   const overrideCount = countSessionMcpOverrides(compacted);
-  const servers = optionsQuery.data?.servers ?? [];
-  const enabledCount = servers.reduce(
-    (count, option) => count + (effectiveSessionMcpEnabled(compacted, option) ? 1 : 0),
-    0,
-  );
-  const summary = servers.length > 0 ? `${enabledCount}/${servers.length}` : null;
+  const summary = enabledServersSummary(optionsQuery.data?.servers ?? [], compacted);
 
   const handleOpenAgentAssets = (): void => {
     setOpen(false);
-    onNavigateAway?.();
     void navigate(AGENT_ASSETS_PATH);
   };
 
@@ -431,16 +443,12 @@ function EditableSessionMcpControl({
     <SessionMcpPopoverShell
       open={open}
       onOpenChange={setOpen}
-      popoverSide={popoverSide}
-      popoverAlign={popoverAlign}
       summary={summary}
       trigger={renderEditableMcpTrigger({
-        variant,
         disabled: disabled || runtimeKind === null,
         overrideCount,
         summary,
         onPrefetch: () => setPrefetched(true),
-        className,
       })}
       note={optionsQuery.data?.note}
       headerAction={
@@ -459,35 +467,14 @@ function EditableSessionMcpControl({
         ) : null
       }
     >
-      <SessionMcpQueryState
-        isPending={optionsQuery.isPending}
-        isError={optionsQuery.isError}
-        error={optionsQuery.error}
-        onRetry={() => {
-          void optionsQuery.refetch();
-        }}
-        loadingLabel="Loading MCP servers…"
-        isEmpty={servers.length === 0}
-        emptyLabel="No MCP servers configured for this runtime."
-      >
-        <ul className="space-y-0.5">
-          {servers.map((option) => (
-            <EditableServerRow
-              key={option.name}
-              option={option}
-              runtimeNote={optionsQuery.data?.note}
-              enabled={effectiveSessionMcpEnabled(compacted, option)}
-              overridden={option.lockedReason === null && compacted?.[option.name] !== undefined}
-              connection={connectionsByName.get(option.name)}
-              disabled={disabled}
-              onToggle={(nextEnabled) =>
-                onChangeOverrides(toggleSessionMcpOverride(compacted, option, nextEnabled))
-              }
-              onOpenAgentAssets={handleOpenAgentAssets}
-            />
-          ))}
-        </ul>
-      </SessionMcpQueryState>
+      <EditableServerList
+        optionsQuery={optionsQuery}
+        connectionsByName={connectionsByName}
+        overrides={compacted}
+        onChangeOverrides={onChangeOverrides}
+        disabled={disabled}
+        onOpenAgentAssets={handleOpenAgentAssets}
+      />
     </SessionMcpPopoverShell>
   );
 }
@@ -690,9 +677,7 @@ export function SessionMcpInlineSection({
   mcp: SessionMcpControlProps;
   open: boolean;
   onNavigateAway?: (() => void) | undefined;
-}): ReactElement | null {
-  const supported = useSessionMcpCapability();
-  if (!supported) return null;
+}): ReactElement {
   return mcp.mode === "editable" ? (
     <EditableSessionMcpInlineSection {...mcp} open={open} onNavigateAway={onNavigateAway} />
   ) : (
@@ -721,17 +706,11 @@ function EditableSessionMcpInlineSection({
     runtimeKind,
     runtimeProfileId,
     target,
-    enabled: true,
     loadConnections: open,
   });
   const compacted = compactSessionMcpOverrides(overrides);
   const overrideCount = countSessionMcpOverrides(compacted);
-  const servers = optionsQuery.data?.servers ?? [];
-  const enabledCount = servers.reduce(
-    (count, option) => count + (effectiveSessionMcpEnabled(compacted, option) ? 1 : 0),
-    0,
-  );
-  const summary = servers.length > 0 ? `${enabledCount}/${servers.length}` : null;
+  const summary = enabledServersSummary(optionsQuery.data?.servers ?? [], compacted);
 
   const handleOpenAgentAssets = (): void => {
     onNavigateAway?.();
@@ -770,37 +749,14 @@ function EditableSessionMcpInlineSection({
             </p>
           ) : null}
           <div className="max-h-52 overflow-y-auto px-1.5">
-            <SessionMcpQueryState
-              isPending={optionsQuery.isPending}
-              isError={optionsQuery.isError}
-              error={optionsQuery.error}
-              onRetry={() => {
-                void optionsQuery.refetch();
-              }}
-              loadingLabel="Loading MCP servers…"
-              isEmpty={servers.length === 0}
-              emptyLabel="No MCP servers configured for this runtime."
-            >
-              <ul className="space-y-0.5">
-                {servers.map((option) => (
-                  <EditableServerRow
-                    key={option.name}
-                    option={option}
-                    runtimeNote={optionsQuery.data?.note}
-                    enabled={effectiveSessionMcpEnabled(compacted, option)}
-                    overridden={
-                      option.lockedReason === null && compacted?.[option.name] !== undefined
-                    }
-                    connection={connectionsByName.get(option.name)}
-                    disabled={disabled}
-                    onToggle={(nextEnabled) =>
-                      onChangeOverrides(toggleSessionMcpOverride(compacted, option, nextEnabled))
-                    }
-                    onOpenAgentAssets={handleOpenAgentAssets}
-                  />
-                ))}
-              </ul>
-            </SessionMcpQueryState>
+            <EditableServerList
+              optionsQuery={optionsQuery}
+              connectionsByName={connectionsByName}
+              overrides={compacted}
+              onChangeOverrides={onChangeOverrides}
+              disabled={disabled}
+              onOpenAgentAssets={handleOpenAgentAssets}
+            />
           </div>
         </>
       ) : null}
@@ -862,107 +818,5 @@ function ReadOnlySessionMcpInlineSection({
         </>
       ) : null}
     </div>
-  );
-}
-
-const renderReadOnlyMcpTrigger = ({
-  variant,
-  ariaLabel,
-  hasNotices,
-  onPrefetch,
-  className,
-}: {
-  variant: SessionMcpTriggerVariant;
-  ariaLabel: string;
-  hasNotices: boolean;
-  onPrefetch: () => void;
-  className?: string | undefined;
-}): ReactElement => {
-  const isHeader = variant === "header";
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      onPointerEnter={onPrefetch}
-      onFocus={onPrefetch}
-      data-testid="session-mcp-trigger"
-      aria-label={ariaLabel}
-      className={cn(
-        isHeader &&
-          "h-7 gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground data-[state=open]:bg-muted data-[state=open]:text-foreground",
-        variant === "bar" && [
-          COMPOSER_QUIET_CONTROL_CLASS_NAME,
-          "h-8 gap-1.5 rounded-lg border-transparent bg-transparent px-2 text-xs font-medium hover:bg-muted/70 data-[state=open]:bg-muted/70",
-        ],
-        className,
-      )}
-    >
-      <Plug className="size-3.5 shrink-0" aria-hidden="true" />
-      <span className={cn(isHeader && "@max-[640px]/session-header:hidden")}>MCP</span>
-      {hasNotices ? (
-        <AlertCircle
-          className="size-3 text-warning-muted"
-          aria-hidden="true"
-          data-testid="session-mcp-notice-indicator"
-        />
-      ) : null}
-    </Button>
-  );
-};
-
-function ReadOnlySessionMcpControl({
-  session,
-  mcpNotices,
-  variant = "header",
-  popoverSide = "bottom",
-  popoverAlign = "end",
-  className,
-}: ReadOnlySessionMcpControlProps): ReactElement {
-  const [open, setOpen] = useState(false);
-  const { supportsMcpStatus, liveQuery, staticQuery, prefetch } = useReadOnlySessionMcp({
-    session,
-    enabled: open,
-  });
-
-  const notices = mcpNotices ?? [];
-  const ariaLabel =
-    notices.length > 0
-      ? `MCP servers (${notices.length} ${notices.length === 1 ? "notice" : "notices"})`
-      : "MCP servers (read-only)";
-  const summary = resolveReadOnlySummary({
-    supportsMcpStatus,
-    liveData: liveQuery.data,
-    staticData: staticQuery.data,
-  });
-
-  return (
-    <SessionMcpPopoverShell
-      open={open}
-      onOpenChange={setOpen}
-      popoverSide={popoverSide}
-      popoverAlign={popoverAlign}
-      summary={summary}
-      trigger={renderReadOnlyMcpTrigger({
-        variant,
-        ariaLabel,
-        hasNotices: notices.length > 0,
-        onPrefetch: prefetch,
-        className,
-      })}
-      banner={
-        notices.length > 0 ? (
-          <div className="pt-1.5">
-            <SessionMcpNoticesBanner notices={notices} />
-          </div>
-        ) : null
-      }
-    >
-      <ReadOnlySessionMcpBody
-        supportsMcpStatus={supportsMcpStatus}
-        liveQuery={liveQuery}
-        staticQuery={staticQuery}
-      />
-    </SessionMcpPopoverShell>
   );
 }

@@ -11,8 +11,6 @@ type FakeChromeCommand = {
 
 type Responder = (command: FakeChromeCommand) => CdpPayload | Promise<CdpPayload>;
 
-export type FakeChromePage = { readonly targetId: string; readonly sessionId: string };
-
 /**
  * A Chrome process that answers CDP commands in memory. `Target.createTarget` makes a page that
  * auto-attaches and waits for the debugger, like the real browser-level auto-attach.
@@ -32,7 +30,7 @@ export const createFakeChrome = () => {
 
   const attachPage = (
     targetInfo: { url?: string; openerId?: string; canAccessOpener?: boolean } = {},
-  ): FakeChromePage => {
+  ) => {
     const index = nextTarget++;
     const targetId = `T${index}`;
     const sessionId = `S${index}`;

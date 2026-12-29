@@ -41,12 +41,6 @@ export const readRefOid = (runner: GitCommandRunner, workingDirectory: string, r
     Effect.map((result) => (result.ok ? result.stdout.trim() || null : null)),
   );
 
-/** The branch ref that a worktree has checked out, or an empty string for a detached HEAD. */
-export const readHeadRef = (runner: GitCommandRunner, workingDirectory: string) =>
-  runGitAllowFailure(runner, workingDirectory, ["symbolic-ref", "--quiet", "HEAD"]).pipe(
-    Effect.map((result) => (result.ok ? result.stdout.trim() : "")),
-  );
-
 /**
  * Deletes a ref that OpenDucktor created, only while it still holds the commit that OpenDucktor
  * wrote (`update-ref -d <ref> <oid>`). A missing ref, or a value that a fetch wrote, stays.

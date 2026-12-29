@@ -7,13 +7,9 @@ import { SheetScreen, type SheetScreenProps } from "./sheet-screen";
  * connection status, and the content. While an action runs (`closable={false}`), neither the
  * close control, the swipe gesture, nor Android Back closes the sheet.
  */
-export function GroupedSheet({
-  closable = true,
-  children,
-  ...sheet
-}: SheetScreenProps): ReactElement {
+export function GroupedSheet({ children, ...sheet }: SheetScreenProps): ReactElement {
   return (
-    <SheetScreen {...sheet} closable={closable}>
+    <SheetScreen {...sheet}>
       <Screen background="sheet">{children}</Screen>
     </SheetScreen>
   );

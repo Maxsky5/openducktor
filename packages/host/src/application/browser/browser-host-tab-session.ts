@@ -128,7 +128,7 @@ export const startBrowserHostTabSession = (
     let anchors: readonly BrowserAnnotationAnchor[] = [];
     let pageGeneration = 0;
     let pageSize: BrowserPageSize | null = null;
-    const pageSizeListeners = new Set<(size: BrowserPageSize) => void>();
+    const pageSizeListeners = new Set<() => void>();
 
     const refreshHistory = (): Effect.Effect<void> =>
       session.send("Page.getNavigationHistory").pipe(
@@ -186,12 +186,10 @@ export const startBrowserHostTabSession = (
         case "anchor_boxes":
           input.onAnchorBoxes(message.boxes);
           return;
-        case "page_size": {
-          const size = { width: message.width, height: message.height };
-          pageSize = size;
-          for (const listener of Array.from(pageSizeListeners)) listener(size);
+        case "page_size":
+          pageSize = { width: message.width, height: message.height };
+          for (const listener of Array.from(pageSizeListeners)) listener();
           return;
-        }
         case "reveal_box":
           input.onRevealBox(message.box);
           return;

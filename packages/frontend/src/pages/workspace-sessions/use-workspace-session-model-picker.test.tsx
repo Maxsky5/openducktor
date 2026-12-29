@@ -1,10 +1,7 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { expect, mock, test } from "bun:test";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
-import {
-  CODEX_RUNTIME_DESCRIPTOR,
-  DEFAULT_AGENT_RUNTIMES,
-  OPENCODE_RUNTIME_DESCRIPTOR,
-} from "@openducktor/contracts";
+import { CODEX_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import type {
   AgentModelCatalog,
   AgentRuntimeCatalog,
@@ -16,10 +13,7 @@ import type { PropsWithChildren } from "react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import {
-  RuntimeDefinitionsContext,
-  type RuntimeDefinitionsContextValue,
-} from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { RuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import {
   runtimeCatalogQueryKeys,
@@ -33,6 +27,7 @@ import {
   createRuntimeCatalogFixture,
   createSettingsSnapshotFixture,
 } from "@/test-utils/shared-test-fixtures";
+import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
 import { useWorkspaceSessionModelPicker } from "./use-workspace-session-model-picker";
 
 const readyRuntimeStatus = createHostRuntimeStatusContextValue();
@@ -46,33 +41,15 @@ const createSettingsConnection = (queryClient: QueryClient = createClientQueryCl
 
 test("live model picker retains a disabled runtime and refreshes when catalog or selection changes", async () => {
   const catalog: AgentModelCatalog = {
-    models: [
-      {
-        id: "openai/gpt-5",
-        providerId: "openai",
-        modelId: "gpt-5",
-        modelName: "GPT 5",
-        providerName: "OpenAI",
-        variants: ["low", "high"],
-      },
-    ],
+    models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT 5", { variants: ["low", "high"] })],
     defaultModelsByProvider: {},
   };
   const runtimeCatalog: AgentRuntimeCatalog = createRuntimeCatalogFixture({ models: catalog });
-  const definitions: RuntimeDefinitionsContextValue = {
+  const definitions = createRuntimeDefinitionsContextValue({
     runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
     availableRuntimeDefinitions: [CODEX_RUNTIME_DESCRIPTOR],
-    agentRuntimes: DEFAULT_AGENT_RUNTIMES,
-    isLoadingRuntimeDefinitions: false,
-    runtimeDefinitionsError: null,
-    refreshRuntimeDefinitions: async () => [OPENCODE_RUNTIME_DESCRIPTOR],
-    isLoadingRuntimeSettings: false,
-    runtimeSettingsError: null,
-    hasRuntimeSettingsSnapshot: true,
-    refreshRuntimeSettings: async () => {},
     loadRepoRuntimeCatalog: async () => runtimeCatalog,
-    loadRepoRuntimeFileSearch: async () => [],
-  };
+  });
   const update = mock(() => {});
   const target = {
     identity: {
@@ -167,15 +144,10 @@ test("opencode picker applies live profile restrictions only after native startu
   const descriptor = OPENCODE_RUNTIME_DESCRIPTOR;
   const catalog: AgentModelCatalog = {
     models: [
-      {
-        id: "provider/model",
-        providerId: "provider",
-        providerName: "Provider",
-        modelId: "model",
-        modelName: "Model",
+      catalogModel("provider", "Provider", "model", "Model", {
         variants: ["high", "max"],
         liveSessionUpdates: { profile: false },
-      },
+      }),
     ],
     defaultModelsByProvider: {},
     profiles: [
@@ -184,20 +156,11 @@ test("opencode picker applies live profile restrictions only after native startu
     ],
   };
   const runtimeCatalog: AgentRuntimeCatalog = createRuntimeCatalogFixture({ models: catalog });
-  const definitions: RuntimeDefinitionsContextValue = {
+  const definitions = createRuntimeDefinitionsContextValue({
     runtimeDefinitions: [descriptor],
     availableRuntimeDefinitions: [descriptor],
-    agentRuntimes: DEFAULT_AGENT_RUNTIMES,
-    isLoadingRuntimeDefinitions: false,
-    runtimeDefinitionsError: null,
-    refreshRuntimeDefinitions: async () => [descriptor],
-    isLoadingRuntimeSettings: false,
-    runtimeSettingsError: null,
-    hasRuntimeSettingsSnapshot: true,
-    refreshRuntimeSettings: async () => {},
     loadRepoRuntimeCatalog: async () => runtimeCatalog,
-    loadRepoRuntimeFileSearch: async () => [],
-  };
+  });
   const update = mock(() => {});
   const updateDraft = mock(() => {});
   const target: Parameters<typeof useWorkspaceSessionModelPicker>[1] = {
@@ -280,16 +243,7 @@ test("opencode picker applies live profile restrictions only after native startu
 
 test("refreshes a stale session catalog when the model picker opens", async () => {
   const catalog: AgentModelCatalog = {
-    models: [
-      {
-        id: "openai/gpt-5",
-        providerId: "openai",
-        modelId: "gpt-5",
-        modelName: "GPT 5",
-        providerName: "OpenAI",
-        variants: ["low"],
-      },
-    ],
+    models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT 5", { variants: ["low"] })],
     defaultModelsByProvider: {},
   };
   const runtimeCatalogFixture: AgentRuntimeCatalog = createRuntimeCatalogFixture({
@@ -309,20 +263,11 @@ test("refreshes a stale session catalog when the model picker opens", async () =
   client.setQueryData(runtimeCatalogQueryKeys.catalog(runtimeRef), runtimeCatalogFixture, {
     updatedAt: 0,
   });
-  const definitions: RuntimeDefinitionsContextValue = {
+  const definitions = createRuntimeDefinitionsContextValue({
     runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
     availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-    agentRuntimes: DEFAULT_AGENT_RUNTIMES,
-    isLoadingRuntimeDefinitions: false,
-    runtimeDefinitionsError: null,
-    refreshRuntimeDefinitions: async () => [OPENCODE_RUNTIME_DESCRIPTOR],
-    isLoadingRuntimeSettings: false,
-    runtimeSettingsError: null,
-    hasRuntimeSettingsSnapshot: true,
-    refreshRuntimeSettings: async () => {},
     loadRepoRuntimeCatalog: loadRuntimeCatalog,
-    loadRepoRuntimeFileSearch: async () => [],
-  };
+  });
   const target = {
     identity: {
       runnerId: TEST_RUNNER_ID,

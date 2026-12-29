@@ -13,7 +13,6 @@ import {
 } from "react";
 import type { GroupImperativeHandle, LayoutChangedMeta } from "react-resizable-panels";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
-import { cn } from "@/lib/utils";
 import { SessionPanel } from "./session-panel";
 import { useNarrowWindow } from "./use-narrow-window";
 import type { SessionPanelModel } from "./use-session-panels";
@@ -56,7 +55,6 @@ type SessionPanelSplitProps = {
   separatorLabel?: string;
   className: string;
   mainClassName: string;
-  panelClassName?: string;
   main: ReactNode;
   panel: ReactNode;
 };
@@ -202,7 +200,6 @@ export const SessionPanelSplit = memo(function SessionPanelSplit({
   separatorLabel,
   className,
   mainClassName,
-  panelClassName,
   main,
   panel,
 }: SessionPanelSplitProps): ReactElement {
@@ -298,7 +295,6 @@ export const SessionPanelSplit = memo(function SessionPanelSplit({
           presence={presence}
           move={move}
           side={contentSide(direction, panelSide)}
-          className={panelClassName}
         >
           {panel}
         </SessionPanelContent>
@@ -310,7 +306,7 @@ export const SessionPanelSplit = memo(function SessionPanelSplit({
       id={groupId}
       groupRef={groupRef}
       disabled={fillsGroup}
-      direction={direction}
+      orientation={direction}
       defaultLayout={defaultLayout}
       onLayoutChanged={onLayoutChanged}
       data-panel-motion={move}
@@ -356,13 +352,11 @@ function SessionPanelContent({
   presence,
   move,
   side,
-  className,
   children,
 }: {
   presence: PanelPresence;
   move: PanelMove;
   side: ContentSide;
-  className: string | undefined;
   children: ReactNode;
 }): ReactElement {
   return (
@@ -377,7 +371,7 @@ function SessionPanelContent({
         data-side={side}
         data-moving={move}
         inert={presence !== "opening" && presence !== "open"}
-        className={cn("h-full min-h-0", className)}
+        className="h-full min-h-0"
       >
         {children}
       </div>

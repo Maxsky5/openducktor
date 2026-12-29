@@ -1,4 +1,3 @@
-import { laneColors } from "./lane-colors";
 import type { KanbanColumnId } from "@openducktor/workflows";
 import {
   type ReactElement,
@@ -74,7 +73,7 @@ export function BoardPager({
   const shownIndex = useRef(selectedIndex);
   const mountedLanes = useMountedLanes(columns, selectedIndex, !loading);
   const washes = useMemo(
-    () => columns.map((column) => laneColors(theme, column.tone).wash),
+    () => columns.map((column) => theme.lanes[column.tone].wash),
     [columns, theme],
   );
 

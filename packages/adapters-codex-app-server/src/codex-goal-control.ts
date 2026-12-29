@@ -120,17 +120,3 @@ export const runCodexGoalCommand = async (
       : error;
   }
 };
-
-/**
- * An interrupt does not pause a Codex goal, and Codex starts a new goal turn when the thread goes
- * idle. Stop pauses the goal first.
- */
-export const pauseCodexGoalForStop = (client: CodexAppServerClient, threadId: string) =>
-  runCodexGoalCommand(
-    client,
-    threadId,
-    { kind: "pause" },
-    {
-      failureNote: ", so the session did not stop",
-    },
-  );

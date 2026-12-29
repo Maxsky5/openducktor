@@ -9,7 +9,6 @@ import { ArrowUpRight, Check, ChevronDown, ChevronUp, LoaderCircle, X } from "lu
 import type { ReactElement, ReactNode } from "react";
 import { flag } from "../flag";
 import { type StartupStep, StartupSteps } from "../studio/StartupProgress";
-import "../studio/StartupProgress.css";
 import "./Toast.css";
 import "./StartupToast.css";
 

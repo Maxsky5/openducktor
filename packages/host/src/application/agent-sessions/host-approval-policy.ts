@@ -240,9 +240,7 @@ export const createHostApprovalPolicy = (deps: {
         ? envelope.sessions
         : envelope.type === "session_upsert"
           ? [envelope.session]
-          : envelope.type === "task_session_records_updated" && envelope.liveSession
-            ? [envelope.liveSession]
-            : [];
+          : [];
     if (envelope.type === "task_session_records_updated") {
       Effect.runSync(
         FiberSet.run(

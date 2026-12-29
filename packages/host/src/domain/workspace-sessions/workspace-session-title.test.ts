@@ -10,15 +10,14 @@ import {
 } from "@openducktor/contracts";
 import {
   acceptedMessageInput,
-  buildWorkspaceSessionTitle,
   planRuntimeTitleRename,
   runtimeTitle,
-  runtimeTitleWithManualTitle,
+  shortenWorkspaceSessionTitle,
   visibleMessageText,
 } from "./workspace-session-title";
 
 const titleOf = (accepted: AcceptedAgentUserMessage) =>
-  buildWorkspaceSessionTitle(acceptedMessageInput(accepted));
+  shortenWorkspaceSessionTitle(acceptedMessageInput(accepted).text);
 
 const message = (parts: AcceptedAgentUserMessage["parts"]): AcceptedAgentUserMessage => ({
   type: "user_message",
@@ -109,10 +108,8 @@ test("limits titles at a word boundary with a complete ellipsis", () => {
 test("retains exact-limit titles and safely cuts long single words and emoji", () => {
   const exact = titleOf(message([{ kind: "text", text: "a".repeat(120) }]));
   expect(exact).toBe("a".repeat(120));
-  expect(exact!.length).toBe(120);
   const singleWord = titleOf(message([{ kind: "text", text: "a".repeat(121) }]));
   expect(singleWord).toBe(`${"a".repeat(119)}…`);
-  expect(singleWord!.length).toBe(120);
   const emoji = titleOf(message([{ kind: "text", text: "😀".repeat(65) }]));
   expect(emoji).toBe(`${"😀".repeat(59)}…`);
   expect(emoji!.length).toBeLessThanOrEqual(120);
@@ -123,9 +120,7 @@ test("does not invent a title for empty visible content", () => {
 });
 
 test("prefers the manual title, falls back to the generated title, and stays undefined without a title", () => {
-  expect(runtimeTitleWithManualTitle({ generatedTitle: "Generated" }, "Manual")).toBe("Manual");
-  expect(runtimeTitleWithManualTitle({ generatedTitle: "Generated" }, null)).toBe("Generated");
-  expect(runtimeTitleWithManualTitle({ generatedTitle: "Generated" }, "  ")).toBe("Generated");
+  expect(runtimeTitle({ generatedTitle: "Generated", manualTitle: "  " })).toBe("Generated");
   expect(runtimeTitle({ generatedTitle: null, manualTitle: null })).toBeNull();
   expect(runtimeTitle({ generatedTitle: "Generated", manualTitle: "Stored" })).toBe("Stored");
   expect(runtimeTitle({ generatedTitle: "Generated", manualTitle: null })).toBe("Generated");

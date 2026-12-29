@@ -1,4 +1,4 @@
-type ElectronAppUpdateLogger = {
+export type ElectronAppUpdateLogger = {
   error(message: string, cause?: unknown): void | Promise<void>;
   info(message: string): void | Promise<void>;
   warn(message: string, cause?: unknown): void | Promise<void>;
@@ -6,8 +6,6 @@ type ElectronAppUpdateLogger = {
 
 export type ElectronUpdaterConfigureOptions = {
   allowPrerelease: boolean;
-  autoDownload: false;
-  autoInstallOnAppQuit: false;
   channel: string | null;
   logger: ElectronAppUpdateLogger;
   onLogFailure(cause: unknown): void;

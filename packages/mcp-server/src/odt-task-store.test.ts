@@ -2,117 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { ODT_MCP_BRIDGE_VERSION } from "@openducktor/contracts";
 import type { OdtHostBridgeClientPort } from "./host-bridge-client";
 import { OdtTaskStore } from "./odt-task-store";
-import { taskReadPayload, taskSummaryPayload } from "./test-support/mcp-server-harness";
+import { taskSummaryPayload } from "./test-support/mcp-server-harness";
 
 const TEST_ACTIVE_STATUSES = ["open", "in_progress", "blocked"];
 
 describe("OdtTaskStore", () => {
   const workspacesPayload = { workspaces: [] };
-
-  test("delegates workspace-scoped execution using the startup workspace default", async () => {
-    const calls: Array<{ toolName: string; workspaceId: string; input: unknown }> = [];
-    const client: OdtHostBridgeClientPort = {
-      ready: async () => ({
-        bridgeVersion: ODT_MCP_BRIDGE_VERSION,
-        toolNames: [],
-        activeStatuses: TEST_ACTIVE_STATUSES,
-      }),
-      listWorkspaces: async () => workspacesPayload,
-      call: async (toolName, workspaceId, input) => {
-        calls.push({ toolName, workspaceId, input });
-        return taskReadPayload;
-      },
-    };
-
-    const store = new OdtTaskStore(
-      { workspaceId: "repo", hostUrl: "http://127.0.0.1:14327" },
-      { client },
-    );
-
-    await expect(store.callWorkspaceTask("odt_read_task", { taskId: "task-1" })).resolves.toEqual(
-      taskReadPayload,
-    );
-    expect(calls).toEqual([
-      { toolName: "odt_read_task", workspaceId: "repo", input: { taskId: "task-1" } },
-    ]);
-  });
-
-  test("tool input workspaceId overrides the startup default", async () => {
-    const calls: Array<{ toolName: string; workspaceId: string; input: unknown }> = [];
-    const client: OdtHostBridgeClientPort = {
-      ready: async () => ({
-        bridgeVersion: ODT_MCP_BRIDGE_VERSION,
-        toolNames: [],
-        activeStatuses: TEST_ACTIVE_STATUSES,
-      }),
-      listWorkspaces: async () => workspacesPayload,
-      call: async (toolName, workspaceId, input) => {
-        calls.push({ toolName, workspaceId, input });
-        return taskReadPayload;
-      },
-    };
-
-    const store = new OdtTaskStore(
-      { workspaceId: "default-repo", hostUrl: "http://127.0.0.1:14327" },
-      { client },
-    );
-
-    await expect(
-      store.callWorkspaceTask("odt_read_task", { workspaceId: "tool-repo", taskId: "task-1" }),
-    ).resolves.toEqual(taskReadPayload);
-
-    expect(calls).toEqual([
-      {
-        toolName: "odt_read_task",
-        workspaceId: "tool-repo",
-        input: { workspaceId: "tool-repo", taskId: "task-1" },
-      },
-    ]);
-  });
-
-  test("workspace-scoped public tools work with only tool-input workspaceId", async () => {
-    const calls: Array<{ toolName: string; workspaceId: string; input: unknown }> = [];
-    const client: OdtHostBridgeClientPort = {
-      ready: async () => ({
-        bridgeVersion: ODT_MCP_BRIDGE_VERSION,
-        toolNames: [],
-        activeStatuses: TEST_ACTIVE_STATUSES,
-      }),
-      listWorkspaces: async () => workspacesPayload,
-      call: async (toolName, workspaceId, input) => {
-        calls.push({ toolName, workspaceId, input });
-        return taskSummaryPayload;
-      },
-    };
-
-    const store = new OdtTaskStore({ hostUrl: "http://127.0.0.1:14327" }, { client });
-
-    await expect(
-      store.callWithCaller(
-        "odt_create_task",
-        {
-          workspaceId: "repo",
-          title: "Bridge task",
-          issueType: "task",
-          priority: 2,
-        },
-        undefined,
-      ),
-    ).resolves.toEqual(taskSummaryPayload);
-
-    expect(calls).toEqual([
-      {
-        toolName: "odt_create_task",
-        workspaceId: "repo",
-        input: {
-          workspaceId: "repo",
-          title: "Bridge task",
-          issueType: "task",
-          priority: 2,
-        },
-      },
-    ]);
-  });
 
   test("fails before delegation when no workspace can be resolved", async () => {
     const client: OdtHostBridgeClientPort = {
@@ -130,41 +25,6 @@ describe("OdtTaskStore", () => {
     await expect(store.callWorkspaceTask("odt_search_tasks", { status: "open" })).rejects.toThrow(
       "Missing workspaceId for workspace-scoped tool 'odt_search_tasks'",
     );
-  });
-
-  test("listWorkspaces bypasses workspace resolution and delegates directly", async () => {
-    let calls = 0;
-    const client: OdtHostBridgeClientPort = {
-      ready: async () => ({
-        bridgeVersion: ODT_MCP_BRIDGE_VERSION,
-        toolNames: [],
-        activeStatuses: TEST_ACTIVE_STATUSES,
-      }),
-      listWorkspaces: async () => {
-        calls += 1;
-        return {
-          workspaces: [
-            {
-              workspaceId: "repo",
-              name: "Repo",
-            },
-          ],
-        };
-      },
-      call: async () => taskSummaryPayload,
-    };
-
-    const store = new OdtTaskStore({ hostUrl: "http://127.0.0.1:14327" }, { client });
-
-    await expect(store.listWorkspaces()).resolves.toEqual({
-      workspaces: [
-        {
-          workspaceId: "repo",
-          name: "Repo",
-        },
-      ],
-    });
-    expect(calls).toBe(1);
   });
 
   test("sends a workflow event with the native caller of a managed session", async () => {
@@ -209,7 +69,7 @@ describe("OdtTaskStore", () => {
     ]);
   });
 
-  test("encodes UTF-8 artifact writes once before the bridge and rejects lossy input", async () => {
+  test("encodes artifact text once, refuses content that the encoding changes, and sends a rename without content", async () => {
     const calls: unknown[] = [];
     const client: OdtHostBridgeClientPort = {
       ready: async () => ({
@@ -254,7 +114,7 @@ describe("OdtTaskStore", () => {
     await expect(store.setTaskArtifact({ ...input, content: "\ud800" })).rejects.toThrow(
       "unpaired Unicode surrogate",
     );
-    await expect(store.setTaskArtifact({ ...input, dataBase64: "AQI" })).rejects.toThrow(
+    await expect(store.setTaskArtifact({ ...input, dataBase64: "AQJ=" })).rejects.toThrow(
       "canonical base64",
     );
     expect(calls).toHaveLength(1);

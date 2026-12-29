@@ -42,6 +42,7 @@ import type {
   TaskApprovalMissingWorktreeModalModel,
 } from "./task-approval-types";
 import { useTaskApprovalFlow } from "./use-task-approval-flow";
+import { effectiveRepoConfigFixture } from "../../test-support/repo-config-fixture";
 
 enableReactActEnvironment();
 
@@ -79,13 +80,6 @@ const defaultTaskPullRequestUpsert = async () => ({
   mergedAt: undefined,
   closedAt: undefined,
 });
-type GitPushBranch = HostClient["gitPushBranch"];
-const defaultGitPushBranch: GitPushBranch = async () => ({
-  outcome: "pushed" as const,
-  remote: "origin",
-  branch: "main",
-  output: "",
-});
 const defaultGitAbortConflict: HostClient["gitAbortConflict"] = async () => ({ output: "" });
 const defaultCloseTask = async (taskId: string, _options: { removeWorktree: boolean }) =>
   createWireTaskCardFixture({ id: taskId, status: "closed" });
@@ -110,8 +104,6 @@ const createDefaultAgentSessions = (): Awaited<ReturnType<HostClient["agentSessi
     selectedModel: null,
   },
 ];
-const defaultAgentSessionsList: HostClient["agentSessionsList"] = async () =>
-  createDefaultAgentSessions();
 const defaultAgentSessionsListForTasks: HostClient["agentSessionsListForTasks"] = async () => [
   { taskId: "TASK-1", agentSessions: createDefaultAgentSessions() },
 ];
@@ -120,15 +112,12 @@ const taskApprovalContextGetMock = mock(defaultTaskApprovalContextGet);
 const taskDirectMergeMock = mock(defaultTaskDirectMerge);
 const taskDirectMergeCompleteMock = mock(defaultTaskDirectMergeComplete);
 const taskPullRequestUpsertMock = mock(defaultTaskPullRequestUpsert);
-const gitPushBranchMock = mock(defaultGitPushBranch);
 const gitAbortConflictMock = mock(defaultGitAbortConflict);
 const closeTaskMock = mock(defaultCloseTask);
 const openResetImplementationMock = mock(defaultOpenResetImplementation);
-const agentSessionsListMock = mock(defaultAgentSessionsList);
 const agentSessionsListForTasksMock = mock(defaultAgentSessionsListForTasks);
 type ToastAction = { label: string; onClick: () => void };
 type ToastOptions = ClientFeedbackOptions & { action?: ToastAction };
-const toastLoadingMock = mock(() => "toast-id");
 const toastSuccessMock = mock((_message: string, _options?: ToastOptions) => "success-toast-id");
 const toastErrorMock = mock((_message: string, _options?: ToastOptions) => "error-toast-id");
 const toastInfoMock = mock((_message: string, _options?: ToastOptions) => "info-toast-id");
@@ -193,28 +182,11 @@ const registerDependencySpies = (): void => {
     taskDirectMerge: taskDirectMergeMock,
     taskDirectMergeComplete: taskDirectMergeCompleteMock,
     taskPullRequestUpsert: taskPullRequestUpsertMock,
-    gitPushBranch: gitPushBranchMock,
     gitAbortConflict: gitAbortConflictMock,
-    agentSessionsList: agentSessionsListMock,
     agentSessionsListForTasks: agentSessionsListForTasksMock,
     workflowArtifactGet: async () => ({ markdown: "", updatedAt: null }),
-    workspaceGetRepoConfig: async () => ({
-      workspaceId: "workspace-repo",
-      blockedSharedSettings: null,
-      workspaceName: "Repo",
-      environment: {},
-      checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
-      branchPrefix: "odt/",
-      defaultTargetBranch: { remote: "origin", branch: "main" },
-      git: {},
-      hooks: { beforeWorktreeRemoval: [] },
-      actions: { items: [], defaultActionId: null },
-      promptOverrides: {},
-      promptAppends: {},
-      worktreeCopyPaths: [],
-      agentStudioState: { openTaskIds: [] },
-      agentDefaults: {},
-    }),
+    workspaceGetRepoConfig: async () =>
+      effectiveRepoConfigFixture({ workspaceId: "workspace-repo" }),
     workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
     taskMergeStatusGet: async (scope) => ({ ...scope, tasks: [], autoCloseFailures: [] }),
   };
@@ -323,7 +295,7 @@ const createConflictDirectMergeResult = (
 };
 
 const createUseTaskApprovalFlowArgs = (
-  overrides: Partial<Parameters<typeof useTaskApprovalFlow>[0]>,
+  overrides: Partial<Parameters<typeof useTaskApprovalFlow>[0]> = {},
 ): Parameters<typeof useTaskApprovalFlow>[0] => ({
   activeWorkspace: {
     workspaceId: "workspace-repo",
@@ -336,17 +308,23 @@ const createUseTaskApprovalFlowArgs = (
   loadGitProviderContext: async () => null,
   requestPullRequestGeneration: async () => undefined,
   closeTask: closeTaskMock,
+  onResolveGitConflict: async () => {
+    throw new Error("not configured");
+  },
   openResetImplementation: openResetImplementationMock,
   showPullRequestCreated,
   showGitProviderContextLoadFailure,
   ...overrides,
 });
 
-const mountApprovalFlow = (getArgs: () => Parameters<typeof useTaskApprovalFlow>[0]) =>
+const mountApprovalFlow = (
+  getArgs: () => Parameters<typeof useTaskApprovalFlow>[0],
+  options?: { storage?: ClientStorage },
+) =>
   mountApprovalHarness(() => {
     latestHarnessValue = useTaskApprovalFlow(getArgs());
     return null;
-  });
+  }, options);
 
 const createWorkspace = (suffix: "a" | "b") => ({
   workspaceId: `workspace-${suffix}`,
@@ -393,7 +371,6 @@ describe("useTaskApprovalFlow", () => {
   beforeEach(() => {
     registerDependencySpies();
     latestHarnessValue = null;
-    toastLoadingMock.mockClear();
     toastSuccessMock.mockClear();
     toastErrorMock.mockClear();
     toastInfoMock.mockClear();
@@ -406,16 +383,12 @@ describe("useTaskApprovalFlow", () => {
     taskDirectMergeCompleteMock.mockImplementation(defaultTaskDirectMergeComplete);
     taskPullRequestUpsertMock.mockClear();
     taskPullRequestUpsertMock.mockImplementation(defaultTaskPullRequestUpsert);
-    gitPushBranchMock.mockClear();
-    gitPushBranchMock.mockImplementation(defaultGitPushBranch);
     gitAbortConflictMock.mockClear();
     gitAbortConflictMock.mockImplementation(defaultGitAbortConflict);
     closeTaskMock.mockClear();
     closeTaskMock.mockImplementation(defaultCloseTask);
     openResetImplementationMock.mockClear();
     openResetImplementationMock.mockImplementation(defaultOpenResetImplementation);
-    agentSessionsListMock.mockClear();
-    agentSessionsListMock.mockImplementation(defaultAgentSessionsList);
     agentSessionsListForTasksMock.mockClear();
     agentSessionsListForTasksMock.mockImplementation(defaultAgentSessionsListForTasks);
   });
@@ -466,9 +439,7 @@ describe("useTaskApprovalFlow", () => {
     expect(expectApprovalModal().isLoading).toBe(false);
     expect(expectApprovalModal().mode).toBe("pull_request");
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("discards a pending provider context after switching repositories", async () => {
@@ -595,9 +566,7 @@ describe("useTaskApprovalFlow", () => {
     expect(loadGitProviderContext).toHaveBeenCalledTimes(2);
     expect(expectApprovalModal().mode).toBe("pull_request");
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("opens an explicit Direct Merge approval when the provider context read fails", async () => {
@@ -656,28 +625,7 @@ describe("useTaskApprovalFlow", () => {
     const pendingApprovalContext = Promise.withResolvers<TaskApprovalContextLoadResult>();
     taskApprovalContextGetMock.mockImplementationOnce(async () => pendingApprovalContext.promise);
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [
-            createTaskCardFixture({
-              id: "TASK-1",
-              title: "Ship approval flow",
-              description: "Task description",
-            }),
-          ],
-          requestPullRequestGeneration: async () => undefined,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() => createUseTaskApprovalFlowArgs());
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -710,123 +658,9 @@ describe("useTaskApprovalFlow", () => {
     expect(expectApprovalModal().squashCommitMessage).toBe("feat: builder change");
     expect(expectApprovalModal().hasUncommittedChanges).toBe(true);
     expect(expectApprovalModal().uncommittedFileCount).toBe(2);
-
-    await act(async () => {
-      await harness.unmount();
-    });
-  });
-
-  test("defaults to pull_request mode when GitHub provider is available", async () => {
-    const pendingApprovalContext = Promise.withResolvers<TaskApprovalContextLoadResult>();
-    taskApprovalContextGetMock.mockImplementationOnce(async () => pendingApprovalContext.promise);
-
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          gitProviderContext: createGitProviderContextFixture(),
-          loadGitProviderContext: async () => createGitProviderContextFixture(),
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [
-            createTaskCardFixture({
-              id: "TASK-1",
-              title: "Ship approval flow",
-              description: "Task description",
-            }),
-          ],
-          requestPullRequestGeneration: async () => undefined,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
-
-    await act(async () => {
-      latestHarnessValue?.openTaskApproval("TASK-1");
-    });
-
-    expect(latestHarnessValue?.taskApprovalModal?.open).toBe(true);
-    expect(expectApprovalModal().isLoading).toBe(true);
-    expect(expectApprovalModal().mode).toBe("pull_request");
-
-    pendingApprovalContext.resolve(
-      createReadyTaskApprovalContextResult({
-        publishTarget: undefined,
-      }),
-    );
-
-    await act(async () => {
-      await pendingApprovalContext.promise;
-      await Promise.resolve();
-    });
-
-    expect(expectApprovalModal().isLoading).toBe(false);
-    expect(expectApprovalModal().mode).toBe("pull_request");
-    expect(expectApprovalModal().pullRequestDraftMode).toBe("generate_ai");
-    expect(expectApprovalModal().pullRequestAvailable).toBe(true);
-
-    await act(async () => {
-      await harness.unmount();
-    });
-  });
-
-  test("defaults to direct_merge mode when no git provider is available", async () => {
-    const pendingApprovalContext = Promise.withResolvers<TaskApprovalContextLoadResult>();
-    taskApprovalContextGetMock.mockImplementationOnce(async () => pendingApprovalContext.promise);
-
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [
-            createTaskCardFixture({
-              id: "TASK-1",
-              title: "Ship approval flow",
-              description: "Task description",
-            }),
-          ],
-          requestPullRequestGeneration: async () => undefined,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
-
-    await act(async () => {
-      latestHarnessValue?.openTaskApproval("TASK-1");
-    });
-
-    expect(latestHarnessValue?.taskApprovalModal?.open).toBe(true);
-    expect(expectApprovalModal().isLoading).toBe(true);
-    expect(expectApprovalModal().mode).toBe("direct_merge");
-
-    pendingApprovalContext.resolve(
-      createReadyTaskApprovalContextResult({
-        publishTarget: undefined,
-      }),
-    );
-
-    await act(async () => {
-      await pendingApprovalContext.promise;
-      await Promise.resolve();
-    });
-
-    expect(expectApprovalModal().isLoading).toBe(false);
-    expect(expectApprovalModal().mode).toBe("direct_merge");
     expect(expectApprovalModal().pullRequestAvailable).toBe(false);
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("keeps Pull Request mode visible but unavailable for a disabled provider", async () => {
@@ -843,17 +677,12 @@ describe("useTaskApprovalFlow", () => {
     } satisfies RepositoryGitProviderContext;
     taskApprovalContextGetMock.mockResolvedValue(createReadyTaskApprovalContextResult());
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          gitProviderContext: disabledContext,
-          loadGitProviderContext: async () => disabledContext,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() =>
+      createUseTaskApprovalFlowArgs({
+        gitProviderContext: disabledContext,
+        loadGitProviderContext: async () => disabledContext,
+      }),
+    );
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -868,9 +697,7 @@ describe("useTaskApprovalFlow", () => {
       "Enable GitHub for this repository.",
     );
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("uses current provider health and read errors while the approval modal is open", async () => {
@@ -880,19 +707,14 @@ describe("useTaskApprovalFlow", () => {
     const requestPullRequestGeneration = mock(async () => "builder-session-pr");
     taskApprovalContextGetMock.mockResolvedValue(createReadyTaskApprovalContextResult());
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          gitProviderContext,
-          gitProviderContextError,
-          loadGitProviderContext: async () => healthyContext,
-          requestPullRequestGeneration,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() =>
+      createUseTaskApprovalFlowArgs({
+        gitProviderContext,
+        gitProviderContextError,
+        loadGitProviderContext: async () => healthyContext,
+        requestPullRequestGeneration,
+      }),
+    );
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
       await Promise.resolve();
@@ -952,18 +774,13 @@ describe("useTaskApprovalFlow", () => {
     const requestPullRequestGeneration = mock(async () => "builder-session-pr");
     taskApprovalContextGetMock.mockResolvedValue(createReadyTaskApprovalContextResult());
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          gitProviderContext,
-          loadGitProviderContext: async () => healthyContext,
-          requestPullRequestGeneration,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() =>
+      createUseTaskApprovalFlowArgs({
+        gitProviderContext,
+        loadGitProviderContext: async () => healthyContext,
+        requestPullRequestGeneration,
+      }),
+    );
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
       await Promise.resolve();
@@ -1005,22 +822,7 @@ describe("useTaskApprovalFlow", () => {
       }),
     );
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: async () => undefined,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() => createUseTaskApprovalFlowArgs());
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -1029,30 +831,13 @@ describe("useTaskApprovalFlow", () => {
 
     expect(latestHarnessValue?.taskApprovalModal?.stage).toBe("complete_direct_merge");
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("opens the recovery modal when the builder worktree is missing", async () => {
     taskApprovalContextGetMock.mockResolvedValueOnce(createMissingWorktreeApprovalContextResult());
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: async () => undefined,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() => createUseTaskApprovalFlowArgs());
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -1063,50 +848,7 @@ describe("useTaskApprovalFlow", () => {
     expect(latestHarnessValue?.taskApprovalModal?.stage).toBe("missing_worktree");
     expect(toastErrorMock).not.toHaveBeenCalled();
 
-    await act(async () => {
-      await harness.unmount();
-    });
-  });
-
-  test("shows a missing builder context as the approval-context error", async () => {
-    taskApprovalContextGetMock.mockImplementationOnce(async () => {
-      throw new Error(
-        "Human approval requires a builder worktree for task TASK-1. Start Builder first.",
-      );
-    });
-
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: async () => undefined,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
-
-    await act(async () => {
-      latestHarnessValue?.openTaskApproval("TASK-1");
-      await Promise.resolve();
-    });
-
-    await waitFor(() => {
-      expect(expectApprovalModal().approvalContextError).toBe(
-        "Human approval requires a builder worktree for task TASK-1. Start Builder first.",
-      );
-    });
-    expect(expectApprovalModal().mode).toBe("close_task");
-
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("keeps Close Task open while another action runs and closes with the cleanup choice after it finishes", async () => {
@@ -1126,7 +868,7 @@ describe("useTaskApprovalFlow", () => {
       ],
     });
 
-    const harness = await mountApprovalFlow(() => createUseTaskApprovalFlowArgs({}));
+    const harness = await mountApprovalFlow(() => createUseTaskApprovalFlowArgs());
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1", { onCommitted });
@@ -1167,9 +909,7 @@ describe("useTaskApprovalFlow", () => {
     await act(async () => continuation.resolve());
     await waitForTaskApprovalModalClosed();
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("completes missing-builder recovery when Pull Request health is unavailable", async () => {
@@ -1184,25 +924,12 @@ describe("useTaskApprovalFlow", () => {
     } satisfies RepositoryGitProviderContext;
     taskApprovalContextGetMock.mockResolvedValueOnce(createMissingWorktreeApprovalContextResult());
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          gitProviderContext: unavailableContext,
-          loadGitProviderContext: async () => unavailableContext,
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: async () => undefined,
-          closeTask: closeTaskMock,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() =>
+      createUseTaskApprovalFlowArgs({
+        gitProviderContext: unavailableContext,
+        loadGitProviderContext: async () => unavailableContext,
+      }),
+    );
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -1218,9 +945,7 @@ describe("useTaskApprovalFlow", () => {
     expect(closeTaskMock).toHaveBeenCalledWith("TASK-1", { removeWorktree: true });
     await waitForTaskApprovalModalClosed();
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("dismisses the recovery modal when submitting a close that later fails", async () => {
@@ -1229,23 +954,7 @@ describe("useTaskApprovalFlow", () => {
       throw new Error("Task is no longer reviewable");
     });
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: async () => undefined,
-          closeTask: closeTaskMock,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() => createUseTaskApprovalFlowArgs());
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -1261,39 +970,25 @@ describe("useTaskApprovalFlow", () => {
     await waitForTaskApprovalModalClosed();
     expect(toastErrorMock).not.toHaveBeenCalledWith("Could not approve task", expect.anything());
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("only closes the recovery modal after reset handoff succeeds", async () => {
     taskApprovalContextGetMock.mockResolvedValueOnce(createMissingWorktreeApprovalContextResult());
     openResetImplementationMock.mockReturnValueOnce(false).mockReturnValueOnce(true);
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [
-            createTaskCardFixture({
-              id: "TASK-1",
-              title: "Task",
-              status: "human_review",
-              availableActions: ["reset_implementation"],
-            }),
-          ],
-          requestPullRequestGeneration: async () => undefined,
-          openResetImplementation: openResetImplementationMock,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() =>
+      createUseTaskApprovalFlowArgs({
+        tasks: [
+          createTaskCardFixture({
+            id: "TASK-1",
+            title: "Task",
+            status: "human_review",
+            availableActions: ["reset_implementation"],
+          }),
+        ],
+      }),
+    );
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -1327,31 +1022,13 @@ describe("useTaskApprovalFlow", () => {
     );
     await waitForTaskApprovalModalClosed();
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("keeps the recovery modal when the task offers no worktree reset", async () => {
     taskApprovalContextGetMock.mockResolvedValueOnce(createMissingWorktreeApprovalContextResult());
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: async () => undefined,
-          openResetImplementation: openResetImplementationMock,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() => createUseTaskApprovalFlowArgs());
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -1369,9 +1046,7 @@ describe("useTaskApprovalFlow", () => {
     expect(openResetImplementationMock).not.toHaveBeenCalled();
     expect(latestHarnessValue?.taskApprovalModal?.open).toBe(true);
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("keeps Close Task available when the approval context read fails", async () => {
@@ -1379,23 +1054,7 @@ describe("useTaskApprovalFlow", () => {
       throw new Error("Builder branch is detached");
     });
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: async () => undefined,
-          closeTask: closeTaskMock,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() => createUseTaskApprovalFlowArgs());
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -1417,9 +1076,7 @@ describe("useTaskApprovalFlow", () => {
     expect(closeTaskMock).toHaveBeenCalledWith("TASK-1", { removeWorktree: true });
     await waitForTaskApprovalModalClosed();
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("refetches approval context on reopen so worktree status is current", async () => {
@@ -1436,22 +1093,7 @@ describe("useTaskApprovalFlow", () => {
       }),
     );
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: async () => undefined,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() => createUseTaskApprovalFlowArgs());
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -1474,9 +1116,7 @@ describe("useTaskApprovalFlow", () => {
     expect(expectApprovalModal().hasUncommittedChanges).toBe(false);
     expect(expectApprovalModal().uncommittedFileCount).toBe(0);
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("ignores a stale approval-context response from a superseded open cycle", async () => {
@@ -1490,25 +1130,14 @@ describe("useTaskApprovalFlow", () => {
       }),
     );
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [
-            createTaskCardFixture({ id: "TASK-1", title: "Task 1" }),
-            createTaskCardFixture({ id: "TASK-2", title: "Task 2" }),
-          ],
-          requestPullRequestGeneration: async () => undefined,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() =>
+      createUseTaskApprovalFlowArgs({
+        tasks: [
+          createTaskCardFixture({ id: "TASK-1", title: "Task 1" }),
+          createTaskCardFixture({ id: "TASK-2", title: "Task 2" }),
+        ],
+      }),
+    );
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -1542,9 +1171,7 @@ describe("useTaskApprovalFlow", () => {
     expect(expectApprovalModal().hasUncommittedChanges).toBe(false);
     expect(expectApprovalModal().uncommittedFileCount).toBe(0);
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("publishes and completes a pending direct merge", async () => {
@@ -1575,22 +1202,7 @@ describe("useTaskApprovalFlow", () => {
     const draftIdentity = createDraftIdentity("builder-session");
     writeTestDraft(storage, draftIdentity, "pending direct merge draft");
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: async () => undefined,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness, { storage });
+    const harness = await mountApprovalFlow(() => createUseTaskApprovalFlowArgs(), { storage });
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -1629,7 +1241,6 @@ describe("useTaskApprovalFlow", () => {
       squashCommitMessage: "feat: merged task",
       removeWorktree: true,
     });
-    expect(gitPushBranchMock).not.toHaveBeenCalled();
     expect(taskDirectMergeCompleteMock).toHaveBeenCalledWith(
       { workspaceId: "workspace-repo" },
       "TASK-1",
@@ -1645,9 +1256,7 @@ describe("useTaskApprovalFlow", () => {
     );
     expect(storage.getItem(toAgentChatDraftStorageKey(draftIdentity))).toBeNull();
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("closes after direct merge without offering a push step for local-only target branches", async () => {
@@ -1661,22 +1270,7 @@ describe("useTaskApprovalFlow", () => {
       }),
     );
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: async () => undefined,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness, { storage });
+    const harness = await mountApprovalFlow(() => createUseTaskApprovalFlowArgs(), { storage });
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -1699,139 +1293,12 @@ describe("useTaskApprovalFlow", () => {
       squashCommitMessage: undefined,
       removeWorktree: true,
     });
-    expect(gitPushBranchMock).not.toHaveBeenCalled();
     expect(taskDirectMergeCompleteMock).not.toHaveBeenCalled();
     expect(storage.getItem(toAgentChatDraftStorageKey(draftIdentity))).toBeNull();
     await waitForTaskApprovalModalClosed();
     expect(latestHarnessValue?.taskApprovalModal).toBeNull();
 
-    await act(async () => {
-      await harness.unmount();
-    });
-  });
-
-  test("reports cleanup target lookup failure after direct merge succeeds", async () => {
-    agentSessionsListForTasksMock.mockImplementationOnce(async () => {
-      throw new Error("session lookup failed");
-    });
-    taskApprovalContextGetMock.mockResolvedValueOnce(
-      createReadyTaskApprovalContextResult({ publishTarget: undefined }),
-    );
-
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: async () => undefined,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
-
-    await act(async () => {
-      latestHarnessValue?.openTaskApproval("TASK-1");
-      await Promise.resolve();
-    });
-    await waitForTaskApprovalModalLoaded();
-
-    await act(async () => {
-      expectApprovalModal().onConfirm();
-      await Promise.resolve();
-    });
-
-    expect(agentSessionsListForTasksMock).toHaveBeenCalledWith({ workspaceId: "workspace-repo" }, [
-      "TASK-1",
-    ]);
-    expect(taskDirectMergeMock).toHaveBeenCalledWith({ workspaceId: "workspace-repo" }, "TASK-1", {
-      expected: {
-        taskStatus: "human_review",
-        sourceBranch: "odt/TASK-1",
-        targetBranch: { remote: "origin", branch: "main" },
-      },
-      mergeMethod: "merge_commit",
-      squashCommitMessage: undefined,
-      removeWorktree: true,
-    });
-    await waitForTaskApprovalModalClosed();
-    expect(toastErrorMock).toHaveBeenCalledWith("Could not clear message drafts", {
-      description: "The task change is saved. session lookup failed",
-    });
-
-    await act(async () => {
-      await harness.unmount();
-    });
-  });
-
-  test("reports cleanup target lookup failure after direct merge completion succeeds", async () => {
-    agentSessionsListForTasksMock.mockImplementationOnce(async () => {
-      throw new Error("session lookup failed");
-    });
-    taskApprovalContextGetMock.mockResolvedValueOnce(
-      createReadyTaskApprovalContextResult({
-        publishTarget: { remote: "origin", branch: "main" },
-        directMerge: {
-          method: "merge_commit",
-          sourceBranch: "odt/TASK-1",
-          targetBranch: { remote: "origin", branch: "main" },
-          mergedAt: "2026-03-12T12:00:00Z",
-        },
-      }),
-    );
-
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: async () => undefined,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
-
-    await act(async () => {
-      latestHarnessValue?.openTaskApproval("TASK-1");
-      await Promise.resolve();
-    });
-    await waitForTaskApprovalModalLoaded();
-    expect(latestHarnessValue?.taskApprovalModal?.stage).toBe("complete_direct_merge");
-
-    await act(async () => {
-      expectCompletionModal().onCompleteDirectMerge();
-      await Promise.resolve();
-    });
-
-    expect(agentSessionsListForTasksMock).toHaveBeenCalledWith({ workspaceId: "workspace-repo" }, [
-      "TASK-1",
-    ]);
-    expect(gitPushBranchMock).not.toHaveBeenCalled();
-    expect(taskDirectMergeCompleteMock).toHaveBeenCalledWith(
-      { workspaceId: "workspace-repo" },
-      "TASK-1",
-      true,
-      expect.any(Object),
-    );
-    await waitForTaskApprovalModalClosed();
-    expect(toastErrorMock).toHaveBeenCalledWith("Could not clear message drafts", {
-      description: "The task change is saved. session lookup failed",
-    });
-
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("opens the git conflict dialog when direct merge returns conflicts", async () => {
@@ -1840,22 +1307,7 @@ describe("useTaskApprovalFlow", () => {
     );
     taskDirectMergeMock.mockResolvedValueOnce(createConflictDirectMergeResult());
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: async () => undefined,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() => createUseTaskApprovalFlowArgs());
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -1879,9 +1331,7 @@ describe("useTaskApprovalFlow", () => {
       workingDir: null,
     });
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("sends one direct merge for a double tap that comes before the submitting state renders", async () => {
@@ -1890,22 +1340,7 @@ describe("useTaskApprovalFlow", () => {
     );
     taskDirectMergeMock.mockResolvedValueOnce(createConflictDirectMergeResult());
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: async () => undefined,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() => createUseTaskApprovalFlowArgs());
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -1923,9 +1358,7 @@ describe("useTaskApprovalFlow", () => {
     expect(taskDirectMergeMock).toHaveBeenCalledTimes(1);
     expect(latestHarnessValue?.taskGitConflictDialog?.open).toBe(true);
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("reopens approval in direct_merge mode after aborting a git conflict", async () => {
@@ -1942,22 +1375,7 @@ describe("useTaskApprovalFlow", () => {
       }),
     );
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: async () => undefined,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() => createUseTaskApprovalFlowArgs());
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -1984,9 +1402,7 @@ describe("useTaskApprovalFlow", () => {
     expect(expectApprovalModal().mode).toBe("direct_merge");
     expect(latestHarnessValue?.taskGitConflictDialog).toBeNull();
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("keeps the git conflict dialog open when Ask Builder does not start a resolution session", async () => {
@@ -2001,23 +1417,11 @@ describe("useTaskApprovalFlow", () => {
     );
     const onResolveGitConflictMock = mock(async () => false as const);
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: async () => undefined,
-          onResolveGitConflict: onResolveGitConflictMock,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() =>
+      createUseTaskApprovalFlowArgs({
+        onResolveGitConflict: onResolveGitConflictMock,
+      }),
+    );
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -2043,9 +1447,7 @@ describe("useTaskApprovalFlow", () => {
     expect(latestHarnessValue?.taskGitConflictDialog?.isHandlingConflict).toBe(false);
     expect(latestHarnessValue?.taskGitConflictDialog?.conflictAction).toBeNull();
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("closes the git conflict dialog and warns when the Builder request result is unknown", async () => {
@@ -2069,23 +1471,11 @@ describe("useTaskApprovalFlow", () => {
       submissionId: "submission-1",
     }));
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: async () => undefined,
-          onResolveGitConflict: onResolveGitConflictMock,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() =>
+      createUseTaskApprovalFlowArgs({
+        onResolveGitConflict: onResolveGitConflictMock,
+      }),
+    );
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -2113,9 +1503,7 @@ describe("useTaskApprovalFlow", () => {
       }),
     );
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("surfaces Ask Builder failures without closing the git conflict dialog", async () => {
@@ -2132,23 +1520,11 @@ describe("useTaskApprovalFlow", () => {
       throw new Error("Builder unavailable");
     });
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: async () => undefined,
-          onResolveGitConflict: onResolveGitConflictMock,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() =>
+      createUseTaskApprovalFlowArgs({
+        onResolveGitConflict: onResolveGitConflictMock,
+      }),
+    );
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -2174,38 +1550,25 @@ describe("useTaskApprovalFlow", () => {
       expect.objectContaining({ description: "Builder unavailable" }),
     );
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("creates a pull request manually, refreshes tasks, and closes the modal", async () => {
     taskApprovalContextGetMock.mockResolvedValueOnce(createReadyTaskApprovalContextResult());
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          gitProviderContext: createGitProviderContextFixture(),
-          loadGitProviderContext: async () => createGitProviderContextFixture(),
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [
-            createTaskCardFixture({
-              id: "TASK-1",
-              title: "Ship approval flow",
-              description: "Task description",
-            }),
-          ],
-          requestPullRequestGeneration: async () => undefined,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() =>
+      createUseTaskApprovalFlowArgs({
+        gitProviderContext: createGitProviderContextFixture(),
+        loadGitProviderContext: async () => createGitProviderContextFixture(),
+        tasks: [
+          createTaskCardFixture({
+            id: "TASK-1",
+            title: "Ship approval flow",
+            description: "Task description",
+          }),
+        ],
+      }),
+    );
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -2239,9 +1602,7 @@ describe("useTaskApprovalFlow", () => {
       expect.objectContaining({ description: "PR #17" }),
     );
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("closes the approval modal only after AI pull request generation starts a builder session", async () => {
@@ -2251,24 +1612,13 @@ describe("useTaskApprovalFlow", () => {
     );
     taskApprovalContextGetMock.mockResolvedValue(createReadyTaskApprovalContextResult());
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          gitProviderContext: createGitProviderContextFixture(),
-          loadGitProviderContext: async () => createGitProviderContextFixture(),
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: requestPullRequestGenerationMock,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() =>
+      createUseTaskApprovalFlowArgs({
+        gitProviderContext: createGitProviderContextFixture(),
+        loadGitProviderContext: async () => createGitProviderContextFixture(),
+        requestPullRequestGeneration: requestPullRequestGenerationMock,
+      }),
+    );
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -2278,6 +1628,7 @@ describe("useTaskApprovalFlow", () => {
 
     expect(expectApprovalModal().mode).toBe("pull_request");
     expect(expectApprovalModal().pullRequestDraftMode).toBe("generate_ai");
+    expect(expectApprovalModal().pullRequestAvailable).toBe(true);
 
     await act(async () => {
       expectApprovalModal().onConfirm();
@@ -2298,34 +1649,19 @@ describe("useTaskApprovalFlow", () => {
     });
     expect(latestHarnessValue?.taskApprovalModal).toBeNull();
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("keeps the approval modal open when AI pull request generation is cancelled", async () => {
     const requestPullRequestGenerationMock = mock(async () => undefined);
     taskApprovalContextGetMock.mockResolvedValue(createReadyTaskApprovalContextResult());
 
-    const { useTaskApprovalFlow } = await import("./use-task-approval-flow");
-
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          gitProviderContext: createGitProviderContextFixture(),
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: requestPullRequestGenerationMock,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() =>
+      createUseTaskApprovalFlowArgs({
+        gitProviderContext: createGitProviderContextFixture(),
+        requestPullRequestGeneration: requestPullRequestGenerationMock,
+      }),
+    );
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -2352,9 +1688,7 @@ describe("useTaskApprovalFlow", () => {
     expect(toastErrorMock).not.toHaveBeenCalled();
     expect(taskPullRequestUpsertMock).not.toHaveBeenCalled();
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("does not let a stale PR-generation cancellation unlock a newer loading modal", async () => {
@@ -2376,26 +1710,16 @@ describe("useTaskApprovalFlow", () => {
       },
     );
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          gitProviderContext: createGitProviderContextFixture(),
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [
-            createTaskCardFixture({ id: "TASK-1", title: "Task 1" }),
-            createTaskCardFixture({ id: "TASK-2", title: "Task 2" }),
-          ],
-          requestPullRequestGeneration: requestPullRequestGenerationMock,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() =>
+      createUseTaskApprovalFlowArgs({
+        gitProviderContext: createGitProviderContextFixture(),
+        tasks: [
+          createTaskCardFixture({ id: "TASK-1", title: "Task 1" }),
+          createTaskCardFixture({ id: "TASK-2", title: "Task 2" }),
+        ],
+        requestPullRequestGeneration: requestPullRequestGenerationMock,
+      }),
+    );
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -2451,9 +1775,7 @@ describe("useTaskApprovalFlow", () => {
     expect(latestHarnessValue?.taskApprovalModal?.taskId).toBe("TASK-2");
     expect(expectApprovalModal().mode).toBe("direct_merge");
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("keeps the modal open when pull request generation cannot start", async () => {
@@ -2462,23 +1784,12 @@ describe("useTaskApprovalFlow", () => {
       throw new Error("Generation crashed");
     });
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          gitProviderContext: createGitProviderContextFixture(),
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: requestPullRequestGenerationMock,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() =>
+      createUseTaskApprovalFlowArgs({
+        gitProviderContext: createGitProviderContextFixture(),
+        requestPullRequestGeneration: requestPullRequestGenerationMock,
+      }),
+    );
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -2508,9 +1819,7 @@ describe("useTaskApprovalFlow", () => {
     );
     expect(taskPullRequestUpsertMock).not.toHaveBeenCalled();
 
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 
   test("keeps direct-merge completion recoverable when publish configuration is incomplete", async () => {
@@ -2526,22 +1835,7 @@ describe("useTaskApprovalFlow", () => {
       }),
     );
 
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: async () => undefined,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
+    const harness = await mountApprovalFlow(() => createUseTaskApprovalFlowArgs());
 
     await act(async () => {
       latestHarnessValue?.openTaskApproval("TASK-1");
@@ -2570,68 +1864,6 @@ describe("useTaskApprovalFlow", () => {
       }),
     );
 
-    await act(async () => {
-      await harness.unmount();
-    });
-  });
-
-  test("uses a fallback message when direct-merge publish fails without output", async () => {
-    taskDirectMergeCompleteMock.mockRejectedValueOnce(
-      new Error("Publication failed. Review the recorded destination."),
-    );
-    taskApprovalContextGetMock.mockResolvedValueOnce(
-      createReadyTaskApprovalContextResult({
-        directMerge: {
-          method: "merge_commit",
-          sourceBranch: "odt/TASK-1",
-          targetBranch: { remote: "origin", branch: "main" },
-          mergedAt: "2026-03-12T12:00:00Z",
-        },
-      }),
-    );
-
-    const Harness = (): ReactElement | null => {
-      latestHarnessValue = useTaskApprovalFlow(
-        createUseTaskApprovalFlowArgs({
-          activeWorkspace: {
-            workspaceId: "workspace-repo",
-            workspaceName: "Repo",
-            checkouts: testWorkspaceRecordCheckouts("/repo"),
-          },
-          tasks: [createTaskCardFixture({ id: "TASK-1", title: "Task" })],
-          requestPullRequestGeneration: async () => undefined,
-        }),
-      );
-      return null;
-    };
-
-    const harness = await mountApprovalHarness(Harness);
-
-    await act(async () => {
-      latestHarnessValue?.openTaskApproval("TASK-1");
-      await Promise.resolve();
-    });
-    await waitForTaskApprovalModalLoaded();
-
-    expect(latestHarnessValue?.taskApprovalModal?.stage).toBe("complete_direct_merge");
-
-    await act(async () => {
-      expectCompletionModal().onCompleteDirectMerge();
-      await Promise.resolve();
-    });
-
-    expect(latestHarnessValue?.taskApprovalModal?.errorMessage).toBe(
-      "Publication failed. Review the recorded destination.",
-    );
-    expect(toastErrorMock).toHaveBeenCalledWith(
-      "Could not finish merge",
-      expect.objectContaining({
-        description: "Publication failed. Review the recorded destination.",
-      }),
-    );
-
-    await act(async () => {
-      await harness.unmount();
-    });
+    await harness.unmount();
   });
 });

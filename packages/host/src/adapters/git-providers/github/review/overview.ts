@@ -1,5 +1,4 @@
 import type {
-  GithubGitProviderRepository,
   PullRequestReviewActivity,
   PullRequestReviewOutcome,
   PullRequestReviewPullRequest,
@@ -8,25 +7,22 @@ import type {
 import { Effect } from "effect";
 import { z } from "zod";
 import {
-  errorMessage,
   HostValidationError,
   type HostValidationErrorAggregate,
+  toHostValidationError,
 } from "../../../../effect/host-errors";
-import { runGithubApi, type GithubCli } from "../cli";
-import { parseGithubJson } from "./payload";
-
-type GithubPullRequestReviewOverviewReadInput = {
-  githubCli: GithubCli;
-  repoPath: string | null;
-  repository: GithubGitProviderRepository;
-  pullRequestNumber: number;
-};
-
-type GithubGraphqlVariable = {
-  name: string;
-  value: string | number | boolean;
-  flag: "-f" | "-F";
-};
+import {
+  type GithubGraphqlVariable,
+  type GithubReviewReadInput,
+  runReviewGraphql,
+} from "./graphql";
+import {
+  actorSchema,
+  optionalTextSchema,
+  pageInfoSchema,
+  parseGithubJson,
+  toNullableText,
+} from "./payload";
 
 type GithubPullRequestReviewOverview = {
   pullRequest: PullRequestReviewPullRequest;
@@ -102,18 +98,6 @@ query PullRequestReviewOverview(
 }
 `;
 
-const optionalTextSchema = z.string().nullable().optional();
-const actorSchema = z
-  .object({
-    login: optionalTextSchema,
-    avatarUrl: optionalTextSchema,
-  })
-  .nullable()
-  .optional();
-const pageInfoSchema = z.discriminatedUnion("hasNextPage", [
-  z.object({ hasNextPage: z.literal(true), endCursor: z.string().min(1) }),
-  z.object({ hasNextPage: z.literal(false), endCursor: z.string().nullable() }),
-]);
 const overviewCommentSchema = z.object({
   id: z.string().min(1),
   author: actorSchema,
@@ -167,24 +151,13 @@ type GithubOverviewPullRequest = z.output<
   typeof overviewResponseSchema
 >["data"]["repository"]["pullRequest"];
 
-const toNullableText = (value: string | null | undefined): string | null =>
-  value && value.trim().length > 0 ? value : null;
-
 const normalizeReviewState = (
   state: GithubOverviewPullRequest["state"],
   isDraft: boolean,
 ): PullRequestReviewState => {
-  const normalized = state.toLowerCase();
-  if (isDraft && normalized === "open") {
-    return "draft";
-  }
-  if (normalized === "merged") {
-    return "merged";
-  }
-  if (normalized === "closed") {
-    return "closed";
-  }
-  return "open";
+  if (state === "MERGED") return "merged";
+  if (state === "CLOSED") return "closed";
+  return isDraft ? "draft" : "open";
 };
 
 const parseComment = (comment: GithubOverviewComment): PullRequestReviewActivity | null => {
@@ -310,35 +283,13 @@ const parseOverviewPage = (
   };
 };
 
-const runOverviewGraphql = (
-  input: GithubPullRequestReviewOverviewReadInput,
-  variables: readonly GithubGraphqlVariable[],
-): Effect.Effect<string, HostValidationError<{ pullRequestNumber: number }>> =>
-  runGithubApi(input.githubCli, input.repoPath, input.repository.host, [
-    "api",
-    "graphql",
-    "-f",
-    `query=${PULL_REQUEST_REVIEW_OVERVIEW_QUERY}`,
-    ...variables.flatMap(({ name, value, flag }) => [flag, `${name}=${value}`]),
-  ]).pipe(
-    Effect.mapError(
-      (cause) =>
-        new HostValidationError({
-          field: "github.pull_request",
-          message: errorMessage(cause),
-          cause,
-          details: { pullRequestNumber: input.pullRequestNumber },
-        }),
-    ),
-  );
-
 export const loadGithubPullRequestReviewOverview = (
-  input: GithubPullRequestReviewOverviewReadInput,
+  input: GithubReviewReadInput,
 ): Effect.Effect<GithubPullRequestReviewOverview, HostValidationErrorAggregate> =>
   Effect.gen(function* () {
     const comments: PullRequestReviewActivity[] = [];
     const reviews: PullRequestReviewActivity[] = [];
-    let pullRequest: PullRequestReviewPullRequest | null = null;
+    let pullRequest: PullRequestReviewPullRequest;
     let commentsCursor: string | null = null;
     let reviewsCursor: string | null = null;
     let includeComments = true;
@@ -358,19 +309,15 @@ export const loadGithubPullRequestReviewOverview = (
       if (reviewsCursor) {
         variables.push({ name: "reviewsCursor", value: reviewsCursor, flag: "-f" });
       }
-      const payload = yield* runOverviewGraphql(input, variables);
+      const payload = yield* runReviewGraphql(
+        input,
+        PULL_REQUEST_REVIEW_OVERVIEW_QUERY,
+        variables,
+        "github.pull_request",
+      );
       const page = yield* Effect.try({
         try: () => parseOverviewPage(payload, includeComments, includeReviews),
-        catch: (cause) => {
-          if (cause instanceof HostValidationError) {
-            return cause;
-          }
-          return new HostValidationError({
-            field: "github.pull_request",
-            message: errorMessage(cause),
-            cause,
-          });
-        },
+        catch: toHostValidationError,
       });
       pullRequest = page.pullRequest;
       comments.push(...page.comments.items);
@@ -380,15 +327,6 @@ export const loadGithubPullRequestReviewOverview = (
       includeComments = commentsCursor !== null;
       includeReviews = reviewsCursor !== null;
     } while (includeComments || includeReviews);
-
-    if (!pullRequest) {
-      return yield* Effect.fail(
-        new HostValidationError({
-          field: "github.pull_request",
-          message: "GitHub pull request review response did not include pull request metadata.",
-        }),
-      );
-    }
 
     return {
       pullRequest,

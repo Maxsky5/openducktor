@@ -1,4 +1,8 @@
-import { liveSessionRefKey, toLiveSessionRef } from "./live-session-ref";
+import {
+  liveSessionRefKey,
+  toLiveSessionRef,
+} from "../../application/agent-sessions/live-session-ref";
+import { pendingRequestOf } from "./pending-request-event";
 import { resolveOpenCodePendingApproval } from "./opencode-pending-approval-owner";
 import { assertApprovalAllowed } from "./opencode-approval-authorization";
 import { OpenCodeSessionRefIndex } from "./opencode-live-session-ref-index";
@@ -22,7 +26,7 @@ import type {
   AgentSessionLiveAdapterMutation,
 } from "../../ports/agent-session-live-adapter-port";
 import type { OpenCodeRuntimeInstance } from "./opencode-live-session-normalization";
-import { refsEqual, toContextUsage } from "./opencode-live-session-normalization";
+import { toContextUsage } from "./opencode-live-session-normalization";
 import {
   createOpenCodePendingRequestRouter,
   type OpenCodePendingRoute,
@@ -172,6 +176,32 @@ export const createOpenCodeLiveSessionState = ({
     return keepActivity ? commitSnapshot(session) : commitStatus(session);
   };
 
+  /** Approvals and questions share one occurrence counter, so the ID names one request. */
+  const withoutPendingRequest = (
+    session: OpenCodeLiveSession,
+    occurrenceId: string,
+  ): OpenCodeLiveSession => {
+    const pending = {
+      pendingApprovals: session.snapshot.pendingApprovals.filter(
+        (request) => request.requestId !== occurrenceId,
+      ),
+      pendingQuestions: session.snapshot.pendingQuestions.filter(
+        (request) => request.requestId !== occurrenceId,
+      ),
+    };
+    return {
+      ...session,
+      snapshot: parseOpenCodeLiveSnapshot(
+        {
+          ...session.snapshot,
+          ...pending,
+          activity: openCodeActivityForPending(pending, session.runtimeActivity),
+        },
+        "opencode-live-session.settle-pending-input",
+      ),
+    };
+  };
+
   const applyEvent = (
     ownerRef: AgentSessionLiveRef,
     event: AgentEvent,
@@ -186,18 +216,9 @@ export const createOpenCodeLiveSessionState = ({
     });
     const ref = session.snapshot.ref;
     if (event.type === "approval_required") {
-      const {
-        type: _type,
-        externalSessionId: _externalSessionId,
-        timestamp: _timestamp,
-        parentExternalSessionId: _parentExternalSessionId,
-        childExternalSessionId: _childExternalSessionId,
-        subagentCorrelationKey: _subagentCorrelationKey,
-        ...nativeRequest
-      } = event;
       const staged = pendingRequests.stageApproval(
         ref,
-        nativeRequest,
+        pendingRequestOf(event),
         !!session.sessionScope?.subagent,
       );
       const next = {
@@ -220,16 +241,7 @@ export const createOpenCodeLiveSessionState = ({
       return commitStatus(next);
     }
     if (event.type === "question_required") {
-      const {
-        type: _type,
-        externalSessionId: _externalSessionId,
-        timestamp: _timestamp,
-        parentExternalSessionId: _parentExternalSessionId,
-        childExternalSessionId: _childExternalSessionId,
-        subagentCorrelationKey: _subagentCorrelationKey,
-        ...nativeRequest
-      } = event;
-      const staged = pendingRequests.stageQuestion(ref, nativeRequest);
+      const staged = pendingRequests.stageQuestion(ref, pendingRequestOf(event));
       const next = {
         ...session,
         snapshot: parseOpenCodeLiveSnapshot(
@@ -255,31 +267,7 @@ export const createOpenCodeLiveSessionState = ({
       if (!route) {
         return [];
       }
-      const next: OpenCodeLiveSession = {
-        ...session,
-        snapshot: parseOpenCodeLiveSnapshot(
-          {
-            ...session.snapshot,
-            pendingApprovals:
-              kind === "approval"
-                ? session.snapshot.pendingApprovals.filter(
-                    (candidate) => candidate.requestId !== route.occurrenceId,
-                  )
-                : session.snapshot.pendingApprovals,
-            pendingQuestions:
-              kind === "question"
-                ? session.snapshot.pendingQuestions.filter(
-                    (candidate) => candidate.requestId !== route.occurrenceId,
-                  )
-                : session.snapshot.pendingQuestions,
-          },
-          "opencode-live-session.resolve-pending-input",
-        ),
-      };
-      next.snapshot = parseOpenCodeLiveSnapshot(
-        { ...next.snapshot, activity: openCodeActivityForPending(next) },
-        "opencode-live-session.settle-pending-activity",
-      );
+      const next = withoutPendingRequest(session, route.occurrenceId);
       pendingRequests.complete(route);
       return commitSnapshot(next);
     }
@@ -294,7 +282,7 @@ export const createOpenCodeLiveSessionState = ({
         snapshot: parseOpenCodeLiveSnapshot(
           {
             ...withConfirmedStatus(session.snapshot),
-            activity: openCodeActivityForPending({ ...session, runtimeActivity }),
+            activity: openCodeActivityForPending(session.snapshot, runtimeActivity),
             title: event.part.agent ?? event.part.description ?? session.snapshot.title,
           },
           "opencode-live-session.set-subagent",
@@ -305,30 +293,22 @@ export const createOpenCodeLiveSessionState = ({
     if (!runtimeActivity) {
       return [];
     }
-    let next: OpenCodeLiveSession = {
+    const ended = event.type === "session_error" || event.type === "session_finished";
+    const pending = ended ? { pendingApprovals: [], pendingQuestions: [] } : session.snapshot;
+    const next: OpenCodeLiveSession = {
       ...session,
       runtimeActivity,
-      snapshot: withConfirmedStatus(session.snapshot),
-    };
-    if (event.type === "session_error" || event.type === "session_finished") {
-      next = {
-        ...next,
-        snapshot: parseOpenCodeLiveSnapshot(
-          { ...next.snapshot, pendingApprovals: [], pendingQuestions: [] },
-          "opencode-live-session.settle-session",
-        ),
-      };
-    }
-    next = {
-      ...next,
       snapshot: parseOpenCodeLiveSnapshot(
-        { ...next.snapshot, activity: openCodeActivityForPending(next) },
+        {
+          ...withConfirmedStatus(session.snapshot),
+          activity: openCodeActivityForPending(pending, runtimeActivity),
+          pendingApprovals: pending.pendingApprovals,
+          pendingQuestions: pending.pendingQuestions,
+        },
         "opencode-live-session.set-activity",
       ),
     };
-    if (event.type === "session_error" || event.type === "session_finished") {
-      pendingRequests.removeSession(ref);
-    }
+    if (ended) pendingRequests.removeSession(ref);
     return commitStatus(next);
   };
 
@@ -342,32 +322,7 @@ export const createOpenCodeLiveSessionState = ({
   };
 
   const completePendingReply = (route: OpenCodePendingRoute): AgentSessionLiveAdapterChange[] => {
-    const session = requireSession(route.ref);
-    const next: OpenCodeLiveSession = {
-      ...session,
-      snapshot: parseOpenCodeLiveSnapshot(
-        {
-          ...session.snapshot,
-          pendingApprovals:
-            route.kind === "approval"
-              ? session.snapshot.pendingApprovals.filter(
-                  (request) => request.requestId !== route.occurrenceId,
-                )
-              : session.snapshot.pendingApprovals,
-          pendingQuestions:
-            route.kind === "question"
-              ? session.snapshot.pendingQuestions.filter(
-                  (request) => request.requestId !== route.occurrenceId,
-                )
-              : session.snapshot.pendingQuestions,
-        },
-        "opencode-live-session.complete-pending-reply",
-      ),
-    };
-    next.snapshot = parseOpenCodeLiveSnapshot(
-      { ...next.snapshot, activity: openCodeActivityForPending(next) },
-      "opencode-live-session.complete-pending-activity",
-    );
+    const next = withoutPendingRequest(requireSession(route.ref), route.occurrenceId);
     if (!pendingRequests.complete(route)) return [];
     return commitSnapshot(next);
   };
@@ -375,9 +330,7 @@ export const createOpenCodeLiveSessionState = ({
   const dropSession = (ref: AgentSessionLiveRef): AgentSessionLiveAdapterChange[] => {
     const key = liveSessionRefKey(ref);
     const session = sessionsByRef.get(key);
-    if (!session || !refsEqual(session.snapshot.ref, ref)) {
-      return [];
-    }
+    if (!session) return [];
     sessionsByRef.delete(key);
     refsByExternalSessionId.delete(ref);
     versions.removed(ref);
@@ -396,9 +349,7 @@ export const createOpenCodeLiveSessionState = ({
 
   return {
     resolvePendingApproval: (input: AgentSessionLiveRef & { requestId: string }) =>
-      resolveOpenCodePendingApproval(input, requirePendingRoute, requireSession, (id) =>
-        refsByExternalSessionId.find(id),
-      ),
+      resolveOpenCodePendingApproval(input, requirePendingRoute, requireSession),
     listSnapshots: (): AgentSessionLiveSnapshot[] => published.list(),
     readSnapshot: (ref: AgentSessionLiveRef): AgentSessionLiveReadResult => published.read(ref),
     contextUsage: (ref: AgentSessionLiveRef): AgentSessionContextUsage | null =>

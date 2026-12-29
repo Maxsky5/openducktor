@@ -1,3 +1,4 @@
+import { operationPolicyStub } from "./test-support/operation-policy-stub";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { passthroughSessionMcpService } from "../../test-support/agent-asset-test-doubles";
@@ -23,6 +24,7 @@ import { createAgentSessionCommandService } from "./agent-session-command-servic
 import { createSessionTurnPreparation } from "./session-turn-preparation";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 
 const root = {
   runnerId: TEST_RUNNER_ID,
@@ -53,15 +55,10 @@ const setup = (
   const unexpected = () => Effect.die(new Error("Unexpected native or stored change"));
   const continuations: AgentSessionControlContinueInterruptedTurnInput[] = [];
   const snapshots = ["root", "child"].map((id): AgentSessionLiveSnapshot => {
-    const snapshot: AgentSessionLiveSnapshot = {
-      ref: { ...root, externalSessionId: id },
-      title: id,
-      startedAt: "2026-10-14T10:00:00Z",
-      activity: "idle",
-      pendingApprovals: [],
-      pendingQuestions: [],
-      contextUsage: null,
-    };
+    const snapshot = liveSessionSnapshot({
+      ...root,
+      externalSessionId: id,
+    });
     if (id === "child") snapshot.parentExternalSessionId = "root";
     if (id !== "child" || evidence !== "missing model")
       snapshot.model = { providerId: "openai", modelId: `${id}-model` };
@@ -187,18 +184,7 @@ const setup = (
       agentSessionUpdateModel: unexpected,
       applyStartEvent: unexpected,
     },
-    repositoryPolicy: {
-      run: (_ref, _op, work) => work,
-      runSend: (_ref, work) => work,
-      prepareForkSource: () => Effect.die(new Error("unexpected fork source read")),
-      prepareDelivery: unexpected,
-      prepareSend: unexpected,
-      prepareResume: unexpected,
-      prepareModelUpdate: unexpected,
-      recordAcceptedMessage: unexpected,
-      recordAcceptedGoal: unexpected,
-      validateRef: unexpected,
-    },
+    repositoryPolicy: operationPolicyStub(),
   });
   return { commands, continuations, profiles };
 };

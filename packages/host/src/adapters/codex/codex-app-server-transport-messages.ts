@@ -3,33 +3,27 @@ import {
   type CodexAppServerCurrentTimeReadResponse,
   type CodexAppServerJsonObject,
   type CodexAppServerJsonValue,
-  type CodexAppServerRequestId,
-  isJsonObject,
-} from "@openducktor/contracts";
-import { Effect } from "effect";
-import { z } from "zod";
-import { redactError } from "../../domain/runtimes/secret-redaction";
-import { HostValidationError } from "../../effect/host-errors";
-import {
-  CodexAppServerRpcError,
   type CodexAppServerProtocolMessage,
-  type CodexAppServerRequestResult,
-} from "../../ports/codex-app-server-port";
-import {
+  type CodexAppServerRequestId,
   CODEX_APP_SERVER_SERVER_REQUEST_METHODS,
   type CodexAppServerRequestMethod,
   type CodexAppServerServerNotification,
   type CodexAppServerServerRequest,
   type CodexAppServerServerRequestMethod,
   codexAppServerServerRequestSchema,
-} from "../../ports/codex-app-server-protocol";
+  isJsonObject,
+} from "@openducktor/contracts";
+import { Effect } from "effect";
+import { z } from "zod";
+import { redactError } from "../../domain/runtimes/secret-redaction";
+import { HostValidationError } from "../../effect/host-errors";
+import { CodexAppServerRpcError } from "../../ports/codex-app-server-port";
 
 const MAX_CAPTURED_STDERR_BYTES = 64 * 1024;
 
 const CODEX_SERVER_REQUEST_METHOD_SET = new Set<string>(CODEX_APP_SERVER_SERVER_REQUEST_METHODS);
 const responseIdSchema = z.compile(z.number());
 const stringSchema = z.compile(z.string());
-const serverRequestIdSchema = z.compile(z.union([z.number(), z.string()]));
 
 export const readCodexMessageRouting = (message: CodexAppServerJsonObject) => {
   const id = message.id;
@@ -57,13 +51,6 @@ export const readCodexMessageRouting = (message: CodexAppServerJsonObject) => {
 
 const isCodexServerRequestMethod = (method: string): method is CodexAppServerServerRequestMethod =>
   CODEX_SERVER_REQUEST_METHOD_SET.has(method);
-
-export const resolveAfterQueuedMessages = (
-  resolve: (value: CodexAppServerRequestResult) => void,
-  value: CodexAppServerRequestResult,
-): void => {
-  setImmediate(() => resolve(value));
-};
 
 export const appendCapturedStderr = (current: string, line: string): string => {
   const next = current.length > 0 ? `${current}\n${line}` : line;
@@ -123,7 +110,10 @@ export function parseStreamMessage(
     });
   }
   const method = parsedMethod.data;
-  if (!("params" in message)) {
+  // Every stdout message arrives from JSON.parse as a CodexAppServerJsonObject, and the params of
+  // a notification can be any JSON value.
+  const params = message.params;
+  if (params === undefined) {
     throw new HostValidationError({
       message: `Codex app-server ${kind} for ${runtimeId} is missing params`,
       field: "params",
@@ -131,13 +121,6 @@ export function parseStreamMessage(
     });
   }
   if (kind === "server_request") {
-    if (!serverRequestIdSchema.safeParse(message.id).success) {
-      throw new HostValidationError({
-        message: `Codex app-server server request for ${runtimeId} is missing an id`,
-        field: "id",
-        details: { runtimeId, kind },
-      });
-    }
     if (!isCodexServerRequestMethod(method)) {
       throw new HostValidationError({
         message: `Unsupported Codex app-server server request method for ${runtimeId}: ${method}`,
@@ -163,20 +146,10 @@ export function parseStreamMessage(
       details: { runtimeId, kind, method },
     });
   }
-  // Every stdout notification arrives from JSON.parse as a CodexAppServerJsonObject, and
-  // codexAppServerServerNotificationSchema accepts any JSON value for params.
-  const params = message.params;
-  if (params === undefined) {
-    throw new HostValidationError({
-      message: `Codex app-server notification for ${runtimeId} has invalid params`,
-      field: "params",
-      details: { runtimeId, kind, method },
-    });
-  }
   return { method, params };
 }
 
-const isCodexJsonObject = (
+export const isCodexJsonObject = (
   value: CodexAppServerJsonValue | undefined,
 ): value is CodexAppServerJsonObject => isJsonObject(value);
 

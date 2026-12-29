@@ -5,7 +5,6 @@ import {
   canCopyAssistantMessage,
   classifyAgentChatMessage,
   readMessageTimeLabel,
-  resolveInstructionsMessage,
 } from "./agent-chat-message-kind";
 
 const toolMessage = buildMessage("tool", "", {
@@ -63,7 +62,6 @@ describe("classifyAgentChatMessage", () => {
       toolCallPresentation: null,
     });
     expect(kind.isAssistantMessage).toBe(true);
-    expect(kind.assistantRole).toBe("build");
     expect(kind.showSharedHeader).toBe(false);
   });
 
@@ -87,14 +85,5 @@ describe("canCopyAssistantMessage", () => {
     expect(canCopyAssistantMessage(message, true)).toBe(false);
     expect(canCopyAssistantMessage(buildMessage("assistant", "   "), false)).toBe(false);
     expect(canCopyAssistantMessage(buildMessage("user", "Hi"), false)).toBe(false);
-  });
-});
-
-describe("resolveInstructionsMessage", () => {
-  test("reads the system prompt", () => {
-    expect(
-      resolveInstructionsMessage(buildMessage("system", "System prompt:\n\nBody"), "Body"),
-    ).toEqual({ toggleLabel: "Show system prompt", markdown: "Body" });
-    expect(resolveInstructionsMessage(buildMessage("system", "Other"), "")).toBeNull();
   });
 });

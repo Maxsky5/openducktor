@@ -17,6 +17,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import { openContextMenuAt } from "@/lib/context-menu-key";
 import { cn } from "@/lib/utils";
 import {
   HISTORY_COLUMNS,
@@ -69,14 +70,7 @@ export function HistoryColumnsHeader({
   };
   const openMenu = (event: MouseEvent<HTMLButtonElement>): void => {
     const bounds = event.currentTarget.getBoundingClientRect();
-    trigger.current?.dispatchEvent(
-      new globalThis.MouseEvent("contextmenu", {
-        bubbles: true,
-        cancelable: true,
-        clientX: bounds.left,
-        clientY: bounds.bottom,
-      }),
-    );
+    if (trigger.current) openContextMenuAt(trigger.current, bounds.left, bounds.bottom);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, id: HistoryColumnId): void => {
     if (!event.altKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;

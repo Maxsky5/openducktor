@@ -65,7 +65,6 @@ export type CreateRuntimeRegistryInput<E> = {
   admission: RuntimeAdmissionGate;
   drivers: RuntimeDrivers<E>;
   onStatusChanged: (change: RuntimeStatusChange) => void;
-  now: () => Date;
   /** How long a lifecycle action or shutdown waits for admitted controls before it cancels them. */
   controlGrace: Duration.Input;
 };

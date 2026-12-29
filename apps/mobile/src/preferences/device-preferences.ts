@@ -13,7 +13,7 @@ export type DevicePreferencesState = {
   invalid: InvalidDeviceRecord | null;
 };
 
-/** Device preferences: theme and Show reasoning. They never reach a host. */
+/** Device preferences. They never reach a host. */
 export const createDevicePreferences = (store: DeviceKeyValueStore) => {
   const read = readDeviceRecord(store, devicePreferencesRecord);
   const state = createStore<DevicePreferencesState>(() => ({

@@ -1,8 +1,7 @@
-import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { MANUAL_SESSION_COMPACTION_SLASH_COMMAND } from "@openducktor/contracts";
-import type { AgentEvent, SendAgentUserMessageInput } from "@openducktor/core";
+import type { AgentEvent } from "@openducktor/core";
 import type { ClaudeEventSession } from "./claude-agent-sdk-event-session";
 import { handleClaudeSdkMessage } from "./claude-agent-sdk-events";
 import {
@@ -12,7 +11,7 @@ import {
 import { toClaudeHistoryMessages } from "./claude-agent-sdk-history";
 import { AsyncInputQueue } from "./claude-agent-sdk-queue";
 import { sendClaudeUserMessage } from "./claude-agent-sdk-session-io";
-import { createClaudeSession } from "./claude-agent-sdk-session-io.test-support";
+import { createClaudeSession, messageInput } from "./claude-agent-sdk-session-io.test-support";
 import {
   claudeHistoryMessagesFixture,
   claudeSdkMessageFixture,
@@ -20,22 +19,34 @@ import {
 
 const COMPACTION_MESSAGE_ID = "00000000-0000-4000-8000-000000000005";
 
-const compactMessageInput = (): SendAgentUserMessageInput => ({
-  externalSessionId: "session-1",
-  runnerId: TEST_RUNNER_ID,
-  workspaceId: "repo",
-  runtimeKind: "claude",
-  workingDirectory: "/repo",
-  runtimePolicy: { kind: "claude" },
-  delivery: "new_turn",
-  sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-  parts: [
-    {
-      kind: "slash_command",
-      command: MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
-    },
-  ],
+const compactCommandEntry = (uuid = COMPACTION_MESSAGE_ID) => ({
+  type: "system" as const,
+  subtype: "local_command" as const,
+  uuid,
+  session_id: "session-1",
+  timestamp: "2026-07-23T10:00:00.000Z",
+  content:
+    "<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>",
 });
+
+const manualCompactBoundary = {
+  type: "system" as const,
+  subtype: "compact_boundary" as const,
+  uuid: "ab735562-906b-44e5-8e96-da22227afe6d",
+  session_id: "session-1",
+  timestamp: "2026-07-23T10:00:02.000Z",
+  compact_metadata: { trigger: "manual" as const, pre_tokens: 12_000, post_tokens: 2_000 },
+};
+
+const compactMessageInput = () =>
+  messageInput({
+    parts: [
+      {
+        kind: "slash_command",
+        command: MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
+      },
+    ],
+  });
 
 const modelSelection = (model: string) => ({
   providerId: "claude",
@@ -190,23 +201,8 @@ describe("Claude manual compaction", () => {
   test("hydrates a manual compact boundary as the same shared notice", () => {
     const history = toClaudeHistoryMessages(
       claudeHistoryMessagesFixture([
-        {
-          type: "system",
-          subtype: "local_command",
-          uuid: COMPACTION_MESSAGE_ID,
-          session_id: "session-1",
-          timestamp: "2026-07-23T10:00:00.000Z",
-          content:
-            "<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>",
-        },
-        {
-          type: "system",
-          subtype: "compact_boundary",
-          uuid: "ab735562-906b-44e5-8e96-da22227afe6d",
-          session_id: "session-1",
-          timestamp: "2026-07-23T10:00:02.000Z",
-          compact_metadata: { trigger: "manual", pre_tokens: 12_000, post_tokens: 2_000 },
-        },
+        compactCommandEntry(),
+        manualCompactBoundary,
         {
           type: "result",
           subtype: "success",
@@ -239,23 +235,8 @@ describe("Claude manual compaction", () => {
   test("hydrates a live manual compact boundary with the accepted message id", () => {
     const history = toClaudeHistoryMessages(
       claudeHistoryMessagesFixture([
-        {
-          type: "system",
-          subtype: "local_command",
-          uuid: "sdk-compact-command",
-          session_id: "session-1",
-          timestamp: "2026-07-23T10:00:00.000Z",
-          content:
-            "<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>",
-        },
-        {
-          type: "system",
-          subtype: "compact_boundary",
-          uuid: "ab735562-906b-44e5-8e96-da22227afe6d",
-          session_id: "session-1",
-          timestamp: "2026-07-23T10:00:02.000Z",
-          compact_metadata: { trigger: "manual", pre_tokens: 12_000, post_tokens: 2_000 },
-        },
+        compactCommandEntry("sdk-compact-command"),
+        manualCompactBoundary,
       ]),
       () => "2026-07-23T11:00:00.000Z",
       [
@@ -293,14 +274,7 @@ describe("Claude manual compaction", () => {
           sessionId: "session-1",
           content: "/compact",
         },
-        {
-          type: "system",
-          subtype: "compact_boundary",
-          uuid: "ab735562-906b-44e5-8e96-da22227afe6d",
-          session_id: "session-1",
-          timestamp: "2026-07-23T10:00:02.000Z",
-          compact_metadata: { trigger: "manual", pre_tokens: 12_000, post_tokens: 2_000 },
-        },
+        manualCompactBoundary,
         {
           type: "user",
           uuid: "compact-summary-1",
@@ -385,14 +359,7 @@ describe("Claude manual compaction", () => {
   test("hides a transcript-only compact summary and its hook output", () => {
     const history = toClaudeHistoryMessages(
       claudeHistoryMessagesFixture([
-        {
-          type: "system",
-          subtype: "compact_boundary",
-          uuid: "ab735562-906b-44e5-8e96-da22227afe6d",
-          session_id: "session-1",
-          timestamp: "2026-07-23T10:00:02.000Z",
-          compact_metadata: { trigger: "manual", pre_tokens: 12_000, post_tokens: 2_000 },
-        },
+        manualCompactBoundary,
         {
           type: "user",
           uuid: "compact-summary-1",
@@ -430,15 +397,7 @@ describe("Claude manual compaction", () => {
   test("hydrates a manual compact no-op without a user or assistant duplicate", () => {
     const history = toClaudeHistoryMessages(
       claudeHistoryMessagesFixture([
-        {
-          type: "system",
-          subtype: "local_command",
-          uuid: COMPACTION_MESSAGE_ID,
-          session_id: "session-1",
-          timestamp: "2026-07-23T10:00:00.000Z",
-          content:
-            "<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>",
-        },
+        compactCommandEntry(),
         {
           type: "result",
           subtype: "success",
@@ -471,15 +430,7 @@ describe("Claude manual compaction", () => {
   test("keeps failed manual compaction visible after hydration", () => {
     const history = toClaudeHistoryMessages(
       claudeHistoryMessagesFixture([
-        {
-          type: "system",
-          subtype: "local_command",
-          uuid: COMPACTION_MESSAGE_ID,
-          session_id: "session-1",
-          timestamp: "2026-07-23T10:00:00.000Z",
-          content:
-            "<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>",
-        },
+        compactCommandEntry(),
         {
           type: "result",
           subtype: "error_during_execution",

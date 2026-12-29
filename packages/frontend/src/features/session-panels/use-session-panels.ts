@@ -84,15 +84,11 @@ import {
   type BulkCloseScope,
   useSessionPanelBulkClose,
 } from "./use-session-panel-bulk-close";
-import {
-  type PanelMotion,
-  type PanelPresence,
-  useSessionPanelVisibility,
-} from "./use-session-panel-visibility";
+import type { PanelPresence } from "./panel-presence";
+import { useSessionPanelVisibility } from "./use-session-panel-visibility";
 
 export type { SessionPanelBrowserModel } from "./use-session-panel-browser-tabs";
 export type { SessionPanelFiles } from "./use-session-panel-file-tabs";
-export type { PanelPresence } from "./use-session-panel-visibility";
 
 /** An action that removes the cause of a disabled launcher card, such as Retry for a failed read. */
 type PanelLauncherRecovery = { label: string; disabled: boolean; onRun: () => void };
@@ -392,7 +388,6 @@ const usePanelModel = (
 /** Reads the layout of the owner from the store, and saves reconcile results and read errors. */
 const useOwnerLayout = (owner: SessionPanelOwner | null, context: SessionPanelContext) => {
   const layoutStore = useSessionPanelLayoutStore();
-  const ownerKey = owner ? sessionPanelOwnerKey(owner) : null;
   const readOwnerLayout = useMemo(
     () => (owner ? () => layoutStore.read(owner) : EMPTY_LAYOUT_SNAPSHOT),
     [layoutStore, owner],
@@ -410,20 +405,15 @@ const useOwnerLayout = (owner: SessionPanelOwner | null, context: SessionPanelCo
     layoutStore.update(owner, (current) => (current === storedLayout ? layout : current));
   }, [layout, layoutStore, owner, storedLayout]);
 
-  const ownerRef = useRef(owner);
-  useLayoutEffect(() => {
-    ownerRef.current = owner;
-  });
   useEffect(() => {
-    const current = ownerRef.current;
-    if (!current || ownerKey === null) return;
-    const error = layoutStore.takeReadError(current);
+    if (!owner) return;
+    const error = layoutStore.takeReadError(owner);
     if (error) {
       toast.error("Could not restore the saved panels", {
         description: `${error} The default panels are shown.`,
       });
     }
-  }, [layoutStore, ownerKey]);
+  }, [layoutStore, owner]);
 
   return layout;
 };
@@ -560,10 +550,8 @@ export function useSessionPanels({
     [layoutStore],
   );
   const latestToolCallTab = useRef(toolCallTab);
-  const latestShowRight = useRef(showRight);
   useLayoutEffect(() => {
     latestToolCallTab.current = toolCallTab;
-    latestShowRight.current = showRight;
   });
   // Each press on a tool call of the transcript shows its tab and the right panel. The tab leaves
   // when the transcript shows no call.
@@ -574,8 +562,8 @@ export function useSessionPanels({
       return;
     }
     update((current, ctx) => showUniquePanelTab(current, ctx, "tool_call"));
-    latestShowRight.current();
-  }, [toolCallRevealRevision, update]);
+    showRight();
+  }, [showRight, toolCallRevealRevision, update]);
   const defaultContentFocus = usePanelContentFocus();
   const contentFocus = children?.contentFocus ?? defaultContentFocus;
   const requestContentFocus = contentFocus.request;
@@ -627,23 +615,19 @@ export function useSessionPanels({
     update,
   ]);
 
-  const toggleBottomWith = useCallback(
-    (motion: PanelMotion): void => {
-      const current = latest.current;
-      if (current.ownerKey === null) return;
-      const opening = !current.isBottomOpen;
-      pendingBottomOpen.current =
-        opening &&
-        current.layout.panels.bottom.length === 0 &&
-        current.terminals.discoveryError === null
-          ? current.ownerKey
-          : null;
-      setBottomOpen(opening, motion);
-      if (opening) requestFocus("bottom");
-    },
-    [requestFocus, setBottomOpen],
-  );
-  const toggleBottom = useCallback((): void => toggleBottomWith("slide"), [toggleBottomWith]);
+  const toggleBottom = useCallback((): void => {
+    const current = latest.current;
+    if (current.ownerKey === null) return;
+    const opening = !current.isBottomOpen;
+    pendingBottomOpen.current =
+      opening &&
+      current.layout.panels.bottom.length === 0 &&
+      current.terminals.discoveryError === null
+        ? current.ownerKey
+        : null;
+    setBottomOpen(opening);
+    if (opening) requestFocus("bottom");
+  }, [requestFocus, setBottomOpen]);
 
   const hideBottom = useCallback((): void => {
     pendingBottomOpen.current = null;
@@ -868,6 +852,7 @@ export function useSessionPanels({
     ownerKey,
     terminals,
     browserAddressFocus: addressFocus,
+    contentFocus,
     blockedReasons,
     browserTabView: browser?.tabView ?? null,
   };
@@ -881,7 +866,6 @@ export function useSessionPanels({
       tabs: rightTabs,
       selectedTabId: rightSelected,
       focusRequest: visibility.focusRequest.right,
-      contentFocus,
       terminalMounts: terminalMounts.right,
     },
     actions,
@@ -896,7 +880,6 @@ export function useSessionPanels({
       tabs: bottomTabs,
       selectedTabId: bottomSelected,
       focusRequest: visibility.focusRequest.bottom,
-      contentFocus,
       terminalMounts: terminalMounts.bottom,
     },
     actions,

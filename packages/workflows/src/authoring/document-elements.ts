@@ -4,26 +4,16 @@ import {
   type WorkflowProblemPath,
 } from "@openducktor/contracts";
 import {
+  DEFINITION_LISTS,
   elementKey,
   parseElementKey,
+  WORKFLOW_ELEMENT_KINDS,
   type WorkflowElementKey,
   type WorkflowElementKind,
 } from "../library/references";
 import { eventMovesBySource } from "./event-routes";
-import { eventSenders, senderText } from "./event-senders";
+import { eventSenders, senderText } from "../library/event-senders";
 
-/** The element kinds that a definition keeps as a list of items with IDs. */
-export const DEFINITION_LISTS = {
-  issueType: "issueTypes",
-  role: "roles",
-  artifact: "artifacts",
-  state: "states",
-  step: "steps",
-  action: "actions",
-  event: "events",
-  signal: "signals",
-  automation: "automations",
-} as const;
 export type ListElementKind = keyof typeof DEFINITION_LISTS;
 type ListField<Kind extends ListElementKind> = (typeof DEFINITION_LISTS)[Kind];
 export type ElementOf<Kind extends ListElementKind> =
@@ -33,24 +23,13 @@ export type ElementOf<Kind extends ListElementKind> =
 export const RULE_LISTS = ["actionOrder", "actionPriority", "launchOrder"] as const;
 export type RuleListKind = (typeof RULE_LISTS)[number];
 
-export const LIST_ELEMENT_KINDS = [
-  "issueType",
-  "role",
-  "artifact",
-  "state",
-  "step",
-  "action",
-  "event",
-  "signal",
-  "automation",
-] as const satisfies readonly ListElementKind[];
+export const isListElementKind = (kind: WorkflowElementKind): kind is ListElementKind =>
+  Object.hasOwn(DEFINITION_LISTS, kind);
+export const LIST_ELEMENT_KINDS = WORKFLOW_ELEMENT_KINDS.filter(isListElementKind);
 
 const LIST_KIND_BY_FIELD = new Map<string, ListElementKind>(
   LIST_ELEMENT_KINDS.map((kind) => [DEFINITION_LISTS[kind], kind]),
 );
-
-export const isListElementKind = (kind: WorkflowElementKind): kind is ListElementKind =>
-  LIST_ELEMENT_KINDS.some((listKind) => listKind === kind);
 
 export const isRuleListKind = (kind: string): kind is RuleListKind =>
   RULE_LISTS.some((list) => list === kind);

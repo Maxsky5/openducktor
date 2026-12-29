@@ -8,11 +8,8 @@ import {
   areAgentChatTurnRowPropsEqual,
   areAgentChatTurnGroupPropsEqual,
   isAgentChatTurnRowStreamingAssistant,
-  readSubagentPendingApprovalCount,
-  readSubagentPendingQuestionCount,
+  readSubagentPendingCount,
 } from "./agent-chat-turn-group-comparator";
-
-export type { AgentChatTurnGroupProps } from "./agent-chat-turn-group-comparator";
 
 const AgentChatTurnRow = memo(function AgentChatTurnRow({
   row,
@@ -70,12 +67,12 @@ export const AgentChatTurnGroup = memo(function AgentChatTurnGroup({
             )}
             sessionIdentity={transcriptTarget}
             runtimePresentation={runtimePresentation}
-            subagentPendingApprovalCount={readSubagentPendingApprovalCount(
+            subagentPendingApprovalCount={readSubagentPendingCount(
               item.row,
               subagentPendingApprovalCountBySessionKey,
               transcriptTarget,
             )}
-            subagentPendingQuestionCount={readSubagentPendingQuestionCount(
+            subagentPendingQuestionCount={readSubagentPendingCount(
               item.row,
               subagentPendingQuestionCountBySessionKey,
               transcriptTarget,

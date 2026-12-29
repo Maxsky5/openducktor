@@ -5,15 +5,13 @@ import { Replace, Trash2 } from "lucide-react";
 import type { ReactElement } from "react";
 import { ConfirmDialog, ConfirmSubject } from "@/components/features/confirm/confirm-dialog";
 import { confirmationOf, type RepositoryChange } from "./repository-changes";
-import { type RemovableWorkflowFile, scopeOf } from "./workflow-repository-model";
+import { type RemovableWorkflowFile, removeInput } from "./workflow-repository-model";
 
 /** A removal of a workflow file from the repository of a workspace. */
 export type RepositoryWorkflowRemoval = {
   readonly workspace: WorkspaceRecord;
   readonly name: string;
   readonly file: RemovableWorkflowFile;
-  /** The library keeps its workflow. A file of a teammate has none. */
-  readonly inLibrary: boolean;
 };
 
 /** Confirms the removal of a workflow file from the repository of a workspace. */
@@ -23,7 +21,7 @@ export function RepositoryWorkflowRemoveConfirm({
   onClose,
 }: {
   /** The last removal, which the dialog keeps while it closes. */
-  request: RepositoryWorkflowRemoval | null;
+  request: RepositoryWorkflowRemoval;
   open: boolean;
   onClose: () => void;
 }): ReactElement {
@@ -34,40 +32,21 @@ export function RepositoryWorkflowRemoveConfirm({
   };
   return (
     <ConfirmDialog
-      open={open && request !== null}
+      open={open}
       onOpenChange={(next) => !next && close()}
       title="Remove from repository"
-      description={
-        request
-          ? `Delete the workflow file from the repository of ${request.workspace.workspaceName}.`
-          : ""
-      }
+      description={`Delete the workflow file from the repository of ${request.workspace.workspaceName}.`}
       icon={Trash2}
-      subject={request ? <ConfirmSubject name={request.name} id={request.file.path} /> : null}
-      impact={
-        request
-          ? {
-              changes: ["Delete the file"],
-              kept: request.inLibrary ? ["The workflow in your library"] : undefined,
-              warning: "Commit and push the change to share it.",
-            }
-          : null
-      }
+      subject={<ConfirmSubject name={request.name} id={request.file.path} />}
+      impact={{
+        changes: ["Delete the file"],
+        warning: "Commit and push the change to share it.",
+      }}
       confirmLabel="Remove"
       variant="destructive"
       pending={remove.isPending}
       error={remove.error ? errorMessage(remove.error) : null}
-      onConfirm={() => {
-        if (request)
-          remove.mutate(
-            {
-              scope: scopeOf(request.workspace),
-              path: request.file.path,
-              revision: request.file.revision,
-            },
-            { onSuccess: close },
-          );
-      }}
+      onConfirm={() => remove.mutate(removeInput(request, request.file), { onSuccess: close })}
     />
   );
 }

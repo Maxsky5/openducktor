@@ -1,7 +1,7 @@
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 
 import { describe, expect, test } from "bun:test";
-import type { RuntimeDescriptor } from "@openducktor/contracts";
+import type { RuntimeDescriptor, RuntimeKind } from "@openducktor/contracts";
 import {
   CODEX_RUNTIME_DESCRIPTOR,
   DEFAULT_AGENT_RUNTIMES,
@@ -12,10 +12,7 @@ import {
   filterRuntimeDefinitionsForRole,
   filterRuntimeDefinitionsForStartMode,
   getAvailableRuntimeDefinitions,
-  getRuntimeDescriptorCapabilityConfigErrors,
   resolveRuntimeKindSelection,
-  resolveRuntimeKindSelectionState,
-  runtimeSupportsCapability,
   runtimeSupportsRole,
   runtimeSupportsStartMode,
   validateRuntimeDefinitionForOpenDucktor,
@@ -41,7 +38,7 @@ describe("agent-runtime capability policies", () => {
     ).toEqual([]);
   });
 
-  test("reports workflow and baseline compatibility errors by requirement class", () => {
+  test("reports missing workflow tool support", () => {
     const descriptor = withCapabilities({
       workflow: {
         ...OPENCODE_RUNTIME_DESCRIPTOR.capabilities.workflow,
@@ -50,7 +47,7 @@ describe("agent-runtime capability policies", () => {
     });
 
     expect(validateRuntimeDefinitionForOpenDucktor(descriptor)).toEqual([
-      "[workflow] missing OpenDucktor workflow tool support",
+      "missing OpenDucktor workflow tool support",
     ]);
   });
 
@@ -62,11 +59,8 @@ describe("agent-runtime capability policies", () => {
       },
     });
 
-    expect(getRuntimeDescriptorCapabilityConfigErrors(descriptor)).toEqual([
-      "[workflow] read-only roles must auto-reject mutating approval requests",
-    ]);
     expect(validateRuntimeDefinitionForOpenDucktor(descriptor)).toEqual([
-      "[workflow] runtime descriptor schema violation at capabilities.approvals.readOnlyAutoRejectSafe: Read-only roles must auto-reject mutating approval requests.",
+      "runtime descriptor schema violation at capabilities.approvals.readOnlyAutoRejectSafe: Read-only roles must auto-reject mutating approval requests.",
     ]);
   });
 
@@ -86,31 +80,6 @@ describe("agent-runtime capability policies", () => {
     });
 
     expect(validateRuntimeDefinitionForOpenDucktor(descriptor)).toEqual([]);
-  });
-
-  test("resolves optional runtime capability support from the descriptor", () => {
-    const runtimeWithTodos = withCapabilities({
-      optionalSurfaces: {
-        ...OPENCODE_RUNTIME_DESCRIPTOR.capabilities.optionalSurfaces,
-        supportsTodos: true,
-      },
-    });
-    const runtimeWithoutTodos = withCapabilities({
-      optionalSurfaces: {
-        ...OPENCODE_RUNTIME_DESCRIPTOR.capabilities.optionalSurfaces,
-        supportsTodos: false,
-      },
-    });
-
-    expect(runtimeSupportsCapability(runtimeWithTodos, "optionalSurfaces.supportsTodos")).toBe(
-      true,
-    );
-    expect(runtimeSupportsCapability(runtimeWithoutTodos, "optionalSurfaces.supportsTodos")).toBe(
-      false,
-    );
-    expect(
-      runtimeSupportsCapability(runtimeWithTodos, "promptInput.supportsSubagentReferences"),
-    ).toBe(true);
   });
 
   test("fails fast on runtime descriptor schema violations before registration", () => {
@@ -135,8 +104,8 @@ describe("agent-runtime capability policies", () => {
     };
 
     expect(validateRuntimeDefinitionForOpenDucktor(invariantViolation)).toEqual([
-      "[optional_enhancement] runtime descriptor schema violation at capabilities.promptInput.supportedParts: Runtime descriptors that support slash commands must declare slash command prompt parts.",
-      "[optional_enhancement] runtime descriptor schema violation at capabilities.promptInput.supportedParts: Runtime descriptors that support file search must declare file or folder prompt references.",
+      "runtime descriptor schema violation at capabilities.promptInput.supportedParts: Runtime descriptors that support slash commands must declare slash command prompt parts.",
+      "runtime descriptor schema violation at capabilities.promptInput.supportedParts: Runtime descriptors that support file search must declare file or folder prompt references.",
     ]);
 
     const staleFlatCapability = {
@@ -148,7 +117,7 @@ describe("agent-runtime capability policies", () => {
     };
 
     expect(validateRuntimeDefinitionForOpenDucktor(staleFlatCapability)).toEqual([
-      '[baseline] runtime descriptor schema violation at capabilities: Unrecognized key: "supportsFileSearch"',
+      'runtime descriptor schema violation at capabilities: Unrecognized key: "supportsFileSearch"',
     ]);
   });
 
@@ -162,13 +131,12 @@ describe("agent-runtime capability policies", () => {
       },
     };
 
-    expect(() => validateRuntimeDefinitionForOpenDucktor(malformedDescriptor)).not.toThrow();
     expect(validateRuntimeDefinitionForOpenDucktor(malformedDescriptor)).toEqual([
-      "[baseline] runtime descriptor schema violation at capabilities.workflow: Invalid input: expected object, received undefined",
+      "runtime descriptor schema violation at capabilities.workflow: Invalid input: expected object, received undefined",
     ]);
   });
 
-  test("classifies item-level history fidelity invariants as launch-scoped", () => {
+  test("reports broken item-level history fidelity invariants", () => {
     const descriptor = withCapabilities({
       history: {
         ...OPENCODE_RUNTIME_DESCRIPTOR.capabilities.history,
@@ -179,12 +147,12 @@ describe("agent-runtime capability policies", () => {
     });
 
     expect(validateRuntimeDefinitionForOpenDucktor(descriptor)).toEqual([
-      "[launch_scoped] runtime descriptor schema violation at capabilities.history.stableItemIds: Runtime descriptors with item-level history fidelity must expose stable item IDs.",
-      "[launch_scoped] runtime descriptor schema violation at capabilities.history.exposesCompletionState: Runtime descriptors with item-level history fidelity must expose item completion state.",
+      "runtime descriptor schema violation at capabilities.history.stableItemIds: Runtime descriptors with item-level history fidelity must expose stable item IDs.",
+      "runtime descriptor schema violation at capabilities.history.exposesCompletionState: Runtime descriptors with item-level history fidelity must expose item completion state.",
     ]);
   });
 
-  test("classifies fork target invariants as launch-scoped", () => {
+  test("reports a session fork without a fork target", () => {
     const descriptor = withCapabilities({
       sessionLifecycle: {
         ...OPENCODE_RUNTIME_DESCRIPTOR.capabilities.sessionLifecycle,
@@ -195,11 +163,11 @@ describe("agent-runtime capability policies", () => {
     });
 
     expect(validateRuntimeDefinitionForOpenDucktor(descriptor)).toEqual([
-      "[launch_scoped] runtime descriptor schema violation at capabilities.sessionLifecycle.forkTargets: Runtime descriptors that support session forks must declare at least one fork target.",
+      "runtime descriptor schema violation at capabilities.sessionLifecycle.forkTargets: Runtime descriptors that support session forks must declare at least one fork target.",
     ]);
   });
 
-  test("prefers shared capability class mappings over broad schema path fallbacks", () => {
+  test("reports broken approval and structured input capabilities", () => {
     const approvalDescriptor = withCapabilities({
       approvals: {
         ...OPENCODE_RUNTIME_DESCRIPTOR.capabilities.approvals,
@@ -217,10 +185,10 @@ describe("agent-runtime capability policies", () => {
     const structuredInputDescriptor = withCapabilities(malformedCapabilities);
 
     expect(validateRuntimeDefinitionForOpenDucktor(approvalDescriptor)).toEqual([
-      "[workflow] runtime descriptor schema violation at capabilities.approvals.supportedReplyOutcomes: Runtime descriptors with approval requests must support at least one approval reply outcome.",
+      "runtime descriptor schema violation at capabilities.approvals.supportedReplyOutcomes: Runtime descriptors with approval requests must support at least one approval reply outcome.",
     ]);
     expect(validateRuntimeDefinitionForOpenDucktor(structuredInputDescriptor)).toEqual([
-      "[workflow] runtime descriptor schema violation at capabilities.structuredInput.supportsQuestions: Invalid input: expected boolean, received string",
+      "runtime descriptor schema violation at capabilities.structuredInput.supportsQuestions: Invalid input: expected boolean, received string",
     ]);
   });
 
@@ -261,20 +229,8 @@ describe("agent-runtime capability policies", () => {
       getAvailableRuntimeDefinitions({
         runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
         agentRuntimes: {
-          opencode: {
-            defaults: { rules: [] },
-            roleOverrides: {},
-            enabled: false,
-            executablePath: "",
-          },
+          ...DEFAULT_AGENT_RUNTIMES,
           codex: { ...DEFAULT_AGENT_RUNTIMES.codex, enabled: true },
-          claude: { enabled: false, executablePath: "", defaults: {}, roleOverrides: {} },
-          antigravity: {
-            enabled: false,
-            executablePath: "",
-            defaults: { mode: "auto" },
-            roleOverrides: {},
-          },
         },
       }).map((definition) => definition.kind),
     ).toEqual(["codex"]);
@@ -282,22 +238,7 @@ describe("agent-runtime capability policies", () => {
     expect(
       getAvailableRuntimeDefinitions({
         runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
-        agentRuntimes: {
-          opencode: {
-            defaults: { rules: [] },
-            roleOverrides: {},
-            enabled: false,
-            executablePath: "",
-          },
-          codex: { ...DEFAULT_AGENT_RUNTIMES.codex, enabled: false },
-          claude: { enabled: false, executablePath: "", defaults: {}, roleOverrides: {} },
-          antigravity: {
-            enabled: false,
-            executablePath: "",
-            defaults: { mode: "auto" },
-            roleOverrides: {},
-          },
-        },
+        agentRuntimes: DEFAULT_AGENT_RUNTIMES,
       }).map((definition) => definition.kind),
     ).toEqual([]);
   });
@@ -311,58 +252,28 @@ describe("agent-runtime capability policies", () => {
     });
 
     expect(validateRuntimeDefinitionsForOpenDucktor([descriptor])).toEqual([
-      "Runtime 'opencode' is incompatible with OpenDucktor: [workflow] missing OpenDucktor workflow tool support",
+      "Runtime 'opencode' is incompatible with OpenDucktor: missing OpenDucktor workflow tool support",
     ]);
   });
 
   test("runtime selection resolution never falls back to OpenCode implicitly", () => {
-    const codex = CODEX_RUNTIME_DESCRIPTOR;
-
-    expect(
-      resolveRuntimeKindSelectionState({
-        runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, codex],
-        requestedRuntimeKind: "codex",
-      }),
-    ).toEqual({
-      status: "resolved",
-      runtimeKind: "codex",
-      requestedRuntimeKind: "codex",
-    });
-    expect(
-      resolveRuntimeKindSelectionState({
-        runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-        requestedRuntimeKind: null,
-      }),
-    ).toEqual({ status: "missing-request", runtimeKind: null });
-    expect(
-      resolveRuntimeKindSelectionState({
-        runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-        requestedRuntimeKind: "codex",
-      }),
-    ).toEqual({
-      status: "unknown-request",
-      runtimeKind: null,
-      requestedRuntimeKind: "codex",
-    });
-    expect(
-      resolveRuntimeKindSelectionState({
-        runtimeDefinitions: [],
-        requestedRuntimeKind: "codex",
-      }),
-    ).toEqual({
-      status: "no-definitions",
-      runtimeKind: null,
-      requestedRuntimeKind: "codex",
-    });
-    expect(
-      resolveRuntimeKindSelection({
-        runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-        requestedRuntimeKind: null,
-      }),
-    ).toBeNull();
+    const select = (
+      requestedRuntimeKind: RuntimeKind | null,
+      runtimeDefinitions: RuntimeDescriptor[] = [
+        OPENCODE_RUNTIME_DESCRIPTOR,
+        CODEX_RUNTIME_DESCRIPTOR,
+      ],
+    ) => resolveRuntimeKindSelection({ runtimeDefinitions, requestedRuntimeKind });
+    expect(select("codex")).toBe("codex");
+    expect(select("claude")).toBeNull();
+    expect(select(null)).toBeNull();
+    expect(select(null, [OPENCODE_RUNTIME_DESCRIPTOR])).toBeNull();
+    expect(select("codex", [OPENCODE_RUNTIME_DESCRIPTOR])).toBeNull();
+    expect(select("codex", [])).toBeNull();
   });
 
   test("uses role-specific scopes for role selection while defaults require all scopes", () => {
+    const role = (roleId: string) => specPlanBuildWorkflow.roles.find(({ id }) => id === roleId)!;
     const workspaceOnly = withCapabilities({
       workflow: {
         ...OPENCODE_RUNTIME_DESCRIPTOR.capabilities.workflow,
@@ -382,65 +293,19 @@ describe("agent-runtime capability policies", () => {
       },
     });
 
+    expect(runtimeSupportsRole(OPENCODE_RUNTIME_DESCRIPTOR, role("planner"))).toBe(true);
+    expect(runtimeSupportsRole(OPENCODE_RUNTIME_DESCRIPTOR, role("qa"))).toBe(true);
+    expect(runtimeSupportsRole(workspaceOnly, role("spec"))).toBe(true);
+    expect(runtimeSupportsRole(workspaceOnly, role("planner"))).toBe(true);
+    expect(runtimeSupportsRole(workspaceOnly, role("qa"))).toBe(false);
+    expect(runtimeSupportsRole(taskOnly, role("qa"))).toBe(true);
+    expect(runtimeSupportsRole(taskOnly, role("build"))).toBe(false);
+    expect(runtimeSupportsRole(buildAndWorkspace, role("build"))).toBe(true);
+    expect(filterRuntimeDefinitionsForRole([workspaceOnly, taskOnly], role("qa"))).toEqual([
+      taskOnly,
+    ]);
     expect(
-      runtimeSupportsRole(
-        OPENCODE_RUNTIME_DESCRIPTOR,
-        specPlanBuildWorkflow.roles.find(({ id }) => id === "planner")!,
-      ),
-    ).toBe(true);
-    expect(
-      runtimeSupportsRole(
-        OPENCODE_RUNTIME_DESCRIPTOR,
-        specPlanBuildWorkflow.roles.find(({ id }) => id === "qa")!,
-      ),
-    ).toBe(true);
-    expect(
-      runtimeSupportsRole(
-        workspaceOnly,
-        specPlanBuildWorkflow.roles.find(({ id }) => id === "spec")!,
-      ),
-    ).toBe(true);
-    expect(
-      runtimeSupportsRole(
-        workspaceOnly,
-        specPlanBuildWorkflow.roles.find(({ id }) => id === "planner")!,
-      ),
-    ).toBe(true);
-    expect(
-      runtimeSupportsRole(
-        workspaceOnly,
-        specPlanBuildWorkflow.roles.find(({ id }) => id === "qa")!,
-      ),
-    ).toBe(false);
-    expect(
-      runtimeSupportsRole(
-        taskOnly,
-        specPlanBuildWorkflow.roles.find(({ id }) => id === "qa")!,
-      ),
-    ).toBe(true);
-    expect(
-      runtimeSupportsRole(
-        taskOnly,
-        specPlanBuildWorkflow.roles.find(({ id }) => id === "build")!,
-      ),
-    ).toBe(false);
-    expect(
-      runtimeSupportsRole(
-        buildAndWorkspace,
-        specPlanBuildWorkflow.roles.find(({ id }) => id === "build")!,
-      ),
-    ).toBe(true);
-    expect(
-      filterRuntimeDefinitionsForRole(
-        [workspaceOnly, taskOnly],
-        specPlanBuildWorkflow.roles.find(({ id }) => id === "qa")!,
-      ),
-    ).toEqual([taskOnly]);
-    expect(
-      filterRuntimeDefinitionsForRole(
-        [workspaceOnly, buildAndWorkspace],
-        specPlanBuildWorkflow.roles.find(({ id }) => id === "build")!,
-      ),
+      filterRuntimeDefinitionsForRole([workspaceOnly, buildAndWorkspace], role("build")),
     ).toEqual([buildAndWorkspace]);
     expect(
       filterRuntimeDefinitionsForDefaultSelection(

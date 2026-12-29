@@ -30,6 +30,7 @@ import {
   createAgentMessageDeliveryService,
   type AgentMessageDeliveryDependencies,
 } from "../agent-message-delivery-service";
+import { liveSessionSnapshot } from "../../../test-support/live-session-fixture";
 
 /** The workspace checkout of the harness session. */
 export const scope = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace-1" };
@@ -89,17 +90,12 @@ export const sessionState = ({
   readonly statusUnavailableReason?: string;
   readonly goal?: AgentSessionLiveSnapshot["goal"];
 }): AgentSessionLiveSnapshot => {
-  const snapshot: AgentSessionLiveSnapshot = {
-    ref,
+  const snapshot = liveSessionSnapshot(ref, {
     activity,
-    title: "Chat",
-    startedAt: "2026-10-08T09:00:00.000Z",
     pendingApprovals: blocked
       ? [{ requestId: "approval-1", requestType: "command_execution", title: "Run tests" }]
       : [],
-    pendingQuestions: [],
-    contextUsage: null,
-  };
+  });
   if (foregroundTurnActive !== undefined) snapshot.foregroundTurnActive = foregroundTurnActive;
   if (statusUnavailableReason !== undefined)
     snapshot.statusUnavailableReason = statusUnavailableReason;
@@ -107,8 +103,8 @@ export const sessionState = ({
   return snapshot;
 };
 
-const transcript = (event: TranscriptEvent): AgentSessionLiveEnvelope => ({
-  type: "transcript_event",
+const transcript = <Event extends TranscriptEvent>(event: Event) => ({
+  type: "transcript_event" as const,
   event,
 });
 
@@ -123,13 +119,17 @@ export const turnEnd = (turnOutcome?: "completed" | "interrupted" | "failed") =>
   return transcript(event);
 };
 
-export const turnError = (message: string) =>
+export const turnError = (
+  message: string,
+  fields: Partial<Extract<TranscriptEvent, { type: "turn_error" }>> = {},
+) =>
   transcript({
     type: "turn_error",
     externalSessionId: ref.externalSessionId,
     timestamp,
     message,
     sessionRef: ref,
+    ...fields,
   });
 
 export const foregroundEnd = (turnOutcome: "completed" | "interrupted" | "failed" = "completed") =>
@@ -243,7 +243,9 @@ export const createHarness = (
       state,
     };
     if (submissionId) event.submissionId = submissionId;
-    Effect.runSync(service.observeChanges([transcript(event)]));
+    const receipt = transcript(event);
+    Effect.runSync(service.observeChanges([receipt]));
+    return receipt;
   };
   return {
     calls,

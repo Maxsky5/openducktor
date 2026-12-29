@@ -10,11 +10,11 @@
 
 /* Radix keeps the overlay and content mounted until their exit animations end. */
 [data-slot="dialog-overlay"][data-state="open"] {
-  animation: dialog-fade-in var(--modal-open-dur) var(--modal-ease) both;
+  animation: fade-in var(--modal-open-dur) var(--modal-ease) both;
 }
 
 [data-slot="dialog-overlay"][data-state="closed"] {
-  animation: dialog-fade-out var(--modal-close-dur) var(--modal-ease) both;
+  animation: fade-out var(--modal-close-dur) var(--modal-ease) both;
   /* A fading overlay must not take clicks. `!important` beats the inline style Radix sets. */
   pointer-events: none !important;
 }
@@ -53,24 +53,6 @@
   from,
   to {
     visibility: visible;
-  }
-}
-
-@keyframes dialog-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes dialog-fade-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
   }
 }
 

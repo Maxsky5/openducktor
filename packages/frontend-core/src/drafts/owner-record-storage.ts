@@ -23,15 +23,13 @@ export type OwnerRecordFormat<Identity, Item> = {
 
 type OwnerRecordSerializeResult =
   | { status: "empty" }
-  | { status: "serialized"; payload: string; byteLength: number }
-  | { status: "oversized"; byteLength: number };
+  | { status: "serialized"; payload: string }
+  | { status: "oversized" };
 
 type OwnerRecordReadResult<Item> =
   | { status: "empty" }
   | { status: "restored"; items: Item[]; updatedAt: string }
-  | { status: "invalid"; reason: string }
-  | { status: "expired" }
-  | { status: "oversized"; byteLength: number };
+  | { status: "invalid" | "expired" | "oversized" };
 
 /** A saved string field that must hold more than whitespace. */
 export const nonEmptyStringSchema = z
@@ -98,9 +96,8 @@ export const createOwnerRecordCodec = <Identity, Item>(
     const identity = format.parseKey(ownerKey);
     if (!identity) throw new Error(`Invalid ${label} storage key "${ownerKey}".`);
     const payload = JSON.stringify(format.toRecord(identity, updatedAt, items));
-    const byteLength = measureBytes(payload);
-    if (byteLength > format.maxBytes) return { status: "oversized", byteLength };
-    return { status: "serialized", payload, byteLength };
+    if (measureBytes(payload) > format.maxBytes) return { status: "oversized" };
+    return { status: "serialized", payload };
   };
 
   const parse = ({
@@ -113,34 +110,27 @@ export const createOwnerRecordCodec = <Identity, Item>(
     now: Date;
   }): OwnerRecordReadResult<Item> => {
     if (raw === null) return { status: "empty" };
-    const byteLength = measureBytes(raw);
-    if (byteLength > format.maxBytes) return { status: "oversized", byteLength };
+    if (measureBytes(raw) > format.maxBytes) return { status: "oversized" };
 
     let json: unknown;
     try {
       json = JSON.parse(raw);
     } catch {
-      return { status: "invalid", reason: `Stored ${label}s are not valid JSON.` };
+      return { status: "invalid" };
     }
     const identity = format.parseKey(ownerKey);
-    if (!identity) return { status: "invalid", reason: `Stored ${label} key is invalid.` };
-    const parsed = format.recordSchema(identity).safeParse(json);
-    if (!parsed.success) return { status: "invalid", reason: `Stored ${label} body is invalid.` };
+    const parsed = identity && format.recordSchema(identity).safeParse(json);
+    if (!parsed?.success) return { status: "invalid" };
 
     const record = parsed.data;
-    if (format.toKey(record.identity) !== ownerKey) {
-      return { status: "invalid", reason: `Stored ${label} identity does not match the key.` };
-    }
-    if (record.items.length === 0) {
-      return { status: "invalid", reason: `Stored ${label} body is empty.` };
-    }
-    const updatedAtMs = Date.parse(record.updatedAt);
-    if (!Number.isFinite(updatedAtMs)) {
-      return { status: "invalid", reason: `Stored ${label} update date is invalid.` };
-    }
-    const ageMs = now.getTime() - updatedAtMs;
-    if (ageMs < 0) {
-      return { status: "invalid", reason: `Stored ${label} update date is in the future.` };
+    const ageMs = now.getTime() - Date.parse(record.updatedAt);
+    if (
+      format.toKey(record.identity) !== ownerKey ||
+      record.items.length === 0 ||
+      !Number.isFinite(ageMs) ||
+      ageMs < 0
+    ) {
+      return { status: "invalid" };
     }
     if (ageMs >= OWNER_RECORD_TTL_MS) return { status: "expired" };
     return { status: "restored", items: record.items, updatedAt: record.updatedAt };

@@ -1,5 +1,7 @@
 import { seedTestRunner } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { AgentStudioSelectionState } from "./shell/agent-studio-selection-state";
+import type { AgentStudioSelectedSessionState } from "./selected-session/selected-session-state";
+import { EMPTY_SELECTED_SESSION_RUNTIME_DATA } from "@openducktor/frontend-core/types/selected-session-runtime-data";
 import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows";
 import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
 import type { QueryClient } from "@tanstack/react-query";
@@ -18,7 +20,6 @@ import { toAgentSessionSummary } from "@openducktor/frontend-core/sessions/agent
 import { RuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { ChecksOperationsContext, ChecksStateContext } from "@/state/app-state-contexts";
 import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
-import type { AgentSessionTranscriptState } from "@openducktor/frontend-core/sessions/agent-orchestrator/transcript/session-transcript-state";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { createHookHarness as createSharedHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
@@ -35,6 +36,8 @@ import {
 import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { HostRuntimeStatusContextValue } from "@/types/state-slices";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import { createSessionStartWorkflowRunner } from "@/test-utils/workflow-launch-client";
+import { sessionIdentityFixture } from "@openducktor/frontend-core/test-support/runner-fixture";
 
 export const taskSelectionFixture = (taskId: string): AgentStudioSelectionState => ({
   taskId,
@@ -57,14 +60,9 @@ type HookHarnessOptions = {
   connection?: ClientConnection;
   /** A query client without a connection. The harness binds it to a new test connection. */
   queryClient?: QueryClient;
-  runtimeDefinitionsContext?: RuntimeDefinitionsContextValue;
   runtimeDefinitionsContextRef?: { current: RuntimeDefinitionsContextValue };
-  checksStateContext?: ChecksStateContextValue;
   checksStateContextRef?: { current: ChecksStateContextValue };
-  hostRuntimeStatusContext?: HostRuntimeStatusContextValue;
   hostRuntimeStatusContextRef?: { current: HostRuntimeStatusContextValue };
-  seedSettingsSnapshot?: boolean;
-  seedWorkflowCatalog?: boolean;
   wrapper?: (props: PropsWithChildren) => ReactElement;
 };
 
@@ -81,6 +79,17 @@ export const createWorkflowAssociationFixture = (
   taskId = "task-1",
 ): WorkflowAssociation => ({ kind: "workflow", workspaceId: "workspace-1", taskId, role });
 
+/** Starts a session through the host fake, and sends no message. */
+export const createRunSessionStartWorkflow = (
+  overrides: Partial<Parameters<typeof createSessionStartWorkflowRunner>[0]> = {},
+) =>
+  createSessionStartWorkflowRunner({
+    workspaceId: "workspace-1",
+    startAgentSession: async () => sessionIdentityFixture("session-new"),
+    sendAgentMessage: async () => null,
+    ...overrides,
+  });
+
 type PageAgentSessionOverrides = AgentSessionFixtureOverrides;
 
 const PAGE_SESSION_DEFAULTS: PageAgentSessionOverrides = {
@@ -88,19 +97,25 @@ const PAGE_SESSION_DEFAULTS: PageAgentSessionOverrides = {
   workingDirectory: "/repo",
 };
 
-type TranscriptStateFixtureInput =
-  | AgentSessionTranscriptState
-  | { kind: "failed"; message?: string };
-
-export const createSelectedSessionTranscriptStateFixture = (
-  transcriptState: TranscriptStateFixtureInput = { kind: "visible" },
-): AgentSessionTranscriptState =>
-  transcriptState.kind === "failed"
-    ? {
-        kind: "failed",
-        message: transcriptState.message ?? "The selected conversation could not be loaded.",
-      }
-    : transcriptState;
+export const createSelectedSession = (
+  overrides: Partial<AgentStudioSelectedSessionState> = {},
+): AgentStudioSelectedSessionState => ({
+  preparation: { ready: true, error: null },
+  identity: null,
+  activityState: null,
+  selectedModel: null,
+  loadedSession: null,
+  runtimeData: { ...EMPTY_SELECTED_SESSION_RUNTIME_DATA, todos: [] },
+  runtimeReadiness: {
+    state: "ready",
+    message: null,
+    isLoadingChecks: false,
+    refreshChecks: async () => {},
+  },
+  transcriptState: { kind: "visible" },
+  sessionAuxiliaryError: null,
+  ...overrides,
+});
 
 export const createChecksStateContextValue = createChecksStateFixture;
 
@@ -108,10 +123,9 @@ export { createHostRuntimeStatusContextValue };
 
 const TEST_CHECKS_OPERATIONS_CONTEXT = {
   refreshTaskStoreCheckForRepo: async () =>
-    createSharedTaskStoreCheckFixture(
-      {},
-      { taskStorePath: "/repo/task-stores/workspace/database.sqlite" },
-    ),
+    createSharedTaskStoreCheckFixture({
+      taskStorePath: "/repo/task-stores/workspace/database.sqlite",
+    }),
 } satisfies ComponentProps<typeof ChecksOperationsContext.Provider>["value"];
 
 export const createTaskStoreCheckFixture = createSharedTaskStoreCheckFixture;
@@ -131,17 +145,14 @@ export const createHookHarness = <Props, State>(
   initialProps: Props,
   options?: HookHarnessOptions,
 ) => {
-  const checksOperationsContext = {
-    ...TEST_CHECKS_OPERATIONS_CONTEXT,
-  };
   const runtimeDefinitionsContextRef = options?.runtimeDefinitionsContextRef ?? {
-    current: options?.runtimeDefinitionsContext ?? createRuntimeDefinitionsContextValue(),
+    current: createRuntimeDefinitionsContextValue(),
   };
   const checksStateContextRef = options?.checksStateContextRef ?? {
-    current: options?.checksStateContext ?? createChecksStateContextValue(),
+    current: createChecksStateContextValue(),
   };
   const hostRuntimeStatusContextRef = options?.hostRuntimeStatusContextRef ?? {
-    current: options?.hostRuntimeStatusContext ?? createHostRuntimeStatusContextValue(),
+    current: createHostRuntimeStatusContextValue(),
   };
   if (options?.connection && options.queryClient) {
     throw new Error("Pass either connection or queryClient to the hook harness, not both.");
@@ -156,14 +167,11 @@ export const createHookHarness = <Props, State>(
     );
   const queryClient = connection.queryClient;
   if (!options?.connection) seedTestRunner(queryClient);
-  if (options?.seedWorkflowCatalog !== false)
-    queryClient.setQueryData(workflowQueryKeys.catalog, builtinCompiledCatalogFixture);
-  if (options?.seedSettingsSnapshot !== false) {
-    queryClient.setQueryData(
-      settingsSnapshotQueryOptions().queryKey,
-      createSettingsSnapshotFixture(),
-    );
-  }
+  queryClient.setQueryData(workflowQueryKeys.catalog, builtinCompiledCatalogFixture);
+  queryClient.setQueryData(
+    settingsSnapshotQueryOptions().queryKey,
+    createSettingsSnapshotFixture(),
+  );
 
   const renderQueryProvider = (children: ReactElement): ReactElement => {
     return createElement(ClientConnectionProvider, { connection }, children);
@@ -179,7 +187,7 @@ export const createHookHarness = <Props, State>(
   const wrapper = ({ children }: PropsWithChildren): ReactElement =>
     createElement(
       ChecksOperationsContext.Provider,
-      { value: checksOperationsContext },
+      { value: TEST_CHECKS_OPERATIONS_CONTEXT },
       renderQueryProvider(
         createElement(
           HostRuntimeStatusContext.Provider,

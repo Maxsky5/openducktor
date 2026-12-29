@@ -15,17 +15,15 @@ export const withWorktreeRefresh =
         kind: "task",
         workspaceId: request.workspaceId,
         taskId: request.taskId,
-      }).catch((cause) => console.error("Cannot refresh the workflow terminals.", cause));
+      });
       return outcome;
     } finally {
       // A failed launch can still create a worktree.
-      await queryClient
-        .invalidateQueries({
-          queryKey: taskWorktreeQueryKeys.taskWorktree({
-            workspaceId: request.workspaceId,
-            taskId: request.taskId,
-          }),
-        })
-        .catch((cause) => console.error("Cannot refresh the workflow worktree view.", cause));
+      await queryClient.invalidateQueries({
+        queryKey: taskWorktreeQueryKeys.taskWorktree({
+          workspaceId: request.workspaceId,
+          taskId: request.taskId,
+        }),
+      });
     }
   };

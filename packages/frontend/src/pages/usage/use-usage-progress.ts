@@ -42,10 +42,7 @@ export const useUsageProgress = (
   if (trackedRuntimes.key !== runtimesKey) {
     setTrackedRuntimes({ key: runtimesKey, generation: trackedRuntimes.generation + 1 });
   }
-  const generation =
-    trackedRuntimes.key === runtimesKey
-      ? trackedRuntimes.generation
-      : trackedRuntimes.generation + 1;
+  const { generation } = trackedRuntimes;
   const eligibleRef = useRef<{ generation: number; set: ReadonlySet<RuntimeKind> }>(EMPTY_ELIGIBLE);
   const [state, setState] = useState<
     | (UsageProgressState & {
@@ -111,11 +108,5 @@ export const useUsageProgress = (
       setVisibleGeneration(null);
     };
   }, [active, host]);
-  if (!active || !currentState || !(visible || currentState.first)) return null;
-  return {
-    progress: currentState.progress,
-    share: currentState.share,
-    summarizing: currentState.summarizing,
-    seenSinceMs: currentState.seenSinceMs,
-  };
+  return active && currentState && (visible || currentState.first) ? currentState : null;
 };

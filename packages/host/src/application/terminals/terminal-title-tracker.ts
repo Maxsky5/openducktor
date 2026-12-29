@@ -14,20 +14,13 @@ export const createTerminalTitleTracker = (
   schedule?: TerminalTitleSettlementScheduler,
 ): TerminalTitleTracker => {
   const parser = createTerminalTitleParser();
-  const settler = schedule
-    ? createTerminalTitleSettler({ onSettledTitle, schedule })
-    : createTerminalTitleSettler({ onSettledTitle });
-  let disposed = false;
+  const settler = createTerminalTitleSettler({ onSettledTitle, schedule });
 
   return {
     consume(data) {
-      if (disposed) return;
       const title = parser.consume(data);
       if (title) settler.offer(title);
     },
-    dispose() {
-      disposed = true;
-      settler.dispose();
-    },
+    dispose: settler.dispose,
   };
 };

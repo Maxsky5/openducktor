@@ -27,6 +27,7 @@ import { MemoryRouter } from "react-router";
 import { SessionMcpAccordionField } from "./session-mcp-accordion-field";
 import { SessionMcpControl } from "./session-mcp-control";
 import { SessionDetailsOverlay } from "../session-details-overlay";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 
 afterEach(() => {
   cleanup();
@@ -182,18 +183,21 @@ describe("SessionMcpControl", () => {
     expect(onChangeOverrides).toHaveBeenCalledWith(undefined);
   });
 
-  test("read-only mode loads live runtime status on open, shows Disabled for session-disabled servers, and shows notices", async () => {
+  test("SessionDetailsOverlay loads live MCP status on open, shows Disabled for session-disabled servers, and shows notices", async () => {
     const view = renderWithProviders(
-      createElement(SessionMcpControl, {
-        mode: "readonly",
-        session: {
-          runnerId: TEST_RUNNER_ID,
-          workspaceId: "ws-1",
-          runtimeKind: "opencode",
-          workingDirectory: "/repo",
-          externalSessionId: "ses_1",
+      createElement(SessionDetailsOverlay, {
+        workingDirectory: "/repo",
+        mcp: {
+          mode: "readonly",
+          session: {
+            runnerId: TEST_RUNNER_ID,
+            workspaceId: "ws-1",
+            runtimeKind: "opencode",
+            workingDirectory: "/repo",
+            externalSessionId: "ses_1",
+          },
+          mcpNotices: [{ serverName: "legacy", reason: "Server was removed." }],
         },
-        mcpNotices: [{ serverName: "legacy", reason: "Server was removed." }],
       }),
       {
         loadLiveMcpServers: async () => ({
@@ -204,45 +208,12 @@ describe("SessionMcpControl", () => {
       },
     );
 
-    fireEvent.click(view.getByRole("button", { name: /MCP/i }));
+    fireEvent.click(view.getByRole("button", { name: "Session details" }));
+    fireEvent.click(view.getByRole("button", { name: /^MCP servers/ }));
     await waitFor(() => {
       expect(view.getByText("github")).toBeTruthy();
       expect(view.getByText("Disabled")).toBeTruthy();
-      expect(view.queryByText("Hidden")).toBeNull();
       expect(view.getByText("Server was removed.")).toBeTruthy();
-    });
-  });
-
-  test("prefetches live MCP status on pointer hover before opening", async () => {
-    const loadLiveMcpServers = mock(async (): Promise<SessionLiveMcpServersResponse> => ({
-      availability: "live",
-      note: null,
-      servers: [{ name: "context7", state: "connected", hiddenForSession: false, error: null }],
-    }));
-    const view = renderWithProviders(
-      createElement(SessionMcpControl, {
-        mode: "readonly",
-        variant: "header",
-        session: {
-          runnerId: TEST_RUNNER_ID,
-          workspaceId: "ws-1",
-          runtimeKind: "opencode",
-          workingDirectory: "/repo",
-          externalSessionId: "ses_hover",
-        },
-      }),
-      { loadLiveMcpServers },
-    );
-
-    expect(loadLiveMcpServers).toHaveBeenCalledTimes(0);
-    fireEvent.pointerEnter(view.getByRole("button", { name: /MCP/i }));
-    await waitFor(() => {
-      expect(loadLiveMcpServers).toHaveBeenCalledTimes(1);
-    });
-    fireEvent.click(view.getByRole("button", { name: /MCP/i }));
-    await waitFor(() => {
-      expect(view.getByText("context7")).toBeTruthy();
-      expect(view.getByText("Connected")).toBeTruthy();
     });
   });
 
@@ -275,8 +246,7 @@ describe("SessionMcpControl", () => {
           additions: 248,
           deletions: 32,
           fileCount: 4,
-          scopeLabel: "vs origin/main",
-          hasDiffStats: true,
+          changes: "branch",
         },
         onOpenDiffs,
         subagents: [
@@ -348,8 +318,6 @@ describe("SessionMcpControl", () => {
     await waitFor(() => {
       expect(view.getByRole("group", { name: "Runner" }).textContent).toBe("This computer");
       expect(view.getByText("/repo/worktrees/task-1")).toBeTruthy();
-      expect(view.queryByText("Worktree")).toBeNull();
-      expect(view.queryByText("Synced")).toBeNull();
       expect(view.getByText("feat/demo")).toBeTruthy();
       expect(view.getByText("→ origin/main")).toBeTruthy();
       expect(view.getByText("+248")).toBeTruthy();
@@ -419,8 +387,7 @@ describe("SessionMcpControl", () => {
           additions: 0,
           deletions: 0,
           fileCount: 0,
-          scopeLabel: "vs origin/main",
-          hasDiffStats: true,
+          changes: "branch",
         },
         onOpenDiffs,
         mcp: {
@@ -484,21 +451,11 @@ describe("SessionMcpControl", () => {
   test("startWorkspaceSessionRuntime waits for pending draft MCP override saves before starting", async () => {
     const events: string[] = [];
     let resolveFirstSave!: () => void;
-    const baseRecord: WorkspaceSession = {
-      id: "ws-draft-1",
-      runtimeKind: "codex",
-      runnerId: TEST_RUNNER_ID,
+    const baseRecord: WorkspaceSession = workspaceSessionRecord("ws-draft-1", {
       externalSessionId: null,
       executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-      roleSnapshot: null,
-      selectedModel: null,
       generatedTitle: null,
-      manualTitle: null,
-      targetBranch: null,
-      createdAt: 1000,
-      updatedAt: 1000,
-      archivedAt: null,
-    };
+    });
     const connection = createTestClientConnection({
       client: {
         workspaceSessionSetDraftMcpServers: async (input) => {

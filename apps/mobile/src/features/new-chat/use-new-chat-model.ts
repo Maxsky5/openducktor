@@ -1,5 +1,4 @@
 import {
-  type AgentModelFavorite,
   type RepoConfig,
   RUNTIME_DESCRIPTORS_BY_KIND,
   type RuntimeKind,
@@ -128,8 +127,6 @@ export type NewChatModel = WorkspaceSessionCreateModel & {
   state: NewChatModelState;
   /** Mobile-specific error copy when the model is not ready, or null. */
   error: string | null;
-  /** The favorite models of the host, which the model picker shows first. */
-  favorites: AgentModelFavorite[] | null;
 };
 
 /** Resolves mobile's rich model readiness state from the shared create-model controller. */
@@ -180,13 +177,12 @@ export function resolveNewChatModelReadiness({
   };
 }
 
-/** Wraps `useWorkspaceSessionDraftCore`'s model with mobile readiness state, error copy, and favorites. */
+/** Wraps `useWorkspaceSessionDraftCore`'s model with mobile readiness state and error copy. */
 export function toNewChatModel(
   model: WorkspaceSessionCreateModel,
   defaultSelection: AgentModelSelection | null,
   repoSettings: RepoSettingsRead,
-  favorites: AgentModelFavorite[] | null,
 ): NewChatModel {
   const state = resolveNewChatModelState(model, defaultSelection, repoSettings);
-  return { ...model, state, error: newChatModelError(state), favorites };
+  return { ...model, state, error: newChatModelError(state) };
 }

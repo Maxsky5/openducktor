@@ -11,7 +11,7 @@ import type {
   AgentSessionLiveRegistration,
 } from "../../ports/agent-session-live-adapter-port";
 import type { AntigravityLiveChange } from "../antigravity/antigravity-live-change";
-import { liveSessionRefKey } from "./live-session-ref";
+import { liveSessionRefKey } from "../../application/agent-sessions/live-session-ref";
 import { createOrderedLiveChangeQueue } from "./ordered-live-change-queue";
 import { upsertLiveSessionSnapshots } from "./live-session-snapshot-upserts";
 

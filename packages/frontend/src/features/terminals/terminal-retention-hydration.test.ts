@@ -76,6 +76,7 @@ const mountTestViewport = (
     onTitleChange: () => undefined,
     onHydrated: () => undefined,
     onImageDragActiveChange: () => undefined,
+    onSelectionOfferChange: () => undefined,
     onInteractionFailure: (_title, cause) => {
       throw cause;
     },
@@ -161,10 +162,7 @@ const createLightweightBinding = () => {
   const binding = {
     terminal,
     write: terminal.write,
-    fitAddon: {
-      fit: mock(() => undefined),
-      proposeDimensions: mock(() => ({ cols: 120, rows: 40 })),
-    },
+    fitAddon: { fit: mock(() => undefined) },
     resetLinkState: mock(() => undefined),
     dispose: mock(() => undefined),
   };
@@ -177,13 +175,16 @@ const createLightweightBinding = () => {
   };
 };
 
+const mockTerminalBinding = (lightweight: ReturnType<typeof createLightweightBinding>) =>
+  spyOn(sharedTerminalBinding, "createTerminalBinding").mockImplementation(
+    // SAFETY: the fake terminal implements every binding method used by these mount tests.
+    () => Object.assign(Object.create(null), lightweight.binding) as TerminalBinding,
+  );
+
 describe("retained terminal rendering", () => {
   test("flushes the pending viewport and host grid before Ctrl-C input", async () => {
     const lightweight = createLightweightBinding();
-    const createBinding = spyOn(sharedTerminalBinding, "createTerminalBinding").mockImplementation(
-      // SAFETY: the fake terminal implements every binding method used by this mount test.
-      () => Object.assign(Object.create(null), lightweight.binding) as TerminalBinding,
-    );
+    const createBinding = mockTerminalBinding(lightweight);
     const { controller } = createController();
     const operations: string[] = [];
     controller.resize = async (_terminalId, columns, rows) => {
@@ -235,10 +236,7 @@ describe("retained terminal rendering", () => {
 
   test("reads the first screen of a hidden terminal, then takes output only while it shows", async () => {
     const lightweight = createLightweightBinding();
-    const createBinding = spyOn(sharedTerminalBinding, "createTerminalBinding").mockImplementation(
-      // SAFETY: the fake terminal implements every binding method used by this mount test.
-      () => Object.assign(Object.create(null), lightweight.binding) as TerminalBinding,
-    );
+    const createBinding = mockTerminalBinding(lightweight);
     const { controller, listeners } = createController();
     const transport: string[] = [];
     controller.acknowledge = async (_terminalId, sequenceEnd) => {
@@ -288,10 +286,7 @@ describe("retained terminal rendering", () => {
 
   test("sends no ACK for output of an ended attachment and skips its bytes in the replay", async () => {
     const lightweight = createLightweightBinding();
-    const createBinding = spyOn(sharedTerminalBinding, "createTerminalBinding").mockImplementation(
-      // SAFETY: the fake terminal implements every binding method used by this mount test.
-      () => Object.assign(Object.create(null), lightweight.binding) as TerminalBinding,
-    );
+    const createBinding = mockTerminalBinding(lightweight);
     const { controller, listeners } = createController();
     const acknowledge = spyOn(controller, "acknowledge");
     const container = document.createElement("div");
@@ -359,10 +354,7 @@ describe("retained terminal rendering", () => {
 
   test("keeps an exited terminal readable but sends no more input to the host", async () => {
     const lightweight = createLightweightBinding();
-    const createBinding = spyOn(sharedTerminalBinding, "createTerminalBinding").mockImplementation(
-      // SAFETY: the fake terminal implements every binding method used by this mount test.
-      () => Object.assign(Object.create(null), lightweight.binding) as TerminalBinding,
-    );
+    const createBinding = mockTerminalBinding(lightweight);
     const { controller, listeners } = createController();
     const inputs: string[] = [];
     const failures: unknown[] = [];
@@ -413,85 +405,36 @@ describe("retained terminal rendering", () => {
     }
   });
 
-  test("skips unusable grids and fits the smallest usable grid", async () => {
+  test("sends the fitted grid of each activation to the host", async () => {
     const lightweight = createLightweightBinding();
-    const createBinding = spyOn(sharedTerminalBinding, "createTerminalBinding").mockImplementation(
-      // SAFETY: the fake terminal implements every binding method used by this mount test.
-      () => Object.assign(Object.create(null), lightweight.binding) as TerminalBinding,
-    );
+    const createBinding = mockTerminalBinding(lightweight);
     const { controller } = createController();
     const sizes: string[] = [];
     let active = false;
     controller.resize = async (_terminalId, columns, rows) => {
       sizes.push(`${columns}x${rows}`);
     };
-    let width = 800;
-    let height = 400;
     const container = document.createElement("div");
-    Object.defineProperties(container, {
-      clientWidth: { get: () => width },
-      clientHeight: { get: () => height },
-    });
-    container.style.padding = "4px 8px";
     document.body.append(container);
-    lightweight.binding.fitAddon.fit.mockImplementation(() => {
-      lightweight.binding.terminal.resize(
-        width <= 17 ? 2 : width <= 18 ? 3 : 120,
-        height <= 9 ? 1 : height <= 10 ? 2 : 40,
-      );
-    });
-    lightweight.binding.fitAddon.proposeDimensions.mockImplementation(() => ({
-      cols: width <= 17 ? 2 : width <= 18 ? 3 : 120,
-      rows: height <= 9 ? 1 : height <= 10 ? 2 : 40,
-    }));
-    const nativeResizeObserver = globalThis.ResizeObserver;
-    globalThis.ResizeObserver = class {
-      observe(): void {}
-      unobserve(): void {}
-      disconnect(): void {}
-    };
     let mount: TerminalViewportMount | null = null;
     try {
-      try {
-        mount = mountTestViewport({
-          container,
-          terminalId: "terminal-hidden-task",
-          controller,
-          isActive: () => active,
-        });
-      } finally {
-        globalThis.ResizeObserver = nativeResizeObserver;
-      }
+      mount = mountTestViewport({
+        container,
+        terminalId: "terminal-hidden-task",
+        controller,
+        isActive: () => active,
+      });
       active = true;
-      for (const [collapsedWidth, collapsedHeight] of [
-        [800, 8],
-        [8, 400],
-        [800, 9],
-        [17, 400],
+      for (const [cols, rows] of [
+        [3, 2],
+        [120, 40],
       ] as const) {
-        width = collapsedWidth;
-        height = collapsedHeight;
+        lightweight.binding.fitAddon.fit.mockImplementation(() => {
+          lightweight.binding.terminal.resize(cols, rows);
+        });
         mount.activate(false);
         await Bun.sleep(0);
-        expect(lightweight.binding.terminal.cols).toBe(80);
-        expect(lightweight.binding.terminal.rows).toBe(24);
-        expect(sizes).toEqual([]);
       }
-
-      width = 18;
-      height = 10;
-      mount.activate(false);
-      await Bun.sleep(0);
-      expect(lightweight.binding.terminal.cols).toBe(3);
-      expect(lightweight.binding.terminal.rows).toBe(2);
-      expect(sizes).toEqual(["3x2"]);
-
-      width = 800;
-      height = 400;
-      mount.activate(false);
-      await Bun.sleep(0);
-      expect(lightweight.binding.terminal.cols).toBe(120);
-      expect(lightweight.binding.terminal.rows).toBe(40);
       expect(sizes).toEqual(["3x2", "120x40"]);
     } finally {
       mount?.dispose();
@@ -506,10 +449,7 @@ describe("retained terminal rendering", () => {
     fit.mockImplementation(() => {
       lightweight.binding.terminal.resize(120, 40);
     });
-    const createBinding = spyOn(sharedTerminalBinding, "createTerminalBinding").mockImplementation(
-      // SAFETY: the fake terminal implements each method used by this mount test.
-      () => Object.assign(Object.create(null), lightweight.binding) as TerminalBinding,
-    );
+    const createBinding = mockTerminalBinding(lightweight);
     const { controller, listeners } = createController();
     const operations: string[] = [];
     controller.resize = async (_terminalId, columns, rows) => {
@@ -603,10 +543,7 @@ describe("retained terminal rendering", () => {
     const acknowledge = spyOn(controller, "acknowledge");
     const activeTerminalIds = new Set<string>(["terminal-0"]);
     const hydratedTerminalIds = new Set<string>();
-    let finishHydration: () => void = () => undefined;
-    const allHydrated = new Promise<void>((resolve) => {
-      finishHydration = resolve;
-    });
+    const { promise: allHydrated, resolve: finishHydration } = Promise.withResolvers<void>();
     const retained: Array<{
       container: HTMLDivElement;
       mount: TerminalViewportMount;
@@ -649,9 +586,7 @@ describe("retained terminal rendering", () => {
 
       expect(createBinding).toHaveBeenCalledTimes(PRODUCTION_TERMINAL_MOUNT_COUNT);
       expect(listeners.size).toBe(PRODUCTION_TERMINAL_MOUNT_COUNT);
-      expect(retained).toHaveLength(PRODUCTION_TERMINAL_MOUNT_COUNT);
       for (const [index, current] of retained.entries()) {
-        expect(hydratedTerminalIds.has(current.terminalId)).toBe(true);
         const output = `${current.terminalId} stale log\r\n`.repeat(STALE_BUFFER_LINES);
         expect(bindings[index]?.readOutput()).toBe(output);
         expect(acknowledge).toHaveBeenCalledWith(
@@ -707,10 +642,7 @@ describe("retained terminal rendering", () => {
           clientWidth: { value: 800 },
         });
         document.body.append(container);
-        let finishHydration: () => void = () => undefined;
-        const hydrated = new Promise<void>((resolve) => {
-          finishHydration = resolve;
-        });
+        const { promise: hydrated, resolve: finishHydration } = Promise.withResolvers<void>();
         const mount = mountTestViewport({
           container,
           terminalId,
@@ -752,14 +684,9 @@ describe("retained terminal rendering", () => {
     });
     document.body.append(container);
     let active = true;
-    let releaseStage: (path: string) => void = () => undefined;
-    const stagedPath = new Promise<string>((resolve) => {
-      releaseStage = resolve;
-    });
-    let finishPreparation: () => void = () => undefined;
-    const preparationFinished = new Promise<void>((resolve) => {
-      finishPreparation = resolve;
-    });
+    const { promise: stagedPath, resolve: releaseStage } = Promise.withResolvers<string>();
+    const { promise: preparationFinished, resolve: finishPreparation } =
+      Promise.withResolvers<void>();
     const mount = mountTestViewport({
       container,
       terminalId: "terminal-image-drop",

@@ -15,10 +15,10 @@
 // phone stage shows only the phone.
 import type { ReactElement } from "react";
 import { SceneFrame, type SceneViewProps } from "../../frame/SceneFrame";
+import { ActionMenu } from "../../replicas/mobile/ActionMenu";
 import { ApproveTaskSheet } from "../../replicas/mobile/ApproveSheet";
 import { MobileStage } from "../../replicas/mobile/MobileStage";
 import { PhoneFrame } from "../../replicas/mobile/PhoneFrame";
-import { QuickActionsMenu } from "../../replicas/mobile/QuickActionsMenu";
 import { HUMAN_REVIEW_ACTIONS } from "../../replicas/mobile/review-actions";
 import { SessionScreen } from "../../replicas/mobile/SessionScreen";
 import { StartSessionSheet } from "../../replicas/mobile/StartSessionSheet";
@@ -39,7 +39,6 @@ import {
 } from "../../sample/mobile-review";
 import { BUILDER_FIX_SESSION, KICKOFF } from "../../sample/studio";
 import {
-  EFFORTS,
   NOTES,
   PULL_REQUEST,
   REPORT,
@@ -54,7 +53,6 @@ import {
   TOOLS,
   WORKED,
 } from "./sample";
-import "./view.css";
 
 /** The fix turn of the Builder, which ended before the review. */
 function FixTurn(): ReactElement {
@@ -81,7 +79,7 @@ export function MobilePullRequestView(props: SceneViewProps): ReactElement {
           <PhoneFrame
             overlay={
               <>
-                <QuickActionsMenu items={HUMAN_REVIEW_ACTIONS} />
+                <ActionMenu menu="quick" title="Quick Actions" actions={HUMAN_REVIEW_ACTIONS} />
                 <Touch />
               </>
             }
@@ -146,7 +144,6 @@ export function MobilePullRequestView(props: SceneViewProps): ReactElement {
               role="Builder"
               session={BUILDER_FIX_SESSION}
               target={TARGET}
-              efforts={EFFORTS}
               startModes={START_MODES}
               hidden
             />

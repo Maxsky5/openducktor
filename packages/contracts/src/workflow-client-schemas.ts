@@ -3,7 +3,7 @@ import { z } from "zod";
 import { workflowIdSchema } from "./workflow-condition-schemas";
 import { agentRoleDefinitionSchema, workflowDefinitionSchema } from "./workflow-definition-schemas";
 import { workflowToneSchema } from "./workflow-display-schemas";
-import { agentPromptPlaceholderSchema } from "./prompt-schemas";
+import { workflowVersionPromptSchema } from "./workflow-library-schemas";
 
 import { workflowReferenceSchema } from "./workflow-reference-schemas";
 export { workflowReferenceSchema, type WorkflowReference } from "./workflow-reference-schemas";
@@ -27,18 +27,10 @@ export const workflowBoardDefinitionSchema = z.strictObject({
 });
 export type WorkflowBoardDefinition = z.infer<typeof workflowBoardDefinitionSchema>;
 
-const workflowPromptTemplateSchema = z.strictObject({
-  id: workflowIdSchema,
-  purpose: z.enum(["system", "kickoff", "message", "permission", "goal"]),
-  builtinVersion: z.number().int().positive(),
-  template: z.string(),
-  requiredPlaceholders: z.array(agentPromptPlaceholderSchema).optional(),
-  label: z.string(),
-  description: z.string(),
+const workflowPromptTemplateSchema = workflowVersionPromptSchema.extend({
   /** The roles that use the template. No role marks shared prompt information. */
   roleIds: z.array(workflowIdSchema),
 });
-export type WorkflowPromptTemplate = z.infer<typeof workflowPromptTemplateSchema>;
 /** Where a workflow comes from. Only a repository workflow has an origin. */
 export const workflowOriginSchema = z.strictObject({
   kind: z.literal("repository"),

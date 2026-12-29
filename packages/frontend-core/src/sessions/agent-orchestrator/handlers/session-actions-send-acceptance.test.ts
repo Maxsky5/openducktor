@@ -11,10 +11,7 @@ import { createFeedbackFake } from "../../../test-support/feedback-fake";
 import { sessionMessagesToArray } from "../../../test-support/session-message-test-helpers";
 import { createAgentSessionTranscriptEventConsumer } from "../events/session-transcript-events";
 import { createSessionTurnState } from "../support/session-turn-state";
-import {
-  createSessionUpdater as createEventSessionUpdater,
-  listenToAgentSessionEvents,
-} from "../events/session-events-test-harness";
+import { listenToAgentSessionEvents } from "../events/session-events-test-harness";
 import {
   buildSession,
   createSessionActions,
@@ -40,7 +37,6 @@ describe("agent-orchestrator/handlers/session-actions send acceptance", () => {
       {
         feedback: createFeedbackFake(),
         readSession: sessions.getSessionSnapshot,
-        ensureSession: (identity, create) => sessions.getSessionSnapshot(identity) ?? create(),
         updateSession: sessions.updateSession,
         updateSessionTodos: () => {},
         sessionTurnState,
@@ -154,11 +150,6 @@ describe("agent-orchestrator/handlers/session-actions send acceptance", () => {
       const unsubscribe = await listenToAgentSessionEvents({
         adapter,
         sessionsRef,
-        updateSession: createEventSessionUpdater(sessionsRef),
-        externalSessionId: "session-1",
-        workspaceId: "workspace-1",
-        resolveTurnDurationMs: () => undefined,
-        clearTurnDuration: () => {},
       });
       try {
         const actions = createSessionActions({ adapter, sessionsRef });
@@ -228,11 +219,6 @@ describe("agent-orchestrator/handlers/session-actions send acceptance", () => {
       const unsubscribe = await listenToAgentSessionEvents({
         adapter,
         sessionsRef,
-        updateSession: createEventSessionUpdater(sessionsRef),
-        externalSessionId: "session-1",
-        workspaceId: "workspace-1",
-        resolveTurnDurationMs: () => undefined,
-        clearTurnDuration: () => {},
       });
       try {
         const actions = createSessionActions({ adapter, sessionsRef });

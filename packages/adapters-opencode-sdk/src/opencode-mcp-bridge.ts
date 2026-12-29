@@ -14,7 +14,7 @@ import {
 import { operationError } from "./opencode-client";
 
 /** The workspace binding of the OpenDucktor MCP servers of one directory. */
-type McpOwner = {
+export type McpOwner = {
   runnerId: string;
   workspaceId: string;
   workingDirectory: string;
@@ -36,16 +36,6 @@ export const OPENCODE_WORKFLOW_DESIGNER_MINIMUM_VERSION = "2.0.30";
 /** How long the bridge can stay `pending` before the install fails. */
 const MCP_CONNECT_TIMEOUT_MS = 30_000;
 
-/**
- * The OpenDucktor MCP servers of each directory of one OpenCode runtime. OpenCode keeps a server
- * that `mcp.add` installs only in the services of the location of its directory
- * (`packages/core/src/mcp/index.ts`). OpenCode shuts down an idle location and sends
- * `location.shutdown`, so the next use of the directory installs the server again.
- *
- * `mcp.add` has no session field, so every session of the directory sees the tools of a server.
- * The bridge installs `openducktor_workflows` only when a Workflow designer session needs it. The
- * mandatory session rules deny its tools in every other session.
- */
 export const createChangeWaiter = (timeoutMs: number) => {
   const waiters = new Set<() => void>();
   let version = 0;
@@ -73,6 +63,16 @@ export const createChangeWaiter = (timeoutMs: number) => {
   };
 };
 
+/**
+ * The OpenDucktor MCP servers of each directory of one OpenCode runtime. OpenCode keeps a server
+ * that `mcp.add` installs only in the services of the location of its directory
+ * (`packages/core/src/mcp/index.ts`). OpenCode shuts down an idle location and sends
+ * `location.shutdown`, so the next use of the directory installs the server again.
+ *
+ * `mcp.add` has no session field, so every session of the directory sees the tools of a server.
+ * The bridge installs `openducktor_workflows` only when a Workflow designer session needs it. The
+ * mandatory session rules deny its tools in every other session.
+ */
 export const createOpenCodeMcpBridge = ({
   client,
   resolveMcpServerConfig,
@@ -99,8 +99,6 @@ export const createOpenCodeMcpBridge = ({
   };
   const key = (server: McpServerName, directory: string) => JSON.stringify([server, directory]);
 
-  const changed = waiter.wake;
-
   const waitForChange = (seen: number, server: McpServerName, identity: McpOwner) =>
     waiter.wait(seen, () =>
       operationError(
@@ -108,7 +106,7 @@ export const createOpenCodeMcpBridge = ({
         `connect the '${server}' MCP server`,
         "runtime_unavailable",
         "The native MCP connection remained pending.",
-        "Check the workspace MCP bridge command, then restart the selected runtime.",
+        "Check the MCP bridge in Diagnostics, then restart the selected runtime.",
       ),
     );
 
@@ -185,7 +183,7 @@ export const createOpenCodeMcpBridge = ({
           "error" in listed.status
             ? listed.status.error
             : `Native MCP status: ${listed.status.status}.`,
-          "Check the workspace MCP bridge command, then restart the selected runtime.",
+          "Check the MCP bridge in Diagnostics, then restart the selected runtime.",
         );
       await waitForChange(seen, server, identity);
     }
@@ -260,17 +258,17 @@ export const createOpenCodeMcpBridge = ({
       );
     },
     /** OpenCode reported an MCP status change, so a pending connection can read it again. */
-    statusChanged: changed,
+    statusChanged: waiter.wake,
     /** OpenCode shut down the services of the location of `directory`, with their MCP servers. */
     locationShutdown: (directory: string): void => {
       installed.delete(key("openducktor", directory));
       installed.delete(key(ODT_WORKFLOWS_MCP_SERVER_NAME, directory));
-      changed();
+      waiter.wake();
     },
     /** Ends every wait, because the runtime connection closed. */
     close: (): void => {
       owners.clear();
-      changed();
+      waiter.wake();
     },
   };
 };

@@ -1,9 +1,5 @@
 import { createHash, type Hash } from "node:crypto";
 import { parentPort } from "node:worker_threads";
-import {
-  codexImageGenerationPart,
-  type CodexImageGenerationPreparation,
-} from "@openducktor/adapters-codex-app-server";
 import { fileTypeFromBuffer } from "file-type";
 import { HostValidationError } from "../../effect/host-errors";
 import { decodeInlineImage, invalidImage } from "./generated-image-decode";
@@ -13,35 +9,24 @@ import type {
   GeneratedImageWorkerResponse,
 } from "./generated-image-worker-protocol";
 
-let history: { image: CodexImageGenerationPreparation; hash?: Hash } | undefined;
+/** The hash of the inline image whose chunks arrive now. */
+let historyHash: Hash | undefined;
 
 const prepare = async (
   request: GeneratedImageWorkerRequest,
 ): Promise<GeneratedImageWorkerResponse> => {
-  if (request.kind === "history-start") {
-    if (history) throw new Error("Image history preparation already started.");
-    const { item } = request.image;
-    history = { image: request.image };
-    if (item.status === "completed" && item.savedPath === undefined && request.hasInlineOutput) {
-      history.hash = createHash("sha256").update("inline\0");
-    }
-    return { kind: "ack" };
-  }
   if (request.kind === "history-chunk") {
-    if (!history?.hash) throw new Error("Image history preparation has no active hash.");
-    history.hash.update(request.chunk);
+    historyHash ??= createHash("sha256").update("inline\0");
+    historyHash.update(request.chunk);
     return { kind: "ack" };
   }
   if (request.kind === "history-end") {
-    if (!history) throw new Error("Image history preparation has not started.");
-    const { image, hash } = history;
-    history = undefined;
-    return {
-      kind: "history",
-      part: codexImageGenerationPart(image.item, image.context, hash?.digest("hex")),
-    };
+    if (!historyHash) throw new Error("Image history preparation has not started.");
+    const revision = historyHash.digest("hex");
+    historyHash = undefined;
+    return { kind: "revision", revision };
   }
-  if (history) throw new Error("Image history preparation has not finished.");
+  if (historyHash) throw new Error("Image history preparation has not finished.");
   const bytes =
     request.kind === "inline"
       ? decodeInlineImage(request.base64, request.itemId)

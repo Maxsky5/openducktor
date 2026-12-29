@@ -1,5 +1,5 @@
 import { ChevronDown, Plus, Trash2 } from "lucide-react";
-import { type ReactElement, useState } from "react";
+import { type ChangeEvent, type ReactElement, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CollapsibleContent } from "@/components/ui/collapsible-content";
 import { Collapsible } from "@/components/ui/collapsible-root";
@@ -146,53 +146,38 @@ function AzureDevOpsRemoteMapping({
             ["fetchUrl", "Fetch URL"],
             ["pushUrls", "Push URLs"],
           ] as const
-        ).map(([field, label]) => (
-          <div
-            key={field}
-            className={field === "pushUrls" ? "grid gap-2 md:col-span-2" : "grid gap-2"}
-          >
-            <Label htmlFor={`repo-azure-mapping-${index}-${field}`}>{label}</Label>
-            {field === "pushUrls" ? (
-              <Textarea
-                id={`repo-azure-mapping-${index}-${field}`}
-                value={draft[field]}
-                placeholder="One URL per line or comma-separated"
-                disabled={disabled}
-                aria-invalid={touchedFields.has(field) && errors[field] ? true : undefined}
-                aria-describedby={
-                  touchedFields.has(field) && errors[field]
-                    ? `repo-azure-mapping-${index}-${field}-error`
-                    : undefined
-                }
-                onBlur={() => setTouchedFields((current) => new Set(current).add(field))}
-                onChange={(event) => onChange({ ...draft, [field]: event.currentTarget.value })}
-              />
-            ) : (
-              <Input
-                id={`repo-azure-mapping-${index}-${field}`}
-                value={draft[field]}
-                disabled={disabled}
-                aria-invalid={touchedFields.has(field) && errors[field] ? true : undefined}
-                aria-describedby={
-                  touchedFields.has(field) && errors[field]
-                    ? `repo-azure-mapping-${index}-${field}-error`
-                    : undefined
-                }
-                onBlur={() => setTouchedFields((current) => new Set(current).add(field))}
-                onChange={(event) => onChange({ ...draft, [field]: event.currentTarget.value })}
-              />
-            )}
-            {touchedFields.has(field) && errors[field] ? (
-              <p
-                id={`repo-azure-mapping-${index}-${field}-error`}
-                role="alert"
-                className="text-xs text-danger"
-              >
-                {remoteMappingErrorMessage(field, errors[field])}
-              </p>
-            ) : null}
-          </div>
-        ))}
+        ).map(([field, label]) => {
+          const error = touchedFields.has(field) ? errors[field] : null;
+          const id = `repo-azure-mapping-${index}-${field}`;
+          const fieldProps = {
+            id,
+            value: draft[field],
+            disabled,
+            "aria-invalid": error ? true : undefined,
+            "aria-describedby": error ? `${id}-error` : undefined,
+            onBlur: () => setTouchedFields((current) => new Set(current).add(field)),
+            onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+              onChange({ ...draft, [field]: event.currentTarget.value }),
+          };
+          return (
+            <div
+              key={field}
+              className={field === "pushUrls" ? "grid gap-2 md:col-span-2" : "grid gap-2"}
+            >
+              <Label htmlFor={id}>{label}</Label>
+              {field === "pushUrls" ? (
+                <Textarea {...fieldProps} placeholder="One URL per line or comma-separated" />
+              ) : (
+                <Input {...fieldProps} />
+              )}
+              {error ? (
+                <p id={`${id}-error`} role="alert" className="text-xs text-danger">
+                  {remoteMappingErrorMessage(field, error)}
+                </p>
+              ) : null}
+            </div>
+          );
+        })}
       </div>
       <Button
         type="button"

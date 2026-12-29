@@ -188,7 +188,9 @@ export function FavoriteModelPicker({ state, runtimes, profiles, loading = false
                 saved={model}
                 name={model.modelId}
                 provider={
-                  model.providerId === model.runtimeKind ? profile.harnessLabel : model.providerId
+                  model.providerId === model.runtimeKind
+                    ? RUNTIME_DESCRIPTORS_BY_KIND[model.runtimeKind].label
+                    : model.providerId
                 }
                 profile={profile.showProfileName ? profile.profileName : undefined}
               />

@@ -74,7 +74,6 @@ export const createServerRunnerPorts = ({
     },
     runtimeProfiles: createRemoteRuntimeProfileSettings(runner),
     usage: createRemoteUsage(runner),
-    /** The terminals, the worktree actions, and the local attachments of the runner. */
     workspaceTools: createServerWorkspaceToolLink(runner),
     /** The runtime admission, the session import reads, and the Claude metadata of the runner. */
     sessionTools: createServerSessionToolLink(runner),

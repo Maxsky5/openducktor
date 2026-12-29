@@ -16,16 +16,10 @@ import {
 import { createHookHarness } from "../../test-support/react-hook-harness";
 import { createTestClientConnection } from "../../test-support/test-client-connection";
 import { useTaskCleanupImpact } from "./use-task-cleanup-impact";
+import { agentSessionRecordFixture } from "../../test-support/agent-session-record-fixture";
 
-const createSessionFixture = (): AgentSessionRecord => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: "session-1",
-  role: "build",
-  runtimeKind: "opencode",
-  workingDirectory: "/worktrees/task-1",
-  startedAt: "2026-07-27T12:00:00.000Z",
-  selectedModel: null,
-});
+const createSessionFixture = () =>
+  agentSessionRecordFixture("session-1", { workingDirectory: "/worktrees/task-1" });
 
 const createHost = () => {
   const sessionFixture = createSessionFixture();

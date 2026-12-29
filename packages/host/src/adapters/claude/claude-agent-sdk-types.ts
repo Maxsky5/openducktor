@@ -1,6 +1,5 @@
 import type { ClaudeLaunchPolicyPort } from "../../application/runtimes/claude-launch-policy";
 import type { ClaudeGoalTracking } from "./claude-agent-sdk-goals";
-import type { ErrorState } from "./claude-agent-sdk-errors";
 import type { AgentSessionBackgroundTaskStopInput } from "@openducktor/contracts";
 import type {
   PermissionResult,
@@ -13,7 +12,6 @@ import type {
   AgentModelSelection,
   AgentSessionBackgroundWork,
   AgentSessionSummary,
-  AgentSessionTodoItem,
   AgentUserMessageDisplayPart,
   ForkAgentSessionInput,
   ResumeAgentSessionInput,
@@ -21,11 +19,6 @@ import type {
   WorkflowRolePolicyResolver,
 } from "@openducktor/core";
 import type { Effect, Fiber } from "effect";
-
-export type {
-  ClaudeAgentSdkService,
-  ClaudeAgentSdkServiceError,
-} from "../../application/runtimes/claude-agent-sdk-service";
 
 import type {
   HostOperationErrorAggregate,
@@ -35,12 +28,9 @@ import type { RuntimeSessionTarget } from "../../ports/runtime-registry-port";
 import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 import type { OpenDucktorMcpBridgeConnection } from "../mcp/openducktor-mcp-environment";
 import type { AsyncInputQueue } from "./claude-agent-sdk-queue";
-import type { ClaudeBackgroundToolState } from "./claude-agent-sdk-background-tools";
 import type { ClaudeEventSession } from "./claude-agent-sdk-event-session";
-import type { ClaudeNativeActivityState } from "./claude-agent-sdk-activity";
 import type { ClaudeProtocolObject } from "./claude-agent-sdk-ingress-schemas";
 import type { WorkspaceFileSearch } from "../file-search/workspace-file-search";
-import type { ClaudeToolDenialRecord } from "./claude-agent-sdk-tool-denials";
 import type { ClaudeSdkHelpers } from "./claude-sdk-helper-client";
 
 /** Resolves the runner-local checkout folder of one workspace. */
@@ -65,7 +55,6 @@ export type CreateClaudeAgentSdkServiceInput = {
   loginFolder?: string | null;
   sdkHelpers?: ClaudeSdkHelpers;
   onDispose?: () => Effect.Effect<void>;
-  historyStorage?: "memory" | "disk";
   resolveMcpBridgeConnection: ClaudeMcpBridgeConnectionResolver;
   /** Tool paths in the checkout of a worktree session go to the worktree. */
   resolveCheckoutPath: ClaudeCheckoutPathResolver;
@@ -77,7 +66,7 @@ export type CreateClaudeAgentSdkServiceInput = {
    */
   composerPredictionsEnabled: () => boolean;
   readRuntimeVersion?: () => string | null;
-  sessionStore?: ClaudeSessionStore;
+  sessionStore: ClaudeSessionStore;
   toolDiscovery: ToolDiscoveryPort;
   now?: () => string;
   randomId?: () => string;
@@ -209,77 +198,38 @@ type ClaudePendingUserMessageAdmission = {
   readonly reject: (reason: Error) => void;
 };
 
-export type ClaudeSession = ClaudeBackgroundToolState &
-  ClaudeNativeActivityState &
-  ErrorState & {
-    disabledTools?: ReadonlySet<string>;
-    appliedPermissionMode?: string;
-    requestedPermissionMode?: string;
-    acceptedUserMessages: ClaudeAcceptedUserMessage[];
-    activeBackgroundSubagentTaskIds?: Set<string>;
-    activeManualCompaction?: ClaudeManualCompactionState;
-    activeSdkUserTurnCount: number;
-    abortController: AbortController;
-    activity: ClaudeSessionActivity;
-    replyStartedAt?: string;
-    externalSessionId: string;
-    input: ClaudeSessionInput;
-    /** The runner-local checkout folder of the workspace of the session. */
-    checkoutPath: string;
-    lastAssistantTextMessageId?: string;
-    lastAssistantText?: string;
-    lastAssistantTextFinal?: boolean;
-    lastAssistantTextTurnIndex?: number;
-    lastSuccessfulResultTurnIndex?: number;
-    lastAssistantNativeUuid?: string;
-    lastAssistantNativeUuidTurnIndex?: number;
-    completedReplyChainIds?: Map<string, string>;
-    model: AgentModelSelection | undefined;
-    parentExternalSessionId?: string;
-    pendingApprovals: Map<string, PendingApproval>;
-    pendingQuestions: Map<string, PendingQuestion>;
-    sdkInitiatedTurnActive?: boolean;
-    /** A successful result waits for the SDK idle state, which then completes its turn. */
-    resultAwaitsSdkIdle?: boolean;
-    sdkState?: "idle" | "requires_action" | "running";
-    pendingUserTurnCount: number;
-    query: ClaudeSessionQuery;
-    queue: AsyncInputQueue<SDKUserMessage>;
-    runtimeId: string;
-    startedAt: string;
-    summary: AgentSessionSummary;
-    streamAssistantMessageOrdinal: number;
-    streamAssistantMessageIdsByBlockIndex: Map<number, string>;
-    hiddenSubagentTaskIds?: Set<string>;
-    subagentMessageIdsByTaskId: Map<string, string>;
-    subagentAgentIdsByToolUseId?: Map<string, string>;
-    subagentTaskIdsByToolUseId: Map<string, string>;
-    subagentEventSessionsByToolUseId?: Map<string, ClaudeEventSession>;
-    subagentEventSessionsByTaskId?: Map<string, ClaudeEventSession>;
-    toolEndedAtMsByCallId: Map<string, number>;
-    toolStartedAtMsByCallId: Map<string, number>;
-    todosById: Map<string, AgentSessionTodoItem>;
-    /** The calls of this session and its subagents that a policy denied without asking. */
-    toolDenialsByCallId: Map<string, ClaudeToolDenialRecord>;
-    /** Sent user messages that the CLI has not admitted yet, by message UUID. */
-    pendingUserMessageAdmissions: Map<string, ClaudePendingUserMessageAdmission>;
-    /** Steered messages that no turn has read yet, by message UUID. */
-    unreadSteeredUserMessages: Map<string, ClaudeAcceptedUserMessage>;
-    /** The user rejected an approval prompt, so the next `aborted_tools` result is interrupted. */
-    userRejectStopsTurn?: true;
-    /** The goal state that the adapter read. It exists after a restore or a goal command. */
-    goalTracking?: ClaudeGoalTracking;
-    /** The environment of the Claude process, which locates its transcript. */
-    transcriptEnvironment: NodeJS.ProcessEnv;
-    profileLabel?: string;
-    loginFolder?: string | null;
-    redact?: (text: string) => string;
-  };
+export type ClaudeSession = ClaudeEventSession & {
+  acceptedUserMessages: ClaudeAcceptedUserMessage[];
+  activeSdkUserTurnCount: number;
+  abortController: AbortController;
+  input: ClaudeSessionInput;
+  /** The runner-local checkout folder of the workspace of the session. */
+  checkoutPath: string;
+  model: AgentModelSelection | undefined;
+  parentExternalSessionId?: string;
+  pendingApprovals: Map<string, PendingApproval>;
+  pendingQuestions: Map<string, PendingQuestion>;
+  pendingUserTurnCount: number;
+  query: ClaudeSessionQuery;
+  queue: AsyncInputQueue<SDKUserMessage>;
+  runtimeId: string;
+  sdkState?: "idle" | "requires_action" | "running";
+  startedAt: string;
+  summary: AgentSessionSummary;
+  toolEndedAtMsByCallId: Map<string, number>;
+  /** Sent user messages that the CLI has not admitted yet, by message UUID. */
+  pendingUserMessageAdmissions: Map<string, ClaudePendingUserMessageAdmission>;
+  /** Steered messages that no turn has read yet, by message UUID. */
+  unreadSteeredUserMessages: Map<string, ClaudeAcceptedUserMessage>;
+  /** The goal state that the adapter read. It exists after a restore or a goal command. */
+  goalTracking?: ClaudeGoalTracking;
+  /** The environment of the Claude process, which locates its transcript. */
+  transcriptEnvironment: NodeJS.ProcessEnv;
+};
 
 export type ClaudeSessionContext = Omit<ClaudeSession, "query">;
 
 export type ClaudeSessionStore = {
-  readonly sessions: Map<string, ClaudeSession>;
   /** Close local resources; the consumer can call this without joining itself. */
   close(session: ClaudeSession): void;
   confirmClosed(session: ClaudeSession): Effect.Effect<void, HostOperationErrorAggregate>;

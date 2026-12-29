@@ -15,7 +15,6 @@ const VIRTUAL_CARD_ESTIMATED_HEIGHT_PX = 156;
 const VIRTUAL_COMPACT_CARD_ESTIMATED_HEIGHT_PX = 116;
 const VIRTUAL_CARD_GAP_PX = 12;
 const VIRTUAL_OVERSCAN_PX = 360;
-const INITIAL_VIEWPORT_HEIGHT_FALLBACK_PX = 900;
 
 type UseKanbanVirtualizationArgs = {
   tasks: KanbanColumnData["tasks"];
@@ -30,9 +29,6 @@ export function useKanbanVirtualization({
 }: UseKanbanVirtualizationArgs): UseKanbanVirtualizationResult {
   const [containerElement, setContainerElement] = useState<HTMLDivElement | null>(null);
   const shouldVirtualize = tasks.length >= VIRTUALIZATION_MIN_TASK_COUNT;
-  const containerRef = useCallback((node: HTMLDivElement | null): void => {
-    setContainerElement(node);
-  }, []);
   const contentRevisionsByTaskId = useMemo(
     () =>
       Object.fromEntries(
@@ -98,49 +94,25 @@ export function useKanbanVirtualization({
   );
   const layoutKey = `${tasks.length}:${virtualLayout.totalHeight}:${itemHeights.join(",")}`;
 
-  const layoutRef = useRef<VirtualLayoutSnapshot>({
-    itemOffsets: virtualLayout.itemOffsets,
-    itemHeights,
-    totalHeight: virtualLayout.totalHeight,
-  });
-  useEffect(() => {
-    layoutRef.current = {
-      itemOffsets: virtualLayout.itemOffsets,
-      itemHeights,
-      totalHeight: virtualLayout.totalHeight,
-    };
-  }, [itemHeights, virtualLayout.itemOffsets, virtualLayout.totalHeight]);
-
   const [visibleRange, setVisibleRange] = useState<VirtualWindowRange>(() =>
     findVirtualWindowRange({
       itemOffsets: virtualLayout.itemOffsets,
       itemHeights,
       totalHeight: virtualLayout.totalHeight,
       viewportStart: -VIRTUAL_OVERSCAN_PX,
-      viewportEnd:
-        (globalThis.window === undefined
-          ? INITIAL_VIEWPORT_HEIGHT_FALLBACK_PX
-          : window.innerHeight) + VIRTUAL_OVERSCAN_PX,
+      viewportEnd: window.innerHeight + VIRTUAL_OVERSCAN_PX,
     }),
   );
 
   const syncViewportRef = useRef<() => void>(() => {});
   useEffect(() => {
     syncViewportRef.current = () => {
-      if (!shouldVirtualize || globalThis.window === undefined) {
+      if (!shouldVirtualize || !containerElement) {
         return;
       }
 
-      const viewportElement = containerElement;
-      if (!viewportElement) {
-        return;
-      }
-
-      const { itemOffsets, itemHeights: latestItemHeights, totalHeight } = layoutRef.current;
-      const rect = viewportElement.getBoundingClientRect();
-      const closestScrollContainer = viewportElement.closest("[data-main-scroll-container='true']");
-      const scrollContainer =
-        closestScrollContainer instanceof HTMLElement ? closestScrollContainer : null;
+      const rect = containerElement.getBoundingClientRect();
+      const scrollContainer = mainScrollContainer(containerElement);
       const containerRect = scrollContainer?.getBoundingClientRect();
       const viewportHeight = scrollContainer?.clientHeight ?? window.innerHeight;
       const { viewportStart, viewportEnd } = resolveVirtualViewportWindow({
@@ -150,9 +122,9 @@ export function useKanbanVirtualization({
       });
 
       const nextRange = findVirtualWindowRange({
-        itemOffsets,
-        itemHeights: latestItemHeights,
-        totalHeight,
+        itemOffsets: virtualLayout.itemOffsets,
+        itemHeights,
+        totalHeight: virtualLayout.totalHeight,
         viewportStart: viewportStart - VIRTUAL_OVERSCAN_PX,
         viewportEnd: viewportEnd + VIRTUAL_OVERSCAN_PX,
       });
@@ -168,33 +140,23 @@ export function useKanbanVirtualization({
         return nextRange;
       });
     };
-  }, [containerElement, shouldVirtualize]);
+  }, [containerElement, itemHeights, shouldVirtualize, virtualLayout]);
 
   useEffect(() => {
-    if (!shouldVirtualize || globalThis.window === undefined || !containerElement) {
+    if (!shouldVirtualize || !containerElement) {
       return;
     }
 
-    return registerViewportSubscriber({
-      element: containerElement,
-      onSync: () => {
-        syncViewportRef.current();
-      },
-    });
+    return registerViewportSubscriber(containerElement, () => syncViewportRef.current());
   }, [containerElement, shouldVirtualize]);
 
   useEffect(() => {
-    if (!shouldVirtualize || !containerElement || globalThis.ResizeObserver === undefined) {
+    if (!shouldVirtualize || !containerElement) {
       return;
     }
 
     let frameHandle: number | null = null;
-    const scheduleMeasurementInvalidation = (): void => {
-      if (globalThis.window === undefined) {
-        updateHeights({ type: "invalidate" });
-        return;
-      }
-
+    const observer = new ResizeObserver(() => {
       if (frameHandle !== null) {
         return;
       }
@@ -204,16 +166,12 @@ export function useKanbanVirtualization({
         updateHeights({ type: "invalidate" });
         syncViewportRef.current();
       });
-    };
-
-    const observer = new ResizeObserver(() => {
-      scheduleMeasurementInvalidation();
     });
 
     observer.observe(containerElement);
     return () => {
       observer.disconnect();
-      if (frameHandle !== null && globalThis.window !== undefined) {
+      if (frameHandle !== null) {
         window.cancelAnimationFrame(frameHandle);
       }
     };
@@ -246,37 +204,6 @@ export function useKanbanVirtualization({
     [contentKey, taskCardView, contentRevisionsByTaskId],
   );
 
-  const visibleTasks = useMemo<KanbanColumnData["tasks"]>(() => {
-    if (!shouldVirtualize) {
-      return tasks;
-    }
-
-    if (visibleRange.endIndex < visibleRange.startIndex) {
-      return [];
-    }
-
-    return tasks.slice(visibleRange.startIndex, visibleRange.endIndex + 1);
-  }, [shouldVirtualize, tasks, visibleRange]);
-
-  const virtualSpacerOffsets = useMemo(() => {
-    if (!shouldVirtualize) {
-      return { topSpacerHeight: 0, bottomSpacerHeight: 0 };
-    }
-
-    return getVirtualWindowEdgeOffsets({
-      range: visibleRange,
-      itemOffsets: virtualLayout.itemOffsets,
-      itemHeights,
-      totalHeight: virtualLayout.totalHeight,
-    });
-  }, [
-    shouldVirtualize,
-    itemHeights,
-    virtualLayout.itemOffsets,
-    virtualLayout.totalHeight,
-    visibleRange,
-  ]);
-
   const renderModel = useMemo<KanbanVirtualizationRenderModel>(() => {
     if (!shouldVirtualize) {
       return {
@@ -288,24 +215,23 @@ export function useKanbanVirtualization({
     return {
       kind: "virtualized",
       totalHeight: virtualLayout.totalHeight,
-      topSpacerHeight: virtualSpacerOffsets.topSpacerHeight,
-      bottomSpacerHeight: virtualSpacerOffsets.bottomSpacerHeight,
-      visibleTasks,
+      ...getVirtualWindowEdgeOffsets({
+        range: visibleRange,
+        itemOffsets: virtualLayout.itemOffsets,
+        itemHeights,
+        totalHeight: virtualLayout.totalHeight,
+      }),
+      visibleTasks: tasks.slice(visibleRange.startIndex, visibleRange.endIndex + 1),
     };
-  }, [shouldVirtualize, tasks, virtualLayout.totalHeight, virtualSpacerOffsets, visibleTasks]);
+  }, [itemHeights, shouldVirtualize, tasks, virtualLayout, visibleRange]);
 
   return {
-    containerRef,
+    containerRef: setContainerElement,
     renderModel,
     measurementVersion,
     onMeasuredHeight,
   };
 }
-
-type KanbanViewportSubscriber = {
-  element: HTMLDivElement;
-  onSync: () => void;
-};
 
 type KanbanVirtualizedRenderModel = {
   kind: "virtualized";
@@ -327,12 +253,6 @@ type UseKanbanVirtualizationResult = {
   renderModel: KanbanVirtualizationRenderModel;
   measurementVersion: number;
   onMeasuredHeight: (taskId: string, height: number) => void;
-};
-
-type VirtualLayoutSnapshot = {
-  itemOffsets: number[];
-  itemHeights: number[];
-  totalHeight: number;
 };
 
 type HeightCache = {
@@ -402,20 +322,17 @@ const updateHeightCache = (state: HeightCache, action: HeightUpdate): HeightCach
     }
 
     const nextHeightsByTaskId: Record<string, number> = {};
-    let removedMeasurement = false;
     for (const [taskId, measuredHeight] of Object.entries(state.heightsByTaskId)) {
       if (
         Object.hasOwn(action.contentRevisionsByTaskId, taskId) &&
         state.contentRevisionsByTaskId[taskId] === action.contentRevisionsByTaskId[taskId]
       ) {
         nextHeightsByTaskId[taskId] = measuredHeight;
-      } else {
-        removedMeasurement = true;
       }
     }
 
     return {
-      heightsByTaskId: removedMeasurement ? nextHeightsByTaskId : state.heightsByTaskId,
+      heightsByTaskId: nextHeightsByTaskId,
       taskCardView: state.taskCardView,
       contentKey: action.contentKey,
       contentRevisionsByTaskId: action.contentRevisionsByTaskId,
@@ -434,113 +351,64 @@ const updateHeightCache = (state: HeightCache, action: HeightUpdate): HeightCach
   }
 
   return {
+    ...state,
     heightsByTaskId: {
       ...state.heightsByTaskId,
       [action.taskId]: action.height,
     },
-    taskCardView: state.taskCardView,
-    contentKey: state.contentKey,
-    contentRevisionsByTaskId: state.contentRevisionsByTaskId,
     version: state.version + 1,
   };
 };
 
-const viewportSubscribers = new Map<number, KanbanViewportSubscriber>();
-const viewportScrollContainers = new Map<HTMLElement, number>();
-let viewportSubscriptionId = 0;
+/** The scroll container of the page, which every lane of the board shares. */
+const mainScrollContainer = (element: HTMLElement): HTMLElement | null =>
+  element.closest<HTMLElement>("[data-main-scroll-container='true']");
+
+// All lanes share one set of viewport listeners. The first lane adds them and the last removes them.
+const viewportSubscribers = new Set<() => void>();
+let viewportScrollContainer: HTMLElement | null = null;
 let viewportSyncFrameHandle: number | null = null;
-let hasViewportWindowListeners = false;
 
 const scheduleViewportSubscribersSync = (): void => {
-  if (globalThis.window === undefined || viewportSyncFrameHandle !== null) {
+  if (viewportSyncFrameHandle !== null) {
     return;
   }
 
   viewportSyncFrameHandle = window.requestAnimationFrame(() => {
     viewportSyncFrameHandle = null;
-    for (const subscriber of viewportSubscribers.values()) {
-      subscriber.onSync();
+    for (const onSync of viewportSubscribers) {
+      onSync();
     }
   });
 };
 
-const onViewportWindowEvent = (): void => {
-  scheduleViewportSubscribersSync();
+const addViewportListeners = (element: HTMLElement): void => {
+  viewportScrollContainer = mainScrollContainer(element);
+  window.addEventListener("scroll", scheduleViewportSubscribersSync, { passive: true });
+  window.addEventListener("resize", scheduleViewportSubscribersSync);
+  viewportScrollContainer?.addEventListener("scroll", scheduleViewportSubscribersSync, {
+    passive: true,
+  });
 };
 
-const retainViewportWindowListeners = (): void => {
-  if (globalThis.window === undefined || hasViewportWindowListeners) {
-    return;
-  }
-
-  window.addEventListener("scroll", onViewportWindowEvent, { passive: true });
-  window.addEventListener("resize", onViewportWindowEvent);
-  hasViewportWindowListeners = true;
-};
-
-const releaseViewportWindowListeners = (): void => {
-  if (
-    globalThis.window === undefined ||
-    !hasViewportWindowListeners ||
-    viewportSubscribers.size > 0 ||
-    viewportScrollContainers.size > 0
-  ) {
-    return;
-  }
-
-  window.removeEventListener("scroll", onViewportWindowEvent);
-  window.removeEventListener("resize", onViewportWindowEvent);
+const removeViewportListeners = (): void => {
+  window.removeEventListener("scroll", scheduleViewportSubscribersSync);
+  window.removeEventListener("resize", scheduleViewportSubscribersSync);
+  viewportScrollContainer?.removeEventListener("scroll", scheduleViewportSubscribersSync);
+  viewportScrollContainer = null;
   if (viewportSyncFrameHandle !== null) {
     window.cancelAnimationFrame(viewportSyncFrameHandle);
     viewportSyncFrameHandle = null;
   }
-  hasViewportWindowListeners = false;
 };
 
-const retainViewportScrollContainer = (container: HTMLElement): void => {
-  const nextCount = (viewportScrollContainers.get(container) ?? 0) + 1;
-  viewportScrollContainers.set(container, nextCount);
-  if (nextCount === 1) {
-    container.addEventListener("scroll", onViewportWindowEvent, { passive: true });
-  }
-};
-
-const releaseViewportScrollContainer = (container: HTMLElement): void => {
-  const currentCount = viewportScrollContainers.get(container);
-  if (!currentCount) {
-    return;
-  }
-
-  if (currentCount === 1) {
-    viewportScrollContainers.delete(container);
-    container.removeEventListener("scroll", onViewportWindowEvent);
-    releaseViewportWindowListeners();
-    return;
-  }
-
-  viewportScrollContainers.set(container, currentCount - 1);
-};
-
-const registerViewportSubscriber = (subscriber: KanbanViewportSubscriber): (() => void) => {
-  retainViewportWindowListeners();
-
-  const closestScrollContainer = subscriber.element.closest("[data-main-scroll-container='true']");
-  const scrollContainer =
-    closestScrollContainer instanceof HTMLElement ? closestScrollContainer : null;
-  if (scrollContainer) {
-    retainViewportScrollContainer(scrollContainer);
-  }
-
-  const subscriberId = viewportSubscriptionId;
-  viewportSubscriptionId += 1;
-  viewportSubscribers.set(subscriberId, subscriber);
+const registerViewportSubscriber = (element: HTMLElement, onSync: () => void): (() => void) => {
+  if (viewportSubscribers.size === 0) addViewportListeners(element);
+  viewportSubscribers.add(onSync);
   scheduleViewportSubscribersSync();
 
   return () => {
-    viewportSubscribers.delete(subscriberId);
-    if (scrollContainer) {
-      releaseViewportScrollContainer(scrollContainer);
-    }
-    releaseViewportWindowListeners();
+    viewportSubscribers.delete(onSync);
+    if (viewportSubscribers.size === 0) removeViewportListeners();
   };
 };

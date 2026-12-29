@@ -9,19 +9,11 @@ type PanelTogglesProps = { bottom?: boolean; right?: boolean };
 export function PanelToggles({ bottom = false, right = true }: PanelTogglesProps): ReactElement {
   return (
     <>
-      <span
-        className="sh-icon pt-toggle pt-bottom"
-        aria-pressed={bottom ? "true" : "false"}
-        data-toggle="bottom"
-      >
+      <span className="sh-icon pt-toggle pt-bottom" aria-pressed={bottom} data-toggle="bottom">
         <PanelBottomOpen className="when-closed" />
         <PanelBottomClose className="when-open" />
       </span>
-      <span
-        className="sh-icon pt-toggle"
-        aria-pressed={right ? "true" : "false"}
-        data-toggle="right"
-      >
+      <span className="sh-icon pt-toggle" aria-pressed={right} data-toggle="right">
         <PanelRightOpen className="when-closed" />
         <PanelRightClose className="when-open" />
       </span>

@@ -148,12 +148,8 @@ export function createTerminalChatAction({
 
   return {
     configure: (nextAction) => {
-      const previousKey = activeConfig?.key ?? null;
+      if (nextAction?.key !== activeConfig?.key) offeredKey = null;
       activeConfig = nextAction ?? null;
-      const nextKey = activeConfig?.key ?? null;
-      if (nextKey === null || nextKey !== previousKey) {
-        offeredKey = null;
-      }
       renderButton();
     },
     setTouchGestureActive: (active) => {

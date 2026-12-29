@@ -4,10 +4,10 @@ import type { ToolDiscoveryId } from "../../ports/tool-discovery-port";
 
 export type ToolDiscoveryPathOptions = {
   applicationsDir?: string;
-  bundledToolBinDirs?: Partial<Record<ToolDiscoveryId, string>>;
+  bundledToolBinDirs?: Partial<Record<ToolDiscoveryId, string>> | undefined;
   homeDir?: string;
   platform?: NodeJS.Platform;
-  providedToolPaths?: Partial<Record<ToolDiscoveryId, string>>;
+  providedToolPaths?: Partial<Record<ToolDiscoveryId, string>> | undefined;
 };
 
 export type ToolDiscoveryContext = {
@@ -77,14 +77,6 @@ const commandTool = ({
   sources,
 });
 
-const BUN_TOOL_DESCRIPTOR = commandTool({
-  command: "bun",
-  overrideVariable: "OPENDUCKTOR_BUN_PATH",
-});
-const NODE_TOOL_DESCRIPTOR = commandTool({
-  command: "node",
-  overrideVariable: "OPENDUCKTOR_NODE_PATH",
-});
 const GIT_TOOL_DESCRIPTOR = commandTool({
   command: "git",
   overrideVariable: "OPENDUCKTOR_GIT_PATH",
@@ -173,11 +165,9 @@ const CODEX_TOOL_DESCRIPTOR: ToolDiscoveryDescriptor = commandTool({
 
 export const TOOL_DISCOVERY_DESCRIPTORS = {
   antigravity: ANTIGRAVITY_TOOL_DESCRIPTOR,
-  bun: BUN_TOOL_DESCRIPTOR,
   claude: CLAUDE_TOOL_DESCRIPTOR,
   codex: CODEX_TOOL_DESCRIPTOR,
   git: GIT_TOOL_DESCRIPTOR,
   githubCli: GITHUB_CLI_TOOL_DESCRIPTOR,
-  node: NODE_TOOL_DESCRIPTOR,
   opencode: OPENCODE_TOOL_DESCRIPTOR,
 } satisfies Record<ToolDiscoveryId, ToolDiscoveryDescriptor>;

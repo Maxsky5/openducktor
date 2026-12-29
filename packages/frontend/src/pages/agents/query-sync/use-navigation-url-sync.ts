@@ -49,6 +49,11 @@ export function useNavigationUrlSync({
     const parsed = taskRouteStateSchema.safeParse(locationState);
     return parsed.success ? parsed.data : {};
   }, [locationState]);
+  const ownedNavigation = readTaskRouteIntent(
+    parseNavigationStateFromSearchParams(searchParams),
+    workspaceId,
+    routeState,
+  );
   const [scope, setScope] = useState(() => ({ workspaceId, searchParams, initialNavigation }));
   const waitsForInitialWriteRef = useRef(false);
   const latestSearchParamsRef = useRef(searchParams);
@@ -57,19 +62,8 @@ export function useNavigationUrlSync({
   const [snapshot, setSnapshot] = useState(() => ({
     enabled,
     address: { locationKey, locationState: routeState, navigationType, searchKey, searchParams },
-    navigation:
-      initialNavigation ??
-      readTaskRouteIntent(
-        parseNavigationStateFromSearchParams(searchParams),
-        workspaceId,
-        routeState,
-      ),
+    navigation: initialNavigation ?? ownedNavigation,
   }));
-  const ownedNavigation = readTaskRouteIntent(
-    parseNavigationStateFromSearchParams(searchParams),
-    workspaceId,
-    routeState,
-  );
   const workspaceChanged = scope.workspaceId !== workspaceId;
   const enabledResyncNeeded =
     snapshot.enabled !== enabled && !isSameNavigationState(snapshot.navigation, ownedNavigation);

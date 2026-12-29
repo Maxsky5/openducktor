@@ -1,5 +1,6 @@
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { perConnection } from "@openducktor/frontend-core/lib/per-connection";
+import { createListeners } from "@openducktor/frontend-core/lib/listeners";
 import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
 import type { ChatLinkedFile } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 import { useSyncExternalStore } from "react";
@@ -83,10 +84,7 @@ export const unsavedFileStates = (states: readonly FileTabState[]): FileTabState
 export const createFileTabRegistry = (): FileTabRegistry => {
   const owners = new Map<string, Map<string, Entry>>();
   const discards = new Map<string, number>();
-  const listeners = new Set<() => void>();
-  const emit = (): void => {
-    for (const listener of listeners) listener();
-  };
+  const listeners = createListeners();
   const stateOf = ({ file, store, leavePolicy }: Entry): FileTabState => ({
     file,
     leavePolicy,
@@ -98,12 +96,7 @@ export const createFileTabRegistry = (): FileTabRegistry => {
     entries.delete(key);
   };
   return {
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     editor: (ownerKey, file) => {
       let entries = owners.get(ownerKey);
       if (!entries) {
@@ -127,7 +120,7 @@ export const createFileTabRegistry = (): FileTabRegistry => {
           const leavePolicy = leavePolicyOf(store.get());
           if (leavePolicy === created.leavePolicy) return;
           created.leavePolicy = leavePolicy;
-          emit();
+          listeners.notify();
         });
         entries.set(key, created);
         entry = created;
@@ -159,7 +152,7 @@ export const createFileTabRegistry = (): FileTabRegistry => {
         drop(entries, key);
         changed = true;
       }
-      if (changed) emit();
+      if (changed) listeners.notify();
     },
     discard: (ownerKey, fileKeys) => {
       const entries = owners.get(ownerKey);
@@ -170,7 +163,7 @@ export const createFileTabRegistry = (): FileTabRegistry => {
         entry.store.dispatch({ type: "reset" });
       }
       discards.set(ownerKey, (discards.get(ownerKey) ?? 0) + 1);
-      emit();
+      listeners.notify();
     },
     discardCount: (ownerKey) => discards.get(ownerKey) ?? 0,
     removeOwners: (ownerKeys) => {
@@ -180,7 +173,7 @@ export const createFileTabRegistry = (): FileTabRegistry => {
         owners.delete(ownerKey);
         discards.delete(ownerKey);
       }
-      emit();
+      listeners.notify();
     },
   };
 };

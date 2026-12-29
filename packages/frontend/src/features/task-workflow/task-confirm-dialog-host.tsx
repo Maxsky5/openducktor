@@ -1,4 +1,3 @@
-import type { OnTaskCommitted } from "@openducktor/frontend-core/tasks/workflow/task-workflow-continuation";
 import { type ReactElement, useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 import { TaskCloseConfirmDialog } from "@/components/features/task-details/task-close-confirm-dialog";
@@ -14,6 +13,8 @@ import { useLastKnownTask } from "@openducktor/frontend-core/tasks/details/use-l
 import type { TaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 
+type TaskConfirmResult = Awaited<ReturnType<TaskWorkflowActions["onDelete" | "onResetTask"]>>;
+
 type TaskConfirmWorkspaceIdentity = { workspaceId: string };
 
 /**
@@ -26,7 +27,6 @@ type TaskConfirmRequest = TaskConfirmWorkspaceIdentity & {
   action: TaskConfirmRequestAction;
   /** The element that had focus when the request started. The dialog has no trigger. */
   returnFocus: HTMLElement | null;
-  onCommitted?: OnTaskCommitted | undefined;
 };
 
 /** The tasks and handlers of the active workspace. */
@@ -46,11 +46,7 @@ export type TaskConfirmDialogHostModel = TaskConfirmWorkspace & {
 };
 
 type TaskConfirmDialogHostState = {
-  onConfirmTaskAction: (
-    taskId: string,
-    action: TaskConfirmRequestAction,
-    onCommitted?: OnTaskCommitted,
-  ) => void;
+  onConfirmTaskAction: (taskId: string, action: TaskConfirmRequestAction) => void;
   model: TaskConfirmDialogHostModel | null;
 };
 
@@ -70,7 +66,7 @@ export function useTaskConfirmDialogHost({
     request !== null && request.workspaceId === workspaceIdentity?.workspaceId;
   if (request && !isWorkspaceCurrent) setRequest(null);
   const onConfirmTaskAction = useCallback(
-    (taskId: string, action: TaskConfirmRequestAction, onCommitted?: OnTaskCommitted): void => {
+    (taskId: string, action: TaskConfirmRequestAction): void => {
       if (!workspaceIdentity) {
         toast.error("Unable to open the confirmation", {
           description: `No workspace is active for task ${taskId}. Select its workspace and try again.`,
@@ -87,7 +83,6 @@ export function useTaskConfirmDialogHost({
         action,
         returnFocus,
         ...workspaceIdentity,
-        onCommitted,
       });
     },
     [workspaceIdentity],
@@ -112,21 +107,12 @@ export function TaskConfirmDialogHost({
   if (request.action === "close") {
     return <RequestedTaskCloseDialog key={request.id} {...model} />;
   }
-  // Delete returns no task, and a reset returns the task that its continuation needs.
-  return request.action === "delete" ? (
+  return (
     <RequestedTaskConfirmDialog
       key={request.id}
       {...model}
       request={{ ...request, action: request.action }}
-      run={model.onDelete}
-    />
-  ) : (
-    <RequestedTaskConfirmDialog
-      key={request.id}
-      {...model}
-      request={{ ...request, action: request.action }}
-      run={model.onResetTask}
-      onCommitted={request.onCommitted}
+      run={request.action === "delete" ? model.onDelete : model.onResetTask}
     />
   );
 }
@@ -144,7 +130,6 @@ function RequestedTaskCloseDialog({
     <TaskCloseDialogForTask
       task={task}
       onCloseTask={onCloseTask}
-      onCommitted={request.onCommitted}
       onSucceeded={() => onSucceeded(request.taskId)}
       onCloseAutoFocus={restoreFocusOnClose(request, onClosed)}
     />
@@ -155,13 +140,11 @@ function TaskCloseDialogForTask({
   task,
   onCloseTask,
   onSucceeded,
-  onCommitted,
   onCloseAutoFocus,
 }: {
   task: TaskCard;
   onCloseTask: TaskWorkflowActions["onCloseTask"];
   onSucceeded: () => void;
-  onCommitted?: OnTaskCommitted | undefined;
   onCloseAutoFocus: (event: Event) => void;
 }): ReactElement {
   const { dialog } = useTaskCloseConfirmDialog({
@@ -170,22 +153,19 @@ function TaskCloseDialogForTask({
     initiallyOpen: true,
     run: onCloseTask,
     onSucceeded,
-    onCommitted,
   });
   return <TaskCloseConfirmDialog {...dialog} onCloseAutoFocus={onCloseAutoFocus} />;
 }
 
-function RequestedTaskConfirmDialog<Result>({
+function RequestedTaskConfirmDialog({
   request,
   tasks,
   run,
-  onCommitted,
   onSucceeded,
   onClosed,
 }: Pick<TaskConfirmDialogHostModel, "tasks" | "onSucceeded" | "onClosed"> & {
   request: TaskConfirmRequest & { action: TaskConfirmAction };
-  run: (taskId: string) => Promise<Result>;
-  onCommitted?: ((result: Result) => Promise<void>) | undefined;
+  run: (taskId: string) => Promise<TaskConfirmResult>;
 }): ReactElement {
   const task = useLastKnownTask(tasks, request.taskId);
   const { dialog } = useTaskConfirmDialog({
@@ -195,7 +175,6 @@ function RequestedTaskConfirmDialog<Result>({
     initiallyOpen: true,
     run,
     onSucceeded: () => onSucceeded(request.taskId),
-    onCommitted,
   });
   const dialogProps = {
     ...dialog,

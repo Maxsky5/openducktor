@@ -3,7 +3,7 @@ import type { DiffScopeState, GitConflict } from "../contracts";
 
 type UpstreamState = Pick<
   DiffScopeState,
-  "upstreamAheadBehind" | "upstreamStatus" | "upstreamError" | "error"
+  "upstreamAheadBehind" | "upstreamStatus" | "upstreamError"
 >;
 
 const toGitConflict = (
@@ -36,7 +36,6 @@ const toUpstreamState = (
       },
       upstreamStatus: "tracking",
       upstreamError: null,
-      error: null,
     };
   }
 
@@ -46,7 +45,6 @@ const toUpstreamState = (
       upstreamAheadBehind: { ahead: upstreamAheadBehind.ahead, behind: 0 },
       upstreamStatus: "untracked",
       upstreamError: null,
-      error: null,
     };
   }
 
@@ -54,14 +52,10 @@ const toUpstreamState = (
     upstreamAheadBehind: null,
     upstreamStatus: "error",
     upstreamError: upstreamAheadBehind.message,
-    error: null,
   };
 };
 
 export const toScopeSnapshot = (snapshot: GitWorktreeStatus): DiffScopeState => {
-  const { upstreamAheadBehind, upstreamStatus, upstreamError, error } = toUpstreamState(
-    snapshot.upstreamAheadBehind,
-  );
   return {
     branch: snapshot.currentBranch.name ?? null,
     localChanges: null,
@@ -70,21 +64,15 @@ export const toScopeSnapshot = (snapshot: GitWorktreeStatus): DiffScopeState => 
     fileStatuses: snapshot.fileStatuses,
     uncommittedFileCount: snapshot.fileStatuses.length,
     commitsAheadBehind: snapshot.targetAheadBehind,
-    upstreamAheadBehind,
-    upstreamStatus,
-    upstreamError: upstreamError ?? null,
-    error,
+    ...toUpstreamState(snapshot.upstreamAheadBehind),
+    error: null,
     hashVersion: snapshot.snapshot.hashVersion,
     statusHash: snapshot.snapshot.statusHash,
-    diffHash: snapshot.snapshot.diffHash,
   };
 };
 
 /** The uncommitted scope. Its file list holds every local group, so comment checks see each path. */
 export const toLocalScopeSnapshot = (changes: GitLocalChanges): DiffScopeState => {
-  const { upstreamAheadBehind, upstreamStatus, upstreamError, error } = toUpstreamState(
-    changes.upstreamAheadBehind,
-  );
   return {
     branch: changes.currentBranch.name ?? null,
     localChanges: changes,
@@ -97,12 +85,9 @@ export const toLocalScopeSnapshot = (changes: GitLocalChanges): DiffScopeState =
     fileStatuses: changes.fileStatuses,
     uncommittedFileCount: changes.fileStatuses.length,
     commitsAheadBehind: { ahead: 0, behind: 0 },
-    upstreamAheadBehind,
-    upstreamStatus,
-    upstreamError: upstreamError ?? null,
-    error,
+    ...toUpstreamState(changes.upstreamAheadBehind),
+    error: null,
     hashVersion: changes.snapshot.hashVersion,
     statusHash: changes.snapshot.statusHash,
-    diffHash: changes.snapshot.diffHash,
   };
 };

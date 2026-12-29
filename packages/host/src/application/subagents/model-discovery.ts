@@ -99,14 +99,7 @@ function modelPage(
         : "Select it with @ in the composer.",
     };
   }
-  if (fits(empty)) return Effect.succeed(empty);
-  return Effect.fail(
-    new HostValidationError({
-      field: "model",
-      message:
-        "The model page metadata exceeds 4096 bytes. Filter by runtime and profile and repeat the search without a cursor.",
-    }),
-  );
+  return Effect.succeed(empty);
 }
 
 const failedScopes = (failed: string[]): SubagentProblem | undefined => {

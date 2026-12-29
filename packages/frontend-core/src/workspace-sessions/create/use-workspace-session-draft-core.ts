@@ -5,9 +5,9 @@ import {
   type CustomAgentRole,
   type GitBranch,
   type GitTargetBranch,
-  REMOTE_WORKFLOW_DESIGNER_CAPABILITY,
   type RepoConfig,
   type ReusablePrompt,
+  type SessionMcpServerOverrides,
   type WorkspaceSession,
   type WorkspaceSessionLocation,
   type WorkspaceSessionWorktreeInput,
@@ -17,7 +17,6 @@ import type { AgentModelSelection, AgentUserMessagePart } from "@openducktor/cor
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
-import { useHostCapability } from "../../connection/use-host-capability";
 import type { AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
 import type {
   WorkspaceSessionDraft,
@@ -81,8 +80,7 @@ function useDraftQueryReadState<Data>(query: UseQueryResult<Data>): DraftQueryRe
   return useMemo(
     () => ({
       isPending,
-      isError,
-      errorMessage: error ? errorMessage(error) : null,
+      errorMessage: isError ? errorMessage(error) : null,
       data,
     }),
     [data, error, isError, isPending],
@@ -144,15 +142,17 @@ export type WorkspaceSessionDraftOptionsModel = {
   onChangeWorktree: (worktree: WorkspaceSessionWorktreeInput) => void;
   onSelectExistingWorktree: (workingDirectory: string) => void;
   onSelectRole: (roleId: string) => void;
-  onChangeMcpServerOverrides: (
-    mcpServerOverrides: import("@openducktor/contracts").SessionMcpServerOverrides | undefined,
-  ) => void;
+  onChangeMcpServerOverrides: (mcpServerOverrides: SessionMcpServerOverrides | undefined) => void;
 };
+
+type DraftOptionHandlers = Pick<
+  WorkspaceSessionDraftOptionsModel,
+  Extract<keyof WorkspaceSessionDraftOptionsModel, `on${string}`>
+>;
 
 export type WorkspaceSessionDraftStartupState = {
   attempt: StartupAttempt | null;
   attemptId: string | null;
-  hasAttempt: boolean;
   isAttemptPending: boolean;
   isStarting: boolean;
   showingTranscript: boolean;
@@ -169,11 +169,12 @@ export type WorkspaceSessionDraftSubmitInput = {
 };
 
 const projectExistingWorktreeChoices = (
-  worktrees: UseQueryResult<WorkspaceSessionWorktreesListResult>,
+  worktrees: WorkspaceSessionWorktreesListResult | undefined,
+  isListCurrent: boolean,
   selectedDirectory: string | null,
   isOffline: boolean,
 ): DraftExistingWorktreeChoice[] => {
-  const entries = worktrees.data?.worktrees ?? [];
+  const entries = worktrees?.worktrees ?? [];
   const choices: DraftExistingWorktreeChoice[] = entries.map((entry) => ({
     value: entry.workingDirectory,
     label: worktreeFolderName(entry.workingDirectory),
@@ -182,7 +183,7 @@ const projectExistingWorktreeChoices = (
   }));
   if (
     selectedDirectory !== null &&
-    (worktrees.isSuccess || isOffline) &&
+    (isListCurrent || isOffline) &&
     !entries.some((entry) => entry.workingDirectory === selectedDirectory)
   ) {
     choices.push({
@@ -207,7 +208,6 @@ function useDraftOptionsModel({
   effectiveTargetBranch,
   fieldErrors,
   setPreSaveError,
-  includeBuiltinRoles,
 }: {
   draftId: string;
   /** No read runs, so the choices are the last known ones, or only the selected one. */
@@ -220,57 +220,26 @@ function useDraftOptionsModel({
   effectiveTargetBranch: GitTargetBranch | null;
   fieldErrors: WorkspaceSessionDraftFieldErrors;
   setPreSaveError: (error: Error | null) => void;
-  includeBuiltinRoles: boolean;
 }): WorkspaceSessionDraftOptionsModel {
   const { drafts } = useClientConnection();
   const draftStore = drafts.newWorkspaceSessions;
 
-  const handleSelectLocation = useCallback(
-    (location: WorkspaceSessionLocation) => {
+  const handlers = useMemo<DraftOptionHandlers>(() => {
+    const update = (patch: Partial<WorkspaceSessionDraftOptions>): void => {
       setPreSaveError(null);
-      draftStore.updateOptions(draftId, { location });
-    },
-    [draftId, draftStore, setPreSaveError],
-  );
-  const handleSelectTargetBranch = useCallback(
-    (targetBranch: GitTargetBranch) => {
-      setPreSaveError(null);
-      draftStore.updateOptions(draftId, { targetBranch });
-    },
-    [draftId, draftStore, setPreSaveError],
-  );
-  const handleChangeWorktree = useCallback(
-    (worktree: WorkspaceSessionWorktreeInput) => {
-      setPreSaveError(null);
-      draftStore.updateOptions(draftId, { worktree });
-    },
-    [draftId, draftStore, setPreSaveError],
-  );
-  const handleSelectExistingWorktree = useCallback(
-    (existingWorktreeDirectory: string) => {
-      setPreSaveError(null);
-      draftStore.updateOptions(draftId, { existingWorktreeDirectory });
-    },
-    [draftId, draftStore, setPreSaveError],
-  );
-  const handleSelectRole = useCallback(
-    (value: string) => {
-      setPreSaveError(null);
-      draftStore.updateOptions(draftId, {
-        customAgentRoleId: value === NO_CUSTOM_AGENT_ROLE ? null : value,
-      });
-    },
-    [draftId, draftStore, setPreSaveError],
-  );
-  const handleChangeMcpServerOverrides = useCallback(
-    (
-      mcpServerOverrides: import("@openducktor/contracts").SessionMcpServerOverrides | undefined,
-    ) => {
-      setPreSaveError(null);
-      draftStore.updateOptions(draftId, { mcpServerOverrides });
-    },
-    [draftId, draftStore, setPreSaveError],
-  );
+      draftStore.updateOptions(draftId, patch);
+    };
+    return {
+      onSelectLocation: (location) => update({ location }),
+      onSelectTargetBranch: (targetBranch) => update({ targetBranch }),
+      onChangeWorktree: (worktree) => update({ worktree }),
+      onSelectExistingWorktree: (existingWorktreeDirectory) =>
+        update({ existingWorktreeDirectory }),
+      onSelectRole: (roleId) =>
+        update({ customAgentRoleId: roleId === NO_CUSTOM_AGENT_ROLE ? null : roleId }),
+      onChangeMcpServerOverrides: (mcpServerOverrides) => update({ mcpServerOverrides }),
+    };
+  }, [draftId, draftStore, setPreSaveError]);
 
   const defaultTargetBranch = repoConfig.data?.defaultTargetBranch ?? null;
   const knownBranches = branches.data ?? (isOffline ? NO_BRANCHES : undefined);
@@ -285,19 +254,22 @@ function useDraftOptionsModel({
     [knownBranches, defaultTargetBranch, effectiveTargetBranch, options.location],
   );
   const roleChoices = useMemo(
-    () => projectRoleChoices(roles, options.customAgentRoleId, { includeBuiltinRoles }),
-    [includeBuiltinRoles, options.customAgentRoleId, roles],
+    () => projectRoleChoices(roles.data, options.customAgentRoleId),
+    [options.customAgentRoleId, roles.data],
   );
   const selectedRoleName = useMemo(
-    () =>
-      selectedWorkspaceSessionRoleName(roles.data, options.customAgentRoleId, {
-        includeBuiltinRoles,
-      }),
-    [includeBuiltinRoles, options.customAgentRoleId, roles.data],
+    () => selectedWorkspaceSessionRoleName(roles.data, options.customAgentRoleId),
+    [options.customAgentRoleId, roles.data],
   );
   const existingWorktreeChoices = useMemo(
-    () => projectExistingWorktreeChoices(worktrees, options.existingWorktreeDirectory, isOffline),
-    [isOffline, options.existingWorktreeDirectory, worktrees],
+    () =>
+      projectExistingWorktreeChoices(
+        worktrees.data,
+        worktrees.isSuccess,
+        options.existingWorktreeDirectory,
+        isOffline,
+      ),
+    [isOffline, options.existingWorktreeDirectory, worktrees.data, worktrees.isSuccess],
   );
   const localBranchChoices = useMemo<DraftLocalBranchChoice[] | undefined>(
     () =>
@@ -310,51 +282,23 @@ function useDraftOptionsModel({
     [branches.data],
   );
 
-  return useMemo(
-    () => ({
-      options,
-      effectiveTargetBranch,
-      defaultTargetBranch,
-      branchPrefix: repoConfig.data?.branchPrefix,
-      repoConfig,
-      roles,
-      branches,
-      worktrees,
-      fieldErrors,
-      selectedRoleName,
-      targetBranchChoices,
-      roleChoices,
-      existingWorktreeChoices,
-      localBranchChoices,
-      onSelectLocation: handleSelectLocation,
-      onSelectTargetBranch: handleSelectTargetBranch,
-      onChangeWorktree: handleChangeWorktree,
-      onSelectExistingWorktree: handleSelectExistingWorktree,
-      onSelectRole: handleSelectRole,
-      onChangeMcpServerOverrides: handleChangeMcpServerOverrides,
-    }),
-    [
-      branches,
-      defaultTargetBranch,
-      effectiveTargetBranch,
-      existingWorktreeChoices,
-      fieldErrors,
-      handleChangeMcpServerOverrides,
-      handleChangeWorktree,
-      handleSelectExistingWorktree,
-      handleSelectLocation,
-      handleSelectRole,
-      handleSelectTargetBranch,
-      localBranchChoices,
-      options,
-      repoConfig,
-      roleChoices,
-      roles,
-      selectedRoleName,
-      targetBranchChoices,
-      worktrees,
-    ],
-  );
+  return {
+    options,
+    effectiveTargetBranch,
+    defaultTargetBranch,
+    branchPrefix: repoConfig.data?.branchPrefix,
+    repoConfig,
+    roles,
+    branches,
+    worktrees,
+    fieldErrors,
+    selectedRoleName,
+    targetBranchChoices,
+    roleChoices,
+    existingWorktreeChoices,
+    localBranchChoices,
+    ...handlers,
+  };
 }
 
 type DraftModelReadinessResolver = (input: {
@@ -488,7 +432,6 @@ export function useNewSessionDraftLaunch({
 }) {
   const connection = useClientConnection();
   const sessions = useAgentSessionsContext();
-  const includeBuiltinRoles = useHostCapability(REMOTE_WORKFLOW_DESIGNER_CAPABILITY);
   const { options } = choices;
   const checkout = readableCheckout(target);
   const runnerId = target?.runnerId ?? null;
@@ -573,14 +516,12 @@ export function useNewSessionDraftLaunch({
     () =>
       validateWorkspaceSessionDraft({
         ...choices,
-        options,
         workspaceId,
         runnerId: checkout?.runnerId ?? null,
         isConnected,
         connectionBlockedReason,
         composer,
         repoConfig: repoConfigState,
-        includeBuiltinRoles,
         effectiveSelection: model.selection,
         selectedModelAvailable: modelReadiness.available,
         isModelCatalogLoading: modelReadiness.isLoading,
@@ -596,12 +537,10 @@ export function useNewSessionDraftLaunch({
       connectionBlockedReason,
       goals,
       hostValidationError,
-      includeBuiltinRoles,
       isConnected,
       model.selection,
       modelReadiness.available,
       modelReadiness.isLoading,
-      options,
       repoConfigState,
       runtimeSelectionError,
       supportsSessionMcp,
@@ -764,7 +703,6 @@ export function useWorkspaceSessionDraftCore({
 }) {
   const connection = useClientConnection();
   const draftStore = connection.drafts.newWorkspaceSessions;
-  const includeBuiltinRoles = useHostCapability(REMOTE_WORKFLOW_DESIGNER_CAPABILITY);
   const draftId = draft.id;
   const { options } = draft;
   const { workspaceId } = draft;
@@ -829,7 +767,6 @@ export function useWorkspaceSessionDraftCore({
     effectiveTargetBranch: validation.effectiveTargetBranch,
     fieldErrors: validation.fieldErrors,
     setPreSaveError,
-    includeBuiltinRoles,
   });
 
   const actions = useDraftActions({

@@ -148,12 +148,6 @@ const workflowStepHint = (
   if (entry.state.liveSession === "error") {
     return "Latest session failed";
   }
-  if (entry.state.tone === "failed") {
-    if (entry.hasSession) {
-      return "Open latest failed session for this role";
-    }
-    return "Step failed before a session could start";
-  }
   if (entry.state.completion === "rejected") {
     return "Latest review rejected this task";
   }

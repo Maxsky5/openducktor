@@ -9,6 +9,7 @@ import {
   skillDescriptorSchema,
   slashCommandDescriptorSchema,
   subagentDescriptorSchema,
+  parseJsonWith,
 } from "@openducktor/contracts";
 import { z } from "zod";
 import {
@@ -17,15 +18,21 @@ import {
   parseAgentSessionIdentityKey,
 } from "../lib/agent-session-identity";
 import { normalizeWorkingDirectory } from "../lib/working-directory";
-import { buildComposerAttachmentFromPath } from "./agent-chat-attachments";
+import { inferAttachmentMime } from "./agent-chat-attachments";
 import {
   type AgentChatComposerAttachment,
   type AgentChatComposerDraft,
+  createComposerAttachment,
   createModelMentionSegment,
   createTextSegment,
   type AgentChatComposerSegment,
 } from "./agent-chat-composer-draft";
 import { draftHasMeaningfulContent } from "./agent-chat-composer-message-parts";
+import {
+  decodeOwnerKeyPart,
+  decodeOwnerKeyParts,
+  nonEmptyStringSchema,
+} from "./owner-record-storage";
 
 export type AgentChatDraftSessionIdentity = AgentSessionIdentityLike & {
   workspaceId: string;
@@ -74,9 +81,6 @@ const encoder = new TextEncoder();
 const ATTACHMENT_KINDS = ["image", "audio", "video", "pdf"] as const;
 const FILE_REFERENCE_KINDS = ["directory", "css", "code", "image", "video", "default"] as const;
 
-const nonEmptyStringSchema = z
-  .string()
-  .refine((value) => value.trim().length > 0, { message: "String must contain non-whitespace." });
 const attachmentKindSchema = z.enum(ATTACHMENT_KINDS);
 const fileReferenceKindSchema = z.enum(FILE_REFERENCE_KINDS);
 const attachmentMetadata = z.object({
@@ -182,7 +186,7 @@ const toPersistedComposerDraft = (draft: AgentChatComposerDraft): PersistedCompo
 
 const restorePersistedComposerDraft = (
   persisted: PersistedComposerDraft,
-): AgentChatComposerDraft | null => {
+): AgentChatComposerDraft => {
   const segments: AgentChatComposerSegment[] = persisted.segments.map((segment) => {
     if (segment.kind !== "text" || !segment.text.startsWith("model:")) return segment;
     const [mention] = modelMentions(segment.text);
@@ -190,12 +194,14 @@ const restorePersistedComposerDraft = (
       ? createModelMentionSegment(mention.target, segment.id)
       : segment;
   });
-  const attachments: AgentChatComposerAttachment[] = [];
-  for (const attachmentValue of persisted.attachments) {
-    const attachment = parseAttachment(attachmentValue);
-    if (!attachment) return null;
-    attachments.push(attachment);
-  }
+  const attachments = persisted.attachments.map(({ id, path, name, kind, mime, deviceFileId }) => {
+    if (deviceFileId !== undefined) return { id, name, kind, ...(mime && { mime }), deviceFileId };
+    const mediaType = inferAttachmentMime(name, mime);
+    return createComposerAttachment(
+      { name, kind, path, ...(mediaType && { mime: mediaType }) },
+      id,
+    );
+  });
   return { segments, attachments };
 };
 
@@ -327,17 +333,6 @@ export const serializeAgentChatDraftPayload = ({
   return { status: "serialized", payload: serialized, byteLength };
 };
 
-const parseAttachment = (
-  value: z.infer<typeof attachmentSchema>,
-): AgentChatComposerAttachment | null => {
-  const { id, name, kind, mime, deviceFileId } = value;
-  const metadata = { name, kind, ...(mime && { mime }) };
-  if (deviceFileId) return { id, ...metadata, deviceFileId };
-  if (!value.path) return null;
-  const attachment = buildComposerAttachmentFromPath(value.path, metadata);
-  return attachment ? { ...attachment, id } : null;
-};
-
 const parseAgentChatDraftPayload = ({
   raw,
   identity,
@@ -393,10 +388,7 @@ const parseAgentChatDraftPayload = ({
             workspaceId: payload.workspaceId,
             workspaceSessionId: payload.workspaceSessionId,
           };
-  if (
-    parsedIdentity.workspaceId !== identity.workspaceId ||
-    toAgentChatDraftStorageKey(parsedIdentity) !== toAgentChatDraftStorageKey(identity)
-  ) {
+  if (toAgentChatDraftStorageKey(parsedIdentity) !== toAgentChatDraftStorageKey(identity)) {
     return { status: "invalid", reason: "Stored chat draft identity does not match the key." };
   }
   const updatedAtMs = Date.parse(payload.updatedAt);
@@ -411,17 +403,12 @@ const parseAgentChatDraftPayload = ({
     return { status: "expired" };
   }
 
-  const restoredDraft = restorePersistedComposerDraft(payload.draft);
-  if (!restoredDraft) {
-    return { status: "invalid", reason: "Stored chat draft contains an invalid attachment." };
-  }
-
   return {
     status: "restored",
     value: {
       taskId: payload.taskId,
       updatedAt: payload.updatedAt,
-      draft: restoredDraft,
+      draft: restorePersistedComposerDraft(payload.draft),
     },
   };
 };
@@ -467,31 +454,12 @@ const removeDraftStoragePayload = (
   }
 };
 
-const decodeDraftKeyPart = (value: string): string | null => {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return null;
-  }
-};
-
 const parseDraftStorageKeyIdentity = (key: string): AgentChatDraftIdentity | null => {
-  const newSessionPrefix = `${NEW_SESSION_CHAT_DRAFT_STORAGE_PREFIX}:`;
-  if (key.startsWith(newSessionPrefix)) {
-    const parts = key.slice(newSessionPrefix.length).split(":");
-    if (parts.length !== 2) return null;
-    const workspaceId = decodeDraftKeyPart(parts[0]!);
-    const newSessionDraftId = decodeDraftKeyPart(parts[1]!);
-    return workspaceId && newSessionDraftId ? { workspaceId, newSessionDraftId } : null;
-  }
-  const workspacePrefix = `${WORKSPACE_CHAT_DRAFT_STORAGE_PREFIX}:`;
-  if (key.startsWith(workspacePrefix)) {
-    const parts = key.slice(workspacePrefix.length).split(":");
-    if (parts.length !== 2) return null;
-    const workspaceId = decodeDraftKeyPart(parts[0]!);
-    const workspaceSessionId = decodeDraftKeyPart(parts[1]!);
-    return workspaceId && workspaceSessionId ? { workspaceId, workspaceSessionId } : null;
-  }
+  const newSession = decodeOwnerKeyParts(key, NEW_SESSION_CHAT_DRAFT_STORAGE_PREFIX, 2);
+  if (newSession) return { workspaceId: newSession[0]!, newSessionDraftId: newSession[1]! };
+  const workspaceChat = decodeOwnerKeyParts(key, WORKSPACE_CHAT_DRAFT_STORAGE_PREFIX, 2);
+  if (workspaceChat)
+    return { workspaceId: workspaceChat[0]!, workspaceSessionId: workspaceChat[1]! };
   const keyPrefix = `${AGENT_CHAT_DRAFT_STORAGE_PREFIX}:`;
   if (!key.startsWith(keyPrefix)) {
     return null;
@@ -503,7 +471,7 @@ const parseDraftStorageKeyIdentity = (key: string): AgentChatDraftIdentity | nul
     return null;
   }
 
-  const workspaceId = decodeDraftKeyPart(suffix.slice(0, workspaceSeparatorIndex));
+  const workspaceId = decodeOwnerKeyPart(suffix.slice(0, workspaceSeparatorIndex));
   const sessionIdentity = parseAgentSessionIdentityKey(suffix.slice(workspaceSeparatorIndex + 1));
   if (!workspaceId || !sessionIdentity) {
     return null;
@@ -601,25 +569,10 @@ export const cleanupExpiredAgentChatDraftStorage = ({
   }
 
   for (const key of keys) {
-    const raw = readDraftStoragePayload(storage, key);
     const identity = parseDraftStorageKeyIdentity(key);
-    if (!identity) {
-      removeDraftStoragePayload(storage, key);
-      continue;
-    }
-
-    const result = parseAgentChatDraftPayload({
-      raw,
-      identity,
-      now,
-    });
-    if (
-      result.status === "invalid" ||
-      result.status === "expired" ||
-      result.status === "oversized"
-    ) {
-      removeDraftStoragePayload(storage, key);
-    }
+    // The read removes a draft that is invalid, expired, or too large.
+    if (identity) readAgentChatDraftFromStorage({ storage, identity, now });
+    else removeDraftStoragePayload(storage, key);
   }
 };
 
@@ -675,16 +628,10 @@ const parseLegacyAgentChatDraftPayload = (
   if (!raw || measureAgentChatDraftPayloadBytes(raw) > AGENT_CHAT_DRAFT_STORAGE_MAX_BYTES) {
     return null;
   }
-  let json: unknown;
-  try {
-    json = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  const parsed = legacyAgentChatDraftPayloadSchema.safeParse(json);
-  if (!parsed.success) return null;
-  const ageMs = now.getTime() - Date.parse(parsed.data.updatedAt);
+  const payload = parseJsonWith(legacyAgentChatDraftPayloadSchema, raw);
+  if (!payload) return null;
+  const ageMs = now.getTime() - Date.parse(payload.updatedAt);
   return Number.isFinite(ageMs) && ageMs >= 0 && ageMs < AGENT_CHAT_DRAFT_STORAGE_TTL_MS
-    ? parsed.data
+    ? payload
     : null;
 };

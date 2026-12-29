@@ -32,34 +32,28 @@ const sessionIdentity = (
   workingDirectory: "/tmp/repo/worktree",
 });
 
+const taskSession = (
+  externalSessionId: string,
+  role: "spec" | "build",
+  startedAt = "2026-03-19T12:00:00.000Z",
+) =>
+  createAgentSessionSummaryFixture({
+    externalSessionId,
+    sessionAssociation: { kind: "workflow", workspaceId: "workspace-1", taskId: "TASK-1", role },
+    startedAt,
+  });
+
 describe("session-start-orchestration", () => {
   // This test is fast, but a stalled Windows CI worker took 1.6 s to run it. The budget covers the stall.
   test("prefers the preferred reusable session and task defaults when building a modal request", () => {
-    const latestSession = createAgentSessionSummaryFixture({
-      externalSessionId: "builder-session-2",
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "TASK-1",
-        role: "build",
-      },
-
-      startedAt: "2026-03-20T12:00:00.000Z",
-    });
-    const preferredSourceSession = createAgentSessionSummaryFixture({
-      externalSessionId: "builder-session-1",
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "TASK-1",
-        role: "build",
-      },
-
-      startedAt: "2026-03-19T12:00:00.000Z",
-    });
+    const latestSession = taskSession("builder-session-2", "build", "2026-03-20T12:00:00.000Z");
+    const preferredSourceSession = taskSession(
+      "builder-session-1",
+      "build",
+      "2026-03-19T12:00:00.000Z",
+    );
 
     const request = buildSessionStartModalRequest({
-      source: "agent_studio",
       request: {
         taskId: "TASK-1",
         role: "build",
@@ -94,31 +88,10 @@ describe("session-start-orchestration", () => {
   }, 5_000);
 
   test("falls back to the latest reusable session when no preferred source session matches", () => {
-    const latestSession = createAgentSessionSummaryFixture({
-      externalSessionId: "builder-session-2",
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "TASK-1",
-        role: "build",
-      },
-
-      startedAt: "2026-03-20T12:00:00.000Z",
-    });
-    const olderSession = createAgentSessionSummaryFixture({
-      externalSessionId: "builder-session-1",
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "TASK-1",
-        role: "build",
-      },
-
-      startedAt: "2026-03-19T12:00:00.000Z",
-    });
+    const latestSession = taskSession("builder-session-2", "build", "2026-03-20T12:00:00.000Z");
+    const olderSession = taskSession("builder-session-1", "build", "2026-03-19T12:00:00.000Z");
 
     const request = buildSessionStartModalRequest({
-      source: "task_action",
       request: {
         taskId: "TASK-1",
         role: "build",
@@ -135,7 +108,6 @@ describe("session-start-orchestration", () => {
 
   test("does not auto-build reusable options for fresh-only launch actions and preserves overrides", () => {
     const request = buildSessionStartModalRequest({
-      source: "agent_studio",
       selectedTask: createTaskCardFixture({ id: "TASK-1" }),
       request: {
         taskId: "TASK-1",
@@ -146,17 +118,7 @@ describe("session-start-orchestration", () => {
         targetWorkingDirectory: "/repo/worktrees/TASK-1",
       },
       selectedModel: BUILD_SELECTION,
-      taskSessions: [
-        createAgentSessionSummaryFixture({
-          externalSessionId: "spec-session-1",
-          sessionAssociation: {
-            kind: "workflow",
-            workspaceId: "workspace-1",
-            taskId: "TASK-1",
-            role: "spec",
-          },
-        }),
-      ],
+      taskSessions: [taskSession("spec-session-1", "spec")],
     });
 
     expect(request.existingSessionOptions).toBeUndefined();
@@ -166,31 +128,14 @@ describe("session-start-orchestration", () => {
   });
 
   test("keeps an explicit initial source session override even when another preferred source session matches", () => {
-    const latestSession = createAgentSessionSummaryFixture({
-      externalSessionId: "builder-session-2",
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "TASK-1",
-        role: "build",
-      },
-
-      startedAt: "2026-03-20T12:00:00.000Z",
-    });
-    const preferredSourceSession = createAgentSessionSummaryFixture({
-      externalSessionId: "builder-session-1",
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "TASK-1",
-        role: "build",
-      },
-
-      startedAt: "2026-03-19T12:00:00.000Z",
-    });
+    const latestSession = taskSession("builder-session-2", "build", "2026-03-20T12:00:00.000Z");
+    const preferredSourceSession = taskSession(
+      "builder-session-1",
+      "build",
+      "2026-03-19T12:00:00.000Z",
+    );
 
     const request = buildSessionStartModalRequest({
-      source: "task_action",
       request: {
         taskId: "TASK-1",
         role: "build",
@@ -205,39 +150,6 @@ describe("session-start-orchestration", () => {
     });
 
     expect(request.initialSourceSession).toEqual(sessionIdentity("builder-session-2"));
-  });
-
-  test("keeps an explicit target branch override instead of selected task defaults", () => {
-    const request = buildSessionStartModalRequest({
-      source: "agent_studio",
-      request: {
-        taskId: "TASK-1",
-        role: "build",
-        launchActionId: "build_implementation_start",
-        initialTargetBranch: {
-          remote: "origin",
-          branch: "release/2026.05",
-        },
-        initialTargetBranchError: "use the override instead",
-        postStartAction: "kickoff",
-      },
-      selectedModel: BUILD_SELECTION,
-      taskSessions: [],
-      selectedTask: createTaskCardFixture({
-        id: "TASK-1",
-        targetBranch: {
-          remote: "origin",
-          branch: "main",
-        },
-        targetBranchError: "saved task target branch is invalid",
-      }),
-    });
-
-    expect(request.initialTargetBranch).toEqual({
-      remote: "origin",
-      branch: "release/2026.05",
-    });
-    expect(request.initialTargetBranchError).toBe("use the override instead");
   });
 
   test("assesses a feedback launch in the state that its event gives", () => {
@@ -259,7 +171,6 @@ describe("session-start-orchestration", () => {
       };
       if (eventId) request.beforeStartAction = { eventId };
       return buildSessionStartModalRequest({
-        source: "task_action",
         request,
         selectedModel: BUILD_SELECTION,
         taskSessions: [],

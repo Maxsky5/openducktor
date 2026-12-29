@@ -1,18 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import {
-  codexSessionRuntimeRef,
   codexStartSessionInput,
   codexTurnFixture,
   codexUserMessageInput,
   createHarness,
   createRuntimeStreamSubscription,
+  createTranscriptRecorder,
   flushCodexAdapterWork,
 } from "./codex-app-server-adapter.test-harness";
 
 describe("Codex safety buffering", () => {
   test("emits status changes only for the active turn", async () => {
     const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
-    const { adapter, transports } = createHarness({ subscribeEvents }, { deferTurnStart: true });
+    const { events, onLiveSessionMutation } = createTranscriptRecorder();
+    const { adapter, transports } = createHarness(
+      { subscribeEvents, onLiveSessionMutation },
+      { deferTurnStart: true },
+    );
     const emitSafetyBuffering = (turnId: string, showBufferingUi: boolean): void => {
       emitNotification({
         method: "model/safetyBuffering/updated",
@@ -29,18 +33,10 @@ describe("Codex safety buffering", () => {
     };
 
     await adapter.startSession(codexStartSessionInput());
-    const events: Array<{ type?: string; status?: unknown }> = [];
-    const unsubscribe = await adapter.subscribeEvents(
-      codexSessionRuntimeRef("thread/start-runtime-live"),
-      (event) => events.push(event),
-    );
-    await flushCodexAdapterWork();
-
     const send = adapter.sendUserMessage(
       codexUserMessageInput({
         externalSessionId: "thread/start-runtime-live",
         parts: [{ kind: "text", text: "Start now" }],
-        model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
       }),
     );
     await flushCodexAdapterWork();
@@ -80,6 +76,5 @@ describe("Codex safety buffering", () => {
       turn: codexTurnFixture({ id: "turn-live", items: [], status: "inProgress" }),
     });
     await send;
-    unsubscribe();
   });
 });

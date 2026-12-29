@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { agentToolDataSchema, type AgentToolData } from "@openducktor/contracts";
-import { hasMeaningfulToolInput } from "../agent-orchestrator/events/session-helpers";
 import { extractPathFromInput, readInputString } from "./tool-input-utils";
 import { hasNonEmptyInput, hasNonEmptyText } from "./tool-lifecycle";
 
@@ -18,7 +17,6 @@ describe("validated tool input semantics", () => {
   ];
   test.each(cases)("preserves meaningful input for %j", (input, expected) => {
     expect(hasNonEmptyInput(input)).toBe(expected);
-    expect(hasMeaningfulToolInput(input)).toBe(expected);
   });
 
   test("rejects invalid JSON values at the tool boundary", () => {

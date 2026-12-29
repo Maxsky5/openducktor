@@ -1,5 +1,5 @@
 import { workflowLaunchRequestSchema } from "@openducktor/contracts";
-import type { WorkflowLaunchService } from "../../application/agent-sessions/workflow-launch-service";
+import type { WorkflowLaunchService } from "../../application/agent-sessions/workflow-launch-types";
 import {
   type AgentRepositorySessionStartInput,
   type AgentSessionControlSummary,
@@ -55,7 +55,7 @@ import { WorkflowIntentRejectedError } from "../../ports/workflow-intent-rejecte
 import { SessionOperationError } from "../../ports/session-operation-error";
 import type { createRuntimeHandoffCommands } from "../../application/agent-sessions/runtime-handoff-command";
 import type { SessionSnoozeService } from "../../application/agent-sessions/session-snooze-service";
-import { sessionLiveRef } from "../../application/agent-sessions/agent-session-continuation-errors";
+import { toLiveSessionRef } from "../../application/agent-sessions/live-session-ref";
 
 const parseCommandInput = <Output>(
   schema: z.ZodType<Output>,
@@ -358,7 +358,7 @@ export const createWorkflowLaunchCommandHandlers = (
             // A new session has no snooze. A reused one got the message of the user.
             if (result.startMode !== "reuse" || !result.acceptedMessage || !result.session) return;
             snoozes.acceptUserMessage({
-              session: sessionLiveRef({ ...result.session, workspaceId: result.workspaceId }),
+              session: toLiveSessionRef({ ...result.session, workspaceId: result.workspaceId }),
             });
           }),
         ),

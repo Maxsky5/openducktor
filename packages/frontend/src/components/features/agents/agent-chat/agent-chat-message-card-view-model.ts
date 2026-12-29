@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { resolveAgentSessionAccentColor } from "../agent-accent-color";
 import type { AgentChatToolCallPresentation } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
-import { getToolLifecyclePhase } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model";
+import { getToolLifecyclePhase } from "@openducktor/frontend-core/sessions/messages/tool-lifecycle";
 import {
   type AgentChatMessageKind,
   classifyAgentChatMessage,
@@ -30,38 +30,28 @@ type AgentChatMessageCardViewModel = AgentChatMessageKind & {
   articleClassName: string;
 };
 
-const toArticleClassName = (
-  message: AgentChatMessage,
-  isReasoningMessage: boolean,
-  isUserMessage: boolean,
-  isToolMessage: boolean,
-  isWorkflowToolMessage: boolean,
-  isSubagentMessage: boolean,
-  isSessionNoticeMessage: boolean,
-  isSystemPromptMessage: boolean,
-): string => {
+const toArticleClassName = (message: AgentChatMessage, kind: AgentChatMessageKind): string => {
   const meta = message.meta;
   const workflowToolPhase =
-    isWorkflowToolMessage && meta?.kind === "tool" ? getToolLifecyclePhase(meta) : null;
+    kind.isWorkflowToolMessage && meta?.kind === "tool" ? getToolLifecyclePhase(meta) : null;
 
-  if (isReasoningMessage) {
+  if (kind.isReasoningMessage) {
     return "text-sm border-none bg-transparent px-0 py-0 text-muted-foreground";
   }
 
-  if (isSessionNoticeMessage) {
-    const sessionNoticeTone = meta?.kind === "session_notice" ? meta.tone : "cancelled";
-    return SESSION_NOTICE_TONE_CLASS_NAMES[sessionNoticeTone];
+  if (meta?.kind === "session_notice") {
+    return SESSION_NOTICE_TONE_CLASS_NAMES[meta.tone];
   }
 
-  if (isUserMessage) {
+  if (kind.isUserMessage) {
     // UserMessage draws the bubble. The article only puts it on the right of the transcript.
     return "text-sm mb-4 ml-auto flex w-fit max-w-[80%] flex-col items-end";
   }
 
   return cn(
     "text-sm",
-    isToolMessage
-      ? isWorkflowToolMessage
+    kind.isToolMessage
+      ? kind.isWorkflowToolMessage
         ? workflowToolPhase === "completed"
           ? "rounded-md border border-success-border bg-success-tint px-3 py-2 my-2 text-success-surface-foreground"
           : workflowToolPhase === "failed"
@@ -72,9 +62,9 @@ const toArticleClassName = (
                 ? "rounded-md border border-info-border bg-info-tint px-3 py-2 my-2 text-info-surface-foreground"
                 : "rounded-md border border-pending-border bg-pending-tint px-3 py-2 my-2 text-pending-surface-foreground"
         : "border-none bg-transparent px-0 py-0 text-foreground"
-      : isSubagentMessage
+      : kind.isSubagentMessage
         ? "@container my-1 text-foreground"
-        : isSystemPromptMessage
+        : kind.isSystemPromptMessage
           ? "rounded-md text-foreground"
           : message.role === "assistant"
             ? "px-1 pt-1 pb-3 text-foreground"
@@ -93,15 +83,6 @@ export const buildAgentChatMessageCardViewModel = ({
     assistantAccentColor: kind.isAssistantMessage
       ? resolveAgentSessionAccentColor({ runtimeKind: sessionRuntimeKind })
       : undefined,
-    articleClassName: toArticleClassName(
-      message,
-      kind.isReasoningMessage,
-      kind.isUserMessage,
-      kind.isToolMessage,
-      kind.isWorkflowToolMessage,
-      kind.isSubagentMessage,
-      kind.isSessionNoticeMessage,
-      kind.isSystemPromptMessage,
-    ),
+    articleClassName: toArticleClassName(message, kind),
   };
 };

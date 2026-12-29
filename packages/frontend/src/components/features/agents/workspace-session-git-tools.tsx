@@ -15,8 +15,6 @@ export function WorkspaceSessionGitTools({
   contextMode,
   repositoryBranchControl,
   branchReady,
-  resolvedTarget,
-  unavailableReason,
   workingDirectory,
   manualRefresh,
   onSelectFile,
@@ -42,15 +40,8 @@ export function WorkspaceSessionGitTools({
     isLoading: diffData.isLoading || !branchReady,
     contextMode,
     repositoryBranchControl,
-    targetBranch: diffData.targetBranch,
-    comparisonUnavailableReason: unavailableReason,
     // The comparison view already hides Branch changes until its comparison is ready.
-    comparisonReference: resolvedTarget,
-    rebaseOntoTarget: resolvedTarget ? actions.rebaseOntoTarget : undefined,
-    openInTargetPath: workingDirectory,
-    openInDisabledReason: workingDirectory
-      ? null
-      : "The selected working directory is unavailable.",
+    rebaseOntoTarget: diffData.comparisonReference ? actions.rebaseOntoTarget : undefined,
     onViewFile: viewFile,
   };
   return <GitPanel {...model} />;
@@ -66,8 +57,6 @@ type WorkspaceSessionGitToolsProps = {
   contextMode: "repository" | "worktree";
   repositoryBranchControl?: ReactNode;
   branchReady: boolean;
-  resolvedTarget: string | null;
-  unavailableReason: string | null;
   workingDirectory: string | null;
   manualRefresh: ManualRefresh;
   /** Opens the file preview, as the Files tab does. */

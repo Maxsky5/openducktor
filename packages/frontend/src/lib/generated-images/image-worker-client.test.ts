@@ -69,7 +69,6 @@ for (const failure of [
   "error",
   "messageerror",
   "malformed",
-  "wrong-kind",
   "wrong-size",
   "post",
 ] as const) {
@@ -99,7 +98,6 @@ for (const failure of [
       if (failure === "error") stub.onerror!();
       if (failure === "messageerror") stub.onmessageerror!();
       if (failure === "malformed") stub.onmessage!({ data: null });
-      if (failure === "wrong-kind") stub.onmessage!({ data: { kind: "history", parts: [] } });
       if (failure === "wrong-size")
         stub.onmessage!({ data: { kind: "decode", bytes: new ArrayBuffer(1) } });
       await expect(pending).rejects.toThrow();

@@ -7,7 +7,7 @@ import { OptionalBooleanField } from "./choice-fields";
 import { ItemList } from "./item-list";
 import { IdListField } from "./reference-fields";
 import { useInspector } from "./inspector-context";
-import { InspectorSection } from "./inspector-section";
+import { PanelCard } from "./panel-card";
 
 const DESCRIPTIONS = {
   actionOrder: "The first rule whose condition matches gives the base order of the actions.",
@@ -27,16 +27,12 @@ export function RuleListInspector({ kind }: { kind: RuleListKind }): ReactElemen
   const { document, change, options } = useInspector();
   const definition = document.definition;
   const setActionRules = (rules: WorkflowActionRule[]) =>
-    change((current) =>
-      updateDefinition(current, (value) =>
-        kind === "launchOrder" ? value : { ...value, [kind]: rules },
-      ),
-    );
+    change((current) => updateDefinition(current, (value) => ({ ...value, [kind]: rules })));
   const setLaunchRules = (launchOrder: WorkflowLaunchOrderRule[]) =>
     change((current) => updateDefinition(current, (value) => ({ ...value, launchOrder })));
 
   return (
-    <InspectorSection title={TITLES[kind]} Icon={ListOrdered} color="slate">
+    <PanelCard title={TITLES[kind]} Icon={ListOrdered} color="slate">
       {kind === "launchOrder" ? (
         <ItemList<WorkflowLaunchOrderRule>
           label={DESCRIPTIONS[kind]}
@@ -69,7 +65,6 @@ export function RuleListInspector({ kind }: { kind: RuleListKind }): ReactElemen
                 path={[index, "order"]}
                 values={rule.order}
                 options={options.launchActionsWithPullRequest}
-                ordered
                 addLabel="Add launch action"
                 onChange={(order) => update({ ...rule, order })}
               />
@@ -99,7 +94,6 @@ export function RuleListInspector({ kind }: { kind: RuleListKind }): ReactElemen
                 path={[index, "actions"]}
                 values={rule.actions}
                 options={options.actions}
-                ordered
                 addLabel="Add action"
                 onChange={(actions) => update({ ...rule, actions })}
               />
@@ -107,6 +101,6 @@ export function RuleListInspector({ kind }: { kind: RuleListKind }): ReactElemen
           )}
         />
       )}
-    </InspectorSection>
+    </PanelCard>
   );
 }

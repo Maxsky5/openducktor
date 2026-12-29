@@ -14,14 +14,11 @@ import {
 } from "lucide-react";
 import type { ReactElement } from "react";
 import { type NavData, navGroupViews } from "./nav";
-import type { SidebarPage } from "./Sidebar";
 import { NavIcon } from "./NavIcon";
 import "./NavGroups.css";
 import "./SidebarCollapsed.css";
 
-type SidebarCollapsedProps = { nav: NavData; page?: SidebarPage | undefined };
-
-export function SidebarCollapsed({ nav, page }: SidebarCollapsedProps): ReactElement {
+export function SidebarCollapsed({ nav }: { nav: NavData }): ReactElement {
   const groups = navGroupViews(nav.entries).filter(({ group }) => group !== "snoozed");
   return (
     <div className="sb-collapsed">
@@ -34,7 +31,7 @@ export function SidebarCollapsed({ nav, page }: SidebarCollapsedProps): ReactEle
         <span className="sbc-button large">
           <Search />
         </span>
-        <span className="sbc-button large" aria-current={page === "kanban" ? "true" : undefined}>
+        <span className="sbc-button large">
           <Columns3 />
         </span>
         <span className="sbc-button large primary">
@@ -42,7 +39,7 @@ export function SidebarCollapsed({ nav, page }: SidebarCollapsedProps): ReactEle
         </span>
       </div>
       <div className="sbc-scope">
-        <span className="sbc-button" aria-pressed={nav.scope === "all" ? "true" : "false"}>
+        <span className="sbc-button">
           <LayoutGrid />
         </span>
       </div>

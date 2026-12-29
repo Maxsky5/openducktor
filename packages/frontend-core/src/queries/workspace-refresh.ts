@@ -68,14 +68,9 @@ export const scheduleWorkspaceRefresh = (
             .map((refresh) => refresh.run()),
         ]);
         for (const result of reads) if (result.status === "rejected") failure = result.reason;
-        scheduler.readContext = undefined;
-        scheduler.mode = "incremental";
       }
       if (failure !== undefined) throw failure;
     } finally {
-      scheduler.promise = null;
-      scheduler.readContext = undefined;
-      scheduler.mode = "incremental";
       // Clear the scheduler before yielding so the next signal cannot join a finished batch.
       schedulers.get(client)?.delete(key);
     }

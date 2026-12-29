@@ -229,32 +229,14 @@ describe("GitLab review adapter", () => {
   });
 
   test("marks a service account with a custom username as a bot from its user record", async () => {
+    const author = user(77, "build-assistant");
     const { context, requests } = await readContext({
       [`GET ${MR}/discussions`]: {
         json: [
           {
             id: "d1",
             individual_note: true,
-            notes: [
-              {
-                id: 1,
-                type: null,
-                body: "Build passed",
-                author: user(77, "build-assistant"),
-                created_at: null,
-                updated_at: null,
-                system: false,
-              },
-              {
-                id: 2,
-                type: null,
-                body: "Thanks",
-                author: user(77, "build-assistant"),
-                created_at: null,
-                updated_at: null,
-                system: false,
-              },
-            ],
+            notes: [note(1, "Build passed", { author }), note(2, "Thanks", { author })],
           },
         ],
       },
@@ -437,6 +419,20 @@ describe("GitLab review adapter", () => {
     });
   });
 
+  test("keeps a block that GitLab does not read as a suggestion", async () => {
+    const cPosition = position({ old_path: "src/c.ts", new_path: "src/c.ts", new_line: 2 });
+    const body = "Try:\n```suggestion:-2\nnew\n```\n```suggestions\nnew\n```";
+    const { context, requests } = await readContext({
+      [`GET ${MR}/discussions`]: {
+        json: [{ id: "t1", individual_note: false, notes: [diffNote(1, body, cPosition)] }],
+      },
+      [`GET ${MR}/versions`]: { json: [] },
+    });
+
+    expect(commentById(context, "1")).toMatchObject({ body, suggestionPatches: [] });
+    expect(requests.map(({ path }) => path)).not.toContain(`${P}/repository/files/src%2Fc.ts/raw`);
+  });
+
   test("turns suggestions into patches and reads each suggested file once", async () => {
     const cPosition = position({ old_path: "src/c.ts", new_path: "src/c.ts", new_line: 2 });
     const missingPosition = position({ old_path: "src/x.ts", new_path: "src/x.ts", new_line: 1 });
@@ -501,7 +497,7 @@ describe("GitLab review adapter", () => {
   });
 
   test("shows current approvals and reviews, but not a withdrawn approval", async () => {
-    const { context } = await readContext({
+    const { context, requests } = await readContext({
       [`GET ${MR}/approvals`]: {
         json: { approved_by: [{ user: user(1, "ann"), approved_at: "2026-01-04T00:00:00.000Z" }] },
       },
@@ -532,6 +528,10 @@ describe("GitLab review adapter", () => {
       threadId: null,
       isResolved: null,
     });
+    // A reviewer without a review has no row, so nothing reads that user.
+    expect(
+      requests.map((request) => request.path).filter((path) => path.startsWith("/users/")),
+    ).toEqual(["/users/1", "/users/2", "/users/3"]);
   });
 
   test("rejects a merge request of another project before it reads it", async () => {

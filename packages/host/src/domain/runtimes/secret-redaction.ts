@@ -104,10 +104,7 @@ export const redactError = (cause: unknown, redact: SecretRedactor): Error => {
     seen.add(current);
     const message = redact(current.message);
     const stack = current.stack !== undefined ? redact(current.stack) : undefined;
-    const rawCause =
-      current instanceof InterruptedTurnResumeError
-        ? (current.resumeCause ?? current.cause)
-        : current.cause;
+    const rawCause = current.cause;
     const nextCause = rawCause !== undefined ? redactCause(rawCause, seen) : undefined;
     const aggregateErrors =
       current instanceof AggregateError
@@ -136,58 +133,41 @@ export const redactError = (cause: unknown, redact: SecretRedactor): Error => {
       return current;
     }
 
+    const changedDetails = nextDetails !== undefined && { details: nextDetails };
     let next: Error;
     if (current instanceof HostOperationError) {
-      next =
-        nextDetails !== undefined
-          ? new HostOperationError({
-              operation: current.operation,
-              message,
-              cause: nextCause,
-              details: nextDetails,
-            })
-          : new HostOperationError({ operation: current.operation, message, cause: nextCause });
+      next = new HostOperationError({
+        operation: current.operation,
+        message,
+        cause: nextCause,
+        ...changedDetails,
+      });
     } else if (current instanceof HostValidationError) {
-      next =
-        nextDetails !== undefined
-          ? new HostValidationError({
-              field: current.field,
-              message,
-              cause: nextCause,
-              details: nextDetails,
-            })
-          : new HostValidationError({ field: current.field, message, cause: nextCause });
+      next = new HostValidationError({
+        field: current.field,
+        message,
+        cause: nextCause,
+        ...changedDetails,
+      });
     } else if (current instanceof HostResourceError) {
-      next =
-        nextDetails !== undefined
-          ? new HostResourceError({
-              resource: current.resource,
-              operation: current.operation,
-              message,
-              cause: nextCause,
-              details: nextDetails,
-            })
-          : new HostResourceError({
-              resource: current.resource,
-              operation: current.operation,
-              message,
-              cause: nextCause,
-            });
+      next = new HostResourceError({
+        resource: current.resource,
+        operation: current.operation,
+        message,
+        cause: nextCause,
+        ...changedDetails,
+      });
     } else if (current instanceof AgentRuntimeQueryError) {
       const queryError = new AgentRuntimeQueryError(current.code, message);
       if (nextCause !== undefined) queryError.cause = nextCause;
       next = queryError;
     } else if (current instanceof InterruptedTurnResumeError) {
-      next = new InterruptedTurnResumeError(
-        current.nativeOutcome !== undefined
-          ? {
-              reason: current.reason,
-              message,
-              cause: nextCause,
-              nativeOutcome: current.nativeOutcome,
-            }
-          : { reason: current.reason, message, cause: nextCause },
-      );
+      next = new InterruptedTurnResumeError({
+        reason: current.reason,
+        message,
+        cause: nextCause,
+        ...(current.nativeOutcome !== undefined && { nativeOutcome: current.nativeOutcome }),
+      });
     } else if (aggregateErrors !== undefined) {
       next = new AggregateError(
         aggregateErrors,

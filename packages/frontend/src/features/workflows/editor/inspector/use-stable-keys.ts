@@ -12,7 +12,6 @@ export const reconcileKeys = <Item>(
   previousItems: readonly Item[],
   previousKeys: readonly string[],
   items: readonly Item[],
-  makeKey: () => string = newKey,
 ): string[] => {
   const used = new Set<number>();
   const matches = items.map((item) => {
@@ -29,7 +28,7 @@ export const reconcileKeys = <Item>(
       used.add(place);
       return previousKeys[place]!;
     }
-    return makeKey();
+    return newKey();
   });
 };
 

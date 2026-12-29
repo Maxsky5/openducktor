@@ -2,7 +2,6 @@ import { Effect } from "effect";
 import { runElectronEffect } from "../effect/electron-boundary";
 import { ElectronOperationError } from "../effect/electron-errors";
 import type { ElectronMainLogger } from "./electron-main-logger";
-import { runElectronMainTask } from "./electron-main-task-owner";
 
 type ElectronHostCommandLoggingErrorDetails<Failure extends Error> = {
   readonly command: string;
@@ -25,10 +24,6 @@ export const createElectronMainRuntimeBindings = (logger: ElectronMainLogger) =>
       info: (message: string) => runElectronEffect(logger.info(message)),
       warn: (message: string) => runElectronEffect(logger.warn(message)),
     },
-    createTaskRunner:
-      (reportFailure: (cause: unknown) => void) =>
-      (operation: () => void | Promise<void>): void =>
-        runElectronMainTask(operation, reportFailure),
     drainHostCommands(): Promise<void> {
       acceptsHostCommands = false;
       return Promise.allSettled(activeHostCommands).then((results) => {
@@ -42,7 +37,6 @@ export const createElectronMainRuntimeBindings = (logger: ElectronMainLogger) =>
         }
       });
     },
-    lifecycleLogger: logger,
     runHostCommand<Result, Failure extends Error>(
       command: string,
       operation: Effect.Effect<Result, Failure>,

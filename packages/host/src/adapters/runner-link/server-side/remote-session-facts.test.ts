@@ -1,33 +1,19 @@
+import { createTestLiveStateService } from "../../../test-support/live-state-service";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type {
-  AgentSessionLiveEnvelope,
-  AgentSessionLiveRef,
-  AgentSessionTranscriptEvent,
-} from "@openducktor/contracts";
+import type { AgentSessionLiveEnvelope, AgentSessionTranscriptEvent } from "@openducktor/contracts";
 import type { SessionFact } from "@openducktor/contracts/runner-link";
 import { Deferred, Effect } from "effect";
-import { createLiveSessionAdapterRegistry } from "../../agent-sessions/live-session-adapter-registry";
 import { createSqliteAgentSessionTurnStore } from "../../sqlite/sqlite-agent-session-turn-store";
 import {
   createSqliteTaskStoreHarness,
   type SqliteTaskStoreTestHarness,
 } from "../../sqlite/sqlite-task-store-test-support";
-import { createAgentSessionLiveStateService } from "../../../application/agent-sessions/agent-session-live-state-service";
+import { createSavedTaskSession } from "../../sqlite/sqlite-saved-task-session-test-support";
 import { createSessionFactConsumer } from "../../../application/agent-sessions/session-fact-consumer";
-import { BUILTIN_TASK_ASSIGNMENT } from "../../../application/tasks/task-workflows";
 import { createSessionFactRunnerServices } from "../../../composition/node/runner/session-fact-runner-services";
 import { openTestRunnerLink, type TestRunnerLink } from "../../../test-support/test-runner-link";
-import { createAgentSessionRecord } from "../../../ports/task-store-port-contract.test-support";
-import { unbatchedPublications } from "../../../test-support/live-publication-test-double";
-import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
-import {
-  unservedRunnerOperations,
-  unservedServerRequests,
-} from "../../../test-support/runner-link-stubs";
 import { createAgentSessionRuntimeAdapterTestDouble } from "../../../test-support/service-test-doubles";
-import { workspaceSessionOwnership } from "../../../test-support/workspace-session-ownership";
 import { createRemoteSessionFacts } from "./remote-session-facts";
-import { createInMemoryProcessStartAdmission } from "../../../test-support/in-memory-process-start-admission";
 
 let database: SqliteTaskStoreTestHarness;
 const links: TestRunnerLink[] = [];
@@ -46,35 +32,7 @@ afterEach(async () => {
 const openFactLink = async (
   gate: (fact: SessionFact) => Effect.Effect<void> = () => Effect.void,
 ) => {
-  const task = await Effect.runPromise(
-    database.store.createTask({
-      workspaceId: database.workspaceId,
-      status: "open",
-      workflow: BUILTIN_TASK_ASSIGNMENT,
-      task: { title: "Facts", issueType: "task", priority: 2 },
-    }),
-  );
-  const session = createAgentSessionRecord({
-    runnerId: TEST_RUNNER_ID,
-    runtimeKind: "codex",
-    startedAt: new Date(1_000).toISOString(),
-    lastActivityAt: 2_000,
-  });
-  await Effect.runPromise(
-    database.store.upsertAgentSession({
-      workspaceId: database.workspaceId,
-      ownershipScope: workspaceSessionOwnership({ workspaceId: database.workspaceId }),
-      taskId: task.id,
-      session,
-    }),
-  );
-  const ref: AgentSessionLiveRef = {
-    runnerId: TEST_RUNNER_ID,
-    workspaceId: database.workspaceId,
-    runtimeKind: "codex",
-    workingDirectory: session.workingDirectory,
-    externalSessionId: session.externalSessionId,
-  };
+  const { task, ref } = await createSavedTaskSession(database, "codex");
   const turns = createSqliteAgentSessionTurnStore(database);
   const serverEvents: AgentSessionLiveEnvelope[] = [];
   const linkFailures: string[] = [];
@@ -96,19 +54,11 @@ const openFactLink = async (
     log: () => Effect.void,
   });
   const link = await openTestRunnerLink({
-    runnerId: TEST_RUNNER_ID,
-    appVersion: "1.0.0",
     runnerSide: () => {
       if (runnerFacts === null) throw new Error("The runner is not ready.");
-      return {
-        operations: { ...unservedRunnerOperations(), ...runnerFacts.operations },
-        invokeCommand: () => Promise.reject(new Error("The test relays no command.")),
-      };
+      return { operations: runnerFacts.operations };
     },
     serverSide: () => ({
-      requests: unservedServerRequests(),
-      onHostEvent: () => {},
-      onHostEventBatch: () => {},
       applySessionFact: (fact) => gate(fact).pipe(Effect.andThen(consumer.apply(fact))),
     }),
     reportFailure: (cause) => {
@@ -123,14 +73,8 @@ const openFactLink = async (
   const published: AgentSessionLiveEnvelope[] = [];
   const facts = createSessionFactRunnerServices(link.runnerEnd, () => live);
   runnerFacts = facts;
-  const live = createAgentSessionLiveStateService({
-    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-    processStartAdmission: createInMemoryProcessStartAdmission(),
-    batchPublications: unbatchedPublications,
-    adapterRegistry: createLiveSessionAdapterRegistry(),
-    runtimeAdmission: { admit: (_kind, effect) => effect },
+  const live = createTestLiveStateService({
     persistence: facts.inputs.persistence,
-    faultLog: () => Effect.void,
     publish: (envelope) => {
       published.push(envelope);
     },
@@ -144,7 +88,6 @@ const openFactLink = async (
     live.registerRuntimeAdapter(
       createAgentSessionRuntimeAdapterTestDouble(registration, {
         listSnapshots: () => Effect.succeed([]),
-        listRetainedSnapshots: () => Effect.succeed([]),
       }),
     ),
   );

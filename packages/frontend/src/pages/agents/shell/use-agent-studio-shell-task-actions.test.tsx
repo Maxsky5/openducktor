@@ -54,6 +54,7 @@ describe("useAgentStudioShellTaskActions", () => {
     const linkMergedPullRequest = mock(async () => undefined);
     const cancelLinkMergedPullRequest = mock(() => undefined);
     const args = createArgs({
+      linkingMergedPullRequestTaskId: "task-1",
       syncPullRequests,
       linkMergedPullRequest,
       cancelLinkMergedPullRequest,
@@ -68,6 +69,7 @@ describe("useAgentStudioShellTaskActions", () => {
       state.mergedPullRequestModal?.onConfirm({ removeWorktree: true });
       state.mergedPullRequestModal?.onCancel();
 
+      expect(state.mergedPullRequestModal?.isLinking).toBe(true);
       expect(syncPullRequests).toHaveBeenCalledWith("task-1");
       expect(linkMergedPullRequest).toHaveBeenCalled();
       expect(cancelLinkMergedPullRequest).toHaveBeenCalled();

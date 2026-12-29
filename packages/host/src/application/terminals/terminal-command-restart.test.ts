@@ -12,7 +12,7 @@ import {
 afterAll(removeFakeShell);
 
 const harness = async () => {
-  const { service, pty } = await makeService(makePty(true, false));
+  const { service, pty } = await makeService(makePty(false));
   const terminal = await Effect.runPromise(
     service.create({ runnerId: TEST_RUNNER_ID, workingDir: "/repo", context: {} }),
   );

@@ -1,56 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { OPENCODE_RUNTIME_DESCRIPTOR, type RuntimeDescriptor } from "@openducktor/contracts";
-import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
-import { createSessionMessagesState } from "./messages";
 import { resolveSessionRuntimeDataRefs } from "./session-runtime-data-refs";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
-
-const cloneRuntimeDescriptor = (descriptor: RuntimeDescriptor): RuntimeDescriptor =>
-  structuredClone(descriptor);
+import {
+  identityTarget,
+  sessionState,
+  sessionTarget,
+} from "../../../test-support/session-runtime-target-fixture";
 
 const createRuntimeDefinitions = ({ supportsTodos }: { supportsTodos: boolean }) => {
-  const runtimeDefinition = cloneRuntimeDescriptor(OPENCODE_RUNTIME_DESCRIPTOR);
+  const runtimeDefinition: RuntimeDescriptor = structuredClone(OPENCODE_RUNTIME_DESCRIPTOR);
   runtimeDefinition.capabilities.optionalSurfaces.supportsTodos = supportsTodos;
   return [runtimeDefinition];
 };
-
-const sessionIdentity = (overrides: Partial<AgentSessionIdentity> = {}): AgentSessionIdentity => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: "external-1",
-  runtimeKind: "opencode",
-  workingDirectory: "/repo",
-  ...overrides,
-});
-const sessionState = (overrides: Partial<AgentSessionState> = {}): AgentSessionState => ({
-  ...sessionIdentity(),
-  sessionAssociation: {
-    kind: "workflow",
-    workspaceId: "workspace-1",
-    taskId: "task-1",
-    role: "build",
-  },
-  title: "BUILD task-1",
-  status: "idle",
-  runtimeStatusMessage: null,
-  startedAt: "2026-01-01T00:00:00.000Z",
-  livePresence: "unobserved",
-  historyLoadState: "not_requested",
-  messages: createSessionMessagesState("external-1"),
-  pendingApprovals: [],
-  pendingQuestions: [],
-  selectedModel: null,
-  ...overrides,
-});
-const identityTarget = (identity = sessionIdentity()) => ({
-  identity,
-  sessionAssociation: { kind: "unbound" as const },
-  selectedModel: null,
-});
-const stateTarget = (state = sessionState()) => ({
-  identity: sessionIdentity(state),
-  sessionAssociation: state.sessionAssociation,
-  selectedModel: state.selectedModel,
-});
 
 describe("resolveSessionRuntimeDataRefs", () => {
   test("returns no refs without a selected session", () => {
@@ -70,7 +32,7 @@ describe("resolveSessionRuntimeDataRefs", () => {
     expect(
       resolveSessionRuntimeDataRefs({
         workspaceId: null,
-        selectedSession: stateTarget(),
+        selectedSession: sessionTarget(),
         runtimePolicy: { kind: "opencode" },
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: true }),
       }),
@@ -84,7 +46,7 @@ describe("resolveSessionRuntimeDataRefs", () => {
     expect(
       resolveSessionRuntimeDataRefs({
         workspaceId: "workspace-1",
-        selectedSession: stateTarget(),
+        selectedSession: sessionTarget(),
         runtimePolicy: { kind: "opencode" },
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: true }),
       }),
@@ -195,7 +157,7 @@ describe("resolveSessionRuntimeDataRefs", () => {
     expect(() =>
       resolveSessionRuntimeDataRefs({
         workspaceId: "workspace-1",
-        selectedSession: stateTarget(sessionState({ workingDirectory: "" })),
+        selectedSession: sessionTarget(sessionState({ workingDirectory: "" })),
         runtimePolicy: { kind: "opencode" },
         runtimeDefinitions: createRuntimeDefinitions({ supportsTodos: true }),
       }),

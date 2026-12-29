@@ -3,7 +3,7 @@ import type { AgentSessionHistoryMessage } from "@openducktor/core";
 import type { AgentSessionTranscriptEvent } from "@openducktor/contracts";
 import { getAgentSession } from "../../agent-session-collection";
 import { applyAgentSessionLiveDelta } from "../session-read-model/agent-session-live-projection";
-import { applyLoadedSessionHistory } from "../support/session-history-chat-messages";
+import { applyLoadedSessionHistory } from "../support/session-history-page-messages";
 import { createSessionTurnState } from "../support/session-turn-state";
 import {
   buildSession,
@@ -24,6 +24,25 @@ const ref = {
   externalSessionId: "session-1",
 };
 const timestamp = "2026-09-06T10:00:00.000Z";
+
+const createHarness = () => {
+  const sessionsRef = createSessionsRef([
+    buildSession({ runtimeKind: "codex", status: "running" }),
+  ]);
+  const updateSession = createSessionUpdater(sessionsRef);
+  const consumer = createAgentSessionTranscriptEventConsumer(
+    {
+      feedback: createFeedbackFake(),
+      readSession: (identity) => getAgentSession(sessionsRef.current, identity),
+      updateSession,
+      updateSessionTodos: () => {},
+      sessionTurnState: createSessionTurnState(),
+    },
+    { batchWindowMs: 0 },
+  );
+  return { sessionsRef, updateSession, consumer };
+};
+
 const history: AgentSessionHistoryMessage[] = [
   {
     messageId: "image",
@@ -46,21 +65,7 @@ const history: AgentSessionHistoryMessage[] = [
 for (const type of ["session_idle", "session_error", "session_finished"] as const) {
   for (const order of ["history-first", "terminal-first"] as const) {
     test(`${type} settles history-only images with ${order} delivery`, () => {
-      const sessionsRef = createSessionsRef([
-        buildSession({ runtimeKind: "codex", status: "running" }),
-      ]);
-      const updateSession = createSessionUpdater(sessionsRef);
-      const consumer = createAgentSessionTranscriptEventConsumer(
-        {
-          feedback: createFeedbackFake(),
-          readSession: (identity) => getAgentSession(sessionsRef.current, identity),
-          ensureSession: (_identity, create) => create(),
-          updateSession,
-          updateSessionTodos: () => {},
-          sessionTurnState: createSessionTurnState(),
-        },
-        { batchWindowMs: 0 },
-      );
+      const { sessionsRef, updateSession, consumer } = createHarness();
       const load = () =>
         updateSession(ref, (current) => applyLoadedSessionHistory(current, history));
       if (order === "history-first") load();
@@ -85,21 +90,7 @@ for (const type of ["session_idle", "session_error", "session_finished"] as cons
 
 for (const order of ["history-first", "terminal-first"] as const) {
   test(`image turn settlement crosses the host/renderer boundary with ${order} delivery`, () => {
-    const sessionsRef = createSessionsRef([
-      buildSession({ runtimeKind: "codex", status: "running" }),
-    ]);
-    const updateSession = createSessionUpdater(sessionsRef);
-    const consumer = createAgentSessionTranscriptEventConsumer(
-      {
-        feedback: createFeedbackFake(),
-        readSession: (identity) => getAgentSession(sessionsRef.current, identity),
-        ensureSession: (_identity, create) => create(),
-        updateSession,
-        updateSessionTodos: () => {},
-        sessionTurnState: createSessionTurnState(),
-      },
-      { batchWindowMs: 0 },
-    );
+    const { sessionsRef, updateSession, consumer } = createHarness();
     const handle = (event: AgentSessionTranscriptEvent) => {
       sessionsRef.current = applyAgentSessionLiveDelta({
         current: sessionsRef.current,
@@ -158,21 +149,7 @@ for (const order of ["history-first", "terminal-first"] as const) {
 }
 
 test("session-wide idle settles late history whose timestamp was synthesized at load time", () => {
-  const sessionsRef = createSessionsRef([
-    buildSession({ runtimeKind: "codex", status: "running" }),
-  ]);
-  const updateSession = createSessionUpdater(sessionsRef);
-  const consumer = createAgentSessionTranscriptEventConsumer(
-    {
-      feedback: createFeedbackFake(),
-      readSession: (identity) => getAgentSession(sessionsRef.current, identity),
-      ensureSession: (_identity, create) => create(),
-      updateSession,
-      updateSessionTodos: () => {},
-      sessionTurnState: createSessionTurnState(),
-    },
-    { batchWindowMs: 0 },
-  );
+  const { sessionsRef, updateSession, consumer } = createHarness();
   try {
     consumer.handle({
       type: "image_generation_settled",
@@ -206,21 +183,7 @@ test("session-wide idle settles late history whose timestamp was synthesized at 
 });
 
 test("confirmed turns isolate old and new nullable-timestamp history across global ends", () => {
-  const sessionsRef = createSessionsRef([
-    buildSession({ runtimeKind: "codex", status: "running" }),
-  ]);
-  const updateSession = createSessionUpdater(sessionsRef);
-  const consumer = createAgentSessionTranscriptEventConsumer(
-    {
-      feedback: createFeedbackFake(),
-      readSession: (identity) => getAgentSession(sessionsRef.current, identity),
-      ensureSession: (_identity, create) => create(),
-      updateSession,
-      updateSessionTodos: () => {},
-      sessionTurnState: createSessionTurnState(),
-    },
-    { batchWindowMs: 0 },
-  );
+  const { sessionsRef, updateSession, consumer } = createHarness();
   const eventBase = { externalSessionId: ref.externalSessionId, sessionRef: ref, timestamp };
   const part = history[0]?.parts[0];
   if (part?.kind !== "image_generation") throw new Error("Missing image fixture");

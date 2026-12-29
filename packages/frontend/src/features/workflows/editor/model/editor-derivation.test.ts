@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
 import {
   addAction,
   addEvent,
@@ -7,15 +6,8 @@ import {
   newWorkflowDocument,
   updateElement,
 } from "@openducktor/workflows";
-import { deriveEditorView, type EditorCheckContext } from "./editor-derivation";
-
-const CONTEXT: EditorCheckContext = {
-  roles: builtinCompiledCatalogFixture.roles,
-  otherWorkflows: [],
-  takenWorkflowIds: new Set(),
-  sharedStateIds: new Set(),
-  sharedStates: new Map(),
-};
+import { deriveEditorView } from "./editor-derivation";
+import { EDITOR_CHECK_CONTEXT } from "../editor.test-support";
 
 describe("element names", () => {
   test("name each element as the editor does, so a problem message never shows an ID", () => {
@@ -28,7 +20,7 @@ describe("element names", () => {
       ({ label: _label, ...event }) => event,
     );
     document = addAction(document, "Fix it", "event").document;
-    const { elementNames } = deriveEditorView(document, CONTEXT, {
+    const { elementNames } = deriveEditorView(document, EDITOR_CHECK_CONTEXT, {
       check: true,
       hostProblems: null,
     });

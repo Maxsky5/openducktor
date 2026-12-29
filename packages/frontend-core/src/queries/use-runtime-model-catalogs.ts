@@ -7,6 +7,7 @@ import {
   type AgentRuntimes,
   RUNTIME_DESCRIPTORS_BY_KIND,
   type RuntimeKind,
+  type RuntimeProfileEntry,
   type RuntimeProfileId,
 } from "@openducktor/contracts";
 import {
@@ -77,20 +78,6 @@ export type RuntimeCatalogProfileTarget = {
   readonly executablePath?: string | undefined;
 };
 
-export type ActiveCatalogProfileLike = {
-  readonly id: RuntimeProfileId;
-  readonly runtimeKind: RuntimeKind;
-  readonly removed?: boolean | undefined;
-  readonly status?:
-    | {
-        readonly enabled: boolean;
-        readonly state: string;
-        readonly configuredExecutablePath?: string;
-      }
-    | null
-    | undefined;
-};
-
 export const findRuntimeCatalogResource = (
   resources: readonly RuntimeModelCatalogQueryResource[],
   runtimeKind: RuntimeKind,
@@ -111,17 +98,13 @@ export const findRuntimeCatalogResource = (
  * even when every matching profile is disabled.
  */
 export const deriveActiveRuntimeProfileTargets = (
-  profiles:
-    | readonly ActiveCatalogProfileLike[]
-    | Record<string, ActiveCatalogProfileLike>
-    | null
-    | undefined,
+  profiles: readonly RuntimeProfileEntry[],
   allowedKinds: readonly RuntimeKind[],
-  options?: { readonly includeExecutablePath?: boolean | undefined },
 ): RuntimeCatalogProfileTarget[] => {
   const allowed = new Set(allowedKinds);
-  const list = Array.isArray(profiles) ? profiles : Object.values(profiles ?? {});
-  const matching = list.filter((profile) => !profile.removed && allowed.has(profile.runtimeKind));
+  const matching = profiles.filter(
+    (profile) => !profile.removed && allowed.has(profile.runtimeKind),
+  );
   if (matching.length === 0) {
     return allowedKinds.map((runtimeKind) => ({
       runtimeKind,
@@ -131,18 +114,11 @@ export const deriveActiveRuntimeProfileTargets = (
   const fromHost = matching.filter((profile) =>
     isRuntimeProfileEnabled(profile.status, profile.runtimeKind, allowed),
   );
-  return sortRuntimeProfiles(fromHost, allowedKinds).map((profile): RuntimeCatalogProfileTarget =>
-    options?.includeExecutablePath
-      ? {
-          runtimeKind: profile.runtimeKind,
-          runtimeProfileId: profile.id,
-          executablePath: profile.status?.configuredExecutablePath,
-        }
-      : {
-          runtimeKind: profile.runtimeKind,
-          runtimeProfileId: profile.id,
-        },
-  );
+  return sortRuntimeProfiles(fromHost, allowedKinds).map((profile) => ({
+    runtimeKind: profile.runtimeKind,
+    runtimeProfileId: profile.id,
+    executablePath: profile.status?.configuredExecutablePath,
+  }));
 };
 
 /** The live catalogs shared by workspace drafts and the runner's favorites. */
@@ -160,7 +136,6 @@ export function useWorkspaceModelCatalogs(checkout: WorkspaceRunnerRef | null) {
   const { resources } = useRuntimeModelCatalogs({
     checkout,
     runtimeProfiles,
-    enabledRuntimeKinds: runtimeKinds,
     loadRuntimeCatalog: runtime.loadRepoRuntimeCatalog,
   });
   return { runtime, hostProfiles, runtimeProfiles, runtimeKinds, resources };
@@ -178,7 +153,6 @@ type CatalogQueryScope = {
   runtimeProfiles?: readonly RuntimeCatalogProfileTarget[] | undefined;
   enabledProfileIds?: readonly RuntimeProfileId[] | undefined;
   runtimeKinds?: readonly RuntimeKind[] | undefined;
-  enabledRuntimeKinds?: readonly RuntimeKind[] | undefined;
 };
 
 type LiveCatalogSource = {
@@ -415,7 +389,6 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
     checkout: runnerWorkspace,
     workingDirectory,
     runtimeKinds,
-    enabledRuntimeKinds,
     runtimeProfiles,
     enabledProfileIds,
   } = args;
@@ -428,45 +401,32 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
     return { loadRuntimeCatalog: args.loadRuntimeCatalog };
   }, [args.loadPreviewModels, args.agentRuntimes, args.loadRuntimeCatalog]);
   const queryClient = useQueryClient();
-  const uniqueTargets = useMemo<RuntimeCatalogProfileTarget[]>(() => {
-    const raw =
+  const targets = useMemo<readonly RuntimeCatalogProfileTarget[]>(
+    () =>
       runtimeProfiles ??
       (runtimeKinds ?? []).map((runtimeKind) => ({
         runtimeKind,
         runtimeProfileId: defaultRuntimeProfileId(runtimeKind),
-      }));
-    const seen = new Set<string>();
-    const deduped: RuntimeCatalogProfileTarget[] = [];
-    for (const target of raw) {
-      if (seen.has(target.runtimeProfileId)) continue;
-      seen.add(target.runtimeProfileId);
-      deduped.push(target);
-    }
-    return deduped;
-  }, [runtimeKinds, runtimeProfiles]);
-
-  const enabledRuntimeKindSet = useMemo(
-    () => new Set(enabledRuntimeKinds ?? []),
-    [enabledRuntimeKinds],
+      })),
+    [runtimeKinds, runtimeProfiles],
   );
+
   const enabledProfileIdSet = useMemo(
     () => (enabledProfileIds ? new Set(enabledProfileIds) : null),
     [enabledProfileIds],
   );
   const isTargetEnabled = useCallback(
     (target: RuntimeCatalogProfileTarget): boolean =>
-      enabledProfileIdSet
-        ? enabledProfileIdSet.has(target.runtimeProfileId)
-        : enabledRuntimeKindSet.has(target.runtimeKind),
-    [enabledProfileIdSet, enabledRuntimeKindSet],
+      enabledProfileIdSet?.has(target.runtimeProfileId) ?? true,
+    [enabledProfileIdSet],
   );
 
   // A preview read does not use the shared runtime, so only live reads wait for it.
   const readinessByTarget = useMemo(() => {
-    if (!uniqueTargets.length) return [];
+    if (!targets.length) return [];
     if (!runtimeStatus)
       throw new Error("Runtime catalogs require the host runtime status provider.");
-    return uniqueTargets.map((target) =>
+    return targets.map((target) =>
       source.loadPreviewModels
         ? PREVIEW_READINESS
         : readRuntimeProfileReadiness(
@@ -475,9 +435,9 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
             target.runtimeProfileId,
           ),
     );
-  }, [runtimeStatus, source, uniqueTargets]);
+  }, [runtimeStatus, source, targets]);
   const catalogQueries = useQueries({
-    queries: uniqueTargets.map((target, index) => {
+    queries: targets.map((target, index) => {
       return {
         ...(checkout
           ? sourceQueryOptions(checkout, target, source, workingDirectory)
@@ -493,7 +453,7 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
 
   const resources = useMemo<RuntimeModelCatalogQueryResource[]>(
     () =>
-      uniqueTargets.map((target, index) => {
+      targets.map((target, index) => {
         const query = catalogQueries[index];
         if (!query) {
           throw new Error(
@@ -536,7 +496,7 @@ export function useRuntimeModelCatalogs(args: UseRuntimeModelCatalogsArgs) {
       readinessByTarget,
       runnerWorkspace,
       source,
-      uniqueTargets,
+      targets,
       workingDirectory,
     ],
   );

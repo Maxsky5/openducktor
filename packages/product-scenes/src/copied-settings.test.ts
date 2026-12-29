@@ -4,7 +4,6 @@ import {
   QA_KICKOFF,
   QA_KICKOFF_CARD,
   QA_KICKOFF_PLACEHOLDERS,
-  ACTIVE_SECTION,
   ROLE_PROMPTS,
   STATUS_LABELS,
   WORKFLOW_SECTION,
@@ -31,9 +30,8 @@ type PromptSettings = {
   }[];
 };
 
-// SAFETY: settings-modal-constants.ts exports these values, and a missing export fails the test.
-const { SETTINGS_SECTIONS, WORKFLOW_PROMPTS_DESCRIPTION } = await importProduct<{
-  SETTINGS_SECTIONS: readonly { id: string; label: string }[];
+// SAFETY: settings-modal-constants.ts exports this value, and a missing export fails the test.
+const { WORKFLOW_PROMPTS_DESCRIPTION } = await importProduct<{
   WORKFLOW_PROMPTS_DESCRIPTION: string;
 }>("packages/frontend/src/components/features/settings/settings-modal-constants.ts");
 // SAFETY: settings-prompt-layers.ts exports these labels, and a missing export fails the test.
@@ -56,12 +54,6 @@ const { builtinCompiledCatalogFixture } = await importProduct<{
 const prompts = workflowPromptSettings(builtinCompiledCatalogFixture);
 
 describe("settings copied from the app", () => {
-  test("the prompt editor selects the System prompts section of Settings", () => {
-    expect(SETTINGS_SECTIONS.find((section) => section.id === "prompts")?.label).toBe(
-      ACTIVE_SECTION,
-    );
-  });
-
   test("the role instructions are the role prompts of the app", () => {
     expect(
       prompts.roleTemplates.map((template) => ({

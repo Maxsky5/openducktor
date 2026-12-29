@@ -2,6 +2,7 @@ import type {
   AgentComputerUse,
   AgentImageGenerationPart,
   AgentSessionAssociation,
+  AgentSessionContextUsage,
   AgentSessionForkPoint,
   AgentSessionLiveLoadContextInput,
   AgentSessionLiveRef,
@@ -70,7 +71,6 @@ export type AgentChatMessageMeta =
       sourceSession?: AgentSessionIdentity & { runtimeProfileId?: RuntimeProfileId | undefined };
       observedStartedAtMs?: number;
       observedEndedAtMs?: number;
-      inputReadyAtMs?: number;
     }
   | {
       kind: "assistant";
@@ -155,7 +155,6 @@ export type AgentChatMessageMeta =
       tone: "error";
       reason: "session_error";
       title: string;
-      attentionId?: string;
       unresolvedSubmissionId?: string;
       usageLimit?: AgentSessionUsageLimit;
     }
@@ -205,9 +204,8 @@ export type AgentMessageSendOptions = {
   /** `steer` sends the message to the running turn. The default queues it while the agent works. */
   mode?: import("@openducktor/contracts").AgentMessageSubmitMode;
   preserveTextWhitespace?: boolean;
-  errorAttentionId?: string;
   sessionScope?: AgentSessionScope;
-  /** Checks the recipient before preparation and again before transport. */
+  /** Checks the recipient before transport. */
   assertCanSubmit?: (session: AgentSessionState) => void;
 };
 
@@ -234,24 +232,16 @@ export type AgentMessageSendReceipt =
       recipient: AgentSessionIdentity;
       submissionId: string;
     };
-export type AcceptedAgentMessageSendReceipt = Extract<
-  AgentMessageSendReceipt,
-  { outcome: "accepted" }
->;
-
 export type SessionMessagesState = {
   readonly externalSessionId: string;
   readonly items: readonly AgentChatMessage[];
   readonly version: number;
 };
 
-export type AgentSessionMessages = SessionMessagesState;
-
 export type AgentPendingInputSource = {
   kind: "subagent";
   parentExternalSessionId: string;
   childExternalSessionId: string;
-  subagentCorrelationKey?: string;
 };
 
 type AgentPendingInputRouting = {
@@ -263,15 +253,7 @@ export type AgentApprovalRequest = AgentPendingApprovalRequest & AgentPendingInp
 
 export type AgentQuestionRequest = AgentPendingQuestionRequest & AgentPendingInputRouting;
 
-export type AgentSessionContextUsage = {
-  totalTokens: number;
-  contextWindow?: number;
-  outputLimit?: number;
-  providerId?: string;
-  modelId?: string;
-  variant?: string;
-  profileId?: string;
-};
+export type { AgentSessionContextUsage };
 
 /**
  * `unverified`: the transcript was current when live coverage ended. The next live snapshot makes
@@ -342,9 +324,8 @@ export type AgentSessionState = {
   historyLoadState: AgentSessionHistoryLoadState;
   historyLoadFailure?: SessionHistoryFailure | null;
   historyPagination?: SessionHistoryPaginationState | undefined;
-  messages: AgentSessionMessages;
+  messages: SessionMessagesState;
   contextUsage?: AgentSessionContextUsage | null;
-  contextUsageError?: string | null;
   pendingApprovals: AgentApprovalRequest[];
   pendingQuestions: AgentQuestionRequest[];
   selectedModel: AgentModelSelection | null;

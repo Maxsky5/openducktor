@@ -5,8 +5,9 @@ import { parse, stringify } from "yaml";
 import { z } from "zod";
 import { runElectronEffect } from "../src/effect/electron-boundary";
 import {
-  ElectronOperationError,
+  type ElectronOperationError,
   ElectronValidationError,
+  electronOperationFailure,
   errorMessage,
 } from "../src/effect/electron-errors";
 import {
@@ -16,63 +17,23 @@ import {
   getCanonicalMacUpdateManifestName,
 } from "./electron-release-artifacts";
 
-const manifestObjectSchema = z.looseObject({
-  files: z.unknown().optional(),
-  version: z.unknown().optional(),
-});
-const manifestFileSchema = z.looseObject({ url: z.unknown().optional() });
-const manifestFilesSchema = z.array(z.unknown());
-const nonBlankStringSchema = z.string().refine((value) => value.trim().length > 0);
+// `readManifest` puts the file name before each message.
+const MISSING_FILES = "does not contain a files list.";
+const MISSING_VERSION = "does not contain a release version.";
+const MISSING_URL = "contains an update file without a url.";
 
-type MacUpdateManifestFile = z.output<typeof manifestFileSchema>;
-type ValidatedMacUpdateManifestFile = Omit<MacUpdateManifestFile, "url"> & { url: string };
-type MacUpdateManifest = Omit<z.output<typeof manifestObjectSchema>, "files" | "version"> & {
-  files: z.output<typeof manifestFilesSchema>;
-  version: string;
-};
+const macUpdateManifestSchema = z.looseObject(
+  {
+    files: z.array(
+      z.looseObject({ url: z.string(MISSING_URL).regex(/\S/, MISSING_URL) }, MISSING_URL),
+      MISSING_FILES,
+    ),
+    version: z.string(MISSING_VERSION).regex(/\S/, MISSING_VERSION),
+  },
+  "is not a YAML object.",
+);
 
-const parseManifest = (
-  parsedObject: ReturnType<typeof manifestObjectSchema.safeParse>,
-  fileName: string,
-): Effect.Effect<MacUpdateManifest, ElectronValidationError> => {
-  if (!parsedObject.success) {
-    return Effect.fail(
-      new ElectronValidationError({
-        operation: "electron.package.parse-mac-update-manifest",
-        message: `${fileName} is not a YAML object.`,
-        field: "manifest",
-        cause: parsedObject.error,
-      }),
-    );
-  }
-  const parsedFiles = manifestFilesSchema.safeParse(parsedObject.data.files);
-  if (!parsedFiles.success) {
-    return Effect.fail(
-      new ElectronValidationError({
-        operation: "electron.package.parse-mac-update-manifest",
-        message: `${fileName} does not contain a files list.`,
-        field: "files",
-        cause: parsedFiles.error,
-      }),
-    );
-  }
-  const parsedVersion = nonBlankStringSchema.safeParse(parsedObject.data.version);
-  if (!parsedVersion.success) {
-    return Effect.fail(
-      new ElectronValidationError({
-        operation: "electron.package.parse-mac-update-manifest",
-        message: `${fileName} does not contain a release version.`,
-        field: "version",
-        cause: parsedVersion.error,
-      }),
-    );
-  }
-  return Effect.succeed({
-    ...parsedObject.data,
-    files: parsedFiles.data,
-    version: parsedVersion.data,
-  });
-};
+type MacUpdateManifest = z.output<typeof macUpdateManifestSchema>;
 
 const readManifest = (
   assetsDirectory: string,
@@ -82,13 +43,7 @@ const readManifest = (
     const manifestPath = join(assetsDirectory, fileName);
     const source = yield* Effect.tryPromise({
       try: () => readFile(manifestPath, "utf8"),
-      catch: (cause) =>
-        new ElectronOperationError({
-          operation: "electron.package.read-mac-update-manifest",
-          message: errorMessage(cause),
-          path: manifestPath,
-          cause,
-        }),
+      catch: electronOperationFailure("electron.package.read-mac-update-manifest", manifestPath),
     });
     const parsedYaml = yield* Effect.try({
       try: () => parse(source),
@@ -100,36 +55,18 @@ const readManifest = (
           cause,
         }),
     });
-    return yield* parseManifest(manifestObjectSchema.safeParse(parsedYaml), fileName);
+    const manifest = macUpdateManifestSchema.safeParse(parsedYaml);
+    if (!manifest.success) {
+      return yield* Effect.fail(
+        new ElectronValidationError({
+          operation: "electron.package.parse-mac-update-manifest",
+          message: `${fileName} ${manifest.error.issues[0]?.message}`,
+          cause: manifest.error,
+        }),
+      );
+    }
+    return manifest.data;
   });
-
-const validateManifestFile = (
-  parsedFile: ReturnType<typeof manifestFileSchema.safeParse>,
-  manifestName: string,
-): Effect.Effect<ValidatedMacUpdateManifestFile, ElectronValidationError> => {
-  if (!parsedFile.success) {
-    return Effect.fail(
-      new ElectronValidationError({
-        operation: "electron.package.parse-mac-update-manifest-file",
-        message: `${manifestName} contains an update file without a url.`,
-        field: "url",
-        cause: parsedFile.error,
-      }),
-    );
-  }
-  const parsedUrl = nonBlankStringSchema.safeParse(parsedFile.data.url);
-  if (!parsedUrl.success) {
-    return Effect.fail(
-      new ElectronValidationError({
-        operation: "electron.package.parse-mac-update-manifest-file",
-        message: `${manifestName} contains an update file without a url.`,
-        field: "url",
-        cause: parsedUrl.error,
-      }),
-    );
-  }
-  return Effect.succeed({ ...parsedFile.data, url: parsedUrl.data });
-};
 
 const mergeMacUpdateManifestsEffect = (
   assetsDirectory: string,
@@ -138,13 +75,7 @@ const mergeMacUpdateManifestsEffect = (
   Effect.gen(function* () {
     const entries = yield* Effect.tryPromise({
       try: () => readdir(assetsDirectory, { withFileTypes: true }),
-      catch: (cause) =>
-        new ElectronOperationError({
-          operation: "electron.package.read-mac-update-assets",
-          message: errorMessage(cause),
-          path: assetsDirectory,
-          cause,
-        }),
+      catch: electronOperationFailure("electron.package.read-mac-update-assets", assetsDirectory),
     });
     const canonicalMacUpdateManifestName = getCanonicalMacUpdateManifestName(updateChannel);
     const macUpdateManifestPattern = createMacUpdateManifestPattern(updateChannel);
@@ -153,16 +84,16 @@ const mergeMacUpdateManifestsEffect = (
       .map((entry) => entry.name)
       .sort((left, right) => left.localeCompare(right));
 
-    if (manifestNames.length === 0) {
+    const [firstManifestName] = manifestNames;
+    if (firstManifestName === undefined) {
       return null;
     }
 
-    const firstManifestName = manifestNames.reduce((firstName) => firstName);
     const canonicalName = manifestNames.includes(canonicalMacUpdateManifestName)
       ? canonicalMacUpdateManifestName
       : firstManifestName;
     const canonical = yield* readManifest(assetsDirectory, canonicalName);
-    const filesByUrl = new Map<string, ValidatedMacUpdateManifestFile>();
+    const filesByUrl = new Map<string, MacUpdateManifest["files"][number]>();
 
     for (const manifestName of manifestNames) {
       const manifest = yield* readManifest(assetsDirectory, manifestName);
@@ -176,11 +107,7 @@ const mergeMacUpdateManifestsEffect = (
         );
       }
       for (const file of manifest.files) {
-        const validatedFile = yield* validateManifestFile(
-          manifestFileSchema.safeParse(file),
-          manifestName,
-        );
-        filesByUrl.set(validatedFile.url, validatedFile);
+        filesByUrl.set(file.url, file);
       }
     }
 
@@ -216,13 +143,7 @@ const mergeMacUpdateManifestsEffect = (
     const canonicalPath = join(assetsDirectory, canonicalMacUpdateManifestName);
     yield* Effect.tryPromise({
       try: () => writeFile(canonicalPath, stringify(merged), "utf8"),
-      catch: (cause) =>
-        new ElectronOperationError({
-          operation: "electron.package.write-mac-update-manifest",
-          message: errorMessage(cause),
-          path: canonicalPath,
-          cause,
-        }),
+      catch: electronOperationFailure("electron.package.write-mac-update-manifest", canonicalPath),
     });
 
     for (const manifestName of manifestNames) {
@@ -230,13 +151,10 @@ const mergeMacUpdateManifestsEffect = (
         const manifestPath = join(assetsDirectory, manifestName);
         yield* Effect.tryPromise({
           try: () => rm(manifestPath, { force: true }),
-          catch: (cause) =>
-            new ElectronOperationError({
-              operation: "electron.package.remove-mac-update-manifest",
-              message: errorMessage(cause),
-              path: manifestPath,
-              cause,
-            }),
+          catch: electronOperationFailure(
+            "electron.package.remove-mac-update-manifest",
+            manifestPath,
+          ),
         });
       }
     }

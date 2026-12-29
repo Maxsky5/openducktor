@@ -1,3 +1,4 @@
+import { catalogModel } from "../../test-support/shared-test-fixtures";
 import { describe, expect, test } from "bun:test";
 import type { AgentSessionUserMessagePart } from "@openducktor/contracts";
 import {
@@ -20,15 +21,10 @@ const SLASH_COMMAND_REASON = "A slash command cannot join running work.";
 const runningTurnModel = (support: {
   image: boolean;
   pdf: boolean;
-}): AgentModelCatalog["models"][number] => ({
-  id: "openai/gpt-5",
-  providerId: "openai",
-  providerName: "OpenAI",
-  modelId: "gpt-5",
-  modelName: "GPT-5",
-  variants: [],
-  attachmentSupport: { audio: false, video: false, ...support },
-});
+}): AgentModelCatalog["models"][number] =>
+  catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", {
+    attachmentSupport: { audio: false, video: false, ...support },
+  });
 
 const working = (
   overrides: Partial<QueuedMessageSteerContext> = {},

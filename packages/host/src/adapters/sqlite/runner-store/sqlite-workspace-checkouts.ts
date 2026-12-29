@@ -8,7 +8,7 @@ import type {
   WorkspaceCheckoutRecord,
   RunnerWorkspaceCheckoutsPort,
 } from "../../../ports/workspace-checkouts-port";
-import { checkouts, taskBranchClaims, type RunnerStoreSession } from "./sqlite-runner-store-schema";
+import { checkouts, type RunnerStoreSession } from "./sqlite-runner-store-schema";
 import type { SqliteRunnerStoreManager } from "./sqlite-runner-store-manager";
 
 const checkoutColumns = {
@@ -54,23 +54,16 @@ export const createSqliteWorkspaceCheckouts = (
   return {
     runnerId: manager.runnerId,
     list: () =>
-      manager.withRunnerStore("runnerStore.listCheckouts", (session) =>
-        session.execute(
-          (db) => db.select(checkoutColumns).from(checkouts).orderBy(checkouts.workspaceId),
-          "runnerStore.listCheckouts",
-        ),
+      manager.query("runnerStore.listCheckouts", (db) =>
+        db.select(checkoutColumns).from(checkouts).orderBy(checkouts.workspaceId),
       ),
     read: (workspaceId) =>
       manager.withRunnerStore("runnerStore.readCheckout", (session) =>
         checkoutInventory(session, workspaceId).pipe(Effect.map(([row]) => row ?? null)),
       ),
     findByRepoPath: (repoPath) =>
-      manager.withRunnerStore("runnerStore.findCheckout", (session) =>
-        session.execute(
-          (db) =>
-            db.select(checkoutColumns).from(checkouts).where(eq(checkouts.repoPath, repoPath)),
-          "runnerStore.findCheckout",
-        ),
+      manager.query("runnerStore.findCheckout", (db) =>
+        db.select(checkoutColumns).from(checkouts).where(eq(checkouts.repoPath, repoPath)),
       ),
     create: (checkout) =>
       manager.withRunnerStore("runnerStore.createCheckout", (session) =>
@@ -101,42 +94,29 @@ export const createSqliteWorkspaceCheckouts = (
           }),
         ),
       ),
+    // The foreign key of the branch claims deletes them with the checkout.
     forget: (workspaceId) =>
-      manager.withRunnerStore("runnerStore.forgetCheckout", (session) =>
-        session.transaction("runnerStore.forgetCheckout", (transaction) =>
-          Effect.gen(function* () {
-            yield* transaction.execute(
-              (db) =>
-                db.delete(taskBranchClaims).where(eq(taskBranchClaims.workspaceId, workspaceId)),
-              "runnerStore.forgetCheckout.claims",
-            );
-            yield* transaction.execute(
-              (db) => db.delete(checkouts).where(eq(checkouts.workspaceId, workspaceId)),
-              "runnerStore.forgetCheckout",
-            );
-          }),
-        ),
-      ),
+      manager
+        .query("runnerStore.forgetCheckout", (db) =>
+          db.delete(checkouts).where(eq(checkouts.workspaceId, workspaceId)),
+        )
+        .pipe(Effect.asVoid),
     readTrust: (workspaceId) =>
-      manager.withRunnerStore("runnerStore.readTrust", (session) =>
-        session
-          .execute(
-            (db) =>
-              db
-                .select({
-                  repoPath: checkouts.trustedRepoPath,
-                  commandsDigest: checkouts.trustedCommandsDigest,
-                })
-                .from(checkouts)
-                .where(eq(checkouts.workspaceId, workspaceId)),
-            "runnerStore.readTrust",
-          )
-          .pipe(
-            Effect.map(([row]): SharedFilesTrustRecord | null =>
-              row?.repoPath ? { repoPath: row.repoPath, commandsDigest: row.commandsDigest } : null,
-            ),
+      manager
+        .query("runnerStore.readTrust", (db) =>
+          db
+            .select({
+              repoPath: checkouts.trustedRepoPath,
+              commandsDigest: checkouts.trustedCommandsDigest,
+            })
+            .from(checkouts)
+            .where(eq(checkouts.workspaceId, workspaceId)),
+        )
+        .pipe(
+          Effect.map(([row]): SharedFilesTrustRecord | null =>
+            row?.repoPath ? { repoPath: row.repoPath, commandsDigest: row.commandsDigest } : null,
           ),
-      ),
+        ),
     updateTrust: (workspaceId, change, expectedRepoPath) =>
       manager.withRunnerStore("runnerStore.updateTrust", (session) =>
         session.transaction("runnerStore.updateTrust", (transaction) =>
@@ -186,30 +166,22 @@ export const createSqliteWorkspaceCheckouts = (
         ),
       ),
     readPendingRemovalWorktree: (workspaceId) =>
-      manager.withRunnerStore("runnerStore.readPendingRemoval", (session) =>
-        session
-          .execute(
-            (db) =>
-              db
-                .select({ path: checkouts.pendingRemovalWorktreePath })
-                .from(checkouts)
-                .where(eq(checkouts.workspaceId, workspaceId)),
-            "runnerStore.readPendingRemoval",
-          )
-          .pipe(Effect.map(([row]) => row?.path ?? null)),
-      ),
+      manager
+        .query("runnerStore.readPendingRemoval", (db) =>
+          db
+            .select({ path: checkouts.pendingRemovalWorktreePath })
+            .from(checkouts)
+            .where(eq(checkouts.workspaceId, workspaceId)),
+        )
+        .pipe(Effect.map(([row]) => row?.path ?? null)),
     setPendingRemovalWorktree: (workspaceId, worktreePath) =>
-      manager.withRunnerStore("runnerStore.setPendingRemoval", (session) =>
-        session
-          .execute(
-            (db) =>
-              db
-                .update(checkouts)
-                .set({ pendingRemovalWorktreePath: worktreePath })
-                .where(eq(checkouts.workspaceId, workspaceId)),
-            "runnerStore.setPendingRemoval",
-          )
-          .pipe(Effect.asVoid),
-      ),
+      manager
+        .query("runnerStore.setPendingRemoval", (db) =>
+          db
+            .update(checkouts)
+            .set({ pendingRemovalWorktreePath: worktreePath })
+            .where(eq(checkouts.workspaceId, workspaceId)),
+        )
+        .pipe(Effect.asVoid),
   };
 };

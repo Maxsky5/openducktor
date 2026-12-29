@@ -32,7 +32,7 @@ export function WorkspaceSessionHeader({
       <SessionDetails />
       {children}
       <SplitAction icon={Archive} label="Archive" />
-      <OpenInMenu tool={OPEN_IN_TERMINAL} appIcon />
+      <OpenInMenu tool={OPEN_IN_TERMINAL} />
       <PanelToggles right={right} />
     </SessionHeader>
   );

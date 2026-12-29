@@ -32,14 +32,6 @@ import {
   workflows,
 } from "./sqlite-workflow-library-schema";
 
-export {
-  isLatestVersion,
-  readCustomRoles,
-  readAvailability,
-  readDefaultWorkflowId,
-  storedVersionOf,
-} from "./sqlite-workflow-library-reads";
-
 const deleteOwnerSettings = (
   session: HostDatabaseSession,
   ownerKind: "role" | "workflow",
@@ -182,10 +174,7 @@ const createWrites = (
             .where(eq(workflowAvailabilityWorkspaces.workflowId, from)),
         operation,
       );
-      yield* session.execute(
-        (db) => db.delete(workflowAvailability).where(eq(workflowAvailability.workflowId, from)),
-        operation,
-      );
+      yield* deleteAvailability(session, from, operation);
     }),
   insertVersion: ({ workflowId, version, nowMs, document }) =>
     session.execute(

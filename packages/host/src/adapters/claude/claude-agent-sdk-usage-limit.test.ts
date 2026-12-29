@@ -53,15 +53,7 @@ describe("Claude usage-limit recovery", () => {
         })),
         pendingUserTurnCount: prompts,
       });
-      const events: AgentEvent[] = [];
-      const handle = (message: Parameters<typeof handleClaudeSdkMessage>[0]["message"]) =>
-        handleClaudeSdkMessage({
-          session,
-          message,
-          timestamp,
-          emit: (event) => events.push(event),
-          modelSelection: (modelId) => ({ providerId: "claude", modelId, runtimeKind: "claude" }),
-        });
+      const { events, handle } = createHandler(session, timestamp);
       const error = (id: string) =>
         claudeSdkMessageFixture({
           type: "assistant",
@@ -151,15 +143,7 @@ describe("Claude usage-limit recovery", () => {
     { status: "rejected" },
   ] satisfies SDKRateLimitInfo[])("does not invent a reset time from %j", (info) => {
     const session = createClaudeSession();
-    const events: AgentEvent[] = [];
-    const handle = (message: Parameters<typeof handleClaudeSdkMessage>[0]["message"]) =>
-      handleClaudeSdkMessage({
-        session,
-        message,
-        timestamp: "2026-10-08T00:24:06.000Z",
-        emit: (event) => events.push(event),
-        modelSelection: (modelId) => ({ providerId: "claude", modelId, runtimeKind: "claude" }),
-      });
+    const { events, handle } = createHandler(session, "2026-10-08T00:24:06.000Z");
     handle(rateLimitEvent(info));
     expect(events).toEqual([]);
     handle(
@@ -282,16 +266,9 @@ describe("Claude usage-limit recovery", () => {
         ],
         pendingUserTurnCount: 1,
       });
-      const events: AgentEvent[] = [];
-      for (const message of [assistant, result]) {
-        handleClaudeSdkMessage({
-          session,
-          message,
-          timestamp,
-          emit: (event) => events.push(event),
-          modelSelection: (modelId) => ({ providerId: "claude", modelId, runtimeKind: "claude" }),
-        });
-      }
+      const { events, handle } = createHandler(session, timestamp);
+      handle(assistant);
+      handle(result);
 
       expect(session.activity).toBe("idle");
       expect(decideClaudeLiveContinuation(session, "session-1")).toEqual({ kind: "allow" });

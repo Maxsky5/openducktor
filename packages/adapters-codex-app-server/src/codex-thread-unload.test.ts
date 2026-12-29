@@ -37,6 +37,8 @@ const setup = (runtimeVersion: string | null = "codex-cli 0.179.0") => {
     const answer = await request(input, onResponse);
     if (input.method === "thread/unsubscribe") await beforeUnsubscribe;
     if (input.method === "thread/name/set" && titlesFail) throw new Error("name failed");
+    if (input.method === "thread/resume" && input.params.threadId === STARTED)
+      return { ...answer, thread: codexThreadFixture({ id: STARTED, status: { type: "idle" } }) };
     if (input.method === "thread/read")
       return { thread: codexThreadFixture({ id: input.params.threadId, ...historyThread }) };
     if (input.method === "thread/turns/list" && input.params.limit !== 1)
@@ -238,12 +240,10 @@ describe("unload of released Codex threads", () => {
 
   test("keeps an open thread whose session was replaced while a command runs", async () => {
     const codex = setup();
-    const chat = ref("thread-idle", {
-      sessionScope: { kind: "repository", workspaceId: "repo" },
-    });
-    codex.transport.firstTurnStatus = null;
-    await codex.adapter.resumeSession(chat);
-    await codex.runTurnWithBackgroundCommand("thread-idle");
+    const sessionScope = { kind: "repository", workspaceId: "repo" } as const;
+    const chat = ref(STARTED, { sessionScope });
+    await codex.adapter.startSession(codexStartSessionInput({ sessionScope }));
+    await codex.runTurnWithBackgroundCommand();
     // A chat whose title update failed resumes its open thread again.
     codex.failTitles();
     const title = codex.adapter.updateSessionTitle({ ...chat, title: "Renamed" });
@@ -251,9 +251,9 @@ describe("unload of released Codex threads", () => {
     await codex.adapter.resumeSession(chat);
     await codex.adapter.loadSessionHistory(chat);
 
-    await codex.release("thread-idle");
+    await codex.release();
 
-    expect(codex.called("thread/resume")).toEqual(["thread-idle", "thread-idle"]);
+    expect(codex.called("thread/resume")).toEqual([STARTED]);
     expect(codex.called("thread/unsubscribe")).toEqual([]);
   });
 

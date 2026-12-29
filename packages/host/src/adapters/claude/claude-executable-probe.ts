@@ -22,9 +22,10 @@ import {
 import { useRuntimeProbeResource } from "../runtimes/runtime-executable-probe-lifecycle";
 import { CLAUDE_CODE_GUIDANCE, getClaudeCodeCompatibilityError } from "./claude-code-compatibility";
 import { createClaudeProfileProcessSpawner } from "./claude-agent-sdk-native-process";
+import { AsyncInputQueue } from "./claude-agent-sdk-queue";
 import { withOpenDucktorClaudeCodeEnv } from "./claude-code-process-env";
 
-const DEFAULT_INITIALIZATION_TIMEOUT_MS = 10_000;
+const INITIALIZATION_TIMEOUT_MS = 10_000;
 const claudeInitializationResponseSchema = z.object({
   agents: z.array(z.unknown()),
   available_output_styles: z.array(z.unknown()),
@@ -44,24 +45,7 @@ const isClaudeInitializationResponse = (
 ): response is SDKControlInitializeResponse =>
   claudeInitializationResponseSchema.safeParse(response).success;
 
-const createIdlePrompt = (signal: AbortSignal): AsyncIterable<SDKUserMessage> => ({
-  [Symbol.asyncIterator]() {
-    return {
-      next: () =>
-        new Promise<IteratorResult<SDKUserMessage>>((resolve) => {
-          if (signal.aborted) {
-            resolve({ done: true, value: undefined });
-            return;
-          }
-          signal.addEventListener("abort", () => resolve({ done: true, value: undefined }), {
-            once: true,
-          });
-        }),
-    };
-  },
-});
-
-export const buildClaudeExecutableProbeOptions = ({
+const buildClaudeExecutableProbeOptions = ({
   executablePath,
   processEnv,
   abortController,
@@ -97,23 +81,23 @@ export const buildClaudeExecutableProbeOptions = ({
 };
 
 export type CreateClaudeExecutableProbeInput = {
-  initializationTimeoutMs?: number;
   readEnv?: () => NodeJS.ProcessEnv;
   queryFactory?: ClaudeQueryFactory;
 };
 
 export const createClaudeExecutableProbe = ({
-  initializationTimeoutMs = DEFAULT_INITIALIZATION_TIMEOUT_MS,
   readEnv = () => process.env,
   queryFactory = (input) => query(input),
 }: CreateClaudeExecutableProbeInput = {}): RuntimeExecutableProbePort => ({
   probeExecutable(executablePath, launch) {
     const abortController = new AbortController();
+    // The probe sends no message. The open queue keeps the query alive until the release.
+    const prompt = new AsyncInputQueue<SDKUserMessage>();
     return useRuntimeProbeResource({
       acquire: Effect.try({
         try: () =>
           queryFactory({
-            prompt: createIdlePrompt(abortController.signal),
+            prompt,
             options: buildClaudeExecutableProbeOptions({
               executablePath,
               processEnv: launch?.env ?? readEnv(),
@@ -155,14 +139,14 @@ export const createClaudeExecutableProbe = ({
             return compatibilityError ? Effect.fail(compatibilityError) : Effect.void;
           }),
           Effect.timeoutOrElse({
-            duration: `${initializationTimeoutMs} millis`,
+            duration: `${INITIALIZATION_TIMEOUT_MS} millis`,
             orElse: () =>
               Effect.fail(
                 runtimeExecutableStartError({
                   guidance: CLAUDE_CODE_GUIDANCE,
                   operation: "claudeExecutableProbe.initialize",
                   executablePath,
-                  detail: notReadyWithin(initializationTimeoutMs),
+                  detail: notReadyWithin(INITIALIZATION_TIMEOUT_MS),
                 }),
               ),
           }),
@@ -172,6 +156,7 @@ export const createClaudeExecutableProbe = ({
         Effect.try({
           try: () => {
             abortController.abort();
+            prompt.close();
             sdkQuery.close();
           },
           catch: (cause) =>

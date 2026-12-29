@@ -8,7 +8,6 @@ import {
   repoConfigSchema,
   type SourceIssue,
   type RepoConfig,
-  type TaskCard,
 } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
 import { createSerialGate } from "../../effect/serial-gate";
@@ -136,20 +135,13 @@ const fixture = (
       }),
     createImportedTask: ({ sourceIssue, task: input }) => {
       const taskId = linked.get(sourceIssue.sourceId);
-      if (taskId)
-        return Effect.succeed({ outcome: "duplicate", taskId } satisfies {
-          outcome: "duplicate";
-          taskId: string;
-        });
+      if (taskId) return Effect.succeed({ outcome: "duplicate" as const, taskId });
       const id = `task-${sourceIssue.sourceId}`;
       linked.set(sourceIssue.sourceId, id);
       created.push(sourceIssue.sourceId);
       return Effect.succeed({
-        outcome: "created",
+        outcome: "created" as const,
         task: task({ id, title: input.title }),
-      } satisfies {
-        outcome: "created";
-        task: TaskCard;
       });
     },
   };

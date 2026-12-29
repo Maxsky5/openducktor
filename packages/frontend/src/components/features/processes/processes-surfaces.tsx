@@ -19,7 +19,7 @@ import { runningCommandCount } from "./processes-view";
 /**
  * The Processes button of the rail. Its badge counts the running commands of all open
  * workspaces. It opens the list as a flyout beside the rail, which leaves the app usable: a
- * click elsewhere or Escape closes it, and the pin keeps it as a panel.
+ * click elsewhere or Escape closes it, and Detach turns it into a floating window.
  */
 export function ProcessesRailButton(): ReactElement | null {
   const rail = useProcessesRail();

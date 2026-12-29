@@ -2,6 +2,7 @@ import type { WorktreeBasesPort } from "../../../ports/worktree-bases-port";
 import { homedir } from "node:os";
 import {
   defaultRuntimeProfileId,
+  RUNTIME_DESCRIPTORS_BY_KIND,
   resolveCodexEffectivePolicy,
   type RuntimeKind,
 } from "@openducktor/contracts";
@@ -31,7 +32,6 @@ import {
   createRunnerRuntimeService,
   createRuntimeSettingsChanges,
 } from "../../../application/runtimes/host-runtime-service";
-import type { RuntimeDefinitionsService } from "../../../application/runtimes/runtime-definitions-service";
 import { formatRuntimeProfileLabel } from "../../../domain/runtimes/runtime-profile-launch-fields";
 import type { WorktreeGates } from "../../../application/tasks/worktrees/task-session-lifecycle-coordinator";
 import {
@@ -45,7 +45,6 @@ import type { SettingsConfigPort } from "../../../ports/settings-config-port";
 import { writeHostLifecycleLog } from "../../host-lifecycle";
 import type { HostEventEnvelope } from "@openducktor/contracts";
 import type { RuntimeWorkingDirectoryDependencies } from "../../../application/runtimes/runtime-working-directory";
-import { resolveClaudeMcpBridgeConnection } from "./claude-mcp-bridge-connection";
 import { createAntigravityRuntimeComposition } from "./antigravity-runtime-composition";
 import { createClaudeRuntimeComposition } from "./claude-runtime-composition";
 import type { NodeRunnerInput } from "./node-runner-input";
@@ -61,7 +60,6 @@ export const createRunnerRuntimeComposition = ({
   mcpBridge,
   resolveWorkflowRolePolicy,
   runtimeAdmissionGate,
-  runtimeDefinitionsService,
   runtimeInputs,
   worktreeBases,
   git,
@@ -77,7 +75,6 @@ export const createRunnerRuntimeComposition = ({
   mcpBridge: NodeRunnerMcpRuntimeParts;
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
   runtimeAdmissionGate: RuntimeAdmissionGate;
-  runtimeDefinitionsService: RuntimeDefinitionsService;
   /** The runtime profiles and the server reads of the runtimes of the runner. */
   runtimeInputs: NodeRunnerRuntimeInputs;
   worktreeBases: WorktreeBasesPort;
@@ -90,26 +87,19 @@ export const createRunnerRuntimeComposition = ({
 }) => {
   const { hostInstanceId, clientVersion, lifecycleLogger, environment, machine } = runner;
   const configuredRuntimeStarter = runner.runtimeStarter;
-  const resolveBridge = () => mcpBridge;
   const workingDirectoryDependencies = {
     gitPort: git,
     filesystem: machine.filesystem,
     worktreeBases,
     workspaceSettingsService: runtimeInputs.repoConfigs,
   };
-  const {
-    codexAppServer,
-    codexTransportRegistry,
-    runtimeExecutableProbes,
-    runtimeHealth,
-    toolDiscovery,
-  } = machine;
+  const { codexAppServer, runtimeExecutableProbes, runtimeHealth, toolDiscovery } = machine;
   const { userEnvironment, readEnv } = environment;
   const { runtimeProfiles: runtimeProfileService, agentRuntimes } = runtimeInputs;
   const directoriesMatch = createCodexDirectoryMatcher(machine.filesystem);
   const mcpServerConfigFor = (runtimeKind: RuntimeKind) =>
     createOpenDucktorMcpServerConfigResolver({
-      resolveBridge,
+      bridge: mcpBridge,
       runtimeKind,
     });
   // Shared runtimes start in the user home directory. Each operation names its own directory.
@@ -118,7 +108,6 @@ export const createRunnerRuntimeComposition = ({
     launchPolicy: createClaudeLaunchPolicy(agentRuntimes),
     liveSessionLifecycle: liveState,
     onBackgroundFailure,
-    readEnv,
     readRuntimeVersion: (profileId) =>
       Effect.runSync(orchestrator.status(profileId ?? defaultRuntimeProfileId("claude")))
         ?.version ?? null,
@@ -127,13 +116,20 @@ export const createRunnerRuntimeComposition = ({
     toolDiscovery,
     workingDirectoryDependencies,
     resolveMcpBridgeConnection: (workspaceId) =>
-      resolveClaudeMcpBridgeConnection(resolveBridge(), workspaceId),
+      mcpBridge
+        .ensureConnection({ workspaceId })
+        .pipe(
+          Effect.mapError((cause) =>
+            toHostOperationError(cause, "claude-agent-sdk.resolve-mcp-bridge"),
+          ),
+        ),
     resolveWorkflowRolePolicy,
     composerPredictionsEnabled: liveState.composerPredictions.enabled,
   });
   const codexStarterInput: Parameters<typeof createCodexRuntimeStarter>[0] = {
     toolDiscovery,
-    codexAppServer: codexTransportRegistry,
+    codexAppServer,
+    clientVersion,
     launchDirectory,
     liveSessionLifecycle: liveState,
     prepareLiveSessionAdapter: createCodexLiveSessionAdapterPreparer({
@@ -142,7 +138,6 @@ export const createRunnerRuntimeComposition = ({
       readRuntimeVersion: (profileId) =>
         Effect.runSync(orchestrator.status(profileId ?? defaultRuntimeProfileId("codex")))
           ?.version ?? null,
-      readEnv,
       prepareImageGenerations: runner.imageWorkers.prepareHistory,
       liveSessionLifecycle: liveState,
       codexAppServer,
@@ -169,7 +164,6 @@ export const createRunnerRuntimeComposition = ({
     readEnv,
     runtimeProfileService,
   };
-  if (clientVersion) codexStarterInput.clientVersion = clientVersion;
   const { designerApprovals, workflowsReadiness } = mcpBridge;
   const opencodeRuntime = createOpenCodeRuntimeComposition({
     agentRuntimes,
@@ -207,13 +201,6 @@ export const createRunnerRuntimeComposition = ({
     codex: createCodexRuntimeStarter(codexStarterInput),
     opencode: opencodeRuntime.runtimeStarter,
   } satisfies Record<RuntimeKind, RuntimeStarterPort>;
-  const descriptorFor = (kind: RuntimeKind) => {
-    const descriptor = runtimeDefinitionsService
-      .listRuntimeDefinitions()
-      .find((definition) => definition.kind === kind);
-    if (!descriptor) throw new Error(`Runtime definition for ${kind} is missing.`);
-    return descriptor;
-  };
   const publishRuntimeStatus = createRuntimeStatusPublisher(
     { publish: publishHostEvent },
     hostInstanceId,
@@ -257,13 +244,8 @@ export const createRunnerRuntimeComposition = ({
   );
   const orchestrator = createRuntimeOrchestrator({
     drivers: createRuntimeDrivers({
-      descriptorFor,
-      starters: {
-        opencode: startGuard,
-        codex: startGuard,
-        claude: startGuard,
-        antigravity: startGuard,
-      },
+      descriptorFor: (kind) => RUNTIME_DESCRIPTORS_BY_KIND[kind],
+      starter: startGuard,
       sessionOperations: createRuntimeSessionOperations({
         directoriesMatch,
         opencode: opencodeRuntime.sessionOperations,

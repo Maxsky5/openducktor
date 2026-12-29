@@ -1,7 +1,7 @@
 // The Open In group of the session top bar, and the menu of the other tools. Sources: open-in-menu.tsx
-// and open-in-tool-metadata.tsx in agent-studio-git-panel. Without an app icon, the product shows
-// a fallback icon in a muted box. With `appIcon`, the default tool shows its app icon, as the
-// top bar of a session does. The menu stays closed in the final frame.
+// and open-in-tool-metadata.tsx in agent-studio-git-panel. The default tool shows its app icon, and
+// the menu shows the fallback icon of each tool in a muted box. The menu stays closed in the final
+// frame.
 import {
   AppWindowMac,
   ChevronDown,
@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { ReactElement } from "react";
 import { OPEN_IN_TOOLS, type OpenInTool, WORKTREE_PATH } from "../../sample/worktree";
+import { flag } from "../flag";
 import { Button } from "../ui/Button";
 import "./OpenInMenu.css";
 
@@ -21,8 +22,6 @@ type OpenInMenuProps = {
   tool: OpenInTool;
   /** The group has the menu of the other tools, which a scene opens. */
   menu?: boolean;
-  /** The default tool shows its app icon in place of the fallback icon. */
-  appIcon?: boolean;
 };
 
 type ToolIcon = OpenInTool["icon"];
@@ -63,25 +62,18 @@ function ToolMenu(): ReactElement {
   );
 }
 
-export function OpenInMenu({ tool, menu = false, appIcon = false }: OpenInMenuProps): ReactElement {
-  const Icon = ICONS[tool.icon];
+export function OpenInMenu({ tool, menu = false }: OpenInMenuProps): ReactElement {
   const AppIcon = APP_ICONS[tool.icon];
   return (
-    <span className="oi" data-menu={menu ? "" : undefined} data-app-icon={appIcon ? "" : undefined}>
+    <span className="oi" data-menu={flag(menu)}>
       <Button variant="outline" size="sm" className="oi-default">
-        {appIcon ? (
-          <span className="oi-app">
-            <AppIcon className="i12" />
-          </span>
-        ) : (
-          <span className="oi-icon">
-            <Icon className="i14" />
-          </span>
-        )}
+        <span className="oi-app">
+          <AppIcon className="i12" />
+        </span>
         <span className="oi-name">{tool.label}</span>
       </Button>
       <Button variant="outline" size="sm" className="oi-trigger" data-oi-trigger>
-        <ChevronDown className={appIcon ? "i14" : "i12"} />
+        <ChevronDown className="i14" />
       </Button>
       {menu && <ToolMenu />}
     </span>

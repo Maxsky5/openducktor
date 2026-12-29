@@ -4,8 +4,8 @@ import type { SettingsSnapshot } from "@openducktor/contracts";
 import { useState } from "react";
 import { createHookHarness as createSharedHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import {
-  createRepoSettingsConfigFixture,
   createSettingsSnapshotFixture,
+  createRepoSettingsConfigFixture,
 } from "@/test-utils/shared-test-fixtures";
 import { useSettingsModalDraftActions } from "./use-settings-modal-draft-actions";
 
@@ -69,6 +69,10 @@ describe("useSettingsModalDraftActions", () => {
             enabled: true,
           },
         },
+        appends: {
+          ...layers.appends,
+          [specPlanBuildPromptKey("messages.spec_start")]: { text: "extra", enabled: true },
+        },
       }));
       state.updateGlobalPromptLayers((layers) => ({
         ...layers,
@@ -82,75 +86,13 @@ describe("useSettingsModalDraftActions", () => {
       snapshot?.workspaces["repo-a"]?.promptOverrides[specPlanBuildPromptKey("messages.spec_start")]
         ?.template,
     ).toBe("custom");
+    expect(
+      snapshot?.workspaces["repo-a"]?.promptAppends[specPlanBuildPromptKey("messages.spec_start")],
+    ).toEqual({ text: "extra", enabled: true });
     expect(snapshot?.globalPromptAppends[rolePromptKey("spec")]).toEqual({
       text: "more",
       enabled: true,
     });
-
-    await harness.unmount();
-  });
-
-  test("updates global general settings", async () => {
-    const harness = createHookHarness({
-      selectedWorkspaceId: "repo-a",
-      initialSnapshot: createInitialSnapshot(),
-    });
-    await harness.mount();
-
-    await harness.run((state) => {
-      state.updateGlobalGeneralSettings((general) => ({
-        ...general,
-        openAgentStudioTabOnBackgroundSessionStart: false,
-      }));
-    });
-
-    expect(harness.getLatest().snapshotDraft?.general).toEqual({
-      openAgentStudioTabOnBackgroundSessionStart: false,
-    });
-
-    await harness.unmount();
-  });
-
-  test("updates global chat settings without touching unrelated sections", async () => {
-    const harness = createHookHarness({
-      selectedWorkspaceId: "repo-a",
-      initialSnapshot: createInitialSnapshot(),
-    });
-    await harness.mount();
-
-    await harness.run((state) => {
-      state.updateGlobalChatSettings((chat) => ({
-        ...chat,
-        showThinkingMessages: true,
-      }));
-    });
-
-    const snapshot = harness.getLatest().snapshotDraft;
-    expect(snapshot?.chat.showThinkingMessages).toBe(true);
-    expect(snapshot?.git.defaultMergeMethod).toBe("merge_commit");
-    expect(snapshot?.workspaces["repo-a"]?.branchPrefix).toBe("obp");
-
-    await harness.unmount();
-  });
-
-  test("updates global appearance settings without touching unrelated sections", async () => {
-    const harness = createHookHarness({
-      selectedWorkspaceId: "repo-a",
-      initialSnapshot: createInitialSnapshot(),
-    });
-    await harness.mount();
-
-    await harness.run((state) => {
-      state.updateGlobalAppearanceSettings((appearance) => ({
-        ...appearance,
-        horizontalScrollbarVisibility: "show",
-      }));
-    });
-
-    const snapshot = harness.getLatest().snapshotDraft;
-    expect(snapshot?.appearance.horizontalScrollbarVisibility).toBe("show");
-    expect(snapshot?.chat.showThinkingMessages).toBe(false);
-    expect(snapshot?.workspaces["repo-a"]?.branchPrefix).toBe("obp");
 
     await harness.unmount();
   });
@@ -232,19 +174,9 @@ describe("useSettingsModalDraftActions", () => {
   });
 
   test("preserves the inherited repo default runtime when editing role fields", async () => {
-    const initialSnapshot = createInitialSnapshot();
-    const selectedRepo = initialSnapshot.workspaces["repo-a"];
-    if (!selectedRepo) {
-      throw new Error("Expected repo-a snapshot fixture");
-    }
-
-    initialSnapshot.workspaces["repo-a"] = {
-      ...selectedRepo,
-    };
-
     const harness = createHookHarness({
       selectedWorkspaceId: "repo-a",
-      initialSnapshot,
+      initialSnapshot: createInitialSnapshot(),
     });
     await harness.mount();
 

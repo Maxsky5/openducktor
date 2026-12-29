@@ -57,6 +57,7 @@ import { messageTimeLabel, truncateForDisplay } from "../transcript-text";
 import { CopyControl } from "./row-parts";
 import {
   DetailsError,
+  DetailsScroll,
   type DetailsTiming,
   StatusLine,
   ToolCallInputOutput,
@@ -282,7 +283,7 @@ function OutputText({ text }: { text: string }): ReactElement {
   const { desktop } = useAppTheme();
   // The output shows on the surface of the integrated terminal, so it takes the terminal colors.
   const shown = useMemo(() => {
-    const cut = truncateForDisplay(text, undefined, "end");
+    const cut = truncateForDisplay(text, "end");
     // A cut can start inside a line or an escape sequence, so the text starts at the next line.
     const start = cut.truncated ? cut.text.indexOf("\n") + 1 : 0;
     const segments = parseTerminalText(cut.text.slice(start)).map((segment, place) => ({
@@ -425,17 +426,10 @@ function FileEditDetails({
   const error = readToolDetailsError(meta);
   const showEdits = useDeferredValue(true, false);
   return (
-    <ScrollView style={styles.fillHeight} contentContainerStyle={styles.padded}>
-      <StatusLine
-        meta={meta}
-        messageTimestamp={messageTimestamp}
-        timeLabel={timeLabel}
-        exitCode={null}
-        timeoutMs={null}
-      />
+    <DetailsScroll meta={meta} messageTimestamp={messageTimestamp} timeLabel={timeLabel}>
       {error ? <DetailsError error={error} /> : null}
       {showEdits ? <ToolFileEdits meta={meta} resetKey={`details:${meta.callId}`} open /> : null}
-    </ScrollView>
+    </DetailsScroll>
   );
 }
 
@@ -455,14 +449,7 @@ function ToolCallDetails({
     [meta, workingDirectory],
   );
   return (
-    <ScrollView style={styles.fillHeight} contentContainerStyle={styles.padded}>
-      <StatusLine
-        meta={meta}
-        messageTimestamp={messageTimestamp}
-        timeLabel={timeLabel}
-        exitCode={null}
-        timeoutMs={null}
-      />
+    <DetailsScroll meta={meta} messageTimestamp={messageTimestamp} timeLabel={timeLabel}>
       {previewImages.length > 0 ? (
         <View accessibilityLabel="Preview" style={styles.block}>
           <View style={styles.sectionHeader}>
@@ -490,18 +477,12 @@ function ToolCallDetails({
           The tool call has no input or output.
         </Text>
       )}
-    </ScrollView>
+    </DetailsScroll>
   );
 }
 
 const styles = StyleSheet.create((theme) => ({
   fillHeight: { flex: 1 },
-  padded: {
-    gap: theme.space.md,
-    paddingHorizontal: theme.layout.screenPadding,
-    paddingTop: theme.space.sm,
-    paddingBottom: theme.space.lg,
-  },
   summary: {
     gap: theme.space.sm,
     paddingHorizontal: theme.layout.screenPadding,

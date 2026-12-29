@@ -62,30 +62,30 @@ const pickBestCandidate = <T extends AgentModelDescriptor>(
   return best;
 };
 
-const extractClaudeOpusVersion = (model: AgentModelDescriptor): number[] => {
-  // Match major.minor right after "opus" and ignore 8-digit release dates like 20260601.
-  const idVersion = extractVersionAfter(
-    model.modelId,
-    /\bopus[-_\s]+(\d{1,3}(?:[.-]\d{1,3}(?!\d))?)(?!\d)/i,
-  );
-  if (idVersion.length > 0) return idVersion;
-  return extractVersionAfter(
-    model.modelName,
-    /\bopus[-_\s]+(\d{1,3}(?:[.-]\d{1,3}(?!\d))?)(?!\d)/i,
-  );
+const matchesModel = (model: AgentModelDescriptor, pattern: RegExp): boolean =>
+  pattern.test(model.modelId) || pattern.test(model.modelName);
+
+const extractVersion = (model: AgentModelDescriptor, pattern: RegExp): number[] => {
+  const idVersion = extractVersionAfter(model.modelId, pattern);
+  return idVersion.length > 0 ? idVersion : extractVersionAfter(model.modelName, pattern);
 };
+
+const SUB_VARIANT_PATTERN = /(?:^|[-_\s])(mini|nano|spark|lite)(?:$|[-_\s])/i;
+
+const isFullModel = (model: AgentModelDescriptor): boolean =>
+  !matchesModel(model, SUB_VARIANT_PATTERN);
+
+// Match major.minor right after "opus" and ignore 8-digit release dates like 20260601.
+const OPUS_VERSION_PATTERN = /\bopus[-_\s]+(\d{1,3}(?:[.-]\d{1,3}(?!\d))?)(?!\d)/i;
 
 const pickLatestClaudeOpus = (catalog: AgentModelCatalog): AgentModelDescriptor | null => {
   const candidates = catalog.models.filter(
-    (model) =>
-      hasAlias(model, "opus") ||
-      /\bopus\b/i.test(model.modelId) ||
-      /\bopus\b/i.test(model.modelName),
+    (model) => hasAlias(model, "opus") || matchesModel(model, /\bopus\b/i),
   );
   return pickBestCandidate(candidates, (left, right) => {
     const versionDiff = compareVersionTuples(
-      extractClaudeOpusVersion(left),
-      extractClaudeOpusVersion(right),
+      extractVersion(left, OPUS_VERSION_PATTERN),
+      extractVersion(right, OPUS_VERSION_PATTERN),
     );
     if (versionDiff !== 0) return versionDiff;
     const aliasDiff = Number(hasAlias(left, "opus")) - Number(hasAlias(right, "opus"));
@@ -98,27 +98,15 @@ const pickLatestClaudeOpus = (catalog: AgentModelCatalog): AgentModelDescriptor 
 };
 
 const GPT_SOL_PATTERN = /\bgpt[-_\s]*(\d{1,3}(?:[.-]\d{1,3}(?!\d))*)[-_\s]*sol(?=$|[-_\s])/i;
-const SUB_VARIANT_PATTERN = /(?:^|[-_\s])(mini|nano|spark|lite)(?:$|[-_\s])/i;
-
-const isBaseCodexSol = (model: AgentModelDescriptor): boolean =>
-  !SUB_VARIANT_PATTERN.test(model.modelId) && !SUB_VARIANT_PATTERN.test(model.modelName);
-
-const extractGptSolVersion = (model: AgentModelDescriptor): number[] => {
-  const idVersion = extractVersionAfter(model.modelId, GPT_SOL_PATTERN);
-  if (idVersion.length > 0) return idVersion;
-  return extractVersionAfter(model.modelName, GPT_SOL_PATTERN);
-};
 
 const pickLatestCodexGptSol = (catalog: AgentModelCatalog): AgentModelDescriptor | null => {
-  const candidates = catalog.models.filter(
-    (model) => GPT_SOL_PATTERN.test(model.modelId) || GPT_SOL_PATTERN.test(model.modelName),
-  );
+  const candidates = catalog.models.filter((model) => matchesModel(model, GPT_SOL_PATTERN));
   return pickBestCandidate(candidates, (left, right) => {
-    const baseDiff = Number(isBaseCodexSol(left)) - Number(isBaseCodexSol(right));
+    const baseDiff = Number(isFullModel(left)) - Number(isFullModel(right));
     if (baseDiff !== 0) return baseDiff;
     const versionDiff = compareVersionTuples(
-      extractGptSolVersion(left),
-      extractGptSolVersion(right),
+      extractVersion(left, GPT_SOL_PATTERN),
+      extractVersion(right, GPT_SOL_PATTERN),
     );
     if (versionDiff !== 0) return versionDiff;
     return Number(supportsPreferredEffort(left)) - Number(supportsPreferredEffort(right));
@@ -129,52 +117,30 @@ const GEMINI_NEON_PATTERN = /\bgemini\b.*\bneon\b/i;
 const GEMINI_FLASH_PATTERN = /\bgemini\b.*\bflash\b/i;
 const GEMINI_VERSION_PATTERN = /\bgemini[-_\s]*(\d{1,3}(?:[.-]\d{1,3}(?!\d))*)(?!\d)/i;
 
-const extractGeminiVersion = (model: AgentModelDescriptor): number[] => {
-  const idVersion = extractVersionAfter(model.modelId, GEMINI_VERSION_PATTERN);
-  if (idVersion.length > 0) return idVersion;
-  return extractVersionAfter(model.modelName, GEMINI_VERSION_PATTERN);
+const compareGemini = (left: AgentModelDescriptor, right: AgentModelDescriptor): number => {
+  const versionDiff = compareVersionTuples(
+    extractVersion(left, GEMINI_VERSION_PATTERN),
+    extractVersion(right, GEMINI_VERSION_PATTERN),
+  );
+  if (versionDiff !== 0) return versionDiff;
+  const effortDiff = Number(supportsPreferredEffort(left)) - Number(supportsPreferredEffort(right));
+  if (effortDiff !== 0) return effortDiff;
+  return Number(left.variants.length > 0) - Number(right.variants.length > 0);
 };
-
-const isNonLiteGemini = (model: AgentModelDescriptor): boolean =>
-  !SUB_VARIANT_PATTERN.test(model.modelId) && !SUB_VARIANT_PATTERN.test(model.modelName);
 
 const pickAntigravityRecommendedModel = (
   catalog: AgentModelCatalog,
 ): AgentModelDescriptor | null => {
-  const neonCandidates = catalog.models.filter(
-    (model) => GEMINI_NEON_PATTERN.test(model.modelId) || GEMINI_NEON_PATTERN.test(model.modelName),
+  const neonCandidates = catalog.models.filter((model) => matchesModel(model, GEMINI_NEON_PATTERN));
+  if (neonCandidates.length > 0) return pickBestCandidate(neonCandidates, compareGemini);
+  const flashCandidates = catalog.models.filter((model) =>
+    matchesModel(model, GEMINI_FLASH_PATTERN),
   );
-  if (neonCandidates.length > 0) {
-    return pickBestCandidate(neonCandidates, (left, right) => {
-      const versionDiff = compareVersionTuples(
-        extractGeminiVersion(left),
-        extractGeminiVersion(right),
-      );
-      if (versionDiff !== 0) return versionDiff;
-      const effortDiff =
-        Number(supportsPreferredEffort(left)) - Number(supportsPreferredEffort(right));
-      if (effortDiff !== 0) return effortDiff;
-      return Number(left.variants.length > 0) - Number(right.variants.length > 0);
-    });
-  }
-
-  const flashCandidates = catalog.models.filter(
-    (model) =>
-      GEMINI_FLASH_PATTERN.test(model.modelId) || GEMINI_FLASH_PATTERN.test(model.modelName),
+  return pickBestCandidate(
+    flashCandidates,
+    (left, right) =>
+      Number(isFullModel(left)) - Number(isFullModel(right)) || compareGemini(left, right),
   );
-  return pickBestCandidate(flashCandidates, (left, right) => {
-    const nonLiteDiff = Number(isNonLiteGemini(left)) - Number(isNonLiteGemini(right));
-    if (nonLiteDiff !== 0) return nonLiteDiff;
-    const versionDiff = compareVersionTuples(
-      extractGeminiVersion(left),
-      extractGeminiVersion(right),
-    );
-    if (versionDiff !== 0) return versionDiff;
-    const effortDiff =
-      Number(supportsPreferredEffort(left)) - Number(supportsPreferredEffort(right));
-    if (effortDiff !== 0) return effortDiff;
-    return Number(left.variants.length > 0) - Number(right.variants.length > 0);
-  });
 };
 
 const pickRecommendedModelForRuntime = (

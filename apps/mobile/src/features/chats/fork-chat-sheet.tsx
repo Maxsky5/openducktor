@@ -48,10 +48,11 @@ import { TextField } from "@/ui/fields";
 import { FormBody, FormField, FormLead, OptionCard } from "@/ui/form-rows";
 import { Icon } from "@/ui/icon";
 import { Screen } from "@/ui/screen";
-import { EmptyState, ErrorState, LoadingState } from "@/ui/states";
+import { EmptyState } from "@/ui/states";
 import { Callout } from "@/ui/callout";
 import { Text } from "@/ui/text";
 import type { ForkChatSheetParams } from "./chat-sheet-params";
+import { ChatSheetState } from "./chat-sheet-states";
 import { useChatRecord } from "./use-chat-record";
 import { SessionMcpFormField } from "@/features/session-mcp/session-mcp-editable-sheet";
 import { StartupTrace } from "@/features/session-startup/startup-trace";
@@ -59,8 +60,6 @@ import { useVisibleHandoff } from "@/features/session-startup/use-visible-handof
 import { useStartupSheetClose } from "@/features/session-startup/startup-presentation-context";
 import { useRepairedStartupHandoff } from "@/features/session-startup/use-repaired-startup-handoff";
 import { useGuardedStartupSheetClose } from "@/features/session-startup/use-guarded-startup-sheet-close";
-
-const TITLE = "Fork session";
 
 /**
  * Forks a chat after a completed reply, as the desktop Fork chat dialog: the fork works in the
@@ -89,27 +88,7 @@ function ForkChatRead({ params }: { params: ForkChatSheetParams }): ReactElement
     return (
       <ForkChatForm workspace={read.workspace} record={read.record} messageId={params.messageId} />
     );
-  if (read.status === "loading")
-    return <ForkChatState content={<LoadingState label="Loading session" />} />;
-  if (read.status === "error")
-    return (
-      <ForkChatState
-        content={
-          <ErrorState
-            title="The session did not load"
-            message={read.message}
-            onRetry={read.retry}
-          />
-        }
-      />
-    );
-  return (
-    <ForkChatState
-      content={
-        <EmptyState icon="message-square-off" title="Session unavailable" message={read.reason} />
-      }
-    />
-  );
+  return <ForkChatState content={<ChatSheetState read={read} />} />;
 }
 
 const forkFormNote = (
@@ -166,7 +145,7 @@ function ForkChatForm({
   const note = forkFormNote(running, blockedReason, input !== null);
   if (command.attemptId && command.showProgress)
     return (
-      <SheetScreen title={TITLE} closable={!command.running}>
+      <SheetScreen title={FORK_CHAT_TEXT.title} closable={!command.running}>
         <Screen background="sheet">
           <StartupTrace attemptId={command.attemptId} onEditChoices={command.editChoices} />
         </Screen>
@@ -174,7 +153,7 @@ function ForkChatForm({
     );
   return (
     <SheetScreen
-      title={TITLE}
+      title={FORK_CHAT_TEXT.title}
       closable={!running}
       intro={<FormLead text={FORK_CHAT_TEXT.description} />}
     >
@@ -183,7 +162,7 @@ function ForkChatForm({
           note={note}
           primary={
             <Button
-              label={running ? "Forking session…" : "Fork session"}
+              label={running ? FORK_CHAT_TEXT.confirming : FORK_CHAT_TEXT.confirm}
               icon="git-fork"
               size="lg"
               loading={running}
@@ -321,7 +300,6 @@ const useForkChatCommand = (
   };
   return {
     hasSource: source !== null,
-    pending,
     running,
     showProgress,
     attemptId,
@@ -468,7 +446,7 @@ function NewWorktreeFields({
 /** A Fork Chat sheet that shows a state before its chat is known. */
 function ForkChatState({ content }: { content: ReactElement }): ReactElement {
   return (
-    <SheetScreen title={TITLE}>
+    <SheetScreen title={FORK_CHAT_TEXT.title}>
       <Screen background="sheet">{content}</Screen>
     </SheetScreen>
   );

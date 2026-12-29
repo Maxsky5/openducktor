@@ -4,11 +4,10 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { FieldShell, QUIET_CONTROL_CLASS } from "./field-shell";
+import { useInspector } from "./inspector-context";
 
 /** A text area with the same light border as the one-line controls. */
-const TEXTAREA_CLASS =
-  "border-border/70 bg-transparent text-[13px] shadow-none hover:border-foreground/25 dark:bg-transparent";
-import { useInspector } from "./inspector-context";
+const TEXTAREA_CLASS = cn(QUIET_CONTROL_CLASS, "h-auto");
 
 type TextFieldProps = {
   label: string;
@@ -86,29 +85,15 @@ export function RequiredTextField({
   onChange,
   requiredMessage,
   ...props
-}: TextFieldProps & { requiredMessage: string }): ReactElement {
+}: Omit<TextFieldProps, "multiline" | "placeholder" | "fixed"> & {
+  requiredMessage: string;
+}): ReactElement {
   const { readOnly } = useInspector();
   const id = useId();
   // A blank text that the document did not take. A change of the value from outside drops it.
   const [draft, setDraft] = useState<{ base: string; text: string } | null>(null);
   const shown = draft !== null && draft.base === value ? draft.text : value;
   const error = shown.trim().length === 0 ? requiredMessage : undefined;
-  const common = {
-    id,
-    value: shown,
-    placeholder: props.placeholder,
-    readOnly,
-    "aria-invalid": error ? true : undefined,
-    onChange: (event: { currentTarget: { value: string } }) => {
-      const next = event.currentTarget.value;
-      if (next.trim().length === 0) {
-        setDraft({ base: value, text: next });
-        return;
-      }
-      setDraft(null);
-      onChange(next);
-    },
-  };
   return (
     <FieldShell
       label={props.label}
@@ -118,11 +103,23 @@ export function RequiredTextField({
       hint={props.hint}
       error={error}
     >
-      {props.multiline ? (
-        <Textarea {...common} rows={3} className={TEXTAREA_CLASS} />
-      ) : (
-        <Input {...common} className={QUIET_CONTROL_CLASS} />
-      )}
+      <Textarea
+        id={id}
+        value={shown}
+        readOnly={readOnly}
+        aria-invalid={error ? true : undefined}
+        rows={3}
+        className={TEXTAREA_CLASS}
+        onChange={(event) => {
+          const next = event.currentTarget.value;
+          if (next.trim().length === 0) {
+            setDraft({ base: value, text: next });
+            return;
+          }
+          setDraft(null);
+          onChange(next);
+        }}
+      />
     </FieldShell>
   );
 }

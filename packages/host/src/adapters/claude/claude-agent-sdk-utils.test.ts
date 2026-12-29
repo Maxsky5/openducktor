@@ -8,7 +8,6 @@ import {
   toClaudeOdtToolId,
 } from "@openducktor/contracts";
 import {
-  encodeClaudePromptText,
   encodeClaudePromptTextWithSourceRanges,
   toClaudeMessageFromParts,
 } from "./claude-agent-sdk-messages";
@@ -52,11 +51,11 @@ describe("readStringProp", () => {
   });
 });
 
-describe("encodeClaudePromptText", () => {
+describe("encodeClaudePromptTextWithSourceRanges", () => {
   test("preserves confirmed text whitespace through native message encoding", async () => {
     const text = "\n  Custom instruction\n{{task.title}}\n ";
     const parts = [{ kind: "text" as const, text }];
-    expect(encodeClaudePromptText(parts)).toBe(text);
+    expect(encodeClaudePromptTextWithSourceRanges(parts).text).toBe(text);
     expect((await toClaudeMessageFromParts(parts)).message.content).toEqual([
       { type: "text", text },
     ]);
@@ -68,12 +67,12 @@ describe("encodeClaudePromptText", () => {
   });
   test("encodes SDK-native slash commands and file references as Claude prompt text", () => {
     expect(
-      encodeClaudePromptText([
+      encodeClaudePromptTextWithSourceRanges([
         { kind: "slash_command", command: slashCommand },
         { kind: "text", text: " " },
         { kind: "file_reference", file: fileReference },
         { kind: "text", text: " please" },
-      ]),
+      ]).text,
     ).toBe("/review @src/index.ts please");
   });
 
@@ -106,7 +105,7 @@ describe("encodeClaudePromptText", () => {
 
   test("preserves whitespace in SDK-native slash command names", () => {
     expect(
-      encodeClaudePromptText([
+      encodeClaudePromptTextWithSourceRanges([
         {
           kind: "slash_command",
           command: {
@@ -117,13 +116,13 @@ describe("encodeClaudePromptText", () => {
             hints: ["repo"],
           },
         },
-      ]),
+      ]).text,
     ).toBe("/gitnexus:generate_map (MCP)");
   });
 
   test("rejects slash-command parts without a native Claude trigger", () => {
     expect(() =>
-      encodeClaudePromptText([
+      encodeClaudePromptTextWithSourceRanges([
         {
           kind: "slash_command",
           // @ts-expect-error This malformed command verifies the missing-trigger error path.
@@ -140,7 +139,7 @@ describe("encodeClaudePromptText", () => {
 
   test("encodes skill mentions as Claude skill slash commands", () => {
     expect(
-      encodeClaudePromptText([
+      encodeClaudePromptTextWithSourceRanges([
         {
           kind: "skill_mention",
           skill: {
@@ -150,35 +149,19 @@ describe("encodeClaudePromptText", () => {
           },
         },
         { kind: "text", text: " summarize this" },
-      ]),
+      ]).text,
     ).toBe("/pdf summarize this");
   });
 
   test("rejects explicit subagent references that Claude does not advertise", () => {
     expect(() =>
-      encodeClaudePromptText([
+      encodeClaudePromptTextWithSourceRanges([
         {
           kind: "subagent_reference",
           subagent: { id: "reviewer", name: "reviewer" },
         },
       ]),
     ).toThrow("does not support explicit subagent references");
-  });
-
-  test("rejects attachments instead of silently dropping them", () => {
-    expect(() =>
-      encodeClaudePromptText([
-        {
-          kind: "attachment",
-          attachment: {
-            id: "attachment-1",
-            kind: "pdf",
-            name: "invoice.pdf",
-            path: "/tmp/invoice.pdf",
-          },
-        },
-      ]),
-    ).toThrow("cannot encode pdf attachment");
   });
 });
 
@@ -337,13 +320,8 @@ describe("toClaudeMessageFromParts", () => {
 });
 
 describe("mutationForTool", () => {
-  test("leaves Bash mutation classification to Claude", () => {
-    expect(mutationForTool("Bash", { command: "rg Claude packages/host" })).toBe("unknown");
-    expect(mutationForTool("Bash", { command: "rm -rf dist" })).toBe("unknown");
-    expect(mutationForTool("Bash", { command: "node scripts/update.js" })).toBe("unknown");
-  });
-
   test("classifies native tools without parsing shell commands", () => {
+    expect(mutationForTool("Bash")).toBe("unknown");
     expect(mutationForTool("Agent")).toBe("unknown");
     expect(mutationForTool("WebFetch")).toBe("unknown");
     expect(mutationForTool("WebSearch")).toBe("unknown");

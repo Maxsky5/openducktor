@@ -85,8 +85,6 @@ export type NotificationOccurrenceKind = z.infer<typeof notificationOccurrenceKi
 export type NotificationCue = z.infer<typeof notificationCueSchema>;
 export type NotificationTarget = z.infer<typeof notificationTargetSchema>;
 export type NotificationSound = z.infer<typeof notificationSoundSchema>;
-export type NotificationOsFocus = z.infer<typeof notificationOsFocusSchema>;
-export type NotificationSoundFocus = z.infer<typeof notificationSoundFocusSchema>;
 
 export const notificationKindSettingSchema = z.strictObject({
   enabled: z.boolean(),
@@ -170,10 +168,7 @@ export function withSessionNotificationDefaults(
   return complete;
 }
 
-/** The workflow supplies the default setting of each workflow kind. */
-export function createDefaultNotificationSettings(
-  workflowKinds: Readonly<Partial<Record<WorkflowNotificationKind, NotificationKindSetting>>> = {},
-): NotificationSettings {
+export function createDefaultNotificationSettings(): NotificationSettings {
   return withSessionNotificationDefaults({
     globalCue: "chime",
     volumePercent: 30,
@@ -182,7 +177,6 @@ export function createDefaultNotificationSettings(
     kinds: notificationKindSettingsSchema.parse({
       ...DEFAULT_AGENT_NOTIFICATION_KIND_SETTINGS,
       ...DEFAULT_TASK_NOTIFICATION_KIND_SETTINGS,
-      ...workflowKinds,
     }),
   });
 }

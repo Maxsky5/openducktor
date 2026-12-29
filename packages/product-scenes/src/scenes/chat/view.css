@@ -12,10 +12,6 @@
       flex: none;
       height: calc(580 * var(--u));
     }
-    .ch-column {
-      flex: 1;
-      min-height: 0;
-    }
     @container stage (width >= 700px) {
       .chat-window {
         --design-width: 960;

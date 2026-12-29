@@ -17,6 +17,7 @@ import {
   type HostValidationErrorAggregate,
 } from "../../effect/host-errors";
 import type { LocalAttachmentPort } from "../../ports/local-attachment-port";
+import { isContainedPath } from "../filesystem/workspace-files-paths";
 import { readLocalImage } from "./local-image-reader";
 import {
   addIndexedStagedAttachment,
@@ -44,11 +45,11 @@ export type LocalAttachmentService = {
   ): Effect.Effect<ResolvedLocalAttachment, LocalAttachmentServiceError>;
   readImage(input: LocalImageReadInput): ReturnType<typeof readLocalImage>;
 };
-export type LocalAttachmentStageInput = {
+type LocalAttachmentStageInput = {
   base64Data: string;
   name: string;
 };
-export type LocalAttachmentResolveInput = {
+type LocalAttachmentResolveInput = {
   path: string;
 };
 type PendingStagedAttachment = {
@@ -132,16 +133,6 @@ export const decodeStageInput = (input: LocalAttachmentStageInput) =>
         : new HostValidationError({ message: errorMessage(cause), cause }),
   });
 
-const isWithinDirectory = (
-  localAttachmentPort: LocalAttachmentPort,
-  directory: string,
-  candidate: string,
-): boolean => {
-  const relative = localAttachmentPort.relativePath(directory, candidate);
-  return (
-    relative !== "" && !relative.startsWith("..") && !localAttachmentPort.isAbsolutePath(relative)
-  );
-};
 const isMissingAttachmentPath = (error: HostOperationErrorAggregate): boolean =>
   hasNestedNodeErrorCode(error, "ENOENT") || hasNestedNodeErrorCode(error, "ENOTDIR");
 
@@ -371,7 +362,11 @@ export const createLocalAttachmentService = (
       if (
         info.isFile &&
         stageDirectory &&
-        isWithinDirectory(localAttachmentPort, stageDirectory, canonicalPath)
+        isContainedPath(
+          { relative: localAttachmentPort.relativePath },
+          stageDirectory,
+          canonicalPath,
+        )
       )
         return located;
       const queueDirectory = localAttachmentPort.queueDirectory?.();
@@ -381,7 +376,11 @@ export const createLocalAttachmentService = (
           .pipe(Effect.catchIf(isMissingAttachmentPath, () => Effect.succeed(null)));
         if (
           canonicalQueueDirectory &&
-          isWithinDirectory(localAttachmentPort, canonicalQueueDirectory, canonicalPath)
+          isContainedPath(
+            { relative: localAttachmentPort.relativePath },
+            canonicalQueueDirectory,
+            canonicalPath,
+          )
         )
           return located;
       }

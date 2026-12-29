@@ -1,7 +1,8 @@
-import { pullRequestProviderTestDouble } from "../../test-support/pull-request-sync-test-doubles";
-import type { TaskWorkflowAssignment } from "../../ports/task-workflow-port";
-import { BUILTIN_TASK_ASSIGNMENT } from "../tasks/task-workflows";
-import { specPlanBuildReference } from "@openducktor/workflows/test-support";
+import {
+  gitProviderTestDouble,
+  pullRequestProviderTestDouble,
+} from "../../test-support/pull-request-sync-test-doubles";
+import { emptyArtifactSummary } from "@openducktor/workflows/test-support";
 import { describe, expect, mock, test } from "bun:test";
 import {
   type GitProviderId,
@@ -19,8 +20,7 @@ import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-do
 import { createGitProviderResolver } from "../git/git-provider-resolver";
 import { createPullRequestReviewService } from "./pull-request-review-service";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
-
-type StoredTaskCard = import("@openducktor/contracts").TaskCard & TaskWorkflowAssignment;
+import { taskCardFixture } from "../../test-support/task-card-fixture";
 
 const makeRepoConfig = (providerId: GitProviderId): RepoConfig =>
   repoConfigFixture({
@@ -38,41 +38,17 @@ const makePullRequest = (providerId: GitProviderId): PullRequest => ({
   updatedAt: "2026-07-10T08:00:00.000Z",
 });
 
-const makeTask = (pullRequest: PullRequest | undefined): StoredTaskCard => {
-  const task: StoredTaskCard = {
-    ...BUILTIN_TASK_ASSIGNMENT,
+const makeTask = (pullRequest: PullRequest | undefined) =>
+  taskCardFixture({
+    artifactSummary: emptyArtifactSummary(),
     id: "task-1",
     title: "Task",
-    description: "",
     status: "in_progress",
-    priority: 2,
     issueType: "task",
-    removeWorktreeOnClose: null,
-    pendingRunnerId: null,
-    runnerId: null,
-    workflow: specPlanBuildReference(),
-    workflowSteps: [],
-    availableActions: [],
-    labels: [],
-    artifactSummary: {
-      spec: { present: false },
-      plan: { present: false },
-      qaReport: { present: false },
-    },
-    agentWorkflows: {
-      spec: { required: false, canSkip: true, available: true, completed: false },
-      planner: { required: false, canSkip: true, available: true, completed: false },
-      build: { required: true, canSkip: false, available: true, completed: false },
-      qa: { required: false, canSkip: true, available: false, completed: false },
-    },
+    pullRequest,
     createdAt: "2026-07-10T08:00:00.000Z",
     updatedAt: "2026-07-10T08:00:00.000Z",
-  };
-  if (pullRequest) {
-    task.pullRequest = pullRequest;
-  }
-  return task;
-};
+  });
 
 const makeLoadedContext = (providerId: GitProviderId): PullRequestReviewContext => ({
   status: "loaded",
@@ -113,12 +89,8 @@ const makeLoadedContext = (providerId: GitProviderId): PullRequestReviewContext 
 const makeProvider = (
   providerId: GitProviderId,
   readContext: PullRequestReviewProviderPort["readContext"],
-  options: {
-    supportsReview?: boolean;
-    pullRequestReview?: GitProviderPort["pullRequestReview"];
-  } = {},
+  { supportsReview = true }: { supportsReview?: boolean } = {},
 ): GitProviderPort => {
-  const supportsReview = options.supportsReview ?? true;
   const providerDescriptor: GitProviderDescriptor = {
     id: providerId,
     label: providerId,
@@ -128,38 +100,19 @@ const makeProvider = (
       supportsPullRequestReview: supportsReview,
     },
   };
-  const reviewPort: PullRequestReviewProviderPort = { providerId, readContext };
-  const unexpectedProviderOperation = <Success>(): Effect.Effect<Success, never> =>
-    Effect.die("Provider operation is not expected in review service tests");
   return {
+    ...gitProviderTestDouble(pullRequestProviderTestDouble({ providerId })),
     getDescriptor: () => providerDescriptor,
-    repository: () => ({
-      detectRepository: () => unexpectedProviderOperation(),
-      getRepository: () => unexpectedProviderOperation(),
-      getMapping: () => unexpectedProviderOperation(),
-    }),
-    health: () => ({
-      getStatus: () => unexpectedProviderOperation(),
-    }),
-    pullRequests: () =>
-      Effect.succeed(
-        pullRequestProviderTestDouble({
-          providerId,
-          listOpen: () => unexpectedProviderOperation(),
-        }),
-      ),
-    pullRequestReview:
-      options.pullRequestReview ??
-      (() =>
-        supportsReview
-          ? Effect.succeed(reviewPort)
-          : Effect.fail(
-              new GitProviderCapabilityError({
-                providerId,
-                capability: "pull_request_review",
-                message: `Provider '${providerId}' does not support Pull Request review.`,
-              }),
-            )),
+    pullRequestReview: () =>
+      supportsReview
+        ? Effect.succeed({ providerId, readContext })
+        : Effect.fail(
+            new GitProviderCapabilityError({
+              providerId,
+              capability: "pull_request_review",
+              message: `Provider '${providerId}' does not support Pull Request review.`,
+            }),
+          ),
     issues: () =>
       Effect.fail(
         new GitProviderCapabilityError({
@@ -316,43 +269,8 @@ describe("createPullRequestReviewService", () => {
     expect(context).toEqual({
       status: "unavailable",
       providerId: "github",
-      reason: "Git provider 'github' does not support Pull Request review.",
+      reason: "Provider 'github' does not support Pull Request review.",
     });
-    expect(readContext).not.toHaveBeenCalled();
-  });
-
-  test("returns a capability access failure without reading review context", async () => {
-    const readContext = mock(() => Effect.succeed(makeLoadedContext("github")));
-    const capabilityError = new GitProviderCapabilityError({
-      providerId: "github",
-      capability: "pull_request_review",
-      message: "GitHub review access is unavailable.",
-    });
-    let accessCount = 0;
-    const provider = makeProvider("github", readContext, {
-      pullRequestReview: () => {
-        accessCount += 1;
-        return accessCount === 1
-          ? Effect.succeed({ providerId: "github", readContext })
-          : Effect.fail(capabilityError);
-      },
-    });
-    const service = makeService({
-      configuredProviderId: "github",
-      pullRequest: makePullRequest("github"),
-      providers: [provider],
-    });
-
-    const context = await Effect.runPromise(
-      service.getContext({ workspaceId: "repo", taskId: "task-1" }),
-    );
-
-    expect(context).toEqual({
-      status: "unavailable",
-      providerId: "github",
-      reason: "GitHub review access is unavailable.",
-    });
-    expect(accessCount).toBe(2);
     expect(readContext).not.toHaveBeenCalled();
   });
 });

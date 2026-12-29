@@ -5,7 +5,6 @@
 // sheet with `data-busy`, the controls show the look of disabled controls.
 import { Check, ChevronsUpDown } from "lucide-react";
 import type { CSSProperties, ReactElement, ReactNode } from "react";
-import { classes } from "../classes";
 import { flag } from "../flag";
 import "./FormRows.css";
 
@@ -80,10 +79,7 @@ export function SegmentedControl({
   /** The hook that a scene uses to find the control. */
   hook?: string;
 }): ReactElement {
-  const index = Math.max(
-    0,
-    options.findIndex((option) => option.value === selected),
-  );
+  const index = options.findIndex((option) => option.value === selected);
   const place: CSSProperties & { "--segment-index": number; "--segment-count": number } = {
     "--segment-index": index,
     "--segment-count": options.length,
@@ -134,15 +130,13 @@ export function OptionCard({
 /** A quiet bordered panel for a group of fields. `muted` takes the inset fill. */
 export function FormPanel({
   muted = false,
-  className,
   children,
 }: {
   muted?: boolean;
-  className?: string;
   children: ReactNode;
 }): ReactElement {
   return (
-    <div className={classes("mob-panel", className)} data-muted={flag(muted)}>
+    <div className="mob-panel" data-muted={flag(muted)}>
       {children}
     </div>
   );

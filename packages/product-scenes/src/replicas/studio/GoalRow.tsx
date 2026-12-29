@@ -1,14 +1,11 @@
 // The goal row of agent-chat-goal-row.tsx and agent-chat-goal-row.css: the goal of the session on
 // the top edge of the composer. The label Goal, the status in its tone, and the objective share one
 // line, which ends in an ellipsis. The actions follow agent-session-goal-row.ts in
-// packages/frontend-core: Pause goal while the goal is active, Resume goal while it waits, and Clear
-// goal always. A runtime without pause and resume shows only Clear goal. goal-row.ts raises the row
-// and changes its status.
+// packages/frontend-core: Pause goal while the goal is active, Resume goal while it is paused, and
+// Clear goal always. goal-row.ts raises the row and changes its status.
 import {
   ChevronDown,
-  CircleAlert,
   CircleCheck,
-  CircleDashed,
   CirclePause,
   type LucideIcon,
   Pause,
@@ -17,50 +14,30 @@ import {
   X,
 } from "lucide-react";
 import type { ReactElement } from "react";
-import { flag } from "../flag";
 import "./GoalRow.css";
 
-/** The goal states of agentSessionGoalStatusSchema in packages/contracts. */
-export type GoalStatus =
-  | "active"
-  | "paused"
-  | "blocked"
-  | "limit_reached"
-  | "complete"
-  | "waiting_for_message"
-  | "ended";
+/** The goal states of agentSessionGoalStatusSchema that the scenes show. */
+export type GoalStatus = "active" | "paused" | "complete";
 
 /** The status labels of agent-session-goal-row.ts. */
 export const GOAL_STATUS_LABELS = {
   active: "Active",
   paused: "Paused",
-  blocked: "Blocked",
-  limit_reached: "Limit reached",
   complete: "Complete",
-  waiting_for_message: "Waiting for your message",
-  ended: "Goal ended",
 } as const satisfies Record<GoalStatus, string>;
 
-/** The tone of each status: blue work, a green goal that is met, amber or red when it waits. */
+/** The tone of each status: blue work, a green goal that is met, and amber when it waits. */
 export const GOAL_STATUS_TONES = {
   active: "info",
   paused: "warning",
-  blocked: "danger",
-  limit_reached: "danger",
   complete: "success",
-  waiting_for_message: "warning",
-  ended: "muted",
 } as const satisfies Record<GoalStatus, string>;
 
 /** The icon of each status in agent-chat-goal-row.tsx, by its name in `data-icon`. */
 export const GOAL_STATUS_ICONS = {
   active: "target",
   paused: "pause",
-  blocked: "alert",
-  limit_reached: "alert",
   complete: "check",
-  waiting_for_message: "pause",
-  ended: "dashed",
 } as const satisfies Record<GoalStatus, string>;
 
 type IconName = (typeof GOAL_STATUS_ICONS)[GoalStatus];
@@ -68,40 +45,14 @@ type IconName = (typeof GOAL_STATUS_ICONS)[GoalStatus];
 const ICONS = {
   target: Target,
   pause: CirclePause,
-  alert: CircleAlert,
   check: CircleCheck,
-  dashed: CircleDashed,
 } as const satisfies Record<IconName, LucideIcon>;
 
-/** The labels of the action buttons: AGENT_SESSION_GOAL_ACTION_LABELS and the word goal. */
-export const GOAL_ACTION_LABELS = {
-  pause: "Pause goal",
-  resume: "Resume goal",
-  clear: "Clear goal",
-} as const;
+const ACTION_ICONS = { pause: Pause, resume: Play, clear: X } as const;
 
-type GoalAction = keyof typeof GOAL_ACTION_LABELS;
+type GoalRowProps = { objective: string; status: GoalStatus };
 
-const ACTION_ICONS = { pause: Pause, resume: Play, clear: X } as const satisfies Record<
-  GoalAction,
-  LucideIcon
->;
-
-type GoalRowProps = {
-  objective: string;
-  status: GoalStatus;
-  /** The runtime can pause and resume a goal: supportsPauseResume of its descriptor. */
-  pausable: boolean;
-  /** The row waits for the scene, which raises it out of the composer. */
-  hidden?: boolean;
-};
-
-export function GoalRow({
-  objective,
-  status,
-  pausable,
-  hidden = false,
-}: GoalRowProps): ReactElement {
+export function GoalRow({ objective, status }: GoalRowProps): ReactElement {
   return (
     <div
       className="gr"
@@ -109,8 +60,6 @@ export function GoalRow({
       data-status={status}
       data-tone={GOAL_STATUS_TONES[status]}
       data-icon={GOAL_STATUS_ICONS[status]}
-      data-pausable={flag(pausable)}
-      hidden={hidden}
     >
       <div className="gr-card">
         <span className="gr-toggle">

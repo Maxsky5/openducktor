@@ -34,20 +34,6 @@ export type WorkspaceWorktreeInventoryDependencies = {
   workspaceSettingsService: Pick<WorkspaceSettingsService, "getWorkspaceCatalog">;
 };
 
-/**
- * The managed worktree base of a workspace and the task worktree of each task, as the runner of the
- * checkout resolves them in one call.
- */
-const readTaskWorktrees = (
-  dependencies: Pick<WorkspaceWorktreeInventoryDependencies, "taskWorktrees">,
-  workspaceId: string,
-  tasks: ReadonlyArray<{ workspaceId: string; taskId: string }>,
-) =>
-  dependencies.taskWorktrees.readTaskWorktrees({
-    workspaceId,
-    tasks: tasks.map((task) => ({ workspaceId: task.workspaceId, taskId: task.taskId })),
-  });
-
 const branchMatchesTaskId = (branchName: string, taskId: string): boolean => {
   const branchLeaf = branchName.slice(branchName.lastIndexOf("/") + 1);
   return branchLeaf === taskId || branchLeaf.startsWith(`${taskId}-`);
@@ -79,11 +65,10 @@ export const collectWorkspaceTaskWorktreePaths = (
     const [{ managedWorktreeBase: managedWorktreeBasePath, taskWorktrees }, catalog] =
       yield* Effect.all(
         [
-          readTaskWorktrees(
-            dependencies,
+          dependencies.taskWorktrees.readTaskWorktrees({
             workspaceId,
-            taskIds.map((taskId) => ({ workspaceId, taskId })),
-          ),
+            tasks: taskIds.map((taskId) => ({ workspaceId, taskId })),
+          }),
           dependencies.workspaceSettingsService.getWorkspaceCatalog(),
         ],
         { concurrency: 2 },
@@ -98,9 +83,6 @@ export const collectWorkspaceTaskWorktreePaths = (
       const checkout = checkoutForRunner(workspace, runnerId);
       return checkout ? [{ workspace, checkout }] : [];
     });
-    const otherWorkspacePaths = new Set(
-      otherCheckouts.map(({ checkout }) => normalizePathForComparison(checkout.repoPath)),
-    );
     const overlapsOtherWorkspace = (candidatePath: string): boolean =>
       otherCheckouts.some(
         ({ checkout }) =>
@@ -162,31 +144,26 @@ export const collectWorkspaceTaskWorktreePaths = (
       inventory.map((worktree) => normalizePathForComparison(worktree.worktreePath)),
     );
     const repoPathComparison = normalizePathForComparison(repoPath);
+    /** True for the own checkout, and for a path that another workspace claims or overlaps. */
+    const isExcluded = (path: string): boolean => {
+      const comparison = normalizePathForComparison(path);
+      return (
+        comparison === repoPathComparison ||
+        otherWorkspaceClaims.has(comparison) ||
+        overlapsOtherWorkspace(path)
+      );
+    };
     const seen = new Set<string>();
     const worktreePaths: string[] = [];
 
-    for (const [candidateComparison, candidate] of candidates) {
-      if (
-        candidateComparison === repoPathComparison ||
-        otherWorkspacePaths.has(candidateComparison) ||
-        otherWorkspaceClaims.has(candidateComparison) ||
-        overlapsOtherWorkspace(candidate.path)
-      ) {
-        continue;
-      }
+    for (const candidate of candidates.values()) {
+      if (isExcluded(candidate.path)) continue;
       if (!(yield* dependencies.filesystem.exists(candidate.path))) {
         continue;
       }
       const canonicalPath = yield* dependencies.gitPort.canonicalizePath(candidate.path);
       const canonicalComparison = normalizePathForComparison(canonicalPath);
-      if (
-        canonicalComparison === repoPathComparison ||
-        otherWorkspacePaths.has(canonicalComparison) ||
-        otherWorkspaceClaims.has(canonicalComparison) ||
-        overlapsOtherWorkspace(canonicalPath)
-      ) {
-        continue;
-      }
+      if (isExcluded(canonicalPath)) continue;
       if (seen.has(canonicalComparison)) {
         continue;
       }
@@ -217,16 +194,7 @@ export const collectWorkspaceTaskWorktreePaths = (
       ) {
         continue;
       }
-      if (
-        normalized === repoPathComparison ||
-        otherWorkspacePaths.has(normalized) ||
-        overlapsOtherWorkspace(worktree.worktreePath)
-      ) {
-        continue;
-      }
-      if (otherWorkspaceClaims.has(normalized)) {
-        continue;
-      }
+      if (isExcluded(worktree.worktreePath)) continue;
       if (!(yield* dependencies.filesystem.exists(worktree.worktreePath))) {
         continue;
       }
@@ -259,7 +227,10 @@ const collectWorkspaceClaims = (
       workspaces,
     });
     // These workspaces share the worktree base, so each task worktree is in it.
-    const { taskWorktrees } = yield* readTaskWorktrees(dependencies, workspaceId, tasks);
+    const { taskWorktrees } = yield* dependencies.taskWorktrees.readTaskWorktrees({
+      workspaceId,
+      tasks: tasks.map((task) => ({ workspaceId: task.workspaceId, taskId: task.taskId })),
+    });
     for (const { worktreePath } of taskWorktrees)
       claims.add(normalizePathForComparison(worktreePath));
     for (const task of tasks)

@@ -8,13 +8,12 @@ import {
 } from "@openducktor/frontend-core/sessions/messages/tool-images";
 import {
   type DeferredToolImageResolutionMap,
-  EMPTY_DEFERRED_RESOLUTIONS,
   useDeferredToolImages,
 } from "@openducktor/frontend-core/sessions/messages/use-deferred-tool-images";
 import {
   type QueryClient,
-  QueryClientContext,
   useQueries,
+  useQueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
 import { AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
@@ -22,7 +21,6 @@ import {
   memo,
   type ReactElement,
   useCallback,
-  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -114,16 +112,10 @@ type AgentChatImageStripInternalProps = AgentChatImageStripProps & {
   renderFrame?: ((state: AgentChatImageStripFrameState) => ReactElement) | undefined;
 };
 
-type AgentChatImageStripWithQueriesProps = AgentChatImageStripInternalProps & {
-  queryClient: QueryClient;
-  localSources: readonly LocalFileToolImage[];
-  deferredSources: readonly DeferredToolImage[];
-};
-
 type LocalTileQueryMap = Readonly<Record<string, LocalTileQueryState>>;
 
 type AgentChatImageStripViewProps = AgentChatImageStripInternalProps & {
-  queryClient: QueryClient | undefined;
+  queryClient: QueryClient;
   localQueryById: LocalTileQueryMap;
   deferredById: DeferredToolImageResolutionMap;
 };
@@ -145,13 +137,12 @@ const areImageStripPropsEqual = (
   previous.className === next.className &&
   areToolImageSourcesEqual(previous.images, next.images);
 
-const clampRatio = (width: number, height: number): number =>
-  Math.min(2.2, Math.max(0.72, width / height));
+const clampRatio = (ratio: number): number => Math.min(2.2, Math.max(0.72, ratio));
 
 const resolveDesktopStripTile = (
   source: ToolImageSource,
   runnerId: RunnerId | null,
-  queryClient: QueryClient | undefined,
+  queryClient: QueryClient,
   localQueryById: LocalTileQueryMap,
   deferredById: DeferredToolImageResolutionMap,
   missingRunnerError: string,
@@ -166,9 +157,6 @@ const resolveDesktopStripTile = (
         label: source.name,
         src: source.uri,
         mediaType: source.mediaType,
-        filePath: source.filePath,
-        width: source.width,
-        height: source.height,
         unavailableLabel: source.unavailableLabel,
       };
     case "deferred_tool_image": {
@@ -185,19 +173,11 @@ const resolveDesktopStripTile = (
       if (resolved?.kind === "error") {
         return { kind: "error", id: source.id, label: source.name, message: resolved.message };
       }
-      if (!queryClient) {
-        return {
-          kind: "error",
-          id: source.id,
-          label: source.name,
-          message: "Image preview unavailable in this view.",
-        };
-      }
       return { kind: "loading", id: source.id, label: source.name, pending: false };
     }
     case "local_file": {
       const known = getKnownLocalImageDimensions(queryClient, runnerId, source.path);
-      const knownAspectRatio = known ? clampRatio(known.width, known.height) : undefined;
+      const knownAspectRatio = known ? clampRatio(known.width / known.height) : undefined;
       if (source.pending) {
         return {
           kind: "loading",
@@ -207,7 +187,7 @@ const resolveDesktopStripTile = (
           aspectRatio: knownAspectRatio,
         };
       }
-      if (runnerId === null || !queryClient) {
+      if (runnerId === null) {
         return {
           kind: "error",
           id: source.id,
@@ -217,25 +197,10 @@ const resolveDesktopStripTile = (
       }
       const query = localQueryById[source.id];
       if (query?.kind === "error") {
-        return {
-          kind: "error",
-          id: source.id,
-          label: source.name,
-          message: query.message,
-        };
+        return { ...query, id: source.id, label: source.name };
       }
       if (query?.kind === "ready") {
-        return {
-          kind: "ready",
-          id: source.id,
-          label: source.name,
-          src: query.src,
-          thumbnailSrc: query.thumbnailSrc,
-          mediaType: query.mediaType,
-          filePath: source.path,
-          width: query.width,
-          height: query.height,
-        };
+        return { ...query, id: source.id, label: source.name, filePath: source.path };
       }
       return {
         kind: "loading",
@@ -258,35 +223,6 @@ function partitionSources(images: readonly ToolImageSource[]) {
   return { localSources, deferredSources };
 }
 
-function AgentChatImageStripRoot(props: AgentChatImageStripInternalProps): ReactElement {
-  const queryClient = useContext(QueryClientContext);
-  const { localSources, deferredSources } = useMemo(
-    () => partitionSources(props.images),
-    [props.images],
-  );
-
-  // Always keep the query wrapper mounted when a QueryClient exists so streaming transitions
-  // (such as a sibling Read completing) never unmount the strip view or close an open lightbox.
-  if (queryClient !== undefined) {
-    return (
-      <AgentChatImageStripWithQueries
-        {...props}
-        queryClient={queryClient}
-        localSources={localSources}
-        deferredSources={deferredSources}
-      />
-    );
-  }
-  return (
-    <AgentChatImageStripView
-      {...props}
-      queryClient={queryClient}
-      localQueryById={EMPTY_LOCAL_QUERIES}
-      deferredById={EMPTY_DEFERRED_RESOLUTIONS}
-    />
-  );
-}
-
 /**
  * Horizontal scrollable image strip for tool runs and tool calls. Shows compact framed thumbnails
  * with inline Previous/Next controls when overflowing, and opens the full lightbox carousel on click.
@@ -295,7 +231,7 @@ export const AgentChatImageStrip = memo(function AgentChatImageStrip(
   props: AgentChatImageStripProps,
 ): ReactElement | null {
   if (props.images.length === 0) return null;
-  return <AgentChatImageStripRoot {...props} />;
+  return <AgentChatImageStripWithQueries {...props} />;
 }, areImageStripPropsEqual);
 
 /**
@@ -315,7 +251,7 @@ export function AgentChatImageStripFrame({
       strip: null,
     });
   }
-  return <AgentChatImageStripRoot {...props} renderFrame={children} />;
+  return <AgentChatImageStripWithQueries {...props} renderFrame={children} />;
 }
 
 /**
@@ -323,12 +259,14 @@ export function AgentChatImageStripFrame({
  * images paint on the first render with no intermediate state mirror or loading flash.
  */
 function AgentChatImageStripWithQueries({
-  queryClient,
-  localSources,
-  deferredSources,
   runnerId,
   ...props
-}: AgentChatImageStripWithQueriesProps): ReactElement {
+}: AgentChatImageStripInternalProps): ReactElement {
+  const queryClient = useQueryClient();
+  const { localSources, deferredSources } = useMemo(
+    () => partitionSources(props.images),
+    [props.images],
+  );
   const localQueryConfigs = useMemo(() => {
     if (runnerId === null || localSources.length === 0) return EMPTY_LOCAL_QUERY_CONFIGS;
     return localSources.map((source) => ({
@@ -431,8 +369,7 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
     }
     return {
       readyCount: ready,
-      allFailedError:
-        resolvedTiles.length > 0 && failed === resolvedTiles.length ? firstError : null,
+      allFailedError: failed === resolvedTiles.length ? firstError : null,
     };
   }, [resolvedTiles]);
 
@@ -442,49 +379,25 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
     const items: MediaPreviewItem[] = [];
     for (const tile of resolvedTiles) {
       if (tile.kind !== "ready") continue;
-      const item: Extract<MediaPreviewItem, { kind: "image" }> = {
-        id: tile.id,
+      const { filePath } = tile;
+      items.push({
+        ...tile,
         kind: "image",
-        src: tile.src,
         alt: tile.label,
         title: tile.label,
-      };
-      if (tile.thumbnailSrc) item.thumbnailSrc = tile.thumbnailSrc;
-      if (tile.mediaType) item.mediaType = tile.mediaType;
-      if (tile.unavailableLabel) item.unavailableLabel = tile.unavailableLabel;
-      if (tile.filePath) {
-        item.filePath = tile.filePath;
-        if (chatFileLinks) {
-          const pathToOpen = tile.filePath;
-          item.onOpenFile = (trigger) => chatFileLinks.openFile(pathToOpen, trigger);
-        }
-      }
-      if (tile.width !== undefined) item.width = tile.width;
-      if (tile.height !== undefined) item.height = tile.height;
-      items.push(item);
+        onOpenFile:
+          filePath && chatFileLinks
+            ? (trigger) => chatFileLinks.openFile(filePath, trigger)
+            : undefined,
+      });
     }
     return items;
   }, [chatFileLinks, dialogMounted, resolvedTiles]);
 
-  const openFirstReady = useCallback(() => {
-    if (readyCount > 0) setOpenInitialIndex(0);
-  }, [readyCount]);
-
-  const openTileById = useCallback(
-    (tileId: string) => {
-      let readyIndex = 0;
-      for (const tile of resolvedTiles) {
-        if (tile.kind !== "ready") continue;
-        if (tile.id === tileId) {
-          setOpenInitialIndex(readyIndex);
-          return;
-        }
-        readyIndex += 1;
-      }
-      setOpenInitialIndex(0);
-    },
-    [resolvedTiles],
-  );
+  const openTileById = (tileId: string): void => {
+    const readyTiles = resolvedTiles.filter((tile) => tile.kind === "ready");
+    setOpenInitialIndex(readyTiles.findIndex((tile) => tile.id === tileId));
+  };
 
   const updateScrollEdges = useCallback(() => {
     const track = trackRef.current;
@@ -502,7 +415,7 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
   useLayoutEffect(() => {
     updateScrollEdges();
     const track = trackRef.current;
-    if (!track || !globalThis.ResizeObserver) return;
+    if (!track) return;
     const observer = new ResizeObserver(() => updateScrollEdges());
     observer.observe(track);
     return () => observer.disconnect();
@@ -572,8 +485,7 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
           }
 
           const naturalRatio = tile.width && tile.height ? tile.width / tile.height : undefined;
-          const aspectRatio =
-            naturalRatio !== undefined ? Math.min(2.2, Math.max(0.72, naturalRatio)) : undefined;
+          const aspectRatio = naturalRatio && clampRatio(naturalRatio);
           // Ultra-wide captures (> 2.2:1) fit inside the frame with object-contain so edge text
           // and buttons are never clipped horizontally; standard and portrait captures fill cleanly.
           const isUltraWide = naturalRatio !== undefined && naturalRatio > 2.2;
@@ -669,7 +581,7 @@ const AgentChatImageStripView = memo(function AgentChatImageStripView({
       count: images.length,
       readyCount,
       allFailedError,
-      openGallery: openFirstReady,
+      openGallery: () => setOpenInitialIndex(0),
       strip: allFailedError ? null : stripElement,
     });
   }

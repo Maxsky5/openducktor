@@ -1,10 +1,6 @@
-import { fileSuggestionPatch } from "../suggestion-patch";
+import { extractSuggestions, fileSuggestionPatch, hasSuggestion } from "../suggestion-patch";
 import { Effect } from "effect";
-import {
-  HostValidationError,
-  errorMessage,
-  type HostValidationErrorAggregate,
-} from "../../../effect/host-errors";
+import { errorMessage, toHostValidationError } from "../../../effect/host-errors";
 import {
   optionalRecord,
   optionalString,
@@ -19,10 +15,6 @@ import {
   type AzureDevOpsJsonRecord,
 } from "./json";
 import type { GitProviderReadScope } from "../../../ports/git-provider-workspace";
-
-type SuggestionPosition = {
-  line: number;
-};
 
 type AzureReviewCommentContentInput = {
   body: string;
@@ -43,13 +35,6 @@ type AzureReviewCommentContent = {
   suggestionWarning: string | null;
 };
 
-const AZURE_SUGGESTION_BLOCK = /^```suggestion[^\r\n]*\r?\n([\s\S]*?)^```[ \t]*\r?$/gmu;
-
-const hasAzureSuggestion = (body: string): boolean => {
-  AZURE_SUGGESTION_BLOCK.lastIndex = 0;
-  return AZURE_SUGGESTION_BLOCK.test(body);
-};
-
 export const parseAzureReviewCommentContent = ({
   body,
   fileContent,
@@ -57,19 +42,11 @@ export const parseAzureReviewCommentContent = ({
   rightStart,
   rightEnd,
 }: AzureReviewCommentContentInput): AzureReviewCommentContent => {
-  const start = suggestionPosition(rightStart);
-  const end = suggestionPosition(rightEnd);
-  const replacements: string[] = [];
-  AZURE_SUGGESTION_BLOCK.lastIndex = 0;
-  const markdownBody = body
-    .replace(AZURE_SUGGESTION_BLOCK, (_block, replacement: string) => {
-      replacements.push(replacement.replace(/\r?\n$/u, ""));
-      return "";
-    })
-    .replace(/\n{3,}/gu, "\n\n")
-    .trim();
+  const start = azureDevOpsPositiveIntegerSchema.safeParse(rightStart.line).data;
+  const end = azureDevOpsPositiveIntegerSchema.safeParse(rightEnd.line).data;
+  const { body: markdownBody, blocks } = extractSuggestions(body);
 
-  if (replacements.length === 0) {
+  if (blocks.length === 0) {
     return { body: markdownBody, suggestionPatches: [], suggestionWarning: null };
   }
   if (!fileContent || !start || !end) {
@@ -81,11 +58,11 @@ export const parseAzureReviewCommentContent = ({
     };
   }
 
-  const suggestionPatches = replacements.flatMap((replacement) => {
-    const patch = fileSuggestionPatch(fileContent, start.line, end.line, replacement);
+  const suggestionPatches = blocks.flatMap(({ replacement }) => {
+    const patch = fileSuggestionPatch(fileContent, start, end, replacement);
     return patch ? [patch] : [];
   });
-  if (suggestionPatches.length !== replacements.length) {
+  if (suggestionPatches.length !== blocks.length) {
     return {
       body: body.trim(),
       suggestionPatches: [],
@@ -112,7 +89,7 @@ export const readAzureSuggestionFiles = ({
 }) =>
   Effect.try({
     try: () => azureSuggestionThreads(threads),
-    catch: asValidationError,
+    catch: toHostValidationError,
   }).pipe(
     Effect.flatMap((paths) =>
       Effect.forEach(
@@ -149,7 +126,7 @@ export const readAzureSuggestionFiles = ({
                     const suggestionFile: AzureSuggestionFile = { content, warning: null };
                     return [id, suggestionFile] as const;
                   },
-                  catch: asValidationError,
+                  catch: toHostValidationError,
                 }),
               ),
               Effect.catch((cause) => {
@@ -178,7 +155,7 @@ const azureSuggestionThreads = (threads: AzureDevOpsJson[]) =>
       !comments.some((commentValue) => {
         const comment = requireRecord(commentValue, "thread.comment");
         const body = optionalString(comment.content);
-        return comment.isDeleted !== true && body !== null && hasAzureSuggestion(body);
+        return comment.isDeleted !== true && body !== null && hasSuggestion(body);
       })
     ) {
       return [];
@@ -196,16 +173,3 @@ const azureSuggestionThreads = (threads: AzureDevOpsJson[]) =>
       },
     ];
   });
-
-const suggestionPosition = (value: AzureDevOpsJsonRecord): SuggestionPosition | null => {
-  const line = azureDevOpsPositiveIntegerSchema.safeParse(value.line).data;
-  if (line === undefined) {
-    return null;
-  }
-  return { line };
-};
-
-const asValidationError = (cause: unknown): HostValidationErrorAggregate =>
-  cause instanceof HostValidationError
-    ? cause
-    : new HostValidationError({ message: errorMessage(cause), cause });

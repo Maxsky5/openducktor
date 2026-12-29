@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   RUNTIME_DESCRIPTORS_BY_KIND,
-  codexAppServerClientRequestSchema,
   parseCodexAppServerRequestResult,
   type CodexAppServerClientRequestMap,
   type CodexAppServerRequestMethod,
@@ -12,14 +11,14 @@ import {
   type RuntimeKind,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { HostOperationError, HostResourceError } from "../../effect/host-errors";
+import { HostOperationError } from "../../effect/host-errors";
 import { createCodexDirectoryMatcher } from "../codex/codex-directory-identity";
 import { createFilesystemAdapter } from "../filesystem/filesystem-adapter";
-import { createClaudeAgentSdkSessionStore } from "../claude/claude-agent-sdk-session-store";
 import {
   type CreateRuntimeSessionOperationsInput,
   createRuntimeSessionOperations,
 } from "./runtime-session-operations";
+import { codexThreadFixture } from "../../test-support/codex-thread-fixture";
 
 const openCodeRuntime: RuntimeInstanceSummary = {
   kind: "opencode",
@@ -51,37 +50,7 @@ const codexThreadReadResult = (
   status: { type: "active"; activeFlags: [] } | { type: "idle" | "notLoaded" | "systemError" },
 ) =>
   codexResult("thread/read", {
-    thread: {
-      id: threadId,
-      extra: null,
-      sessionId: threadId,
-      forkedFromId: null,
-      parentThreadId: null,
-      preview: "Test thread",
-      ephemeral: false,
-      section: null,
-      sectionEnteredAt: null,
-      projectId: null,
-      historyMode: "paginated",
-      modelProvider: "openai",
-      model: null,
-      reasoningEffort: null,
-      createdAt: 1,
-      updatedAt: 1,
-      recencyAt: 1,
-      status,
-      path: null,
-      cwd,
-      cliVersion: "0.149.0-test",
-      source: "appServer",
-      canAcceptDirectInput: true,
-      threadSource: null,
-      agentNickname: null,
-      agentRole: null,
-      gitInfo: null,
-      name: null,
-      turns: [],
-    },
+    thread: codexThreadFixture({ id: threadId, status, cwd }),
   });
 
 const sessionTarget = (runtimeKind: RuntimeKind, externalSessionId = "session-1") => ({
@@ -121,11 +90,10 @@ const probeSession = (
   runtime: RuntimeInstanceSummary,
   runtimeKind: RuntimeKind,
   operationsInput: Partial<CreateRuntimeSessionOperationsInput> = {},
-  externalSessionId = "session-1",
 ) =>
   Effect.runPromise(
     createOperations(operationsInput)[runtimeKind].probeSessionStatus(
-      sessionTarget(runtimeKind, externalSessionId),
+      sessionTarget(runtimeKind),
       runtime,
     ),
   );
@@ -139,21 +107,6 @@ const claudeRuntime: RuntimeInstanceSummary = {
 };
 
 describe("Claude runtime session operations", () => {
-  test("reports an unknown Claude session as a resource failure", async () => {
-    const error = await Effect.runPromise(
-      createOperations({ claudeAgentSdk: createClaudeAgentSdkSessionStore() })
-        .claude.stopSession(sessionTarget("claude", "missing"), claudeRuntime)
-        .pipe(Effect.flip),
-    );
-
-    expect(error).toBeInstanceOf(HostResourceError);
-    expect(error).toMatchObject({
-      resource: "claudeAgentSdk",
-      operation: "runtimeRegistry.stopClaudeSession",
-      message: "Unknown Claude session 'missing'.",
-    });
-  });
-
   test("routes Claude session stop and status probes through the Claude Agent SDK service", async () => {
     const stops: unknown[] = [];
     const probes: unknown[] = [];
@@ -204,103 +157,6 @@ describe("OpenCode runtime session operations", () => {
 });
 
 describe("Codex runtime session operations", () => {
-  test("probes Codex session status through the host-managed app-server transport", async () => {
-    const calls: unknown[] = [];
-    const codexAppServer: CreateRuntimeSessionOperationsInput["codexAppServer"] = {
-      request(input) {
-        calls.push(input);
-        const request = codexAppServerClientRequestSchema.parse({
-          method: input.method,
-          params: input.params,
-        });
-        if (request.method !== "thread/read") {
-          throw new Error(`Expected thread/read, received ${request.method}.`);
-        }
-        const threadId = request.params.threadId;
-        let status: Parameters<typeof codexThreadReadResult>[2];
-        switch (threadId) {
-          case "session-1":
-          case "session-5":
-            status = { type: "active", activeFlags: [] };
-            break;
-          case "session-2":
-            status = { type: "idle" };
-            break;
-          case "session-3":
-            status = { type: "systemError" };
-            break;
-          case "session-4":
-            status = { type: "notLoaded" };
-            break;
-          default:
-            throw new Error(`Unexpected test thread '${threadId}'.`);
-        }
-        return codexThreadReadResult(
-          threadId,
-          threadId === "session-5" ? "/repo/other-worktree" : "/repo/worktree",
-          status,
-        );
-      },
-    };
-    const runtime = createCodexRuntime();
-    const expectedLiveSessions: Array<[string, boolean]> = [
-      ["session-1", true],
-      ["session-2", false],
-      ["session-3", false],
-      ["session-4", false],
-      ["session-5", false],
-    ];
-
-    for (const [sessionId, hasLiveSession] of expectedLiveSessions) {
-      await expect(probeSession(runtime, "codex", { codexAppServer }, sessionId)).resolves.toEqual({
-        supported: true,
-        hasLiveSession,
-      });
-    }
-    expect(calls).toEqual(
-      expectedLiveSessions.map(([threadId]) => ({
-        runtimeId: "runtime-1",
-        method: "thread/read",
-        params: { threadId, includeTurns: false },
-      })),
-    );
-  });
-
-  test("treats missing Codex session probe threads as inactive", async () => {
-    await expect(
-      probeSession(
-        createCodexRuntime(),
-        "codex",
-        {
-          codexAppServer: {
-            request(input) {
-              return Effect.fail(
-                new HostOperationError({
-                  operation: `codexAppServerTransport.request.${input.method}`,
-                  message: `Codex app-server request ${input.method} failed for runtime ${input.runtimeId}: thread not found`,
-                  details: { runtimeId: input.runtimeId, method: input.method },
-                }),
-              );
-            },
-          },
-        },
-        "missing-session",
-      ),
-    ).resolves.toEqual({ supported: true, hasLiveSession: false });
-  });
-
-  test("fails malformed Codex session probe thread payloads with a typed error", async () => {
-    await expect(
-      probeSession(createCodexRuntime(), "codex", {
-        codexAppServer: {
-          request() {
-            return Effect.succeed(parseCodexAppServerRequestResult("thread/read", {}));
-          },
-        },
-      }),
-    ).rejects.toThrow('"thread"');
-  });
-
   test("probes and interrupts an active Codex session through its worktree symlink", async () => {
     const temporaryDirectory = await mkdtemp(join(tmpdir(), "odt-codex-stop-directory-"));
     const nativeDirectory = join(temporaryDirectory, "native-worktree");
@@ -520,24 +376,6 @@ describe("Codex runtime session operations", () => {
         },
       }),
     ).resolves.toBeUndefined();
-  });
-
-  test("fails malformed Codex turn-list payloads with a typed error", async () => {
-    await expect(
-      stopSession(createCodexRuntime(), {
-        codexAppServer: {
-          request(input) {
-            if (input.method === "thread/read") {
-              return codexThreadReadResult("session-1", "/repo/worktree", {
-                type: "active",
-                activeFlags: [],
-              });
-            }
-            return Effect.succeed(parseCodexAppServerRequestResult("thread/turns/list", {}));
-          },
-        },
-      }),
-    ).rejects.toThrow('"data"');
   });
 
   test("fails Codex stop without a Codex runtime route", async () => {

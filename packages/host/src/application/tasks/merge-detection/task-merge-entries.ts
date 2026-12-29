@@ -14,8 +14,6 @@ import type { TaskMergeCandidate } from "../../../ports/task-repository-ports";
 import { findTaskBranch } from "../support/task-branch-tips";
 import type { Entry, KnownOwnCommit, PendingCheck } from "../../../ports/task-merge-git-port";
 
-export type { Entry, KnownOwnCommit, PendingCheck };
-
 /** The target branch of the check of one task, or why the task has none. */
 export type TaskTarget =
   | { readonly kind: "branch"; readonly branch: GitTargetBranch }

@@ -2,7 +2,6 @@
 // model writes, and the Builder session that works toward the goal on OpenCode, which can pause and
 // resume a goal. OpenCode writes the message of a new goal into the session. It starts each next goal
 // turn by itself, so the next turns have no user message. The model and the times are fictional.
-import type { StartupStep } from "../../replicas/studio/StartupProgress";
 import type { Row, SessionData } from "../../replicas/transcript/model";
 import { bash, edit, readFile, readTask } from "../../sample/calls";
 import { type Session, signature } from "../../sample/sessions";
@@ -56,13 +55,6 @@ export const GOAL_SESSION = {
 
 /** The context use of the Builder after each goal turn, in percent of the window. */
 export const TURN_USE = [4.6, 7.7, GOAL_SESSION.used] as const;
-
-/** The startup steps of a new task worktree on a new branch from origin/main. */
-export const STEPS: readonly StartupStep[] = [
-  { id: "checkout", label: "Create task worktree", details: true },
-  { id: "upstream", label: "Set branch upstream", details: true },
-  { id: "session", label: "Start session", details: false },
-];
 
 /** The origin of the startup progress: the repository and the task. */
 export const ORIGIN = `${WORKSPACE} · ${TASK_ID}`;

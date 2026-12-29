@@ -15,7 +15,6 @@ import type {
   GitChangeSelectionResult,
   GitCurrentBranch,
   GitDiffScope,
-  GitFileStatusCounts,
   GitHistoryPage,
   GitHistoryPageRequest,
   GitMergeMethod,
@@ -90,14 +89,6 @@ export type GitWorktreeStatusData = {
   currentBranch: GitCurrentBranch;
   fileStatuses: FileStatus[];
   fileDiffs: GitFileDiff[];
-  targetAheadBehind: CommitsAheadBehind;
-  upstreamAheadBehind: GitUpstreamAheadBehind;
-  gitConflict?: GitConflict;
-};
-export type GitWorktreeStatusSummaryData = {
-  currentBranch: GitCurrentBranch;
-  fileStatuses: FileStatus[];
-  fileStatusCounts: GitFileStatusCounts;
   targetAheadBehind: CommitsAheadBehind;
   upstreamAheadBehind: GitUpstreamAheadBehind;
   gitConflict?: GitConflict;
@@ -291,12 +282,6 @@ export type MachineGitPort = {
     diffScope: GitDiffScope,
     readContext?: GitReadContext,
   ): Effect.Effect<GitWorktreeStatusData, GitPortError>;
-  getWorktreeStatusSummaryData(
-    workingDir: string,
-    targetBranch: string,
-    diffScope: GitDiffScope,
-    readContext?: GitReadContext,
-  ): Effect.Effect<GitWorktreeStatusSummaryData, GitPortError>;
   getLocalChanges(
     workingDir: string,
     readContext?: GitReadContext,
@@ -341,15 +326,6 @@ export type MachineGitPort = {
     worktreePath: string,
     force: boolean,
   ): Effect.Effect<void, GitPortError>;
-  /**
-   * Renames the branch that a worktree has checked out, without force. Fails when the worktree has
-   * another branch checked out or when the new branch exists.
-   */
-  renameCheckedOutBranch(
-    workingDirectory: string,
-    expectedBranch: string,
-    branch: string,
-  ): Effect.Effect<void, GitPortError>;
   deleteLocalBranch(
     repoPath: string,
     branch: string,
@@ -372,7 +348,6 @@ export type MachineGitPort = {
   ): Effect.Effect<string | undefined, GitPortError>;
   isMergeIncluded(
     repoPath: string,
-    sourceBranch: string,
     targetOid: string,
     appliedTargetOid?: string,
   ): Effect.Effect<boolean, GitPortError>;

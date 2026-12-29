@@ -1,27 +1,20 @@
-import type { AgentSessionLiveEnvelope, AgentSessionLiveAttachInput } from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
+import type { HostConnection } from "../../../connection/host-connection";
 import type { AgentSessionReadPort } from "../../../queries/agent-sessions";
 import type { HostClient } from "@openducktor/host-client";
 
-type AgentOrchestratorHostPort = AgentSessionReadPort & {
-  taskMetadataGet: HostClient["taskMetadataGet"];
-  taskWorktreeGet: HostClient["taskWorktreeGet"];
-};
-
-type AgentOrchestratorLiveSessionHostPort = {
-  agentSessionLiveLoadContext: HostClient["agentSessionLiveLoadContext"];
-  agentSessionLiveRead: HostClient["agentSessionLiveRead"];
-  agentSessionLiveReplyApproval: HostClient["agentSessionLiveReplyApproval"];
-  agentSessionLiveReplyQuestion: HostClient["agentSessionLiveReplyQuestion"];
-  agentSessionLiveAllowDeniedAction: HostClient["agentSessionLiveAllowDeniedAction"];
-  observeAgentSessionLive: (
-    input: AgentSessionLiveAttachInput,
-    listener: (envelope: AgentSessionLiveEnvelope) => void,
-  ) => Promise<() => void>;
-};
+type AgentOrchestratorLiveSessionHostPort = Pick<
+  HostClient,
+  | "agentSessionLiveLoadContext"
+  | "agentSessionLiveRead"
+  | "agentSessionLiveReplyApproval"
+  | "agentSessionLiveReplyQuestion"
+  | "agentSessionLiveAllowDeniedAction"
+> &
+  Pick<HostConnection, "observeAgentSessionLive">;
 
 export type AgentOrchestratorDependencies = {
   queryClient: QueryClient;
-  hostPort: AgentOrchestratorHostPort;
+  hostPort: AgentSessionReadPort;
   liveSessionHostPort: AgentOrchestratorLiveSessionHostPort;
 };

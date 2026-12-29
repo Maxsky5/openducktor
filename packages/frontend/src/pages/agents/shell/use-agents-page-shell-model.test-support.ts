@@ -1,4 +1,4 @@
-import type { AgentChatModel } from "@/components/features/agents/agent-chat";
+import type { AgentChatModel } from "@/components/features/agents/agent-chat/agent-chat.types";
 import type { AgentStudioHeaderModel } from "@/components/features/agents/agent-studio-header";
 import { createChatSettingsFixture } from "@/test-utils/shared-test-fixtures";
 
@@ -71,16 +71,13 @@ export const createAgentChatModelFixture = (): AgentChatModel => {
       supportsFileSearch: false,
       supportsSkillReferences: false,
       supportsSubagentReferences: false,
-      slashCommandCatalog: null,
       slashCommands: [],
       slashCommandsError: null,
       isSlashCommandsLoading: false,
       isMcpPromptsLoading: false,
-      skillCatalog: null,
       skills: [],
       skillsError: null,
       isSkillsLoading: false,
-      subagentCatalog: null,
       subagents: [],
       subagentsError: null,
       isSubagentsLoading: false,

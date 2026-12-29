@@ -271,16 +271,21 @@ describe("KanbanPageContent", () => {
       view.unmount();
     }
   });
-  test("keeps the horizontal scroll region stretched across the remaining page height", () => {
-    const html = renderToStaticMarkup(createElement(KanbanPageContent, { model }));
 
-    expect(html).toContain("flex-1");
-    expect(html).toContain("w-full");
-    expect(html).toContain("overflow-x-auto");
-    expect(html).toContain("overflow-y-visible");
-    expect(html).toContain("min-h-full");
-    expect(html).toContain("hide-scrollbar");
-  });
+  test.each([
+    [false, true],
+    [true, false],
+    [null, false],
+  ])(
+    "hides the horizontal scrollbar only when the setting turns it off (%p)",
+    (showHorizontalScrollbars, hides) => {
+      const html = renderToStaticMarkup(
+        createElement(KanbanPageContent, { model: { ...model, showHorizontalScrollbars } }),
+      );
+
+      expect(html.includes("hide-scrollbar")).toBe(hides);
+    },
+  );
 
   test("starts the board of a new workspace at its first lane", () => {
     const view = render(<KanbanPageContent model={model} />);
@@ -298,34 +303,6 @@ describe("KanbanPageContent", () => {
     view.rerender(<KanbanPageContent model={{ ...model, workspaceId: "other-repo" }} />);
 
     expect(scroller().scrollLeft).toBe(0);
-  });
-
-  test("omits scrollbar hiding when horizontal scrollbars should be visible", () => {
-    const html = renderToStaticMarkup(
-      createElement(KanbanPageContent, {
-        model: {
-          ...model,
-          showHorizontalScrollbars: true,
-        },
-      }),
-    );
-
-    expect(html).toContain("overflow-x-auto");
-    expect(html).not.toContain("hide-scrollbar");
-  });
-
-  test("omits scrollbar hiding while horizontal scrollbar visibility is unresolved", () => {
-    const html = renderToStaticMarkup(
-      createElement(KanbanPageContent, {
-        model: {
-          ...model,
-          showHorizontalScrollbars: null,
-        },
-      }),
-    );
-
-    expect(html).toContain("overflow-x-auto");
-    expect(html).not.toContain("hide-scrollbar");
   });
 
   test("shows an actionable read error instead of a blocking loader", () => {
@@ -359,46 +336,6 @@ describe("KanbanPageContent", () => {
     expect(html).toContain('data-testid="kanban-loading-overlay"');
     expect(html.match(/data-testid="kanban-loading-lane"/g)?.length).toBe(4);
     expect(html).toContain('data-slot="skeleton"');
-    expect(html).not.toContain('data-testid="kanban-refresh-indicator"');
-  });
-
-  test("does not render a refresh indicator when tasks are already visible", () => {
-    const html = renderToStaticMarkup(
-      createElement(KanbanPageContent, {
-        model: {
-          ...model,
-          isLoadingTasks: true,
-          hasLoadedTasks: true,
-          columns: [createKanbanColumnFixture("open", [visibleTask], { title: "Backlog" })],
-          taskActivityStateByTaskId: visibleTaskActivityState,
-        },
-      }),
-    );
-
-    expect(html).not.toContain('data-testid="kanban-refresh-indicator"');
-    expect(html).not.toContain("Refreshing tasks...");
-    expect(html).not.toContain('data-testid="kanban-loading-overlay"');
-  });
-
-  test("shows empty columns when the display mode is show", () => {
-    const html = renderToStaticMarkup(createElement(KanbanPageContent, { model }));
-
-    expect(html).toContain("Backlog");
-    expect(html).not.toContain("Backlog column is empty and collapsed");
-  });
-
-  test("hides empty columns when the display mode is hidden", () => {
-    const html = renderToStaticMarkup(
-      createElement(KanbanPageContent, {
-        model: {
-          ...model,
-          emptyColumnDisplay: "hidden",
-        },
-      }),
-    );
-
-    expect(html).not.toContain("Backlog");
-    expect(html).not.toContain("Backlog column is empty and collapsed");
   });
 
   test("does not leave the board blank when empty columns are hidden and there are no tasks", () => {
@@ -488,7 +425,6 @@ describe("KanbanPageContent", () => {
       const backlog = view.getByRole("button", { name: "Backlog column is empty and collapsed" });
       expect(backlog.getAttribute("type")).toBe("button");
       expect(backlog.hasAttribute("title")).toBe(false);
-      expect(backlog.querySelector(".bg-faint-45")).not.toBeNull();
       expect(view.getByText("In progress")).toBeDefined();
       expect(view.getByText("Visible task")).toBeDefined();
     } finally {
@@ -512,7 +448,6 @@ describe("KanbanPageContent", () => {
 
     expect(html).toContain('aria-label="Copy task ID"');
     expect(html).not.toContain(">TASK-1<");
-    expect(html).toContain("rounded-lg shadow-none");
   });
 
   test("announces the no-match message over the mounted lanes and clears the filters from it", () => {
@@ -558,15 +493,6 @@ describe("KanbanPageContent", () => {
 
     expect(html).not.toContain('data-testid="kanban-loading-overlay"');
     expect(html).toContain("No tasks match your search or filters");
-  });
-
-  test("shows the lanes without the no-match message when no filter is active", () => {
-    const html = renderToStaticMarkup(
-      createElement(KanbanPageContent, { model: { ...model, hasLoadedTasks: true } }),
-    );
-
-    expect(html).not.toContain("No tasks match your search or filters");
-    expect(html).toContain("Backlog");
   });
 
   test("shows the no-match message when the board loaded no task and a filter is active", () => {

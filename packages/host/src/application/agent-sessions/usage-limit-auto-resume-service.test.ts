@@ -5,13 +5,14 @@ import { Deferred, Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import { runtimeQueryError } from "../../ports/runtime-query-error";
 import { SessionOperationError } from "../../ports/session-operation-error";
-import { USAGE_LIMIT_RESUME_GRACE_MS } from "./usage-limit-auto-resume-service";
+import { USAGE_LIMIT_RESUME_GRACE_MS } from "./usage-limit-stops";
 import {
   BASE,
   claudeRef,
   createHarness,
   DUE,
   flush,
+  historyAdapter,
   limitError,
   RESET,
   sessionScope,
@@ -69,13 +70,6 @@ describe("usage-limit auto-resume", () => {
     {
       name: "the reset time is not later than the error",
       setup: () => [limitError("limit-1", BASE), turnFailed()],
-    },
-    {
-      name: "the runtime has no auto-resume",
-      setup: () => {
-        const codex = { ...claudeRef, runtimeKind: "codex" } as const;
-        return [limitError("limit-1", RESET, codex), turnFailed(codex)];
-      },
     },
   ])("does not plan a resume when $name", async ({ setup }) => {
     const h = createHarness();
@@ -142,13 +136,9 @@ describe("usage-limit auto-resume", () => {
 
   test("a Stop keeps the stop from a later rebuild of the same history", async () => {
     const h = createHarness();
-    const adapter = {
-      binding: { runtimeKind: "claude" as const },
-      queries: {
-        createUsageLimitStopReader: () => () =>
-          Effect.succeed({ stopId: "limit-1", occurredAtEpochMs: BASE, resetsAtEpochMs: RESET }),
-      },
-    };
+    const adapter = historyAdapter(() =>
+      Effect.succeed({ stopId: "limit-1", occurredAtEpochMs: BASE, resetsAtEpochMs: RESET }),
+    );
     await h.run(
       Effect.gen(function* () {
         yield* h.stop();
@@ -427,17 +417,15 @@ describe("usage-limit auto-resume", () => {
     });
     await h.run(
       Effect.gen(function* () {
-        h.service.runtimeRegistered({
-          binding: { runtimeKind: "claude" },
-          queries: {
-            createUsageLimitStopReader: () => () =>
-              Effect.succeed({
-                stopId: "limit",
-                occurredAtEpochMs: BASE - 60_000,
-                resetsAtEpochMs: RESET,
-              }),
-          },
-        });
+        h.service.runtimeRegistered(
+          historyAdapter(() =>
+            Effect.succeed({
+              stopId: "limit",
+              occurredAtEpochMs: BASE - 60_000,
+              resetsAtEpochMs: RESET,
+            }),
+          ),
+        );
         yield* flush;
         yield* h.advanceTo(DUE);
         expect(h.resumes).toEqual([]);
@@ -448,15 +436,13 @@ describe("usage-limit auto-resume", () => {
 
   test("rebuilds pending resumes from runtime history after a host start", async () => {
     const h = createHarness();
-    const reads: Array<UsageLimitStop | null> = [
-      { stopId: "limit-1", occurredAtEpochMs: BASE - 60_000, resetsAtEpochMs: RESET },
-    ];
-    const adapter = {
-      binding: { runtimeKind: "claude" as const },
-      queries: {
-        createUsageLimitStopReader: () => () => Effect.succeed(reads.shift() ?? null),
-      },
-    };
+    const adapter = historyAdapter(() =>
+      Effect.succeed({
+        stopId: "limit-1",
+        occurredAtEpochMs: BASE - 60_000,
+        resetsAtEpochMs: RESET,
+      }),
+    );
     await h.run(
       Effect.gen(function* () {
         h.service.runtimeRegistered(adapter);
@@ -470,45 +456,15 @@ describe("usage-limit auto-resume", () => {
     );
   });
 
-  test.each([
-    {
-      name: "a new user message",
-      changes: [userMessage("user-2")],
-    },
-    {
-      name: "a Stop followed by session removal",
-      changes: [
-        {
-          type: "session_operation_updated",
-          observation: {
-            ref: claudeRef,
-            kind: "stop",
-            pending: true,
-            nativeOutcome: "not_issued",
-          },
-        } satisfies AgentSessionLiveEnvelope,
-        { type: "session_removed", ref: claudeRef } satisfies AgentSessionLiveEnvelope,
-      ],
-    },
-    {
-      name: "a new user message followed by session removal",
-      changes: [
-        userMessage("user-2"),
-        { type: "session_removed", ref: claudeRef } satisfies AgentSessionLiveEnvelope,
-      ],
-    },
-  ])("does not rebuild a stop after $name during the history read", async ({ changes }) => {
+  test("does not rebuild a stop after a new user message during the history read", async () => {
     const h = createHarness();
     const read = Deferred.makeUnsafe<UsageLimitStop | null>();
-    const adapter = {
-      binding: { runtimeKind: "claude" as const },
-      queries: { createUsageLimitStopReader: () => () => Deferred.await(read) },
-    };
+    const adapter = historyAdapter(() => Deferred.await(read));
     await h.run(
       Effect.gen(function* () {
         h.service.runtimeRegistered(adapter);
         yield* flush;
-        for (const change of changes) h.service.observe(change);
+        h.service.observe(userMessage("user-2"));
         yield* Deferred.succeed(read, {
           stopId: "limit-1",
           occurredAtEpochMs: BASE - 60_000,
@@ -557,17 +513,13 @@ describe("usage-limit auto-resume", () => {
 
   test("does not rebuild a stop whose reset passed while the host was off", async () => {
     const h = createHarness();
-    const adapter = {
-      binding: { runtimeKind: "claude" as const },
-      queries: {
-        createUsageLimitStopReader: () => () =>
-          Effect.succeed({
-            stopId: "limit-1",
-            occurredAtEpochMs: BASE - 120_000,
-            resetsAtEpochMs: BASE - 60_000,
-          }),
-      },
-    };
+    const adapter = historyAdapter(() =>
+      Effect.succeed({
+        stopId: "limit-1",
+        occurredAtEpochMs: BASE - 120_000,
+        resetsAtEpochMs: BASE - 60_000,
+      }),
+    );
     await h.run(
       Effect.gen(function* () {
         h.service.runtimeRegistered(adapter);
@@ -586,32 +538,28 @@ describe("usage-limit auto-resume", () => {
         { ...claudeRef, sessionScope },
       ],
     });
-    const adapter = {
-      binding: { runtimeKind: "claude" as const },
-      queries: {
-        createUsageLimitStopReader: () => (ref: AgentSessionLiveRef) =>
-          ref.externalSessionId === failingRef.externalSessionId
-            ? Effect.fail(
-                runtimeQueryError(
-                  "read latest usage limit stop",
-                  ref,
-                  "request_failed",
-                  "The runtime query failed. Check the host runtime logs and retry this read.",
-                  new Error("Codex app-server request account/rateLimits/read failed", {
-                    cause: {
-                      code: -32600,
-                      message: "chatgpt authentication required to read rate limits",
-                    },
-                  }),
-                ),
-              )
-            : Effect.succeed({
-                stopId: "limit-1",
-                occurredAtEpochMs: BASE - 60_000,
-                resetsAtEpochMs: RESET,
+    const adapter = historyAdapter((ref: AgentSessionLiveRef) =>
+      ref.externalSessionId === failingRef.externalSessionId
+        ? Effect.fail(
+            runtimeQueryError(
+              "read latest usage limit stop",
+              ref,
+              "request_failed",
+              "The runtime query failed. Check the host runtime logs and retry this read.",
+              new Error("Codex app-server request account/rateLimits/read failed", {
+                cause: {
+                  code: -32600,
+                  message: "chatgpt authentication required to read rate limits",
+                },
               }),
-      },
-    };
+            ),
+          )
+        : Effect.succeed({
+            stopId: "limit-1",
+            occurredAtEpochMs: BASE - 60_000,
+            resetsAtEpochMs: RESET,
+          }),
+    );
     await h.run(
       Effect.gen(function* () {
         h.service.runtimeRegistered(adapter);

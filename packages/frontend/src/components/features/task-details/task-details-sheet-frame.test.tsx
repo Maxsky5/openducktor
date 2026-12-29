@@ -1,6 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import { act, render } from "@testing-library/react";
 import { TaskDetailsSheetFrame } from "./task-details-sheet-frame";
+import { RouterWithActivity } from "@/test-utils/router-with-activity";
 
 test("keeps the sheet open when a closing dialog returns focus to the page behind it", async () => {
   const onOpenChange = mock((_open: boolean) => {});
@@ -10,6 +11,7 @@ test("keeps the sheet open when a closing dialog returns focus to the page behin
     <TaskDetailsSheetFrame open onOpenChange={onOpenChange}>
       <button type="button">Inside</button>
     </TaskDetailsSheetFrame>,
+    { wrapper: RouterWithActivity },
   );
   try {
     await act(async () => {

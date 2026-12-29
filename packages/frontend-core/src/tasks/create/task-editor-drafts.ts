@@ -1,5 +1,4 @@
-import type { TaskAssetFailure } from "@openducktor/contracts";
-import type { WorkflowIssueTypeId as IssueType } from "@openducktor/workflows";
+import type { TaskAssetFailure, IssueType } from "@openducktor/contracts";
 import type { ComposerState, ComposerStep } from "./task-composer-types";
 import {
   type DraftDescriptionAssets,
@@ -126,6 +125,13 @@ export const COMPOSER_STATE_FIELDS = [
   "labels",
 ] as const;
 
+export const isSameComposerField = (
+  left: ComposerState,
+  right: ComposerState,
+  field: (typeof COMPOSER_STATE_FIELDS)[number],
+): boolean =>
+  left[field] === right[field] || JSON.stringify(left[field]) === JSON.stringify(right[field]);
+
 export const rebaseTaskComposer = (
   draft: ComposerState,
   baseline: ComposerState,
@@ -133,7 +139,7 @@ export const rebaseTaskComposer = (
 ): ComposerState => {
   const next = { ...saved };
   for (const field of COMPOSER_STATE_FIELDS) {
-    if (JSON.stringify(draft[field]) === JSON.stringify(baseline[field])) continue;
+    if (isSameComposerField(draft, baseline, field)) continue;
     Object.assign(next, { [field]: draft[field] });
   }
   return next;

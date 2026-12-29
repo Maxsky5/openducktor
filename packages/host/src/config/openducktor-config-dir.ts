@@ -7,6 +7,7 @@ import {
   resolveNormalizedUserPath,
 } from "@openducktor/path-support";
 import { HostResourceError, HostValidationError } from "../effect/host-errors";
+import { isStrictPathDescendant } from "../infrastructure/path-containment";
 import { isSameConfigDirectory } from "./config-directory-identity";
 
 const OPENDUCKTOR_CONFIG_DIR_ENV = "OPENDUCKTOR_CONFIG_DIR";
@@ -57,17 +58,11 @@ export const displayUserPath = (absolutePath: string, homeDir: string = homedir(
     return absolutePath;
   }
 
-  const relative = path.relative(homeDir, absolutePath);
-  const isOutsideHome =
-    relative.length === 0 ||
-    relative === ".." ||
-    relative.startsWith(`..${path.sep}`) ||
-    path.isAbsolute(relative);
-  if (isOutsideHome) {
+  if (!isStrictPathDescendant(homeDir, absolutePath)) {
     return absolutePath;
   }
 
-  return `~/${normalizePathSeparators(relative)}`;
+  return `~/${normalizePathSeparators(path.relative(homeDir, absolutePath))}`;
 };
 
 /** The default directory of a scope when OPENDUCKTOR_CONFIG_DIR is not set. */

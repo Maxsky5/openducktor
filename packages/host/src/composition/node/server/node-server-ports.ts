@@ -49,7 +49,7 @@ export const createNodeServerPorts = (
       serverId: storage.serverId,
       hostInstanceId: storage.hostInstanceId,
       publish: (list, bindingsChanged) =>
-        input.eventBus?.publish({
+        input.eventBus.publish({
           channel: "openducktor://runners-changed",
           payload: { ...list, bindingsChanged },
         }),

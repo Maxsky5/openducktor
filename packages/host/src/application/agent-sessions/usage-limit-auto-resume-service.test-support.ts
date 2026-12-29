@@ -12,10 +12,9 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import type { HostError } from "../../effect/host-errors";
 import { createLiveWorkflowObservations } from "./live-workflow-observations";
-import {
-  createUsageLimitAutoResumeService,
-  USAGE_LIMIT_RESUME_GRACE_MS,
-} from "./usage-limit-auto-resume-service";
+import { createUsageLimitAutoResumeService } from "./usage-limit-auto-resume-service";
+import { USAGE_LIMIT_RESUME_GRACE_MS } from "./usage-limit-stops";
+import type { AgentRuntimeQueryAdapterPort } from "../../ports/agent-runtime-query-port";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 export const BASE = Date.parse("2026-11-15T00:00:00.000Z");
@@ -36,7 +35,7 @@ export const sessionScope = {
   role: "build",
 } as const;
 
-const eventBase = (ref: AgentSessionLiveRef) => ({
+export const eventBase = (ref: AgentSessionLiveRef) => ({
   externalSessionId: ref.externalSessionId,
   timestamp: new Date(BASE).toISOString(),
   sessionRef: ref,
@@ -78,6 +77,14 @@ export const userMessage = (messageId: string): AgentSessionLiveEnvelope => ({
     parts: [],
     state: "read",
   },
+});
+
+/** A Claude adapter whose history reads answer with `read`. */
+export const historyAdapter = (
+  read: ReturnType<AgentRuntimeQueryAdapterPort["createUsageLimitStopReader"]>,
+) => ({
+  binding: { runtimeKind: "claude" as const },
+  queries: { createUsageLimitStopReader: () => read },
 });
 
 export const flush = Effect.gen(function* () {

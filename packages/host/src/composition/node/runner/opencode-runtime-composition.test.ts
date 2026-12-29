@@ -65,7 +65,6 @@ const createReadDirectory = (gates = createWorktreeGates()): ReadOpencodeDirecto
       taskSessionLifecycleCoordinator: createTaskSessionLifecycleCoordinator(gates),
       toolDiscovery: {
         discoverTool: () => Effect.die("No tool discovery should run during composition."),
-        resolveTool: () => Effect.die("No tool should resolve during composition."),
         resolveToolPath: () => Effect.die("No tool path should resolve during composition."),
         validateToolPath: () => Effect.die("No tool path should validate during composition."),
       },

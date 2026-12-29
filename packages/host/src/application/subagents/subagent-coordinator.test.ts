@@ -16,6 +16,11 @@ import { runOnTestRunner } from "../../test-support/test-runner";
 const fixture = setupSubagentTests();
 const run = runOnTestRunner;
 
+const expectBounded = (reply: Parameters<typeof odtStructuredToolResult>[0]) =>
+  expect(Buffer.byteLength(JSON.stringify(odtStructuredToolResult(reply)))).toBeLessThanOrEqual(
+    4096,
+  );
+
 test("one receipt starts a separate Claude session before sending a literal prompt and survives restart", async () => {
   const h = await fixture();
   const [a, b] = await Promise.all([h.start(), h.start({ ...request, mode: "wait" })]);
@@ -105,9 +110,7 @@ test("one receipt starts a separate Claude session before sending a literal prom
 test("a delegated session in the wrong checkout stops before the first prompt or saved link", async () => {
   const h = await fixture();
   h.control.startedDirectory = "/other";
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   expect(h.stopped).toEqual([first.subagentId + "-native"]);
   expect(h.sent).toHaveLength(0);
   expect(await run(h.host.list(h.scope))).toEqual([]);
@@ -119,9 +122,7 @@ test("a delegated session in the wrong checkout stops before the first prompt or
 
 test("a follow-up keeps its own model and run in the same session after restart", async () => {
   const h = await fixture();
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   const child = h.child(first.subagentId);
   await h.end(child, "First result");
   await h.flush();
@@ -169,9 +170,7 @@ test.each(["parent", "child", "inspection", "replay"] as const)(
   "a cold %s read reconstructs the run from one turn list per member",
   async (source) => {
     const h = await fixture();
-    const first = await h.start();
-    if (first.returned !== "started") throw new Error("Missing admission");
-    await h.flush();
+    const first = await h.startAndFlush();
     const child = h.child(first.subagentId);
     await h.end(child, "Verified reply");
     await h.flush();
@@ -202,9 +201,7 @@ test.each(["parent", "child", "inspection", "replay"] as const)(
 test("recovered siblings keep their last matching row and need no more link reads", async () => {
   const h = await fixture();
   for (const id of ["one", "two"]) {
-    const start = await h.start({ ...request, clientRequestId: id });
-    if (start.returned !== "started") throw new Error("Missing admission");
-    await h.flush();
+    const start = await h.startAndFlush({ ...request, clientRequestId: id });
     await h.end(h.child(start.subagentId), id);
     await h.flush();
   }
@@ -237,9 +234,7 @@ test("recovered siblings keep their last matching row and need no more link read
 
 test("reopening just the child attaches run facts only to its verified prompt", async () => {
   const h = await fixture();
-  const result = await h.start();
-  if (result.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const result = await h.startAndFlush();
   const child = h.child(result.subagentId);
   await h.end(child, "Done", "reported");
   await h.flush();
@@ -271,12 +266,10 @@ test("reopening just the child attaches run facts only to its verified prompt", 
 
 test("deduplicates equivalent target spelling and rejects a different provider or variant", async () => {
   const h = await fixture();
-  const first = await h.start({
+  const first = await h.startAndFlush({
     ...request,
     model: { modelId: "opus", providerId: "claude", runtimeKind: "claude" },
   });
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
   const exact = { ...request.model, runtimeProfileId: "claude" };
   expect(await h.start({ ...request, model: exact })).toMatchObject({
     returned: "replayed",
@@ -297,9 +290,7 @@ test("deduplicates equivalent target spelling and rejects a different provider o
 test("a runtime that closes with the first prompt unread reports failure", async () => {
   const h = await fixture();
   h.control.inbox = "prompt";
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   h.host.observe([{ type: "session_removed", ref: h.child(first.subagentId) }]);
   await h.flush();
   expect(await h.get(first.subagentId)).toMatchObject({
@@ -314,9 +305,7 @@ test.each(["after inspection", "during cold recovery"])(
   async (timing) => {
     const h = await fixture();
     h.control.noticeUnknown = true;
-    const first = await h.start();
-    if (first.returned !== "started") throw new Error("Missing admission");
-    await h.flush();
+    const first = await h.startAndFlush();
     await h.end(h.sent[0]!, "Done");
     await h.flush();
 
@@ -386,9 +375,7 @@ test("a paused resend rechecks saved receipts and batches the remainder in compl
 test("a replay can recover the prompt before the run relationship was journaled", async () => {
   const h = await fixture();
   h.control.rpcFirst = true;
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   await run(h.accept(h.sent[0]!));
   const restored = createSubagentCoordinator(h.deps);
   expect(await run(restored.tools.odt_start_subagent(h.caller, request))).toMatchObject({
@@ -400,9 +387,7 @@ test("a replay can recover the prompt before the run relationship was journaled"
 
 test("handoff and restart preserve receipts from the earlier parent turn", async () => {
   const h = await fixture();
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   await h.end(h.child(first.subagentId), "Delivered before the handoff");
   await h.flush();
   const handoffs = createSqliteRuntimeHandoffStore(h.db.contextProvider);
@@ -447,9 +432,7 @@ test("handoff and restart preserve receipts from the earlier parent turn", async
 
 test("a child handoff uses the destination profile even when live references omit the default", async () => {
   const h = await fixture();
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   const source = h.child(first.subagentId);
   await h.end(source, "First result");
   await h.flush();
@@ -490,9 +473,7 @@ test.each(["failed", "interrupted"] as const)(
   "recovery keeps the last reported model of a %s run without claiming a final reply",
   async (outcome) => {
     const h = await fixture();
-    const first = await h.start();
-    if (first.returned !== "started") throw new Error("Missing admission");
-    await h.flush();
+    const first = await h.startAndFlush();
     const child = h.child(first.subagentId);
     await h.end(child, "Partial", "served", timestamp, outcome);
     await h.flush();
@@ -522,9 +503,7 @@ test.each(["failed", "interrupted"] as const)(
 
 test("selected models on assistant messages do not establish which model ran", async () => {
   const h = await fixture();
-  const started = await h.start();
-  if (started.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const started = await h.startAndFlush();
   const child = h.child(started.subagentId);
   await h.end(child, "Done");
   await h.flush();
@@ -560,9 +539,7 @@ test("a lost prompt receipt holds follow-ups and a late acceptance settles the o
 
 test("a lost status stays unconfirmed until live evidence and a failed turn returns its cause", async () => {
   const h = await fixture();
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   const ref = h.child(first.subagentId);
   const snapshot = h.snapshot(ref);
   snapshot.statusUnavailableReason = "Cannot read status.";
@@ -609,9 +586,7 @@ test("a runtime fault fits in a wait and a replay without losing the full reason
     if (reply.returned === "started") throw new Error("Repeated launch");
     expect(reply.run.status).toBe("unconfirmed");
     expect(reply.run.problem?.correction).toContain("odt_get_subagent");
-    expect(Buffer.byteLength(JSON.stringify(odtStructuredToolResult(reply)))).toBeLessThanOrEqual(
-      4096,
-    );
+    expectBounded(reply);
   }
   expect((await h.get(first.run.subagentId)).problem?.reason).toBe(reason);
   expect(h.sent).toHaveLength(1);
@@ -634,9 +609,7 @@ test("a long model rejection returns a bounded correction during a synchronous l
     run: { status: "failed" },
     result: { outcome: "failed" },
   });
-  expect(Buffer.byteLength(JSON.stringify(odtStructuredToolResult(reply)))).toBeLessThanOrEqual(
-    4096,
-  );
+  expectBounded(reply);
   expect(JSON.stringify(reply)).toContain("model");
 });
 
@@ -645,9 +618,7 @@ test("a wait that cannot return an exact ID fails before admission, and an async
   const model = { ...request.model, modelId: "🦆".repeat(2200) };
   await expect(h.start({ ...request, model, mode: "wait" })).rejects.toThrow("asynchronously");
   expect(h.launches).toHaveLength(0);
-  const first = await h.start({ ...request, model });
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush({ ...request, model });
   expect(h.launches[0]?.model?.modelId).toBe(model.modelId);
   const replay = await run(
     Effect.flip(h.host.tools.odt_start_subagent(h.caller, { ...request, model })),
@@ -671,17 +642,13 @@ test.each(["title", "model"] as const)(
     h.control.beforeStart = Effect.fail(
       new HostValidationError({ field: "model", message: "Disabled model." }),
     );
-    const first = await h.start(input);
-    if (first.returned !== "started") throw new Error("Missing admission");
-    await h.flush();
+    const first = await h.startAndFlush(input);
     const replay = await run(Effect.flip(h.host.tools.odt_start_subagent(h.caller, input)));
     expect(replay).toBeInstanceOf(HostValidationError);
     expect(replay.message).toContain("odt_get_subagent");
     expect(replay.message).toContain(first.subagentId);
     expect(replay.message).toContain(first.runId);
-    expect(
-      Buffer.byteLength(JSON.stringify(odtStructuredToolResult({ message: replay.message }))),
-    ).toBeLessThanOrEqual(4096);
+    expectBounded({ message: replay.message });
     expect(await h.get(first.subagentId)).toMatchObject({
       status: "failed",
       runId: first.runId,
@@ -707,9 +674,7 @@ test("a linked first prompt failure fits on wait and replay and keeps the full r
   expect((await h.get(first.run.subagentId)).problem?.reason).toContain(message);
   for (const reply of [first, await h.start()]) {
     expect(reply).toMatchObject({ run: { status: "failed", session: first.run.session } });
-    expect(Buffer.byteLength(JSON.stringify(odtStructuredToolResult(reply)))).toBeLessThanOrEqual(
-      4096,
-    );
+    expectBounded(reply);
   }
   expect(h.notices).toHaveLength(0);
 });
@@ -745,9 +710,7 @@ test("a launch error larger than a parent message still wakes the parent with a 
   const h = await fixture();
   const message = "Model unavailable. " + "x".repeat(SESSION_MESSAGE_MAX_LENGTH);
   h.control.beforeStart = Effect.fail(new HostValidationError({ field: "model", message }));
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   expect(h.notices).toHaveLength(1);
   const notice = JSON.stringify(h.notices[0]);
   expect(notice).toContain("odt_get_subagent");
@@ -757,9 +720,7 @@ test("a launch error larger than a parent message still wakes the parent with a 
 
 test("live and recovered previews mark a cut reply without splitting a character", async () => {
   const h = await fixture();
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   const prefix = "A".repeat(498);
   const answer = prefix + "🦆 and more";
   await h.end(h.child(first.subagentId), answer);
@@ -773,9 +734,7 @@ test("live and recovered previews mark a cut reply without splitting a character
 
 test("continuing a restored turn delivers its result on the original run", async () => {
   const h = await fixture();
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   const ref = h.child(first.subagentId);
   const restored = createSubagentCoordinator(h.deps);
   await run(restored.prepareSubagent(ref));
@@ -810,16 +769,12 @@ test("a replay bounds an optional preview without limiting the inline answer", a
   expect(first).toMatchObject({ returned: "completed", result: { outcome: "succeeded", answer } });
   const replay = await h.start();
   expect(replay).toMatchObject({ returned: "replayed", run: { status: "succeeded" } });
-  expect(Buffer.byteLength(JSON.stringify(odtStructuredToolResult(replay)))).toBeLessThanOrEqual(
-    4096,
-  );
+  expectBounded(replay);
 });
 
 test("a successful run with a long delivery problem has a bounded replay", async () => {
   const h = await fixture();
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   const reason = "Offline. " + "🦆".repeat(2000);
   h.snapshot(h.parent).statusUnavailableReason = reason;
   await h.end(h.sent[0]!, "Done");
@@ -829,9 +784,7 @@ test("a successful run with a long delivery problem has a bounded replay", async
   if (replay.returned !== "replayed") throw new Error("Missing replay");
   expect(replay.run.status).toBe("succeeded");
   expect(replay.run.deliveryProblem?.correction).toContain("odt_get_subagent");
-  expect(Buffer.byteLength(JSON.stringify(odtStructuredToolResult(replay)))).toBeLessThanOrEqual(
-    4096,
-  );
+  expectBounded(replay);
   expect((await h.get(first.subagentId)).deliveryProblem?.reason).toBe(reason);
 });
 
@@ -842,18 +795,14 @@ test("a long delivery problem does not hide the original failure on replay", asy
     h.snapshot(h.parent).statusUnavailableReason = reason;
     return new HostValidationError({ field: "model", message: "Disabled model." });
   });
-  const first = await h.start();
-  if (first.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const first = await h.startAndFlush();
   delete h.snapshot(h.parent).statusUnavailableReason;
   const replay = await h.start();
   if (replay.returned !== "replayed") throw new Error("Missing replay");
   expect(replay.run.status).toBe("failed");
   expect(replay.run.problem?.reason).toBe("Disabled model.");
   expect(replay.run.deliveryProblem?.correction).toContain("odt_get_subagent");
-  expect(Buffer.byteLength(JSON.stringify(odtStructuredToolResult(replay)))).toBeLessThanOrEqual(
-    4096,
-  );
+  expectBounded(replay);
   expect((await h.get(first.subagentId)).deliveryProblem?.reason).toBe(reason);
 });
 
@@ -871,17 +820,13 @@ test("a synchronous failure can omit a large prompt preview without losing the e
     returned: "completed",
     run: { model: input.model, problem: { reason: "Disabled model." } },
   });
-  expect(Buffer.byteLength(JSON.stringify(odtStructuredToolResult(reply)))).toBeLessThanOrEqual(
-    4096,
-  );
+  expectBounded(reply);
   const replay = await h.start(input);
   expect(replay).toMatchObject({
     returned: "replayed",
     run: { model: input.model, problem: { reason: "Disabled model." } },
   });
-  expect(Buffer.byteLength(JSON.stringify(odtStructuredToolResult(replay)))).toBeLessThanOrEqual(
-    4096,
-  );
+  expectBounded(replay);
   expect(h.host.listRuns(h.scope)[0]?.run.promptPreview).toBe(input.prompt);
 });
 
@@ -890,9 +835,7 @@ test("a launch failure is visible without a saved session, and a retry is a read
   h.control.beforeStart = Effect.fail(
     new HostValidationError({ field: "profile", message: "Profile disabled." }),
   );
-  const reply = await h.start();
-  if (reply.returned !== "started") throw new Error("Missing admission");
-  await h.flush();
+  const reply = await h.startAndFlush();
   const result = await h.get(reply.subagentId);
   expect(result).toMatchObject({
     status: "failed",

@@ -4,6 +4,7 @@ import type {
   WorkspaceTextFileWriteResult,
 } from "@openducktor/contracts";
 import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
+import { createStore } from "zustand/vanilla";
 
 export type TextFileResult = Extract<WorkspaceTextFileReadResult, { kind: "text" }>;
 
@@ -172,7 +173,6 @@ const fileEditorReducer = (state: FileEditorState, action: FileEditorAction): Fi
           // Retain the saved contents for a later remount, but keep Pierre's live document
           // identity stable so Save does not drop focus, selection, or undo history.
           source: { ...action.result, revision: state.session.source.revision },
-          version: state.session.version,
         },
         isDirty: action.isDirty,
         isSaving: false,
@@ -225,8 +225,7 @@ const fileEditorReducer = (state: FileEditorState, action: FileEditorAction): Fi
 
 /**
  * The state of the editor of one file. A file tab keeps it outside its views, so every view of the
- * tab, and a save that ends after its view left, change one state. A view without a tab, such as
- * the transcript dialog, keeps its own store.
+ * tab, and a save that ends after its view left, change one state.
  */
 export type FileEditorStore = {
   get: () => FileEditorState;
@@ -239,27 +238,22 @@ export type FileEditorStore = {
 };
 
 export const createFileEditorStore = (): FileEditorStore => {
-  let state = INITIAL_FILE_EDITOR_STATE;
+  const store = createStore<FileEditorState>(() => INITIAL_FILE_EDITOR_STATE);
   let lastDraft: ArchiveFileDraft | null = null;
   let editedAt: number | null = null;
-  const listeners = new Set<() => void>();
   return {
-    get: () => state,
+    get: store.getState,
     dispatch: (action) => {
+      const state = store.getState();
       const next = fileEditorReducer(state, action);
       if (next === state) return;
+      // The listeners read this time, so it changes before the state.
       if (action.type === "edit") editedAt = Date.now();
-      state = next;
-      for (const listener of listeners) listener();
+      store.setState(next, true);
     },
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: store.subscribe,
     draft: () => {
-      const { session, draftContents, isDirty } = state;
+      const { session, draftContents, isDirty } = store.getState();
       if (!session || !isDirty) return null;
       if (
         lastDraft?.fileId !== session.id ||

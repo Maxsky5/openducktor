@@ -99,18 +99,6 @@ export const listAntigravitySessions = async (
 };
 
 /**
- * The listed entry of a native session, or null. Antigravity lists only sessions with at least one
- * step, so a session that got no message is not listed, but `session/load` still opens it.
- */
-export const findListedAntigravitySession = async (
-  connection: AntigravityAgentConnection,
-  externalSessionId: string,
-): Promise<SessionInfo | null> =>
-  (await listAntigravitySessions(connection)).find(
-    (candidate) => candidate.sessionId === externalSessionId,
-  ) ?? null;
-
-/**
  * Replays a session that this runtime does not hold, with no MCP servers and no instructions, and
  * closes it again. The replay updates go to `transcript`.
  */

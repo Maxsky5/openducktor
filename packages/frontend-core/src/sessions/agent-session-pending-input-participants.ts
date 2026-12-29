@@ -1,4 +1,4 @@
-import { agentSessionIdentityKey, toAgentSessionIdentity } from "../lib/agent-session-identity";
+import { toAgentSessionIdentity } from "../lib/agent-session-identity";
 import type {
   AgentApprovalRequest,
   AgentQuestionRequest,
@@ -12,7 +12,6 @@ export type AgentPendingInputRequest = Pick<
 
 export type AgentPendingInputParticipants = {
   responseSession: AgentSessionIdentity;
-  sessions: readonly AgentSessionIdentity[];
   subagentChildSession: AgentSessionIdentity | null;
 };
 
@@ -21,10 +20,6 @@ export const resolveAgentPendingInputParticipants = (
   request: AgentPendingInputRequest | undefined,
 ): AgentPendingInputParticipants => {
   const responseSession = request?.responseSession ?? currentSession;
-  const sessions = new Map<string, AgentSessionIdentity>();
-  const addSession = (session: AgentSessionIdentity): void => {
-    sessions.set(agentSessionIdentityKey(session), session);
-  };
   const sessionForExternalId = (externalSessionId: string): AgentSessionIdentity => {
     if (currentSession.externalSessionId === externalSessionId) {
       return currentSession;
@@ -38,25 +33,12 @@ export const resolveAgentPendingInputParticipants = (
     });
   };
 
-  addSession(currentSession);
-  addSession(responseSession);
-
   if (request?.source?.kind !== "subagent") {
-    return {
-      responseSession,
-      sessions: Array.from(sessions.values()),
-      subagentChildSession: null,
-    };
+    return { responseSession, subagentChildSession: null };
   }
-
-  const parentSession = sessionForExternalId(request.source.parentExternalSessionId);
-  const childSession = sessionForExternalId(request.source.childExternalSessionId);
-  addSession(parentSession);
-  addSession(childSession);
 
   return {
     responseSession,
-    sessions: Array.from(sessions.values()),
-    subagentChildSession: childSession,
+    subagentChildSession: sessionForExternalId(request.source.childExternalSessionId),
   };
 };

@@ -1,9 +1,8 @@
 import { managedRunMessage } from "../../transcript/managed-subagents";
 import { buildSessionErrorNoticeMessage } from "./session-notice-messages";
-import { settleImageGenerationMessages } from "./image-generation-settlement";
 import { createImageGenerationMessage } from "./image-generation-messages";
 import { stripWorkflowEditorContext } from "@openducktor/contracts";
-import type { AgentSessionHistoryMessage, AgentUserMessageDisplayPart } from "@openducktor/core";
+import type { AgentSessionHistoryMessage } from "@openducktor/core";
 import { stripWorkflowEditorContextFromParts } from "../../messages/workflow-editor-context-parts";
 import { pendingInputIdentity } from "../../../lib/pending-input-identity";
 import { replaceEqualDeep } from "@tanstack/react-query";
@@ -18,58 +17,17 @@ import {
 } from "./assistant-turn-duration";
 import { toReasoningMessageId, toTextMessageId, toToolMessageId } from "./chat-message-ids";
 import { isFinalAssistantHistoryMessage } from "./history-finality";
-import { mergeHistoryMessages } from "./history-message-merge";
-import { createSessionMessagesState } from "./messages";
-import { mergeModelSelection } from "./models";
 import {
   appendHistorySubagentMessage,
   createSubagentMessage,
   isSubagentMessage,
+  toSubagentMeta,
 } from "./subagent-messages";
 import { toToolMessageMeta } from "./tool-messages";
-import { projectBackgroundQuestions } from "./background-questions";
+import { userMessageMeta } from "./user-message-event";
 
 type HistoryPart = AgentSessionHistoryMessage["parts"][number];
-type LegacySubtaskHistoryPart = {
-  kind: "subtask";
-  partId: string;
-  agent: string;
-  prompt: string;
-  description: string;
-};
-type SessionHistoryPart = HistoryPart | LegacySubtaskHistoryPart;
-type UserMessageMeta = Extract<NonNullable<AgentChatMessage["meta"]>, { kind: "user" }>;
 type AssistantMessageMeta = Extract<NonNullable<AgentChatMessage["meta"]>, { kind: "assistant" }>;
-type AssistantTurnDurationInput = Parameters<typeof resolveAssistantTurnDurationMs>[0];
-
-const userMessageMeta = (
-  message: Extract<AgentSessionHistoryMessage, { role: "user" }>,
-  parts: AgentUserMessageDisplayPart[],
-) => {
-  const { state, origin } = message;
-  const effectiveModel = mergeModelSelection(null, message.model);
-  const meta: UserMessageMeta = { kind: "user", state };
-  if (message.delegatedRun) meta.delegatedRun = message.delegatedRun;
-  if (effectiveModel?.providerId) {
-    meta.providerId = effectiveModel.providerId;
-  }
-  if (effectiveModel?.modelId) {
-    meta.modelId = effectiveModel.modelId;
-  }
-  if (effectiveModel?.variant) {
-    meta.variant = effectiveModel.variant;
-  }
-  if (effectiveModel?.profileId) {
-    meta.profileId = effectiveModel.profileId;
-  }
-  if (parts.length > 0) {
-    meta.parts = parts;
-  }
-  if (origin) {
-    meta.origin = origin;
-  }
-  return meta;
-};
 
 const inheritTimestampAccuracy = (
   chatMessage: AgentChatMessage,
@@ -81,7 +39,7 @@ const inheritTimestampAccuracy = (
 
 const historyPartToChatMessage = (
   message: AgentSessionHistoryMessage,
-  part: SessionHistoryPart,
+  part: HistoryPart,
 ): AgentChatMessage | null => {
   switch (part.kind) {
     case "image_generation":
@@ -125,68 +83,14 @@ const historyPartToChatMessage = (
         message,
       );
     }
-    case "subagent": {
-      const meta: Parameters<typeof createSubagentMessage>[0]["meta"] = {
-        kind: "subagent",
-        partId: part.partId,
-        correlationKey: part.correlationKey,
-        sourceMessageId: message.messageId,
-        status: part.status,
-      };
-      if (part.agent) {
-        meta.agent = part.agent;
-      }
-      if (part.prompt) {
-        meta.prompt = part.prompt;
-      }
-      if (part.description) {
-        meta.description = part.description;
-      }
-      if (part.responsePreview) meta.responsePreview = part.responsePreview;
-      if (part.error) {
-        meta.error = part.error;
-      }
-      if (part.externalSessionId) {
-        meta.externalSessionId = part.externalSessionId;
-      }
-      if (part.executionMode) {
-        meta.executionMode = part.executionMode;
-      }
-      if (part.metadata) {
-        meta.metadata = part.metadata;
-      }
-      if (part.startedAtMs !== undefined) {
-        meta.startedAtMs = part.startedAtMs;
-      }
-      if (part.endedAtMs !== undefined) {
-        meta.endedAtMs = part.endedAtMs;
-      }
+    case "subagent":
       return inheritTimestampAccuracy(
         createSubagentMessage({
           timestamp: message.timestamp,
-          meta,
+          meta: toSubagentMeta(part, message.messageId),
         }),
         message,
       );
-    }
-    case "subtask": {
-      const correlationKey = `legacy:${message.messageId}:${part.partId}`;
-      return inheritTimestampAccuracy(
-        createSubagentMessage({
-          timestamp: message.timestamp,
-          meta: {
-            kind: "subagent",
-            partId: part.partId,
-            correlationKey,
-            status: "completed",
-            agent: part.agent,
-            prompt: part.prompt,
-            description: part.description,
-          },
-        }),
-        message,
-      );
-    }
     case "step":
     case "text":
       return null;
@@ -313,17 +217,12 @@ const convertHistoryToChatMessages = (
       if (message.durationMs !== undefined) {
         assistantDurationMs = message.durationMs;
       } else {
-        const durationInput: AssistantTurnDurationInput = { completedAtMs: timestampMs };
-        if (activityStartedAtMs !== undefined) {
-          durationInput.activityStartedAtMs = activityStartedAtMs;
-        }
-        if (userAnchorAtMs !== undefined) {
-          durationInput.userAnchorAtMs = userAnchorAtMs;
-        }
-        if (previousAssistantCompletedAtMs !== undefined) {
-          durationInput.previousAssistantCompletedAtMs = previousAssistantCompletedAtMs;
-        }
-        assistantDurationMs = resolveAssistantTurnDurationMs(durationInput);
+        assistantDurationMs = resolveAssistantTurnDurationMs({
+          activityStartedAtMs,
+          userAnchorAtMs,
+          previousAssistantCompletedAtMs,
+          completedAtMs: timestampMs,
+        });
       }
     }
     const assistantMeta =
@@ -456,36 +355,4 @@ export const mergeLoadedSessionPendingQuestions = (
           }),
         ];
   return replaceEqualDeep(session.pendingQuestions, pendingQuestions);
-};
-
-export const applyLoadedSessionHistory = (
-  session: AgentSessionState,
-  history: AgentSessionHistoryMessage[],
-  messagesAtReadStart?: AgentSessionState["messages"],
-  questionsAtReadStart?: AgentSessionState["pendingQuestions"],
-): AgentSessionState => {
-  const historyMessages = historyToChatMessages(history, {
-    role: session.sessionAssociation.kind === "workflow" ? session.sessionAssociation.role : null,
-  });
-  const loadedMessages = createSessionMessagesState(session.externalSessionId, historyMessages);
-
-  return {
-    ...session,
-    historyLoadState: "loaded",
-    historyLoadFailure: null,
-    pendingQuestions: mergeLoadedSessionPendingQuestions(
-      session,
-      projectBackgroundQuestions(history),
-      questionsAtReadStart,
-    ),
-    messages: settleImageGenerationMessages({
-      ...session,
-      messages: mergeHistoryMessages(
-        session.externalSessionId,
-        loadedMessages,
-        session.messages,
-        messagesAtReadStart,
-      ),
-    }),
-  };
 };

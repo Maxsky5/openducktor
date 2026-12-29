@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { TerminalSummary } from "@openducktor/contracts";
-import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
 import {
   browserTabIdFixture,
   createBrowserTabSummaryFixture,
+  terminalTab,
 } from "@/test-utils/session-panel-fixtures";
 import {
   type BottomPanelCheck,
@@ -16,27 +16,11 @@ import {
 } from "./session-panel-bottom-rules";
 import { browserTabEntry, type ResolvedPanelTab } from "./session-panel-layout";
 
-const terminal = (startedBy: TerminalSummary["startedBy"]): ResolvedPanelTab => {
-  const summary: TerminalSummary = {
-    terminalId: "terminal-1",
-    label: "Shell",
-    context: { workspaceId: "repo", taskId: "task-1" },
-    initialWorkingDir: "/repo",
-    createdAt: "2026-10-09T00:00:00.000Z",
-    lifecycle: "running",
-    exit: null,
-    startedBy,
-  };
-  const tab: TerminalTab = {
-    tabId: "tab:terminal-1",
-    terminalId: "terminal-1",
-    summary,
-    awaitingLifecycleSync: false,
-    error: null,
-    requestState: "ready",
-  };
-  return { id: "terminal:tab:terminal-1", kind: "terminal", terminal: tab };
-};
+const terminal = (startedBy: TerminalSummary["startedBy"]): ResolvedPanelTab => ({
+  id: "terminal:tab:terminal-1",
+  kind: "terminal",
+  terminal: terminalTab("terminal-1", startedBy),
+});
 
 const TAB_ID = browserTabIdFixture(1);
 /** A saved browser entry that the browser list has, or still waits for. */

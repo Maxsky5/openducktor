@@ -4,12 +4,12 @@ import {
   queryWorkspaceScope,
   queryMatchesWorkspace,
 } from "./workspace-scope";
-import type { WorkspaceRef } from "@openducktor/contracts";
 import {
   type ExternalTaskSyncEvent,
   type TaskArtifactChange,
   workflowArtifactId,
   type TaskEventCursor,
+  type WorkspaceRef,
 } from "@openducktor/contracts";
 import { CancelledError, type Query, type QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
@@ -189,22 +189,14 @@ export const createTaskViewSync = ({
     applyPatch(query, patch);
   };
 
-  const refreshDocuments = async (
-    workspace: WorkspaceRef,
-    entries: CachedDocument[],
-  ): Promise<void> => {
-    await Promise.all(
-      entries.map((entry) =>
-        fetchFreshTaskDocumentFromQuery(
-          queryClient,
-          workspace,
-          entry.taskId,
-          entry.code,
-          ports.loadFreshDocument,
-        ),
-      ),
+  const refreshDocument = (workspace: WorkspaceRef, entry: CachedDocument) =>
+    fetchFreshTaskDocumentFromQuery(
+      queryClient,
+      workspace,
+      entry.taskId,
+      entry.code,
+      ports.loadFreshDocument,
     );
-  };
 
   const updateDocuments = async (
     workspace: WorkspaceRef,
@@ -309,7 +301,7 @@ export const createTaskViewSync = ({
           exact: true,
           refetchType: "none",
         });
-        if (query?.isActive()) await refreshDocuments(workspace, [entry]);
+        if (query?.isActive()) await refreshDocument(workspace, entry);
       }),
     );
   };
@@ -345,12 +337,9 @@ export const createTaskViewSync = ({
     }
   };
 
-  const invalidateDocuments = async (
-    workspace: WorkspaceRef,
-    taskIds?: string[],
-  ): Promise<void> => {
+  const invalidateDocuments = async (workspace: WorkspaceRef): Promise<void> => {
     await Promise.all(
-      documentsOf(workspace, taskIds).map((entry) =>
+      documentsOf(workspace).map((entry) =>
         queryClient.invalidateQueries({
           queryKey: entry.queryKey,
           exact: true,
@@ -435,7 +424,7 @@ export const createTaskViewSync = ({
       const taskIds = tasks.map((task) => task.id);
       // Read each observed view even if another read fails.
       const documentReads = await Promise.allSettled([
-        ...observedDocuments.map((entry) => refreshDocuments(request.workspace, [entry])),
+        ...observedDocuments.map((entry) => refreshDocument(request.workspace, entry)),
         refreshUnfilteredTasks(request.workspace),
         refreshArtifactQueries(queryClient, request.workspace),
       ]);
@@ -511,11 +500,11 @@ export const createTaskViewSync = ({
         );
       }),
     reconcileExternalEvent: async (event, cursor) => {
-      const { taskIds: changedTaskIds, removedTaskIds: removedIds } = toEventChanges(event);
+      const { taskIds, removedTaskIds } = toEventChanges(event);
       // Session chips show task titles, and a deleted task makes its sessions not available.
       void invalidateTaskSessionDirectoryEntries(queryClient, event.workspaceId, [
-        ...changedTaskIds,
-        ...removedIds,
+        ...taskIds,
+        ...removedTaskIds,
       ]);
       if (!event.boardChanges) return;
       const scope = workspaceScopeValue(event);
@@ -523,7 +512,6 @@ export const createTaskViewSync = ({
         const { doneVisibleDays } = event.boardChanges!;
         const previousCards =
           queryClient.getQueryData<RepoTaskData>(taskQueryKeys.repoData(scope))?.tasks ?? [];
-        const { taskIds, removedTaskIds } = toEventChanges(event);
         const removed = new Set(removedTaskIds);
         // A removed task that no list holds was closed, so it changes no column.
         const removedCards = [
@@ -686,11 +674,10 @@ const cachedDocuments = (queryClient: QueryClient, workspace: WorkspaceRef): Cac
     .getQueryCache()
     .findAll({ queryKey: documentQueryKeys.all, exact: false })
     .flatMap<CachedDocument>((query) => {
-      const [scope, code, _cachedWorkspace, taskId] = query.queryKey;
+      const [, code, _cachedWorkspace, taskId] = query.queryKey;
       const codeResult = queryKeyStringSchema.safeParse(code);
       const taskIdResult = queryKeyStringSchema.safeParse(taskId);
       if (
-        scope !== documentQueryKeys.all[0] ||
         !queryMatchesWorkspace(query, workspace) ||
         !codeResult.success ||
         !taskIdResult.success

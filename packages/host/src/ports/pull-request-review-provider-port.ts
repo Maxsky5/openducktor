@@ -3,7 +3,7 @@ import type { Effect } from "effect";
 import type { HostValidationErrorAggregate } from "../effect/host-errors";
 import type { GitProviderReadScope } from "./git-provider-workspace";
 
-export type PullRequestReviewProviderInput = {
+type PullRequestReviewProviderInput = {
   repoConfig: GitProviderReadScope;
   linkedPullRequest: PullRequest;
 };

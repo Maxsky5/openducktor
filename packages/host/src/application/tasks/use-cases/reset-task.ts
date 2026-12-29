@@ -97,14 +97,12 @@ export const createTaskFullResetUseCase = (services: TaskServiceUseCaseInput) =>
         );
         return { task: enrichTask(workflow, updated), removedArtifactIds: artifactIds };
       }).pipe(
-        Effect.catch((error) => {
+        Effect.mapError((error) => {
           const decoratedFailure = appendTaskCleanupProgress(error, {
             operation: "task_reset",
-            removedWorktrees: cleanupProgress.removedWorktrees,
-            deletedBranches: cleanupProgress.deletedBranches,
-            completedSteps: cleanupProgress.completedSteps,
+            ...cleanupProgress,
           });
-          const failure = taskStoreWriteCompleted
+          return taskStoreWriteCompleted
             ? createTaskMutationProgressFailure(
                 "reset-task",
                 taskId,
@@ -112,7 +110,6 @@ export const createTaskFullResetUseCase = (services: TaskServiceUseCaseInput) =>
                 removedArtifactChanges(taskId, artifactIds),
               )
             : decoratedFailure;
-          return Effect.fail(failure);
         }),
       );
     }).pipe(Effect.scoped);

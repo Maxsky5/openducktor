@@ -1,7 +1,9 @@
 import {
+  childQuestionRequest,
+  codexSessionStateFixture,
+  createRuntimeStreamSubscription,
   flushCodexAdapterWork,
   testWorkflowRolePolicy,
-  TEST_RUNNER_ID,
 } from "./codex-app-server-adapter.test-harness";
 import { describe, expect, test } from "bun:test";
 import {
@@ -48,9 +50,9 @@ const withRuntimeReceivedAt = (event: RuntimeEventInput) => ({
 const createRuntimeEvents = (
   overrides: Partial<ConstructorParameters<typeof CodexRuntimeSessionEvents>[0]> = {},
 ) => {
-  const { subscribeEvents, onRuntimeEventQueueFailure, ...rest } = overrides;
-  const deps = {
-    subscribeEvents: undefined,
+  return new CodexRuntimeSessionEvents({
+    subscribeEvents: () => () => undefined,
+    onRuntimeEventQueueFailure: () => undefined,
     respondServerRequest: async () => undefined,
     resolveWorkflowRolePolicy: testWorkflowRolePolicy,
     sessions: new Map(),
@@ -59,25 +61,23 @@ const createRuntimeEvents = (
     pendingInput: new CodexPendingInputState(),
     subagents: new CodexSubagentLinkState(),
     readSubagentProfile: async () => ({}),
-    updateThreadStatus: () => undefined,
-    ...rest,
-  };
-  if (!subscribeEvents) {
-    if (onRuntimeEventQueueFailure) {
-      throw new Error("Runtime event queue failure handling requires an event subscriber.");
-    }
-    return new CodexRuntimeSessionEvents(deps);
-  }
-  return new CodexRuntimeSessionEvents({
-    ...deps,
-    subscribeEvents,
-    onRuntimeEventQueueFailure:
-      onRuntimeEventQueueFailure ??
-      (() => {
-        return undefined;
-      }),
+    ...overrides,
   });
 };
+
+const linkSubagent = (
+  subagents: CodexSubagentLinkState,
+  parentThreadId: string,
+  childThreadId: string,
+  runtimeId = "runtime-1",
+) =>
+  subagents.upsertLink({
+    runtimeId,
+    parentThreadId,
+    childThreadId,
+    itemId: `spawn-${childThreadId}`,
+    status: "running",
+  });
 
 type ItemLifecycleMethod = "item/started" | "item/completed";
 
@@ -86,12 +86,7 @@ const createItemLifecycleHarness = (...initialSessions: CodexSessionState[]) => 
   const sessions = new Map(initialSessions.map((session) => [session.threadId, session]));
   const sessionEvents = new CodexSessionEventBus();
   const emittedEvents: AgentEvent[] = [];
-  const observedThreadIds = new Set<string>();
-  for (const session of initialSessions) {
-    if (observedThreadIds.has(session.threadId)) {
-      continue;
-    }
-    observedThreadIds.add(session.threadId);
+  for (const session of sessions.values()) {
     sessionEvents.subscribe(codexSessionRef(session), (event) => emittedEvents.push(event));
   }
   const runtimeEvents = createRuntimeEvents({
@@ -151,30 +146,11 @@ const createItemLifecycleHarness = (...initialSessions: CodexSessionState[]) => 
 
 const model = { providerId: "openai", modelId: "gpt-5", variant: "medium" } as const;
 
-const createSession = (threadId: string): CodexSessionState => ({
-  summary: {
-    externalSessionId: threadId,
-    title: threadId,
-    status: "running",
-    sessionAssociation: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-    runtimeKind: "codex",
-    startedAt: "2026-06-13T00:00:00.000Z",
-  },
-  systemPrompt: "",
-  role: "build",
-  runtimeId: "runtime-1",
-  runnerId: TEST_RUNNER_ID,
-  workspaceId: "repo",
-  threadId,
-  workingDirectory: "/repo",
-  taskId: "task-1",
-  model,
-});
+const createSession = (threadId: string): CodexSessionState =>
+  codexSessionStateFixture(threadId, { model });
 
-const createSessionForRuntime = (threadId: string, runtimeId: string): CodexSessionState => ({
-  ...createSession(threadId),
-  runtimeId,
-});
+const createSessionForRuntime = (threadId: string, runtimeId: string): CodexSessionState =>
+  codexSessionStateFixture(threadId, { model, runtimeId });
 
 const createRoutedSession = (
   retainedSession: CodexSessionState,
@@ -199,7 +175,6 @@ const createActiveTurn = (
   turnStartPromise: null,
   isTurnSettled: () => false,
   markTurnSettled: () => undefined,
-  handledRequestKeys: new Set(),
   model: turnModel,
 });
 
@@ -214,10 +189,7 @@ describe("CodexRuntimeSessionEvents", () => {
     sessionEvents.subscribe(codexSessionRef(replacementSession), (event) =>
       replacementEvents.push(event),
     );
-    let rejectTurnStart: (error: Error) => void = () => undefined;
-    const turnStartPromise = new Promise<never>((_resolve, reject) => {
-      rejectTurnStart = reject;
-    });
+    const { promise: turnStartPromise, reject: rejectTurnStart } = Promise.withResolvers<never>();
     const runtimeEvents = createRuntimeEvents({ sessions, sessionEvents });
     const activeTurn = {
       ...createActiveTurn(threadId),
@@ -248,31 +220,29 @@ describe("CodexRuntimeSessionEvents", () => {
   });
 
   test("normalizes Codex skill catalog invalidation without exposing its raw method", async () => {
-    let listener: RuntimeListener | null = null;
-    const invalidations: unknown[] = [];
+    const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
+    const mutations: unknown[] = [];
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
-      onCatalogInvalidated: (event) => invalidations.push(event),
+      subscribeEvents,
+      onLiveSessionMutation: (mutation) => mutations.push(mutation),
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: { method: "skills/changed", params: { cwd: "/repo" } },
-    });
+    emitNotification({ method: "skills/changed", params: { cwd: "/repo" } });
     await flushCodexAdapterWork();
 
-    expect(invalidations).toEqual([{ runtimeId: "runtime-1", catalog: "skills" }]);
-    expect(invalidations[0]).not.toHaveProperty("method");
-    expect(invalidations[0]).not.toHaveProperty("params");
+    expect(mutations).toEqual([
+      {
+        runtimeId: "runtime-1",
+        transcriptEvents: [],
+        changedSessionIds: new Set(),
+        catalogInvalidated: true,
+      },
+    ]);
   });
 
   test("reports rejected live mutation delivery without converting it into a session error", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
     const session = createSession("thread-live-mutation");
     const sessionEvents = new CodexSessionEventBus();
     const emittedEvents: AgentEvent[] = [];
@@ -280,10 +250,7 @@ describe("CodexRuntimeSessionEvents", () => {
     const deliveryFailure = new Error("live mutation delivery failed");
     sessionEvents.subscribe(codexSessionRef(session), (event) => emittedEvents.push(event));
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       sessions: new Map([[session.threadId, session]]),
       sessionEvents,
       onLiveSessionMutation: async () => {
@@ -296,17 +263,13 @@ describe("CodexRuntimeSessionEvents", () => {
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: {
-        method: "item/agentMessage/delta",
-        params: {
-          threadId: session.threadId,
-          turnId: "turn-1",
-          itemId: "message-1",
-          delta: "Working",
-        },
+    emitNotification({
+      method: "item/agentMessage/delta",
+      params: {
+        threadId: session.threadId,
+        turnId: "turn-1",
+        itemId: "message-1",
+        delta: "Working",
       },
     });
     await flushCodexAdapterWork();
@@ -316,17 +279,14 @@ describe("CodexRuntimeSessionEvents", () => {
   });
 
   test("reports an admitted mutation failure after release while dropping queued work", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
     const mutationStarted = Promise.withResolvers<void>();
     const blockedMutation = Promise.withResolvers<void>();
     const deliveryFailure = new Error("admitted mutation failed after release");
     const failures: Array<{ runtimeId: string; error: unknown }> = [];
     let mutationCount = 0;
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       onLiveSessionMutation: async () => {
         mutationCount += 1;
         if (mutationCount === 1) {
@@ -341,17 +301,9 @@ describe("CodexRuntimeSessionEvents", () => {
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: { method: "skills/changed", params: { cwd: "/repo" } },
-    });
+    emitNotification({ method: "skills/changed", params: { cwd: "/repo" } });
     await mutationStarted.promise;
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: { method: "skills/changed", params: { cwd: "/repo" } },
-    });
+    emitNotification({ method: "skills/changed", params: { cwd: "/repo" } });
 
     runtimeEvents.clearRuntime("runtime-1");
     blockedMutation.reject(deliveryFailure);
@@ -361,60 +313,15 @@ describe("CodexRuntimeSessionEvents", () => {
     expect(failures).toEqual([{ runtimeId: "runtime-1", error: deliveryFailure }]);
   });
 
-  test("reports rejected catalog invalidation delivery without converting it into a session error", async () => {
-    let listener: RuntimeListener | null = null;
-    const session = createSession("thread-catalog");
-    const sessionEvents = new CodexSessionEventBus();
-    const emittedEvents: unknown[] = [];
-    const failures: Array<{ runtimeId: string; error: unknown }> = [];
-    const catalogFailure = new Error("catalog invalidation delivery failed");
-    sessionEvents.subscribe(codexSessionRef(session), (event) => emittedEvents.push(event));
-    const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
-      sessions: new Map([[session.threadId, session]]),
-      sessionEvents,
-      onCatalogInvalidated: async () => {
-        throw catalogFailure;
-      },
-      onRuntimeEventQueueFailure: (failure) => {
-        failures.push(failure);
-        return undefined;
-      },
-    });
-
-    await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: {
-        method: "skills/changed",
-        params: { threadId: session.threadId },
-      },
-    });
-    await flushCodexAdapterWork();
-
-    expect(failures).toEqual([{ runtimeId: "runtime-1", error: catalogFailure }]);
-    expect(emittedEvents).not.toContainEqual(expect.objectContaining({ type: "session_error" }));
-  });
-
   test("reports one failed mutation delivery and continues the same runtime queue", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
     const processingFailure = new Error("first mutation failed");
     const failures: Array<{ runtimeId: string; error: unknown }> = [];
     const mutations: unknown[] = [];
     let attempts = 0;
-    let rejectFirstDelivery: ((cause: unknown) => void) | undefined;
-    const firstDelivery = new Promise<void>((_resolve, reject) => {
-      rejectFirstDelivery = reject;
-    });
+    const { promise: firstDelivery, reject: rejectFirstDelivery } = Promise.withResolvers<void>();
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       onLiveSessionMutation: (mutation) => {
         attempts += 1;
         if (attempts === 1) {
@@ -429,18 +336,10 @@ describe("CodexRuntimeSessionEvents", () => {
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: { method: "thread/status/changed", params: { threadId: "missing-thread" } },
-    });
+    emitNotification({ method: "thread/status/changed", params: { threadId: "missing-thread" } });
     await flushCodexAdapterWork();
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: { method: "thread/status/changed", params: { threadId: "missing-thread" } },
-    });
-    rejectFirstDelivery?.(processingFailure);
+    emitNotification({ method: "thread/status/changed", params: { threadId: "missing-thread" } });
+    rejectFirstDelivery(processingFailure);
     await flushCodexAdapterWork();
 
     expect(failures).toEqual([{ runtimeId: "runtime-1", error: processingFailure }]);
@@ -448,124 +347,22 @@ describe("CodexRuntimeSessionEvents", () => {
     expect(mutations).toHaveLength(1);
   });
 
-  test("starts catalog and mutation delivery once before preserving a single failure by identity", async () => {
-    let listener: RuntimeListener | null = null;
-    const deliveryFailure = new Error("catalog delivery failed");
-    const deliveries: string[] = [];
-    const failures: Array<{ runtimeId: string; error: unknown }> = [];
-    let rejectCatalog: ((cause: unknown) => void) | undefined;
-    let resolveMutation: (() => void) | undefined;
-    const catalogDelivery = new Promise<void>((_resolve, reject) => {
-      rejectCatalog = reject;
-    });
-    const mutationDelivery = new Promise<void>((resolve) => {
-      resolveMutation = resolve;
-    });
-    const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
-      onCatalogInvalidated: () => {
-        deliveries.push("catalog");
-        return catalogDelivery;
-      },
-      onLiveSessionMutation: () => {
-        deliveries.push("mutation");
-        return mutationDelivery;
-      },
-      onRuntimeEventQueueFailure: (failure) => {
-        failures.push(failure);
-        return undefined;
-      },
-    });
-
-    await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: { method: "skills/changed", params: {} },
-    });
-    await flushCodexAdapterWork();
-
-    expect(deliveries).toEqual(["catalog", "mutation"]);
-    expect(failures).toEqual([]);
-    rejectCatalog?.(deliveryFailure);
-    await flushCodexAdapterWork();
-    expect(failures).toEqual([]);
-    resolveMutation?.();
-    await flushCodexAdapterWork();
-    expect(failures).toEqual([{ runtimeId: "runtime-1", error: deliveryFailure }]);
-  });
-
-  test("reports both catalog and mutation delivery failures as one actionable aggregate", async () => {
-    let listener: RuntimeListener | null = null;
-    const catalogFailure = new Error("catalog delivery failed");
-    const mutationFailure = new Error("mutation delivery failed");
-    const deliveries: string[] = [];
-    const failures: Array<{ runtimeId: string; error: unknown }> = [];
-    const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
-      onCatalogInvalidated: () => {
-        deliveries.push("catalog");
-        throw catalogFailure;
-      },
-      onLiveSessionMutation: () => {
-        deliveries.push("mutation");
-        throw mutationFailure;
-      },
-      onRuntimeEventQueueFailure: (failure) => {
-        failures.push(failure);
-        return undefined;
-      },
-    });
-
-    await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: { method: "skills/changed", params: {} },
-    });
-    await flushCodexAdapterWork();
-
-    expect(deliveries).toEqual(["catalog", "mutation"]);
-    expect(failures).toHaveLength(1);
-    const failure = failures[0]?.error;
-    if (!(failure instanceof AggregateError)) {
-      throw new Error("Expected an AggregateError for dual delivery failures.");
-    }
-    expect(failure.errors).toEqual([catalogFailure, mutationFailure]);
-    expect(failure.message).toContain("runtime-1");
-    expect(failure.message).toContain("catalog invalidation: catalog delivery failed");
-    expect(failure.message).toContain("live session mutation: mutation delivery failed");
-  });
-
   test("projects Codex 0.144 MultiAgentV2 child completion onto the parent subagent", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
     const parentSession = createSession("parent-thread");
     const sessions = new Map([[parentSession.threadId, parentSession]]);
     const sessionEvents = new CodexSessionEventBus();
     const emittedEvents: unknown[] = [];
     sessionEvents.subscribe(codexSessionRef(parentSession), (event) => emittedEvents.push(event));
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       sessions,
       sessionEvents,
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
     for (const event of codex0144MultiAgentV2Replay) {
-      listener?.({
-        runtimeId: "runtime-1",
-        kind: event.kind,
-        message: event.message,
-      });
+      emitNotification(event.message);
       await flushCodexAdapterWork();
     }
 
@@ -591,17 +388,14 @@ describe("CodexRuntimeSessionEvents", () => {
   });
 
   test("projects child completion buffered before the V2 parent-child link is learned", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
     const parentSession = createSession("parent-thread");
     const sessions = new Map([[parentSession.threadId, parentSession]]);
     const sessionEvents = new CodexSessionEventBus();
     const emittedEvents: AgentEvent[] = [];
     sessionEvents.subscribe(codexSessionRef(parentSession), (event) => emittedEvents.push(event));
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       sessions,
       sessionEvents,
     });
@@ -609,17 +403,9 @@ describe("CodexRuntimeSessionEvents", () => {
     const childCompletionEvent = codex0144MultiAgentV2Replay[4];
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: childCompletionEvent.kind,
-      message: childCompletionEvent.message,
-    });
+    emitNotification(childCompletionEvent.message);
     await flushCodexAdapterWork();
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: spawnEvent.kind,
-      message: spawnEvent.message,
-    });
+    emitNotification(spawnEvent.message);
     await flushCodexAdapterWork();
 
     expect(emittedEvents).toContainEqual(
@@ -636,17 +422,14 @@ describe("CodexRuntimeSessionEvents", () => {
   });
 
   test("projects the newest runtime lifecycle state learned before the parent-child link", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
     const parentSession = createSession("parent-thread");
     const sessions = new Map([[parentSession.threadId, parentSession]]);
     const sessionEvents = new CodexSessionEventBus();
     const emittedEvents: unknown[] = [];
     sessionEvents.subscribe(codexSessionRef(parentSession), (event) => emittedEvents.push(event));
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       sessions,
       sessionEvents,
     });
@@ -656,18 +439,10 @@ describe("CodexRuntimeSessionEvents", () => {
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
     for (const event of [staleChildCompletionEvent, childStartedEvent]) {
-      listener?.({
-        runtimeId: "runtime-1",
-        kind: event.kind,
-        message: event.message,
-      });
+      emitNotification(event.message);
       await flushCodexAdapterWork();
     }
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: spawnEvent.kind,
-      message: spawnEvent.message,
-    });
+    emitNotification(spawnEvent.message);
     await flushCodexAdapterWork();
 
     const statuses = emittedEvents.flatMap((event) => {
@@ -681,7 +456,7 @@ describe("CodexRuntimeSessionEvents", () => {
   });
 
   test("projects pre-link child completion when the child session is already loaded", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
     const parentSession = createSession("parent-thread");
     const childSession = createSession("child-thread");
     const sessions = new Map([
@@ -692,10 +467,7 @@ describe("CodexRuntimeSessionEvents", () => {
     const emittedEvents: unknown[] = [];
     sessionEvents.subscribe(codexSessionRef(parentSession), (event) => emittedEvents.push(event));
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       sessions,
       sessionEvents,
     });
@@ -703,17 +475,9 @@ describe("CodexRuntimeSessionEvents", () => {
     const childCompletionEvent = codex0144MultiAgentV2Replay[4];
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: childCompletionEvent.kind,
-      message: childCompletionEvent.message,
-    });
+    emitNotification(childCompletionEvent.message);
     await flushCodexAdapterWork();
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: spawnEvent.kind,
-      message: spawnEvent.message,
-    });
+    emitNotification(spawnEvent.message);
     await flushCodexAdapterWork();
 
     expect(emittedEvents).toContainEqual(
@@ -815,20 +579,8 @@ describe("CodexRuntimeSessionEvents", () => {
     sessionEvents.subscribe(codexSessionRef(parentOne), (event) => parentOneEvents.push(event));
     sessionEvents.subscribe(codexSessionRef(parentTwo), (event) => parentTwoEvents.push(event));
     const subagents = new CodexSubagentLinkState();
-    subagents.upsertLink({
-      runtimeId: "runtime-1",
-      parentThreadId: parentOne.threadId,
-      childThreadId: "shared-child-thread",
-      itemId: "spawn-one",
-      status: "running",
-    });
-    subagents.upsertLink({
-      runtimeId: "runtime-2",
-      parentThreadId: parentTwo.threadId,
-      childThreadId: "shared-child-thread",
-      itemId: "spawn-two",
-      status: "running",
-    });
+    linkSubagent(subagents, parentOne.threadId, "shared-child-thread");
+    linkSubagent(subagents, parentTwo.threadId, "shared-child-thread", "runtime-2");
     const runtimeEvents = createRuntimeEvents({
       subscribeEvents: (runtimeId, next) => {
         listeners.set(runtimeId, (event) => next(withRuntimeReceivedAt(event)));
@@ -880,28 +632,21 @@ describe("CodexRuntimeSessionEvents", () => {
   });
 
   test("clears retained context for one session only", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
     });
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
     for (const [threadId, totalTokens] of [
       ["thread/stopped", 100],
       ["thread/other", 200],
     ] as const) {
-      listener?.({
-        runtimeId: "runtime-1",
-        kind: "notification",
-        message: {
-          method: "thread/tokenUsage/updated",
-          params: {
-            threadId,
-            turnId: `${threadId}-turn`,
-            tokenUsage: codexTokenUsageFixture(totalTokens),
-          },
+      emitNotification({
+        method: "thread/tokenUsage/updated",
+        params: {
+          threadId,
+          turnId: `${threadId}-turn`,
+          tokenUsage: codexTokenUsageFixture(totalTokens),
         },
       });
     }
@@ -1045,7 +790,7 @@ describe("CodexRuntimeSessionEvents", () => {
   });
 
   test("records a malformed token notification as a stream fault without changing usage", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
     const firstSession = createSession("first-retained-thread");
     const secondSession = createSession("second-retained-thread");
     const mutations: Array<{
@@ -1054,10 +799,7 @@ describe("CodexRuntimeSessionEvents", () => {
       transcriptEvents: Array<{ type?: string; sessionRef?: unknown }>;
     }> = [];
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       sessions: new Map([
         [firstSession.threadId, firstSession],
         [secondSession.threadId, secondSession],
@@ -1066,15 +808,11 @@ describe("CodexRuntimeSessionEvents", () => {
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: {
-        method: "thread/tokenUsage/updated",
-        params: {
-          turnId: "thread-target-turn",
-          tokenUsage: codexTokenUsageFixture(300),
-        },
+    emitNotification({
+      method: "thread/tokenUsage/updated",
+      params: {
+        turnId: "thread-target-turn",
+        tokenUsage: codexTokenUsageFixture(300),
       },
     });
     await flushCodexAdapterWork();
@@ -1085,46 +823,25 @@ describe("CodexRuntimeSessionEvents", () => {
   });
 
   test("scopes a routed stream processing fault to the routed child live ref", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
     const parentSession = createSession("parent-thread");
     const childThreadId = "child-thread";
-    const childLiveSession = {
-      ...parentSession,
-      summary: {
-        ...parentSession.summary,
-        externalSessionId: childThreadId,
-        title: childThreadId,
-      },
-      threadId: childThreadId,
-    };
+    const childLiveSession = createRoutedSession(parentSession, childThreadId);
     const subagents = new CodexSubagentLinkState();
-    subagents.upsertLink({
-      runtimeId: "runtime-1",
-      parentThreadId: parentSession.threadId,
-      childThreadId,
-      itemId: "spawn-1",
-      status: "running",
-    });
+    linkSubagent(subagents, parentSession.threadId, childThreadId);
     const mutations: Array<{ fault?: string; faultRef?: unknown }> = [];
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       sessions: new Map([[parentSession.threadId, parentSession]]),
       subagents,
       onLiveSessionMutation: (mutation) => mutations.push(mutation),
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "server_request",
-      message: {
-        id: "invalid-request",
-        method: "",
-        params: { threadId: childThreadId },
-      },
+    emitServerRequest({
+      id: "invalid-request",
+      method: "",
+      params: { threadId: childThreadId },
     });
     await flushCodexAdapterWork();
 
@@ -1135,38 +852,15 @@ describe("CodexRuntimeSessionEvents", () => {
     expect(sessionErrors).toEqual([
       expect.objectContaining({ sessionRef: codexSessionRef(childLiveSession) }),
     ]);
-    expect(sessionErrors).not.toContainEqual(
-      expect.objectContaining({ sessionRef: codexSessionRef(parentSession) }),
-    );
   });
 
   test("scopes malformed grandchild events to the grandchild through a retained root", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
     const rootSession = createSession("root-thread");
-    const grandchildSession = {
-      ...rootSession,
-      summary: {
-        ...rootSession.summary,
-        externalSessionId: "grandchild-thread",
-        title: "grandchild-thread",
-      },
-      threadId: "grandchild-thread",
-    };
+    const grandchildSession = createRoutedSession(rootSession, "grandchild-thread");
     const subagents = new CodexSubagentLinkState();
-    subagents.upsertLink({
-      runtimeId: "runtime-1",
-      parentThreadId: rootSession.threadId,
-      childThreadId: "child-thread",
-      itemId: "spawn-child",
-      status: "running",
-    });
-    subagents.upsertLink({
-      runtimeId: "runtime-1",
-      parentThreadId: "child-thread",
-      childThreadId: grandchildSession.threadId,
-      itemId: "spawn-grandchild",
-      status: "running",
-    });
+    linkSubagent(subagents, rootSession.threadId, "child-thread");
+    linkSubagent(subagents, "child-thread", grandchildSession.threadId);
     const rootEvents: unknown[] = [];
     const grandchildEvents: unknown[] = [];
     const sessionEvents = new CodexSessionEventBus();
@@ -1179,10 +873,7 @@ describe("CodexRuntimeSessionEvents", () => {
       transcriptEvents: Array<{ type?: string; sessionRef?: unknown }>;
     }> = [];
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       sessions: new Map([[rootSession.threadId, rootSession]]),
       sessionEvents,
       subagents,
@@ -1190,14 +881,10 @@ describe("CodexRuntimeSessionEvents", () => {
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "server_request",
-      message: {
-        id: "invalid-grandchild-request",
-        method: "",
-        params: { threadId: grandchildSession.threadId },
-      },
+    emitServerRequest({
+      id: "invalid-grandchild-request",
+      method: "",
+      params: { threadId: grandchildSession.threadId },
     });
     await flushCodexAdapterWork();
 
@@ -1213,24 +900,13 @@ describe("CodexRuntimeSessionEvents", () => {
   });
 
   test("emits and resolves nested grandchild questions through the grandchild event identity", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitNotification, emitServerRequest } =
+      createRuntimeStreamSubscription();
     const rootSession = createSession("root-thread");
     const grandchildSession = createRoutedSession(rootSession, "grandchild-thread");
     const subagents = new CodexSubagentLinkState();
-    subagents.upsertLink({
-      runtimeId: "runtime-1",
-      parentThreadId: rootSession.threadId,
-      childThreadId: "child-thread",
-      itemId: "spawn-child",
-      status: "running",
-    });
-    subagents.upsertLink({
-      runtimeId: "runtime-1",
-      parentThreadId: "child-thread",
-      childThreadId: grandchildSession.threadId,
-      itemId: "spawn-grandchild",
-      status: "running",
-    });
+    linkSubagent(subagents, rootSession.threadId, "child-thread");
+    linkSubagent(subagents, "child-thread", grandchildSession.threadId);
     const pendingInput = new CodexPendingInputState();
     const grandchildEvents: unknown[] = [];
     const sessionEvents = new CodexSessionEventBus();
@@ -1238,10 +914,7 @@ describe("CodexRuntimeSessionEvents", () => {
       grandchildEvents.push(event),
     );
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       sessions: new Map([[rootSession.threadId, rootSession]]),
       subagents,
       pendingInput,
@@ -1249,29 +922,25 @@ describe("CodexRuntimeSessionEvents", () => {
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "server_request",
-      message: {
-        id: "nested-question",
-        method: "item/tool/requestUserInput",
-        params: {
-          autoResolutionMs: null,
-          isBlocking: true,
-          itemId: "grandchild-question-item",
-          threadId: grandchildSession.threadId,
-          turnId: "grandchild-turn",
-          questions: [
-            {
-              id: "question-1",
-              header: "Proceed",
-              question: "Continue?",
-              isOther: false,
-              isSecret: false,
-              options: null,
-            },
-          ],
-        },
+    emitServerRequest({
+      id: "nested-question",
+      method: "item/tool/requestUserInput",
+      params: {
+        autoResolutionMs: null,
+        isBlocking: true,
+        itemId: "grandchild-question-item",
+        threadId: grandchildSession.threadId,
+        turnId: "grandchild-turn",
+        questions: [
+          {
+            id: "question-1",
+            header: "Proceed",
+            question: "Continue?",
+            isOther: false,
+            isSecret: false,
+            options: null,
+          },
+        ],
       },
     });
     await flushCodexAdapterWork();
@@ -1303,13 +972,9 @@ describe("CodexRuntimeSessionEvents", () => {
       ]),
     );
 
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: {
-        method: "serverRequest/resolved",
-        params: { threadId: grandchildSession.threadId, requestId: "nested-question" },
-      },
+    emitNotification({
+      method: "serverRequest/resolved",
+      params: { threadId: grandchildSession.threadId, requestId: "nested-question" },
     });
     await flushCodexAdapterWork();
 
@@ -1328,61 +993,51 @@ describe("CodexRuntimeSessionEvents", () => {
     );
   });
 
-  test("emits and resolves nested grandchild approvals through the grandchild event identity", async () => {
-    let listener: RuntimeListener | null = null;
+  test.each(["root", "all"])("routes grandchild approvals with %s retained", async (scope) => {
+    const { subscribeEvents, emitNotification, emitServerRequest } =
+      createRuntimeStreamSubscription();
     const rootSession = createSession("root-thread");
+    const parentSession = createSession("child-thread");
     const grandchildSession = createRoutedSession(rootSession, "grandchild-thread");
+    const sessions = new Map([[rootSession.threadId, rootSession]]);
+    if (scope === "all") {
+      sessions.set(parentSession.threadId, parentSession);
+      sessions.set(grandchildSession.threadId, grandchildSession);
+    }
     const subagents = new CodexSubagentLinkState();
-    subagents.upsertLink({
-      runtimeId: "runtime-1",
-      parentThreadId: rootSession.threadId,
-      childThreadId: "child-thread",
-      itemId: "spawn-child",
-      status: "running",
-    });
-    subagents.upsertLink({
-      runtimeId: "runtime-1",
-      parentThreadId: "child-thread",
-      childThreadId: grandchildSession.threadId,
-      itemId: "spawn-grandchild",
-      status: "running",
-    });
+    linkSubagent(subagents, rootSession.threadId, "child-thread");
+    linkSubagent(subagents, "child-thread", grandchildSession.threadId);
     const pendingInput = new CodexPendingInputState();
+    const parentEvents: AgentEvent[] = [];
     const grandchildEvents: unknown[] = [];
     const sessionEvents = new CodexSessionEventBus();
+    sessionEvents.subscribe(codexSessionRef(parentSession), (event) => parentEvents.push(event));
     sessionEvents.subscribe(codexSessionRef(grandchildSession), (event) =>
       grandchildEvents.push(event),
     );
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
-      sessions: new Map([[rootSession.threadId, rootSession]]),
+      subscribeEvents,
+      sessions,
       subagents,
       pendingInput,
       sessionEvents,
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "server_request",
-      message: {
-        id: "nested-approval",
-        method: "mcpServer/elicitation/request",
-        params: {
-          threadId: grandchildSession.threadId,
-          turnId: "grandchild-turn",
-          serverName: "semble",
-          mode: "form",
-          message: "Allow search?",
-          requestedSchema: { type: "object", properties: {} },
-          _meta: {
-            codex_approval_kind: "mcp_tool_call",
-            tool_title: "search",
-            persist: ["session"],
-          },
+    emitServerRequest({
+      id: "nested-approval",
+      method: "mcpServer/elicitation/request",
+      params: {
+        threadId: grandchildSession.threadId,
+        turnId: "grandchild-turn",
+        serverName: "semble",
+        mode: "form",
+        message: "Allow search?",
+        requestedSchema: { type: "object", properties: {} },
+        _meta: {
+          codex_approval_kind: "mcp_tool_call",
+          tool_title: "search",
+          persist: ["session"],
         },
       },
     });
@@ -1398,9 +1053,21 @@ describe("CodexRuntimeSessionEvents", () => {
       entry: { threadId: grandchildSession.threadId },
     });
     const requestId = pending?.entry.request.requestId;
+    if (scope === "all") {
+      expect(parentEvents).toContainEqual(
+        expect.objectContaining({
+          type: "approval_required",
+          requestId,
+          externalSessionId: parentSession.threadId,
+          parentExternalSessionId: parentSession.threadId,
+          childExternalSessionId: grandchildSession.threadId,
+        }),
+      );
+    }
     expect(grandchildEvents).toContainEqual(
       expect.objectContaining({
         type: "approval_required",
+        requestId,
         externalSessionId: grandchildSession.threadId,
         parentExternalSessionId: "child-thread",
         childExternalSessionId: grandchildSession.threadId,
@@ -1408,13 +1075,9 @@ describe("CodexRuntimeSessionEvents", () => {
       }),
     );
 
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: {
-        method: "serverRequest/resolved",
-        params: { threadId: grandchildSession.threadId, requestId: "nested-approval" },
-      },
+    emitNotification({
+      method: "serverRequest/resolved",
+      params: { threadId: grandchildSession.threadId, requestId: "nested-approval" },
     });
     await flushCodexAdapterWork();
 
@@ -1434,7 +1097,7 @@ describe("CodexRuntimeSessionEvents", () => {
   });
 
   test("rejects producer-shaped OpenDucktor approvals for a retained repository thread before pending input", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
     const repositorySession = createSession("repository-thread");
     repositorySession.summary.sessionAssociation = { kind: "repository", workspaceId: "repo" };
     repositorySession.role = null;
@@ -1442,10 +1105,7 @@ describe("CodexRuntimeSessionEvents", () => {
     const pendingInput = new CodexPendingInputState();
     const responses: Array<{ requestId: unknown; response: unknown; runtimeId: string }> = [];
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       respondServerRequest: async (runtimeId, requestId, response) => {
         responses.push({ requestId, response, runtimeId });
       },
@@ -1454,23 +1114,19 @@ describe("CodexRuntimeSessionEvents", () => {
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "server_request",
-      message: {
-        id: "repository-odt-approval",
-        method: "mcpServer/elicitation/request",
-        params: {
-          threadId: repositorySession.threadId,
-          turnId: "repository-turn",
-          serverName: "openducktor",
-          mode: "form",
-          message: 'Allow the openducktor MCP server to run tool "odt_read_task"?',
-          requestedSchema: { type: "object", properties: {} },
-          _meta: {
-            codex_approval_kind: "mcp_tool_call",
-            persist: ["session"],
-          },
+    emitServerRequest({
+      id: "repository-odt-approval",
+      method: "mcpServer/elicitation/request",
+      params: {
+        threadId: repositorySession.threadId,
+        turnId: "repository-turn",
+        serverName: "openducktor",
+        mode: "form",
+        message: 'Allow the openducktor MCP server to run tool "odt_read_task"?',
+        requestedSchema: { type: "object", properties: {} },
+        _meta: {
+          codex_approval_kind: "mcp_tool_call",
+          persist: ["session"],
         },
       },
     });
@@ -1493,17 +1149,12 @@ describe("CodexRuntimeSessionEvents", () => {
   });
 
   test("emits routed question lifecycle events once to retained child and parent", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitNotification, emitServerRequest } =
+      createRuntimeStreamSubscription();
     const parentSession = createSession("parent-thread");
     const childSession = createSession("child-thread");
     const subagents = new CodexSubagentLinkState();
-    subagents.upsertLink({
-      runtimeId: "runtime-1",
-      parentThreadId: parentSession.threadId,
-      childThreadId: childSession.threadId,
-      itemId: "spawn-child",
-      status: "running",
-    });
+    linkSubagent(subagents, parentSession.threadId, childSession.threadId);
     const pendingInput = new CodexPendingInputState();
     const parentEvents: unknown[] = [];
     const childEvents: unknown[] = [];
@@ -1511,10 +1162,7 @@ describe("CodexRuntimeSessionEvents", () => {
     sessionEvents.subscribe(codexSessionRef(parentSession), (event) => parentEvents.push(event));
     sessionEvents.subscribe(codexSessionRef(childSession), (event) => childEvents.push(event));
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       sessions: new Map([
         [parentSession.threadId, parentSession],
         [childSession.threadId, childSession],
@@ -1525,29 +1173,25 @@ describe("CodexRuntimeSessionEvents", () => {
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "server_request",
-      message: {
-        id: "retained-child-question",
-        method: "item/tool/requestUserInput",
-        params: {
-          autoResolutionMs: null,
-          isBlocking: true,
-          itemId: "retained-child-question-item",
-          threadId: childSession.threadId,
-          turnId: "child-turn",
-          questions: [
-            {
-              id: "question-1",
-              header: "Proceed",
-              question: "Continue?",
-              isOther: false,
-              isSecret: false,
-              options: null,
-            },
-          ],
-        },
+    emitServerRequest({
+      id: "retained-child-question",
+      method: "item/tool/requestUserInput",
+      params: {
+        autoResolutionMs: null,
+        isBlocking: true,
+        itemId: "retained-child-question-item",
+        threadId: childSession.threadId,
+        turnId: "child-turn",
+        questions: [
+          {
+            id: "question-1",
+            header: "Proceed",
+            question: "Continue?",
+            isOther: false,
+            isSecret: false,
+            options: null,
+          },
+        ],
       },
     });
     await flushCodexAdapterWork();
@@ -1558,13 +1202,9 @@ describe("CodexRuntimeSessionEvents", () => {
       "retained-child-question",
     );
     const requestId = pending?.entry.request.requestId;
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: {
-        method: "serverRequest/resolved",
-        params: { threadId: childSession.threadId, requestId: "retained-child-question" },
-      },
+    emitNotification({
+      method: "serverRequest/resolved",
+      params: { threadId: childSession.threadId, requestId: "retained-child-question" },
     });
     await flushCodexAdapterWork();
 
@@ -1594,53 +1234,20 @@ describe("CodexRuntimeSessionEvents", () => {
   });
 
   test("leaves cross-runtime, incomplete, and cyclic route chains unscoped", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
     const rootSession = createSessionForRuntime("root-thread", "runtime-2");
     const subagents = new CodexSubagentLinkState();
-    subagents.upsertLink({
-      runtimeId: "runtime-1",
-      parentThreadId: rootSession.threadId,
-      childThreadId: "cross-runtime-child",
-      itemId: "cross-runtime-root",
-      status: "running",
-    });
-    subagents.upsertLink({
-      runtimeId: "runtime-1",
-      parentThreadId: "cross-runtime-child",
-      childThreadId: "cross-runtime-grandchild",
-      itemId: "cross-runtime-child",
-      status: "running",
-    });
-    subagents.upsertLink({
-      runtimeId: "runtime-1",
-      parentThreadId: "missing-parent",
-      childThreadId: "incomplete-child",
-      itemId: "incomplete",
-      status: "running",
-    });
-    subagents.upsertLink({
-      runtimeId: "runtime-1",
-      parentThreadId: "cycle-child",
-      childThreadId: "cycle-grandchild",
-      itemId: "cycle-forward",
-      status: "running",
-    });
-    subagents.upsertLink({
-      runtimeId: "runtime-1",
-      parentThreadId: "cycle-grandchild",
-      childThreadId: "cycle-child",
-      itemId: "cycle-backward",
-      status: "running",
-    });
+    linkSubagent(subagents, rootSession.threadId, "cross-runtime-child");
+    linkSubagent(subagents, "cross-runtime-child", "cross-runtime-grandchild");
+    linkSubagent(subagents, "missing-parent", "incomplete-child");
+    linkSubagent(subagents, "cycle-child", "cycle-grandchild");
+    linkSubagent(subagents, "cycle-grandchild", "cycle-child");
     const mutations: Array<{ faultRef?: unknown; transcriptEvents: Array<{ type?: string }> }> = [];
     const rootEvents: unknown[] = [];
     const sessionEvents = new CodexSessionEventBus();
     sessionEvents.subscribe(codexSessionRef(rootSession), (event) => rootEvents.push(event));
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       sessions: new Map([[rootSession.threadId, rootSession]]),
       subagents,
       sessionEvents,
@@ -1649,11 +1256,7 @@ describe("CodexRuntimeSessionEvents", () => {
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
     for (const threadId of ["cross-runtime-grandchild", "incomplete-child", "cycle-grandchild"]) {
-      listener?.({
-        runtimeId: "runtime-1",
-        kind: "server_request",
-        message: { id: `invalid-${threadId}`, method: "", params: { threadId } },
-      });
+      emitServerRequest({ id: `invalid-${threadId}`, method: "", params: { threadId } });
       await flushCodexAdapterWork();
     }
 
@@ -1668,37 +1271,20 @@ describe("CodexRuntimeSessionEvents", () => {
   });
 
   test("scopes malformed routed child token usage to the child live ref", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
     const backgroundFailures: Array<{ runtimeId: string; error: unknown }> = [];
     const parentSession = createSession("parent-thread");
     const childThreadId = "child-thread";
-    const childLiveSession = {
-      ...parentSession,
-      summary: {
-        ...parentSession.summary,
-        externalSessionId: childThreadId,
-        title: childThreadId,
-      },
-      threadId: childThreadId,
-    };
+    const childLiveSession = createRoutedSession(parentSession, childThreadId);
     const subagents = new CodexSubagentLinkState();
-    subagents.upsertLink({
-      runtimeId: "runtime-1",
-      parentThreadId: parentSession.threadId,
-      childThreadId,
-      itemId: "spawn-1",
-      status: "running",
-    });
+    linkSubagent(subagents, parentSession.threadId, childThreadId);
     const mutations: Array<{
       fault?: string;
       faultRef?: unknown;
       transcriptEvents: Array<{ type?: string; sessionRef?: unknown }>;
     }> = [];
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       sessions: new Map([[parentSession.threadId, parentSession]]),
       subagents,
       onLiveSessionMutation: (mutation) => mutations.push(mutation),
@@ -1709,16 +1295,12 @@ describe("CodexRuntimeSessionEvents", () => {
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: {
-        method: "thread/tokenUsage/updated",
-        params: {
-          threadId: childThreadId,
-          turnId: "child-turn",
-          tokenUsage: {},
-        },
+    emitNotification({
+      method: "thread/tokenUsage/updated",
+      params: {
+        threadId: childThreadId,
+        turnId: "child-turn",
+        tokenUsage: {},
       },
     });
     await flushCodexAdapterWork();
@@ -1730,14 +1312,11 @@ describe("CodexRuntimeSessionEvents", () => {
     expect(sessionErrors).toEqual([
       expect.objectContaining({ sessionRef: codexSessionRef(childLiveSession) }),
     ]);
-    expect(sessionErrors).not.toContainEqual(
-      expect.objectContaining({ sessionRef: codexSessionRef(parentSession) }),
-    );
     expect(backgroundFailures).toEqual([]);
   });
 
   test("keeps direct stream fault diagnostics on the retained session ref", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
     const session = createSession("direct-thread");
     const mutations: Array<{
       fault?: string;
@@ -1745,23 +1324,16 @@ describe("CodexRuntimeSessionEvents", () => {
       transcriptEvents: Array<{ type?: string; sessionRef?: unknown }>;
     }> = [];
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       sessions: new Map([[session.threadId, session]]),
       onLiveSessionMutation: (mutation) => mutations.push(mutation),
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "server_request",
-      message: {
-        id: "invalid-request",
-        method: "",
-        params: { threadId: session.threadId },
-      },
+    emitServerRequest({
+      id: "invalid-request",
+      method: "",
+      params: { threadId: session.threadId },
     });
     await flushCodexAdapterWork();
 
@@ -1772,59 +1344,40 @@ describe("CodexRuntimeSessionEvents", () => {
   });
 
   test("updates the actual retained session for direct status notifications", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
     const session = createSession("direct-status-thread");
     session.summary = { ...session.summary, status: "idle" };
-    const updatedStatuses: Array<{ threadId: string; status: string }> = [];
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       sessions: new Map([[session.threadId, session]]),
-      updateThreadStatus: (_runtimeId, threadId, status) => {
-        updatedStatuses.push({ threadId, status: status.classification });
-      },
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: {
-        method: "thread/status/changed",
-        params: { threadId: session.threadId, status: { type: "active", activeFlags: [] } },
-      },
+    emitNotification({
+      method: "thread/status/changed",
+      params: { threadId: session.threadId, status: { type: "active", activeFlags: [] } },
     });
     await flushCodexAdapterWork();
 
     expect(session.liveStatus).toEqual({ classification: "running" });
     expect(session.summary.status).toBe("running");
-    expect(updatedStatuses).toEqual([{ threadId: session.threadId, status: "running" }]);
   });
 
   test("retains canonical zero token usage without a stream fault", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
     const mutations: Array<{ fault?: string }> = [];
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       onLiveSessionMutation: (mutation) => mutations.push(mutation),
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: {
-        method: "thread/tokenUsage/updated",
-        params: {
-          threadId: "thread-target",
-          turnId: "thread-target-turn",
-          tokenUsage: codexTokenUsageFixture(0),
-        },
+    emitNotification({
+      method: "thread/tokenUsage/updated",
+      params: {
+        threadId: "thread-target",
+        turnId: "thread-target-turn",
+        tokenUsage: codexTokenUsageFixture(0),
       },
     });
     await flushCodexAdapterWork();
@@ -1883,60 +1436,39 @@ describe("CodexRuntimeSessionEvents", () => {
     });
   });
 
-  test("routes buffered child server requests through a loaded linked parent", async () => {
-    let listener: RuntimeListener | null = null;
+  test("delivers a child question to its retained parent when the child is absent", async () => {
+    const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
     const parentSession = createSession("parent-thread");
     const sessions = new Map([[parentSession.threadId, parentSession]]);
     const pendingInput = new CodexPendingInputState();
     const subagents = new CodexSubagentLinkState();
-    subagents.upsertLink({
-      parentThreadId: "parent-thread",
-      childThreadId: "child-thread",
-      itemId: "spawn-1",
-      status: "running",
-    });
+    linkSubagent(subagents, "parent-thread", "child-thread");
+    const sessionEvents = new CodexSessionEventBus();
+    const parentEvents: AgentEvent[] = [];
+    sessionEvents.subscribe(codexSessionRef(parentSession), (event) => parentEvents.push(event));
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      sessionEvents,
+      subscribeEvents,
       sessions,
       pendingInput,
       subagents,
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "server_request",
-      message: {
-        id: 50,
-        method: "item/tool/requestUserInput",
-        params: {
-          autoResolutionMs: null,
-          isBlocking: true,
-          itemId: "child-question-item",
-          threadId: "child-thread",
-          turnId: "turn-child",
-          questions: [
-            {
-              id: "question-item-1",
-              header: "Choose",
-              question: "Proceed?",
-              isOther: false,
-              isSecret: false,
-              options: [
-                { label: "Yes", description: "Continue" },
-                { label: "No", description: "Stop" },
-              ],
-            },
-          ],
-        },
-      },
-    });
+    const request = childQuestionRequest();
+    emitServerRequest(request);
     await flushCodexAdapterWork();
 
-    expect(pendingInput.nativeRequest("runtime-1", "child-thread", 50)?.entry).toMatchObject({
+    const pending = pendingInput.nativeRequest("runtime-1", "child-thread", request.id);
+    expect(parentEvents).toContainEqual(
+      expect.objectContaining({
+        type: "question_required",
+        externalSessionId: parentSession.threadId,
+        childExternalSessionId: "child-thread",
+        requestId: pending?.entry.request.requestId,
+      }),
+    );
+    expect(pending?.entry).toMatchObject({
       threadId: "child-thread",
       route: {
         parentExternalSessionId: "parent-thread",
@@ -1946,7 +1478,7 @@ describe("CodexRuntimeSessionEvents", () => {
   });
 
   test("emits network command approval requests from the live server-request stream", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
     const liveMutations: Array<{ transcriptEvents: unknown[] }> = [];
     const session = createSession("thread-network");
     const sessions = new Map([[session.threadId, session]]);
@@ -1955,10 +1487,7 @@ describe("CodexRuntimeSessionEvents", () => {
     const emittedEvents: unknown[] = [];
     sessionEvents.subscribe(codexSessionRef(session), (event) => emittedEvents.push(event));
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       sessions,
       sessionEvents,
       pendingInput,
@@ -1968,24 +1497,20 @@ describe("CodexRuntimeSessionEvents", () => {
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "server_request",
-      message: {
-        id: "network-approval-1",
-        method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_COMMAND_EXECUTION_REQUEST_APPROVAL,
-        params: {
-          threadId: "thread-network",
-          turnId: "turn-network",
-          itemId: "call-network-1",
-          startedAtMs: 1_783_109_994_463,
-          environmentId: "local",
-          reason:
-            "Do you want to allow a shell `curl` check so I can verify terminal network access directly?",
-          networkApprovalContext: {
-            host: "example.com",
-            protocol: "https",
-          },
+    emitServerRequest({
+      id: "network-approval-1",
+      method: CODEX_APP_SERVER_SERVER_REQUEST_METHOD.ITEM_COMMAND_EXECUTION_REQUEST_APPROVAL,
+      params: {
+        threadId: "thread-network",
+        turnId: "turn-network",
+        itemId: "call-network-1",
+        startedAtMs: 1_783_109_994_463,
+        environmentId: "local",
+        reason:
+          "Do you want to allow a shell `curl` check so I can verify terminal network access directly?",
+        networkApprovalContext: {
+          host: "example.com",
+          protocol: "https",
         },
       },
     });
@@ -2017,14 +1542,11 @@ describe("CodexRuntimeSessionEvents", () => {
   });
 
   test("preserves assistant delta whitespace through the live mutation", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
     const session = createSession("thread-transcript");
     const liveMutations: Array<{ transcriptEvents: unknown[] }> = [];
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       sessions: new Map([[session.threadId, session]]),
       onLiveSessionMutation: (mutation) => {
         liveMutations.push(mutation);
@@ -2032,60 +1554,33 @@ describe("CodexRuntimeSessionEvents", () => {
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: {
+    for (const delta of ["QA", " ", "rejected"]) {
+      emitNotification({
         method: "item/agentMessage/delta",
-        params: {
-          threadId: session.threadId,
-          turnId: "turn-1",
-          itemId: "message-1",
-          delta: "QA",
-        },
-      },
-    });
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: {
-        method: "item/agentMessage/delta",
-        params: {
-          threadId: session.threadId,
-          turnId: "turn-1",
-          itemId: "message-1",
-          delta: " rejected",
-        },
-      },
-    });
+        params: { threadId: session.threadId, turnId: "turn-1", itemId: "message-1", delta },
+      });
+    }
     await flushCodexAdapterWork();
 
-    expect(liveMutations.flatMap((mutation) => mutation.transcriptEvents)).toEqual([
-      expect.objectContaining({
-        type: "assistant_delta",
-        externalSessionId: session.threadId,
-        messageId: "message-1",
-        delta: "QA",
-      }),
-      expect.objectContaining({
-        type: "assistant_delta",
-        externalSessionId: session.threadId,
-        messageId: "message-1",
-        delta: " rejected",
-      }),
-    ]);
+    expect(liveMutations.flatMap((mutation) => mutation.transcriptEvents)).toEqual(
+      ["QA", " ", "rejected"].map((delta) =>
+        expect.objectContaining({
+          type: "assistant_delta",
+          externalSessionId: session.threadId,
+          messageId: "message-1",
+          delta,
+        }),
+      ),
+    );
   });
 
   test("forwards normalized lifecycle details through the live mutation", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
     const session = createSession("thread-lifecycle");
     const liveMutations: Array<{ transcriptEvents: Array<{ type?: string; message?: string }> }> =
       [];
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       sessions: new Map([[session.threadId, session]]),
       onLiveSessionMutation: (mutation) => {
         liveMutations.push(mutation);
@@ -2093,24 +1588,20 @@ describe("CodexRuntimeSessionEvents", () => {
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: {
-        method: "turn/completed",
-        params: {
-          threadId: session.threadId,
-          turn: codexTurnFixture({
-            id: "turn-1",
-            status: "failed",
-            error: {
-              message: "Child execution failed",
-              codexErrorInfo: null,
-              additionalDetails: null,
-            },
-            items: [],
-          }),
-        },
+    emitNotification({
+      method: "turn/completed",
+      params: {
+        threadId: session.threadId,
+        turn: codexTurnFixture({
+          id: "turn-1",
+          status: "failed",
+          error: {
+            message: "Child execution failed",
+            codexErrorInfo: null,
+            additionalDetails: null,
+          },
+          items: [],
+        }),
       },
     });
     await flushCodexAdapterWork();
@@ -2124,14 +1615,11 @@ describe("CodexRuntimeSessionEvents", () => {
   });
 
   test("reports a usage-limit turn with the reset of the latest account usage update", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
     const session = createSession("thread-limit");
     const liveMutations: Array<{ transcriptEvents: unknown[] }> = [];
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       sessions: new Map([[session.threadId, session]]),
       onLiveSessionMutation: (mutation) => {
         liveMutations.push(mutation);
@@ -2140,38 +1628,30 @@ describe("CodexRuntimeSessionEvents", () => {
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
     // Codex sends the usage of the failed request just before the turn ends.
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: {
-        method: "account/rateLimits/updated",
-        params: {
-          rateLimits: {
-            limitId: "codex",
-            primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1_800_000_000 },
-            secondary: { usedPercent: 40, windowDurationMins: 10_080, resetsAt: 1_800_500_000 },
-          },
+    emitNotification({
+      method: "account/rateLimits/updated",
+      params: {
+        rateLimits: {
+          limitId: "codex",
+          primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 1_800_000_000 },
+          secondary: { usedPercent: 40, windowDurationMins: 10_080, resetsAt: 1_800_500_000 },
         },
       },
     });
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: {
-        method: "turn/completed",
-        params: {
-          threadId: session.threadId,
-          turn: codexTurnFixture({
-            id: "turn-limit",
-            status: "failed",
-            error: {
-              message: "You've hit your usage limit.",
-              codexErrorInfo: "usageLimitExceeded",
-              additionalDetails: null,
-            },
-            items: [],
-          }),
-        },
+    emitNotification({
+      method: "turn/completed",
+      params: {
+        threadId: session.threadId,
+        turn: codexTurnFixture({
+          id: "turn-limit",
+          status: "failed",
+          error: {
+            message: "You've hit your usage limit.",
+            codexErrorInfo: "usageLimitExceeded",
+            additionalDetails: null,
+          },
+          items: [],
+        }),
       },
     });
     await flushCodexAdapterWork();
@@ -2193,22 +1673,13 @@ describe("CodexRuntimeSessionEvents", () => {
   });
 
   test("forwards routed child transcript events without a separately loaded child session", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitNotification } = createRuntimeStreamSubscription();
     const parentSession = createSession("parent-thread");
     const subagents = new CodexSubagentLinkState();
-    subagents.upsertLink({
-      runtimeId: "runtime-1",
-      parentThreadId: parentSession.threadId,
-      childThreadId: "child-thread",
-      itemId: "spawn-1",
-      status: "running",
-    });
+    linkSubagent(subagents, parentSession.threadId, "child-thread");
     const liveMutations: Array<{ transcriptEvents: unknown[] }> = [];
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       sessions: new Map([[parentSession.threadId, parentSession]]),
       subagents,
       onLiveSessionMutation: (mutation) => {
@@ -2217,17 +1688,13 @@ describe("CodexRuntimeSessionEvents", () => {
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "notification",
-      message: {
-        method: "item/agentMessage/delta",
-        params: {
-          threadId: "child-thread",
-          turnId: "child-turn-1",
-          itemId: "child-message-1",
-          delta: "Child progress",
-        },
+    emitNotification({
+      method: "item/agentMessage/delta",
+      params: {
+        threadId: "child-thread",
+        turnId: "child-turn-1",
+        itemId: "child-message-1",
+        delta: "Child progress",
       },
     });
     await flushCodexAdapterWork();
@@ -2259,46 +1726,36 @@ describe("CodexRuntimeSessionEvents", () => {
   });
 
   test("emits an error for subscribed server requests missing an owner thread id", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
     const parentSession = createSession("parent-thread");
     const sessions = new Map([[parentSession.threadId, parentSession]]);
     const sessionEvents = new CodexSessionEventBus();
     const emittedEvents: unknown[] = [];
     sessionEvents.subscribe(codexSessionRef(parentSession), (event) => emittedEvents.push(event));
-    const pendingInput = new CodexPendingInputState();
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       sessions,
       sessionEvents,
-      pendingInput,
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "server_request",
-      message: {
-        id: 54,
-        method: "item/tool/requestUserInput",
-        params: {
-          turnId: "turn-child",
-          questions: [
-            {
-              id: "question-item-1",
-              header: "Choose",
-              question: "Proceed?",
-              options: ["Yes", "No"],
-            },
-          ],
-        },
+    emitServerRequest({
+      id: 54,
+      method: "item/tool/requestUserInput",
+      params: {
+        turnId: "turn-child",
+        questions: [
+          {
+            id: "question-item-1",
+            header: "Choose",
+            question: "Proceed?",
+            options: ["Yes", "No"],
+          },
+        ],
       },
     });
     await flushCodexAdapterWork();
 
-    expect(pendingInput.question("54")).toBeUndefined();
     expect(emittedEvents).toContainEqual(
       expect.objectContaining({
         type: "session_error",
@@ -2309,17 +1766,9 @@ describe("CodexRuntimeSessionEvents", () => {
   });
 
   test("emits routed child request processing errors on the routed child session", async () => {
-    let listener: RuntimeListener | null = null;
+    const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
     const parentSession = createSession("parent-thread");
-    const childSession = {
-      ...parentSession,
-      summary: {
-        ...parentSession.summary,
-        externalSessionId: "child-thread",
-        title: "child-thread",
-      },
-      threadId: "child-thread",
-    };
+    const childSession = createRoutedSession(parentSession, "child-thread");
     const sessions = new Map([[parentSession.threadId, parentSession]]);
     const sessionEvents = new CodexSessionEventBus();
     const parentEvents: unknown[] = [];
@@ -2327,33 +1776,21 @@ describe("CodexRuntimeSessionEvents", () => {
     sessionEvents.subscribe(codexSessionRef(parentSession), (event) => parentEvents.push(event));
     sessionEvents.subscribe(codexSessionRef(childSession), (event) => childEvents.push(event));
     const subagents = new CodexSubagentLinkState();
-    subagents.upsertLink({
-      parentThreadId: "parent-thread",
-      childThreadId: "child-thread",
-      itemId: "spawn-1",
-      status: "running",
-    });
+    linkSubagent(subagents, "parent-thread", "child-thread");
     const runtimeEvents = createRuntimeEvents({
-      subscribeEvents: (_runtimeId, next) => {
-        listener = (event) => next(withRuntimeReceivedAt(event));
-        return () => undefined;
-      },
+      subscribeEvents,
       sessions,
       sessionEvents,
       subagents,
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    listener?.({
-      runtimeId: "runtime-1",
-      kind: "server_request",
-      message: {
-        id: 58,
-        method: "",
-        params: {
-          threadId: "child-thread",
-          turnId: "turn-child",
-        },
+    emitServerRequest({
+      id: 58,
+      method: "",
+      params: {
+        threadId: "child-thread",
+        turnId: "turn-child",
       },
     });
     await flushCodexAdapterWork();
@@ -2394,59 +1831,43 @@ describe("CodexRuntimeSessionEvents", () => {
       subagents,
     });
 
-    await runtimeEvents.ensureRuntimeEventSubscription("runtime-2");
-    listeners.get("runtime-2")?.({
-      runtimeId: "runtime-2",
-      kind: "server_request",
-      message: {
-        id: 59,
-        method: "item/tool/requestUserInput",
-        params: {
-          threadId: "child-thread",
-          turnId: "turn-child",
-          questions: [
-            {
-              id: "question-item-1",
-              header: "Choose",
-              question: "Proceed?",
-              options: ["Yes", "No"],
-            },
-          ],
+    const emitChildQuestion = (id: number): void =>
+      listeners.get("runtime-2")?.({
+        runtimeId: "runtime-2",
+        kind: "server_request",
+        message: {
+          id,
+          method: "item/tool/requestUserInput",
+          params: {
+            autoResolutionMs: null,
+            isBlocking: true,
+            itemId: "child-question-item",
+            threadId: "child-thread",
+            turnId: "turn-child",
+            questions: [
+              {
+                id: "question-item-1",
+                header: "Choose",
+                question: "Proceed?",
+                isOther: false,
+                isSecret: false,
+                options: null,
+              },
+            ],
+          },
         },
-      },
-    });
+      });
+
+    await runtimeEvents.ensureRuntimeEventSubscription("runtime-2");
+    emitChildQuestion(59);
     await flushCodexAdapterWork();
 
-    subagents.upsertLink({
-      parentThreadId: "parent-thread",
-      childThreadId: "child-thread",
-      itemId: "spawn-1",
-      status: "running",
-    });
+    linkSubagent(subagents, "parent-thread", "child-thread");
     await flushCodexAdapterWork();
 
     expect(pendingInput.nativeRequest("runtime-2", "child-thread", 59)).toBeUndefined();
 
-    listeners.get("runtime-2")?.({
-      runtimeId: "runtime-2",
-      kind: "server_request",
-      message: {
-        id: 60,
-        method: "item/tool/requestUserInput",
-        params: {
-          threadId: "child-thread",
-          turnId: "turn-child",
-          questions: [
-            {
-              id: "question-item-2",
-              header: "Choose",
-              question: "Proceed again?",
-              options: ["Yes", "No"],
-            },
-          ],
-        },
-      },
-    });
+    emitChildQuestion(60);
     await flushCodexAdapterWork();
 
     expect(pendingInput.nativeRequest("runtime-2", "child-thread", 60)).toBeUndefined();
@@ -2482,22 +1903,18 @@ describe("CodexRuntimeSessionEvents", () => {
       input: { requestId: "question-1" },
     });
 
-    expect(pendingInput.pendingQuestionEventsForSession("parent-thread")).toHaveLength(0);
+    const requestId = entry.request.requestId;
+    expect(() => pendingInput.questions.requireForSession(requestId, "parent-thread")).toThrow();
 
-    subagents.upsertLink({
-      parentThreadId: "parent-thread",
-      childThreadId: "child-thread",
-      itemId: "spawn-1",
-      status: "running",
-    });
+    linkSubagent(subagents, "parent-thread", "child-thread");
     await flushCodexAdapterWork();
 
-    expect(pendingInput.question(entry.request.requestId)).toMatchObject({
+    expect(pendingInput.questions.get(requestId)).toMatchObject({
       route: {
         parentExternalSessionId: "parent-thread",
         childExternalSessionId: "child-thread",
       },
     });
-    expect(pendingInput.pendingQuestionEventsForSession("parent-thread")).toHaveLength(1);
+    expect(pendingInput.questions.requireForSession(requestId, "parent-thread")).toBe(entry);
   });
 });

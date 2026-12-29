@@ -1,5 +1,4 @@
-import type { WorkflowIcon } from "@openducktor/contracts";
-import type { WorkflowIssueTypeId as IssueType } from "@openducktor/workflows";
+import type { WorkflowIcon, IssueType } from "@openducktor/contracts";
 
 export type ComposerMode = "create" | "edit";
 
@@ -26,8 +25,6 @@ export type IssueTypeChoice = {
   description: string;
   icon?: WorkflowIcon | undefined;
   guidance?: string | undefined;
-  disabled?: boolean;
-  disabledText?: string;
 };
 
 /** How the details form changes the issue type, or null when the type is fixed. */

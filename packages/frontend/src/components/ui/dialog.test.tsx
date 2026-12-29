@@ -213,10 +213,7 @@ describe("DialogContent", () => {
     const dialog = screen.getByRole("dialog", { name: "Resize test" });
     dialog.style.setProperty("--resize-dur", "300ms");
     dialog.style.setProperty("--resize-ease", "cubic-bezier(0.22, 1, 0.36, 1)");
-    let finishAnimation: () => void = () => {};
-    const finished = new Promise<void>((resolve) => {
-      finishAnimation = resolve;
-    });
+    const { promise: finished, resolve: finishAnimation } = Promise.withResolvers<void>();
     const animation = new Animation();
     Object.defineProperty(animation, "finished", { value: finished });
     const animate = spyOn(dialog, "animate").mockReturnValue(animation);
@@ -241,12 +238,10 @@ describe("DialogContent", () => {
       ],
       { duration: 300, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
     );
-    expect(dialog.hasAttribute("data-dialog-resizing")).toBe(true);
     notifyResize(550, 360);
     expect(animate).toHaveBeenCalledTimes(1);
     finishAnimation();
     await finished;
-    await waitFor(() => expect(dialog.hasAttribute("data-dialog-resizing")).toBe(false));
     notifyResize(550, 360);
     expect(animate).toHaveBeenCalledTimes(2);
   });
@@ -274,10 +269,7 @@ describe("DialogContent", () => {
       scrollHeight: { configurable: true, value: 500 },
       clientHeight: { configurable: true, value: 300 },
     });
-    let finishAnimation: () => void = () => {};
-    const finished = new Promise<void>((resolve) => {
-      finishAnimation = resolve;
-    });
+    const { promise: finished, resolve: finishAnimation } = Promise.withResolvers<void>();
     const animation = new Animation();
     Object.defineProperty(animation, "finished", { value: finished });
     spyOn(dialog, "animate").mockReturnValue(animation);
@@ -392,7 +384,6 @@ describe("DialogContent", () => {
       notifyResize(400, 250);
       notifyResize(500, 320);
       expect(animate).not.toHaveBeenCalled();
-      expect(dialog.hasAttribute("data-dialog-resizing")).toBe(false);
     } finally {
       matchMedia.mockRestore();
     }

@@ -24,7 +24,7 @@ export const BRANCH_TEXT = {
 /** The menu of the work location, with `selected` checked and highlighted. */
 export function LocationMenu({ selected }: { selected: WorkLocation }): ReactElement {
   return (
-    <div className="sd-pop sd-menu" data-location-menu="">
+    <div className="sd-pop sd-menu">
       {WORK_LOCATIONS.map(({ value, label, description, Icon }) => (
         <span
           className="sd-option"
@@ -49,7 +49,7 @@ export function LocationMenu({ selected }: { selected: WorkLocation }): ReactEle
 /** The branch popover of a new worktree, with the default branch `placeholder`. */
 export function BranchPopover({ placeholder }: { placeholder: string }): ReactElement {
   return (
-    <div className="sd-pop sd-branch-pop" data-branch-popover="">
+    <div className="sd-pop sd-branch-pop">
       <ToggleTabs className="sd-tabs">
         <ToggleTabsItem checked className="sd-tab">
           {BRANCH_TEXT.newBranch}

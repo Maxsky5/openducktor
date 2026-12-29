@@ -9,8 +9,8 @@
   "include": ["src"],
   "exclude": [
     "src/**/*.test.ts",
-    "src/**/*.test-support.ts",
     "src/**/*.spec.ts",
-    "src/**/*.node-fixture.ts"
+    "src/**/*.node-fixture.ts",
+    "src/**/*.test-support.ts"
   ]
 }

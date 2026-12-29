@@ -1,6 +1,7 @@
 import type { RunnerId } from "@openducktor/contracts";
 import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { useClientConnection } from "../connection/client-connection-react";
+import { createListeners } from "../lib/listeners";
 import { perConnection } from "../lib/per-connection";
 import {
   createTerminalPresentationState,
@@ -45,26 +46,18 @@ const EMPTY_SCOPE = emptyTerminalScopePresentation();
 function createStore() {
   let state = createTerminalPresentationState();
   const leases = new Map<symbol, string | null>();
-  const listeners = new Set<() => void>();
-  const notify = () => {
-    for (const listener of listeners) listener();
-  };
+  const listeners = createListeners();
   const owns = (key: string) => [...leases.values()].includes(key);
   const prune = () => {
     const entries = Object.entries(state.scopes).filter(([key]) => owns(key));
     if (entries.length === Object.keys(state.scopes).length) return;
     state = { scopes: Object.fromEntries(entries) };
-    notify();
+    listeners.notify();
   };
   return {
     cancelledCreates: new Set<string>(),
     read: (key: string | null) => (key === null ? EMPTY_SCOPE : (state.scopes[key] ?? EMPTY_SCOPE)),
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     keep(lease: symbol, key: string | null) {
       leases.set(lease, key);
       prune();
@@ -78,7 +71,7 @@ function createStore() {
       const next = terminalPresentationReducer(state, event);
       if (next === state) return;
       state = next;
-      notify();
+      listeners.notify();
     },
   };
 }

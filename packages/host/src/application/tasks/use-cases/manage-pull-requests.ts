@@ -9,11 +9,6 @@ import {
   pullRequestLinkFailure,
   pullRequestWriteFailure,
 } from "../support/pull-request-publication-errors";
-import {
-  requireDependencies,
-  requirePullRequestLinkDependencies,
-  requirePullRequestUpsertDependencies,
-} from "../support/required-task-dependencies";
 import { ensureNoDirectMergeEffect } from "../support/direct-merge-block";
 import { requirePullRequestManagement } from "../support/task-workflow-events";
 import type { CreateTaskServiceInput, TaskService } from "../task-service";
@@ -33,12 +28,6 @@ export const createTaskPullRequestManagementUseCases = ({
   linkPullRequest(input) {
     return Effect.gen(function* () {
       const { workspaceId, taskId, number } = input;
-      const dependencies = yield* requireDependencies(() =>
-        requirePullRequestLinkDependencies({
-          gitProviderResolver,
-          workspaceSettingsService,
-        }),
-      );
       const current = yield* taskStore.getTask(input);
       yield* requirePullRequestManagement(current);
       const metadata = yield* taskStore.getTaskMetadata(input);
@@ -59,16 +48,11 @@ export const createTaskPullRequestManagementUseCases = ({
         directMerge: metadata.directMerge,
       });
       const repoConfig = yield* gitProviderWorkspaceOf(
-        yield* dependencies.workspaceSettingsService.getLocalRepoConfig(input),
+        yield* workspaceSettingsService.getLocalRepoConfig(input),
       );
-      const provider = yield* dependencies.gitProviderResolver.resolve(repoConfig);
-      const selectedProviderId = provider.getDescriptor().id;
+      const provider = yield* gitProviderResolver.resolve(repoConfig);
       const pullRequests = yield* provider.pullRequests();
       const pullRequest = yield* pullRequests.getByNumber({ repoConfig, number });
-      yield* requirePullRequestProviderMatch({
-        configuredProviderId: selectedProviderId,
-        linkedProviderId: pullRequest.record.providerId,
-      });
       yield* taskStore.setPullRequest({
         workspaceId: input.workspaceId,
         taskId,
@@ -80,18 +64,8 @@ export const createTaskPullRequestManagementUseCases = ({
   upsertPullRequest(input) {
     return Effect.gen(function* () {
       const { taskId, content } = input;
-      const dependencies = yield* requireDependencies(() =>
-        requirePullRequestUpsertDependencies({
-          gitPort,
-          taskGit,
-          gitProviderResolver,
-          settingsConfig,
-          taskWorktreeService,
-          workspaceSettingsService,
-        }),
-      );
       const current = yield* taskStore.getTask(input);
-      const repoSettings = yield* dependencies.workspaceSettingsService.readRepoSettings(input);
+      const repoSettings = yield* workspaceSettingsService.readRepoSettings(input);
       const repoConfig = yield* requireShared(repoSettings, targetBranchSettings([current]));
       const providerWorkspace = yield* gitProviderWorkspaceOf(repoConfig);
       const effectiveRepoPath = providerWorkspace.repoPath;
@@ -103,7 +77,7 @@ export const createTaskPullRequestManagementUseCases = ({
         directMerge: metadata.directMerge,
       });
       const approval = yield* loadOpenApprovalContext(
-        dependencies,
+        { taskGit, settingsConfig, taskWorktreeService },
         taskWorkflows.forTask(current),
         taskId,
         current,
@@ -118,7 +92,7 @@ export const createTaskPullRequestManagementUseCases = ({
             cause,
           }),
       });
-      const provider = yield* dependencies.gitProviderResolver.resolve(repoConfig);
+      const provider = yield* gitProviderResolver.resolve(repoConfig);
       const pullRequests = yield* provider.pullRequests();
       // A REST provider write can fail after the push, so its errors name the pushed branch.
       const reportsPublishedBranch = ["azure_devops", "gitlab"].includes(
@@ -131,7 +105,7 @@ export const createTaskPullRequestManagementUseCases = ({
         });
       }
       const remote = yield* pullRequests.resolvePublishRemote({ repoConfig: providerWorkspace });
-      const pushResult = yield* dependencies.gitPort.pushBranch(
+      const pushResult = yield* gitPort.pushBranch(
         approval.workingDirectory,
         approval.sourceBranch,
         {
@@ -163,10 +137,6 @@ export const createTaskPullRequestManagementUseCases = ({
         })
         .pipe(Effect.mapError((cause) => (reportsPublishedBranch ? writeFailure(cause) : cause)));
       const linkFailure = pullRequestLinkFailure(pushDetails, pullRequest);
-      yield* requirePullRequestProviderMatch({
-        configuredProviderId: provider.getDescriptor().id,
-        linkedProviderId: pullRequest.providerId,
-      }).pipe(Effect.mapError((cause) => (reportsPublishedBranch ? linkFailure(cause) : cause)));
       yield* taskStore
         .setPullRequest({
           workspaceId: input.workspaceId,

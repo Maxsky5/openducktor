@@ -33,6 +33,7 @@ export type GitCommandResult = {
   stdout: string;
   stderr: string;
   exitCode?: number | null;
+  ok: boolean;
 };
 export type GitCommandError = HostOperationErrorAggregate | HostValidationErrorAggregate;
 export type GitCommandRunner = (
@@ -55,17 +56,9 @@ export type GitCommandRunner = (
     /** Starts no command, and succeeds without output, when the environment has this variable. */
     unlessEnv?: string;
   },
-) => Effect.Effect<
-  GitCommandResult & {
-    ok: boolean;
-  },
-  GitCommandError
->;
-const createGitEnvironment = (
-  env: NodeJS.ProcessEnv,
-  platform: NodeJS.Platform = process.platform,
-): NodeJS.ProcessEnv => ({
-  ...normalizeProcessEnvironment(env, platform),
+) => Effect.Effect<GitCommandResult, GitCommandError>;
+const createGitEnvironment = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({
+  ...normalizeProcessEnvironment(env, process.platform),
   GIT_TERMINAL_PROMPT: "0",
   // Read commands must not rewrite the index while the file tree reads its version.
   GIT_OPTIONAL_LOCKS: "0",
@@ -86,12 +79,9 @@ const readStdout = (stdout: string | Buffer, strict: boolean, args: string[]) =>
       })
     : Effect.succeed(String(stdout));
 export type ResolveGitCommand = () => Effect.Effect<string, HostOperationErrorAggregate>;
-export type GitCommandLaunchOptions = (
+export type GitCommandLaunchOptions =
   | { command: string; resolveCommand?: never }
-  | { command?: never; resolveCommand: ResolveGitCommand }
-) & {
-  platform?: NodeJS.Platform;
-};
+  | { command?: never; resolveCommand: ResolveGitCommand };
 
 const createGitCommandResolver = (options: GitCommandLaunchOptions): ResolveGitCommand => {
   let cachedCommand: string | null = null;
@@ -126,22 +116,11 @@ const runSpawnedGit = (
   },
   env: NodeJS.ProcessEnv,
   command: string,
-  platform: NodeJS.Platform,
-): Effect.Effect<
-  GitCommandResult & {
-    ok: boolean;
-  },
-  HostOperationErrorAggregate
-> =>
-  Effect.callback<
-    GitCommandResult & {
-      ok: boolean;
-    },
-    HostOperationErrorAggregate
-  >((resume, signal) => {
+): Effect.Effect<GitCommandResult, HostOperationErrorAggregate> =>
+  Effect.callback<GitCommandResult, HostOperationErrorAggregate>((resume, signal) => {
     let child: ReturnType<typeof spawn>;
     try {
-      const launch = createProcessCommandLaunch(command, args, env, platform);
+      const launch = createProcessCommandLaunch(command, args, env, process.platform);
       child = spawn(launch.command, launch.args, {
         cwd: workingDirectory,
         env: launch.env,
@@ -169,14 +148,7 @@ const runSpawnedGit = (
     let stdout = "";
     let stderr = "";
     let settled = false;
-    const finish = (
-      effect: Effect.Effect<
-        GitCommandResult & {
-          ok: boolean;
-        },
-        HostOperationErrorAggregate
-      >,
-    ): void => {
+    const finish = (effect: Effect.Effect<GitCommandResult, HostOperationErrorAggregate>): void => {
       if (settled) {
         return;
       }
@@ -254,8 +226,7 @@ export const createDefaultGitRunner = (
   const resolveCommand = createGitCommandResolver(launchOptions);
   return (workingDirectory, args, options) =>
     Effect.gen(function* () {
-      const platform = launchOptions.platform ?? process.platform;
-      const commandEnv = { ...createGitEnvironment(readEnv(), platform), ...options?.env };
+      const commandEnv = { ...createGitEnvironment(readEnv()), ...options?.env };
       if (options?.unlessEnv !== undefined && commandEnv[options.unlessEnv] !== undefined) {
         return { ok: true, stdout: "", stderr: "", exitCode: 0 };
       }
@@ -279,7 +250,6 @@ export const createDefaultGitRunner = (
           },
           commandEnv,
           command,
-          platform,
         );
         const stdout = yield* readStdout(Buffer.concat(chunks), options.strictUtf8 === true, args);
         return { ...result, stdout };
@@ -307,10 +277,9 @@ export const createDefaultGitRunner = (
           },
           commandEnv,
           command,
-          platform,
         );
       }
-      const launch = createProcessCommandLaunch(command, args, commandEnv, platform);
+      const launch = createProcessCommandLaunch(command, args, commandEnv, process.platform);
       const exit = yield* Effect.result(
         Effect.tryPromise({
           try: (signal) =>
@@ -365,58 +334,37 @@ export const requireNonEmptyEffect = (
         }),
       );
 };
-export const combineOutput = (stdout: string, stderr: string): string => {
-  const output = [stdout.trim(), stderr.trim()].filter(Boolean).join("\n");
-  return output.length > 0 ? output : "no output";
-};
+export const combineOutput = (stdout: string, stderr: string): string =>
+  combineOptionalOutput(stdout, stderr) || "no output";
 export const combineOptionalOutput = (stdout: string, stderr: string): string =>
   [stdout.trim(), stderr.trim()].filter(Boolean).join("\n");
 export const runGit = (runner: GitCommandRunner, workingDirectory: string, args: string[]) =>
-  Effect.gen(function* () {
-    const result = yield* runner(workingDirectory, args);
-    return result.stdout;
-  });
+  Effect.map(runner(workingDirectory, args), (result) => result.stdout);
 /** Reads output that a write applies again, so a byte that is not UTF-8 fails the read. */
 export const runGitStrictUtf8 = (
   runner: GitCommandRunner,
   workingDirectory: string,
   args: string[],
-) =>
-  Effect.gen(function* () {
-    const result = yield* runner(workingDirectory, args, { strictUtf8: true });
-    return result.stdout;
-  });
+) => Effect.map(runner(workingDirectory, args, { strictUtf8: true }), (result) => result.stdout);
 export const runGitAllowFailure = (
   runner: GitCommandRunner,
   workingDirectory: string,
   args: string[],
-): Effect.Effect<
-  GitCommandResult & {
-    ok: boolean;
-  },
-  GitCommandError
-> => runner(workingDirectory, args, { allowFailure: true });
+): Effect.Effect<GitCommandResult, GitCommandError> =>
+  runner(workingDirectory, args, { allowFailure: true });
 export const runGitWithStdin = (
   runner: GitCommandRunner,
   workingDirectory: string,
   args: string[],
   stdin: string,
-) =>
-  Effect.gen(function* () {
-    const result = yield* runner(workingDirectory, args, { stdin });
-    return result.stdout;
-  });
+) => Effect.map(runner(workingDirectory, args, { stdin }), (result) => result.stdout);
 export const runGitWithStdinAllowFailure = (
   runner: GitCommandRunner,
   workingDirectory: string,
   args: string[],
   stdin: string,
-): Effect.Effect<
-  GitCommandResult & {
-    ok: boolean;
-  },
-  GitCommandError
-> => runner(workingDirectory, args, { allowFailure: true, stdin });
+): Effect.Effect<GitCommandResult, GitCommandError> =>
+  runner(workingDirectory, args, { allowFailure: true, stdin });
 export const referenceExists = (
   runner: GitCommandRunner,
   workingDirectory: string,

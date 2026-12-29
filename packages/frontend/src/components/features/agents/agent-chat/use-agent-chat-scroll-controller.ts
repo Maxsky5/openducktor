@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   useOnSessionViewShow,
   useSessionViewShownReader,
@@ -127,10 +127,7 @@ export function useAgentChatScrollController({
   const lastScrollHeightRef = useRef(0);
   const lastClientHeightRef = useRef(0);
   const edgesRef = useRef<EdgeState>({ nearBottom: true, nearTop: true });
-  const [edges, dispatchEdges] = useReducer(
-    (_current: EdgeState, next: EdgeState) => next,
-    edgesRef.current,
-  );
+  const [edges, setEdges] = useState(edgesRef.current);
 
   // The caller runs its scroll effects after this one, so they use the committed row window.
   useLayoutEffect(() => {
@@ -153,7 +150,7 @@ export function useAgentChatScrollController({
     }
 
     edgesRef.current = { nearBottom, nearTop };
-    dispatchEdges(edgesRef.current);
+    setEdges(edgesRef.current);
   }, [messagesContainerRef]);
 
   const setPinned = useCallback(

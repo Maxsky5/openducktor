@@ -39,13 +39,9 @@ const cleanupRefused = (effectiveWorktreePath: string, cause?: unknown): HostVal
     message: `Refusing worktree cleanup outside managed roots for ${effectiveWorktreePath}`,
     cause,
   });
-const cleanupIdentityChanged = (
-  effectiveWorktreePath: string,
-  cause?: unknown,
-): HostValidationError =>
+const cleanupIdentityChanged = (effectiveWorktreePath: string): HostValidationError =>
   new HostValidationError({
     message: `Refusing worktree cleanup because its filesystem identity changed for ${effectiveWorktreePath}`,
-    cause,
   });
 const canonicalPathPlatform = process.platform === "win32" ? "windows" : "posix";
 const isStableManagedCleanupPath = (

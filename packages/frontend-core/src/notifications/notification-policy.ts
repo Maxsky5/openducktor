@@ -1,6 +1,5 @@
 import { normalizeSessionErrorMessage } from "@openducktor/core";
 import {
-  notificationOccurrenceSchema,
   notificationKindSettingOf,
   notificationSettingsSchema,
   type NotificationDeliveryPermission,
@@ -9,6 +8,7 @@ import {
   type NotificationSettings,
   type NotificationTarget,
 } from "@openducktor/contracts";
+import { errorMessage } from "../lib/errors";
 import { buildNotificationCopy } from "./notification-copy";
 import { resolveNotificationCue } from "./notification-cue";
 import type {
@@ -31,7 +31,7 @@ export type NotificationDispatchResult = {
 };
 
 export type NotificationDispatchFailure = {
-  channel: "coordination" | "in_app" | "os" | "sound" | "settings";
+  channel: "coordination" | "in_app" | "os" | "sound";
   kind: NotificationOccurrence["kind"];
   occurrenceId: string;
   workspaceId: string;
@@ -51,7 +51,6 @@ type CreateNotificationPolicyOptions = {
   os: OsNotificationAdapter;
   sound: SoundNotificationAdapter;
   onFailure(failure: NotificationDispatchFailure): void;
-  onSettingsRecovered?(): void;
 };
 
 type DeliveryChannel = "in_app" | "os" | "sound";
@@ -66,7 +65,6 @@ export const createNotificationPolicy = ({
   os,
   sound,
   onFailure,
-  onSettingsRecovered = () => {},
 }: CreateNotificationPolicyOptions) => {
   const localOccurrences = new Set<string>();
   const externalOccurrences = new Set<string>();
@@ -81,13 +79,11 @@ export const createNotificationPolicy = ({
   };
 
   const dispatch = async (
-    rawOccurrence: NotificationOccurrence,
+    occurrence: NotificationOccurrence,
     context: NotificationDispatchContext,
     settings: NotificationSettings,
   ): Promise<NotificationDispatchResult> => {
-    const occurrence = notificationOccurrenceSchema.parse(rawOccurrence);
     const selectedSettings = notificationSettingsSchema.removeDefault().parse(settings);
-    onSettingsRecovered();
     const kindSettings = notificationKindSettingOf(selectedSettings, occurrence.kind);
     if (!kindSettings) {
       throw new Error(
@@ -149,7 +145,7 @@ export const createNotificationPolicy = ({
         if (delivery) {
           reportFailure(occurrence, {
             channel: delivery.channel,
-            message: errorMessage(result.reason),
+            message: errorMessage(result.reason).slice(0, 500),
           });
         }
       }
@@ -170,11 +166,6 @@ export const createNotificationPolicy = ({
   };
 
   return { dispatch };
-};
-
-const errorMessage = (cause: unknown): string => {
-  const message = cause instanceof Error ? cause.message : String(cause);
-  return message.slice(0, 500);
 };
 
 const targetIncludesInApp = (target: NotificationTarget): boolean =>

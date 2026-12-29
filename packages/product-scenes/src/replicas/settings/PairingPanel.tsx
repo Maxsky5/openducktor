@@ -24,7 +24,6 @@ export type PairingView = "start" | "open" | "paired";
 
 type PairingPanelProps = {
   view: PairingView;
-  tab: "code" | "qr";
   endpoint: string;
   code: string;
   /** The time left of the code, such as 4:12. */
@@ -79,7 +78,6 @@ function CopyButton(): ReactElement {
 
 export function PairingPanel({
   view,
-  tab,
   endpoint,
   code,
   expires,
@@ -90,7 +88,7 @@ export function PairingPanel({
     <div className="rc-pairing" data-pairing={view}>
       <StartCard paired={false} />
       <StartCard paired />
-      <section className="rc-card rc-panel" data-for="open" data-tab={tab} data-pairing-panel="">
+      <section className="rc-card rc-panel" data-for="open" data-tab="qr" data-pairing-panel="">
         <span className="rc-panel-head">
           <strong>Add a device</strong>
           <span>The code works for one device.</span>

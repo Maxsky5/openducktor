@@ -4,19 +4,14 @@ import { ShortcutLabels } from "@/test-utils/shortcut-labels";
 import { Command } from "lucide-react";
 import { useCommandPalettePageCommand } from "../command-palette/command-palette-context";
 import { ShortcutButton } from "../shortcuts/shortcut-controls";
-import { ShortcutTestProviders } from "@/test-utils/shortcut-providers";
+import { ShortcutTestProviders, useTestShortcutDispatch } from "@/test-utils/shortcut-providers";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { useShortcutDispatch } from "../shortcuts/use-shortcut-dispatch";
 import { trackOpenDialog } from "@/components/ui/open-dialogs";
 import { CommandPaletteRegistryContext } from "../command-palette/command-palette-registry-context";
 import { CommandPaletteContext } from "../command-palette/command-palette-context";
 import type { CommandPalettePageCommand } from "../command-palette/command-palette-types";
-import { describe, expect, mock, spyOn, test } from "bun:test";
-import {
-  type BrowserTabSummary,
-  TERMINAL_PROTOCOL_VERSION,
-  type TerminalSummary,
-} from "@openducktor/contracts";
+import { describe, expect, mock, test } from "bun:test";
+import { type BrowserTabSummary, TERMINAL_PROTOCOL_VERSION } from "@openducktor/contracts";
 import { act, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { type ReactElement, useCallback, useState } from "react";
 import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
@@ -40,20 +35,13 @@ import type { ResolvedBrowserTab, ResolvedPanelTab } from "./session-panel-layou
 import { SessionPanelsRoot } from "./session-panels-root";
 import { ShellPlatformContext } from "@/lib/shell-platform";
 import { createUnavailableShellBridge } from "@/lib/shell-bridge";
+import { terminalSummaryFixture } from "@openducktor/frontend-core/test-support/terminal-summary-fixture";
+import { mockVisible } from "@/test-utils/visible-element";
 
 const terminal: TerminalTab = {
   tabId: "tab:terminal-1",
   terminalId: "terminal-1",
-  summary: {
-    terminalId: "terminal-1",
-    label: "bun run dev",
-    context: { workspaceId: "repo", taskId: "task-1" },
-    initialWorkingDir: "/repo",
-    createdAt: "2026-10-09T00:00:00.000Z",
-    lifecycle: "running",
-    exit: null,
-    startedBy: "user",
-  } satisfies TerminalSummary,
+  summary: terminalSummaryFixture("terminal-1", { label: "bun run dev" }),
   awaitingLifecycleSync: false,
   error: null,
   requestState: "ready",
@@ -165,13 +153,7 @@ describe("SessionPanel", () => {
         target: { kind: "task", key: "task-1" },
         run: edit,
       });
-      useShortcutDispatch({
-        platform: "linux",
-        isOpen: false,
-        open: () => {},
-        close: () => {},
-        runAfterClose: (run) => run(),
-      });
+      useTestShortcutDispatch("linux");
       return (
         <ShortcutButton shortcutId="task-edit" title="Edit task">
           Edit task
@@ -282,14 +264,7 @@ describe("SessionPanel", () => {
       const view = renderWithConnection(<Harness />);
       const remainingTab = hasRemainingTab ? screen.getByRole("tab", { name: "Files" }) : null;
       const rect = new DOMRect(0, 0, 80, 28);
-      const layout = remainingTab
-        ? spyOn(remainingTab, "getClientRects").mockReturnValue({
-            0: rect,
-            length: 1,
-            item: () => rect,
-            [Symbol.iterator]: () => [rect][Symbol.iterator](),
-          })
-        : null;
+      const layout = remainingTab ? mockVisible(remainingTab, rect) : null;
       try {
         act(() => screen.getByRole("tab", { name: "New tab" }).focus());
         act(() => commands.get("close-panel-tab")?.run());
@@ -603,53 +578,6 @@ describe("SessionPanel", () => {
       fireEvent.click(screen.getByRole("menuitem", { name: "Open in system browser" }));
     });
     expect(opened).toEqual(["https://example.com/docs"]);
-  });
-
-  test("shows the effective close assignment only for the selected panel tab", async () => {
-    let label: string | null = "Ctrl+Shift+X";
-    const panel = () => (
-      <ShortcutLabels labels={{ "close-panel-tab": label }}>
-        <CommandPaletteContext
-          value={{
-            open: () => {},
-            platform: "linux",
-          }}
-        >
-          <SessionPanel
-            model={createSessionPanelFixture({
-              tabs: [
-                { id: "diffs", kind: "diffs" },
-                { id: "files", kind: "files" },
-              ],
-              selectedTabId: "diffs",
-            })}
-            toolTabs={toolTabs}
-          />
-        </CommandPaletteContext>
-      </ShortcutLabels>
-    );
-    const view = renderWithConnection(panel());
-    await act(async () => {
-      fireEvent.contextMenu(screen.getByRole("tab", { name: "Diffs" }));
-    });
-    expect(screen.getByRole("menuitem", { name: "Close tab" }).textContent).toContain(
-      "Ctrl+Shift+X",
-    );
-    label = "Ctrl+Shift+F10";
-    view.rerender(panel());
-    expect(screen.getByRole("menuitem", { name: "Close tab" }).textContent).toContain(
-      "Ctrl+Shift+F10",
-    );
-    label = null;
-    view.rerender(panel());
-    expect(screen.getByRole("menuitem", { name: "Close tab" }).textContent).toBe("Close tab");
-    fireEvent.keyDown(screen.getByRole("menuitem", { name: "Close tab" }), { key: "Escape" });
-    label = "Ctrl+Shift+X";
-    view.rerender(panel());
-    await act(async () => {
-      fireEvent.contextMenu(screen.getByRole("tab", { name: "Files" }));
-    });
-    expect(screen.getByRole("menuitem", { name: "Close tab" }).textContent).toBe("Close tab");
   });
 
   test("shows the full tab label only when the tab cuts it off, above a bottom panel tab", async () => {

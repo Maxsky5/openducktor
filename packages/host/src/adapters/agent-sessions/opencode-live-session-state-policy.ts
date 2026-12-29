@@ -1,4 +1,8 @@
-import { liveSessionRefKey, toLiveSessionRef } from "./live-session-ref";
+import {
+  liveSessionRefKey,
+  liveSessionRefsEqual,
+  toLiveSessionRef,
+} from "../../application/agent-sessions/live-session-ref";
 import {
   type AgentSessionActivity,
   type RuntimeSessionScope,
@@ -10,7 +14,6 @@ import type { AgentEvent } from "@openducktor/core";
 import type { z } from "zod";
 import { HostValidationError } from "../../effect/host-errors";
 import type { OpenCodeEarlyContext } from "./opencode-live-session-early-context";
-import { refsEqual } from "./opencode-live-session-normalization";
 
 export type OpenCodeLiveSession = {
   snapshot: AgentSessionLiveSnapshot;
@@ -26,7 +29,7 @@ export const requireOpenCodeLiveSession = (
   ref: AgentSessionLiveRef,
 ): OpenCodeLiveSession => {
   const session = sessionsByRef.get(liveSessionRefKey(ref));
-  if (!session || !refsEqual(session.snapshot.ref, ref)) {
+  if (!session) {
     throw new HostValidationError({
       field: "sessionRef",
       message: `OpenCode session '${ref.externalSessionId}' does not belong to runtime '${runtimeId}' with the supplied reference.`,
@@ -116,13 +119,11 @@ export const openCodeSessionTreeRefs = (
 ): AgentSessionLiveRef[] => {
   const all = [...sessions];
   const refs = [toLiveSessionRef(ref)];
-  for (let index = 0; index < refs.length; index += 1) {
-    const parent = refs[index];
-    if (!parent) continue;
+  for (const parent of refs) {
     for (const session of all)
       if (
         session.snapshot.parentExternalSessionId === parent.externalSessionId &&
-        !refs.some((candidate) => refsEqual(candidate, session.snapshot.ref))
+        !refs.some((candidate) => liveSessionRefsEqual(candidate, session.snapshot.ref))
       )
         refs.push(toLiveSessionRef(session.snapshot.ref));
   }
@@ -174,25 +175,29 @@ export const withStatusUnavailable = (
 export const withReadStatus = (
   session: OpenCodeLiveSession,
   runtimeActivity: AgentSessionActivity,
-): OpenCodeLiveSession => {
-  const next = { ...session, runtimeActivity, snapshot: withConfirmedStatus(session.snapshot) };
-  return {
-    ...next,
-    snapshot: parseOpenCodeLiveSnapshot(
-      { ...next.snapshot, activity: openCodeActivityForPending(next) },
-      "opencode-live-session.refresh-status",
-    ),
-  };
-};
+): OpenCodeLiveSession => ({
+  ...session,
+  runtimeActivity,
+  snapshot: parseOpenCodeLiveSnapshot(
+    {
+      ...withConfirmedStatus(session.snapshot),
+      activity: openCodeActivityForPending(session.snapshot, runtimeActivity),
+    },
+    "opencode-live-session.refresh-status",
+  ),
+});
 
-export const openCodeActivityForPending = (session: OpenCodeLiveSession): AgentSessionActivity => {
-  if (session.snapshot.pendingQuestions.length > 0) {
+export const openCodeActivityForPending = (
+  pending: Pick<AgentSessionLiveSnapshot, "pendingApprovals" | "pendingQuestions">,
+  runtimeActivity: AgentSessionActivity,
+): AgentSessionActivity => {
+  if (pending.pendingQuestions.length > 0) {
     return "waiting_for_question";
   }
-  if (session.snapshot.pendingApprovals.length > 0) {
+  if (pending.pendingApprovals.length > 0) {
     return "waiting_for_permission";
   }
-  return session.runtimeActivity;
+  return runtimeActivity;
 };
 
 export const parseOpenCodeLiveSnapshot = (

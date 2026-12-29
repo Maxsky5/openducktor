@@ -54,9 +54,6 @@ export const systemOpenInToolInfoSchema = z.object({
 });
 export type SystemOpenInToolInfo = z.infer<typeof systemOpenInToolInfoSchema>;
 
-export const systemOpenInToolListSchema = z.array(systemOpenInToolInfoSchema);
-export type SystemOpenInToolList = z.infer<typeof systemOpenInToolListSchema>;
-
 export const systemListOpenInToolsRequestSchema = z.object({
   runnerId: runnerIdSchema,
   forceRefresh: z.boolean().optional(),

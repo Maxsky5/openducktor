@@ -67,7 +67,6 @@ export function ForkView(props: SceneViewProps): ReactElement {
         className="fk-window"
         dialog={
           <ForkDialog
-            location="new_worktree"
             source={SOURCE}
             worktree={WORKTREE}
             runtime={SESSION.runtime}

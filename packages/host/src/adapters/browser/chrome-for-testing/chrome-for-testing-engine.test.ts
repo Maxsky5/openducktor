@@ -75,13 +75,7 @@ const makeEngine = async (
   return { engine, events, states, chromes, configRoot };
 };
 
-const failureOf = async <A>(
-  effect: Effect.Effect<A, { readonly code: string; readonly message: string }>,
-) => {
-  const result = await Effect.runPromise(Effect.result(effect));
-  if (result._tag !== "Failure") throw new Error("Expected a failure.");
-  return result.failure;
-};
+const failureOf = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(Effect.flip(effect));
 
 const createTab = (engine: BrowserEnginePort, tabId = TAB_ID, url = "http://localhost:3000/") =>
   engine.createTab({ tabId, workspaceId: "acme", url, viewport: null });

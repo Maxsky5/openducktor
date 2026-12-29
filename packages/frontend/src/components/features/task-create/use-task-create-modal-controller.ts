@@ -8,7 +8,7 @@ import {
 } from "@/components/features/task-description-editor/task-description-assets";
 import { readFileAsBase64 } from "@/lib/read-file-as-base64";
 
-type DesktopTaskCreateModalControllerOptions = Omit<
+export type DesktopTaskCreateModalControllerOptions = Omit<
   TaskCreateModalControllerOptions<File>,
   | "readFileBase64"
   | "createPreviewUrl"

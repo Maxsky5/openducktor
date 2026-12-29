@@ -1,3 +1,4 @@
+import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentEvent } from "@openducktor/core";
 import {
   type ClaudeEventSession,
@@ -8,17 +9,11 @@ import { isClaudeSubagentTranscriptTarget } from "./claude-agent-sdk-subagent-tr
 import { decodeClaudeToolResultValue } from "./claude-agent-sdk-tool-shapes";
 import { isClaudeHumanUserMessage } from "./claude-agent-sdk-user-messages";
 import { historyMessageText } from "./claude-agent-sdk-utils";
-import {
-  type ClaudeUserToolResultIngress,
-  parseClaudeUserToolResultIngress,
-} from "./claude-agent-sdk-ingress-schemas";
-import type {
-  ClaudeSdkMessageProjection,
-  ClaudeSdkUserMessageProjection,
-} from "./claude-agent-sdk-message-projection";
+import type { ClaudeUserToolResultIngress } from "./claude-agent-sdk-ingress-schemas";
+import type { ClaudeSdkUserMessageProjection } from "./claude-agent-sdk-message-projection";
 
 type ForwardedClaudeSubagentMessage = {
-  message: ClaudeSdkMessageProjection;
+  message: SDKMessage;
   session: ClaudeEventSession;
 };
 
@@ -41,17 +36,6 @@ const hasToolResultForParent = (
   return directResult?.toolUseId === parentToolUseId;
 };
 
-const isClaudeToolResultUserMessage = (
-  message: ClaudeSdkUserMessageProjection,
-  parsedUserToolResult?: ClaudeUserToolResultIngress | undefined,
-): boolean => {
-  const content = message.message.content;
-  if (Array.isArray(content) && content.some((block) => block.type === "tool_result")) {
-    return true;
-  }
-  return (parsedUserToolResult ?? parseClaudeUserToolResultIngress(message)).toolResults.length > 0;
-};
-
 export const emitClaudeSubagentUserMessage = ({
   emit,
   message,
@@ -61,16 +45,15 @@ export const emitClaudeSubagentUserMessage = ({
 }: {
   emit: (event: AgentEvent) => void;
   message: ClaudeSdkUserMessageProjection;
-  parsedUserToolResult?: ClaudeUserToolResultIngress | undefined;
+  parsedUserToolResult: ClaudeUserToolResultIngress;
   session: ClaudeEventSession;
   timestamp: string;
 }): void => {
-  const messageValue = message;
   const content = message.message;
   if (
     !isClaudeSubagentTranscriptTarget(session.externalSessionId) ||
-    isClaudeToolResultUserMessage(message, parsedUserToolResult) ||
-    !isClaudeHumanUserMessage(messageValue)
+    parsedUserToolResult.toolResults.length > 0 ||
+    !isClaudeHumanUserMessage(message)
   ) {
     return;
   }
@@ -91,7 +74,7 @@ export const emitClaudeSubagentUserMessage = ({
   });
 };
 
-const forwardedSubagentParentToolUseId = (message: ClaudeSdkMessageProjection): string | null => {
+const forwardedSubagentParentToolUseId = (message: SDKMessage): string | null => {
   if (
     message.type !== "assistant" &&
     message.type !== "user" &&
@@ -112,7 +95,7 @@ const forwardedSubagentParentToolUseId = (message: ClaudeSdkMessageProjection): 
 
 export const resolveForwardedClaudeSubagentMessage = (
   session: ClaudeEventSession,
-  message: ClaudeSdkMessageProjection,
+  message: SDKMessage,
 ): ForwardedClaudeSubagentMessage | null | undefined => {
   const parentToolUseId = forwardedSubagentParentToolUseId(message);
   if (!parentToolUseId) {
@@ -122,7 +105,7 @@ export const resolveForwardedClaudeSubagentMessage = (
   if (!childSession) {
     return null;
   }
-  const forwardedMessage: ClaudeSdkMessageProjection =
+  const forwardedMessage: SDKMessage =
     "parent_tool_use_id" in message ? { ...message, parent_tool_use_id: null } : message;
   return {
     message: forwardedMessage,

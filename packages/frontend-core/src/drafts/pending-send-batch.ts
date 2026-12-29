@@ -48,7 +48,6 @@ export const settlePendingItems = <Item extends PendingSendItem>(
   submissionId: string,
   settle: (item: Item, ownerKey: string) => Item | null,
 ): { itemsByOwner: Record<string, Item[]>; changedOwnerKeys: string[] } | null => {
-  if (submissionId.length === 0) return null;
   const next: Record<string, Item[]> = {};
   const changedOwnerKeys: string[] = [];
   for (const [ownerKey, items] of Object.entries(itemsByOwner)) {

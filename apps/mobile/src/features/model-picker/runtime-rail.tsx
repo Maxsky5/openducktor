@@ -26,7 +26,6 @@ function RailTab({
       feedback="scale"
       radius={10}
       hitSlop={{ top: 4, bottom: 4 }}
-      disabled={tab.disabledReason !== null}
       onPress={() => {
         if (active) return;
         haptics.selection();
@@ -34,8 +33,7 @@ function RailTab({
       }}
       accessibilityRole="tab"
       accessibilityLabel={favorites ? "Favorite models" : `${tab.label} runtime`}
-      accessibilityHint={tab.disabledReason ?? undefined}
-      accessibilityState={{ selected: active, disabled: tab.disabledReason !== null }}
+      accessibilityState={{ selected: active }}
       style={[styles.tab, favorites && styles.iconTab]}
     >
       {tab.runtimeKind ? (

@@ -11,8 +11,6 @@ import type { TerminalServiceError } from "./terminal-service-error";
 /** The lines of a command terminal. They run in order and stop after the first failed line. */
 export type TerminalCommandLines = readonly [string, ...string[]];
 
-export type { TerminalCommandResult } from "@openducktor/contracts";
-
 export type TerminalCommandRequest = TerminalOwnedLaunchSpec & {
   label: string;
   commandLines: TerminalCommandLines;

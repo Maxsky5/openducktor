@@ -1,5 +1,6 @@
 import type { AgentSessionAssociation } from "@openducktor/contracts";
 import type { AgentChatDraftIdentity } from "@openducktor/frontend-core/drafts/agent-chat-draft-storage";
+import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
 import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { WorkOwnerRef } from "@/features/work-owner/work-owner-params";
 import type { TerminalRouteContext } from "@/navigation/terminal-route-params";
@@ -72,10 +73,7 @@ export const resolveTerminalChatDestination = ({
   return {
     identity: {
       workspaceId: ownerRef.workspaceId,
-      runnerId: session.runnerId,
-      externalSessionId: session.externalSessionId,
-      runtimeKind: session.runtimeKind,
-      workingDirectory: session.workingDirectory,
+      ...toAgentSessionIdentity(session),
     },
     taskId: ownerRef.taskId,
   };

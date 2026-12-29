@@ -31,7 +31,7 @@ export type KindOption<Kind extends string> = {
 type Kinds<Kind extends string> = readonly [KindOption<Kind>, ...KindOption<Kind>[]];
 
 type NewElementButtonProps<Kind extends string> = {
-  /** The command, such as "Add state". It is the popover title too. */
+  /** The command, such as "Add state". It is the dialog title too. */
   label: string;
   placeholder: string;
   /** An outlined button, a section header icon, or a link in an empty section. */
@@ -49,7 +49,6 @@ type NewElementButtonProps<Kind extends string> = {
     }
 );
 
-/** The brand-coloured text link of an empty section, such as "Add a step". */
 /**
  * The menu of a narrow trigger, such as a pill or an add link: as wide as its options, never
  * narrower than its trigger, so no option is cut.
@@ -57,6 +56,7 @@ type NewElementButtonProps<Kind extends string> = {
 export const CONTENT_MENU_CLASS =
   "w-max min-w-[max(var(--radix-popover-trigger-width),14rem)] max-w-[min(22rem,var(--radix-popover-content-available-width))]";
 
+/** The brand-coloured text link of an empty section, such as "Add a step". */
 export const LINK_BUTTON_CLASS =
   "inline-flex items-center gap-1 self-start rounded-sm text-xs font-medium text-(--workflow-selection) underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 

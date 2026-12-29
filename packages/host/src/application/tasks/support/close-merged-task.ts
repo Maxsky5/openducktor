@@ -7,15 +7,11 @@ import {
   errorMessage,
   toHostOperationError,
 } from "../../../effect/host-errors";
-import type { TaskActivityGuardPort } from "../../../ports/task-activity-guard-port";
-import type { TaskGitPort } from "../../../ports/task-git-port";
-import type { TaskCleanupPort } from "../../../ports/task-cleanup-port";
 import type { TaskRecord } from "../../../ports/task-repository-ports";
 import type { TaskWorktreeOwnerReader } from "../../../ports/task-worktree-owner-port";
 import type { TaskServiceUseCaseInput } from "../task-service";
 import type { TaskCompletionState } from "../task-completion-state";
 import { createTaskMutationProgressFailure } from "../task-mutation-progress-failure";
-import type { requireMergedTaskCleanupDependencies } from "./required-task-dependencies";
 import { cleanupConfirmedMergeClose } from "./task-close-cleanup";
 import { enrichTask } from "./task-workflow-helpers";
 import { coreTaskTransition } from "./task-workflow-events";
@@ -23,17 +19,21 @@ import { canonicalCheckoutPath } from "./canonical-checkout-path";
 
 /** Callers hold the task lifecycle guard and validate closure before entering this operation. */
 export const closeMergedTask = (
-  services: ReturnType<typeof requireMergedTaskCleanupDependencies> &
-    Pick<
-      TaskServiceUseCaseInput,
-      "taskStore" | "completionState" | "taskSessionLifecycleCoordinator" | "taskWorkflows"
-    > & {
-      taskGit: TaskGitPort;
-      taskCleanup: TaskCleanupPort;
-      taskActivityGuard: TaskActivityGuardPort | undefined;
-      worktreeOwners: TaskWorktreeOwnerReader | undefined;
-      workflow: TaskWorkflow;
-    },
+  services: Pick<
+    TaskServiceUseCaseInput,
+    | "taskStore"
+    | "completionState"
+    | "taskSessionLifecycleCoordinator"
+    | "taskWorkflows"
+    | "gitPort"
+    | "taskGit"
+    | "taskCleanup"
+    | "taskActivityGuard"
+    | "terminalService"
+  > & {
+    worktreeOwners: TaskWorktreeOwnerReader | undefined;
+    workflow: TaskWorkflow;
+  },
   input: TaskDirectMergeCompleteIntent,
   /** The settings of `closeSettings` for `input` and the merge. */
   repoConfig: CleanupConfig,

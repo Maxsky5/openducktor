@@ -1,5 +1,5 @@
 import type { AgentSessionLiveSnapshot } from "@openducktor/contracts";
-import { agentSessionRefKey } from "@openducktor/core";
+import { agentSessionRefKey, setBoundedMapEntry } from "@openducktor/core";
 
 const MAX_REVIEWS = 64;
 
@@ -20,12 +20,7 @@ export const createRuntimeImpactConfirmations = () => {
   return {
     issue(review: ReviewedRuntimeImpact): string {
       const token = crypto.randomUUID();
-      reviews.set(token, review);
-      while (reviews.size > MAX_REVIEWS) {
-        const oldest = reviews.keys().next().value;
-        if (oldest === undefined) break;
-        reviews.delete(oldest);
-      }
+      setBoundedMapEntry(reviews, token, review, MAX_REVIEWS);
       return token;
     },
     accept(token: string | undefined, current: ReviewedRuntimeImpact): boolean {

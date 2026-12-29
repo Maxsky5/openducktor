@@ -11,10 +11,6 @@ export const buildDiffPreloadEntries = (
   expandedFiles: ReadonlySet<string>,
   limit: number,
 ): DiffPreloadEntry[] => {
-  if (limit <= 0) {
-    return [];
-  }
-
   if (expandedFiles.size > 0) {
     return [];
   }

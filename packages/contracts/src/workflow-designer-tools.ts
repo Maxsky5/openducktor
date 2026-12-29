@@ -20,6 +20,7 @@ import {
   updateWorkflowResultSchema,
   WORKFLOW_DRAFT_BATCH_RULES,
   workflowDraftEditResultSchema,
+  workflowPromptSummarySchema,
 } from "./workflow-designer-edit-tool-schemas";
 import {
   type WorkflowAvailability,
@@ -44,8 +45,6 @@ const versionInputSchema = z
   .describe("A published version. Default: the draft, else the latest version.");
 
 const problemsSchema = z.array(workflowProblemSchema);
-
-const workflowPromptSummarySchema = workflowPromptSchema.omit({ template: true });
 
 const roleFields = workflowRoleInputSchema.shape;
 

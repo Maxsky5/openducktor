@@ -5,6 +5,7 @@ import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { AgentSessionBusyError } from "../../ports/agent-session-send-error";
 import { createSessionOperationOwner } from "./session-operation-owner";
 import { createAgentMessageDeliveryService } from "./agent-message-delivery-service";
+import { operationPolicyStub } from "./test-support/operation-policy-stub";
 
 const target = {
   runnerId: TEST_RUNNER_ID,
@@ -16,22 +17,10 @@ const target = {
 };
 
 test("Stop during queue Resume preparation retains the pause and prevents post-Stop delivery", async () => {
-  const unexpected = () => Effect.die(new Error("Unexpected policy preparation"));
   const owner = createSessionOperationOwner({
     resolveRoot: () => Effect.succeed(target),
     retain: () => Effect.void,
-    policyFor: () => ({
-      run: (_ref, _operation, work) => work,
-      runSend: (_ref, work) => work,
-      validateRef: unexpected,
-      prepareForkSource: () => Effect.die(new Error("unexpected fork source read")),
-      prepareDelivery: unexpected,
-      prepareSend: unexpected,
-      prepareResume: unexpected,
-      prepareModelUpdate: unexpected,
-      recordAcceptedMessage: unexpected,
-      recordAcceptedGoal: unexpected,
-    }),
+    policyFor: () => operationPolicyStub(),
     publish: () => Effect.void,
   });
   const entered = Deferred.makeUnsafe<void>();

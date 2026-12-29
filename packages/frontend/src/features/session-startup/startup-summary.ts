@@ -1,10 +1,8 @@
-import type { StartupStep } from "@openducktor/contracts";
 import type { StartupAttempt } from "@openducktor/frontend-core/sessions/startup/startup-attempt-store";
 import { terminalCommandSucceeded } from "@openducktor/frontend-core/terminals/terminal-command-result";
 import { actionResultText } from "./action-result-text";
 import {
   startupActiveStep,
-  startupStepHasFailure,
   startupStepHasWarning,
   startupTraceRows,
 } from "@openducktor/frontend-core/sessions/startup/startup-trace";
@@ -21,7 +19,7 @@ export function startupIssue(attempt: StartupAttempt): string | undefined {
           attempt.error === `${step.failure?.message} ${step.failure?.nextAction}`),
     );
   const result = failed?.action?.result;
-  return result && !terminalCommandSucceeded(result) ? actionResultText(result) : attempt.error;
+  return result ? actionResultText(result) : attempt.error;
 }
 
 export function startupWarning(attempt: StartupAttempt): string | undefined {
@@ -53,7 +51,12 @@ export function startupTitle(attempt: StartupAttempt): string {
   const subject = scope.kind === "task" ? `${attempt.roleLabel ?? "Task"} session` : "Session";
   switch (attempt.status.phase) {
     case "ready": {
-      if (startupCurrentStep(attempt)) return `${subject} ready with a setup error`;
+      const hasFailedAction = attempt.operations.some((operation) =>
+        operation.steps.some(
+          ({ action }) => action?.result && !terminalCommandSucceeded(action.result),
+        ),
+      );
+      if (hasFailedAction) return `${subject} ready with a setup error`;
       if (startupWarning(attempt)) return `${subject} ready with a warning`;
       return `${subject} ready`;
     }
@@ -84,16 +87,4 @@ export function startupProgressToggleLabel(
 ): string {
   if (expanded) return hasTrace ? "Hide progress" : "Hide details";
   return !hasTrace || phase === "ready" ? "Details" : "View progress";
-}
-
-function startupCurrentStep(attempt: StartupAttempt): StartupStep | undefined {
-  const steps = attempt.operations.flatMap((operation) => operation.steps);
-  if (attempt.status.phase === "ready")
-    return steps.findLast((step) =>
-      Boolean(step.action?.result && !terminalCommandSucceeded(step.action.result)),
-    );
-  return (
-    steps.findLast((step) => step.state === "running" || step.state === "waiting") ??
-    steps.findLast((step) => startupStepHasFailure(step))
-  );
 }

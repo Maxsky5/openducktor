@@ -27,7 +27,7 @@ Each adapter keeps its native protocol inside the adapter and exposes OpenDuckto
 
 `RuntimeInstanceSummary` contains the runtime kind, runtime profile ID, runtime ID, route, start time, and descriptor. It contains no repository or working directory, because one instance serves every workspace. Keep it at registry and adapter boundaries. A replacement instance receives a new runtime ID.
 
-`RuntimeRoute` can be `local_http`, `stdio`, or `host_service`. A `local_http` route must use the loopback host `localhost`, `127.0.0.1`, or `::1`. Never persist a route. `RuntimeTransport` carries request-scoped `local_http` and `stdio` connections. A host service can resolve inside its host adapter without a new public transport type.
+`RuntimeRoute` can be `local_http`, `stdio`, or `host_service`. A `local_http` route must use the loopback host `localhost`, `127.0.0.1`, or `::1`. Never persist a route. A host service can resolve inside its host adapter without a new public transport type.
 
 The host keeps OpenCode V2 authentication in its private runtime connection. A public `local_http` route supplies the endpoint only. An adapter must resolve the owned connection before it calls OpenCode.
 
@@ -401,18 +401,6 @@ Shared code reads runtime behavior from the descriptor or the host traits, never
 |---|---|
 | Required | ODT workflow tools, read-only auto-reject, start modes, and prompt parts |
 | Optional | Steering, goals, history, approvals, questions, attachments, slash commands, file search, skill and subagent references, profiles, variants, todos, diff, file status, MCP status, generated images, and subagents |
-
-Capability classes record why a gate exists.
-
-| Class | Use |
-|---|---|
-| `baseline` | Start modes and prompt parts |
-| `workflow` | ODT tools, approvals, read-only roles, and questions |
-| `role_scoped` | Workflow scopes |
-| `launch_scoped` | Fork and history |
-| `optional_enhancement` | All optional product features |
-
-Workflow aliases and blocked tools are `workflow`. Fork targets and history details are `launch_scoped`. Approval and question details are `workflow`.
 
 | Role | Required scopes |
 |---|---|

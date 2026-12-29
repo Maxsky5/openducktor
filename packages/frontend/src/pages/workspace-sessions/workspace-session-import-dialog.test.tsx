@@ -3,9 +3,9 @@ import {
   TEST_RUNNER_ID,
   testLaunchWorkspace,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { expect, test } from "bun:test";
 import {
-  DEFAULT_AGENT_RUNTIMES,
   OPENCODE_RUNTIME_DESCRIPTOR,
   CODEX_RUNTIME_DESCRIPTOR,
   CLAUDE_RUNTIME_DESCRIPTOR,
@@ -15,11 +15,12 @@ import {
   type WorkspaceSessionImportResult,
 } from "@openducktor/contracts";
 import type { HostClient } from "@openducktor/host-client";
-import { act, Fragment, StrictMode, type ComponentProps } from "react";
+import { act, Fragment, StrictMode } from "react";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { RuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
 import { WorkspaceSessionImportDialog } from "./workspace-session-import-dialog";
 
 setupTestingLibraryFakeTimers();
@@ -29,37 +30,17 @@ const definitions = [
   CODEX_RUNTIME_DESCRIPTOR,
   CLAUDE_RUNTIME_DESCRIPTOR,
 ];
-const context: ComponentProps<typeof RuntimeDefinitionsContext>["value"] = {
+const context = createRuntimeDefinitionsContextValue({
   runtimeDefinitions: definitions,
   availableRuntimeDefinitions: definitions,
-  agentRuntimes: DEFAULT_AGENT_RUNTIMES,
-  isLoadingRuntimeDefinitions: false,
-  runtimeDefinitionsError: null,
-  isLoadingRuntimeSettings: false,
-  runtimeSettingsError: null,
-  hasRuntimeSettingsSnapshot: true,
-  refreshRuntimeDefinitions: async () => definitions,
-  refreshRuntimeSettings: async () => {},
-  loadRepoRuntimeCatalog: async () => {
-    throw new Error("Discovery must not load model catalogs");
-  },
-  loadRepoRuntimeFileSearch: async () => [],
-};
-const saved: WorkspaceSession = {
-  runnerId: TEST_RUNNER_ID,
-  id: "saved",
+});
+const saved = workspaceSessionRecord("saved", {
   externalSessionId: "native",
   runtimeKind: "opencode",
   executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-  selectedModel: null,
-  roleSnapshot: null,
   manualTitle: "Native title",
-  targetBranch: null,
   generatedTitle: null,
-  createdAt: 1,
-  updatedAt: 1,
-  archivedAt: null,
-};
+});
 const row = {
   runnerId: TEST_RUNNER_ID,
   externalSessionId: "native",

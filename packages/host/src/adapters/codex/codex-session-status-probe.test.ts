@@ -1,46 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
   parseCodexAppServerRequestResult,
-  type CodexAppServerThread,
   type CodexAppServerThreadStatus,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import { createCodexDirectoryMatcher } from "./codex-directory-identity";
 import { probeCodexSessionStatus } from "./codex-session-status-probe";
-
-const codexThread = (status: CodexAppServerThreadStatus, cwd = "/repo/worktree") =>
-  ({
-    id: "thread-1",
-    extra: null,
-    sessionId: "thread-1",
-    forkedFromId: null,
-    parentThreadId: null,
-    preview: "Test thread",
-    ephemeral: false,
-    section: null,
-    sectionEnteredAt: null,
-    projectId: null,
-    historyMode: "paginated",
-    modelProvider: "openai",
-    model: null,
-    reasoningEffort: null,
-    createdAt: 1,
-    updatedAt: 1,
-    recencyAt: 1,
-    status,
-    path: null,
-    cwd,
-    cliVersion: "0.149.0-test",
-    source: "appServer",
-    canAcceptDirectInput: true,
-    threadSource: null,
-    agentNickname: null,
-    agentRole: null,
-    gitInfo: null,
-    name: null,
-    turns: [],
-  }) satisfies CodexAppServerThread;
+import { codexThreadFixture } from "../../test-support/codex-thread-fixture";
 
 const directoriesMatch = createCodexDirectoryMatcher({
   canonicalize: (path) => Effect.succeed(path),
@@ -68,7 +35,11 @@ const probeThreadStatus = (input: {
         request() {
           return Effect.succeed(
             parseCodexAppServerRequestResult("thread/read", {
-              thread: codexThread(input.status, input.cwd),
+              thread: codexThreadFixture({
+                id: "thread-1",
+                status: input.status,
+                cwd: input.cwd ?? "/repo/worktree",
+              }),
             }),
           );
         },
@@ -89,22 +60,7 @@ describe("probeCodexSessionStatus", () => {
     });
   });
 
-  test("reports idle, notLoaded, systemError, and other-worktree Codex threads as inactive", async () => {
-    await expect(probeThreadStatus({ status: { type: "systemError" } })).resolves.toEqual({
-      supported: true,
-      hasLiveSession: false,
-    });
-
-    await expect(probeThreadStatus({ status: { type: "idle" } })).resolves.toEqual({
-      supported: true,
-      hasLiveSession: false,
-    });
-
-    await expect(probeThreadStatus({ status: { type: "notLoaded" } })).resolves.toEqual({
-      supported: true,
-      hasLiveSession: false,
-    });
-
+  test("reports an active Codex thread of another worktree as inactive", async () => {
     await expect(
       probeThreadStatus({ status: { type: "active", activeFlags: [] }, cwd: "/repo/other" }),
     ).resolves.toEqual({
@@ -114,7 +70,11 @@ describe("probeCodexSessionStatus", () => {
   });
 
   test("does not resolve the directories of a thread that is not live", async () => {
-    for (const status of [{ type: "notLoaded" }, { type: "systemError" }] as const) {
+    for (const status of [
+      { type: "idle" },
+      { type: "notLoaded" },
+      { type: "systemError" },
+    ] as const) {
       await expect(
         probeThreadStatus({
           status,
@@ -145,7 +105,8 @@ describe("probeCodexSessionStatus", () => {
               return Effect.fail(
                 new HostOperationError({
                   operation: "codexAppServer.request",
-                  message: "thread not found",
+                  message:
+                    "Codex app-server request thread/read failed for runtime runtime-1: thread not found",
                   details: { method: "thread/read" },
                 }),
               );

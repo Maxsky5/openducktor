@@ -6,19 +6,16 @@ import {
 } from "@openducktor/contracts";
 import { type SQL, eq, inArray, gte, or, ne } from "drizzle-orm";
 import type { TaskWorkflowVersionCache } from "../../ports/task-workflow-port";
-import { loadTaskWorkflowVersions } from "./sqlite-task-workflow-versions";
+import { loadWorkflowVersions } from "./sqlite-task-workflow-versions";
 import { Effect } from "effect";
-import { HostResourceError } from "../../effect/host-errors";
 import { normalizeLabels } from "../../domain/task/task-labels";
 import type { TaskRecord, TaskStoreListTasksInput } from "../../ports/task-repository-ports";
 import { taskTargetBranchFromRow, validateWithSchema } from "./sqlite-task-store-validation";
 import { artifactSummariesByTaskId } from "./sqlite-task-workflow-artifact-queries";
-import { taskCardRows, type TaskCardRow } from "./sqlite-task-queries";
+import { taskCardRows, taskNotFoundError, type TaskCardRow } from "./sqlite-task-queries";
 import type { SqliteTaskStoreReadError } from "./sqlite-task-store-errors";
 import { type HostDatabaseSession, tasks } from "./sqlite-host-database-schema";
 import { directMergeFromRow, pullRequestFromRow } from "./sqlite-task-delivery-rows";
-
-const taskRecordSchema = taskRecordDataSchema;
 
 export const getTaskRecord = (
   session: HostDatabaseSession,
@@ -29,12 +26,7 @@ export const getTaskRecord = (
   Effect.gen(function* () {
     const task = yield* findTaskRecord(session, workspaceId, taskId, taskWorkflows);
     if (task === null) {
-      return yield* new HostResourceError({
-        resource: "task",
-        operation: "sqliteTaskRepository.getTask",
-        message: `Task not found: ${taskId}`,
-        details: { workspaceId, taskId },
-      });
+      return yield* taskNotFoundError(workspaceId, taskId);
     }
     return task;
   });
@@ -100,12 +92,10 @@ const rowsToTaskRecords = (
   taskWorkflows: TaskWorkflowVersionCache,
 ): Effect.Effect<TaskRecord[], SqliteTaskStoreReadError> =>
   Effect.gen(function* () {
-    yield* loadTaskWorkflowVersions(
+    yield* loadWorkflowVersions(
       session,
       taskWorkflows,
       rows.map(({ task, workflowPublishedAtMs }) => ({
-        workspaceId: task.workspaceId,
-        id: task.id,
         workflowId: task.workflowId,
         workflowVersion: task.workflowVersion,
         workflowPublishedAtMs,
@@ -150,7 +140,7 @@ const rowToTaskRecord = (
       updatedAt: row.updatedAt.toISOString(),
       removeWorktreeOnClose: row.removeWorktreeOnClose,
     };
-    const data = yield* validateWithSchema(taskRecordSchema, taskCard, "task card read model", {
+    const data = yield* validateWithSchema(taskRecordDataSchema, taskCard, "task card read model", {
       taskId: row.id,
     });
     return { ...data, workflowId: row.workflowId, workflowVersion: row.workflowVersion };

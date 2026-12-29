@@ -15,20 +15,19 @@ import { resolveRuntimePreviewLaunch } from "../runtimes/runtime-preview-launch"
 import {
   acquireOpenCodeStandalone,
   toOpenCodePathError,
-  type OpenCodeStandaloneOptions,
+  type OpenCodeProcessOptions,
 } from "./opencode-standalone-process";
 
 export const createOpenCodeModelCatalogPreview =
   (
-    options: OpenCodeStandaloneOptions & {
-      toolDiscovery: ToolDiscoveryPort;
+    options: OpenCodeProcessOptions & {
+      toolDiscovery: Pick<ToolDiscoveryPort, "validateToolPath">;
       runtimeProfileService: Pick<RuntimeProfileLaunchResolver, "resolveLaunchSettingsById">;
       readModelCatalog?: (
         repoPath: string,
         connection: OpenCodeRuntimeConnection,
         signal: AbortSignal,
       ) => Promise<AgentModelCatalog>;
-      readTimeoutMs?: number;
     },
   ) =>
   (repoPath: string, runtimeProfileId?: RuntimeProfileId) =>
@@ -83,7 +82,7 @@ export const createOpenCodeModelCatalogPreview =
                 },
               }).pipe(
                 Effect.timeoutOrElse({
-                  duration: `${options.readTimeoutMs ?? 30_000} millis`,
+                  duration: "30 seconds",
                   orElse: () =>
                     Effect.fail(
                       new HostOperationError({

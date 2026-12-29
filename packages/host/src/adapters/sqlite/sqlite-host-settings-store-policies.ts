@@ -102,13 +102,9 @@ export const replaceRuntimeSettings = (
       );
       return;
     }
-    const config = yield* validateHostSettings(
-      () => parseRuntimeConfig(runtimeKind, value),
-      `${runtimeKind} runtime settings`,
-    );
     const policyJson =
-      "defaults" in config && "roleOverrides" in config
-        ? JSON.stringify({ defaults: config.defaults, roleOverrides: config.roleOverrides })
+      "defaults" in value && "roleOverrides" in value
+        ? JSON.stringify({ defaults: value.defaults, roleOverrides: value.roleOverrides })
         : null;
     yield* session.execute(
       (db) =>
@@ -122,9 +118,3 @@ export const replaceRuntimeSettings = (
       operation,
     );
   });
-
-const parseRuntimeConfig = (runtimeKind: string, value: RuntimePolicy): RuntimePolicy => {
-  if (!Object.hasOwn(storedRuntimeSchemas, runtimeKind)) return z.strictObject({}).parse(value);
-  // SAFETY: The own-key check limits runtimeKind to the stored schema keys.
-  return storedRuntimeSchemas[runtimeKind as keyof typeof storedRuntimeSchemas].parse(value);
-};

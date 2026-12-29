@@ -28,6 +28,7 @@ import {
   createSubagentReferenceSegment,
   createTerminalExcerptSegment,
   createTextSegment,
+  isMeaningfulSegment,
   normalizeComposerDraft,
 } from "./agent-chat-composer-draft";
 import type { UserMessageContentNode } from "../sessions/messages/agent-chat-user-message-content";
@@ -207,18 +208,15 @@ const textToComposerSegments = (text: string): AgentChatComposerSegment[] =>
         ),
   );
 
-const contextSegment = (context: MessageContext): AgentChatComposerSegment | null => {
-  if (context.kind === "session")
-    return createSessionMentionSegment(context.session, context.title);
-  if (context.kind === "terminal") return createTerminalExcerptSegment(context.excerpt);
-  return null;
-};
+const contextSegment = (context: MessageContext): AgentChatComposerSegment =>
+  context.kind === "session"
+    ? createSessionMentionSegment(context.session, context.title)
+    : createTerminalExcerptSegment(context.excerpt);
 
 /**
  * Builds an editable draft from message parts. Attachments keep their staged paths. Inline
- * contexts become chips, and attached contexts stay on the draft, so a queued message edit keeps
- * them. A sender note stays as text. The draft leaves out the open workflow that the workflow editor
- * chat adds after the text.
+ * contexts become chips, and a sender note goes to the sender field. The draft leaves out the open
+ * workflow that the workflow editor chat adds after the text.
  */
 export const userMessagePartsToComposerDraft = (
   messageParts: readonly AgentSessionUserMessagePart[],
@@ -231,8 +229,7 @@ export const userMessagePartsToComposerDraft = (
     if (piece.kind === "text") {
       return piece.body.flatMap((bodyPart): AgentChatComposerSegment[] => {
         if (bodyPart.kind === "text") return textToComposerSegments(bodyPart.text);
-        const segment = contextSegment(bodyPart.context);
-        return segment ? [segment] : [];
+        return [contextSegment(bodyPart.context)];
       });
     }
     const part = piece.value;
@@ -265,7 +262,7 @@ export const userMessagePartsToComposerDraft = (
 /**
  * The draft that the shown content of a sent message gives back, for prompt recall: its text and
  * inline chips. A session link that the text holds stays text, so the next send checks it as it
- * checks a paste. Attached contexts and the sender are not part of the shown content.
+ * checks a paste. The sender is not part of the shown content.
  */
 export const userMessageContentToComposerDraft = (
   nodes: readonly UserMessageContentNode[],
@@ -308,8 +305,8 @@ const referenceSegment = (
 };
 
 /**
- * The text of a draft as a person reads it: each chip shows its label, and attached contexts
- * add nothing. Titles and submitted message previews use it.
+ * The text of a draft as a person reads it: each chip shows its label. Titles and submitted
+ * message previews use it.
  */
 export const draftToSerializedText = (draft: AgentChatComposerDraft): string =>
   shortenModelMentions(
@@ -327,5 +324,4 @@ export const draftToSerializedText = (draft: AgentChatComposerDraft): string =>
 
 /** True when a send of the draft would carry anything: text, a chip, or a file. */
 export const draftHasMeaningfulContent = (draft: OutgoingComposerDraft): boolean =>
-  (draft.attachments ?? []).length > 0 ||
-  draft.segments.some((segment) => segment.kind !== "text" || segment.text.trim().length > 0);
+  (draft.attachments ?? []).length > 0 || draft.segments.some(isMeaningfulSegment);

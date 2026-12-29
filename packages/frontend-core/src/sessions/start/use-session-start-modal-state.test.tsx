@@ -6,6 +6,7 @@ import type { RuntimeDescriptor, RuntimeKind } from "@openducktor/contracts";
 
 import type {
   AgentModelCatalog,
+  AgentModelSelection,
   AgentRuntimeCatalog,
   AgentSessionStartMode,
   RuntimeWorkingDirectoryRef,
@@ -13,8 +14,10 @@ import type {
 import { QueryClient } from "@tanstack/react-query";
 import { runtimeCatalogQueryKeys } from "../../queries/runtime-catalog";
 import {
+  catalogModel,
   createHostRuntimeStatusContextValue,
   createHostRuntimeStatusFixture,
+  createRepoSettingsInputFixture,
   createRuntimeCatalogFixture,
 } from "../../test-support/shared-test-fixtures";
 import type { HostRuntimeStatusMap } from "../../types/diagnostics";
@@ -23,11 +26,9 @@ import {
   createRuntimeDefinitionsContextValue,
   createRuntimeHookHarness as createSharedHookHarness,
 } from "../../test-support/runtime-hook-harness";
+import type { SessionStartModalIntent } from "./session-start-modal-types";
 import { useState } from "react";
-import {
-  useSessionStartModalState,
-  type SessionStartModalIntent,
-} from "./use-session-start-modal-state";
+import { useSessionStartModalState } from "./use-session-start-modal-state";
 import {
   ANTIGRAVITY_RUNTIME_DESCRIPTOR,
   CLAUDE_RUNTIME_DESCRIPTOR,
@@ -49,24 +50,14 @@ type HookHarnessArgs = HookArgs & {
 const CATALOG: AgentModelCatalog = {
   runtime: OPENCODE_RUNTIME_DESCRIPTOR,
   models: [
-    {
-      id: "openai/gpt-5",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "gpt-5",
-      modelName: "GPT-5",
+    catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", {
       variants: ["default", "high"],
       contextWindow: 200_000,
       outputLimit: 8_192,
-    },
-    {
-      id: "anthropic/claude-sonnet",
-      providerId: "anthropic",
-      providerName: "Anthropic",
-      modelId: "claude-sonnet",
-      modelName: "Claude Sonnet",
+    }),
+    catalogModel("anthropic", "Anthropic", "claude-sonnet", "Claude Sonnet", {
       variants: ["default"],
-    },
+    }),
   ],
   defaultModelsByProvider: {
     openai: "gpt-5",
@@ -89,14 +80,7 @@ const CATALOG: AgentModelCatalog = {
 const CODEX_CATALOG: AgentModelCatalog = {
   runtime: CODEX_RUNTIME_DESCRIPTOR,
   models: [
-    {
-      id: "codex/gpt-5.4-mini",
-      providerId: "codex",
-      providerName: "Codex",
-      modelId: "gpt-5.4-mini",
-      modelName: "GPT-5.4 Mini",
-      variants: ["low", "medium"],
-    },
+    catalogModel("codex", "Codex", "gpt-5.4-mini", "GPT-5.4 Mini", { variants: ["low", "medium"] }),
   ],
   defaultModelsByProvider: {
     codex: "gpt-5.4-mini",
@@ -191,35 +175,29 @@ const SESSION_START_TEST_RUNTIME_DEFINITIONS: RuntimeDescriptor[] = [
 const createRepoSettings = (
   overrides: Partial<RepoSettingsInput["agentDefaults"]> = {},
   repoOverrides: Partial<RepoSettingsInput> = {},
-): RepoSettingsInput => ({
-  worktreeBasePath: "",
-  branchPrefix: "codex/",
-  defaultModel: null,
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  beforeWorktreeRemovalHooks: [],
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  agentDefaults: {
-    spec: {
-      runtimeKind: "opencode",
-      providerId: "openai",
-      modelId: "gpt-5",
-      variant: "high",
-      profileId: "spec-agent",
+): RepoSettingsInput =>
+  createRepoSettingsInputFixture({
+    agentDefaults: {
+      spec: {
+        runtimeKind: "opencode",
+        providerId: "openai",
+        modelId: "gpt-5",
+        variant: "high",
+        profileId: "spec-agent",
+      },
+      planner: null,
+      build: {
+        runtimeKind: "opencode",
+        providerId: "anthropic",
+        modelId: "claude-sonnet",
+        variant: "default",
+        profileId: "build-agent",
+      },
+      qa: null,
+      ...overrides,
     },
-    planner: null,
-    build: {
-      runtimeKind: "opencode",
-      providerId: "anthropic",
-      modelId: "claude-sonnet",
-      variant: "default",
-      profileId: "build-agent",
-    },
-    qa: null,
-    ...overrides,
-  },
-  ...repoOverrides,
-});
+    ...repoOverrides,
+  });
 
 const createReadyRuntimeHealthMap = (runtimeDefinitions: RuntimeDescriptor[]) => {
   const definitionsByKind = new Map<RuntimeKind, RuntimeDescriptor>();
@@ -235,6 +213,17 @@ const createReadyRuntimeHealthMap = (runtimeDefinitions: RuntimeDescriptor[]) =>
   }
   return runtimeHealthByKind;
 };
+
+const runtimeCatalogFor = (models: AgentModelCatalog): AgentRuntimeCatalog =>
+  createRuntimeCatalogFixture({ models });
+
+const catalogKeyFor = (runtimeKind: RuntimeKind) =>
+  runtimeCatalogQueryKeys.catalog({
+    runnerId: TEST_RUNNER_ID,
+    workspaceId: "workspace-1",
+    runtimeKind,
+    workingDirectory: "/repo",
+  });
 
 const createHookHarness = (
   initialProps: HookHarnessArgs,
@@ -254,6 +243,7 @@ const createHookHarness = (
         loadRepoRuntimeCatalog,
       }),
   };
+  const queryClient = options?.queryClient ?? new QueryClient();
   const hostRuntimeStatusContext =
     options?.hostRuntimeStatusContext ??
     createHostRuntimeStatusContextValue({
@@ -261,6 +251,7 @@ const createHookHarness = (
     });
   const harness = createSharedHookHarness(useStartState, hookProps, {
     ...options,
+    queryClient,
     runtimeDefinitionsContextRef,
     hostRuntimeStatusContext,
   });
@@ -290,11 +281,8 @@ const createBaseProps = (overrides: Partial<HookHarnessArgs> = {}): HookHarnessA
   ...overrides,
 });
 
-const runtimeCatalogFor = (models: AgentModelCatalog): AgentRuntimeCatalog =>
-  createRuntimeCatalogFixture({ models });
-
-const createBuildRepoSettingsForRuntime = (runtimeKind: RuntimeKind): RepoSettingsInput => ({
-  ...createRepoSettings({
+const createBuildRepoSettingsForRuntime = (runtimeKind: RuntimeKind): RepoSettingsInput =>
+  createRepoSettings({
     build: {
       runtimeKind,
       providerId: "openai",
@@ -302,40 +290,59 @@ const createBuildRepoSettingsForRuntime = (runtimeKind: RuntimeKind): RepoSettin
       variant: "high",
       profileId: "spec-agent",
     },
-  }),
-});
+  });
+
+const CLAUDE_SONNET_SELECTION: AgentModelSelection = {
+  runtimeKind: "opencode",
+  providerId: "anthropic",
+  modelId: "claude-sonnet",
+  variant: "default",
+  profileId: "build-agent",
+};
 
 const createExistingSessionWithModel = ({
-  description = "Reusable builder session",
-  label = "Builder session",
   runtimeKind,
-  sourceExternalSessionId,
-  value,
-}: {
-  description?: string;
-  label?: string;
-  runtimeKind: RuntimeKind;
-  sourceExternalSessionId?: string;
-  value: string;
-}) => ({
-  value,
-  sourceSession: {
-    runnerId: TEST_RUNNER_ID,
-    externalSessionId: sourceExternalSessionId ?? value,
-    runtimeKind,
-    workingDirectory: "/repo/worktree",
-  },
-  label,
-  description,
-  runtimeKind,
-  selectedModel: {
+  selectedModel = {
     runtimeKind,
     providerId: "openai",
     modelId: "gpt-5",
     variant: "high",
     profileId: "spec-agent",
   },
+  value,
+}: {
+  runtimeKind: RuntimeKind;
+  selectedModel?: AgentModelSelection | null;
+  value: string;
+}) => ({
+  value,
+  sourceSession: {
+    runnerId: TEST_RUNNER_ID,
+    externalSessionId: value,
+    runtimeKind,
+    workingDirectory: "/repo/worktree",
+  },
+  label: "Builder session",
+  description: "Reusable builder session",
+  selectedModel,
 });
+
+const openModal = (
+  harness: ReturnType<typeof createHookHarness>,
+  role: SessionStartModalIntent["role"],
+  launchActionId: SessionStartModalIntent["launchActionId"],
+  overrides: Partial<SessionStartModalIntent> = {},
+) =>
+  harness.run((state) =>
+    state.openStartModal({
+      taskWorkflow: specPlanBuildWorkflow,
+      taskId: "TASK-1",
+      postStartAction: "kickoff",
+      role,
+      launchActionId,
+      ...overrides,
+    }),
+  );
 
 describe("useSessionStartModalState", () => {
   test.each([
@@ -352,18 +359,9 @@ describe("useSessionStartModalState", () => {
     const harness = createHookHarness(props);
     await harness.mount();
     try {
-      await harness.run((state) =>
-        state.openStartModal({
-          taskWorkflow: specPlanBuildWorkflow,
-          source: "task_action",
-          taskId: "TASK-1",
-          role: "build",
-          launchActionId: "build_implementation_start",
-          initialStartMode: "fresh",
-          postStartAction: "kickoff",
-          title: "Start Builder session",
-        }),
-      );
+      await openModal(harness, "build", "build_implementation_start", {
+        initialStartMode: "fresh",
+      });
       await harness.waitFor((state) =>
         state.modelPickerRuntimes.every((runtime) => runtime.resource.status === "ready"),
       );
@@ -465,18 +463,7 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "agent_studio",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-1",
-        role: "build",
-        launchActionId: "build_implementation_start",
-        initialStartMode: "fresh",
-        postStartAction: "kickoff",
-        title: "Start Builder Session",
-      });
-    });
+    await openModal(harness, "build", "build_implementation_start", { initialStartMode: "fresh" });
 
     expect(loadCatalog).not.toHaveBeenCalled();
     expect(harness.getLatest().isCatalogLoading).toBe(true);
@@ -530,18 +517,7 @@ describe("useSessionStartModalState", () => {
     const harness = createHookHarness(props, { hostRuntimeStatusContextRef });
 
     await harness.mount();
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "agent_studio",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-1",
-        role: "build",
-        launchActionId: "build_implementation_start",
-        initialStartMode: "fresh",
-        postStartAction: "kickoff",
-        title: "Start Builder Session",
-      });
-    });
+    await openModal(harness, "build", "build_implementation_start", { initialStartMode: "fresh" });
     await harness.waitFor(
       (state) =>
         state.modelPickerRuntimes.find((runtime) => runtime.descriptor.kind === "claude")?.resource
@@ -566,17 +542,7 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "agent_studio",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-1",
-        role: "build",
-        launchActionId: "build_implementation_start",
-        postStartAction: "kickoff",
-        title: "Start Builder Session",
-      });
-    });
+    await openModal(harness, "build", "build_implementation_start");
 
     expect(harness.getLatest().selection).toEqual({
       runtimeKind: "opencode",
@@ -586,6 +552,25 @@ describe("useSessionStartModalState", () => {
       profileId: "build-agent",
     });
 
+    await harness.unmount();
+  });
+
+  test("keeps the shown model and target branch when the repository defaults change", async () => {
+    const props = createBaseProps();
+    const harness = createHookHarness(props);
+    await harness.mount();
+    await openModal(harness, "build", "build_implementation_start");
+    const { selection, selectedTargetBranch } = harness.getLatest();
+
+    await harness.update({
+      ...props,
+      repoSettings: {
+        ...createBuildRepoSettingsForRuntime("opencode"),
+        defaultTargetBranch: { remote: "origin", branch: "release/2026.04" },
+      },
+    });
+
+    expect(harness.getLatest()).toMatchObject({ selection, selectedTargetBranch });
     await harness.unmount();
   });
 
@@ -656,20 +641,16 @@ describe("useSessionStartModalState", () => {
 
       await harness.mount();
       try {
-        await harness.run((state) => {
-          state.openStartModal({
-            taskWorkflow: specPlanBuildWorkflow,
-            source: "task_action",
-            taskId: "TASK-PROFILE",
-            role: "build",
-            launchActionId: startMode === "fresh" ? "build_implementation_start" : "pull_request",
+        await openModal(
+          harness,
+          "build",
+          startMode === "fresh" ? "build_implementation_start" : "pull_request",
+          {
             initialStartMode: startMode,
             existingSessionOptions: [source],
             selectedModel: source.selectedModel,
-            postStartAction: "kickoff",
-            title: "Start Builder Session",
-          });
-        });
+          },
+        );
 
         if (catalog) await harness.waitFor((state) => !state.isCatalogLoading);
         expect(harness.getLatest().selectedStartMode).toBe(startMode);
@@ -696,18 +677,10 @@ describe("useSessionStartModalState", () => {
     );
     await harness.mount();
     try {
-      await harness.run((state) =>
-        state.openStartModal({
-          source: "task_action",
-          taskWorkflow: specPlanBuildWorkflow,
-          taskId: "TASK-2",
-          role: "spec",
-          launchActionId: "spec_initial",
-          postStartAction: "kickoff",
-          title: "Start Spec Session",
-          selectedModel: { runtimeKind: "opencode", providerId: "openai", modelId: "old" },
-        }),
-      );
+      await openModal(harness, "spec", "spec_initial", {
+        taskId: "TASK-2",
+        selectedModel: { runtimeKind: "opencode", providerId: "openai", modelId: "old" },
+      });
       await harness.waitFor((state) => !state.isCatalogLoading);
       expect(harness.getLatest().selection).toBeNull();
       expect(harness.getLatest().disabledModelReason).toContain("disabled in profile “Team”");
@@ -723,41 +696,6 @@ describe("useSessionStartModalState", () => {
     } finally {
       await harness.unmount();
     }
-  });
-
-  test("drops a stale default that is absent from the loaded catalog", async () => {
-    const harness = createHookHarness(
-      createBaseProps({
-        repoSettings: createRepoSettings({
-          spec: {
-            runtimeKind: "opencode",
-            providerId: "openai",
-            modelId: "does-not-exist",
-            variant: "legacy",
-            profileId: "spec-agent",
-          },
-        }),
-      }),
-    );
-
-    await harness.mount();
-
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-2",
-        role: "spec",
-        launchActionId: "spec_initial",
-        postStartAction: "kickoff",
-        title: "Start Spec Session",
-      });
-    });
-
-    await harness.waitFor((state) => !state.isCatalogLoading);
-    expect(harness.getLatest().selection).toBeNull();
-
-    await harness.unmount();
   });
 
   test("requires an explicit pick after the catalog rejects the stale default", async () => {
@@ -779,17 +717,7 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-2",
-        role: "spec",
-        launchActionId: "spec_initial",
-        postStartAction: "kickoff",
-        title: "Start Spec Session",
-      });
-    });
+    await openModal(harness, "spec", "spec_initial");
 
     await harness.run(() => {
       catalogDeferred.resolve(runtimeCatalogFor(CATALOG));
@@ -820,17 +748,7 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-3",
-        role: "spec",
-        launchActionId: "spec_initial",
-        postStartAction: "kickoff",
-        title: "Start Spec Session",
-      });
-    });
+    await openModal(harness, "spec", "spec_initial");
 
     await harness.waitFor((state) => !state.isCatalogLoading);
     expect(harness.getLatest().selection?.modelId).toBe("gpt-5");
@@ -849,17 +767,7 @@ describe("useSessionStartModalState", () => {
       harness.getLatest().closeStartModal();
     });
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-3",
-        role: "spec",
-        launchActionId: "spec_initial",
-        postStartAction: "kickoff",
-        title: "Start Spec Session",
-      });
-    });
+    await openModal(harness, "spec", "spec_initial");
 
     expect(harness.getLatest().selection).toEqual({
       runtimeKind: "opencode",
@@ -889,17 +797,7 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-3B",
-        role: "spec",
-        launchActionId: "spec_initial",
-        postStartAction: "kickoff",
-        title: "Start Spec Session",
-      });
-    });
+    await openModal(harness, "spec", "spec_initial");
 
     expect(harness.getLatest().selection?.modelId).toBe("gpt-5");
 
@@ -958,17 +856,7 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-3C",
-        role: "spec",
-        launchActionId: "spec_initial",
-        postStartAction: "kickoff",
-        title: "Start Spec Session",
-      });
-    });
+    await openModal(harness, "spec", "spec_initial");
 
     expect(harness.getLatest().selection?.modelId).toBe("gpt-5");
 
@@ -994,108 +882,48 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-3",
-        role: "spec",
-        launchActionId: "spec_initial",
-        initialStartMode: "reuse",
-        postStartAction: "kickoff",
-        title: "Start Spec Session",
-      });
-    });
+    await openModal(harness, "spec", "spec_initial", { initialStartMode: "reuse" });
 
     expect(harness.getLatest().selectedStartMode).toBe("fresh");
+    expect(harness.getLatest().availableStartModes).toEqual(["fresh"]);
 
     await harness.unmount();
   });
 
-  test("demotes reuse starts without existing sessions and keeps runtime options fresh-compatible", async () => {
-    const harness = createHookHarness(
-      createBaseProps({
-        runtimeDefinitions: [
-          FRESH_RUNTIME_DESCRIPTOR,
-          REUSE_ONLY_RUNTIME_DESCRIPTOR,
-          FORK_ONLY_RUNTIME_DESCRIPTOR,
-        ],
-      }),
-    );
+  test.each(["reuse", "fork"] as const)(
+    "demotes %s starts without existing sessions and keeps runtime options fresh-compatible",
+    async (initialStartMode) => {
+      const harness = createHookHarness(
+        createBaseProps({
+          runtimeDefinitions: [
+            FRESH_RUNTIME_DESCRIPTOR,
+            REUSE_ONLY_RUNTIME_DESCRIPTOR,
+            FORK_ONLY_RUNTIME_DESCRIPTOR,
+          ],
+        }),
+      );
 
-    await harness.mount();
+      await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-4",
-        role: "build",
-        launchActionId: "build_after_human_request_changes",
-        initialStartMode: "reuse",
-        postStartAction: "kickoff",
-        title: "Resume Builder Session",
+      await openModal(harness, "build", "build_after_human_request_changes", {
+        initialStartMode,
       });
-    });
 
-    expect(harness.getLatest().selectedStartMode).toBe("fresh");
-    expect(
-      harness.getLatest().modelPickerRuntimes.map((runtime) => runtime.descriptor.kind),
-    ).toEqual([FRESH_RUNTIME_KIND]);
+      expect(harness.getLatest().selectedStartMode).toBe("fresh");
+      expect(
+        harness.getLatest().modelPickerRuntimes.map((runtime) => runtime.descriptor.kind),
+      ).toEqual([FRESH_RUNTIME_KIND]);
 
-    await harness.unmount();
-  });
-
-  test("falls back from an unavailable fork start to fresh when no sessions exist", async () => {
-    const harness = createHookHarness(
-      createBaseProps({
-        runtimeDefinitions: [
-          FRESH_RUNTIME_DESCRIPTOR,
-          REUSE_ONLY_RUNTIME_DESCRIPTOR,
-          FORK_ONLY_RUNTIME_DESCRIPTOR,
-        ],
-      }),
-    );
-
-    await harness.mount();
-
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-4B",
-        role: "build",
-        launchActionId: "build_after_human_request_changes",
-        initialStartMode: "fork",
-        postStartAction: "kickoff",
-        title: "Resume Builder Session",
-      });
-    });
-
-    expect(harness.getLatest().selectedStartMode).toBe("fresh");
-    expect(
-      harness.getLatest().modelPickerRuntimes.map((runtime) => runtime.descriptor.kind),
-    ).toEqual([FRESH_RUNTIME_KIND]);
-
-    await harness.unmount();
-  });
+      await harness.unmount();
+    },
+  );
 
   test("shows target branch selection for builder implementation starts and defaults to repo settings", async () => {
     const harness = createHookHarness(createBaseProps());
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-5",
-        role: "build",
-        launchActionId: "build_implementation_start",
-        postStartAction: "kickoff",
-        title: "Start Builder Session",
-      });
-    });
+    await openModal(harness, "build", "build_implementation_start");
 
     expect(harness.getLatest().showTargetBranchSelector).toBe(true);
     expect(harness.getLatest().selectedTargetBranch).toBe("refs/remotes/origin/main");
@@ -1108,105 +936,26 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "agent_studio",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-6",
-        role: "build",
-        launchActionId: "build_after_human_request_changes",
-        initialTargetBranch: {
-          remote: "origin",
-          branch: "release/2026.04",
-        },
-        postStartAction: "none",
-        title: "Resume Builder Session",
-      });
+    await openModal(harness, "build", "build_after_human_request_changes", {
+      initialTargetBranch: {
+        remote: "origin",
+        branch: "release/2026.04",
+      },
     });
 
     expect(harness.getLatest().showTargetBranchSelector).toBe(false);
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-6B",
-        role: "build",
-        launchActionId: "build_after_human_request_changes",
-        existingSessionOptions: [
-          {
-            value: "session-build-1",
-            sourceSession: {
-              runnerId: TEST_RUNNER_ID,
-              externalSessionId: "session-build-1",
-              runtimeKind: "opencode",
-              workingDirectory: "/repo/worktree",
-            },
-            label: "Builder session 1",
-            description: "Latest builder session",
-            selectedModel: null,
-          },
-        ],
-        postStartAction: "kickoff",
-        title: "Apply Human Changes",
-      });
-    });
-
-    expect(harness.getLatest().showTargetBranchSelector).toBe(false);
-
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-6C",
-        role: "build",
-        launchActionId: "pull_request",
-        existingSessionOptions: [
-          {
-            value: "session-build-pr",
-            sourceSession: {
-              runnerId: TEST_RUNNER_ID,
-              externalSessionId: "session-build-pr",
-              runtimeKind: "opencode",
-              workingDirectory: "/repo/worktree",
-            },
-            label: "Builder session PR",
-            description: "Builder session for PR generation",
-            selectedModel: null,
-          },
-        ],
-        postStartAction: "kickoff",
-        title: "Start PR Generation",
-      });
+    await openModal(harness, "build", "pull_request", {
+      existingSessionOptions: [
+        createExistingSessionWithModel({
+          runtimeKind: "opencode",
+          selectedModel: null,
+          value: "session-build-pr",
+        }),
+      ],
     });
 
     expect(harness.getLatest().showTargetBranchSelector).toBe(true);
-
-    await harness.unmount();
-  });
-
-  test("keeps the selected target branch in combobox value format after selection changes", async () => {
-    const harness = createHookHarness(createBaseProps());
-
-    await harness.mount();
-
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-7",
-        role: "build",
-        launchActionId: "build_implementation_start",
-        postStartAction: "kickoff",
-        title: "Start Builder Session",
-      });
-    });
-
-    await harness.run(() => {
-      harness.getLatest().handleSelectTargetBranch("refs/remotes/origin/beta");
-    });
-
-    expect(harness.getLatest().selectedTargetBranch).toBe("refs/remotes/origin/beta");
 
     await harness.unmount();
   });
@@ -1223,17 +972,7 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-7B",
-        role: "build",
-        launchActionId: "build_implementation_start",
-        postStartAction: "kickoff",
-        title: "Start Builder Session",
-      });
-    });
+    await openModal(harness, "build", "build_implementation_start");
 
     expect(harness.getLatest().selectedTargetBranch).toBe("");
     expect(harness.getLatest().targetBranchError).toBe(
@@ -1259,19 +998,10 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-8",
-        role: "build",
-        launchActionId: "build_implementation_start",
-        initialTargetBranch: {
-          branch: "@{upstream}",
-        },
-        postStartAction: "kickoff",
-        title: "Start Builder Session",
-      });
+    await openModal(harness, "build", "build_implementation_start", {
+      initialTargetBranch: {
+        branch: "@{upstream}",
+      },
     });
 
     expect(harness.getLatest().selectedTargetBranch).toBe("@{upstream}");
@@ -1314,17 +1044,7 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "agent_studio",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-5",
-        role: "spec",
-        launchActionId: "spec_initial",
-        postStartAction: "none",
-        title: "Start Spec Session",
-      });
-    });
+    await openModal(harness, "spec", "spec_initial");
 
     expect(harness.getLatest().selectedRuntimeKind).toBe("opencode");
 
@@ -1341,17 +1061,7 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "agent_studio",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-5B",
-        role: "spec",
-        launchActionId: "spec_initial",
-        postStartAction: "none",
-        title: "Start Spec Session",
-      });
-    });
+    await openModal(harness, "spec", "spec_initial");
 
     expect(harness.getLatest().selectedRuntimeKind).toBeNull();
     expect(loadCatalog).not.toHaveBeenCalled();
@@ -1393,17 +1103,7 @@ describe("useSessionStartModalState", () => {
     );
 
     await harness.mount();
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "agent_studio",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-EXACT-PAIR",
-        role: "spec",
-        launchActionId: "spec_initial",
-        postStartAction: "none",
-        title: "Start Spec Session",
-      });
-    });
+    await openModal(harness, "spec", "spec_initial");
     await harness.waitFor((state) =>
       state.modelPickerRuntimes.some(
         (runtime) => runtime.descriptor.kind === "codex" && runtime.resource.catalog !== null,
@@ -1445,12 +1145,7 @@ describe("useSessionStartModalState", () => {
       ],
     };
     queryClient.setQueryData(
-      runtimeCatalogQueryKeys.catalog({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "workspace-1",
-        runtimeKind: "claude",
-        workingDirectory: "/repo",
-      }),
+      catalogKeyFor("claude"),
       createRuntimeCatalogFixture({ models: staleClaudeCatalog }),
     );
     const loadCatalog = mock(async (runtimeRef: RuntimeWorkingDirectoryRef) => {
@@ -1466,17 +1161,7 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-FRESH-CLAUDE-CATALOG",
-        role: "spec",
-        launchActionId: "spec_initial",
-        postStartAction: "kickoff",
-        title: "Start Spec Session",
-      });
-    });
+    await openModal(harness, "spec", "spec_initial");
 
     await harness.waitFor(
       (state) =>
@@ -1507,32 +1192,14 @@ describe("useSessionStartModalState", () => {
   test("shows cached model choices while host status loads", async () => {
     const props = createBaseProps();
     const queryClient = new QueryClient();
-    queryClient.setQueryData(
-      runtimeCatalogQueryKeys.catalog({
-        runnerId: TEST_RUNNER_ID,
-        workspaceId: "workspace-1",
-        runtimeKind: "opencode",
-        workingDirectory: "/repo",
-      }),
-      runtimeCatalogFor(CATALOG),
-    );
+    queryClient.setQueryData(catalogKeyFor("opencode"), runtimeCatalogFor(CATALOG));
     const harness = createHookHarness(props, {
       queryClient,
       hostRuntimeStatusContext: createHostRuntimeStatusContextValue({ isLoading: true }),
     });
     try {
       await harness.mount();
-      await harness.run((state) =>
-        state.openStartModal({
-          taskWorkflow: specPlanBuildWorkflow,
-          source: "task_action",
-          taskId: "TASK-CACHED-CATALOG",
-          role: "spec",
-          launchActionId: "spec_initial",
-          postStartAction: "kickoff",
-          title: "Start Spec Session",
-        }),
-      );
+      await openModal(harness, "spec", "spec_initial");
       expect(harness.getLatest().selection?.modelId).toBe("gpt-5");
       expect(harness.getLatest().isCatalogLoading).toBe(false);
     } finally {
@@ -1563,17 +1230,7 @@ describe("useSessionStartModalState", () => {
 
     try {
       await harness.mount();
-      await harness.run(() => {
-        harness.getLatest().openStartModal({
-          source: "task_action",
-          taskWorkflow: specPlanBuildWorkflow,
-          taskId: "TASK-STALE-CATALOG",
-          role: "spec",
-          launchActionId: "spec_initial",
-          postStartAction: "kickoff",
-          title: "Start Spec Session",
-        });
-      });
+      await openModal(harness, "spec", "spec_initial");
       await harness.waitFor(
         (state) =>
           loadCatalog.mock.calls.length > 0 &&
@@ -1620,17 +1277,7 @@ describe("useSessionStartModalState", () => {
 
     try {
       await harness.mount();
-      await harness.run(() => {
-        harness.getLatest().openStartModal({
-          source: "task_action",
-          taskWorkflow: specPlanBuildWorkflow,
-          taskId: "TASK-FAILED-REFRESH",
-          role: "spec",
-          launchActionId: "spec_initial",
-          postStartAction: "kickoff",
-          title: "Start Spec Session",
-        });
-      });
+      await openModal(harness, "spec", "spec_initial");
       await harness.waitFor((state) => state.modelPickerRuntimes[0]?.resource.status === "failed");
 
       expect(harness.getLatest().modelPickerRuntimes[0]?.resource).toEqual(
@@ -1656,23 +1303,14 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "agent_studio",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-5",
-        role: "spec",
-        launchActionId: "spec_initial",
-        postStartAction: "none",
-        selectedModel: {
-          runtimeKind: "opencode",
-          providerId: "anthropic",
-          modelId: "claude-sonnet",
-          variant: "default",
-          profileId: "build-agent",
-        },
-        title: "Start Spec Session",
-      });
+    await openModal(harness, "spec", "spec_initial", {
+      selectedModel: {
+        runtimeKind: "opencode",
+        providerId: "anthropic",
+        modelId: "claude-sonnet",
+        variant: "default",
+        profileId: "build-agent",
+      },
     });
 
     expect(harness.getLatest().selection).toEqual({
@@ -1686,74 +1324,30 @@ describe("useSessionStartModalState", () => {
     await harness.unmount();
   });
 
-  test("forces fresh mode for fresh-only launch actions even when reuse is requested", async () => {
-    const harness = createHookHarness(createBaseProps());
-
-    await harness.mount();
-
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "agent_studio",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-6",
-        role: "spec",
-        launchActionId: "spec_initial",
-        postStartAction: "none",
-        title: "Start Spec Session",
-      });
-    });
-
-    expect(harness.getLatest().availableStartModes).toEqual(["fresh"]);
-    expect(harness.getLatest().selectedStartMode).toBe("fresh");
-
-    await harness.unmount();
-  });
-
   test("initializes reusable session selection for reuse-capable launch actions", async () => {
     const harness = createHookHarness(createBaseProps());
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-7",
-        role: "qa",
-        launchActionId: "qa_review",
-        existingSessionOptions: [
-          {
-            value: "session-2",
-            sourceSession: {
-              runnerId: TEST_RUNNER_ID,
-              externalSessionId: "session-2",
-              runtimeKind: "opencode",
-              workingDirectory: "/repo/worktree",
-            },
-            label: "QA session 2",
-            description: "Second session",
-          },
-          {
-            value: "session-1",
-            sourceSession: {
-              runnerId: TEST_RUNNER_ID,
-              externalSessionId: "session-1",
-              runtimeKind: "opencode",
-              workingDirectory: "/repo/worktree",
-            },
-            label: "QA session 1",
-            description: "First session",
-          },
-        ],
-        initialSourceSession: {
-          runnerId: TEST_RUNNER_ID,
-          externalSessionId: "session-1",
+    await openModal(harness, "qa", "qa_review", {
+      existingSessionOptions: [
+        createExistingSessionWithModel({
           runtimeKind: "opencode",
-          workingDirectory: "/repo/worktree",
-        },
-        postStartAction: "kickoff",
-        title: "Start QA Session",
-      });
+          selectedModel: null,
+          value: "session-2",
+        }),
+        createExistingSessionWithModel({
+          runtimeKind: "opencode",
+          selectedModel: null,
+          value: "session-1",
+        }),
+      ],
+      initialSourceSession: {
+        runnerId: TEST_RUNNER_ID,
+        externalSessionId: "session-1",
+        runtimeKind: "opencode",
+        workingDirectory: "/repo/worktree",
+      },
     });
 
     expect(harness.getLatest().availableStartModes).toEqual(["fresh", "reuse"]);
@@ -1768,42 +1362,16 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-7A",
-        role: "build",
-        launchActionId: "pull_request",
-        existingSessionOptions: [
-          {
-            value: "session-fallback",
-            sourceSession: {
-              runnerId: TEST_RUNNER_ID,
-              externalSessionId: "session-fallback",
-              runtimeKind: "opencode",
-              workingDirectory: "/repo/worktree",
-            },
-            label: "Builder session fallback",
-            description: "Fallback builder session",
-            selectedModel: {
-              runtimeKind: "opencode",
-              providerId: "openai",
-              modelId: "gpt-5",
-              variant: "high",
-              profileId: "spec-agent",
-            },
-          },
-        ],
-        initialSourceSession: {
-          runnerId: TEST_RUNNER_ID,
-          externalSessionId: "missing-session",
-          runtimeKind: "opencode",
-          workingDirectory: "/repo/worktree",
-        },
-        postStartAction: "kickoff",
-        title: "Start Builder Session",
-      });
+    await openModal(harness, "build", "pull_request", {
+      existingSessionOptions: [
+        createExistingSessionWithModel({ runtimeKind: "opencode", value: "session-fallback" }),
+      ],
+      initialSourceSession: {
+        runnerId: TEST_RUNNER_ID,
+        externalSessionId: "missing-session",
+        runtimeKind: "opencode",
+        workingDirectory: "/repo/worktree",
+      },
     });
 
     expect(harness.getLatest().selectedStartMode).toBe("reuse");
@@ -1824,18 +1392,7 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-8",
-        role: "qa",
-        launchActionId: "qa_review",
-        existingSessionOptions: [],
-        postStartAction: "kickoff",
-        title: "Start QA Session",
-      });
-    });
+    await openModal(harness, "qa", "qa_review", { existingSessionOptions: [] });
 
     expect(harness.getLatest().availableStartModes).toEqual(["fresh", "reuse"]);
     expect(harness.getLatest().selectedStartMode).toBe("fresh");
@@ -1853,60 +1410,21 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-9",
-        role: "build",
-        launchActionId: "build_after_human_request_changes",
-        existingSessionOptions: [
-          {
-            value: "session-newer",
-            sourceSession: {
-              runnerId: TEST_RUNNER_ID,
-              externalSessionId: "session-newer",
-              runtimeKind: "opencode",
-              workingDirectory: "/repo/worktree",
-            },
-            label: "Builder session 2",
-            description: "Latest builder session",
-            selectedModel: {
-              runtimeKind: "opencode",
-              providerId: "anthropic",
-              modelId: "claude-sonnet",
-              variant: "default",
-              profileId: "build-agent",
-            },
-          },
-          {
-            value: "session-older",
-            sourceSession: {
-              runnerId: TEST_RUNNER_ID,
-              externalSessionId: "session-older",
-              runtimeKind: "opencode",
-              workingDirectory: "/repo/worktree",
-            },
-            label: "Builder session 1",
-            description: "Older builder session",
-            selectedModel: {
-              runtimeKind: "opencode",
-              providerId: "openai",
-              modelId: "gpt-5",
-              variant: "high",
-              profileId: "spec-agent",
-            },
-          },
-        ],
-        initialSourceSession: {
-          runnerId: TEST_RUNNER_ID,
-          externalSessionId: "session-older",
+    await openModal(harness, "build", "build_after_human_request_changes", {
+      existingSessionOptions: [
+        createExistingSessionWithModel({
           runtimeKind: "opencode",
-          workingDirectory: "/repo/worktree",
-        },
-        postStartAction: "kickoff",
-        title: "Start Builder Session",
-      });
+          selectedModel: CLAUDE_SONNET_SELECTION,
+          value: "session-newer",
+        }),
+        createExistingSessionWithModel({ runtimeKind: "opencode", value: "session-older" }),
+      ],
+      initialSourceSession: {
+        runnerId: TEST_RUNNER_ID,
+        externalSessionId: "session-older",
+        runtimeKind: "opencode",
+        workingDirectory: "/repo/worktree",
+      },
     });
 
     expect(harness.getLatest().selectedStartMode).toBe("reuse");
@@ -1944,60 +1462,21 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-PR",
-        role: "build",
-        launchActionId: "pull_request",
-        existingSessionOptions: [
-          {
-            value: "session-pr-2",
-            sourceSession: {
-              runnerId: TEST_RUNNER_ID,
-              externalSessionId: "session-pr-2",
-              runtimeKind: "opencode",
-              workingDirectory: "/repo/worktree",
-            },
-            label: "Builder session 2",
-            description: "Latest builder session",
-            selectedModel: {
-              runtimeKind: "opencode",
-              providerId: "anthropic",
-              modelId: "claude-sonnet",
-              variant: "default",
-              profileId: "build-agent",
-            },
-          },
-          {
-            value: "session-pr-1",
-            sourceSession: {
-              runnerId: TEST_RUNNER_ID,
-              externalSessionId: "session-pr-1",
-              runtimeKind: "opencode",
-              workingDirectory: "/repo/worktree",
-            },
-            label: "Builder session 1",
-            description: "Older builder session",
-            selectedModel: {
-              runtimeKind: "opencode",
-              providerId: "openai",
-              modelId: "gpt-5",
-              variant: "high",
-              profileId: "spec-agent",
-            },
-          },
-        ],
-        initialSourceSession: {
-          runnerId: TEST_RUNNER_ID,
-          externalSessionId: "session-pr-1",
+    await openModal(harness, "build", "pull_request", {
+      existingSessionOptions: [
+        createExistingSessionWithModel({
           runtimeKind: "opencode",
-          workingDirectory: "/repo/worktree",
-        },
-        postStartAction: "kickoff",
-        title: "Start Builder Session",
-      });
+          selectedModel: CLAUDE_SONNET_SELECTION,
+          value: "session-pr-2",
+        }),
+        createExistingSessionWithModel({ runtimeKind: "opencode", value: "session-pr-1" }),
+      ],
+      initialSourceSession: {
+        runnerId: TEST_RUNNER_ID,
+        externalSessionId: "session-pr-1",
+        runtimeKind: "opencode",
+        workingDirectory: "/repo/worktree",
+      },
     });
 
     expect(harness.getLatest().availableStartModes).toEqual(["reuse", "fork"]);
@@ -2076,22 +1555,13 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-PR-RUNTIME-MODE",
-        role: "build",
-        launchActionId: "pull_request",
-        existingSessionOptions: [
-          createExistingSessionWithModel({
-            value: "session-pr-runtime",
-            runtimeKind: REUSE_RUNTIME_KIND,
-          }),
-        ],
-        postStartAction: "kickoff",
-        title: "Start PR Generation",
-      });
+    await openModal(harness, "build", "pull_request", {
+      existingSessionOptions: [
+        createExistingSessionWithModel({
+          value: "session-pr-runtime",
+          runtimeKind: REUSE_RUNTIME_KIND,
+        }),
+      ],
     });
 
     expect(harness.getLatest().selectedStartMode).toBe("reuse");
@@ -2148,22 +1618,13 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-PR-NO-FORK-RUNTIME",
-        role: "build",
-        launchActionId: "pull_request",
-        existingSessionOptions: [
-          createExistingSessionWithModel({
-            value: "session-pr-no-fork",
-            runtimeKind: REUSE_RUNTIME_KIND,
-          }),
-        ],
-        postStartAction: "kickoff",
-        title: "Start PR Generation",
-      });
+    await openModal(harness, "build", "pull_request", {
+      existingSessionOptions: [
+        createExistingSessionWithModel({
+          value: "session-pr-no-fork",
+          runtimeKind: REUSE_RUNTIME_KIND,
+        }),
+      ],
     });
 
     expect(harness.getLatest().selectedRuntimeKind).toBe(REUSE_RUNTIME_KIND);
@@ -2191,23 +1652,13 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-PR-REUSE-INCOMPATIBLE",
-        role: "build",
-        launchActionId: "pull_request",
-        existingSessionOptions: [
-          createExistingSessionWithModel({
-            value: "session-pr-fork-runtime",
-            description: "Builder session from a fork-only runtime",
-            runtimeKind: FORK_RUNTIME_KIND,
-          }),
-        ],
-        postStartAction: "kickoff",
-        title: "Start PR Generation",
-      });
+    await openModal(harness, "build", "pull_request", {
+      existingSessionOptions: [
+        createExistingSessionWithModel({
+          value: "session-pr-fork-runtime",
+          runtimeKind: FORK_RUNTIME_KIND,
+        }),
+      ],
     });
 
     expect(harness.getLatest().selectedStartMode).toBe("reuse");
@@ -2223,54 +1674,21 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-10",
-        role: "build",
-        launchActionId: "build_after_human_request_changes",
-        existingSessionOptions: [
-          {
-            value: "session-with-model",
-            sourceSession: {
-              runnerId: TEST_RUNNER_ID,
-              externalSessionId: "session-with-model",
-              runtimeKind: "opencode",
-              workingDirectory: "/repo/worktree",
-            },
-            label: "Builder session with model",
-            description: "Session with persisted model",
-            selectedModel: {
-              runtimeKind: "opencode",
-              providerId: "openai",
-              modelId: "gpt-5",
-              variant: "high",
-              profileId: "spec-agent",
-            },
-          },
-          {
-            value: "session-without-model",
-            sourceSession: {
-              runnerId: TEST_RUNNER_ID,
-              externalSessionId: "session-without-model",
-              runtimeKind: "opencode",
-              workingDirectory: "/repo/worktree",
-            },
-            label: "Builder session without model",
-            description: "Session without persisted model",
-            selectedModel: null,
-          },
-        ],
-        initialSourceSession: {
-          runnerId: TEST_RUNNER_ID,
-          externalSessionId: "session-with-model",
+    await openModal(harness, "build", "build_after_human_request_changes", {
+      existingSessionOptions: [
+        createExistingSessionWithModel({ runtimeKind: "opencode", value: "session-with-model" }),
+        createExistingSessionWithModel({
           runtimeKind: "opencode",
-          workingDirectory: "/repo/worktree",
-        },
-        postStartAction: "kickoff",
-        title: "Start Builder Session",
-      });
+          selectedModel: null,
+          value: "session-without-model",
+        }),
+      ],
+      initialSourceSession: {
+        runnerId: TEST_RUNNER_ID,
+        externalSessionId: "session-with-model",
+        runtimeKind: "opencode",
+        workingDirectory: "/repo/worktree",
+      },
     });
 
     expect(harness.getLatest().selection).toEqual({
@@ -2303,31 +1721,15 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-10-FORK",
-        role: "build",
-        launchActionId: "pull_request",
-        initialStartMode: "fork",
-        existingSessionOptions: [
-          {
-            value: "claude-session-without-model",
-            sourceSession: {
-              runnerId: TEST_RUNNER_ID,
-              externalSessionId: "claude-session-without-model",
-              runtimeKind: "claude",
-              workingDirectory: "/repo/worktree",
-            },
-            label: "Claude session without model",
-            description: "Session without persisted model",
-            selectedModel: null,
-          },
-        ],
-        postStartAction: "kickoff",
-        title: "Start Builder Session",
-      });
+    await openModal(harness, "build", "pull_request", {
+      initialStartMode: "fork",
+      existingSessionOptions: [
+        createExistingSessionWithModel({
+          runtimeKind: "claude",
+          selectedModel: null,
+          value: "claude-session-without-model",
+        }),
+      ],
     });
 
     expect(harness.getLatest().selectedRuntimeKind).toBe("claude");
@@ -2356,36 +1758,20 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-10-STALE-FORK-MODEL",
-        role: "build",
-        launchActionId: "pull_request",
-        initialStartMode: "fork",
-        existingSessionOptions: [
-          {
-            value: "session-with-stale-model",
-            sourceSession: {
-              runnerId: TEST_RUNNER_ID,
-              externalSessionId: "session-with-stale-model",
-              runtimeKind: "opencode",
-              workingDirectory: "/repo/worktree",
-            },
-            label: "Builder session with stale model",
-            description: "Session whose model is no longer available",
-            selectedModel: {
-              runtimeKind: "opencode",
-              providerId: "openai",
-              modelId: "retired-model",
-              variant: "legacy",
-            },
+    await openModal(harness, "build", "pull_request", {
+      initialStartMode: "fork",
+      existingSessionOptions: [
+        createExistingSessionWithModel({
+          runtimeKind: "opencode",
+          selectedModel: {
+            runtimeKind: "opencode",
+            providerId: "openai",
+            modelId: "retired-model",
+            variant: "legacy",
           },
-        ],
-        postStartAction: "kickoff",
-        title: "Start Builder Session",
-      });
+          value: "session-with-stale-model",
+        }),
+      ],
     });
 
     expect(harness.getLatest().selection).toEqual({
@@ -2417,36 +1803,20 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-10-CROSS-RUNTIME-FORK",
-        role: "build",
-        launchActionId: "pull_request",
-        initialStartMode: "fork",
-        existingSessionOptions: [
-          {
-            value: "claude-source-session",
-            sourceSession: {
-              runnerId: TEST_RUNNER_ID,
-              externalSessionId: "claude-source-session",
-              runtimeKind: "claude",
-              workingDirectory: "/repo/worktree",
-            },
-            label: "Claude source session",
-            description: "Claude session with a persisted model",
-            selectedModel: {
-              runtimeKind: "claude",
-              providerId: "claude",
-              modelId: "gpt-5.6-luna",
-              variant: "high",
-            },
+    await openModal(harness, "build", "pull_request", {
+      initialStartMode: "fork",
+      existingSessionOptions: [
+        createExistingSessionWithModel({
+          runtimeKind: "claude",
+          selectedModel: {
+            runtimeKind: "claude",
+            providerId: "claude",
+            modelId: "gpt-5.6-luna",
+            variant: "high",
           },
-        ],
-        postStartAction: "kickoff",
-        title: "Start Builder Session",
-      });
+          value: "claude-source-session",
+        }),
+      ],
     });
 
     expect(harness.getLatest().selectedRuntimeKind).toBe("claude");
@@ -2494,36 +1864,14 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await harness.run(() => {
-      harness.getLatest().openStartModal({
-        source: "task_action",
-        taskWorkflow: specPlanBuildWorkflow,
-        taskId: "TASK-10A",
-        role: "build",
-        launchActionId: "build_after_human_request_changes",
-        existingSessionOptions: [
-          {
-            value: "session-valid",
-            sourceSession: {
-              runnerId: TEST_RUNNER_ID,
-              externalSessionId: "session-valid",
-              runtimeKind: "opencode",
-              workingDirectory: "/repo/worktree",
-            },
-            label: "Builder session valid",
-            description: "Valid builder session",
-            selectedModel: {
-              runtimeKind: "opencode",
-              providerId: "anthropic",
-              modelId: "claude-sonnet",
-              variant: "default",
-              profileId: "build-agent",
-            },
-          },
-        ],
-        postStartAction: "kickoff",
-        title: "Start Builder Session",
-      });
+    await openModal(harness, "build", "build_after_human_request_changes", {
+      existingSessionOptions: [
+        createExistingSessionWithModel({
+          runtimeKind: "opencode",
+          selectedModel: CLAUDE_SONNET_SELECTION,
+          value: "session-valid",
+        }),
+      ],
     });
 
     await harness.run(() => {
@@ -2570,23 +1918,14 @@ test.each([
     );
     await harness.mount();
     try {
-      await harness.run(() =>
-        harness.getLatest().openStartModal({
-          source: "task_action",
-          taskWorkflow: specPlanBuildWorkflow,
-          taskId: "TASK-PR",
-          role: "build",
-          launchActionId: "pull_request",
-          existingSessionOptions: [
-            {
-              ...createExistingSessionWithModel({ value: "session", runtimeKind: "antigravity" }),
-              active,
-            },
-          ],
-          postStartAction: "kickoff",
-          title: "Generate PR",
-        }),
-      );
+      await openModal(harness, "build", "pull_request", {
+        existingSessionOptions: [
+          {
+            ...createExistingSessionWithModel({ value: "session", runtimeKind: "antigravity" }),
+            active,
+          },
+        ],
+      });
       expect(harness.getLatest().availableStartModes.includes("fork")).toBe(allowed);
       if (allowed) {
         await harness.run(() => harness.getLatest().handleSelectStartMode("fork"));

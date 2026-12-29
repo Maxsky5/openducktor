@@ -42,16 +42,14 @@ const fixtureSources = async (): Promise<OpenCodeConfigSource[]> => {
   const sources: OpenCodeConfigSource[] = [];
   const document = async (path: string) => {
     const text = await readFile(path, "utf8").catch(() => null);
-    if (text !== null) sources.push({ kind: "document", path, servers: [], policies: [] });
+    if (text !== null) sources.push({ path, servers: [], policies: [] });
   };
   await document(join(configDir, "opencode.json"));
   await document(join(configDir, "opencode.jsonc"));
-  sources.push({ kind: "directory", path: configDir });
   await document(join(repo, "opencode.json"));
   await document(join(repo, "opencode.jsonc"));
   await document(join(repo, ".opencode", "opencode.json"));
   await document(join(repo, ".opencode", "opencode.jsonc"));
-  sources.push({ kind: "directory", path: join(repo, ".opencode") });
   return sources;
 };
 
@@ -292,7 +290,6 @@ describe("OpenCode agent assets", () => {
           listConfigSources: async () => [
             ...(await fixtureSources()),
             {
-              kind: "document",
               path: parentConfig,
               servers: parentServers,
               policies: [],
@@ -322,7 +319,6 @@ describe("OpenCode agent assets", () => {
         nativeAssets({
           listConfigSources: async () => [
             {
-              kind: "document",
               path: null,
               servers: [],
               policies: [{ action: "skill.use", resource: "locked", effect: "deny" }],
@@ -347,10 +343,9 @@ describe("OpenCode agent assets", () => {
       adapterWith(
         nativeAssets({
           listConfigSources: async () => [
-            { kind: "document", path: managed, servers: [], policies: [] },
+            { path: managed, servers: [], policies: [] },
             ...(await fixtureSources()),
             {
-              kind: "document",
               path: managed,
               servers: [
                 {

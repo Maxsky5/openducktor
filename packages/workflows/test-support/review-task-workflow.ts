@@ -304,7 +304,7 @@ export const reviewTaskDefinition = (): WorkflowDefinition => ({
   launchOrder: [],
 });
 
-const template = (id: string, purpose: PromptPurpose, text: string): PromptTemplate => ({
+export const template = (id: string, purpose: PromptPurpose, text: string): PromptTemplate => ({
   id,
   purpose,
   builtinVersion: 1,

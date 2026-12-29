@@ -80,7 +80,6 @@ export type TaskControlContextValue = {
   loadWorkspaceTasks: (scope: WorkspaceRef) => Promise<void>;
   refreshTasksWithOptions: (options?: TaskRefreshOptions) => Promise<void>;
   clearTaskData: () => void;
-  setIsLoadingTasks: (value: boolean) => void;
 };
 
 export const ActiveWorkspaceContext = createContext<ActiveWorkspaceContextValue | null>(null);
@@ -134,25 +133,10 @@ export const useRuntimeAvailabilityContext = (
       refreshRuntimeSettings: target.refresh,
     };
   }, [base, target]);
-  return useMemo(
-    () => ({
-      availableRuntimeDefinitions: runtimeContext.availableRuntimeDefinitions,
-      allRuntimeDefinitions: runtimeContext.runtimeDefinitions,
-      agentRuntimes: runtimeContext.agentRuntimes,
-      runtimeProfiles: runtimeContext.runtimeProfiles,
-      usageSources: runtimeContext.usageSources,
-      isLoadingRuntimeDefinitions: runtimeContext.isLoadingRuntimeDefinitions,
-      runtimeDefinitionsError: runtimeContext.runtimeDefinitionsError,
-      refreshRuntimeDefinitions: runtimeContext.refreshRuntimeDefinitions,
-      isLoadingRuntimeSettings: runtimeContext.isLoadingRuntimeSettings,
-      runtimeSettingsError: runtimeContext.runtimeSettingsError,
-      hasRuntimeSettingsSnapshot: runtimeContext.hasRuntimeSettingsSnapshot,
-      refreshRuntimeSettings: runtimeContext.refreshRuntimeSettings,
-      loadRepoRuntimeCatalog: runtimeContext.loadRepoRuntimeCatalog,
-      loadRepoRuntimeFileSearch: runtimeContext.loadRepoRuntimeFileSearch,
-    }),
-    [runtimeContext],
-  );
+  return useMemo(() => {
+    const { runtimeDefinitions: allRuntimeDefinitions, ...context } = runtimeContext;
+    return { ...context, allRuntimeDefinitions };
+  }, [runtimeContext]);
 };
 
 /**

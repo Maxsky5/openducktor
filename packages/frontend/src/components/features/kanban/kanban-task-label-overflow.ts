@@ -18,8 +18,8 @@ const OVERFLOW_TEXT_CLASS = "text-[11px] font-semibold whitespace-nowrap";
 type ResolveTaskLabelOverflowOptions = {
   availableWidthPx?: number;
   gapPx?: number;
-  measureLabelWidth?: (label: string) => number | null;
-  measureOverflowWidth?: (hiddenCount: number) => number | null;
+  measureLabelWidth?: (label: string) => number;
+  measureOverflowWidth?: (hiddenCount: number) => number;
 };
 
 type TaskLabelOverflowResult = {
@@ -28,19 +28,14 @@ type TaskLabelOverflowResult = {
 };
 
 type TextMeasureElements = {
-  root: HTMLDivElement;
   label: HTMLSpanElement;
   overflow: HTMLSpanElement;
 };
 
-let textMeasureElements: TextMeasureElements | null | undefined;
+let textMeasureElements: TextMeasureElements | undefined;
 const measuredTextWidthCache = new Map<string, number>();
 
-const getTextMeasureElements = (): TextMeasureElements | null => {
-  if (globalThis.document === undefined) {
-    return null;
-  }
-
+const getTextMeasureElements = (): TextMeasureElements => {
   if (textMeasureElements !== undefined) {
     return textMeasureElements;
   }
@@ -57,44 +52,29 @@ const getTextMeasureElements = (): TextMeasureElements | null => {
   root.appendChild(overflow);
 
   (document.body ?? document.documentElement).appendChild(root);
-  textMeasureElements = { root, label, overflow };
+  textMeasureElements = { label, overflow };
   return textMeasureElements;
 };
 
-const measureTextWidth = ({
-  text,
-  kind,
-}: {
-  text: string;
-  kind: "label" | "overflow";
-}): number | null => {
+const measureTextWidth = ({ text, kind }: { text: string; kind: "label" | "overflow" }): number => {
   const cacheKey = `${kind}:${text}`;
   const cachedWidth = measuredTextWidthCache.get(cacheKey);
   if (cachedWidth !== undefined) {
     return cachedWidth;
   }
 
-  const elements = getTextMeasureElements();
-  if (!elements) {
-    return null;
-  }
-
-  const target = kind === "label" ? elements.label : elements.overflow;
+  const target = getTextMeasureElements()[kind];
   target.textContent = text;
   const width = Math.ceil(target.getBoundingClientRect().width);
   measuredTextWidthCache.set(cacheKey, width);
   return width;
 };
 
-const defaultMeasureLabelWidth = (label: string): number | null => {
-  const textWidth = measureTextWidth({ text: label, kind: "label" });
-  return textWidth === null ? null : LABEL_CHIP_BASE_WIDTH_PX + textWidth;
-};
+const defaultMeasureLabelWidth = (label: string): number =>
+  LABEL_CHIP_BASE_WIDTH_PX + measureTextWidth({ text: label, kind: "label" });
 
-const defaultMeasureOverflowWidth = (hiddenCount: number): number | null => {
-  const textWidth = measureTextWidth({ text: `+${hiddenCount}`, kind: "overflow" });
-  return textWidth === null ? null : OVERFLOW_CHIP_BASE_WIDTH_PX + textWidth;
-};
+const defaultMeasureOverflowWidth = (hiddenCount: number): number =>
+  OVERFLOW_CHIP_BASE_WIDTH_PX + measureTextWidth({ text: `+${hiddenCount}`, kind: "overflow" });
 
 export const resolveTaskLabelOverflow = (
   labels: string[],
@@ -106,40 +86,16 @@ export const resolveTaskLabelOverflow = (
     measureLabelWidth = defaultMeasureLabelWidth,
     measureOverflowWidth = defaultMeasureOverflowWidth,
   } = options;
-  const hasCustomMeasurement =
-    options.measureLabelWidth !== undefined || options.measureOverflowWidth !== undefined;
-
-  if (globalThis.document === undefined && !hasCustomMeasurement) {
-    return {
-      visibleLabels: labels,
-      hiddenLabels: [],
-    };
-  }
-
   let visibleCount = labels.length;
   let usedWidth = 0;
 
   for (let index = 0; index < labels.length; index += 1) {
     const label = labels[index] ?? "";
     const labelWidth = measureLabelWidth(label);
-    if (labelWidth === null) {
-      return {
-        visibleLabels: labels,
-        hiddenLabels: [],
-      };
-    }
 
     const nextWidth = usedWidth + (index > 0 ? gapPx : 0) + labelWidth;
     const hiddenCount = labels.length - (index + 1);
-    const overflowWidth = hiddenCount > 0 ? measureOverflowWidth(hiddenCount) : 0;
-    if (hiddenCount > 0 && overflowWidth === null) {
-      return {
-        visibleLabels: labels,
-        hiddenLabels: [],
-      };
-    }
-
-    const reservedOverflowWidth = hiddenCount > 0 ? gapPx + (overflowWidth ?? 0) : 0;
+    const reservedOverflowWidth = hiddenCount > 0 ? gapPx + measureOverflowWidth(hiddenCount) : 0;
 
     if (nextWidth + reservedOverflowWidth <= availableWidthPx) {
       usedWidth = nextWidth;

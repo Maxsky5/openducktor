@@ -1,5 +1,6 @@
 import {
   effectiveRepoActions,
+  isModelSetting,
   SHARED_SCALAR_SETTING_NAMES,
   sharedFileEntries,
   sharedSettingConfigValue,
@@ -297,12 +298,7 @@ export function modelDefaultsForReview(
       continue;
     }
     const review = read.data;
-    if (
-      read.error ||
-      review?.blocked?.names.some(
-        (name) => name === "defaultModel" || name === "namingModel" || name === "agentDefaults",
-      )
-    ) {
+    if (read.error || review?.blocked?.names.some(isModelSetting)) {
       failed.push(workspaceName);
       continue;
     }
@@ -312,10 +308,7 @@ export function modelDefaultsForReview(
     }
     const file = draftFile(workspaceId) ?? reviewFileOf(review);
     const targets = repositoryEditedTargets({ workspaceId, review, file }, config).filter(
-      (target) =>
-        target.name === "defaultModel" ||
-        target.name === "namingModel" ||
-        target.name === "agentDefaults",
+      (target) => isModelSetting(target.name),
     );
     workspaces[workspaceId] = file ? viewOf(config, file, workspaceId, targets) : config;
   }

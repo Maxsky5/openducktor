@@ -1,23 +1,18 @@
-import { requireSelectedRunner } from "@openducktor/frontend-core/queries/runners";
 import {
-  type AgentModelFavorite,
   configuredEnabledRuntimeKinds,
-  type GitProviderRepository,
   type SettingsSnapshot,
-  type SettingsSnapshotRuntimePreview,
   type SettingsSnapshotSaveInput,
   type WorkspaceRecord,
   type WorkspaceProviderScope,
   type AgentModelFavoriteEdit,
+  type AgentModelFavorite,
+  type GitProviderRepository,
+  type SettingsSnapshotRuntimePreview,
 } from "@openducktor/contracts";
 import { matchQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import type {
-  RepoSettingsInput,
-  SettingsSaveOutcome,
-  WorkspaceStateContextValue,
-} from "@/types/state-slices";
+import type { SettingsSaveOutcome, WorkspaceStateContextValue } from "@/types/state-slices";
 import { checksQueryKeys } from "@openducktor/frontend-core/queries/checks";
 import { repositoryGitProviderContextQueryKeys } from "@openducktor/frontend-core/queries/git-provider-context";
 import { invalidateGitlabQueries } from "@openducktor/frontend-core/queries/gitlab";
@@ -26,21 +21,17 @@ import { getProductionTaskViewSync } from "@openducktor/frontend-core/queries/ta
 import { pruneUsageReportsForRuntimes } from "@openducktor/frontend-core/queries/usage";
 import { customAgentRolesQueryOptions } from "@openducktor/frontend-core/queries/workspace-sessions";
 import {
-  loadRepoConfigFromQuery,
   settingsSnapshotQueryOptions,
-  toRepoSettingsInput,
   workspaceQueryKeys,
 } from "@openducktor/frontend-core/queries/workspace";
 import { diffSettingsSnapshots } from "./settings-snapshot-changes";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 
 type UseRepoSettingsOperationsArgs = {
-  activeWorkspace: WorkspaceRecord | null;
   applyWorkspaceRecords: (records: WorkspaceRecord[]) => void;
 };
 
 type UseRepoSettingsOperationsResult = {
-  loadRepoSettings: () => Promise<RepoSettingsInput>;
   detectGithubRepository: (scope: WorkspaceProviderScope) => Promise<GitProviderRepository | null>;
   previewSettingsSnapshotRuntime: WorkspaceStateContextValue["previewSettingsSnapshotRuntime"];
   saveSettingsSnapshot: WorkspaceStateContextValue["saveSettingsSnapshot"];
@@ -50,25 +41,10 @@ type UseRepoSettingsOperationsResult = {
 const REPO_CONFIG_QUERY_KEY_PREFIX = [...workspaceQueryKeys.all, "repo-config"] as const;
 
 export function useRepoSettingsOperations({
-  activeWorkspace,
   applyWorkspaceRecords,
 }: UseRepoSettingsOperationsArgs): UseRepoSettingsOperationsResult {
   const host = useHostClient();
   const queryClient = useQueryClient();
-
-  const loadRepoSettings = useCallback(async (): Promise<RepoSettingsInput> => {
-    const workspaceId = activeWorkspace?.workspaceId;
-    if (!workspaceId) {
-      throw new Error("Select a workspace first.");
-    }
-
-    const config = await loadRepoConfigFromQuery(
-      queryClient,
-      workspaceId,
-      await requireSelectedRunner(queryClient, activeWorkspace),
-    );
-    return toRepoSettingsInput(config);
-  }, [activeWorkspace, queryClient]);
 
   const detectGithubRepository = useCallback(
     async (scope: WorkspaceProviderScope): Promise<GitProviderRepository | null> => {
@@ -160,7 +136,6 @@ export function useRepoSettingsOperations({
       // Nothing was written. The caller shows the changed impact for a new review.
       if (saveResult.type === "runtime_impact_changed") return saveResult;
       const { workspaces } = saveResult;
-      queryClient.setQueryData(workspaceQueryKeys.list(), workspaces);
       applyWorkspaceRecords(workspaces);
       // The host already wrote the settings and applied runtime changes. A failed reload of
       // local caches goes into `refreshError` and does not hide that result.
@@ -180,7 +155,6 @@ export function useRepoSettingsOperations({
   );
 
   return {
-    loadRepoSettings,
     detectGithubRepository,
     previewSettingsSnapshotRuntime,
     saveSettingsSnapshot,

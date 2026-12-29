@@ -6,7 +6,6 @@ import {
 } from "../../agent-session-collection";
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
 import type { AgentSessionTransientFault } from "../../../types/agent-session-transient-fault";
-import type { ActiveWorkspace } from "../../../types/session-slices";
 import { agentSessionRefKey } from "@openducktor/core";
 import { settleUnverifiedSessionHistory } from "../history/session-history-freshness";
 import { createSessionMessagesState } from "../support/messages";
@@ -24,11 +23,6 @@ export const workspaceSessionIdentity = (record: WorkspaceSession): AgentSession
 
 export const workspaceSessionTitle = (record: WorkspaceSession): string =>
   record.manualTitle ?? record.generatedTitle ?? "Untitled session";
-
-export const workspaceSessionWorkingDirectory = (
-  _workspace: Pick<ActiveWorkspace, "workspaceId">,
-  record: WorkspaceSession,
-): string | null => record.executionTarget.workingDirectory || null;
 
 export const workspaceSessionTargetFaultKey = (
   workspaceId: string,

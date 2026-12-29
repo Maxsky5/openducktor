@@ -8,6 +8,7 @@ import {
 import type { z } from "zod";
 import { HostValidationError } from "../../effect/host-errors";
 import { Effect } from "effect";
+import type { EventPublishingTaskService } from "../../application/tasks/event-publishing-task-service";
 import type { TaskService } from "../../application/tasks/task-service";
 import type { HostCommandHandlerDefinitions } from "../router/host-command-router";
 import type { HostCommandArgs } from "./command-inputs";
@@ -16,7 +17,6 @@ import {
   parseCloseTaskInput,
   parseCreateTaskInput,
   parseApplyTaskEventInput,
-  parseDeleteTaskInput,
   parseDirectMergeInput,
   parseDirectMergeCompleteInput,
   parseListAgentSessionsForTasksInput,
@@ -43,7 +43,11 @@ const parseArtifactCommand = <T>(schema: z.ZodType<T>, input: HostCommandArgs): 
   return parsed.data;
 };
 
-export const createTaskCommandHandlers = (taskService: TaskService) =>
+/** The task service of the commands. Only the published service syncs the pull requests. */
+export type TaskCommandService = TaskService &
+  Pick<EventPublishingTaskService, "repoPullRequestSync">;
+
+export const createTaskCommandHandlers = (taskService: TaskCommandService) =>
   ({
     agent_session_delete: (args) =>
       taskService.agentSessionDelete(parseAgentSessionDeleteInput(args)),
@@ -75,7 +79,9 @@ export const createTaskCommandHandlers = (taskService: TaskService) =>
       taskService.upsertPullRequest(parsePullRequestUpsertInput(args)),
     task_create: (args) => taskService.createTask(parseCreateTaskInput(args)),
     task_delete: (args) =>
-      taskService.deleteTask(parseDeleteTaskInput(args)).pipe(Effect.map(({ ok }) => ({ ok }))),
+      taskService
+        .deleteTask(parseTaskIdInput(args, "task_delete input"))
+        .pipe(Effect.map(({ ok }) => ({ ok }))),
     task_artifacts_list: (args) =>
       taskService.listTaskArtifacts(parseTaskIdInput(args, "task_artifacts_list input")),
     task_artifact_read: (args) =>

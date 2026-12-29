@@ -1,6 +1,6 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { describe, expect, test } from "bun:test";
-import type { AgentSessionRecord } from "@openducktor/contracts";
+import { agentSessionRecordFixture } from "../../test-support/agent-session-record-fixture";
 import type { KanbanTaskSession } from "./kanban-task-activity";
 import {
   resolveHistoricalSessionRoles,
@@ -8,95 +8,71 @@ import {
   resolveSessionTargetOptions,
 } from "./session-target-resolution";
 
+const activeSession = (
+  externalSessionId: string,
+  overrides: Partial<KanbanTaskSession>,
+): KanbanTaskSession => ({
+  runnerId: TEST_RUNNER_ID,
+  externalSessionId,
+  runtimeKind: "opencode",
+  workingDirectory: "/repo/worktree",
+  role: "build",
+  activityState: "running",
+  ...overrides,
+});
+
 describe("session-target-resolution", () => {
   test("returns historical roles in reverse-chronological unique order", () => {
-    const historicalSessions: AgentSessionRecord[] = [
-      {
-        runnerId: TEST_RUNNER_ID,
-        externalSessionId: "external-build-newer",
-        role: "build",
+    const historicalSessions = [
+      agentSessionRecordFixture("external-build-newer", {
         startedAt: "2026-03-21T10:00:00.000Z",
-        runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/build",
-        selectedModel: null,
-      },
-      {
-        runnerId: TEST_RUNNER_ID,
-        externalSessionId: "external-spec",
+      }),
+      agentSessionRecordFixture("external-spec", {
         role: "spec",
         startedAt: "2026-03-20T10:00:00.000Z",
-        runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/spec",
-        selectedModel: null,
-      },
-      {
-        runnerId: TEST_RUNNER_ID,
-        externalSessionId: "external-build-older",
-        role: "build",
+      }),
+      agentSessionRecordFixture("external-build-older", {
         startedAt: "2026-03-19T10:00:00.000Z",
-        runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/build-older",
-        selectedModel: null,
-      },
+      }),
     ];
 
     expect(resolveHistoricalSessionRoles(historicalSessions)).toEqual(["build", "spec"]);
   });
 
   test("prefers newest active session when activity states are equally ranked", () => {
-    const sessions: KanbanTaskSession[] = [
-      {
-        runnerId: TEST_RUNNER_ID,
-        runtimeKind: "opencode",
-        workingDirectory: "/repo/worktrees/build-older",
-        externalSessionId: "build-older",
-        role: "build",
+    const sessions = [
+      activeSession("build-older", {
         startedAt: "2026-03-20T10:00:00.000Z",
-        activityState: "running",
-      },
-      {
-        runnerId: TEST_RUNNER_ID,
-        runtimeKind: "opencode",
-        workingDirectory: "/repo/worktrees/build-newer",
-        externalSessionId: "build-newer",
-        role: "build",
+        workingDirectory: "/repo/worktrees/build-older",
+      }),
+      activeSession("build-newer", {
         startedAt: "2026-03-21T10:00:00.000Z",
-        activityState: "running",
-      },
+        workingDirectory: "/repo/worktrees/build-newer",
+      }),
     ];
 
     expect(resolvePreferredActiveSession(sessions, "build")?.externalSessionId).toBe("build-newer");
   });
 
   test("prefers waiting-input session over running/starting sessions", () => {
-    const sessions: KanbanTaskSession[] = [
-      {
-        runnerId: TEST_RUNNER_ID,
-        runtimeKind: "opencode",
-        workingDirectory: "/repo/worktrees/build-running",
-        externalSessionId: "build-running",
-        role: "build",
+    const sessions = [
+      activeSession("build-running", {
         startedAt: "2026-03-21T10:00:00.000Z",
-        activityState: "running",
-      },
-      {
-        runnerId: TEST_RUNNER_ID,
-        runtimeKind: "opencode",
-        workingDirectory: "/repo/worktrees/build-starting",
-        externalSessionId: "build-starting",
-        role: "build",
+        workingDirectory: "/repo/worktrees/build-running",
+      }),
+      activeSession("build-starting", {
         startedAt: "2026-03-22T10:00:00.000Z",
+        workingDirectory: "/repo/worktrees/build-starting",
         activityState: "starting",
-      },
-      {
-        runnerId: TEST_RUNNER_ID,
-        runtimeKind: "opencode",
-        workingDirectory: "/repo/worktrees/build-waiting",
-        externalSessionId: "build-waiting",
-        role: "build",
+      }),
+      activeSession("build-waiting", {
         startedAt: "2026-03-20T10:00:00.000Z",
+        workingDirectory: "/repo/worktrees/build-waiting",
         activityState: "waiting_input",
-      },
+      }),
     ];
 
     expect(resolvePreferredActiveSession(sessions, "build")?.externalSessionId).toBe(
@@ -105,27 +81,19 @@ describe("session-target-resolution", () => {
   });
 
   test("resolves parity options used by card and details actions", () => {
-    const historicalSessions: AgentSessionRecord[] = [
-      {
-        runnerId: TEST_RUNNER_ID,
-        externalSessionId: "external-spec-history",
+    const historicalSessions = [
+      agentSessionRecordFixture("external-spec-history", {
         role: "spec",
         startedAt: "2026-03-20T10:00:00.000Z",
-        runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/spec",
-        selectedModel: null,
-      },
+      }),
     ];
-    const sessions: KanbanTaskSession[] = [
-      {
-        runnerId: TEST_RUNNER_ID,
-        runtimeKind: "opencode",
-        workingDirectory: "/repo/worktrees/spec-active",
-        externalSessionId: "spec-active",
+    const sessions = [
+      activeSession("spec-active", {
         role: "spec",
         startedAt: "2026-03-21T10:00:00.000Z",
-        activityState: "running",
-      },
+        workingDirectory: "/repo/worktrees/spec-active",
+      }),
     ];
 
     const options = resolveSessionTargetOptions(historicalSessions, sessions, "spec");
@@ -139,25 +107,17 @@ describe("session-target-resolution", () => {
   });
 
   test("keeps session target options identity-distinct when external ids repeat", () => {
-    const sessions: KanbanTaskSession[] = [
-      {
-        runnerId: TEST_RUNNER_ID,
-        runtimeKind: "opencode",
+    const sessions = [
+      activeSession("spec-shared", {
+        role: "spec",
+        startedAt: "2026-03-21T10:00:00.000Z",
         workingDirectory: "/repo/worktrees/shared-a",
-        externalSessionId: "spec-shared",
+      }),
+      activeSession("spec-shared", {
         role: "spec",
         startedAt: "2026-03-21T10:00:00.000Z",
-        activityState: "running",
-      },
-      {
-        runnerId: TEST_RUNNER_ID,
-        runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/shared-b",
-        externalSessionId: "spec-shared",
-        role: "spec",
-        startedAt: "2026-03-21T10:00:00.000Z",
-        activityState: "running",
-      },
+      }),
     ];
 
     expect(resolveSessionTargetOptions([], sessions, "spec")?.session).toMatchObject({
@@ -169,16 +129,12 @@ describe("session-target-resolution", () => {
   });
 
   test("falls back to historical options when no active session exists", () => {
-    const historicalSessions: AgentSessionRecord[] = [
-      {
-        runnerId: TEST_RUNNER_ID,
-        externalSessionId: "external-qa-history",
+    const historicalSessions = [
+      agentSessionRecordFixture("external-qa-history", {
         role: "qa",
         startedAt: "2026-03-18T10:00:00.000Z",
-        runtimeKind: "opencode",
         workingDirectory: "/repo/worktrees/qa",
-        selectedModel: null,
-      },
+      }),
     ];
 
     expect(resolveSessionTargetOptions(historicalSessions, [], "qa")?.session).toMatchObject({

@@ -1,4 +1,4 @@
-import type { GitlabAccount, GitlabAuthKind } from "@openducktor/contracts";
+import type { GitlabAccount } from "@openducktor/contracts";
 import { and, eq, inArray, isNotNull, notExists } from "drizzle-orm";
 import { Effect } from "effect";
 import { type HostError, isHostError, toHostOperationError } from "../../effect/host-errors";
@@ -9,14 +9,7 @@ import type { SqliteHostDatabaseManager } from "./sqlite-task-repository-context
 
 const operation = "gitlabAccounts";
 
-export type GitlabAccountFields = {
-  instanceUrl: string;
-  userId: number;
-  username: string;
-  displayName: string;
-  authKind: GitlabAuthKind;
-  tokenExpiresAt: string | null;
-};
+export type GitlabAccountFields = Omit<GitlabAccount, "accountId">;
 
 /** Saved GitLab account metadata. The secrets stay in the OS secure store. */
 export type GitlabAccountStore = {

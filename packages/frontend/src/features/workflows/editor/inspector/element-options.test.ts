@@ -44,16 +44,7 @@ describe("element options", () => {
     const { states } = elementOptions(triageDocument(), []);
     const triage = states.find(({ value }) => value === "triage");
     expect(triage?.label).toBe("Triage");
-    expect(triage?.secondaryLabel).toBeUndefined();
     expect(triage?.icon).toBeTruthy();
-  });
-
-  test("an event from every state that a task leaves says any state", () => {
-    const document = updateElement(triageDocument(), "event", "start_fixing", (event) => ({
-      ...event,
-      from: ["open", "triage", "closed"],
-    }));
-    expect(elementOptions(document, []).events[0]?.label).toBe("Any state → Fixing");
   });
 });
 

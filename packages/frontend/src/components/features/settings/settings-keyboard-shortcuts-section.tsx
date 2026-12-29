@@ -45,7 +45,7 @@ const FILTERS = [
 
 /** `disabled` is true while the Settings form loads or saves, the shortcut save included. */
 export function SettingsKeyboardShortcutsSection({ disabled }: { disabled: boolean }) {
-  const { query, updatesError } = useShortcutPreferences();
+  const { query } = useShortcutPreferences();
   const draft = useShortcutDraftContext();
   const editable = Boolean(draft.preferences) && !disabled;
   const catalogue = useShortcutCatalogue(draft.preferences);
@@ -68,9 +68,6 @@ export function SettingsKeyboardShortcutsSection({ disabled }: { disabled: boole
   );
 
   const shown: ShortcutFilter = term ? "all" : filter;
-  const changeFilter = (next: ShortcutFilter) => {
-    if (next !== filter) setFilter(next);
-  };
 
   return (
     <section aria-label="Keyboard shortcuts" className="grid grid-cols-1 gap-4 p-4">
@@ -105,7 +102,7 @@ export function SettingsKeyboardShortcutsSection({ disabled }: { disabled: boole
           aria-label={term ? "Show: a search shows all commands" : "Show"}
           value={shown}
           disabled={term !== ""}
-          onValueChange={changeFilter}
+          onValueChange={setFilter}
         >
           {FILTERS.map((option) => (
             <ToggleTabsItem key={option.value} value={option.value}>
@@ -121,12 +118,12 @@ export function SettingsKeyboardShortcutsSection({ disabled }: { disabled: boole
       </div>
 
       <div className="flex flex-col gap-6">
-        <ShortcutNotices editor={editor} updatesError={updatesError} disabled={disabled} />
+        <ShortcutNotices editor={editor} disabled={disabled} />
         <ShortcutList
           pending={query.isPending}
           groups={groups}
           term={term}
-          onShowAll={() => changeFilter("all")}
+          onShowAll={() => setFilter("all")}
           editor={editor}
           platform={platform}
           disabled={!editable}
@@ -205,16 +202,8 @@ function ShortcutList({
   ));
 }
 
-function ShortcutNotices({
-  editor,
-  updatesError,
-  disabled,
-}: {
-  editor: Editor;
-  updatesError: string | null;
-  disabled: boolean;
-}) {
-  const { query } = useShortcutPreferences();
+function ShortcutNotices({ editor, disabled }: { editor: Editor; disabled: boolean }) {
+  const { query, updatesError } = useShortcutPreferences();
   const draft = useShortcutDraftContext();
   return (
     <>
@@ -252,7 +241,6 @@ const rowEditorOf = (editor: Editor, id: ShortcutActionId): ShortcutRowEditor | 
   if (editor.recording === id)
     return {
       state: "recording",
-      preparing: editor.preparing,
       held: editor.held,
       ignored: editor.ignored,
     };

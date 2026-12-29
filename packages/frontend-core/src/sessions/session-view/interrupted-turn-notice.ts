@@ -1,9 +1,5 @@
 import type { AgentSessionUsageLimit, UsageLimitAutoResume } from "@openducktor/contracts";
-import {
-  INTERRUPTED_TURN_COPY,
-  interruptedTurnTitle,
-  usageLimitCountdown,
-} from "./interrupted-turn-copy";
+import { INTERRUPTED_TURN_COPY, usageLimitCountdown } from "./interrupted-turn-copy";
 
 /** A piece of the detail line. Clients render a time and a countdown in their own way. */
 type InterruptedTurnDetailPart =
@@ -92,10 +88,9 @@ export const buildInterruptedTurnNotice = ({
   resumeError,
   now,
 }: InterruptedTurnNoticeInput): InterruptedTurnNotice => {
-  const title = interruptedTurnTitle(usageLimit);
   if (!usageLimit)
     return {
-      title,
+      title: INTERRUPTED_TURN_COPY.stoppedTitle,
       detail: textDetail(INTERRUPTED_TURN_COPY.stoppedDetail),
       isResuming,
       canCancelAutoResume: false,
@@ -107,7 +102,7 @@ export const buildInterruptedTurnNotice = ({
       ? `${autoResume.failure.message} ${autoResume.failure.nextAction}`
       : null;
   return {
-    title,
+    title: INTERRUPTED_TURN_COPY.usageLimitTitle,
     detail: usageLimitDetail(usageLimit, autoResume, now),
     isResuming: resuming,
     canCancelAutoResume: autoResume?.state === "scheduled" && !resuming,

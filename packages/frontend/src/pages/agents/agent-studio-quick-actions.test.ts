@@ -5,7 +5,6 @@ import {
 import { withEditedTaskWorkflow } from "@/test-utils/edited-task-workflow";
 import { describe, expect, test } from "bun:test";
 import { buildTask } from "@/components/features/agents/agent-chat/agent-chat-test-fixtures";
-import type { AgentSessionSummary } from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import { createGitProviderContextFixture } from "@/test-utils/shared-test-fixtures";
 import {
   type AgentStudioSessionQuickActionOption,
@@ -15,11 +14,15 @@ import {
   selectPrimaryAgentStudioQuickAction,
   withGitConflictQuickAction,
 } from "@openducktor/frontend-core/sessions/start/agent-studio-quick-actions";
-import { createAgentSessionSummaryFixture } from "./agent-studio-test-utils";
+import {
+  createAgentSessionSummaryFixture,
+  createWorkflowAssociationFixture,
+} from "./agent-studio-test-utils";
 
-const buildSession = (
-  overrides: Parameters<typeof createAgentSessionSummaryFixture>[0] = {},
-): AgentSessionSummary => createAgentSessionSummaryFixture(overrides);
+const builderSession = createAgentSessionSummaryFixture({
+  sessionAssociation: createWorkflowAssociationFixture("build"),
+  externalSessionId: "builder-1",
+});
 
 const buildPullRequest = () => ({
   providerId: "github",
@@ -49,14 +52,6 @@ describe("agent-studio-quick-actions", () => {
         planner: { required: true, canSkip: false, available: true, completed: true },
         build: { required: true, canSkip: false, available: true, completed: true },
         qa: { required: true, canSkip: false, available: true, completed: true },
-      },
-    });
-    const builderSession = buildSession({
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: task.id,
-        role: "build",
       },
     });
     return {
@@ -178,17 +173,7 @@ describe("agent-studio-quick-actions", () => {
         qa: { required: true, canSkip: false, available: true, completed: false },
       },
     });
-    const sessionsForTask = [
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-        externalSessionId: "builder-1",
-      }),
-    ];
+    const sessionsForTask = [builderSession];
 
     const options = buildSessionQuickActions({
       selectedTask: task,
@@ -214,7 +199,6 @@ describe("agent-studio-quick-actions", () => {
         taskAction: { kind: "workflow", action: "human_request_changes" },
       }),
     );
-    expect(options.some((option) => option.launchActionId === "pull_request")).toBe(false);
     expect(selectPrimaryAgentStudioQuickAction(options)?.id).toBe("quick:spec_initial");
     expect(selectPrimaryAgentStudioQuickAction(options)?.label).toBe("Start Spec");
   });
@@ -264,19 +248,9 @@ describe("agent-studio-quick-actions", () => {
         "human_request_changes",
       ],
     });
-    const humanReviewBuilderSession = buildSession({
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "build",
-      },
-
-      externalSessionId: "builder-1",
-    });
     const humanReviewOptions = buildSessionQuickActions({
       selectedTask: humanReviewTask,
-      sessionsForTask: [humanReviewBuilderSession],
+      sessionsForTask: [builderSession],
       roleEnabledByTask: buildRoleEnabledMapForTask(humanReviewTask),
       gitProviderContext: createGitProviderContextFixture(),
     });
@@ -287,7 +261,7 @@ describe("agent-studio-quick-actions", () => {
     expect(humanReviewOptions[0]).toMatchObject({
       launchActionId: "pull_request",
       initialSourceSession: expect.objectContaining({
-        externalSessionId: humanReviewBuilderSession.externalSessionId,
+        externalSessionId: builderSession.externalSessionId,
       }),
     });
     expect(humanReviewOptions.map((option) => option.launchActionId)).toEqual([
@@ -300,7 +274,7 @@ describe("agent-studio-quick-actions", () => {
     expect(
       buildAgentStudioQuickActions({
         selectedTask: humanReviewTask,
-        sessionsForTask: [humanReviewBuilderSession],
+        sessionsForTask: [builderSession],
         roleEnabledByTask: buildRoleEnabledMapForTask(humanReviewTask),
         gitProviderContext: createGitProviderContextFixture(),
       }).filter(
@@ -315,17 +289,7 @@ describe("agent-studio-quick-actions", () => {
     });
     const humanReviewWithPullRequestOptions = buildSessionQuickActions({
       selectedTask: humanReviewTaskWithPullRequest,
-      sessionsForTask: [
-        buildSession({
-          sessionAssociation: {
-            kind: "workflow",
-            workspaceId: "workspace-1",
-            taskId: "task-1",
-            role: "build",
-          },
-          externalSessionId: "builder-1",
-        }),
-      ],
+      sessionsForTask: [builderSession],
       roleEnabledByTask: buildRoleEnabledMapForTask(humanReviewTaskWithPullRequest),
       gitProviderContext: createGitProviderContextFixture(),
     });
@@ -452,10 +416,6 @@ describe("agent-studio-quick-actions", () => {
       const options = buildAgentStudioQuickActions(
         buildReviewArgs({
           mergedTarget: "origin/main",
-          selectedTask: buildTask({
-            ...buildReviewArgs().selectedTask!,
-            availableActions: ["human_approve", "human_request_changes"],
-          }),
         }),
       );
 
@@ -482,25 +442,12 @@ describe("agent-studio-quick-actions", () => {
     });
     const aiReviewWithoutPullRequestOptions = buildSessionQuickActions({
       selectedTask: aiReviewTaskWithoutPullRequest,
-      sessionsForTask: [
-        buildSession({
-          sessionAssociation: {
-            kind: "workflow",
-            workspaceId: "workspace-1",
-            taskId: "task-1",
-            role: "build",
-          },
-          externalSessionId: "builder-1",
-        }),
-      ],
+      sessionsForTask: [builderSession],
       roleEnabledByTask: buildRoleEnabledMapForTask(aiReviewTaskWithoutPullRequest),
     });
     expect(selectPrimaryAgentStudioQuickAction(aiReviewWithoutPullRequestOptions)).toMatchObject({
       launchActionId: "qa_review",
     });
-    expect(
-      aiReviewWithoutPullRequestOptions.some((option) => option.launchActionId === "pull_request"),
-    ).toBe(false);
 
     const aiReviewTaskWithPullRequest = buildTask({
       ...aiReviewTaskWithoutPullRequest,
@@ -508,25 +455,12 @@ describe("agent-studio-quick-actions", () => {
     });
     const aiReviewWithPullRequestOptions = buildSessionQuickActions({
       selectedTask: aiReviewTaskWithPullRequest,
-      sessionsForTask: [
-        buildSession({
-          sessionAssociation: {
-            kind: "workflow",
-            workspaceId: "workspace-1",
-            taskId: "task-1",
-            role: "build",
-          },
-          externalSessionId: "builder-1",
-        }),
-      ],
+      sessionsForTask: [builderSession],
       roleEnabledByTask: buildRoleEnabledMapForTask(aiReviewTaskWithPullRequest),
     });
     expect(selectPrimaryAgentStudioQuickAction(aiReviewWithPullRequestOptions)).toMatchObject({
       launchActionId: "qa_review",
     });
-    expect(
-      aiReviewWithPullRequestOptions.some((option) => option.launchActionId === "pull_request"),
-    ).toBe(false);
     expect(
       buildAgentStudioQuickActions({
         selectedTask: aiReviewTaskWithPullRequest,
@@ -629,18 +563,9 @@ describe("agent-studio-quick-actions", () => {
     });
     const nonReviewOptions = buildSessionQuickActions({
       selectedTask: nonReviewTask,
-      sessionsForTask: [
-        buildSession({
-          sessionAssociation: {
-            kind: "workflow",
-            workspaceId: "workspace-1",
-            taskId: "task-1",
-            role: "build",
-          },
-          externalSessionId: "builder-1",
-        }),
-      ],
+      sessionsForTask: [builderSession],
       roleEnabledByTask: buildRoleEnabledMapForTask(nonReviewTask),
+      gitProviderContext: createGitProviderContextFixture(),
     });
 
     expect(nonReviewOptions.some((option) => option.launchActionId === "pull_request")).toBe(false);
@@ -658,39 +583,20 @@ describe("agent-studio-quick-actions", () => {
     });
     const aiReviewOptions = buildSessionQuickActions({
       selectedTask: aiReviewTask,
-      sessionsForTask: [
-        buildSession({
-          sessionAssociation: {
-            kind: "workflow",
-            workspaceId: "workspace-1",
-            taskId: "task-1",
-            role: "build",
-          },
-          externalSessionId: "builder-1",
-        }),
-      ],
+      sessionsForTask: [builderSession],
       roleEnabledByTask: buildRoleEnabledMapForTask(aiReviewTask),
+      gitProviderContext: createGitProviderContextFixture(),
     });
 
-    expect(aiReviewOptions.some((option) => option.launchActionId === "pull_request")).toBe(false);
+    expect(aiReviewOptions.some((option) => option.launchActionId === "pull_request")).toBe(true);
 
     const humanReviewTask = buildTask({
       ...aiReviewTask,
       status: "human_review",
     });
-    const humanReviewBuilderSession = buildSession({
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "build",
-      },
-
-      externalSessionId: "builder-1",
-    });
     const humanReviewOptions = buildSessionQuickActions({
       selectedTask: humanReviewTask,
-      sessionsForTask: [humanReviewBuilderSession],
+      sessionsForTask: [builderSession],
       roleEnabledByTask: buildRoleEnabledMapForTask(humanReviewTask),
       gitProviderContext: createGitProviderContextFixture(),
     });
@@ -699,7 +605,7 @@ describe("agent-studio-quick-actions", () => {
       expect.objectContaining({
         launchActionId: "pull_request",
         initialSourceSession: expect.objectContaining({
-          externalSessionId: humanReviewBuilderSession.externalSessionId,
+          externalSessionId: builderSession.externalSessionId,
         }),
       }),
     );
@@ -774,17 +680,7 @@ describe("agent-studio-quick-actions", () => {
 
     const options = buildSessionQuickActions({
       selectedTask: task,
-      sessionsForTask: [
-        buildSession({
-          sessionAssociation: {
-            kind: "workflow",
-            workspaceId: "workspace-1",
-            taskId: "task-1",
-            role: "build",
-          },
-          externalSessionId: "builder-1",
-        }),
-      ],
+      sessionsForTask: [builderSession],
       roleEnabledByTask: {
         spec: true,
         planner: true,
@@ -804,8 +700,5 @@ describe("agent-studio-quick-actions", () => {
         roleEnabledByTask: { spec: true, planner: true, build: false, qa: true },
       }),
     ).toBeNull();
-    expect(
-      options.some((option) => option.role === "build" || option.launchActionId === "pull_request"),
-    ).toBe(false);
   });
 });

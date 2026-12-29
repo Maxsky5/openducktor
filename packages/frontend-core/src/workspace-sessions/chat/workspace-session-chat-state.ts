@@ -1,3 +1,4 @@
+import { findRuntimeDefinition } from "../../lib/agent-runtime";
 import type { RuntimeReadinessState } from "../../lib/runtime-readiness";
 import type { RuntimeDescriptor, WorkspaceSession } from "@openducktor/contracts";
 import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
@@ -24,12 +25,6 @@ import {
   type AgentSessionTranscriptState,
 } from "../../sessions/agent-orchestrator/transcript/session-transcript-state";
 
-const resolveRuntimeDefinition = (
-  runtimeDefinitions: readonly RuntimeDescriptor[],
-  runtimeKind: WorkspaceSession["runtimeKind"],
-): RuntimeDescriptor | null =>
-  runtimeDefinitions.find((definition) => definition.kind === runtimeKind) ?? null;
-
 export const canResumeWorkspaceSession = ({
   identity,
   isStarting,
@@ -50,7 +45,7 @@ export const canResumeWorkspaceSession = ({
   canResumeInterruptedTurn({
     activityState,
     messages,
-    runtimeDescriptor: resolveRuntimeDefinition(runtimeDefinitions, runtimeKind),
+    runtimeDescriptor: findRuntimeDefinition(runtimeDefinitions, runtimeKind),
   });
 
 export const canInteractWithWorkspaceSession = ({

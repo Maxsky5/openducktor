@@ -1,20 +1,16 @@
-import { testSyncTargets } from "../../test-support/task-sync-targets";
 import {
   createExistingPathsFilesystemTestDouble,
+  noTaskSessionsGuard,
   noWorktreeOwners,
 } from "../../test-support/service-test-doubles";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
-import { createTestRunnerPorts } from "../../test-support/test-runner-ports";
+import { withRunnerSteps } from "../../test-support/test-task-service";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import { TaskAssetError, TaskCreatedAssetError } from "../../effect/task-asset-error";
 import { createLiveWorkflowObservations } from "../agent-sessions/live-workflow-observations";
 import { createTaskCompletionState } from "./task-completion-state";
 import { createTaskDeleteUseCase } from "./use-cases/delete-task";
-import {
-  createTaskSessionLifecycleCoordinator,
-  createWorktreeGates,
-} from "./worktrees/task-session-lifecycle-coordinator";
 import { TaskMutationProgressFailure } from "./task-mutation-progress-failure";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
 import {
@@ -25,6 +21,7 @@ import { createRuntimeTaskActivityGuard } from "./runtime-task-activity-guard";
 import {
   createAgentSessionRecord,
   createBuildSettingsConfig,
+  createBuildStartWorktreeFiles,
   createBuildWorkspaceSettingsService,
   createDirectMergeGitPort,
   createRuntimeRegistryPort,
@@ -34,73 +31,10 @@ import {
   type TaskActivityGuardPort,
   type TaskStorePort,
   task,
-  type MachineWorktreeFilePort,
 } from "./test-support/task-workflow-harness";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { serviceOnTestRunner } from "../../test-support/test-runner";
 
-const createCleanupWorktreeFiles = (calls: unknown[]): MachineWorktreeFilePort =>
-  ({
-    prepareWorktreeAliasRemoval: () => Effect.die(new Error("Unexpected alias removal")),
-    countLeftoverFiles: () => Effect.succeed(null),
-    resolveWorktreeRemovalPath: () => Effect.die(new Error("Unexpected removal path resolution")),
-    ensureDirectory() {
-      return Effect.die(new Error("unexpected ensure directory"));
-    },
-    copyConfiguredPaths() {
-      return Effect.tryPromise({
-        try: async () => {
-          throw new Error("unexpected copy configured paths");
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    removePathIfPresent(path) {
-      return Effect.tryPromise({
-        try: async () => {
-          calls.push({ type: "removePathIfPresent", path });
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-    resolveWorktreePath(repoPath, worktreePath) {
-      return worktreePath.startsWith("/") ? worktreePath : `${repoPath}/${worktreePath}`;
-    },
-    resolvePathWithinRoot(root, candidate) {
-      return Effect.succeed({
-        canonicalPath: candidate,
-        cleanupPath: candidate,
-        isSymlink: false,
-        kind:
-          candidate !== root && candidate.startsWith(`${root}/`)
-            ? ("descendant" as const)
-            : ("outside" as const),
-      });
-    },
-    pathIsWithinRoot(root, candidate) {
-      return Effect.tryPromise({
-        try: async () => {
-          return candidate === root || candidate.startsWith(`${root}/`);
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
-    },
-  }) satisfies MachineWorktreeFilePort satisfies MachineWorktreeFilePort;
 const metadataWithSessions = (
   agentSessions: ReturnType<typeof createAgentSessionRecord>[] = [],
 ) => ({
@@ -210,7 +144,7 @@ describe("createTaskService task mutations and reset", () => {
         filesystem,
         taskActivityGuard,
         worktreeOwners: noWorktreeOwners,
-        worktreeFiles: createCleanupWorktreeFiles([]),
+        worktreeFiles: createBuildStartWorktreeFiles([]),
         gitPort: {
           ...git,
           removeWorktree: () =>
@@ -362,28 +296,16 @@ describe("createTaskService task mutations and reset", () => {
             return true;
           }),
       });
-      const runner = createTestRunnerPorts({
-        git: cleanupInput.gitPort,
-        filesystem: cleanupInput.filesystem,
-        paths: cleanupInput.settingsConfig,
-      });
       const service = createTaskDeleteUseCase({
-        syncTargets: testSyncTargets,
-        onCheckout: () => (work) => work,
-        reconcileForReset: () => Effect.die("Unexpected reset while deleting a task."),
-        taskWorkflows: builtinTaskWorkflows,
-        ...cleanupInput,
-        taskStore: cleanupInput.atomicTaskStore,
-        taskBranchClaims: runner.taskBranchClaims,
-        taskCleanup: runner.taskCleanup,
-        taskGit: runner.taskGit,
-        checkoutReads: runner.checkoutReads,
-        worktreeStart: runner.worktreeStart,
+        ...withRunnerSteps({
+          taskWorkflows: builtinTaskWorkflows,
+          ...cleanupInput,
+          paths: cleanupInput.settingsConfig,
+          taskStore: cleanupInput.atomicTaskStore,
+          terminalService: { acquireTaskCleanup: () => Effect.succeed({ closedTerminalIds: [] }) },
+          browserTabs: { closeOwnerTabs: () => Effect.succeed(false) },
+        }),
         completionState,
-        taskSessionLifecycleCoordinator:
-          createTaskSessionLifecycleCoordinator(createWorktreeGates()),
-        terminalService: { acquireTaskCleanup: () => Effect.succeed({ closedTerminalIds: [] }) },
-        browserTabs: { closeOwnerTabs: () => Effect.succeed(false) },
       });
       const result = await Effect.runPromise(
         Effect.result(service.deleteTask({ workspaceId: "repo", taskId: "task-1" })),
@@ -446,7 +368,6 @@ describe("createTaskService task mutations and reset", () => {
       { id: createdTaskId, title: "Created", status: "open" },
     );
     const service = createTaskServiceWithMutationProgress({
-      taskWorkflows: builtinTaskWorkflows,
       taskStore: {
         createTask: () => Effect.fail(failure),
       },
@@ -474,65 +395,14 @@ describe("createTaskService task mutations and reset", () => {
     const calls: unknown[] = [];
     const createdTask = task({ id: "task-2", status: "open" });
     const taskStore: TaskStorePort = {
-      createTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "create", input });
-            return createdTask;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      getTaskMetadata() {
-        return Effect.succeed(metadataWithSessions());
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      createTask: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "create", input });
+          return createdTask;
+        }),
     };
     const created = await Effect.runPromise(
-      createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).createTask({
+      createTaskService({ taskStore }).createTask({
         workspaceId: "repo",
         task: {
           title: "Child",
@@ -563,34 +433,16 @@ describe("createTaskService task mutations and reset", () => {
   test("deletes a task", async () => {
     const calls: unknown[] = [];
     const taskStore: TaskStorePort = {
-      listTasks(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "list", input });
-            return [task()];
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "delete", input });
-            return true;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      listTasks: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "list", input });
+          return [task()];
+        }),
+      deleteTask: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "delete", input });
+          return true;
+        }),
       getTaskMetadata(input) {
         return Effect.sync(() => {
           calls.push({ type: "metadata", input });
@@ -601,16 +453,8 @@ describe("createTaskService task mutations and reset", () => {
     await expect(
       Effect.runPromise(
         createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
+          ...createCleanupTaskServiceInput(taskStore),
           gitPort: createDirectMergeGitPort({ calls }),
-          settingsConfig: createBuildSettingsConfig(),
-          filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
-          taskStore,
-          workspaceSettingsService: createBuildWorkspaceSettingsService({
-            workspaceId: "repo",
-            repoPath: "/repo",
-            hooks: { beforeWorktreeRemoval: [] },
-          }),
         }).deleteTask({ workspaceId: "repo", taskId: "task-1" }),
       ),
     ).resolves.toEqual({ ok: true, changes: { taskIds: ["task-1"], removedTaskIds: ["task-1"] } });
@@ -631,60 +475,32 @@ describe("createTaskService task mutations and reset", () => {
       role: "planner",
     });
     const taskStore: TaskStorePort = {
-      listTasks(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "list", input });
-            return [task({ id: "task-1" })];
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      listTasks: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "list", input });
+          return [task({ id: "task-1" })];
+        }),
       getTaskMetadata(input) {
         return Effect.succeed(metadataWithSessions(input.taskId === "task-1" ? [session] : []));
       },
-      deleteTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "delete", input });
-            return true;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      deleteTask: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "delete", input });
+          return true;
+        }),
     };
     const taskActivityGuard: TaskActivityGuardPort = {
-      countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
-      ensureNoUnresolvedHandoff: () => Effect.void,
-      cleanupTaskSessions(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "activityGuard", input });
-            return { stoppedSessionCount: 0 };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      ...noTaskSessionsGuard,
+      cleanupTaskSessions: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "activityGuard", input });
+          return { stoppedSessionCount: 0 };
+        }),
     };
     await expect(
       Effect.runPromise(
         createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
+          ...createCleanupTaskServiceInput(taskStore),
           gitPort: createDirectMergeGitPort({
             calls,
             branches: {
@@ -701,23 +517,16 @@ describe("createTaskService task mutations and reset", () => {
               ],
             },
           }),
-          settingsConfig: createBuildSettingsConfig(),
           filesystem: createExistingPathsFilesystemTestDouble(
             new Set(["/repo", "/worktrees/repo/task-1"]),
           ),
           taskActivityGuard,
-          taskStore,
           browserTabs: {
             closeOwnerTabs: (owner) =>
               Effect.sync(() => calls.push({ type: "closeTabs", owner }) > 0),
           },
           worktreeOwners: noWorktreeOwners,
-          worktreeFiles: createCleanupWorktreeFiles(calls),
-          workspaceSettingsService: createBuildWorkspaceSettingsService({
-            workspaceId: "repo",
-            repoPath: "/repo",
-            hooks: { beforeWorktreeRemoval: [] },
-          }),
+          worktreeFiles: createBuildStartWorktreeFiles(calls),
         }).deleteTask({ workspaceId: "repo", taskId: "task-1" }),
       ),
     ).resolves.toEqual({
@@ -758,7 +567,7 @@ describe("createTaskService task mutations and reset", () => {
     };
     await Effect.runPromise(
       createTaskService({
-        taskWorkflows: builtinTaskWorkflows,
+        ...createCleanupTaskServiceInput(taskStore),
         gitPort: createDirectMergeGitPort({
           calls,
           branches: {
@@ -775,18 +584,11 @@ describe("createTaskService task mutations and reset", () => {
             ],
           },
         }),
-        settingsConfig: createBuildSettingsConfig(),
         filesystem: createExistingPathsFilesystemTestDouble(
           new Set(["/repo", "/worktrees/repo/task-1"]),
         ),
-        taskStore,
         worktreeOwners: noWorktreeOwners,
-        worktreeFiles: createCleanupWorktreeFiles(calls),
-        workspaceSettingsService: createBuildWorkspaceSettingsService({
-          workspaceId: "repo",
-          repoPath: "/repo",
-          hooks: { beforeWorktreeRemoval: [] },
-        }),
+        worktreeFiles: createBuildStartWorktreeFiles(calls),
       }).deleteTask({ workspaceId: "repo", taskId: "task-1" }),
     );
     const deleted = (branch: string) =>
@@ -807,7 +609,7 @@ describe("createTaskService task mutations and reset", () => {
     };
     await Effect.runPromise(
       createTaskService({
-        taskWorkflows: builtinTaskWorkflows,
+        ...createCleanupTaskServiceInput(taskStore),
         gitPort: createDirectMergeGitPort({
           calls,
           branches: {
@@ -817,16 +619,8 @@ describe("createTaskService task mutations and reset", () => {
             ],
           },
         }),
-        settingsConfig: createBuildSettingsConfig(),
-        filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
-        taskStore,
         worktreeOwners: noWorktreeOwners,
-        worktreeFiles: createCleanupWorktreeFiles(calls),
-        workspaceSettingsService: createBuildWorkspaceSettingsService({
-          workspaceId: "repo",
-          repoPath: "/repo",
-          hooks: { beforeWorktreeRemoval: [] },
-        }),
+        worktreeFiles: createBuildStartWorktreeFiles(calls),
       }).deleteTask({ workspaceId: "repo", taskId: "task-1" }),
     );
     const deleted = (branch: string) =>
@@ -839,65 +633,37 @@ describe("createTaskService task mutations and reset", () => {
     const calls: unknown[] = [];
     const session = createAgentSessionRecord({ workingDirectory: "/worktrees/repo/task-1" });
     const taskStore: TaskStorePort = {
-      listTasks(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "list", input });
-            return [
-              task({
-                id: "task-1",
-                status: "closed",
-              }),
-            ];
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
+      listTasks: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "list", input });
+          return [
+            task({
+              id: "task-1",
+              status: "closed",
             }),
-        });
-      },
+          ];
+        }),
       getTaskMetadata() {
         return Effect.succeed(metadataWithSessions([session]));
       },
-      deleteTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "delete", input });
-            return true;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      deleteTask: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "delete", input });
+          return true;
+        }),
     };
     const taskActivityGuard: TaskActivityGuardPort = {
-      countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
-      ensureNoUnresolvedHandoff: () => Effect.void,
-      cleanupTaskSessions(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "activityGuard", input });
-            return { stoppedSessionCount: 0 };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      ...noTaskSessionsGuard,
+      cleanupTaskSessions: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "activityGuard", input });
+          return { stoppedSessionCount: 0 };
+        }),
     };
     await expect(
       Effect.runPromise(
         createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
+          ...createCleanupTaskServiceInput(taskStore),
           gitPort: {
             ...createDirectMergeGitPort({
               calls,
@@ -910,17 +676,9 @@ describe("createTaskService task mutations and reset", () => {
             }),
             isRegisteredWorktree: () => Effect.succeed(false),
           },
-          settingsConfig: createBuildSettingsConfig(),
-          filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
           taskActivityGuard,
-          taskStore,
           worktreeOwners: noWorktreeOwners,
-          worktreeFiles: createCleanupWorktreeFiles(calls),
-          workspaceSettingsService: createBuildWorkspaceSettingsService({
-            workspaceId: "repo",
-            repoPath: "/repo",
-            hooks: { beforeWorktreeRemoval: [] },
-          }),
+          worktreeFiles: createBuildStartWorktreeFiles(calls),
         }).deleteTask({ workspaceId: "repo", taskId: "task-1" }),
       ),
     ).resolves.toEqual({ ok: true, changes: { taskIds: ["task-1"], removedTaskIds: ["task-1"] } });
@@ -970,8 +728,7 @@ describe("createTaskService task mutations and reset", () => {
       },
     };
     const taskActivityGuard: TaskActivityGuardPort = {
-      countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
-      ensureNoUnresolvedHandoff: () => Effect.void,
+      ...noTaskSessionsGuard,
       cleanupTaskSessions(input) {
         return Effect.sync(() => {
           calls.push({ type: "activityGuard", input });
@@ -982,7 +739,7 @@ describe("createTaskService task mutations and reset", () => {
     await expect(
       Effect.runPromise(
         createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
+          ...createCleanupTaskServiceInput(taskStore),
           gitPort: {
             ...createDirectMergeGitPort({
               calls,
@@ -999,17 +756,9 @@ describe("createTaskService task mutations and reset", () => {
                 return true;
               }),
           },
-          settingsConfig: createBuildSettingsConfig(),
-          filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
           taskActivityGuard,
-          taskStore,
           worktreeOwners: noWorktreeOwners,
-          worktreeFiles: createCleanupWorktreeFiles(calls),
-          workspaceSettingsService: createBuildWorkspaceSettingsService({
-            workspaceId: "repo",
-            repoPath: "/repo",
-            hooks: { beforeWorktreeRemoval: [] },
-          }),
+          worktreeFiles: createBuildStartWorktreeFiles(calls),
         }).deleteTask({ workspaceId: "repo", taskId: "task-1" }),
       ),
     ).rejects.toThrow("worktree removal race");
@@ -1036,99 +785,6 @@ describe("createTaskService task mutations and reset", () => {
       },
     ]);
   });
-  test("fails fast when task deletion needs live activity checks but no guard is configured", async () => {
-    const session = createAgentSessionRecord({ workingDirectory: "/worktrees/repo/task-1" });
-    const taskStore: TaskStorePort = {
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            return [task()];
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      getTaskMetadata() {
-        return Effect.succeed(metadataWithSessions([session]));
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-    };
-    await expect(
-      Effect.runPromise(
-        createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
-          gitPort: createDirectMergeGitPort({ calls: [] }),
-          settingsConfig: createBuildSettingsConfig(),
-          filesystem: createExistingPathsFilesystemTestDouble(
-            new Set(["/repo", "/worktrees/repo/task-1"]),
-          ),
-          taskStore,
-          workspaceSettingsService: createBuildWorkspaceSettingsService({
-            workspaceId: "repo",
-            repoPath: "/repo",
-            hooks: { beforeWorktreeRemoval: [] },
-          }),
-        }).deleteTask({ workspaceId: "repo", taskId: "task-1" }),
-      ),
-    ).rejects.toThrow(
-      "task_delete requires runtime session activity checks for tasks with workflow sessions.",
-    );
-  });
   test("aborts delete before destructive work when stopping live sessions fails", async () => {
     let deleted = false;
     const taskStore: TaskStorePort = {
@@ -1141,8 +797,7 @@ describe("createTaskService task mutations and reset", () => {
         }),
     };
     const taskActivityGuard: TaskActivityGuardPort = {
-      countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
-      ensureNoUnresolvedHandoff: () => Effect.void,
+      ...noTaskSessionsGuard,
       cleanupTaskSessions: () =>
         Effect.fail(
           new HostOperationError({ operation: "test.stop", message: "runtime stop failed" }),
@@ -1152,7 +807,6 @@ describe("createTaskService task mutations and reset", () => {
     await expect(
       Effect.runPromise(
         createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
           ...createCleanupTaskServiceInput(taskStore),
           taskActivityGuard,
         }).deleteTask({ workspaceId: "repo", taskId: "task-1" }),
@@ -1170,15 +824,13 @@ describe("createTaskService task mutations and reset", () => {
         ),
     };
     const taskActivityGuard: TaskActivityGuardPort = {
-      countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
-      ensureNoUnresolvedHandoff: () => Effect.void,
+      ...noTaskSessionsGuard,
       cleanupTaskSessions: () => Effect.succeed({ stoppedSessionCount: 2 }),
     };
 
     await expect(
       Effect.runPromise(
         createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
           ...createCleanupTaskServiceInput(taskStore),
           taskActivityGuard,
         }).deleteTask({ workspaceId: "repo", taskId: "task-1" }),
@@ -1207,116 +859,52 @@ describe("createTaskService task mutations and reset", () => {
       },
     });
     const taskStore: TaskStorePort = {
-      listTasks(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "list", input });
-            return [currentTask];
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      clearAgentSessionsByRoles(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "clearAgentSessions", input });
-            return true;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      clearWorkflowArtifacts(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "clearWorkflowArtifacts", input });
-            return true;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      setPullRequest(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "setPullRequest", input });
-            return true;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      setDirectMerge(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "setDirectMerge", input });
-            return true;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "transition", input });
-            return task({ id: "task-1", status: input.status });
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      listTasks: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "list", input });
+          return [currentTask];
+        }),
+      clearAgentSessionsByRoles: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "clearAgentSessions", input });
+          return true;
+        }),
+      clearWorkflowArtifacts: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "clearWorkflowArtifacts", input });
+          return true;
+        }),
+      setPullRequest: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "setPullRequest", input });
+          return true;
+        }),
+      setDirectMerge: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "setDirectMerge", input });
+          return true;
+        }),
+      transitionTask: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "transition", input });
+          return task({ id: "task-1", status: input.status });
+        }),
       getTaskMetadata() {
         return Effect.succeed(metadataWithSessions(currentSessions));
       },
     };
     const taskActivityGuard: TaskActivityGuardPort = {
-      countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
-      ensureNoUnresolvedHandoff: () => Effect.void,
-      cleanupTaskSessions(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "resetActivityGuard", input });
-            return { stoppedSessionCount: 0 };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      ...noTaskSessionsGuard,
+      cleanupTaskSessions: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "resetActivityGuard", input });
+          return { stoppedSessionCount: 0 };
+        }),
     };
     await expect(
       Effect.runPromise(
         createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
+          ...createCleanupTaskServiceInput(taskStore),
           gitPort: createDirectMergeGitPort({
             calls,
             currentBranches: {
@@ -1338,19 +926,12 @@ describe("createTaskService task mutations and reset", () => {
               ],
             },
           }),
-          settingsConfig: createBuildSettingsConfig(),
           filesystem: createExistingPathsFilesystemTestDouble(
             new Set(["/repo", "/worktrees/repo/task-1", "/worktrees/repo/task-1-legacy"]),
           ),
           taskActivityGuard,
-          taskStore,
           worktreeOwners: noWorktreeOwners,
-          worktreeFiles: createCleanupWorktreeFiles(calls),
-          workspaceSettingsService: createBuildWorkspaceSettingsService({
-            workspaceId: "repo",
-            repoPath: "/repo",
-            hooks: { beforeWorktreeRemoval: [] },
-          }),
+          worktreeFiles: createBuildStartWorktreeFiles(calls),
         }).applyTaskEvent({
           workspaceId: "repo",
           taskId: "task-1",
@@ -1435,117 +1016,53 @@ describe("createTaskService task mutations and reset", () => {
       () => {},
     );
     const taskStore: TaskStorePort = {
-      listTasks(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "list", input });
-            return [currentTask];
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      listTasks: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "list", input });
+          return [currentTask];
+        }),
       listArtifacts: () => Effect.succeed([]),
-      clearTaskArtifacts(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "clearTaskArtifacts", input });
-            return true;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      clearAgentSessionsByRoles(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "clearAgentSessions", input });
-            return true;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      setPullRequest(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "setPullRequest", input });
-            return true;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      setDirectMerge(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "setDirectMerge", input });
-            return true;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "transition", input });
-            return task({ id: "task-1", status: input.status });
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      clearTaskArtifacts: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "clearTaskArtifacts", input });
+          return true;
+        }),
+      clearAgentSessionsByRoles: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "clearAgentSessions", input });
+          return true;
+        }),
+      setPullRequest: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "setPullRequest", input });
+          return true;
+        }),
+      setDirectMerge: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "setDirectMerge", input });
+          return true;
+        }),
+      transitionTask: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "transition", input });
+          return task({ id: "task-1", status: input.status });
+        }),
       getTaskMetadata() {
         return Effect.succeed(metadataWithSessions(currentSessions));
       },
     };
     const taskActivityGuard: TaskActivityGuardPort = {
-      countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
-      ensureNoUnresolvedHandoff: () => Effect.void,
-      cleanupTaskSessions(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "resetActivityGuard", input });
-            return { stoppedSessionCount: 0 };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      ...noTaskSessionsGuard,
+      cleanupTaskSessions: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "resetActivityGuard", input });
+          return { stoppedSessionCount: 0 };
+        }),
     };
     await expect(
       Effect.runPromise(
         createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
+          ...createCleanupTaskServiceInput(taskStore),
           gitPort: createDirectMergeGitPort({
             calls,
             branches: {
@@ -1560,19 +1077,12 @@ describe("createTaskService task mutations and reset", () => {
               ],
             },
           }),
-          settingsConfig: createBuildSettingsConfig(),
           filesystem: createExistingPathsFilesystemTestDouble(
             new Set(["/repo", "/worktrees/repo/task-1"]),
           ),
           taskActivityGuard,
-          taskStore,
           worktreeOwners: noWorktreeOwners,
-          worktreeFiles: createCleanupWorktreeFiles(calls),
-          workspaceSettingsService: createBuildWorkspaceSettingsService({
-            workspaceId: "repo",
-            repoPath: "/repo",
-            hooks: { beforeWorktreeRemoval: [] },
-          }),
+          worktreeFiles: createBuildStartWorktreeFiles(calls),
         })
           .resetTask({ ...workspace, taskId: "task-1" })
           .pipe(Effect.provideService(CurrentBackgroundOperation, progress)),
@@ -1626,20 +1136,6 @@ describe("createTaskService task mutations and reset", () => {
       },
     ]);
   });
-  test("fails fast when task reset needs live activity checks but no guard is configured", async () => {
-    const taskStore = createResetTaskStore([createAgentSessionRecord()]);
-
-    await expect(
-      Effect.runPromise(
-        createTaskService(createCleanupTaskServiceInput(taskStore)).resetTask({
-          workspaceId: "repo",
-          taskId: "task-1",
-        }),
-      ),
-    ).rejects.toThrow(
-      "task_reset requires runtime session activity checks for tasks with workflow sessions.",
-    );
-  });
   test("aborts task reset before destructive work when stopping live sessions fails", async () => {
     let workflowArtifactsCleared = false;
     const taskStore = createResetTaskStore([createAgentSessionRecord()], {
@@ -1650,8 +1146,7 @@ describe("createTaskService task mutations and reset", () => {
         }),
     });
     const taskActivityGuard: TaskActivityGuardPort = {
-      countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
-      ensureNoUnresolvedHandoff: () => Effect.void,
+      ...noTaskSessionsGuard,
       cleanupTaskSessions: () =>
         Effect.fail(
           new HostOperationError({ operation: "test.stop", message: "runtime stop failed" }),
@@ -1661,7 +1156,6 @@ describe("createTaskService task mutations and reset", () => {
     await expect(
       Effect.runPromise(
         createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
           ...createCleanupTaskServiceInput(taskStore),
           taskActivityGuard,
         }).resetTask({ workspaceId: "repo", taskId: "task-1" }),
@@ -1677,15 +1171,13 @@ describe("createTaskService task mutations and reset", () => {
         ),
     });
     const taskActivityGuard: TaskActivityGuardPort = {
-      countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
-      ensureNoUnresolvedHandoff: () => Effect.void,
+      ...noTaskSessionsGuard,
       cleanupTaskSessions: () => Effect.succeed({ stoppedSessionCount: 2 }),
     };
 
     await expect(
       Effect.runPromise(
         createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
           ...createCleanupTaskServiceInput(taskStore),
           taskActivityGuard,
         }).resetTask({ workspaceId: "repo", taskId: "task-1" }),
@@ -1709,21 +1201,11 @@ describe("createTaskService task mutations and reset", () => {
       clearWorkflowArtifacts: () => Effect.fail(failure),
     };
     const service = createTaskServiceWithMutationProgress({
-      taskWorkflows: builtinTaskWorkflows,
-      gitPort: createDirectMergeGitPort({ calls: [], branches: { "/repo": [] } }),
-      settingsConfig: createBuildSettingsConfig(),
-      filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
+      ...createCleanupTaskServiceInput(taskStore),
       taskActivityGuard: {
-        countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
-        ensureNoUnresolvedHandoff: () => Effect.void,
+        ...noTaskSessionsGuard,
         cleanupTaskSessions: () => Effect.succeed({ stoppedSessionCount: 2 }),
       },
-      taskStore,
-      workspaceSettingsService: createBuildWorkspaceSettingsService({
-        workspaceId: "repo",
-        repoPath: "/repo",
-        hooks: { beforeWorktreeRemoval: [] },
-      }),
     });
 
     const result = await Effect.runPromise(
@@ -1761,32 +1243,24 @@ describe("createTaskService task mutations and reset", () => {
         ),
     };
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
+      ...createCleanupTaskServiceInput(taskStore),
       gitPort: createDirectMergeGitPort({
         calls,
         currentBranches: {
           "/worktrees/repo/task-1": { name: "main", detached: false },
         },
       }),
-      settingsConfig: createBuildSettingsConfig(),
       filesystem: createExistingPathsFilesystemTestDouble(
         new Set(["/repo", "/worktrees/repo/task-1"]),
       ),
       taskActivityGuard: {
-        countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
-        ensureNoUnresolvedHandoff: () => Effect.void,
+        ...noTaskSessionsGuard,
         cleanupTaskSessions: () =>
           Effect.sync(() => {
             calls.push({ type: "cleanupTaskSessions" });
             return { stoppedSessionCount: 0 };
           }),
       },
-      taskStore,
-      workspaceSettingsService: createBuildWorkspaceSettingsService({
-        workspaceId: "repo",
-        repoPath: "/repo",
-        hooks: { beforeWorktreeRemoval: [] },
-      }),
     });
 
     await expect(
@@ -1823,7 +1297,7 @@ describe("createTaskService task mutations and reset", () => {
         getTaskMetadata: () => Effect.succeed(metadataWithSessions([])),
       };
       const service = createTaskService({
-        taskWorkflows: builtinTaskWorkflows,
+        ...createCleanupTaskServiceInput(taskStore),
         gitPort: createDirectMergeGitPort({
           calls,
           branches: {
@@ -1832,18 +1306,11 @@ describe("createTaskService task mutations and reset", () => {
             ],
           },
         }),
-        settingsConfig: createBuildSettingsConfig(),
         filesystem: createExistingPathsFilesystemTestDouble(
           new Set(["/repo", "/worktrees/repo/task-1"]),
         ),
-        taskStore,
         worktreeOwners: noWorktreeOwners,
-        worktreeFiles: createCleanupWorktreeFiles(calls),
-        workspaceSettingsService: createBuildWorkspaceSettingsService({
-          workspaceId: "repo",
-          repoPath: "/repo",
-          hooks: { beforeWorktreeRemoval: [] },
-        }),
+        worktreeFiles: createBuildStartWorktreeFiles(calls),
       });
 
       await expect(Effect.runPromise(run(service))).rejects.toThrow(
@@ -1893,18 +1360,7 @@ describe("createTaskService task mutations and reset", () => {
         }),
       clearAgentSessionsByRoles: () => Effect.fail(failure),
     };
-    const service = createTaskServiceWithMutationProgress({
-      taskWorkflows: builtinTaskWorkflows,
-      gitPort: createDirectMergeGitPort({ calls: [], branches: { "/repo": [] } }),
-      settingsConfig: createBuildSettingsConfig(),
-      filesystem: createExistingPathsFilesystemTestDouble(new Set(["/repo"])),
-      taskStore,
-      workspaceSettingsService: createBuildWorkspaceSettingsService({
-        workspaceId: "repo",
-        repoPath: "/repo",
-        hooks: { beforeWorktreeRemoval: [] },
-      }),
-    });
+    const service = createTaskServiceWithMutationProgress(createCleanupTaskServiceInput(taskStore));
 
     const result = await Effect.runPromise(
       service.resetTask({ workspaceId: "repo", taskId: "task-1" }).pipe(Effect.flip),
@@ -1927,207 +1383,19 @@ describe("createTaskService task mutations and reset", () => {
     expect(result.failure.message).toContain("cleared task artifacts");
     expect(result.failure).toMatchObject({ cause: failure });
   });
-  test("fails fast when implementation reset needs live activity checks but no guard is configured", async () => {
-    const session = createAgentSessionRecord({ workingDirectory: "/worktrees/repo/task-1" });
-    const taskStore: TaskStorePort = {
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            return [task({ status: "blocked" })];
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      getTaskMetadata() {
-        return Effect.succeed(metadataWithSessions([session]));
-      },
-      clearAgentSessionsByRoles() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected clear sessions");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      setPullRequest() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected set PR");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      setDirectMerge() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected set direct merge");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-    };
-    await expect(
-      Effect.runPromise(
-        createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
-          // The runner reads the reset targets in one call, so they must read without a failure.
-          gitPort: createDirectMergeGitPort({
-            calls: [],
-            currentBranches: { "/worktrees/repo/task-1": { name: "odt/task-1", detached: false } },
-          }),
-          settingsConfig: createBuildSettingsConfig(),
-          filesystem: createExistingPathsFilesystemTestDouble(
-            new Set(["/repo", "/worktrees/repo/task-1"]),
-          ),
-          taskStore,
-          workspaceSettingsService: createBuildWorkspaceSettingsService({
-            workspaceId: "repo",
-            repoPath: "/repo",
-            hooks: { beforeWorktreeRemoval: [] },
-          }),
-        }).applyTaskEvent({
-          workspaceId: "repo",
-          taskId: "task-1",
-          eventId: "reset-implementation",
-        }),
-      ),
-    ).rejects.toThrow(
-      "worktree.reset requires runtime session activity checks for task sessions that may use the canonical worktree.",
-    );
-  });
   test("updates a task and enriches the result", async () => {
     const calls: unknown[] = [];
     const updatedTask = task({ id: "task-1", status: "ready_for_dev", issueType: "feature" });
     const taskStore: TaskStorePort = {
       getTask: () => Effect.succeed(task({ id: "task-1", status: "ready_for_dev" })),
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "update", input });
-            return updatedTask;
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      updateTask: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "update", input });
+          return updatedTask;
+        }),
     };
     const updated = await Effect.runPromise(
-      createTaskService({ taskWorkflows: builtinTaskWorkflows, taskStore }).updateTask({
+      createTaskService({ taskStore }).updateTask({
         workspaceId: "repo",
         taskId: "task-1",
         patch: {

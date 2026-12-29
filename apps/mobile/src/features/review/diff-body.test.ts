@@ -38,7 +38,6 @@ const comment = (overrides: Partial<InlineCommentDraft>): InlineCommentDraft => 
   submissionId: null,
   status: "pending",
   createdAt: 1,
-  updatedAt: 1,
   ...overrides,
 });
 

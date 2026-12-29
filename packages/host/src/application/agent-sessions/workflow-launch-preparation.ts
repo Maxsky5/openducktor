@@ -51,20 +51,13 @@ const launchSettingNeeds = (
   action: TaskWorkflowLaunchAction,
   request: WorkflowLaunchAttemptRequest,
   task: TaskRecord,
-) => {
-  const buildsKickoff =
-    request.instruction.kind === "kickoff" && request.instruction.text === undefined;
-  const promptKeys = workflow.prompts.sessionPromptKeys({
-    role: action.role,
-    launchActionId: buildsKickoff ? action.id : undefined,
-  });
-  return [
-    ...promptSettings(promptKeys),
-    ...(isPullRequestLaunch(action.id)
-      ? targetBranchSettings([{ targetBranch: request.targetBranch ?? task.targetBranch }])
-      : []),
-  ];
-};
+  sessionPrompts: Parameters<TaskWorkflow["prompts"]["sessionPromptKeys"]>[0],
+) => [
+  ...promptSettings(workflow.prompts.sessionPromptKeys(sessionPrompts)),
+  ...(isPullRequestLaunch(action.id)
+    ? targetBranchSettings([{ targetBranch: request.targetBranch ?? task.targetBranch }])
+    : []),
+];
 
 export const prepareWorkflowLaunch = (
   deps: WorkflowLaunchPreparationDependencies,
@@ -89,9 +82,17 @@ export const prepareWorkflowLaunch = (
         : yield* resolveAutomaticLaunch(deps, workflow, request, request.policy.actionId);
     if (launch.kind === "skipped") return launch;
     const { action } = launch;
+    // A launch builds the kickoff of its action only when the request does not bring its own first
+    // message.
+    const buildsKickoff =
+      request.instruction.kind === "kickoff" && request.instruction.text === undefined;
+    const sessionPrompts = {
+      role: action.role,
+      launchActionId: buildsKickoff ? action.id : undefined,
+    };
     const config = yield* requireShared(
       repoSettings,
-      launchSettingNeeds(workflow, action, request, task),
+      launchSettingNeeds(workflow, action, request, task, sessionPrompts),
     );
     const actionId = action.id;
     const roleLabel = workflow.role(action.role).label;
@@ -112,14 +113,8 @@ export const prepareWorkflowLaunch = (
     yield* validateLaunchAvailable(workflow, launchTask, action, request.workspaceId);
     const globalConfig = yield* deps.settingsConfig.readGlobalConfig();
     const promptSettings = promptSettingsOf(globalConfig, config);
-    // Validate input before any task mutation or runtime creation. A launch builds the kickoff of
-    // its action only when the request does not bring its own first message.
-    const buildsKickoff =
-      request.instruction.kind === "kickoff" && request.instruction.text === undefined;
-    const layerProblem = workflow.prompts.findLayerProblem(promptSettings, {
-      role: action.role,
-      launchActionId: buildsKickoff ? actionId : undefined,
-    });
+    // Validate input before any task mutation or runtime creation.
+    const layerProblem = workflow.prompts.findLayerProblem(promptSettings, sessionPrompts);
     if (layerProblem !== undefined) return yield* launchValidationError(layerProblem);
     const messageParts =
       request.instruction.kind === "message"
@@ -127,13 +122,10 @@ export const prepareWorkflowLaunch = (
         : undefined;
     const feedback =
       request.instruction.kind === "kickoff" ? request.instruction.feedback?.trim() : undefined;
-    const kickoffTemplateId = action.template.kind === "kickoff" ? action.template.id : undefined;
     if (request.instruction.kind === "kickoff") {
-      if (request.instruction.text !== undefined && !request.instruction.text.trim())
-        return yield* launchValidationError("Kickoff prompt must not be blank.");
       if (action.context === "human_feedback" && !feedback)
         return yield* launchValidationError("Feedback message is required before sending.");
-      if (kickoffTemplateId === undefined)
+      if (action.template.kind !== "kickoff")
         return yield* launchValidationError(
           `Action '${actionId}' does not define a kickoff prompt.`,
         );

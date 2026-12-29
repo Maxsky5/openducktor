@@ -17,6 +17,7 @@ import { createTerminalTransportController } from "./terminal-transport-controll
 import { HostUnreachableError } from "@openducktor/host-client";
 
 const terminalId = "terminal-1";
+const terminal = { runnerId: TEST_RUNNER_ID, terminalId };
 
 describe("createTerminalTransportController", () => {
   test("restores list subscriptions and waits for their replacement snapshots during recovery", async () => {
@@ -102,23 +103,16 @@ describe("createTerminalTransportController", () => {
 
   test("waits for an in-flight connection before sending the initial resize", async () => {
     const sent: Uint8Array[] = [];
-    let resolveConnection = (_connection: TerminalTransportConnection): void => {
-      throw new Error("Terminal bridge connection was not requested.");
-    };
-    const bridge: TerminalBridge = {
-      connect: () =>
-        new Promise((resolve) => {
-          resolveConnection = resolve;
-        }),
-    };
+    const connection = Promise.withResolvers<TerminalTransportConnection>();
+    const bridge: TerminalBridge = { connect: () => connection.promise };
     const controller = createTerminalTransportController(bridge, () => {});
 
     const connecting = controller.connect();
-    const resizing = controller.resize({ runnerId: TEST_RUNNER_ID, terminalId }, 120, 40);
+    const resizing = controller.resize(terminal, 120, 40);
     await Promise.resolve();
     expect(sent).toHaveLength(0);
 
-    resolveConnection({
+    connection.resolve({
       send: async (frame) => {
         sent.push(frame);
       },
@@ -139,12 +133,7 @@ describe("createTerminalTransportController", () => {
   });
 
   test("waits for attach before sending resize or input", async () => {
-    let releaseAttach = (): void => {
-      throw new Error("The attach frame was not sent.");
-    };
-    const attachBlocked = new Promise<void>((resolve) => {
-      releaseAttach = resolve;
-    });
+    const { promise: attachBlocked, resolve: releaseAttach } = Promise.withResolvers<void>();
     const operations: string[] = [];
     const bridge: TerminalBridge = {
       connect: async () => ({
@@ -159,9 +148,9 @@ describe("createTerminalTransportController", () => {
     const controller = createTerminalTransportController(bridge, () => {});
     await controller.connect();
 
-    controller.subscribe({ runnerId: TEST_RUNNER_ID, terminalId }, () => {});
-    const resizing = controller.resize({ runnerId: TEST_RUNNER_ID, terminalId }, 120, 40);
-    const writing = controller.write({ runnerId: TEST_RUNNER_ID, terminalId }, new Uint8Array([1]));
+    controller.subscribe(terminal, () => {});
+    const resizing = controller.resize(terminal, 120, 40);
+    const writing = controller.write(terminal, new Uint8Array([1]));
     await Promise.resolve();
     expect(operations).toEqual(["attach"]);
 
@@ -172,12 +161,8 @@ describe("createTerminalTransportController", () => {
 
   test("chunks oversized input without reordering its bytes", async () => {
     const sent: Uint8Array[] = [];
-    let releaseFirstChunk = (): void => {
-      throw new Error("The first terminal input chunk was not sent.");
-    };
-    const firstChunkBlocked = new Promise<void>((resolve) => {
-      releaseFirstChunk = resolve;
-    });
+    const { promise: firstChunkBlocked, resolve: releaseFirstChunk } =
+      Promise.withResolvers<void>();
     const bridge: TerminalBridge = {
       connect: async () => ({
         send: async (frame) => {
@@ -194,7 +179,7 @@ describe("createTerminalTransportController", () => {
       (_, index) => index % 256,
     );
 
-    const writing = controller.write({ runnerId: TEST_RUNNER_ID, terminalId }, payload);
+    const writing = controller.write(terminal, payload);
     await Promise.resolve();
     await Promise.resolve();
     expect(sent).toHaveLength(1);
@@ -224,20 +209,22 @@ describe("createTerminalTransportController", () => {
     const controller = createTerminalTransportController(bridge, (state) => states.push(state));
     await controller.connect();
 
-    await expect(
-      controller.write({ runnerId: TEST_RUNNER_ID, terminalId }, new Uint8Array()),
-    ).rejects.toThrow("non-empty binary payload");
+    await expect(controller.write(terminal, new Uint8Array())).rejects.toThrow(
+      "non-empty binary payload",
+    );
 
     expect(states).not.toContain("disconnected");
     expect(closeCount).toBe(0);
     await controller.dispose();
   });
 
-  test("attaches once, preserves consumed sequence when replacing the transport, and detaches the last listener", async () => {
+  test("attaches once, preserves consumed sequence when the transport reconnects, and detaches the last listener", async () => {
     const sent: Uint8Array[] = [];
     const closeCalls: number[] = [];
+    const stateListeners: Array<(state: TerminalTransportState) => void> = [];
     const bridge: TerminalBridge = {
       connect: async (_onFrame, onStateChange) => {
+        stateListeners.push(onStateChange);
         onStateChange("connected");
         return {
           send: async (frame) => {
@@ -251,14 +238,8 @@ describe("createTerminalTransportController", () => {
     };
     const controller = createTerminalTransportController(bridge, () => {});
     await controller.connect();
-    const unsubscribeFirst = controller.subscribe(
-      { runnerId: TEST_RUNNER_ID, terminalId },
-      () => {},
-    );
-    const unsubscribeSecond = controller.subscribe(
-      { runnerId: TEST_RUNNER_ID, terminalId },
-      () => {},
-    );
+    const unsubscribeFirst = controller.subscribe(terminal, () => {});
+    const unsubscribeSecond = controller.subscribe(terminal, () => {});
     await Promise.resolve();
     const firstFrame = sent[0];
     if (!firstFrame) throw new Error("Expected the initial attach frame.");
@@ -271,7 +252,8 @@ describe("createTerminalTransportController", () => {
     });
     expect(sent).toHaveLength(1);
 
-    await controller.acknowledge({ runnerId: TEST_RUNNER_ID, terminalId }, 41);
+    await controller.acknowledge(terminal, 41);
+    stateListeners[0]?.("disconnected");
     await controller.connect();
     const reattachFrame = sent.at(-1);
     if (!reattachFrame) throw new Error("Expected the reconnect attach frame.");
@@ -322,13 +304,13 @@ describe("createTerminalTransportController", () => {
     });
     try {
       await controller.connect();
-      controller.subscribe({ runnerId: TEST_RUNNER_ID, terminalId }, () => undefined);
-      await controller.resize({ runnerId: TEST_RUNNER_ID, terminalId }, 80, 24);
-      await controller.acknowledge({ runnerId: TEST_RUNNER_ID, terminalId }, 41);
+      controller.subscribe(terminal, () => undefined);
+      await controller.resize(terminal, 80, 24);
+      await controller.acknowledge(terminal, 41);
 
       stateListeners[0]?.("disconnected");
       // The viewport changes size while the socket is down.
-      await controller.resize({ runnerId: TEST_RUNNER_ID, terminalId }, 45, 30);
+      await controller.resize(terminal, 45, 30);
       await restored.promise;
 
       expect(sentByConnection[0]?.map(({ type }) => type)).toEqual(["attach", "resize", "ack"]);
@@ -370,14 +352,11 @@ describe("createTerminalTransportController", () => {
     };
     const controller = createTerminalTransportController(bridge, () => undefined);
     await controller.connect();
-    const unsubscribe = controller.subscribe(
-      { runnerId: TEST_RUNNER_ID, terminalId },
-      () => undefined,
-    );
-    await controller.resize({ runnerId: TEST_RUNNER_ID, terminalId }, 80, 24);
+    const unsubscribe = controller.subscribe(terminal, () => undefined);
+    await controller.resize(terminal, 80, 24);
     unsubscribe();
-    controller.subscribe({ runnerId: TEST_RUNNER_ID, terminalId }, () => undefined);
-    await controller.write({ runnerId: TEST_RUNNER_ID, terminalId }, new Uint8Array([1]));
+    controller.subscribe(terminal, () => undefined);
+    await controller.write(terminal, new Uint8Array([1]));
 
     expect(sent).toEqual(["attach", "resize", "detach", "attach", "resize", "input"]);
     await controller.dispose();
@@ -426,9 +405,9 @@ describe("createTerminalTransportController", () => {
           payload: new Uint8Array(),
         }),
       );
-    controller.subscribe({ runnerId: TEST_RUNNER_ID, terminalId }, () => undefined)();
+    controller.subscribe(terminal, () => undefined)();
     const received: string[] = [];
-    controller.subscribe({ runnerId: TEST_RUNNER_ID, terminalId }, (message) => {
+    controller.subscribe(terminal, (message) => {
       received.push(message.type === "output" ? `output:${message.sequenceStart}` : message.type);
     });
 
@@ -523,17 +502,15 @@ describe("createTerminalTransportController", () => {
     );
     await controller.connect();
 
-    await expect(
-      controller.write({ runnerId: TEST_RUNNER_ID, terminalId }, new Uint8Array([1])),
-    ).rejects.toThrow("socket send failed");
+    await expect(controller.write(terminal, new Uint8Array([1]))).rejects.toThrow(
+      "socket send failed",
+    );
     await reconnected.promise;
 
     expect(connectionCount).toBe(2);
     expect(states).toContain("disconnected");
     expect(failures).toEqual(["socket send failed"]);
-    await expect(
-      controller.write({ runnerId: TEST_RUNNER_ID, terminalId }, new Uint8Array([2])),
-    ).resolves.toBeUndefined();
+    await expect(controller.write(terminal, new Uint8Array([2]))).resolves.toBeUndefined();
     await controller.dispose();
   });
 
@@ -556,7 +533,7 @@ describe("createTerminalTransportController", () => {
       },
     };
     const controller = createTerminalTransportController(bridge, () => undefined);
-    controller.subscribe({ runnerId: TEST_RUNNER_ID, terminalId }, () => undefined);
+    controller.subscribe(terminal, () => undefined);
 
     jest.useFakeTimers();
     try {
@@ -606,7 +583,7 @@ describe("createTerminalTransportController", () => {
       () => undefined,
       (failure) => failures.push(failure.message),
     );
-    controller.subscribe({ runnerId: TEST_RUNNER_ID, terminalId }, () => undefined);
+    controller.subscribe(terminal, () => undefined);
 
     await expect(controller.connect()).rejects.toThrow("socket closed");
     await reconnected.promise;
@@ -617,7 +594,7 @@ describe("createTerminalTransportController", () => {
   });
 
   test("does not restore a pending connection after it reports disconnection", async () => {
-    let resolveFirst = (_connection: TerminalTransportConnection): void => undefined;
+    const firstConnection = Promise.withResolvers<TerminalTransportConnection>();
     let disconnectFirst = (): void => undefined;
     const staleClosed: number[] = [];
     const activeSent: string[] = [];
@@ -628,9 +605,7 @@ describe("createTerminalTransportController", () => {
         connectionCount += 1;
         if (connectionCount === 1) {
           disconnectFirst = () => onStateChange("disconnected");
-          return new Promise((resolve) => {
-            resolveFirst = resolve;
-          });
+          return firstConnection.promise;
         }
         reconnected.resolve();
         return Promise.resolve({
@@ -646,7 +621,7 @@ describe("createTerminalTransportController", () => {
 
     await Promise.resolve();
     disconnectFirst();
-    resolveFirst({
+    firstConnection.resolve({
       send: async () => undefined,
       close: () => {
         staleClosed.push(1);
@@ -654,7 +629,7 @@ describe("createTerminalTransportController", () => {
     });
     await connecting;
     await reconnected.promise;
-    await controller.write({ runnerId: TEST_RUNNER_ID, terminalId }, new Uint8Array([1]));
+    await controller.write(terminal, new Uint8Array([1]));
 
     expect(staleClosed).toHaveLength(1);
     expect(connectionCount).toBe(2);
@@ -692,7 +667,7 @@ describe("createTerminalTransportController", () => {
 
     await controller.connect();
     await reconnected.promise;
-    await controller.write({ runnerId: TEST_RUNNER_ID, terminalId }, new Uint8Array([1]));
+    await controller.write(terminal, new Uint8Array([1]));
 
     expect(staleClosed).toHaveLength(1);
     expect(connectionCount).toBe(2);
@@ -701,12 +676,7 @@ describe("createTerminalTransportController", () => {
   });
 
   test("serializes ACK sends so an earlier consumed sequence cannot arrive after a later one", async () => {
-    let releaseFirstAck = (): void => {
-      throw new Error("The first ACK was not sent.");
-    };
-    const firstAckBlocked = new Promise<void>((resolve) => {
-      releaseFirstAck = resolve;
-    });
+    const { promise: firstAckBlocked, resolve: releaseFirstAck } = Promise.withResolvers<void>();
     const processedSequences: number[] = [];
     let acknowledgedSequence = 0;
     const bridge: TerminalBridge = {
@@ -727,8 +697,8 @@ describe("createTerminalTransportController", () => {
     const controller = createTerminalTransportController(bridge, () => {});
     await controller.connect();
 
-    const first = controller.acknowledge({ runnerId: TEST_RUNNER_ID, terminalId }, 1);
-    const second = controller.acknowledge({ runnerId: TEST_RUNNER_ID, terminalId }, 2);
+    const first = controller.acknowledge(terminal, 1);
+    const second = controller.acknowledge(terminal, 2);
     await Promise.resolve();
     releaseFirstAck();
     await Promise.all([first, second]);
@@ -757,22 +727,17 @@ describe("createTerminalTransportController", () => {
     await controller.connect();
 
     for (const sequenceEnd of [179, 285, 388, 812, 827]) {
-      await controller.acknowledge({ runnerId: TEST_RUNNER_ID, terminalId }, sequenceEnd);
+      await controller.acknowledge(terminal, sequenceEnd);
     }
     for (const sequenceEnd of [179, 285, 388, 812, 827]) {
-      await controller.acknowledge({ runnerId: TEST_RUNNER_ID, terminalId }, sequenceEnd);
+      await controller.acknowledge(terminal, sequenceEnd);
     }
 
     expect(processedSequences).toEqual([179, 285, 388, 812, 827]);
   });
 
   test("keeps detach and reattach behind an in-flight ACK for the same terminal", async () => {
-    let releaseAck = (): void => {
-      throw new Error("The ACK was not sent.");
-    };
-    const ackBlocked = new Promise<void>((resolve) => {
-      releaseAck = resolve;
-    });
+    const { promise: ackBlocked, resolve: releaseAck } = Promise.withResolvers<void>();
     let attachCount = 0;
     type AttachmentState = { acknowledged: number; delivered: number };
     let attachment: AttachmentState | null = null;
@@ -810,15 +775,15 @@ describe("createTerminalTransportController", () => {
     };
     const controller = createTerminalTransportController(bridge, () => {});
     await controller.connect();
-    const unsubscribe = controller.subscribe({ runnerId: TEST_RUNNER_ID, terminalId }, () => {});
+    const unsubscribe = controller.subscribe(terminal, () => {});
     await Promise.resolve();
     await Promise.resolve();
 
-    const acknowledging = controller.acknowledge({ runnerId: TEST_RUNNER_ID, terminalId }, 1);
+    const acknowledging = controller.acknowledge(terminal, 1);
     await Promise.resolve();
-    controller.releaseEmulator({ runnerId: TEST_RUNNER_ID, terminalId });
+    controller.releaseEmulator(terminal);
     unsubscribe();
-    controller.subscribe({ runnerId: TEST_RUNNER_ID, terminalId }, () => {});
+    controller.subscribe(terminal, () => {});
     await Promise.resolve();
     await Promise.resolve();
     releaseAck();
@@ -829,18 +794,8 @@ describe("createTerminalTransportController", () => {
   });
 
   test("preempts pending attachment work and skips detach when the host terminal is closing", async () => {
-    let releaseAck = (): void => {
-      throw new Error("The ACK was not sent.");
-    };
-    const ackBlocked = new Promise<void>((resolve) => {
-      releaseAck = resolve;
-    });
-    let markAckStarted = (): void => {
-      throw new Error("The ACK start signal was not initialized.");
-    };
-    const ackStarted = new Promise<void>((resolve) => {
-      markAckStarted = resolve;
-    });
+    const { promise: ackBlocked, resolve: releaseAck } = Promise.withResolvers<void>();
+    const { promise: ackStarted, resolve: markAckStarted } = Promise.withResolvers<void>();
     const operations: string[] = [];
     const bridge: TerminalBridge = {
       connect: async () => ({
@@ -860,14 +815,14 @@ describe("createTerminalTransportController", () => {
     };
     const controller = createTerminalTransportController(bridge, () => {});
     await controller.connect();
-    const unsubscribe = controller.subscribe({ runnerId: TEST_RUNNER_ID, terminalId }, () => {});
+    const unsubscribe = controller.subscribe(terminal, () => {});
     await Promise.resolve();
 
-    const acknowledging = controller.acknowledge({ runnerId: TEST_RUNNER_ID, terminalId }, 1);
+    const acknowledging = controller.acknowledge(terminal, 1);
     await ackStarted;
-    const resizing = controller.resize({ runnerId: TEST_RUNNER_ID, terminalId }, 120, 40);
-    const writing = controller.write({ runnerId: TEST_RUNNER_ID, terminalId }, new Uint8Array([1]));
-    const closing = controller.closeTerminal({ runnerId: TEST_RUNNER_ID, terminalId }, async () => {
+    const resizing = controller.resize(terminal, 120, 40);
+    const writing = controller.write(terminal, new Uint8Array([1]));
+    const closing = controller.closeTerminal(terminal, async () => {
       operations.push("close");
       return { closed: true };
     });
@@ -885,18 +840,8 @@ describe("createTerminalTransportController", () => {
   });
 
   test("keeps queued attachment work when close requires confirmation", async () => {
-    let releaseAck = (): void => {
-      throw new Error("The ACK was not sent.");
-    };
-    const ackBlocked = new Promise<void>((resolve) => {
-      releaseAck = resolve;
-    });
-    let markAckStarted = (): void => {
-      throw new Error("The ACK start signal was not initialized.");
-    };
-    const ackStarted = new Promise<void>((resolve) => {
-      markAckStarted = resolve;
-    });
+    const { promise: ackBlocked, resolve: releaseAck } = Promise.withResolvers<void>();
+    const { promise: ackStarted, resolve: markAckStarted } = Promise.withResolvers<void>();
     const operations: string[] = [];
     const bridge: TerminalBridge = {
       connect: async () => ({
@@ -916,14 +861,14 @@ describe("createTerminalTransportController", () => {
     };
     const controller = createTerminalTransportController(bridge, () => {});
     await controller.connect();
-    const unsubscribe = controller.subscribe({ runnerId: TEST_RUNNER_ID, terminalId }, () => {});
+    const unsubscribe = controller.subscribe(terminal, () => {});
     await Promise.resolve();
 
-    const acknowledging = controller.acknowledge({ runnerId: TEST_RUNNER_ID, terminalId }, 1);
+    const acknowledging = controller.acknowledge(terminal, 1);
     await ackStarted;
-    const resizing = controller.resize({ runnerId: TEST_RUNNER_ID, terminalId }, 120, 40);
-    const writing = controller.write({ runnerId: TEST_RUNNER_ID, terminalId }, new Uint8Array([1]));
-    const closing = controller.closeTerminal({ runnerId: TEST_RUNNER_ID, terminalId }, async () => {
+    const resizing = controller.resize(terminal, 120, 40);
+    const writing = controller.write(terminal, new Uint8Array([1]));
+    const closing = controller.closeTerminal(terminal, async () => {
       operations.push("close");
       return { closed: false };
     });
@@ -947,12 +892,10 @@ describe("createTerminalTransportController", () => {
   });
 
   test("detaches after an unmounted terminal close requires confirmation", async () => {
-    let resolveClose = (_result: { closed: false; confirmationRequired: true }): void => {
-      throw new Error("Terminal close was not started.");
-    };
-    const closeResult = new Promise<{ closed: false; confirmationRequired: true }>((resolve) => {
-      resolveClose = resolve;
-    });
+    const { promise: closeResult, resolve: resolveClose } = Promise.withResolvers<{
+      closed: false;
+      confirmationRequired: true;
+    }>();
     const operations: string[] = [];
     const bridge: TerminalBridge = {
       connect: async () => ({
@@ -964,13 +907,10 @@ describe("createTerminalTransportController", () => {
     };
     const controller = createTerminalTransportController(bridge, () => undefined);
     await controller.connect();
-    const unsubscribe = controller.subscribe(
-      { runnerId: TEST_RUNNER_ID, terminalId },
-      () => undefined,
-    );
+    const unsubscribe = controller.subscribe(terminal, () => undefined);
     await Promise.resolve();
 
-    const closing = controller.closeTerminal({ runnerId: TEST_RUNNER_ID, terminalId }, async () => {
+    const closing = controller.closeTerminal(terminal, async () => {
       operations.push("close");
       return closeResult;
     });
@@ -1005,7 +945,7 @@ describe("createTerminalTransportController", () => {
     await controller.connect();
     const emitFrame = receive;
     const outputs: number[][] = [];
-    controller.subscribe({ runnerId: TEST_RUNNER_ID, terminalId }, (message, payload) => {
+    controller.subscribe(terminal, (message, payload) => {
       if (message.type === "output") outputs.push([...payload]);
     });
     // The host sends the snapshot of an attachment before its output.
@@ -1128,7 +1068,7 @@ describe("createTerminalTransportController", () => {
     const failures: string[] = [];
     await controller.connect();
 
-    controller.subscribe({ runnerId: TEST_RUNNER_ID, terminalId }, (message) => {
+    controller.subscribe(terminal, (message) => {
       if (message.type === "protocol_error") failures.push(message.failure.code);
     });
     await Promise.resolve();
@@ -1148,14 +1088,14 @@ describe("createTerminalTransportController", () => {
     };
     const controller = createTerminalTransportController(bridge, () => {});
     await controller.connect();
-    const unsubscribe = controller.subscribe({ runnerId: TEST_RUNNER_ID, terminalId }, () => {});
-    await controller.resize({ runnerId: TEST_RUNNER_ID, terminalId }, 80, 24);
-    await controller.acknowledge({ runnerId: TEST_RUNNER_ID, terminalId }, 41);
+    const unsubscribe = controller.subscribe(terminal, () => {});
+    await controller.resize(terminal, 80, 24);
+    await controller.acknowledge(terminal, 41);
 
-    controller.releaseEmulator({ runnerId: TEST_RUNNER_ID, terminalId });
+    controller.releaseEmulator(terminal);
     unsubscribe();
-    controller.subscribe({ runnerId: TEST_RUNNER_ID, terminalId }, () => {});
-    await controller.write({ runnerId: TEST_RUNNER_ID, terminalId }, new Uint8Array([1]));
+    controller.subscribe(terminal, () => {});
+    await controller.write(terminal, new Uint8Array([1]));
 
     const messages = sent.map((frame) => decodeTerminalProtocolFrame(frame).message);
     expect(messages.map(({ type }) => type)).toEqual([

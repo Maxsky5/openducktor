@@ -4,7 +4,7 @@ import {
   isRepositoryWorkflow,
   workflowNameAndVersion,
 } from "@openducktor/frontend-core/tasks/presentation/workflow-version-label";
-import { useTaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
+import { useRequiredTaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { useWorkspaceActivityProjection } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
 import { BUILTIN_WORKFLOW_ID, type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { useQuery } from "@tanstack/react-query";
@@ -25,7 +25,7 @@ const SECTION_ICON = <Workflow className="size-3.5" />;
  * its latest session. A step opens the session of its role.
  */
 function RoleLane({ task, workspace }: { task: TaskCard; workspace: WorkspaceRef }): ReactElement {
-  const workflowActions = useTaskWorkflowActions();
+  const workflowActions = useRequiredTaskWorkflowActions();
   const sessions = useQuery(agentSessionListQueryOptions(workspace, task.id));
   const projection = useWorkspaceActivityProjection(workspace.workspaceId, task.runnerId);
   const { steps, roleTargets } = useMemo(
@@ -37,10 +37,9 @@ function RoleLane({ task, workspace }: { task: TaskCard; workspace: WorkspaceRef
       <WorkflowRail
         steps={steps}
         selectedStepId={null}
-        disabled={workflowActions === null}
         onStepSelect={(stepId) => {
           const role = steps.find((entry) => entry.id === stepId)?.role;
-          if (!role || !workflowActions) return;
+          if (!role) return;
           const target = roleTargets.get(role);
           workflowActions.onOpenSession(
             task.id,

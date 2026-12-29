@@ -247,13 +247,12 @@ export const createTaskWorkflow = (
       "invalid_definition",
       `Task workflow "${definition.id}" is invalid. ${problemText(problem)}`,
     );
-  const catalogRoles = new Map(roleCatalog.map((role) => [role.id, role]));
-  const frozenCatalogRoles = new Map(
+  const catalogRoles = new Map(
     deepFreeze(structuredClone([...roleCatalog])).map((role) => [role.id, role]),
   );
   const roles: readonly TaskWorkflowRole[] = deepFreeze(
     definition.roles.map((binding) => {
-      const catalogRole = structuredClone(catalogRoles.get(binding.id)!);
+      const catalogRole = catalogRoles.get(binding.id)!;
       return {
         ...catalogRole,
         ...binding,
@@ -357,10 +356,7 @@ export const createTaskWorkflow = (
     })),
   );
   const sessionLinks = deepFreeze(
-    [...new Set(agentSteps.map(({ roleId }) => roleId))].map((roleId) => ({
-      role: roleId,
-      label: role(roleId).label,
-    })),
+    agentSteps.map(({ roleId }) => ({ role: roleId, label: role(roleId).label })),
   );
   const compileSurfaceLaunches = (surface: LaunchSurface) =>
     agentSteps.flatMap((step) =>
@@ -439,7 +435,7 @@ export const createTaskWorkflow = (
     state,
     role,
     hasRole: (roleId) => rolesById.has(roleId),
-    catalogRole: (roleId) => frozenCatalogRoles.get(roleId),
+    catalogRole: (roleId) => catalogRoles.get(roleId),
     artifact: (code) => artifactsById.get(code),
     artifactSubmitEvent: (code, verdict) => {
       const artifact = artifactsById.get(code);

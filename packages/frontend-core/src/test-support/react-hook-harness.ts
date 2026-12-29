@@ -2,8 +2,6 @@ import { renderHook } from "@testing-library/react";
 import type { ComponentType, PropsWithChildren } from "react";
 import { act } from "react";
 
-type HookRunner<State> = (state: State) => void | Promise<void>;
-
 type CreateHookHarnessOptions = {
   wrapper?: ComponentType<PropsWithChildren>;
   reactStrictMode?: boolean;
@@ -50,7 +48,7 @@ export const createHookHarness = <Props, State>(
     await flushHookEffects();
   };
 
-  const run = async (fn: HookRunner<State>): Promise<void> => {
+  const run = async <Result>(fn: (state: State) => Result | Promise<Result>): Promise<void> => {
     if (!rendered) {
       throw new Error("Hook state unavailable");
     }

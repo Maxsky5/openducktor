@@ -108,7 +108,6 @@ export function QuestionCard({ question, state, chosen, hidden }: QuestionCardPr
           <span data-when="complete">{answeredStatus(1, 1)}</span>
         </>
       }
-      request="question"
       state={state}
       feedback={<p>{REQUEST_LABELS.submittingAnswers}</p>}
       hidden={hidden}

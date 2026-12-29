@@ -1,6 +1,5 @@
 import { Image, type ImageLoadEventData, type ImageTransition } from "expo-image";
 import { memo, type ReactElement, useCallback, useMemo, useState } from "react";
-import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { Callout } from "@/ui/callout";
@@ -29,9 +28,9 @@ export type FittedImageProps = {
    * `disk` for web images. The native cache keeps decoded images out of JavaScript memory.
    */
   cachePolicy: "memory" | "disk";
-  /** Opens the image, such as in the share sheet or the browser. Without it, the image is not a control. */
-  onPress?: (() => void) | undefined;
-  /** Says what a press does, such as "Opens the share sheet." */
+  /** Opens the image, such as in the gallery or the browser. */
+  onPress: () => void;
+  /** Says what a press does, such as "Opens the full-screen image gallery." */
   accessibilityHint?: string | undefined;
 };
 
@@ -74,21 +73,6 @@ export const FittedImage = memo(function FittedImage({
     return <Callout tone="destructive" title="The image did not show." message={failure.message} />;
   }
   const label = alt.length > 0 ? alt : "Image";
-  const image = (
-    <Image
-      source={source}
-      recyclingKey={recyclingKey}
-      contentFit="contain"
-      cachePolicy={cachePolicy}
-      transition={IMAGE_TRANSITION}
-      accessible={onPress === undefined}
-      accessibilityLabel={label}
-      style={[styles.image, sizeStyle]}
-      onLoad={onLoad}
-      onError={onError}
-    />
-  );
-  if (onPress === undefined) return <View style={styles.frame}>{image}</View>;
   return (
     <Touchable
       feedback="scale"
@@ -100,7 +84,18 @@ export const FittedImage = memo(function FittedImage({
       containerStyle={styles.pressable}
       style={styles.frame}
     >
-      {image}
+      <Image
+        source={source}
+        recyclingKey={recyclingKey}
+        contentFit="contain"
+        cachePolicy={cachePolicy}
+        transition={IMAGE_TRANSITION}
+        accessible={false}
+        accessibilityLabel={label}
+        style={[styles.image, sizeStyle]}
+        onLoad={onLoad}
+        onError={onError}
+      />
     </Touchable>
   );
 });

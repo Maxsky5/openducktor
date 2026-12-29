@@ -20,6 +20,7 @@ import type { ActiveWorkspace } from "../../types/session-slices";
 import { requireWorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 import { sessionWorkFolder } from "../../workspace-sessions/session-work-folder";
 import { useSessionTarget, useWorkspaceSessionGit } from "./use-workspace-session-git";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixtures";
 
 const workspace: ActiveWorkspace = {
   workspaceId: "workspace-1",
@@ -27,21 +28,13 @@ const workspace: ActiveWorkspace = {
   checkouts: testWorkspaceRecordCheckouts("/repo"),
 };
 
-const chat = (targetBranch: GitTargetBranch | null): WorkspaceSession => ({
-  runnerId: TEST_RUNNER_ID,
-  id: "chat-1",
-  runtimeKind: "opencode",
-  externalSessionId: "native-chat-1",
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: null,
-  manualTitle: "Chat",
-  targetBranch,
-  createdAt: 1000,
-  updatedAt: 1000,
-  archivedAt: null,
-});
+const chat = (targetBranch: GitTargetBranch | null): WorkspaceSession =>
+  workspaceSessionRecord("chat-1", {
+    runtimeKind: "opencode",
+    executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
+    manualTitle: "Chat",
+    targetBranch,
+  });
 
 /** A view keeps one checkout object while the workspace does not change. */
 const CHECKOUT = requireWorkspaceCheckoutRef(workspace, TEST_RUNNER_ID);

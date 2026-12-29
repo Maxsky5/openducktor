@@ -62,7 +62,7 @@ export function fileList(scene: Scene, git: () => HTMLElement) {
       const total = folderLines(row.path);
       if (climbing(row.path)) {
         const add = must(element, "[data-add]");
-        scene.run(countUp(add, total.add, { prefix: "+" }));
+        scene.run(countUp(add, total.add));
       } else setLines(element, total);
     }
     return appeared;
@@ -85,7 +85,7 @@ export function fileList(scene: Scene, git: () => HTMLElement) {
     scene.at(at, () => {
       lines.set(path, { ...linesOf(path), add: to });
       const add = must(item(path), "[data-add]");
-      scene.run(countUp(add, to, { prefix: "+" }));
+      scene.run(countUp(add, to));
       scene.run(pop(add, 1.25).duration(0.16));
       sync((folder) => path.startsWith(`${folder}/`));
     });

@@ -10,7 +10,7 @@ import { memo, type ReactElement, useCallback, useLayoutEffect, useMemo, useRef 
 import { type AccessibilityActionEvent, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { RuntimeHandoffIndicator } from "@/features/session/runtime-handoff-indicator";
-import { useSessionSelector } from "@/features/session/use-session-selector";
+import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 import { routes } from "@/navigation/routes";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { runtimeAccentColor } from "@/theme/runtime-accent";

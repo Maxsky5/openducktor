@@ -21,22 +21,10 @@ export const NAMED_SHORTCUT_KEYS = [
 
 export const SHORTCUT_DIGITS = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
 
-const MODIFIER_KEYS = new Set([
-  "Control",
-  "Meta",
-  "Alt",
-  "AltGraph",
-  "Shift",
-  "CapsLock",
-  "Fn",
-  "FnLock",
-]);
-
 export const isShortcutKey = (key: string): boolean =>
-  !MODIFIER_KEYS.has(key) &&
-  (Array.from(key).length === 1 ||
-    NAMED_SHORTCUT_KEYS.some((name) => name.toLowerCase() === key.toLowerCase()) ||
-    /^F([1-9]|1[0-9]|2[0-4])$/i.test(key));
+  Array.from(key).length === 1 ||
+  NAMED_SHORTCUT_KEYS.some((name) => name.toLowerCase() === key.toLowerCase()) ||
+  /^F([1-9]|1[0-9]|2[0-4])$/i.test(key);
 
 /** The device keys of a portable combination: `mod` is Command on macOS and Control elsewhere. */
 export type ShortcutDeviceModifiers = {
@@ -127,7 +115,7 @@ export const recordShortcut = (
   input: ShortcutInput,
   platform: AppPlatform,
 ): ShortcutCombination | null => {
-  if (inputSignature(input, platform) === null || MODIFIER_KEYS.has(input.key)) return null;
+  if (inputSignature(input, platform) === null) return null;
   const mac = platform === "darwin";
   if (!mac && input.meta) return null;
   const mod = mac ? input.meta : input.ctrl;

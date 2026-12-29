@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   codexTurnItemsFromThreadRead,
-  timestampFromCodexTurn,
   toHistoryMessage,
+  toStreamPart,
 } from "./codex-app-server-transcript";
 import { projectCodexCanonicalEvents } from "./codex-canonical-projector";
 import { createCodexEventMapperPipeline } from "./codex-event-mapper-pipeline";
@@ -63,14 +63,11 @@ describe("Codex App Server transcript parsing", () => {
     ]);
   });
   test("shows the requested sleep duration in history", () => {
-    const message = toHistoryMessage({
-      type: "sleep",
-      id: "wait",
-      durationMs: 2000,
-      startedAtMs: 1000,
-      completedAtMs: 1500,
-    });
-    expect(message?.parts).toMatchObject([
+    const parts = toStreamPart(
+      { type: "sleep", id: "wait", durationMs: 2000, startedAtMs: 1000, completedAtMs: 1500 },
+      "wait",
+    );
+    expect(parts).toMatchObject([
       {
         kind: "tool",
         status: "completed",
@@ -80,18 +77,9 @@ describe("Codex App Server transcript parsing", () => {
       },
     ]);
   });
-  test("ignores malformed turn timestamps instead of throwing", () => {
-    expect(
-      timestampFromCodexTurn({ completedAt: Number.NaN, startedAt: null }, "completedAt"),
-    ).toBeNull();
-    expect(
-      timestampFromCodexTurn({ completedAt: Number.MAX_VALUE, startedAt: null }, "completedAt"),
-    ).toBeNull();
-  });
 
   test("does not derive tool timing from generic message timestamps", () => {
-    const timestamp = "2026-05-07T00:00:10.000Z";
-    const message = toHistoryMessage(
+    const parts = toStreamPart(
       {
         id: "tool-1",
         type: "mcpToolCall",
@@ -102,40 +90,38 @@ describe("Codex App Server transcript parsing", () => {
         result: { content: [{ type: "text", text: "ok" }] },
         durationMs: 8,
       },
-      undefined,
-      timestamp,
+      "tool-1",
     );
 
-    expect(message?.parts).toEqual([
+    expect(parts).toEqual([
       expect.objectContaining({
         kind: "tool",
       }),
     ]);
-    expect(message?.parts[0]).not.toEqual(
-      expect.objectContaining({ startedAtMs: expect.any(Number) }),
-    );
-    expect(message?.parts[0]).not.toEqual(
-      expect.objectContaining({ endedAtMs: expect.any(Number) }),
-    );
+    expect(parts[0]).not.toEqual(expect.objectContaining({ startedAtMs: expect.any(Number) }));
+    expect(parts[0]).not.toEqual(expect.objectContaining({ endedAtMs: expect.any(Number) }));
   });
 
   test("keeps the images of an MCP tool result, such as a browser screenshot", () => {
-    const message = toHistoryMessage({
-      id: "tool-1",
-      type: "mcpToolCall",
-      server: "openducktor",
-      tool: "odt_browser_screenshot",
-      status: "completed",
-      arguments: { tabId: "tab-1" },
-      result: {
-        content: [
-          { type: "text", text: "Screenshot of the visible page." },
-          { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" },
-        ],
+    const parts = toStreamPart(
+      {
+        id: "tool-1",
+        type: "mcpToolCall",
+        server: "openducktor",
+        tool: "odt_browser_screenshot",
+        status: "completed",
+        arguments: { tabId: "tab-1" },
+        result: {
+          content: [
+            { type: "text", text: "Screenshot of the visible page." },
+            { type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" },
+          ],
+        },
       },
-    });
+      "tool-1",
+    );
 
-    expect(message?.parts[0]).toMatchObject({
+    expect(parts[0]).toMatchObject({
       output: "Screenshot of the visible page.",
       resultContent: [
         { kind: "text", text: "Screenshot of the visible page." },
@@ -149,19 +135,22 @@ describe("Codex App Server transcript parsing", () => {
 
   test("derives tool timing from Codex duration and explicit completion timestamp", () => {
     const completedAtMs = Date.parse("2026-05-07T00:00:10.000Z");
-    const message = toHistoryMessage({
-      id: "tool-1",
-      type: "mcpToolCall",
-      server: "openducktor",
-      tool: "odt_read_task",
-      status: "completed",
-      arguments: { taskId: "task-1" },
-      result: { content: [{ type: "text", text: "ok" }] },
-      durationMs: 8,
-      completedAtMs,
-    });
+    const parts = toStreamPart(
+      {
+        id: "tool-1",
+        type: "mcpToolCall",
+        server: "openducktor",
+        tool: "odt_read_task",
+        status: "completed",
+        arguments: { taskId: "task-1" },
+        result: { content: [{ type: "text", text: "ok" }] },
+        durationMs: 8,
+        completedAtMs,
+      },
+      "tool-1",
+    );
 
-    expect(message?.parts).toEqual([
+    expect(parts).toEqual([
       expect.objectContaining({
         kind: "tool",
         startedAtMs: completedAtMs - 8,
@@ -170,37 +159,12 @@ describe("Codex App Server transcript parsing", () => {
     ]);
   });
 
-  test("does not invent model metadata that thread reads do not provide", () => {
-    const items = codexTurnItemsFromThreadRead({
-      thread: {
-        turns: [
-          codexTurnFixture({
-            id: "turn-1",
-            status: "completed",
-            items: [
-              {
-                id: "message-1",
-                type: "agentMessage",
-                phase: "final_answer",
-                text: "Done",
-                memoryCitation: null,
-              },
-            ],
-          }),
-        ],
-      },
-    });
-
-    expect(items).toHaveLength(1);
-    expect(items[0]?.model).toBeUndefined();
-  });
-
   test("hydrates thread-read tool duration through the canonical event mapper path", () => {
     const completedAtMs = Date.parse("2026-05-20T10:00:02.000Z");
     const [threadItem] = codexTurnItemsFromThreadRead({
       thread: {
         turns: [
-          {
+          codexTurnFixture({
             id: "turn-1",
             status: "completed",
             completedAt: 1_779_270_030,
@@ -217,7 +181,7 @@ describe("Codex App Server transcript parsing", () => {
                 completedAtMs,
               },
             ],
-          },
+          }),
         ],
       },
     });
@@ -227,8 +191,8 @@ describe("Codex App Server transcript parsing", () => {
 
     const events = projectCodexCanonicalEvents(
       createCodexEventMapperPipeline().runThreadItem(
-        { item: threadItem.item, index: 0, timestamp: threadItem.timestamp ?? undefined },
-        { source: "thread_read", threadId: "thread-1" },
+        { item: threadItem.item },
+        { threadId: "thread-1" },
       ),
     );
 

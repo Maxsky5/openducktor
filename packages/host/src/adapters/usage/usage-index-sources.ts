@@ -51,7 +51,7 @@ export type UsageSourceRow = UsageStoredSource & {
 
 export type UsageSourceUpdate = {
   runtime: RuntimeKind;
-  usageSourceId?: string;
+  usageSourceId: string;
   path: string;
   fingerprint: UsageSourceFingerprint;
   resume: UsageResumePoint | null;
@@ -204,10 +204,9 @@ export const createUsageSourceWriter = (
         sourceId !== null && update.mode === "append"
           ? mergeAppendIssue(yield* storedIssue(sourceId), update.issue)
           : update.issue;
-      const usageSourceId = update.usageSourceId ?? update.runtime;
       const fields: SqliteValue[] = [
         update.runtime,
-        usageSourceId,
+        update.usageSourceId,
         update.path,
         update.fingerprint.size,
         update.fingerprint.modifiedAtMs,
@@ -232,7 +231,7 @@ export const createUsageSourceWriter = (
           sourceId,
         );
       }
-      yield* insertUnits(changes, sourceId, update.runtime, usageSourceId, update.units);
+      yield* insertUnits(changes, sourceId, update.runtime, update.usageSourceId, update.units);
     });
 
   const sources = () =>

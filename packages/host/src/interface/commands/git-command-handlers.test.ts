@@ -1,19 +1,13 @@
-import { invokeHostCommand } from "../../test-support/invoke-host-command";
+import {
+  createTestHostCommandRouter,
+  invokeHostCommand,
+} from "../../test-support/invoke-host-command";
 import type { GitFileDiff } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { GitService } from "../../application/git/git-service";
-import { HostOperationError } from "../../effect/host-errors";
-import {
-  type CreateHostCommandRouterInput,
-  createEffectHostCommandRouter,
-  toPromiseHostCommandRouter,
-} from "../router/host-command-router";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 import { createGitCommandHandlers } from "./git-command-handlers";
-
-const createHostCommandRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
 
 const SNAPSHOT = { hashVersion: 2, statusHash: "0000000000000001", diffHash: "0000000000000002" };
 const BRANCH = { name: "feature", detached: false, revision: "a".repeat(40) };
@@ -40,7 +34,7 @@ const createRecordingGitService = () => {
     method: keyof GitService;
     input: unknown;
   }> = [];
-  const promiseService: GitService = {
+  const service: GitService = {
     cancelClone(destination) {
       calls.push({ method: "cancelClone", input: destination });
       return Effect.succeed(true);
@@ -50,31 +44,15 @@ const createRecordingGitService = () => {
       return Effect.succeed(input.repoPath);
     },
     getBranches(input) {
-      return Effect.tryPromise({
-        try: async () => {
-          calls.push({ method: "getBranches", input });
-          return [{ name: "main", isCurrent: true, isRemote: false }];
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
+      return Effect.sync(() => {
+        calls.push({ method: "getBranches", input });
+        return [{ name: "main", isCurrent: true, isRemote: false }];
       });
     },
     getCurrentBranch(input) {
-      return Effect.tryPromise({
-        try: async () => {
-          calls.push({ method: "getCurrentBranch", input });
-          return { name: "main", detached: false, revision: "abc123" };
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
+      return Effect.sync(() => {
+        calls.push({ method: "getCurrentBranch", input });
+        return { name: "main", detached: false, revision: "abc123" };
       });
     },
     getComparisonTarget(input) {
@@ -82,17 +60,9 @@ const createRecordingGitService = () => {
       return Effect.succeed({ kind: "available", reference: "origin/main" });
     },
     getStatus(input) {
-      return Effect.tryPromise({
-        try: async () => {
-          calls.push({ method: "getStatus", input });
-          return [{ path: "src/main.ts", status: "modified", staged: false }];
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
+      return Effect.sync(() => {
+        calls.push({ method: "getStatus", input });
+        return [{ path: "src/main.ts", status: "modified", staged: false }];
       });
     },
     getFilePatch(input) {
@@ -100,26 +70,18 @@ const createRecordingGitService = () => {
       return Effect.succeed({ diff: "+line\n", hash: "a".repeat(64), truncated: false });
     },
     getDiff(input) {
-      return Effect.tryPromise({
-        try: async () => {
-          calls.push({ method: "getDiff", input });
-          const diffs: GitFileDiff[] = [
-            {
-              file: "src/main.ts",
-              type: "modified",
-              additions: 2,
-              deletions: 1,
-              diff: "@@ -1 +1 @@\n-old\n+new\n",
-            },
-          ];
-          return diffs;
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
+      return Effect.sync(() => {
+        calls.push({ method: "getDiff", input });
+        const diffs: GitFileDiff[] = [
+          {
+            file: "src/main.ts",
+            type: "modified",
+            additions: 2,
+            deletions: 1,
+            diff: "@@ -1 +1 @@\n-old\n+new\n",
+          },
+        ];
+        return diffs;
       });
     },
     getWorktreeStatus(input) {
@@ -152,45 +114,21 @@ const createRecordingGitService = () => {
       });
     },
     switchBranch(input) {
-      return Effect.tryPromise({
-        try: async () => {
-          calls.push({ method: "switchBranch", input });
-          return { name: "feature/electron", detached: false, revision: "def456" };
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
+      return Effect.sync(() => {
+        calls.push({ method: "switchBranch", input });
+        return { name: "feature/electron", detached: false, revision: "def456" };
       });
     },
     removeWorktree(input) {
-      return Effect.tryPromise({
-        try: async () => {
-          calls.push({ method: "removeWorktree", input });
-          return { ok: true };
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
+      return Effect.sync(() => {
+        calls.push({ method: "removeWorktree", input });
+        return { ok: true };
       });
     },
     commitsAheadBehind(input) {
-      return Effect.tryPromise({
-        try: async () => {
-          calls.push({ method: "commitsAheadBehind", input });
-          return { ahead: 3, behind: 2 };
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
+      return Effect.sync(() => {
+        calls.push({ method: "commitsAheadBehind", input });
+        return { ahead: 3, behind: 2 };
       });
     },
     fetchRemote(input) {
@@ -269,29 +207,20 @@ const createRecordingGitService = () => {
       });
     },
     abortConflict(input) {
-      return Effect.tryPromise({
-        try: async () => {
-          calls.push({ method: "abortConflict", input });
-          return {
-            output: "Conflict operation aborted",
-          };
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
+      return Effect.sync(() => {
+        calls.push({ method: "abortConflict", input });
+        return {
+          output: "Conflict operation aborted",
+        };
       });
     },
   };
-  const service: GitService = promiseService;
   return { calls, service };
 };
 describe("createGitCommandHandlers", () => {
   test("routes read-only git commands to the git service", async () => {
     const { calls, service } = createRecordingGitService();
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: createGitCommandHandlers(service),
     });
     await expect(
@@ -547,7 +476,7 @@ describe("createGitCommandHandlers", () => {
   });
   test("passes the refresh ID of a branch read and rejects a malformed one", async () => {
     const { calls, service } = createRecordingGitService();
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: createGitCommandHandlers(service),
     });
     await invokeHostCommand(router, "git_get_current_branch", {
@@ -577,7 +506,7 @@ describe("createGitCommandHandlers", () => {
   });
   test("rejects malformed git command inputs before calling the service", async () => {
     const { calls, service } = createRecordingGitService();
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: createGitCommandHandlers(service),
     });
     await expect(
@@ -602,7 +531,7 @@ describe("createGitCommandHandlers", () => {
   });
   test("routes local change, staged commit, and history commands with contract inputs", async () => {
     const { calls, service } = createRecordingGitService();
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: createGitCommandHandlers(service),
     });
     await invokeHostCommand(router, "git_get_local_changes", {
@@ -661,7 +590,7 @@ describe("createGitCommandHandlers", () => {
   });
   test("rejects change selections whose action does not fit the group", async () => {
     const { calls, service } = createRecordingGitService();
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: createGitCommandHandlers(service),
     });
     const request = {

@@ -68,14 +68,12 @@ export const PermissionPromptCard = memo(function PermissionPromptCard({
     onReply(request.requestId, option.outcome);
   };
   const feedback =
-    warning || failure || isSubmitting || (disabled && blockedReason) ? (
+    warning || failure || isSubmitting || blockedReason ? (
       <>
         {warning ? <RequestFeedbackBox tone="warning" message={warning} /> : null}
         {failure ? <RequestFailureBox failure={failure} /> : null}
         {isSubmitting ? <RequestStatusLine text={PENDING_INPUT_LABELS.submittingApproval} /> : null}
-        {disabled && blockedReason && !isSubmitting ? (
-          <RequestStatusLine text={blockedReason} />
-        ) : null}
+        {blockedReason && !isSubmitting ? <RequestStatusLine text={blockedReason} /> : null}
       </>
     ) : null;
   return (
@@ -99,7 +97,7 @@ export const PermissionPromptCard = memo(function PermissionPromptCard({
               fill={inRow}
               disabled={disabled || isSubmitting}
               dimWhenDisabled={!settling || isSubmitting}
-              accessibilityHint={disabled ? (blockedReason ?? undefined) : undefined}
+              accessibilityHint={blockedReason ?? undefined}
               onPress={() => reply(option)}
             />
           ))}

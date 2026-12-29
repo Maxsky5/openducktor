@@ -83,16 +83,6 @@ export type WorkflowArtifactReadResult = {
   error?: string | null;
 };
 
-type TaskCreateArgs = WorkspaceRef & {
-  input: TaskCreateInput;
-  descriptionAssets?: TaskAssetDescriptionMutation;
-};
-type TaskUpdateArgs = WorkspaceRef & {
-  taskId: string;
-  patch: TaskUpdatePatch;
-  descriptionAssets?: TaskAssetDescriptionMutation;
-};
-
 /**
  * Callers can pass a wider object, such as a workspace record, because it has every scope field.
  * The request holds only the contract fields, so the host's strict schema accepts it.
@@ -163,14 +153,12 @@ export class HostTaskClient {
 
   /** Read every task card, including closed tasks outside Kanban retention. */
   async tasksListAll(scope: WorkspaceRef): Promise<TaskCard[]> {
-    const args: WorkspaceRef = { workspaceId: scope.workspaceId };
-    return this.invokeFn("tasks_list_all", args);
+    return this.invokeFn("tasks_list_all", { workspaceId: scope.workspaceId });
   }
 
   /** The IDs of all tasks of a repository, also closed tasks that the Kanban board hides. */
   async taskIdsList(scope: WorkspaceRef): Promise<string[]> {
-    const args: WorkspaceRef = { workspaceId: scope.workspaceId };
-    return this.invokeFn("task_ids_list", args);
+    return this.invokeFn("task_ids_list", { workspaceId: scope.workspaceId });
   }
 
   async issueItemsList(input: IssueItemsListInput): Promise<IssueItemsListResult> {
@@ -198,18 +186,13 @@ export class HostTaskClient {
     input: TaskCreateInput,
     descriptionAssets?: TaskAssetDescriptionMutation,
   ): Promise<TaskCard> {
-    const createInput = taskCreateInputSchema.parse(input);
-    const assetIntent = descriptionAssets
-      ? taskAssetDescriptionMutationSchema.parse(descriptionAssets)
-      : undefined;
-    const args: TaskCreateArgs = {
+    return this.invokeFn("task_create", {
       workspaceId: scope.workspaceId,
-      input: createInput,
-    };
-    if (assetIntent) {
-      args.descriptionAssets = assetIntent;
-    }
-    return this.invokeFn("task_create", args);
+      input: taskCreateInputSchema.parse(input),
+      ...(descriptionAssets && {
+        descriptionAssets: taskAssetDescriptionMutationSchema.parse(descriptionAssets),
+      }),
+    });
   }
 
   async taskUpdate(
@@ -225,15 +208,12 @@ export class HostTaskClient {
     if (assetIntent && !Object.hasOwn(updatePatch, "description")) {
       throw new Error("descriptionAssets requires a description patch.");
     }
-    const args: TaskUpdateArgs = {
+    return this.invokeFn("task_update", {
       workspaceId: scope.workspaceId,
       taskId,
       patch: updatePatch,
-    };
-    if (assetIntent) {
-      args.descriptionAssets = assetIntent;
-    }
-    return this.invokeFn("task_update", args);
+      ...(assetIntent && { descriptionAssets: assetIntent }),
+    });
   }
 
   async taskAssetStage(input: TaskAssetStageInput): Promise<TaskAssetStageResult> {

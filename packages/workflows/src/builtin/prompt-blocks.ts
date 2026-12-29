@@ -1,9 +1,6 @@
 /** Text helpers of the built-in prompt templates. */
 export function joinBlocks(...blocks: string[]): string {
-  return blocks
-    .map((block) => block.trim())
-    .filter((block) => block.length > 0)
-    .join("\n\n");
+  return blocks.join("\n\n");
 }
 
 export function bulletSection(title: string, items: string[]): string {

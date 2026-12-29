@@ -12,13 +12,11 @@ import {
 } from "./claude-agent-sdk-runtime-messages";
 import type { ClaudeHistoryTaskNotificationMessage } from "./claude-agent-sdk-subagents";
 
-type ClaudeTaskNotificationMessage = ClaudeHistoryTaskNotificationMessage;
-
 const toClaudeTaskNotificationMessage = (
   entry: ClaudeHistoryMessage,
   notification: ClaudeTaskNotification,
-): ClaudeTaskNotificationMessage => {
-  const message: ClaudeTaskNotificationMessage = {
+): ClaudeHistoryTaskNotificationMessage => {
+  const message: ClaudeHistoryTaskNotificationMessage = {
     type: "system",
     subtype: "task_notification",
     session_id: readHistorySessionId(entry),

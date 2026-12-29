@@ -17,7 +17,6 @@ import { createCodexEventMapperPipeline } from "./codex-event-mapper-pipeline";
 import {
   type CodexForkBoundary,
   codexForkBoundaryHistoryMessage,
-  codexForkedFromThreadId,
   codexForkHistoryIsChildOwned,
   resolveCodexForkBoundary,
 } from "./codex-fork-boundary";
@@ -100,13 +99,6 @@ export const loadCodexSessionHistory = async ({
               context: {
                 turnId: turn.id,
                 turnStatus: turn.status,
-                ref: {
-                  runnerId: input.runnerId,
-                  workspaceId: input.workspaceId,
-                  workingDirectory: input.workingDirectory,
-                  externalSessionId: input.externalSessionId,
-                  runtimeKind: "codex" as const,
-                },
               },
             },
           ]
@@ -180,8 +172,7 @@ export const loadCodexToolPartHistory = async ({
     expectedThreadCwd: input.workingDirectory,
   });
   // Codex cannot read single items of a legacy thread. A fork needs the ownership of all its turns.
-  if (thread.thread.historyMode !== "paginated" || codexForkedFromThreadId(thread))
-    return { thread };
+  if (thread.thread.historyMode !== "paginated" || thread.thread.forkedFromId) return { thread };
   for await (const response of threadInventory.searchThreadItem(
     client,
     thread,
@@ -212,7 +203,7 @@ const loadHistoryOwnership = async (
   let forkBoundary: CodexForkBoundary | null = null;
   let current = response;
   while (true) {
-    const parentThreadId = codexForkedFromThreadId(current);
+    const parentThreadId = current.thread.forkedFromId;
     if (!parentThreadId) break;
     const parentTurnIds = await threadInventory
       .readThreadTurnIds(client, parentThreadId)
@@ -335,31 +326,28 @@ const toHistory = ({
     return notices;
   };
   const projectedHistory = codexTurnItemsFromThreadRead(response).flatMap(
-    (
-      { item, turnIndex, turn, timestamp, timestampIsApproximate, isFinalAgentMessage, turnTiming },
-      index,
-    ) => {
+    ({
+      item,
+      turnIndex,
+      turn,
+      timestamp,
+      timestampIsApproximate,
+      isFinalAgentMessage,
+      turnTiming,
+    }) => {
       const itemOwnerThreadId = inheritedThreadIdsByTurnId.get(turn.id) ?? input.externalSessionId;
       const model = readRunningTurnModel(itemOwnerThreadId, turn.id);
-      const threadItemInput: CodexThreadItemInput = {
-        item,
-        turn,
-        index,
-      };
+      const threadItemInput: CodexThreadItemInput = { item, turn };
       if (item.type === "imageGeneration" && preparedImages) {
         const prepared = preparedImages.get(item);
         if (!prepared)
           throw new Error("Image history preparation returned no result. Reload this session.");
         threadItemInput.preparedImageGeneration = prepared;
       }
-      if (timestamp) {
-        threadItemInput.timestamp = timestamp;
-      }
       if (isFinalAgentMessage) {
         threadItemInput.isFinalAgentMessage = true;
       }
       const mappingContext: CodexMappingContext = {
-        source: "thread_read",
         runtimeId,
         threadId: itemOwnerThreadId,
         turnId: turn.id,
@@ -376,9 +364,7 @@ const toHistory = ({
       if (canonicalEvents.length > 0) {
         history = projectCodexCanonicalEventsToHistory(canonicalEvents, model);
         if (isFinalAgentMessage) {
-          history = history.map((message) =>
-            applyFinalAssistantTurnMetadata(message, turnTiming, null),
-          );
+          history = history.map((message) => applyFinalAssistantTurnMetadata(message, turnTiming));
         }
       } else {
         const message = toHistoryMessage(
@@ -387,7 +373,6 @@ const toHistory = ({
           timestamp ?? undefined,
           isFinalAgentMessage,
           turnTiming,
-          null,
         );
         history = message ? [message] : [];
       }

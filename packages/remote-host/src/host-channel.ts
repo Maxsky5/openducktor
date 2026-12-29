@@ -14,6 +14,7 @@ import {
   type RemoteAccessState,
   type RemoteFailure,
   type TaskEventLease as TaskEventLeaseResult,
+  parseJsonWith,
 } from "@openducktor/contracts";
 import {
   createHostChannelResponder,
@@ -238,12 +239,7 @@ const openEvents = (
   };
   sendResult(socket, request.id, opened);
   // Replay, result, and subscription run in one turn, so no event falls between them.
-  const stopHost = hostEvents.subscribe((event) => sendEvent(socket, event.frame));
-  const unsubscribeHost = () => {
-    socket.data.stops.delete(unsubscribeHost);
-    stopHost();
-  };
-  socket.data.stops.add(unsubscribeHost);
+  socket.data.stops.add(hostEvents.subscribe((event) => sendEvent(socket, event.frame)));
   forkUntilClose(
     socket,
     notifications.subscribe({ cursor: request.notificationCursor }),
@@ -403,16 +399,8 @@ const handleRequest = (socket: HostChannelSocket, request: HostChannelRequestMes
   }
 };
 
-const parseMessage = (raw: string | Buffer): HostChannelClientMessage | null => {
-  try {
-    const parsed = hostChannelClientMessageSchema.safeParse(
-      JSON.parse(Buffer.isBuffer(raw) ? raw.toString("utf8") : raw),
-    );
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
-  }
-};
+const parseMessage = (raw: string | Buffer): HostChannelClientMessage | null =>
+  parseJsonWith(hostChannelClientMessageSchema, raw.toString());
 
 export const hostChannelWebSocketHandler = {
   open(socket: HostChannelSocket): void {
@@ -454,7 +442,7 @@ export const hostChannelWebSocketHandler = {
   close(socket: HostChannelSocket): void {
     socket.data.closed = true;
     socket.data.responder?.close();
-    // Each stop deletes itself, which a Set iteration allows.
+    // A stop can delete itself, which a Set iteration allows.
     for (const stop of socket.data.stops) stop();
     socket.data.remoteAccess = null;
     const { leases } = socket.data.options;

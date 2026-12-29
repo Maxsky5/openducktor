@@ -8,7 +8,8 @@ import type { BrowserSitePermissionPort } from "../../ports/browser-site-permiss
 import type { BrowserTabStorePort } from "../../ports/browser-tab-store-port";
 import { createBrowserAgentPages } from "./browser-agent-pages";
 import { createBrowserAgentTools } from "./browser-agent-tools";
-import { cdpClientMessageSchema, openCdpProxyClient } from "./browser-cdp-proxy";
+import { cdpClientMessageSchema } from "../../ports/browser-cdp-schemas";
+import { openCdpProxyClient } from "./browser-cdp-proxy";
 import { createBrowserClientHub } from "./browser-client-hub";
 import { createBrowserEngineEvents } from "./browser-engine-events";
 import { guardBrowserEngineListeners } from "./browser-engine-listener-guard";
@@ -186,7 +187,6 @@ export const createBrowserService = (input: CreateBrowserServiceInput): BrowserS
   ) => withTab(tabId, operation, call.pipe(Effect.mapError(engineFailure(operation, tabId))));
 
   return {
-    engineKind: engine.kind,
     state: () => engine.state(),
     listTabs: () => afterLoad(Effect.sync(() => registry.list())),
     openTab: (request) =>

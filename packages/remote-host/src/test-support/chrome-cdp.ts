@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import WebSocket from "ws";
 
 /** One Chrome DevTools Protocol connection for the opt-in browser tests. */
@@ -11,7 +12,7 @@ export type CdpMessage = {
 
 export type Target = { targetId: string; type: string; url: string };
 export type FrameTree = { frame: { id: string; url: string }; childFrames?: FrameTree[] };
-export type Evaluation = {
+type Evaluation = {
   result: { value: unknown };
   exceptionDetails?: { exception?: { description?: string }; text: string };
 };
@@ -94,4 +95,71 @@ export const waitForCondition = async (
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error(`Chrome did not reach: ${description}.`);
+};
+
+/**
+ * Starts a headless Chrome with DevTools on `profile`. A caller kills the process and waits for
+ * `exited` before it removes the profile, also when `endpoint` rejects.
+ */
+export const launchChrome = (executable: string, profile: string, args: string[] = []) => {
+  const chrome = spawn(
+    executable,
+    [
+      "--headless=new",
+      "--remote-debugging-port=0",
+      "--remote-debugging-address=127.0.0.1",
+      `--user-data-dir=${profile}`,
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--disable-background-networking",
+      "--disable-extensions",
+      ...args,
+      "--window-size=1000,800",
+      "about:blank",
+    ],
+    { stdio: ["ignore", "ignore", "pipe"] },
+  );
+  const exited = new Promise<void>((resolve) => {
+    chrome.once("exit", () => resolve());
+    chrome.once("error", () => resolve());
+  });
+  const endpoint = new Promise<string>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Test Chrome did not start CDP.")), 10_000);
+    chrome.once("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    chrome.once("exit", () => {
+      clearTimeout(timer);
+      reject(new Error("Test Chrome exited before CDP started."));
+    });
+    chrome.stderr.on("data", (chunk) => {
+      const url = /DevTools listening on (ws:\/\/[^\s]+)/.exec(String(chunk))?.[1];
+      if (url) {
+        clearTimeout(timer);
+        resolve(url);
+      }
+    });
+  });
+  return { chrome, exited, endpoint };
+};
+
+/** Evaluates `expression` in a session, and fails with the error that the page throws. */
+export const evaluateInChrome = async <T>(
+  cdp: Awaited<ReturnType<typeof connectChromeDevTools>>,
+  sessionId: string,
+  expression: string,
+  contextId?: number,
+): Promise<T> => {
+  const response = await cdp.send<Evaluation>(
+    "Runtime.evaluate",
+    { expression, contextId, awaitPromise: true, returnByValue: true },
+    sessionId,
+  );
+  if (response.exceptionDetails)
+    throw new Error(
+      response.exceptionDetails.exception?.description ?? response.exceptionDetails.text,
+    );
+  // SAFETY: Each test owns its expression and the expected result type.
+  return response.result.value as T;
 };

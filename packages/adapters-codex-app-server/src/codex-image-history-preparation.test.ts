@@ -6,10 +6,9 @@ import type {
 import * as imageGeneration from "./codex-image-generation";
 import {
   codexSessionRuntimeRef,
-  codexThreadFixture,
   codexTurnFixture,
   createAdapterWithTransport,
-  RecordingTransport,
+  createHistoryTransport,
 } from "./codex-app-server-adapter.test-harness";
 
 const ref = { ...codexSessionRuntimeRef(), externalSessionId: "images" };
@@ -26,31 +25,14 @@ const parts = items.map((item) =>
   imageGeneration.codexImageGenerationPart(item, { turnId: "turn", turnStatus: "completed" }),
 );
 
-const createAdapter = (prepareImageGenerations: CodexImageGenerationPreparer) => {
-  const transport = new RecordingTransport("runtime-live", false);
-  return createAdapterWithTransport(
-    {
-      request: async (request) => {
-        if (request.method === "thread/read")
-          return {
-            thread: codexThreadFixture({
-              id: ref.externalSessionId,
-              cwd: ref.workingDirectory,
-              status: { type: "idle" },
-            }),
-          };
-        if (request.method === "thread/turns/list")
-          return {
-            data: [codexTurnFixture({ id: "turn", status: "completed", items })],
-            nextCursor: null,
-            backwardsCursor: null,
-          };
-        return transport.request(request);
-      },
-    },
-    { subscribeEvents: undefined, prepareImageGenerations },
+const createAdapter = (prepareImageGenerations: CodexImageGenerationPreparer) =>
+  createAdapterWithTransport(
+    createHistoryTransport(
+      { id: ref.externalSessionId, cwd: ref.workingDirectory, status: { type: "idle" } },
+      async () => [codexTurnFixture({ id: "turn", status: "completed", items })],
+    ),
+    { prepareImageGenerations },
   );
-};
 
 test("renderer history waits for prepared images and maps them without hashing again", async () => {
   const gate = Promise.withResolvers<typeof parts>();
@@ -70,13 +52,6 @@ test("renderer history waits for prepared images and maps them without hashing a
         context: {
           turnId: "turn",
           turnStatus: "completed",
-          ref: {
-            runnerId: ref.runnerId,
-            workspaceId: ref.workspaceId,
-            workingDirectory: ref.workingDirectory,
-            externalSessionId: ref.externalSessionId,
-            runtimeKind: ref.runtimeKind,
-          },
         },
       })),
     );

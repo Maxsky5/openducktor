@@ -1,7 +1,7 @@
 import { Component, createRef, Fragment, type ReactElement, type ReactNode } from "react";
 import { SESSION_LIST_MOTION } from "@openducktor/theme/session-list-motion";
 import type { SessionNavigationGroup } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
-import { MOTION_EASE_OUT } from "@/components/ui/motion";
+import { MOTION_EASE_OUT, prefersReducedMotion } from "@/components/ui/motion";
 import { cn } from "@/lib/utils";
 import {
   ENTRY_ATTRIBUTE,
@@ -70,9 +70,6 @@ const shownIds = (
   }
   return ids;
 };
-
-const prefersReducedMotion = (): boolean =>
-  window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
 /**
  * A copy of what leaves, outside React. It leaves out the moving elements that `keep` names, and

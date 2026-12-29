@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { createMemoryClientStorage } from "../platform/client-storage";
 import {
   INLINE_COMMENT_DRAFT_STORAGE_MAX_BYTES,
   type InlineCommentDraftStorageIdentity,
@@ -20,20 +21,7 @@ afterEach(() => {
 });
 
 function setup() {
-  const values = new Map<string, string>();
-  const storage = {
-    get length() {
-      return values.size;
-    },
-    key: (index: number) => Array.from(values.keys())[index] ?? null,
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      values.set(key, value);
-    },
-    removeItem: (key: string) => {
-      values.delete(key);
-    },
-  };
+  const storage = createMemoryClientStorage();
   const callbacks: Array<{ run: () => void; delay: number; cancelled: boolean }> = [];
   const errors: Error[] = [];
   const drafts = createInlineCommentDraftStore({
@@ -86,13 +74,14 @@ function setup() {
     });
     return key;
   };
-  return { drafts, storage, values, errors, runStep, finish, seed };
+  const has = (key: string) => storage.getItem(key) !== null;
+  return { drafts, storage, has, errors, runStep, finish, seed };
 }
 
 test.each(["task", "workspace_session"] as const)(
   "%s hydration cleans inactive records without loading their drafts",
   (kind) => {
-    const { drafts, storage, values, finish, seed } = setup();
+    const { drafts, storage, has, finish, seed } = setup();
     const active = seed(
       kind === "task"
         ? { workspaceId: "active", taskId: "chat" }
@@ -116,7 +105,7 @@ test.each(["task", "workspace_session"] as const)(
       staleKeys.push(oversized);
       validKeys.push(seed(identity("valid")));
     }
-    values.set("other-app", "{invalid");
+    storage.setItem("other-app", "{invalid");
     const store = drafts.getState();
     store.addDraft(active, {
       filePath: "new.ts",
@@ -128,13 +117,13 @@ test.each(["task", "workspace_session"] as const)(
       codeContext: [],
     });
     store.hydrate(active);
-    expect(staleKeys.every((key) => values.has(key))).toBe(true);
+    expect(staleKeys.every(has)).toBe(true);
     expect(store.getPendingDrafts(active).map((draft) => draft.text)).toEqual(["Newer comment"]);
 
     finish();
-    expect(staleKeys.every((key) => !values.has(key))).toBe(true);
-    expect(validKeys.every((key) => values.has(key))).toBe(true);
-    expect(values.get("other-app")).toBe("{invalid");
+    expect(!staleKeys.some(has)).toBe(true);
+    expect(validKeys.every(has)).toBe(true);
+    expect(storage.getItem("other-app")).toBe("{invalid");
     expect(drafts.getState().hydratedOwners).toEqual({ [active]: true });
     expect(store.getPendingDrafts(active).map((draft) => draft.text)).toEqual(["Newer comment"]);
     expect(store.getPersistenceWarning(active)).toBeNull();
@@ -142,7 +131,7 @@ test.each(["task", "workspace_session"] as const)(
 );
 
 test("limits background record reads and completes the pass after records shift on removal", () => {
-  const { drafts, storage, values, runStep, seed } = setup();
+  const { drafts, storage, runStep, seed } = setup();
   const active = seed({ workspaceId: "w", taskId: "active" });
   for (let index = 0; index < 70; index++) {
     seed(
@@ -166,7 +155,8 @@ test("limits background record reads and completes the pass after records shift 
     if (++steps > 10) throw new Error("Cleanup did not finish.");
   }
   expect(steps).toBeGreaterThan(1);
-  expect(Array.from(values.keys())).toEqual([active]);
+  expect(storage.length).toBe(1);
+  expect(storage.key(0)).toBe(active);
 });
 
 test("reports an inactive owner cleanup failure without changing owner warnings or retrying", () => {
@@ -195,7 +185,7 @@ test("reports an inactive owner cleanup failure without changing owner warnings 
 });
 
 test("keeps a record saved after cleanup starts", async () => {
-  const { drafts, values, runStep, finish, seed } = setup();
+  const { drafts, has, runStep, finish, seed } = setup();
   const identity = { workspaceId: "w", taskId: "active" };
   const active = seed(identity);
   drafts.getState().hydrate(active);
@@ -203,22 +193,5 @@ test("keeps a record saved after cleanup starts", async () => {
   await Bun.sleep(5);
   seed(identity);
   finish();
-  expect(values.has(active)).toBe(true);
-});
-
-test("keeps the snapshot complete when a key is removed between cleanup steps", () => {
-  const { drafts, storage, values, runStep, finish, seed } = setup();
-  storage.setItem("other-app", "value");
-  for (let index = 0; index < 70; index++) {
-    seed(
-      { workspaceId: "w", workspaceSessionId: `stale-${index}` },
-      new Date(Date.now() - OWNER_RECORD_TTL_MS).toISOString(),
-    );
-  }
-  const active = seed({ workspaceId: "w", taskId: "active" });
-  drafts.getState().hydrate(active);
-  expect(runStep()).toBe(true);
-  storage.removeItem("other-app");
-  finish();
-  expect(Array.from(values.keys())).toEqual([active]);
+  expect(has(active)).toBe(true);
 });

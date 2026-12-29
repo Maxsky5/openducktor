@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Effect } from "effect";
 import type { ClaudeProtocolObject } from "./claude-agent-sdk-ingress-schemas";
 import { scanClaudeTranscriptBatches } from "./claude-transcript-file";
+import { runBunChild } from "./test-support/run-bun-child";
 
 const directories: string[] = [];
 const padding = `${JSON.stringify({ type: "file-history-snapshot", snapshot: "A".repeat(1024 * 1024) })}\n`;
@@ -109,9 +110,8 @@ test("a later worker parse failure reports its physical source line", async () =
 
 test("disposing a large scan owner waits for all workers before closing its source file", async () => {
   const path = await transcript(`${JSON.stringify({ type: "user", uuid: "first" })}\n`);
-  const child = Bun.spawn(
+  const output = await runBunChild(
     [
-      process.execPath,
       "--eval",
       String.raw`
       import assert from "node:assert/strict";
@@ -159,21 +159,8 @@ test("disposing a large scan owner waits for all workers before closing its sour
         ODT_SCAN_MODULE: new URL("./claude-transcript-file.ts", import.meta.url).href,
         ODT_OWNER_MODULE: new URL("./claude-transcript-read-owner.ts", import.meta.url).href,
       },
-      stdout: "pipe",
-      stderr: "pipe",
       timeout: 8_000,
-      killSignal: "SIGKILL",
     },
   );
-  try {
-    const [output, error, code] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-      child.exited,
-    ]);
-    expect({ output, error, code }).toEqual({ output: "", error: "", code: 0 });
-  } finally {
-    child.kill();
-    await child.exited;
-  }
+  expect(output).toBe("");
 }, 10_000);

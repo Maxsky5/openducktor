@@ -14,14 +14,17 @@ import {
   gitWorktreeStatusSchema,
 } from "@openducktor/contracts";
 import { Clock, Effect } from "effect";
-import { HostValidationError } from "../../effect/host-errors";
 import {
   type CreateGitServiceInput,
   type GitScopeInput,
   readWorkspaceCheckout,
 } from "./git-service-inputs";
 import type { GitService } from "./git-service-types";
-import { createGitLocalChangeMethods, requireCheckout } from "./git-local-change-service";
+import {
+  createGitLocalChangeMethods,
+  requireCheckout,
+  toValidationError,
+} from "./git-local-change-service";
 import {
   createWorktreeSnapshot,
   hashWorktreeDiffPayload,
@@ -56,11 +59,7 @@ export const createGitService = (ports: CreateGitServiceInput): GitService => {
         const branches = yield* gitPort.listBranches(workingDirectory);
         return yield* Effect.try({
           try: () => branches.map((branch) => gitBranchSchema.parse(branch)),
-          catch: (cause) =>
-            new HostValidationError({
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause,
-            }),
+          catch: toValidationError,
         });
       });
     },
@@ -70,11 +69,7 @@ export const createGitService = (ports: CreateGitServiceInput): GitService => {
         const currentBranch = yield* gitPort.getCurrentBranch(workingDirectory);
         return yield* Effect.try({
           try: () => gitCurrentBranchSchema.parse(currentBranch),
-          catch: (cause) =>
-            new HostValidationError({
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause,
-            }),
+          catch: toValidationError,
         });
       });
     },
@@ -91,11 +86,7 @@ export const createGitService = (ports: CreateGitServiceInput): GitService => {
         const statuses = yield* gitPort.getStatus(workingDirectory);
         return yield* Effect.try({
           try: () => statuses.map((status) => fileStatusSchema.parse(status)),
-          catch: (cause) =>
-            new HostValidationError({
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause,
-            }),
+          catch: toValidationError,
         });
       });
     },
@@ -111,11 +102,7 @@ export const createGitService = (ports: CreateGitServiceInput): GitService => {
         const diffs = yield* gitPort.getDiff(workingDirectory, targetBranch);
         return yield* Effect.try({
           try: () => diffs.map((diff) => gitFileDiffSchema.parse(diff)),
-          catch: (cause) =>
-            new HostValidationError({
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause,
-            }),
+          catch: toValidationError,
         });
       });
     },
@@ -143,29 +130,16 @@ export const createGitService = (ports: CreateGitServiceInput): GitService => {
           hashWorktreeDiffPayload(statusData.fileDiffs),
           observedAtMs,
         );
-        const statusInput = {
-          currentBranch: statusData.currentBranch,
-          fileStatuses: statusData.fileStatuses,
-          fileDiffs: statusData.fileDiffs,
-          targetAheadBehind: statusData.targetAheadBehind,
-          upstreamAheadBehind: statusData.upstreamAheadBehind,
-          snapshot,
-        };
         return yield* Effect.try({
           try: () =>
-            gitWorktreeStatusSchema.parse(
-              statusData.gitConflict
-                ? {
-                    ...statusInput,
-                    gitConflict: { ...statusData.gitConflict, workingDir: workingDirectory },
-                  }
-                : statusInput,
-            ),
-          catch: (cause) =>
-            new HostValidationError({
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause,
+            gitWorktreeStatusSchema.parse({
+              ...statusData,
+              gitConflict: statusData.gitConflict
+                ? { ...statusData.gitConflict, workingDir: workingDirectory }
+                : undefined,
+              snapshot,
             }),
+          catch: toValidationError,
         });
       });
     },
@@ -176,11 +150,7 @@ export const createGitService = (ports: CreateGitServiceInput): GitService => {
         const aheadBehind = yield* gitPort.commitsAheadBehind(workingDirectory, targetBranch);
         return yield* Effect.try({
           try: () => commitsAheadBehindSchema.parse(aheadBehind),
-          catch: (cause) =>
-            new HostValidationError({
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause,
-            }),
+          catch: toValidationError,
         });
       });
     },
@@ -191,11 +161,7 @@ export const createGitService = (ports: CreateGitServiceInput): GitService => {
         const currentBranch = yield* gitPort.switchBranch(workingDirectory, branch, create);
         return yield* Effect.try({
           try: () => gitCurrentBranchSchema.parse(currentBranch),
-          catch: (cause) =>
-            new HostValidationError({
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause,
-            }),
+          catch: toValidationError,
         });
       });
     },
@@ -258,11 +224,7 @@ export const createGitService = (ports: CreateGitServiceInput): GitService => {
         const result = yield* gitPort.pullBranch(workingDirectory);
         return yield* Effect.try({
           try: () => gitPullBranchResultSchema.parse(result),
-          catch: (cause) =>
-            new HostValidationError({
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause,
-            }),
+          catch: toValidationError,
         });
       });
     },
@@ -276,11 +238,7 @@ export const createGitService = (ports: CreateGitServiceInput): GitService => {
         const result = yield* gitPort.commitAll(workingDirectory, message);
         return yield* Effect.try({
           try: () => gitCommitAllResultSchema.parse(result),
-          catch: (cause) =>
-            new HostValidationError({
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause,
-            }),
+          catch: toValidationError,
         });
       });
     },
@@ -295,11 +253,7 @@ export const createGitService = (ports: CreateGitServiceInput): GitService => {
         });
         return yield* Effect.try({
           try: () => gitPushBranchResultSchema.parse(result),
-          catch: (cause) =>
-            new HostValidationError({
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause,
-            }),
+          catch: toValidationError,
         });
       });
     },
@@ -310,11 +264,7 @@ export const createGitService = (ports: CreateGitServiceInput): GitService => {
         const result = yield* gitPort.rebaseBranch(workingDirectory, targetBranch);
         return yield* Effect.try({
           try: () => gitRebaseBranchResultSchema.parse(result),
-          catch: (cause) =>
-            new HostValidationError({
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause,
-            }),
+          catch: toValidationError,
         });
       });
     },
@@ -324,11 +274,7 @@ export const createGitService = (ports: CreateGitServiceInput): GitService => {
         const result = yield* gitPort.rebaseAbort(workingDirectory);
         return yield* Effect.try({
           try: () => gitRebaseAbortResultSchema.parse(result),
-          catch: (cause) =>
-            new HostValidationError({
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause,
-            }),
+          catch: toValidationError,
         });
       });
     },
@@ -339,11 +285,7 @@ export const createGitService = (ports: CreateGitServiceInput): GitService => {
         const result = yield* gitPort.abortConflict(workingDirectory, operation);
         return yield* Effect.try({
           try: () => gitConflictAbortResultSchema.parse(result),
-          catch: (cause) =>
-            new HostValidationError({
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause,
-            }),
+          catch: toValidationError,
         });
       });
     },

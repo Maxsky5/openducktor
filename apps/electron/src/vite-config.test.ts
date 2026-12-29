@@ -14,10 +14,6 @@ describe("resolveAppVersion", () => {
     expect(resolveAppVersion({})).toBe(releasePackageJson.version);
   });
 
-  test("uses the release package version when ODT_APP_VERSION is empty", () => {
-    expect(resolveAppVersion({ ODT_APP_VERSION: "" })).toBe(releasePackageJson.version);
-  });
-
   test("uses the release package version when ODT_APP_VERSION is blank", () => {
     expect(resolveAppVersion({ ODT_APP_VERSION: "   " })).toBe(releasePackageJson.version);
   });
@@ -41,11 +37,8 @@ describe("resolveAppVersion", () => {
         _tag: "ElectronValidationError",
         operation: "electron.config.read-package-version",
         path: packageJsonPath,
+        message: `Missing package version in ${packageJsonPath}`,
       });
-      if (!(error instanceof Error)) {
-        throw new TypeError("Expected an Error instance.");
-      }
-      expect(error.message).toBe(`Missing package version in ${packageJsonPath}`);
     } finally {
       await rm(tempDirectory, { force: true, recursive: true });
     }

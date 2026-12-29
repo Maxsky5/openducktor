@@ -19,17 +19,9 @@ const READY: BrowserEngineState = {
   engine: "chrome_for_testing",
 };
 
-const deferred = <A>() => {
-  let resolve: (value: A) => void = () => {};
-  const promise = new Promise<A>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-};
-
 const createHarness = (shows: (tab: BrowserTabSummary) => boolean = () => true) => {
   let listener: (event: BrowserHostEvent | ConnectionControlEvent) => void = () => {};
-  let tabsRead = deferred<BrowserTabSummary[]>();
+  let tabsRead = Promise.withResolvers<BrowserTabSummary[]>();
   let reads = 0;
   const store = createBrowserTabsStore({
     shows,
@@ -53,7 +45,7 @@ const createHarness = (shows: (tab: BrowserTabSummary) => boolean = () => true) 
     /** The answer of the read that runs now, for a test that answers reads out of order. */
     currentAnswer: () => tabsRead.resolve,
     nextRead: () => {
-      tabsRead = deferred();
+      tabsRead = Promise.withResolvers();
     },
     reads: () => reads,
   };

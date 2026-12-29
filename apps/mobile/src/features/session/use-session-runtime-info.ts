@@ -1,13 +1,13 @@
 import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { useSessionRuntimeData } from "@openducktor/frontend-core/sessions/agent-orchestrator/hooks/use-session-runtime-data";
-import { isMatchingFreshCodexSessionAwaitingKickoff } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/fresh-codex-session";
+import { isFreshCodexSessionAwaitingKickoff } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/fresh-codex-session";
 import type { SessionRuntimeDataTarget } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/session-runtime-data-refs";
 import { useAgentOperationsContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { SelectedSessionRuntimeData } from "@openducktor/frontend-core/types/selected-session-runtime-data";
 import { useMemo } from "react";
 import { useSessionRuntimeReadiness, useSessionTarget } from "./session-target";
-import { useSessionSelector } from "./use-session-selector";
+import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 
 type RuntimeDataInput = {
   selectedModel: AgentSessionState["selectedModel"];
@@ -21,9 +21,7 @@ const selectRuntimeDataInput = (session: AgentSessionState | null): RuntimeDataI
   session
     ? {
         selectedModel: session.selectedModel,
-        awaitingKickoff: isMatchingFreshCodexSessionAwaitingKickoff(session, session)
-          ? session
-          : null,
+        awaitingKickoff: isFreshCodexSessionAwaitingKickoff(session) ? session : null,
       }
     : ABSENT;
 
@@ -34,22 +32,18 @@ const selectRuntimeDataInput = (session: AgentSessionState | null): RuntimeDataI
 export function useSessionRuntimeInfo(): SelectedSessionRuntimeData {
   const target = useSessionTarget();
   const runtimeReadiness = useSessionRuntimeReadiness();
-  const { allRuntimeDefinitions, loadRepoRuntimeCatalog } = useRuntimeAvailabilityContext(
-    target.identity.runnerId,
-  );
+  const { allRuntimeDefinitions: runtimeDefinitions, loadRepoRuntimeCatalog } =
+    useRuntimeAvailabilityContext(target.identity.runnerId);
   const { readSessionTodos } = useAgentOperationsContext();
   const input = useSessionSelector(target.identity, selectRuntimeDataInput);
   const selectedSession = useMemo<SessionRuntimeDataTarget | null>(() => {
     if (target.readOnly) return null;
-    const dataTarget: SessionRuntimeDataTarget = {
+    return {
       identity: target.identity,
       sessionAssociation: target.sessionAssociation,
       selectedModel: input.selectedModel,
+      runtimeProfileId: target.runtimeProfileId,
     };
-    if (target.runtimeProfileId) {
-      dataTarget.runtimeProfileId = target.runtimeProfileId;
-    }
-    return dataTarget;
   }, [
     input.selectedModel,
     target.identity,
@@ -61,7 +55,7 @@ export function useSessionRuntimeInfo(): SelectedSessionRuntimeData {
     workspaceId: target.workspace.workspaceId,
     selectedSession,
     sessionState: input.awaitingKickoff,
-    runtimeDefinitions: allRuntimeDefinitions,
+    runtimeDefinitions,
     runtimeReadinessState: runtimeReadiness.state,
     loadRuntimeCatalog: loadRepoRuntimeCatalog,
     readSessionTodos,

@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import {
   ODT_BROWSER_TOOL_NAMES,
   ODT_MCP_TOOL_NAMES,
-  OPENCODE_RUNTIME_DESCRIPTOR,
   toOpencodeExposedOdtToolIds,
 } from "@openducktor/contracts";
 import {
@@ -16,23 +15,12 @@ const rolePolicy = (role: string) => testWorkflowRolePolicy({ workspaceId: "repo
 
 type PermissionRule = ReturnType<typeof buildRoleScopedPermissionRules>[number];
 
-const findFinalExactAction = (rules: PermissionRule[], permission: string): string | null => {
-  for (let index = rules.length - 1; index >= 0; index -= 1) {
-    const rule = rules[index];
-    if (!rule) {
-      continue;
-    }
-    if (rule.permission === permission) {
-      return rule.action;
-    }
-  }
-
-  return null;
-};
+const findFinalExactAction = (rules: PermissionRule[], permission: string) =>
+  rules.findLast((rule) => rule.permission === permission)?.action;
 
 describe("workflow-tool-permissions", () => {
   test("allows the complete trusted ODT catalog for repository scope without approval", () => {
-    const rules = buildRepositoryScopedPermissionRules(OPENCODE_RUNTIME_DESCRIPTOR);
+    const rules = buildRepositoryScopedPermissionRules();
 
     expect(rules).toContainEqual({ permission: "openducktor_*", pattern: "*", action: "deny" });
     expect(rules).toContainEqual({
@@ -51,24 +39,9 @@ describe("workflow-tool-permissions", () => {
     expect(findFinalExactAction(rules, "odt_search_tasks")).toBe("allow");
   });
 
-  test("allows runtime-provided repository ODT aliases without approval", () => {
-    const rules = buildRepositoryScopedPermissionRules({
-      ...OPENCODE_RUNTIME_DESCRIPTOR,
-      workflowToolAliasesByCanonical: {
-        ...OPENCODE_RUNTIME_DESCRIPTOR.workflowToolAliasesByCanonical,
-        odt_set_task_artifact: ["runtime_artifact_alias"],
-      },
-    });
-
-    expect(findFinalExactAction(rules, "runtime_artifact_alias")).toBe("allow");
-  });
-
   test("keeps approval prompts out of every workflow role policy", () => {
     for (const role of BUILTIN_ROLE_IDS) {
-      const rules = buildRoleScopedPermissionRules({
-        rolePolicy: rolePolicy(role),
-        runtimeDescriptor: OPENCODE_RUNTIME_DESCRIPTOR,
-      });
+      const rules = buildRoleScopedPermissionRules(rolePolicy(role));
 
       expect(rules.filter((rule) => rule.action === "ask")).toEqual([]);
     }
@@ -76,13 +49,8 @@ describe("workflow-tool-permissions", () => {
 
   test("allows every browser tool, with its aliases, for every role and repository scope", () => {
     const scopes = [
-      ...BUILTIN_ROLE_IDS.map((role) =>
-        buildRoleScopedPermissionRules({
-          rolePolicy: rolePolicy(role),
-          runtimeDescriptor: OPENCODE_RUNTIME_DESCRIPTOR,
-        }),
-      ),
-      buildRepositoryScopedPermissionRules(OPENCODE_RUNTIME_DESCRIPTOR),
+      ...BUILTIN_ROLE_IDS.map((role) => buildRoleScopedPermissionRules(rolePolicy(role))),
+      buildRepositoryScopedPermissionRules(),
     ];
     for (const rules of scopes) {
       for (const toolName of ODT_BROWSER_TOOL_NAMES) {
@@ -95,10 +63,7 @@ describe("workflow-tool-permissions", () => {
 
   test("allows task search and create, with their aliases, for every workflow role", () => {
     for (const role of BUILTIN_ROLE_IDS) {
-      const rules = buildRoleScopedPermissionRules({
-        rolePolicy: rolePolicy(role),
-        runtimeDescriptor: OPENCODE_RUNTIME_DESCRIPTOR,
-      });
+      const rules = buildRoleScopedPermissionRules(rolePolicy(role));
 
       for (const permission of [
         "odt_search_tasks",
@@ -115,10 +80,7 @@ describe("workflow-tool-permissions", () => {
   });
 
   test("builds runtime-provided read-only permission rules plus allow-specific odt permissions for spec role", () => {
-    const rules = buildRoleScopedPermissionRules({
-      rolePolicy: rolePolicy("spec"),
-      runtimeDescriptor: OPENCODE_RUNTIME_DESCRIPTOR,
-    });
+    const rules = buildRoleScopedPermissionRules(rolePolicy("spec"));
 
     const deniedNativeTools = [
       "edit",
@@ -143,120 +105,29 @@ describe("workflow-tool-permissions", () => {
       pattern: "*",
       action: "deny",
     });
-    expect(rules).toContainEqual({
-      permission: "odt_list_workspaces",
-      pattern: "*",
-      action: "deny",
-    });
-    expect(rules).toContainEqual({
-      permission: "openducktor_odt_list_workspaces",
-      pattern: "*",
-      action: "deny",
-    });
-    expect(rules).toContainEqual({
-      permission: "functions.openducktor_odt_list_workspaces",
-      pattern: "*",
-      action: "deny",
-    });
-    expect(rules).toContainEqual({ permission: "odt_read_task", pattern: "*", action: "allow" });
-    expect(rules).toContainEqual({
-      permission: "odt_read_task_artifacts",
-      pattern: "*",
-      action: "allow",
-    });
-    expect(rules).toContainEqual({
-      permission: "odt_set_task_artifact",
-      pattern: "*",
-      action: "allow",
-    });
-    expect(rules).toContainEqual({
-      permission: "odt_apply_workflow_event",
-      pattern: "*",
-      action: "deny",
-    });
-    expect(findFinalExactAction(rules, "functions.openducktor_odt_set_task_artifact")).toBe(
-      "allow",
-    );
-    expect(findFinalExactAction(rules, "functions.openducktor_odt_apply_workflow_event")).toBe(
-      "deny",
-    );
-    expect(rules).toContainEqual({
-      permission: "openducktor_odt_read_task",
-      pattern: "*",
-      action: "allow",
-    });
-    expect(rules).toContainEqual({
-      permission: "openducktor_odt_read_task_artifacts",
-      pattern: "*",
-      action: "allow",
-    });
-    expect(rules).toContainEqual({
-      permission: "functions.openducktor_odt_read_task",
-      pattern: "*",
-      action: "allow",
-    });
-    expect(rules).toContainEqual({
-      permission: "functions.openducktor_odt_read_task_artifacts",
-      pattern: "*",
-      action: "allow",
-    });
-    expect(rules).toContainEqual({
-      permission: "openducktor_odt_set_task_artifact",
-      pattern: "*",
-      action: "allow",
-    });
-    expect(rules).toContainEqual({
-      permission: "functions.openducktor_odt_set_task_artifact",
-      pattern: "*",
-      action: "allow",
-    });
-    expect(rules).not.toContainEqual({
-      permission: "openducktor_odt_apply_workflow_event",
-      pattern: "*",
-      action: "allow",
-    });
-    expect(rules).toContainEqual({
-      permission: "openducktor_odt_apply_workflow_event",
-      pattern: "*",
-      action: "deny",
-    });
-    expect(rules).toContainEqual({
-      permission: "functions.openducktor_odt_apply_workflow_event",
-      pattern: "*",
-      action: "deny",
-    });
+    for (const [toolName, action] of [
+      ["odt_read_task", "allow"],
+      ["odt_read_task_artifacts", "allow"],
+      ["odt_set_task_artifact", "allow"],
+      ["odt_apply_workflow_event", "deny"],
+    ] as const) {
+      for (const permission of toOpencodeExposedOdtToolIds(toolName)) {
+        expect(findFinalExactAction(rules, permission), permission).toBe(action);
+      }
+    }
   });
 
   test("does not inject read-only native tool denies for build role", () => {
-    const rules = buildRoleScopedPermissionRules({
-      rolePolicy: rolePolicy("build"),
-      runtimeDescriptor: OPENCODE_RUNTIME_DESCRIPTOR,
-    });
+    const rules = buildRoleScopedPermissionRules(rolePolicy("build"));
 
     expect(rules).not.toContainEqual({ permission: "edit", pattern: "*", action: "deny" });
     expect(rules).not.toContainEqual({ permission: "write", pattern: "*", action: "deny" });
     expect(rules).not.toContainEqual({ permission: "apply_patch", pattern: "*", action: "deny" });
-    expect(rules).toContainEqual({
-      permission: "odt_apply_workflow_event",
-      pattern: "*",
-      action: "allow",
-    });
-    expect(rules).toContainEqual({
-      permission: "openducktor_odt_apply_workflow_event",
-      pattern: "*",
-      action: "allow",
-    });
-    expect(rules).toContainEqual({
-      permission: "functions.openducktor_odt_apply_workflow_event",
-      pattern: "*",
-      action: "allow",
-    });
-    expect(findFinalExactAction(rules, "functions.openducktor_odt_apply_workflow_event")).toBe(
-      "allow",
-    );
-    expect(findFinalExactAction(rules, "functions.openducktor_odt_set_task_artifact")).toBe(
-      "allow",
-    );
+    for (const toolName of ["odt_apply_workflow_event", "odt_set_task_artifact"]) {
+      for (const permission of toOpencodeExposedOdtToolIds(toolName)) {
+        expect(findFinalExactAction(rules, permission), permission).toBe("allow");
+      }
+    }
   });
 });
 
@@ -282,10 +153,7 @@ test.each([
   (role, eligible) => {
     const rules: PermissionRule[] = [
       { permission: "*", pattern: "*", action: "allow" },
-      ...buildRoleScopedPermissionRules({
-        rolePolicy: rolePolicy(role),
-        runtimeDescriptor: OPENCODE_RUNTIME_DESCRIPTOR,
-      }),
+      ...buildRoleScopedPermissionRules(rolePolicy(role)),
     ];
     for (const prefix of ["", "openducktor_", "functions.openducktor_"]) {
       expect(effectiveAction(rules, `${prefix}odt_future_tool`)).toBe("deny");

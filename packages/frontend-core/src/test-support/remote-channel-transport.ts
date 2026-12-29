@@ -1,6 +1,7 @@
 import {
   TEST_CONNECTION_TOKEN,
   TEST_HOST_ID,
+  testJsonResponse,
 } from "../../../host-client/src/remote/test-support/authorization";
 import {
   createFakeHostChannel,
@@ -14,16 +15,6 @@ import {
 } from "@openducktor/contracts";
 import type { RemoteHttpResponse, RemoteTransport } from "@openducktor/host-client/remote";
 import { openRemoteSocket } from "@openducktor/host-client/remote/socket";
-
-const encoder = new TextEncoder();
-
-const testJsonResponse = <Value>(value: Value, status = 200): RemoteHttpResponse => ({
-  status,
-  headers: {},
-  body: (async function* () {
-    if (status !== 204) yield encoder.encode(JSON.stringify(value));
-  })(),
-});
 
 export const testRemoteDescriptor = (
   overrides: Partial<RemoteHostDescriptor> = {},

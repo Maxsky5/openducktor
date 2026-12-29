@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -18,12 +19,9 @@ import {
   createTextSegment,
 } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { draftToSerializedText } from "@openducktor/frontend-core/drafts/agent-chat-composer-message-parts";
-import {
-  buildModel,
-  createMemoryStorage,
-  typeIntoComposer,
-} from "./agent-chat-composer-test-helpers";
+import { buildModel, typeIntoComposer } from "./agent-chat-composer-test-helpers";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { createMemoryClientStorage } from "@openducktor/frontend-core/platform/client-storage";
 
 const openConnections = new Set<ClientConnection>();
 
@@ -48,7 +46,7 @@ describe("AgentChatComposer review comments", () => {
   ] as const)(
     "settles %s comments and the original composer draft after %s",
     async (kind, outcome) => {
-      const storage = createMemoryStorage();
+      const storage = createMemoryClientStorage();
       const connection = createTestClientConnection({
         storage,
         stageAttachment: async () => "/tmp/brief.pdf",
@@ -122,17 +120,11 @@ describe("AgentChatComposer review comments", () => {
         if (!selectedPersistence) throw new Error("Expected selected draft persistence");
         const model: AgentChatComposerModel = {
           ...buildModel(),
-          selectedModelDescriptor: {
-            id: "openai/gpt-5",
-            providerId: "openai",
-            providerName: "OpenAI",
-            modelId: "gpt-5",
-            modelName: "GPT-5",
-            variants: [],
+          selectedModelDescriptor: catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", {
             contextWindow: 200_000,
             outputLimit: 8_192,
             attachmentSupport: { image: false, audio: false, video: false, pdf: true },
-          },
+          }),
           onSend: review.onSend,
           draftScope: { key: selectedPersistence.targetKey, persistence: selectedPersistence },
         };

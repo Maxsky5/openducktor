@@ -135,7 +135,6 @@ const bundleOf = (
       "Open the workflow in the editor of the teammate who shared it, fix the problems, and save it to the repository again.",
     );
   return {
-    path,
     authoredWorkflowId,
     workflowId,
     text,

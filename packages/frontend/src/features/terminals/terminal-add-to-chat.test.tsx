@@ -64,10 +64,7 @@ const createFakeTerminalBinding = (initial: FakeSelectionState) => {
     fireSelectionChange: () => onSelectionChangeHandler?.(),
     binding: {
       terminal,
-      fitAddon: {
-        proposeDimensions: () => ({ cols: 80, rows: 24 }),
-        fit: () => {},
-      },
+      fitAddon: { fit: () => {} },
       write: (_payload: Uint8Array, parsed: () => void) => parsed(),
       resetLinkState: () => {},
       dispose: () => {},

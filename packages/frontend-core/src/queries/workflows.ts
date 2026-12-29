@@ -1,6 +1,5 @@
 import {
   type WorkspaceRef,
-  workspaceWorkflowContextSchema,
   type TaskCard,
   type WorkspaceWorkflowContext,
 } from "@openducktor/contracts";
@@ -118,11 +117,9 @@ export const workspaceWorkflowQueryOptions = (scope: WorkspaceRef, runnerId?: st
       const [cached, context] = await Promise.all([
         // A library change marks the catalog stale, so the next workspace read gets current roles.
         client.fetchQuery(workflowCatalogQueryOptions()),
-        connectionHost(client)
-          .workspaceWorkflowGet(
-            runnerId ? { workspaceId: scope.workspaceId, targetRunnerId: runnerId } : scope,
-          )
-          .then((read) => workspaceWorkflowContextSchema.parse(read)),
+        connectionHost(client).workspaceWorkflowGet(
+          runnerId ? { workspaceId: scope.workspaceId, targetRunnerId: runnerId } : scope,
+        ),
       ]);
       const complete = contextReferences(context).every((reference) =>
         cached.workflows.has(workflowReferenceKey(reference)),

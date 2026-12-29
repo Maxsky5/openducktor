@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import type {
   TerminalActivityMessage,
+  TerminalListFilter,
   TerminalServerMessage,
   WorkspaceSession,
   TerminalSummary,
@@ -12,6 +13,7 @@ import { TerminalPtyError } from "../../ports/terminal-pty-port";
 import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
 import { TERMINAL_LIMITS } from "./terminal-limits";
 import { TerminalScreenState } from "./terminal-screen-state";
+import type { TerminalService } from "./terminal-service";
 import type { TerminalWorkspaceActivity } from "./terminal-session-engine";
 import {
   emitEvictedReplay,
@@ -20,11 +22,11 @@ import {
   makeService,
   removeFakeShell,
   waitForPtyOperation,
-  workspaceSessionRecord,
   workspaceTerminalDependencies,
 } from "./test-support/terminal-service-harness";
 
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixture";
 
 const plainTerminal = { runnerId: TEST_RUNNER_ID, workingDir: "/repo", context: {} };
 const taskTerminal = (taskId: string) => ({
@@ -37,6 +39,17 @@ const closeInput = (terminalId: string, confirmTerminate: boolean) => ({
   terminalId,
   confirmTerminate,
 });
+
+/** Saved chats of workspace-1 that work in the repository root. */
+const rootSessions = (...ids: string[]) =>
+  new Map(ids.map((id) => [id, workspaceSessionRecord(id)]));
+const chatFilter = (sessionId: string): TerminalListFilter => ({
+  kind: "workspace_session",
+  workspaceId: "workspace-1",
+  sessionId,
+});
+const listedIds = async (service: TerminalService, filter: TerminalListFilter) =>
+  (await Effect.runPromise(service.list(filter))).terminals.map(({ terminalId }) => terminalId);
 
 afterAll(removeFakeShell);
 
@@ -112,7 +125,7 @@ describe("TerminalService", () => {
   test("keeps scoped list observers current through idle creation, title, exit, close, and release", async () => {
     let nextId = 0;
     const { service, pty, settleTitles } = await makeService(
-      makePty(true, false),
+      makePty(false),
       () => `terminal-${++nextId}`,
     );
     const summaries = new Map<string, TerminalSummary>();
@@ -369,17 +382,16 @@ describe("TerminalService", () => {
 
   test("starts root and worktree chat terminals in their saved directories and keeps owners separate", async () => {
     const records = new Map<string, WorkspaceSession>([
-      [
-        "root",
-        workspaceSessionRecord("root", { kind: "local_repo_root", workingDirectory: "/repo" }),
-      ],
+      ["root", workspaceSessionRecord("root")],
       [
         "worktree",
         workspaceSessionRecord("worktree", {
-          kind: "local_worktree",
-          workingDirectory: "/repo-worktree",
-          branchName: "chat",
-          worktreeState: "present",
+          executionTarget: {
+            kind: "local_worktree",
+            workingDirectory: "/repo-worktree",
+            branchName: "chat",
+            worktreeState: "present",
+          },
         }),
       ],
     ]);
@@ -418,28 +430,8 @@ describe("TerminalService", () => {
     expect(pty.startDirectories).toEqual(["/repo", "/repo-worktree", "/repo", "/repo"]);
     expect(root.summary.context).toEqual(owner("root"));
     expect(worktree.summary.initialWorkingDir).toBe("/repo-worktree");
-    expect(
-      (
-        await Effect.runPromise(
-          service.list({
-            kind: "workspace_session",
-            workspaceId: "workspace-1",
-            sessionId: "root",
-          }),
-        )
-      ).terminals.map((entry) => entry.terminalId),
-    ).toEqual([root.ref.terminalId]);
-    expect(
-      (
-        await Effect.runPromise(
-          service.list({
-            kind: "workspace_session",
-            workspaceId: "workspace-1",
-            sessionId: "worktree",
-          }),
-        )
-      ).terminals.map((entry) => entry.terminalId),
-    ).toEqual([worktree.ref.terminalId]);
+    expect(await listedIds(service, chatFilter("root"))).toEqual([root.ref.terminalId]);
+    expect(await listedIds(service, chatFilter("worktree"))).toEqual([worktree.ref.terminalId]);
     expect(
       (await Effect.runPromise(service.list({ kind: "unassociated" }))).terminals,
     ).toHaveLength(1);
@@ -449,15 +441,14 @@ describe("TerminalService", () => {
   });
 
   test("rejects stale or unsafe chat targets before starting a PTY", async () => {
-    const root = workspaceSessionRecord("root", {
-      kind: "local_repo_root",
-      workingDirectory: "/repo",
-    });
+    const root = workspaceSessionRecord("root");
     const worktree = workspaceSessionRecord("worktree", {
-      kind: "local_worktree",
-      workingDirectory: "/repo-worktree",
-      branchName: "chat",
-      worktreeState: "present",
+      executionTarget: {
+        kind: "local_worktree",
+        workingDirectory: "/repo-worktree",
+        branchName: "chat",
+        worktreeState: "present",
+      },
     });
     const records = new Map([
       ["root", root],
@@ -535,10 +526,12 @@ describe("TerminalService", () => {
 
     // A create request can arrive just after the launch saved the session of the draft.
     const session = workspaceSessionRecord("draft-1", {
-      kind: "local_worktree",
-      workingDirectory: "/repo-worktree",
-      branchName: "feature",
-      worktreeState: "present",
+      executionTarget: {
+        kind: "local_worktree",
+        workingDirectory: "/repo-worktree",
+        branchName: "feature",
+        worktreeState: "present",
+      },
     });
     records.set("draft-1", session);
     await create("/repo");
@@ -620,16 +613,7 @@ describe("TerminalService", () => {
   });
 
   test("limits each chat owner and keeps a failed cleanup terminal for retry", async () => {
-    const records = new Map<string, WorkspaceSession>([
-      [
-        "first",
-        workspaceSessionRecord("first", { kind: "local_repo_root", workingDirectory: "/repo" }),
-      ],
-      [
-        "second",
-        workspaceSessionRecord("second", { kind: "local_repo_root", workingDirectory: "/repo" }),
-      ],
-    ]);
+    const records = rootSessions("first", "second");
     const pty = makePty();
     let nextId = 0;
     const { service } = await makeService(
@@ -667,73 +651,28 @@ describe("TerminalService", () => {
         ),
       ),
     ).rejects.toThrow("terminal-1");
-    expect(
-      (
-        await Effect.runPromise(
-          service.list({
-            kind: "workspace_session",
-            workspaceId: "workspace-1",
-            sessionId: "first",
-          }),
-        )
-      ).terminals.map((entry) => entry.terminalId),
-    ).toEqual(["terminal-1"]);
-    expect(
-      (
-        await Effect.runPromise(
-          service.list({
-            kind: "workspace_session",
-            workspaceId: "workspace-1",
-            sessionId: "second",
-          }),
-        )
-      ).terminals.map((entry) => entry.terminalId),
-    ).toEqual([second.ref.terminalId]);
+    expect(await listedIds(service, chatFilter("first"))).toEqual(["terminal-1"]);
+    expect(await listedIds(service, chatFilter("second"))).toEqual([second.ref.terminalId]);
     await Effect.runPromise(
       Effect.scoped(
         service.acquireWorkspaceSessionCleanup({ workspaceId: "workspace-1", sessionId: "first" }),
       ),
     );
-    expect(
-      (
-        await Effect.runPromise(
-          service.list({
-            kind: "workspace_session",
-            workspaceId: "workspace-1",
-            sessionId: "first",
-          }),
-        )
-      ).terminals,
-    ).toEqual([]);
+    expect(await listedIds(service, chatFilter("first"))).toEqual([]);
   });
 
   test("waits for an admitted chat start and blocks new starts for only that chat during cleanup", async () => {
-    const records = new Map<string, WorkspaceSession>([
-      [
-        "first",
-        workspaceSessionRecord("first", { kind: "local_repo_root", workingDirectory: "/repo" }),
-      ],
-      [
-        "second",
-        workspaceSessionRecord("second", { kind: "local_repo_root", workingDirectory: "/repo" }),
-      ],
-    ]);
+    const records = rootSessions("first", "second");
     const dependencies = workspaceTerminalDependencies(records);
-    let reportResolving = (): void => undefined;
-    const resolving = new Promise<void>((resolve) => {
-      reportResolving = resolve;
-    });
-    let releaseResolve = (): void => undefined;
-    const resolveReleased = new Promise<void>((resolve) => {
-      releaseResolve = resolve;
-    });
+    const resolving = Promise.withResolvers<void>();
+    const resolveReleased = Promise.withResolvers<void>();
     let delayFirst = true;
     dependencies.git.canonicalizePath = (path) =>
       Effect.promise(async () => {
         if (delayFirst) {
           delayFirst = false;
-          reportResolving();
-          await resolveReleased;
+          resolving.resolve();
+          await resolveReleased.promise;
         }
         return path;
       });
@@ -756,15 +695,9 @@ describe("TerminalService", () => {
         },
       });
     const first = Effect.runPromise(create("first"));
-    await resolving;
-    let releaseCleanup = (): void => undefined;
-    const cleanupReleased = new Promise<void>((resolve) => {
-      releaseCleanup = resolve;
-    });
-    let reportCleanupDone = (): void => undefined;
-    const cleanupDone = new Promise<void>((resolve) => {
-      reportCleanupDone = resolve;
-    });
+    await resolving.promise;
+    const cleanupReleased = Promise.withResolvers<void>();
+    const cleanupDone = Promise.withResolvers<void>();
     const cleanup = Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
@@ -772,8 +705,8 @@ describe("TerminalService", () => {
             workspaceId: "workspace-1",
             sessionId: "first",
           });
-          reportCleanupDone();
-          yield* Effect.promise(() => cleanupReleased);
+          cleanupDone.resolve();
+          yield* Effect.promise(() => cleanupReleased.promise);
         }),
       ),
     );
@@ -782,31 +715,16 @@ describe("TerminalService", () => {
     expect(blocked._tag).toBe("Failure");
     const other = await Effect.runPromise(create("second"));
     expect(other.summary.context).toMatchObject({ sessionId: "second" });
-    releaseResolve();
+    resolveReleased.resolve();
     await first;
-    await cleanupDone;
-    expect(
-      (
-        await Effect.runPromise(
-          service.list({
-            kind: "workspace_session",
-            workspaceId: "workspace-1",
-            sessionId: "first",
-          }),
-        )
-      ).terminals,
-    ).toEqual([]);
-    releaseCleanup();
+    await cleanupDone.promise;
+    expect(await listedIds(service, chatFilter("first"))).toEqual([]);
+    cleanupReleased.resolve();
     await cleanup;
   });
 
   test("applies workspace process admission to chat terminal creation and input", async () => {
-    const records = new Map<string, WorkspaceSession>([
-      [
-        "chat",
-        workspaceSessionRecord("chat", { kind: "local_repo_root", workingDirectory: "/repo" }),
-      ],
-    ]);
+    const records = rootSessions("chat");
     const processStartAdmission = createInMemoryProcessStartAdmission();
     processStartAdmission.close("workspace-1");
     const pty = makePty();
@@ -847,7 +765,7 @@ describe("TerminalService", () => {
     await expect(Effect.runPromise(service.create(taskTerminal("task-1")))).rejects.toThrow(
       "Workspace is closed",
     );
-    expect(pty.operations).not.toContain("write:/repo");
+    expect(pty.startDirectories).toEqual([]);
 
     admission.reopen("repo");
     const created = await Effect.runPromise(service.create(taskTerminal("task-1")));
@@ -877,7 +795,7 @@ describe("TerminalService", () => {
     "reports $activity terminal activity after its repository becomes inaccessible",
     async ({ hasChildProcesses, expected }) => {
       let accessible = true;
-      const { service } = await makeService(makePty(true, hasChildProcesses), undefined, {
+      const { service } = await makeService(makePty(hasChildProcesses), undefined, {
         ...filesystem,
         canonicalize: (path) =>
           accessible
@@ -1264,11 +1182,10 @@ describe("TerminalService", () => {
     const { service, pty } = await makeService();
     await Effect.runPromise(service.create(plainTerminal));
     pty.emit(new TextEncoder().encode("A"));
-    let releaseDrain!: () => void;
-    const drain = new Promise<void>((resolve) => {
-      releaseDrain = resolve;
-    });
-    const drained = spyOn(TerminalScreenState.prototype, "drained").mockImplementation(() => drain);
+    const drain = Promise.withResolvers<void>();
+    const drained = spyOn(TerminalScreenState.prototype, "drained").mockImplementation(
+      () => drain.promise,
+    );
     const eventTypes: string[] = [];
     const attaching = Effect.runPromise(
       service.attach({
@@ -1286,7 +1203,7 @@ describe("TerminalService", () => {
       expect(result).toBe("attached");
       expect(eventTypes).toEqual(["snapshot", "output"]);
     } finally {
-      releaseDrain();
+      drain.resolve();
       drained.mockRestore();
       await attaching;
     }
@@ -1505,9 +1422,9 @@ describe("TerminalService", () => {
     expect(pty.operations).toEqual(["pause", "resume"]);
   });
 
-  test("terminates with overflow when output pause is unsupported", async () => {
+  test("terminates with overflow when one output chunk exceeds the replay limit", async () => {
     let id = 0;
-    const { service, pty } = await makeService(makePty(false), () => `terminal-${++id}`);
+    const { service, pty } = await makeService(makePty(), () => `terminal-${++id}`);
     await Effect.runPromise(service.create(plainTerminal));
     const events: string[] = [];
     await Effect.runPromise(
@@ -1518,20 +1435,14 @@ describe("TerminalService", () => {
         sink: (event) => events.push(event.type),
       }),
     );
-    pty.emit(new Uint8Array(TERMINAL_LIMITS.pendingOutputBytes + 1));
+    pty.emit(new Uint8Array(TERMINAL_LIMITS.replayBytes + 1));
     await Bun.sleep(0);
     expect(events).toContain("output_overflow");
     expect(pty.operations).toContain("terminate");
     const listed = await Effect.runPromise(service.list({ kind: "all" }));
     expect(listed.terminals[0]?.lifecycle).toBe("exited");
     for (let index = 0; index < TERMINAL_LIMITS.livePerHost; index += 1) {
-      await Effect.runPromise(
-        service.create({
-          runnerId: TEST_RUNNER_ID,
-          workingDir: "/repo",
-          context: { workspaceId: "repo", taskId: `replacement-${index}` },
-        }),
-      );
+      await Effect.runPromise(service.create(taskTerminal(`replacement-${index}`)));
     }
   });
 
@@ -1561,13 +1472,7 @@ describe("TerminalService", () => {
         for (let index = 0; index < limit; index += 1) {
           const taskId = taskIdFor(index);
           if (index % 2 === 0) {
-            await Effect.runPromise(
-              service.create({
-                runnerId: TEST_RUNNER_ID,
-                workingDir: "/repo",
-                context: { workspaceId: "repo", taskId },
-              }),
-            );
+            await Effect.runPromise(service.create(taskTerminal(taskId)));
           } else {
             await Effect.runPromise(
               service.startCommand({
@@ -1584,12 +1489,7 @@ describe("TerminalService", () => {
         expect((await Effect.runPromise(service.list({ kind: "all" }))).terminals).toHaveLength(
           limit,
         );
-        const create = () =>
-          service.create({
-            runnerId: TEST_RUNNER_ID,
-            workingDir: "/repo",
-            context: { workspaceId: "repo", taskId: taskIdFor(limit) },
-          });
+        const create = () => service.create(taskTerminal(taskIdFor(limit)));
         const rejected = await Effect.runPromise(Effect.result(create()));
         expect(rejected._tag).toBe("Failure");
         if (rejected._tag !== "Failure") throw new Error("Expected the terminal limit.");
@@ -1606,7 +1506,7 @@ describe("TerminalService", () => {
   );
 
   test("closes an idle shell without confirmation", async () => {
-    const { service, pty } = await makeService(makePty(true, false));
+    const { service, pty } = await makeService(makePty(false));
     await Effect.runPromise(service.create(plainTerminal));
 
     await Effect.runPromise(service.close(closeInput("terminal-1", false)));
@@ -1617,7 +1517,7 @@ describe("TerminalService", () => {
 
   test("scopes task listing and cleanup by workspace with identical repository and task IDs", async () => {
     let terminalId = 0;
-    const { service } = await makeService(makePty(true, false), () => `terminal-${++terminalId}`);
+    const { service } = await makeService(makePty(false), () => `terminal-${++terminalId}`);
     await Effect.runPromise(
       service.create({
         runnerId: TEST_RUNNER_ID,
@@ -1653,26 +1553,18 @@ describe("TerminalService", () => {
 
     expect(events.at(-1)).toBe("terminal_forgotten");
     expect(
-      (
-        await Effect.runPromise(
-          service.list({
-            kind: "task",
-            workspaceId: "workspace-a",
-            taskId: "shared-task",
-          }),
-        )
-      ).terminals,
+      await listedIds(service, {
+        kind: "task",
+        workspaceId: "workspace-a",
+        taskId: "shared-task",
+      }),
     ).toEqual([]);
     expect(
-      (
-        await Effect.runPromise(
-          service.list({
-            kind: "task",
-            workspaceId: "workspace-b",
-            taskId: "shared-task",
-          }),
-        )
-      ).terminals.map((terminal) => terminal.terminalId),
+      await listedIds(service, {
+        kind: "task",
+        workspaceId: "workspace-b",
+        taskId: "shared-task",
+      }),
     ).toEqual(["terminal-2"]);
   });
 
@@ -1692,7 +1584,7 @@ describe("TerminalService", () => {
         })),
       );
     const { service } = await makeService(
-      makePty(true, false),
+      makePty(false),
       () => "terminal-1",
       canonicalFilesystem,
       undefined,
@@ -1709,11 +1601,7 @@ describe("TerminalService", () => {
     expect(created.summary.context).toEqual({ workspaceId: "repo", taskId: "task-1" });
     expect(created.summary.initialWorkingDir).toBe("/repo");
     expect(
-      (
-        await Effect.runPromise(
-          service.list({ kind: "task", workspaceId: "repo", taskId: "task-1" }),
-        )
-      ).terminals.map((terminal) => terminal.terminalId),
+      await listedIds(service, { kind: "task", workspaceId: "repo", taskId: "task-1" }),
     ).toEqual(["terminal-1"]);
 
     await Effect.runPromise(
@@ -1726,30 +1614,8 @@ describe("TerminalService", () => {
     );
 
     expect(
-      (
-        await Effect.runPromise(
-          service.list({ kind: "task", workspaceId: "repo", taskId: "task-1" }),
-        )
-      ).terminals,
+      await listedIds(service, { kind: "task", workspaceId: "repo", taskId: "task-1" }),
     ).toEqual([]);
-  });
-
-  test("removes a close-failed session after its PTY cleanup retry succeeds", async () => {
-    const { service, pty } = await makeService();
-    await Effect.runPromise(service.create(plainTerminal));
-    pty.failNextTerminate();
-
-    await expect(
-      Effect.runPromise(service.close(closeInput("terminal-1", true))),
-    ).rejects.toThrow();
-    expect((await Effect.runPromise(service.list({ kind: "all" }))).terminals[0]?.lifecycle).toBe(
-      "close_failed",
-    );
-
-    await Effect.runPromise(service.close(closeInput("terminal-1", true)));
-
-    expect((await Effect.runPromise(service.list({ kind: "all" }))).terminals).toEqual([]);
-    expect(pty.operations).toContain("terminate");
   });
 
   test("preserves the terminals that closed when task terminal cleanup partly fails", async () => {
@@ -1805,19 +1671,16 @@ describe("TerminalService", () => {
 
     await Effect.runPromise(service.close(closeInput("terminal-1", true)));
     expect((await Effect.runPromise(service.list({ kind: "all" }))).terminals).toEqual([]);
+    expect(pty.operations).toContain("terminate");
   });
 
   test("terminates independent sessions concurrently during host shutdown", async () => {
     let terminalId = 0;
     let startedTerminations = 0;
-    let releaseTerminations = (): void => undefined;
-    const terminationsReleased = new Promise<void>((resolve) => {
-      releaseTerminations = resolve;
-    });
+    const terminationsReleased = Promise.withResolvers<void>();
     const pty = makePty();
     pty.port.start = () =>
       Effect.succeed({
-        supportsOutputPause: true,
         hasChildProcesses: () => Effect.succeed(false),
         write: () => Effect.void,
         resize: () => Effect.void,
@@ -1826,7 +1689,7 @@ describe("TerminalService", () => {
         terminate: () =>
           Effect.promise(async () => {
             startedTerminations += 1;
-            await terminationsReleased;
+            await terminationsReleased.promise;
           }),
       });
     const { service } = await makeService(pty, () => `terminal-${++terminalId}`);
@@ -1838,33 +1701,27 @@ describe("TerminalService", () => {
       await Bun.sleep(0);
       expect(startedTerminations).toBe(2);
     } finally {
-      releaseTerminations();
+      terminationsReleased.resolve();
       await disposing;
     }
   });
 
   test("waits for an admitted creation before completing host shutdown", async () => {
-    let releaseCanonicalize = (): void => undefined;
-    let reportCanonicalizeStarted = (): void => undefined;
-    const canonicalizeStarted = new Promise<void>((resolve) => {
-      reportCanonicalizeStarted = resolve;
-    });
-    const canonicalizeReleased = new Promise<void>((resolve) => {
-      releaseCanonicalize = resolve;
-    });
+    const canonicalizeStarted = Promise.withResolvers<void>();
+    const canonicalizeReleased = Promise.withResolvers<void>();
     const delayedFilesystem: FilesystemPort = {
       ...filesystem,
       canonicalize: (path) =>
         Effect.promise(async () => {
-          reportCanonicalizeStarted();
-          await canonicalizeReleased;
+          canonicalizeStarted.resolve();
+          await canonicalizeReleased.promise;
           return `/canonical${path}`;
         }),
     };
     const { service, pty } = await makeService(makePty(), () => "terminal-1", delayedFilesystem);
 
     const creating = Effect.runPromise(service.create(taskTerminal("task-1")));
-    await canonicalizeStarted;
+    await canonicalizeStarted.promise;
     let disposed = false;
     const disposing = Effect.runPromise(service.dispose()).then(() => {
       disposed = true;
@@ -1872,7 +1729,7 @@ describe("TerminalService", () => {
 
     await Bun.sleep(0);
     expect(disposed).toBe(false);
-    releaseCanonicalize();
+    canonicalizeReleased.resolve();
     await creating;
     await disposing;
 
@@ -1882,21 +1739,15 @@ describe("TerminalService", () => {
 
   test("reserves task capacity across concurrent terminal creation", async () => {
     let canonicalizeCount = 0;
-    let releaseCanonicalize = (): void => undefined;
-    let reportAllCanonicalizing = (): void => undefined;
-    const allCanonicalizing = new Promise<void>((resolve) => {
-      reportAllCanonicalizing = resolve;
-    });
-    const canonicalizeReleased = new Promise<void>((resolve) => {
-      releaseCanonicalize = resolve;
-    });
+    const allCanonicalizing = Promise.withResolvers<void>();
+    const canonicalizeReleased = Promise.withResolvers<void>();
     const delayedFilesystem: FilesystemPort = {
       ...filesystem,
       canonicalize: (path) =>
         Effect.promise(async () => {
           canonicalizeCount += 1;
-          if (canonicalizeCount === TERMINAL_LIMITS.livePerTask) reportAllCanonicalizing();
-          await canonicalizeReleased;
+          if (canonicalizeCount === TERMINAL_LIMITS.livePerTask) allCanonicalizing.resolve();
+          await canonicalizeReleased.promise;
           return `/canonical${path}`;
         }),
     };
@@ -1910,8 +1761,8 @@ describe("TerminalService", () => {
     const creations = Array.from({ length: TERMINAL_LIMITS.livePerTask + 1 }, () =>
       Effect.runPromise(Effect.result(service.create(taskTerminal("task-1")))),
     );
-    await allCanonicalizing;
-    releaseCanonicalize();
+    await allCanonicalizing.promise;
+    canonicalizeReleased.resolve();
     const results = await Promise.all(creations);
 
     expect(results.filter((result) => result._tag === "Success")).toHaveLength(
@@ -1924,22 +1775,16 @@ describe("TerminalService", () => {
   });
 
   test("holds task admission closed while scoped cleanup is active", async () => {
-    let releaseCanonicalize = (): void => undefined;
-    let reportCanonicalizeStarted = (): void => undefined;
-    const canonicalizeStarted = new Promise<void>((resolve) => {
-      reportCanonicalizeStarted = resolve;
-    });
-    const canonicalizeReleased = new Promise<void>((resolve) => {
-      releaseCanonicalize = resolve;
-    });
+    const canonicalizeStarted = Promise.withResolvers<void>();
+    const canonicalizeReleased = Promise.withResolvers<void>();
     let shouldDelayCanonicalize = true;
     const delayedFilesystem: FilesystemPort = {
       ...filesystem,
       canonicalize: (path) =>
         Effect.promise(async () => {
           if (shouldDelayCanonicalize) {
-            reportCanonicalizeStarted();
-            await canonicalizeReleased;
+            canonicalizeStarted.resolve();
+            await canonicalizeReleased.promise;
           }
           return `/canonical${path}`;
         }),
@@ -1951,15 +1796,9 @@ describe("TerminalService", () => {
       delayedFilesystem,
     );
     const creating = Effect.runPromise(service.create(taskTerminal("task-1")));
-    await canonicalizeStarted;
-    let releaseCleanup = (): void => undefined;
-    const cleanupReleased = new Promise<void>((resolve) => {
-      releaseCleanup = resolve;
-    });
-    let reportCleanupAcquired = (): void => undefined;
-    const cleanupAcquired = new Promise<void>((resolve) => {
-      reportCleanupAcquired = resolve;
-    });
+    await canonicalizeStarted.promise;
+    const cleanupReleased = Promise.withResolvers<void>();
+    const cleanupAcquired = Promise.withResolvers<void>();
     const cleanup = Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
@@ -1967,8 +1806,8 @@ describe("TerminalService", () => {
             workspaceId: "repo",
             taskIds: ["task-1"],
           });
-          reportCleanupAcquired();
-          yield* Effect.promise(() => cleanupReleased);
+          cleanupAcquired.resolve();
+          yield* Effect.promise(() => cleanupReleased.promise);
         }),
       ),
     );
@@ -1978,19 +1817,15 @@ describe("TerminalService", () => {
     expect(blocked._tag).toBe("Failure");
     if (blocked._tag === "Failure") expect(blocked.failure.code).toBe("close_failed");
 
-    releaseCanonicalize();
+    canonicalizeReleased.resolve();
     await creating;
-    await cleanupAcquired;
+    await cleanupAcquired.promise;
     expect(
-      (
-        await Effect.runPromise(
-          service.list({ kind: "task", workspaceId: "repo", taskId: "task-1" }),
-        )
-      ).terminals,
+      await listedIds(service, { kind: "task", workspaceId: "repo", taskId: "task-1" }),
     ).toEqual([]);
 
     shouldDelayCanonicalize = false;
-    releaseCleanup();
+    cleanupReleased.resolve();
     await cleanup;
     const createdAfterCleanup = await Effect.runPromise(service.create(taskTerminal("task-1")));
     expect(createdAfterCleanup.summary.context).toEqual({
@@ -2000,21 +1835,15 @@ describe("TerminalService", () => {
   });
 
   test("task cleanup preparation lets other owners start terminals", async () => {
-    let releaseRepo = (): void => undefined;
-    let reportRepoRead = (): void => undefined;
-    const repoRead = new Promise<void>((resolve) => {
-      reportRepoRead = resolve;
-    });
-    const repoReleased = new Promise<void>((resolve) => {
-      releaseRepo = resolve;
-    });
+    const repoRead = Promise.withResolvers<void>();
+    const repoReleased = Promise.withResolvers<void>();
     const delayedFilesystem: FilesystemPort = {
       ...filesystem,
       canonicalize: (path) =>
         Effect.promise(async () => {
           if (path === "/repo") {
-            reportRepoRead();
-            await repoReleased;
+            repoRead.resolve();
+            await repoReleased.promise;
           }
           return path;
         }),
@@ -2023,10 +1852,12 @@ describe("TerminalService", () => {
       [
         "chat",
         workspaceSessionRecord("chat", {
-          kind: "local_worktree",
-          workingDirectory: "/chat-worktree",
-          branchName: "chat",
-          worktreeState: "present",
+          executionTarget: {
+            kind: "local_worktree",
+            workingDirectory: "/chat-worktree",
+            branchName: "chat",
+            worktreeState: "present",
+          },
         }),
       ],
     ]);
@@ -2038,7 +1869,7 @@ describe("TerminalService", () => {
       workspaceTerminalDependencies(records),
     );
     const taskStart = Effect.runPromise(service.create(taskTerminal("task")));
-    await repoRead;
+    await repoRead.promise;
     const cleanup = Effect.runPromise(
       Effect.scoped(service.acquireTaskCleanup({ workspaceId: "repo", taskIds: ["task"] })),
     );
@@ -2062,7 +1893,7 @@ describe("TerminalService", () => {
       expect(chat.summary.initialWorkingDir).toBe("/chat-worktree");
       expect(global.summary.initialWorkingDir).toBe("/other");
     } finally {
-      releaseRepo();
+      repoReleased.resolve();
     }
     await taskStart;
     await cleanup;

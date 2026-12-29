@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkflowDocument } from "@openducktor/contracts";
+import { expectRejectedEdit } from "../../test-support/draft-edits";
 import { BUILTIN_ROLES } from "../builtin";
 import { BUILTIN_WORKFLOW_ID, newWorkflowDocument } from "../library/documents";
 import { bindRole } from "./document-edits";
@@ -93,11 +94,10 @@ describe("updateWorkflowMetadata", () => {
     ];
 
   test.each(rejections)("%s changes nothing and names the field", (_name, edit, context, field) => {
-    const document = flow();
-    const before = structuredClone(document);
-    const outcome = updateWorkflowMetadata(document, edit, { ...CONTEXT, ...context });
-    expect(outcome.ok).toBe(false);
-    if (!outcome.ok) expect(outcome.field).toBe(field);
-    expect(document).toEqual(before);
+    expectRejectedEdit(
+      flow(),
+      (document) => updateWorkflowMetadata(document, edit, { ...CONTEXT, ...context }),
+      field,
+    );
   });
 });

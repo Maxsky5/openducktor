@@ -81,6 +81,13 @@ const taskOwner = (
   return resolution;
 };
 
+const loadFailed = (message: string): SessionOwnerResolution => ({
+  status: "error",
+  title: "Sessions could not load",
+  message,
+  canRetry: true,
+});
+
 /**
  * Finds the task or chat that owns a session. A task session names its task in the session
  * store. A chat is the saved Workspace Session whose runtime session matches. A Read-only
@@ -111,34 +118,19 @@ export const resolveSessionOwner = ({
   const activeRecord = findChatRecord(activeChats.data, identity);
   if (activeRecord) return chatOwner(activeRecord, workspaceId);
   if (activeChats.error) {
-    return {
-      status: "error",
-      title: "Sessions could not load",
-      message: activeChats.error,
-      canRetry: true,
-    };
+    return loadFailed(activeChats.error);
   }
   if (activeChats.isPending) return { status: "loading", label: "Loading session" };
   const archivedRecord = findChatRecord(archivedChats.data, identity);
   if (archivedRecord) return chatOwner(archivedRecord, workspaceId);
   if (archivedChats.error) {
-    return {
-      status: "error",
-      title: "Sessions could not load",
-      message: archivedChats.error,
-      canRetry: true,
-    };
+    return loadFailed(archivedChats.error);
   }
   if (archivedChats.isPending || readModelLoadState.kind === "loading") {
     return { status: "loading", label: "Loading session" };
   }
   if (readModelLoadState.kind === "failed") {
-    return {
-      status: "error",
-      title: "Sessions could not load",
-      message: readModelLoadState.message,
-      canRetry: true,
-    };
+    return loadFailed(readModelLoadState.message);
   }
   if (association?.kind === "repository") {
     return {

@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { HostValidationError } from "../../../../effect/host-errors";
 import { createGithubPullRequestReviewAdapter } from "./adapter";
 import type { GithubPullRequestReviewReader } from "./reader";
-import { createGithubReviewTestCli } from "./test-support";
+import { createGithubTestCli } from "../test-support";
 import { providerWorkspaceFixture } from "../../provider-workspace.test-support";
 
 const loadedContext: PullRequestReviewContext = {
@@ -24,17 +24,6 @@ const loadedContext: PullRequestReviewContext = {
   refreshedAt: "2026-07-10T08:00:00.000Z",
 };
 
-const createRepoConfig = ({ githubEnabled = true }: { githubEnabled?: boolean } = {}) =>
-  providerWorkspaceFixture({
-    git: {
-      provider: {
-        id: "github",
-        enabled: githubEnabled,
-        repository: { host: "github.com", owner: "openai", name: "openducktor" },
-      },
-    },
-  });
-
 const linkedPullRequest = (providerId = "github") => ({
   providerId,
   number: 42,
@@ -45,7 +34,7 @@ const linkedPullRequest = (providerId = "github") => ({
 });
 
 const createGithubCommands = () =>
-  createGithubReviewTestCli(() => Effect.die(new Error("unexpected GitHub command")));
+  createGithubTestCli(() => Effect.die(new Error("unexpected GitHub command")));
 
 const repository = { host: "github.com", owner: "openai", name: "openducktor" };
 
@@ -63,7 +52,7 @@ describe("createGithubPullRequestReviewAdapter", () => {
 
     const context = await Effect.runPromise(
       adapter.readContext({
-        repoConfig: createRepoConfig(),
+        repoConfig: providerWorkspaceFixture(),
         linkedPullRequest: linkedPullRequest(),
       }),
     );
@@ -91,7 +80,7 @@ describe("createGithubPullRequestReviewAdapter", () => {
     const result = await Effect.runPromise(
       adapter
         .readContext({
-          repoConfig: createRepoConfig(),
+          repoConfig: providerWorkspaceFixture(),
           linkedPullRequest: linkedPullRequest("gitlab"),
         })
         .pipe(Effect.result),
@@ -125,7 +114,7 @@ describe("createGithubPullRequestReviewAdapter", () => {
 
     const context = await Effect.runPromise(
       adapter.readContext({
-        repoConfig: createRepoConfig({ githubEnabled: false }),
+        repoConfig: providerWorkspaceFixture(),
         linkedPullRequest: linkedPullRequest(),
       }),
     );
@@ -156,7 +145,7 @@ describe("createGithubPullRequestReviewAdapter", () => {
     const result = await Effect.runPromise(
       adapter
         .readContext({
-          repoConfig: createRepoConfig(),
+          repoConfig: providerWorkspaceFixture(),
           linkedPullRequest: linkedPullRequest(),
         })
         .pipe(Effect.result),

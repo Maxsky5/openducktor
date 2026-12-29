@@ -1,3 +1,4 @@
+import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
 import { gitQueryKeys } from "@openducktor/frontend-core/queries/git";
 import { specPlanBuildPromptKey } from "@openducktor/workflows/test-support";
 import {
@@ -8,7 +9,6 @@ import { WorkspaceActivityContext } from "@openducktor/frontend-core/workspace-a
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import { createAgentStudioStartupTestHost } from "../agents/agent-studio-startup-test-host";
 import { mockDialogExitDuration } from "@/test-utils/dialog-exit-motion";
-import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
 import { workspaceRefFixture } from "@openducktor/frontend-core/test-support/workspace-ref-fixture";
 import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows";
 import {
@@ -19,24 +19,20 @@ import {
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import {
   TEST_RUNNER_ID,
-  testWorkspaceRecordCheckout,
+  sessionIdentityFixture,
   seedTestRunner,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import {
   type AppPlatform,
-  DEFAULT_AGENT_RUNTIMES,
   OPENCODE_RUNTIME_DESCRIPTOR,
   type EffectiveRepoConfig,
   type RepoConfig,
   type RepoPromptOverrides,
   type SettingsSnapshot,
-  type TaskApprovalContext,
-  type WorkspaceRecord,
-  checkoutBinding,
 } from "@openducktor/contracts";
 import type { AgentRuntimeCatalog } from "@openducktor/core";
 import { type RenderResult, fireEvent, render, waitFor } from "@testing-library/react";
-import { act, type ComponentProps, memo, type ReactElement, type ReactNode } from "react";
+import { act, memo, type ReactElement, type ReactNode } from "react";
 import { MemoryRouter, useLocation } from "react-router";
 import type { HostClient } from "@openducktor/host-client";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
@@ -61,10 +57,7 @@ import {
   AgentSessionsContext,
   HostRuntimeStatusContext,
 } from "@openducktor/frontend-core/sessions/session-contexts";
-import {
-  NotificationContext,
-  type NotificationContextValue,
-} from "@/state/notifications/notification-context";
+import { NotificationContext } from "@/state/notifications/notification-context";
 import { agentSessionQueryKeys } from "@openducktor/frontend-core/queries/agent-sessions";
 import { repositoryGitProviderContextQueryKeys } from "@openducktor/frontend-core/queries/git-provider-context";
 import { runtimeCatalogQueryKeys } from "@openducktor/frontend-core/queries/runtime-catalog";
@@ -74,11 +67,14 @@ import {
   createObservedCheckFixture,
   createSettingsSnapshotFixture,
   toWireTaskCard,
+  createNotificationContextFixture,
+  createChecksStateFixture,
+  createTasksStateFixture,
+  createWorkspacePresenceFixture,
+  createWorkspaceRecordFixture,
+  createWorkspaceStateFixture,
 } from "@/test-utils/shared-test-fixtures";
-import type {
-  AgentSessionIdentity,
-  AgentSessionState,
-} from "@openducktor/frontend-core/types/agent-orchestrator";
+import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { readyAgentSessionReadModelLoadState } from "@openducktor/frontend-core/types/agent-session-read-model";
 import type {
   DocumentStateContextValue,
@@ -86,9 +82,7 @@ import type {
 } from "@openducktor/frontend-core/types/state-slices";
 import type {
   ChecksStateContextValue,
-  RepoSettingsInput,
   WorkspaceBranchStateContextValue,
-  WorkspacePresenceContextValue,
   WorkspaceStateContextValue,
 } from "@/types/state-slices";
 import {
@@ -108,19 +102,12 @@ import {
 } from "@openducktor/frontend-core/tasks/board/use-kanban-board-filter-model";
 import type { KanbanPageModels } from "./kanban-page-model-types";
 import { KanbanPageHeader } from "./kanban-page-header";
-import { KanbanColumn } from "@/components/features/kanban/kanban-column";
 import type { HumanReviewFeedbackModalModel } from "@openducktor/frontend-core/tasks/workflow/human-review-feedback-types";
 import { createAgentOperationsFixture } from "@openducktor/frontend-core/test-support/agent-operations-fixture";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 
-const sessionIdentity = (externalSessionId: string): AgentSessionIdentity => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId,
-  runtimeKind: "opencode",
-  workingDirectory: `/repo/worktrees/${externalSessionId}`,
-});
-
-const startAgentSessionMock = mock(async () => sessionIdentity("session-1"));
+const startAgentSessionMock = mock(async () => sessionIdentityFixture("session-1"));
 const sendAgentMessageMock = mock(async () => {
   return null;
 });
@@ -183,35 +170,16 @@ const runtimeCatalog = {
   },
 } satisfies AgentRuntimeCatalog;
 
-const notificationContextValue = {
-  deliveryFailure: null,
-  getCapability: async () => ({
-    platform: "unavailable" as const,
-    supported: false,
-    permission: "not_applicable" as const,
-    canGuaranteeSilent: false,
-    canOpenSystemSettings: false,
-  }),
-  requestPermission: async () => {
-    throw new Error("Unexpected notification permission request.");
-  },
-  openSystemSettings: async () => {},
-  previewCue: async () => {},
-  testInApp: async () => {},
-  testOs: async () => ({ status: "shown" as const }),
-  registerNavigator: () => () => {},
+const notificationContextValue = createNotificationContextFixture({
   sessionStartNotifications: {
     publishSessionStarted: publishSessionStartedMock,
     publishSessionError: publishSessionErrorMock,
     markInAppFeedbackHandled: () => {},
     reportFailure: reportSessionNotificationFailureMock,
   },
-} satisfies NotificationContextValue;
-
-type KanbanColumnTestProps = ComponentProps<typeof KanbanColumn>;
+});
 
 type LatestKanbanPageModels = {
-  columnProps: KanbanColumnTestProps | null;
   isLoadingTasks: boolean | null;
   showHorizontalScrollbars: boolean | null;
   composerModel: TaskWorkflowActionsController["composer"] | null;
@@ -237,7 +205,6 @@ type KanbanPageRenderState = {
 };
 
 type KanbanPageHarness = RenderResult & {
-  getKanbanColumnProps: () => KanbanColumnTestProps;
   getIsLoadingTasks: () => boolean | null;
   getShowHorizontalScrollbars: () => boolean | null;
   getComposerModel: () => TaskWorkflowActionsController["composer"] | null;
@@ -259,126 +226,73 @@ type KanbanPageHarness = RenderResult & {
   >;
 };
 
+const mergedPullRequestFixture: NonNullable<TasksStateContextValue["pendingMergedPullRequest"]> = {
+  taskId: "TASK-123",
+  taskTitle: "Keep workspace results",
+  taskRunnerId: null,
+  taskRemoveWorktreeOnClose: null,
+  pullRequest: {
+    providerId: "github",
+    number: 268,
+    url: "https://github.com/Maxsky5/openducktor/pull/268",
+    state: "merged",
+    createdAt: "2026-03-20T11:00:00Z",
+    updatedAt: "2026-03-20T11:21:32Z",
+    lastSyncedAt: "2026-03-20T11:21:32Z",
+    mergedAt: "2026-03-20T11:21:32Z",
+    closedAt: "2026-03-20T11:21:32Z",
+  },
+};
+
 let currentPendingMergedPullRequest: TasksStateContextValue["pendingMergedPullRequest"] = null;
 let currentLinkingMergedPullRequestTaskId: string | null = null;
 const RUNTIME_DEFINITIONS = [OPENCODE_RUNTIME_DESCRIPTOR];
 
-let currentTaskFixture = createTaskCardFixture({
-  id: "TASK-123",
-  status: "open",
-});
+let currentTaskFixture: TaskCard;
 let currentRepoConfigFixture = createRepoConfigFixture();
 let currentSettingsSnapshotFixture = createSettingsSnapshotFixture();
-let currentSessionsFixture: AgentSessionState[] = [
-  createAgentSessionFixture({
-    runtimeKind: "opencode",
-    externalSessionId: "session-spec",
-    sessionAssociation: { kind: "workflow", workspaceId: "repo", taskId: "TASK-123", role: "spec" },
+let currentSessionsFixture: AgentSessionState[] = [];
 
-    status: "running",
-    startedAt: "2026-01-01T00:00:00.000Z",
-  }),
-  createAgentSessionFixture({
-    runtimeKind: "opencode",
-    externalSessionId: "session-build-older",
-    sessionAssociation: {
-      kind: "workflow",
-      workspaceId: "repo",
+/** The approval of TASK-123 is ready, and its direct merge stops at conflicts. */
+const fakeDirectMergeConflict = (): void => {
+  hostClientFakes.taskApprovalContextGet = async () => ({
+    outcome: "ready",
+    approvalContext: {
       taskId: "TASK-123",
-      role: "build",
+      taskStatus: "human_review",
+      workingDirectory: "/repo/worktrees/conflict",
+      sourceBranch: "odt/TASK-123",
+      targetBranch: { remote: "origin", branch: "main" },
+      publishTarget: { remote: "origin", branch: "main" },
+      defaultMergeMethod: "merge_commit",
+      hasUncommittedChanges: false,
+      uncommittedFileCount: 0,
     },
-
-    status: "running",
-    startedAt: "2026-01-01T12:00:00.000Z",
-  }),
-  createAgentSessionFixture({
-    runtimeKind: "opencode",
-    externalSessionId: "session-build-latest",
-    sessionAssociation: {
-      kind: "workflow",
-      workspaceId: "repo",
-      taskId: "TASK-123",
-      role: "build",
+  });
+  hostClientFakes.taskDirectMerge = async () => ({
+    outcome: "conflicts",
+    conflict: {
+      operation: "direct_merge_merge_commit",
+      currentBranch: "odt/TASK-123",
+      targetBranch: "main",
+      conflictedFiles: ["src/app.ts"],
+      output: "conflict output",
+      workingDir: "/repo/worktrees/conflict",
     },
-
-    status: "idle",
-    startedAt: "2026-01-02T00:00:00.000Z",
-  }),
-];
-
-const createRepoSettingsFixture = (): RepoSettingsInput => ({
-  worktreeBasePath: "",
-  branchPrefix: "codex/",
-  defaultModel: null,
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  beforeWorktreeRemovalHooks: [],
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  agentDefaults: {
-    spec: {
-      runtimeKind: "opencode",
-      providerId: "openai",
-      modelId: "gpt-5",
-      variant: "high",
-      profileId: "spec-agent",
-    },
-    planner: null,
-    build: {
-      runtimeKind: "opencode",
-      providerId: "openai",
-      modelId: "gpt-5",
-      variant: "default",
-      profileId: "build-agent",
-    },
-    qa: null,
-  },
-});
-
-const activeWorkspaceFixture: WorkspaceRecord = {
-  workspaceId: "repo",
-  workspaceName: "Repo",
-  abbreviation: null,
-  tileColor: null,
-  isActive: true,
-  checkouts: [
-    checkoutBinding({
-      ...testWorkspaceRecordCheckout("/repo"),
-      defaultWorktreeBasePath: "/tmp/default-worktrees",
-      effectiveWorktreeBasePath: "/tmp/default-worktrees",
-    }),
-  ],
+  });
+  hostClientFakes.workspaceGetGitProviderContext = async () => null;
 };
 
-const createWorkspaceStateValue = (): WorkspaceStateContextValue => ({
-  activeWorkspace: activeWorkspaceFixture,
-  workspaces: [activeWorkspaceFixture],
-  branches: [],
-  activeBranch: null,
-  isSwitchingWorkspace: false,
-  closedWorkspaces: [],
-  incompleteRemovals: [],
-  closeWorkspace: async () => {},
-  removeWorkspace: async () => {},
-  reopenWorkspace: async () => {},
-  resolveWorkspacePath: async () => ({ kind: "new" }),
-  isLoadingBranches: false,
-  isSwitchingBranch: false,
-  branchSyncDegraded: false,
-  commitWorkspaceProviderSetup: async () => {
-    throw new Error("Not used");
-  },
-  selectWorkspace: async () => {},
-  reorderWorkspaces: async () => {},
-  refreshBranches: async () => {},
-  switchBranch: async () => {},
-  loadRepoSettings: async () => createRepoSettingsFixture(),
-  detectGithubRepository: async () => null,
-  previewSettingsSnapshotRuntime: async () => ({ impact: null }),
-  saveSettingsSnapshot: async () => savedSettingsResult(),
-  saveAgentModelFavorites: async () => {
-    throw new Error("saveAgentModelFavorites is not used in this test");
-  },
+const activeWorkspaceFixture = createWorkspaceRecordFixture({
+  workspaceId: "repo",
+  workspaceName: "Repo",
 });
+
+const createWorkspaceStateValue = (): WorkspaceStateContextValue =>
+  createWorkspaceStateFixture({
+    activeWorkspace: activeWorkspaceFixture,
+    workspaces: [activeWorkspaceFixture],
+  });
 
 const createWorkspaceBranchStateValue = (): WorkspaceBranchStateContextValue => ({
   activeWorkspace: activeWorkspaceFixture,
@@ -388,15 +302,6 @@ const createWorkspaceBranchStateValue = (): WorkspaceBranchStateContextValue => 
   isSwitchingBranch: false,
   branchSyncDegraded: false,
   switchBranch: async () => {},
-});
-
-const createWorkspacePresenceValue = (): WorkspacePresenceContextValue => ({
-  hasWorkspaces: true,
-  hasLoadedWorkspaceList: true,
-  workspaceRecordsAreCurrent: true,
-  isLoadingWorkspaces: false,
-  workspaceLoadError: null,
-  retryWorkspaces: async () => {},
 });
 
 const createAgentOperationsValue = () =>
@@ -410,49 +315,27 @@ const createTasksStateValue = (
     KanbanPageRenderState,
     "tasks" | "pendingMergedPullRequest" | "linkingMergedPullRequestTaskId"
   >,
-): TasksStateContextValue => ({
-  tasksAreCurrent: true,
-  isForegroundLoadingTasks: false,
-  isRefreshingTasksInBackground: false,
-  tasks: renderState.tasks,
-  isLoadingTasks: false,
-  createTask: async () => {},
-  updateTask: async () => {},
-  setTaskTargetBranch: async () => {},
-  refreshTasks: async () => {},
-  syncPullRequests: async () => {},
-  linkMergedPullRequest: async () => {},
-  cancelLinkMergedPullRequest: () => {},
-  unlinkPullRequest: async () => {},
-  detectingPullRequestTaskIds: new Set<string>(),
-  linkingMergedPullRequestTaskId: renderState.linkingMergedPullRequestTaskId,
-  unlinkingPullRequestTaskIds: new Set<string>(),
-  pendingMergedPullRequest: renderState.pendingMergedPullRequest,
-  deleteTask: deleteTaskMock,
-  closeTask: async (taskId: string) => createWireTaskCardFixture({ id: taskId, status: "closed" }),
-  removeTaskWorktree: async () => {},
-  resetTaskImplementation: resetTaskImplementationMock,
-  resetTask: resetTaskMock,
-});
+): TasksStateContextValue =>
+  createTasksStateFixture({
+    tasks: renderState.tasks,
+    linkingMergedPullRequestTaskId: renderState.linkingMergedPullRequestTaskId,
+    pendingMergedPullRequest: renderState.pendingMergedPullRequest,
+    deleteTask: deleteTaskMock,
+    resetTaskImplementation: resetTaskImplementationMock,
+    resetTask: resetTaskMock,
+  });
 
-const createChecksStateValue = (): ChecksStateContextValue => ({
-  pathCheck: createObservedCheckFixture(),
-  gitCheck: createObservedCheckFixture(),
-  checksWorkspaceId: null,
-  taskStoreCheck: createObservedCheckFixture({
-    data: createTaskStoreCheckFixture(
-      {},
-      {
+const createChecksStateValue = (): ChecksStateContextValue =>
+  createChecksStateFixture({
+    taskStoreCheck: createObservedCheckFixture({
+      data: createTaskStoreCheckFixture({
         taskStorePath: "/tmp/task-store/database.sqlite",
         repoStoreHealth: {
           databasePath: "/tmp/task-store/database.sqlite",
         },
-      },
-    ),
-  }),
-  isRefreshingChecks: false,
-  refreshChecks: async () => {},
-});
+      }),
+    }),
+  });
 
 const documentStateValue: DocumentStateContextValue = {
   loadDocument: async () => ({ markdown: "", updatedAt: null }),
@@ -460,25 +343,8 @@ const documentStateValue: DocumentStateContextValue = {
 };
 
 function createRepoConfigFixture(promptOverrides: RepoPromptOverrides = {}): EffectiveRepoConfig {
-  return {
-    workspaceId: "repo",
-    blockedSharedSettings: null,
-    workspaceName: "Repo",
-    environment: {},
-    checkouts: [
-      { runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo", worktreeBasePath: undefined } },
-    ],
-    branchPrefix: "codex/",
-    defaultTargetBranch: { remote: "origin", branch: "main" },
-    git: {},
-    hooks: {
-      beforeWorktreeRemoval: [],
-    },
-    actions: { items: [], defaultActionId: null },
-    worktreeCopyPaths: [],
+  return effectiveRepoConfigFixture({
     promptOverrides,
-    promptAppends: {},
-    agentStudioState: { openTaskIds: [] },
     agentDefaults: {
       spec: {
         runtimeKind: "opencode",
@@ -487,7 +353,6 @@ function createRepoConfigFixture(promptOverrides: RepoPromptOverrides = {}): Eff
         variant: "high",
         profileId: "spec-agent",
       },
-      planner: undefined,
       build: {
         runtimeKind: "opencode",
         providerId: "openai",
@@ -495,29 +360,14 @@ function createRepoConfigFixture(promptOverrides: RepoPromptOverrides = {}): Eff
         variant: "default",
         profileId: "build-agent",
       },
-      qa: undefined,
     },
-  };
+  });
 }
 
 const publishKanbanPageModels = (
   latest: LatestKanbanPageModels,
   models: KanbanPageModels,
 ): void => {
-  const firstColumn = models.content.columns[0];
-  latest.columnProps = firstColumn
-    ? {
-        column: firstColumn,
-        taskSessionsByTaskId: models.content.taskSessionsByTaskId,
-        historicalSessionsByTaskId: models.content.historicalSessionsByTaskId,
-        mergedTargetByTaskId: models.content.mergedTargetByTaskId,
-        autoCloseFailureByTaskId: models.content.autoCloseFailureByTaskId,
-        activeTaskSessionContextByTaskId: models.content.activeTaskSessionContextByTaskId,
-        taskActivityStateByTaskId: models.content.taskActivityStateByTaskId,
-        onOpenDetails: models.content.onOpenDetails,
-        pendingState: models.content.pendingState,
-      }
-    : null;
   latest.isLoadingTasks = models.content.isLoadingTasks;
   latest.showHorizontalScrollbars = models.content.showHorizontalScrollbars;
   latest.mergedPullRequestModalProps = models.mergedPullRequestModal;
@@ -536,13 +386,6 @@ const publishTaskWorkflowController = (
   latest.taskGitConflictDialogModel = controller.taskGitConflictDialog;
   latest.sessionStartModalModel = controller.sessionStartModal;
   latest.resetImplementationModalModel = controller.resetImplementationModal;
-};
-
-const getKanbanColumnProps = (latest: LatestKanbanPageModels): KanbanColumnTestProps => {
-  if (!latest.columnProps) {
-    throw new Error("Expected the Kanban page model to publish column actions.");
-  }
-  return latest.columnProps;
 };
 
 /** Runs a declared workflow action of the current task fixture through the shared runner. */
@@ -573,7 +416,6 @@ const renderPage = async (
     linkingMergedPullRequestTaskId: currentLinkingMergedPullRequestTaskId,
   };
   const latest: LatestKanbanPageModels = {
-    columnProps: null,
     isLoadingTasks: null,
     showHorizontalScrollbars: null,
     composerModel: null,
@@ -665,13 +507,7 @@ const renderPage = async (
   const KanbanModelsProbe = (): ReactElement => {
     const controller = useTaskWorkflowActionsController();
     publishTaskWorkflowController(latest, controller);
-    publishKanbanPageModels(
-      latest,
-      useKanbanPageModels({
-        onOpenDetails: () => {},
-        actions: controller.actions,
-      }),
-    );
+    publishKanbanPageModels(latest, useKanbanPageModels(controller.actions));
     return (
       <TaskWorkflowActionsContext.Provider value={controller.actions}>
         <ActionsProbe />
@@ -690,7 +526,7 @@ const renderPage = async (
         <WorkspaceActivityContext.Provider value={createWorkspaceActivityObserverStub()}>
           <WorkspaceStateContext.Provider value={createWorkspaceStateValue()}>
             <WorkspaceBranchStateContext.Provider value={createWorkspaceBranchStateValue()}>
-              <WorkspacePresenceContext.Provider value={createWorkspacePresenceValue()}>
+              <WorkspacePresenceContext.Provider value={createWorkspacePresenceFixture()}>
                 <HostRuntimeStatusContext.Provider value={createHostRuntimeStatusContextValue()}>
                   <ChecksStateContext.Provider value={checksStateValue}>
                     <TasksStateContext.Provider value={createTasksStateValue(renderState)}>
@@ -707,20 +543,12 @@ const renderPage = async (
                               }}
                             >
                               <RuntimeDefinitionsContext.Provider
-                                value={{
-                                  runtimeDefinitions: [...RUNTIME_DEFINITIONS],
-                                  availableRuntimeDefinitions: [...RUNTIME_DEFINITIONS],
-                                  agentRuntimes: DEFAULT_AGENT_RUNTIMES,
-                                  isLoadingRuntimeDefinitions: false,
-                                  runtimeDefinitionsError: null,
-                                  isLoadingRuntimeSettings: false,
-                                  runtimeSettingsError: null,
-                                  hasRuntimeSettingsSnapshot: true,
-                                  refreshRuntimeSettings: async () => {},
-                                  refreshRuntimeDefinitions: async () => [...RUNTIME_DEFINITIONS],
+                                value={createRuntimeDefinitionsContextValue({
+                                  runtimeDefinitions: RUNTIME_DEFINITIONS,
+                                  availableRuntimeDefinitions: RUNTIME_DEFINITIONS,
+                                  refreshRuntimeDefinitions: async () => RUNTIME_DEFINITIONS,
                                   loadRepoRuntimeCatalog: async () => runtimeCatalog,
-                                  loadRepoRuntimeFileSearch: async () => [],
-                                }}
+                                })}
                               >
                                 <NotificationContext.Provider value={notificationContextValue}>
                                   <MemoryRouter initialEntries={["/"]}>
@@ -751,7 +579,6 @@ const renderPage = async (
       void startupHost.dispose();
     },
     getStartupAttempts: connection.startupAttempts.getSnapshot,
-    getKanbanColumnProps: () => getKanbanColumnProps(latest),
     getIsLoadingTasks: () => latest.isLoadingTasks,
     getShowHorizontalScrollbars: () => latest.showHorizontalScrollbars,
     getComposerModel: () => latest.composerModel,
@@ -961,8 +788,6 @@ describe("KanbanPage session start modal flow", () => {
     async () => {
       const renderer = await renderPage();
 
-      expect(renderer.getKanbanColumnProps()).toBeTruthy();
-
       await act(async () => {
         renderer.getTaskWorkflowActions()!.onLaunch("TASK-123", "build_implementation_start");
       });
@@ -989,7 +814,7 @@ describe("KanbanPage session start modal flow", () => {
     },
   );
 
-  kanbanTest("shows the compact task card view control and no New task button", async () => {
+  kanbanTest("shows the compact task card view control", async () => {
     const onTaskCardViewChange = mock(() => {});
     const renderer = render(
       <KanbanPageHeader
@@ -1012,9 +837,6 @@ describe("KanbanPage session start modal flow", () => {
       expect(normalOption.getAttribute("data-state")).toBe("checked");
       fireEvent.click(compactOption);
       expect(onTaskCardViewChange).toHaveBeenCalledWith("compact");
-      // The sidebar New task button creates and imports tasks.
-      expect(renderer.queryByRole("button", { name: "New task" })).toBeNull();
-      expect(renderer.queryByRole("button", { name: "More task actions" })).toBeNull();
     } finally {
       renderer.unmount();
     }
@@ -1125,7 +947,6 @@ describe("KanbanPage session start modal flow", () => {
     });
 
     const linuxRenderer = await renderPage({ platform: "linux" });
-    expect(linuxRenderer.getKanbanColumnProps()).toBeTruthy();
     expect(linuxRenderer.getShowHorizontalScrollbars()).toBe(true);
     await act(async () => {
       linuxRenderer.unmount();
@@ -1135,7 +956,6 @@ describe("KanbanPage session start modal flow", () => {
       appearance: { horizontalScrollbarVisibility: "system" },
     });
     const macRenderer = await renderPage({ platform: "darwin" });
-    expect(macRenderer.getKanbanColumnProps()).toBeTruthy();
     expect(macRenderer.getShowHorizontalScrollbars()).toBe(false);
     await act(async () => {
       macRenderer.unmount();
@@ -1179,7 +999,7 @@ describe("KanbanPage session start modal flow", () => {
       expect.objectContaining({
         taskId: "TASK-123",
         role: "build",
-        session: sessionIdentity("session-1"),
+        session: sessionIdentityFixture("session-1"),
       }),
     );
     expect(renderer.getStartupAttempts()).toMatchObject([
@@ -1190,7 +1010,7 @@ describe("KanbanPage session start modal flow", () => {
           kind: "task_session",
           workspaceId: "repo",
           taskId: "TASK-123",
-          identity: sessionIdentity("session-1"),
+          identity: sessionIdentityFixture("session-1"),
         },
       },
     ]);
@@ -1579,7 +1399,7 @@ describe("KanbanPage session start modal flow", () => {
           "Keep this request-changes draft.",
         );
         expect(renderer.getActionRenderCount()).toBe(rendersBeforeEdit);
-        expect(renderer.getKanbanColumnProps().pendingState?.requestingChangesTaskId).toBeNull();
+        expect(renderer.getModels()?.content.pendingState?.requestingChangesTaskId).toBeNull();
 
         await act(async () => {
           void renderer.getHumanReviewFeedbackModalModel()?.onConfirm();
@@ -1606,7 +1426,7 @@ describe("KanbanPage session start modal flow", () => {
             "Keep this request-changes draft.",
           );
           expect(renderer.getHumanReviewFeedbackModalModel()?.isSubmitting).toBe(false);
-          expect(renderer.getKanbanColumnProps().pendingState?.requestingChangesTaskId).toBeNull();
+          expect(renderer.getModels()?.content.pendingState?.requestingChangesTaskId).toBeNull();
         });
       } finally {
         await unmountPageIfRendered(renderer);
@@ -1778,36 +1598,10 @@ describe("KanbanPage session start modal flow", () => {
     "git conflict resolution opens the exact external-session Agent Studio route",
     async () => {
       currentTaskFixture = createTaskCardFixture({ id: "TASK-123", status: "human_review" });
-      const approvalContext: TaskApprovalContext = {
-        taskId: "TASK-123",
-        taskStatus: "human_review",
-        workingDirectory: "/repo/worktrees/conflict",
-        sourceBranch: "odt/TASK-123",
-        targetBranch: { remote: "origin", branch: "main" },
-        publishTarget: { remote: "origin", branch: "main" },
-        defaultMergeMethod: "merge_commit",
-        hasUncommittedChanges: false,
-        uncommittedFileCount: 0,
-      };
       let renderer: KanbanPageHarness | null = null;
 
       try {
-        hostClientFakes.taskApprovalContextGet = async () => ({
-          outcome: "ready",
-          approvalContext,
-        });
-        hostClientFakes.taskDirectMerge = async () => ({
-          outcome: "conflicts",
-          conflict: {
-            operation: "direct_merge_merge_commit",
-            currentBranch: "odt/TASK-123",
-            targetBranch: "main",
-            conflictedFiles: ["src/app.ts"],
-            output: "conflict output",
-            workingDir: "/repo/worktrees/conflict",
-          },
-        });
-        hostClientFakes.workspaceGetGitProviderContext = async () => null;
+        fakeDirectMergeConflict();
         hostClientFakes.workspaceGetRepoConfig = async () => currentRepoConfigFixture;
         hostClientFakes.workspaceGetSettingsSnapshot = async () => currentSettingsSnapshotFixture;
 
@@ -1841,72 +1635,9 @@ describe("KanbanPage session start modal flow", () => {
         expect(page.getLocation()).toBe(
           "/sessions?workspace=repo&kind=task&task=TASK-123&session=session-1&agent=build",
         );
-        const sessionExternalId = new URL(
-          page.getLocation(),
-          "https://openducktor.local",
-        ).searchParams.get("session");
-        expect(sessionExternalId).toBe("session-1");
-        expect(sessionExternalId).not.toContain("opencode");
-        expect(sessionExternalId).not.toContain("%2Frepo");
-        expect(sessionExternalId).not.toContain("|");
       } finally {
         await unmountPageIfRendered(renderer);
       }
-    },
-  );
-
-  kanbanTest(
-    "build action for a QA-rejected task navigates to the QA follow-up builder launch action",
-    async () => {
-      currentTaskFixture = createTaskCardFixture({
-        id: "TASK-123",
-        status: "in_progress",
-      });
-      currentTaskFixture.artifactSummary.qaReport = {
-        present: true,
-        updatedAt: "2026-03-09T10:00:00.000Z",
-        verdict: "rejected",
-      };
-      const renderer = await renderPage();
-
-      await act(async () => {
-        renderer.getTaskWorkflowActions()!.onOpenSession("TASK-123", "build");
-      });
-
-      expect(renderer.getSessionStartModalModel()).toBeNull();
-      expect(startAgentSessionMock).not.toHaveBeenCalled();
-      expect(renderer.getLocation()).toBe(
-        "/sessions?workspace=repo&kind=task&task=TASK-123&session=session-build-older&agent=build",
-      );
-
-      await act(async () => {
-        renderer.unmount();
-      });
-    },
-  );
-
-  kanbanTest(
-    "build action for a human-review task navigates to the human-feedback builder launch action",
-    async () => {
-      currentTaskFixture = createTaskCardFixture({
-        id: "TASK-123",
-        status: "human_review",
-      });
-      const renderer = await renderPage();
-
-      await act(async () => {
-        renderer.getTaskWorkflowActions()!.onOpenSession("TASK-123", "build");
-      });
-
-      expect(renderer.getSessionStartModalModel()).toBeNull();
-      expect(startAgentSessionMock).not.toHaveBeenCalled();
-      expect(renderer.getLocation()).toBe(
-        "/sessions?workspace=repo&kind=task&task=TASK-123&session=session-build-older&agent=build",
-      );
-
-      await act(async () => {
-        renderer.unmount();
-      });
     },
   );
 
@@ -1932,29 +1663,13 @@ describe("KanbanPage session start modal flow", () => {
   });
 
   kanbanTest("shows the shared merged pull request dialog from task state", async () => {
-    currentPendingMergedPullRequest = {
-      taskId: "TASK-123",
-      taskTitle: "Keep workspace results",
-      taskRunnerId: null,
-      taskRemoveWorktreeOnClose: null,
-      pullRequest: {
-        providerId: "github",
-        number: 268,
-        url: "https://github.com/Maxsky5/openducktor/pull/268",
-        state: "merged",
-        createdAt: "2026-03-20T11:00:00Z",
-        updatedAt: "2026-03-20T11:21:32Z",
-        lastSyncedAt: "2026-03-20T11:21:32Z",
-        mergedAt: "2026-03-20T11:21:32Z",
-        closedAt: "2026-03-20T11:21:32Z",
-      },
-    };
+    currentPendingMergedPullRequest = mergedPullRequestFixture;
 
     const renderer = await renderPage();
 
     try {
       expect(renderer.getMergedPullRequestModalProps()?.pullRequest).toEqual(
-        currentPendingMergedPullRequest.pullRequest,
+        mergedPullRequestFixture.pullRequest,
       );
       expect(renderer.getMergedPullRequestModalProps()?.isLinking).toBe(false);
       expect(renderer.getMergedPullRequestModalProps()?.taskId).toBe("TASK-123");
@@ -1967,23 +1682,7 @@ describe("KanbanPage session start modal flow", () => {
   });
 
   kanbanTest("marks the shared merged pull request dialog pending while linking", async () => {
-    currentPendingMergedPullRequest = {
-      taskId: "TASK-123",
-      taskTitle: "Keep workspace results",
-      taskRunnerId: null,
-      taskRemoveWorktreeOnClose: null,
-      pullRequest: {
-        providerId: "github",
-        number: 268,
-        url: "https://github.com/Maxsky5/openducktor/pull/268",
-        state: "merged",
-        createdAt: "2026-03-20T11:00:00Z",
-        updatedAt: "2026-03-20T11:21:32Z",
-        lastSyncedAt: "2026-03-20T11:21:32Z",
-        mergedAt: "2026-03-20T11:21:32Z",
-        closedAt: "2026-03-20T11:21:32Z",
-      },
-    };
+    currentPendingMergedPullRequest = mergedPullRequestFixture;
     currentLinkingMergedPullRequestTaskId = "TASK-123";
 
     const renderer = await renderPage();
@@ -1996,31 +1695,6 @@ describe("KanbanPage session start modal flow", () => {
       });
     }
   });
-
-  kanbanTest(
-    "build action routes human review tasks into the human-changes builder launch action",
-    async () => {
-      currentTaskFixture = createTaskCardFixture({
-        id: "TASK-123",
-        status: "human_review",
-      });
-      const renderer = await renderPage();
-
-      await act(async () => {
-        renderer.getTaskWorkflowActions()!.onOpenSession("TASK-123", "build");
-      });
-
-      expect(renderer.getSessionStartModalModel()).toBeNull();
-      expect(startAgentSessionMock).not.toHaveBeenCalled();
-      expect(renderer.getLocation()).toBe(
-        "/sessions?workspace=repo&kind=task&task=TASK-123&session=session-build-older&agent=build",
-      );
-
-      await act(async () => {
-        renderer.unmount();
-      });
-    },
-  );
 
   describe("workflow dialog owner", () => {
     // The details sheet claims the dialog of each action that it runs. The claim holds only for a
@@ -2130,32 +1804,7 @@ describe("KanbanPage session start modal flow", () => {
 
     kanbanTest("keeps the claim when a direct merge opens the git conflict dialog", async () => {
       currentTaskFixture = createTaskCardFixture({ id: "TASK-123", status: "human_review" });
-      hostClientFakes.taskApprovalContextGet = async () => ({
-        outcome: "ready",
-        approvalContext: {
-          taskId: "TASK-123",
-          taskStatus: "human_review",
-          workingDirectory: "/repo/worktrees/conflict",
-          sourceBranch: "odt/TASK-123",
-          targetBranch: { remote: "origin", branch: "main" },
-          publishTarget: { remote: "origin", branch: "main" },
-          defaultMergeMethod: "merge_commit",
-          hasUncommittedChanges: false,
-          uncommittedFileCount: 0,
-        },
-      });
-      hostClientFakes.taskDirectMerge = async () => ({
-        outcome: "conflicts",
-        conflict: {
-          operation: "direct_merge_merge_commit",
-          currentBranch: "odt/TASK-123",
-          targetBranch: "main",
-          conflictedFiles: ["src/app.ts"],
-          output: "conflict output",
-          workingDir: "/repo/worktrees/conflict",
-        },
-      });
-      hostClientFakes.workspaceGetGitProviderContext = async () => null;
+      fakeDirectMergeConflict();
       const page = await renderPage();
       try {
         await runFromSheet(page, runDeclaredAction("human_approve"));

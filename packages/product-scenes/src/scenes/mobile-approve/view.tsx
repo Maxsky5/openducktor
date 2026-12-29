@@ -10,11 +10,11 @@
 // stage shows only the phone.
 import type { ReactElement } from "react";
 import { SceneFrame, type SceneViewProps } from "../../frame/SceneFrame";
+import { ActionMenu } from "../../replicas/mobile/ActionMenu";
 import { ApproveTaskSheet, PublishSheet } from "../../replicas/mobile/ApproveSheet";
 import { MobileStage } from "../../replicas/mobile/MobileStage";
 import { MobileToast } from "../../replicas/mobile/MobileToast";
 import { PhoneFrame } from "../../replicas/mobile/PhoneFrame";
-import { QuickActionsMenu } from "../../replicas/mobile/QuickActionsMenu";
 import { HUMAN_REVIEW_ACTIONS } from "../../replicas/mobile/review-actions";
 import { SessionScreen } from "../../replicas/mobile/SessionScreen";
 import { Touch } from "../../replicas/mobile/Touch";
@@ -42,7 +42,6 @@ import {
   TASK,
   TITLE,
 } from "./sample";
-import "./view.css";
 
 export function MobileApproveView(props: SceneViewProps): ReactElement {
   return (
@@ -57,13 +56,8 @@ export function MobileApproveView(props: SceneViewProps): ReactElement {
           <PhoneFrame
             overlay={
               <>
-                <QuickActionsMenu items={HUMAN_REVIEW_ACTIONS} />
-                <MobileToast
-                  kind="success"
-                  message={DONE.message}
-                  description={DONE.description}
-                  toast="done"
-                />
+                <ActionMenu menu="quick" title="Quick Actions" actions={HUMAN_REVIEW_ACTIONS} />
+                <MobileToast message={DONE.message} description={DONE.description} toast="done" />
                 <Touch />
               </>
             }

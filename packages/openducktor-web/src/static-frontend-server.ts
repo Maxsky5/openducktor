@@ -12,12 +12,9 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { Effect } from "effect";
 import {
-  type BrowserRuntimeConfigState,
-  readBrowserRuntimeConfig,
-} from "./browser-runtime-config-state";
-import {
   errorMessage,
-  WebDependencyError,
+  type WebDependencyError,
+  webDependencyFailure,
   WebResourceError,
 } from "@openducktor/remote-host/effect/web-errors";
 import {
@@ -43,7 +40,7 @@ type StaticFrontendOptions = {
 
 export const startStaticFrontendServerEffect = (
   options: StaticFrontendOptions,
-  runtimeConfigState: BrowserRuntimeConfigState,
+  runtimeConfig: Promise<string>,
 ): Effect.Effect<FrontendServer & { port: number }, WebDependencyError | WebResourceError> =>
   Effect.gen(function* () {
     const staticRoot = path.join(options.packageRoot, "dist/web-shell");
@@ -101,8 +98,7 @@ export const startStaticFrontendServerEffect = (
                   : htmlPreviewBootstrapResponse();
               }
               if (requestUrl.pathname === RUNTIME_CONFIG_PATH) {
-                const runtimeConfig = await readBrowserRuntimeConfig(runtimeConfigState);
-                return new Response(runtimeConfig, {
+                return new Response(await runtimeConfig, {
                   headers: {
                     "cache-control": "no-store",
                     "content-type": "application/json; charset=utf-8",
@@ -127,14 +123,9 @@ export const startStaticFrontendServerEffect = (
               return staticAssetResponse(request, responsePath, staticRoot);
             },
           }),
-        catch: (cause) =>
-          new WebDependencyError({
-            dependency: "node-server",
-            operation: "start-static-frontend",
-            message: errorMessage(cause),
-            cause,
-            details: { frontendPort: options.frontendPort },
-          }),
+        catch: webDependencyFailure("node-server", "start-static-frontend", {
+          frontendPort: options.frontendPort,
+        }),
       }).pipe(Effect.map((server) => ({ close: () => server.stop(true), port: server.port }))),
     );
   });
@@ -149,7 +140,6 @@ const contentTypeForPath = (filePath: string): string => {
     case ".mjs":
       return "text/javascript; charset=utf-8";
     case ".json":
-      return "application/json; charset=utf-8";
     case ".map":
       return "application/json; charset=utf-8";
     case ".svg":

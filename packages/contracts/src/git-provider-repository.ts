@@ -42,8 +42,9 @@ export function gitRepositoryKey(repository: GithubGitProviderRepository): strin
 }
 
 function parseRemote(value: string): RemoteParts | null {
-  if (value.startsWith(SSH_GIT_PREFIX)) {
-    return parseScpRemote(value);
+  const scp = parseScpRemote(value);
+  if (scp) {
+    return scp;
   }
   if (value.startsWith(HTTPS_PREFIX) || value.startsWith(SSH_URL_PREFIX)) {
     return parseUrlRemote(value);
@@ -51,7 +52,11 @@ function parseRemote(value: string): RemoteParts | null {
   return null;
 }
 
-function parseScpRemote(value: string): RemoteParts | null {
+/** Reads an SSH address in the scp form `git@host:path`. Any other text gives null. */
+export function parseScpRemote(value: string): RemoteParts | null {
+  if (!value.startsWith(SSH_GIT_PREFIX)) {
+    return null;
+  }
   const remainder = value.slice(SSH_GIT_PREFIX.length);
   const separatorIndex = remainder.indexOf(":");
   if (separatorIndex <= 0 || separatorIndex === remainder.length - 1) {
@@ -96,6 +101,6 @@ function parseRepositoryPath(path: string): RepositoryPath | null {
   };
 }
 
-function stripGitSuffix(value: string): string {
+export function stripGitSuffix(value: string): string {
   return value.endsWith(".git") ? value.slice(0, -4) : value;
 }

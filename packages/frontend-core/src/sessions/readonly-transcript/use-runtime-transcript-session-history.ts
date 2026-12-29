@@ -8,7 +8,7 @@ import {
   type RuntimeKind,
   type RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
-import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { use, useCallback, useMemo, useState } from "react";
 import { useRemoteHostCapability } from "../../connection/use-host-capability";
 import { matchesAgentSessionIdentity } from "../../lib/agent-session-identity";
@@ -36,7 +36,6 @@ import { useRuntimeCatalogQuery } from "../../queries/use-runtime-catalog-query"
 import { skippedQueryOptions } from "../../queries/skipped-query";
 import { settingsSnapshotQueryOptions } from "../../queries/workspace";
 import type { AgentSessionState } from "../../types/agent-orchestrator";
-import type { AgentOperationsContextValue } from "../../types/session-slices";
 import type { AgentChatTranscriptSession } from "../transcript/agent-chat-transcript.types";
 import { toAgentChatTranscriptSession } from "../transcript/agent-chat-transcript-session";
 import type { AgentSessionTranscriptTarget } from "../transcript/agent-session-transcript-target";
@@ -66,8 +65,6 @@ type RuntimeTranscriptSessionHistory = {
   skillSurfaceError: string | null;
   retrySkills: (() => void) | null;
   isRetryingSkills: boolean;
-  replyAgentApproval: AgentOperationsContextValue["replyAgentApproval"];
-  answerAgentQuestion: AgentOperationsContextValue["answerAgentQuestion"];
 };
 
 export function useRuntimeTranscriptQueries(args: UseRuntimeTranscriptSessionHistoryArgs) {
@@ -116,13 +113,9 @@ export function useRuntimeTranscriptQueries(args: UseRuntimeTranscriptSessionHis
   const shouldLoadHistory =
     emptyReason === null && runtimeSessionRef !== null && storedSession === null;
   const historyQuery = useQuery(
-    getTranscriptHistoryQueryOptions({
-      shouldLoadHistory: shouldLoadHistory && !usePagedHistory,
-      runtimeReadinessState,
-      runtimeSessionRef,
-      readSessionHistory,
-      queryClient,
-    }),
+    shouldLoadHistory && !usePagedHistory && runtimeReadinessState === "ready"
+      ? sessionHistoryQueryOptions(runtimeSessionRef, readSessionHistory, queryClient)
+      : skippedTranscriptHistoryQueryOptions,
   );
   const pagedHistoryQuery = useReadonlyPagedHistory({
     enabled: shouldLoadHistory && runtimeReadinessState === "ready" && usePagedHistory,
@@ -147,12 +140,7 @@ export function useRuntimeTranscriptSessionHistory(
   args: UseRuntimeTranscriptSessionHistoryArgs,
 ): RuntimeTranscriptSessionHistory {
   const { runtimeReadinessState } = args;
-  const {
-    loadAgentSessionHistory,
-    loadEarlierAgentSessionHistory,
-    replyAgentApproval,
-    answerAgentQuestion,
-  } = useAgentOperationsContext();
+  const { loadAgentSessionHistory, loadEarlierAgentSessionHistory } = useAgentOperationsContext();
   const { loadRepoRuntimeCatalog } = useRuntimeDefinitionsContext();
   const queryClient = useQueryClient();
   const {
@@ -327,8 +315,6 @@ export function useRuntimeTranscriptSessionHistory(
     skillSurfaceError: skillSurface.error,
     retrySkills: skillSurface.error !== null ? retrySkills : null,
     isRetryingSkills,
-    replyAgentApproval,
-    answerAgentQuestion,
   };
 }
 
@@ -422,23 +408,6 @@ type TranscriptScopeResult =
     }
   | { kind: "conflict"; message: string; storedSession: null };
 
-const getTranscriptHistoryQueryOptions = ({
-  shouldLoadHistory,
-  runtimeReadinessState,
-  runtimeSessionRef,
-  readSessionHistory,
-  queryClient,
-}: {
-  shouldLoadHistory: boolean;
-  runtimeReadinessState: RuntimeReadinessState;
-  runtimeSessionRef: PolicyBoundSessionRef | null;
-  readSessionHistory: AgentOperationsContextValue["readSessionHistory"];
-  queryClient: QueryClient;
-}): ReturnType<typeof sessionHistoryQueryOptions> | typeof skippedTranscriptHistoryQueryOptions =>
-  shouldLoadHistory && runtimeReadinessState === "ready" && runtimeSessionRef !== null
-    ? sessionHistoryQueryOptions(runtimeSessionRef, readSessionHistory, queryClient)
-    : skippedTranscriptHistoryQueryOptions;
-
 const getTranscriptState = ({
   scopeResult,
   storedSession,
@@ -521,11 +490,9 @@ export const getTranscriptScope = ({
 const skippedTranscriptHistoryQueryOptions = skippedQueryOptions<AgentSessionHistoryMessage[]>({
   queryKey: ["runtime-transcript-session-history", "skipped"] as const,
   staleTime: SESSION_HISTORY_STALE_TIME_MS,
-  refetchOnWindowFocus: false,
 });
 
 const skippedRuntimeSessionRefQueryOptions = skippedQueryOptions<PolicyBoundSessionRef>({
   queryKey: ["runtime-session-history-ref", "skipped"] as const,
   staleTime: Number.POSITIVE_INFINITY,
-  refetchOnWindowFocus: false,
 });

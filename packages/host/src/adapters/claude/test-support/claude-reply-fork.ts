@@ -219,7 +219,6 @@ const serviceOverrides: Parameters<typeof createClaudeServiceFixture>[3] = {
   processEnv: { ...process.env },
   toolDiscovery: {
     discoverTool: () => Effect.die("unused"),
-    resolveTool: () => Effect.die("unused"),
     resolveToolPath: (toolId) =>
       Effect.succeed(toolId === "git" ? gitExecutable : process.execPath),
     validateToolPath: () =>
@@ -337,7 +336,7 @@ const forkChild = async () => {
       ),
       /belongs to another working directory/,
     );
-    assert.equal(store.sessions.size, 2);
+    assert.equal([...store.values()].length, 2);
     assert.equal((await readdir(project)).filter((file) => file.endsWith(".jsonl")).length, 2);
 
     const snapshotStore = createClaudeAgentSdkSessionStore();

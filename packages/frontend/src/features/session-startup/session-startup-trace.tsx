@@ -9,14 +9,7 @@ import {
   OctagonAlert,
   TriangleAlert,
 } from "lucide-react";
-import {
-  type ReactElement,
-  Suspense,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { type ReactElement, Suspense, useLayoutEffect, useRef, useState } from "react";
 import { STARTUP_TEXT_INSET } from "./constants";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import type { StartupAttempt } from "@openducktor/frontend-core/sessions/startup/startup-attempt-store";
@@ -49,6 +42,7 @@ import {
   startupTraceRows,
   type StartupStepDisplayState,
 } from "@openducktor/frontend-core/sessions/startup/startup-trace";
+import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 
 const startupActionOutputLoader = createCachedLoader("command output", () =>
   import("./startup-action-output").then((module) => ({ default: module.StartupActionOutput })),
@@ -152,11 +146,7 @@ export function StartupTrace({
 }): ReactElement {
   const connection = useClientConnection();
   const presentation = startupPresentation(connection, attempt.id);
-  const inspect = useSyncExternalStore(
-    presentation.inspection.subscribe,
-    presentation.inspection.getSnapshot,
-    presentation.inspection.getSnapshot,
-  );
+  const [inspect, setInspect] = useState(() => presentation.savedSessionOpen);
   const scroll = useRef<HTMLElement>(null);
   const rows = startupTraceRows(attempt);
   const failures = rows.length === 0 ? startupFailureRows(attempt) : [];
@@ -230,7 +220,7 @@ export function StartupTrace({
             className="flex min-w-0 flex-col gap-2 rounded-md border border-destructive/20 p-3 text-xs"
           >
             <p className="font-medium text-destructive">{step.label}</p>
-            <StartupStepDetails step={step} expanded presentation={presentation} />
+            <StartupStepDetails step={step} presentation={presentation} />
           </div>
         ))}
         <StartupInstructionStatus instruction={attempt.instruction} />
@@ -243,7 +233,8 @@ export function StartupTrace({
           inspect={inspect}
           onInspect={() => {
             if (!inspect) onExpandStep?.();
-            presentation.inspection.toggle();
+            presentation.savedSessionOpen = !inspect;
+            setInspect(!inspect);
           }}
           onOpen={onOpen}
         />
@@ -408,7 +399,7 @@ function StartupStepRow({
             {line}
           </TraceCollapsibleTrigger>
           <TraceCollapsibleContent className="ml-[18px] mt-1 mb-1.5 flex min-w-0 max-w-full flex-col gap-2 border-border/80 pl-3.5 pr-1 py-1 text-xs">
-            <StartupStepDetails step={step} expanded={expanded} presentation={presentation} />
+            <StartupStepDetails step={step} presentation={presentation} />
           </TraceCollapsibleContent>
         </TraceCollapsible>
       ) : (
@@ -425,11 +416,9 @@ function StartupStepRow({
 
 function StartupStepDetails({
   step,
-  expanded,
   presentation,
 }: {
   step: StartupStep;
-  expanded: boolean;
   presentation: StartupPresentation;
 }): ReactElement {
   // Completed worktree actions mirror `result.outputTail` into `step.details`; render it once in StartupActionDetails.
@@ -457,11 +446,7 @@ function StartupStepDetails({
         </p>
       ))}
       {step.action ? (
-        <StartupActionDetails
-          action={step.action}
-          expanded={expanded}
-          presentation={presentation}
-        />
+        <StartupActionDetails action={step.action} presentation={presentation} />
       ) : null}
       {step.resources?.length ? (
         <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-2.5 gap-y-1 rounded-md border border-border/70 bg-muted/40 px-2.5 py-2 text-[11px]">
@@ -524,11 +509,9 @@ function stepPresentation(step: StartupStep) {
 
 function StartupActionDetails({
   action,
-  expanded,
   presentation,
 }: {
   action: NonNullable<StartupStep["action"]>;
-  expanded: boolean;
   presentation: StartupPresentation;
 }): ReactElement {
   const result = action.result;
@@ -550,7 +533,7 @@ function StartupActionDetails({
           </span>
         ) : null}
       </div>
-      {expanded && action.terminal ? (
+      {action.terminal ? (
         <Suspense
           fallback={
             <div className="flex min-w-0 max-w-full flex-col overflow-hidden rounded-md border border-border">
@@ -654,9 +637,7 @@ export function StartupRecoveryActions({ attempt }: { attempt: StartupAttempt })
                 setActionError(null);
                 void Promise.resolve()
                   .then(action.run)
-                  .catch((cause: unknown) =>
-                    setActionError(cause instanceof Error ? cause.message : String(cause)),
-                  );
+                  .catch((cause: unknown) => setActionError(errorMessage(cause)));
               }}
             >
               {action.label}

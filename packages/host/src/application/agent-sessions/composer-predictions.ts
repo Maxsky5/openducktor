@@ -17,7 +17,7 @@ import type {
 } from "../../ports/agent-session-live-adapter-port";
 import type { AgentSessionLiveFaultLogger } from "./agent-session-live-envelope";
 import type { createLiveWorkflowObservations } from "./live-workflow-observations";
-import type { LiveStateCoordinator } from "./live-state-coordinator";
+import type { SerialLane } from "../../effect/serial-gate";
 
 const SENDER_PREFIX = "[OpenDucktor:";
 const LETTER_OR_NUMBER = /[\p{L}\p{N}]/u;
@@ -64,7 +64,7 @@ type SessionTurns = {
 };
 
 type ComposerPredictionDependencies = {
-  coordinator: LiveStateCoordinator;
+  coordinator: SerialLane;
   observations: ReturnType<typeof createLiveWorkflowObservations>;
   /** Reads a session without the coordinator. Callers run it inside the coordinator. */
   readSession: (

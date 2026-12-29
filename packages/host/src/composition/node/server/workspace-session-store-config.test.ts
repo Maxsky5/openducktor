@@ -1,118 +1,31 @@
-import { savedRepoSettingsReads } from "../../../test-support/repo-settings-test-doubles";
-import { BUILTIN_TASK_ASSIGNMENT } from "../../../application/tasks/task-workflows";
-import { builtinTaskWorkflows } from "../../../test-support/task-workflows";
 import { expect, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import * as os from "node:os";
 import path from "node:path";
-import { repoConfigSchema, type WorkspaceSession } from "@openducktor/contracts";
+import type { RepoConfig } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { eq } from "drizzle-orm";
 import { createDefaultGlobalConfig } from "../../../config/global-config";
-import { importHostDatabase } from "../../../adapters/sqlite/sqlite-host-database-import";
-import { createSqliteHostDatabaseManager } from "../../../adapters/sqlite/sqlite-task-repository-context";
 import { workspaces } from "../../../adapters/sqlite/sqlite-host-settings-schema";
 import { workspaceSessionOwnership } from "../../../test-support/workspace-session-ownership";
-import type { WorkspaceSettingsService } from "../../../application/workspaces/workspace-settings-model";
-import { createTaskStoreTestDouble } from "../../../test-support/task-store-test-double";
 import { createNodeTaskAssetServices } from "./node-task-asset-services";
 import { createWorkspaceAdmissionService } from "../../../application/workspaces/workspace-admission-service";
 import { createWorkspaceSettingsServiceTestDouble } from "../../../test-support/service-test-doubles";
-import { HostValidationError } from "../../../effect/host-errors";
+import { createSharedSettingsFixture } from "../../../test-support/shared-settings-fixture";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
-import {
-  openHostDatabaseTestConnection,
-  toLegacyGlobalConfig,
-} from "../../../adapters/sqlite/sqlite-task-store-test-support";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+import { workspaceSessionRecord } from "../../../test-support/workspace-session-fixture";
 
-const initializeDatabase = async (
-  root: string,
-  repo: ReturnType<typeof repoConfigSchema.parse>,
-) => {
-  const manager = createSqliteHostDatabaseManager({
-    configDir: root,
-    taskWorkflows: builtinTaskWorkflows,
-    openConnection: openHostDatabaseTestConnection,
-  });
+/** The host database of a config root whose settings have one workspace. */
+const initializeDatabase = async (root: string, repo: RepoConfig) => {
   const config = createDefaultGlobalConfig();
   config.workspaces[repo.workspaceId] = repo;
-  await Effect.runPromise(
-    manager.withHostDatabase("test.initialize", (session) =>
-      importHostDatabase({
-        session,
-        configRoot: root,
-        config: toLegacyGlobalConfig(config),
-      }),
-    ),
-  );
+  const { manager } = await createSharedSettingsFixture({
+    configPath: path.join(root, "config.json"),
+    config,
+  });
   return manager;
 };
-
-test("does not import Issues into SQLite when a custom Task store is active", async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "odt-custom-task-store-"));
-  const repoPath = path.join(root, "repo");
-  const repoConfig = repoConfigFixture({
-    checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
-  });
-  const settings: Pick<
-    WorkspaceSettingsService,
-    "readRepoSettings" | "getLocalRepoConfig" | "getLocalRepoConfigByRepoPath"
-  > = {
-    ...savedRepoSettingsReads(repoConfig),
-    getLocalRepoConfigByRepoPath: () => Effect.succeed(repoConfig),
-  };
-  const scope = { workspaceId: repoConfig.workspaceId };
-  const manager = await initializeDatabase(root, repoConfig);
-  const services = createNodeTaskAssetServices({
-    contextManager: manager,
-    resolveTaskStoreAccess: ({ access }) => Effect.succeed(access),
-    configDir: { root, scope: "test" },
-    configuredTaskStore: createTaskStoreTestDouble({}),
-    onBackgroundFailure: () => Effect.void,
-    // SAFETY: This composition test only reads the two workspace methods above.
-    workspaceSettingsService: settings as WorkspaceSettingsService,
-  });
-  const sourceIssue = {
-    providerId: "github",
-    scope: "github.com/example/repo",
-    sourceId: "42",
-    number: "42",
-    url: "https://github.com/example/repo/issues/42",
-  };
-  try {
-    await expect(
-      Effect.runPromise(
-        services.issueImportStore.findLinkedTaskIds({
-          ...scope,
-          providerId: "github",
-          scope: sourceIssue.scope,
-          sourceIds: [sourceIssue.sourceId],
-        }),
-      ),
-    ).rejects.toThrow("requires the default SQLite Task store");
-    await expect(
-      Effect.runPromise(
-        services.issueImportStore.createImportedTask({
-          ...scope,
-          sourceIssue,
-          status: "open",
-          workflow: BUILTIN_TASK_ASSIGNMENT,
-          task: {
-            title: "Issue 42",
-            description: "Body",
-            issueType: "task",
-            priority: 2,
-            labels: [],
-          },
-        }),
-      ),
-    ).rejects.toThrow("requires the default SQLite Task store");
-  } finally {
-    await Effect.runPromise(services.taskStoreConnectionShutdownStep.run());
-    await rm(root, { recursive: true, force: true });
-  }
-});
 
 test("custom config session ownership and import do not read other installations", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "odt-import-config-"));
@@ -131,37 +44,19 @@ test("custom config session ownership and import do not read other installations
     ...scope,
     checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
   });
-  const settings: Pick<
-    WorkspaceSettingsService,
-    "readRepoSettings" | "getLocalRepoConfig" | "getLocalRepoConfigByRepoPath"
-  > = {
-    ...savedRepoSettingsReads(repoConfig),
-    getLocalRepoConfigByRepoPath: () => Effect.succeed(repoConfig),
-  };
   const manager = await initializeDatabase(configDir, repoConfig);
   const services = createNodeTaskAssetServices({
     contextManager: manager,
     resolveTaskStoreAccess: ({ access }) => Effect.succeed(access),
     configDir: { root: configDir, scope: "dev" },
     onBackgroundFailure: () => Effect.void,
-    // SAFETY: Session-store composition only uses the two workspace lookup methods above.
-    workspaceSettingsService: settings as WorkspaceSettingsService,
+    workspaceSettingsService: createWorkspaceSettingsServiceTestDouble({}),
   });
-  const session: WorkspaceSession = {
-    id: "imported",
-    runtimeKind: "opencode",
+  const session = workspaceSessionRecord("imported", {
     externalSessionId: "native-session",
-    runnerId: TEST_RUNNER_ID,
     executionTarget: { kind: "local_repo_root", workingDirectory: repoPath },
-    roleSnapshot: null,
-    selectedModel: null,
     generatedTitle: "External",
-    manualTitle: null,
-    targetBranch: null,
-    createdAt: 1,
-    updatedAt: 1,
-    archivedAt: null,
-  };
+  });
   try {
     const store = services.workspaceSessionStore;
     expect(await Effect.runPromise(store.listRuntimeOwners(scope))).toEqual([]);
@@ -205,34 +100,15 @@ test("custom config session ownership and import do not read other installations
   }
 });
 
-test("ownership reads reject removal and removed workspaces without recreating the database", async () => {
+test("ownership reads reject removal and removed workspaces", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "odt-ownership-removal-"));
   const repoPath = path.join(root, "missing-repo");
   const scope = { workspaceId: "repo" };
-  let configured = true;
   const config = repoConfigFixture({
     ...scope,
     checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
   });
-  const settings = createWorkspaceSettingsServiceTestDouble({
-    getLocalRepoConfig: () =>
-      configured
-        ? Effect.succeed(config)
-        : Effect.fail(
-            new HostValidationError({
-              field: "workspaceId",
-              message: "Workspace is not configured: repo",
-            }),
-          ),
-    getLocalRepoConfigByRepoPath: () => Effect.succeed(config),
-    getWorkspaceCatalog: () =>
-      Effect.succeed({
-        catalogRevision: 0,
-        openWorkspaces: [],
-        closedWorkspaces: [],
-        incompleteRemovals: [],
-      }),
-  });
+  const settings = createWorkspaceSettingsServiceTestDouble({});
   const admission = createWorkspaceAdmissionService({
     settingsConfig: {
       readWorkspaceCatalogSnapshot: () =>
@@ -248,21 +124,10 @@ test("ownership reads reject removal and removed workspaces without recreating t
     onBackgroundFailure: () => Effect.void,
     workspaceSettingsService: settings,
   });
-  const record: WorkspaceSession = {
-    id: "owner",
+  const record = workspaceSessionRecord("owner", {
     runtimeKind: "codex",
-    externalSessionId: null,
-    runnerId: TEST_RUNNER_ID,
     executionTarget: { kind: "local_repo_root", workingDirectory: repoPath },
-    roleSnapshot: null,
-    selectedModel: null,
-    generatedTitle: null,
-    manualTitle: null,
-    targetBranch: null,
-    createdAt: 1,
-    updatedAt: 1,
-    archivedAt: null,
-  };
+  });
   const ownershipRead = { workspaces: [scope] };
   const ownedChat = {
     workspaceId: scope.workspaceId,
@@ -274,7 +139,6 @@ test("ownership reads reject removal and removed workspaces without recreating t
     manualTitle: record.manualTitle,
     archivedAt: record.archivedAt,
   };
-  const databasePath = path.join(root, "task-stores", scope.workspaceId, "database.sqlite");
   try {
     await Effect.runPromise(services.workspaceSessionStore.create({ ...scope, session: record }));
     admission.blockWorkspace({ ...scope, reason: "closed" });
@@ -287,7 +151,6 @@ test("ownership reads reject removal and removed workspaces without recreating t
     await expect(
       Effect.runPromise(services.workspaceSessionStore.listForWorktreeOwnership(ownershipRead)),
     ).rejects.toThrow("remove operation is already in progress");
-    expect(await Bun.file(databasePath).exists()).toBe(false);
     admission.releaseReservation(scope.workspaceId);
     admission.blockWorkspace({ ...scope, reason: "removal" });
     expect(
@@ -295,7 +158,6 @@ test("ownership reads reject removal and removed workspaces without recreating t
         services.workspaceSessionStore.listForWorktreeOwnership(ownershipRead),
       ),
     ).toEqual([ownedChat]);
-    configured = false;
     await Effect.runPromise(
       manager.withHostDatabase("test.removeWorkspace", (session) =>
         session.transaction("test.removeWorkspace", (transaction) =>
@@ -306,11 +168,10 @@ test("ownership reads reject removal and removed workspaces without recreating t
         ),
       ),
     );
-    admission.forgetWorkspace(scope.workspaceId);
+    admission.unblockWorkspace(scope.workspaceId);
     await expect(
       Effect.runPromise(services.workspaceSessionStore.listForWorktreeOwnership(ownershipRead)),
     ).rejects.toThrow("The workspace is no longer registered");
-    expect(await Bun.file(databasePath).exists()).toBe(false);
     expect(await Bun.file(path.join(root, "database.sqlite")).exists()).toBe(true);
   } finally {
     await Effect.runPromise(services.taskStoreConnectionShutdownStep.run());

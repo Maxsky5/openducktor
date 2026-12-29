@@ -27,7 +27,6 @@ type SignalProcessTreeDependencies = {
 
 type ProcessTreeSignalTargets = {
   pid: number;
-  platform: ProcessTreePlatform;
   processGroupIds: number[];
   descendantIds: number[];
 };
@@ -136,21 +135,17 @@ export const processTreeHasChildren = (
         : ["-Ao", "ppid="],
     );
     if (result.error || result.status !== 0) {
-      const fields = {
+      return yield* new HostOperationError({
         message: `Failed to inspect child processes for process ${pid}.`,
         operation: "process-tree.inspect",
+        cause: result.error,
         details: {
           pid,
           platform,
           status: result.status,
           stderr: result.stderr.toString("utf8").trim(),
         },
-      };
-      return yield* Effect.fail(
-        result.error
-          ? new HostOperationError({ ...fields, cause: result.error })
-          : new HostOperationError(fields),
-      );
+      });
     }
     if (platform === "win32") return result.stdout.toString("utf8").trim().length > 0;
     return result.stdout
@@ -178,26 +173,22 @@ const inspectProcessTreeSignalTargets = (
 ): Effect.Effect<ProcessTreeSignalTargets, HostOperationErrorAggregate> =>
   Effect.gen(function* () {
     if (dependencies.platform === "win32") {
-      return { pid, platform: dependencies.platform, processGroupIds: [], descendantIds: [] };
+      return { pid, processGroupIds: [], descendantIds: [] };
     }
 
     const result = yield* dependencies.runCommand("ps", ["-Ao", "pid=,ppid=,pgid="]);
     if (result.error || result.status !== 0) {
-      const fields = {
+      return yield* new HostOperationError({
         message: `Failed to inspect Unix process groups for process ${pid}.`,
         operation: "process-tree.stop",
+        cause: result.error,
         details: {
           pid,
           platform: dependencies.platform,
           status: result.status,
           stderr: result.stderr.toString("utf8").trim(),
         },
-      };
-      return yield* Effect.fail(
-        result.error
-          ? new HostOperationError({ ...fields, cause: result.error })
-          : new HostOperationError(fields),
-      );
+      });
     }
 
     const processes = result.stdout
@@ -230,7 +221,6 @@ const inspectProcessTreeSignalTargets = (
 
     return {
       pid,
-      platform: dependencies.platform,
       processGroupIds: [...descendantGroupIds, rootProcessGroupId],
       descendantIds: descendants.map(([processId]) => processId),
     };
@@ -252,7 +242,7 @@ const signalUnlessExited = (
 const signalProcessTree = (
   targets: ProcessTreeSignalTargets,
   signal: NodeJS.Signals,
-  dependencies: SignalProcessTreeDependencies = defaultSignalProcessTreeDependencies(),
+  dependencies: SignalProcessTreeDependencies,
 ): Effect.Effect<void, HostOperationErrorAggregate> =>
   Effect.gen(function* () {
     const { pid, processGroupIds } = targets;
@@ -279,22 +269,11 @@ const signalProcessTree = (
     }
   });
 
-const signalProcessTreeEffect = (
-  targets: ProcessTreeSignalTargets,
-  signal: NodeJS.Signals,
-  dependencies: SignalProcessTreeDependencies,
-) =>
-  signalProcessTree(targets, signal, dependencies).pipe(
-    Effect.mapError((cause) =>
-      toHostOperationError(cause, "process-tree.signal", { pid: targets.pid, signal }),
-    ),
-  );
-
 const signalTargetsAreClosed = (
   targets: ProcessTreeSignalTargets,
   dependencies: SignalProcessTreeDependencies,
 ): boolean => {
-  if (targets.platform === "win32") return !dependencies.isAlive(targets.pid);
+  if (dependencies.platform === "win32") return !dependencies.isAlive(targets.pid);
   return targets.processGroupIds.every((processGroupId) => !dependencies.isAlive(-processGroupId));
 };
 
@@ -409,7 +388,7 @@ export const terminateProcessTree = ({
       { concurrency: "unbounded" },
     );
 
-    yield* signalProcessTreeEffect(targets, "SIGTERM", dependencies);
+    yield* signalProcessTree(targets, "SIGTERM", dependencies);
     const [stopped] = yield* Effect.all(
       [
         waitForProcessTreeExit(targets, dependencies, waitForExit, stopTimeoutMs),
@@ -419,7 +398,7 @@ export const terminateProcessTree = ({
     );
     if (stopped) return;
 
-    yield* signalProcessTreeEffect(targets, "SIGKILL", dependencies);
+    yield* signalProcessTree(targets, "SIGKILL", dependencies);
     if (yield* waitForProcessTreeExit(targets, dependencies, waitForExit, stopTimeoutMs)) {
       return;
     }
@@ -450,3 +429,9 @@ export const waitForChildProcessClose = (
 export const shouldStartDetachedProcessGroup = (
   platform: ProcessTreePlatform = process.platform,
 ): boolean => platform !== "win32";
+
+export const describeProcessExit = (
+  exitCode: number | null,
+  signal: NodeJS.Signals | null,
+): string =>
+  signal === null ? `process exited with code ${exitCode}` : `process exited from signal ${signal}`;

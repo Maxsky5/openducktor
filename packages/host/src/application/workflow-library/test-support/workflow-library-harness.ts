@@ -1,5 +1,6 @@
+import { createSqliteWorkflowLibraryStore } from "../../../adapters/sqlite/sqlite-workflow-library-store";
 import { Database } from "bun:sqlite";
-import { expect } from "bun:test";
+import { expect, onTestFinished } from "bun:test";
 import type {
   WorkflowDocument,
   WorkflowDraftWrite,
@@ -9,7 +10,6 @@ import type {
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { createSqliteTaskStoreHarness } from "../../../adapters/sqlite/sqlite-task-store-test-support";
-import { createTestWorkflowLibraryStore } from "../../../test-support/workflow-library-fixtures";
 import { createTaskWorkflowVersionCache } from "../../tasks/task-workflows";
 import {
   createWorkflowLibraryService,
@@ -30,7 +30,7 @@ export const createWorkflowLibraryHarness = async () => {
   const libraryEvents: WorkflowLibraryChange["scope"][] = [];
   const draftWrites: WorkflowDraftWrite[] = [];
   const service = createWorkflowLibraryService({
-    store: createTestWorkflowLibraryStore({ ...database, cache }),
+    store: createSqliteWorkflowLibraryStore({ ...database, cache }),
     runningTaskSessions: () => Effect.succeed([...running]),
     publishMovedTasks: (tasks) => Effect.sync(() => void movedPublications.push([...tasks])),
     publishLibraryChanged: (change) => {
@@ -44,15 +44,11 @@ export const createWorkflowLibraryHarness = async () => {
   });
   /** Adds a task of the harness workspace on a workflow version. */
   const insertTask = (taskId: string, status: string, workflowId: string, version: number) => {
-    const connection = new Database(database.databasePath);
-    try {
-      connection.run(
-        "insert into tasks (workspace_id,id,title,description,status,issue_type,priority,created_at_ms,updated_at_ms,workflow_id,workflow_version) values (?,?,?,'',?,'task',2,0,0,?,?)",
-        [database.workspaceId, taskId, `Task ${taskId}`, status, workflowId, version],
-      );
-    } finally {
-      connection.close();
-    }
+    using connection = new Database(database.databasePath);
+    connection.run(
+      "insert into tasks (workspace_id,id,title,description,status,issue_type,priority,created_at_ms,updated_at_ms,workflow_id,workflow_version) values (?,?,?,'',?,'task',2,0,0,?,?)",
+      [database.workspaceId, taskId, `Task ${taskId}`, status, workflowId, version],
+    );
   };
   return { database, service, running, movedPublications, libraryEvents, draftWrites, insertTask };
 };
@@ -89,12 +85,10 @@ export const withDesignState = (document: WorkflowDocument): WorkflowDocument =>
   },
 });
 
-/**
- * The harness with the helpers of the library service tests. The caller cleans up `harness` after
- * each test.
- */
+/** The harness with the helpers of the library service tests. The end of the test cleans it up. */
 export const createWorkflowLibraryTestKit = async () => {
   const { database: harness, ...library } = await createWorkflowLibraryHarness();
+  onTestFinished(() => harness.cleanup());
   const { service, running, movedPublications, libraryEvents, draftWrites, insertTask } = library;
   const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
   /** Runs at a clock that stays at time 0, so every write falls in the same millisecond. */
@@ -106,24 +100,24 @@ export const createWorkflowLibraryTestKit = async () => {
     return result.failure;
   };
   const deleteTask = (taskId: string) => {
-    const database = new Database(harness.databasePath);
-    try {
-      database.run("delete from tasks where id = ?", [taskId]);
-    } finally {
-      database.close();
-    }
+    using database = new Database(harness.databasePath);
+    database.run("delete from tasks where id = ?", [taskId]);
   };
   const taskVersion = (taskId: string) => {
-    const database = new Database(harness.databasePath);
-    try {
-      return database
-        .query<{ workflow_version: number | null }, [string]>(
-          "select workflow_version from tasks where id = ?",
-        )
-        .get(taskId)?.workflow_version;
-    } finally {
-      database.close();
-    }
+    using database = new Database(harness.databasePath);
+    return database
+      .query<{ workflow_version: number | null }, [string]>(
+        "select workflow_version from tasks where id = ?",
+      )
+      .get(taskId)?.workflow_version;
+  };
+  /** A new workflow whose draft binds a role. */
+  const draftWithRole = async (roleId: string) => {
+    const { workflowId } = await run(service.create({ name: "Design flow" }));
+    const { document } = await run(service.document({ workflowId }));
+    document.definition.roles.push({ id: roleId, writes: [] });
+    await run(service.saveDraft({ workflowId, document }));
+    return workflowId;
   };
   /** A published workflow with a `design` state, and its draft without that state. */
   const publishedWithDraft = async () => {
@@ -152,6 +146,7 @@ export const createWorkflowLibraryTestKit = async () => {
     insertTask,
     deleteTask,
     taskVersion,
+    draftWithRole,
     publishedWithDraft,
   };
 };

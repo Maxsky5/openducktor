@@ -67,6 +67,7 @@ test("interrupts a background delivery at shutdown", async () => {
     },
     runtimeRegistry: { status: () => Effect.die(new Error("Unexpected runtime status read")) },
     runtimeDefinitions: { listRuntimeDefinitions: () => [] },
+    resolveSessionProfileId: () => Effect.succeed(null),
   });
   // The second message waits behind the first send, so the next completed turn delivers it.
   const first = Effect.runPromise(messageDelivery.submit(submission("first")));
@@ -128,6 +129,7 @@ test("owns attachment preparation after disconnection and returns compact receip
       }),
     runtimeRegistry: { status: () => Effect.die(new Error("Unexpected runtime status")) },
     runtimeDefinitions: { listRuntimeDefinitions: () => [] },
+    resolveSessionProfileId: () => Effect.succeed(null),
   });
   const input = {
     ...submission("first"),

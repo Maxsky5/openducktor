@@ -1,19 +1,15 @@
 import {
   TASK_CLOSED_STATE,
-  workflowConditionSchema,
   workflowDefinitionSchema,
   type CompiledWorkflowDefinition,
   type WorkflowArtifactDefinition,
-  type WorkflowCondition,
   type WorkflowDecision,
   type WorkflowDefinition,
-  type WorkflowIds,
   type WorkflowInput,
   type WorkflowStepProjection,
 } from "@openducktor/contracts";
 import { deepFreeze } from "./deep-freeze";
 import {
-  createConditionCheck,
   declaredFacts,
   factValueDescription as valueDescription,
   factValueTest as valueTest,
@@ -23,7 +19,6 @@ import { createProblemSink, firstError, problemText } from "./rules/problems";
 
 export type WorkflowEvaluationErrorCode =
   | "invalid_definition"
-  | "invalid_condition"
   | "invalid_input"
   | "unknown_state"
   | "missing_fact"
@@ -47,45 +42,29 @@ export class WorkflowEvaluationError extends Error {
 type WorkflowPredicate = (input: WorkflowInput) => boolean;
 type CompiledWorkflowCondition = CompiledWorkflowDefinition["steps"][number]["requiredWhen"];
 
-export type WorkflowIdsOf<Definition extends WorkflowDefinition> = {
-  state: Definition["states"][number]["id"];
-  event: Definition["events"][number]["id"];
-  action: Definition["actions"][number]["id"];
-  step: Definition["steps"][number]["id"];
-  role: Definition["roles"][number]["id"];
-  signal: Definition["signals"][number]["id"];
-  launchAction: Extract<
-    Definition["steps"][number],
-    { kind: "agent" }
-  >["launchActions"][number]["id"];
-};
-
-export type Workflow<Ids extends WorkflowIds = WorkflowIds> = {
+export type Workflow = {
   readonly definition: CompiledWorkflowDefinition;
   steps(input: WorkflowInput): WorkflowStepProjection[];
-  availableActions(input: WorkflowInput): Ids["action"][];
-  isEventAvailable(input: WorkflowInput, eventId: Ids["event"]): boolean;
-  decide(input: WorkflowInput, eventId: Ids["event"]): WorkflowDecision<Ids>;
-  /** Compiles a condition once per condition object. */
-  condition(condition: WorkflowCondition | CompiledWorkflowCondition): WorkflowPredicate;
+  availableActions(input: WorkflowInput): string[];
+  isEventAvailable(input: WorkflowInput, eventId: string): boolean;
+  decide(input: WorkflowInput, eventId: string): WorkflowDecision;
+  /** Compiles a condition of the definition. */
+  condition(condition: CompiledWorkflowCondition): WorkflowPredicate;
   /** Selects from retained launch choices after their originating action commits. */
-  selectLaunchAction(
-    input: WorkflowInput,
-    launchActionIds: readonly Ids["launchAction"][],
-  ): Ids["launchAction"] | null;
+  selectLaunchAction(input: WorkflowInput, launchActionIds: readonly string[]): string | null;
   /** The default launch action of an agent step. */
-  stepLaunchAction(input: WorkflowInput, stepId: Ids["step"]): Ids["launchAction"];
-  actionLaunchAction(input: WorkflowInput, actionId: Ids["action"]): Ids["launchAction"];
-  actionLabel(input: WorkflowInput, actionId: Ids["action"]): string;
+  stepLaunchAction(input: WorkflowInput, stepId: string): string;
+  actionLaunchAction(input: WorkflowInput, actionId: string): string;
+  actionLabel(input: WorkflowInput, actionId: string): string;
   /**
    * Puts the actions of the first matching priority rule first, then the actions of the first
    * matching order rule. Other actions keep their given order at the end. A caller that knows
    * live state can replace the priority rule with its own leading actions.
    */
-  orderActions<Action extends Ids["action"]>(
+  orderActions<Action extends string>(
     input: WorkflowInput,
     actionIds: readonly Action[],
-    ahead?: readonly Ids["action"][],
+    ahead?: readonly string[],
   ): Action[];
 };
 
@@ -114,14 +93,8 @@ type CompiledAction = {
 type CompiledRule = { test: WorkflowPredicate; actions: readonly string[] };
 
 /** Parses, checks, freezes, and compiles a private copy. Conditions and outcomes short-circuit in order. */
-export const createWorkflow = <const Definition extends WorkflowDefinition>(
-  source: Definition,
-): Workflow<WorkflowIdsOf<Definition>> => {
+export const createWorkflow = (source: WorkflowDefinition): Workflow => {
   const definition = parseDefinition(source);
-  // An object condition is cached by identity, so a temporary object does not stay in memory.
-  const compiledConditions = new WeakMap<object, WorkflowPredicate>();
-  const constantConditions = new Map<boolean, WorkflowPredicate>();
-  const identity = { workflowId: definition.id, definitionRevision: definition.revision };
   const states = new Set(definition.states.map((state) => state.id));
   const facts = new Map(
     declaredFacts(definition).map((fact) => [fact.id, { fact, accepts: valueTest(fact) }] as const),
@@ -242,27 +215,14 @@ export const createWorkflow = <const Definition extends WorkflowDefinition>(
       checkInput(input);
       const event = eventById(eventId);
       const denial = findDenial(input, event);
-      if (denial !== null)
-        return { ...identity, kind: "denied", eventId, state: input.state, ...denial };
+      if (denial !== null) return { kind: "denied", ...denial };
       for (const outcome of event.outcomes) {
         if (!outcome.test(input)) continue;
         const to = outcome.to ?? input.state;
-        if (to === input.state)
-          return { ...identity, kind: "unchanged", eventId, state: input.state };
-        if (input.state === TASK_CLOSED_STATE) {
-          return {
-            ...identity,
-            kind: "denied",
-            eventId,
-            state: input.state,
-            reason: "terminal_state",
-          };
-        }
+        if (to === input.state) return { kind: "unchanged" };
+        if (input.state === TASK_CLOSED_STATE) return { kind: "denied", reason: "terminal_state" };
         const decision: Extract<WorkflowDecision, { kind: "transition" }> = {
-          ...identity,
           kind: "transition",
-          eventId,
-          from: input.state,
           to,
         };
         if (outcome.signal !== undefined) decision.signal = outcome.signal;
@@ -275,34 +235,11 @@ export const createWorkflow = <const Definition extends WorkflowDefinition>(
       );
     },
     condition(condition) {
-      const constant = condition === true || condition === false;
-      const cached = constant
-        ? constantConditions.get(condition)
-        : compiledConditions.get(condition);
-      if (cached) return cached;
-      const parsed = workflowConditionSchema.safeParse(condition);
-      if (!parsed.success) {
-        throw new WorkflowEvaluationError(
-          "invalid_condition",
-          `Invalid condition for workflow "${definition.id}": ${firstIssueMessage(parsed.error.issues, "condition")}. Use a data-only workflow condition.`,
-        );
-      }
-      const sink = createProblemSink(["condition"]);
-      createConditionCheck(definition, sink.error)(parsed.data, [], "The condition");
-      const problem = firstError(sink.problems);
-      if (problem)
-        throw new WorkflowEvaluationError(
-          "invalid_condition",
-          `Invalid condition for workflow "${definition.id}". ${problemText(problem)}`,
-        );
-      const test = compile(parsed.data);
-      const predicate: WorkflowPredicate = (input) => {
+      const test = compile(condition);
+      return (input) => {
         checkInput(input);
         return test(input);
       };
-      if (constant) constantConditions.set(condition, predicate);
-      else compiledConditions.set(condition, predicate);
-      return predicate;
     },
     selectLaunchAction(input, launchActionIds) {
       checkInput(input);
@@ -359,8 +296,7 @@ export const createWorkflow = <const Definition extends WorkflowDefinition>(
       return ranked;
     },
   };
-  // SAFETY: parseDefinition checked that every ID that a query returns is declared by this definition.
-  return workflow as Workflow<WorkflowIdsOf<Definition>>;
+  return workflow;
 
   function checkInput(input: WorkflowInput): void {
     if (input.workflowId !== definition.id || input.definitionRevision !== definition.revision) {
@@ -410,7 +346,7 @@ export const createWorkflow = <const Definition extends WorkflowDefinition>(
     }
   }
 
-  function compile(condition: WorkflowCondition): WorkflowPredicate {
+  function compile(condition: CompiledWorkflowCondition): WorkflowPredicate {
     if (condition === true) return () => true;
     if (condition === false) return () => false;
     if ("fact" in condition) {

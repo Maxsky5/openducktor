@@ -1,6 +1,5 @@
 import type { RunnerId } from "@openducktor/contracts";
 import type { QueryClient } from "@tanstack/react-query";
-import { gitRefreshPriority } from "./git-refresh-priority";
 import { refreshWorkspaceFileQueries } from "../../queries/filesystem";
 import type { GitFileRefresh } from "./git-refresh-coordinator";
 
@@ -47,7 +46,8 @@ export const withFileQueries =
             ? {
                 consumer: GIT_PANEL_FILE_JOB,
                 context,
-                priority: gitRefreshPriority(mode),
+                // A soft refresh replaces a scheduled one that still waits.
+                priority: mode === "soft" ? 2 : 1,
                 // A fetch can move the target, so file reads wait for it.
                 mayFetch: mode === "scheduled",
                 run: readGit,

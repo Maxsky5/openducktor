@@ -24,14 +24,9 @@ function SectionSkeleton({ rows }: { rows: number }): ReactElement {
 }
 
 /** A state box of the canvas. */
-function BoxSkeleton({ className }: { className?: string }): ReactElement {
+function BoxSkeleton(): ReactElement {
   return (
-    <div
-      className={cn(
-        "flex h-[54px] w-[190px] items-center gap-3 rounded-xl border border-border bg-card px-3",
-        className,
-      )}
-    >
+    <div className="flex h-[54px] w-[190px] items-center gap-3 rounded-xl border border-border bg-card px-3">
       <Bar className="size-8 rounded-lg" />
       <div className="flex flex-col gap-1.5">
         <Bar className="h-3 w-20" />

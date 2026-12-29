@@ -1,4 +1,4 @@
-import { link, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import {
   MCP_BRIDGE_PRODUCTION_DISCOVERY_PATH_SEGMENTS,
@@ -7,7 +7,6 @@ import {
   mcpBridgeDevelopmentDiscoveryPathSegments,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { z } from "zod";
 import { resolveDevelopmentInstanceIdFromEnvironment } from "../../config/development-instance";
 import { resolveOpenDucktorBaseDir } from "../../config/openducktor-config-dir";
 import {
@@ -17,16 +16,12 @@ import {
   toHostOperationError,
 } from "../../effect/host-errors";
 import { parseJson } from "../../effect/json";
+import { writeFileAtomically } from "../filesystem/atomic-file-write";
+import { hasErrorCode } from "../filesystem/filesystem-error-code";
 
 export type McpBridgeDiscoveryMode = "development" | "production";
 
 export type { McpBridgeDiscoveryFile } from "@openducktor/contracts";
-
-const fsErrorSchema = z.object({ code: z.string() }).passthrough();
-const isFsErrorCode = (cause: unknown, code: string): boolean => {
-  const parsed = fsErrorSchema.safeParse(cause);
-  return parsed.success && parsed.data.code === code;
-};
 
 export const resolveMcpBridgeDiscoveryPath = (
   mode: McpBridgeDiscoveryMode,
@@ -116,7 +111,7 @@ const claimDiscoveryForRemoval = (
       await rename(discoveryPath, claimedPath);
       return claimedPath;
     } catch (cause) {
-      if (isFsErrorCode(cause, "ENOENT")) {
+      if (hasErrorCode(cause, "ENOENT")) {
         return null;
       }
       throw cause;
@@ -131,15 +126,8 @@ export const writeMcpBridgeDiscoveryFile = (
     yield* discoveryFileOperation("mcpBridgeDiscovery.mkdir", discoveryPath, () =>
       mkdir(path.dirname(discoveryPath), { recursive: true }),
     );
-    const tempPath = path.join(
-      path.dirname(discoveryPath),
-      `.${path.basename(discoveryPath)}.${process.pid}.${process.hrtime.bigint()}.tmp`,
-    );
     yield* discoveryFileOperation("mcpBridgeDiscovery.write", discoveryPath, () =>
-      writeFile(tempPath, `${JSON.stringify(discovery, null, 2)}\n`, { mode: 0o600 }),
-    );
-    yield* discoveryFileOperation("mcpBridgeDiscovery.publish", discoveryPath, () =>
-      rename(tempPath, discoveryPath),
+      writeFileAtomically(discoveryPath, `${JSON.stringify(discovery, null, 2)}\n`),
     );
   });
 
@@ -192,7 +180,7 @@ const restoreClaimedDiscoveryUnlessReplaced = (
         try {
           await link(claimedPath, discoveryPath);
         } catch (cause) {
-          if (!isFsErrorCode(cause, "EEXIST")) {
+          if (!hasErrorCode(cause, "EEXIST")) {
             throw cause;
           }
         }

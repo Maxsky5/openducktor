@@ -31,8 +31,6 @@ export type RuntimeStartInput = {
   runtimeKind: RuntimeKind;
   profile: RuntimeProfileSettings;
   descriptor: RuntimeDescriptor;
-  /** The saved executable path from the committed settings that this start applies. */
-  configuredExecutablePath: string;
   /**
    * Hands the orchestrator the cleanup of resources acquired so far. It owns the cleanup until
    * startup returns a handle, runs it when startup fails or is interrupted, and retries it later
@@ -48,7 +46,6 @@ export type RuntimeStartInput = {
 export type RuntimeHandle = {
   antigravitySessionFork?: boolean;
   runtime: RuntimeInstanceSummary;
-  configuredExecutablePath: string;
   effectiveExecutablePath: string;
   /** Stops the managed resource and releases its live sessions. */
   stop(): Effect.Effect<void, HostOperationErrorAggregate>;

@@ -12,12 +12,9 @@ import { watchClientPage } from "./lib/client-page";
 import { createShellConnection, releaseShellConnection } from "./lib/shell-connection";
 import type { ShellBridge } from "./lib/shell-bridge";
 import { ShellPlatformContext } from "./lib/shell-platform";
-import {
-  type OpenDucktorShellBootstrapOptions,
-  resolveRootElement,
-} from "./shell-bootstrap-workflow";
+import type { OpenDucktorShellBootstrapOptions } from "./shell-bootstrap-workflow";
 import { dismissOpenDucktorStartupSplash } from "./startup-splash/runtime";
-import { ShellStateProvider } from "./state/app-state-provider";
+import { RemoteAccessProvider } from "./state/remote-access-provider";
 import { HostConnectionProvider } from "./components/layout/host-connection";
 import { HostConnectionPage } from "./components/layout/host-connection-page";
 import { HostPicker } from "./components/layout/host-picker";
@@ -55,7 +52,12 @@ export async function bootstrapOpenDucktorShell(
 ): Promise<void> {
   const { hosts } = options;
   await options.prepare?.();
-  const element = resolveRootElement(options, (id) => document.getElementById(id));
+  const element = document.getElementById("root");
+  if (!element) {
+    throw new Error(
+      'OpenDucktor bootstrap root element "#root" was not found. Ensure the shell HTML contains the root element.',
+    );
+  }
   const root = createRoot(element);
   const location = new URL(window.location.href);
   const localAvailable = hosts.localHost !== null;
@@ -196,11 +198,11 @@ export async function bootstrapOpenDucktorShell(
       <AppCrashShell kanbanLocation={kanbanLocationForRouter(mode)}>
         <ClientConnectionProvider connection={connection}>
           <ShellPlatformContext value={bridge}>
-            <ShellStateProvider remoteAccess={bridge.remoteAccess}>
+            <RemoteAccessProvider bridge={bridge.remoteAccess}>
               <HostConnectionProvider selection={selection} connection={bridge.remoteConnection}>
                 <App routerMode={mode} />
               </HostConnectionProvider>
-            </ShellStateProvider>
+            </RemoteAccessProvider>
           </ShellPlatformContext>
         </ClientConnectionProvider>
       </AppCrashShell>

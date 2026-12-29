@@ -1,7 +1,6 @@
 import type { AgentModelAttachmentSupport } from "@openducktor/core";
 import { formatTokenCompact } from "@openducktor/frontend-core/lib/format-token-count";
 import {
-  formatModelPickerRuntimeLabel,
   isSameModelPickerValue,
   type ModelPickerFavoriteState,
   type ModelPickerItem,
@@ -10,6 +9,7 @@ import {
   type ModelPickerView,
   modelPickerValueKey,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
+import { formatHarnessAndProfileName } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import {
   MODEL_PICKER_CAPABILITIES,
   modelPickerFavoriteDisabledReason,
@@ -23,7 +23,6 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   useId,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -44,10 +43,7 @@ export function ModelPickerResourceNotice({
   if (resource.status === "loading" || resource.status === "ready") {
     return null;
   }
-  const runtimeLabel = formatModelPickerRuntimeLabel(
-    runtime.descriptor.label,
-    runtime.profileLabel,
-  );
+  const runtimeLabel = formatHarnessAndProfileName(runtime.descriptor.label, runtime.profileLabel);
   if (resource.status === "unavailable") {
     return (
       <div className="px-3 py-2 text-sm text-muted-foreground" role="status">
@@ -72,20 +68,10 @@ export function ModelPickerFavoriteNotice({
 }: {
   state: ModelPickerFavoriteState;
 }): ReactElement | null {
-  if (state.readError) {
-    return (
-      <div
-        className="flex items-center justify-between gap-3 border-b border-border px-3 py-2 text-sm"
-        role="alert"
-      >
-        <span className="min-w-0 text-destructive">Favorites unavailable: {state.readError}</span>
-        <Button type="button" variant="outline" size="xs" onClick={state.retryRead}>
-          Retry
-        </Button>
-      </div>
-    );
-  }
-  if (!state.mutationError) {
+  const message = state.readError
+    ? `Favorites unavailable: ${state.readError}`
+    : state.mutationError;
+  if (!message) {
     return null;
   }
   return (
@@ -93,8 +79,13 @@ export function ModelPickerFavoriteNotice({
       className="flex items-center justify-between gap-3 border-b border-border px-3 py-2 text-sm"
       role="alert"
     >
-      <span className="min-w-0 text-destructive">{state.mutationError}</span>
-      <Button type="button" variant="outline" size="xs" onClick={state.retryMutation}>
+      <span className="min-w-0 text-destructive">{message}</span>
+      <Button
+        type="button"
+        variant="outline"
+        size="xs"
+        onClick={state.readError ? state.retryRead : state.retryMutation}
+      >
         Retry
       </Button>
     </div>
@@ -155,8 +146,8 @@ type ModelRowProps = {
   onBlur: (relatedTarget: EventTarget | null) => void;
   onNavigate: (key: "ArrowDown" | "ArrowUp" | "Home" | "End") => void;
   onSelect: (close: boolean, skipEmit?: boolean) => void;
-  style?: CSSProperties;
-  ariaAttributes?: RowComponentProps["ariaAttributes"];
+  style?: CSSProperties | undefined;
+  ariaAttributes?: RowComponentProps["ariaAttributes"] | undefined;
 };
 
 export function ModelPickerIdentity({
@@ -360,7 +351,6 @@ const ModelRow = ({
   const variants = item.model.variants;
   const showQuickEffort =
     !disabledReason &&
-    !effort.disabledReason &&
     item.runtime.capabilities.optionalSurfaces.supportsVariants &&
     variants.length >= 2 &&
     variants.length <= MAX_EFFORT_SLIDER_STOPS &&
@@ -405,7 +395,7 @@ const ModelRow = ({
   );
 };
 
-type VirtualModelRowData = {
+type ModelListRowData = {
   items: ModelPickerItem[];
   value: ModelPickerValue | null;
   favoriteState: ModelPickerFavoriteState;
@@ -419,10 +409,10 @@ type VirtualModelRowData = {
   onSelect: (index: number, close: boolean, skipEmit?: boolean) => void;
 };
 
-const modelRowKey = (index: number, data: VirtualModelRowData): string =>
+const modelRowKey = (index: number, data: ModelListRowData): string =>
   modelPickerValueKey(data.items[index]!.value);
 
-const VirtualModelRow = ({
+const ModelListRow = ({
   index,
   style,
   ariaAttributes,
@@ -437,7 +427,9 @@ const VirtualModelRow = ({
   onBlur,
   onNavigate,
   onSelect,
-}: RowComponentProps<VirtualModelRowData>): ReactElement => {
+}: ModelListRowData &
+  Pick<RowComponentProps, "index"> &
+  Partial<Pick<RowComponentProps, "style" | "ariaAttributes">>): ReactElement => {
   const item = items[index]!;
   const modelKey = modelPickerValueKey(item.value);
   return (
@@ -460,29 +452,20 @@ const VirtualModelRow = ({
 };
 
 export function ModelPickerList({
-  items,
-  value,
-  favoriteState,
-  effort,
-  onPickEffort,
-  getModelDisabledReason,
-  registerButton,
-  onFocus,
-  onBlur,
-  onNavigate,
-  onSelect,
   activeView,
   searchQuery,
   emptyMessage,
   listRef,
   onRowsRendered,
-}: VirtualModelRowData & {
+  ...rowProps
+}: ModelListRowData & {
   activeView: ModelPickerView;
   searchQuery: string;
   emptyMessage: string | null;
   listRef: RefObject<ListImperativeAPI | null>;
   onRowsRendered: (range: { startIndex: number; stopIndex: number }) => void;
 }): ReactElement | null {
+  const { items } = rowProps;
   const isVirtualized = items.length >= VIRTUALIZATION_MIN_MODEL_COUNT;
   const [rowHeight, setRowHeight] = useState(MODEL_ROW_HEIGHT_PX);
   const rowHeightProbeRef = useRef<HTMLSpanElement | null>(null);
@@ -503,35 +486,6 @@ export function ModelPickerList({
     return () => observer.disconnect();
   }, [isVirtualized]);
 
-  const virtualRowProps = useMemo<VirtualModelRowData>(
-    () => ({
-      items,
-      value,
-      favoriteState,
-      effort,
-      onPickEffort,
-      getModelDisabledReason,
-      registerButton,
-      onFocus,
-      onBlur,
-      onNavigate,
-      onSelect,
-    }),
-    [
-      favoriteState,
-      effort,
-      onPickEffort,
-      getModelDisabledReason,
-      items,
-      onBlur,
-      onFocus,
-      onNavigate,
-      onSelect,
-      registerButton,
-      value,
-    ],
-  );
-
   if (isVirtualized) {
     return (
       <>
@@ -550,11 +504,11 @@ export function ModelPickerList({
           }}
           defaultHeight={MODEL_LIST_MAX_HEIGHT_PX}
           listRef={listRef}
-          rowComponent={VirtualModelRow}
+          rowComponent={ModelListRow}
           rowCount={items.length}
           rowHeight={rowHeight}
           rowKey={modelRowKey}
-          rowProps={virtualRowProps}
+          rowProps={rowProps}
           onRowsRendered={(_visibleRows, allRows) => onRowsRendered(allRows)}
         />
       </>
@@ -564,25 +518,9 @@ export function ModelPickerList({
   if (items.length > 0) {
     return (
       <ul aria-label="Models" className="space-y-1 p-1">
-        {items.map((item, index) => {
-          const modelKey = modelPickerValueKey(item.value);
-          return (
-            <ModelRow
-              key={modelKey}
-              item={item}
-              selected={isSameModelPickerValue(value, item.value)}
-              favoriteState={favoriteState}
-              effort={effort}
-              onPickEffort={onPickEffort}
-              disabledReason={getModelDisabledReason?.(item) ?? null}
-              buttonRef={(element) => registerButton(index, element)}
-              onFocus={() => onFocus(modelKey)}
-              onBlur={(relatedTarget) => onBlur(modelKey, relatedTarget)}
-              onNavigate={(key) => onNavigate(index, key)}
-              onSelect={(close, skipEmit) => onSelect(index, close, skipEmit)}
-            />
-          );
-        })}
+        {items.map((item, index) => (
+          <ModelListRow key={modelPickerValueKey(item.value)} index={index} {...rowProps} />
+        ))}
       </ul>
     );
   }

@@ -2,8 +2,8 @@ import type { RuntimeDescriptor, RuntimeKind } from "@openducktor/contracts";
 import {
   type AgentModelCatalog,
   type AgentModelSelection,
+  coerceVisibleSelectionToCatalog,
   pickDefaultVisibleSelectionForCatalog,
-  resolvePreferredModelSelection,
 } from "@openducktor/core";
 import { findRuntimeDefinition } from "../../lib/agent-runtime";
 
@@ -45,13 +45,9 @@ export const resolveChatComposerModelSelections = ({
   const selectionCatalog = source.composerCatalog;
   const selectionForNewSession =
     source.draftSelection ??
-    (selectionCatalog
-      ? resolvePreferredModelSelection({
-          catalog: selectionCatalog,
-          fallbackSelection: defaultSelection,
-          preferredSelection: null,
-        })
-      : defaultSelection);
+    (defaultSelection
+      ? coerceVisibleSelectionToCatalog(selectionCatalog, defaultSelection)
+      : pickDefaultVisibleSelectionForCatalog(selectionCatalog));
 
   return {
     selectionCatalog,

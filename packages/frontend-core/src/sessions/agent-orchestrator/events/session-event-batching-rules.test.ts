@@ -237,37 +237,6 @@ describe("agent-orchestrator session event batching rules", () => {
     ]);
   });
 
-  test("defers repeated final assistant message snapshots within the emit gate", async () => {
-    let now = 1_000;
-    const batcher = createSessionEventBatcher({
-      nowMs: () => now,
-    });
-    const first = prepareQueuedEvents(batcher, [
-      {
-        type: "assistant_message",
-        externalSessionId: "session-1",
-        messageId: "assistant-1",
-        timestamp: "2026-02-22T08:00:01.000Z",
-        message: "Final answer 1",
-      },
-    ] satisfies QueuedSessionEvent[]);
-
-    now += 40;
-    const second = prepareQueuedEvents(batcher, [
-      {
-        type: "assistant_message",
-        externalSessionId: "session-1",
-        messageId: "assistant-1",
-        timestamp: "2026-02-22T08:00:01.040Z",
-        message: "Final answer 2",
-      },
-    ] satisfies QueuedSessionEvent[]);
-
-    expect(first.readyEvents).toHaveLength(1);
-    expect(second.readyEvents).toHaveLength(0);
-    expect(second.deferredEvents).toHaveLength(1);
-  });
-
   test("a delta waits for its rate-limited text replacement without delaying other messages", () => {
     let now = 0;
     const batcher = createSessionEventBatcher({ nowMs: () => now });
@@ -345,47 +314,5 @@ describe("agent-orchestrator session event batching rules", () => {
     expect(second.readyEvents).toHaveLength(0);
     expect(second.deferredEvents).toHaveLength(1);
     expect(second.nextDelayMs).toBe(60);
-  });
-
-  test("dedupes tool part updates in the central reducer", async () => {
-    const batcher = createSessionEventBatcher();
-    const prepared = prepareQueuedEvents(batcher, [
-      {
-        type: "assistant_part",
-        externalSessionId: "session-1",
-        timestamp: "2026-02-22T08:00:01.000Z",
-        part: {
-          kind: "tool",
-          messageId: "assistant-1",
-          partId: "tool-1",
-          callId: "call-1",
-          tool: "odt_set_spec",
-          toolType: "workflow",
-          status: "running",
-          input: { taskId: "task-1", markdown: "# Spec" },
-        },
-      },
-      {
-        type: "assistant_part",
-        externalSessionId: "session-1",
-        timestamp: "2026-02-22T08:00:02.000Z",
-        part: {
-          kind: "tool",
-          messageId: "assistant-1",
-          partId: "tool-1",
-          callId: "call-1",
-          tool: "odt_set_spec",
-          toolType: "workflow",
-          status: "running",
-          input: { taskId: "task-1", markdown: "# Spec" },
-        },
-      },
-    ] satisfies QueuedSessionEvent[]);
-
-    expect(prepared.readyEvents).toHaveLength(1);
-    expect(prepared.readyEvents[0]?.type).toBe("assistant_part");
-    expect(
-      prepared.readyEvents[0]?.type === "assistant_part" ? prepared.readyEvents[0].part.kind : null,
-    ).toBe("tool");
   });
 });

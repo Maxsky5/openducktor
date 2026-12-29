@@ -85,13 +85,11 @@ export function useAgentsPageRouteSessionModel({
   const {
     taskIdParam,
     sessionExternalIdParam,
-    hasExplicitRoleParam,
     keepSessionlessParam,
     roleFromQuery,
     isWorkspaceRestorePending,
     isNavigationPending,
     isWorkspaceStateLoaded,
-    navigationPersistenceError,
     updateQuery,
     writeQueryNow,
   } = useAgentStudioQuerySync({
@@ -99,7 +97,6 @@ export function useAgentsPageRouteSessionModel({
     agentStudioState,
     isLoadingAgentStudioState,
     agentStudioStateError: agentStudioStateLoadError,
-    retryAgentStudioStateLoad,
     locationKey,
     locationState,
     navigationType,
@@ -141,7 +138,7 @@ export function useAgentsPageRouteSessionModel({
   const {
     selection: selectionState,
     isRoutePending,
-    selectAgentStudioSelection: applyAgentStudioSelection,
+    selectAgentStudioSelection,
   } = useAgentStudioSelectionState({
     activeWorkspaceId,
     routeSessionIdentity,
@@ -150,14 +147,12 @@ export function useAgentsPageRouteSessionModel({
     isWorkspaceRestorePending,
     taskIdParam,
     sessionExternalIdParam,
-    hasExplicitRoleParam,
     roleFromQuery,
     // Write user-initiated role/session selections directly to the router URL so SessionViews
     // switches immediately without first re-rendering the departing AgentsPage in a transition.
     scheduleQueryUpdate: writeQueryNow,
     requestContextTransition,
   });
-  const selectAgentStudioSelection: SelectAgentStudioSelection = applyAgentStudioSelection;
   const task = tasks.find((item) => item.id === selectionState.taskId);
   const target = useWorkspaceCheckout(workspace, task?.runnerId ?? task?.pendingRunnerId);
   const repository = useWorkspaceRepositorySettings({
@@ -173,7 +168,6 @@ export function useAgentsPageRouteSessionModel({
     sessions,
     taskIdParam,
     sessionExternalIdParam,
-    hasExplicitRoleParam,
     roleFromQuery,
     selectionState,
     repoSettings,
@@ -210,7 +204,7 @@ export function useAgentsPageRouteSessionModel({
     });
   const navigationRecovery = useSessionNavigationRecovery({
     scopeKey: `${activeWorkspaceId}:${selection.view.taskId}`,
-    readError: navigationPersistenceError,
+    readError: agentStudioStateLoadError,
     writeError: stateSaveError,
     retryRead: retryAgentStudioStateLoad,
     retryWrite: retryAgentStudioStateSave,

@@ -1,4 +1,5 @@
-import { isAbsolute, relative } from "node:path";
+import { relative } from "node:path";
+import { isContainedPath } from "../../application/filesystem/workspace-files-paths";
 import type { ClaudeProtocolObject } from "./claude-agent-sdk-ingress-schemas";
 import type { ClaudeSessionContext } from "./claude-agent-sdk-types";
 import {
@@ -37,7 +38,6 @@ export const rewriteSessionPath = (session: ClaudeSessionContext, value: string)
 
 export const normalizeToolInputForSession = (
   session: ClaudeSessionContext,
-  _toolName: string,
   toolInput: ClaudeProtocolObject,
 ): ClaudeProtocolObject => {
   const nextInput = { ...toolInput };
@@ -80,14 +80,6 @@ const readOnlyToolPathValues = (
   return paths;
 };
 
-const isInsideCanonicalWorkingDirectory = (
-  canonicalWorkingDirectory: string,
-  canonicalCandidate: string,
-): boolean => {
-  const relativePath = relative(canonicalWorkingDirectory, canonicalCandidate);
-  return relativePath === "" || (!relativePath.startsWith("..") && !isAbsolute(relativePath));
-};
-
 const canonicalReadPathViolation = async (
   session: ClaudeSessionContext,
   rawPath: string,
@@ -103,7 +95,7 @@ const canonicalReadPathViolation = async (
       canonicalizePath(session.input.workingDirectory),
       canonicalizePath(resolvedPath),
     ]);
-    return isInsideCanonicalWorkingDirectory(canonicalWorkingDirectory, canonicalCandidate)
+    return isContainedPath({ relative }, canonicalWorkingDirectory, canonicalCandidate)
       ? null
       : rawPath;
   } catch {

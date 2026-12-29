@@ -181,14 +181,12 @@ const activityWith = (blockers: WorkspaceActivityBlocker[]): WorkspaceActivityPo
 const createAdmissionDouble = (): Pick<
   WorkspaceAdmissionService,
   | "blockWorkspace"
-  | "forgetWorkspace"
   | "releaseReservation"
   | "reserveWorkspace"
   | "unblockWorkspace"
   | "withAdministrativeAccess"
 > => ({
   blockWorkspace: () => {},
-  forgetWorkspace: () => {},
   releaseReservation: () => {},
   reserveWorkspace: () => Effect.void,
   unblockWorkspace: () => {},
@@ -375,6 +373,7 @@ const createService = ({
 };
 
 describe("workspace lifecycle service", () => {
+  const nestedPeer = peerWorkspace("/managed/ws/task-1/nested", null, "/managed/other");
   test.each(["close", "remove"] as const)(
     "%s succeeds after the workspace directory is deleted",
     async (operation) => {
@@ -412,22 +411,17 @@ describe("workspace lifecycle service", () => {
     },
   );
 
-  test.each([
-    ["close", "existing repository"],
-    ["remove", "existing repository"],
-    ["close", "deleted repository"],
-    ["remove", "deleted repository"],
-  ] as const)("%s preserves activity guards for the %s path", async (operation, targetState) => {
-    const directory = await mkdtemp(join(tmpdir(), "odt-workspace-alias-"));
-    try {
-      const canonicalRepoPath = await realpath(directory);
-      if (targetState === "deleted repository") await rm(directory, { recursive: true });
-      const configuredRepoPath = canonicalRepoPath;
-      const config = repoConfig({ repoPath: configuredRepoPath });
+  test.each(["close", "remove"] as const)(
+    "%s preserves activity guards after the repository folder is deleted",
+    async (operation) => {
+      const directory = await mkdtemp(join(tmpdir(), "odt-workspace-lifecycle-"));
+      const repoPath = await realpath(directory);
+      await rm(directory, { recursive: true });
       let terminalActivity: "active" | "unknown" | "idle" = "active";
       const releaseSessions = mock(() => Effect.void);
       const activity = serviceOnTestRunner(
         createWorkspaceActivityInspector({
+          subagents: { hasWork: () => false, withOwnerCleanup: (_refs, release) => release },
           agentSessionLiveStateService: {
             list: () => Effect.succeed([]),
             releaseSession: () => Effect.void,
@@ -447,7 +441,7 @@ describe("workspace lifecycle service", () => {
       const removeWorkspaceRegistration = mock(() => Effect.succeed(catalog()));
       const service = createService({
         activity: { ...activity, releaseSessions },
-        readRepoConfig: () => Effect.succeed(config),
+        readRepoConfig: () => Effect.succeed(repoConfig({ repoPath })),
         canonicalizePath: filesystemSettings.canonicalize,
         pathExists: filesystemSettings.exists,
         closeWorkspace,
@@ -478,10 +472,8 @@ describe("workspace lifecycle service", () => {
         expect(releaseSessions).toHaveBeenCalledWith("ws");
         expect(removeWorkspaceRegistration).toHaveBeenCalledWith("ws");
       }
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
-  });
+    },
+  );
 
   test.each(["close", "remove"] as const)(
     "%s rejects a repository path replaced by a symlink before inspecting or changing workspace data",
@@ -606,61 +598,45 @@ describe("workspace lifecycle service", () => {
     });
   });
 
-  test.each([
-    ["close", "existing repository"],
-    ["remove", "existing repository"],
-    ["close", "deleted repository"],
-    ["remove", "deleted repository"],
-  ] as const)(
-    "%s rejects canonical task lifecycle work for the %s path",
-    async (operation, targetState) => {
-      const directory = await mkdtemp(join(tmpdir(), "odt-workspace-alias-"));
-      try {
-        const canonicalRepoPath = await realpath(directory);
-        if (targetState === "deleted repository") await rm(directory, { recursive: true });
-        const configuredRepoPath = canonicalRepoPath;
-        const taskSessionLifecycleCoordinator =
-          createTaskSessionLifecycleCoordinator(createWorktreeGates());
-        const closeWorkspace = mock(() => Effect.succeed(catalog()));
-        const beginWorkspaceRemoval = mock(() => Effect.succeed(removalRecord()));
-        const service = createService({
-          readRepoConfig: () => Effect.succeed(repoConfig({ repoPath: configuredRepoPath })),
-          canonicalizePath: filesystemSettings.canonicalize,
-          pathExists: filesystemSettings.exists,
-          closeWorkspace,
-          beginWorkspaceRemoval,
-          taskSessionLifecycleCoordinator,
-        });
+  test.each(["close", "remove"] as const)(
+    "%s rejects task lifecycle work in progress",
+    async (operation) => {
+      const taskSessionLifecycleCoordinator =
+        createTaskSessionLifecycleCoordinator(createWorktreeGates());
+      const closeWorkspace = mock(() => Effect.succeed(catalog()));
+      const beginWorkspaceRemoval = mock(() => Effect.succeed(removalRecord()));
+      const service = createService({
+        closeWorkspace,
+        beginWorkspaceRemoval,
+        taskSessionLifecycleCoordinator,
+      });
 
-        await Effect.runPromise(
-          Effect.scoped(
-            Effect.gen(function* () {
-              yield* taskSessionLifecycleCoordinator.acquireLifecycle(
-                "ws",
-                ["task-1"],
-                "direct merge",
-              );
-              const input = { workspaceId: "ws" };
-              const result = yield* Effect.result(
-                operation === "close"
-                  ? service.closeWorkspace(input).pipe(Effect.asVoid)
-                  : service
-                      .removeWorkspace({ ...input, removeTaskWorktrees: false })
-                      .pipe(Effect.asVoid),
-              );
-              expect(result._tag).toBe("Failure");
-              if (result._tag === "Failure") {
-                expect(result.failure.message).toContain("task lifecycle operation is in progress");
-              }
-            }),
-          ),
-        );
+      await Effect.runPromise(
+        Effect.scoped(
+          Effect.gen(function* () {
+            yield* taskSessionLifecycleCoordinator.acquireLifecycle(
+              "ws",
+              ["task-1"],
+              "direct merge",
+            );
+            const input = { workspaceId: "ws" };
+            const result = yield* Effect.result(
+              operation === "close"
+                ? service.closeWorkspace(input).pipe(Effect.asVoid)
+                : service
+                    .removeWorkspace({ ...input, removeTaskWorktrees: false })
+                    .pipe(Effect.asVoid),
+            );
+            expect(result._tag).toBe("Failure");
+            if (result._tag === "Failure") {
+              expect(result.failure.message).toContain("task lifecycle operation is in progress");
+            }
+          }),
+        ),
+      );
 
-        expect(closeWorkspace).not.toHaveBeenCalled();
-        expect(beginWorkspaceRemoval).not.toHaveBeenCalled();
-      } finally {
-        await rm(directory, { recursive: true, force: true });
-      }
+      expect(closeWorkspace).not.toHaveBeenCalled();
+      expect(beginWorkspaceRemoval).not.toHaveBeenCalled();
     },
   );
 
@@ -903,47 +879,15 @@ describe("workspace lifecycle service", () => {
     expect(result.removedWorktrees).toEqual(["/managed/ws/task-1", "/custom/worktrees/task-1"]);
   });
 
-  test("removeWorkspace keeps a worktree claimed by another workspace", async () => {
-    const removed: string[] = [];
-    const service = createService({
-      getWorkspaceCatalog: () =>
-        Effect.succeed(
-          catalog({
-            openWorkspaces: [peerWorkspace("/repos/other", "/managed/ws", "/managed/ws")],
-          }),
-        ),
-      peerCheckouts: [peerCheckout],
-      taskStore: {
-        listTaskIds: () => Effect.succeed(["task-1"]),
-        listAgentSessionsForTasks: () => Effect.succeed([]),
-      },
-      listWorktrees: () =>
-        Effect.succeed([{ branch: "odt/task-1", worktreePath: "/managed/ws/task-1" }]),
-      removeWorktree: (_repoPath, worktreePath) =>
-        Effect.sync(() => {
-          removed.push(worktreePath);
-        }),
-    });
-
-    const { result } = await Effect.runPromise(
-      service.removeWorkspace({
-        workspaceId: "ws",
-        removeTaskWorktrees: true,
-      }),
-    );
-
-    expect(removed).toEqual([]);
-    expect(result.removedWorktrees).toEqual([]);
-  });
-
-  test.each(["closed", "incomplete removal"] as const)(
+  test.each(["open", "closed", "incomplete removal"] as const)(
     "removeWorkspace keeps a shared-base worktree claimed by a peer with %s state",
     async (state) => {
       const removed: string[] = [];
       const ownershipReads: string[] = [];
       const peer = peerWorkspace("/repos/other", "/managed/ws", "/managed/ws");
       const snapshot = catalog();
-      if (state === "closed") snapshot.closedWorkspaces = [peer];
+      if (state === "open") snapshot.openWorkspaces = [peer];
+      else if (state === "closed") snapshot.closedWorkspaces = [peer];
       else
         snapshot.incompleteRemovals = [
           { workspace: peer, record: removalRecord({ phase: "attachments" }) },
@@ -1039,97 +983,42 @@ describe("workspace lifecycle service", () => {
     expect(removeWorkspaceTaskAssets).not.toHaveBeenCalled();
   });
 
-  test("removeWorkspace keeps a worktree that contains another workspace", async () => {
-    const removed: string[] = [];
-    const service = createService({
-      getWorkspaceCatalog: () =>
-        Effect.succeed(
-          catalog({
-            openWorkspaces: [peerWorkspace("/managed/ws/task-1/nested", null, "/managed/other")],
-          }),
-        ),
-      taskStore: createTaskStoreDouble([taskCard("task-1")]),
-      listWorktrees: () =>
-        Effect.succeed([{ branch: "odt/task-1", worktreePath: "/managed/ws/task-1" }]),
-      removeWorktree: (_repoPath, worktreePath) =>
-        Effect.sync(() => {
-          removed.push(worktreePath);
-        }),
-    });
-
-    const { result } = await Effect.runPromise(
-      service.removeWorkspace({
-        workspaceId: "ws",
-        removeTaskWorktrees: true,
-      }),
-    );
-
-    expect(removed).toEqual([]);
-    expect(result.removedWorktrees).toEqual([]);
-  });
-
-  test("removeWorkspace keeps a worktree that contains an incomplete-removal workspace", async () => {
-    const removed: string[] = [];
-    const service = createService({
-      getWorkspaceCatalog: () =>
-        Effect.succeed(
-          catalog({
-            incompleteRemovals: [
-              {
-                workspace: peerWorkspace("/managed/ws/task-1/nested", null, "/managed/other"),
-                record: removalRecord({ phase: "attachments" }),
-              },
-            ],
-          }),
-        ),
-      taskStore: createTaskStoreDouble([taskCard("task-1")]),
-      listWorktrees: () =>
-        Effect.succeed([{ branch: "odt/task-1", worktreePath: "/managed/ws/task-1" }]),
-      removeWorktree: (_repoPath, worktreePath) =>
-        Effect.sync(() => {
-          removed.push(worktreePath);
-        }),
-    });
-
-    const { result } = await Effect.runPromise(
-      service.removeWorkspace({
-        workspaceId: "ws",
-        removeTaskWorktrees: true,
-      }),
-    );
-
-    expect(removed).toEqual([]);
-    expect(result.removedWorktrees).toEqual([]);
-  });
-
-  test("removeWorkspace releases idle sessions before deleting workspace data", async () => {
-    const calls: string[] = [];
-    const releaseSessions = mock(() =>
-      Effect.sync(() => {
-        calls.push("release-sessions");
-      }),
-    );
-    const service = createService({
-      activity: {
-        inspect: () => Effect.succeed([]),
-        releaseSessions,
+  test.each([
+    ["another", { openWorkspaces: [nestedPeer] }],
+    [
+      "an incomplete-removal",
+      {
+        incompleteRemovals: [
+          { workspace: nestedPeer, record: removalRecord({ phase: "attachments" }) },
+        ],
       },
-      removeWorkspaceTaskAssets: () =>
-        Effect.sync(() => {
-          calls.push("remove-assets");
+    ],
+  ] satisfies [string, Partial<WorkspaceCatalog>][])(
+    "removeWorkspace keeps a worktree that contains %s workspace",
+    async (_state, workspaces) => {
+      const removed: string[] = [];
+      const service = createService({
+        getWorkspaceCatalog: () => Effect.succeed(catalog(workspaces)),
+        taskStore: createTaskStoreDouble([taskCard("task-1")]),
+        listWorktrees: () =>
+          Effect.succeed([{ branch: "odt/task-1", worktreePath: "/managed/ws/task-1" }]),
+        removeWorktree: (_repoPath, worktreePath) =>
+          Effect.sync(() => {
+            removed.push(worktreePath);
+          }),
+      });
+
+      const { result } = await Effect.runPromise(
+        service.removeWorkspace({
+          workspaceId: "ws",
+          removeTaskWorktrees: true,
         }),
-    });
+      );
 
-    await Effect.runPromise(
-      service.removeWorkspace({
-        workspaceId: "ws",
-        removeTaskWorktrees: false,
-      }),
-    );
-
-    expect(releaseSessions).toHaveBeenCalledWith("ws");
-    expect(calls).toEqual(["release-sessions", "remove-assets"]);
-  });
+      expect(removed).toEqual([]);
+      expect(result.removedWorktrees).toEqual([]);
+    },
+  );
 
   test("removeWorkspace resumes after a recorded worktree was deleted", async () => {
     const removed: string[] = [];

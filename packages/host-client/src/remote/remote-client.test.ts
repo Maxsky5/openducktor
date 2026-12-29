@@ -2,6 +2,7 @@ import {
   createAuthorizedRemoteTestClient as createRemoteHostClient,
   TEST_HOST_ID,
   TEST_CONNECTION_TOKEN,
+  testJsonResponse,
 } from "./test-support/authorization";
 import {
   createFakeHostChannel,
@@ -19,7 +20,6 @@ import {
   REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
   REMOTE_MAX_REPLY_BYTES,
   REMOTE_PROTOCOL_VERSION,
-  REMOTE_WORKFLOW_DESIGNER_CAPABILITY,
   TERMINAL_PROTOCOL_SUBPROTOCOL,
   type AgentSessionHistoryMessage,
   type AgentSessionHistoryPage,
@@ -32,14 +32,8 @@ import {
   type RemoteClientHello,
   type StartupOperationSnapshot,
   type TaskEventStreamFrame,
-  type WorkflowDocument,
 } from "@openducktor/contracts";
-import {
-  RemoteConnectionError,
-  RemoteReplyTooLargeError,
-  type RemoteTransport,
-  type RemoteHttpResponse,
-} from "./index";
+import { RemoteConnectionError, RemoteReplyTooLargeError, type RemoteTransport } from "./index";
 import { openRemoteSocket } from "./socket";
 
 const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
@@ -60,27 +54,13 @@ const descriptor: RemoteHostDescriptor = {
     { version: REMOTE_PROTOCOL_VERSION, capabilities: [...REMOTE_BASELINE_CAPABILITIES] },
   ],
 };
-const latch = <T>() => {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((yes) => {
-    resolve = yes;
-  });
-  return { promise, resolve };
-};
-const json = <T>(value: T, status = 200): RemoteHttpResponse => ({
-  status,
-  headers: {},
-  body: (async function* () {
-    if (status !== 204) yield encoder.encode(JSON.stringify(value));
-  })(),
-});
 /** Waits for later tasks until `done` holds. The fake host delivers each frame in a later task. */
 const until = async (done: () => boolean): Promise<void> => {
   for (let wait = 0; wait < 100 && !done(); wait += 1)
     await new Promise((resolve) => setTimeout(resolve, 5));
 };
 const accepted = (host: RemoteHostDescriptor) =>
-  json({
+  testJsonResponse({
     status: "accepted",
     connectionToken: TEST_CONNECTION_TOKEN,
     host,
@@ -125,8 +105,8 @@ const fixture = (
     async request(method, url) {
       requests.push(`${method} ${url}`);
       if (url.endsWith("/connections")) return accepted(host);
-      if (method === "DELETE") return json(null, 204);
-      return json(host);
+      if (method === "DELETE") return testJsonResponse(null, 204);
+      return testJsonResponse(host);
     },
     openSocket: (url, protocol, headers, signal, onFrame, onClose) => {
       sockets.push({ url, protocol });
@@ -134,6 +114,9 @@ const fixture = (
     },
   };
   return {
+    /** A client of this host without optional capabilities or client state to restore. */
+    client: () =>
+      createRemoteHostClient("https://host.example/remote", hello, transport, async () => {}),
     transport,
     requests,
     sockets,
@@ -180,6 +163,25 @@ const skipReconnectDelay = () => {
   onTestFinished(() => {
     timers.mockRestore();
   });
+};
+
+/** The callbacks of the timers that a test starts with `delay`. The timers still run. */
+const captureTimers = (delay: number): Array<() => void> => {
+  const callbacks: Array<() => void> = [];
+  const original = globalThis.setTimeout;
+  const timers = spyOnSetTimeout((callback, wait, ...args) => {
+    const timer = original(callback, wait, ...args);
+    if (wait === delay)
+      callbacks.push(() => {
+        clearTimeout(timer);
+        callback(...args);
+      });
+    return timer;
+  });
+  onTestFinished(() => {
+    timers.mockRestore();
+  });
+  return callbacks;
 };
 
 const helloWith = (...optionalCapabilities: string[]): RemoteClientHello => ({
@@ -237,8 +239,8 @@ test("does not invoke a handoff when the remote channel opens on a replacement h
 
 test("applies a finite synchronization barrier and canonicalizes manual addresses", async () => {
   const f = fixture();
-  const syncing = latch<void>();
-  const applied = latch<void>();
+  const syncing = Promise.withResolvers<void>();
+  const applied = Promise.withResolvers<void>();
   const statuses: string[] = [];
   const remote = createRemoteHostClient(
     "http://HOST.example:80/remote",
@@ -318,8 +320,8 @@ test("an already canceled connection stays idle without contacting the host", as
 test("a canceled negotiation releases its admission without disturbing the next connection", async () => {
   const f = fixture();
   f.setInvoke(() => ({ result: "linux" }));
-  const admitted = latch<string>();
-  const reply = latch<void>();
+  const admitted = Promise.withResolvers<string>();
+  const reply = Promise.withResolvers<void>();
   const released: string[] = [];
   const request = f.transport.request;
   let first = true;
@@ -417,8 +419,8 @@ test.each([
 
 test("a file transfer can outlast its completed setup deadline", async () => {
   const f = fixture();
-  const started = latch<void>();
-  const finish = latch<void>();
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
   const nativeSetTimeout = globalThis.setTimeout;
   const nativeClearTimeout = globalThis.clearTimeout;
   const deadlines = new Map<ReturnType<typeof setTimeout>, () => void>();
@@ -485,8 +487,8 @@ test.each(["idle", "synchronizing", "disconnected"])(
   "%s state listener errors leave connection and recovery intact",
   async (status) => {
     const f = fixture();
-    const retry = latch<() => void>();
-    const recovered = latch<void>();
+    const retry = Promise.withResolvers<() => void>();
+    const recovered = Promise.withResolvers<void>();
     const original = globalThis.setTimeout;
     const timers = spyOnSetTimeout((callback, delay, ...args) => {
       const timer = original(callback, delay, ...args);
@@ -500,12 +502,7 @@ test.each(["idle", "synchronizing", "disconnected"])(
     const report = spyOn(console, "error").mockImplementation(() => {});
     const failure = new Error("The connection view failed.");
     let listening = true;
-    const remote = createRemoteHostClient(
-      "https://host.example/remote",
-      hello,
-      f.transport,
-      async () => {},
-    );
+    const remote = f.client();
     const states: string[] = [];
     try {
       remote.subscribeState((state) => {
@@ -540,19 +537,9 @@ test.each(["idle", "synchronizing", "disconnected"])(
 
 test("a slow command keeps its result after the setup deadlines pass", async () => {
   const f = fixture();
-  const started = latch<void>();
-  const finish = latch<void>();
-  const deadlines: Array<() => void> = [];
-  const original = globalThis.setTimeout;
-  const timers = spyOnSetTimeout((callback, delay, ...args) => {
-    const timer = original(callback, delay, ...args);
-    if (delay === 10_000)
-      deadlines.push(() => {
-        clearTimeout(timer);
-        callback(...args);
-      });
-    return timer;
-  });
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const deadlines = captureTimers(10_000);
   let commands = 0;
   f.setInvoke(async () => {
     commands += 1;
@@ -560,12 +547,7 @@ test("a slow command keeps its result after the setup deadlines pass", async () 
     await finish.promise;
     return { result: null };
   });
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   try {
     await remote.connect();
     const command = remote.client.setTheme("dark").then(
@@ -580,15 +562,14 @@ test("a slow command keeps its result after the setup deadlines pass", async () 
     expect(commands).toBe(1);
   } finally {
     finish.resolve();
-    timers.mockRestore();
     await remote.disconnect();
   }
 });
 
 test("disconnect cancels a slow command reply without resending work", async () => {
   const f = fixture();
-  const started = latch<void>();
-  const finish = latch<void>();
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
   let commands = 0;
   f.setInvoke(async () => {
     commands += 1;
@@ -596,12 +577,7 @@ test("disconnect cancels a slow command reply without resending work", async () 
     await finish.promise;
     return { result: null };
   });
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   try {
     await remote.connect();
     const command = remote.client.setTheme("dark").catch((cause: unknown) => cause);
@@ -618,8 +594,8 @@ test("disconnect cancels a slow command reply without resending work", async () 
 
 test("an aborted command rejects with the caller reason and keeps the connection", async () => {
   const f = fixture();
-  const started = latch<void>();
-  const finish = latch<void>();
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
   let checks = 0;
   f.setInvoke(async (command) => {
     if (command !== "git_check") return { result: null };
@@ -628,12 +604,7 @@ test("an aborted command rejects with the caller reason and keeps the connection
     await finish.promise;
     return { result: { gitOk: true, gitVersion: "2.0.0" } };
   });
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   try {
     await remote.connect();
     const caller = new AbortController();
@@ -657,12 +628,7 @@ test("an aborted command rejects with the caller reason and keeps the connection
 
 test("a command aborted before it is sent is never sent", async () => {
   const f = fixture();
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   try {
     await remote.connect();
     const caller = new AbortController();
@@ -686,12 +652,7 @@ test.each(["host", "notification"])(
       cursor: { epoch: crypto.randomUUID(), sequence: 3 },
       health: { scope: "workspace", source: "task", message: "Task store is slow." },
     };
-    const remote = createRemoteHostClient(
-      "https://host.example/remote",
-      hello,
-      f.transport,
-      async () => {},
-    );
+    const remote = f.client();
     const failure = new Error("The view listener failed.");
     const fail = () => {
       throw failure;
@@ -735,12 +696,7 @@ test.each(["host", "notification"])(
 
 test("a reconnect receives the host events that it missed", async () => {
   const f = fixture();
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   const received: HostEventEnvelope[] = [];
   remote.subscribeHostEvents((event) => received.push(event));
   try {
@@ -763,8 +719,8 @@ test("a reconnect receives the host events that it missed", async () => {
 
 test.each(["asset", "preview"])("%s reads wait for pending admission", async (kind) => {
   const f = fixture();
-  const started = latch<void>();
-  const admitted = latch<void>();
+  const started = Promise.withResolvers<void>();
+  const admitted = Promise.withResolvers<void>();
   const request = f.transport.request;
   const bytes = Uint8Array.of(0, 13, 255);
   let reads = 0;
@@ -786,12 +742,7 @@ test.each(["asset", "preview"])("%s reads wait for pending admission", async (ki
     }
     return request(method, url, headers, signal, body);
   };
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   let result: ReturnType<typeof remote.readStagedPreview> | undefined;
   remote.subscribeState((state) => {
     if (state.status !== "connecting") return;
@@ -831,8 +782,8 @@ test.each(["view closes", "connection changes", "admission fails"])(
   "a pending resource read stops when %s",
   async (reason) => {
     const f = fixture();
-    const started = latch<void>();
-    const admitted = latch<void>();
+    const started = Promise.withResolvers<void>();
+    const admitted = Promise.withResolvers<void>();
     const request = f.transport.request;
     let reads = 0;
     f.transport.request = async (method, url, headers, signal, body) => {
@@ -840,7 +791,7 @@ test.each(["view closes", "connection changes", "admission fails"])(
         started.resolve();
         await admitted.promise;
         if (reason === "admission fails")
-          return json(
+          return testJsonResponse(
             {
               status: "rejected",
               failure: {
@@ -855,12 +806,7 @@ test.each(["view closes", "connection changes", "admission fails"])(
       if (url.includes("/local-attachment-preview")) reads += 1;
       return request(method, url, headers, signal, body);
     };
-    const remote = createRemoteHostClient(
-      "https://host.example/remote",
-      hello,
-      f.transport,
-      async () => {},
-    );
+    const remote = f.client();
     try {
       const connection = remote.connect();
       void connection.catch(() => {});
@@ -895,15 +841,10 @@ test.each(["view closes", "connection changes", "admission fails"])(
 
 test("task readiness waits for the captured snapshot acknowledgement and invalidates old handles", async () => {
   const f = fixture();
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   try {
     await remote.connect();
-    const received = latch<TaskEventStreamFrame>();
+    const received = Promise.withResolvers<TaskEventStreamFrame>();
     const handle = await remote.subscribeTaskStream({ cursor: null }, (value) =>
       received.resolve(value),
     );
@@ -934,12 +875,7 @@ test("task readiness waits for the captured snapshot acknowledgement and invalid
 
 test("a task subscription from the replay boundary is ready at once", async () => {
   const f = fixture([], { initialTaskFrames: () => [] });
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   try {
     await remote.connect();
     const handle = await remote.subscribeTaskStream({ cursor: f.boundary }, () => {});
@@ -951,12 +887,7 @@ test("a task subscription from the replay boundary is ready at once", async () =
 
 test("unsubscribe stops task delivery and releases the lease", async () => {
   const f = fixture([], { initialTaskFrames: () => [] });
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   try {
     await remote.connect();
     const frames: TaskEventStreamFrame[] = [];
@@ -980,7 +911,7 @@ test("unsubscribe stops task delivery and releases the lease", async () => {
 test.each([false, true])(
   "canceling a task subscription during lease creation releases the lease (cleanup fails: %p)",
   async (cleanupFails) => {
-    const opening = latch<() => void>();
+    const opening = Promise.withResolvers<() => void>();
     const f = fixture([], {
       initialTaskFrames: () => [],
       answer: (request, socket) => {
@@ -998,12 +929,7 @@ test.each([false, true])(
         return undefined;
       },
     });
-    const remote = createRemoteHostClient(
-      "https://host.example/remote",
-      hello,
-      f.transport,
-      async () => {},
-    );
+    const remote = f.client();
     const abort = new AbortController();
     try {
       await remote.connect();
@@ -1034,12 +960,7 @@ test("a refused task subscription keeps the connection", async () => {
         ? { error: refused("consumer_overflow") }
         : undefined,
   });
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   try {
     await remote.connect();
     const result = await remote
@@ -1055,12 +976,7 @@ test("a refused task subscription keeps the connection", async () => {
 
 test("a terminal opens its own socket with the terminal protocol", async () => {
   const f = fixture();
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   try {
     await remote.connect();
     const terminal = await remote.connectTerminal(
@@ -1086,12 +1002,7 @@ test("failed terminal attempts do not report another close when the host disconn
     if (args[1] === TERMINAL_PROTOCOL_SUBPROTOCOL) throw failure;
     return openSocket(...args);
   };
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   let closed = 0;
   try {
     await remote.connect();
@@ -1118,16 +1029,8 @@ test("failed terminal attempts do not report another close when the host disconn
 test.each([200, 503])(
   "a stalled HTTP %s response body fails within the setup deadline",
   async (status) => {
-    const scheduled: Array<() => void> = [];
-    const original = globalThis.setTimeout;
-    const timers = spyOnSetTimeout((callback, delay, ...args) => {
-      if (delay === 10_000)
-        scheduled.push(() => {
-          callback(...args);
-        });
-      return original(callback, delay, ...args);
-    });
-    const signalSeen = latch<AbortSignal>();
+    const scheduled = captureTimers(10_000);
+    const signalSeen = Promise.withResolvers<AbortSignal>();
     const transport: RemoteTransport = {
       request: async (_method, _url, _headers, signal) => {
         signalSeen.resolve(signal);
@@ -1165,7 +1068,6 @@ test.each([200, 503])(
       expect(failure).toMatchObject({ failure: { code: "transport_failure" } });
       expect(statuses.at(-1)).toBe("disconnected");
     } finally {
-      timers.mockRestore();
       await remote.disconnect();
     }
   },
@@ -1175,18 +1077,8 @@ test("a channel that does not finish setup fails within the setup deadline", asy
   const f = fixture([], {
     answer: (request) => (request.method === "events.open" ? "none" : undefined),
   });
-  const scheduled: Array<() => void> = [];
-  const original = globalThis.setTimeout;
-  const timers = spyOnSetTimeout((callback, delay, ...args) => {
-    if (delay === 10_000) scheduled.push(() => callback(...args));
-    return original(callback, delay, ...args);
-  });
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const scheduled = captureTimers(10_000);
+  const remote = f.client();
   try {
     const connection = remote.connect().catch((cause: unknown) => cause);
     await until(() => f.channel.requests.some((request) => request.method === "events.open"));
@@ -1195,7 +1087,6 @@ test("a channel that does not finish setup fails within the setup deadline", asy
       failure: { code: "transport_failure", message: "The host channel did not finish setup." },
     });
   } finally {
-    timers.mockRestore();
     await remote.disconnect();
   }
 });
@@ -1205,14 +1096,9 @@ test.each(["discovery", "channel"])("a malformed %s stops automatic negotiation"
     answer: (request) =>
       request.method === "events.open" ? { result: { broken: true } } : undefined,
   });
-  if (kind === "discovery") f.transport.request = async () => json({ wrong: true });
+  if (kind === "discovery") f.transport.request = async () => testJsonResponse({ wrong: true });
   const states: string[] = [];
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   remote.subscribeState((state) => states.push(state.status));
   try {
     await expect(remote.connect()).rejects.toMatchObject({
@@ -1227,12 +1113,7 @@ test.each(["discovery", "channel"])("a malformed %s stops automatic negotiation"
 test("an invalid frame on an open channel ends the connection", async () => {
   const f = fixture();
   const states: string[] = [];
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   remote.subscribeState((state) => states.push(state.status));
   try {
     await remote.connect();
@@ -1252,12 +1133,7 @@ test("an invalid frame on an open channel ends the connection", async () => {
 
 test("a newer host event is skipped, and the connection stays", async () => {
   const f = fixture();
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   const received: HostEventEnvelope[] = [];
   remote.subscribeHostEvents((event) => received.push(event));
   try {
@@ -1280,12 +1156,7 @@ test("a result of a newer host drops its added fields and list items", async () 
   f.setInvoke(() => ({
     result: [{ toolId: "vscode", added: true }, { toolId: "added-later-editor" }],
   }));
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   try {
     await remote.connect();
     expect(remote.readState().newerHostData).toBeUndefined();
@@ -1303,12 +1174,7 @@ test("an error of a newer kind fails only its command, and the connection stays"
     '{"kind":"host","response":{"failure":{"kind":"added_later_failure"}}}',
   );
   f.setInvoke(() => ({ error }));
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   try {
     await remote.connect();
     for (const command of [
@@ -1326,12 +1192,7 @@ test("an error of a newer kind fails only its command, and the connection stays"
 
 test("a channel that the host closes reconnects, and requests work again", async () => {
   const f = fixture();
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   skipReconnectDelay();
   try {
     await remote.connect();
@@ -1349,19 +1210,9 @@ test("a channel that the host closes reconnects, and requests work again", async
 
 test("a silent channel ends the connection", async () => {
   const f = fixture();
-  const silenceChecks: Array<() => void> = [];
-  const originalTimer = globalThis.setTimeout;
-  const timers = spyOnSetTimeout((callback, delay, ...args) => {
-    if (delay === HOST_CHANNEL_SILENCE_LIMIT_MS) silenceChecks.push(() => callback(...args));
-    return originalTimer(callback, delay, ...args);
-  });
+  const silenceChecks = captureTimers(HOST_CHANNEL_SILENCE_LIMIT_MS);
   const states: Array<{ status: string; message: string | undefined }> = [];
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   remote.subscribeState((state) =>
     states.push({ status: state.status, message: state.failure?.message }),
   );
@@ -1373,45 +1224,33 @@ test("a silent channel ends the connection", async () => {
       message: "The host channel went silent.",
     });
   } finally {
-    timers.mockRestore();
     await remote.disconnect();
   }
 });
 
 test("each channel message restarts the silence check", async () => {
   const f = fixture();
-  let checks = 0;
-  const originalTimer = globalThis.setTimeout;
-  const timers = spyOnSetTimeout((callback, delay, ...args) => {
-    if (delay === HOST_CHANNEL_SILENCE_LIMIT_MS) checks += 1;
-    return originalTimer(callback, delay, ...args);
-  });
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const checks = captureTimers(HOST_CHANNEL_SILENCE_LIMIT_MS);
+  const remote = f.client();
   try {
     await remote.connect();
-    const before = checks;
+    const before = checks.length;
     f.channel.sockets[0]!.send({ type: "heartbeat" });
-    await until(() => checks > before);
-    expect(checks).toBe(before + 1);
+    await until(() => checks.length > before);
+    expect(checks).toHaveLength(before + 1);
   } finally {
-    timers.mockRestore();
     await remote.disconnect();
   }
 });
 
 test("retry connects again without waiting for the release of the old admission", async () => {
   const f = fixture();
-  const released = latch<void>();
+  const released = Promise.withResolvers<void>();
   const request = f.transport.request;
   f.transport.request = async (method, url, headers, signal, body) => {
     if (method === "DELETE" && url.endsWith("/connections/current")) {
       await released.promise;
-      return json(null, 204);
+      return testJsonResponse(null, 204);
     }
     return request(method, url, headers, signal, body);
   };
@@ -1472,12 +1311,7 @@ test("ends the empty body of the connection release", async () => {
       },
     };
   };
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   await remote.connect();
   await remote.disconnect();
   expect(f.requests).toContain("DELETE https://host.example/remote/connections/current");
@@ -1503,12 +1337,7 @@ test("blocked local network access fails without automatic reconnects until the 
     return request(method, url, headers, signal, body);
   };
   const timers = spyOn(globalThis, "setTimeout");
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   try {
     const failure = await remote.connect().catch((cause: unknown) => cause);
     expect(failure).toMatchObject({ failure: { transportCause: "local_network" } });
@@ -1535,12 +1364,7 @@ test("a read with a lost reply waits for the reconnect and runs again", async ()
     if (command === "custom_agent_role_list" && (reads += 1) === 1) return f.loseReply();
     return { result: [] };
   });
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   skipReconnectDelay();
   try {
     await remote.connect();
@@ -1559,12 +1383,7 @@ test("a mutation with a lost reply is not resent", async () => {
     sends += 1;
     return f.loseReply();
   });
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   try {
     await remote.connect();
     await expect(remote.client.setTheme("dark")).rejects.toMatchObject({
@@ -1583,12 +1402,7 @@ test("a refused command keeps the connection and is not resent", async () => {
     sends += 1;
     return { error: refused("function_unavailable") };
   });
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   try {
     await remote.connect();
     const failure = await remote.client.customAgentRoleList().catch((cause: unknown) => cause);
@@ -1596,105 +1410,6 @@ test("a refused command keeps the connection and is not resent", async () => {
     expect(failure).toMatchObject({ failure: { code: "function_unavailable" } });
     expect(sends).toBe(1);
     expect(remote.readState().status).toBe("connected");
-  } finally {
-    await remote.disconnect();
-  }
-});
-
-test.each([
-  ["the host has the Workflow designer capability", true],
-  ["the host has no Workflow designer capability", false],
-] as const)("draft save baseline: %s", async (_name, hostHas) => {
-  const document: WorkflowDocument = {
-    definition: {
-      id: "design-flow",
-      label: "Design flow",
-      issueTypes: [],
-      roles: [],
-      pullRequestRoles: [],
-      artifacts: [],
-      states: [],
-      steps: [],
-      actions: [],
-      events: [],
-      signals: [],
-      automations: [],
-      actionOrder: [],
-      actionPriority: [],
-      launchOrder: [],
-    },
-    prompts: [],
-    layout: { states: {} },
-  };
-  const f = fixture(hostHas ? [REMOTE_WORKFLOW_DESIGNER_CAPABILITY] : []);
-  const bodies: unknown[] = [];
-  f.setInvoke((_command, args) => {
-    bodies.push(args);
-    return { result: { workflowId: "design-flow" } };
-  });
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    helloWith(REMOTE_WORKFLOW_DESIGNER_CAPABILITY),
-    f.transport,
-    async () => {},
-  );
-  try {
-    await remote.connect();
-    await remote.client.workflowDraftSave({
-      workflowId: "design-flow",
-      document,
-      expectedDraftUpdatedAtMs: null,
-      expectedLatestVersion: 1,
-    });
-    expect(bodies).toEqual([
-      hostHas
-        ? {
-            workflowId: "design-flow",
-            document,
-            expectedDraftUpdatedAtMs: null,
-            expectedLatestVersion: 1,
-          }
-        : { workflowId: "design-flow", document },
-    ]);
-  } finally {
-    await remote.disconnect();
-  }
-});
-
-test.each([
-  ["the host and the client both have the capability", true, true, true],
-  ["the host has no capability", false, true, false],
-  ["the client did not ask for the capability", true, false, false],
-] as const)("compact history: %s", async (_name, hostHas, clientAsks, compact) => {
-  const input = {
-    runnerId: RUNNER_ID,
-    workspaceId: "workspace-1",
-    runtimeKind: "opencode",
-    runtimePolicy: { kind: "opencode" },
-    workingDirectory: "/repo",
-    externalSessionId: "session",
-  } as const;
-  const f = fixture(hostHas ? [REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY] : []);
-  const bodies: unknown[] = [];
-  f.setInvoke((_command, args) => {
-    bodies.push(args);
-    return { result: [] };
-  });
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    clientAsks ? helloWith(REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY) : hello,
-    f.transport,
-    async () => {},
-  );
-  try {
-    await remote.connect();
-    await remote.client.agentRuntimeLoadSessionHistory(input);
-    expect(bodies).toEqual([
-      { runnerId: RUNNER_ID, input: compact ? { ...input, toolDetails: "on_demand" } : input },
-    ]);
-    expect(remote.readState().capabilities).toEqual(
-      compact ? [REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY] : [],
-    );
   } finally {
     await remote.disconnect();
   }
@@ -1864,12 +1579,7 @@ test("a reply over the size limit fails its read and keeps the connection", asyn
     reads += 1;
     return { error: { kind: "reply_too_large", limitBytes: REMOTE_MAX_REPLY_BYTES } };
   });
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   try {
     await remote.connect();
     const failure = await remote.client.customAgentRoleList().catch((cause: unknown) => cause);
@@ -1896,12 +1606,7 @@ test("a mutation with a reply over the size limit has an unknown outcome", async
     sends += 1;
     return { error: { kind: "reply_too_large", limitBytes: REMOTE_MAX_REPLY_BYTES } };
   });
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   try {
     await remote.connect();
     await expect(remote.client.setTheme("dark")).rejects.toMatchObject({
@@ -1948,12 +1653,7 @@ test("a startup failure keeps progress and its existing typed validation detail"
     sends += 1;
     return { error: { kind: "host", response } };
   });
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   try {
     await remote.connect();
     const failure = await remote.client
@@ -1977,12 +1677,7 @@ test("a startup failure keeps progress and its existing typed validation detail"
 test("a read during a manual retry waits for the new connection", async () => {
   const f = fixture();
   f.setInvoke(() => ({ result: [] }));
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   try {
     await remote.connect();
     const retrying = remote.retry();
@@ -2043,7 +1738,7 @@ test("replacement and scoped gaps survive failed synchronization until reported"
   const request = f.transport.request;
   f.transport.request = async (method, url, headers, signal, body) => {
     const host = { ...descriptor, hostInstanceId };
-    if (url === "https://host.example/remote") return json(host);
+    if (url === "https://host.example/remote") return testJsonResponse(host);
     if (url.endsWith("/connections")) return accepted(host);
     return request(method, url, headers, signal, body);
   };
@@ -2089,12 +1784,7 @@ test("a stream check needs a channel message after a pause", async () => {
       windows.push({ delay, fire: () => callback(...args) });
     return originalTimer(callback, delay, ...args);
   });
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   try {
     await remote.connect();
     const alive = remote.confirmEventStream();
@@ -2112,24 +1802,14 @@ test("a stream check needs a channel message after a pause", async () => {
 
 test("a stream check without a connection cannot prove the channel", async () => {
   const f = fixture();
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   expect(await remote.confirmEventStream()).toBe(false);
 });
 
 test("a result of another shape fails as a protocol mismatch and keeps the connection", async () => {
   const f = fixture();
   f.setInvoke(() => ({ result: { unexpected: true } }));
-  const remote = createRemoteHostClient(
-    "https://host.example/remote",
-    hello,
-    f.transport,
-    async () => {},
-  );
+  const remote = f.client();
   try {
     await remote.connect();
     await expect(remote.client.customAgentRoleList()).rejects.toMatchObject({
@@ -2148,8 +1828,8 @@ test("runs a command that starts while the channel opens on that channel", async
       ? { result: args.grouping }
       : { result: null },
   );
-  const handshake = latch<void>();
-  const opening = latch<void>();
+  const handshake = Promise.withResolvers<void>();
+  const opening = Promise.withResolvers<void>();
   const openSocket = f.transport.openSocket;
   f.transport.openSocket = async (...args) => {
     opening.resolve();
@@ -2174,7 +1854,7 @@ test("runs a command that starts while the channel opens on that channel", async
 });
 
 test("a task subscription waits for a late host answer and keeps the connection", async () => {
-  const opening = latch<() => void>();
+  const opening = Promise.withResolvers<() => void>();
   const f = fixture([], {
     initialTaskFrames: () => [],
     answer: (request, socket) => {

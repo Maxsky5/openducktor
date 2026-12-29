@@ -1,9 +1,9 @@
 import { specPlanBuildWorkflow, roleDefaultPanel } from "@openducktor/workflows";
 
 import { describe, expect, test } from "bun:test";
-import type { BrowserTabSummary, TerminalSummary } from "@openducktor/contracts";
+import type { BrowserTabSummary } from "@openducktor/contracts";
 import type { TerminalTab } from "@openducktor/frontend-core/terminals/terminal-presentation-state";
-import { sessionPanelContext as context } from "@/test-utils/session-panel-fixtures";
+import { sessionPanelContext as context, terminalTab } from "@/test-utils/session-panel-fixtures";
 import {
   browserTabIdFixture,
   createBrowserTabSummaryFixture,
@@ -34,26 +34,10 @@ import {
 } from "./session-panel-layout";
 import type { SideChatRow } from "@openducktor/frontend-core/sessions/side-chats";
 
-const readyTab = (terminalId: string, tabId = `tab:${terminalId}`): TerminalTab => {
-  const summary: TerminalSummary = {
-    terminalId,
-    label: terminalId,
-    context: { workspaceId: "repo", taskId: "task-1" },
-    initialWorkingDir: "/repo",
-    createdAt: "2026-10-09T00:00:00.000Z",
-    lifecycle: "running",
-    exit: null,
-    startedBy: "user",
-  };
-  return {
-    tabId,
-    terminalId,
-    summary,
-    awaitingLifecycleSync: false,
-    error: null,
-    requestState: "ready",
-  };
-};
+const readyTab = (terminalId: string, tabId = `tab:${terminalId}`): TerminalTab => ({
+  ...terminalTab(terminalId),
+  tabId,
+});
 
 const ids = (layout: SessionPanelLayout, panel: "right" | "bottom", ctx: SessionPanelContext) =>
   shownPanelTabs(layout, panel, ctx).map((tab) => tab.id);

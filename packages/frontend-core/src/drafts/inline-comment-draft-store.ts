@@ -32,7 +32,6 @@ export type InlineCommentDraft = ReviewComment & {
   revision: number;
   submissionId: string | null;
   createdAt: number;
-  updatedAt: number;
   status: InlineCommentStatus;
 };
 
@@ -69,12 +68,6 @@ export type InlineCommentDraftStore = {
     folder?: string | null,
   ) => void;
   getDraftCount: (ownerKey: string) => number;
-  getFileDraftCount: (ownerKey: string, filePath: string, diffScope?: DiffScope) => number;
-  getDraftsForFile: (
-    ownerKey: string,
-    filePath: string,
-    diffScope?: DiffScope,
-  ) => InlineCommentDraft[];
   getPersistenceWarning: (ownerKey: string) => InlineCommentPersistenceWarning | null;
   hydrate: (ownerKey: string) => void;
   flush: () => void;
@@ -152,14 +145,10 @@ export const createInlineCommentDraftStore = ({
   const generateRevision = (): number => ++nextRevision;
   const generateSubmissionId = (): string => `submission-${Date.now()}-${++nextSubmissionId}`;
 
-  const toRestoredDraft = (
-    comment: PersistedInlineCommentDraft,
-    updatedAt: number,
-  ): InlineCommentDraft => ({
+  const toRestoredDraft = (comment: PersistedInlineCommentDraft): InlineCommentDraft => ({
     ...comment,
     revision: generateRevision(),
     submissionId: null,
-    updatedAt,
     status: "pending",
   });
 
@@ -209,7 +198,6 @@ export const createInlineCommentDraftStore = ({
         revision: generateRevision(),
         submissionId: null,
         createdAt: Date.now(),
-        updatedAt: Date.now(),
         status: "pending",
       };
       set((state) => ({
@@ -242,7 +230,6 @@ export const createInlineCommentDraftStore = ({
                   text: trimmedText,
                   revision: generateRevision(),
                   submissionId: null,
-                  updatedAt: Date.now(),
                 }
               : currentDraft,
           ),
@@ -379,20 +366,6 @@ export const createInlineCommentDraftStore = ({
 
     getDraftCount: (ownerKey) => get().getPendingDrafts(ownerKey).length,
 
-    getFileDraftCount: (ownerKey, filePath, diffScope) =>
-      readOwnerDrafts(ownerKey).filter(
-        (draft) =>
-          draft.filePath === filePath && (diffScope == null || draft.diffScope === diffScope),
-      ).length,
-
-    getDraftsForFile: (ownerKey, filePath, diffScope) =>
-      readOwnerDrafts(ownerKey)
-        .filter(
-          (draft) =>
-            draft.filePath === filePath && (diffScope == null || draft.diffScope === diffScope),
-        )
-        .sort(compareDrafts),
-
     getPersistenceWarning: (ownerKey) => get().persistenceWarningsByOwner[ownerKey] ?? null,
 
     hydrate: (ownerKey) => {
@@ -402,9 +375,7 @@ export const createInlineCommentDraftStore = ({
         set((state) => ({
           draftsByOwner: {
             ...state.draftsByOwner,
-            [ownerKey]: restored.items.map((comment) =>
-              toRestoredDraft(comment, restored.updatedAt),
-            ),
+            [ownerKey]: restored.items.map(toRestoredDraft),
           },
         }));
       }

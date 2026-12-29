@@ -157,11 +157,7 @@ const writeGlobalPrompts: HostSettingsWriter = (session, current, next) =>
     return settingsGroupChanged(overrides || appends);
   });
 
-const writeRuntimes = (
-  session: HostDatabaseSession,
-  current: ServerConfig | null,
-  next: ServerConfig,
-) =>
+const writeRuntimes: HostSettingsWriter = (session, current, next) =>
   Effect.gen(function* () {
     let changed = false;
     for (const kind of new Set([
@@ -176,6 +172,7 @@ const writeRuntimes = (
   });
 
 const writers: readonly HostSettingsWriter[] = [
+  writeRuntimes,
   writeHostRow,
   writeWorkspaces,
   writeCustomRoles,
@@ -196,8 +193,6 @@ export const applyHostSharedConfigEdits = (
       "settings write",
     );
     const changes: HostSettingsChanges = { changed: false, membershipChanged: false };
-    const runtimeChanges = yield* writeRuntimes(session, current, next);
-    changes.changed ||= runtimeChanges.changed;
     for (const write of writers) {
       const group = yield* write(session, current, next);
       changes.changed ||= group.changed;

@@ -7,24 +7,29 @@ import { createEffectHostCommandRouter } from "../router/host-command-router";
 import { createWorkspaceFilesCommandHandlers } from "./workspace-files-command-handlers";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
+const routerWith = (overrides: Partial<WorkspaceFilesService>) =>
+  createEffectHostCommandRouter({
+    runnerId: TEST_RUNNER_ID,
+    handlers: createWorkspaceFilesCommandHandlers({
+      dispose: () => Effect.void,
+      refreshTree: () => Effect.die("Unexpected refreshTree"),
+      listTree: () => Effect.die("Unexpected listTree"),
+      readTextFile: () => Effect.die("Unexpected readTextFile"),
+      prepareDownload: () => Effect.die("Unexpected prepareDownload"),
+      writeTextFile: () => Effect.die("Unexpected writeTextFile"),
+      ...overrides,
+    }),
+  });
+
 describe("createWorkspaceFilesCommandHandlers", () => {
   test("validates the incremental cursor before dispatching the refresh", async () => {
     let reads = 0;
-    const service: WorkspaceFilesService = {
-      dispose: () => Effect.void,
-      listTree: () => Effect.die("Unexpected full read"),
-      readTextFile: () => Effect.die("Unexpected text read"),
-      prepareDownload: () => Effect.die("Unexpected download"),
-      writeTextFile: () => Effect.die("Unexpected write"),
+    const router = routerWith({
       refreshTree: (input) => {
         reads += 1;
         expect(input.rootPath).toBe(" /repo ");
         return Effect.succeed({ kind: "reset_required", reason: "missing_view" });
       },
-    };
-    const router = createEffectHostCommandRouter({
-      runnerId: TEST_RUNNER_ID,
-      handlers: createWorkspaceFilesCommandHandlers(service),
     });
     const input = {
       runnerId: TEST_RUNNER_ID,
@@ -49,14 +54,11 @@ describe("createWorkspaceFilesCommandHandlers", () => {
 
   test("preserves significant whitespace in workspace root paths", async () => {
     const receivedRootPaths: string[] = [];
-    const service: WorkspaceFilesService = {
-      dispose: () => Effect.void,
-      refreshTree: () => Effect.die("Unexpected refreshTree"),
+    const router = routerWith({
       listTree: (input) => {
         receivedRootPaths.push(input.rootPath);
         return Effect.succeed({ rootPath: input.rootPath, entries: [] });
       },
-      prepareDownload: () => Effect.die("Unexpected download"),
       readTextFile: (input) => {
         receivedRootPaths.push(input.rootPath);
         return Effect.succeed({
@@ -69,11 +71,6 @@ describe("createWorkspaceFilesCommandHandlers", () => {
           revision: "revision-1",
         });
       },
-      writeTextFile: () => Effect.die("not used"),
-    };
-    const router = createEffectHostCommandRouter({
-      runnerId: TEST_RUNNER_ID,
-      handlers: createWorkspaceFilesCommandHandlers(service),
     });
 
     await Effect.runPromise(
@@ -96,11 +93,7 @@ describe("createWorkspaceFilesCommandHandlers", () => {
   test("preserves significant whitespace in relative file paths", async () => {
     const receivedRelativePaths: string[] = [];
     const receivedScopes: unknown[] = [];
-    const service: WorkspaceFilesService = {
-      dispose: () => Effect.void,
-      refreshTree: () => Effect.die("Unexpected refreshTree"),
-      listTree: () => Effect.die("not used"),
-      prepareDownload: () => Effect.die("Unexpected download"),
+    const router = routerWith({
       readTextFile: (input) => {
         receivedRelativePaths.push(input.relativePath);
         receivedScopes.push(input.scope);
@@ -114,11 +107,6 @@ describe("createWorkspaceFilesCommandHandlers", () => {
           revision: "revision-1",
         });
       },
-      writeTextFile: () => Effect.die("not used"),
-    };
-    const router = createEffectHostCommandRouter({
-      runnerId: TEST_RUNNER_ID,
-      handlers: createWorkspaceFilesCommandHandlers(service),
     });
 
     await Effect.runPromise(
@@ -146,12 +134,7 @@ describe("createWorkspaceFilesCommandHandlers", () => {
 
   test("routes a strict text file write input and returns the authoritative result", async () => {
     const received: WorkspaceTextFileWriteInput[] = [];
-    const service: WorkspaceFilesService = {
-      dispose: () => Effect.void,
-      refreshTree: () => Effect.die("Unexpected refreshTree"),
-      listTree: () => Effect.die("not used"),
-      readTextFile: () => Effect.die("not used"),
-      prepareDownload: () => Effect.die("Unexpected download"),
+    const router = routerWith({
       writeTextFile: (input) => {
         received.push(input);
         return Effect.succeed({
@@ -164,10 +147,6 @@ describe("createWorkspaceFilesCommandHandlers", () => {
           revision: "revision-2",
         });
       },
-    };
-    const router = createEffectHostCommandRouter({
-      runnerId: TEST_RUNNER_ID,
-      handlers: createWorkspaceFilesCommandHandlers(service),
     });
 
     const result = await Effect.runPromise(
@@ -194,20 +173,11 @@ describe("createWorkspaceFilesCommandHandlers", () => {
 
   test("rejects invalid write input before calling the service", async () => {
     const received: WorkspaceTextFileWriteInput[] = [];
-    const service: WorkspaceFilesService = {
-      dispose: () => Effect.void,
-      refreshTree: () => Effect.die("Unexpected refreshTree"),
-      listTree: () => Effect.die("not used"),
-      readTextFile: () => Effect.die("not used"),
-      prepareDownload: () => Effect.die("Unexpected download"),
+    const router = routerWith({
       writeTextFile: (input) => {
         received.push(input);
         return Effect.die("invalid input reached the service");
       },
-    };
-    const router = createEffectHostCommandRouter({
-      runnerId: TEST_RUNNER_ID,
-      handlers: createWorkspaceFilesCommandHandlers(service),
     });
 
     const exit = await Effect.runPromiseExit(

@@ -5,11 +5,8 @@ import {
   type RuntimeProfileId,
 } from "@openducktor/contracts";
 import {
-  buildModelPickerSelectionPolicy,
-  formatModelPickerRuntimeLabel,
   hasAvailableModelPickerFavorites,
   isSameModelPickerValue,
-  matchesRuntimeProfileLock,
   modelPickerRuntimeProfileId,
   type ModelPickerItem,
   type ModelPickerRuntime,
@@ -17,6 +14,7 @@ import {
   type ModelPickerView,
   modelPickerValueKey,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
+import { formatHarnessAndProfileName } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { resolveModelPickerActiveView } from "@openducktor/frontend-core/sessions/model-selection/model-picker-presentation";
 
 /** One button of the runtime switch: Favorites, or one runtime profile. */
@@ -25,8 +23,6 @@ export type ModelPickerTab = {
   label: string;
   /** The runtime of the tab, or null for Favorites. */
   runtimeKind: RuntimeKind | null;
-  /** Why the tab cannot open, or null when it can. */
-  disabledReason: string | null;
 };
 
 export type ModelPickerHeaderRow = {
@@ -50,13 +46,6 @@ export type ModelPickerModelRow = {
 
 export type ModelPickerListRow = ModelPickerHeaderRow | ModelPickerModelRow;
 
-/** The runtime or profile that a picker locks the choice to, with the reason for the lock. */
-export type ModelPickerLock = {
-  runtimeKind: RuntimeKind;
-  runtimeProfileId?: RuntimeProfileId | undefined;
-  reason: string;
-};
-
 /**
  * The runtime switch, as the desktop rail: Favorites when a runtime has a favorite model, then
  * each runtime profile. The tab hides while no runtime has a favorite; the star of a model row adds one.
@@ -64,39 +53,24 @@ export type ModelPickerLock = {
 export const modelPickerTabs = (
   runtimes: readonly ModelPickerRuntime[],
   favorites: readonly AgentModelFavorite[] | null,
-  lock: ModelPickerLock | null,
 ): ModelPickerTab[] => {
-  const hasFavorites = hasAvailableModelPickerFavorites(
-    runtimes,
-    favorites,
-    lock?.runtimeKind,
-    lock?.runtimeProfileId,
-  );
+  const hasFavorites = hasAvailableModelPickerFavorites(runtimes, favorites);
   const runtimeTabs = runtimes.map((runtime) => {
     const profileId = modelPickerRuntimeProfileId(runtime);
     return {
       view: profileId,
       label: runtime.profileLabel ?? runtime.descriptor.label,
       runtimeKind: runtime.descriptor.kind,
-      disabledReason:
-        runtime.disabledReason ??
-        (lock && !matchesRuntimeProfileLock(runtime, lock.runtimeKind, lock.runtimeProfileId)
-          ? lock.reason
-          : null),
     };
   });
   return hasFavorites
-    ? [
-        { view: "favorites", label: "Favorites", runtimeKind: null, disabledReason: null },
-        ...runtimeTabs,
-      ]
+    ? [{ view: "favorites", label: "Favorites", runtimeKind: null }, ...runtimeTabs]
     : runtimeTabs;
 };
 
 type ModelPickerViewInput = {
   runtimes: readonly ModelPickerRuntime[];
   favorites: readonly AgentModelFavorite[] | null;
-  lock: ModelPickerLock | null;
   /** The runtime of the selected model, or null. */
   selectionRuntimeKind: RuntimeKind | null;
   /** The runtime profile of the selected model, or null. */
@@ -110,14 +84,13 @@ type ModelPickerViewInput = {
 export const openingModelPickerView = ({
   runtimes,
   favorites,
-  lock,
   selectionRuntimeKind,
   selectionProfileId,
 }: ModelPickerViewInput): ModelPickerView =>
   resolveModelPickerActiveView(
     runtimes,
     favorites,
-    buildModelPickerSelectionPolicy(lock?.runtimeKind, lock?.runtimeProfileId, lock?.reason),
+    { kind: "editable" },
     selectionRuntimeKind,
     selectionProfileId,
   );
@@ -203,7 +176,7 @@ export const buildModelPickerRows = ({
       const first = group[0];
       if (!first) return [];
       const profileId = resolveRuntimeProfileId(first.runtime.kind, first.runtimeProfileId);
-      const title = formatModelPickerRuntimeLabel(first.runtime.label, first.profileLabel);
+      const title = formatHarnessAndProfileName(first.runtime.label, first.profileLabel);
       return [
         header(`runtime:${profileId}`, title, first.runtime.kind, false),
         ...group.map((item) => modelRow(item, selectedValue, true)),

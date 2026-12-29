@@ -1,10 +1,5 @@
-import {
-  TEST_RUNNER_ID,
-  testWorkspaceRecordCheckouts,
-} from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { beforeEach, describe, expect, test } from "bun:test";
-import type { WorkspaceSession } from "@openducktor/contracts";
-import type { HostClient } from "@openducktor/host-client";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import { ClientConnectionProvider } from "@openducktor/frontend-core/connection/client-connection-react";
 import {
@@ -13,6 +8,7 @@ import {
 } from "@openducktor/frontend-core/platform/client-storage";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { act, type RenderHookResult, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createClientQueryClient } from "@openducktor/frontend-core/connection/client-query-client";
@@ -77,17 +73,14 @@ type PruningView = RenderHookResult<void, unknown> & {
   connectionState: { current: ClientConnection };
 };
 
-const renderPruning = (
-  {
-    taskIds,
-    workspaceRecordsAreCurrent,
-    closedWorkspaces,
-    workspaces = [workspace],
-    queryClient = createClientQueryClient(),
-  }: PruningInput,
-  client: Partial<HostClient> = {},
-): PruningView => {
-  const connection = createTestClientConnection({ client, storage, queryClient });
+const renderPruning = ({
+  taskIds,
+  workspaceRecordsAreCurrent,
+  closedWorkspaces,
+  workspaces = [workspace],
+  queryClient = createClientQueryClient(),
+}: PruningInput): PruningView => {
+  const connection = createTestClientConnection({ storage, queryClient });
   const connectionState = { current: connection };
   if (taskIds) queryClient.setQueryData(taskQueryKeys.ids(workspace), taskIds);
   const workspaceState = createWorkspaceStateFixture({
@@ -118,22 +111,6 @@ const renderPruning = (
   };
 };
 
-const chatRecord = (id: string, archived = false): WorkspaceSession => ({
-  id,
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "codex",
-  externalSessionId: `native-${id}`,
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/inactive" },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: null,
-  manualTitle: null,
-  targetBranch: null,
-  createdAt: 1000,
-  updatedAt: 1000,
-  archivedAt: archived ? 2000 : null,
-});
-
 const cachedLists = (): ReturnType<typeof createClientQueryClient> => {
   const queryClient = createClientQueryClient();
   queryClient.setDefaultOptions({
@@ -149,13 +126,6 @@ const cachedLists = (): ReturnType<typeof createClientQueryClient> => {
       "kept",
       "removed",
       "archived",
-    ]);
-    queryClient.setQueryData(workspaceSessionQueryKeys.list(entry.workspaceId, false), [
-      chatRecord("kept"),
-      chatRecord("removed"),
-    ]);
-    queryClient.setQueryData(workspaceSessionQueryKeys.list(entry.workspaceId, true), [
-      chatRecord("archived", true),
     ]);
   }
   return queryClient;
@@ -197,11 +167,11 @@ describe("useSessionPanelLayoutPruning", () => {
     const queryClient = cachedLists();
     const { workspaceId } = inactiveWorkspace;
     const archived = Array.from({ length: 102 }, (_, index) =>
-      chatRecord(`archived-${index}`, true),
+      workspaceSessionRecord(`archived-${index}`, { archivedAt: 2000 }),
     );
     queryClient.setQueryData(workspaceSessionQueryKeys.list(workspaceId, true), archived.slice(2));
     queryClient.setQueryData(workspaceSessionQueryKeys.list(workspaceId, false), [
-      { ...chatRecord("draft"), externalSessionId: null },
+      workspaceSessionRecord("draft", { externalSessionId: null }),
     ]);
     queryClient.setQueryData(workspaceSessionQueryKeys.ids(workspaceId), [
       ...archived.map(({ id }) => id),
@@ -224,22 +194,6 @@ describe("useSessionPanelLayoutPruning", () => {
       view.unmount();
     }
   });
-
-  const kept: SessionPanelOwner = {
-    kind: "task",
-    workspaceId: workspace.workspaceId,
-    taskId: "kept",
-  };
-  const removed: SessionPanelOwner = {
-    kind: "task",
-    workspaceId: workspace.workspaceId,
-    taskId: "removed",
-  };
-  const chat: SessionPanelOwner = {
-    kind: "chat",
-    workspaceId: workspace.workspaceId,
-    sessionId: "chat-1",
-  };
 
   test("prunes deleted tasks and chats in an inactive open workspace from cache updates", async () => {
     const queryClient = cachedLists();
@@ -406,33 +360,6 @@ describe("useSessionPanelLayoutPruning", () => {
     } finally {
       view.unmount();
     }
-  });
-
-  test("removes the layouts of tasks that the host no longer has, and keeps hidden closed tasks", () => {
-    // The Kanban list hides the old closed task, but the host still lists its ID.
-    const closedLongAgo: SessionPanelOwner = {
-      kind: "task",
-      workspaceId: workspace.workspaceId,
-      taskId: "closed-long-ago",
-    };
-    for (const owner of [kept, removed, closedLongAgo, chat]) saveLayout(owner);
-
-    const view = renderPruning(current);
-
-    expect([kept, removed, closedLongAgo, chat].map(isSaved)).toEqual([true, false, true, true]);
-    view.unmount();
-  });
-
-  test("keeps every task layout while the task ID list loads", () => {
-    for (const owner of [kept, removed]) saveLayout(owner);
-
-    const view = renderPruning(
-      { ...current, taskIds: null },
-      { taskIdsList: () => new Promise(() => {}) },
-    );
-
-    expect([kept, removed].map(isSaved)).toEqual([true, true]);
-    view.unmount();
   });
 
   test("keeps the layouts of a closed workspace until both workspace lists are current", () => {

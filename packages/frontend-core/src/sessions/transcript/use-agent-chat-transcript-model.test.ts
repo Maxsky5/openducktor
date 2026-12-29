@@ -8,6 +8,11 @@ import { createAgentSessionsStore } from "../agent-sessions-store";
 import { AgentSessionsContext } from "../session-contexts";
 import { createSessionMessagesState } from "../agent-orchestrator/support/messages";
 import { createAnimationFrameTestDriver } from "../../test-support/animation-frame-test-driver";
+import {
+  createLargeSession,
+  createTranscriptDerivationFlush,
+  runTimers,
+} from "../../test-support/transcript-derivation-fixture";
 import { createHookHarness } from "../../test-support/react-hook-harness";
 import { createAgentSessionFixture } from "../../test-support/shared-test-fixtures";
 import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
@@ -16,11 +21,6 @@ import { toAgentChatTranscriptSession } from "./agent-chat-transcript-session";
 import { AgentChatTranscriptCacheProvider } from "./agent-chat-transcript-cache-provider";
 import { withClaudeSkillMentions } from "./claude-skill-mentions";
 import { useAgentChatTranscriptModel } from "./use-agent-chat-transcript-model";
-
-const actEnvironment: typeof globalThis & {
-  IS_REACT_ACT_ENVIRONMENT?: boolean;
-} = globalThis;
-const previousActEnvironment = actEnvironment.IS_REACT_ACT_ENVIRONMENT;
 
 type HarnessProps = {
   session: AgentChatTranscriptSession | null;
@@ -31,46 +31,16 @@ type HookResult = ReturnType<typeof useAgentChatTranscriptModel>;
 
 const animationFrameDriver = createAnimationFrameTestDriver();
 
-const flushTranscriptDerivation = async (
-  isDone: () => boolean,
-  { timeoutMs }: { timeoutMs: number },
-): Promise<void> => {
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < timeoutMs) {
-    await animationFrameDriver.flushFrames();
-    await animationFrameDriver.flushTimers(1);
-    if (isDone()) {
-      return;
-    }
-  }
+const flushTranscriptDerivation = createTranscriptDerivationFlush(animationFrameDriver);
 
-  throw new Error("Timed out waiting for transcript row derivation.");
-};
-
-/** Runs the chunked builds and the keeper passes that fake timers hold. */
-const runTimers = async (): Promise<void> => {
-  await act(async () => {
-    jest.runAllTimers();
-  });
-};
-
-const createLargeSession = (
-  externalSessionId: string,
-  messageCount = 500,
-): AgentChatTranscriptSession => {
-  const messages = Array.from({ length: messageCount }, (_, index) => {
-    const turnIndex = Math.floor(index / 2);
-    if (index % 2 === 0) {
-      return buildMessage("user", `Question ${turnIndex}`, { id: `user-${turnIndex}` });
-    }
-
-    return buildMessage("assistant", `Answer ${turnIndex}`, { id: `assistant-${turnIndex}` });
-  });
-
-  return buildSession({
-    externalSessionId,
-    messages: createSessionMessagesState(externalSessionId, messages, 1),
-  });
+/** A component that keeps the state of each render. */
+const createModelProbe = () => {
+  const observedStates: HookResult[] = [];
+  const Probe = (props: HarnessProps) => {
+    observedStates.push(useAgentChatTranscriptModel(props));
+    return null;
+  };
+  return { observedStates, Probe };
 };
 
 const mountHarness = async (props: HarnessProps) => {
@@ -85,17 +55,11 @@ const mountHarness = async (props: HarnessProps) => {
 
 describe("useAgentChatTranscriptModel", () => {
   beforeEach(() => {
-    actEnvironment.IS_REACT_ACT_ENVIRONMENT = true;
     animationFrameDriver.install();
   });
 
   afterEach(() => {
     animationFrameDriver.restore();
-    if (previousActEnvironment === undefined) {
-      delete actEnvironment.IS_REACT_ACT_ENVIRONMENT;
-      return;
-    }
-    actEnvironment.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
   });
 
   test("starts cache-miss sessions with lightweight rows until post-paint derivation completes", async () => {
@@ -107,9 +71,7 @@ describe("useAgentChatTranscriptModel", () => {
     expect(result.current.transcriptState.rows).toEqual([]);
     expect(result.current.isTranscriptModelMissing).toBe(true);
 
-    await flushTranscriptDerivation(() => result.current.hasCurrentRowsForActiveSession, {
-      timeoutMs: 1_000,
-    });
+    await flushTranscriptDerivation(() => result.current.hasCurrentRowsForActiveSession);
 
     expect(result.current.transcriptState.rows.length).toBeGreaterThan(0);
     expect(result.current.hasCurrentRowsForActiveSession).toBe(true);
@@ -125,11 +87,7 @@ describe("useAgentChatTranscriptModel", () => {
       externalSessionId: "session-small-cache-miss-target",
       messages: [buildMessage("assistant", "Ready at once", { id: "assistant-target" })],
     });
-    const observedStates: HookResult[] = [];
-    const Probe = (props: HarnessProps) => {
-      observedStates.push(useAgentChatTranscriptModel(props));
-      return null;
-    };
+    const { observedStates, Probe } = createModelProbe();
 
     const rendered = render(
       createElement(Probe, {
@@ -169,9 +127,7 @@ describe("useAgentChatTranscriptModel", () => {
       session: secondSession,
       showThinkingMessages: true,
     });
-    await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession, {
-      timeoutMs: 1_000,
-    });
+    await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession);
 
     const rowKeys = harness.getLatest().transcriptState.rows.map((row) => row.key);
     const secondSessionKey = agentSessionIdentityKey(secondSession);
@@ -209,9 +165,7 @@ describe("useAgentChatTranscriptModel", () => {
       session,
       showThinkingMessages: true,
     });
-    await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession, {
-      timeoutMs: 1_000,
-    });
+    await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession);
     const prefixRow = harness.getLatest().transcriptState.rows[0];
 
     const nextSession = {
@@ -248,9 +202,7 @@ describe("useAgentChatTranscriptModel", () => {
       session,
       showThinkingMessages: true,
     });
-    await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession, {
-      timeoutMs: 1_000,
-    });
+    await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession);
     const previousRows = harness.getLatest().transcriptState.rows;
     const prefixRow = previousRows[0];
     const previousRowCount = previousRows.length;
@@ -300,9 +252,7 @@ describe("useAgentChatTranscriptModel", () => {
       session,
       showThinkingMessages: true,
     });
-    await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession, {
-      timeoutMs: 1_000,
-    });
+    await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession);
     const prefixRow = harness.getLatest().transcriptState.rows[0];
     expect(harness.getLatest().transcriptState.activeStreamingAssistantMessageId).toBe(
       "assistant-streaming",
@@ -323,9 +273,7 @@ describe("useAgentChatTranscriptModel", () => {
       },
       showThinkingMessages: true,
     });
-    await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession, {
-      timeoutMs: 1_000,
-    });
+    await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession);
 
     const latest = harness.getLatest();
     expect(latest.hasCurrentRowsForActiveSession).toBe(true);
@@ -376,9 +324,7 @@ describe("useAgentChatTranscriptModel", () => {
       showThinkingMessages: true,
     });
     try {
-      await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession, {
-        timeoutMs: 1_000,
-      });
+      await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession);
 
       for (const version of [2, 3]) {
         const content = `Streaming update ${version}`;
@@ -446,9 +392,7 @@ describe("useAgentChatTranscriptModel", () => {
         showThinkingMessages: true,
       });
       try {
-        await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession, {
-          timeoutMs: 1_000,
-        });
+        await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession);
         expect(harness.getLatest().transcriptState.rows[0]).toMatchObject({
           kind: "message",
           message: {
@@ -465,9 +409,7 @@ describe("useAgentChatTranscriptModel", () => {
           session: withClaudeSkillMentions(session, [updatedSkill]),
           showThinkingMessages: true,
         });
-        await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession, {
-          timeoutMs: 1_000,
-        });
+        await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession);
 
         expect(harness.getLatest().transcriptState.rows[0]).toMatchObject({
           kind: "message",
@@ -527,17 +469,7 @@ describe("useAgentChatTranscriptModel", () => {
       session,
       showThinkingMessages: true,
     });
-    await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession, {
-      timeoutMs: 1_000,
-    });
-    expect(harness.getLatest().transcriptState.hasAttachmentMessages).toBe(true);
-    expect(harness.getLatest().transcriptState.lastUserMessageKey).toBe(
-      harness
-        .getLatest()
-        .transcriptState.rows.find((row) => row.kind === "message" && row.message.role === "user")
-        ?.key ?? null,
-    );
-
+    await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession);
     const nextMessages = Array.from({ length: 50 }, (_, index) =>
       buildMessage("assistant", `Current ${index + 1}`, {
         id: `current-assistant-${index + 1}`,
@@ -555,14 +487,10 @@ describe("useAgentChatTranscriptModel", () => {
       }),
       showThinkingMessages: true,
     });
-    await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession, {
-      timeoutMs: 1_000,
-    });
+    await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession);
 
     const latest = harness.getLatest();
     expect(latest.hasCurrentRowsForActiveSession).toBe(true);
-    expect(latest.transcriptState.hasAttachmentMessages).toBe(false);
-    expect(latest.transcriptState.lastUserMessageKey).toBeNull();
     expect(latest.transcriptState.rows).toHaveLength(50);
     await harness.unmount();
   });
@@ -575,15 +503,10 @@ describe("useAgentChatTranscriptModel", () => {
       externalSessionId: "session-active-update",
       messages: createSessionMessagesState("session-active-update", messages, 1),
     });
-    const observedStates: HookResult[] = [];
-    const Probe = (props: HarnessProps) => {
-      observedStates.push(useAgentChatTranscriptModel(props));
-      return null;
-    };
+    const { observedStates, Probe } = createModelProbe();
     const rendered = render(createElement(Probe, { session, showThinkingMessages: true }));
-    await flushTranscriptDerivation(
-      () => Boolean(observedStates.at(-1)?.hasCurrentRowsForActiveSession),
-      { timeoutMs: 1_000 },
+    await flushTranscriptDerivation(() =>
+      Boolean(observedStates.at(-1)?.hasCurrentRowsForActiveSession),
     );
     const resolvedRows = observedStates.at(-1)?.transcriptState.rows;
 
@@ -626,15 +549,10 @@ describe("useAgentChatTranscriptModel", () => {
       externalSessionId: "session-earlier-change-tail-edit",
       messages: createSessionMessagesState("session-earlier-change-tail-edit", messages, 1),
     });
-    const observedStates: HookResult[] = [];
-    const Probe = (props: HarnessProps) => {
-      observedStates.push(useAgentChatTranscriptModel(props));
-      return null;
-    };
+    const { observedStates, Probe } = createModelProbe();
     const rendered = render(createElement(Probe, { session, showThinkingMessages: true }));
-    await flushTranscriptDerivation(
-      () => Boolean(observedStates.at(-1)?.hasCurrentRowsForActiveSession),
-      { timeoutMs: 1_000 },
+    await flushTranscriptDerivation(() =>
+      Boolean(observedStates.at(-1)?.hasCurrentRowsForActiveSession),
     );
     const resolvedRows = observedStates.at(-1)?.transcriptState.rows;
 
@@ -658,9 +576,8 @@ describe("useAgentChatTranscriptModel", () => {
     expect(observedStates[observationsBeforeUpdate]?.transcriptState.rows).toBe(resolvedRows);
     expect(observedStates[observationsBeforeUpdate]?.isTranscriptModelPending).toBe(true);
 
-    await flushTranscriptDerivation(
-      () => Boolean(observedStates.at(-1)?.hasCurrentRowsForActiveSession),
-      { timeoutMs: 1_000 },
+    await flushTranscriptDerivation(() =>
+      Boolean(observedStates.at(-1)?.hasCurrentRowsForActiveSession),
     );
     expect(
       observedStates
@@ -679,46 +596,6 @@ describe("useAgentChatTranscriptModel", () => {
     rendered.unmount();
   });
 
-  test("reuses cached rows when switching back to an equivalent SessionMessagesState", async () => {
-    const messages = Array.from({ length: 500 }, (_, index) =>
-      buildMessage(index % 2 === 0 ? "user" : "assistant", `Message ${index + 1}`, {
-        id: `message-${index + 1}`,
-      }),
-    );
-    const firstSession = buildSession({
-      externalSessionId: "session-cache-reuse",
-      messages: createSessionMessagesState("session-cache-reuse", messages, 1),
-    });
-    const secondSession = createLargeSession("session-cache-reuse-other");
-    const harness = await mountHarness({
-      session: firstSession,
-      showThinkingMessages: true,
-    });
-    await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession, {
-      timeoutMs: 1_000,
-    });
-    const cachedRows = harness.getLatest().transcriptState.rows;
-
-    await harness.update({
-      session: secondSession,
-      showThinkingMessages: true,
-    });
-    await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession, {
-      timeoutMs: 1_000,
-    });
-    await harness.update({
-      session: buildSession({
-        ...firstSession,
-        messages: createSessionMessagesState("session-cache-reuse", messages, 1),
-      }),
-      showThinkingMessages: true,
-    });
-
-    expect(harness.getLatest().transcriptState.rows).toBe(cachedRows);
-    expect(harness.getLatest().hasCurrentRowsForActiveSession).toBe(true);
-    await harness.unmount();
-  });
-
   test("shows cached rows on the first render when switching back to an unchanged idle session", async () => {
     const firstMessages = Array.from({ length: 500 }, (_, index) =>
       buildMessage(index % 2 === 0 ? "user" : "assistant", `First ${index + 1}`, {
@@ -731,11 +608,7 @@ describe("useAgentChatTranscriptModel", () => {
       messages: createSessionMessagesState("session-cache-visible-a", firstMessages, 1),
     });
     const secondSession = createLargeSession("session-cache-visible-b");
-    const observedStates: HookResult[] = [];
-    const Probe = (props: HarnessProps) => {
-      observedStates.push(useAgentChatTranscriptModel(props));
-      return null;
-    };
+    const { observedStates, Probe } = createModelProbe();
 
     const rendered = render(
       createElement(Probe, {
@@ -744,9 +617,8 @@ describe("useAgentChatTranscriptModel", () => {
       }),
     );
 
-    await flushTranscriptDerivation(
-      () => Boolean(observedStates.at(-1)?.hasCurrentRowsForActiveSession),
-      { timeoutMs: 1_000 },
+    await flushTranscriptDerivation(() =>
+      Boolean(observedStates.at(-1)?.hasCurrentRowsForActiveSession),
     );
     const cachedRows = observedStates.at(-1)?.transcriptState.rows;
     expect(cachedRows?.length).toBeGreaterThan(0);
@@ -757,9 +629,8 @@ describe("useAgentChatTranscriptModel", () => {
         showThinkingMessages: true,
       }),
     );
-    await flushTranscriptDerivation(
-      () => Boolean(observedStates.at(-1)?.hasCurrentRowsForActiveSession),
-      { timeoutMs: 1_000 },
+    await flushTranscriptDerivation(() =>
+      Boolean(observedStates.at(-1)?.hasCurrentRowsForActiveSession),
     );
 
     const observationsBeforeSwitchBack = observedStates.length;
@@ -776,6 +647,7 @@ describe("useAgentChatTranscriptModel", () => {
     const firstRenderAfterSwitchBack = observedStates[observationsBeforeSwitchBack];
     expect(firstRenderAfterSwitchBack?.transcriptState.rows).toBe(cachedRows);
     expect(firstRenderAfterSwitchBack?.isTranscriptModelMissing).toBe(false);
+    expect(firstRenderAfterSwitchBack?.hasCurrentRowsForActiveSession).toBe(true);
 
     rendered.unmount();
   });
@@ -944,24 +816,18 @@ describe("useAgentChatTranscriptModel", () => {
       messages: createSessionMessagesState("session-cache-revision-a", firstMessages, 1),
     });
     const secondSession = createLargeSession("session-cache-revision-b");
-    const observedStates: HookResult[] = [];
-    const Probe = (props: HarnessProps) => {
-      observedStates.push(useAgentChatTranscriptModel(props));
-      return null;
-    };
+    const { observedStates, Probe } = createModelProbe();
     const rendered = render(
       createElement(Probe, { session: firstSession, showThinkingMessages: true }),
     );
-    await flushTranscriptDerivation(
-      () => Boolean(observedStates.at(-1)?.hasCurrentRowsForActiveSession),
-      { timeoutMs: 1_000 },
+    await flushTranscriptDerivation(() =>
+      Boolean(observedStates.at(-1)?.hasCurrentRowsForActiveSession),
     );
     const cachedRows = observedStates.at(-1)?.transcriptState.rows;
 
     rendered.rerender(createElement(Probe, { session: secondSession, showThinkingMessages: true }));
-    await flushTranscriptDerivation(
-      () => Boolean(observedStates.at(-1)?.hasCurrentRowsForActiveSession),
-      { timeoutMs: 1_000 },
+    await flushTranscriptDerivation(() =>
+      Boolean(observedStates.at(-1)?.hasCurrentRowsForActiveSession),
     );
 
     const restoredSession = buildSession({
@@ -991,9 +857,8 @@ describe("useAgentChatTranscriptModel", () => {
     expect(firstRevisedRender?.isTranscriptModelMissing).toBe(false);
     expect(firstRevisedRender?.isTranscriptModelPending).toBe(true);
 
-    await flushTranscriptDerivation(
-      () => Boolean(observedStates.at(-1)?.hasCurrentRowsForActiveSession),
-      { timeoutMs: 1_000 },
+    await flushTranscriptDerivation(() =>
+      Boolean(observedStates.at(-1)?.hasCurrentRowsForActiveSession),
     );
     expect(
       observedStates
@@ -1030,9 +895,7 @@ describe("useAgentChatTranscriptModel", () => {
       }),
       showThinkingMessages: true,
     });
-    await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession, {
-      timeoutMs: 1_000,
-    });
+    await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession);
 
     const messageRow = harness
       .getLatest()
@@ -1062,11 +925,7 @@ describe("useAgentChatTranscriptModel", () => {
     const store = createAgentSessionsStore("/repo");
     store.replaceSession(liveSession);
     store.replaceSession(otherSession);
-    const observedStates: HookResult[] = [];
-    const Probe = (props: HarnessProps) => {
-      observedStates.push(useAgentChatTranscriptModel(props));
-      return null;
-    };
+    const { observedStates, Probe } = createModelProbe();
     const view = (session: AgentChatTranscriptSession) =>
       createElement(
         AgentSessionsContext.Provider,
@@ -1075,15 +934,13 @@ describe("useAgentChatTranscriptModel", () => {
       );
     const rendered = render(view(queryTranscript));
     try {
-      await flushTranscriptDerivation(
-        () => Boolean(observedStates.at(-1)?.hasCurrentRowsForActiveSession),
-        { timeoutMs: 1_000 },
+      await flushTranscriptDerivation(() =>
+        Boolean(observedStates.at(-1)?.hasCurrentRowsForActiveSession),
       );
       const queryRows = observedStates.at(-1)?.transcriptState.rows;
       rendered.rerender(view(toAgentChatTranscriptSession(otherSession)));
-      await flushTranscriptDerivation(
-        () => Boolean(observedStates.at(-1)?.hasCurrentRowsForActiveSession),
-        { timeoutMs: 1_000 },
+      await flushTranscriptDerivation(() =>
+        Boolean(observedStates.at(-1)?.hasCurrentRowsForActiveSession),
       );
       act(() => store.replaceSession({ ...otherSession, title: "Unrelated title update" }));
       await animationFrameDriver.flushTimers(20);
@@ -1102,9 +959,7 @@ describe("useAgentChatTranscriptModel", () => {
       showThinkingMessages: true,
     });
     try {
-      await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession, {
-        timeoutMs: 1_000,
-      });
+      await flushTranscriptDerivation(() => harness.getLatest().hasCurrentRowsForActiveSession);
       const initialRows = harness.getLatest().transcriptState.rows;
       expect(initialRows.length).toBeGreaterThan(100);
 

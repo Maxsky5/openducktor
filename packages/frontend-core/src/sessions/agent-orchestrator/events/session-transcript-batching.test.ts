@@ -4,32 +4,14 @@ import { createSessionTurnTiming } from "../support/session-turn-timing";
 import {
   buildSession,
   createSessionsRef,
-  createSessionUpdater,
   getSession,
   getSessionMessages,
-  listenToAgentSessionEvents,
-  type SessionEvent,
-  type SessionEventAdapter,
+  observeSession,
 } from "./session-events-test-harness";
 
 describe("agent-orchestrator session transcript events", () => {
   test("keeps streamed reasoning visible before completion under its hydrated identity", async () => {
-    let handleEvent: ((event: SessionEvent) => void) | undefined;
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_session, handler) => {
-        handleEvent = handler;
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-    const sessionsRef = createSessionsRef([buildSession()]);
-    const unsubscribe = await listenToAgentSessionEvents({
-      adapter,
-      sessionsRef,
-      updateSession: createSessionUpdater(sessionsRef),
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
+    const { handleEvent, sessionsRef, unsubscribe } = await observeSession();
     try {
       for (const completed of [false, true]) {
         handleEvent!({
@@ -60,44 +42,15 @@ describe("agent-orchestrator session transcript events", () => {
   });
 
   test("prefers final assistant message over earlier streamed text in the same batch", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
     const sessionsRef = createSessionsRef([
       buildSession({
         status: "running",
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
       }),
     ]);
 
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
+    const { handleEvent } = await observeSession(sessionsRef, {
       eventBatchWindowMs: 25,
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
     });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
 
     handleEvent({
       type: "assistant_delta",
@@ -152,23 +105,10 @@ describe("agent-orchestrator session transcript events", () => {
   });
 
   test("keeps one Claude final response row from streaming through completion", async () => {
-    const handlers: Array<(event: SessionEvent) => void> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
     const sessionsRef = createSessionsRef([
       buildSession({
+        runtimeKind: "claude",
         status: "running",
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
         selectedModel: {
           providerId: "claude",
           modelId: "sonnet",
@@ -176,23 +116,10 @@ describe("agent-orchestrator session transcript events", () => {
         },
       }),
     ]);
-    const updateSession = createSessionUpdater(sessionsRef);
 
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
+    const { handleEvent } = await observeSession(sessionsRef, {
       eventBatchWindowMs: 25,
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
     });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
 
     handleEvent({
       type: "assistant_part",
@@ -257,24 +184,10 @@ describe("agent-orchestrator session transcript events", () => {
   });
 
   test("preserves Claude streamed tool-use draft text before final result text", async () => {
-    const handlers: Array<(event: SessionEvent) => void> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
     const sessionsRef = createSessionsRef([
       buildSession({
         runtimeKind: "claude",
         status: "running",
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "spec",
-        },
         selectedModel: {
           providerId: "claude",
           modelId: "sonnet",
@@ -282,27 +195,16 @@ describe("agent-orchestrator session transcript events", () => {
         },
       }),
     ]);
-    const updateSession = createSessionUpdater(sessionsRef);
     const session = getSession(sessionsRef);
     const sessionKey = agentSessionIdentityKey(session);
     const turnTiming = createSessionTurnTiming();
     turnTiming.recordTurnUserMessageTimestamp(sessionKey, "2026-02-22T08:00:00.000Z");
 
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
+    const { handleEvent } = await observeSession(sessionsRef, {
       eventBatchWindowMs: 25,
-      sessionsRef,
-      updateSession,
       resolveTurnDurationMs: turnTiming.resolveTurnDurationMs,
       clearTurnDuration: turnTiming.clearTurnDuration,
     });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
 
     handleEvent({
       type: "assistant_delta",

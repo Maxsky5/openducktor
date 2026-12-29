@@ -1,7 +1,8 @@
 import { useSessionTranscript } from "./use-session-transcript";
-import { useRuntimeAvailabilityContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { useRuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import { matchesAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
 import { isAgentSessionTranscriptLoading } from "@openducktor/frontend-core/sessions/agent-orchestrator/transcript/session-transcript-state";
+import { useRuntimeTranscriptNoticeActions } from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-notice-actions";
 import { useRuntimeTranscriptSessionHistory } from "@openducktor/frontend-core/sessions/readonly-transcript/use-runtime-transcript-session-history";
 import { deriveAgentChatReadiness } from "@openducktor/frontend-core/sessions/send/agent-chat-readiness";
 import { resolveAgentChatRuntimePresentation } from "@openducktor/frontend-core/sessions/send/agent-chat-runtime-presentation";
@@ -20,7 +21,6 @@ import type {
   AgentQuestionRequest,
   AgentSessionIdentity,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
-import { branchNamingNotice } from "@openducktor/frontend-core/workspace-sessions/chat/workspace-session-branch-naming";
 import { type ReactElement, useCallback, useDeferredValue, useMemo } from "react";
 import { useCommandGate, useResuming } from "@/host-session/active-session-context";
 import { useRetryOnReconnect } from "@/host-session/use-retry-on-reconnect";
@@ -48,14 +48,14 @@ const gatedAction = (
   action && !gateOpen ? { ...action, disabled: true } : action;
 
 const useRuntimePresentation = (runtimeKind: AgentSessionIdentity["runtimeKind"]) => {
-  const { allRuntimeDefinitions } = useRuntimeAvailabilityContext();
+  const { runtimeDefinitions } = useRuntimeDefinitionsContext();
   return useMemo(
     () =>
       resolveAgentChatRuntimePresentation({
-        runtimeDefinitions: allRuntimeDefinitions,
+        runtimeDefinitions,
         runtimeKind,
       }),
-    [allRuntimeDefinitions, runtimeKind],
+    [runtimeDefinitions, runtimeKind],
   );
 };
 
@@ -71,7 +71,7 @@ export function LiveSessionTranscript({
   const target = useSessionTarget();
   const runtimeReadiness = useSessionRuntimeReadiness();
   const { open: gateOpen } = useCommandGate();
-  const { identity, sessionKey, owner, sessionScope } = target;
+  const { identity, sessionKey, sessionScope } = target;
   const { workspaceId } = target.workspace;
   const liveSession = useAgentSession(identity);
   // The transcript renders after more urgent work, so a burst of streamed changes renders once. The
@@ -129,9 +129,7 @@ export function LiveSessionTranscript({
     session: presentation.transcriptSession,
     target: transcriptTarget,
     state: transcriptState,
-    notice:
-      readiness.transcriptNotice ??
-      (owner.kind === "chat" ? branchNamingNotice(owner.record, session) : null),
+    notice: readiness.transcriptNotice,
   });
   const runtimePresentation = useRuntimePresentation(identity.runtimeKind);
   const pendingCounts = useMemo(
@@ -209,46 +207,17 @@ function HistoryTranscript({ history, latestSignal, onOpenSubagent }: HistoryPro
     () => ({ ...identity, runtimeProfileId, sessionScope }),
     [identity, runtimeProfileId, sessionScope],
   );
-  const failedTranscriptAction = useMemo<AgentChatTranscriptNoticeAction | null>(
-    () =>
-      history.retryHistory
-        ? {
-            label: "Retry",
-            onAction: history.retryHistory,
-            disabled: history.isRetryingHistory || !gateOpen,
-            isPending: history.isRetryingHistory,
-          }
-        : null,
-    [gateOpen, history.isRetryingHistory, history.retryHistory],
-  );
-  const catalogSurfaceFailure = useMemo(() => {
-    if (history.skillSurfaceError === null) return null;
-    const action: AgentChatTranscriptNoticeAction | null = history.retrySkills
-      ? {
-          label: "Retry",
-          onAction: history.retrySkills,
-          disabled: history.isRetryingSkills || !gateOpen,
-          isPending: history.isRetryingSkills,
-        }
-      : null;
-    return { message: history.skillSurfaceError, action };
-  }, [gateOpen, history.isRetryingSkills, history.retrySkills, history.skillSurfaceError]);
-  const { refreshChecks, isLoadingChecks } = runtimeReadiness;
-  const runtimeBlockedAction = useMemo(
-    () => ({
-      label: "Recheck",
-      onAction: () => void refreshChecks(),
-      disabled: isLoadingChecks,
-      isPending: isLoadingChecks,
-    }),
-    [isLoadingChecks, refreshChecks],
-  );
+  const { runtimeBlockedAction, failedTranscriptAction, catalogSurfaceFailure } =
+    useRuntimeTranscriptNoticeActions(history, runtimeReadiness);
   const readiness = deriveAgentChatReadiness({
     transcriptState: history.transcriptState,
     runtimeReadiness,
     runtimeBlockedAction,
-    failedTranscriptAction,
-    catalogSurfaceFailure,
+    failedTranscriptAction: gatedAction(failedTranscriptAction, gateOpen),
+    catalogSurfaceFailure: catalogSurfaceFailure && {
+      ...catalogSurfaceFailure,
+      action: gatedAction(catalogSurfaceFailure.action, gateOpen),
+    },
   });
   const transcript = resolveAgentChatTranscriptPresentation({
     workspaceId,

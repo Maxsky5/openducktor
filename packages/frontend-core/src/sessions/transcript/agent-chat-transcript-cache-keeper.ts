@@ -17,7 +17,6 @@ import {
 import type { AgentChatTranscriptModel } from "./agent-chat-transcript-model";
 import { toAgentChatTranscriptSession } from "./agent-chat-transcript-session";
 import {
-  createTranscriptModelCache,
   MAX_CACHED_TRANSCRIPTS,
   type TranscriptModelCache,
   type TranscriptModelCacheEntry,
@@ -84,7 +83,7 @@ const toTranscriptSession = (
  * the keeper also builds the transcripts of active sessions that the user has not opened.
  */
 export const createAgentChatTranscriptCacheKeeper = (): AgentChatTranscriptCacheKeeper => {
-  const cache = createTranscriptModelCache();
+  const cache: TranscriptModelCache = new Map();
   const shown = new Map<string, number>();
   let following: Following | null = null;
 

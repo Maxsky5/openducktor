@@ -1,7 +1,8 @@
-import { taskGitConflictLaunch, type PromptSettings } from "@openducktor/workflows";
+import { taskGitConflictLaunch } from "@openducktor/workflows";
 import { useCallback, useLayoutEffect, useRef } from "react";
 import type { GitConflict } from "@openducktor/frontend-core/git/contracts";
 import {
+  type ConflictResolutionStartRequest,
   type StartGitConflictResolutionSessionInput,
   toConflictResolutionStartRequest,
   useGitConflictResolution,
@@ -10,17 +11,9 @@ import {
   GitConflictRequestCancelled,
   type ResolveGitConflict,
 } from "@openducktor/frontend-core/git/conflicts/conflict-assistance";
-import type { SessionStartExistingSessionOption } from "@openducktor/frontend-core/sessions/start/session-start-types";
-import type { SessionStartLaunchRequest } from "@openducktor/frontend-core/sessions/start/session-start-orchestration";
 import type { SessionStartWorkflowResult } from "@openducktor/frontend-core/sessions/start/session-start-workflow";
-import {
-  matchesAgentSessionIdentity,
-  toAgentSessionIdentity,
-} from "@openducktor/frontend-core/lib/agent-session-identity";
-import type {
-  AgentMessageSendOptions,
-  AgentSessionIdentity,
-} from "@openducktor/frontend-core/types/agent-orchestrator";
+import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
+import type { AgentMessageSendOptions } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { resolveAgentStudioBuilderSessionsForTask } from "./agents-page-selection";
 import {
   type AgentStudioQueryUpdate,
@@ -41,17 +34,8 @@ type UseAgentStudioRebaseConflictResolutionArgs = {
   selection: AgentStudioRebaseConflictResolutionSelectionContext;
   scheduleQueryUpdate: (updates: AgentStudioQueryUpdate) => void;
   startSessionRequest: (
-    request: SessionStartLaunchRequest & {
-      role: string;
-      launchActionId: string;
-      postStartAction: "send_message";
-      message: string;
-      targetWorkingDirectory?: string | null;
-      existingSessionOptions?: SessionStartExistingSessionOption[];
-      initialSourceSession?: AgentSessionIdentity | null;
-    },
+    request: ConflictResolutionStartRequest,
   ) => Promise<SessionStartWorkflowResult | undefined>;
-  loadPromptSettings?: ((workspaceId: string) => Promise<PromptSettings>) | undefined;
 };
 
 type UseAgentStudioRebaseConflictResolutionResult = {
@@ -64,7 +48,6 @@ export function useAgentStudioRebaseConflictResolution({
   selection,
   scheduleQueryUpdate,
   startSessionRequest,
-  loadPromptSettings,
 }: UseAgentStudioRebaseConflictResolutionArgs): UseAgentStudioRebaseConflictResolutionResult {
   const startConflictResolutionSession = useCallback(
     (request: StartGitConflictResolutionSessionInput) =>
@@ -75,7 +58,6 @@ export function useAgentStudioRebaseConflictResolution({
   const { handleResolveGitConflict } = useGitConflictResolution({
     workspaceId,
     startConflictResolutionSession,
-    loadPromptSettings,
   });
   const { view } = selection;
   const selectionKey = JSON.stringify([workspaceId, view.taskId, view.selectedSession.identity]);
@@ -116,7 +98,6 @@ export function useAgentStudioRebaseConflictResolution({
         taskId: view.taskId,
         candidateSessions: [view.selectedSession.loadedSession, ...view.sessionsForTask],
       });
-      const defaultBuilderSession = builderSessions[0] ?? null;
 
       return handleResolveGitConflict(
         conflict,
@@ -130,13 +111,11 @@ export function useAgentStudioRebaseConflictResolution({
             const identity = toAgentSessionIdentity(session);
             const key = JSON.stringify([workspaceId, view.taskId, identity]);
             opening.current = key === current.current.key ? null : { key, request };
-            const builderSession =
-              builderSessions.find((entry) => matchesAgentSessionIdentity(entry, session)) ?? null;
             scheduleQueryUpdate(
               buildAgentStudioSelectionQueryUpdate({
                 taskId: view.taskId,
                 sessionExternalId: identity.externalSessionId,
-                role: builderSession?.role ?? defaultBuilderSession?.role ?? launch.role,
+                role: launch.role,
               }),
             );
           },

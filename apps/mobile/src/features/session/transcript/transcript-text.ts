@@ -21,10 +21,13 @@ export const inlineDiffPreview = <Row>(rows: readonly Row[]): InlineDiffPreview<
 /** The first lines of a text, and the count of lines it leaves out. */
 export type LinePreview = { preview: string; hiddenLines: number };
 
-export const previewLines = (text: string, limit: number = MAX_INLINE_DIFF_ROWS): LinePreview => {
+export const previewLines = (text: string): LinePreview => {
   const lines = text.split("\n");
-  if (lines.length <= limit) return { preview: text, hiddenLines: 0 };
-  return { preview: lines.slice(0, limit).join("\n"), hiddenLines: lines.length - limit };
+  if (lines.length <= MAX_INLINE_DIFF_ROWS) return { preview: text, hiddenLines: 0 };
+  return {
+    preview: lines.slice(0, MAX_INLINE_DIFF_ROWS).join("\n"),
+    hiddenLines: lines.length - MAX_INLINE_DIFF_ROWS,
+  };
 };
 
 export type DisplayText = { text: string; truncated: boolean; notice: string };
@@ -33,17 +36,16 @@ export type DisplayText = { text: string; truncated: boolean; notice: string };
  * Cuts long tool output, so one row cannot stall the list. `keep` is the end of the text that
  * shows: the end of a command output holds its result and its newest lines.
  */
-export const truncateForDisplay = (
-  text: string,
-  limit: number = MAX_DISPLAY_CHARACTERS,
-  keep: "start" | "end" = "start",
-): DisplayText =>
-  text.length <= limit
+export const truncateForDisplay = (text: string, keep: "start" | "end" = "start"): DisplayText =>
+  text.length <= MAX_DISPLAY_CHARACTERS
     ? { text, truncated: false, notice: "" }
     : {
-        text: keep === "start" ? text.slice(0, limit) : text.slice(-limit),
+        text:
+          keep === "start"
+            ? text.slice(0, MAX_DISPLAY_CHARACTERS)
+            : text.slice(-MAX_DISPLAY_CHARACTERS),
         truncated: true,
-        notice: `Showing the ${keep === "start" ? "first" : "last"} ${limit.toLocaleString("en-US")} of ${text.length.toLocaleString("en-US")} characters. Copy the text to read all of it.`,
+        notice: `Showing the ${keep === "start" ? "first" : "last"} ${MAX_DISPLAY_CHARACTERS.toLocaleString("en-US")} of ${text.length.toLocaleString("en-US")} characters. Copy the text to read all of it.`,
       };
 
 // A row formats its time on each render, and the date format is slow on Hermes. Messages do not

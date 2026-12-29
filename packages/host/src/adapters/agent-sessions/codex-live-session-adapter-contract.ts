@@ -9,14 +9,13 @@ import type {
 import type {
   RuntimeSessionScope,
   CodexEffectivePolicy,
-  RuntimeInstanceSummary,
   RuntimeProfileId,
   RuntimeProfileSettings,
 } from "@openducktor/contracts";
 import type { Effect } from "effect";
 import type { HostError, HostOperationErrorAggregate } from "../../effect/host-errors";
+import type { ProfiledRuntimeSummary } from "../runtimes/runtime-live-session-attachment";
 import type { OpenDucktorMcpServerConfigResolver } from "../mcp/openducktor-mcp-server-config";
-import type { AgentSessionRuntimeAdapterPort } from "../../ports/agent-session-live-adapter-port";
 import type {
   CodexAppServerPort,
   CodexAppServerStreamEvent,
@@ -83,20 +82,19 @@ export type CodexSessionController = Pick<
 > &
   Partial<Pick<CodexAppServerAdapter, "loadHandoffContextWindow">>;
 
-export type PreparedCodexLiveSessionAdapter = Omit<PreparedRuntimeLiveSessionAdapter, "adapter"> & {
-  readonly adapter: AgentSessionRuntimeAdapterPort;
+export type PreparedCodexLiveSessionAdapter = PreparedRuntimeLiveSessionAdapter & {
   readonly emitRuntimeEvent: (event: CodexAppServerStreamEvent) => void;
 };
 
 type CodexLiveSessionAdapterPreparerOptions = {
   readonly profile: RuntimeProfileSettings;
   readonly loginFolder: string | null;
-  readonly profileEnv?: NodeJS.ProcessEnv | undefined;
+  readonly profileEnv: NodeJS.ProcessEnv;
 };
 
 export type CodexLiveSessionAdapterPreparer = (
-  runtime: RuntimeInstanceSummary,
-  options?: CodexLiveSessionAdapterPreparerOptions,
+  runtime: ProfiledRuntimeSummary,
+  options: CodexLiveSessionAdapterPreparerOptions,
 ) => Effect.Effect<PreparedCodexLiveSessionAdapter, HostError>;
 
 export type CreateCodexLiveSessionAdapterPreparerInput = {
@@ -123,5 +121,4 @@ export type CreateCodexLiveSessionAdapterPreparerInput = {
    * it. Stopping one background terminal needs a known version.
    */
   readonly readRuntimeVersion: (runtimeProfileId?: RuntimeProfileId) => string | null;
-  readonly readEnv: () => NodeJS.ProcessEnv;
 };

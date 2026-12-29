@@ -8,12 +8,6 @@ import {
 } from "../../ports/git-provider-errors";
 import type { GitProviderPort } from "../../ports/git-provider-port";
 
-export {
-  GitProviderCapabilityError,
-  GitProviderRegistrationError,
-  GitProviderResolutionError,
-} from "../../ports/git-provider-errors";
-
 export type GitProviderResolver = {
   resolveConfigured(
     repoConfig: Pick<RepoConfig, "git">,
@@ -24,11 +18,9 @@ export type GitProviderResolver = {
 };
 
 export const createGitProviderResolver = (
-  ports: readonly GitProviderPort[],
-): Effect.Effect<GitProviderResolver, GitProviderRegistrationError> => {
-  const providers = Object.freeze([...ports]);
-
-  return Effect.gen(function* () {
+  providers: readonly GitProviderPort[],
+): Effect.Effect<GitProviderResolver, GitProviderRegistrationError> =>
+  Effect.gen(function* () {
     const providersById = new Map<GitProviderId, GitProviderPort>();
 
     for (const provider of providers) {
@@ -79,10 +71,7 @@ export const createGitProviderResolver = (
       resolveConfigured,
       resolve(repoConfig) {
         const selection = repoConfig.git.provider;
-        if (!selection) {
-          return resolveConfigured(repoConfig);
-        }
-        if (!selection.enabled) {
+        if (selection && !selection.enabled) {
           return Effect.fail(
             new GitProviderResolutionError({
               reason: "disabled",
@@ -95,7 +84,6 @@ export const createGitProviderResolver = (
       },
     } satisfies GitProviderResolver;
   });
-};
 
 type CapabilityRule<Port extends { providerId: GitProviderId }> = {
   capability: GitProviderCapability;

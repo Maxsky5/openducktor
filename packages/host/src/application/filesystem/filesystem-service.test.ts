@@ -3,11 +3,7 @@ import { posix } from "node:path";
 import { Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import type { FilesystemDirectoryEntry, FilesystemPort } from "../../ports/filesystem-port";
-import {
-  createFilesystemService as createEffectFilesystemService,
-  FilesystemListDirectoryError,
-  type FilesystemService,
-} from "./filesystem-service";
+import { createFilesystemService } from "./filesystem-service";
 
 const listInput = (path: string, includeFiles = false) => ({
   runnerId: TEST_RUNNER_ID,
@@ -15,23 +11,18 @@ const listInput = (path: string, includeFiles = false) => ({
   includeFiles,
 });
 
-const createFilesystemService = (...args: Parameters<typeof createEffectFilesystemService>) =>
-  createEffectFilesystemService(...args);
-type FakeEntry = {
-  name: string;
-  path: string;
-};
+/** A read that fails with the native error `cause`. */
+const failedRead = (cause: Error) =>
+  Effect.fail(new HostOperationError({ operation: "test.effect", message: cause.message, cause }));
 const createFakeFilesystem = ({
   home = "/home/dev",
-  canonical = {},
   entries = {},
   stats = {},
   statErrors = {},
   existingPaths = new Set<string>(),
 }: {
   home?: string | null;
-  canonical?: Record<string, string>;
-  entries?: Record<string, FakeEntry[]>;
+  entries?: Record<string, FilesystemDirectoryEntry[]>;
   stats?: Record<string, boolean>;
   statErrors?: Record<string, Error>;
   existingPaths?: Set<string>;
@@ -39,53 +30,17 @@ const createFakeFilesystem = ({
   extension: posix.extname,
   homeDirectory: () => home,
   canonicalize: (path) =>
-    Effect.tryPromise({
-      try: async () => {
-        if (path.includes("missing")) {
-          throw Object.assign(new Error("not found"), { code: "ENOENT" });
-        }
-        return canonical[path] ?? path;
-      },
-      catch: (cause) =>
-        new HostOperationError({
-          operation: "test.effect",
-          message: cause instanceof Error ? cause.message : String(cause),
-          cause: cause,
-        }),
-    }),
-  readDirectory: (path) =>
-    Effect.tryPromise({
-      try: async () => {
-        return (entries[path] ?? []).map((entry): FilesystemDirectoryEntry => ({
-          name: entry.name,
-          path: entry.path,
-        }));
-      },
-      catch: (cause) =>
-        new HostOperationError({
-          operation: "test.effect",
-          message: cause instanceof Error ? cause.message : String(cause),
-          cause: cause,
-        }),
-    }),
-  stat: (path) =>
-    Effect.tryPromise({
-      try: async () => {
-        if (statErrors[path]) {
-          throw statErrors[path];
-        }
-        if (stats[path] === undefined) {
-          throw new Error(`Missing stat fixture for ${path}`);
-        }
-        return { isDirectory: stats[path] };
-      },
-      catch: (cause) =>
-        new HostOperationError({
-          operation: "test.effect",
-          message: cause instanceof Error ? cause.message : String(cause),
-          cause: cause,
-        }),
-    }),
+    path.includes("missing")
+      ? failedRead(Object.assign(new Error("not found"), { code: "ENOENT" }))
+      : Effect.succeed(path),
+  readDirectory: (path) => Effect.succeed(entries[path] ?? []),
+  stat: (path) => {
+    if (statErrors[path]) return failedRead(statErrors[path]);
+    const isDirectory = stats[path];
+    return isDirectory === undefined
+      ? failedRead(new Error(`Missing stat fixture for ${path}`))
+      : Effect.succeed({ isDirectory });
+  },
   exists: (path) => Effect.succeed(existingPaths.has(path)),
   readFileBytes: () => Effect.succeed(new Uint8Array()),
   readFileSnapshot: () => Effect.die("not used"),
@@ -102,12 +57,9 @@ const createFakeFilesystem = ({
     return to;
   },
 });
-const createService = (filesystem: FilesystemPort): FilesystemService =>
-  createFilesystemService(filesystem);
 describe("createFilesystemService", () => {
   test("lists directories, marks git repos, and sorts entries", async () => {
     const filesystem = createFakeFilesystem({
-      canonical: { "/workspace": "/workspace", "/home/dev": "/home/dev" },
       stats: {
         "/workspace": true,
         "/workspace/zeta": true,
@@ -126,7 +78,7 @@ describe("createFilesystemService", () => {
       existingPaths: new Set(["/workspace/repo-a/.git"]),
     });
     const listing = await Effect.runPromise(
-      createService(filesystem).listDirectory(listInput("/workspace")),
+      createFilesystemService(filesystem).listDirectory(listInput("/workspace")),
     );
     expect(listing.currentPath).toBe("/workspace");
     expect(listing.currentPathIsGitRepo).toBe(false);
@@ -138,7 +90,6 @@ describe("createFilesystemService", () => {
   });
   test("includes files only when the caller requests them", async () => {
     const filesystem = createFakeFilesystem({
-      canonical: { "/workspace": "/workspace", "/home/dev": "/home/dev" },
       stats: {
         "/workspace": true,
         "/workspace/bin": true,
@@ -153,7 +104,7 @@ describe("createFilesystemService", () => {
     });
 
     const listing = await Effect.runPromise(
-      createService(filesystem).listDirectory(listInput("/workspace", true)),
+      createFilesystemService(filesystem).listDirectory(listInput("/workspace", true)),
     );
 
     expect(listing.entries).toEqual([
@@ -166,7 +117,6 @@ describe("createFilesystemService", () => {
       code: "ENOENT",
     });
     const filesystem = createFakeFilesystem({
-      canonical: { "/workspace": "/workspace", "/home/dev": "/home/dev" },
       stats: {
         "/workspace": true,
         "/workspace/claude": false,
@@ -181,7 +131,7 @@ describe("createFilesystemService", () => {
     });
 
     const listing = await Effect.runPromise(
-      createService(filesystem).listDirectory(listInput("/workspace", true)),
+      createFilesystemService(filesystem).listDirectory(listInput("/workspace", true)),
     );
 
     expect(listing.entries).toEqual([
@@ -191,7 +141,6 @@ describe("createFilesystemService", () => {
   test("keeps non-missing entry stat failures actionable", async () => {
     const accessError = Object.assign(new Error("permission denied"), { code: "EACCES" });
     const filesystem = createFakeFilesystem({
-      canonical: { "/workspace": "/workspace", "/home/dev": "/home/dev" },
       stats: { "/workspace": true },
       statErrors: { "/workspace/private": accessError },
       entries: {
@@ -200,48 +149,48 @@ describe("createFilesystemService", () => {
     });
 
     const error = await Effect.runPromise(
-      Effect.flip(createService(filesystem).listDirectory(listInput("/workspace", true))),
+      Effect.flip(createFilesystemService(filesystem).listDirectory(listInput("/workspace", true))),
     );
 
     expect(error).toMatchObject({
-      kind: "read_failed",
       message: "Failed to read directory '/workspace': HostOperationError: permission denied",
     });
   });
   test("uses the home directory when path is omitted", async () => {
     const filesystem = createFakeFilesystem({
-      canonical: { "/home/dev": "/home/dev" },
       stats: { "/home/dev": true },
       entries: { "/home/dev": [] },
     });
-    const listing = await Effect.runPromise(createService(filesystem).listDirectory());
+    const listing = await Effect.runPromise(createFilesystemService(filesystem).listDirectory());
     expect(listing.currentPath).toBe("/home/dev");
     expect(listing.homePath).toBe("/home/dev");
   });
   test("expands tilde paths before canonicalizing", async () => {
     const filesystem = createFakeFilesystem({
-      canonical: { "/home/dev/projects": "/home/dev/projects", "/home/dev": "/home/dev" },
       stats: { "/home/dev/projects": true },
       entries: { "/home/dev/projects": [] },
     });
     const listing = await Effect.runPromise(
-      createService(filesystem).listDirectory(listInput('  "~/projects" ')),
+      createFilesystemService(filesystem).listDirectory(listInput('  "~/projects" ')),
     );
     expect(listing.currentPath).toBe("/home/dev/projects");
   });
   test("rejects empty path input", async () => {
     const error = await Effect.runPromise(
-      Effect.flip(createService(createFakeFilesystem({})).listDirectory(listInput("   "))),
+      Effect.flip(
+        createFilesystemService(createFakeFilesystem({})).listDirectory(listInput("   ")),
+      ),
     );
     expect(error).toMatchObject({
-      kind: "invalid_path",
       message: "Path is empty; provide a valid path",
     });
   });
   test("returns a typed not-found error for missing directories", async () => {
     const error = await Effect.runPromise(
-      Effect.flip(createService(createFakeFilesystem({})).listDirectory(listInput("/missing"))),
+      Effect.flip(
+        createFilesystemService(createFakeFilesystem({})).listDirectory(listInput("/missing")),
+      ),
     );
-    expect(error).toBeInstanceOf(FilesystemListDirectoryError);
+    expect(error.message).toBe("Directory does not exist: /missing");
   });
 });

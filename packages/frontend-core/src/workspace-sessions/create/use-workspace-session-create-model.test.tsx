@@ -1,10 +1,7 @@
+import { createRuntimeDefinitionsContextValue } from "../../test-support/runtime-hook-harness";
 import "../../test-support/dom-environment";
 import { describe, expect, mock, test } from "bun:test";
-import {
-  CODEX_RUNTIME_DESCRIPTOR,
-  DEFAULT_AGENT_RUNTIMES,
-  OPENCODE_RUNTIME_DESCRIPTOR,
-} from "@openducktor/contracts";
+import { CODEX_RUNTIME_DESCRIPTOR, OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentRuntimeCatalog } from "@openducktor/core";
 import type { PropsWithChildren, ReactElement } from "react";
 import {
@@ -16,6 +13,7 @@ import { runtimeCatalogQueryKeys } from "../../queries/runtime-catalog";
 import { HostRuntimeStatusContext } from "../../sessions/session-contexts";
 import { createHookHarness } from "../../test-support/react-hook-harness";
 import {
+  catalogModel,
   createHostMcpBridgeStatusFixture,
   createHostRuntimeStatusContextValue,
   createHostRuntimeStatusFixture,
@@ -26,16 +24,7 @@ import { useWorkspaceSessionCreateModel } from "./use-workspace-session-create-m
 import { TEST_RUNNER_ID, testWorkspaceCheckout } from "../../test-support/runner-fixture";
 
 const catalog: AgentModelCatalog = {
-  models: [
-    {
-      id: "openai/gpt-5",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "gpt-5",
-      modelName: "GPT 5",
-      variants: ["low"],
-    },
-  ],
+  models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT 5", { variants: ["low"] })],
   defaultModelsByProvider: {},
 };
 
@@ -48,20 +37,13 @@ const runtimeRef = {
 
 const definitionsWith = (
   loadRepoRuntimeCatalog: RuntimeDefinitionsContextValue["loadRepoRuntimeCatalog"],
-): RuntimeDefinitionsContextValue => ({
-  runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-  availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
-  agentRuntimes: DEFAULT_AGENT_RUNTIMES,
-  isLoadingRuntimeDefinitions: false,
-  runtimeDefinitionsError: null,
-  refreshRuntimeDefinitions: async () => [OPENCODE_RUNTIME_DESCRIPTOR],
-  isLoadingRuntimeSettings: false,
-  runtimeSettingsError: null,
-  hasRuntimeSettingsSnapshot: true,
-  refreshRuntimeSettings: async () => {},
-  loadRepoRuntimeCatalog,
-  loadRepoRuntimeFileSearch: async () => [],
-});
+): RuntimeDefinitionsContextValue =>
+  createRuntimeDefinitionsContextValue({
+    runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
+    availableRuntimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
+    refreshRuntimeDefinitions: async () => [OPENCODE_RUNTIME_DESCRIPTOR],
+    loadRepoRuntimeCatalog,
+  });
 
 const renderCreateModel = (
   definitions: RuntimeDefinitionsContextValue,

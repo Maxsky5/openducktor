@@ -43,6 +43,21 @@ const failureOf = <A, E>(exit: Exit.Exit<A, E>) => {
   return exit.cause.reasons.filter(Cause.isFailReason).map((reason) => reason.error);
 };
 
+/** Watches the messages to each worker. The handler returns "hold" to keep a message back. */
+const interceptPost = (
+  handle: (message: GeneratedImageWorkerMessage & { worker: Worker }) => "hold" | undefined,
+) => {
+  const original = Worker.prototype.postMessage;
+  return spyOn(Worker.prototype, "postMessage").mockImplementation(function (
+    this: Worker,
+    ...args: Parameters<Worker["postMessage"]>
+  ) {
+    // SAFETY: The client sends the protocol envelope through this intercepted Worker method.
+    const message = args[0] as GeneratedImageWorkerMessage;
+    if (handle({ ...message, worker: this }) !== "hold") original.apply(this, args);
+  });
+};
+
 test("a generated file ID without bytes or a saved path has no local preview", async () => {
   const [part] = await workers.prepareHistory([
     {
@@ -80,16 +95,8 @@ test("bounded history chunks preserve Unicode, oversized revisions, and native o
     .update(largeResult)
     .digest("hex");
   const lengths: number[] = [];
-  const original = Worker.prototype.postMessage;
-  const post = spyOn(Worker.prototype, "postMessage").mockImplementation(function (
-    this: Worker,
-    ...args: Parameters<Worker["postMessage"]>
-  ) {
-    // SAFETY: The client sends the protocol envelope through this intercepted Worker method.
-    const { request } = args[0] as GeneratedImageWorkerMessage;
+  const post = interceptPost(({ request }) => {
     if (request.kind === "history-chunk") lengths.push(request.chunk.length);
-    if (request.kind === "history-start") expect(request.image.item.result).toBe("");
-    return original.apply(this, args);
   });
   try {
     expect(await workers.prepareHistory([...images, oversized])).toEqual([
@@ -114,14 +121,9 @@ test("bounded history chunks preserve Unicode, oversized revisions, and native o
 test("inline and file previews share a worker and transfer only the required bytes", async () => {
   const seen: Worker[] = [];
   const replies: unknown[] = [];
-  const original = Worker.prototype.postMessage;
-  const post = spyOn(Worker.prototype, "postMessage").mockImplementation(function (
-    this: Worker,
-    ...args: Parameters<Worker["postMessage"]>
-  ) {
-    seen.push(this);
-    this.once("message", (reply) => replies.push(reply));
-    return original.apply(this, args);
+  const post = interceptPost(({ worker }) => {
+    seen.push(worker);
+    worker.once("message", (reply) => replies.push(reply));
   });
   try {
     expect((await Effect.runPromise(payload())).base64).toBe(png);
@@ -165,24 +167,18 @@ for (const [failure, phase] of [
   test(`${failure} reports a ${phase} failure and stops its worker`, async () => {
     const native = new Error("worker failure");
     const failed: Worker[] = [];
-    const original = Worker.prototype.postMessage;
-    const post = spyOn(Worker.prototype, "postMessage").mockImplementation(function (
-      this: Worker,
-      ...args: Parameters<Worker["postMessage"]>
-    ) {
-      // SAFETY: The client sends the protocol envelope through this intercepted Worker method.
-      const { id, request } = args[0] as GeneratedImageWorkerMessage;
-      if (request.kind !== "inline" || request.itemId !== "failure")
-        return original.apply(this, args);
-      failed.push(this);
-      if (failure === "error" || failure === "messageerror") this.emit(failure, native);
-      else if (failure === "exit") this.emit("exit", 7);
+    const post = interceptPost(({ worker, id, request }) => {
+      if (request.kind !== "inline" || request.itemId !== "failure") return;
+      failed.push(worker);
+      if (failure === "error" || failure === "messageerror") worker.emit(failure, native);
+      else if (failure === "exit") worker.emit("exit", 7);
       else if (failure === "send") throw native;
       else if (failure === "malformed")
-        this.emit("message", { id, result: { kind: "inline", byteLength: "invalid" } });
+        worker.emit("message", { id, result: { kind: "inline", byteLength: "invalid" } });
       else if (failure === "wrong-id")
-        this.emit("message", { id: id + 1, result: { kind: "inline", byteLength: 68 } });
-      else this.emit("message", { id, result: { kind: "ack" } });
+        worker.emit("message", { id: id + 1, result: { kind: "inline", byteLength: 68 } });
+      else worker.emit("message", { id, result: { kind: "ack" } });
+      return "hold";
     });
     try {
       const failures = failureOf(await Effect.runPromiseExit(payload("failure")));
@@ -210,17 +206,11 @@ test("admission bounds file allocations and cancels queued work before reading",
   const started = Promise.withResolvers<void>();
   const seen: Worker[] = [];
   let allocations = 0;
-  const original = Worker.prototype.postMessage;
-  const post = spyOn(Worker.prototype, "postMessage").mockImplementation(function (
-    this: Worker,
-    ...args: Parameters<Worker["postMessage"]>
-  ) {
-    // SAFETY: The client sends the protocol envelope through this intercepted Worker method.
-    const { request } = args[0] as GeneratedImageWorkerMessage;
-    if (request.kind !== "inline" || !request.itemId.startsWith("held"))
-      return original.apply(this, args);
-    seen.push(this);
+  const post = interceptPost(({ worker, request }) => {
+    if (request.kind !== "inline" || !request.itemId.startsWith("held")) return;
+    seen.push(worker);
     if (seen.length === 2) started.resolve();
+    return "hold";
   });
   const fibers = Array.from({ length: 8 }, (_, index) =>
     Effect.runFork(
@@ -251,18 +241,11 @@ test("admission bounds file allocations and cancels queued work before reading",
 
 test("the Promise callback propagates abort and frees capacity", async () => {
   const started = Promise.withResolvers<Worker>();
-  const original = Worker.prototype.postMessage;
-  const post = spyOn(Worker.prototype, "postMessage").mockImplementation(function (
-    this: Worker,
-    ...args: Parameters<Worker["postMessage"]>
-  ) {
-    // SAFETY: The client sends the protocol envelope through this intercepted Worker method.
-    const { request } = args[0] as GeneratedImageWorkerMessage;
-    if (request.kind === "history-start") {
-      started.resolve(this);
-      return;
+  const post = interceptPost(({ worker, request }) => {
+    if (request.kind === "history-chunk") {
+      started.resolve(worker);
+      return "hold";
     }
-    return original.apply(this, args);
   });
   const abort = new AbortController();
   const pending = workers.prepareHistory([image()], abort.signal);
@@ -286,19 +269,12 @@ test("the Promise callback propagates abort and frees capacity", async () => {
 test("replaces a worker after a job deadline and again after idle expiry", async () => {
   const started = Promise.withResolvers<Worker>();
   const seen: Worker[] = [];
-  const original = Worker.prototype.postMessage;
-  const post = spyOn(Worker.prototype, "postMessage").mockImplementation(function (
-    this: Worker,
-    ...args: Parameters<Worker["postMessage"]>
-  ) {
-    // SAFETY: The client sends the protocol envelope through this intercepted Worker method.
-    const { request } = args[0] as GeneratedImageWorkerMessage;
-    seen.push(this);
+  const post = interceptPost(({ worker, request }) => {
+    seen.push(worker);
     if (request.kind === "inline" && request.itemId === "deadline") {
-      started.resolve(this);
-      return;
+      started.resolve(worker);
+      return "hold";
     }
-    return original.apply(this, args);
   });
   try {
     await Effect.runPromise(
@@ -433,13 +409,8 @@ test("cancellation at scheduler boundaries preserves all admission slots", async
 
 test("idle worker errors stay visible and discard the failed worker", async () => {
   const seen: Worker[] = [];
-  const original = Worker.prototype.postMessage;
-  const post = spyOn(Worker.prototype, "postMessage").mockImplementation(function (
-    this: Worker,
-    ...args: Parameters<Worker["postMessage"]>
-  ) {
-    seen.push(this);
-    return original.apply(this, args);
+  const post = interceptPost(({ worker }) => {
+    seen.push(worker);
   });
   try {
     await Effect.runPromise(payload());

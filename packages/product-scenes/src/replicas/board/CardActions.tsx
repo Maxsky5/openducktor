@@ -2,14 +2,7 @@
 // the task, or its running session, and the menu of the other actions when the task has some. The
 // icons come from TASK_ACTION_ICON in task-action-ui.tsx. Close Task is the core action that leads
 // on a merged task branch, with the warning look of coreTaskActionPrimaryVariant.
-import {
-  ChevronDown,
-  CircleCheckBig,
-  CirclePlay,
-  type LucideIcon,
-  SquareArrowOutUpRight,
-  Undo2,
-} from "lucide-react";
+import { ChevronDown, CircleCheckBig, CirclePlay, type LucideIcon } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { flag } from "../flag";
 import { Button } from "../ui/Button";
@@ -23,14 +16,11 @@ type CardIcon = { role: RoleId } | { Icon: LucideIcon };
 
 const ICONS = {
   "Start Spec": { role: "spec" },
-  "Open Spec": { Icon: SquareArrowOutUpRight },
   "Start Planner": { role: "planner" },
   "Start Builder": { role: "build" },
   "Address QA Feedbacks": { role: "build" },
   "Request QA Review": { role: "qa" },
   "Approve Task": { Icon: CircleCheckBig },
-  "Request Changes": { Icon: Undo2 },
-  "Open Builder": { Icon: SquareArrowOutUpRight },
   "Close Task": { Icon: CircleCheckBig },
 } as const satisfies Record<CardAction, CardIcon>;
 

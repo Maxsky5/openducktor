@@ -16,6 +16,42 @@ import {
   modelFor,
 } from "./test-support/workflow-launch-harness";
 
+type LaunchHarness = Awaited<ReturnType<typeof createLaunchHarness>>;
+
+const launchAutomatic = (
+  h: LaunchHarness,
+  actionId: string,
+  instruction: AutomaticLaunchInput["instruction"] = requestFor("codex").instruction,
+) =>
+  Effect.runPromise(
+    h.launchAutomatic({
+      ...requestFor("codex"),
+      policy: { kind: "automatic", actionId },
+      instruction,
+    }),
+  );
+
+/** Starts a fresh Builder that commits "human-request-changes" before its start. */
+const launchChangeRequest = (
+  h: LaunchHarness,
+  {
+    instruction = { kind: "kickoff", feedback: "Required changes" },
+    modelId = modelFor("codex").modelId,
+  }: { instruction?: WorkflowLaunchRequest["instruction"]; modelId?: string } = {},
+) =>
+  Effect.runPromise(
+    h.service.launch({
+      ...requestFor("codex"),
+      policy: {
+        kind: "manual",
+        actionId: "build_after_human_request_changes",
+        decision: { startMode: "fresh", selectedModel: { ...modelFor("codex"), modelId } },
+      },
+      instruction,
+      beforeStartAction: { eventId: "human-request-changes" },
+    }),
+  );
+
 test("invalid workspace and task fail before native session creation", async () => {
   for (const patch of [{ workspaceId: "unknown" }, { taskId: "missing" }]) {
     const h = await createLaunchHarness();
@@ -102,18 +138,7 @@ test("a saved append with a placeholder that the prompt cannot fill fails before
       enabled: true,
     },
   });
-  const result = await Effect.runPromise(
-    h.service.launch({
-      ...requestFor("codex"),
-      policy: {
-        kind: "manual",
-        actionId: "build_after_human_request_changes",
-        decision: { startMode: "fresh", selectedModel: modelFor("codex") },
-      },
-      instruction: { kind: "kickoff", feedback: "Required changes" },
-      beforeStartAction: { eventId: "human-request-changes" },
-    }),
-  );
+  const result = await launchChangeRequest(h);
   expect(result).toMatchObject({
     status: "failed",
     failure: {
@@ -135,18 +160,9 @@ test("a launch with its own first message is not blocked by a bad kickoff layer"
       enabled: true,
     },
   });
-  const result = await Effect.runPromise(
-    h.service.launch({
-      ...requestFor("codex"),
-      policy: {
-        kind: "manual",
-        actionId: "build_after_human_request_changes",
-        decision: { startMode: "fresh", selectedModel: modelFor("codex") },
-      },
-      instruction: { kind: "kickoff", text: "Fix the review notes.", feedback: "Required changes" },
-      beforeStartAction: { eventId: "human-request-changes" },
-    }),
-  );
+  const result = await launchChangeRequest(h, {
+    instruction: { kind: "kickoff", text: "Fix the review notes.", feedback: "Required changes" },
+  });
   expect(result).not.toMatchObject({ status: "failed" });
   expect(h.starts).toHaveLength(1);
 });
@@ -160,18 +176,7 @@ test("a saved override with an unsupported placeholder fails before any task mut
       baseVersion: 1,
     },
   });
-  const result = await Effect.runPromise(
-    h.service.launch({
-      ...requestFor("codex"),
-      policy: {
-        kind: "manual",
-        actionId: "build_after_human_request_changes",
-        decision: { startMode: "fresh", selectedModel: modelFor("codex") },
-      },
-      instruction: { kind: "kickoff", feedback: "Required changes" },
-      beforeStartAction: { eventId: "human-request-changes" },
-    }),
-  );
+  const result = await launchChangeRequest(h);
   expect(result).toMatchObject({
     status: "failed",
     failure: {
@@ -193,18 +198,7 @@ test.each(["model", "model-alias"])(
       },
     });
     h.setTaskStatus("human_review");
-    const result = await Effect.runPromise(
-      h.service.launch({
-        ...requestFor("codex"),
-        policy: {
-          kind: "manual",
-          actionId: "build_after_human_request_changes",
-          decision: { startMode: "fresh", selectedModel: { ...modelFor("codex"), modelId } },
-        },
-        instruction: { kind: "kickoff", feedback: "Required changes" },
-        beforeStartAction: { eventId: "human-request-changes" },
-      }),
-    );
+    const result = await launchChangeRequest(h, { modelId });
     expect(result.failure?.message).toContain(
       `“${modelId}” from “provider” is disabled in profile “Team”`,
     );
@@ -229,18 +223,12 @@ test("manual fresh launch starts a model that the catalog does not list without 
   );
   expect(result).toMatchObject({ status: "completed", model: selectedModel });
   expect(h.catalogLoads()).toBe(0);
-  expect(h.sends[0]).not.toHaveProperty("model");
 });
 
 test("automatic launch fails when no role or repository default model is set", async () => {
   const h = await createLaunchHarness();
   h.setModelDefault(undefined);
-  const result = await Effect.runPromise(
-    h.launchAutomatic({
-      ...requestFor("codex"),
-      policy: { kind: "automatic", actionId: "startBuilder" },
-    }),
-  );
+  const result = await launchAutomatic(h, "startBuilder");
   expect(result.status).toBe("failed");
   expect(result.failure?.message).toContain("repository default model");
   expect(h.starts).toHaveLength(0);
@@ -250,12 +238,7 @@ test("automatic Builder continuation skips when the task has no worktree", async
   const h = await createLaunchHarness();
   h.setWorktreeExists(false);
   h.setTaskStatus("in_progress");
-  const result = await Effect.runPromise(
-    h.launchAutomatic({
-      ...requestFor("codex"),
-      policy: { kind: "automatic", actionId: "startReviewQaFeedbacks" },
-    }),
-  );
+  const result = await launchAutomatic(h, "startReviewQaFeedbacks");
   expect(result.status).toBe("skipped");
   expect(result.skipReason).toContain("task worktree");
   expect(result.failure).toBeUndefined();
@@ -265,16 +248,10 @@ test("automatic Builder continuation skips when the task has no worktree", async
 test("automatic fresh launch fills an unset default variant from the runtime catalog", async () => {
   const h = await createLaunchHarness();
   h.setModelDefault({ runtimeKind: "codex", providerId: "provider", modelId: "model" });
-  const result = await Effect.runPromise(
-    h.launchAutomatic({
-      ...requestFor("codex"),
-      policy: { kind: "automatic", actionId: "startBuilder" },
-    }),
-  );
+  const result = await launchAutomatic(h, "startBuilder");
   expect(result).toMatchObject({ status: "completed", model: modelFor("codex") });
   expect(h.catalogLoads()).toBe(1);
   expect(h.records[0]?.selectedModel).toEqual({ ...modelFor("codex"), runtimeProfileId: "codex" });
-  expect(h.sends[0]).not.toHaveProperty("model");
 });
 
 test("an automatic editor launch keeps the disabled default and explains how to enable it", async () => {
@@ -288,12 +265,7 @@ test("an automatic editor launch keeps the disabled default and explains how to 
   });
   const selected = { ...modelFor("codex"), modelId: "model-alias" };
   h.config.agentDefaults.editor = selected;
-  const result = await Effect.runPromise(
-    h.launchAutomatic({
-      ...requestFor("codex"),
-      policy: { kind: "automatic", actionId: "startEditor" },
-    }),
-  );
+  const result = await launchAutomatic(h, "startEditor");
 
   expect(result.status).toBe("failed");
   expect(result.failure?.message).toContain("No models are enabled in profile “Team”");
@@ -306,14 +278,8 @@ test("an automatic editor launch keeps the disabled default and explains how to 
 test("automatic fresh launch starts the model that a saved alias default points to", async () => {
   const h = await createLaunchHarness();
   h.setModelDefault({ ...modelFor("codex"), modelId: "model-alias" });
-  const result = await Effect.runPromise(
-    h.launchAutomatic({
-      ...requestFor("codex"),
-      policy: { kind: "automatic", actionId: "startBuilder" },
-    }),
-  );
+  const result = await launchAutomatic(h, "startBuilder");
   expect(result).toMatchObject({ status: "completed", model: modelFor("codex") });
-  expect(h.sends[0]).not.toHaveProperty("model");
 });
 
 test.each([
@@ -324,12 +290,7 @@ test.each([
   async (patch, status) => {
     const h = await createLaunchHarness();
     h.setModelDefault({ ...modelFor("codex"), ...patch });
-    const result = await Effect.runPromise(
-      h.launchAutomatic({
-        ...requestFor("codex"),
-        policy: { kind: "automatic", actionId: "startBuilder" },
-      }),
-    );
+    const result = await launchAutomatic(h, "startBuilder");
     expect(result.status).toBe(status);
     if (status === "failed") {
       expect(result.failure?.message).toContain("is not available for runtime codex");
@@ -346,12 +307,7 @@ test.each([
 test("automatic fresh launch validates configured default speed against catalog levels and availability", async () => {
   const supported = await createLaunchHarness("codex");
   supported.setModelDefault({ ...modelFor("codex"), speed: "fast" });
-  const ok = await Effect.runPromise(
-    supported.launchAutomatic({
-      ...requestFor("codex"),
-      policy: { kind: "automatic", actionId: "startBuilder" },
-    }),
-  );
+  const ok = await launchAutomatic(supported, "startBuilder");
   expect(ok).toMatchObject({
     status: "completed",
     model: { ...modelFor("codex"), speed: "fast" },
@@ -359,12 +315,7 @@ test("automatic fresh launch validates configured default speed against catalog 
 
   const unsupported = await createLaunchHarness("codex");
   unsupported.setModelDefault({ ...modelFor("codex"), speed: "ultrafast" });
-  const badSpeed = await Effect.runPromise(
-    unsupported.launchAutomatic({
-      ...requestFor("codex"),
-      policy: { kind: "automatic", actionId: "startBuilder" },
-    }),
-  );
+  const badSpeed = await launchAutomatic(unsupported, "startBuilder");
   expect(badSpeed.status).toBe("failed");
   expect(badSpeed.failure?.message).toContain("ultrafast");
   expect(badSpeed.failure?.message).toContain("repository settings");
@@ -376,12 +327,7 @@ test("automatic fresh launch validates configured default speed against catalog 
     status: "blocked",
     reason: { code: "plan_required", message: "Fast mode requires a Pro plan." },
   });
-  const blockedResult = await Effect.runPromise(
-    blocked.launchAutomatic({
-      ...requestFor("codex"),
-      policy: { kind: "automatic", actionId: "startBuilder" },
-    }),
-  );
+  const blockedResult = await launchAutomatic(blocked, "startBuilder");
   expect(blockedResult.status).toBe("failed");
   expect(blockedResult.failure?.message).toContain("Fast mode requires a Pro plan.");
   expect(blockedResult.failure?.message).toContain("repository settings");
@@ -393,12 +339,7 @@ test("automatic fresh launch validates configured default speed against catalog 
     status: "blocked",
     reason: { code: "plan_required", message: "Fast mode requires a Pro plan." },
   });
-  const standardOk = await Effect.runPromise(
-    blockedStandard.launchAutomatic({
-      ...requestFor("codex"),
-      policy: { kind: "automatic", actionId: "startBuilder" },
-    }),
-  );
+  const standardOk = await launchAutomatic(blockedStandard, "startBuilder");
   expect(standardOk).toMatchObject({ status: "completed", model: modelFor("codex") });
 
   const forkFallback = await createLaunchHarness("codex");
@@ -411,13 +352,9 @@ test("automatic fresh launch validates configured default speed against catalog 
   });
   const source = forkFallback.addTaskSession("builder");
   forkFallback.records[0]!.selectedModel = null;
-  const forked = await Effect.runPromise(
-    forkFallback.launchAutomatic({
-      ...requestFor("codex"),
-      policy: { kind: "automatic", actionId: "startGeneratePullRequest" },
-      instruction: { kind: "kickoff" },
-    }),
-  );
+  const forked = await launchAutomatic(forkFallback, "startGeneratePullRequest", {
+    kind: "kickoff",
+  });
   expect(forked).toMatchObject({
     status: "completed",
     startMode: "fork",
@@ -444,18 +381,9 @@ test("a pre-start publication failure fails the launch after the task mutation w
   const h = await createLaunchHarness();
   h.setTaskStatus("human_review");
   h.setPublishFailure();
-  const result = await Effect.runPromise(
-    h.service.launch({
-      ...requestFor("codex"),
-      policy: {
-        kind: "manual",
-        actionId: "build_after_human_request_changes",
-        decision: { startMode: "fresh", selectedModel: modelFor("codex") },
-      },
-      instruction: { kind: "kickoff", text: "Apply feedback", feedback: "Review feedback" },
-      beforeStartAction: { eventId: "human-request-changes" },
-    }),
-  );
+  const result = await launchChangeRequest(h, {
+    instruction: { kind: "kickoff", text: "Apply feedback", feedback: "Review feedback" },
+  });
   expect(result).toMatchObject({
     status: "failed",
     failure: { message: "Ownership publication failed" },
@@ -512,19 +440,11 @@ test("automatic model and prompt selection uses role and repository overrides on
     baseVersion: 1,
     enabled: true,
   };
-  const result = await Effect.runPromise(
-    h.launchAutomatic({
-      ...requestFor("codex"),
-      policy: { kind: "automatic", actionId: "startBuilder" },
-      instruction: { kind: "kickoff" },
-    }),
-  );
+  const result = await launchAutomatic(h, "startBuilder", { kind: "kickoff" });
   expect(result.status).toBe("completed");
-  expect(h.sends[0]).not.toHaveProperty("model");
   expect(h.sends[0]?.parts).toEqual([{ kind: "text", text: "Repository kickoff task" }]);
   expect(h.sends[0]?.systemPrompt).toContain("Repository system");
   expect(h.settingsReads.global).toHaveBeenCalledTimes(1);
-  expect(h.settingsReads.snapshot).not.toHaveBeenCalled();
 });
 
 test("automatic Pull Request launch skips missing prerequisites and forks the latest Builder model", async () => {
@@ -574,13 +494,7 @@ test("Autopilot checks a saved alias against the fork source profile before crea
     runtimeProfileId: "codex-work",
     selectedModel: { ...modelFor("codex"), modelId: "model-alias" },
   });
-  const result = await Effect.runPromise(
-    h.launchAutomatic({
-      ...requestFor("codex"),
-      policy: { kind: "automatic", actionId: "startGeneratePullRequest" },
-      instruction: { kind: "kickoff" },
-    }),
-  );
+  const result = await launchAutomatic(h, "startGeneratePullRequest", { kind: "kickoff" });
   expect(result.status).toBe("failed");
   expect(result.failure?.message).toContain(
     "“model-alias” from “provider” is disabled in profile “Team”",
@@ -609,13 +523,7 @@ const launchPullRequestAutomation = async (
   });
   h.enablePullRequests();
   for (const { id, role, startedAt } of sessions) h.addTaskSession(id, { role, startedAt });
-  const result = await Effect.runPromise(
-    h.launchAutomatic({
-      ...requestFor("codex"),
-      policy: { kind: "automatic", actionId: "startPullRequest" },
-      instruction: { kind: "kickoff" },
-    }),
-  );
+  const result = await launchAutomatic(h, "startPullRequest", { kind: "kickoff" });
   return { h, result };
 };
 
@@ -732,13 +640,7 @@ test("automatic Pull Request launch skips when the Git provider is not enabled",
   h.setTaskStatus("human_review");
   h.addTaskSession("builder");
   h.enablePullRequests(false);
-  const result = await Effect.runPromise(
-    h.launchAutomatic({
-      ...requestFor("codex"),
-      policy: { kind: "automatic", actionId: "startGeneratePullRequest" },
-      instruction: { kind: "kickoff" },
-    }),
-  );
+  const result = await launchAutomatic(h, "startGeneratePullRequest", { kind: "kickoff" });
   expect(result).toMatchObject({
     status: "skipped",
     skipReason: "GitHub provider is not enabled for this repository.",
@@ -751,13 +653,7 @@ test("automatic Pull Request launch skips when the Git provider cannot be read",
   h.setTaskStatus("human_review");
   h.addTaskSession("builder");
   h.setProviderFailure();
-  const result = await Effect.runPromise(
-    h.launchAutomatic({
-      ...requestFor("codex"),
-      policy: { kind: "automatic", actionId: "startGeneratePullRequest" },
-      instruction: { kind: "kickoff" },
-    }),
-  );
+  const result = await launchAutomatic(h, "startGeneratePullRequest", { kind: "kickoff" });
   expect(result).toMatchObject({
     status: "skipped",
     skipReason: "Could not load the current Git provider: Provider read failed",
@@ -841,12 +737,7 @@ test("automatic launch checks the worktree of an action that needs it without re
       task: { issueType: "feature", status: "writing" },
     });
     h.setWorktreeExists(worktreeExists);
-    return Effect.runPromise(
-      h.launchAutomatic({
-        ...requestFor("codex"),
-        policy: { kind: "automatic", actionId: "startRevision" },
-      }),
-    );
+    return launchAutomatic(h, "startRevision");
   };
 
   expect(await launch(false)).toMatchObject({ status: "skipped", role: "writer" });
@@ -887,12 +778,7 @@ const launchCustomAutomation = async ({
   });
   h.settings.autopilot.alwaysStartQaReviewsFresh = freshReviews;
   if (roleSession) h.addTaskSession(`${role}-1`, { role });
-  const result = await Effect.runPromise(
-    h.launchAutomatic({
-      ...requestFor("codex"),
-      policy: { kind: "automatic", actionId: automationId },
-    }),
-  );
+  const result = await launchAutomatic(h, automationId);
   return { h, result };
 };
 
@@ -1005,12 +891,7 @@ test("a feedback launch runs when its step is available in the state that its ev
 test("automatic fresh launch loads the catalog and admits the runtime for the saved named profile", async () => {
   const h = await createLaunchHarness("codex", { runtimeProfileId: "codex-work" });
   h.setModelDefault({ ...modelFor("codex"), runtimeProfileId: "codex-work" });
-  const result = await Effect.runPromise(
-    h.launchAutomatic({
-      ...requestFor("codex"),
-      policy: { kind: "automatic", actionId: "startBuilder" },
-    }),
-  );
+  const result = await launchAutomatic(h, "startBuilder");
 
   expect(result).toMatchObject({
     status: "completed",

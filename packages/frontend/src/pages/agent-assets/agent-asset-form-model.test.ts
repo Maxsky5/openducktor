@@ -18,7 +18,11 @@ import {
   toSaveInput,
 } from "./agent-asset-form-model";
 import { nativeSections, runtimeChoice, setSectionOption } from "./agent-asset-form-targets";
-import { NO_NATIVE_FIELDS } from "@openducktor/frontend-core/test-support/agent-asset-fixtures";
+import {
+  createAgentAssetDefinitionFixture,
+  createLoadedAssetSnapshotFixture,
+  NO_NATIVE_FIELDS,
+} from "@openducktor/frontend-core/test-support/agent-asset-fixtures";
 
 const docsContent = {
   kind: "mcp_server",
@@ -31,39 +35,24 @@ const docsContent = {
   native: { format: "json", text: '{\n  "timeout": 5\n}\n', options: {} },
 } satisfies AgentAssetDefinition["content"];
 
-const mcp = (overrides: Partial<AgentAssetDefinition> = {}): AgentAssetDefinition => ({
-  id: "claude-docs",
-  kind: "mcp_server",
-  name: "docs",
-  description: null,
-  level: "repository",
-  source: "repository",
-  sourceLabel: null,
-  path: "/repo/.mcp.json",
-  readers: ["claude"],
-  gitTracked: true,
-  active: true,
-  enabled: true,
-  stateReason: null,
-  actions: { edit: true, delete: true, toggle: true, toggleReason: null },
-  revision: "r1",
-  content: docsContent,
-  ...overrides,
-});
+const mcp = (overrides: Partial<AgentAssetDefinition> = {}): AgentAssetDefinition =>
+  createAgentAssetDefinitionFixture({
+    id: "claude-docs",
+    kind: "mcp_server",
+    name: "docs",
+    level: "repository",
+    source: "repository",
+    path: "/repo/.mcp.json",
+    gitTracked: true,
+    content: docsContent,
+    ...overrides,
+  });
 
 const rowsOf = (...lists: Array<[RuntimeKind, AgentAssetDefinition[]]>) =>
   buildAgentAssetRows(
-    lists.map(([runtimeKind, definitions]) => ({
-      runtimeKind,
-      assets: {
-        status: "loaded" as const,
-        definitions,
-        nativeFields: NO_NATIVE_FIELDS,
-        creatable: [],
-      },
-      connections: [],
-      connectionsError: null,
-    })),
+    lists.map(([runtimeKind, definitions]) =>
+      createLoadedAssetSnapshotFixture(runtimeKind, definitions),
+    ),
     "mcp_server",
   );
 
@@ -241,19 +230,7 @@ describe("agent asset form", () => {
       },
     });
     const [row] = buildAgentAssetRows(
-      [
-        {
-          runtimeKind: "opencode",
-          assets: {
-            status: "loaded",
-            definitions: [agent],
-            nativeFields: NO_NATIVE_FIELDS,
-            creatable: [],
-          },
-          connections: [],
-          connectionsError: null,
-        },
-      ],
+      [createLoadedAssetSnapshotFixture("opencode", [agent])],
       "subagent",
     );
 

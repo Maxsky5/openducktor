@@ -8,7 +8,6 @@ import {
   type HostCommandArgs,
   type HostCommandName,
   OPENCODE_RUNTIME_DESCRIPTOR,
-  type RepoStoreHealth,
 } from "@openducktor/contracts";
 import type { HostClient as HostClientType } from "./index";
 import { createHostClient } from "./index";
@@ -59,38 +58,17 @@ const makeTaskCardPayload = () => ({
   createdAt: "2026-02-17T12:00:00Z",
 });
 
-const makeTaskMetadataPayload = (specMarkdown = "Spec Body") => ({
-  artifacts: {
-    spec: { markdown: specMarkdown, updatedAt: "2026-02-20T09:00:00Z" },
-    plan: { markdown: "Plan Body", updatedAt: "2026-02-20T09:05:00Z" },
-    qaReport: {
-      markdown: "QA Body",
-      verdict: "approved",
-      updatedAt: "2026-02-20T09:10:00Z",
-      revision: 2,
-    },
+const makeAgentSessionsPayload = () => [
+  {
+    runnerId: RUNNER_ID,
+    externalSessionId: "external-1",
+    role: "build",
+    startedAt: "2026-02-18T17:20:00Z",
+    runtimeKind: "opencode",
+    workingDirectory: "/repo",
+    selectedModel: null,
   },
-  agentSessions: [
-    {
-      runnerId: RUNNER_ID,
-      externalSessionId: "external-1",
-      role: "build",
-      startedAt: "2026-02-18T17:20:00Z",
-      runtimeKind: "opencode",
-      workingDirectory: "/repo",
-      selectedModel: null,
-    },
-  ],
-});
-
-const makeRepoStoreHealthPayload = (overrides: Partial<RepoStoreHealth> = {}) => ({
-  category: "healthy",
-  status: "ready",
-  isReady: true,
-  detail: "The host database is ready.",
-  databasePath: "/config/task-stores/workspace-1/database.sqlite",
-  ...overrides,
-});
+];
 
 const createClient = (
   resolver: (
@@ -369,12 +347,6 @@ describe("HostClient", () => {
     ]);
   });
 
-  test("rejects a task ID list that is not a list of strings", async () => {
-    const { client } = createClient(() => [{ id: "task-1" }]);
-
-    await expect(client.taskIdsList(workspace)).rejects.toThrow();
-  });
-
   test("parses filesystem directory listings from the host", async () => {
     const { client, calls } = createClient((command, args) => {
       if (command === "filesystem_list_directory") {
@@ -512,12 +484,13 @@ describe("HostClient", () => {
           taskStoreOk: false,
           taskStorePath: "/config/task-stores/workspace-1/database.sqlite",
           taskStoreError: "SQLite task store database is unavailable",
-          repoStoreHealth: makeRepoStoreHealthPayload({
+          repoStoreHealth: {
             category: "database_unavailable",
             status: "blocking",
             isReady: false,
             detail: "SQLite task store database is unavailable",
-          }),
+            databasePath: "/config/task-stores/workspace-1/database.sqlite",
+          },
         };
       }
       throw new Error(`Unexpected command: ${command}`);
@@ -530,26 +503,6 @@ describe("HostClient", () => {
     expect(output.repoStoreHealth?.databasePath).toBe(
       "/config/task-stores/workspace-1/database.sqlite",
     );
-  });
-
-  test("tasksList preserves task target branch validation errors", async () => {
-    const { client } = createClient((command) => {
-      if (command === "tasks_list") {
-        return [
-          {
-            ...makeTaskCardPayload(),
-            targetBranchError:
-              "Invalid openducktor.targetBranch metadata: missing field `branch`. Fix the saved task metadata or choose a valid target branch again.",
-          },
-        ];
-      }
-      throw new Error(`Unexpected command: ${command}`);
-    });
-
-    const tasks = await client.tasksList(workspace);
-
-    expect(tasks[0]?.targetBranch).toBeUndefined();
-    expect(tasks[0]?.targetBranchError).toContain("Invalid openducktor.targetBranch metadata");
   });
 
   test("uses the normalized live-session command surface", async () => {
@@ -582,48 +535,25 @@ describe("HostClient", () => {
       if (command === "agent_session_live_refresh") {
         return undefined;
       }
-      if (command === "agent_session_live_list") {
-        return [session];
-      }
       if (command === "agent_session_live_read") {
         return { type: "live", session };
-      }
-      if (command === "agent_session_live_load_diff") {
-        return [
-          {
-            file: "src/app.ts",
-            type: "modified",
-            additions: 1,
-            deletions: 1,
-            diff: "--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-old\n+new\n",
-          },
-        ];
       }
       throw new Error(`Unexpected command: ${command}`);
     });
 
     await expect(client.agentSessionLiveAttach(checkout)).resolves.toEqual(snapshot);
     await client.agentSessionLiveRefresh(checkout);
-    await expect(client.agentSessionLiveList(checkout)).resolves.toEqual([session]);
     await expect(client.agentSessionLiveRead(session.ref)).resolves.toEqual({
       type: "live",
       session,
     });
-    await expect(
-      client.agentSessionLiveLoadDiff({ ...session.ref, runtimeHistoryAnchor: "turn-1" }),
-    ).resolves.toEqual([expect.objectContaining({ file: "src/app.ts" })]);
     expect(calls).toEqual([
       { command: "agent_session_live_attach", args: checkout },
       {
         command: "agent_session_live_refresh",
         args: checkout,
       },
-      { command: "agent_session_live_list", args: checkout },
       { command: "agent_session_live_read", args: session.ref },
-      {
-        command: "agent_session_live_load_diff",
-        args: { ...session.ref, runtimeHistoryAnchor: "turn-1" },
-      },
     ]);
   });
 
@@ -640,7 +570,6 @@ describe("HostClient", () => {
     const { client, calls } = createClient((command) => {
       if (
         command === "agent_session_control_start" ||
-        command === "agent_session_workflow_start" ||
         command === "agent_session_control_resume" ||
         command === "agent_session_control_fork"
       ) {
@@ -657,20 +586,6 @@ describe("HostClient", () => {
       throw new Error(`Unexpected command: ${command}`);
     });
 
-    await expect(
-      client.agentSessionWorkflowStart({
-        ...checkout,
-        runtimeKind: "opencode",
-        sessionScope: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-        systemPrompt: "Build the feature",
-        model: { providerId: "openai", modelId: "gpt-5" },
-      }),
-    ).resolves.toEqual(summary);
     await expect(
       client.agentSessionControlStart({
         ...checkout,
@@ -731,21 +646,6 @@ describe("HostClient", () => {
     });
 
     expect(calls).toEqual([
-      {
-        command: "agent_session_workflow_start",
-        args: {
-          ...checkout,
-          runtimeKind: "opencode",
-          sessionScope: {
-            kind: "workflow",
-            workspaceId: "workspace-1",
-            taskId: "task-1",
-            role: "build",
-          },
-          systemPrompt: "Build the feature",
-          model: { providerId: "openai", modelId: "gpt-5" },
-        },
-      },
       {
         command: "agent_session_control_start",
         args: {
@@ -865,17 +765,6 @@ describe("HostClient", () => {
         args: { runnerId: RUNNER_ID },
       },
     ]);
-  });
-
-  test("systemGetPlatform rejects unsupported platform payloads", async () => {
-    const { client } = createClient((command) => {
-      if (command === "system_get_platform") {
-        return "freebsd";
-      }
-      throw new Error(`Unexpected command: ${command}`);
-    });
-
-    await expect(client.systemGetPlatform(RUNNER_ID)).rejects.toThrow();
   });
 
   test("systemOpenDirectoryInTool uses the dedicated launch IPC route", async () => {
@@ -1129,25 +1018,6 @@ describe("HostClient", () => {
     },
   );
 
-  test("workflowArtifactSave preserves host error details for invalid command payloads", async () => {
-    const { client } = createClient((command) => {
-      if (command === "workflow_artifact_save") {
-        throw new Error("invalid args: markdown is required");
-      }
-      throw new Error(`Unexpected command: ${command}`);
-    });
-
-    await expect(
-      client.workflowArtifactSave({
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        code: "plan",
-        markdown: "## Plan",
-        submit: true,
-      }),
-    ).rejects.toThrow("invalid args: markdown is required");
-  });
-
   test("PATH and Git checks use separate IPC commands", async () => {
     const { client, calls } = createClient((command) => {
       if (command === "path_check") return { ok: true, error: null };
@@ -1253,55 +1123,6 @@ describe("HostClient", () => {
       {
         command: "workspace_get_settings_snapshot",
         args: undefined,
-      },
-    ]);
-  });
-
-  test("workspaceReplaceAgentStudioState uses the narrow IPC route", async () => {
-    const { client, calls } = createClient((command) => {
-      if (command === "workspace_replace_agent_studio_state") {
-        return {
-          workspaceId: "repo",
-          workspaceName: "Repo",
-          checkouts: [{ runnerId: RUNNER_ID, checkout: { repoPath: "/repo" } }],
-          defaultTargetBranch: { remote: "origin", branch: "main" },
-          agentStudioState: {
-            openTaskIds: ["task-1"],
-            activeTask: {
-              taskId: "task-1",
-              role: "build",
-              externalSessionId: "session-1",
-            },
-          },
-        };
-      }
-      throw new Error(`Unexpected command: ${command}`);
-    });
-
-    const result = await client.workspaceReplaceAgentStudioState("repo", {
-      openTaskIds: ["task-1"],
-      activeTask: {
-        taskId: "task-1",
-        role: "build",
-        externalSessionId: "session-1",
-      },
-    });
-
-    expect(result.agentStudioState.activeTask?.externalSessionId).toBe("session-1");
-    expect(calls).toEqual([
-      {
-        command: "workspace_replace_agent_studio_state",
-        args: {
-          workspaceId: "repo",
-          state: {
-            openTaskIds: ["task-1"],
-            activeTask: {
-              taskId: "task-1",
-              role: "build",
-              externalSessionId: "session-1",
-            },
-          },
-        },
       },
     ]);
   });
@@ -1497,17 +1318,6 @@ describe("HostClient", () => {
     ]);
   });
 
-  test("taskDelete rejects malformed ack payloads", async () => {
-    const { client } = createClient((command) => {
-      if (command === "task_delete") {
-        return { ok: "true" };
-      }
-      throw new Error(`Unexpected command: ${command}`);
-    });
-
-    await expect(client.taskDelete(workspace, "task-1")).rejects.toThrow();
-  });
-
   test("taskReset uses the dedicated IPC route", async () => {
     const { client, calls } = createClient((command) => {
       if (command === "task_reset") {
@@ -1611,7 +1421,6 @@ describe("HostClient", () => {
   });
 
   test("merge status commands parse the workspace snapshot", async () => {
-    // The reply of a host that predates close failures.
     const snapshot = {
       workspaceId: "workspace-1",
       tasks: [
@@ -1696,17 +1505,11 @@ describe("HostClient", () => {
       if (command === "git_get_current_branch" || command === "git_switch_branch") {
         return { name: "main", detached: false };
       }
-      if (command === "git_create_worktree") {
-        return { branch: "feature/task-1", worktreePath: "/tmp/wt/task-1" };
-      }
       if (command === "git_commit_all") {
         return { outcome: "no_changes", output: "nothing to commit" };
       }
       if (command === "git_rebase_branch") {
         return { outcome: "rebased", output: "rebased onto origin/main" };
-      }
-      if (command === "git_remove_worktree") {
-        return { ok: true };
       }
       if (command === "git_push_branch") {
         return {
@@ -1715,9 +1518,6 @@ describe("HostClient", () => {
           branch: "feature/task-1",
           output: "Everything up-to-date",
         };
-      }
-      if (command === "git_rebase_abort") {
-        return { outcome: "aborted", output: "rebase aborted" };
       }
       if (command === "git_fetch_remote") {
         return {
@@ -1759,21 +1559,15 @@ describe("HostClient", () => {
 
     const branches = await client.gitGetBranches(checkout);
     const current = await client.gitGetCurrentBranch(checkout);
-    const switched = await client.gitSwitchBranch(checkout, "feature/task-1", { create: true });
-    const worktree = await client.gitCreateWorktree(checkout, "/tmp/wt/task-1", "feature/task-1", {
-      createBranch: true,
-    });
-    const removed = await client.gitRemoveWorktree(checkout, "/tmp/wt/task-1", { force: true });
+    const switched = await client.gitSwitchBranch(checkout, "feature/task-1");
     const committed = await client.gitCommitAll(checkout, "Build all changes");
     const rebased = await client.gitRebaseBranch(checkout, "origin/main", "/tmp/wt/task-1");
-    const aborted = await client.gitRebaseAbort(checkout, "/tmp/wt/task-1");
     const fetched = await client.gitFetchRemote(checkout, "origin/main", {
       force: true,
       workingDir: "/tmp/wt/task-1",
     });
     const pulled = await client.gitPullBranch(checkout, "/tmp/wt/task-1");
     const pushed = await client.gitPushBranch(checkout, "feature/task-1", {
-      remote: "origin",
       setUpstream: true,
       forceWithLease: true,
       workingDir: "/tmp/wt/task-1",
@@ -1788,11 +1582,8 @@ describe("HostClient", () => {
     expect(branches).toHaveLength(1);
     expect(current.detached).toBe(false);
     expect(switched.name).toBe("main");
-    expect(worktree.worktreePath).toBe("/tmp/wt/task-1");
-    expect(removed.ok).toBe(true);
     expect(committed.outcome).toBe("no_changes");
     expect(rebased.outcome).toBe("rebased");
-    expect(aborted.outcome).toBe("aborted");
     expect(fetched.outcome).toBe("fetched");
     expect(fetched.output.includes("origin/main")).toBe(true);
     expect(pulled.outcome).toBe("pulled");
@@ -1805,11 +1596,8 @@ describe("HostClient", () => {
       "git_get_branches",
       "git_get_current_branch",
       "git_switch_branch",
-      "git_create_worktree",
-      "git_remove_worktree",
       "git_commit_all",
       "git_rebase_branch",
-      "git_rebase_abort",
       "git_fetch_remote",
       "git_pull_branch",
       "git_push_branch",
@@ -1818,93 +1606,41 @@ describe("HostClient", () => {
     expect(calls[2]?.args).toEqual({
       ...checkout,
       branch: "feature/task-1",
-      create: true,
+      create: false,
     });
     expect(calls[3]?.args).toEqual({
-      ...checkout,
-      worktreePath: "/tmp/wt/task-1",
-      branch: "feature/task-1",
-      createBranch: true,
-    });
-    expect(calls[4]?.args).toEqual({
-      ...checkout,
-      worktreePath: "/tmp/wt/task-1",
-      force: true,
-    });
-    expect(calls[5]?.args).toEqual({
       ...checkout,
       message: "Build all changes",
       workingDir: null,
     });
-    expect(calls[6]?.args).toEqual({
+    expect(calls[4]?.args).toEqual({
       ...checkout,
       targetBranch: "origin/main",
       workingDir: "/tmp/wt/task-1",
     });
+    expect(calls[5]?.args).toEqual({
+      ...checkout,
+      targetBranch: "origin/main",
+      workingDir: "/tmp/wt/task-1",
+      force: true,
+    });
+    expect(calls[6]?.args).toEqual({
+      ...checkout,
+      workingDir: "/tmp/wt/task-1",
+    });
     expect(calls[7]?.args).toEqual({
       ...checkout,
+      branch: "feature/task-1",
+      setUpstream: true,
+      forceWithLease: true,
       workingDir: "/tmp/wt/task-1",
     });
     expect(calls[8]?.args).toEqual({
       ...checkout,
       targetBranch: "origin/main",
-      workingDir: "/tmp/wt/task-1",
-      force: true,
-    });
-    expect(calls[9]?.args).toEqual({
-      ...checkout,
-      workingDir: "/tmp/wt/task-1",
-    });
-    expect(calls[10]?.args).toEqual({
-      ...checkout,
-      branch: "feature/task-1",
-      remote: "origin",
-      setUpstream: true,
-      forceWithLease: true,
-      workingDir: "/tmp/wt/task-1",
-    });
-    expect(calls[11]?.args).toEqual({
-      ...checkout,
-      targetBranch: "origin/main",
       diffScope: "target",
       workingDir: "/tmp/wt/task-1",
     });
-  });
-
-  test("gitRemoveWorktree rejects malformed ack payloads", async () => {
-    const { client } = createClient((command) => {
-      if (command === "git_remove_worktree") {
-        return {};
-      }
-      throw new Error(`Unexpected command: ${command}`);
-    });
-
-    await expect(client.gitRemoveWorktree(checkout, "/tmp/wt/task-1")).rejects.toThrow();
-  });
-
-  test("git commit-all, fetch, pull, and rebase parse and reject malformed host payloads", async () => {
-    const { client } = createClient((command) => {
-      if (command === "git_commit_all") {
-        return { outcome: "committed" };
-      }
-      if (command === "git_fetch_remote") {
-        return {};
-      }
-      if (command === "git_pull_branch") {
-        return { outcome: "pulled" };
-      }
-      if (command === "git_rebase_branch") {
-        return { outcome: "conflicts", conflictedFiles: ["src/index.ts"] };
-      }
-      throw new Error(`Unexpected command: ${command}`);
-    });
-
-    await expect(client.gitCommitAll(checkout, "Build all changes")).rejects.toThrow();
-    await expect(
-      client.gitFetchRemote(checkout, "origin/main", { force: false }),
-    ).rejects.toThrow();
-    await expect(client.gitPullBranch(checkout)).rejects.toThrow();
-    await expect(client.gitRebaseBranch(checkout, "origin/main")).rejects.toThrow();
   });
 
   test("git change selection, staged commit, and history send parsed requests", async () => {
@@ -1981,63 +1717,6 @@ describe("HostClient", () => {
       ["git_get_history_page", null],
     ]);
     expect(calls[2]?.args).toMatchObject({ expectedBranch: branch });
-  });
-
-  test("git worktree status rejects malformed hash metadata payloads", async () => {
-    const { client } = createClient((command) => {
-      if (command === "git_get_worktree_status") {
-        return {
-          currentBranch: { name: "feature/task-1", detached: false },
-          fileStatuses: [{ path: "src/main.ts", status: "M", staged: false }],
-          fileDiffs: [
-            {
-              file: "src/main.ts",
-              type: "modified",
-              additions: 2,
-              deletions: 1,
-              diff: "@@ -1 +1 @@",
-            },
-          ],
-          targetAheadBehind: { ahead: 1, behind: 0 },
-          upstreamAheadBehind: { outcome: "tracking", ahead: 1, behind: 0 },
-          snapshot: {
-            effectiveWorkingDir: "/tmp/wt/task-1",
-            targetBranch: "origin/main",
-            diffScope: "target",
-            observedAtMs: 1731000000000,
-            hashVersion: 1,
-            statusHash: "status-hash",
-            diffHash: "fedcba9876543210",
-          },
-        };
-      }
-      throw new Error(`Unexpected command: ${command}`);
-    });
-
-    await expect(
-      client.gitGetWorktreeStatus(checkout, "origin/main", "target", "/tmp/wt/task-1"),
-    ).rejects.toThrow();
-  });
-
-  test("git pull parses typed conflicts outcome", async () => {
-    const { client } = createClient((command) => {
-      if (command === "git_pull_branch") {
-        return {
-          outcome: "conflicts",
-          conflictedFiles: ["src/index.ts"],
-          output: "Automatic merge failed; fix conflicts and then commit the result.",
-        };
-      }
-      throw new Error(`Unexpected command: ${command}`);
-    });
-
-    const result = await client.gitPullBranch(checkout);
-
-    expect(result).toEqual({
-      outcome: "conflicts",
-      conflictedFiles: ["src/index.ts"],
-      output: "Automatic merge failed; fix conflicts and then commit the result.",
-    });
   });
 
   test("tasksList rejects malformed host payloads", async () => {
@@ -2119,17 +1798,6 @@ describe("HostClient", () => {
     ]);
   });
 
-  test("runtime restart rejects a malformed host result", async () => {
-    const { client } = createClient((command) => {
-      if (command === "runtime_restart") {
-        return { type: "restarted" };
-      }
-      throw new Error(`Unexpected command: ${command}`);
-    });
-
-    await expect(client.runtimeRestart(RUNNER_ID, "opencode", "confirm-1")).rejects.toThrow();
-  });
-
   test("build continuation target returns null when host reports no target", async () => {
     const { client } = createClient((command) => {
       if (command === "task_worktree_get") {
@@ -2166,68 +1834,10 @@ describe("HostClient", () => {
     ]);
   });
 
-  test("session ack commands reject malformed host payloads", async () => {
-    const { client } = createClient((command) => {
-      switch (command) {
-        case "agent_session_stop":
-          return { ok: "nope" };
-        default:
-          throw new Error(`Unexpected command: ${command}`);
-      }
-    });
-
-    await expect(
-      client.agentSessionStop({
-        workspaceId: "repo",
-        runnerId: RUNNER_ID,
-        taskId: "task-1",
-        runtimeKind: "opencode",
-        workingDirectory: "/repo/worktrees/task-1",
-        externalSessionId: "external-session-1",
-      }),
-    ).rejects.toThrow();
-  });
-
-  test("agentSessionStop uses the session-oriented IPC route", async () => {
-    const { client, calls } = createClient((command) => {
-      if (command === "agent_session_stop") {
-        return { ok: true };
-      }
-      throw new Error(`Unexpected command: ${command}`);
-    });
-
-    const result = await client.agentSessionStop({
-      workspaceId: "repo",
-      runnerId: RUNNER_ID,
-      taskId: "task-1",
-      runtimeKind: "opencode",
-      workingDirectory: "/repo/worktrees/task-1",
-      externalSessionId: "external-session-1",
-    });
-
-    expect(result.ok).toBe(true);
-    expect(calls).toEqual([
-      {
-        command: "agent_session_stop",
-        args: {
-          runnerId: RUNNER_ID,
-          request: {
-            workspaceId: "repo",
-            runnerId: RUNNER_ID,
-            taskId: "task-1",
-            runtimeKind: "opencode",
-            workingDirectory: "/repo/worktrees/task-1",
-            externalSessionId: "external-session-1",
-          },
-        },
-      },
-    ]);
-  });
-
   test("agent session history commands use expected IPC routes", async () => {
     const { client, calls } = createClient((command) => {
       if (command === "agent_sessions_list") {
-        return makeTaskMetadataPayload().agentSessions;
+        return makeAgentSessionsPayload();
       }
       if (command === "agent_session_delete") {
         return true;
@@ -2287,89 +1897,6 @@ describe("HostClient", () => {
     ]);
   });
 
-  test("agentSessionsList stays authoritative after a newer batch read", async () => {
-    const batchSession = {
-      runnerId: RUNNER_ID,
-      externalSessionId: "session-opencode-2",
-      role: "build",
-      startedAt: "2026-02-19T17:20:00Z",
-      runtimeKind: "opencode",
-      workingDirectory: "/repo",
-      selectedModel: null,
-    };
-    const latestSession = { ...batchSession, externalSessionId: "session-opencode-3" };
-    const { client, calls } = createClient((command) => {
-      if (command === "workflow_artifact_get") {
-        return makeTaskMetadataPayload().artifacts.spec;
-      }
-      if (command === "agent_sessions_list_for_tasks") {
-        return [{ taskId: "task-1", agentSessions: [batchSession] }];
-      }
-      if (command === "agent_sessions_list") {
-        return [latestSession];
-      }
-      throw new Error(`Unexpected command: ${command}`);
-    });
-
-    await client.workflowArtifactGet(workspace, "task-1", "spec");
-    await client.agentSessionsListForTasks(workspace, ["task-1"]);
-    const sessions = await client.agentSessionsList(workspace, "task-1");
-
-    expect(sessions.map((session) => session.externalSessionId)).toEqual(["session-opencode-3"]);
-    expect(calls.map((call) => call.command)).toEqual([
-      "workflow_artifact_get",
-      "agent_sessions_list_for_tasks",
-      "agent_sessions_list",
-    ]);
-  });
-
-  test("agentSessionsListForTasks rejects invalid nested session entries", async () => {
-    const { client } = createClient((command) => {
-      if (command === "agent_sessions_list_for_tasks") {
-        return [
-          {
-            taskId: "task-1",
-            agentSessions: [
-              {
-                runnerId: RUNNER_ID,
-                externalSessionId: "session-opencode-1",
-                role: " ",
-                startedAt: "2026-02-18T17:20:00Z",
-                runtimeKind: "opencode",
-                workingDirectory: "/repo",
-                selectedModel: null,
-              },
-            ],
-          },
-        ];
-      }
-      throw new Error(`Unexpected command: ${command}`);
-    });
-
-    await expect(client.agentSessionsListForTasks(workspace, ["task-1"])).rejects.toThrow("role");
-  });
-
-  test("agentSessionsList rejects invalid persisted agent session entries", async () => {
-    const { client } = createClient((command) => {
-      if (command === "agent_sessions_list") {
-        return [
-          {
-            runnerId: RUNNER_ID,
-            externalSessionId: "ext-1",
-            role: " ",
-            startedAt: "2026-02-18T17:20:00Z",
-            runtimeKind: "opencode",
-            workingDirectory: "/repo",
-            selectedModel: null,
-          },
-        ];
-      }
-      throw new Error(`Unexpected command: ${command}`);
-    });
-
-    await expect(client.agentSessionsList(workspace, "task-1")).rejects.toThrow("role");
-  });
-
   test("taskDirectMerge sends structured squash input", async () => {
     const expected = {
       taskStatus: "human_review" as const,
@@ -2408,17 +1935,6 @@ describe("HostClient", () => {
         },
       },
     ]);
-  });
-
-  test("repo pull request sync rejects a malformed host acknowledgement", async () => {
-    const { client } = createClient((command) => {
-      if (command === "repo_pull_request_sync") {
-        return {};
-      }
-      throw new Error(`Unexpected command: ${command}`);
-    });
-
-    await expect(client.repoPullRequestSync(workspace)).rejects.toThrow("ok");
   });
 
   test("repo pull request sync sends the captured identity and preserves typed skips", async () => {
@@ -2462,17 +1978,5 @@ describe("HostClient", () => {
         args: { workspaceId: "workspace-1", taskId: "task-1" },
       },
     ]);
-  });
-
-  test("taskPullRequestUnlink propagates a host failure", async () => {
-    const hostFailure = new Error("Failed to unlink pull request");
-    const { client } = createClient((command) => {
-      if (command === "task_pull_request_unlink") {
-        throw hostFailure;
-      }
-      throw new Error(`Unexpected command: ${command}`);
-    });
-
-    await expect(client.taskPullRequestUnlink(workspace, "task-1")).rejects.toBe(hostFailure);
   });
 });

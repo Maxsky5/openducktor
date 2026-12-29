@@ -15,50 +15,25 @@ const createDatabasePath = async (): Promise<string> => {
   return path.join(directory, "database.sqlite");
 };
 
-const readJournalMode = (databasePath: string): string => {
-  const database = new Database(databasePath);
-  try {
-    const result = database.query<{ journal_mode: string }, []>("PRAGMA journal_mode;").get();
-    if (!result) {
-      throw new Error("Expected SQLite to return its journal mode.");
-    }
-    return result.journal_mode;
-  } finally {
-    database.close();
-  }
-};
+const openHostConnection = (databasePath: string) =>
+  openSqliteDrizzleConnection({ config: {}, configureHostDatabase: true, databasePath });
+
+/** A host connection to a database with an empty counter table. */
+const openCounterDatabase = (databasePath: string) =>
+  openHostConnection(databasePath).pipe(
+    Effect.tap(({ session }) =>
+      session.execute(
+        (db) => db.run(sql`CREATE TABLE counter (value INTEGER NOT NULL)`),
+        "test.setup",
+      ),
+    ),
+  );
 
 afterEach(async () => {
   await Promise.all(
     Array.from(tempDirectories, (directory) => rm(directory, { force: true, recursive: true })),
   );
   tempDirectories.clear();
-});
-
-test("configures WAL only when the connection owns persistent setup", async () => {
-  const databasePath = await createDatabasePath();
-
-  await Effect.runPromise(
-    Effect.scoped(
-      openSqliteDrizzleConnection({
-        config: {},
-        configureWal: false,
-        databasePath,
-      }),
-    ),
-  );
-  expect(readJournalMode(databasePath)).toBe("delete");
-
-  await Effect.runPromise(
-    Effect.scoped(
-      openSqliteDrizzleConnection({
-        config: {},
-        configureWal: true,
-        databasePath,
-      }),
-    ),
-  );
-  expect(readJournalMode(databasePath)).toBe("wal");
 });
 
 test("closes a retained connection exactly once", async () => {
@@ -69,7 +44,6 @@ test("closes a retained connection exactly once", async () => {
       const scope = yield* Scope.make();
       const connection = yield* openSqliteDrizzleConnection({
         config: {},
-        configureWal: true,
         databasePath,
       }).pipe(Scope.provide(scope));
       yield* Effect.all([connection.close, connection.close], { discard: true });
@@ -91,17 +65,7 @@ test("nested writes share one transaction and roll back the whole change", async
   const result = await Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const connection = yield* openSqliteDrizzleConnection({
-          config: {},
-          configureWal: false,
-          configureHostDatabase: true,
-          databasePath,
-        });
-        const session = connection.session;
-        yield* session.execute(
-          (db) => db.run(sql`CREATE TABLE counter (value INTEGER NOT NULL)`),
-          "test.setup",
-        );
+        const { session } = yield* openCounterDatabase(databasePath);
         const write = yield* Effect.result(
           session.transaction("test.outer", (outer) =>
             Effect.gen(function* () {
@@ -134,22 +98,8 @@ test("two host connections merge current values under immediate write ownership"
   const finalValue = await Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const first = yield* openSqliteDrizzleConnection({
-          config: {},
-          configureWal: false,
-          configureHostDatabase: true,
-          databasePath,
-        });
-        const second = yield* openSqliteDrizzleConnection({
-          config: {},
-          configureWal: false,
-          configureHostDatabase: true,
-          databasePath,
-        });
-        yield* first.session.execute(
-          (db) => db.run(sql`CREATE TABLE counter (value INTEGER NOT NULL)`),
-          "test.setup",
-        );
+        const first = yield* openCounterDatabase(databasePath);
+        const second = yield* openHostConnection(databasePath);
         yield* first.session.execute(
           (db) => db.run(sql`INSERT INTO counter VALUES (0)`),
           "test.seed",
@@ -190,16 +140,7 @@ test("commit waits asynchronously for a foreign read snapshot", async () => {
   const rows = await Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const connection = yield* openSqliteDrizzleConnection({
-          config: {},
-          configureWal: false,
-          configureHostDatabase: true,
-          databasePath,
-        });
-        yield* connection.session.execute(
-          (db) => db.run(sql`CREATE TABLE counter (value INTEGER NOT NULL)`),
-          "test.setup",
-        );
+        const connection = yield* openCounterDatabase(databasePath);
         yield* connection.session.execute(
           (db) => db.run(sql`INSERT INTO counter VALUES (0)`),
           "test.seed",
@@ -240,16 +181,7 @@ test("canceled writes roll back before the next operation", async () => {
   const rows = await Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const connection = yield* openSqliteDrizzleConnection({
-          config: {},
-          configureWal: false,
-          configureHostDatabase: true,
-          databasePath,
-        });
-        yield* connection.session.execute(
-          (db) => db.run(sql`CREATE TABLE counter (value INTEGER NOT NULL)`),
-          "test.setup",
-        );
+        const connection = yield* openCounterDatabase(databasePath);
         const inserted = yield* Deferred.make<void>();
         const writer = yield* Effect.forkChild(
           connection.session.transaction("test.cancel", (transaction) =>
@@ -280,16 +212,7 @@ test("canceling a blocked write does not wait for the foreign writer or run its 
   const result = await Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const connection = yield* openSqliteDrizzleConnection({
-          config: {},
-          configureWal: false,
-          configureHostDatabase: true,
-          databasePath,
-        });
-        yield* connection.session.execute(
-          (db) => db.run(sql`CREATE TABLE counter (value INTEGER NOT NULL)`),
-          "test.setup",
-        );
+        const connection = yield* openCounterDatabase(databasePath);
         const holder = new Database(databasePath);
         holder.exec("BEGIN IMMEDIATE");
         const writer = yield* Effect.forkChild(
@@ -337,25 +260,12 @@ test("after-commit effects see committed data and never run for rolled-back writ
   await Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const connection = yield* openSqliteDrizzleConnection({
-          config: {},
-          configureWal: false,
-          configureHostDatabase: true,
-          databasePath,
-        });
-        yield* connection.session.execute(
-          (db) => db.run(sql`CREATE TABLE counter (value INTEGER NOT NULL)`),
-          "test.setup",
-        );
+        const connection = yield* openCounterDatabase(databasePath);
         const recordCommitted = Effect.sync(() => {
-          const observer = new Database(databasePath, { readonly: true });
-          try {
-            observed.push(
-              observer.query<{ value: number }, []>("SELECT value FROM counter").get()!.value,
-            );
-          } finally {
-            observer.close();
-          }
+          using observer = new Database(databasePath, { readonly: true });
+          observed.push(
+            observer.query<{ value: number }, []>("SELECT value FROM counter").get()!.value,
+          );
         });
         yield* Effect.result(
           connection.session.transaction("test.rollback", (transaction) =>
@@ -402,16 +312,7 @@ test("a read transaction waits for a foreign exclusive lock", async () => {
   const rows = await Effect.runPromise(
     Effect.scoped(
       Effect.gen(function* () {
-        const connection = yield* openSqliteDrizzleConnection({
-          config: {},
-          configureWal: false,
-          configureHostDatabase: true,
-          databasePath,
-        });
-        yield* connection.session.execute(
-          (db) => db.run(sql`CREATE TABLE counter (value INTEGER NOT NULL)`),
-          "test.setup",
-        );
+        const connection = yield* openCounterDatabase(databasePath);
         const writer = new Database(databasePath);
         writer.exec("BEGIN EXCLUSIVE");
         writer.exec("INSERT INTO counter VALUES (1)");

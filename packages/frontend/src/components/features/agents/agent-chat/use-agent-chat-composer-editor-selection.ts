@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import {
   type AgentChatComposerDraft,
   type AgentChatComposerDraftEditResult,
@@ -10,7 +10,6 @@ import {
 import {
   getCaretOffsetWithinElement,
   getClosestTextSegmentElement,
-  getComposerContentRoot,
   readEditableTextContent,
   setCaretOffsetWithinElement,
 } from "./agent-chat-composer-selection";
@@ -32,10 +31,8 @@ export type ActiveTextSelection = {
   caretOffset: number | null;
 };
 
-export type PendingInputState = TextSelectionTarget & {
-  inputType: string | null;
-  data: string | null;
-};
+/** Text that a paste inserts at a caret position. */
+export type PendingInputState = TextSelectionTarget & { data: string };
 
 const clampTextSelectionOffset = (text: string, offset: number): number => {
   return Math.max(0, Math.min(offset, text.length));
@@ -109,43 +106,21 @@ export const deriveTextSelectionTargetAfterInput = (
     return rememberedTarget;
   }
 
-  const segment = findTextSegment(draft, rememberedTarget.segmentId);
-  if (!segment) {
-    return getLastTextSelectionTarget(draft);
-  }
-
-  const { inputType, data } = pendingInputState;
-  if (inputType === "insertLineBreak" || inputType === "insertParagraph") {
-    return {
-      segmentId: segment.id,
-      offset: clampTextSelectionOffset(segment.text, rememberedTarget.offset + 1),
-    };
-  }
-
-  if (inputType?.startsWith("insert")) {
-    const offset = data !== null ? rememberedTarget.offset + data.length : segment.text.length;
-    return {
-      segmentId: segment.id,
-      offset: clampTextSelectionOffset(segment.text, offset),
-    };
-  }
-
-  if (inputType?.includes("Backward")) {
-    return {
-      segmentId: segment.id,
-      offset: clampTextSelectionOffset(segment.text, rememberedTarget.offset - 1),
-    };
-  }
-
-  if (inputType?.startsWith("delete")) {
-    return {
-      segmentId: segment.id,
-      offset: clampTextSelectionOffset(segment.text, rememberedTarget.offset),
-    };
-  }
-
-  return rememberedTarget;
+  return resolveTextSelectionTarget(draft, {
+    segmentId: rememberedTarget.segmentId,
+    offset: rememberedTarget.offset + pendingInputState.data.length,
+  });
 };
+
+const toActiveSelection = (
+  element: HTMLElement,
+  caretOffset: number | null,
+): ActiveTextSelection => ({
+  segmentId: element.dataset.textSegmentId ?? "",
+  element,
+  text: readEditableTextContent(element),
+  caretOffset,
+});
 
 const readTextSegmentFromContainerOffset = (
   container: HTMLElement,
@@ -163,12 +138,7 @@ const readTextSegmentFromContainerOffset = (
     childBefore instanceof HTMLElement && Boolean(childBefore.dataset.chipSegmentId);
 
   if (afterChip && childAfter instanceof HTMLElement && childAfter.dataset.textSegmentId) {
-    return {
-      segmentId: childAfter.dataset.textSegmentId,
-      element: childAfter,
-      text: readEditableTextContent(childAfter),
-      caretOffset: 0,
-    };
+    return toActiveSelection(childAfter, 0);
   }
 
   if (
@@ -176,13 +146,7 @@ const readTextSegmentFromContainerOffset = (
     childBefore instanceof HTMLElement &&
     childBefore.dataset.textSegmentId
   ) {
-    const text = readEditableTextContent(childBefore);
-    return {
-      segmentId: childBefore.dataset.textSegmentId,
-      element: childBefore,
-      text,
-      caretOffset: text.length,
-    };
+    return toActiveSelection(childBefore, readEditableTextContent(childBefore).length);
   }
 
   return null;
@@ -192,21 +156,15 @@ export const readActiveTextSelection = (
   root: HTMLElement,
   eventTarget?: EventTarget | null,
 ): ActiveTextSelection | null => {
-  const selection = root.ownerDocument.defaultView?.getSelection() ?? globalThis.getSelection?.();
+  const selection = root.ownerDocument.getSelection();
   if (selection && selection.rangeCount > 0 && selection.isCollapsed) {
     const textSegment = getClosestTextSegmentElement(selection.anchorNode, root);
     if (textSegment) {
-      return {
-        segmentId: textSegment.dataset.textSegmentId ?? textSegment.dataset.segmentId ?? "",
-        element: textSegment,
-        text: readEditableTextContent(textSegment),
-        caretOffset: getCaretOffsetWithinElement(textSegment),
-      };
+      return toActiveSelection(textSegment, getCaretOffsetWithinElement(textSegment));
     }
 
-    const contentRoot = getComposerContentRoot(root);
-    if (contentRoot && selection.anchorNode === contentRoot) {
-      const resolved = readTextSegmentFromContainerOffset(contentRoot, selection.anchorOffset);
+    if (selection.anchorNode === root) {
+      const resolved = readTextSegmentFromContainerOffset(root, selection.anchorOffset);
       if (resolved) {
         return resolved;
       }
@@ -216,12 +174,7 @@ export const readActiveTextSelection = (
   if (eventTarget instanceof Node) {
     const textSegment = getClosestTextSegmentElement(eventTarget, root);
     if (textSegment) {
-      return {
-        segmentId: textSegment.dataset.textSegmentId ?? textSegment.dataset.segmentId ?? "",
-        element: textSegment,
-        text: readEditableTextContent(textSegment),
-        caretOffset: getCaretOffsetWithinElement(textSegment),
-      };
+      return toActiveSelection(textSegment, getCaretOffsetWithinElement(textSegment));
     }
   }
 
@@ -232,15 +185,10 @@ export const parseComposerDraftFromRoot = (
   root: HTMLElement,
   previousDraft: AgentChatComposerDraft,
 ): AgentChatComposerDraft => {
-  const contentRoot = getComposerContentRoot(root);
-  if (!contentRoot) {
-    return previousDraft;
-  }
-
   const previousSegments = new Map(previousDraft.segments.map((segment) => [segment.id, segment]));
   const nextSegments: AgentChatComposerDraft["segments"] = [];
 
-  for (const node of Array.from(contentRoot.childNodes)) {
+  for (const node of Array.from(root.childNodes)) {
     if (node instanceof HTMLElement && node.dataset.chipSegmentId) {
       const segmentId = node.dataset.segmentId;
       const previousSegment = segmentId ? previousSegments.get(segmentId) : undefined;
@@ -319,21 +267,17 @@ export type UseAgentChatComposerEditorSelectionResult = {
 const usePendingFocus = (editorRef: RefObject<HTMLDivElement | null>) => {
   const pendingFocusRef = useRef<AgentChatComposerDraftEditResult["focusTarget"]>(null);
 
-  const applyFocusTarget = useCallback(
-    (focusTarget: NonNullable<AgentChatComposerDraftEditResult["focusTarget"]>): boolean => {
-      const root = editorRef.current;
-      const target = root?.querySelector<HTMLElement>(
-        `[data-text-segment-id="${CSS.escape(focusTarget.segmentId)}"]`,
-      );
-      if (!target) {
-        return false;
-      }
+  const focusTextSegment = (segmentId: string, offset: number): boolean => {
+    const target = editorRef.current?.querySelector<HTMLElement>(
+      `[data-text-segment-id="${CSS.escape(segmentId)}"]`,
+    );
+    if (!target) {
+      return false;
+    }
 
-      setCaretOffsetWithinElement(target, focusTarget.offset);
-      return true;
-    },
-    [editorRef],
-  );
+    setCaretOffsetWithinElement(target, offset);
+    return true;
+  };
 
   useLayoutEffect(() => {
     const pendingFocus = pendingFocusRef.current;
@@ -341,42 +285,22 @@ const usePendingFocus = (editorRef: RefObject<HTMLDivElement | null>) => {
       return;
     }
 
-    if (applyFocusTarget(pendingFocus)) {
+    if (focusTextSegment(pendingFocus.segmentId, pendingFocus.offset)) {
       pendingFocusRef.current = null;
     }
 
-    const requestAnimationFrameFn = globalThis.requestAnimationFrame;
-    if (requestAnimationFrameFn === undefined) {
-      return;
-    }
-
-    const rafId = requestAnimationFrameFn(() => {
+    const rafId = requestAnimationFrame(() => {
       const nextPendingFocus = pendingFocusRef.current ?? pendingFocus;
-      if (applyFocusTarget(nextPendingFocus)) {
+      if (focusTextSegment(nextPendingFocus.segmentId, nextPendingFocus.offset)) {
         pendingFocusRef.current = null;
       }
     });
 
-    return () => {
-      const cancelAnimationFrameFn = globalThis.cancelAnimationFrame;
-      if (cancelAnimationFrameFn !== undefined) {
-        cancelAnimationFrameFn(rafId);
-      }
-    };
+    return () => cancelAnimationFrame(rafId);
   });
 
   return {
-    focusTextSegment: (segmentId: string, offset: number): boolean => {
-      const root = editorRef.current;
-      const target = root?.querySelector<HTMLElement>(
-        `[data-text-segment-id="${CSS.escape(segmentId)}"]`,
-      );
-      if (!target) {
-        return false;
-      }
-      setCaretOffsetWithinElement(target, offset);
-      return true;
-    },
+    focusTextSegment,
     setPendingFocusTarget: (focusTarget: AgentChatComposerDraftEditResult["focusTarget"]) => {
       pendingFocusRef.current = focusTarget;
     },
@@ -392,155 +316,100 @@ export const useAgentChatComposerEditorSelection = ({
   const pendingInputStateRef = useRef<PendingInputState | null>(null);
   const { focusTextSegment, setPendingFocusTarget } = usePendingFocus(editorRef);
 
-  const rememberSelectionTarget = useCallback(
-    (sourceDraft: AgentChatComposerDraft, selectionTarget: TextSelectionTarget | null) => {
-      rememberedSelectionRef.current = resolveTextSelectionTarget(sourceDraft, selectionTarget);
-    },
-    [rememberedSelectionRef],
-  );
+  const rememberSelectionTarget = (
+    sourceDraft: AgentChatComposerDraft,
+    selectionTarget: TextSelectionTarget | null,
+  ): void => {
+    rememberedSelectionRef.current = resolveTextSelectionTarget(sourceDraft, selectionTarget);
+  };
 
-  const getRememberedSelectionTarget = useCallback(() => {
-    return rememberedSelectionRef.current;
-  }, [rememberedSelectionRef]);
+  const getFallbackSelectionTarget = (
+    sourceDraft: AgentChatComposerDraft,
+  ): TextSelectionTarget | null =>
+    resolveTextSelectionTarget(sourceDraft, rememberedSelectionRef.current) ??
+    getLastTextSelectionTarget(sourceDraft);
 
-  const setPendingInputState = useCallback((pendingInputState: PendingInputState | null) => {
-    pendingInputStateRef.current = pendingInputState;
-  }, []);
+  const repairCollapsedSelection = (
+    root: HTMLDivElement,
+    sourceDraft: AgentChatComposerDraft,
+  ): ActiveTextSelection | null => {
+    const selection = root.ownerDocument.getSelection();
+    if (selection && selection.rangeCount > 0 && !selection.isCollapsed) {
+      return null;
+    }
 
-  const getPendingInputState = useCallback(() => {
-    return pendingInputStateRef.current;
-  }, []);
+    const fallbackTarget = getFallbackSelectionTarget(sourceDraft);
+    if (!fallbackTarget) {
+      return null;
+    }
 
-  const clearPendingInputState = useCallback(() => {
-    pendingInputStateRef.current = null;
-  }, []);
+    const didFocus = focusTextSegment(fallbackTarget.segmentId, fallbackTarget.offset);
+    if (!didFocus) {
+      setPendingFocusTarget(fallbackTarget);
+      return null;
+    }
 
-  const getFallbackSelectionTarget = useCallback(
-    (sourceDraft: AgentChatComposerDraft) => {
-      return (
-        resolveTextSelectionTarget(sourceDraft, rememberedSelectionRef.current) ??
-        getLastTextSelectionTarget(sourceDraft)
-      );
-    },
-    [rememberedSelectionRef],
-  );
+    rememberSelectionTarget(sourceDraft, fallbackTarget);
+    const repairedElement = root.querySelector<HTMLElement>(
+      `[data-text-segment-id="${CSS.escape(fallbackTarget.segmentId)}"]`,
+    );
+    return repairedElement && toActiveSelection(repairedElement, fallbackTarget.offset);
+  };
 
-  const repairCollapsedSelection = useCallback(
-    (root: HTMLDivElement, sourceDraft: AgentChatComposerDraft): ActiveTextSelection | null => {
-      const selection =
-        root.ownerDocument.defaultView?.getSelection() ?? globalThis.getSelection?.();
-      if (selection && selection.rangeCount > 0 && !selection.isCollapsed) {
-        return null;
-      }
+  const resolveActiveTextSelection = (
+    root: HTMLDivElement,
+    sourceDraft: AgentChatComposerDraft,
+    eventTarget?: EventTarget | null,
+  ): ActiveTextSelection | null =>
+    readActiveTextSelection(root, eventTarget) ?? repairCollapsedSelection(root, sourceDraft);
 
-      const fallbackTarget = getFallbackSelectionTarget(sourceDraft);
-      if (!fallbackTarget) {
-        return null;
-      }
+  const resolveSelectionTargetForLineBreak = (
+    root: HTMLDivElement,
+    sourceDraft: AgentChatComposerDraft,
+    activeSelection: ActiveTextSelection | null,
+  ): TextSelectionTarget | null =>
+    resolveSelectionTargetFromActiveSelection(
+      sourceDraft,
+      activeSelection ?? resolveActiveTextSelection(root, sourceDraft),
+    ) ?? getFallbackSelectionTarget(sourceDraft);
 
-      const didFocus = focusTextSegment(fallbackTarget.segmentId, fallbackTarget.offset);
-      if (!didFocus) {
-        setPendingFocusTarget(fallbackTarget);
-        return null;
-      }
+  const focusTextSegmentWithMemory = (
+    segmentId: string,
+    offset: number,
+    sourceDraft: AgentChatComposerDraft,
+  ): boolean => {
+    const selectionTarget = resolveTextSelectionTarget(sourceDraft, { segmentId, offset });
+    if (!selectionTarget) {
+      return false;
+    }
 
-      rememberSelectionTarget(sourceDraft, fallbackTarget);
-      const repairedElement = root.querySelector<HTMLElement>(
-        `[data-text-segment-id="${CSS.escape(fallbackTarget.segmentId)}"]`,
-      );
-      if (!repairedElement) {
-        return null;
-      }
-
-      return {
-        segmentId: fallbackTarget.segmentId,
-        element: repairedElement,
-        text: readEditableTextContent(repairedElement),
-        caretOffset: fallbackTarget.offset,
-      };
-    },
-    [focusTextSegment, getFallbackSelectionTarget, rememberSelectionTarget, setPendingFocusTarget],
-  );
-
-  const resolveActiveTextSelection = useCallback(
-    (
-      root: HTMLDivElement,
-      sourceDraft: AgentChatComposerDraft,
-      eventTarget?: EventTarget | null,
-    ) => {
-      return (
-        readActiveTextSelection(root, eventTarget) ?? repairCollapsedSelection(root, sourceDraft)
-      );
-    },
-    [repairCollapsedSelection],
-  );
-
-  const resolveActiveTextSelectionRange = useCallback(
-    (root: HTMLDivElement, sourceDraft: AgentChatComposerDraft) => {
-      return readComposerSelectionRange(root, sourceDraft);
-    },
-    [],
-  );
-
-  const resolveSelectionTargetForLineBreak = useCallback(
-    (
-      root: HTMLDivElement,
-      sourceDraft: AgentChatComposerDraft,
-      activeSelection: ActiveTextSelection | null,
-    ): TextSelectionTarget | null => {
-      const resolvedActiveSelection =
-        activeSelection ?? resolveActiveTextSelection(root, sourceDraft);
-      return (
-        resolveSelectionTargetFromActiveSelection(sourceDraft, resolvedActiveSelection) ??
-        getFallbackSelectionTarget(sourceDraft)
-      );
-    },
-    [getFallbackSelectionTarget, resolveActiveTextSelection],
-  );
-
-  const focusTextSegmentWithMemory = useCallback(
-    (segmentId: string, offset: number, sourceDraft: AgentChatComposerDraft) => {
-      const selectionTarget = resolveTextSelectionTarget(sourceDraft, { segmentId, offset });
-      if (!selectionTarget) {
-        return false;
-      }
-
-      rememberSelectionTarget(sourceDraft, selectionTarget);
-      const didFocus = focusTextSegment(selectionTarget.segmentId, selectionTarget.offset);
-      if (!didFocus) {
-        setPendingFocusTarget(selectionTarget);
-      }
-      return didFocus;
-    },
-    [focusTextSegment, rememberSelectionTarget, setPendingFocusTarget],
-  );
-
-  const focusLastTextSegment = useCallback(
-    (sourceDraft: AgentChatComposerDraft) => {
-      for (let index = sourceDraft.segments.length - 1; index >= 0; index -= 1) {
-        const segment = sourceDraft.segments[index];
-        if (segment?.kind !== "text") {
-          continue;
-        }
-        focusTextSegmentWithMemory(segment.id, segment.text.length, sourceDraft);
-        return;
-      }
-    },
-    [focusTextSegmentWithMemory],
-  );
+    rememberSelectionTarget(sourceDraft, selectionTarget);
+    const didFocus = focusTextSegment(selectionTarget.segmentId, selectionTarget.offset);
+    if (!didFocus) {
+      setPendingFocusTarget(selectionTarget);
+    }
+    return didFocus;
+  };
 
   return {
     rememberSelectionTarget,
-    getRememberedSelectionTarget,
-    setPendingInputState,
-    getPendingInputState,
-    clearPendingInputState,
+    getRememberedSelectionTarget: () => rememberedSelectionRef.current,
+    setPendingInputState: (pendingInputState) => {
+      pendingInputStateRef.current = pendingInputState;
+    },
+    getPendingInputState: () => pendingInputStateRef.current,
+    clearPendingInputState: () => {
+      pendingInputStateRef.current = null;
+    },
     focusTextSegment,
     setPendingFocusTarget,
     resolveActiveTextSelection,
-    resolveActiveTextSelectionRange,
+    resolveActiveTextSelectionRange: readComposerSelectionRange,
     resolveSelectionTargetForLineBreak,
     focusTextSegmentWithMemory,
-    focusLastTextSegment,
+    focusLastTextSegment: (sourceDraft) => {
+      const target = getLastTextSelectionTarget(sourceDraft);
+      if (target) focusTextSegmentWithMemory(target.segmentId, target.offset, sourceDraft);
+    },
   };
 };

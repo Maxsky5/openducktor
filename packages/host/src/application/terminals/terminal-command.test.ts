@@ -158,25 +158,8 @@ describe("TerminalService command terminals", () => {
     await Effect.runPromise(service.dispose());
   });
 
-  test("reports the command result with its output tail before the shell starts", async () => {
-    const { service, pty } = await makeService();
-    const started = await Effect.runPromise(
-      service.startCommandInPreparedTarget(commandRequest("Install", ["bun install"])),
-    );
-    pty.emit(new TextEncoder().encode("resolving\r\nerror: lockfile mismatch\r\n"));
-    pty.exit(2);
-    expect(await Effect.runPromise(started.result)).toEqual({
-      type: "exited",
-      exitCode: 2,
-      signal: null,
-      outputTail: ["$ bun install", "resolving", "error: lockfile mismatch"],
-    });
-    await waitForLaunches(pty, 2);
-    await Effect.runPromise(service.dispose());
-  });
-
   test("reports a closed or failed command with the reason and the output tail", async () => {
-    const pty = makePty(true, false);
+    const pty = makePty(false);
     let id = 0;
     const { service } = await makeService(pty, () => `terminal-${++id}`);
     const start = (label: string) =>
@@ -304,7 +287,7 @@ describe("TerminalService command terminals", () => {
   });
 
   test("requires confirmation to close a running command and reports a closed result", async () => {
-    const { service, pty } = await makeService(makePty(true, false));
+    const { service, pty } = await makeService(makePty(false));
     const started = await Effect.runPromise(
       service.startCommandInPreparedTarget(commandRequest("Dev", ["bun run dev"])),
     );
@@ -331,7 +314,7 @@ describe("TerminalService command terminals", () => {
   });
 
   test("reports an active command phase to workspace activity checks", async () => {
-    const { service } = await makeService(makePty(true, false));
+    const { service } = await makeService(makePty(false));
     const started = await Effect.runPromise(
       service.startCommandInPreparedTarget(
         commandRequest("Dev", ["bun run dev"], {

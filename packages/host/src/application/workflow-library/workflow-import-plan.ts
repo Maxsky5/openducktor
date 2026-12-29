@@ -9,6 +9,7 @@ import {
   type WorkflowSource,
 } from "@openducktor/contracts";
 import {
+  BUILTIN_WORKFLOW_ID,
   checkWorkflowRole,
   idFromLabel,
   renameWorkflowElement,
@@ -20,8 +21,6 @@ import {
 
 /** The library state that an import reads. */
 export type WorkflowImportHostState = {
-  /** The built-in workflow ID. */
-  readonly builtinWorkflowId: string;
   /** Each custom workflow ID, and whether the workflow has a draft. */
   readonly customWorkflows: ReadonlyMap<string, { readonly hasDraft: boolean }>;
   /** The IDs of deleted workflows. Closed tasks keep them, so an import cannot use them. */
@@ -42,7 +41,7 @@ const workflowMatch = (
   file: WorkflowFile,
   state: WorkflowImportHostState,
 ): ReadyPreview["match"] =>
-  file.workflow.id === state.builtinWorkflowId
+  file.workflow.id === BUILTIN_WORKFLOW_ID
     ? "builtin"
     : state.customWorkflows.has(file.workflow.id)
       ? "custom"
@@ -64,7 +63,7 @@ const roleStatus = (
 
 /** The IDs that a new workflow cannot take. */
 const takenWorkflowIds = (state: WorkflowImportHostState) =>
-  new Set([state.builtinWorkflowId, ...state.customWorkflows.keys(), ...state.deletedWorkflowIds]);
+  new Set([BUILTIN_WORKFLOW_ID, ...state.customWorkflows.keys(), ...state.deletedWorkflowIds]);
 
 /**
  * The ID of a new workflow from the file. The ID of a deleted workflow stays taken, and IDs of the

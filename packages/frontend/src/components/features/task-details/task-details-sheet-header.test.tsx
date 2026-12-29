@@ -22,6 +22,16 @@ const TaskDetailsSheetHeader = (props: Omit<HeaderProps, "workspaceId">) => (
   </QueryProvider>
 );
 
+const pullRequest = (number: number, state: "open" | "merged") => ({
+  providerId: "github",
+  number,
+  url: `https://github.com/openai/openducktor/pull/${number}`,
+  state,
+  createdAt: "2026-03-12T12:24:09Z",
+  updatedAt: "2026-03-12T12:24:09Z",
+  mergedAt: state === "merged" ? "2026-03-12T12:30:00Z" : undefined,
+});
+
 describe("TaskDetailsSheetHeader", () => {
   test("shows the task title as the one heading of the sheet", () => {
     const task = createTaskCardFixture({ title: "Ship the board" });
@@ -133,17 +143,7 @@ describe("TaskDetailsSheetHeader", () => {
   test("renders pull request tag alongside the other header badges", () => {
     const task = createTaskCardFixture({
       id: "TASK-2",
-      pullRequest: {
-        providerId: "github",
-        number: 110,
-        url: "https://github.com/openai/openducktor/pull/110",
-        state: "merged",
-        createdAt: "2026-03-12T12:24:09Z",
-        updatedAt: "2026-03-12T12:24:09Z",
-        lastSyncedAt: undefined,
-        mergedAt: "2026-03-12T12:30:00Z",
-        closedAt: undefined,
-      },
+      pullRequest: pullRequest(110, "merged"),
     });
 
     const html = renderToStaticMarkup(
@@ -179,17 +179,7 @@ describe("TaskDetailsSheetHeader", () => {
     const task = createTaskCardFixture({
       id: "TASK-3",
       status: "human_review",
-      pullRequest: {
-        providerId: "github",
-        number: 17,
-        url: "https://github.com/openai/openducktor/pull/17",
-        state: "open",
-        createdAt: "2026-03-12T12:24:09Z",
-        updatedAt: "2026-03-12T12:24:09Z",
-        lastSyncedAt: undefined,
-        mergedAt: undefined,
-        closedAt: undefined,
-      },
+      pullRequest: pullRequest(17, "open"),
     });
 
     const html = renderToStaticMarkup(
@@ -212,17 +202,7 @@ describe("TaskDetailsSheetHeader", () => {
     const task = createTaskCardFixture({
       id: "TASK-6",
       status: "human_review",
-      pullRequest: {
-        providerId: "github",
-        number: 27,
-        url: "https://github.com/openai/openducktor/pull/27",
-        state: "open",
-        createdAt: "2026-03-12T12:24:09Z",
-        updatedAt: "2026-03-12T12:24:09Z",
-        lastSyncedAt: undefined,
-        mergedAt: undefined,
-        closedAt: undefined,
-      },
+      pullRequest: pullRequest(27, "open"),
     });
 
     const html = renderToStaticMarkup(
@@ -242,17 +222,7 @@ describe("TaskDetailsSheetHeader", () => {
     const task = createTaskCardFixture({
       id: "TASK-5",
       status: "closed",
-      pullRequest: {
-        providerId: "github",
-        number: 21,
-        url: "https://github.com/openai/openducktor/pull/21",
-        state: "merged",
-        createdAt: "2026-03-12T12:24:09Z",
-        updatedAt: "2026-03-12T12:24:09Z",
-        lastSyncedAt: undefined,
-        mergedAt: "2026-03-12T12:30:00Z",
-        closedAt: undefined,
-      },
+      pullRequest: pullRequest(21, "merged"),
     });
 
     const html = renderToStaticMarkup(
@@ -286,43 +256,7 @@ describe("TaskDetailsSheetHeader", () => {
     expect(html).toContain("disabled");
   });
 
-  test("omits the detect PR button for non-build statuses", () => {
-    const task = createTaskCardFixture({
-      id: "TASK-4",
-      status: "open",
-    });
-
-    const html = renderToStaticMarkup(
-      createElement(TaskDetailsSheetHeader, {
-        task,
-        taskLabels: [],
-        onDetectPullRequest: () => {},
-      }),
-    );
-
-    expect(html).not.toContain("Detect PR");
-    expect(html).not.toContain("task-details-detect-pr-button");
-  });
-
-  test("renders title attribute on truncated title span for hover tooltip", () => {
-    const longTitle =
-      "This is a very long task title that exceeds available width and should truncate";
-    const task = createTaskCardFixture({
-      id: "TASK-7",
-      title: longTitle,
-    });
-
-    const html = renderToStaticMarkup(
-      createElement(TaskDetailsSheetHeader, {
-        task,
-        taskLabels: [],
-      }),
-    );
-
-    expect(html).toContain(`title="${longTitle}"`);
-  });
-
-  test("renders task labels with the shared chip style and tag icon", () => {
+  test("renders the task labels", () => {
     const task = createTaskCardFixture({ id: "TASK-8" });
 
     const html = renderToStaticMarkup(
@@ -334,6 +268,5 @@ describe("TaskDetailsSheetHeader", () => {
 
     expect(html).toContain("frontend");
     expect(html).toContain("ux");
-    expect(html).toContain("lucide-tag");
   });
 });

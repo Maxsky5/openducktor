@@ -1,6 +1,7 @@
 import type { RepoStoreHealth, TaskStoreCheck, WorkspaceRef } from "@openducktor/contracts";
 import { isCancelledError } from "@tanstack/react-query";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
+import type { ScheduleTask } from "@openducktor/frontend-core/lib/scheduling";
 import {
   getBlockingRepoStoreHealth,
   summarizeTaskLoadError,
@@ -17,46 +18,32 @@ export type LifecycleNotificationPort = {
   dismiss: (id: ToastId) => void;
 };
 
-export type LifecycleTimerPort<TimerHandle> = {
-  setTimeout: (callback: () => void, delayMs: number) => TimerHandle;
-  clearTimeout: (timer: TimerHandle) => void;
-};
-
-type RepositoryLoadInput<TimerHandle> = {
+type RepositoryLoadInput = {
   workspaceId: string;
   isCurrent: () => boolean;
   refreshBranches: (force?: boolean) => Promise<void>;
   refreshTaskStoreCheckForRepo: (scope: WorkspaceRef, force?: boolean) => Promise<TaskStoreCheck>;
   loadWorkspaceTasks: (scope: WorkspaceRef) => Promise<void>;
   notifications: LifecycleNotificationPort;
-  timers: LifecycleTimerPort<TimerHandle>;
-  taskStorePreparationToastDelayMs?: number;
+  scheduleTask: ScheduleTask;
 };
 
-export const startRepositoryLoad = <TimerHandle>({
+export const startRepositoryLoad = ({
   workspaceId,
   isCurrent,
   refreshBranches,
   refreshTaskStoreCheckForRepo,
   loadWorkspaceTasks,
   notifications,
-  timers,
-  taskStorePreparationToastDelayMs = TASK_STORE_PREPARATION_TOAST_DELAY_MS,
-}: RepositoryLoadInput<TimerHandle>): (() => void) => {
+  scheduleTask,
+}: RepositoryLoadInput): (() => void) => {
   const scope = { workspaceId };
   let disposed = false;
   let taskStorePreparationToastId: ToastId | null = null;
   let hadTaskStorePreparationToast = false;
-  let taskStorePreparationTimer: TimerHandle | null = null;
   let repoStoreHealth: RepoStoreHealth | null = null;
   const isActive = (): boolean => !disposed && isCurrent();
 
-  const clearTaskStorePreparationTimer = (): void => {
-    if (taskStorePreparationTimer !== null) {
-      timers.clearTimeout(taskStorePreparationTimer);
-      taskStorePreparationTimer = null;
-    }
-  };
   const dismissTaskStorePreparationToast = (): void => {
     if (taskStorePreparationToastId !== null) {
       notifications.dismiss(taskStorePreparationToastId);
@@ -64,8 +51,7 @@ export const startRepositoryLoad = <TimerHandle>({
     }
   };
 
-  taskStorePreparationTimer = timers.setTimeout(() => {
-    taskStorePreparationTimer = null;
+  const cancelPreparationTimer = scheduleTask(() => {
     if (!isActive()) {
       return;
     }
@@ -74,37 +60,28 @@ export const startRepositoryLoad = <TimerHandle>({
       "Preparing task store",
       "OpenDucktor is opening the SQLite task store for this repository.",
     );
-  }, taskStorePreparationToastDelayMs);
+  }, TASK_STORE_PREPARATION_TOAST_DELAY_MS);
 
   const taskLoadPromise = (async () => {
     try {
       const taskStoreCheck = await refreshTaskStoreCheckForRepo(scope, false);
       repoStoreHealth = getBlockingRepoStoreHealth(taskStoreCheck);
       if (taskStoreCheck.repoStoreHealth.isReady) {
-        clearTaskStorePreparationTimer();
+        cancelPreparationTimer();
         dismissTaskStorePreparationToast();
       }
 
-      type TaskLoadFailure = { error: unknown };
-      let taskLoadResult: TaskLoadFailure | null;
       try {
         await loadWorkspaceTasks(scope);
-        taskLoadResult = null;
-      } catch (error) {
-        taskLoadResult = { error };
-      }
-
-      if (!taskStoreCheck.repoStoreHealth.isReady) {
-        try {
-          const refreshedTaskStoreCheck = await refreshTaskStoreCheckForRepo(scope, true);
-          repoStoreHealth = getBlockingRepoStoreHealth(refreshedTaskStoreCheck);
-        } catch {
-          // The task load is the primary operation; a follow-up diagnostic must not replace its error.
+      } finally {
+        if (!taskStoreCheck.repoStoreHealth.isReady) {
+          try {
+            const refreshedTaskStoreCheck = await refreshTaskStoreCheckForRepo(scope, true);
+            repoStoreHealth = getBlockingRepoStoreHealth(refreshedTaskStoreCheck);
+          } catch {
+            // The task load is the primary operation; a follow-up diagnostic must not replace its error.
+          }
         }
-      }
-
-      if (taskLoadResult !== null) {
-        throw taskLoadResult.error;
       }
 
       if (!repoStoreHealth && hadTaskStorePreparationToast && isActive()) {
@@ -112,7 +89,7 @@ export const startRepositoryLoad = <TimerHandle>({
         notifications.success("task store ready", "The task store is ready for this repository.");
       }
     } finally {
-      clearTaskStorePreparationTimer();
+      cancelPreparationTimer();
       dismissTaskStorePreparationToast();
     }
   })();
@@ -133,7 +110,7 @@ export const startRepositoryLoad = <TimerHandle>({
 
   return () => {
     disposed = true;
-    clearTaskStorePreparationTimer();
+    cancelPreparationTimer();
     dismissTaskStorePreparationToast();
   };
 };

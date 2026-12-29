@@ -78,11 +78,9 @@ export const appendJsonArrayItem = (
 ): string => {
   const base = editableText(text);
   const tree = parseTree(base, [], { allowTrailingComma: true });
-  if (!tree || findNodeAtLocation(tree, [...path])?.type !== "array") {
-    return editJsonDocument(base, [...path], [value]);
-  }
-  const array = findNodeAtLocation(tree, [...path]);
-  const last = array?.children?.at(-1);
+  const array = tree && findNodeAtLocation(tree, [...path]);
+  if (array?.type !== "array") return editJsonDocument(base, [...path], [value]);
+  const last = array.children?.at(-1);
   const edits = modify(base, [...path, -1], value, { isArrayInsertion: true });
   if (!last) return applyChecked(base, edits, [...path]);
   const lineStart = base.lastIndexOf("\n", last.offset - 1) + 1;

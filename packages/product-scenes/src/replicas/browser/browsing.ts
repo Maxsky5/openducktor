@@ -1,6 +1,7 @@
 // The browser tab of Browser.tsx, and the steps that change it: the address bar, the toggles of
 // the toolbar, the element picker, the comment box of a selection, and the annotation markers.
-// The overlays copy browser-page-overlays.tsx and browser-comment-box-position.ts.
+// The overlays copy browser-page-scripts.ts of the host, browser-picker-overlay.tsx, and
+// browser-comment-box-position.ts.
 import { must } from "../../motion/dom";
 import { pop } from "../../motion/effects";
 import { gsap } from "../../motion/gsap";
@@ -16,7 +17,7 @@ type Box = { x: number; y: number; width: number; height: number };
 const COMMENT_WIDTH = 320;
 const COMMENT_HEIGHT = 240;
 const GAP = 8;
-/** browser-annotation-markers.tsx: the marker center sits on the top left corner of the element. */
+/** browser-page-scripts.ts: the marker center sits on the top left corner of the element. */
 const MARKER_OFFSET = 10;
 /** browser-picker-overlay.tsx: the label goes inside the box near the top of the page. */
 const LABEL_HEIGHT = 20;

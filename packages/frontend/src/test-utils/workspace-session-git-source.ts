@@ -27,22 +27,14 @@ export const workFolderFixture = (
 
 /** Builds the `useWorkspaceSessionGit` result that the session tools read. */
 export const workspaceSessionGitSource = ({
-  workingDirectory,
   branchKey,
   currentBranch,
   branchReady,
-  branchError = null,
-  target,
-  savedTarget,
-  targetError,
-  retryTarget,
   readBranch,
+  branchError = null,
+  ...rest
 }: FlatWorkspaceSessionGit): WorkspaceSessionGitSource => ({
-  workingDirectory,
+  ...rest,
   branch: { branchKey, currentBranch, branchReady, readBranch },
   branchError,
-  target,
-  savedTarget,
-  targetError,
-  retryTarget,
 });

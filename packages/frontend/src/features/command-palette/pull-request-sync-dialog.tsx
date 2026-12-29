@@ -1,7 +1,7 @@
 import type { RepositoryGitProviderContext } from "@openducktor/contracts";
 import { useQueries } from "@tanstack/react-query";
 import { FolderGit2, Folders, RefreshCcw } from "lucide-react";
-import { type ReactElement, type ReactNode, useId } from "react";
+import { type ReactElement, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { InlineCodeText } from "@/components/ui/inline-code-text";
 import {
@@ -31,12 +31,7 @@ export function PullRequestSyncDialog({
 }: PullRequestSyncDialogProps): ReactElement {
   const { workspaces } = useWorkspaceState();
   const { pendingScope, sync } = useManualPullRequestSyncState();
-  const id = useId();
-  const workspaceLabelId = `${id}-workspace-label`;
-  const workspacePathId = `${id}-workspace-path`;
-  const workspaceHintId = `${id}-workspace-hint`;
-  const allLabelId = `${id}-all-label`;
-  const allCountId = `${id}-all-count`;
+  const workspaceHintId = useId();
   const checks = useSyncChecks(open, workspaces);
   const chosen = checks.find((entry) => entry.workspace.workspaceId === workspace?.workspaceId);
   const workspaceHint = chosen
@@ -46,19 +41,6 @@ export function PullRequestSyncDialog({
   const failures = checks.filter((entry) => entry.status === "error" && entry !== chosen);
   const canSyncAll = batch.targets.length > 0 && !pendingScope;
   const noWorkspaces = workspaces.length === 0;
-  let workspaceNote: ReactNode = null;
-  if (workspaceHint) {
-    workspaceNote =
-      chosen?.status === "pending" ? (
-        <p id={workspaceHintId} role="status" className="text-xs text-muted-foreground">
-          {workspaceHint}
-        </p>
-      ) : (
-        <ScopeWarning id={workspaceHintId}>
-          <InlineCodeText text={workspaceHint} />
-        </ScopeWarning>
-      );
-  }
   return (
     <Dialog
       open={open}
@@ -85,12 +67,10 @@ export function PullRequestSyncDialog({
             label={workspace ? `Sync workspace ${workspace.workspaceName}` : "Sync workspace"}
             detail={workspaceScopeDetail(workspace)}
             detailTitle={workspaceScopeDetail(workspace)}
-            labelId={workspaceLabelId}
-            detailId={workspacePathId}
-            describedBy={workspaceHint ? `${workspacePathId} ${workspaceHintId}` : workspacePathId}
+            hintId={workspaceHint ? workspaceHintId : undefined}
             disabled={workspaceHint !== null || pendingScope !== null}
             onChoose={() => {
-              if (!workspace || workspaceHint || pendingScope) return;
+              if (!workspace) return;
               void sync({
                 kind: "workspace",
                 label: `workspace ${workspace.workspaceName}`,
@@ -99,17 +79,17 @@ export function PullRequestSyncDialog({
               onClose();
             }}
           />
-          {workspaceNote}
+          {workspaceHint ? (
+            <ScopeWarning id={workspaceHintId}>
+              <InlineCodeText text={workspaceHint} />
+            </ScopeWarning>
+          ) : null}
           <ScopeChoiceButton
             icon={Folders}
             label="Sync all open workspaces"
             detail={batch.description}
-            labelId={allLabelId}
-            detailId={allCountId}
-            describedBy={allCountId}
             disabled={!canSyncAll}
             onChoose={() => {
-              if (!canSyncAll) return;
               void sync({ kind: "all", label: "all open workspaces", targets: batch.targets });
               onClose();
             }}
@@ -159,9 +139,6 @@ function useSyncChecks(open: boolean, workspaces: readonly WorkspaceScopeTarget[
 function batchChoice(checks: ReturnType<typeof useSyncChecks>) {
   if (checks.some((entry) => entry.status === "error")) {
     return { targets: [], description: "Could not check all workspaces" };
-  }
-  if (checks.some((entry) => entry.status === "pending")) {
-    return { targets: [], description: "Loading workspaces…" };
   }
   const targets = checks.filter((entry) => entry.hint === null).map((entry) => entry.workspace);
   return {

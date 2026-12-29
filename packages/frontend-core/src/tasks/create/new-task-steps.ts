@@ -1,5 +1,5 @@
-import { TASK_OPEN_STATE } from "@openducktor/contracts";
-import type { TaskWorkflow, WorkflowIssueTypeId as IssueType } from "@openducktor/workflows";
+import { TASK_OPEN_STATE, type IssueType } from "@openducktor/contracts";
+import type { TaskWorkflow } from "@openducktor/workflows";
 
 /** One stage of work of a new task, as the preview of a workflow shows it. */
 export type NewTaskStep = {

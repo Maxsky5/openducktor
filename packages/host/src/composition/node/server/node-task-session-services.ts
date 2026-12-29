@@ -4,7 +4,6 @@ import { createTaskPlacement } from "../../../application/tasks/worktrees/task-p
 import { selectedRunnerId } from "../../../ports/runner-registry-port";
 import { randomUUID } from "node:crypto";
 import { createSessionGoalRules } from "../../../application/agent-sessions/session-goal-rules";
-import { createWorkflowReads } from "../../../application/tasks/workflow-reads";
 import { agentSessionRefKey } from "@openducktor/core";
 import { createTaskWorkflowSessionFork } from "../../../application/agent-sessions/task-workflow-session-fork";
 import { createTaskSessionOperations } from "../../../application/agent-sessions/task-session-operations";
@@ -24,7 +23,10 @@ import { toHostOperationError } from "../../../effect/host-errors";
 import type { CreateTaskServiceInput } from "../../../application/tasks/task-service";
 import type { NamingService } from "../../../application/naming/naming-service";
 import { createTaskServiceWithMutationProgress } from "../../../application/tasks/task-service";
-import { createTaskSessionStartPreparationService } from "../../../application/tasks/worktrees/task-session-start-preparation-service";
+import {
+  createTaskSessionStartPreparationService,
+  type TaskSessionStartPreparationDependencies,
+} from "../../../application/tasks/worktrees/task-session-start-preparation-service";
 import { createNodeTaskEventServices } from "./node-task-event-services";
 import { createTaskWorktreeOwnerReader } from "../../../application/workspaces/task-worktree-owner-reader";
 import type { ClaudeSessionMetadataPort } from "../../../ports/claude-session-metadata-port";
@@ -47,27 +49,10 @@ import type { WorkflowLibraryStorePort } from "../../../ports/workflow-library-s
 import { createNodeWorkflowLibraryService } from "./node-workflow-library-composition";
 
 type TaskServiceInput = Omit<
-  Parameters<typeof createTaskServiceWithMutationProgress>[0],
-  "taskActivityGuard" | "taskBranchClaims" | "reconcileForReset"
+  CreateTaskServiceInput,
+  "taskActivityGuard" | "reconcileForReset" | "taskBranchClaims" | "taskMergeGit"
 > &
-  Required<
-    Pick<
-      CreateTaskServiceInput,
-      | "taskSessionLifecycleCoordinator"
-      | "workspaceSettingsService"
-      | "taskWorktreeService"
-      | "gitPort"
-      | "taskGit"
-      | "checkoutReads"
-      | "worktreeStart"
-      | "taskCleanup"
-      | "runtimeDefinitionsService"
-      | "runtimeRegistry"
-      | "gitProviderResolver"
-      | "settingsConfig"
-      | "worktreeFiles"
-    >
-  >;
+  Pick<TaskSessionStartPreparationDependencies, "runtimeDefinitionsService" | "runtimeRegistry">;
 
 export const createNodeTaskSessionServices = ({
   taskServiceInput,
@@ -94,14 +79,12 @@ export const createNodeTaskSessionServices = ({
   claudeSessionMetadata,
   prepareRolePolicy,
   readWorkflowRolePolicy,
-  workspaceWorkflows,
   workflowLibraryStore,
   eventBus,
   sessionMcp,
 }: {
-  workspaceWorkflows: import("../../../ports/task-workflow-port").WorkspaceWorkflowPort;
   workflowLibraryStore: WorkflowLibraryStorePort;
-  eventBus: HostEventBusPort | undefined;
+  eventBus: HostEventBusPort;
   prepareRolePolicy: PrepareRolePolicy;
   readWorkflowRolePolicy: import("../../../adapters/runner-link/server-side/remote-role-policies").RemoteRolePolicies["read"];
   taskServiceInput: TaskServiceInput;
@@ -214,7 +197,7 @@ export const createNodeTaskSessionServices = ({
     remoteFetch,
     workspaceSettingsService: taskServiceInput.workspaceSettingsService,
     publish: (snapshot) =>
-      eventBus?.publish({ channel: "openducktor://task-merge-status-updated", payload: snapshot }),
+      eventBus.publish({ channel: "openducktor://task-merge-status-updated", payload: snapshot }),
     logger: eventServiceInput.lifecycleLogger,
   });
   const eventServices = createNodeTaskEventServices({
@@ -224,21 +207,14 @@ export const createNodeTaskSessionServices = ({
     mergeDetection,
   });
   const completionWorkers = createHostOperationWorkers();
-  const taskService = {
-    ...eventServices.taskService,
-    directMerge: (input: Parameters<typeof eventServices.taskService.directMerge>[0]) =>
-      completionWorkers.run(eventServices.taskService.directMerge(input)),
-    completeDirectMerge: (
-      input: Parameters<typeof eventServices.taskService.completeDirectMerge>[0],
-    ) => completionWorkers.run(eventServices.taskService.completeDirectMerge(input)),
-    closeTask: (input: Parameters<typeof eventServices.taskService.closeTask>[0]) =>
-      completionWorkers.run(eventServices.taskService.closeTask(input)),
-    removeTaskWorktree: (
-      input: Parameters<typeof eventServices.taskService.removeTaskWorktree>[0],
-    ) => completionWorkers.run(eventServices.taskService.removeTaskWorktree(input)),
-    linkMergedPullRequest: (
-      input: Parameters<typeof eventServices.taskService.linkMergedPullRequest>[0],
-    ) => completionWorkers.run(eventServices.taskService.linkMergedPullRequest(input)),
+  const tasks = eventServices.taskService;
+  const taskService: typeof tasks = {
+    ...tasks,
+    directMerge: (input) => completionWorkers.run(tasks.directMerge(input)),
+    completeDirectMerge: (input) => completionWorkers.run(tasks.completeDirectMerge(input)),
+    closeTask: (input) => completionWorkers.run(tasks.closeTask(input)),
+    removeTaskWorktree: (input) => completionWorkers.run(tasks.removeTaskWorktree(input)),
+    linkMergedPullRequest: (input) => completionWorkers.run(tasks.linkMergedPullRequest(input)),
   };
   const taskPlacement = createTaskPlacement({
     ...placement,
@@ -483,7 +459,6 @@ export const createNodeTaskSessionServices = ({
     shutdownCompletionOperations: completionWorkers.shutdown,
     agentSessionCommandService: { ...agentSessionCommandService, forkWorkflowSession },
     workflowLaunchService,
-    workflowReads: createWorkflowReads(workspaceWorkflows),
     agentRuntimeQueries,
     turnPreparation,
     // The library reads running task sessions and publishes moved tasks. The library commands

@@ -7,14 +7,12 @@ import { importHostDatabase } from "../adapters/sqlite/sqlite-host-database-impo
 import { createSqliteRunnerSettings } from "../adapters/sqlite/runner-store/sqlite-runner-settings";
 import { createSqliteRunnerStoreManager } from "../adapters/sqlite/runner-store/sqlite-runner-store-manager";
 import { createSqliteSharedSettingsDatabase } from "../adapters/sqlite/sqlite-shared-settings-database";
-import { createSqliteHostDatabaseManager } from "../adapters/sqlite/sqlite-task-repository-context";
 import {
-  openHostDatabaseTestConnection,
   toLegacyGlobalConfig,
+  createTestHostDatabaseManager,
 } from "../adapters/sqlite/sqlite-task-store-test-support";
 import { createSqliteWorkspaceCheckouts } from "../adapters/sqlite/runner-store/sqlite-workspace-checkouts";
 import { createDefaultGlobalConfig, toHostPreferences } from "../config/global-config";
-import { builtinTaskWorkflows } from "./task-workflows";
 import { createMachinePaths } from "../adapters/filesystem/machine-paths-adapter";
 import { withReportedCheckouts } from "./worktree-bases";
 
@@ -32,11 +30,7 @@ export const createSharedSettingsFixture = async ({
   const configDir = path.dirname(configPath);
   await mkdir(configDir, { recursive: true });
   await writeFile(configPath, JSON.stringify(toHostPreferences(config)));
-  const manager = createSqliteHostDatabaseManager({
-    configDir,
-    taskWorkflows: builtinTaskWorkflows,
-    openConnection: openHostDatabaseTestConnection,
-  });
+  const manager = createTestHostDatabaseManager(configDir);
   const runnerStore = createSqliteRunnerStoreManager({ configRoot: configDir });
   const cleanup = async () => {
     try {

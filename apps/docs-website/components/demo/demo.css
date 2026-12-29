@@ -78,7 +78,6 @@
   color: var(--color-fd-muted-foreground);
   font: inherit;
   text-align: left;
-  transition: color 0.25s ease;
 }
 
 .docs-demo .chapter-bar {
@@ -103,10 +102,6 @@
   opacity: 0.45;
 }
 
-.docs-demo .chapter-tab[aria-selected="true"] .chapter-bar i {
-  transform: scaleX(var(--progress));
-}
-
 /* Without motion, or while it waits off screen, the selected step shows a full bar. */
 .docs-demo .chapters:not([data-motion="running"]) [aria-selected="true"] .chapter-bar i {
   transform: scaleX(1);
@@ -119,7 +114,6 @@
 }
 
 .docs-demo .chapter-tab strong {
-  color: var(--color-fd-muted-foreground);
   font-size: 0.9375rem;
   font-weight: 600;
   transition: color 0.25s ease;

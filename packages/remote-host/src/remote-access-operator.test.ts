@@ -5,17 +5,15 @@ import { type AddressInfo, createServer, type Server } from "node:net";
 import os from "node:os";
 import type { RemoteAccessSettings } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { createNotificationStream } from "../../host/src/application/notifications/notification-stream";
 import {
   makeService,
   removeFakeShell,
 } from "../../host/src/application/terminals/test-support/terminal-service-harness";
 import { HostOperationError } from "../../host/src/effect/host-errors";
-import { createTaskEventStream } from "../../host/src/events/task-event-stream";
 import { createEffectHostCommandRouter } from "../../host/src/interface/router/host-command-router";
 import { TEST_RUNNER_ID } from "../../host/src/test-support/runner-id";
 import { createHostCommandLifetime } from "./host-command-lifetime";
-import { BufferedHostEventBus } from "./host-event-bus";
+import { testRemoteHostServices } from "./remote-host-services.test-support";
 import { createRemoteAccessController } from "./remote-access-controller";
 import { createRemoteAccessOperator } from "./remote-access-operator";
 
@@ -59,17 +57,11 @@ const startHost = async (settings: ReturnType<typeof createSettingsFile>) => {
   const controller = createRemoteAccessController(
     {
       ...router,
+      ...testRemoteHostServices(),
       dispatch: commands.dispatch,
       hostInstanceId: crypto.randomUUID(),
       hostSettings: settings.store,
       ...testRunnerServices(terminal.service),
-      taskEventStream: createTaskEventStream({ reporter: { report: () => {} } }),
-      notificationStream: createNotificationStream(),
-      taskAssetReadService: {
-        read: () => Effect.succeed(null),
-        readBatch: () => Effect.succeed({ kind: "missing", assetIds: [] }),
-      },
-      eventBus: new BufferedHostEventBus({ report: () => {} }),
     },
     {
       shell: "electron",

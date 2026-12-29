@@ -3,20 +3,15 @@ import {
   Accordion as FumadocsAccordion,
   Accordions as FumadocsAccordions,
 } from "fumadocs-ui/components/accordion";
-import { type ComponentProps, useEffect, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 import { onOpenSection, sectionId } from "@/lib/focus";
-
-type AccordionsProps = Omit<
-  ComponentProps<typeof FumadocsAccordions>,
-  "multiple" | "value" | "defaultValue" | "onValueChange"
->;
 
 /**
  * The Fumadocs accordions, with one item open at a time. An item with an `id` opens when the page
  * opens with its address, and when `openSection` opens it: a link to the item, or a search result.
  * After the item that closes above it stops moving, the page scrolls to the opened item.
  */
-export function Accordions(props: AccordionsProps) {
+export function Accordions({ children }: { children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
   const [value, setValue] = useState<unknown[]>([]);
 
@@ -42,7 +37,11 @@ export function Accordions(props: AccordionsProps) {
     });
   }, []);
 
-  return <FumadocsAccordions ref={root} value={value} onValueChange={setValue} {...props} />;
+  return (
+    <FumadocsAccordions ref={root} value={value} onValueChange={setValue}>
+      {children}
+    </FumadocsAccordions>
+  );
 }
 
 /** An accordion item. An item with an `id` has the id as its value, so a link to it opens it. */

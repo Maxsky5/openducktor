@@ -3,7 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { errorMessage } from "../../lib/errors";
-import { taskStopImpactQueryKeys } from "../../queries/task-stop-impact";
+import { invalidateTaskStopImpact } from "../../queries/task-stop-impact";
 import { invalidateCachedTaskDocumentQueries } from "../../queries/documents";
 import {
   type AgentSessionReadPort,
@@ -16,7 +16,6 @@ import { useClientConnection } from "../../connection/client-connection-react";
 
 type UseTaskResetOperationsArgs = {
   activeWorkspaceId: string | null;
-  agentSessionReadPort: AgentSessionReadPort;
   refreshTaskData: UseTaskOperationsResult["refreshTaskData"];
 };
 
@@ -28,7 +27,6 @@ export type TaskResetOperations = {
 
 export function useTaskResetOperations({
   activeWorkspaceId,
-  agentSessionReadPort,
   refreshTaskData,
 }: UseTaskResetOperationsArgs): TaskResetOperations {
   const queryClient = useQueryClient();
@@ -57,13 +55,7 @@ export function useTaskResetOperations({
         },
       );
       try {
-        await refreshTaskAfterReset(
-          queryClient,
-          scope,
-          taskId,
-          refreshTaskData,
-          agentSessionReadPort,
-        );
+        await refreshTaskAfterReset(queryClient, scope, taskId, refreshTaskData, hostClient);
       } catch (error) {
         feedback.show("error", "Could not refresh task", {
           description: `The reset worked. ${workspaceLabel(queryClient, scope.workspaceId)} · ${taskId}: ${errorMessage(error)}`,
@@ -71,15 +63,7 @@ export function useTaskResetOperations({
       }
       return committed;
     },
-    [
-      activeWorkspaceId,
-      agentSessionReadPort,
-      backgroundOperations,
-      feedback,
-      hostClient,
-      queryClient,
-      refreshTaskData,
-    ],
+    [activeWorkspaceId, backgroundOperations, feedback, hostClient, queryClient, refreshTaskData],
   );
 
   return { resetTaskImplementation: reset, resetTask: reset };
@@ -105,9 +89,6 @@ const refreshTaskAfterReset = async (
     throw new AggregateError(errors, `Post-reset metadata refreshes failed: ${details}`);
   }
 };
-
-const invalidateTaskStopImpact = (queryClient: QueryClient, scope: WorkspaceRef): Promise<void> =>
-  queryClient.invalidateQueries({ queryKey: taskStopImpactQueryKeys.repo(scope) });
 
 const invalidateTaskWorkflowQueries = async (
   queryClient: QueryClient,

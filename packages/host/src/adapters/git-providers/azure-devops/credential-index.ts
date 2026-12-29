@@ -1,9 +1,10 @@
-import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rename, rm, rmdir, unlink, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, readdir, rmdir, unlink } from "node:fs/promises";
 import path from "node:path";
 import { Effect } from "effect";
 import { z } from "zod";
 import { toHostOperationError } from "../../../effect/host-errors";
+import { writeFileAtomically } from "../../filesystem/atomic-file-write";
 import { hasErrorCode } from "../../filesystem/filesystem-error-code";
 
 const credentialScopeSchema = z.strictObject({
@@ -47,14 +48,10 @@ export const createAzureDevOpsCredentialIndex = ({
             throw new Error("Azure DevOps credential scope does not match the workspace.");
           }
           await mkdir(workspaceDirectory(workspaceId), { recursive: true, mode: 0o700 });
-          const target = markerPath(workspaceId, credential.scope);
-          const temporary = `${target}.${randomUUID()}.tmp`;
-          try {
-            await writeFile(temporary, JSON.stringify(credential), { flag: "wx", mode: 0o600 });
-            await rename(temporary, target);
-          } finally {
-            await rm(temporary, { force: true });
-          }
+          await writeFileAtomically(
+            markerPath(workspaceId, credential.scope),
+            JSON.stringify(credential),
+          );
         },
         catch: (cause) =>
           toHostOperationError(cause, "azureDevOps.credentials.registerScope", {

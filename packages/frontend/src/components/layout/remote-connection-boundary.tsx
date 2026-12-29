@@ -38,27 +38,11 @@ type RemoteConnectionBoundaryProps = PropsWithChildren<{
   initialView?: ((state: RemoteConnectionState, connection: Connection) => ReactNode) | undefined;
 }>;
 
-export function RemoteConnectionBoundary({
-  connection,
-  endpoint,
-  pair,
-  children,
-  changeHost,
-  choosingHost = false,
-  initialView,
-}: RemoteConnectionBoundaryProps): ReactNode {
+export function RemoteConnectionBoundary(props: RemoteConnectionBoundaryProps): ReactNode {
+  const { connection, children } = props;
   return connection ? (
     <>
-      <ConnectedWork
-        connection={connection}
-        endpoint={endpoint}
-        pair={pair}
-        changeHost={changeHost}
-        choosingHost={choosingHost}
-        initialView={initialView}
-      >
-        {children}
-      </ConnectedWork>
+      <ConnectedWork {...props} connection={connection} />
       {/* Retry failures must stay usable while host work is inert. */}
       <Toaster
         id={CONNECTION_TOASTER_ID}
@@ -71,15 +55,6 @@ export function RemoteConnectionBoundary({
   );
 }
 
-type ConnectedWorkProps = PropsWithChildren<{
-  connection: Connection;
-  endpoint?: string | undefined;
-  pair: ((pairingCode: string) => Promise<void>) | undefined;
-  changeHost?: (() => void) | undefined;
-  choosingHost: boolean;
-  initialView: ((state: RemoteConnectionState, connection: Connection) => ReactNode) | undefined;
-}>;
-
 function ConnectedWork({
   connection,
   endpoint,
@@ -88,7 +63,7 @@ function ConnectedWork({
   changeHost,
   choosingHost,
   initialView,
-}: ConnectedWorkProps): ReactNode {
+}: RemoteConnectionBoundaryProps & { connection: Connection }): ReactNode {
   const [hasConnected, setHasConnected] = useState(
     () => connection.readState().status === "connected",
   );
@@ -192,10 +167,6 @@ type ConnectionDialogCopy = {
   waiting: boolean;
 };
 
-/**
- * Automatic attempts alternate between disconnected and connecting. The copy follows the last
- * failure, so the dialog does not change on each attempt.
- */
 function connectionDialogCopy(
   state: RemoteConnectionState,
   hasConnected: boolean,

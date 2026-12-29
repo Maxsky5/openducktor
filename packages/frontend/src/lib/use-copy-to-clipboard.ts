@@ -10,8 +10,6 @@ type CopyOptions = {
   errorLogContext?: string | undefined;
 };
 
-type UseCopyToClipboardOptions = CopyOptions & { resetDelayMs?: number };
-
 type UseCopyToClipboardResult = {
   copied: boolean;
   copyToClipboard: (value: string | Blob) => Promise<boolean>;
@@ -19,7 +17,7 @@ type UseCopyToClipboardResult = {
 
 const DEFAULT_SUCCESS_MESSAGE = "Copied!";
 const DEFAULT_COPY_FAILED_MESSAGE = "Copy failed";
-const DEFAULT_RESET_DELAY_MS = 2000;
+const RESET_DELAY_MS = 2000;
 
 /**
  * Writes a value to the clipboard and shows the result in a toast. Use it where no control shows
@@ -68,18 +66,17 @@ export function useCopyToClipboard({
   getSuccessDescription,
   copyFailedMessage,
   copyFailedDescription,
-  resetDelayMs = DEFAULT_RESET_DELAY_MS,
   errorLogContext,
-}: UseCopyToClipboardOptions = {}): UseCopyToClipboardResult {
+}: CopyOptions = {}): UseCopyToClipboardResult {
   // Each copy increments the count, so a second copy restarts the reset delay. Zero is not copied.
   const [copyCount, setCopyCount] = useState(0);
 
   // The reset lives in an effect, so it starts again when a hidden `Activity` shows again.
   useEffect(() => {
     if (copyCount === 0) return;
-    const timeout = setTimeout(() => setCopyCount(0), resetDelayMs);
+    const timeout = setTimeout(() => setCopyCount(0), RESET_DELAY_MS);
     return () => clearTimeout(timeout);
-  }, [copyCount, resetDelayMs]);
+  }, [copyCount]);
 
   const copyToClipboard = useCallback(
     async (value: string | Blob): Promise<boolean> => {

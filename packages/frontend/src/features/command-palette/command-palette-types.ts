@@ -7,7 +7,6 @@ import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 type CommandTarget = {
   kind: "app" | "workspace" | "task" | "chat" | "session" | "panel" | "item" | "overlay";
   key: string;
-  sessionKey?: string;
 };
 
 /** A command that a page adds while it is mounted, such as the panel toggles of a session page. */

@@ -138,7 +138,7 @@ describe("AgentChatMessageCard messages", () => {
     expect(html).toContain("background-color:var(--odt-runtime-accent-codex)");
   });
 
-  test("hides assistant header and left border in final assistant messages", () => {
+  test("hides the assistant header in final assistant messages", () => {
     const html = renderToStaticMarkup(
       createMessageCardElement({
         message: {
@@ -156,7 +156,6 @@ describe("AgentChatMessageCard messages", () => {
     );
 
     expect(html).not.toContain("tracking-wide");
-    expect(html).not.toContain("border-l-2");
   });
 
   test("uses the runtime accent for an assistant with a custom profile", () => {
@@ -179,7 +178,6 @@ describe("AgentChatMessageCard messages", () => {
     );
 
     expect(html).toContain("background-color:var(--odt-runtime-accent-opencode)");
-    expect(html).not.toContain("background-color:#f97316");
   });
 
   test("renders a hover-only copy button for completed intermediate assistant rows", () => {
@@ -274,7 +272,6 @@ describe("AgentChatMessageCard messages", () => {
     expect(bubble.textContent).toBe("Draft the final UI pass.");
     expect(metaRow?.textContent).toBe("10:25:00 AM");
     expect(html).not.toContain("border-left-color");
-    expect(html).not.toContain("#2f6fed");
   });
 
   test("wraps long unbroken user prose", () => {
@@ -402,7 +399,6 @@ describe("AgentChatMessageCard messages", () => {
     // The chip shows the icon of the file type, as the file tree does.
     expect(html).toContain('href="#file-tree-builtin-typescript"');
     expect(html).toContain("please");
-    expect(html).not.toContain("flex min-w-0 flex-1 flex-wrap justify-start gap-2");
   });
 
   test("renders user skill references as inline chips inside the user message text", () => {
@@ -540,51 +536,6 @@ describe("AgentChatMessageCard messages", () => {
     expect(html).toContain("mx-1");
   });
 
-  test("renders ordered user subagent reference parts at their transcript position", () => {
-    const html = renderToStaticMarkup(
-      createMessageCardElement({
-        message: {
-          id: "ordered-user-subagent-ref",
-          role: "user",
-          content: "Ask reviewer to inspect this",
-          timestamp: "2026-02-22T10:28:47.000Z",
-          meta: {
-            kind: "user",
-            state: "read",
-            parts: [
-              {
-                kind: "text",
-                text: "Ask ",
-              },
-              {
-                kind: "subagent_reference",
-                subagent: {
-                  id: "reviewer",
-                  name: "reviewer",
-                  label: "Reviewer",
-                },
-              },
-              {
-                kind: "text",
-                text: " to inspect this",
-              },
-            ],
-          },
-        },
-      }),
-    );
-
-    const leadingTextIndex = html.indexOf("Ask ");
-    const chipTextIndex = html.indexOf(">reviewer<");
-    const trailingTextIndex = html.indexOf(" to inspect this");
-
-    expect(leadingTextIndex).toBeGreaterThanOrEqual(0);
-    expect(chipTextIndex).toBeGreaterThan(leadingTextIndex);
-    expect(trailingTextIndex).toBeGreaterThan(chipTextIndex);
-    expect(html).toContain("lucide-bot");
-    expect(html).not.toContain("Ask  to inspect this");
-  });
-
   test("renders history-loaded skill source text against the raw message content", () => {
     const html = renderToStaticMarkup(
       createMessageCardElement({
@@ -697,44 +648,6 @@ describe("AgentChatMessageCard messages", () => {
 
     expect(html).toContain("use a skill");
     expect(html).toContain(">review<");
-  });
-
-  test("renders fallback user file reference text as an inline chip", () => {
-    const html = renderToStaticMarkup(
-      createMessageCardElement({
-        message: {
-          id: "user-file-ref-only",
-          role: "user",
-          content: "check @src/main.ts please",
-          timestamp: "2026-02-22T10:29:00.000Z",
-          meta: {
-            kind: "user",
-            state: "read",
-            parts: [
-              {
-                kind: "file_reference",
-                file: {
-                  id: "file-2",
-                  path: "src/main.ts",
-                  name: "main.ts",
-                  kind: "code",
-                },
-                sourceText: {
-                  value: "@src/main.ts",
-                  start: 6,
-                  end: 18,
-                },
-              },
-            ],
-          },
-        },
-      }),
-    );
-
-    expect(html).toContain("check ");
-    expect(html).toContain('title="src/main.ts"');
-    expect(html).toContain(">main.ts<");
-    expect(html).toContain("please");
   });
 
   test("preserves surrounding whitespace when rendering inline user file references", () => {

@@ -17,17 +17,11 @@ import {
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
 import type { WorkflowSettingsOwners } from "../../ports/task-workflow-port";
+import type { StoredWorkflowAvailability } from "../../ports/workflow-library-store-port";
 import { roleCatalogOf } from "../tasks/task-workflows";
 
-/** The rule of a workflow that not every workspace can use. */
-export type WorkflowAvailabilityRule = {
-  readonly workflowId: string;
-  readonly mode: "only" | "except";
-  readonly workspaceIds: readonly string[];
-};
-
 /** Whether a workspace can use a workflow. A workflow without a rule is available to all. */
-const isAvailableIn = (rule: WorkflowAvailabilityRule | undefined, workspaceId: string) =>
+const isAvailableIn = (rule: StoredWorkflowAvailability | undefined, workspaceId: string) =>
   rule === undefined || (rule.mode === "only") === rule.workspaceIds.includes(workspaceId);
 
 /** The versions of a workflow after `after` and before `before`, both excluded. */
@@ -56,7 +50,7 @@ export const orderAvailableWorkflows = (
     listedIds,
   }: {
     readonly defaultWorkflowId: string;
-    readonly rules: readonly WorkflowAvailabilityRule[];
+    readonly rules: readonly StoredWorkflowAvailability[];
     /** The custom workflows that the library lists. A deleted workflow keeps only its versions. */
     readonly listedIds: ReadonlySet<string>;
   },

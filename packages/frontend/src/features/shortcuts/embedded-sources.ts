@@ -1,4 +1,5 @@
 import type { EmbeddedShortcutEvent, EmbeddedShortcutRules } from "@openducktor/contracts";
+import { createListeners } from "@openducktor/frontend-core/lib/listeners";
 export type EmbeddedShortcutListener = (
   tabId: string | null,
   event: EmbeddedShortcutEvent,
@@ -10,22 +11,17 @@ export type EmbeddedShortcutSource = {
   apply(rules: EmbeddedShortcutRules): Promise<void>;
 };
 const sources = new Set<EmbeddedShortcutSource>();
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 const inputListeners = new Set<
   (source: EmbeddedShortcutSource, event: EmbeddedShortcutEvent) => void
 >();
 let version = 0;
 const changed = () => {
   version++;
-  for (const listener of listeners) listener();
+  listeners.notify();
 };
 export const embeddedShortcutSources = {
-  subscribe(listener: () => void) {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  },
+  subscribe: listeners.subscribe,
   version: () => version,
   all: () => Array.from(sources),
   has: (source: EmbeddedShortcutSource) => sources.has(source),

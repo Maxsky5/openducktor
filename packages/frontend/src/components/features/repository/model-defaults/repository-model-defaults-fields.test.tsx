@@ -1,7 +1,8 @@
-import { renderWithWorkflow as render } from "@/test-utils/render-with-workflow";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { expect, spyOn, test } from "bun:test";
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import { renderWithWorkflow as render } from "@/test-utils/render-with-workflow";
+import { expect, test } from "bun:test";
 import { once } from "node:events";
 import {
   CODEX_RUNTIME_DESCRIPTOR,
@@ -11,13 +12,18 @@ import {
 import type { AgentModelCatalog } from "@openducktor/core";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { act, useReducer } from "react";
-import { toast } from "sonner";
 import type { WorkspaceModelDefaultsDraft } from "@/types/state-slices";
 import {
-  REPOSITORY_SPEED_RESET_DESCRIPTION,
-  REPOSITORY_SPEED_RESET_NOTICE,
-} from "./repository-agent-selection";
-import { RepositoryModelDefaultsFields } from "./repository-model-defaults-fields";
+  RepositoryModelDefaultsFields,
+  type RepositoryModelDefaultsFieldsProps,
+} from "./repository-model-defaults-fields";
+import {
+  expectSpeedResetNotice,
+  fastModelDefault,
+  loadedCatalogResource,
+  speedCodexCatalog,
+} from "./repository-model-defaults.test-support";
+import { createFavoriteStateFixture } from "@openducktor/frontend-core/test-support/favorite-state-fixture";
 
 const codexCatalog: AgentModelCatalog = {
   runtime: CODEX_RUNTIME_DESCRIPTOR,
@@ -29,89 +35,46 @@ const codexCatalog: AgentModelCatalog = {
       modelId: "codex-model",
       modelName: "Codex model",
       variants: ["low", "high"],
+      // The naming card must hide a speed that the model has.
+      speedLevels: [{ id: "priority", label: "Fast" }],
     },
   ],
   defaultModelsByProvider: {},
 };
 
-const fieldsElement = ({
-  presentation,
-  selectedRepoConfig = { agentDefaults: {} },
-  onUpdateSelectedRepoConfig = () => {},
-  onClearSelectedRepoAgentDefault = () => {},
-  modelWarnings = [],
-  showNamingModel = presentation === "settings",
-  runtimeDefinitions = [CODEX_RUNTIME_DESCRIPTOR],
-  catalogs = [codexCatalog],
-}: {
-  presentation: "settings" | "creation";
-  selectedRepoConfig?: WorkspaceModelDefaultsDraft;
-  onUpdateSelectedRepoConfig?: (
-    updater: (current: WorkspaceModelDefaultsDraft) => WorkspaceModelDefaultsDraft,
-  ) => void;
-  onClearSelectedRepoAgentDefault?: (role: string) => void;
-  modelWarnings?: string[];
-  showNamingModel?: boolean;
-  runtimeDefinitions?: RuntimeDescriptor[];
-  catalogs?: AgentModelCatalog[];
-}) => (
-  <RepositoryModelDefaultsFields
-    runnerId={null}
-    presentation={presentation}
-    selectedRepoConfig={selectedRepoConfig}
-    availableRuntimeDefinitions={runtimeDefinitions}
-    catalogResources={catalogs.map((catalog) => ({
-      runtimeKind: catalog.runtime!.kind,
-      runtimeProfileId: catalog.runtime!.kind,
-      catalog,
-      isLoading: false,
-      unavailableReason: null,
-      isEnabled: true,
-      error: null,
-      retry: async () => {},
-    }))}
-    favoriteState={{
-      favorites: [],
-      isLoading: false,
-      readError: null,
-      isMutationPending: false,
-      mutationError: null,
-      canMutate: true,
-      toggleFavorite: () => {},
-      retryRead: () => {},
-      retryMutation: () => {},
-    }}
-    loadingState={{
-      isLoadingSettings: false,
-      isSaving: false,
-    }}
-    runtimeDefinitionsError={null}
-    modelWarnings={modelWarnings}
-    getCatalogForRuntime={(kind) =>
-      catalogs.find((catalog) => catalog.runtime?.kind === kind) ?? null
-    }
-    isCatalogLoadingForRuntime={() => false}
-    onUpdateSelectedRepoConfig={onUpdateSelectedRepoConfig}
-    onUpdateSelectedRepoAgentDefault={() => {}}
-    onClearSelectedRepoAgentDefault={onClearSelectedRepoAgentDefault}
-    onUpdateSelectedRepoDefaultModel={() => {}}
-    onClearSelectedRepoDefaultModel={() => {}}
-    showNamingModel={showNamingModel}
-  />
-);
+/** The props of loaded fields without a default. The updaters change nothing. */
+const fieldProps = (catalogs: AgentModelCatalog[]): RepositoryModelDefaultsFieldsProps => ({
+  runnerId: null,
+  selectedRepoConfig: { agentDefaults: {} },
+  availableRuntimeDefinitions: catalogs.map((catalog) => catalog.runtime!),
+  catalogResources: catalogs.map(loadedCatalogResource),
+  favoriteState: createFavoriteStateFixture(),
+  loadingState: {
+    isLoadingSettings: false,
+    isSaving: false,
+  },
+  runtimeDefinitionsError: null,
+  modelWarnings: [],
+  getCatalogForRuntime: (kind) =>
+    catalogs.find((catalog) => catalog.runtime?.kind === kind) ?? null,
+  isCatalogLoadingForRuntime: () => false,
+  onUpdateSelectedRepoConfig: () => {},
+  onUpdateSelectedRepoAgentDefault: () => {},
+  onClearSelectedRepoAgentDefault: () => {},
+  onUpdateSelectedRepoDefaultModel: () => {},
+  onClearSelectedRepoDefaultModel: () => {},
+});
 
-const renderNamingFields = (options: Parameters<typeof fieldsElement>[0]) =>
+const fieldsElement = (overrides: Partial<RepositoryModelDefaultsFieldsProps> = {}) => (
+  <RepositoryModelDefaultsFields {...fieldProps([codexCatalog])} {...overrides} />
+);
+const renderNamingFields = (options: Partial<RepositoryModelDefaultsFieldsProps>) =>
   render(fieldsElement(options));
 
 const namingCard = (): HTMLElement => screen.getByRole("region", { name: "Naming model" });
 
-test("the naming model shows only on request, with no agent profile or speed", async () => {
-  const creation = renderNamingFields({ presentation: "creation" });
-  expect(screen.queryByRole("heading", { name: "Naming model" })).toBeNull();
-  creation.unmount();
-
+test("the naming model has no agent profile or speed", async () => {
   renderNamingFields({
-    presentation: "settings",
     selectedRepoConfig: {
       agentDefaults: {},
       namingModel: {
@@ -135,7 +98,6 @@ test("the naming model shows only on request, with no agent profile or speed", a
 test("the naming model picker saves a runtime and model without a profile", async () => {
   let draft: WorkspaceModelDefaultsDraft = { agentDefaults: {} };
   renderNamingFields({
-    presentation: "settings",
     onUpdateSelectedRepoConfig: (updater) => {
       draft = updater(draft);
     },
@@ -168,7 +130,6 @@ test("clearing the naming model removes it from the draft", async () => {
     namingModel: { runtimeKind: "codex", providerId: "openai", modelId: "codex-model" },
   };
   renderNamingFields({
-    presentation: "settings",
     selectedRepoConfig: draft,
     onUpdateSelectedRepoConfig: (updater) => {
       draft = updater(draft);
@@ -192,27 +153,28 @@ test("role model pickers show only runtimes that support that role", async () =>
       },
     },
   };
-  const openCodeCatalog: AgentModelCatalog = {
-    runtime: workspaceOnlyOpenCode,
-    models: [
-      {
-        id: "openai/gpt-5",
-        providerId: "openai",
-        providerName: "OpenAI",
-        modelId: "gpt-5",
-        modelName: "OpenCode model",
-        variants: [],
-      },
-    ],
-    defaultModelsByProvider: {},
-  };
-  render(
-    fieldsElement({
-      presentation: "settings",
-      runtimeDefinitions: [workspaceOnlyOpenCode, CODEX_RUNTIME_DESCRIPTOR],
-      catalogs: [openCodeCatalog, codexCatalog],
-    }),
-  );
+  const catalogs: AgentModelCatalog[] = [
+    {
+      runtime: workspaceOnlyOpenCode,
+      models: [catalogModel("openai", "OpenAI", "gpt-5", "OpenCode model")],
+      defaultModelsByProvider: {},
+    },
+    {
+      runtime: CODEX_RUNTIME_DESCRIPTOR,
+      models: [
+        {
+          id: "codex-model",
+          providerId: "openai",
+          providerName: "OpenAI",
+          modelId: "codex-model",
+          modelName: "Codex model",
+          variants: [],
+        },
+      ],
+      defaultModelsByProvider: {},
+    },
+  ];
+  render(<RepositoryModelDefaultsFields {...fieldProps(catalogs)} />);
 
   const qaCard = screen.getByLabelText("QA");
   await act(async () => {
@@ -224,74 +186,24 @@ test("role model pickers show only runtimes that support that role", async () =>
 });
 
 test("emits the speed reset notice when switching a role default through a reducer-backed updater", async () => {
-  const infoSpy = spyOn(toast, "info").mockImplementation(() => "");
-  const speedCodexCatalog: AgentModelCatalog = {
-    runtime: CODEX_RUNTIME_DESCRIPTOR,
-    models: [
-      {
-        id: "openai/gpt-5-fast",
-        providerId: "openai",
-        providerName: "OpenAI",
-        modelId: "gpt-5-fast",
-        modelName: "GPT-5 Fast",
-        variants: ["high"],
-        speedLevels: [{ id: "priority", label: "Fast" }],
-      },
-      {
-        id: "openai/gpt-5-plain",
-        providerId: "openai",
-        providerName: "OpenAI",
-        modelId: "gpt-5-plain",
-        modelName: "GPT-5 Plain",
-        variants: ["high"],
-        speedLevels: [],
-      },
-    ],
-    defaultModelsByProvider: {},
-  };
-
   function ReducerBackedRoleDefaults() {
     const [draft, dispatch] = useReducer(
       (
         state: WorkspaceModelDefaultsDraft,
         updater: (current: WorkspaceModelDefaultsDraft) => WorkspaceModelDefaultsDraft,
       ) => updater(state),
-      {
-        agentDefaults: {
-          spec: {
-            runtimeKind: "codex",
-            providerId: "openai",
-            modelId: "gpt-5-fast",
-            variant: "high",
-            profileId: "",
-            speed: "priority",
-          },
-        },
-      },
+      { agentDefaults: { spec: fastModelDefault } },
     );
-    return fieldsElement({
-      presentation: "settings",
-      selectedRepoConfig: draft,
-      catalogs: [speedCodexCatalog],
-      onUpdateSelectedRepoConfig: dispatch,
-    });
+    return (
+      <RepositoryModelDefaultsFields
+        {...fieldProps([speedCodexCatalog])}
+        selectedRepoConfig={draft}
+        onUpdateSelectedRepoConfig={(updater) => dispatch(updater)}
+      />
+    );
   }
 
-  try {
-    render(<ReducerBackedRoleDefaults />);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /Select model, Codex, GPT-5 Fast/ }));
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Select GPT-5 Plain model" }));
-    });
-
-    expect(infoSpy).toHaveBeenCalledWith(REPOSITORY_SPEED_RESET_NOTICE, {
-      description: REPOSITORY_SPEED_RESET_DESCRIPTION,
-    });
-  } finally {
-    infoSpy.mockRestore();
-  }
+  await expectSpeedResetNotice(<ReducerBackedRoleDefaults />);
 });
 
 const codexModel = {
@@ -320,7 +232,7 @@ test("settings show each role, with a disabled Clear on a role that has no model
 test("creation starts with the default and naming models, and opens the roles on request", () => {
   renderNamingFields({
     presentation: "creation",
-    showNamingModel: true,
+
     modelWarnings: ["Default model is unavailable."],
   });
 
@@ -382,7 +294,7 @@ test("creation shows read-only model fields and no loader while the workflow rol
   });
   render(
     <QueryProvider connection={connection}>
-      {fieldsElement({ presentation: "creation", showNamingModel: true })}
+      {fieldsElement({ presentation: "creation" })}
     </QueryProvider>,
   );
 

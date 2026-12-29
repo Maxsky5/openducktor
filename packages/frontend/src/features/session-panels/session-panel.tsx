@@ -326,62 +326,50 @@ function PanelTabContent({
   toolTabs: ToolTabViews | undefined;
 }): ReactElement | null {
   if (tab.kind === "terminal") return null;
-  const className = "h-full min-h-0 overflow-hidden data-[state=inactive]:hidden";
-  const ids = tabLinkIds(model.tabIdBase, tab.id).content;
-  if (tab.kind === "new_tab") {
-    return (
-      <TabsContent value={tab.id} {...ids} className={className}>
-        <PanelLauncher model={model} isSelected={isSelected} entryId={tab.id} />
-      </TabsContent>
-    );
-  }
-  if (tab.kind === "file") {
-    return (
-      <TabsContent value={tab.id} {...ids} forceMount hidden={!isSelected} className={className}>
-        <FileTabContent tab={tab} isSelected={isSelected} model={model} />
-      </TabsContent>
-    );
-  }
-  if (tab.kind === "side_chat" || tab.kind === "subagent") {
-    return (
-      <TabsContent value={tab.id} {...ids} className={className}>
-        <SessionChildView tab={tab} />
-      </TabsContent>
-    );
-  }
-  if (tab.kind === "subagents") {
-    return (
-      <TabsContent value={tab.id} {...ids} className={className}>
-        <SessionSubagentsTab panel={model.panel} />
-      </TabsContent>
-    );
-  }
-  const content =
-    tab.kind === "browser" ? (
-      <SessionViewShownActivity>
-        {model.browserTabView?.({
-          tab,
-          // A closed panel keeps its content mounted but hides it, so the page shows no surface.
-          isShown: isSelected && model.presence !== "closed",
-          addressFocusRequest: addressFocusRequestOf(model, tab),
-        }) ?? null}
-      </SessionViewShownActivity>
-    ) : isToolTabKind(tab.kind) || isViewTabKind(tab.kind) ? (
-      (toolTabs?.[tab.kind]?.content ?? null)
-    ) : null;
-  if (PANEL_TAB_KIND_RULES[tab.kind].keepMounted) {
-    return (
-      <TabsContent value={tab.id} {...ids} forceMount hidden={!isSelected} className={className}>
-        {content}
-      </TabsContent>
-    );
-  }
+  const keepMounted = tab.kind !== "new_tab" && PANEL_TAB_KIND_RULES[tab.kind].keepMounted;
   return (
-    <TabsContent value={tab.id} {...ids} className={className}>
-      {content}
+    <TabsContent
+      value={tab.id}
+      {...tabLinkIds(model.tabIdBase, tab.id).content}
+      {...(keepMounted && { forceMount: true as const, hidden: !isSelected })}
+      className="h-full min-h-0 overflow-hidden data-[state=inactive]:hidden"
+    >
+      {panelTabContent(tab, isSelected, model, toolTabs)}
     </TabsContent>
   );
 }
+
+const panelTabContent = (
+  tab: Exclude<ResolvedPanelTab, { kind: "terminal" }>,
+  isSelected: boolean,
+  model: SessionPanelModel,
+  toolTabs: ToolTabViews | undefined,
+): ReactNode => {
+  switch (tab.kind) {
+    case "new_tab":
+      return <PanelLauncher model={model} isSelected={isSelected} entryId={tab.id} />;
+    case "file":
+      return <FileTabContent tab={tab} isSelected={isSelected} model={model} />;
+    case "side_chat":
+    case "subagent":
+      return <SessionChildView tab={tab} />;
+    case "subagents":
+      return <SessionSubagentsTab panel={model.panel} />;
+    case "browser":
+      return (
+        <SessionViewShownActivity>
+          {model.browserTabView?.({
+            tab,
+            // A closed panel keeps its content mounted but hides it, so the page shows no surface.
+            isShown: isSelected && model.presence !== "closed",
+            addressFocusRequest: addressFocusRequestOf(model, tab.entry.tabId),
+          })}
+        </SessionViewShownActivity>
+      );
+    default:
+      return toolTabs?.[tab.kind]?.content;
+  }
+};
 
 /**
  * The launcher of the panel. Its file search reads files only while the launcher shows. The search
@@ -452,11 +440,9 @@ function FileTabContent({
   );
 }
 
-/** The address bar focus request of a browser tab, or zero for any other tab. */
-const addressFocusRequestOf = (model: SessionPanelModel, tab: ResolvedPanelTab): number =>
-  tab.kind === "browser" && model.browserAddressFocus?.tabId === tab.entry.tabId
-    ? model.browserAddressFocus.request
-    : 0;
+/** The address bar focus request of a browser tab, or zero when another tab has the request. */
+const addressFocusRequestOf = (model: SessionPanelModel, tabId: string): number =>
+  model.browserAddressFocus?.tabId === tabId ? model.browserAddressFocus.request : 0;
 
 function AddTabShortcutBadge({ panel }: { panel: PanelId }): ReactElement | null {
   const shortcut = useShortcutLabel(panel === "bottom" ? "new-bottom-tab" : "new-right-tab");
@@ -550,7 +536,6 @@ const SessionPanelTabStrip = memo(function SessionPanelTabStrip({
               <SessionPanelTab
                 key={tab.id}
                 tab={tab}
-                panel={model.panel}
                 dropGap={dropGaps[index] ?? 0}
                 isSelected={tab.id === model.selectedTabId}
                 view={
@@ -677,7 +662,6 @@ const tabViewPresentation = (
 
 type SessionPanelTabProps = {
   tab: ResolvedPanelTab;
-  panel: PanelId;
   isSelected: boolean;
   view: ToolTabView | undefined;
   model: SessionPanelModel;
@@ -688,15 +672,8 @@ function SessionPanelTab(props: SessionPanelTabProps) {
   return <LiveChildTab tab={props.tab}>{(tab) => <PanelTab {...props} tab={tab} />}</LiveChildTab>;
 }
 
-function PanelTab({
-  tab,
-  panel,
-  isSelected,
-  view,
-  model,
-  dropGap,
-}: SessionPanelTabProps): ReactElement {
-  const tabData: PanelDragData = { type: "tab", panel };
+function PanelTab({ tab, isSelected, view, model, dropGap }: SessionPanelTabProps): ReactElement {
+  const tabData: PanelDragData = { type: "tab", panel: model.panel };
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: tab.id,
     data: tabData,
@@ -724,7 +701,6 @@ function PanelTab({
           ref={setTabRef}
           data-panel-tab
           data-selected={isSelected ? "true" : "false"}
-          data-dragging={isDragging ? "true" : "false"}
           className={cn(
             panelTabClassName(isSelected),
             "touch-none",
@@ -746,7 +722,7 @@ function PanelTab({
             presentation={presentation}
             view={view}
             isSelected={isSelected}
-            tooltipSide={TAB_TOOLTIP_SIDES[panel]}
+            tooltipSide={TAB_TOOLTIP_SIDES[model.panel]}
             hasUnsavedEdits={hasUnsavedEdits}
           />
           <SessionPanelTabCloseButton
@@ -758,7 +734,7 @@ function PanelTab({
         </div>
       </ContextMenuTrigger>
       <ContextMenuContent ref={menuRef}>
-        <SessionPanelTabMenuItems tab={tab} panel={panel} isSelected={isSelected} model={model} />
+        <SessionPanelTabMenuItems tab={tab} isSelected={isSelected} model={model} />
       </ContextMenuContent>
     </ContextMenu>
   );

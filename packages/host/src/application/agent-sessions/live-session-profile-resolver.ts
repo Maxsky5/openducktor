@@ -8,7 +8,6 @@ import { HostValidationError, type HostError } from "../../effect/host-errors";
 import type { AgentSessionLiveAdapterRegistryPort } from "../../ports/agent-session-live-adapter-port";
 import type { CreateAgentSessionLiveStateServiceInput } from "./agent-session-live-state-service.types";
 import { createSessionProfileResolver } from "./session-profile-resolver";
-import type { createStartedSessionRoots } from "./started-session-roots";
 
 export type LiveSessionProfileResolutionInput = {
   runnerId: string;
@@ -29,17 +28,12 @@ export type LiveSessionProfileResolutionInput = {
 
 export const createLiveSessionProfileResolver = ({
   adapterRegistry,
-  startedRoots,
   resolveSessionProfileId,
 }: {
   adapterRegistry: AgentSessionLiveAdapterRegistryPort;
-  startedRoots: ReturnType<typeof createStartedSessionRoots>;
   resolveSessionProfileId: CreateAgentSessionLiveStateServiceInput["resolveSessionProfileId"];
 }) => {
-  const resolver = createSessionProfileResolver({
-    lookupPersisted: resolveSessionProfileId,
-    readStartedRoots: resolveSessionProfileId ? undefined : startedRoots.read,
-  });
+  const resolver = createSessionProfileResolver({ lookupPersisted: resolveSessionProfileId });
 
   return (input: LiveSessionProfileResolutionInput): Effect.Effect<RuntimeProfileId, HostError> =>
     Effect.gen(function* () {

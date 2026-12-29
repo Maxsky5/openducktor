@@ -22,7 +22,6 @@ import type { FilesystemPort } from "../../../ports/filesystem-port";
 import type { GeneratedImageFilePort } from "../../../ports/generated-image-file-port";
 import type { MachineGitPort } from "../../../ports/git-port";
 import type { RuntimeRegistryPort } from "../../../ports/runtime-registry-port";
-import type { MachinePathsPort } from "../../../ports/machine-paths-port";
 import type { WorktreeBasesPort } from "../../../ports/worktree-bases-port";
 import type { WorktreeStartPort } from "../../../ports/worktree-start-port";
 import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
@@ -30,7 +29,7 @@ import {
   createSessionToolOperationHandlers,
   type NodeRunnerSessionAdapters,
 } from "../../../interface/runner-link/runner/session-tool-operation-handlers";
-import { createHostRuntimeDefinitionsService } from "../shared/create-host-runtime-definitions-service";
+import { createRuntimeDefinitionsService } from "../../../application/runtimes/runtime-definitions-service";
 
 /** The files of the generated images and the native Claude metadata of the runner machine. */
 export type NodeRunnerSessionToolPorts = {
@@ -55,7 +54,6 @@ export const createSessionToolRunnerServices = (
     git: MachineGitPort;
     filesystem: Pick<FilesystemPort, "canonicalize" | "exists" | "homeDirectory">;
     worktreeFiles: Pick<MachineWorktreeFilePort, "resolvePathWithinRoot">;
-    paths: MachinePathsPort;
     worktreeBases: WorktreeBasesPort;
     store: RunnerLocalCheckouts["store"];
   },
@@ -68,7 +66,7 @@ export const createSessionToolRunnerServices = (
   const images = createGeneratedImageReadService(
     live.adapterRegistry,
     machine.sessionTools.generatedImageFiles,
-    createHostRuntimeDefinitionsService(),
+    createRuntimeDefinitionsService(),
     (ref) =>
       requireRecordedSessionDirectory(
         {

@@ -1,3 +1,4 @@
+import { sameItems } from "@openducktor/frontend-core/lib/same-items";
 import { ShortcutScope } from "@/features/shortcuts/shortcut-controls";
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
 import type { WorkspaceFileTreeEntry } from "@openducktor/contracts";
@@ -17,7 +18,6 @@ import { useQuery } from "@tanstack/react-query";
 import {
   type CSSProperties,
   type ReactElement,
-  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -33,70 +33,39 @@ import { workspaceFileTreeQueryOptions } from "@openducktor/frontend-core/querie
 import {
   buildTaskExecutionFileTreeGitStatusEntries,
   buildTaskExecutionFileTreeInputPaths,
-  resolveTaskExecutionFileTreeSelectionEntry,
   type TaskExecutionFileExplorerPanelModel,
   type TaskExecutionSelectedFile,
 } from "./task-execution-file-explorer-model";
 
 const EMPTY_TREE_INPUT = prepareFileTreeInput([]);
 
-const TREE_THEME_BY_MODE = {
-  light: {
-    name: "openducktor-light",
-    type: "light",
-    bg: "var(--panel)",
-    fg: "var(--foreground)",
-    colors: {
-      focusBorder: "var(--ring)",
-      "list.activeSelectionBackground": "var(--selected-surface)",
-      "list.activeSelectionForeground": "var(--foreground)",
-      "list.focusBackground": "var(--selected-surface)",
-      "list.hoverBackground": "var(--muted)",
-      "sideBar.background": "var(--panel)",
-      "sideBar.foreground": "var(--foreground)",
-      "sideBarSectionHeader.background": "var(--muted)",
-      "sideBarSectionHeader.foreground": "var(--foreground)",
-    },
+// Each color follows the app theme, so both appearances share them.
+const TREE_THEME = {
+  bg: "var(--panel)",
+  fg: "var(--foreground)",
+  colors: {
+    focusBorder: "var(--ring)",
+    "list.activeSelectionBackground": "var(--selected-surface)",
+    "list.activeSelectionForeground": "var(--foreground)",
+    "list.focusBackground": "var(--selected-surface)",
+    "list.hoverBackground": "var(--muted)",
+    "sideBar.background": "var(--panel)",
+    "sideBar.foreground": "var(--foreground)",
+    "sideBarSectionHeader.background": "var(--muted)",
+    "sideBarSectionHeader.foreground": "var(--foreground)",
   },
-  dark: {
-    name: "openducktor-dark",
-    type: "dark",
-    bg: "var(--panel)",
-    fg: "var(--foreground)",
-    colors: {
-      focusBorder: "var(--ring)",
-      "list.activeSelectionBackground": "var(--selected-surface)",
-      "list.activeSelectionForeground": "var(--foreground)",
-      "list.focusBackground": "var(--selected-surface)",
-      "list.hoverBackground": "var(--muted)",
-      "sideBar.background": "var(--panel)",
-      "sideBar.foreground": "var(--foreground)",
-      "sideBarSectionHeader.background": "var(--muted)",
-      "sideBarSectionHeader.foreground": "var(--foreground)",
-    },
-  },
-} satisfies Record<"light" | "dark", TreeThemeInput>;
+} satisfies TreeThemeInput;
 
 type TreeCssProperties = CSSProperties & Record<`--trees-${string}`, string>;
 const treeStylesForTheme = (theme: "light" | "dark"): TreeCssProperties => ({
-  ...themeToTreeStyles(TREE_THEME_BY_MODE[theme]),
-  "--trees-bg-override": TREE_THEME_BY_MODE[theme].bg,
+  ...themeToTreeStyles({ ...TREE_THEME, name: `openducktor-${theme}`, type: theme }),
+  "--trees-bg-override": TREE_THEME.bg,
   "--trees-fg-override": "var(--foreground)",
   "--trees-border-color-override": "var(--border)",
   "--trees-selected-bg-override": "var(--selected-surface)",
   "--trees-selected-fg-override": "var(--foreground)",
   height: "100%",
 });
-
-const buildEntriesByPath = (
-  entries: readonly WorkspaceFileTreeEntry[] | undefined,
-): Map<string, WorkspaceFileTreeEntry> => {
-  const byPath = new Map<string, WorkspaceFileTreeEntry>();
-  for (const entry of entries ?? []) {
-    byPath.set(entry.path, entry);
-  }
-  return byPath;
-};
 
 type SelectionContextRef = {
   entriesByPath: Map<string, WorkspaceFileTreeEntry>;
@@ -106,13 +75,9 @@ type SelectionContextRef = {
 
 type FileTreeModel = ReturnType<typeof useFileTree>["model"];
 
-const clearFileTreeSelection = (
-  fileTree: FileTreeModel,
-  entriesByPath: ReadonlyMap<string, WorkspaceFileTreeEntry>,
-): void => {
+const clearFileTreeSelection = (fileTree: FileTreeModel): void => {
   for (const selectedPath of fileTree.getSelectedPaths()) {
-    const selectedEntry = resolveTaskExecutionFileTreeSelectionEntry(selectedPath, entriesByPath);
-    fileTree.getItem(selectedEntry?.path ?? selectedPath)?.deselect();
+    fileTree.getItem(selectedPath)?.deselect();
   }
 };
 
@@ -128,11 +93,11 @@ const openSelectedTreeFile = (
   if (!selectedPath) {
     return;
   }
-  const entry = resolveTaskExecutionFileTreeSelectionEntry(selectedPath, context.entriesByPath);
+  const entry = context.entriesByPath.get(selectedPath);
   if (!context.rootPath || entry?.kind !== "file") {
     return;
   }
-  clearFileTreeSelection(fileTree, context.entriesByPath);
+  clearFileTreeSelection(fileTree);
   context.onOpenFile({ rootPath: context.rootPath, relativePath: entry.path });
 };
 
@@ -186,9 +151,7 @@ function FileExplorerRootPathHeader({ rootPath }: { rootPath: string }): ReactEl
     errorLogContext: "TaskExecutionFileExplorerPanel.copyWorkingDirectory",
   });
 
-  const copyWorkingDirectory = useCallback(() => {
-    void copyToClipboard(rootPath);
-  }, [copyToClipboard, rootPath]);
+  const copyWorkingDirectory = () => void copyToClipboard(rootPath);
   const root = useRef<HTMLDivElement>(null);
   const shortcutOwner = useLocalShortcuts(root, [
     { id: "file-copy-path" as const, run: copyWorkingDirectory },
@@ -258,7 +221,10 @@ export function TaskExecutionFileExplorerPanel({
   const rootPath = resolvedRootPath ?? requestedRootPath;
   const { appearance } = useTheme();
   const treeStyle = useMemo(() => treeStylesForTheme(appearance), [appearance]);
-  const entriesByPath = useMemo(() => buildEntriesByPath(treeData?.entries), [treeData?.entries]);
+  const entriesByPath = useMemo(
+    () => new Map((treeData?.entries ?? []).map((entry) => [entry.path, entry])),
+    [treeData?.entries],
+  );
   const gitStatusEntries = useMemo(
     () => buildTaskExecutionFileTreeGitStatusEntries(treeData?.entries),
     [treeData?.entries],
@@ -321,17 +287,11 @@ export function TaskExecutionFileExplorerPanel({
       if (requestedRootPath !== null) return;
       appliedPathsRef.current = null;
       fileTree.resetPaths({ preparedInput: EMPTY_TREE_INPUT });
-      fileTree.setGitStatus([]);
       return;
     }
 
     const applied = appliedPathsRef.current;
-    if (
-      applied?.rootPath === rootPath &&
-      applied.paths.length === fileTreeInputPaths.length &&
-      applied.paths.every((path, index) => path === fileTreeInputPaths[index])
-    )
-      return;
+    if (applied?.rootPath === rootPath && sameItems(applied.paths, fileTreeInputPaths)) return;
     if (applied?.rootPath === rootPath) {
       const oldPaths = new Set(applied.paths);
       const newPaths = new Set(fileTreeInputPaths);
@@ -350,7 +310,6 @@ export function TaskExecutionFileExplorerPanel({
       fileTree.resetPaths({ preparedInput });
     }
     appliedPathsRef.current = { rootPath, paths: fileTreeInputPaths };
-    fileTree.setIcons("complete");
   }, [fileTree, preparedInput, fileTreeInputPaths, rootPath, requestedRootPath]);
 
   useEffect(() => {
@@ -403,7 +362,7 @@ export function TaskExecutionFileExplorerPanel({
               className="min-h-0 flex-1"
               aria-label="Workspace file explorer"
               renderContextMenu={(item, context) => {
-                const entry = resolveTaskExecutionFileTreeSelectionEntry(item.path, entriesByPath);
+                const entry = entriesByPath.get(item.path);
                 return (
                   <FileTreeRowMenu
                     item={item}

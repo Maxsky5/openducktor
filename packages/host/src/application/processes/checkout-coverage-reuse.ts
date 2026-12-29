@@ -63,10 +63,7 @@ const matchesCachedCatalog = (
   });
 };
 
-export const createCheckoutCoverageReuse = (
-  maxAgeMs: number,
-  now: () => number = Date.now,
-): CheckoutCoverageReuse => {
+export const createCheckoutCoverageReuse = (maxAgeMs: number): CheckoutCoverageReuse => {
   let cachedCoverage: CachedCoverageEntry | null = null;
   const rootsByWorkspace = new Map<string, CachedWorkspaceRoots>();
   let generation = 0;
@@ -74,7 +71,7 @@ export const createCheckoutCoverageReuse = (
   return {
     read: (dependencies, catalogRevision, workspaces, read) =>
       Effect.suspend(() => {
-        const startedAt = now();
+        const startedAt = Date.now();
         const readGeneration = generation;
         if (
           cachedCoverage !== null &&
@@ -89,7 +86,7 @@ export const createCheckoutCoverageReuse = (
           readRoots: (workspace) => {
             const repoPath = checkoutForRunner(workspace)?.repoPath ?? null;
             const cachedRoots = rootsByWorkspace.get(workspace.workspaceId);
-            const rootReadAt = now();
+            const rootReadAt = Date.now();
             if (cachedRoots?.repoPath === repoPath && rootReadAt - cachedRoots.readAt < maxAgeMs) {
               return Effect.succeed(cachedRoots.roots);
             }

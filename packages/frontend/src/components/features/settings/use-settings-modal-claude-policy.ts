@@ -1,6 +1,6 @@
 import { claudeRuntimeConfigSchema, type ClaudeRuntimeConfig } from "@openducktor/contracts";
-import { useState } from "react";
 import { buildNewClaudeDangerousSelectionKey } from "./settings-claude-policy";
+import { useDangerAcknowledgement } from "./use-danger-acknowledgement";
 
 export const useSettingsModalClaudePolicy = ({
   open,
@@ -11,11 +11,9 @@ export const useSettingsModalClaudePolicy = ({
   baseline: ClaudeRuntimeConfig | null;
   draft: ClaudeRuntimeConfig | null;
 }) => {
-  const key = open && draft ? buildNewClaudeDangerousSelectionKey({ baseline, draft }) : "";
-  const [acknowledgedKey, setAcknowledgedKey] = useState("");
-  if (acknowledgedKey && acknowledgedKey !== key) setAcknowledgedKey("");
-  const requiresClaudeDangerAcknowledgement = key !== "";
-  const isClaudeDangerAcknowledged = requiresClaudeDangerAcknowledgement && acknowledgedKey === key;
+  const danger = useDangerAcknowledgement(
+    open && draft ? buildNewClaudeDangerousSelectionKey({ baseline, draft }) : "",
+  );
   const parsed = draft ? claudeRuntimeConfigSchema.safeParse(draft) : null;
   const claudeValidationError =
     parsed && !parsed.success
@@ -23,13 +21,13 @@ export const useSettingsModalClaudePolicy = ({
       : null;
   const claudeSettingsSaveError = claudeValidationError
     ? `Fix Claude settings: ${claudeValidationError}`
-    : requiresClaudeDangerAcknowledgement && !isClaudeDangerAcknowledged
+    : danger.required && !danger.acknowledged
       ? "Confirm the Claude safety acknowledgement before saving."
       : null;
   return {
-    requiresClaudeDangerAcknowledgement,
-    isClaudeDangerAcknowledged,
-    setClaudeDangerAcknowledged: (value: boolean) => setAcknowledgedKey(value ? key : ""),
+    requiresClaudeDangerAcknowledgement: danger.required,
+    isClaudeDangerAcknowledged: danger.acknowledged,
+    setClaudeDangerAcknowledged: danger.setAcknowledged,
     claudeValidationError,
     claudeSettingsSaveError,
   };

@@ -229,20 +229,13 @@ describe("the new session copied from the app", () => {
       "packages/frontend/src/components/layout/sidebar/session-navigation-list.tsx",
     );
     expect(list).toContain(`? "${DRAFT_LABELS.starting}" : "${DRAFT_LABELS.draft}"`);
-    const readModel = await readProduct(
+    const words = await readProductWords([
       "packages/frontend-core/src/sessions/navigation/session-navigation-read-model.ts",
-    );
-    expect(readModel).toContain("runtimeKind: draft.options.selectedModel?.runtimeKind ?? null,");
-    const [readWords, entryWords] = await Promise.all([
-      readProductWords([
-        "packages/frontend-core/src/sessions/navigation/session-navigation-read-model.ts",
-      ]),
-      readProductWords([
-        "packages/frontend/src/components/layout/sidebar/session-navigation-entry-model.ts",
-      ]),
+      "packages/frontend/src/components/layout/sidebar/session-navigation-entry-model.ts",
     ]);
-    expect(readWords).toContain('status: isStarting ? { kind: "running" }');
-    expect(entryWords).toContain("entry.context.isStarting ? MessagesSquare : MessageCirclePlus");
+    expect(words).toContain("runtimeKind: draft.options.selectedModel?.runtimeKind ?? null,");
+    expect(words).toContain('status: isStarting ? { kind: "running" }');
+    expect(words).toContain("entry.context.isStarting ? MessagesSquare : MessageCirclePlus");
     const drafts = await readProduct(
       "packages/frontend-core/src/drafts/new-workspace-session-draft-store.ts",
     );

@@ -1,6 +1,5 @@
 import type { RuntimeApprovalReplyOutcome } from "@openducktor/contracts";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { agentSessionIdentityKey, toAgentSessionIdentity } from "../../lib/agent-session-identity";
+import { useCallback, useMemo, useState } from "react";
 import type { AgentApprovalRequest, AgentSessionIdentity } from "../../types/agent-orchestrator";
 import {
   type AgentSessionRequestState,
@@ -8,6 +7,7 @@ import {
   selectPendingAgentSessionRequestValues,
   setAgentSessionRequestValue,
 } from "./agent-session-request-state";
+import { usePendingRequestTarget } from "./use-pending-request-target";
 
 type UseAgentSessionApprovalActionsParams = {
   sessionIdentity: AgentSessionIdentity | null;
@@ -17,7 +17,6 @@ type UseAgentSessionApprovalActionsParams = {
     session: AgentSessionIdentity,
     request: AgentApprovalRequest,
     outcome: RuntimeApprovalReplyOutcome,
-    message?: string,
   ) => Promise<void>;
 };
 
@@ -33,23 +32,10 @@ export function useAgentSessionApprovalActions({
   const [approvalReplyErrorBySessionKey, setApprovalReplyErrorBySessionKey] = useState<
     AgentSessionRequestState<string>
   >({});
-  const sessionRunnerId = sessionIdentity?.runnerId ?? null;
-  const sessionExternalSessionId = sessionIdentity?.externalSessionId ?? null;
-  const sessionRuntimeKind = sessionIdentity?.runtimeKind ?? null;
-  const sessionWorkingDirectory = sessionIdentity?.workingDirectory ?? null;
-  const sessionKey = sessionIdentity ? agentSessionIdentityKey(sessionIdentity) : null;
-  const pendingApprovalRequestIds = useMemo(
-    () => pendingApprovals.map((request) => request.requestId),
-    [pendingApprovals],
+  const { session, sessionKey, requestIds, findRequest } = usePendingRequestTarget(
+    sessionIdentity,
+    pendingApprovals,
   );
-  const pendingApprovalByRequestId = useMemo(
-    () => new Map(pendingApprovals.map((request) => [request.requestId, request])),
-    [pendingApprovals],
-  );
-  const pendingApprovalByRequestIdRef = useRef(pendingApprovalByRequestId);
-  useLayoutEffect(() => {
-    pendingApprovalByRequestIdRef.current = pendingApprovalByRequestId;
-  }, [pendingApprovalByRequestId]);
 
   const isSubmittingApprovalByRequestId = useMemo(() => {
     if (!sessionKey) {
@@ -58,9 +44,9 @@ export function useAgentSessionApprovalActions({
     return selectPendingAgentSessionRequestValues(
       submittingApprovalBySessionKey,
       sessionKey,
-      pendingApprovalRequestIds,
+      requestIds,
     );
-  }, [pendingApprovalRequestIds, sessionKey, submittingApprovalBySessionKey]);
+  }, [requestIds, sessionKey, submittingApprovalBySessionKey]);
 
   const approvalReplyErrorByRequestId = useMemo(() => {
     if (!sessionKey) {
@@ -69,29 +55,16 @@ export function useAgentSessionApprovalActions({
     return selectPendingAgentSessionRequestValues(
       approvalReplyErrorBySessionKey,
       sessionKey,
-      pendingApprovalRequestIds,
+      requestIds,
     );
-  }, [approvalReplyErrorBySessionKey, pendingApprovalRequestIds, sessionKey]);
+  }, [approvalReplyErrorBySessionKey, requestIds, sessionKey]);
 
   const onReplyApproval = useCallback(
     async (requestId: string, outcome: RuntimeApprovalReplyOutcome): Promise<void> => {
-      if (
-        !sessionKey ||
-        sessionRunnerId === null ||
-        sessionExternalSessionId === null ||
-        sessionRuntimeKind === null ||
-        sessionWorkingDirectory === null ||
-        !canReplyToApprovals
-      ) {
+      if (!session || !sessionKey || !canReplyToApprovals) {
         return;
       }
-      const sessionActionTarget = toAgentSessionIdentity({
-        runnerId: sessionRunnerId,
-        externalSessionId: sessionExternalSessionId,
-        runtimeKind: sessionRuntimeKind,
-        workingDirectory: sessionWorkingDirectory,
-      });
-      const request = pendingApprovalByRequestIdRef.current.get(requestId);
+      const request = findRequest(requestId);
       if (!request) {
         return;
       }
@@ -104,7 +77,7 @@ export function useAgentSessionApprovalActions({
       );
 
       try {
-        await replyAgentApproval(sessionActionTarget, request, outcome, undefined);
+        await replyAgentApproval(session, request, outcome);
       } catch (error) {
         const message =
           error instanceof Error && error.message.trim().length > 0
@@ -119,15 +92,7 @@ export function useAgentSessionApprovalActions({
         );
       }
     },
-    [
-      canReplyToApprovals,
-      replyAgentApproval,
-      sessionExternalSessionId,
-      sessionKey,
-      sessionRunnerId,
-      sessionRuntimeKind,
-      sessionWorkingDirectory,
-    ],
+    [canReplyToApprovals, replyAgentApproval, findRequest, session, sessionKey],
   );
 
   return {

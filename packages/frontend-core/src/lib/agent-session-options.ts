@@ -62,17 +62,7 @@ export const buildRoleSessionSequenceByIdentity = (
 ): Map<string, number> => {
   return new Map(
     sessions
-      .toSorted((a, b) => {
-        if (Date.parse(a.startedAt) !== Date.parse(b.startedAt)) {
-          return Date.parse(a.startedAt) < Date.parse(b.startedAt) ? -1 : 1;
-        }
-        const leftIdentityKey = agentSessionIdentityKey(a);
-        const rightIdentityKey = agentSessionIdentityKey(b);
-        if (leftIdentityKey === rightIdentityKey) {
-          return 0;
-        }
-        return leftIdentityKey < rightIdentityKey ? -1 : 1;
-      })
+      .toSorted((a, b) => compareAgentSessionRecency(b, a))
       .map((session, index) => [agentSessionIdentityKey(session), index + 1]),
   );
 };

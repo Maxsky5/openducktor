@@ -23,7 +23,6 @@ export const sessionDirectoryModelSchema = z.strictObject({
   modelId: z.string().min(1),
   variant: z.string().min(1).optional(),
 });
-export type SessionDirectoryModel = z.infer<typeof sessionDirectoryModelSchema>;
 
 /**
  * One managed session of a workspace: a task session or a chat. A runtime handoff chain is one

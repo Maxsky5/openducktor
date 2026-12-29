@@ -15,7 +15,6 @@ import type { FilesystemPort } from "../../../ports/filesystem-port";
 import type { MachineGitPort } from "../../../ports/git-port";
 import type { RepositoryFilesPort } from "../../../ports/repository-files-port";
 import type { ServerRequestPort } from "../../../ports/server-request-port";
-import type { MachinePathsPort } from "../../../ports/machine-paths-port";
 import type { WorktreeBasesPort } from "../../../ports/worktree-bases-port";
 import type { RunnerWorkspaceCheckoutsPort } from "../../../ports/workspace-checkouts-port";
 import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
@@ -32,7 +31,6 @@ export const createGitRunnerServices = (
     filesystem: FilesystemPort;
     worktreeFiles: MachineWorktreeFilePort;
     repositoryFiles: RepositoryFilesPort;
-    paths: MachinePathsPort;
     worktreeBases: WorktreeBasesPort;
     store: { checkouts: RunnerWorkspaceCheckoutsPort };
   },

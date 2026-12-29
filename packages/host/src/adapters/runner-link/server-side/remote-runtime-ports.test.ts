@@ -12,11 +12,6 @@ import { RuntimeQueryError, runtimeQueryError } from "../../../ports/runtime-que
 import { createWorktreeGateOperationHandlers } from "../../../interface/runner-link/runner/runtime-operation-handlers";
 import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
-import {
-  unservedRunnerOperations,
-  ignoreSessionFacts,
-  unservedServerRequests,
-} from "../../../test-support/runner-link-stubs";
 import { testRunnerLiveDeps } from "../../../test-support/runner-live-deps";
 import {
   createRunnerStoreTestPorts,
@@ -238,30 +233,20 @@ describe("remote runtime ports", () => {
 describe("remote worktree gates", () => {
   const openGates = async () => {
     const gates = createWorktreeGates();
-    const operations = {
-      ...unservedRunnerOperations(),
-      ...createWorktreeGateOperationHandlers(gates),
-    };
-    const link = await openTestRunnerLink({
-      runnerId: TEST_RUNNER_ID,
-      appVersion: "1.0.0",
-      runnerSide: () => ({
-        operations,
-        invokeCommand: () => Promise.reject(new Error("The test relays no command.")),
-      }),
-      serverSide: () => ({
-        requests: unservedServerRequests(),
-        onHostEvent: () => {},
-        onHostEventBatch: () => {},
-        applySessionFact: ignoreSessionFacts,
-      }),
-      reportFailure: (cause) => {
-        throw cause;
-      },
-    });
+    const operations = createWorktreeGateOperationHandlers(gates);
+    const link = await openTestRunnerLink({ runnerSide: () => ({ operations }) });
     links.push(link);
     return { link, gates, remote: createRemoteWorktreeGates(link.serverEnd.runner) };
   };
+
+  /** Runs a runtime read of the runner, which waits while a server write hold holds the path. */
+  const runnerRead = (gates: ReturnType<typeof createWorktreeGates>, calls: string[]) =>
+    Effect.runFork(
+      gates.runWorktreeRead(
+        "/repo/tree",
+        Effect.sync(() => calls.push("runtime read")),
+      ),
+    );
 
   test("a server write hold holds the runner reads until the server scope closes", async () => {
     const { gates, remote } = await openGates();
@@ -284,12 +269,7 @@ describe("remote worktree gates", () => {
       ),
     );
     await run(Deferred.await(holding));
-    const reader = Effect.runFork(
-      gates.runWorktreeRead(
-        "/repo/tree",
-        Effect.sync(() => calls.push("runtime read")),
-      ),
-    );
+    const reader = runnerRead(gates, calls);
     await run(Effect.yieldNow);
     expect(calls).toEqual(["server read"]);
 
@@ -298,15 +278,6 @@ describe("remote worktree gates", () => {
     await run(Fiber.join(reader));
     expect(calls).toEqual(["server read", "write done", "runtime read"]);
   });
-
-  /** Runs a runtime read of the runner, which waits while a server write hold holds the path. */
-  const runnerRead = (gates: ReturnType<typeof createWorktreeGates>, calls: string[]) =>
-    Effect.runFork(
-      gates.runWorktreeRead(
-        "/repo/tree",
-        Effect.sync(() => calls.push("runtime read")),
-      ),
-    );
 
   test("an interrupted holder releases its gate on the runner", async () => {
     const { gates, remote } = await openGates();

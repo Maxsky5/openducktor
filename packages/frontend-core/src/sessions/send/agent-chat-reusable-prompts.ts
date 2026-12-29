@@ -10,7 +10,7 @@ import {
   reservedSystemSlashCommandMessage,
 } from "@openducktor/core";
 import {
-  type AgentChatComposerSegment,
+  isMeaningfulSegment,
   normalizeComposerDraft,
   type OutgoingComposerDraft,
 } from "../../drafts/agent-chat-composer-draft";
@@ -37,20 +37,6 @@ export const toReusablePromptSlashCommand = (prompt: ReusablePrompt): AgentSlash
 
 export const isReusablePromptSlashCommand = (command: AgentSlashCommand): boolean =>
   command.source === "custom" && command.id.startsWith(REUSABLE_PROMPT_COMMAND_ID_PREFIX);
-
-const readReusablePromptId = (command: AgentSlashCommand): string | null => {
-  if (!isReusablePromptSlashCommand(command)) {
-    return null;
-  }
-  return command.id.slice(REUSABLE_PROMPT_COMMAND_ID_PREFIX.length);
-};
-
-const isMeaningfulSegment = (segment: AgentChatComposerSegment): boolean => {
-  if (segment.kind === "text") {
-    return segment.text.trim().length > 0;
-  }
-  return true;
-};
 
 /** The arguments in reading order, with the whitespace around them trimmed. */
 const trimArgumentParts = (parts: MessageContextBodyPart[]): MessageContextBodyPart[] => {
@@ -111,13 +97,7 @@ export const resolveReusablePromptDraftToUserMessageParts = (
     throw new Error("Remove attachments before sending a reusable prompt slash command.");
   }
 
-  const slashSegmentIndex = normalizedDraft.segments.findIndex(
-    (segment) => segment.id === customSlashSegment.id,
-  );
-  if (slashSegmentIndex < 0) {
-    throw new Error("Reusable prompt slash command is missing from the composer draft.");
-  }
-
+  const slashSegmentIndex = normalizedDraft.segments.indexOf(customSlashSegment);
   const hasContentBeforeSlash = normalizedDraft.segments
     .slice(0, slashSegmentIndex)
     .some(isMeaningfulSegment);
@@ -146,8 +126,7 @@ export const resolveReusablePromptDraftToUserMessageParts = (
         throw new Error("Reusable prompt messages must contain exactly one slash command.");
     }
   }
-  // Only text, terminal excerpts, session chips, and pull request chips remain.
-  const promptId = readReusablePromptId(customSlashSegment.command);
+  const promptId = customSlashSegment.command.id.slice(REUSABLE_PROMPT_COMMAND_ID_PREFIX.length);
   const prompt = reusablePrompts.find((entry) => entry.id === promptId);
   if (!prompt) {
     throw new Error(

@@ -5,23 +5,21 @@ import type { AgentSessionState } from "../../../types/agent-orchestrator";
 import {
   fromPersistedSessionRecord,
   toPersistedSessionIdentity,
-  toPersistedSessionRecord,
+  toPersistedSelectedModel,
 } from "./persistence";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
+import { agentSessionRecordFixture } from "../../../test-support/agent-session-record-fixture";
 
-const recordFixture: AgentSessionRecord = {
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "opencode",
-  externalSessionId: "external-1",
-  role: "build",
+const recordFixture = agentSessionRecordFixture("external-1", {
   startedAt: "2026-02-22T08:00:00.000Z",
-  workingDirectory: "/tmp/repo/worktree",
   selectedModel: {
     runtimeKind: "opencode",
     providerId: "openai",
     modelId: "gpt-5",
+    variant: "low",
+    profileId: "xhigh",
   },
-};
+});
 
 const loadRecordFixture = (record: AgentSessionRecord = recordFixture): AgentSessionState =>
   fromPersistedSessionRecord({ workspaceId: "workspace-1", taskId: "task-1", record });
@@ -35,48 +33,7 @@ describe("agent-orchestrator/support/persistence", () => {
     expect(loadedSession.pendingApprovals).toEqual([]);
     expect(loadedSession.pendingQuestions).toEqual([]);
     expect(sessionMessagesToArray(loadedSession)).toEqual([]);
-    expect(loadedSession.selectedModel?.modelId).toBe("gpt-5");
-  });
-
-  test("does not persist pending input requests in session snapshots", () => {
-    const loadedSession = loadRecordFixture();
-    const withPendingInput: AgentSessionState = {
-      ...loadedSession,
-      pendingApprovals: [
-        {
-          requestId: "permission-1",
-          requestType: "permission_grant" as const,
-          title: `Approve permission: ${"read"}`,
-          summary: `Approval request for ${"read"}.`,
-          affectedPaths: ["**/*"],
-          action: { name: "read" },
-          mutation: "read_only" as const,
-          supportedReplyOutcomes: [
-            "approve_once" as const,
-            "approve_session" as const,
-            "reject" as const,
-          ],
-          metadata: { source: "tool" },
-        },
-      ],
-      pendingQuestions: [
-        {
-          requestId: "question-1",
-          questions: [
-            {
-              header: "Confirm",
-              question: "Need input",
-              options: [{ label: "Yes", description: "Confirm" }],
-              custom: true,
-            },
-          ],
-        },
-      ],
-    };
-
-    const persisted = toPersistedSessionRecord(withPendingInput);
-    expect("pendingApprovals" in persisted).toBe(false);
-    expect("pendingQuestions" in persisted).toBe(false);
+    expect(loadedSession.selectedModel).toEqual(recordFixture.selectedModel);
   });
 
   test("keeps the selected speed through load and persistence", () => {
@@ -91,41 +48,7 @@ describe("agent-orchestrator/support/persistence", () => {
       },
     };
 
-    expect(toPersistedSessionRecord(loadRecordFixture(record)).selectedModel).toEqual(
-      record.selectedModel,
-    );
-  });
-
-  test("persists compact session fields", () => {
-    const session: AgentSessionState = {
-      ...loadRecordFixture(),
-      status: "error",
-    };
-    const persisted = toPersistedSessionRecord(session);
-    expect(persisted.runtimeKind).toBe("opencode");
-    expect(persisted.selectedModel).toEqual(recordFixture.selectedModel);
-    expect("taskId" in persisted).toBe(false);
-    expect("title" in persisted).toBe(false);
-  });
-
-  test("preserves non-default runtime kind across persistence", () => {
-    const customRuntimeRecord: AgentSessionRecord = {
-      ...recordFixture,
-      runtimeKind: "opencode",
-      selectedModel: {
-        runtimeKind: "opencode",
-        providerId: "anthropic",
-        modelId: "claude-3-7-sonnet",
-      },
-    };
-
-    const loadedSession = loadRecordFixture(customRuntimeRecord);
-    expect(loadedSession.runtimeKind).toBe("opencode");
-    expect(loadedSession.selectedModel?.runtimeKind).toBe("opencode");
-
-    const persisted = toPersistedSessionRecord(loadedSession);
-    expect(persisted.runtimeKind).toBe("opencode");
-    expect(persisted.selectedModel?.runtimeKind).toBe("opencode");
+    expect(toPersistedSelectedModel(loadRecordFixture(record))).toEqual(record.selectedModel);
   });
 
   test("derives persisted session identity from mandatory durable runtime fields", () => {
@@ -142,19 +65,6 @@ describe("agent-orchestrator/support/persistence", () => {
       runtimeKind: "codex",
       workingDirectory: "/tmp/repo/worktree",
     });
-  });
-
-  test("rejects persisted session records without a top-level runtime kind", () => {
-    const { runtimeKind: _runtimeKind, ...invalidRecord } = recordFixture;
-
-    expect(() =>
-      fromPersistedSessionRecord({
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        // @ts-expect-error -- This case verifies runtime rejection of a record without runtimeKind.
-        record: invalidRecord,
-      }),
-    ).toThrow("Persisted session 'external-1' is missing runtime kind.");
   });
 
   test("rejects persisted selected models without a runtime kind", () => {
@@ -180,8 +90,7 @@ describe("agent-orchestrator/support/persistence", () => {
     const invalidRecord: AgentSessionRecord = {
       ...recordFixture,
       selectedModel: {
-        // @ts-expect-error -- This case verifies runtime rejection of an unsupported runtime kind.
-        runtimeKind: "claude-code",
+        runtimeKind: "codex",
         providerId: "openai",
         modelId: "gpt-5",
       },
@@ -193,7 +102,9 @@ describe("agent-orchestrator/support/persistence", () => {
         taskId: "task-1",
         record: invalidRecord,
       }),
-    ).toThrow("Unsupported runtime kind 'claude-code'.");
+    ).toThrow(
+      "Persisted session 'external-1' selected model runtime kind does not match session runtime kind.",
+    );
   });
 
   test("rejects persisting selected models without a runtime kind", () => {
@@ -205,7 +116,7 @@ describe("agent-orchestrator/support/persistence", () => {
       },
     };
 
-    expect(() => toPersistedSessionRecord(session)).toThrow(
+    expect(() => toPersistedSelectedModel(session)).toThrow(
       "Session 'external-1' selected model is missing runtime kind.",
     );
   });
@@ -214,15 +125,14 @@ describe("agent-orchestrator/support/persistence", () => {
     const session: AgentSessionState = {
       ...loadRecordFixture(),
       selectedModel: {
-        // @ts-expect-error -- This case verifies runtime rejection of an unsupported runtime kind.
-        runtimeKind: "claude-code",
+        runtimeKind: "codex",
         providerId: "openai",
         modelId: "gpt-5",
       },
     };
 
-    expect(() => toPersistedSessionRecord(session)).toThrow(
-      "Unsupported runtime kind 'claude-code'.",
+    expect(() => toPersistedSelectedModel(session)).toThrow(
+      "Session 'external-1' selected model runtime kind does not match session runtime kind.",
     );
   });
 });

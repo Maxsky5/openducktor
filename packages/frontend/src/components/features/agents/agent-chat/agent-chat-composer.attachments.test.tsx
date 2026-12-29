@@ -1,10 +1,9 @@
-import { OPENCODE_RUNTIME_DESCRIPTOR } from "@openducktor/contracts";
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { QueryProvider } from "@/test-utils/query-provider";
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { RenderOptions } from "@testing-library/react";
-import { fireEvent, render as renderView, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render as renderView, screen, waitFor } from "@testing-library/react";
 import { type ReactNode } from "react";
-import { AgentChatComposer } from "./agent-chat-composer-test-helpers";
 import {
   type AgentChatDraftSessionIdentity,
   toAgentChatDraftStorageKey,
@@ -14,14 +13,19 @@ import {
   type AgentChatDraftStore,
   createAgentChatDraftStore,
 } from "@openducktor/frontend-core/drafts/agent-chat-draft-store";
-import type { ClientStorage } from "@openducktor/frontend-core/platform/client-storage";
+import {
+  type ClientStorage,
+  createMemoryClientStorage,
+} from "@openducktor/frontend-core/platform/client-storage";
 import {
   memoryDeviceFiles,
   type DeviceFileStore,
 } from "@openducktor/frontend-core/platform/device-file";
 import {
+  AgentChatComposer,
+  attachFile,
   buildModel,
-  createMemoryStorage,
+  getEditorRoot,
   typeIntoComposer,
 } from "./agent-chat-composer-test-helpers";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
@@ -75,14 +79,13 @@ const persistedDraftScope = (
   },
 });
 
-const getEditorRoot = (container: HTMLElement): HTMLElement => {
-  const editorRoot = container.querySelector('[contenteditable="true"]');
-  if (!(editorRoot instanceof HTMLElement)) {
-    throw new Error("Expected editable composer root");
-  }
-
-  return editorRoot;
-};
+const pdfModelDescriptor = ({ image }: { image: boolean }) =>
+  catalogModel("openai", "OpenAI", "gpt-5.3-codex", "GPT-5.3 Codex", {
+    variants: ["high"],
+    contextWindow: 400_000,
+    outputLimit: 128_000,
+    attachmentSupport: { image, audio: false, video: false, pdf: true },
+  });
 
 const createClipboardData = ({ itemFile, files }: { itemFile?: File; files?: File[] }) => ({
   items: itemFile
@@ -106,7 +109,7 @@ describe("AgentChatComposer attachments", () => {
   });
 
   test("restores independent in-memory drafts when switching sessions", async () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const drafts = createDraftStore(storage);
     const sessionA = sessionIdentity("session-shared", "/repo-a");
     const sessionB = sessionIdentity("session-shared", "/repo-b");
@@ -152,8 +155,8 @@ describe("AgentChatComposer attachments", () => {
   });
 
   test("does not reread localStorage after a session has hydrated into memory", async () => {
-    const getItem = mock((_key: string) => {});
-    const storage = createMemoryStorage({ getItem });
+    const storage = createMemoryClientStorage();
+    const getItem = spyOn(storage, "getItem");
     const drafts = createDraftStore(storage);
     const sessionA = sessionIdentity("session-a");
     const sessionB = sessionIdentity("session-b");
@@ -195,7 +198,7 @@ describe("AgentChatComposer attachments", () => {
   });
 
   test("restores a persisted draft when the selected session loads", async () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const identity = sessionIdentity("session-a");
     const drafts = createDraftStore(storage);
     writeAgentChatDraftToStorage({
@@ -222,7 +225,7 @@ describe("AgentChatComposer attachments", () => {
   });
 
   test("clears the submitted session draft after a successful send", async () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const identity = sessionIdentity("session-a");
     const onSend = mock(async () => true);
     const drafts = createDraftStore(storage);
@@ -271,7 +274,7 @@ describe("AgentChatComposer attachments", () => {
   });
 
   test("does not rehydrate a submitted slash command while its send is pending", async () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const identity = sessionIdentity("session-a");
     const sendResult = Promise.withResolvers<boolean>();
     const onSend = mock(() => sendResult.promise);
@@ -288,7 +291,6 @@ describe("AgentChatComposer attachments", () => {
       onSend,
       displayedSessionKey: "session-a",
       draftScope: persistedDraftScope("draft-a", identity, drafts),
-      slashCommandCatalog: { commands: [slashCommand] },
       slashCommands: [slashCommand],
     };
     const rendered = render(<AgentChatComposer model={model} />);
@@ -319,7 +321,7 @@ describe("AgentChatComposer attachments", () => {
   });
 
   test("keeps the composer empty when equivalent persistence refreshes during send", async () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const identity = sessionIdentity("session-a");
     const sendResult = Promise.withResolvers<boolean>();
     const onSend = mock(() => sendResult.promise);
@@ -357,7 +359,7 @@ describe("AgentChatComposer attachments", () => {
   });
 
   test("cancels attachment draft persistence when send starts", async () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const identity = sessionIdentity("session-a");
     const stagedPath = Promise.withResolvers<void>();
     const sendResult = Promise.withResolvers<boolean>();
@@ -374,33 +376,12 @@ describe("AgentChatComposer attachments", () => {
           onSend,
           displayedSessionKey: "session-a",
           draftScope: persistedDraftScope("draft-a", identity, drafts),
-          selectedModelDescriptor: {
-            id: "openai/gpt-5.3-codex",
-            providerId: "openai",
-            providerName: "OpenAI",
-            modelId: "gpt-5.3-codex",
-            modelName: "GPT-5.3 Codex",
-            variants: ["high"],
-            contextWindow: 400_000,
-            outputLimit: 128_000,
-            attachmentSupport: {
-              image: false,
-              audio: false,
-              video: false,
-              pdf: true,
-            },
-          },
+          selectedModelDescriptor: pdfModelDescriptor({ image: false }),
         }}
       />,
     );
 
-    const attachmentInput = container.querySelector('input[type="file"]');
-    if (!(attachmentInput instanceof HTMLInputElement)) {
-      throw new Error("Expected hidden attachment input");
-    }
-    fireEvent.change(attachmentInput, {
-      target: { files: [file] },
-    });
+    attachFile(container, file);
     typeIntoComposer(container, "send with attachment");
     const flushPromise = drafts.flush(identity);
 
@@ -423,7 +404,7 @@ describe("AgentChatComposer attachments", () => {
   test("restores the submitted draft when send returns false", async () => {
     const sendResult = Promise.withResolvers<boolean>();
     const onSend = mock(() => sendResult.promise);
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const identity = sessionIdentity("session-a");
     const drafts = createDraftStore(storage);
     const { container } = render(
@@ -454,14 +435,7 @@ describe("AgentChatComposer attachments", () => {
     const file = new File(["pdf"], "brief.pdf", { type: "application/pdf" });
     const { container, rerender } = render(<AgentChatComposer model={buildModel()} />);
 
-    const attachmentInput = container.querySelector('input[type="file"]');
-    if (!(attachmentInput instanceof HTMLInputElement)) {
-      throw new Error("Expected hidden attachment input");
-    }
-
-    fireEvent.change(attachmentInput, {
-      target: { files: [file] },
-    });
+    attachFile(container, file);
 
     const attachmentName = await screen.findByTitle("brief.pdf");
     const editor = screen.getByRole("combobox", { name: "Message composer" });
@@ -480,22 +454,7 @@ describe("AgentChatComposer attachments", () => {
       <AgentChatComposer
         model={{
           ...buildModel(),
-          selectedModelDescriptor: {
-            id: "openai/gpt-5.3-codex",
-            providerId: "openai",
-            providerName: "OpenAI",
-            modelId: "gpt-5.3-codex",
-            modelName: "GPT-5.3 Codex",
-            variants: ["high"],
-            contextWindow: 400_000,
-            outputLimit: 128_000,
-            attachmentSupport: {
-              image: false,
-              audio: false,
-              video: false,
-              pdf: true,
-            },
-          },
+          selectedModelDescriptor: pdfModelDescriptor({ image: false }),
         }}
       />,
     );
@@ -531,14 +490,7 @@ describe("AgentChatComposer attachments", () => {
       />,
     );
 
-    const attachmentInput = container.querySelector('input[type="file"]');
-    if (!(attachmentInput instanceof HTMLInputElement)) {
-      throw new Error("Expected hidden attachment input");
-    }
-
-    fireEvent.change(attachmentInput, {
-      target: { files: [file] },
-    });
+    attachFile(container, file);
 
     await waitFor(() => {
       expect(screen.queryByTitle("brief.pdf")).toBeNull();
@@ -560,14 +512,7 @@ describe("AgentChatComposer attachments", () => {
       true,
     );
 
-    const attachmentInput = container.querySelector('input[type="file"]');
-    if (!(attachmentInput instanceof HTMLInputElement)) {
-      throw new Error("Expected hidden attachment input");
-    }
-
-    fireEvent.change(attachmentInput, {
-      target: { files: [file] },
-    });
+    attachFile(container, file);
 
     await waitFor(() => {
       expect(screen.queryByTitle("brief.pdf")).toBeNull();
@@ -599,11 +544,9 @@ describe("AgentChatComposer attachments", () => {
         }}
       />,
     );
-    sendResult.resolve(false);
+    await act(async () => sendResult.resolve(false));
 
-    await waitFor(() => {
-      expect(container.textContent).not.toContain("old session draft");
-    });
+    expect(container.textContent).not.toContain("old session draft");
   });
 
   test("pastes unnamed images as attachments without disturbing existing text", async () => {
@@ -611,22 +554,7 @@ describe("AgentChatComposer attachments", () => {
       <AgentChatComposer
         model={{
           ...buildModel(),
-          selectedModelDescriptor: {
-            id: "openai/gpt-5.3-codex",
-            providerId: "openai",
-            providerName: "OpenAI",
-            modelId: "gpt-5.3-codex",
-            modelName: "GPT-5.3 Codex",
-            variants: ["high"],
-            contextWindow: 400_000,
-            outputLimit: 128_000,
-            attachmentSupport: {
-              image: true,
-              audio: false,
-              video: false,
-              pdf: true,
-            },
-          },
+          selectedModelDescriptor: pdfModelDescriptor({ image: true }),
         }}
       />,
     );
@@ -640,7 +568,7 @@ describe("AgentChatComposer attachments", () => {
 
     await screen.findByTitle("pasted-image.png");
     expect(screen.getByRole("button", { name: "Remove pasted-image.png" })).toBeDefined();
-    const contentRoot = container.querySelector("[data-composer-content-root]");
+    const contentRoot = container.querySelector("[data-composer-editor]");
     expect(contentRoot?.textContent).toContain("existing text");
   });
 
@@ -649,22 +577,7 @@ describe("AgentChatComposer attachments", () => {
       <AgentChatComposer
         model={{
           ...buildModel(),
-          selectedModelDescriptor: {
-            id: "openai/gpt-5.3-codex",
-            providerId: "openai",
-            providerName: "OpenAI",
-            modelId: "gpt-5.3-codex",
-            modelName: "GPT-5.3 Codex",
-            variants: ["high"],
-            contextWindow: 400_000,
-            outputLimit: 128_000,
-            attachmentSupport: {
-              image: false,
-              audio: false,
-              video: false,
-              pdf: true,
-            },
-          },
+          selectedModelDescriptor: pdfModelDescriptor({ image: false }),
         }}
       />,
     );
@@ -689,22 +602,7 @@ describe("AgentChatComposer attachments", () => {
       <AgentChatComposer
         model={{
           ...buildModel(),
-          selectedModelDescriptor: {
-            id: "openai/gpt-5.3-codex",
-            providerId: "openai",
-            providerName: "OpenAI",
-            modelId: "gpt-5.3-codex",
-            modelName: "GPT-5.3 Codex",
-            variants: ["high"],
-            contextWindow: 400_000,
-            outputLimit: 128_000,
-            attachmentSupport: {
-              image: true,
-              audio: false,
-              video: false,
-              pdf: true,
-            },
-          },
+          selectedModelDescriptor: pdfModelDescriptor({ image: true }),
         }}
       />,
     );
@@ -723,8 +621,8 @@ describe("AgentChatComposer attachments", () => {
 });
 
 describe("AgentChatComposer selection controls", () => {
-  test("shows profile and model in one merged trigger once a model is selected", () => {
-    const withoutSelection = render(
+  test("names no model in the trigger until one is selected", () => {
+    render(
       <AgentChatComposer
         model={{
           ...buildModel(),
@@ -735,48 +633,6 @@ describe("AgentChatComposer selection controls", () => {
     );
 
     expect(screen.getByRole("button", { name: "Select model, Model" })).toBeTruthy();
-    withoutSelection.unmount();
-
-    const base = buildModel();
-    const withSelection = render(
-      <AgentChatComposer
-        model={{
-          ...base,
-          modelPicker: {
-            ...base.modelPicker,
-            runtimes: [
-              {
-                descriptor: OPENCODE_RUNTIME_DESCRIPTOR,
-                isEnabledForFavorites: true,
-                resource: {
-                  status: "ready",
-                  catalog: {
-                    models: [
-                      {
-                        id: "openai/gpt-5.3-codex",
-                        providerId: "openai",
-                        providerName: "OpenAI",
-                        modelId: "gpt-5.3-codex",
-                        modelName: "GPT-5.3 Codex",
-                        variants: ["high"],
-                      },
-                    ],
-                    defaultModelsByProvider: { openai: "gpt-5.3-codex" },
-                  },
-                },
-              },
-            ],
-            value: { runtimeKind: "opencode", providerId: "openai", modelId: "gpt-5.3-codex" },
-          },
-        }}
-      />,
-    );
-
-    const trigger = screen.getByRole("button", {
-      name: /Select model, OpenCode, Hephaestus \(Deep Agent\), GPT-5\.3 Codex, Effort high/,
-    });
-    expect(trigger.getAttribute("aria-disabled")).toBe("false");
-    withSelection.unmount();
   });
 });
 

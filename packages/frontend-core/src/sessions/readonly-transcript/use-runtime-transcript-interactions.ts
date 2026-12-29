@@ -24,20 +24,22 @@ type UseRuntimeTranscriptInteractionsArgs = {
   sessionScope?: AgentSessionScope | null | undefined;
 };
 
+export type PendingQuestionActions = {
+  canSubmit: boolean;
+  isSubmittingByRequestId: Record<string, boolean>;
+  onSubmit: (requestId: string, answers: string[][]) => Promise<void>;
+};
+
+export type PendingApprovalActions = {
+  canReply: boolean;
+  isSubmittingByRequestId: Record<string, boolean>;
+  errorByRequestId: Record<string, string>;
+  onReply: (requestId: string, outcome: RuntimeApprovalReplyOutcome) => Promise<void>;
+};
+
 type RuntimeTranscriptInteractions = {
-  pendingApprovalRequests: readonly AgentApprovalRequest[];
-  pendingQuestionRequests: readonly AgentQuestionRequest[];
-  pendingQuestions: {
-    canSubmit: boolean;
-    isSubmittingByRequestId: Record<string, boolean>;
-    onSubmit: (requestId: string, answers: string[][]) => Promise<void>;
-  };
-  approvals: {
-    canReply: boolean;
-    isSubmittingByRequestId: Record<string, boolean>;
-    errorByRequestId: Record<string, string>;
-    onReply: (requestId: string, outcome: RuntimeApprovalReplyOutcome) => Promise<void>;
-  };
+  pendingQuestions: PendingQuestionActions;
+  approvals: PendingApprovalActions;
 };
 
 export function useRuntimeTranscriptInteractions({
@@ -69,8 +71,6 @@ export function useRuntimeTranscriptInteractions({
     });
 
   return {
-    pendingApprovalRequests,
-    pendingQuestionRequests,
     pendingQuestions: {
       canSubmit:
         canReplyToRuntimeRequest &&

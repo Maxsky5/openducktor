@@ -9,8 +9,6 @@ import { z } from "zod";
 /** The actions that a conflict locks. */
 export type GitActionKind = Exclude<GitActionErrorKind, "change">;
 
-export type RefreshGitDiffData = GitDiffRefresh;
-
 export const CONFLICT_LOCK_REASON = "Git actions are disabled while git conflicts are unresolved.";
 
 export const toErrorMessage = (cause: unknown, fallback: string): string => {
@@ -29,7 +27,7 @@ export const toErrorMessage = (cause: unknown, fallback: string): string => {
  * the message keeps the confirmed result and asks for Refresh. It is null when the read succeeds.
  */
 export const refreshAfterGitAction = async (
-  refreshDiffData: RefreshGitDiffData,
+  refreshDiffData: GitDiffRefresh,
   confirmedResult: string,
 ): Promise<string | null> => {
   try {

@@ -20,7 +20,7 @@ import type {
 } from "../../../adapters/claude/claude-agent-sdk-types";
 import { createClaudeRuntimeStarter } from "../../../adapters/claude/claude-runtime-starter";
 import { createClaudeSdkHelperClient } from "../../../adapters/claude/claude-sdk-helper-client";
-import type { ClaudeRuntimeSessionOperationsPort } from "../../../adapters/runtimes/runtime-session-operations";
+import type { RuntimeSessionOperations } from "../../../adapters/runtimes/runtime-session-operations";
 import type { RuntimeWorkingDirectoryDependencies } from "../../../application/runtimes/runtime-working-directory";
 import type { HostOperationErrorAggregate } from "../../../effect/host-errors";
 import type { RuntimeExecutableProbePort } from "../../../ports/runtime-executable-probe-port";
@@ -29,15 +29,14 @@ import type { RuntimeStarterPort } from "../../../ports/runtime-registry-port";
 import type { ToolDiscoveryPort } from "../../../ports/tool-discovery-port";
 
 export type ClaudeRuntimeComposition = {
-  sessionOperations: ClaudeRuntimeSessionOperationsPort;
+  sessionOperations: RuntimeSessionOperations;
   runtimeStarter: RuntimeStarterPort;
 };
 
 export type CreateClaudeRuntimeCompositionInput = {
   liveSessionLifecycle: RuntimeLiveSessionLifecyclePort;
   onBackgroundFailure: (failure: HostOperationErrorAggregate) => Effect.Effect<void, never>;
-  readEnv: () => NodeJS.ProcessEnv;
-  readRuntimeVersion?: (profileId?: RuntimeProfileId) => string | null;
+  readRuntimeVersion: (profileId?: RuntimeProfileId) => string | null;
   resolveMcpBridgeConnection: ClaudeMcpBridgeConnectionResolver;
   resolveWorkflowRolePolicy: WorkflowRolePolicyResolver;
   /** The composer prediction setting of the runner. */
@@ -58,7 +57,6 @@ export type CreateClaudeRuntimeCompositionInput = {
 export const createClaudeRuntimeComposition = ({
   liveSessionLifecycle,
   onBackgroundFailure,
-  readEnv,
   readRuntimeVersion,
   resolveMcpBridgeConnection,
   resolveWorkflowRolePolicy,
@@ -78,15 +76,11 @@ export const createClaudeRuntimeComposition = ({
   >[0]["prepareLiveSessionAdapter"] = (runtime, claudeExecutablePath, launch) => {
     const eventHub = createClaudeAgentSdkEventHub();
     const sessionStore = createClaudeAgentSdkSessionStore({ emit: eventHub.emit });
-    const processEnv = launch?.env ?? readEnv();
-    const profileLabel = launch ? formatRuntimeProfileLabel(launch.profile) : "Claude";
-    const loginFolder = launch?.loginFolder ?? null;
-    const sdkHelpers = createClaudeSdkHelperClient({
-      env: processEnv,
-      redact: launch?.redact,
-    });
+    const { env: processEnv, arguments: profileArguments, loginFolder, redact } = launch;
+    const profileLabel = formatRuntimeProfileLabel(launch.profile);
+    const sdkHelpers = createClaudeSdkHelperClient({ env: processEnv, redact });
     sessionStoresByRuntimeId.set(runtime.runtimeId, sessionStore);
-    const agentSdkServiceInput: Parameters<typeof createClaudeAgentSdkService>[0] = {
+    const service = createClaudeAgentSdkService({
       resolveCheckoutPath: (workspaceId) =>
         resolveCheckoutPath(workspaceId).pipe(
           Effect.mapError((cause) => toHostOperationError(cause, "claude.resolveCheckoutPath")),
@@ -112,32 +106,27 @@ export const createClaudeRuntimeComposition = ({
       composerPredictionsEnabled,
       sessionStore,
       toolDiscovery,
-    };
-    if (readRuntimeVersion) {
-      agentSdkServiceInput.readRuntimeVersion = () => readRuntimeVersion(runtime.runtimeProfileId);
-    }
-    const textGenerationInput: Parameters<typeof createClaudeTextGeneration>[0] = {
-      claudeExecutablePath,
-      processEnv,
-      profileLabel,
-      loginFolder,
-    };
-    if (launch) {
-      agentSdkServiceInput.profileArguments = launch.arguments;
-      agentSdkServiceInput.redact = launch.redact;
-      textGenerationInput.profileArguments = launch.arguments;
-      textGenerationInput.redact = launch.redact;
-    }
+      readRuntimeVersion: () => readRuntimeVersion(runtime.runtimeProfileId),
+      profileArguments,
+      redact,
+    });
     return createClaudeLiveSessionAdapterPreparer({
       eventHub,
       liveSessionLifecycle,
       sdkHelpers,
-      service: createClaudeAgentSdkService(agentSdkServiceInput),
+      service,
       sessionStore,
       runtimeServices: {
-        textGeneration: createClaudeTextGeneration(textGenerationInput),
+        textGeneration: createClaudeTextGeneration({
+          claudeExecutablePath,
+          processEnv,
+          profileLabel,
+          loginFolder,
+          profileArguments,
+          redact,
+        }),
         agentAssets: createClaudeAgentAssets({
-          runtime: { claudeExecutablePath, processEnv: agentSdkServiceInput.processEnv ?? {} },
+          runtime: { claudeExecutablePath, processEnv },
         }),
       },
       workingDirectoryDependencies,
@@ -146,16 +135,11 @@ export const createClaudeRuntimeComposition = ({
 
   return {
     sessionOperations: {
-      stopSession: (input, runtime) => {
-        const store = runtime ? sessionStoresByRuntimeId.get(runtime.runtimeId) : undefined;
-        return store ? store.stopSession(input) : Effect.void;
-      },
-      probeSessionStatus: (input, runtime) => {
-        const store = runtime ? sessionStoresByRuntimeId.get(runtime.runtimeId) : undefined;
-        return store
-          ? store.probeSessionStatus(input)
-          : Effect.succeed({ supported: true, hasLiveSession: false });
-      },
+      stopSession: (input, runtime) =>
+        sessionStoresByRuntimeId.get(runtime.runtimeId)?.stopSession(input) ?? Effect.void,
+      probeSessionStatus: (input, runtime) =>
+        sessionStoresByRuntimeId.get(runtime.runtimeId)?.probeSessionStatus(input) ??
+        Effect.succeed({ supported: true, hasLiveSession: false }),
     },
     runtimeStarter: createClaudeRuntimeStarter({
       liveSessionLifecycle,

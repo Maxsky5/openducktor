@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { interruptedTurnTitle, usageLimitCountdown } from "./interrupted-turn-copy";
+import { usageLimitCountdown } from "./interrupted-turn-copy";
 
 describe("usageLimitCountdown", () => {
   const now = Date.UTC(2026, 9, 19, 10, 0, 0);
@@ -20,9 +20,4 @@ describe("usageLimitCountdown", () => {
     const countdown = usageLimitCountdown(now + (2 * 60 + 5) * 60_000, now);
     expect(countdown).toMatchObject({ kind: "pending", remaining: "2h 5m" });
   });
-});
-
-test("interruptedTurnTitle names a usage limit stop", () => {
-  expect(interruptedTurnTitle({ resetsAtEpochMs: 1 })).toBe("The session reached its usage limit.");
-  expect(interruptedTurnTitle(undefined)).toBe("This turn stopped before it finished.");
 });

@@ -12,11 +12,7 @@ import {
 } from "../../config/global-config";
 import { parseConfig } from "../../config/parse-config";
 import { HostOperationError, type HostValidationError } from "../../effect/host-errors";
-import {
-  discoverToolFresh,
-  type ToolDiscoveryDetails,
-  type ToolDiscoveryPort,
-} from "../../ports/tool-discovery-port";
+import type { ToolDiscoveryDetails, ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 
 export type RuntimeConfigInitializer = (
   legacyConfig: PersistedGlobalConfigV2 | null,
@@ -32,7 +28,7 @@ export const createRuntimeConfigInitializer =
       const discoveredPaths = yield* Effect.forEach(
         knownRuntimeKindValues,
         (kind) =>
-          discoverToolFresh(toolDiscovery, kind).pipe(
+          toolDiscovery.discoverTool(kind).pipe(
             Effect.map((resolved) => [kind, resolved.path] as const),
             Effect.catchTag("HostDependencyError", (error) => {
               if (error.details?.requiredSource === true) {

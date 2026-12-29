@@ -14,7 +14,6 @@ import { cn } from "@/lib/utils";
 import { sortRuntimeProfiles } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { AntigravityPolicySettings } from "./settings-antigravity-policy";
 import { ClaudePolicySection } from "./settings-claude-policy-section";
-import { codexConfigWithDefaults } from "./settings-codex-policy-fields";
 import { CodexSettings } from "./settings-codex-policy-section";
 import { OpenCodePermissionsSettings } from "./settings-opencode-permissions";
 import {
@@ -33,10 +32,9 @@ type RuntimeKindSidebarProps = {
   selectedKind: RuntimeKind;
   selectedProfileId: RuntimeProfileId | undefined;
   selectedKindLabel: string;
-  agentRuntimes: AgentRuntimes;
   effectiveProfiles: RuntimeProfileSettings[];
-  validationByProfileId?: Readonly<Record<RuntimeProfileId, RuntimeProfileValidation>>;
-  supportsRuntimeProfiles?: boolean;
+  validationByProfileId: Readonly<Record<RuntimeProfileId, RuntimeProfileValidation>>;
+  supportsRuntimeProfiles: boolean;
   disabled: boolean;
   onSelectKind: (kind: RuntimeKind) => void;
   onSelectProfile: (kind: RuntimeKind, profileId: RuntimeProfileId) => void;
@@ -138,10 +136,9 @@ export function RuntimeKindSidebar({
   selectedKind,
   selectedProfileId,
   selectedKindLabel,
-  agentRuntimes,
   effectiveProfiles,
   validationByProfileId,
-  supportsRuntimeProfiles = true,
+  supportsRuntimeProfiles,
   disabled,
   onSelectKind,
   onSelectProfile,
@@ -170,16 +167,13 @@ export function RuntimeKindSidebar({
           const enabledCount = kindProfiles.filter((profile) => profile.enabled).length;
           const enabled = enabledCount > 0;
           const hasKindErrors = kindProfiles.some(
-            (profile) => (validationByProfileId?.[profile.id]?.errors.length ?? 0) > 0,
+            (profile) => (validationByProfileId[profile.id]?.errors.length ?? 0) > 0,
           );
           const statusLabel = formatRuntimeKindEnabledLabel(enabledCount);
           const tabId = `agent-runtime-tab-${definition.kind}`;
           const panelId = `agent-runtime-panel-${definition.kind}`;
           const isSelectedKind = selectedKind === definition.kind;
           const highlightKindRow = isSelectedKind && !hasMultipleProfiles;
-          const activeProfileId =
-            kindProfiles.find((profile) => profile.id === selectedProfileId)?.id ??
-            kindProfiles[0]?.id;
 
           return (
             <div key={definition.kind} className="flex min-w-0 flex-col max-lg:contents">
@@ -243,8 +237,8 @@ export function RuntimeKindSidebar({
                       profile={profile}
                       definitionLabel={definition.label}
                       isDefault={isDefaultRuntimeProfileId(runtimeKind, profile.id)}
-                      isSelected={isSelectedKind && activeProfileId === profile.id}
-                      hasErrors={(validationByProfileId?.[profile.id]?.errors.length ?? 0) > 0}
+                      isSelected={isSelectedKind && selectedProfileId === profile.id}
+                      hasErrors={(validationByProfileId[profile.id]?.errors.length ?? 0) > 0}
                       disabled={disabled}
                       onSelect={() => onSelectProfile(runtimeKind, profile.id)}
                     />
@@ -265,11 +259,7 @@ export function RuntimeKindSidebar({
             className="w-full max-lg:size-9 max-lg:p-0"
             title={`Add ${selectedKindLabel} profile`}
             disabled={disabled}
-            onClick={() =>
-              onAddProfile(
-                createDraftRuntimeProfile(selectedKind, effectiveProfiles, agentRuntimes),
-              )
-            }
+            onClick={() => onAddProfile(createDraftRuntimeProfile(selectedKind, effectiveProfiles))}
           >
             <Plus data-icon="inline-start" className="size-3.5" />
             <span className="max-lg:sr-only">Add {selectedKindLabel} profile</span>
@@ -304,7 +294,7 @@ export function RuntimePolicyPanel({
   isCodexDangerAcknowledged,
   onCodexDangerAcknowledgedChange,
   onUpdateAgentRuntimes,
-}: RuntimePolicyPanelProps): ReactElement | null {
+}: RuntimePolicyPanelProps): ReactElement {
   switch (kind) {
     case "opencode":
       return (
@@ -322,7 +312,7 @@ export function RuntimePolicyPanel({
     case "codex":
       return (
         <CodexSettings
-          config={codexConfigWithDefaults(agentRuntimes.codex)}
+          config={agentRuntimes.codex}
           disabled={disabled}
           requiresDangerAcknowledgement={requiresCodexDangerAcknowledgement}
           isDangerAcknowledged={isCodexDangerAcknowledged}
@@ -330,7 +320,7 @@ export function RuntimePolicyPanel({
           onUpdate={(updater) =>
             onUpdateAgentRuntimes((current) => ({
               ...current,
-              codex: updater(codexConfigWithDefaults(current.codex)),
+              codex: updater(current.codex),
             }))
           }
         />
@@ -359,7 +349,5 @@ export function RuntimePolicyPanel({
           onChange={(claude) => onUpdateAgentRuntimes((current) => ({ ...current, claude }))}
         />
       );
-    default:
-      return null;
   }
 }

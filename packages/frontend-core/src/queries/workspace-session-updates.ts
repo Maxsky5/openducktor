@@ -13,7 +13,6 @@ type Subscription = {
   listeners: Set<StatusListener>;
   error: string | null;
   closed: boolean;
-  starting: boolean;
   failed: boolean;
   stop?: () => void;
 };
@@ -31,7 +30,6 @@ export const observeWorkspaceSessionRecords = (
       listeners: new Set(),
       error: null,
       closed: false,
-      starting: false,
       failed: true,
     };
     subscriptions.set(queryClient, subscription);
@@ -44,8 +42,7 @@ export const observeWorkspaceSessionRecords = (
     current.error = error;
     for (const listener of current.listeners) listener(error);
   };
-  if (current.failed && !current.starting) {
-    current.starting = true;
+  if (current.failed) {
     current.failed = false;
     void connectionOf(queryClient)
       .host.subscribeWorkspaceSessionUpdates((event) => {
@@ -78,7 +75,6 @@ export const observeWorkspaceSessionRecords = (
         );
       })
       .then((stop) => {
-        current.starting = false;
         if (current.closed) stop();
         else {
           current.stop = stop;
@@ -86,7 +82,6 @@ export const observeWorkspaceSessionRecords = (
         }
       })
       .catch((cause: unknown) => {
-        current.starting = false;
         current.failed = true;
         report(errorMessage(cause));
       });

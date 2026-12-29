@@ -155,8 +155,7 @@ test("a transcript slot rejects a second pending batch without transferring it",
     const first = batch('{"type":"user","uuid":"first"}\n');
     const pending = pool.slots[0]!.parse(first.buffer, first.byteLength);
     const second = batch('{"type":"user","uuid":"second"}\n');
-    const rejected = await pool.slots[0]!.parse(second.buffer, second.byteLength).then(
-      () => null,
+    const rejected = await pool.slots[0]!.parse(second.buffer, second.byteLength).catch(
       (cause: unknown) => cause,
     );
     if (!(rejected instanceof HostOperationError)) throw new Error("Expected a busy slot failure");
@@ -172,13 +171,10 @@ test("a malformed worker line keeps its physical index after blank and discarded
   const pool = await Effect.runPromise(createClaudeTranscriptWorkerPool());
   try {
     const input = batch('\n{"type":"unused"}\n{"type":"user","message":}\n');
-    const result = await pool.slots[2]!.parse(input.buffer, input.byteLength).then(
-      () => null,
+    const result = await pool.slots[2]!.parse(input.buffer, input.byteLength).catch(
       (cause: unknown) => cause,
     );
-    expect(result).toBeInstanceOf(HostOperationError);
     if (!(result instanceof HostOperationError)) throw new Error("Expected a host worker failure");
-    expect(result.cause).toBeInstanceOf(ClaudeTranscriptWorkerBatchError);
     if (!(result.cause instanceof ClaudeTranscriptWorkerBatchError))
       throw new Error("Expected a worker batch failure");
     expect(result.cause.slotIndex).toBe(2);
@@ -197,8 +193,7 @@ test.each([
   const pool = await Effect.runPromise(createClaudeTranscriptWorkerPool());
   try {
     const input = batch(source);
-    const result = await pool.slots[0]!.parse(input.buffer, input.byteLength).then(
-      () => null,
+    const result = await pool.slots[0]!.parse(input.buffer, input.byteLength).catch(
       (cause: unknown) => cause,
     );
     if (
@@ -234,10 +229,7 @@ test("closing a transcript pool rejects pending jobs once and waits for all four
     const pending = pool.slots.map((slot) => {
       const input = batch('{"type":"user"}\n');
       observed.buffers.add(input.buffer);
-      return slot.parse(input.buffer, input.byteLength).then(
-        () => null,
-        (cause: unknown) => cause,
-      );
+      return slot.parse(input.buffer, input.byteLength).catch((cause: unknown) => cause);
     });
     await pool.close();
     await pool.close();
@@ -263,8 +255,7 @@ test("an unexpected idle worker exit closes its pool and fails later work", asyn
     const worker = [...observed.workers][0]!;
     await worker.terminate();
     const next = batch('{"type":"assistant"}\n');
-    const result = await pool.slots[1]!.parse(next.buffer, next.byteLength).then(
-      () => null,
+    const result = await pool.slots[1]!.parse(next.buffer, next.byteLength).catch(
       (cause: unknown) => cause,
     );
     if (!(result instanceof HostOperationError)) throw new Error("Expected a host worker failure");

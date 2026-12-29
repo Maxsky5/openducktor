@@ -1,6 +1,5 @@
 import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
 import { type PropsWithChildren, type ReactElement, useMemo } from "react";
-import { buildChecksStateValue } from "../app-state-context-values";
 import { useActiveWorkspaceContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
 import {
   ChecksOperationsContext,
@@ -8,6 +7,7 @@ import {
   ChecksStateContext,
 } from "../app-state-contexts";
 import { useHostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
+import type { ChecksStateContextValue } from "@/types/state-slices";
 import { useChecks } from "../operations/workspace/use-checks";
 
 type ChecksStateProviderProps = PropsWithChildren;
@@ -30,16 +30,15 @@ export function ChecksStateProvider({ children }: ChecksStateProviderProps): Rea
     refreshHostRuntimeStatus,
   });
 
-  const checksStateValue = useMemo(
-    () =>
-      buildChecksStateValue({
-        pathCheck,
-        gitCheck,
-        checksWorkspaceId,
-        taskStoreCheck,
-        isRefreshingChecks,
-        refreshChecks,
-      }),
+  const checksStateValue = useMemo<ChecksStateContextValue>(
+    () => ({
+      pathCheck,
+      gitCheck,
+      checksWorkspaceId,
+      taskStoreCheck,
+      isRefreshingChecks,
+      refreshChecks,
+    }),
     [pathCheck, checksWorkspaceId, isRefreshingChecks, refreshChecks, gitCheck, taskStoreCheck],
   );
 

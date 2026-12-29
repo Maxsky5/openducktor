@@ -114,7 +114,6 @@ export const runtimeProfileCreateInputSchema = z.strictObject({
   arguments: z.array(z.string()),
   environment: z.array(runtimeProfileVariableInputSchema),
 });
-export type RuntimeProfileCreateInput = z.infer<typeof runtimeProfileCreateInputSchema>;
 
 export const runtimeProfileUpdateInputSchema = z.strictObject({
   disabledModels: disabledModelsSchema.optional(),

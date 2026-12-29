@@ -1,14 +1,14 @@
-// The pulse of browser-agent-marker.tsx in the browser tab of a replica: a sky ring at the center
-// of the element where an agent clicks, hovers, or types. The host sends the center of the element
-// of the ref, and the ring grows from scale 0.5 to 1.5 while it fades out in 700 ms, ease out.
+// The agent marker of browser-page-scripts.ts in the browser tab of a replica: a sky ring at the
+// center of the element where an agent clicks or types. The host sends the center of the element of
+// the ref, and the ring grows from scale 0.5 to 1.5 while it fades out in 700 ms, ease out.
 import { must } from "../../motion/dom";
 import { gsap } from "../../motion/gsap";
 import { offsetIn } from "../../motion/offset";
 import type { Scene } from "../../motion/scene";
 import { EASE } from "../../motion/tokens";
 
-/** The actions that show a marker: BrowserAgentMarkerAction in the contracts. */
-type MarkerAction = "click" | "hover" | "type";
+/** The actions of the scenes that show a marker. */
+type MarkerAction = "click" | "type";
 
 /** The agent marker of a browser tab. */
 export type AgentMarker = {

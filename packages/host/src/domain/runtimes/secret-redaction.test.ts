@@ -11,6 +11,11 @@ describe("secret-redaction", () => {
   const secret = "sk-super-secret-value-999";
   const redact = createSecretRedactor({ API_KEY: secret });
 
+  test("redacts the longest secret first when one secret contains another", () => {
+    const redactOverlap = createSecretRedactor({ A: "abc", B: "abcdef" });
+    expect(redactOverlap("token=abcdef and abc")).toBe("token=[REDACTED] and [REDACTED]");
+  });
+
   test("preserves HostResourceError and scrubs stack, nested cause, and details even when message is clean", () => {
     const inner = new Error(`inner boom ${secret}`);
     const outer = new HostResourceError({
@@ -66,13 +71,14 @@ describe("secret-redaction", () => {
   test("preserves HostOperationError, HostValidationError, and InterruptedTurnResumeError with redacted details", () => {
     const opError = new HostOperationError({
       operation: "test.op",
-      message: "clean message",
+      message: `leak ${secret}`,
       details: { stderr: `Authorization: ${secret}` },
     });
     const redactedOp = redactError(opError, redact);
     expect(redactedOp).toBeInstanceOf(HostOperationError);
     if (redactedOp instanceof HostOperationError) {
       expect(redactedOp.operation).toBe("test.op");
+      expect(redactedOp.message).toBe("leak [REDACTED]");
       expect(redactedOp.details).toEqual({ stderr: "Authorization: [REDACTED]" });
     }
 
@@ -92,15 +98,17 @@ describe("secret-redaction", () => {
     const resumeError = new InterruptedTurnResumeError({
       reason: "continuation_failed",
       message: "Resume failed",
+      nativeOutcome: "refused",
       cause: new Error(`token ${secret}`),
     });
     const redactedResume = redactError(resumeError, redact);
     expect(redactedResume).toBeInstanceOf(InterruptedTurnResumeError);
     if (redactedResume instanceof InterruptedTurnResumeError) {
       expect(redactedResume.reason).toBe("continuation_failed");
-      expect(
-        redactedResume.resumeCause instanceof Error ? redactedResume.resumeCause.message : "",
-      ).toBe("token [REDACTED]");
+      expect(redactedResume.nativeOutcome).toBe("refused");
+      expect(redactedResume.cause instanceof Error ? redactedResume.cause.message : "").toBe(
+        "token [REDACTED]",
+      );
     }
   });
 });

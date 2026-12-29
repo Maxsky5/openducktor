@@ -11,12 +11,11 @@ import type { ComponentProps, ReactElement } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { ReferenceChip } from "@/features/session/reference-chip";
-import { SessionMentionChip } from "@/features/session/session-mention-chip";
+import { SessionMentionChip, useOpenSession } from "@/features/session/session-mention-chip";
 import { withAlpha } from "@/theme/color-alpha";
 import { monoWeight, sansWeight } from "@/theme/tokens";
 import { Icon, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
-import { useOpenSession } from "../../session-mention-chip";
 import { useTranscriptRows } from "../transcript-rows-context";
 import { ToolLine } from "./row-parts";
 

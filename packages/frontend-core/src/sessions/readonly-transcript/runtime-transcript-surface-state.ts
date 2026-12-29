@@ -20,56 +20,32 @@ type RuntimeTranscriptSurfaceStateInput = {
   chatSettingsError: unknown;
 };
 
-const deriveSettingsError = ({
+export const deriveRuntimeTranscriptSurfaceState = ({
+  transcriptState,
   chatSettingsError,
-}: Pick<RuntimeTranscriptSurfaceStateInput, "chatSettingsError">): string | null =>
-  chatSettingsError
+}: RuntimeTranscriptSurfaceStateInput): RuntimeTranscriptSurfaceState => {
+  const settingsError = chatSettingsError
     ? `Failed to load session settings: ${errorMessageFromUnknown(
         chatSettingsError,
         "Settings read failed.",
       )}`
     : null;
-
-const toUnavailableConversationEmptyState = ({
-  transcriptState,
-  loadError,
-}: {
-  transcriptState: AgentSessionTranscriptState;
-  loadError: string | null;
-}): AgentChatEmptyStateModel => {
-  if (loadError) {
-    return {
-      title: `Failed to load conversation: ${loadError}`,
-    };
-  }
-
-  if (transcriptState.kind !== "empty" || transcriptState.reason === "unavailable") {
-    return {
-      title: "Conversation unavailable.",
-    };
-  }
-
-  return {
-    title: "Select a repository and session to view the conversation.",
-  };
-};
-
-export const deriveRuntimeTranscriptSurfaceState = ({
-  transcriptState,
-  chatSettingsError,
-}: RuntimeTranscriptSurfaceStateInput): RuntimeTranscriptSurfaceState => {
-  const settingsError = deriveSettingsError({ chatSettingsError });
   const loadError =
     settingsError ?? (transcriptState.kind === "failed" ? transcriptState.message : null);
-  const isTranscriptLoading = isAgentSessionTranscriptLoading(transcriptState);
-  const isTranscriptVisible = isAgentSessionTranscriptVisible(transcriptState);
-  const emptyState =
-    loadError || (!isTranscriptVisible && !isTranscriptLoading)
-      ? toUnavailableConversationEmptyState({
-          transcriptState,
-          loadError,
-        })
-      : null;
+  let emptyState: AgentChatEmptyStateModel | null = null;
+  if (loadError) {
+    emptyState = { title: `Failed to load conversation: ${loadError}` };
+  } else if (
+    !isAgentSessionTranscriptVisible(transcriptState) &&
+    !isAgentSessionTranscriptLoading(transcriptState)
+  ) {
+    emptyState = {
+      title:
+        transcriptState.kind === "empty" && transcriptState.reason !== "unavailable"
+          ? "Select a repository and session to view the conversation."
+          : "Conversation unavailable.",
+    };
+  }
 
   return {
     auxiliaryError: settingsError,

@@ -5,6 +5,7 @@ import {
   chatCitationSourceSchema,
 } from "./chat-citations";
 import { markdownCitationText } from "./markdown-citations";
+import { parseJsonWith } from "@openducktor/contracts";
 
 /** A citation as a sent message carries it. */
 export type SentChatCitation = {
@@ -51,6 +52,7 @@ const REF_SCHEMAS = {
   reply: replySourceSchema.omit({ kind: true }).extend({ occurrence: occurrenceSchema }),
   artifact: artifactSourceSchema.omit({ kind: true }).extend({ occurrence: occurrenceSchema }),
 };
+type CitationRef = z.infer<(typeof REF_SCHEMAS)[ChatCitationSource["kind"]]>;
 
 // An empty line has no space after its prefix, so no line ends with a space.
 const prefixLines = (prefix: string, text: string): string[] =>
@@ -85,15 +87,9 @@ const readRef = (
   line: string,
 ): { source: ChatCitationSource; occurrence: number } | null => {
   if (!line.startsWith(REF_PREFIX)) return null;
-  let json: unknown;
-  try {
-    json = JSON.parse(line.slice(REF_PREFIX.length));
-  } catch {
-    return null;
-  }
-  const ref = REF_SCHEMAS[kind].safeParse(json);
-  if (!ref.success) return null;
-  const { occurrence, ...fields } = ref.data;
+  const ref = parseJsonWith<CitationRef>(REF_SCHEMAS[kind], line.slice(REF_PREFIX.length));
+  if (!ref) return null;
+  const { occurrence, ...fields } = ref;
   // SAFETY: The ref schema of `kind` is the source schema of `kind` without the kind field.
   return { source: { kind, ...fields } as ChatCitationSource, occurrence };
 };

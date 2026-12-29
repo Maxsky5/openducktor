@@ -4,17 +4,6 @@
 // router give, and src/copied-workflow-editor.test.ts compares them with the product.
 import type { Point } from "../../motion/offset";
 
-/** WorkflowTone of packages/contracts: the colour of a state. */
-export type StateTone =
-  | "neutral"
-  | "pending"
-  | "info"
-  | "warning"
-  | "destructive"
-  | "review"
-  | "approval"
-  | "success";
-
 /** The tones in the order of workflowToneSchema, which the Colour swatches of a state show. */
 export const STATE_TONES = [
   "neutral",
@@ -25,7 +14,10 @@ export const STATE_TONES = [
   "review",
   "approval",
   "success",
-] as const satisfies readonly StateTone[];
+] as const;
+
+/** WorkflowTone of packages/contracts: the colour of a state. */
+type StateTone = (typeof STATE_TONES)[number];
 
 /** The box of a line label, from the top left corner, in flow coordinates. */
 export type Box = Point & { readonly width: number; readonly height: number };

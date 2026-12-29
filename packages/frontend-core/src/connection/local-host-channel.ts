@@ -6,7 +6,6 @@ import {
   type HostChannelRequest,
   type HostEventChannel,
   type HostEventEnvelope,
-  type NotificationCursor,
   type NotificationStreamFrame,
   type RemoteAccessState,
   type TaskEventCursor,
@@ -30,6 +29,7 @@ import {
 } from "@openducktor/host-client/channel";
 import { waitWithAbort, type RemoteSocketConnection } from "@openducktor/host-client/remote";
 import { errorMessage } from "../lib/errors";
+import { scheduleTask } from "../lib/scheduling";
 import type { HostConnectionState } from "./host-connection-state";
 import {
   HostUnreachableError,
@@ -63,10 +63,9 @@ export type LocalHostChannel = {
   addListener(registration: LocalHostChannelRegistration): () => void;
   /**
    * Delivers notification frames. A subscriber that joins an open channel gets an `attached` frame
-   * and the retained frames after its cursor. A lost channel reports `onFailure` once.
+   * first. A lost channel reports `onFailure` once.
    */
   subscribeNotifications(
-    input: { cursor: NotificationCursor | null },
     onFrame: (frame: NotificationStreamFrame) => void,
     onFailure: (cause: unknown) => void,
   ): () => void;
@@ -110,7 +109,6 @@ export type LocalHostChannelDependencies = {
     onFrame: (frame: Uint8Array) => void,
     onClose: () => void,
   ): Promise<RemoteSocketConnection>;
-  notificationCursor: NotificationCursor | null;
   /** Runs when the channel closes because nothing uses it. */
   onDispose(): void;
   /** Receives each change between a connected channel and a lost one. */
@@ -139,11 +137,6 @@ const RECONNECT_BASE_MS = 500;
 const RECONNECT_MAX_MS = 5_000;
 const SETUP_TIMEOUT_MS = 10_000;
 
-const defaultSchedule = (callback: () => void, delayMs: number): (() => void) => {
-  const timer = setTimeout(callback, delayMs);
-  return () => clearTimeout(timer);
-};
-
 /**
  * Owns the one host channel of this browser tab. It reconnects after a loss, replays missed host
  * events and notifications from its cursors, and attaches task leases again.
@@ -151,10 +144,9 @@ const defaultSchedule = (callback: () => void, delayMs: number): (() => void) =>
 export const createLocalHostChannel = ({
   prepare,
   openSocket,
-  notificationCursor: initialNotificationCursor,
   onDispose,
   onConnectionChange,
-  schedule = defaultSchedule,
+  schedule = scheduleTask,
 }: LocalHostChannelDependencies): LocalHostChannel => {
   /** The listeners of each host event name, so an event reaches only its own listeners. */
   const listeners = new Map<string, Set<LocalHostChannelRegistration>>();
@@ -173,10 +165,9 @@ export const createLocalHostChannel = ({
   let attempts = 0;
   const cursors: HostChannelCursors = {
     hostEvents: null,
-    notifications: initialNotificationCursor,
+    notifications: null,
   };
   let hasOpened = false;
-  let hasReportedFailure = false;
   /** A refused session ends the reconnects of this channel. */
   let refusal: HostSessionRefusedError | null = null;
   let connectionWarning: string | null = null;
@@ -187,18 +178,13 @@ export const createLocalHostChannel = ({
     for (const registrations of listeners.values()) yield* registrations;
   };
 
-  const dispatch = (
-    targets: Iterable<LocalHostChannelListener>,
-    event: LocalHostChannelEvent,
-  ): void => {
-    for (const listener of targets) {
-      try {
-        const result = listener(event);
-        if (result instanceof Promise)
-          result.catch((cause: unknown) => console.error("Host event listener failed.", cause));
-      } catch (cause) {
-        console.error("Host event listener failed.", cause);
-      }
+  const dispatch = (listener: LocalHostChannelListener, event: LocalHostChannelEvent): void => {
+    try {
+      const result = listener(event);
+      if (result instanceof Promise)
+        result.catch((cause: unknown) => console.error("Host event listener failed.", cause));
+    } catch (cause) {
+      console.error("Host event listener failed.", cause);
     }
   };
 
@@ -228,12 +214,11 @@ export const createLocalHostChannel = ({
   };
 
   const reportFailure = (cause: unknown) => {
-    if (hasReportedFailure) return;
-    hasReportedFailure = true;
-    onConnectionChange("reconnecting");
+    if (connectionWarning !== null) return;
     connectionWarning = hasOpened
       ? `The host channel reported an error after opening: ${errorMessage(cause)}`
       : `The host channel reported an error before opening: ${errorMessage(cause)}`;
+    onConnectionChange("reconnecting");
     // A typed cause lets notification coordination wait quietly for the reconnect.
     notifications.fail(new HostUnreachableError(cause));
     const lostState = failedRemoteAccessState({
@@ -243,7 +228,7 @@ export const createLocalHostChannel = ({
     });
     for (const observer of remoteAccessObservers) observer(lostState);
     const warning = connectionStreamWarningEvent(connectionWarning);
-    for (const registration of allListeners()) dispatch([registration.listener], warning);
+    for (const registration of allListeners()) dispatch(registration.listener, warning);
   };
 
   const scheduleReconnect = () => {
@@ -272,7 +257,7 @@ export const createLocalHostChannel = ({
     if (hostEventStreamEventName(envelope) !== event.name)
       throw new Error("OpenDucktor host event arrived with the wrong event name.");
     for (const registration of targets)
-      if (registration.channel === envelope.channel) dispatch([registration.listener], envelope);
+      if (registration.channel === envelope.channel) dispatch(registration.listener, envelope);
   };
 
   const ensureObserving = async (session: HostChannelSession): Promise<void> => {
@@ -362,7 +347,6 @@ export const createLocalHostChannel = ({
     onConnectionChange("connected");
     const recovers = connectionWarning !== null;
     connectionWarning = null;
-    hasReportedFailure = false;
     const resumed = hasOpened;
     if (!hasOpened) {
       hasOpened = true;
@@ -372,7 +356,7 @@ export const createLocalHostChannel = ({
     const gaps = new Set(opened.gaps);
     for (const registration of allListeners())
       dispatch(
-        [registration.listener],
+        registration.listener,
         connectionReconnectedEvent(
           // A first connection has no cursor, so it cannot prove that nothing was missed.
           !resumed || opened.hostChanged || gaps.has(registration.eventName),
@@ -473,8 +457,8 @@ export const createLocalHostChannel = ({
         releaseIfUnused();
       };
     },
-    subscribeNotifications(input, onFrame, onFailure) {
-      const stop = notifications.subscribe(input, onFrame, onFailure);
+    subscribeNotifications(onFrame, onFailure) {
+      const stop = notifications.subscribe(onFrame, onFailure);
       void connect().catch(() => {});
       return () => {
         stop();
@@ -489,9 +473,7 @@ export const createLocalHostChannel = ({
     subscribeTaskEvents: (input, onFrame, onTerminalFailure) =>
       withOpen(async (opened) => {
         const record: TaskRecord = { onFrame, onTerminalFailure };
-        const lease = await opened.session.subscribeTaskEvents(input, (frame) =>
-          record.onFrame(frame),
-        );
+        const lease = await opened.session.subscribeTaskEvents(input, onFrame);
         const { subscriptionId } = lease;
         tasks.set(subscriptionId, record);
         let released: Promise<void> | null = null;

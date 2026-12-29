@@ -1,4 +1,4 @@
-import type { SessionCreateOption } from "../agents-page-session-tabs";
+import type { AgentSessionCreateOption } from "@/components/features/agents/agent-studio-header.types";
 import { useCallback } from "react";
 import { agentSessionIdentityKey } from "@openducktor/frontend-core/lib/agent-session-identity";
 import type { AgentSessionSummary } from "@openducktor/frontend-core/sessions/agent-sessions-store";
@@ -9,7 +9,7 @@ import {
 } from "../shell/agent-studio-selection-state";
 import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 
-type CanPrepareMessageFirstSession = (option: SessionCreateOption) => boolean;
+type CanPrepareMessageFirstSession = (option: AgentSessionCreateOption) => boolean;
 
 type UseAgentStudioSelectionActionsArgs = {
   taskId: string;
@@ -24,10 +24,14 @@ export function useAgentStudioSelectionActions({
   canPrepareMessageFirstSession,
   selectAgentStudioSelection,
 }: UseAgentStudioSelectionActionsArgs) {
-  const findSessionByValue = useCallback(
-    (sessionValue: string): AgentSessionSummary | null =>
-      sessionsForTask.find((session) => agentSessionIdentityKey(session) === sessionValue) ?? null,
-    [sessionsForTask],
+  const handleSessionSelectionChange = useCallback(
+    (sessionValue: string): void => {
+      const session = sessionsForTask.find(
+        (candidate) => agentSessionIdentityKey(candidate) === sessionValue,
+      );
+      if (session) selectAgentStudioSelection(toAgentStudioSessionSelection(session));
+    },
+    [selectAgentStudioSelection, sessionsForTask],
   );
 
   const handleWorkflowStepSelect = useCallback(
@@ -46,34 +50,13 @@ export function useAgentStudioSelectionActions({
         return;
       }
 
-      const session = findSessionByValue(sessionValue);
-      if (!session) {
-        return;
-      }
-
-      selectAgentStudioSelection(toAgentStudioSessionSelection(session));
+      handleSessionSelectionChange(sessionValue);
     },
-    [findSessionByValue, selectAgentStudioSelection, taskId],
-  );
-
-  const handleSessionSelectionChange = useCallback(
-    (nextValue: string): void => {
-      if (!taskId) {
-        return;
-      }
-
-      const selectedSession = findSessionByValue(nextValue);
-      if (!selectedSession) {
-        return;
-      }
-
-      selectAgentStudioSelection(toAgentStudioSessionSelection(selectedSession));
-    },
-    [findSessionByValue, selectAgentStudioSelection, taskId],
+    [handleSessionSelectionChange, selectAgentStudioSelection, taskId],
   );
 
   const handlePrepareMessageFirstSession = useCallback(
-    (option: SessionCreateOption): void => {
+    (option: AgentSessionCreateOption): void => {
       if (!canPrepareMessageFirstSession(option)) {
         return;
       }
@@ -95,6 +78,6 @@ export function useAgentStudioSelectionActions({
   } satisfies {
     handleWorkflowStepSelect: (role: AgentRole, sessionValue: string | null) => void;
     handleSessionSelectionChange: (nextValue: string) => void;
-    handlePrepareMessageFirstSession: (option: SessionCreateOption) => void;
+    handlePrepareMessageFirstSession: (option: AgentSessionCreateOption) => void;
   };
 }

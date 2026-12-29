@@ -6,23 +6,14 @@ import {
 } from "./development-instance";
 
 describe("development instance identity", () => {
-  test("derives a stable mode-scoped identity from the canonical worktree path", () => {
-    const resolveCanonicalPath = () => "/worktrees/openducktor/feature-a";
+  test("derives a stable identity from the canonical worktree path", () => {
+    const canonicalPath = "/worktrees/openducktor/feature-a";
+    const electronId = resolveDevelopmentInstanceId(canonicalPath, (path) => path);
 
-    const browserId = resolveDevelopmentInstanceId(
-      "browser",
-      "/worktrees/openducktor/feature-a-link",
-      resolveCanonicalPath,
-    );
-    const electronId = resolveDevelopmentInstanceId(
-      "electron",
-      "/worktrees/openducktor/feature-a-link",
-      resolveCanonicalPath,
-    );
-
-    expect(browserId).toMatch(/^browser-[a-f0-9]{12}$/);
     expect(electronId).toMatch(/^electron-[a-f0-9]{12}$/);
-    expect(browserId.slice("browser-".length)).toBe(electronId.slice("electron-".length));
+    expect(
+      resolveDevelopmentInstanceId("/worktrees/openducktor/feature-a-link", () => canonicalPath),
+    ).toBe(electronId);
   });
 
   test("reads only valid development instance values from the environment", () => {
@@ -45,7 +36,7 @@ describe("development instance identity", () => {
     const cause = new Error("path is unavailable");
 
     expect(() =>
-      resolveDevelopmentInstanceId("browser", "/missing/worktree", () => {
+      resolveDevelopmentInstanceId("/missing/worktree", () => {
         throw cause;
       }),
     ).toThrow("Failed to resolve the canonical workspace path: /missing/worktree.");

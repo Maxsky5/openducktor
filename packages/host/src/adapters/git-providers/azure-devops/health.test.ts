@@ -18,16 +18,9 @@ const repository = azureDevOpsRepositorySchema.parse({
 const repoConfig = providerWorkspaceFixture({
   git: { provider: { id: "azure_devops", enabled: true, repository } },
 });
-const connection: AzureDevOpsConnectionPort = {
-  shutdown: () => Effect.void,
+const connection: Pick<AzureDevOpsConnectionPort, "getAuthorization" | "getState"> = {
   getAuthorization: () => Effect.succeed({ headerValue: "Bearer secret", account: "user" }),
   getState: () => Effect.succeed({ status: "connected", account: "user" }),
-  replacePat: () => Effect.void,
-  startCloudSignIn: () => Effect.die("unexpected sign-in"),
-  cancelCloudSignIn: () => Effect.void,
-  disconnect: () => Effect.void,
-  removeWorkspaceCredentials: () => Effect.void,
-  removeUnusedCredentials: () => Effect.void,
 };
 const repositoryPort: GitProviderRepositoryPort<AzureDevOpsRepository> = {
   detectRepository: () => Effect.die("unexpected repository detection"),

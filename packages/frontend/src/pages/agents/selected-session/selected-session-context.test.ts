@@ -10,8 +10,8 @@ import type { AgentSessionFixtureOverrides } from "@/test-utils/shared-test-fixt
 import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import {
   createAgentSessionFixture,
-  createSelectedSessionTranscriptStateFixture,
   createTaskCardFixture,
+  createSelectedSession,
 } from "../agent-studio-test-utils";
 import {
   type AgentStudioSelectedSessionContextInput,
@@ -69,32 +69,13 @@ const createInput = (
     role: "spec",
     selectedTask,
     sessionsForTask,
-    selectedSession: {
-      preparation: { ready: true, error: null },
+    selectedSession: createSelectedSession({
+      ...selectedSessionOverrides,
       identity: selectedSessionIdentity,
       activityState: selectedSessionActivityState,
       selectedModel: selectedSessionModel,
       loadedSession,
-      runtimeData: selectedSessionOverrides.runtimeData ?? {
-        modelCatalog: null,
-        todos: [],
-        isLoadingModelCatalog: false,
-        catalogError: null,
-        todosError: null,
-        runtimePolicyError: null,
-        contextError: null,
-      },
-      runtimeReadiness: selectedSessionOverrides.runtimeReadiness ?? {
-        state: "ready",
-        message: null,
-        isLoadingChecks: false,
-        refreshChecks: async () => {},
-      },
-      transcriptState:
-        selectedSessionOverrides.transcriptState ?? createSelectedSessionTranscriptStateFixture(),
-      sessionAuxiliaryError: selectedSessionOverrides.sessionAuxiliaryError ?? null,
-    },
-
+    }),
     sessionActions: {
       onSubmitQuestionAnswers: async () => {},
       isSubmittingQuestionByRequestId: {},
@@ -108,19 +89,6 @@ const createInput = (
 };
 
 describe("buildAgentStudioSelectedSessionContext", () => {
-  test("projects no-task/no-session context without runtime or panel fallbacks", () => {
-    const context = buildAgentStudioSelectedSessionContext(
-      createInput({
-        taskId: "",
-        selectedTask: null,
-        sessionsForTask: [],
-        selectedSession: { loadedSession: null },
-      }),
-    );
-
-    expect(context.selectedSession.runtimeData.contextError).toBeNull();
-  });
-
   test("keeps selected-session identity authoritative when loaded session state is stale", () => {
     const selectedSession = createSession({
       externalSessionId: "shared-session",
@@ -209,109 +177,6 @@ describe("buildAgentStudioSelectedSessionContext", () => {
 
     expect(context.workflow.selectedRoleAvailable).toBe(false);
     expect(context.selectedSession.loadedSession).toBe(qaSession);
-  });
-
-  test("projects selected runtime data for chat adaptation", () => {
-    const loadedSession = createSession();
-    const context = buildAgentStudioSelectedSessionContext(
-      createInput({
-        selectedSession: {
-          loadedSession,
-          runtimeData: {
-            modelCatalog: null,
-            todos: [],
-            isLoadingModelCatalog: true,
-            catalogError: null,
-            todosError: null,
-            runtimePolicyError: null,
-            contextError: null,
-          },
-        },
-      }),
-    );
-
-    expect(context.selectedSession.loadedSession).toBe(loadedSession);
-    expect(context.selectedSession.runtimeData.isLoadingModelCatalog).toBe(true);
-    expect(context.selectedSession.runtimeData.todos).toEqual([]);
-  });
-
-  test("projects runtime readiness and runtime-data errors without masking", () => {
-    const refreshChecks = mock(async () => {});
-    const context = buildAgentStudioSelectedSessionContext(
-      createInput({
-        selectedSession: {
-          runtimeData: {
-            modelCatalog: null,
-            todos: [],
-            isLoadingModelCatalog: false,
-            catalogError: null,
-            todosError: "session todos unavailable",
-            runtimePolicyError: null,
-            contextError: null,
-          },
-          transcriptState: createSelectedSessionTranscriptStateFixture({
-            kind: "runtime_waiting",
-          }),
-          runtimeReadiness: {
-            state: "blocked",
-            message: "Runtime unavailable",
-            isLoadingChecks: true,
-            refreshChecks,
-          },
-        },
-      }),
-    );
-
-    expect(context.selectedSession.runtimeData.todosError).toBe("session todos unavailable");
-    expect(context.selectedSession.transcriptState).toEqual({ kind: "runtime_waiting" });
-    expect(context.selectedSession.runtimeReadiness).toMatchObject({
-      state: "blocked",
-      message: "Runtime unavailable",
-      isLoadingChecks: true,
-    });
-    expect(context.selectedSession.runtimeReadiness.refreshChecks).toBe(refreshChecks);
-  });
-
-  test("marks no-session task view as waiting while runtime startup is in progress", () => {
-    const context = buildAgentStudioSelectedSessionContext(
-      createInput({
-        sessionsForTask: [],
-        selectedSession: {
-          loadedSession: null,
-          transcriptState: createSelectedSessionTranscriptStateFixture({
-            kind: "runtime_waiting",
-          }),
-          runtimeReadiness: {
-            state: "checking",
-            message: null,
-            isLoadingChecks: true,
-            refreshChecks: async () => {},
-          },
-        },
-      }),
-    );
-
-    expect(context.selectedSession.transcriptState).toEqual({ kind: "runtime_waiting" });
-  });
-
-  test("does not treat generic readiness checking as runtime startup", () => {
-    const context = buildAgentStudioSelectedSessionContext(
-      createInput({
-        sessionsForTask: [],
-        selectedSession: {
-          loadedSession: null,
-          transcriptState: createSelectedSessionTranscriptStateFixture(),
-          runtimeReadiness: {
-            state: "checking",
-            message: null,
-            isLoadingChecks: true,
-            refreshChecks: async () => {},
-          },
-        },
-      }),
-    );
-
-    expect(context.selectedSession.transcriptState).toEqual({ kind: "visible" });
   });
 
   test("propagates selected-session pending input affordances", () => {

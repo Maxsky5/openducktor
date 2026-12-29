@@ -11,19 +11,12 @@ export const mcpPolicyDenial = (context: Context, serverName: string) => {
 };
 
 export const configMcpRecords = (context: Context): AgentAssetRecord[] => {
-  const edited = new Set([
-    ...context.settings.configFiles,
-    ...storesOf(context.locations, "opencode", "mcp_server").map((store) => store.path),
-  ]);
+  const edited = new Set(
+    storesOf(context.locations, "opencode", "mcp_server").map((store) => store.path),
+  );
   const { systemDir } = context.settings;
   return context.settings.sources.flatMap((source, index) => {
-    if (source.kind !== "document") return [];
-    if (
-      (source.path !== null && edited.has(source.path)) ||
-      (source.realPath !== null && edited.has(source.realPath))
-    ) {
-      return [];
-    }
+    if (source.realPath !== null && edited.has(source.realPath)) return [];
     const label = source.path ?? "the OpenCode config";
     return source.servers.map((server) => {
       const denied = mcpPolicyDenial(context, server.name);

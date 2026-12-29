@@ -3,6 +3,9 @@ import { TASK_DOCUMENT_STALE_TIME_MS, documentQueryKeys } from "../../queries/do
 import { taskEditorDraftKey, type RetainedTaskDocument } from "./task-editor-drafts";
 import { type WorkflowDocumentCode } from "@openducktor/workflows";
 import { useCallback, useLayoutEffect, useMemo, useReducer, useRef } from "react";
+import { errorMessage } from "../../lib/errors";
+import { withTimeout } from "../../lib/with-timeout";
+import type { TaskDocumentPayload } from "../../types/task-documents";
 import type { DocumentEditorView } from "./task-composer-types";
 
 /** The workflow documents that the composer edits. */
@@ -19,12 +22,6 @@ type DocumentSectionState = {
 
 type TaskDocumentEditorState = Record<TaskDocumentSection, DocumentSectionState>;
 type TaskDocumentViewState = Record<TaskDocumentSection, DocumentEditorView>;
-
-type TaskDocumentPayload = {
-  markdown: string;
-  updatedAt: string | null;
-  error?: string | null;
-};
 
 type UseTaskDocumentEditorStateArgs = {
   open: boolean;
@@ -64,48 +61,17 @@ type TaskDocumentEditorLocalState = {
   views: TaskDocumentViewState;
 };
 
-type TaskDocumentEditorAction =
-  | {
-      type: "sectionLoadStarted";
-      context: TaskDocumentEditorContext;
-      section: TaskDocumentSection;
-    }
-  | {
-      type: "sectionLoadSucceeded";
-      context: TaskDocumentEditorContext;
-      payload: TaskDocumentPayload;
-      section: TaskDocumentSection;
-    }
-  | {
-      type: "sectionLoadFailed";
-      context: TaskDocumentEditorContext;
-      error: string;
-      section: TaskDocumentSection;
-    }
-  | {
-      type: "viewSet";
-      context: TaskDocumentEditorContext;
-      section: TaskDocumentSection;
-      view: DocumentEditorView;
-    }
-  | {
-      type: "draftUpdated";
-      context: TaskDocumentEditorContext;
-      markdown: string;
-      section: TaskDocumentSection;
-    }
-  | {
-      type: "draftDiscarded";
-      context: TaskDocumentEditorContext;
-      section: TaskDocumentSection;
-    }
-  | {
-      type: "savedApplied";
-      context: TaskDocumentEditorContext;
-      markdown: string;
-      section: TaskDocumentSection;
-      updatedAt: string;
-    };
+type TaskDocumentEditorAction = {
+  context: TaskDocumentEditorContext;
+  section: TaskDocumentSection;
+} & (
+  | { type: "sectionLoadStarted" | "draftDiscarded" }
+  | { type: "sectionLoadSucceeded"; payload: TaskDocumentPayload }
+  | { type: "sectionLoadFailed"; error: string }
+  | { type: "viewSet"; view: DocumentEditorView }
+  | { type: "draftUpdated"; markdown: string }
+  | { type: "savedApplied"; markdown: string; updatedAt: string }
+);
 
 const createInitialDocumentState = (context: TaskDocumentEditorContext): TaskDocumentEditorState =>
   Object.fromEntries(
@@ -254,27 +220,6 @@ const taskDocumentEditorReducer = (
   }
 };
 
-const withTimeout = async <T>(promise: Promise<T>, timeoutMs: number): Promise<T> => {
-  let timeoutId: ReturnType<typeof setTimeout> | null = null;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<T>((_, reject) => {
-        timeoutId = setTimeout(() => {
-          reject(new Error("Timed out while loading the artifact."));
-        }, timeoutMs);
-      }),
-    ]);
-  } finally {
-    if (timeoutId !== null) {
-      clearTimeout(timeoutId);
-    }
-  }
-};
-
-const toErrorMessage = (cause: unknown): string =>
-  cause instanceof Error ? cause.message : "Unable to load artifact.";
-
 export function useTaskDocumentEditorState({
   open,
   taskId,
@@ -298,16 +243,10 @@ export function useTaskDocumentEditorState({
   const currentState = getTaskDocumentEditorStateForContext(localState, editorContext);
   const contextRef = useRef<TaskDocumentEditorContext | null>(editorContext);
   const documentsRef = useRef<TaskDocumentEditorState>(currentState.documents);
-  const inFlightSectionsByContextRef = useRef<WeakMap<
-    TaskDocumentEditorContext,
-    Record<TaskDocumentSection, boolean>
-  > | null>(null);
-  if (inFlightSectionsByContextRef.current === null) {
-    inFlightSectionsByContextRef.current = new WeakMap<
-      TaskDocumentEditorContext,
-      Record<TaskDocumentSection, boolean>
-    >();
-  }
+  // A load of an old context does not block a load of the current one.
+  const inFlightSectionsRef = useRef(
+    new WeakMap<TaskDocumentEditorContext, Set<TaskDocumentSection>>(),
+  );
 
   // Update the context and documents before a section load starts.
   useLayoutEffect(() => {
@@ -319,6 +258,7 @@ export function useTaskDocumentEditorState({
 
   useLayoutEffect(() => {
     documentsRef.current = currentState.documents;
+    // An edit that joins a load or a save result in one render gets the base version of that result.
     if (editorContext.open && editorContext.workspaceId !== null && editorContext.taskId !== null) {
       for (const [code, document] of Object.entries(currentState.documents)) {
         const key = taskEditorDraftKey(editorContext.workspaceId, editorContext.taskId, code);
@@ -334,22 +274,6 @@ export function useTaskDocumentEditorState({
     }
   }, [currentState.documents, editorContext]);
 
-  const getInFlightSectionsForContext = useCallback((context: TaskDocumentEditorContext) => {
-    const sectionsByContext = inFlightSectionsByContextRef.current;
-    if (sectionsByContext === null) {
-      throw new Error("Expected task document in-flight section map to be initialized.");
-    }
-
-    const currentSections = sectionsByContext.get(context);
-    if (currentSections) {
-      return currentSections satisfies Record<TaskDocumentSection, boolean>;
-    }
-
-    const nextSections: Record<TaskDocumentSection, boolean> = {};
-    sectionsByContext.set(context, nextSections);
-    return nextSections satisfies Record<TaskDocumentSection, boolean>;
-  }, []);
-
   const loadSection = useCallback(
     (section: TaskDocumentSection, force = false): Promise<void> => {
       const loadContext = editorContext;
@@ -357,9 +281,10 @@ export function useTaskDocumentEditorState({
         return Promise.resolve();
       }
 
-      const inFlightSections = getInFlightSectionsForContext(loadContext);
+      const inFlightSections = inFlightSectionsRef.current.get(loadContext) ?? new Set();
+      inFlightSectionsRef.current.set(loadContext, inFlightSections);
       const current = documentsRef.current[section] ?? createDocumentSectionState();
-      if (inFlightSections[section] || (!force && current?.loaded)) {
+      if (inFlightSections.has(section) || (!force && current?.loaded)) {
         return Promise.resolve();
       }
 
@@ -374,19 +299,23 @@ export function useTaskDocumentEditorState({
         return Promise.resolve();
       }
 
-      inFlightSections[section] = true;
+      inFlightSections.add(section);
       dispatchLocalState({
         type: "sectionLoadStarted",
         context: loadContext,
         section,
       });
 
-      return withTimeout(loadDocument(loadContext.taskId, section), loadTimeoutMs)
+      return withTimeout(
+        loadDocument(loadContext.taskId, section),
+        loadTimeoutMs,
+        "Timed out while loading the artifact.",
+      )
         .then((payload) => {
           if (loadContext !== contextRef.current) {
             return;
           }
-          getInFlightSectionsForContext(loadContext)[section] = false;
+          inFlightSections.delete(section);
           dispatchLocalState({
             type: "sectionLoadSucceeded",
             context: loadContext,
@@ -398,16 +327,16 @@ export function useTaskDocumentEditorState({
           if (loadContext !== contextRef.current) {
             return;
           }
-          getInFlightSectionsForContext(loadContext)[section] = false;
+          inFlightSections.delete(section);
           dispatchLocalState({
             type: "sectionLoadFailed",
             context: loadContext,
-            error: toErrorMessage(reason),
+            error: errorMessage(reason),
             section,
           });
         });
     },
-    [getInFlightSectionsForContext, editorContext, loadDocument, loadTimeoutMs],
+    [editorContext, loadDocument, loadTimeoutMs],
   );
 
   useLayoutEffect(() => {

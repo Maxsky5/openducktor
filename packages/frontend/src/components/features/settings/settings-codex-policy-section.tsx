@@ -21,7 +21,6 @@ import {
   POLICY_LABELS,
   policyValueDisplay,
   policyValueFromOption,
-  removeUndefinedFields,
   valuesForRole,
 } from "./settings-codex-policy-fields";
 import {
@@ -30,6 +29,7 @@ import {
   RuntimePolicyInfo,
   RuntimePolicyRoleOverrides,
 } from "./settings-runtime-policy-layout";
+import { WorkflowSettingsStatus } from "./workflow-settings-status";
 
 function PolicyValueDropdown<T extends string | boolean>({
   value,
@@ -44,14 +44,10 @@ function PolicyValueDropdown<T extends string | boolean>({
   labelId: string;
   onChange: (value: T) => void;
 }): ReactElement {
-  const options = values.map((option) => {
-    const display = policyValueDisplay(option);
-    return {
-      value: String(option),
-      label: display.label,
-      description: display.description,
-    };
-  });
+  const options = values.map((option) => ({
+    value: String(option),
+    ...policyValueDisplay(option),
+  }));
 
   return (
     <div className="flex flex-col gap-1">
@@ -103,11 +99,7 @@ function CodexDangerAcknowledgement({
   );
 }
 
-function PolicyInfoPanel<Field extends CodexPolicyField>({
-  field,
-}: {
-  field: Field;
-}): ReactElement {
+function PolicyInfoPanel({ field }: { field: CodexPolicyField }): ReactElement {
   const values = defaultValuesForField(field);
   return (
     <RuntimePolicyInfo>
@@ -153,14 +145,7 @@ function RoleOverrideDropdown<Field extends CodexPolicyField>({
       label: "Inherited",
       description: "Use the default value for this role.",
     },
-    ...values.map((option) => {
-      const display = policyValueDisplay(option);
-      return {
-        value: String(option),
-        label: display.label,
-        description: display.description,
-      };
-    }),
+    ...values.map((option) => ({ value: String(option), ...policyValueDisplay(option) })),
   ];
 
   return (
@@ -200,12 +185,7 @@ function RoleOverrideRows<Field extends CodexPolicyField>({
   ) => void;
 }): ReactElement {
   const workflows = useWorkflowSettings();
-  if (!workflows.data || workflows.error)
-    return (
-      <p role={workflows.error ? "alert" : "status"}>
-        {workflows.error?.message ?? "Loading workflow roles..."}
-      </p>
-    );
+  if (!workflows.data || workflows.error) return <WorkflowSettingsStatus error={workflows.error} />;
   return (
     <div className="divide-y divide-border rounded-md border border-border">
       {workflows.data.roles.map(({ role, label, definition }) => {
@@ -285,10 +265,7 @@ function CodexFeatureGroup<Field extends CodexPolicyField>({
     field: ChangeField,
     value: CodexPolicyFields[ChangeField] | undefined,
   ) => void;
-  onRoleOverridesEnabledChange: <ChangeField extends CodexPolicyField>(
-    field: ChangeField,
-    enabled: boolean,
-  ) => void;
+  onRoleOverridesEnabledChange: (field: CodexPolicyField, enabled: boolean) => void;
 }): ReactElement {
   const defaultValue = config.defaults[field];
   const defaultLabelId = `codex-${field}-default-label`;
@@ -320,14 +297,12 @@ function CodexFeatureGroup<Field extends CodexPolicyField>({
         disabled={disabled}
         onEnabledChange={(enabled) => onRoleOverridesEnabledChange(field, enabled)}
       >
-        {roleOverridesVisible ? (
-          <RoleOverrideRows
-            field={field}
-            config={config}
-            disabled={disabled}
-            onOverrideChange={onOverrideChange}
-          />
-        ) : null}
+        <RoleOverrideRows
+          field={field}
+          config={config}
+          disabled={disabled}
+          onOverrideChange={onOverrideChange}
+        />
       </RuntimePolicyRoleOverrides>
     </RuntimePolicyCard>
   );
@@ -373,20 +348,16 @@ export function CodexSettings({
       } else {
         draftRoleOverride[field] = value;
       }
-      const nextRoleOverride = removeUndefinedFields(draftRoleOverride);
       const nextRoleOverrides = { ...current.roleOverrides };
-      if (Object.keys(nextRoleOverride).length === 0) {
+      if (Object.keys(draftRoleOverride).length === 0) {
         delete nextRoleOverrides[role];
       } else {
-        nextRoleOverrides[role] = nextRoleOverride;
+        nextRoleOverrides[role] = draftRoleOverride;
       }
       return { ...current, roleOverrides: nextRoleOverrides };
     });
 
-  const updateRoleOverridesEnabled = <Field extends CodexPolicyField>(
-    field: Field,
-    enabled: boolean,
-  ) => {
+  const updateRoleOverridesEnabled = (field: CodexPolicyField, enabled: boolean) => {
     setOpenRoleOverrideFields((current) => ({ ...current, [field]: enabled }));
     if (enabled) {
       return;
@@ -399,11 +370,10 @@ export function CodexSettings({
         const draftRoleOverride = { ...nextRoleOverrides[role] };
         delete draftRoleOverride[field];
 
-        const nextRoleOverride = removeUndefinedFields(draftRoleOverride);
-        if (Object.keys(nextRoleOverride).length === 0) {
+        if (Object.keys(draftRoleOverride).length === 0) {
           delete nextRoleOverrides[role];
         } else {
-          nextRoleOverrides[role] = nextRoleOverride;
+          nextRoleOverrides[role] = draftRoleOverride;
         }
       }
 

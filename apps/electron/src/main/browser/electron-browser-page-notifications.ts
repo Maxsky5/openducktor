@@ -1,5 +1,6 @@
 import type { CdpConnection, CdpEvent } from "@openducktor/host";
-import { type JSONType, z } from "zod";
+import { z } from "zod";
+import { parseJsonWith } from "@openducktor/contracts";
 
 /** The page binding that the notification script calls. The script removes it from the page. */
 export const PAGE_NOTIFICATION_BINDING = "__openducktorNotify";
@@ -105,12 +106,5 @@ export const readPageNotification = (event: CdpEvent): PageNotification | null =
   if (!call.success || call.data.name !== PAGE_NOTIFICATION_BINDING) {
     return null;
   }
-  let payload: JSONType;
-  try {
-    payload = JSON.parse(call.data.payload);
-  } catch {
-    return null;
-  }
-  const notification = notificationPayloadSchema.safeParse(payload);
-  return notification.success ? notification.data : null;
+  return parseJsonWith(notificationPayloadSchema, call.data.payload);
 };

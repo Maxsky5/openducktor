@@ -1,6 +1,5 @@
 import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
 import { BUILTIN_TASK_ASSIGNMENT } from "./task-workflows";
-import { createTaskSyncService } from "./sync/task-sync-service";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -8,10 +7,8 @@ import type { ExternalTaskSyncEvent } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
 import { createSqliteTaskRepository } from "../../adapters/sqlite/sqlite-task-repository";
 import { createSqliteTaskStoreHarness } from "../../adapters/sqlite/sqlite-task-store-test-support";
-import { createTaskEventStream } from "../../events/task-event-stream";
-import { createDefaultGlobalConfig } from "../../config/global-config";
 import { createEventPublishingTaskService } from "./event-publishing-task-service";
-import { noMergeDetection, syncWorkspace } from "./sync/task-sync-service.test-support";
+import { createTaskSyncServiceForTest, syncWorkspace } from "./sync/task-sync-service.test-support";
 import { createTaskServiceWithMutationProgress } from "../../test-support/test-task-service";
 import {
   createTaskSessionLifecycleCoordinator,
@@ -79,34 +76,12 @@ const createInterruptedTaskMutation = async (
     }),
   );
   const scope = { workspaceId: harness.workspaceId, taskId: task.id };
-  const stream = createTaskEventStream({ reporter: { report: () => {} } });
-  const sync = createTaskSyncService({
-    openPullRequestPass: () => Effect.die("Unexpected pull request sync"),
-    syncSessionPullRequests: () => Effect.void,
+  const sync = createTaskSyncServiceForTest({
+    eventBus: { publish: (event) => events.push(event) },
     taskService: base,
-    mergeDetection: noMergeDetection,
-    taskEventStream: {
-      ...stream,
-      publish: (event) => {
-        events.push(event);
-        return stream.publish(event);
-      },
-    },
-    settingsConfig: {
-      readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()),
-      readWorkspaceCatalogSnapshot: () => Effect.die("Unexpected task sync loop"),
-    },
     workspaceSettingsService: {
-      getWorkspaceCatalog: () =>
-        Effect.succeed({
-          catalogRevision: 0,
-          openWorkspaces: [syncWorkspace(harness.repoPath, harness.workspaceId)],
-          closedWorkspaces: [],
-          incompleteRemovals: [],
-        }),
+      listWorkspaces: () => Effect.succeed([syncWorkspace(harness.repoPath, harness.workspaceId)]),
     },
-    publicationReporter: { report: () => Effect.void },
-    onBackgroundFailure: () => Effect.void,
   });
   const service = createEventPublishingTaskService({
     taskService: base,
@@ -180,8 +155,8 @@ test("a write canceled after commit retains data and reaches the change stream",
   let interruption: Promise<void> | undefined;
   try {
     await run(Deferred.await(insertStarted));
-    const observer = new Database(harness.databasePath, { readonly: true });
-    try {
+    {
+      using observer = new Database(harness.databasePath, { readonly: true });
       expect(
         observer
           .query<{ count: number }, [string, string]>(
@@ -189,8 +164,6 @@ test("a write canceled after commit retains data and reaches the change stream",
           )
           .get(scope.workspaceId, scope.taskId)?.count,
       ).toBe(1);
-    } finally {
-      observer.close();
     }
     const blocked = await run(
       Effect.result(

@@ -315,13 +315,7 @@ export const readWorkspaceSessionChildren = (
         message: "Archive or restore a side chat from its parent session.",
       });
     const links = yield* readSideChatLinks(tx, ref, isNotNull(sideChats.workspaceSessionId));
-    const children = new Map<string, typeof links>();
-    for (const link of links) {
-      const key = handoffChatKey(link.parent);
-      const group = children.get(key) ?? [];
-      group.push(link);
-      children.set(key, group);
-    }
+    const children = Map.groupBy(links, (link) => handoffChatKey(link.parent));
     const descendants = new Set(children.get(handoffChatKey(chat)));
     for (const link of descendants)
       for (const child of children.get(handoffChatKey(link.child)) ?? []) descendants.add(child);

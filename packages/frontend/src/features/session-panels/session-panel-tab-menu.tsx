@@ -11,7 +11,7 @@ import { useSessionFileTabs } from "@/features/file-tabs/session-file-tabs-conte
 import { useOpenExternalUrl } from "@/lib/open-external-url";
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
 import { ShortcutMenuItem } from "../shortcuts/shortcut-controls";
-import { OTHER_PANEL, PANEL_NAMES, type PanelId } from "./panel-tab-kinds";
+import { OTHER_PANEL, PANEL_NAMES } from "./panel-tab-kinds";
 import type { ResolvedPanelTab } from "./session-panel-layout";
 import { useSessionPanelMoves } from "./session-panels-root";
 import type { SessionPanelModel } from "./use-session-panels";
@@ -21,16 +21,14 @@ import type { SessionPanelModel } from "./use-session-panels";
  */
 export function SessionPanelTabMenuItems({
   tab,
-  panel,
   isSelected,
   model,
 }: {
   tab: ResolvedPanelTab;
-  panel: PanelId;
   isSelected: boolean;
   model: SessionPanelModel;
 }): ReactElement {
-  const otherPanel = OTHER_PANEL[panel];
+  const otherPanel = OTHER_PANEL[model.panel];
   const moves = useSessionPanelMoves();
   const canMoveToOtherPanel = moves.canMove(tab.id, otherPanel);
   // The New tab does not count as a tab for the close actions.

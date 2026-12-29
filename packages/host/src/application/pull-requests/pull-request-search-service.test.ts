@@ -1,9 +1,11 @@
-import { pullRequestProviderTestDouble } from "../../test-support/pull-request-sync-test-doubles";
+import {
+  gitProviderTestDouble,
+  pullRequestProviderTestDouble,
+} from "../../test-support/pull-request-sync-test-doubles";
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { describe, expect, test } from "bun:test";
 import {
   type GitProviderDescriptor,
-  type GitProviderId,
   type PullRequest,
   type PullRequestSearchItem,
   type PullRequestSearchQuery,
@@ -71,13 +73,8 @@ const makeService = ({
       }),
     );
   const provider: GitProviderPort = {
+    ...gitProviderTestDouble(pullRequestPort),
     getDescriptor: () => descriptor,
-    repository: () => ({
-      detectRepository: unexpected,
-      getRepository: unexpected,
-      getMapping: unexpected,
-    }),
-    health: () => ({ getStatus: unexpected }),
     pullRequests: () =>
       supportsPullRequests ? Effect.succeed(pullRequestPort) : capabilityError("pull_requests"),
     pullRequestReview: () => capabilityError("pull_request_review"),
@@ -152,17 +149,15 @@ describe("createPullRequestSearchService", () => {
   test.each([
     {
       name: "the found pull request has another URL",
-      pullRequest: linkedPullRequest(),
       linkedItems: [item(5, "https://github.com/other/app/pull/5")],
     },
     {
       name: "the linked pull request no longer exists",
-      pullRequest: linkedPullRequest(),
       linkedItems: [],
     },
-  ])("returns the recent list when $name", async ({ pullRequest, linkedItems }) => {
+  ])("returns the recent list when $name", async ({ linkedItems }) => {
     const { service } = makeService({
-      pullRequest,
+      pullRequest: linkedPullRequest(),
       search: answer({ items: [...linkedItems], recentOnly: false }),
     });
 
@@ -173,7 +168,7 @@ describe("createPullRequestSearchService", () => {
 
   test("does not look up a linked pull request of another provider", async () => {
     const { service, queries } = makeService({
-      pullRequest: linkedPullRequest({ providerId: "gitlab" satisfies GitProviderId }),
+      pullRequest: linkedPullRequest({ providerId: "gitlab" }),
       search: answer(),
     });
 

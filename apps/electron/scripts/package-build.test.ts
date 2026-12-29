@@ -3,21 +3,28 @@ import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { runCommand } from "@openducktor/build-tools";
-import { resolveHostReleaseArch, resolveHostReleasePlatform } from "./electron-release-targets";
+import { runElectronEffect } from "../src/effect/electron-boundary";
 import {
-  buildElectronPackage,
-  collectReleaseArtifacts,
   isInstallableReleaseArtifact,
   isReleaseArtifact,
   isUpdateMetadataArtifact,
+} from "./electron-release-artifacts";
+import { resolveHostReleaseArch, resolveHostReleasePlatform } from "./electron-release-targets";
+import {
+  buildElectronPackage,
+  collectReleaseArtifactsEffect,
   resolveElectronBuildEnv,
   resolveElectronBuilderArgs,
   resolveElectronBuilderEnv,
   resolveElectronReleaseVersionMetadata,
 } from "./package-build";
 
-const caughtError = (cause: unknown): Error =>
-  cause instanceof Error ? cause : new Error(String(cause), { cause });
+const collectReleaseArtifacts = (
+  input: Parameters<typeof collectReleaseArtifactsEffect>[0],
+): Promise<string[]> => runElectronEffect(collectReleaseArtifactsEffect(input));
+
+const hostArch = resolveHostReleaseArch(process.arch);
+const hostPlatform = resolveHostReleasePlatform(process.platform);
 
 const assertChildEnvironment = (
   env: NodeJS.ProcessEnv,
@@ -39,35 +46,41 @@ const assertChildEnvironment = (
   });
 
 describe("build Electron release artifact", () => {
-  it("rejects a host mismatch before deleting release or sidecar output", async () => {
-    const electronPackageDirectory = await mkdtemp(join(tmpdir(), "openducktor-host-mismatch-"));
-    const releaseFile = join(electronPackageDirectory, "release", "keep");
-    const sidecarFile = join(electronPackageDirectory, "build", "sidecars", "keep");
-    await mkdir(join(electronPackageDirectory, "release"), { recursive: true });
-    await mkdir(join(electronPackageDirectory, "build", "sidecars"), { recursive: true });
-    await writeFile(releaseFile, "release");
-    await writeFile(sidecarFile, "sidecar");
+  it.each([
+    { arch: hostArch === "x64" ? "arm64" : "x64", platform: hostPlatform },
+    { arch: hostArch, platform: hostPlatform === "macos" ? "windows" : "macos" },
+  ] as const)(
+    "rejects a $platform $arch package before deleting release or publish output",
+    async (target) => {
+      const electronPackageDirectory = await mkdtemp(join(tmpdir(), "openducktor-host-mismatch-"));
+      const releaseFile = join(electronPackageDirectory, "release", "keep");
+      const outputDirectory = join(electronPackageDirectory, "release-publish");
+      const publishFile = join(outputDirectory, "keep");
+      await mkdir(join(electronPackageDirectory, "release"), { recursive: true });
+      await mkdir(outputDirectory, { recursive: true });
+      await writeFile(releaseFile, "release");
+      await writeFile(publishFile, "publish");
 
-    try {
-      const hostArch = resolveHostReleaseArch(process.arch);
-      const error = await buildElectronPackage({
-        arch: hostArch === "x64" ? "arm64" : "x64",
-        electronPackageDirectory,
-        outputDirectory: undefined,
-        platform: resolveHostReleasePlatform(process.platform),
-        signed: false,
-        stageReleaseArtifacts: false,
-      }).catch(caughtError);
-
-      expect(error).toMatchObject({ operation: "electron.release-target.assert-matching-host" });
-      if (!(error instanceof Error)) throw new TypeError("Expected a host mismatch error.");
-      expect(error.message).toContain("Build the package on a");
-      await expect(stat(releaseFile)).resolves.toMatchObject({ size: 7 });
-      await expect(stat(sidecarFile)).resolves.toMatchObject({ size: 7 });
-    } finally {
-      await rm(electronPackageDirectory, { force: true, recursive: true });
-    }
-  });
+      try {
+        await expect(
+          buildElectronPackage({
+            ...target,
+            electronPackageDirectory,
+            outputDirectory,
+            signed: false,
+            stageReleaseArtifacts: true,
+          }),
+        ).rejects.toMatchObject({
+          operation: "electron.release-target.assert-matching-host",
+          message: expect.stringContaining("Build the package on a"),
+        });
+        await expect(stat(releaseFile)).resolves.toMatchObject({ size: 7 });
+        await expect(stat(publishFile)).resolves.toMatchObject({ size: 7 });
+      } finally {
+        await rm(electronPackageDirectory, { force: true, recursive: true });
+      }
+    },
+  );
   it("builds signed macOS artifacts without disabling notarization", () => {
     expect(
       resolveElectronBuilderArgs({
@@ -387,15 +400,11 @@ describe("build Electron release artifact", () => {
     try {
       await writeFile(releaseDirectory, "not a directory");
 
-      const error = await collectReleaseArtifacts({
-        outputDirectory,
-        platform: "macos",
-        releaseDirectory,
-      }).catch(caughtError);
-
-      expect(error).toBeInstanceOf(Error);
-      if (!(error instanceof Error)) throw error;
-      expect(error.message).not.toContain("Electron release directory is missing");
+      await expect(
+        collectReleaseArtifacts({ outputDirectory, platform: "macos", releaseDirectory }),
+      ).rejects.toMatchObject({
+        message: expect.not.stringContaining("Electron release directory is missing"),
+      });
     } finally {
       await rm(baseDirectory, { force: true, recursive: true });
     }
@@ -407,21 +416,14 @@ describe("build Electron release artifact", () => {
     const outputDirectory = join(baseDirectory, "release-publish");
 
     try {
-      const error = await collectReleaseArtifacts({
-        outputDirectory,
-        platform: "macos",
-        releaseDirectory,
-      }).catch(caughtError);
-
-      expect(error).toMatchObject({
+      await expect(
+        collectReleaseArtifacts({ outputDirectory, platform: "macos", releaseDirectory }),
+      ).rejects.toMatchObject({
         _tag: "ElectronOperationError",
         operation: "electron.package.read-release-directory",
         path: releaseDirectory,
+        message: `Electron release directory is missing: ${releaseDirectory}`,
       });
-      if (!(error instanceof Error)) {
-        throw new TypeError("Expected an Error instance.");
-      }
-      expect(error.message).toBe(`Electron release directory is missing: ${releaseDirectory}`);
     } finally {
       await rm(baseDirectory, { force: true, recursive: true });
     }
@@ -435,24 +437,15 @@ describe("build Electron release artifact", () => {
     try {
       await mkdir(releaseDirectory, { recursive: true });
 
-      const error = await collectReleaseArtifacts({
-        outputDirectory,
-        platform: "macos",
-        releaseDirectory,
-      }).catch(caughtError);
-
-      expect(error).toMatchObject({
+      await expect(
+        collectReleaseArtifacts({ outputDirectory, platform: "macos", releaseDirectory }),
+      ).rejects.toMatchObject({
         _tag: "ElectronOperationError",
         operation: "electron.package.collect-release-artifacts",
         path: releaseDirectory,
         platform: "macos",
+        message: "No Electron installable release artifacts were produced for macos.",
       });
-      if (!(error instanceof Error)) {
-        throw new TypeError("Expected an Error instance.");
-      }
-      expect(error.message).toBe(
-        "No Electron installable release artifacts were produced for macos.",
-      );
     } finally {
       await rm(baseDirectory, { force: true, recursive: true });
     }
@@ -467,24 +460,15 @@ describe("build Electron release artifact", () => {
       await mkdir(releaseDirectory, { recursive: true });
       await writeFile(join(releaseDirectory, "OpenDucktor-0.3.1-windows-x64.exe"), "installer");
 
-      const error = await collectReleaseArtifacts({
-        outputDirectory,
-        platform: "windows",
-        releaseDirectory,
-      }).catch(caughtError);
-
-      expect(error).toMatchObject({
+      await expect(
+        collectReleaseArtifacts({ outputDirectory, platform: "windows", releaseDirectory }),
+      ).rejects.toMatchObject({
         _tag: "ElectronOperationError",
         operation: "electron.package.collect-release-artifacts",
         path: releaseDirectory,
         platform: "windows",
+        message: "Electron update metadata is missing for windows; expected latest.yml.",
       });
-      if (!(error instanceof Error)) {
-        throw new TypeError("Expected an Error instance.");
-      }
-      expect(error.message).toBe(
-        "Electron update metadata is missing for windows; expected latest.yml.",
-      );
     } finally {
       await rm(baseDirectory, { force: true, recursive: true });
     }

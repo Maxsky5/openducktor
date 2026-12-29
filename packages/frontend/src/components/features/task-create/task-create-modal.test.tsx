@@ -1,3 +1,4 @@
+import { issueTypeChoices } from "@openducktor/frontend-core/tasks/create/task-composer-options";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import { createReviewTaskWorkflow } from "@openducktor/workflows/test-support";
 
@@ -19,13 +20,9 @@ import {
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 
-const taskCreateDiscardDialogModule = await import("./task-create-discard-dialog");
 const taskDocumentEditorModule =
   await import("@/components/features/task-composer/task-document-editor");
 let testSpies: Array<{ mockRestore(): void }> = [];
-
-const noDocumentSaveInProgress = (): "spec" | "plan" | null => null;
-const noFooterError = (): string | null => null;
 
 const emptyDocument = {
   serverMarkdown: "",
@@ -54,25 +51,9 @@ const controllerMock: ReturnType<
   typeof taskCreateModalControllerModule.useTaskCreateModalController
 > = {
   taskWorkflow: specPlanBuildWorkflow,
-  issueTypeChoices: specPlanBuildWorkflow.definition.issueTypes.map(
-    ({ id, label, description, icon }) => ({
-      value: id,
-      label,
-      description: description ?? "",
-      guidance: description ?? "",
-      icon,
-    }),
-  ),
+  issueTypeChoices: issueTypeChoices(specPlanBuildWorkflow),
   issueTypeAction: null,
-  typeStepChoices: specPlanBuildWorkflow.definition.issueTypes.map(
-    ({ id, label, description, icon }) => ({
-      value: id,
-      label,
-      description: description ?? "",
-      guidance: description ?? "",
-      icon,
-    }),
-  ),
+  typeStepChoices: issueTypeChoices(specPlanBuildWorkflow),
   workflowSummary: undefined,
   defaultWorkflowId: specPlanBuildWorkflow.reference.id,
   workflowsForType: [],
@@ -123,7 +104,7 @@ const controllerMock: ReturnType<
     spec: { ...emptyDocument },
     plan: { ...emptyDocument },
   },
-  isSavingDocument: noDocumentSaveInProgress(),
+  isSavingDocument: null,
   isActiveDocumentDirty: false,
   updateDocumentDraft: (_section: string, _value: string) => {},
   loadDocumentSection: async (_section: string, _force?: boolean) => {},
@@ -135,14 +116,13 @@ const controllerMock: ReturnType<
     description: "",
     labels: [],
   },
-  priorityOptions: [],
   knownLabels: [],
   labelsError: null,
   updateState: (_patch: Partial<ComposerState>) => {},
-  footerError: noFooterError(),
+  footerError: null,
   footerErrorOutcomeUnknown: false,
   workspacePicker: null,
-  destinationError: noFooterError(),
+  destinationError: null,
   isEditingDocument: true,
   close: async () => {},
   discardCurrentDocumentDraft: () => {},
@@ -159,16 +139,35 @@ const controllerMock: ReturnType<
   descriptionAssetPreviews: new Map(),
 };
 
+type ControllerOverrides = Partial<typeof controllerMock>;
 let controllerForTest = controllerMock;
+
+/** The controller of the Details section of an edited task. */
+const detailsController = (overrides: ControllerOverrides = {}): typeof controllerMock => ({
+  ...controllerMock,
+  editSection: "details",
+  activeDocumentSection: null,
+  isEditingDocument: false,
+  ...overrides,
+});
+
+/** The controller of a new task. */
+const createController = (overrides: ControllerOverrides = {}): typeof controllerMock =>
+  detailsController({ mode: "create", taskId: null, ...overrides });
+
+const mockDetailsForm = () => {
+  const spy = spyOn(taskDetailsFormModule, "TaskDetailsForm").mockImplementation(() =>
+    createElement("div", null, "Mock task details form"),
+  );
+  testSpies.push(spy);
+  return spy;
+};
 
 describe("TaskCreateModal", () => {
   let TaskCreateModal: typeof import("./task-create-modal").TaskCreateModal;
 
   beforeEach(async () => {
     testSpies = [
-      spyOn(taskCreateDiscardDialogModule, "TaskCreateDiscardDialog").mockImplementation(() =>
-        createElement("div", { "data-testid": "mock-task-create-discard-dialog" }),
-      ),
       spyOn(taskCreateModalControllerModule, "useTaskCreateModalController").mockImplementation(
         () => controllerForTest,
       ),
@@ -280,15 +279,11 @@ describe("TaskCreateModal", () => {
   });
 
   test("returns keyboard focus to the control that opened the task dialog", async () => {
-    controllerForTest = {
-      ...controllerMock,
-      mode: "create",
-      taskId: null,
+    controllerForTest = createController({
       step: "type",
       isTypeStepVisible: true,
-      activeDocumentSection: null,
       isEditingDocument: false,
-    };
+    });
     const trigger = document.createElement("button");
     trigger.textContent = "New task";
     document.body.append(trigger);
@@ -315,17 +310,12 @@ describe("TaskCreateModal", () => {
 
   test("shows only the types first, then the workflows that take the picked type", async () => {
     const review = createReviewTaskWorkflow();
-    const typeStep = {
-      ...controllerMock,
-      mode: "create" as const,
-      taskId: null,
+    const typeStep = createController({
       step: "type" as const,
       isTypeStepVisible: true,
       selectedCreateIssueType: null,
-      activeDocumentSection: null,
-      isEditingDocument: false,
       steps: ["type", "workflow", "details"] as const,
-    };
+    });
     controllerForTest = typeStep;
     const props = { open: true, onOpenChange: () => {}, tasks: [] };
     const rendered = render(createElement(TaskCreateModal, props));
@@ -432,19 +422,13 @@ describe("TaskCreateModal", () => {
   });
 
   test("marks a picked repository workflow in the type and workflow of the details", async () => {
-    controllerForTest = {
-      ...controllerMock,
-      mode: "create",
-      taskId: null,
-      editSection: "details",
-      activeDocumentSection: null,
-      isEditingDocument: false,
+    controllerForTest = createController({
       taskWorkflow: specPlanBuildWorkflow,
       workflowSummary: {
         label: specPlanBuildWorkflow.definition.label,
         fromRepository: true,
       },
-    };
+    });
     const shown: unknown[] = [];
     testSpies.push(
       spyOn(taskDetailsFormModule, "TaskDetailsForm").mockImplementation((props) => {
@@ -466,24 +450,14 @@ describe("TaskCreateModal", () => {
   });
 
   test("names the task workspace and blocks Create while that workspace is closed", async () => {
-    controllerForTest = {
-      ...controllerMock,
-      mode: "create",
-      taskId: null,
-      editSection: "details",
-      activeDocumentSection: null,
-      isEditingDocument: false,
+    controllerForTest = createController({
       workspacePicker: workspacePickerFixture({
         target: { workspaceId: "alpha", workspaceName: "Alpha" },
       }),
       destinationError: "Alpha is closed. Reopen it or pick another workspace to create this task.",
       footerError: "Alpha is closed. Reopen it or pick another workspace to create this task.",
-    };
-    testSpies.push(
-      spyOn(taskDetailsFormModule, "TaskDetailsForm").mockImplementation(() =>
-        createElement("div", null, "Mock task details form"),
-      ),
-    );
+    });
+    mockDetailsForm();
     const rendered = render(
       createElement(TaskCreateModal, { open: true, onOpenChange: () => {}, tasks: [] }),
     );
@@ -510,13 +484,7 @@ describe("TaskCreateModal", () => {
       workspaceName: "Alpha",
       checkouts: testWorkspaceRecordCheckouts("/forks/alpha"),
     });
-    controllerForTest = {
-      ...controllerMock,
-      mode: "create",
-      taskId: null,
-      editSection: "details",
-      activeDocumentSection: null,
-      isEditingDocument: false,
+    controllerForTest = createController({
       workspaceId: "alpha-1",
       workspacePicker: workspacePickerFixture({
         target: { workspaceId: "alpha-1", workspaceName: "Alpha" },
@@ -524,12 +492,8 @@ describe("TaskCreateModal", () => {
         choices: [alphaWork, alphaFork],
         canChange: true,
       }),
-    };
-    testSpies.push(
-      spyOn(taskDetailsFormModule, "TaskDetailsForm").mockImplementation(() =>
-        createElement("div", null, "Mock task details form"),
-      ),
-    );
+    });
+    mockDetailsForm();
     const rendered = render(
       createElement(TaskCreateModal, { open: true, onOpenChange: () => {}, tasks: [] }),
     );
@@ -551,30 +515,25 @@ describe("TaskCreateModal", () => {
     const picked: string[] = [];
     let removedImages = 0;
     const alpha = createWorkspaceRecordFixture({ workspaceId: "alpha", workspaceName: "Alpha" });
-    const createStep = {
-      ...controllerMock,
-      mode: "create" as const,
-      taskId: null,
+    const workspacePicker = workspacePickerFixture({
+      target: { workspaceId: "alpha", workspaceName: "Alpha" },
+      selected: alpha,
+      choices: [
+        alpha,
+        createWorkspaceRecordFixture({ workspaceId: "beta", workspaceName: "Beta" }),
+      ],
+      canChange: true,
+      select: (workspaceId) => {
+        picked.push(workspaceId);
+      },
+    });
+    const createStep = createController({
       step: "type" as const,
       isTypeStepVisible: true,
-      editSection: "details" as const,
-      activeDocumentSection: null,
-      isEditingDocument: false,
       isFormDisabled: true,
       workspaceId: "alpha",
-      workspacePicker: workspacePickerFixture({
-        target: { workspaceId: "alpha", workspaceName: "Alpha" },
-        selected: alpha,
-        choices: [
-          alpha,
-          createWorkspaceRecordFixture({ workspaceId: "beta", workspaceName: "Beta" }),
-        ],
-        canChange: true,
-        select: (workspaceId) => {
-          picked.push(workspaceId);
-        },
-      }),
-    };
+      workspacePicker,
+    });
     controllerForTest = createStep;
     const rendered = render(
       createElement(TaskCreateModal, { open: true, onOpenChange: () => {}, tasks: [] }),
@@ -590,7 +549,7 @@ describe("TaskCreateModal", () => {
     controllerForTest = {
       ...createStep,
       workspacePicker: {
-        ...createStep.workspacePicker,
+        ...workspacePicker,
         canChange: false,
         blockedReason: "Description images belong to this workspace.",
         removeImages: () => {
@@ -616,13 +575,7 @@ describe("TaskCreateModal", () => {
   test("lets the user pick the one open workspace while the chosen one is closed", async () => {
     const beta = createWorkspaceRecordFixture({ workspaceId: "beta", workspaceName: "Beta" });
     const chosen: string[] = [];
-    controllerForTest = {
-      ...controllerMock,
-      mode: "create",
-      taskId: null,
-      editSection: "details",
-      activeDocumentSection: null,
-      isEditingDocument: false,
+    controllerForTest = createController({
       workspacePicker: workspacePickerFixture({
         target: { workspaceId: "alpha", workspaceName: "Alpha" },
         choices: [beta],
@@ -630,12 +583,8 @@ describe("TaskCreateModal", () => {
         select: (workspaceId) => chosen.push(workspaceId),
       }),
       destinationError: "Alpha is closed. Reopen it or pick another workspace to create this task.",
-    };
-    testSpies.push(
-      spyOn(taskDetailsFormModule, "TaskDetailsForm").mockImplementation(() =>
-        createElement("div", null, "Mock task details form"),
-      ),
-    );
+    });
+    mockDetailsForm();
     const rendered = render(
       createElement(TaskCreateModal, { open: true, onOpenChange: () => {}, tasks: [] }),
     );
@@ -656,21 +605,15 @@ describe("TaskCreateModal", () => {
 
   test("shows a single open workspace as text, without a menu", async () => {
     const only = createWorkspaceRecordFixture({ workspaceId: "alpha", workspaceName: "Alpha" });
-    controllerForTest = {
-      ...controllerMock,
-      mode: "create",
-      taskId: null,
+    controllerForTest = createController({
       step: "type",
       isTypeStepVisible: true,
-      editSection: "details",
-      activeDocumentSection: null,
-      isEditingDocument: false,
       workspacePicker: workspacePickerFixture({
         target: { workspaceId: "alpha", workspaceName: "Alpha" },
         selected: only,
         choices: [only],
       }),
-    };
+    });
     const rendered = render(
       createElement(TaskCreateModal, { open: true, onOpenChange: () => {}, tasks: [] }),
     );
@@ -684,13 +627,8 @@ describe("TaskCreateModal", () => {
   });
 
   test("passes a linked issue's image context to the description form", async () => {
-    controllerMock.isEditingDocument = false;
-    controllerMock.editSection = "details";
-    controllerMock.activeDocumentSection = null;
-    const formSpy = spyOn(taskDetailsFormModule, "TaskDetailsForm").mockImplementation(() =>
-      createElement("div", { "data-testid": "task-details-form" }),
-    );
-    testSpies.push(formSpy);
+    controllerForTest = detailsController();
+    const formSpy = mockDetailsForm();
     const task = createTaskCardFixture({
       id: "TASK-123",
       sourceIssue: {
@@ -702,119 +640,81 @@ describe("TaskCreateModal", () => {
       },
     });
 
+    const rendered = render(
+      createElement(TaskCreateModal, {
+        open: true,
+        onOpenChange: () => {},
+        tasks: [task],
+        task,
+      }),
+    );
     try {
-      const rendered = render(
-        createElement(TaskCreateModal, {
-          open: true,
-          onOpenChange: () => {},
-          tasks: [task],
-          task,
-        }),
-      );
-      try {
-        expect(await screen.findByTestId("task-details-form")).toBeTruthy();
-        expect(formSpy.mock.calls[0]?.[0].disabled).toBe(false);
-        expect(formSpy.mock.calls[0]?.[0].issueImageContext).toEqual({
-          workspaceId: "workspace-1",
-          sourceId: "132",
-          providerId: "github",
-          taskId: "TASK-123",
-        });
-      } finally {
-        await act(async () => rendered.unmount());
-      }
+      expect(await screen.findByText("Mock task details form")).toBeTruthy();
+      expect(formSpy.mock.calls[0]?.[0].disabled).toBe(false);
+      expect(formSpy.mock.calls[0]?.[0].issueImageContext).toEqual({
+        workspaceId: "workspace-1",
+        sourceId: "132",
+        providerId: "github",
+        taskId: "TASK-123",
+      });
     } finally {
-      controllerMock.isEditingDocument = true;
-      controllerMock.editSection = { artifactCode: "spec" };
-      controllerMock.activeDocumentSection = "spec";
+      await act(async () => rendered.unmount());
     }
   });
 
   test("keeps the description save lock clear during an image upload", async () => {
-    controllerMock.isSavingDocument = null;
-    controllerMock.isRecoveryBlocked = false;
-    controllerMock.isSaveOrRecoveryLocked = false;
-    controllerMock.isFormDisabled = true;
-    controllerMock.isEditingDocument = false;
-    controllerMock.editSection = "details";
-    controllerMock.activeDocumentSection = null;
-    controllerMock.descriptionAssetUploads = [
-      { id: "upload-1", fileName: "draft.png", status: "uploading" },
-    ];
-    const formSpy = spyOn(taskDetailsFormModule, "TaskDetailsForm").mockImplementation(() =>
-      createElement("div", { "data-testid": "task-details-form" }),
-    );
-    testSpies.push(formSpy);
+    controllerForTest = detailsController({
+      isFormDisabled: true,
+      descriptionAssetUploads: [{ id: "upload-1", fileName: "draft.png", status: "uploading" }],
+    });
+    const formSpy = mockDetailsForm();
 
+    const rendered = render(
+      createElement(TaskCreateModal, {
+        open: true,
+        onOpenChange: () => {},
+        tasks: [],
+        task: null,
+      }),
+    );
     try {
-      const rendered = render(
-        createElement(TaskCreateModal, {
-          open: true,
-          onOpenChange: () => {},
-          tasks: [],
-          task: null,
-        }),
-      );
-      try {
-        const form = await screen.findByTestId("task-details-form");
-        expect(form.closest("fieldset")?.disabled).toBe(true);
-        expect(formSpy.mock.calls[0]?.[0].disabled).toBe(false);
-      } finally {
-        await act(async () => rendered.unmount());
-      }
+      const form = await screen.findByText("Mock task details form");
+      expect(form.closest("fieldset")?.disabled).toBe(true);
+      expect(formSpy.mock.calls[0]?.[0].disabled).toBe(false);
     } finally {
-      controllerMock.isFormDisabled = false;
-      controllerMock.isEditingDocument = true;
-      controllerMock.editSection = { artifactCode: "spec" };
-      controllerMock.activeDocumentSection = "spec";
-      controllerMock.descriptionAssetUploads = [];
+      await act(async () => rendered.unmount());
     }
   });
 
   test("locks mutation controls but keeps Close available after partial state", async () => {
-    controllerMock.isRecoveryBlocked = true;
-    controllerMock.isSaveOrRecoveryLocked = true;
-    controllerMock.isFormDisabled = true;
-    controllerMock.isEditingDocument = false;
-    controllerMock.editSection = "details";
-    controllerMock.activeDocumentSection = null;
-    controllerMock.footerError =
-      "Refresh before continuing. Task: created-task · Phase: compensate_create · Durable state: created_partial";
-    const formSpy = spyOn(taskDetailsFormModule, "TaskDetailsForm").mockImplementation(() =>
-      createElement("div", { "data-testid": "task-details-form" }),
-    );
-    testSpies.push(formSpy);
+    controllerForTest = detailsController({
+      isSaveOrRecoveryLocked: true,
+      isFormDisabled: true,
+      footerError:
+        "Refresh before continuing. Task: created-task · Phase: compensate_create · Durable state: created_partial",
+    });
+    const formSpy = mockDetailsForm();
     const task = createTaskCardFixture({ id: "TASK-123" });
 
-    try {
-      const rendered = render(
-        createElement(TaskCreateModal, {
-          open: true,
-          onOpenChange: () => {},
-          tasks: [task],
-          task,
-        }),
-      );
+    const rendered = render(
+      createElement(TaskCreateModal, {
+        open: true,
+        onOpenChange: () => {},
+        tasks: [task],
+        task,
+      }),
+    );
 
-      expect(await screen.findByText(/created-task/)).toBeTruthy();
-      const closeButton = screen
-        .getAllByRole<HTMLButtonElement>("button", { name: "Close" })
-        .find((button) => button.textContent === "Close");
-      expect(closeButton?.disabled).toBe(false);
-      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save changes" }).disabled).toBe(
-        true,
-      );
-      expect(await screen.findByTestId("task-details-form")).toBeTruthy();
-      expect(formSpy.mock.calls[0]?.[0].disabled).toBe(true);
-      await act(async () => rendered.unmount());
-    } finally {
-      controllerMock.isRecoveryBlocked = false;
-      controllerMock.isSaveOrRecoveryLocked = false;
-      controllerMock.isFormDisabled = false;
-      controllerMock.isEditingDocument = true;
-      controllerMock.editSection = { artifactCode: "spec" };
-      controllerMock.activeDocumentSection = "spec";
-      controllerMock.footerError = null;
-    }
+    expect(await screen.findByText(/created-task/)).toBeTruthy();
+    const closeButton = screen
+      .getAllByRole<HTMLButtonElement>("button", { name: "Close" })
+      .find((button) => button.textContent === "Close");
+    expect(closeButton?.disabled).toBe(false);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save changes" }).disabled).toBe(
+      true,
+    );
+    expect(await screen.findByText("Mock task details form")).toBeTruthy();
+    expect(formSpy.mock.calls[0]?.[0].disabled).toBe(true);
+    await act(async () => rendered.unmount());
   });
 });

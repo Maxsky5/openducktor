@@ -34,8 +34,7 @@ export function HtmlPreviewScreen({ params }: { params: RawRouteParams }): React
   const partId = routeParam(params.partId) ?? "";
   const callId = routeParam(params.callId) ?? "";
   const title = routeParam(params.title) ?? "HTML Preview";
-  const initialMode: PreviewMode = routeParam(params.mode) === "source" ? "source" : "preview";
-  const [mode, setMode] = useState(initialMode);
+  const [mode, setMode] = useState<PreviewMode>("preview");
   const { context, message } = useHtmlPreviewSource(sessionKey, partId, callId);
   const meta = message?.meta?.kind === "tool" ? message.meta : null;
   return (
@@ -83,13 +82,7 @@ function HtmlPreviewContent({
           accessibilityElementsHidden={showingSource}
           importantForAccessibility={showingSource ? "no-hide-descendants" : "auto"}
         >
-          <HtmlPreviewViewer
-            key={preview?.previewId ?? `${meta.partId}:${meta.callId}`}
-            html={html}
-            title={title}
-            scroll="full"
-            style={styles.fill}
-          />
+          <HtmlPreviewViewer key={preview?.previewId} html={html} title={title} scroll="full" />
         </View>
         {showingSource ? (
           <ScrollView

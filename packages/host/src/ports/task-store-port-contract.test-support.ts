@@ -9,11 +9,6 @@ import {
   createPullRequestRecord,
   expectFailureTag,
 } from "./task-store-port-contract-fixtures";
-export {
-  createAgentSessionRecord,
-  createPullRequestRecord,
-  expectFailureTag,
-} from "./task-store-port-contract-fixtures";
 
 type TaskStorePortContractHarness = {
   readonly cleanup?: (() => Promise<void>) | undefined;
@@ -36,6 +31,41 @@ const createTask = (
   run(store.createTask({ ...scope, status: "open", workflow, task: input }));
 
 const SPEC_PLAN_BUILD_WORKFLOW_ID = "openducktor-spec-plan-build";
+
+const transition = (store: TaskStorePort, scope: WorkspaceRef, task: TaskRecord, status: string) =>
+  run(
+    store.transitionTask({
+      ...scope,
+      taskId: task.id,
+      decide: () => Result.succeed({ status, workflowId: SPEC_PLAN_BUILD_WORKFLOW_ID }),
+    }),
+  );
+
+/** Saves an artifact as the user. Without a `status`, the task keeps its status. */
+const saveArtifact = (
+  store: TaskStorePort,
+  scope: WorkspaceRef,
+  task: TaskRecord,
+  code: string,
+  markdown: string,
+  { status, ...review }: { status?: string; verdict?: string } = {},
+) =>
+  run(
+    store.saveWorkflowArtifact({
+      decide: (current) =>
+        Result.succeed({
+          status: status ?? current.status,
+          workflowId: SPEC_PLAN_BUILD_WORKFLOW_ID,
+        }),
+      sourceTool: "workflow_artifact_save",
+      updatedBy: "user",
+      ...scope,
+      taskId: task.id,
+      markdown,
+      ...review,
+      code,
+    }),
+  );
 
 export const describeTaskStorePortContract = (
   name: string,
@@ -123,22 +153,8 @@ export const describeTaskStorePortContract = (
           priority: 2,
         });
 
-        await run(
-          store.transitionTask({
-            ...scope,
-            taskId: olderSpecReady.id,
-            decide: () =>
-              Result.succeed({ status: "spec_ready", workflowId: SPEC_PLAN_BUILD_WORKFLOW_ID }),
-          }),
-        );
-        await run(
-          store.transitionTask({
-            ...scope,
-            taskId: newerSpecReady.id,
-            decide: () =>
-              Result.succeed({ status: "spec_ready", workflowId: SPEC_PLAN_BUILD_WORKFLOW_ID }),
-          }),
-        );
+        await transition(store, scope, olderSpecReady, "spec_ready");
+        await transition(store, scope, newerSpecReady, "spec_ready");
 
         const tasks = await run(store.listTasks(scope));
 
@@ -171,55 +187,13 @@ export const describeTaskStorePortContract = (
         priority: 2,
       });
 
-      await run(
-        store.saveWorkflowArtifact({
-          decide: (current) =>
-            Result.succeed({ status: current.status, workflowId: SPEC_PLAN_BUILD_WORKFLOW_ID }),
-          sourceTool: "workflow_artifact_save",
-          updatedBy: "user",
-          ...scope,
-          taskId: task.id,
-          markdown: " # First spec ",
-          code: "spec",
-        }),
-      );
-      const latestSpec = await run(
-        store.saveWorkflowArtifact({
-          decide: (current) =>
-            Result.succeed({ status: current.status, workflowId: SPEC_PLAN_BUILD_WORKFLOW_ID }),
-          sourceTool: "workflow_artifact_save",
-          updatedBy: "user",
-          ...scope,
-          taskId: task.id,
-          markdown: "# Second spec",
-          code: "spec",
-        }),
-      );
-      const plan = await run(
-        store.saveWorkflowArtifact({
-          decide: (current) =>
-            Result.succeed({ status: current.status, workflowId: SPEC_PLAN_BUILD_WORKFLOW_ID }),
-          sourceTool: "workflow_artifact_save",
-          updatedBy: "user",
-          ...scope,
-          taskId: task.id,
-          markdown: "# Plan",
-          code: "plan",
-        }),
-      );
-      const reviewed = await run(
-        store.saveWorkflowArtifact({
-          decide: () =>
-            Result.succeed({ status: "closed", workflowId: SPEC_PLAN_BUILD_WORKFLOW_ID }),
-          sourceTool: "workflow_artifact_save",
-          updatedBy: "user",
-          ...scope,
-          taskId: task.id,
-          markdown: "# Approved",
-          verdict: "approved",
-          code: "qaReport",
-        }),
-      );
+      await saveArtifact(store, scope, task, "spec", " # First spec ");
+      const latestSpec = await saveArtifact(store, scope, task, "spec", "# Second spec");
+      const plan = await saveArtifact(store, scope, task, "plan", "# Plan");
+      const reviewed = await saveArtifact(store, scope, task, "qaReport", "# Approved", {
+        status: "closed",
+        verdict: "approved",
+      });
       const metadata = await run(store.getTaskMetadata({ ...scope, taskId: task.id }));
 
       expect(latestSpec.artifact).toMatchObject({ markdown: "# Second spec", revision: 2 });
@@ -250,43 +224,12 @@ export const describeTaskStorePortContract = (
         priority: 2,
       });
 
-      await run(
-        store.saveWorkflowArtifact({
-          decide: (current) =>
-            Result.succeed({ status: current.status, workflowId: SPEC_PLAN_BUILD_WORKFLOW_ID }),
-          sourceTool: "workflow_artifact_save",
-          updatedBy: "user",
-          ...scope,
-          taskId: task.id,
-          markdown: "# Spec",
-          code: "spec",
-        }),
-      );
-      await run(
-        store.saveWorkflowArtifact({
-          decide: (current) =>
-            Result.succeed({ status: current.status, workflowId: SPEC_PLAN_BUILD_WORKFLOW_ID }),
-          sourceTool: "workflow_artifact_save",
-          updatedBy: "user",
-          ...scope,
-          taskId: task.id,
-          markdown: "# Plan",
-          code: "plan",
-        }),
-      );
-      await run(
-        store.saveWorkflowArtifact({
-          decide: () =>
-            Result.succeed({ status: "ai_review", workflowId: SPEC_PLAN_BUILD_WORKFLOW_ID }),
-          sourceTool: "workflow_artifact_save",
-          updatedBy: "user",
-          ...scope,
-          taskId: task.id,
-          markdown: "# Rejected",
-          verdict: "rejected",
-          code: "qaReport",
-        }),
-      );
+      await saveArtifact(store, scope, task, "spec", "# Spec");
+      await saveArtifact(store, scope, task, "plan", "# Plan");
+      await saveArtifact(store, scope, task, "qaReport", "# Rejected", {
+        status: "ai_review",
+        verdict: "rejected",
+      });
       await run(store.clearWorkflowArtifacts({ ...scope, taskId: task.id, codes: ["qaReport"] }));
       const cleared = await run(store.getTaskMetadata({ ...scope, taskId: task.id }));
       expect(Object.keys(cleared.artifacts).toSorted()).toEqual(["plan", "spec"]);
@@ -360,50 +303,21 @@ export const describeTaskStorePortContract = (
         workingDirectory: "/repos/fairnest/worktrees/build-session-other",
       });
 
-      await run(
-        store.upsertAgentSession({
-          ownershipScope: {
-            catalogRevision: 0,
-            workspaces: [scope],
-          },
-          ...scope,
-          taskId: task.id,
-          session: buildSession,
-        }),
-      );
-      await run(
-        store.upsertAgentSession({
-          ownershipScope: {
-            catalogRevision: 0,
-            workspaces: [scope],
-          },
-          ...scope,
-          taskId: task.id,
-          session: qaSession,
-        }),
-      );
-      await run(
-        store.upsertAgentSession({
-          ownershipScope: {
-            catalogRevision: 0,
-            workspaces: [scope],
-          },
-          ...scope,
-          taskId: task.id,
-          session: updatedBuildSession,
-        }),
-      );
-      await run(
-        store.upsertAgentSession({
-          ownershipScope: {
-            catalogRevision: 0,
-            workspaces: [scope],
-          },
-          ...scope,
-          taskId: task.id,
-          session: sameExternalIdOtherWorktreeSession,
-        }),
-      );
+      for (const session of [
+        buildSession,
+        qaSession,
+        updatedBuildSession,
+        sameExternalIdOtherWorktreeSession,
+      ]) {
+        await run(
+          store.upsertAgentSession({
+            ownershipScope: { catalogRevision: 0, workspaces: [scope] },
+            ...scope,
+            taskId: task.id,
+            session,
+          }),
+        );
+      }
       await expect(
         run(store.getTaskMetadata({ ...scope, taskId: task.id })),
       ).resolves.toMatchObject({
@@ -465,14 +379,7 @@ export const describeTaskStorePortContract = (
         issueType: "task",
         priority: 2,
       });
-      await run(
-        store.transitionTask({
-          ...scope,
-          taskId: closed.id,
-          decide: () =>
-            Result.succeed({ status: "closed", workflowId: SPEC_PLAN_BUILD_WORKFLOW_ID }),
-        }),
-      );
+      await transition(store, scope, closed, "closed");
 
       await expect(run(store.listTasks({ ...scope, doneVisibleDays: 0 }))).resolves.not.toEqual(
         expect.arrayContaining([expect.objectContaining({ id: closed.id })]),

@@ -41,7 +41,7 @@ export const createWorkspaceFileRunnerServices = (
     }),
   );
   return {
-    /** Ends the tree refreshes and clears their views. The `workspace_files` stop part runs it. */
+    /** Ends the tree refreshes and clears their views. The quiesce phase runs it. */
     dispose: files.dispose,
     commands: createWorkspaceFilesCommandHandlers(files),
   };

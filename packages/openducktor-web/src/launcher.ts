@@ -5,28 +5,19 @@ import { createServer as createHttpServer } from "node:http";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { OPENDUCKTOR_DEV_INSTANCE_ENV } from "@openducktor/contracts";
-import {
-  checkStartupSettingsEffect,
-  type McpBridgeDiscoveryMode,
-  type OpenDucktorConfigDirScope,
-} from "@openducktor/host";
+import { checkStartupSettingsEffect, type OpenDucktorConfigDirScope } from "@openducktor/host";
 import { Effect } from "effect";
-import { z } from "zod";
-import { parseBasePathEffect } from "./browser-url-validation";
 import { isClosedTerminalError } from "./closed-terminal";
-import {
-  type BrowserRuntimeConfigState,
-  createBrowserRuntimeConfigState,
-  readBrowserRuntimeConfig,
-} from "./browser-runtime-config-state";
+import { listenOnTcpPort } from "@openducktor/remote-host/listen-on-tcp-port";
 import {
   causeToWebBoundaryError,
   combineWebErrors,
   errorMessage,
   runWebBoundary,
+  toWebOperationError,
   WebDependencyError,
+  webDependencyFailure,
   type WebError,
-  WebOperationError,
   WebResourceError,
   WebValidationError,
 } from "@openducktor/remote-host/effect/web-errors";
@@ -50,7 +41,6 @@ import {
   isLoopbackHost,
   isRemoteExternalOrigin,
   LOCALHOST,
-  parseHostEffect,
   parseHttpOriginEffect,
   portOfHttpOrigin,
 } from "@openducktor/remote-host/http-origin";
@@ -62,7 +52,8 @@ import {
   type TypescriptHostBackend,
   type TypescriptHostBackendOptions,
 } from "./typescript-host-backend";
-import { resolveWebProvidedToolPathsEffect } from "./web-tool-discovery";
+
+const READINESS_TIMEOUT_MS = 60_000;
 
 type CommonLauncherOptions = {
   packageRoot: string;
@@ -73,7 +64,6 @@ type CommonLauncherOptions = {
   basePath?: string;
   remoteEndpoint?: string;
   remotePort?: number;
-  readinessTimeoutMs?: number;
 };
 
 export type LauncherOptions = CommonLauncherOptions &
@@ -90,9 +80,6 @@ export type LauncherOptions = CommonLauncherOptions &
       }
   );
 
-export const resolveWebMcpBridgeDiscoveryMode = (workspaceMode: boolean): McpBridgeDiscoveryMode =>
-  workspaceMode ? "development" : "production";
-
 export const resolveWebConfigDirScope = (workspaceMode: boolean): OpenDucktorConfigDirScope =>
   workspaceMode ? "dev" : "production";
 
@@ -108,13 +95,10 @@ type WebLauncherDiscoverySelection =
 export type WebLauncherHostBackendOptions = CommonWebLauncherHostBackendOptions &
   WebLauncherDiscoverySelection;
 
-export const buildWebLauncherBaseEnv = (
-  options: WebLauncherDiscoverySelection,
-  processEnv: NodeJS.ProcessEnv = process.env,
-): NodeJS.ProcessEnv =>
+const buildWebLauncherBaseEnv = (options: WebLauncherDiscoverySelection): NodeJS.ProcessEnv =>
   options.workspaceMode
-    ? { ...processEnv, [OPENDUCKTOR_DEV_INSTANCE_ENV]: options.developmentInstanceId }
-    : { ...processEnv };
+    ? { ...process.env, [OPENDUCKTOR_DEV_INSTANCE_ENV]: options.developmentInstanceId }
+    : { ...process.env };
 
 export const startWebLauncherHostBackendEffect = ({
   developmentInstanceId,
@@ -127,7 +111,7 @@ export const startWebLauncherHostBackendEffect = ({
   return startTypescriptHostBackendEffect({
     ...hostOptions,
     configDirScope: resolveWebConfigDirScope(workspaceMode),
-    mcpBridgeDiscoveryMode: resolveWebMcpBridgeDiscoveryMode(workspaceMode),
+    mcpBridgeDiscoveryMode: workspaceMode ? "development" : "production",
     processEnv: buildWebLauncherBaseEnv(selection),
   });
 };
@@ -164,7 +148,7 @@ const logFrontendAvailability = (
   });
 
 export const writeRuntimeConfigResponse = (
-  runtimeConfigState: BrowserRuntimeConfigState,
+  runtimeConfig: Promise<string>,
   response: {
     end(body: string): void;
     setHeader(name: string, value: string): void;
@@ -173,11 +157,11 @@ export const writeRuntimeConfigResponse = (
   reportFailure: (cause: unknown) => void,
 ): Promise<void> => {
   response.setHeader("cache-control", "no-store");
-  return Promise.resolve(readBrowserRuntimeConfig(runtimeConfigState))
-    .then((runtimeConfig) => {
+  return runtimeConfig
+    .then((body) => {
       response.statusCode = 200;
       response.setHeader("content-type", "application/json; charset=utf-8");
-      response.end(runtimeConfig);
+      response.end(body);
     })
     .catch(reportFailure);
 };
@@ -206,13 +190,6 @@ const defaultWebSignalProcessBoundary: WebSignalProcessBoundary = {
     console.error(`OpenDucktor web fatal boundary: ${errorMessage(cause)}`);
   },
 };
-
-export { logDuplicateWebTerminationNotice } from "./launcher-lifecycle";
-
-const resolveWebSignalExitCode = (
-  requestedExitCode: number,
-  duplicateTerminationLogFailed: boolean,
-): number => (duplicateTerminationLogFailed ? 1 : requestedExitCode);
 
 const stopLauncherForSignalEffect = (
   signal: NodeJS.Signals,
@@ -278,8 +255,7 @@ export const runWebSignalShutdown = async ({
 
   try {
     closeDuplicateTerminationLogAdmission();
-    const duplicateTerminationLogFailed = await awaitDuplicateTerminationLog();
-    resolvedExitCode = resolveWebSignalExitCode(resolvedExitCode, duplicateTerminationLogFailed);
+    if (await awaitDuplicateTerminationLog()) resolvedExitCode = 1;
   } catch (duplicateLogCause) {
     boundary.reportFailure(duplicateLogCause);
     resolvedExitCode = 1;
@@ -345,19 +321,13 @@ export const viteServerOptions = (options: LauncherOptions): ViteServerOptions =
 
 const startViteServerEffect = (
   options: LauncherOptions,
-  runtimeConfigState: BrowserRuntimeConfigState,
+  runtimeConfig: Promise<string>,
   logger: WebLogger,
 ): Effect.Effect<StartedFrontendServer, WebError> =>
   Effect.gen(function* () {
     const { createServer } = yield* Effect.tryPromise({
       try: () => import("vite"),
-      catch: (cause) =>
-        new WebDependencyError({
-          dependency: "vite",
-          operation: "import",
-          message: errorMessage(cause),
-          cause,
-        }),
+      catch: webDependencyFailure("vite", "import"),
     });
     return yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
@@ -377,7 +347,7 @@ const startViteServerEffect = (
                   configureServer(devServer) {
                     devServer.middlewares.use(RUNTIME_CONFIG_PATH, (_request, response) => {
                       void writeRuntimeConfigResponse(
-                        runtimeConfigState,
+                        runtimeConfig,
                         response,
                         defaultWebSignalProcessBoundary.reportFailure,
                       );
@@ -391,38 +361,20 @@ const startViteServerEffect = (
                 ws: { server: httpServer },
               },
             }),
-          catch: (cause) =>
-            new WebDependencyError({
-              dependency: "vite",
-              operation: "create-server",
-              message: errorMessage(cause),
-              cause,
-              details: { frontendPort: options.frontendPort },
-            }),
+          catch: webDependencyFailure("vite", "create-server", {
+            frontendPort: options.frontendPort,
+          }),
         });
         httpServer.on("request", server.middlewares);
         const close = (): Promise<void> =>
           closeViteFrontendServer({ close: () => server.close(), httpServer });
         const startedServer = { close };
 
-        yield* restore(
+        const port = yield* restore(
           Effect.tryPromise({
             try: () =>
-              new Promise<void>((resolve, reject) => {
-                httpServer.once("error", reject);
-                httpServer.listen(options.frontendPort, options.host?.trim() || LOCALHOST, () => {
-                  httpServer.off("error", reject);
-                  resolve();
-                });
-              }),
-            catch: (cause) =>
-              new WebDependencyError({
-                dependency: "vite",
-                operation: "listen",
-                message: errorMessage(cause),
-                cause,
-                details: { frontendPort: options.frontendPort },
-              }),
+              listenOnTcpPort(httpServer, options.frontendPort, options.host?.trim() || LOCALHOST),
+            catch: webDependencyFailure("vite", "listen", { frontendPort: options.frontendPort }),
           }),
         ).pipe(
           Effect.catch((error) =>
@@ -440,32 +392,19 @@ const startViteServerEffect = (
             ),
           ),
         );
-        const address = z.object({ port: z.number() }).safeParse(httpServer.address());
-        if (!address.success) {
-          return yield* preserveLauncherFailureAfterStop(
-            new WebDependencyError({
-              dependency: "vite",
-              operation: "resolve-listening-port",
-              message: "The frontend server did not expose its listening TCP port.",
-              details: { frontendPort: options.frontendPort },
-            }),
-            closeFrontendServerEffect(startedServer),
-            logger,
-          );
-        }
-        return { close, httpServer, port: address.data.port };
+        return { close, port };
       }),
     );
   });
 
 const startFrontendServerEffect = (
   options: LauncherOptions,
-  runtimeConfigState: BrowserRuntimeConfigState,
+  runtimeConfig: Promise<string>,
   logger: WebLogger,
 ): Effect.Effect<StartedFrontendServer, WebError> =>
   options.workspaceMode
-    ? startViteServerEffect(options, runtimeConfigState, logger)
-    : startStaticFrontendServerEffect(options, runtimeConfigState);
+    ? startViteServerEffect(options, runtimeConfig, logger)
+    : startStaticFrontendServerEffect(options, runtimeConfig);
 
 export const preserveLauncherFailureAfterStop = (
   launcherFailure: WebError,
@@ -490,10 +429,7 @@ export const preserveLauncherFailureAfterStop = (
       errorMessage(launcherFailure),
       failures,
     );
-    if (failure) {
-      return yield* failure;
-    }
-    return yield* launcherFailure;
+    return yield* failure ?? launcherFailure;
   });
 
 const createLauncherLifecycle = (logger: WebLogger): Effect.Effect<WebLauncherLifecycle> =>
@@ -506,14 +442,8 @@ const createLauncherLifecycle = (logger: WebLogger): Effect.Effect<WebLauncherLi
     },
     reportFailure: defaultWebSignalProcessBoundary.reportFailure,
     runSignalShutdown: runWebSignalShutdown,
-    stopResources: ({ closeFrontend, frontendServer, hostBackend }) =>
-      stopLauncherServicesEffect(
-        { frontendServer, hostBackend, logger },
-        {
-          closeServer: (server) => runWebBoundary(closeFrontend(server)),
-          stopHost: (backend) => backend.stop(),
-        },
-      ),
+    stopResources: ({ closeFrontend, hostBackend }) =>
+      stopLauncherServicesEffect({ closeFrontend, hostBackend, logger }),
   });
 
 const runStartedLauncherEffect = ({
@@ -526,8 +456,6 @@ const runStartedLauncherEffect = ({
   hostBackend,
   logger,
   owner,
-  readinessTimeoutMs,
-  readinessUrl,
 }: {
   appToken: string;
   backendUrl: string;
@@ -538,8 +466,6 @@ const runStartedLauncherEffect = ({
   hostBackend: TypescriptHostBackend;
   logger: WebLogger;
   owner: WebLauncherLifecycle;
-  readinessTimeoutMs: number;
-  readinessUrl: string;
 }): Effect.Effect<number, WebError> =>
   Effect.gen(function* () {
     const launcherExit = yield* Effect.exit(
@@ -549,7 +475,7 @@ const runStartedLauncherEffect = ({
           "info",
           "Waiting for OpenDucktor TypeScript host readiness...",
         );
-        yield* waitForBackendEffect(readinessUrl, appToken, readinessTimeoutMs, hostBackend);
+        yield* waitForBackendEffect(backendUrl, appToken, READINESS_TIMEOUT_MS, hostBackend);
         yield* logFrontendAvailability(
           frontendServer.port,
           backendUrl,
@@ -561,13 +487,7 @@ const runStartedLauncherEffect = ({
 
         const exitCode = yield* Effect.tryPromise({
           try: () => hostBackend.exited,
-          catch: (cause) =>
-            new WebDependencyError({
-              dependency: "typescript-host-backend",
-              operation: "await-exit",
-              message: errorMessage(cause),
-              cause,
-            }),
+          catch: webDependencyFailure("typescript-host-backend", "await-exit"),
         });
         yield* owner.completeAfterHostExit();
         return exitCode;
@@ -589,14 +509,14 @@ const runWithLauncherSignalsEffect = <Success, Failure>(
   operation: Effect.Effect<Success, Failure>,
 ): Effect.Effect<Success, Failure> => {
   const handleSigint = (): void => {
-    void owner.handleTermination("SIGINT", 130);
+    owner.handleTermination("SIGINT", 130);
   };
   const handleSigterm = (): void => {
-    void owner.handleTermination("SIGTERM", 143);
+    owner.handleTermination("SIGTERM", 143);
   };
   // A closed terminal sends SIGHUP. Without a handler, Node exits before the host stops runtimes.
   const handleSighup = (): void => {
-    void owner.handleTermination("SIGHUP", 129);
+    owner.handleTermination("SIGHUP", 129);
   };
 
   return Effect.acquireUseRelease(
@@ -621,7 +541,7 @@ export const validateLauncherNetworkOptionsEffect = (options: {
   bindHost: string;
   externalUrl: string | undefined;
   remoteEndpoint?: string | undefined;
-}): Effect.Effect<string | undefined, WebValidationError> =>
+}): Effect.Effect<void, WebValidationError> =>
   Effect.gen(function* () {
     if (options.externalUrl !== undefined) {
       const origin = yield* parseHttpOriginEffect(
@@ -670,33 +590,19 @@ export const validateLauncherNetworkOptionsEffect = (options: {
         details: { basePath: options.basePath },
       });
     }
-    return options.basePath === undefined
-      ? undefined
-      : yield* parseBasePathEffect(options.basePath, "--base-path");
   });
 
 const allocateRemotePortEffect = () =>
   Effect.tryPromise({
-    try: () =>
-      new Promise<number>((resolve, reject) => {
-        const reservation = createPortReservation();
-        reservation.once("error", reject);
-        reservation.listen(0, LOCALHOST, () => {
-          const address = z.object({ port: z.number() }).safeParse(reservation.address());
-          if (!address.success) {
-            reservation.close();
-            reject(new Error("Remote listener has no TCP port."));
-            return;
-          }
-          reservation.close((error) => (error ? reject(error) : resolve(address.data.port)));
-        });
-      }),
-    catch: (cause) =>
-      new WebOperationError({
-        operation: "remote.allocate-port",
-        message: errorMessage(cause),
-        cause,
-      }),
+    try: async () => {
+      const reservation = createPortReservation();
+      const port = await listenOnTcpPort(reservation, 0, LOCALHOST);
+      await new Promise<void>((resolve, reject) => {
+        reservation.close((error) => (error ? reject(error) : resolve()));
+      });
+      return port;
+    },
+    catch: (cause) => toWebOperationError(cause, "remote.allocate-port"),
   });
 
 export const runLauncherEffect = (
@@ -704,38 +610,27 @@ export const runLauncherEffect = (
   logger: WebLogger,
 ): Effect.Effect<number, WebError> =>
   Effect.gen(function* () {
-    const readinessTimeoutMs = options.readinessTimeoutMs ?? 60_000;
     const controlToken = randomUUID();
     const appToken = randomUUID();
-    const runtimeConfigState = createBrowserRuntimeConfigState();
+    const runtimeConfig = Promise.withResolvers<string>();
     const developmentInstanceId = options.workspaceMode ? options.developmentInstanceId : undefined;
-    const bindHost = yield* parseHostEffect(options.host ?? LOCALHOST, "--host", true);
+    // The CLI normalized the host and the base path.
+    const bindHost = options.host ?? LOCALHOST;
+    const { basePath } = options;
     const externalUrl = options.externalUrl?.trim();
     const remoteEndpoint = options.remoteEndpoint ?? process.env.OPENDUCKTOR_REMOTE_ENDPOINT;
-    const basePath = yield* validateLauncherNetworkOptionsEffect({
-      basePath: options.basePath,
+    yield* validateLauncherNetworkOptionsEffect({
+      basePath,
       bindHost,
       externalUrl,
       remoteEndpoint,
     });
     const networkBrowser = !isLoopbackHost(bindHost) || isRemoteExternalOrigin(externalUrl);
-    const localConfigState = networkBrowser
-      ? createBrowserRuntimeConfigState()
-      : runtimeConfigState;
+    const localConfig = networkBrowser ? Promise.withResolvers<string>() : runtimeConfig;
     yield* checkStartupSettingsEffect(
       resolveWebConfigDirScope(options.workspaceMode),
       process.env,
-    ).pipe(
-      Effect.mapError(
-        (cause) =>
-          new WebOperationError({
-            operation: "web.launcher.check-settings",
-            message: errorMessage(cause),
-            cause,
-          }),
-      ),
-    );
-    const providedToolPaths = yield* resolveWebProvidedToolPathsEffect();
+    ).pipe(Effect.mapError((cause) => toWebOperationError(cause, "web.launcher.check-settings")));
     const hostDiscoveryOptions = options.workspaceMode
       ? {
           developmentInstanceId: options.developmentInstanceId,
@@ -750,7 +645,7 @@ export const runLauncherEffect = (
         yield* writeWebLogEffect(logger, "info", "Starting OpenDucktor frontend server...");
         const frontendServer = yield* startFrontendServerEffect(
           { ...options, host: bindHost },
-          runtimeConfigState,
+          runtimeConfig.promise,
           logger,
         );
         yield* owner.registerFrontend(frontendServer);
@@ -758,7 +653,7 @@ export const runLauncherEffect = (
         if (networkBrowser) {
           localFrontend = yield* startFrontendServerEffect(
             { ...options, host: LOCALHOST, frontendPort: 0 },
-            localConfigState,
+            localConfig.promise,
             logger,
           );
           const localServer = localFrontend;
@@ -806,7 +701,6 @@ export const runLauncherEffect = (
             controlToken,
             appToken,
             onBackgroundFailure: defaultWebSignalProcessBoundary.reportFailure,
-            providedToolPaths,
             logger,
             ...hostDiscoveryOptions,
           }),
@@ -832,7 +726,7 @@ export const runLauncherEffect = (
           networkBrowser ? LOCALHOST : readinessHostForBind(bindHost),
         );
         if (networkBrowser) {
-          localConfigState.publish(buildBrowserRuntimeConfigJson(privateBackendUrl, appToken));
+          localConfig.resolve(buildBrowserRuntimeConfigJson(privateBackendUrl, appToken));
           let remotePort =
             options.remotePort ??
             Number(process.env.OPENDUCKTOR_REMOTE_PORT ?? options.backendPort);
@@ -845,7 +739,7 @@ export const runLauncherEffect = (
             externalUrl,
             bindHost,
             remotePort,
-          ).browserUrl;
+          );
           const endpoint = remoteEndpoint ?? browserUrl;
           if (endpoint.startsWith("https:") && basePath === undefined) {
             yield* writeWebLogEffect(
@@ -874,7 +768,7 @@ export const runLauncherEffect = (
                 ),
               ),
             );
-          runtimeConfigState.publish(JSON.stringify({ mode: "remote", backendUrl: endpoint }));
+          runtimeConfig.resolve(JSON.stringify({ mode: "remote", backendUrl: endpoint }));
         } else {
           const browserUrl = buildBrowserBackendUrl(
             basePath,
@@ -882,8 +776,8 @@ export const runLauncherEffect = (
             externalUrl,
             bindHost,
             hostBackend.port,
-          ).browserUrl;
-          runtimeConfigState.publish(buildBrowserRuntimeConfigJson(browserUrl, appToken));
+          );
+          runtimeConfig.resolve(buildBrowserRuntimeConfigJson(browserUrl, appToken));
           const environment = { ...process.env };
           const remoteRequested =
             options.remoteEndpoint !== undefined ||
@@ -916,11 +810,6 @@ export const runLauncherEffect = (
           hostBackend,
           logger,
           owner,
-          readinessTimeoutMs,
-          readinessUrl: buildBackendUrl(
-            hostBackend.port,
-            networkBrowser ? LOCALHOST : readinessHostForBind(bindHost),
-          ),
         });
       }),
     );

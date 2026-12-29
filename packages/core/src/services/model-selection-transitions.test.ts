@@ -6,13 +6,13 @@ import {
 } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentModelSelection } from "../types/agent-orchestrator";
 import {
+  coerceVisibleSelectionToCatalog,
   resolveInitialModelSelection,
   resolveModelSelectionForModelChange,
   resolveModelSelectionForPair,
   resolveModelSelectionForProfileChange,
   resolveModelSelectionForRuntimeChange,
   resolveModelSelectionForVariantChange,
-  resolvePreferredModelSelection,
 } from "./model-selection-state";
 
 const CATALOG: AgentModelCatalog = {
@@ -105,6 +105,29 @@ describe("model-selection-state", () => {
     ).toBeNull();
   });
 
+  test("falls back from a missing requested model only to a default that the catalog has", () => {
+    const missingModel = { ...EXPLICIT_SELECTION, modelId: "missing" };
+    const input = {
+      catalog: CATALOG,
+      runtimeKind: "opencode",
+      selectedModel: missingModel,
+    } as const;
+    expect(
+      resolveInitialModelSelection({ ...input, defaultSelection: EXPLICIT_SELECTION }),
+    ).toEqual(EXPLICIT_SELECTION);
+    expect(resolveInitialModelSelection({ ...input, defaultSelection: missingModel })).toBeNull();
+  });
+
+  test("does not create a variant-only selection", () => {
+    expect(
+      resolveModelSelectionForVariantChange({
+        catalog: CATALOG,
+        currentSelection: null,
+        variant: "high",
+      }),
+    ).toBeNull();
+  });
+
   test("changes runtime from caller-owned inputs without a workflow role", () => {
     expect(
       resolveModelSelectionForRuntimeChange({
@@ -165,7 +188,7 @@ describe("model-selection-state", () => {
           variant: "high",
           profileId: "reviewer",
         },
-        modelKey: "anthropic/claude-sonnet",
+        model: CATALOG.models[1]!,
         runtimeKind: "opencode",
         preferredVariant: "high",
         preferredSpeed: undefined,
@@ -180,21 +203,16 @@ describe("model-selection-state", () => {
 
     expect(
       resolveModelSelectionForModelChange({
-        catalog: {
-          ...CATALOG,
-          models: [
-            {
-              id: "runtime-model-o3",
-              providerId: "openai",
-              providerName: "OpenAI",
-              modelId: "o3",
-              modelName: "o3",
-              variants: ["low", "high"],
-            },
-          ],
-        },
+        catalog: CATALOG,
         currentSelection: null,
-        modelKey: "openai/o3",
+        model: {
+          id: "runtime-model-o3",
+          providerId: "openai",
+          providerName: "OpenAI",
+          modelId: "o3",
+          modelName: "o3",
+          variants: ["low", "high"],
+        },
         runtimeKind: "opencode",
         preferredVariant: undefined,
         preferredSpeed: undefined,
@@ -330,24 +348,18 @@ describe("model-selection-state", () => {
     };
     const fast = { ...EXPLICIT_SELECTION, providerId: "openai", modelId: "gpt-5", speed: "fast" };
 
-    expect(
-      resolvePreferredModelSelection({
-        catalog,
-        preferredSelection: fast,
-        fallbackSelection: null,
-      })?.speed,
-    ).toBe("fast");
-    for (const modelKey of ["anthropic/claude-sonnet", "openai/gpt-5"]) {
+    expect(coerceVisibleSelectionToCatalog(catalog, fast)?.speed).toBe("fast");
+    for (const model of catalog.models) {
       expect(
         resolveModelSelectionForModelChange({
           catalog,
           currentSelection: fast,
-          modelKey,
+          model,
           runtimeKind: "opencode",
           preferredVariant: fast.variant,
           preferredSpeed: { id: fast.speed },
-        })?.speed,
-      ).toBe(modelKey === "openai/gpt-5" ? "fast" : undefined);
+        }).speed,
+      ).toBe(model.modelId === "gpt-5" ? "fast" : undefined);
     }
   });
 
@@ -407,13 +419,7 @@ describe("model-selection-state", () => {
       variant: "removed",
       profileId: "removed-profile",
     };
-    expect(
-      resolvePreferredModelSelection({
-        catalog: CATALOG,
-        preferredSelection: staleSelection,
-        fallbackSelection: null,
-      }),
-    ).toEqual({
+    expect(coerceVisibleSelectionToCatalog(CATALOG, staleSelection)).toEqual({
       runtimeKind: "opencode",
       providerId: "openai",
       modelId: "gpt-5",

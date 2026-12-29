@@ -26,21 +26,9 @@ export const createInMemoryLinkTransport = (): readonly [LinkTransportEnd, LinkT
     const receiver = target.receiver;
     if (!receiver) return;
     // Frames sent before a close still arrive, as on a socket.
-    let index = 0;
-    try {
-      while (index < target.inbox.length) {
-        const frame = target.inbox[index];
-        index += 1;
-        if (!frame) continue;
-        target.inboxBytes -= frame.byteLength;
-        receiver.onFrame(frame);
-      }
-    } finally {
-      if (index >= target.inbox.length) {
-        target.inbox.length = 0;
-      } else if (index > 0) {
-        target.inbox.splice(0, index);
-      }
+    for (const frame of target.inbox.splice(0)) {
+      target.inboxBytes -= frame.byteLength;
+      receiver.onFrame(frame);
     }
     if (!closedBy) sender.receiver?.onDrain();
   };

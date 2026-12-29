@@ -1,15 +1,11 @@
-import { type HostCommandInputRecord, RELAYED_RUNNER_COMMANDS } from "@openducktor/contracts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { createRemoteFetch } from "../../../adapters/runner-link/server-side/remote-git-port";
 import { HostValidationError } from "../../../effect/host-errors";
-import { hostErrorResponse } from "../../../interface/router/host-invoke-failure";
-import { createEffectHostCommandRouter } from "../../../interface/router/host-command-router";
-import { createRunnerCommandRelay } from "../../../interface/runner-link/server/runner-command-relay";
+import { relayRunnerCommands } from "../../../test-support/relay-runner-commands";
 import type { MachineGitPort } from "../../../ports/git-port";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { openRunnerCoreLink, type RunnerCoreLink } from "../../../test-support/runner-core-link";
-import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import {
   createRunnerStoreTestPorts,
   createWorkspaceCheckoutsTestDouble,
@@ -55,27 +51,9 @@ const openGit = async (git: Partial<MachineGitPort>) => {
     },
   );
   links.push(link);
-  const server = createEffectHostCommandRouter({
-    runnerId: TEST_RUNNER_ID,
-    handlers: createRunnerCommandRelay(
-      link,
-      RELAYED_RUNNER_COMMANDS.filter((name) => name.startsWith("git_")),
-    ),
-  });
-  const args = (input: HostCommandInputRecord) => ({
-    runnerId: TEST_RUNNER_ID,
-    workspaceId: "repo",
-    ...input,
-  });
   return {
     link,
-    invoke: (command: string, input: HostCommandInputRecord) =>
-      Effect.runPromise(server.dispatch(command, args(input))),
-    /** The error response that the client gets for a failed command. */
-    failure: async (command: string, input: HostCommandInputRecord) =>
-      hostErrorResponse(
-        await Effect.runPromise(Effect.flip(server.dispatch(command, args(input)))),
-      ),
+    ...relayRunnerCommands(link, { workspaceId: "repo" }),
   };
 };
 

@@ -109,7 +109,6 @@ export function useIssueImportSubmission({
   selectedItems,
   reviews,
   workspaceId,
-  providerId,
   providerScope,
   onComplete,
   onRefreshed,
@@ -117,7 +116,6 @@ export function useIssueImportSubmission({
   selectedItems: SourceIssue[];
   reviews: Map<string, IssueReview>;
   workspaceId: string;
-  providerId: string;
   providerScope: NonNullable<RepositoryGitProviderContext>["config"];
   onComplete: (createdCount: number) => void;
   onRefreshed: (item: SourceIssue) => void;
@@ -185,7 +183,6 @@ export function useIssueImportSubmission({
         void invalidateRepoIssueItemsQueries(queryClient, { workspaceId });
       }
       if (
-        selectedItems.length > 0 &&
         selectedItems.every(
           (item) => item.linkedTaskId || nextOutcomes.get(item.sourceId)?.outcome === "created",
         )
@@ -209,7 +206,7 @@ export function useIssueImportSubmission({
     setRefreshingId(sourceId);
     try {
       const item = await queryClient.fetchQuery({
-        queryKey: ["issue-item", providerId, { workspaceId }, providerScope, sourceId],
+        queryKey: ["issue-item", { workspaceId }, providerScope, sourceId],
         queryFn: ({ client }) => connectionHost(client).issueItemGet({ workspaceId, sourceId }),
         staleTime: 0,
       });

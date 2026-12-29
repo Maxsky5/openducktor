@@ -7,26 +7,17 @@ export const readClaudeHistoryAssistantTracking = (
 ) => {
   let lastAssistantMessage: MutableAssistantHistoryMessage | null = null;
   let lastAssistantTextMessage: MutableAssistantHistoryMessage | null = null;
-  let lastAssistantText: string | undefined;
   let lastFinalAssistantMessage: MutableAssistantHistoryMessage | null = null;
-  let lastFinalAssistantText: string | undefined;
   for (const message of history) {
     if (message.role !== "assistant") continue;
     lastAssistantMessage = message;
-    const messageText = message.text.trim();
-    if (messageText.length === 0) continue;
+    if (message.text.trim().length === 0) continue;
     lastAssistantTextMessage = message;
-    lastAssistantText = messageText;
-    if (hasFinalStopStep(message)) {
-      lastFinalAssistantMessage = message;
-      lastFinalAssistantText = messageText;
-    }
+    if (hasFinalStopStep(message)) lastFinalAssistantMessage = message;
   }
   return {
     lastAssistantMessage,
     lastAssistantTextMessage,
-    lastAssistantText,
     lastFinalAssistantMessage,
-    lastFinalAssistantText,
   };
 };

@@ -140,7 +140,6 @@ export function copyTags(tags: readonly Tag[]): Tag[] {
 export const fableApiFiles = (): Map<string, DemoFile> =>
   new Map<string, DemoFile>([
     ["README.md", text("# Fable API\n\nThe HTTP API of Fable stories.\n")],
-    // Changelog entries of different branches merge side by side, as many repositories set up.
     [".gitattributes", text("CHANGELOG.md merge=union\n")],
     ["CHANGELOG.md", text("# Changelog\n\n- Stories return their chapter count.\n")],
     [
@@ -165,7 +164,6 @@ Bun.serve({ port: 8787, fetch: routes });
 export const designSystemFiles = (): Map<string, DemoFile> =>
   new Map<string, DemoFile>([
     ["README.md", text("# Design system\n\nShared components and tokens.\n")],
-    // Changelog entries of different branches merge side by side, as many repositories set up.
     [".gitattributes", text("CHANGELOG.md merge=union\n")],
     ["CHANGELOG.md", text("# Changelog\n\n- Buttons have a focus ring.\n")],
     [

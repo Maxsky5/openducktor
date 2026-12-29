@@ -10,7 +10,8 @@ import {
 import { StyleSheet } from "react-native-unistyles";
 import { useCommandBlocked } from "@/host-session/active-session-context";
 import { useAppTheme } from "@/theme/app-theme-context";
-import { allowsInputLineHeight, fieldShadow, monoWeight, withoutLineHeight } from "@/theme/tokens";
+import { allowsInputLineHeight, fieldShadow, withoutLineHeight } from "@/theme/tokens";
+import { haptics } from "@/ui/haptics";
 import { Icon, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
@@ -77,15 +78,10 @@ export function FieldBox({
 /** A text input in the desktop field chrome. The outline takes the ring color while it has focus. */
 export function FieldInput({
   editable = true,
-  mono = false,
-  style,
-  onFocus,
-  onBlur,
   ...props
-}: TextInputProps & { mono?: boolean }): ReactElement {
+}: Omit<TextInputProps, "style" | "onFocus" | "onBlur">): ReactElement {
   const theme = useAppTheme();
   const [focused, setFocused] = useState(false);
-  const withLineHeight = allowsInputLineHeight(props.multiline);
   return (
     <TextInput
       editable={editable}
@@ -94,22 +90,13 @@ export function FieldInput({
       selectionHandleColor={theme.colors.tint}
       cursorColor={theme.colors.tint}
       accessibilityState={{ disabled: !editable }}
-      onFocus={(event) => {
-        setFocused(true);
-        onFocus?.(event);
-      }}
-      onBlur={(event) => {
-        setFocused(false);
-        onBlur?.(event);
-      }}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
       style={[
         styles.box,
         focused ? styles.boxFocused : styles.boxIdle,
         styles.input,
-        withLineHeight && styles.inputLineHeight,
-        mono && styles.inputMono,
-        mono && withLineHeight && styles.inputMonoLineHeight,
-        style,
+        allowsInputLineHeight(props.multiline) && styles.inputLineHeight,
       ]}
       {...props}
     />
@@ -175,27 +162,31 @@ export function ToolbarButton({
   );
 }
 
+/** A phone shows the Markdown text or its preview, one at a time. */
+export type EditorView = "write" | "preview";
+
+const EDITOR_VIEWS = [
+  { value: "write", label: "Write", icon: "file-pen-line" },
+  { value: "preview", label: "Preview", icon: "eye" },
+] as const;
+
 /**
- * Two or three views of a text as the desktop inline view switch: a quiet track with the
+ * The Markdown text or its preview, as the desktop inline view switch: a quiet track with the
  * selected view on a white segment. Each option has an icon and a short name.
  */
-export function ViewSwitch<Value extends string>({
+export function ViewSwitch({
   label,
-  options,
   value,
   onChange,
-  disabled = false,
 }: {
   label: string;
-  options: readonly { value: Value; label: string; icon: IconName }[];
-  value: Value;
-  onChange: (value: Value) => void;
-  disabled?: boolean;
+  value: EditorView;
+  onChange: (value: EditorView) => void;
 }): ReactElement {
   const theme = useAppTheme();
   return (
     <View style={styles.switchTrack} accessibilityRole="radiogroup" accessibilityLabel={label}>
-      {options.map((option) => {
+      {EDITOR_VIEWS.map((option) => {
         const selected = option.value === value;
         const color = selected ? theme.desktop.foreground : theme.desktop.mutedForeground;
         return (
@@ -203,9 +194,10 @@ export function ViewSwitch<Value extends string>({
             key={option.value}
             feedback="opacity"
             onPress={() => {
-              if (!selected) onChange(option.value);
+              if (selected) return;
+              haptics.selection();
+              onChange(option.value);
             }}
-            disabled={disabled}
             radius={theme.radius.sm}
             hitSlop={{ top: 8, bottom: 8 }}
             accessibilityRole="radio"
@@ -251,11 +243,6 @@ const styles = StyleSheet.create((theme) => ({
     ...withoutLineHeight(theme.type.body),
   },
   inputLineHeight: { lineHeight: theme.type.body.lineHeight },
-  inputMono: {
-    ...monoWeight("regular"),
-    fontSize: 13,
-  },
-  inputMonoLineHeight: { lineHeight: 24 },
   toolbarButton: {
     minHeight: 32,
     flexDirection: "row",

@@ -2,7 +2,6 @@ import type { AgentSessionLiveStateService } from "../../../application/agent-se
 import { createSessionFactProducer } from "../../../application/agent-sessions/session-fact-producer";
 import type { ServerLinkPort } from "../../../ports/server-request-port";
 import { createSessionFactOperationHandlers } from "../../../interface/runner-link/runner/session-fact-operation-handlers";
-import type { NodeRunnerLiveInputs } from "../../../adapters/runner-link/runner-side/server-live-inputs";
 
 /**
  * The session facts of the runner. Its live sessions detect the facts that the server saves, such
@@ -16,13 +15,12 @@ export const createSessionFactRunnerServices = (
     "reportPersistenceFault" | "mayNameWorkspaceSession"
   >,
 ) => {
-  const inputs: Pick<NodeRunnerLiveInputs, "persistence"> = {
-    persistence: createSessionFactProducer(link.journal.append, (ref) =>
-      live().mayNameWorkspaceSession(ref),
-    ),
-  };
   return {
-    inputs,
+    inputs: {
+      persistence: createSessionFactProducer(link.journal.append, (ref) =>
+        live().mayNameWorkspaceSession(ref),
+      ),
+    },
     operations: createSessionFactOperationHandlers({ journal: link.journal, live }),
   };
 };

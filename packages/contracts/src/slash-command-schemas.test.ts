@@ -3,12 +3,10 @@ import {
   isManualSessionCompactionSlashCommand,
   MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
   slashCommandDescriptorSchema,
-  slashCommandSourceSchema,
 } from "./slash-command-schemas";
 
 describe("system slash commands", () => {
   test("parses the canonical manual compaction descriptor", () => {
-    expect(slashCommandSourceSchema.parse("system")).toBe("system");
     expect(slashCommandDescriptorSchema.parse(MANUAL_SESSION_COMPACTION_SLASH_COMMAND)).toEqual(
       MANUAL_SESSION_COMPACTION_SLASH_COMMAND,
     );

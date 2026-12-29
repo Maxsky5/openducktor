@@ -52,11 +52,7 @@ export function effortSlider(scene: Scene, track: HTMLElement): EffortSlider {
     paint();
   };
 
-  const tick = (value: string): HTMLElement => {
-    const found = ticks[indexOf(value)];
-    if (!found) throw new Error(`The effort track has no level ${value}.`);
-    return found;
-  };
+  const tick = (value: string): HTMLElement => must(track, `[data-tick="${value}"]`);
 
   /** The thumb widens while the pointer holds it, and narrows on release. */
   const stretch = (to: number): void =>

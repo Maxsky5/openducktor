@@ -14,12 +14,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   type AppUpdateCommandResult,
-  type AppUpdateOperation,
-  type AppUpdateState,
   appPlatformSchema,
   appUpdateCheckInputSchema,
-  appUpdateCommandResultSchema,
-  appUpdateStateSchema,
 } from "@openducktor/contracts";
 import { OPEN_DUCKTOR_STARTUP_BACKGROUND } from "@openducktor/frontend/startup-splash/theme";
 import {
@@ -47,11 +43,12 @@ import {
   ElectronLifecycleError,
   type ElectronOperationErrorAggregate,
   ElectronOperationError,
+  electronLifecycleFailure,
+  electronOperationFailure,
   type ElectronValidationErrorAggregate,
   ElectronValidationError,
   errorMessage,
   isElectronError,
-  jsonIssues,
 } from "../effect/electron-errors";
 import {
   ELECTRON_APP_UPDATE_CHECK_CHANNEL,
@@ -61,7 +58,6 @@ import {
   ELECTRON_APP_UPDATE_STATE_CHANGED_CHANNEL,
   ELECTRON_LOCAL_ATTACHMENT_PREVIEW_CHANNEL,
   ELECTRON_OPEN_EXTERNAL_URL_CHANNEL,
-  type ElectronAppUpdateCheckInput,
 } from "../shared/electron-bridge-contract";
 import { ELECTRON_TASK_ASSET_PROTOCOL } from "../shared/electron-task-asset-url";
 import {
@@ -98,6 +94,7 @@ import {
 } from "./electron-main-lifecycle";
 import { createElectronMainLogger, initializeElectronMainLogger } from "./electron-main-logger";
 import { createElectronMainRuntimeBindings } from "./electron-main-runtime-bindings";
+import { runElectronMainTask as runReportedTask } from "./electron-main-task-owner";
 import {
   createDataUpgradeWindowHook,
   createElectronStartupWindows,
@@ -200,7 +197,6 @@ const electronMainLogger = await initializeElectronMainLogger({
 });
 const electronMainRuntimeBindings = createElectronMainRuntimeBindings(electronMainLogger);
 const electronAppUpdateLogger = electronMainRuntimeBindings.appUpdateLogger;
-const electronLifecycleLogger = electronMainRuntimeBindings.lifecycleLogger;
 const reportElectronNonFatalFailure = (message: string, cause: unknown): void => {
   void runElectronEffect(electronMainLogger.error(message, cause)).catch((cause: unknown) => {
     process.stderr.write(`OpenDucktor Electron error reporting failed: ${errorMessage(cause)}\n`);
@@ -214,7 +210,6 @@ const hostEventBus = new BufferedHostEventBus({
     ),
 });
 let remoteAccess: RemoteAccessController | null = null;
-let remoteAccessOperator: RemoteAccessOperator | null = null;
 // The build copies the native process module into `dist/native`. Electron Builder unpacks it.
 const processNativeDirectory = path.join(distDirectory, "native");
 const browserRuntime = createElectronBrowserRuntime({
@@ -245,13 +240,9 @@ let mainWindowCreated = false;
 const shutdownController = createElectronMainShutdownController({
   disposeHost: (reason) => disposeActiveElectronRuntimeForShutdownEffect(reason),
   drainHostCommands: electronMainRuntimeBindings.drainHostCommands,
-  exitProcess: (exitCode) => {
-    process.exit(exitCode);
-  },
-  logger: electronLifecycleLogger,
-  quitApp: () => {
-    app.quit();
-  },
+  exitProcess: (exitCode) => process.exit(exitCode),
+  logger: electronMainLogger,
+  quitApp: () => app.quit(),
   reportFailure: reportElectronMainFailure,
 });
 
@@ -273,9 +264,8 @@ const reportElectronMainFatalFailure = (cause: unknown): void => {
     });
 };
 
-const runElectronMainTask = electronMainRuntimeBindings.createTaskRunner(
-  reportElectronMainFatalFailure,
-);
+const runElectronMainTask = (operation: () => void | Promise<void>): void =>
+  runReportedTask(operation, reportElectronMainFatalFailure);
 
 const runElectronMainOperation = async <Result>(operation: Promise<Result>): Promise<Result> => {
   try {
@@ -296,18 +286,8 @@ type ElectronReadyRuntime = ElectronPreReadyRuntime & {
   rendererSession: ElectronSession;
 };
 
-const mapStartupPreparationError = (
-  cause: unknown,
-  operation: string,
-  message: string,
-): ElectronError =>
-  isElectronError(cause)
-    ? cause
-    : new ElectronLifecycleError({
-        operation,
-        message,
-        cause,
-      });
+const mapStartupPreparationError = (cause: unknown, operation: string): ElectronError =>
+  isElectronError(cause) ? cause : electronLifecycleFailure(operation)(cause);
 
 const startupWindows = createElectronStartupWindows({
   createWindow: (options) => new BrowserWindow(options),
@@ -335,7 +315,7 @@ const createElectronHostCommandRouter = () =>
     clientVersion: currentVersion,
     eventBus: hostEventBus,
     isPackaged: app.isPackaged,
-    lifecycleLogger: electronLifecycleLogger,
+    lifecycleLogger: electronMainLogger,
     onHostDatabaseImport,
     onBackgroundFailure: (failure) =>
       Effect.sync(() => {
@@ -376,27 +356,15 @@ const prepareElectronPreReadyRuntimeEffect = (): Effect.Effect<
       return process.exit(0);
     }
     yield* checkStartupSettingsEffect(configDirScope, process.env).pipe(
-      Effect.mapError(
-        (cause) =>
-          new ElectronLifecycleError({
-            operation: "electron.main.check-settings",
-            message: errorMessage(cause),
-            cause,
-          }),
-      ),
+      Effect.mapError(electronLifecycleFailure("electron.main.check-settings")),
     );
     yield* Effect.try({
       try: () => disableElectronKeychainStorage(app.commandLine),
-      catch: (cause) =>
-        mapStartupPreparationError(
-          cause,
-          "electron.main.disable-keychain-storage",
-          errorMessage(cause),
-        ),
+      catch: (cause) => mapStartupPreparationError(cause, "electron.main.disable-keychain-storage"),
     });
     const router = yield* createElectronHostCommandRouter().pipe(
       Effect.mapError((cause) =>
-        mapStartupPreparationError(cause, "electron.main.create-host-router", errorMessage(cause)),
+        mapStartupPreparationError(cause, "electron.main.create-host-router"),
       ),
     );
     const hostCommandRouter = {
@@ -424,13 +392,12 @@ const prepareElectronPreReadyRuntimeEffect = (): Effect.Effect<
       reportFailure: (cause) =>
         reportElectronNonFatalFailure("Remote control could not start", cause),
     });
-    remoteAccessOperator = operator;
+    registerElectronRemoteAccessIpc(ipcMain, operator, shutdownController.isHostShutdownStarted);
     yield* operator.restore(process.env);
     yield* browserRuntime.start(ipcMain, hostCommandRouter.browserService);
     const hostChannelServer = yield* Effect.tryPromise({
       try: () => startHostChannelServer(hostCommandRouter, operator),
-      catch: (cause) =>
-        mapStartupPreparationError(cause, "electron.main.start-host-channel", errorMessage(cause)),
+      catch: (cause) => mapStartupPreparationError(cause, "electron.main.start-host-channel"),
     });
     activeHostChannelServer = hostChannelServer;
     return { hostCommandRouter, hostChannelServer };
@@ -538,7 +505,7 @@ const openExternalUrlEffect = (
 
 const createMainWindowEffect = (
   rendererSession: ElectronSession,
-): Effect.Effect<ElectronBrowserWindow, ElectronOperationErrorAggregate> =>
+): Effect.Effect<void, ElectronOperationErrorAggregate> =>
   Effect.gen(function* () {
     const window = yield* Effect.try({
       try: () =>
@@ -564,12 +531,7 @@ const createMainWindowEffect = (
             webviewTag: true,
           },
         }),
-      catch: (cause) =>
-        new ElectronOperationError({
-          operation: "electron.main.create-window",
-          message: errorMessage(cause),
-          cause,
-        }),
+      catch: electronOperationFailure("electron.main.create-window"),
     });
     mainWindowCreated = true;
     browserRuntime.attachMainWindow(window);
@@ -600,102 +562,15 @@ const createMainWindowEffect = (
             details: { rendererDevUrl },
           }),
       });
-      return window;
+      return;
     }
 
     const rendererIndexPath = getRendererIndexPath();
     yield* Effect.tryPromise({
       try: () => window.loadFile(rendererIndexPath, { hash: ELECTRON_RENDERER_START_PATH }),
-      catch: (cause) =>
-        new ElectronOperationError({
-          operation: "electron.main.load-renderer-file",
-          message: errorMessage(cause),
-          path: rendererIndexPath,
-          cause,
-        }),
+      catch: electronOperationFailure("electron.main.load-renderer-file", rendererIndexPath),
     });
-    return window;
   });
-
-const createMainWindow = (rendererSession: ElectronSession): Promise<ElectronBrowserWindow> =>
-  runElectronEffect(createMainWindowEffect(rendererSession));
-
-const registerAppUpdateStateForwarding = (appUpdateService: ElectronAppUpdateService): void => {
-  appUpdateService.subscribe((state) => {
-    let parsedState: AppUpdateState;
-    try {
-      parsedState = readAppUpdateStateForIpc(state);
-    } catch (cause) {
-      runElectronMainTask(() =>
-        runElectronEffect(
-          electronMainLogger.error("OpenDucktor update state forwarding failed", cause),
-        ),
-      );
-      return;
-    }
-    sendToMainWindows(ELECTRON_APP_UPDATE_STATE_CHANGED_CHANNEL, parsedState);
-  });
-};
-
-const readElectronAppUpdateCheckInput = (
-  parsed: ReturnType<typeof appUpdateCheckInputSchema.safeParse>,
-): ElectronAppUpdateCheckInput => {
-  if (parsed.success) {
-    return parsed.data;
-  }
-
-  throw new ElectronValidationError({
-    operation: "electron.ipc.app-update-check.validate",
-    message: "Expected update check initiator to be settings or menu.",
-    field: "initiator",
-    details: { issues: jsonIssues(parsed.error.issues) },
-  });
-};
-
-const readAppUpdateStateForIpc = (state: AppUpdateState): AppUpdateState => {
-  const parsed = appUpdateStateSchema.safeParse(state);
-  if (parsed.success) {
-    return parsed.data;
-  }
-
-  throw new ElectronValidationError({
-    operation: "electron.ipc.app-update-state.validate",
-    message: "Electron app update state failed contract validation.",
-    field: "state",
-    details: { issues: jsonIssues(parsed.error.issues) },
-  });
-};
-
-const readAppUpdateCommandResultForIpc = (
-  result: AppUpdateCommandResult,
-  operation: AppUpdateOperation,
-): AppUpdateCommandResult => {
-  const parsed = appUpdateCommandResultSchema.safeParse(result);
-  if (parsed.success) {
-    return parsed.data;
-  }
-
-  throw new ElectronValidationError({
-    operation: `electron.ipc.app-update-${operation}.validate-result`,
-    message: "Electron app update command result failed contract validation.",
-    field: "result",
-    details: { issues: jsonIssues(parsed.error.issues) },
-  });
-};
-
-const createRejectedAppUpdateCommandResult = (
-  appUpdateService: ElectronAppUpdateService,
-  operation: AppUpdateOperation,
-  cause: unknown,
-): AppUpdateCommandResult => ({
-  accepted: false,
-  rejection: {
-    code: "invalid_state",
-    message: errorMessage(cause),
-    operation,
-  },
-  state: appUpdateService.getState(),
-});
 
 /**
  * Serves the host channel of the desktop windows. Commands run through the Electron invoke, so
@@ -742,12 +617,6 @@ const registerIpcHandlers = (
   hostChannelServer: ElectronHostChannelServer,
 ): void => {
   ipcMain.handle(ELECTRON_HOST_CHANNEL_ENDPOINT_CHANNEL, () => hostChannelServer.endpoint);
-  if (remoteAccessOperator)
-    registerElectronRemoteAccessIpc(
-      ipcMain,
-      remoteAccessOperator,
-      shutdownController.isHostShutdownStarted,
-    );
   registerElectronEditorClipboardIpc({ clipboard, ipcMain });
   registerElectronShortcutIpc(ipcMain, (contents) => BrowserWindow.fromWebContents(contents));
   registerElectronNativeThemeIpc(ipcMain, nativeTheme, shutdownController.isHostShutdownStarted);
@@ -775,38 +644,30 @@ const registerIpcHandlers = (
     ),
   );
 
-  ipcMain.handle(ELECTRON_APP_UPDATE_GET_STATE_CHANNEL, () =>
-    readAppUpdateStateForIpc(appUpdateService.getState()),
-  );
+  ipcMain.handle(ELECTRON_APP_UPDATE_GET_STATE_CHANNEL, () => appUpdateService.getState());
 
   ipcMain.handle(ELECTRON_APP_UPDATE_CHECK_CHANNEL, async (_event, input) => {
-    let checkInput: ElectronAppUpdateCheckInput;
-    try {
-      checkInput = readElectronAppUpdateCheckInput(appUpdateCheckInputSchema.safeParse(input));
-    } catch (cause) {
-      return readAppUpdateCommandResultForIpc(
-        createRejectedAppUpdateCommandResult(appUpdateService, "check", cause),
-        "check",
-      );
+    const checkInput = appUpdateCheckInputSchema.safeParse(input);
+    if (!checkInput.success) {
+      return {
+        accepted: false,
+        rejection: {
+          code: "invalid_state",
+          message: "Expected update check initiator to be settings or menu.",
+          operation: "check",
+        },
+        state: appUpdateService.getState(),
+      } satisfies AppUpdateCommandResult;
     }
-    return readAppUpdateCommandResultForIpc(
-      await runElectronMainOperation(appUpdateService.check(checkInput)),
-      "check",
-    );
+    return runElectronMainOperation(appUpdateService.check(checkInput.data));
   });
 
-  ipcMain.handle(ELECTRON_APP_UPDATE_DOWNLOAD_CHANNEL, async () =>
-    readAppUpdateCommandResultForIpc(
-      await runElectronMainOperation(appUpdateService.download()),
-      "download",
-    ),
+  ipcMain.handle(ELECTRON_APP_UPDATE_DOWNLOAD_CHANNEL, () =>
+    runElectronMainOperation(appUpdateService.download()),
   );
 
-  ipcMain.handle(ELECTRON_APP_UPDATE_INSTALL_CHANNEL, async () =>
-    readAppUpdateCommandResultForIpc(
-      await runElectronMainOperation(appUpdateService.install()),
-      "install",
-    ),
+  ipcMain.handle(ELECTRON_APP_UPDATE_INSTALL_CHANNEL, () =>
+    runElectronMainOperation(appUpdateService.install()),
   );
 };
 
@@ -902,16 +763,9 @@ const disposeActiveElectronRuntimeForShutdownEffect = (
 };
 
 const initializeHostEffect = (hostCommandRouter: EffectHostCommandRouter) =>
-  hostCommandRouter.initialize().pipe(
-    Effect.mapError(
-      (cause) =>
-        new ElectronLifecycleError({
-          operation: "electron.main.initialize-host",
-          message: errorMessage(cause),
-          cause,
-        }),
-    ),
-  );
+  hostCommandRouter
+    .initialize()
+    .pipe(Effect.mapError(electronLifecycleFailure("electron.main.initialize-host")));
 
 const shutdownHostForSignal = (signal: NodeJS.Signals): void => {
   runElectronMainTask(() =>
@@ -927,15 +781,8 @@ const hideWindowsForShutdown = (): void => {
 
 const waitForElectronReadyEffect = (): Effect.Effect<void, ElectronLifecycleError> =>
   Effect.tryPromise({
-    try: async () => {
-      await app.whenReady();
-    },
-    catch: (cause) =>
-      new ElectronLifecycleError({
-        operation: "electron.main.wait-ready",
-        message: errorMessage(cause),
-        cause,
-      }),
+    try: () => app.whenReady(),
+    catch: electronLifecycleFailure("electron.main.wait-ready"),
   });
 
 const configureElectronReadyRuntimeEffect = ({
@@ -945,12 +792,6 @@ const configureElectronReadyRuntimeEffect = ({
   Effect.try({
     try: () => {
       const rendererSession = session.fromPartition(ELECTRON_RENDERER_SESSION_PARTITION);
-      if (activeAppUpdateService) {
-        throw new ElectronLifecycleError({
-          operation: "electron.main.configure-app-updater",
-          message: "Electron app updater is already configured.",
-        });
-      }
       const releaseSource = createGitHubReleaseSource({
         fetch: globalThis.fetch,
         owner: "Maxsky5",
@@ -973,13 +814,7 @@ const configureElectronReadyRuntimeEffect = ({
         resourcesPath: process.resourcesPath,
       });
       activeAppUpdateService = appUpdateService;
-      if (activeNotificationRuntime) {
-        throw new ElectronLifecycleError({
-          operation: "electron.main.configure-notifications",
-          message: "Electron notification service is already configured.",
-        });
-      }
-      const notificationRuntime = createElectronNotificationRuntime({
+      activeNotificationRuntime = createElectronNotificationRuntime({
         Notification,
         getPermission: () =>
           resolveElectronNotificationPermission(
@@ -991,7 +826,6 @@ const configureElectronReadyRuntimeEffect = ({
         openExternal: (url) => shell.openExternal(url),
         platform: process.platform,
       });
-      activeNotificationRuntime = notificationRuntime;
       configureElectronLoopbackCorsPolicy(
         rendererSession,
         resolveElectronLoopbackCorsOrigin(rendererDevUrl),
@@ -1015,17 +849,14 @@ const configureElectronReadyRuntimeEffect = ({
         },
       });
       registerIpcHandlers(hostCommandRouter, appUpdateService, hostChannelServer);
-      registerAppUpdateStateForwarding(appUpdateService);
+      appUpdateService.subscribe((state) =>
+        sendToMainWindows(ELECTRON_APP_UPDATE_STATE_CHANGED_CHANNEL, state),
+      );
       forwardSystemWake(powerMonitor, sendToMainWindows);
       configureElectronDockIcon();
       return { appUpdateService, hostCommandRouter, hostChannelServer, rendererSession };
     },
-    catch: (cause) =>
-      mapStartupPreparationError(
-        cause,
-        "electron.main.configure-ready-runtime",
-        errorMessage(cause),
-      ),
+    catch: (cause) => mapStartupPreparationError(cause, "electron.main.configure-ready-runtime"),
   });
 
 const startupEffect = composeElectronMainStartupEffect({
@@ -1033,7 +864,6 @@ const startupEffect = composeElectronMainStartupEffect({
   createMainWindow: ({ appUpdateService, rendererSession }) =>
     createMainWindowEffect(rendererSession).pipe(
       Effect.tap(() => Effect.sync(() => appUpdateService.startBackgroundChecks())),
-      Effect.asVoid,
     ),
   initializeHost: ({ hostCommandRouter }) => initializeHostEffect(hostCommandRouter),
   preparePreReady: prepareElectronPreReadyRuntimeEffect,
@@ -1043,7 +873,7 @@ const startupEffect = composeElectronMainStartupEffect({
         return;
       }
       if (getMainWindows().length === 0) {
-        runElectronMainTask(() => createMainWindow(rendererSession).then(() => {}));
+        runElectronMainTask(() => runElectronEffect(createMainWindowEffect(rendererSession)));
       }
     });
   },
@@ -1054,10 +884,8 @@ const startupEffect = composeElectronMainStartupEffect({
 runElectronMainTask(() =>
   runElectronMainStartupBoundary({
     cleanupAfterFailure: () => disposeActiveElectronRuntimeEffect("startup-failure"),
-    exitProcess: (exitCode) => {
-      process.exit(exitCode);
-    },
-    logger: electronLifecycleLogger,
+    exitProcess: (exitCode) => process.exit(exitCode),
+    logger: electronMainLogger,
     markShutdownComplete: shutdownController.markHostShutdownComplete,
     markShutdownStarted: shutdownController.markHostShutdownStarted,
     reportFailure: reportElectronMainFailure,

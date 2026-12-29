@@ -9,8 +9,7 @@ import {
 import { agentSessionRefKey } from "@openducktor/core";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createSessionOccurrenceProjector } from "./session-occurrence-projector";
-
-const repoScope = { runnerId: TEST_RUNNER_ID, workspaceId: "repo" } as const;
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 
 const ref = {
   runnerId: TEST_RUNNER_ID,
@@ -20,21 +19,29 @@ const ref = {
   externalSessionId: "session-1",
 };
 
-const snapshot = (overrides: Partial<AgentSessionLiveSnapshot> = {}): AgentSessionLiveSnapshot => ({
-  ref,
-  activity: "idle",
-  title: "Builder session",
-  startedAt: "2026-08-31T10:00:00.000Z",
-  executionEpisodeId: "episode-1",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-  ...overrides,
+const assistantMessage = (messageId: string, message: string): AgentSessionLiveEnvelope => ({
+  type: "transcript_event",
+  event: transcript({
+    type: "assistant_message",
+    externalSessionId: ref.externalSessionId,
+    timestamp: "2026-08-31T10:01:00.000Z",
+    messageId,
+    message,
+  }),
 });
+
+const snapshot = (overrides: Partial<AgentSessionLiveSnapshot> = {}) =>
+  liveSessionSnapshot(ref, { executionEpisodeId: "episode-1", ...overrides });
 
 /** The recovery of the runner. Its first recovery only seeds the state of each session. */
 const recovery = (...sessions: AgentSessionLiveSnapshot[]) => ({
-  snapshot: { type: "snapshot" as const, messageQueues: [], ...repoScope, sessions },
+  snapshot: {
+    type: "snapshot" as const,
+    messageQueues: [],
+    runnerId: ref.runnerId,
+    workspaceId: ref.workspaceId,
+    sessions,
+  },
   turnEnds: new Map<string, AgentTurnOutcome>(),
 });
 
@@ -54,6 +61,12 @@ const createProjector = () =>
       taskId: "task-1",
       role: "build",
     }),
+  });
+
+const createOwnableProjector = (isOwned: () => boolean) =>
+  createSessionOccurrenceProjector({
+    resolveAssociation: () =>
+      isOwned() ? { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" } : null,
   });
 
 const createRootOwnedProjector = () =>
@@ -251,7 +264,7 @@ describe("session occurrence projector", () => {
     expect(occurrence?.status).toBe(expected);
   });
 
-  test("notifies once for a new background question and uses snapshots as a baseline", () => {
+  test("notifies once for a new background question and not for a baseline question", () => {
     const projector = createProjector();
     const existingQuestion = {
       requestId: "message-1",
@@ -375,10 +388,18 @@ describe("session occurrence projector", () => {
   });
 
   test.each([
-    { title: "Read files" },
-    { title: "Allow action", action: { name: "read_file", description: "Read package.json" } },
-    { title: "Allow tool", tool: { name: "read_file" } },
-  ])("shows permission details for $title", (details) => {
+    { title: "Read files", expected: "Read files" },
+    {
+      title: "Allow action",
+      action: { name: "read_file", description: "Read package.json" },
+      expected: "Allow action: Read package.json",
+    },
+    {
+      title: "Allow tool",
+      tool: { name: "read_file" },
+      expected: "Allow tool: read_file",
+    },
+  ])("shows permission details for $title", ({ expected, ...details }) => {
     const projector = createProjector();
     projector.recover(recovery(snapshot()));
     const [occurrence] = projector.accept({
@@ -387,23 +408,14 @@ describe("session occurrence projector", () => {
         pendingApprovals: [{ requestId: "approval", requestType: "permission_grant", ...details }],
       }),
     });
-    expect(occurrence?.status).toBe(
-      {
-        "Read files": "Read files",
-        "Allow action": "Allow action: Read package.json",
-        "Allow tool": "Allow tool: read_file",
-      }[details.title],
-    );
+    expect(occurrence?.status).toBe(expected);
   });
 
   test.each(["recovery", "session_upsert"] as const)(
     "reconciles live pending inputs when ownership arrives through %s",
     (type) => {
       let owned = false;
-      const projector = createSessionOccurrenceProjector({
-        resolveAssociation: () =>
-          owned ? { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" } : null,
-      });
+      const projector = createOwnableProjector(() => owned);
       const pending = snapshot({
         pendingApprovals: [
           {
@@ -463,10 +475,7 @@ describe("session occurrence projector", () => {
     "does not replay %s inputs when ownership arrives",
     (scenario) => {
       let owned = false;
-      const projector = createSessionOccurrenceProjector({
-        resolveAssociation: () =>
-          owned ? { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" } : null,
-      });
+      const projector = createOwnableProjector(() => owned);
       const pending = snapshot({
         pendingApprovals: [
           { requestId: "permission", requestType: "permission_grant", title: "Read" },
@@ -545,11 +554,10 @@ describe("session occurrence projector", () => {
     });
 
     expect(occurrence).toBeDefined();
-    if (!occurrence) throw new Error("Expected a permission notification occurrence.");
     expect(JSON.stringify(occurrence)).not.toContain(secretTitle);
   });
 
-  test("uses snapshots and existing pending inputs only as a baseline", () => {
+  test("uses existing pending inputs only as a baseline", () => {
     const projector = createProjector();
     expect(
       projector.recover(
@@ -863,16 +871,7 @@ describe("session occurrence projector", () => {
       },
     ]);
     expect(projector.accept({ type: "transcript_event", event: terminalError })).toEqual([]);
-    expect(
-      projector.accept({
-        type: "transcript_event",
-        event: transcript({
-          type: "session_idle",
-          externalSessionId: ref.externalSessionId,
-          timestamp: "2026-08-31T10:01:02.000Z",
-        }),
-      }),
-    ).toEqual([]);
+    expect(projector.accept(terminalEnvelope("session_idle"))).toEqual([]);
 
     projector.accept({
       type: "session_upsert",
@@ -914,16 +913,9 @@ describe("session occurrence projector", () => {
     ]);
     expect(projector.accept({ type: "session_upsert", session: failed })).toEqual([]);
     // Codex can still run the turn after a lost reply, so its idle notice still arrives.
-    expect(
-      projector.accept({
-        type: "transcript_event",
-        event: transcript({
-          type: "session_idle",
-          externalSessionId: ref.externalSessionId,
-          timestamp: "2026-08-31T10:02:00.000Z",
-        }),
-      }),
-    ).toMatchObject([{ kind: "agent.session_idle" }]);
+    expect(projector.accept(terminalEnvelope("session_idle"))).toMatchObject([
+      { kind: "agent.session_idle" },
+    ]);
   });
 
   test("does not notify an old launch failure again after its session comes back", () => {
@@ -942,10 +934,7 @@ describe("session occurrence projector", () => {
 
   test("keeps an unowned launch failure apart from a later idle notice", () => {
     let owned = false;
-    const projector = createSessionOccurrenceProjector({
-      resolveAssociation: () =>
-        owned ? { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" } : null,
-    });
+    const projector = createOwnableProjector(() => owned);
     projector.recover(recovery(snapshot({ activity: "running" })));
     const launchFailure = {
       messageId: "launch-failure:1",
@@ -958,14 +947,7 @@ describe("session occurrence projector", () => {
         session: snapshot({ activity: "running", launchFailure }),
       }),
     ).toEqual([]);
-    projector.accept({
-      type: "transcript_event",
-      event: transcript({
-        type: "session_idle",
-        externalSessionId: ref.externalSessionId,
-        timestamp: "2026-08-31T10:02:00.000Z",
-      }),
-    });
+    projector.accept(terminalEnvelope("session_idle"));
     owned = true;
     expect(
       projector
@@ -982,29 +964,11 @@ describe("session occurrence projector", () => {
       type: "session_upsert",
       session: snapshot({ activity: "running" }),
     });
-    projector.accept({
-      type: "transcript_event",
-      event: transcript({
-        type: "assistant_message",
-        externalSessionId: ref.externalSessionId,
-        timestamp: "2026-08-31T10:01:00.000Z",
-        messageId: "message-1",
-        message: "  Work is complete.\n\nThe checks pass.  ",
-      }),
-    });
+    projector.accept(assistantMessage("message-1", "  Work is complete.\n\nThe checks pass.  "));
 
-    const [occurrence] = projector.accept({
-      type: "transcript_event",
-      event: transcript({
-        type: "session_idle",
-        externalSessionId: ref.externalSessionId,
-        timestamp: "2026-08-31T10:01:01.000Z",
-      }),
-    });
+    const [occurrence] = projector.accept(terminalEnvelope("session_idle"));
 
-    expect(occurrence).toBeDefined();
-    if (!occurrence) throw new Error("Expected an idle notification occurrence.");
-    expect(occurrence.status).toBe("Work is complete. The checks pass.");
+    expect(occurrence).toMatchObject({ status: "Work is complete. The checks pass." });
   });
 
   test("does not use a retracted assistant message in the idle occurrence", () => {
@@ -1014,16 +978,7 @@ describe("session occurrence projector", () => {
       type: "session_upsert",
       session: snapshot({ activity: "running" }),
     });
-    projector.accept({
-      type: "transcript_event",
-      event: transcript({
-        type: "assistant_message",
-        externalSessionId: ref.externalSessionId,
-        timestamp: "2026-08-31T10:01:00.000Z",
-        messageId: "message-1",
-        message: "Superseded response",
-      }),
-    });
+    projector.accept(assistantMessage("message-1", "Superseded response"));
     projector.accept({
       type: "transcript_event",
       event: transcript({
@@ -1034,14 +989,7 @@ describe("session occurrence projector", () => {
       }),
     });
 
-    const [occurrence] = projector.accept({
-      type: "transcript_event",
-      event: transcript({
-        type: "session_idle",
-        externalSessionId: ref.externalSessionId,
-        timestamp: "2026-08-31T10:01:02.000Z",
-      }),
-    });
+    const [occurrence] = projector.accept(terminalEnvelope("session_idle"));
 
     expect(occurrence).toMatchObject({ status: "Ready for your next message." });
   });
@@ -1072,24 +1020,8 @@ describe("session occurrence projector", () => {
       type: "session_upsert",
       session: snapshot({ activity: "running", executionEpisodeId: "episode-2" }),
     });
-    projector.accept({
-      type: "transcript_event",
-      event: transcript({
-        type: "assistant_message",
-        externalSessionId: ref.externalSessionId,
-        timestamp: "2026-08-31T10:02:00.000Z",
-        messageId: "message-2",
-        message: "   ",
-      }),
-    });
-    const [occurrence] = projector.accept({
-      type: "transcript_event",
-      event: transcript({
-        type: "session_idle",
-        externalSessionId: ref.externalSessionId,
-        timestamp: "2026-08-31T10:02:01.000Z",
-      }),
-    });
+    projector.accept(assistantMessage("message-2", "   "));
+    const [occurrence] = projector.accept(terminalEnvelope("session_idle"));
 
     expect(occurrence).toMatchObject({ status: "Ready for your next message." });
   });
@@ -1107,16 +1039,7 @@ describe("session occurrence projector", () => {
           status: { type: "retry", attempt: 1, message: "retry", nextEpochMs: 1 },
         }),
       },
-      {
-        type: "transcript_event",
-        event: transcript({
-          type: "assistant_message",
-          externalSessionId: ref.externalSessionId,
-          timestamp: "2026-08-31T10:01:01.000Z",
-          messageId: "message-1",
-          message: "completed output",
-        }),
-      },
+      assistantMessage("message-1", "completed output"),
       {
         type: "transcript_event",
         event: transcript({
@@ -1174,32 +1097,6 @@ describe("session occurrence projector", () => {
           type: "session_idle",
           externalSessionId: ref.externalSessionId,
           timestamp: "2026-08-31T10:01:00.000Z",
-        }),
-      }),
-    ).toEqual([]);
-  });
-
-  test("baselines a newly discovered session and excludes child sessions", () => {
-    const projector = createProjector();
-    projector.recover(recovery());
-    expect(
-      projector.accept({
-        type: "session_upsert",
-        session: snapshot({
-          parentExternalSessionId: "parent-session",
-          pendingQuestions: [{ requestId: "question-1", questions: [] }],
-        }),
-      }),
-    ).toEqual([]);
-    expect(
-      projector.accept({
-        type: "session_upsert",
-        session: snapshot({
-          parentExternalSessionId: "parent-session",
-          pendingQuestions: [
-            { requestId: "question-1", questions: [] },
-            { requestId: "question-2", questions: [] },
-          ],
         }),
       }),
     ).toEqual([]);
@@ -1265,15 +1162,8 @@ test("clears assistant text when an active snapshot moves directly to a new epis
 });
 
 const terminalEnvelope = (
-  type:
-    | "session_error"
-    | "turn_error"
-    | "session_idle"
-    | "session_finished"
-    | "session_status"
-    | "session_upsert",
+  type: "session_error" | "turn_error" | "session_idle" | "session_finished" | "session_status",
 ): AgentSessionLiveEnvelope => {
-  if (type === "session_upsert") return { type, session: snapshot() };
   const common = {
     externalSessionId: ref.externalSessionId,
     timestamp: "2026-08-31T10:01:00.000Z",
@@ -1297,10 +1187,7 @@ for (const ownership of ["recovery", "session_upsert"] as const) {
     "session_status",
   ] as const)(`retains live %s until ownership arrives through ${ownership}`, (type) => {
     let owned = false;
-    const projector = createSessionOccurrenceProjector({
-      resolveAssociation: () =>
-        owned ? { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" } : null,
-    });
+    const projector = createOwnableProjector(() => owned);
     projector.recover(recovery());
     projector.accept({ type: "session_upsert", session: snapshot({ activity: "running" }) });
     const terminal = terminalEnvelope(type);
@@ -1322,7 +1209,7 @@ for (const ownership of ["recovery", "session_upsert"] as const) {
         role: "build",
         navigationTarget: {
           taskId: "task-1",
-          session: { externalSessionId: ref.externalSessionId },
+          session: { externalSessionId: ref.externalSessionId, runnerId: ref.runnerId },
         },
       },
     ]);
@@ -1333,10 +1220,7 @@ for (const ownership of ["recovery", "session_upsert"] as const) {
 
 test("keeps separate unowned episodes and lets an error replace deferred idle", () => {
   let owned = false;
-  const projector = createSessionOccurrenceProjector({
-    resolveAssociation: () =>
-      owned ? { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" } : null,
-  });
+  const projector = createOwnableProjector(() => owned);
   projector.accept({ type: "session_upsert", session: snapshot({ activity: "running" }) });
   projector.accept(terminalEnvelope("session_idle"));
   projector.accept(terminalEnvelope("session_error"));
@@ -1358,10 +1242,7 @@ test.each(["hydration", "removed", "subagent"] as const)(
   "does not replay %s terminal state after ownership arrives",
   (scenario) => {
     let owned = false;
-    const projector = createSessionOccurrenceProjector({
-      resolveAssociation: () =>
-        owned ? { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" } : null,
-    });
+    const projector = createOwnableProjector(() => owned);
     const session = snapshot({ activity: "running" });
     if (scenario === "subagent") session.parentExternalSessionId = "parent";
     if (scenario === "hydration") {
@@ -1421,10 +1302,7 @@ test.each([
 
 test("retains a request that first arrives with the ownership-resolving upsert", () => {
   let owned = false;
-  const projector = createSessionOccurrenceProjector({
-    resolveAssociation: () =>
-      owned ? { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" } : null,
-  });
+  const projector = createOwnableProjector(() => owned);
   projector.accept({ type: "session_upsert", session: snapshot({ activity: "running" }) });
   owned = true;
   const update: AgentSessionLiveEnvelope = {

@@ -45,15 +45,6 @@ describe("decideWebviewAttach", () => {
     ).toEqual({ allow: true });
   });
 
-  test("prevents browser tabs, because the engine creates their views", () => {
-    expect(
-      decideWebviewAttach({
-        src: "about:blank",
-        partition: electronBrowserPartition("repo-1"),
-      }).allow,
-    ).toBe(false);
-  });
-
   test("prevents other partitions, including the OpenDucktor app partition", () => {
     for (const partition of ["persist:openducktor", "", "persist:other", "temp"]) {
       expect(decideWebviewAttach({ src: "https://example.com/", partition }).allow).toBe(false);

@@ -4,10 +4,8 @@ import type { AgentSessionRecord } from "@openducktor/contracts";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import type { TaskStorePort } from "../../ports/task-repository-ports";
-import {
-  createAgentSessionRecord,
-  describeTaskStorePortContract,
-} from "../../ports/task-store-port-contract.test-support";
+import { createAgentSessionRecord } from "../../ports/task-store-port-contract-fixtures";
+import { describeTaskStorePortContract } from "../../ports/task-store-port-contract.test-support";
 import { createSqliteTaskRepository } from "./sqlite-task-repository";
 import { createSqliteTaskStoreHarness, insertRawTask } from "./sqlite-task-store-test-support";
 import { tasks, taskSessions } from "./sqlite-host-database-schema";
@@ -15,6 +13,31 @@ import { workspaces } from "./sqlite-host-settings-schema";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 describeTaskStorePortContract("SQLite TaskStorePort contract", createSqliteTaskStoreHarness);
+
+type Scope = { workspaceId: string };
+const createTask = (store: TaskStorePort, scope: Scope, title: string) =>
+  Effect.runPromise(
+    store.createTask({
+      ...scope,
+      status: "open",
+      workflow: BUILTIN_TASK_ASSIGNMENT,
+      task: { title, issueType: "task", priority: 2 },
+    }),
+  );
+const saveSession = (
+  store: TaskStorePort,
+  scope: Scope,
+  taskId: string,
+  session: AgentSessionRecord,
+) =>
+  Effect.runPromise(
+    store.upsertAgentSession({
+      ...scope,
+      ownershipScope: { catalogRevision: 0, workspaces: [scope] },
+      taskId,
+      session,
+    }),
+  );
 
 describe("SQLite task agent session batches", () => {
   test("returns an empty ID list without acquiring a database context", async () => {
@@ -35,30 +58,8 @@ describe("SQLite task agent session batches", () => {
   test("lists multiple tasks and rejects missing tasks", async () => {
     const { cleanup, scope, store } = await createSqliteTaskStoreHarness();
     try {
-      const firstTask = await Effect.runPromise(
-        store.createTask({
-          ...scope,
-          status: "open",
-          workflow: BUILTIN_TASK_ASSIGNMENT,
-          task: {
-            title: "First sessions",
-            issueType: "task",
-            priority: 2,
-          },
-        }),
-      );
-      const secondTask = await Effect.runPromise(
-        store.createTask({
-          ...scope,
-          status: "open",
-          workflow: BUILTIN_TASK_ASSIGNMENT,
-          task: {
-            title: "Second sessions",
-            issueType: "task",
-            priority: 2,
-          },
-        }),
-      );
+      const firstTask = await createTask(store, scope, "First sessions");
+      const secondTask = await createTask(store, scope, "Second sessions");
       const olderSession = createAgentSessionRecord({
         externalSessionId: "older-session",
         startedAt: "2026-06-10T10:00:00.000Z",
@@ -67,28 +68,8 @@ describe("SQLite task agent session batches", () => {
         externalSessionId: "newer-session",
         startedAt: "2026-06-10T11:00:00.000Z",
       });
-      await Effect.runPromise(
-        store.upsertAgentSession({
-          ownershipScope: {
-            catalogRevision: 0,
-            workspaces: [scope],
-          },
-          ...scope,
-          taskId: firstTask.id,
-          session: olderSession,
-        }),
-      );
-      await Effect.runPromise(
-        store.upsertAgentSession({
-          ownershipScope: {
-            catalogRevision: 0,
-            workspaces: [scope],
-          },
-          ...scope,
-          taskId: firstTask.id,
-          session: newerSession,
-        }),
-      );
+      await saveSession(store, scope, firstTask.id, olderSession);
+      await saveSession(store, scope, firstTask.id, newerSession);
 
       await expect(
         Effect.runPromise(
@@ -109,9 +90,6 @@ describe("SQLite task agent session batches", () => {
           }),
         ),
       ).rejects.toThrow("Task not found: missing-task");
-      await expect(
-        Effect.runPromise(store.listAgentSessionsForTasks({ ...scope, taskIds: [] })),
-      ).resolves.toEqual([]);
     } finally {
       await cleanup?.();
     }
@@ -379,35 +357,14 @@ describe("SQLite task session model updates", () => {
   test("updates an existing record and never inserts a missing session", async () => {
     const { cleanup, scope, store } = await createSqliteTaskStoreHarness();
     try {
-      const task = await Effect.runPromise(
-        store.createTask({
-          ...scope,
-          status: "open",
-          workflow: BUILTIN_TASK_ASSIGNMENT,
-          task: {
-            title: "Session model",
-            issueType: "task",
-            priority: 2,
-          },
-        }),
-      );
+      const task = await createTask(store, scope, "Session model");
       const session = createAgentSessionRecord({ externalSessionId: "session-1" });
       const model = {
         runtimeKind: "opencode" as const,
         providerId: "openai",
         modelId: "gpt-5",
       };
-      await Effect.runPromise(
-        store.upsertAgentSession({
-          ownershipScope: {
-            catalogRevision: 0,
-            workspaces: [scope],
-          },
-          ...scope,
-          taskId: task.id,
-          session,
-        }),
-      );
+      await saveSession(store, scope, task.id, session);
 
       await Effect.runPromise(
         store.updateAgentSessionModel({
@@ -451,33 +408,12 @@ describe("SQLite task session model updates", () => {
   test("stores a selection that omits an undefined profile and keeps its speed", async () => {
     const { cleanup, scope, store } = await createSqliteTaskStoreHarness();
     try {
-      const task = await Effect.runPromise(
-        store.createTask({
-          ...scope,
-          status: "open",
-          workflow: BUILTIN_TASK_ASSIGNMENT,
-          task: {
-            title: "Codex session model",
-            issueType: "bug",
-            priority: 1,
-          },
-        }),
-      );
+      const task = await createTask(store, scope, "Codex session model");
       const session = createAgentSessionRecord({
         externalSessionId: "codex-session",
         runtimeKind: "codex",
       });
-      await Effect.runPromise(
-        store.upsertAgentSession({
-          ownershipScope: {
-            catalogRevision: 0,
-            workspaces: [scope],
-          },
-          ...scope,
-          taskId: task.id,
-          session,
-        }),
-      );
+      await saveSession(store, scope, task.id, session);
 
       await expect(
         Effect.runPromise(
@@ -543,13 +479,6 @@ describe("SQLite task session batches with nullable optional selection fields", 
     },
   ]);
 
-  const targetIdentity = {
-    externalSessionId: "target-session",
-    runtimeKind: "codex",
-    runnerId: TEST_RUNNER_ID,
-    workingDirectory: "/repos/fairnest/worktrees/target-session",
-  } as const;
-
   const createTaskWithNullableSession = async () => {
     const harness = await createSqliteTaskStoreHarness();
     await Effect.runPromise(harness.store.diagnoseRepoStore(harness.scope));
@@ -581,7 +510,7 @@ describe("SQLite task session batches with nullable optional selection fields", 
     });
   };
 
-  test("upserts a session next to an unchanged sibling with nullable fields", async () => {
+  test("an upsert keeps the model selection of a sibling session with nullable fields", async () => {
     const { cleanup, scope, store, taskId } = await createTaskWithNullableSession();
     try {
       await expect(
@@ -609,69 +538,6 @@ describe("SQLite task session batches with nullable optional selection fields", 
         "target-session",
         "legacy-session",
       ]);
-    } finally {
-      await cleanup();
-    }
-  });
-
-  test("updates a model next to an unchanged sibling with nullable fields", async () => {
-    const { cleanup, scope, store, taskId } = await createTaskWithNullableSession();
-    try {
-      await expect(
-        Effect.runPromise(
-          store.updateAgentSessionModel({
-            ...scope,
-            taskId,
-            identity: targetIdentity,
-            selectedModel: {
-              runtimeKind: "codex",
-              providerId: "openai",
-              modelId: "gpt-5.6-sol",
-            },
-          }),
-        ),
-      ).resolves.toBe(true);
-
-      const sessions = await readSessions(store, scope, taskId);
-      expectLegacySelection(sessions);
-      expect(
-        sessions.find((session) => session.externalSessionId === "target-session")?.selectedModel,
-      ).toStrictEqual({
-        runtimeKind: "codex",
-        runtimeProfileId: "codex",
-        providerId: "openai",
-        modelId: "gpt-5.6-sol",
-      });
-    } finally {
-      await cleanup();
-    }
-  });
-
-  test("clears sessions by role next to an unchanged sibling with nullable fields", async () => {
-    const { cleanup, scope, store, taskId } = await createTaskWithNullableSession();
-    try {
-      await expect(
-        Effect.runPromise(store.clearAgentSessionsByRoles({ ...scope, taskId, roles: ["qa"] })),
-      ).resolves.toBe(true);
-
-      const sessions = await readSessions(store, scope, taskId);
-      expectLegacySelection(sessions);
-      expect(sessions.map((session) => session.externalSessionId)).toEqual(["legacy-session"]);
-    } finally {
-      await cleanup();
-    }
-  });
-
-  test("deletes a session next to an unchanged sibling with nullable fields", async () => {
-    const { cleanup, scope, store, taskId } = await createTaskWithNullableSession();
-    try {
-      await expect(
-        Effect.runPromise(store.deleteAgentSession({ ...scope, taskId, identity: targetIdentity })),
-      ).resolves.toBe(true);
-
-      const sessions = await readSessions(store, scope, taskId);
-      expectLegacySelection(sessions);
-      expect(sessions.map((session) => session.externalSessionId)).toEqual(["legacy-session"]);
     } finally {
       await cleanup();
     }

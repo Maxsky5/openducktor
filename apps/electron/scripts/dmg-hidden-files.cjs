@@ -24,5 +24,4 @@ function parkHiddenDmgSupportFiles(context) {
   }
 }
 
-exports.parkHiddenDmgSupportFiles = parkHiddenDmgSupportFiles;
 exports.default = parkHiddenDmgSupportFiles;

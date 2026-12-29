@@ -1,3 +1,5 @@
+import { createListeners } from "@openducktor/frontend-core/lib/listeners";
+import { sameItems } from "@openducktor/frontend-core/lib/same-items";
 import {
   createContext,
   memo,
@@ -141,7 +143,7 @@ const TerminalSurfacePortal = memo(function TerminalSurfacePortal({
 
 function createHost(parking: RefObject<HTMLDivElement | null>) {
   const entries = new Map<string, Surface>();
-  const listeners = new Set<() => void>();
+  const listeners = createListeners();
   let snapshot: SurfaceSnapshot[] = [];
   const move = (entry: Surface) => {
     const binding = entry.bindings.get(entry.viewId);
@@ -178,13 +180,9 @@ function createHost(parking: RefObject<HTMLDivElement | null>) {
         chatTarget,
       };
     });
-    if (
-      next.length === snapshot.length &&
-      next.every((surface, index) => surface === snapshot[index])
-    )
-      return;
+    if (sameItems(next, snapshot)) return;
     snapshot = next;
-    for (const listener of listeners) listener();
+    listeners.notify();
   };
   const dropUnused = () => {
     for (const [key, entry] of entries) {
@@ -199,12 +197,7 @@ function createHost(parking: RefObject<HTMLDivElement | null>) {
   };
   const host = {
     read: () => snapshot,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     place(key: string, viewId: string, anchor: HTMLDivElement | null) {
       const entry = entries.get(key);
       const binding = entry?.bindings.get(viewId);

@@ -6,8 +6,9 @@
       inset: 0;
       display: flex;
       flex-direction: column;
-      align-items: center;
+      align-items: flex-start;
       justify-content: center;
+      padding-left: 104px;
       visibility: hidden;
     }
 
@@ -39,10 +40,6 @@
 
     /* The opening: the title sits in the caption column, and the wall of the sets shows on the
        right. */
-    .film-intro {
-      align-items: flex-start;
-      padding-left: 104px;
-    }
     .film-intro-content {
       display: flex;
       flex-direction: column;
@@ -69,7 +66,7 @@
       display: block;
       margin-top: 30px;
       padding-bottom: 0.04em;
-      background-image: linear-gradient(100deg, #7c4dff 0%, #5100ff 45%, #2aa8ff 100%);
+      background-image: var(--film-gradient);
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
@@ -78,9 +75,6 @@
       font-weight: 500;
       letter-spacing: -0.04em;
       line-height: 1;
-    }
-    :where([data-theme="dark"]) & .film-intro-number {
-      background-image: linear-gradient(100deg, #b9a6ff 0%, #8b6dff 45%, #5cc8ff 100%);
     }
     .film-intro-line {
       max-width: 700px;
@@ -93,10 +87,6 @@
     }
 
     /* The closing: the card sits in the caption column, and the world floats on the right. */
-    .film-outro {
-      align-items: flex-start;
-      padding-left: 104px;
-    }
     .film-outro-lockup {
       display: flex;
       align-items: center;
@@ -122,7 +112,7 @@
       border: 2px solid color-mix(in oklab, var(--film-brand) 45%, transparent);
       border-radius: 999px;
       background-color: color-mix(in oklab, var(--film-brand) 10%, transparent);
-      background-image: linear-gradient(100deg, #7c4dff 0%, #5100ff 45%, #2aa8ff 100%);
+      background-image: var(--film-gradient);
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
@@ -131,9 +121,6 @@
       font-weight: 500;
       letter-spacing: -0.02em;
       line-height: 1.1;
-    }
-    :where([data-theme="dark"]) & .film-outro-word b {
-      background-image: linear-gradient(100deg, #b9a6ff 0%, #8b6dff 45%, #5cc8ff 100%);
     }
     .film-outro-line {
       max-width: 700px;

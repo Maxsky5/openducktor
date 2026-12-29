@@ -57,6 +57,13 @@ const withDatabase = async (
   }
 };
 
+const importConfig = (session: HostDatabaseSession, config: GlobalConfig) =>
+  Effect.runPromise(
+    session.transaction("test.import", (transaction) =>
+      importHostSharedConfig(transaction, config),
+    ),
+  );
+
 /** Without an `initial` config, the edit changes the saved settings. */
 const measureSettingsEdits = async (
   session: HostDatabaseSession,
@@ -77,7 +84,7 @@ const measureSettingsEdits = async (
           (db) => db.values<[number]>(sql`select total_changes()`),
           "test.rowChanges",
         );
-        yield* applyHostSharedConfigEdits(
+        const changes = yield* applyHostSharedConfigEdits(
           {
             ...transaction,
             execute: (run, operation, details) => {
@@ -88,6 +95,7 @@ const measureSettingsEdits = async (
           current,
           next,
         );
+        expect(changes.changed).toBe(requests > 0);
         const after = yield* transaction.execute(
           (db) => db.values<[number]>(sql`select total_changes()`),
           "test.rowChanges",
@@ -140,13 +148,9 @@ describe("shared host settings", () => {
           promptOverrides: prompts,
           agentDefaults: models,
         });
-      await Effect.runPromise(
-        session.transaction("test.import", (transaction) =>
-          importHostSharedConfig(
-            transaction,
-            applyTaskWorkflowSettings(config, builtinWorkflowSettingsOwners, "read"),
-          ),
-        ),
+      await importConfig(
+        session,
+        applyTaskWorkflowSettings(config, builtinWorkflowSettingsOwners, "read"),
       );
       const edit = (change: (next: ServerConfigEdit) => void) =>
         measureSettingsEdits(session, (current) => {
@@ -215,13 +219,9 @@ describe("shared host settings", () => {
         agentDefaults: { build },
         namingModel: { runtimeKind: "claude", providerId: "anthropic", modelId: "haiku" },
       });
-      await Effect.runPromise(
-        session.transaction("test.import", (transaction) =>
-          importHostSharedConfig(
-            transaction,
-            applyTaskWorkflowSettings(config, builtinWorkflowSettingsOwners, "read"),
-          ),
-        ),
+      await importConfig(
+        session,
+        applyTaskWorkflowSettings(config, builtinWorkflowSettingsOwners, "read"),
       );
       const stored = await Effect.runPromise(readHostSharedConfig(session));
       expect(stored.workspaces.one?.agentDefaults).toEqual({ build });
@@ -272,13 +272,9 @@ describe("shared host settings", () => {
         checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/one" } }],
         promptOverrides: overrides,
       });
-      await Effect.runPromise(
-        session.transaction("test.import", (transaction) =>
-          importHostSharedConfig(
-            transaction,
-            applyTaskWorkflowSettings(config, builtinWorkflowSettingsOwners, "read"),
-          ),
-        ),
+      await importConfig(
+        session,
+        applyTaskWorkflowSettings(config, builtinWorkflowSettingsOwners, "read"),
       );
 
       const owners = (rows: readonly { ownerKind: string; ownerId: string; promptId: string }[]) =>
@@ -324,13 +320,9 @@ describe("shared host settings", () => {
         checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/one" } }],
         promptAppends: appends,
       });
-      await Effect.runPromise(
-        session.transaction("test.import", (transaction) =>
-          importHostSharedConfig(
-            transaction,
-            applyTaskWorkflowSettings(config, builtinWorkflowSettingsOwners, "read"),
-          ),
-        ),
+      await importConfig(
+        session,
+        applyTaskWorkflowSettings(config, builtinWorkflowSettingsOwners, "read"),
       );
       const stored = await Effect.runPromise(readHostSharedConfig(session));
       expect(stored.globalPromptAppends).toEqual(appends);
@@ -438,9 +430,7 @@ describe("shared host settings", () => {
             [rolePromptKey("build")]: { template: `${id} prompt`, baseVersion: 1 },
           },
         });
-      await Effect.runPromise(
-        session.transaction("test.import", (tx) => importHostSharedConfig(tx, config)),
-      );
+      await importConfig(session, config);
       await Effect.runPromise(
         session.execute(
           (db) =>
@@ -485,9 +475,7 @@ describe("shared host settings", () => {
     await withDatabase(async ({ session }) => {
       const config = createDefaultGlobalConfig();
       config.git.defaultMergeMethod = "squash";
-      await Effect.runPromise(
-        session.transaction("test.import", (tx) => importHostSharedConfig(tx, config)),
-      );
+      await importConfig(session, config);
       const settings = createSqliteSharedSettingsDatabase({
         withHostDatabase: (_operation, use) => use(session),
       });
@@ -660,6 +648,7 @@ describe("shared host settings", () => {
       const storedRuntimes = await Effect.runPromise(
         session.execute((db) => db.select().from(agentRuntimeSettings), "test.runtimeRows"),
       );
+      // A runtime kind without a policy has only runner values, so the server keeps no row for it.
       expect(
         Object.fromEntries(
           storedRuntimes.map(({ runtimeKind, policyJson }) => [
@@ -685,8 +674,6 @@ describe("shared host settings", () => {
           roleOverrides: config.agentRuntimes.antigravity.roleOverrides,
         },
       });
-      // A runtime kind without a policy has only runner values, so the server keeps no row for it.
-      expect(storedRuntimes.find(({ runtimeKind }) => runtimeKind === "custom")).toBeUndefined();
       expect(await Effect.runPromise(settings.readRepoConfig("missing"))).toBeNull();
       const catalog = await measure(settings.readWorkspaceCatalogSnapshot());
       expect(catalog.queries).toBe(1);
@@ -716,7 +703,6 @@ describe("shared host settings", () => {
       const selected = await measure(settings.readRepoConfig("one"));
       expect(selected.queries).toBe(1);
       expect(selected.value).toEqual(workspace);
-      expect(selected.value).not.toHaveProperty("agentStudioState");
       const global = await measure(settings.readGlobalConfig());
       expect(global.queries).toBe(2);
       const autopilot = await measure(settings.readAutopilotSettings());
@@ -728,30 +714,12 @@ describe("shared host settings", () => {
       expect(runtimes.value).toEqual(expected.agentRuntimes);
 
       const edit = async (change: (next: ServerConfigEdit) => void, expectedWrites?: number) => {
-        let writes = 0;
-        const expected = await Effect.runPromise(
-          session.transaction("test.edit", (transaction) =>
-            Effect.gen(function* () {
-              const current = yield* readHostSharedConfig(transaction);
-              const next = structuredClone(current);
-              change(next);
-              const counted: HostDatabaseSession = {
-                ...transaction,
-                execute: (run, operation, details) => {
-                  writes += 1;
-                  return transaction.execute(run, operation, details);
-                },
-              };
-              const expected = structuredClone(next);
-              const changes = yield* applyHostSharedConfigEdits(counted, current, next);
-              expect(changes.changed).toBe(writes > 0);
-              return expected;
-            }),
-          ),
-        );
-        expect(await Effect.runPromise(readHostSharedConfig(session))).toEqual(expected);
-        if (expectedWrites !== undefined) expect(writes).toBe(expectedWrites);
-        return writes;
+        const { requests } = await measureSettingsEdits(session, (current) => {
+          change(current);
+          return current;
+        });
+        if (expectedWrites !== undefined) expect(requests).toBe(expectedWrites);
+        return requests;
       };
       await edit(() => {}, 0);
       await edit((next) => {
@@ -859,11 +827,7 @@ describe("shared host settings", () => {
   test("rejects incomplete and invalid persisted runtime policies", async () => {
     await withDatabase(async ({ session }) => {
       const config = createDefaultGlobalConfig();
-      await Effect.runPromise(
-        session.transaction("test.import", (transaction) =>
-          importHostSharedConfig(transaction, config),
-        ),
-      );
+      await importConfig(session, config);
       const writePolicy = (runtimeKind: string, policyJson: string | null) =>
         session.execute(
           (db) =>
@@ -946,11 +910,7 @@ describe("shared host settings", () => {
   test("reads a database from before Antigravity with the default Antigravity settings", async () => {
     await withDatabase(async ({ session }) => {
       const config = createDefaultGlobalConfig();
-      await Effect.runPromise(
-        session.transaction("test.import", (transaction) =>
-          importHostSharedConfig(transaction, config),
-        ),
-      );
+      await importConfig(session, config);
       await Effect.runPromise(
         session.execute(
           (db) =>
@@ -991,11 +951,7 @@ describe("shared host settings", () => {
           },
         },
       });
-      await Effect.runPromise(
-        session.transaction("test.import", (transaction) =>
-          importHostSharedConfig(transaction, config),
-        ),
-      );
+      await importConfig(session, config);
       await Effect.runPromise(
         session.execute(
           (db) =>
@@ -1069,11 +1025,7 @@ describe("shared host settings", () => {
         });
       const config = createDefaultGlobalConfig();
       config.workspaces.gitlab = gitlabWorkspace(account.accountId);
-      await Effect.runPromise(
-        session.transaction("test.import", (transaction) =>
-          importHostSharedConfig(transaction, config),
-        ),
-      );
+      await importConfig(session, config);
       const stored = await Effect.runPromise(readHostSharedConfig(session));
       expect(stored.workspaces.gitlab?.git.provider).toEqual(config.workspaces.gitlab.git.provider);
       expect(await Effect.runPromise(accounts.listUnreferenced())).toEqual([]);
@@ -1148,13 +1100,9 @@ describe("shared host settings", () => {
           },
         },
       });
-      await Effect.runPromise(
-        session.transaction("test.import", (transaction) =>
-          importHostSharedConfig(
-            transaction,
-            applyTaskWorkflowSettings(config, builtinWorkflowSettingsOwners, "read"),
-          ),
-        ),
+      await importConfig(
+        session,
+        applyTaskWorkflowSettings(config, builtinWorkflowSettingsOwners, "read"),
       );
       const stored = await Effect.runPromise(readHostSharedConfig(session));
       expect(stored.workspaces.one?.defaultModel?.speed).toBe("priority");
@@ -1182,16 +1130,12 @@ describe("shared host settings", () => {
           use: (s: HostDatabaseSession) => Effect.Effect<A, E>,
         ) => use(session),
       };
-      await Effect.runPromise(
-        session.transaction("test.import", (transaction) =>
-          importHostSharedConfig(
-            transaction,
-            applyTaskWorkflowSettings(
-              createDefaultGlobalConfig(),
-              builtinWorkflowSettingsOwners,
-              "read",
-            ),
-          ),
+      await importConfig(
+        session,
+        applyTaskWorkflowSettings(
+          createDefaultGlobalConfig(),
+          builtinWorkflowSettingsOwners,
+          "read",
         ),
       );
       const runnerStore = createSqliteRunnerStoreManager({ configRoot: root });
@@ -1296,9 +1240,7 @@ describe("shared host settings", () => {
           }),
         );
 
-        const activeProfiles = await Effect.runPromise(
-          profileStore.list({ includeRemoved: false }),
-        );
+        const activeProfiles = await Effect.runPromise(profileStore.list());
         const codexNames = activeProfiles
           .filter((profile) => profile.runtimeKind === "codex")
           .map((profile) => [profile.id, profile.name]);

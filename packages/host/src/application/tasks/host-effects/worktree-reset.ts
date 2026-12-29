@@ -7,18 +7,7 @@ import { cleanupSettings } from "../../workspaces/shared-setting-needs";
 import { worktreeResetArtifacts } from "@openducktor/workflows";
 import { Effect } from "effect";
 import { workflowArtifactChange } from "../artifact-changes";
-import {
-  appendImplementationResetCleanupProgress,
-  cleanupImplementationResetActivity as cleanupActivity,
-  implementationResetSessions,
-  requireImplementationResetActivityGuard as requireActivityGuard,
-  sessionsAt,
-} from "../support/implementation-reset-targets";
-import { requireDependencies } from "../support/required-task-dependencies";
-import {
-  requireImplementationResetStoreDependencies,
-  requireTaskDeleteDependencies,
-} from "../support/task-cleanup-dependencies";
+import { implementationResetSessions, sessionsAt } from "../support/implementation-reset-targets";
 import { runTaskCleanup } from "../support/task-cleanup-plan";
 import { acquireRemovableWorktrees } from "../support/task-worktree-owner-guard";
 import {
@@ -26,9 +15,11 @@ import {
   TaskMutationProgressFailure,
 } from "../task-mutation-progress-failure";
 import {
+  appendTaskCleanupProgress,
   clearTaskResetDelivery,
   createTaskCleanupProgressState,
   planTaskResetSteps,
+  stopTaskSessionsWithProgress,
 } from "../support/task-cleanup-progress";
 import type { TaskServiceUseCaseInput } from "../task-service";
 import type { HostEffectHandler } from "./host-effect-registry";
@@ -42,12 +33,10 @@ import { requireCheckout } from "../../../domain/workspace-checkout";
  * A failure after the first store write reports the progress with the changed task.
  */
 export const createWorktreeResetEffect = ({
-  gitPort,
   taskStore,
   taskWorkflows,
   taskActivityGuard,
   reconcileForReset,
-  settingsConfig,
   taskCleanup,
   terminalService,
   workspaceSettingsService,
@@ -58,7 +47,6 @@ export const createWorktreeResetEffect = ({
   const reset: HostEffectHandler = ({ input, effect, artifactChanges }, commit) =>
     Effect.gen(function* () {
       const { taskId } = input;
-      const storeDependencies = requireImplementationResetStoreDependencies(taskStore);
       yield* coordinator.acquireLifecycle(input.workspaceId, [taskId], "reset the worktree");
       const current = yield* taskStore.getTask(input);
       const workflow = taskWorkflows.forTask(current);
@@ -77,11 +65,8 @@ export const createWorktreeResetEffect = ({
         if (!taskCleanupRunner(current)) return;
         if (current.pendingRunnerId)
           yield* reconcileForReset({ ...input, runnerId: current.pendingRunnerId });
-        const dependencies = yield* requireDependencies(() =>
-          requireTaskDeleteDependencies(gitPort, settingsConfig, workspaceSettingsService),
-        );
         const repoConfig = yield* requireShared(
-          yield* dependencies.workspaceSettingsService.readRepoSettings(input),
+          yield* workspaceSettingsService.readRepoSettings(input),
           cleanupSettings([current]),
         );
         const { repoPath: checkoutRepoPath } = yield* requireCheckout(repoConfig);
@@ -108,13 +93,7 @@ export const createWorktreeResetEffect = ({
           canonicalTarget,
           branchNames,
         } = inspection;
-        const activity = {
-          taskActivityGuard,
-          workspaceId: input.workspaceId,
-          taskId,
-          sessions: sessionsAt(currentSessions, inspection.stoppedSessions),
-        };
-        yield* requireActivityGuard(activity);
+        const stoppedSessions = sessionsAt(currentSessions, inspection.stoppedSessions);
         // The canonical worktree stays, so only the removed worktrees count.
         const removedWorktreePaths = yield* acquireRemovableWorktrees(
           { lifecycle: coordinator, worktreeOwners },
@@ -128,7 +107,15 @@ export const createWorktreeResetEffect = ({
             confirmed: true,
           },
         );
-        yield* cleanupActivity(activity, cleanupProgress);
+        // Without a session to stop, this still refuses a task with an unresolved handoff.
+        yield* stopTaskSessionsWithProgress(
+          cleanupProgress,
+          taskActivityGuard.cleanupTaskSessions({
+            workspaceId: input.workspaceId,
+            taskSessions: [{ taskId, sessions: stoppedSessions }],
+          }),
+        );
+
         yield* runTaskCleanup(
           { taskCleanup, terminalService },
           {
@@ -170,7 +157,7 @@ export const createWorktreeResetEffect = ({
         yield* resetCheckout;
         yield* backgroundStep(
           { id: "session-records", label: "Unlink affected sessions" },
-          storeDependencies.clearAgentSessionsByRoles({
+          taskStore.clearAgentSessionsByRoles({
             ...input,
             roles: [...effect.clearsSessionsOf],
           }),
@@ -180,7 +167,7 @@ export const createWorktreeResetEffect = ({
         if (hasAffectedSessions) cleanupProgress.completedSteps.push("unlinked affected sessions");
         yield* backgroundStep(
           { id: "artifacts", label: "Clear review artifacts" },
-          storeDependencies.clearWorkflowArtifacts({
+          taskStore.clearWorkflowArtifacts({
             ...input,
             codes: resetArtifacts.codes,
           }),
@@ -189,19 +176,16 @@ export const createWorktreeResetEffect = ({
         for (const code of resetArtifacts.codes)
           artifactChanges.push(workflowArtifactChange(taskId, code, true));
         if (hasReviewArtifacts) cleanupProgress.completedSteps.push("cleared review artifacts");
-        yield* clearTaskResetDelivery(
-          storeDependencies,
-          completionState,
-          input,
-          current,
-          cleanupProgress,
-        );
+        yield* clearTaskResetDelivery(taskStore, completionState, input, current, cleanupProgress);
         return yield* commit;
       }).pipe(
         Effect.catch((error) => {
           // A later effect already reports its own progress.
           if (error instanceof TaskMutationProgressFailure) return Effect.fail(error);
-          const decoratedFailure = appendImplementationResetCleanupProgress(error, cleanupProgress);
+          const decoratedFailure = appendTaskCleanupProgress(error, {
+            operation: "worktree_reset",
+            ...cleanupProgress,
+          });
           const failure = taskStoreWriteCompleted
             ? createTaskMutationProgressFailure(
                 "apply-task-event",

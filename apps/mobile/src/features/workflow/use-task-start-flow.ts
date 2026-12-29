@@ -30,7 +30,7 @@ export function useTaskStartFlow(workspace: WorkspaceRecord, taskId: string) {
   const tasks = useTaskActionTasks(workspace, boardTasks);
   const sessions = useAgentSessionSummaries();
   const {
-    repoSettingsReady,
+    repoSettings,
     repoSettingsError,
     repoSettingsRefreshError,
     retryRepoSettings,
@@ -101,14 +101,14 @@ export function useTaskStartFlow(workspace: WorkspaceRecord, taskId: string) {
     const error = repoSettingsError ? errorMessage(repoSettingsError) : null;
     let blockedReason: string | null = null;
     if (error) blockedReason = "Repository settings did not load.";
-    else if (!repoSettingsReady) blockedReason = "Loading repository settings…";
+    else if (!repoSettings) blockedReason = "Loading repository settings…";
     return {
       blockedReason,
       error,
       refreshError: repoSettingsRefreshError ? errorMessage(repoSettingsRefreshError) : null,
       retry: retryRepoSettings,
     };
-  }, [repoSettingsError, repoSettingsRefreshError, repoSettingsReady, retryRepoSettings]);
+  }, [repoSettingsError, repoSettingsRefreshError, repoSettings, retryRepoSettings]);
   return {
     flow,
     navigation,

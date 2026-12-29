@@ -1,15 +1,12 @@
 @layer replica {
   :where(.stage) {
-    /* GitlabAccountPanel: grid gap-3 border-t border-border pt-5. The buttons have gap-2. */
+    /* GitlabAccountPanel: grid gap-3 border-t border-border pt-5. */
     .gla {
       display: grid;
       gap: calc(12 * var(--u));
       min-width: 0;
       padding-top: calc(20 * var(--u));
       border-top: calc(1 * var(--u)) solid var(--border);
-    }
-    .gla .ui-button {
-      gap: calc(8 * var(--u));
     }
     /* A title and its note: space-y-1, with text-sm font-medium and text-xs
        text-muted-foreground. */
@@ -50,9 +47,6 @@
       display: flex;
       align-items: center;
       gap: calc(8 * var(--u));
-    }
-    .gla-progress > svg {
-      flex: none;
     }
     /* ConnectOptions: the option cards in columns of at least 18rem, gap-3. */
     .gla-options {

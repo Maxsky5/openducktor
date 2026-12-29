@@ -1,5 +1,6 @@
 import type { AgentToolData } from "@openducktor/contracts";
 import { toDisplayRelativePath } from "@openducktor/path-support";
+import { isStringValue } from "./tool-input-utils";
 
 const DISPLAY_PATH_KEYS = new Set([
   "filePath",
@@ -18,10 +19,6 @@ const DISPLAY_PATH_KEYS = new Set([
 ]);
 
 type AgentToolValue = AgentToolData[string];
-
-const isStringValue = (value: AgentToolValue): value is string =>
-  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- AgentToolData has already passed boundary validation.
-  typeof value === "string";
 
 export const relativizeDisplayPath = (filePath: string, workingDirectory?: string | null): string =>
   toDisplayRelativePath(filePath, workingDirectory);

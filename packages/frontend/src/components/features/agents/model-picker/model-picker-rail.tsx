@@ -1,11 +1,11 @@
 import {
-  formatModelPickerRuntimeLabel,
   matchesRuntimeProfileLock,
   modelPickerRuntimeProfileId,
   type ModelPickerRuntime,
   type ModelPickerSelectionPolicy,
   type ModelPickerView,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
+import { formatHarnessAndProfileName } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { Star } from "lucide-react";
 import { type ReactElement, useId } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
@@ -13,25 +13,28 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-const runtimeDisplayLabel = (runtime: ModelPickerRuntime): string =>
-  formatModelPickerRuntimeLabel(runtime.descriptor.label, runtime.profileLabel);
-
-const RuntimeRailButton = ({
-  runtime,
+const RailButton = ({
+  icon,
+  label,
+  ariaLabel,
+  tooltipLabel,
+  favorites = false,
   active,
   showLabels,
   disabledReason,
   onSelect,
 }: {
-  runtime: ModelPickerRuntime;
+  icon: ReactElement;
+  label: string;
+  ariaLabel: string;
+  tooltipLabel: string;
+  favorites?: boolean;
   active: boolean;
   showLabels: boolean;
   disabledReason: string | null;
   onSelect: () => void;
 }): ReactElement => {
   const disabledReasonId = useId();
-  const fullLabel = runtimeDisplayLabel(runtime);
-  const shortLabel = runtime.profileLabel ?? runtime.descriptor.label;
   return (
     <Tooltip disableHoverableContent>
       <TooltipTrigger asChild>
@@ -46,14 +49,14 @@ const RuntimeRailButton = ({
             active && "ring-1 ring-ring",
             disabledReason && "cursor-not-allowed opacity-50",
           )}
-          aria-label={`${fullLabel} runtime`}
+          aria-label={ariaLabel}
           aria-pressed={active}
           aria-disabled={disabledReason !== null}
           aria-describedby={disabledReason ? disabledReasonId : undefined}
           onClick={disabledReason ? undefined : onSelect}
         >
-          <AgentRuntimeIcon runtimeKind={runtime.descriptor.kind} className="shrink-0" />
-          {showLabels ? <span className="min-w-0 truncate">{shortLabel}</span> : null}
+          {icon}
+          {showLabels ? <span className="min-w-0 truncate">{label}</span> : null}
         </Button>
       </TooltipTrigger>
       {disabledReason ? (
@@ -61,8 +64,8 @@ const RuntimeRailButton = ({
           {disabledReason}
         </span>
       ) : null}
-      <TooltipContent side="left">
-        {disabledReason ? `${fullLabel}: ${disabledReason}` : fullLabel}
+      <TooltipContent side={favorites ? "top" : "left"} sideOffset={favorites ? 4 : undefined}>
+        {disabledReason ? `${tooltipLabel}: ${disabledReason}` : tooltipLabel}
       </TooltipContent>
     </Tooltip>
   );
@@ -79,7 +82,6 @@ export function ModelPickerRail({
   selectionPolicy: ModelPickerSelectionPolicy;
   onSelectView: (view: ModelPickerView) => void;
 }): ReactElement {
-  const favoritesDisabledReasonId = useId();
   const speedOnlyReason = selectionPolicy.kind === "speed_only" ? selectionPolicy.reason : null;
   const showLabels = runtimes.some((runtime) => Boolean(runtime.profileLabel));
   return (
@@ -89,44 +91,25 @@ export function ModelPickerRail({
         showLabels ? "items-stretch" : "items-center",
       )}
     >
-      <Tooltip disableHoverableContent>
-        <TooltipTrigger asChild>
-          <Button
-            type="button"
-            size={showLabels ? "sm" : "icon"}
-            variant={activeView === "favorites" ? "secondary" : "ghost"}
-            className={cn(
-              showLabels
-                ? "h-8 w-full justify-start gap-2 px-2 text-xs font-medium"
-                : "size-9 shrink-0",
-              activeView === "favorites" && "ring-1 ring-ring",
-              speedOnlyReason && "cursor-not-allowed opacity-50",
-            )}
-            aria-label="Favorite models"
-            aria-pressed={activeView === "favorites"}
-            aria-disabled={speedOnlyReason !== null}
-            aria-describedby={speedOnlyReason ? favoritesDisabledReasonId : undefined}
-            onClick={speedOnlyReason ? undefined : () => onSelectView("favorites")}
-          >
-            <Star aria-hidden="true" className="shrink-0" />
-            {showLabels ? <span className="min-w-0 truncate">Favorites</span> : null}
-          </Button>
-        </TooltipTrigger>
-        {speedOnlyReason ? (
-          <span id={favoritesDisabledReasonId} className="sr-only">
-            {speedOnlyReason}
-          </span>
-        ) : null}
-        <TooltipContent side="top" sideOffset={4}>
-          {speedOnlyReason ? `Favorites: ${speedOnlyReason}` : "Favorites"}
-        </TooltipContent>
-      </Tooltip>
+      <RailButton
+        icon={<Star aria-hidden="true" className="shrink-0" />}
+        favorites
+        label="Favorites"
+        ariaLabel="Favorite models"
+        tooltipLabel="Favorites"
+        active={activeView === "favorites"}
+        showLabels={showLabels}
+        disabledReason={speedOnlyReason}
+        onSelect={() => onSelectView("favorites")}
+      />
       {runtimes.map((runtime) => {
         const profileId = modelPickerRuntimeProfileId(runtime);
-        let policyDisabledReason: string | null = null;
-        if (selectionPolicy.kind === "speed_only") {
-          policyDisabledReason = selectionPolicy.reason;
-        } else if (
+        const fullLabel = formatHarnessAndProfileName(
+          runtime.descriptor.label,
+          runtime.profileLabel,
+        );
+        let policyDisabledReason = speedOnlyReason;
+        if (
           selectionPolicy.kind === "runtime_locked" &&
           !matchesRuntimeProfileLock(
             runtime,
@@ -137,12 +120,15 @@ export function ModelPickerRail({
           policyDisabledReason = selectionPolicy.reason;
         }
         return (
-          <RuntimeRailButton
+          <RailButton
             key={profileId}
-            runtime={runtime}
+            icon={<AgentRuntimeIcon runtimeKind={runtime.descriptor.kind} className="shrink-0" />}
+            label={runtime.profileLabel ?? runtime.descriptor.label}
+            ariaLabel={`${fullLabel} runtime`}
+            tooltipLabel={fullLabel}
             active={activeView === profileId}
             showLabels={showLabels}
-            disabledReason={runtime.disabledReason ?? policyDisabledReason}
+            disabledReason={policyDisabledReason}
             onSelect={() => onSelectView(profileId)}
           />
         );

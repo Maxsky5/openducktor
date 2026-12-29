@@ -1,14 +1,11 @@
+import type { ResourceFile } from "@/platform/resource-files";
+import { Callout } from "@/ui/callout";
 import type { RunnerId } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
-import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useLocalImageRunner } from "@openducktor/frontend-core/queries/local-image-runner";
-import { useQuery } from "@tanstack/react-query";
-import { memo, type ReactElement, useCallback, useMemo } from "react";
+import { memo, type ReactElement, useMemo } from "react";
 import { useResourceFiles } from "@/platform/resource-files-context";
-import { Button } from "@/ui/button";
-import { Callout } from "@/ui/callout";
-import { FittedImage } from "./fitted-image";
-import { type HostImageFile, ImagePlaceholder } from "./host-image";
+import { ImagePlaceholder, LoadedResourceImage } from "./host-image";
 import { localImageRecyclingKey, localImageResourceQueryOptions } from "./local-image-query";
 
 export type LocalHostImageProps = {
@@ -17,21 +14,21 @@ export type LocalHostImageProps = {
   alt: string;
   /** The runner that owns this file when the image belongs to a session. */
   runnerId?: RunnerId | null | undefined;
-  /** False while away from the list viewport so the device cache file can release. */
-  visible?: boolean | undefined;
-  onPress?: ((file: HostImageFile) => void) | undefined;
-  accessibilityHint?: string | undefined;
+  /** False while the image is away from the list viewport, so the image unmounts. */
+  visible: boolean;
+  onPress: (file: ResourceFile) => void;
+  accessibilityHint: string;
 };
 
 /**
  * A local host image file rendered inside Markdown (for example `![Shot](/tmp/shot.png)`).
- * Reads bytes via `host.localImageRead` into a device cache file and releases them when offscreen.
+ * Reads bytes via `host.localImageRead` into a device cache file.
  */
 export const LocalHostImage = memo(function LocalHostImage({
   path,
   alt,
   runnerId: explicitRunnerId,
-  visible = true,
+  visible,
   onPress,
   accessibilityHint,
 }: LocalHostImageProps): ReactElement {
@@ -55,57 +52,25 @@ export const LocalHostImage = memo(function LocalHostImage({
   );
 });
 
-type LoadedLocalHostImageProps = {
+function LoadedLocalHostImage({
+  runnerId,
+  path,
+  ...image
+}: {
   runnerId: RunnerId;
   path: string;
   alt: string;
   recyclingKey: string;
-  onPress: ((file: HostImageFile) => void) | undefined;
-  accessibilityHint: string | undefined;
-};
-
-function LoadedLocalHostImage({
-  runnerId,
-  path,
-  alt,
-  recyclingKey,
-  onPress,
-  accessibilityHint,
-}: LoadedLocalHostImageProps): ReactElement {
+  onPress: (file: ResourceFile) => void;
+  accessibilityHint: string;
+}): ReactElement {
   const { host } = useClientConnection();
   const files = useResourceFiles();
   const options = useMemo(
     () => localImageResourceQueryOptions(files, host, runnerId, path),
     [files, host, path, runnerId],
   );
-  const query = useQuery(options);
-  const file = query.data;
-  const press = useCallback(() => {
-    if (file !== undefined && onPress !== undefined) onPress(file);
-  }, [file, onPress]);
-  if (query.isError) {
-    return (
-      <Callout
-        tone="destructive"
-        title="The image did not load."
-        message={errorMessage(query.error)}
-        action={
-          <Button label="Try Again" size="sm" variant="gray" onPress={() => void query.refetch()} />
-        }
-      />
-    );
-  }
-  if (query.data === undefined) {
-    return <ImagePlaceholder alt={alt} loading recyclingKey={recyclingKey} />;
-  }
   return (
-    <FittedImage
-      uri={query.data.uri}
-      recyclingKey={recyclingKey}
-      alt={alt}
-      cachePolicy="memory"
-      onPress={onPress === undefined ? undefined : press}
-      accessibilityHint={accessibilityHint}
-    />
+    <LoadedResourceImage {...image} options={options} failureTitle="The image did not load." />
   );
 }

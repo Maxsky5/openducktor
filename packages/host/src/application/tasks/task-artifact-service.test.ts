@@ -1,6 +1,5 @@
 import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
 import { BUILTIN_TASK_ASSIGNMENT } from "./task-workflows";
-import { createTaskSyncService } from "./sync/task-sync-service";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { describe, expect, test } from "bun:test";
 import {
@@ -10,12 +9,10 @@ import {
 } from "@openducktor/contracts";
 import { Deferred, Effect, Result } from "effect";
 import { createSqliteTaskStoreHarness } from "../../adapters/sqlite/sqlite-task-store-test-support";
-import { createDefaultGlobalConfig } from "../../config/global-config";
-import { createTaskEventStream } from "../../events/task-event-stream";
 import { type TaskServiceWithMutationProgress } from "./task-service";
 import { createTaskServiceWithMutationProgress } from "../../test-support/test-task-service";
 import { createEventPublishingTaskService } from "./event-publishing-task-service";
-import { noMergeDetection, syncWorkspace } from "./sync/task-sync-service.test-support";
+import { createTaskSyncServiceForTest, syncWorkspace } from "./sync/task-sync-service.test-support";
 import {
   createTaskSessionLifecycleCoordinator,
   createWorktreeGates,
@@ -47,38 +44,15 @@ const setup = async () => {
   const attachSync = (
     taskService: TaskServiceWithMutationProgress,
     events: ExternalTaskSyncEvent[],
-  ) => {
-    const stream = createTaskEventStream({ reporter: { report: () => {} } });
-    const sync = createTaskSyncService({
-      openPullRequestPass: () => Effect.die("Unexpected pull request sync"),
-      syncSessionPullRequests: () => Effect.void,
+  ) =>
+    createTaskSyncServiceForTest({
+      eventBus: { publish: (event) => events.push(event) },
       taskService,
-      mergeDetection: noMergeDetection,
-      taskEventStream: {
-        ...stream,
-        publish: (event) => {
-          events.push(event);
-          return stream.publish(event);
-        },
-      },
-      settingsConfig: {
-        readGlobalConfig: () => Effect.succeed(createDefaultGlobalConfig()),
-        readWorkspaceCatalogSnapshot: () => Effect.die("Unexpected task sync loop"),
-      },
       workspaceSettingsService: {
-        getWorkspaceCatalog: () =>
-          Effect.succeed({
-            catalogRevision: 0,
-            openWorkspaces: [syncWorkspace(harness.repoPath, harness.workspaceId)],
-            closedWorkspaces: [],
-            incompleteRemovals: [],
-          }),
+        listWorkspaces: () =>
+          Effect.succeed([syncWorkspace(harness.repoPath, harness.workspaceId)]),
       },
-      publicationReporter: { report: () => Effect.void },
-      onBackgroundFailure: () => Effect.void,
     });
-    return sync;
-  };
   return {
     ...harness,
     scope,

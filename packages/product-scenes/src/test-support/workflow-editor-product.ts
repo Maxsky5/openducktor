@@ -24,7 +24,7 @@ type Definition = {
 };
 export type WorkflowDocument = { definition: Definition; layout: { states: Positions } };
 type Created = { document: WorkflowDocument; key: string };
-type EdgeData = { kind: string; labelled: boolean; problem: string | null; eventIds: string[] };
+type EdgeData = { kind: string; labelled: boolean; problem: string | null; eventId: string | null };
 type EditorView = {
   problems: { severity: string; message: string }[];
   graph: {
@@ -200,8 +200,7 @@ export function canvasOf(
   const routes = new Map<string, Route>();
   for (const { id, data } of view.graph.edges) {
     const route = routed.get(id);
-    const [eventId] = data.eventIds;
-    if (route && eventId) routes.set(eventId, route);
+    if (route && data.eventId) routes.set(data.eventId, route);
   }
   const content = viewports.contentBounds([
     ...boxes.values(),

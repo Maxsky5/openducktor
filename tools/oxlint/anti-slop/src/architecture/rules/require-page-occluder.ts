@@ -1,29 +1,18 @@
 import { defineRule } from "@oxlint/plugins";
 import type { ESTree } from "@oxlint/plugins";
 
+import { descendants } from "../../shared/ast.ts";
+
 const OCCLUDER_ATTRIBUTE = "data-page-occluder";
 
-type Node = ESTree.Node;
-
-const isNode = (value: unknown): value is Node =>
-	value !== null && typeof value === "object" && "type" in value && typeof value.type === "string";
-
 /** True when a JSX subtree sets `data-page-occluder` on one of its elements. */
-const marksOccluder = (node: Node): boolean => {
-	if (
-		node.type === "JSXAttribute" &&
-		node.name.type === "JSXIdentifier" &&
-		node.name.name === OCCLUDER_ATTRIBUTE
-	) {
-		return true;
-	}
-	for (const [key, value] of Object.entries(node)) {
-		if (key === "parent") continue;
-		const children = Array.isArray(value) ? value : [value];
-		if (children.some((child) => isNode(child) && marksOccluder(child))) return true;
-	}
-	return false;
-};
+const marksOccluder = (node: ESTree.Node): boolean =>
+	descendants(node).some(
+		(child) =>
+			child.type === "JSXAttribute" &&
+			child.name.type === "JSXIdentifier" &&
+			child.name.name === OCCLUDER_ATTRIBUTE,
+	);
 
 const portalElementName = (name: ESTree.JSXElementName): string | null => {
 	if (name.type === "JSXIdentifier") return name.name;

@@ -68,9 +68,7 @@ export const releaseWorkspaceSessionAgents = (
     if (refs.length) {
       // An idle session keeps its agent process, so the archive also releases it.
       const release = backgroundStep(
-        running
-          ? { id: "session", label: "Stop agent work" }
-          : { id: "session", label: "Close agent session" },
+        { id: "session", label: running ? "Stop agent work" : "Close agent session" },
         Effect.forEach(
           liveSessions,
           ({ ref, running }) =>

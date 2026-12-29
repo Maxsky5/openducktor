@@ -19,7 +19,7 @@ import {
 } from "./scenes/mobile-pull-request/sample";
 import { lucideName } from "./test-support/lucide-name";
 import { importProduct, readProduct, readProductWords } from "./test-support/product-source";
-import { reviewTask, type TaskCard, type TaskWorkflow } from "./test-support/review-task";
+import { featureTask, type TaskCard, type TaskWorkflow } from "./test-support/feature-task";
 type BuilderSession = {
   externalSessionId: string;
   runtimeKind: string;
@@ -94,14 +94,10 @@ const approval = await importProduct<{
     isPreparing: boolean,
   ) => { confirmLabel: string; confirmDisabled: boolean };
 }>("packages/frontend-core/src/tasks/approval/task-approval-copy.ts");
-// SAFETY: use-session-start-modal-coordinator.ts exports these functions.
+// SAFETY: session-start-modal-text.ts exports the title function.
 const start = await importProduct<{
   buildSessionStartModalTitle: (role: string, workflow: TaskWorkflow) => string;
-  buildSessionStartModalDescription: (args: {
-    launchActionId: string;
-    taskWorkflow: TaskWorkflow;
-  }) => string;
-}>("packages/frontend-core/src/sessions/start/use-session-start-modal-coordinator.ts");
+}>("packages/frontend-core/src/sessions/start/session-start-modal-text.ts");
 // SAFETY: session-start-display.ts exports these functions.
 const display = await importProduct<{
   orderStartModesForDisplay: (modes: readonly string[]) => string[];
@@ -147,7 +143,7 @@ const { ICONS } = await importProduct<{ ICONS: Record<string, string> }>(
 );
 
 /** The search shortcut task in Human Review, with its spec, its plan, and an approved QA report. */
-const searchTask = (): TaskCard => reviewTask(taskId(TASK));
+const searchTask = (): TaskCard => featureTask(taskId(TASK), "human_review");
 
 /** The one Builder session of the task, which waits for the next message. */
 const builderSession = (task: TaskCard): BuilderSession => ({
@@ -256,7 +252,7 @@ describe("the pull request approval of the mobile app copied in the replicas", (
     expect(form).toContain(`label="${START_SHEET_TEXT.existingSession}"`);
     expect(form).toContain('icon="message-square"');
     expect(form).toContain(`? "${START_SHEET_TEXT.continueInBackground}"`);
-    expect(form).toContain(`?? "${START_SHEET_TEXT.runInBackground}"`);
+    expect(form).toContain(`: "${START_SHEET_TEXT.runInBackground}"`);
     expect(lucideName(MessageSquare.displayName)).toBe(ICONS["message-square"] ?? "");
   });
 

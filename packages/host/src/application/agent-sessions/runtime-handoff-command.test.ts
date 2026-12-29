@@ -26,9 +26,9 @@ import {
   AgentSessionMessageAcceptedError,
 } from "../../ports/agent-session-send-error";
 import { nativeHandoffAdmission } from "../../composition/node/server/native-handoff-admission";
-import type { AgentSessionOperationPolicy } from "./agent-session-operation-policy";
 import { SessionOperationError } from "../../ports/session-operation-error";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
+import { operationPolicyStub } from "./test-support/operation-policy-stub";
 import { runnerFailure } from "../runners/runner-failure";
 import { serviceOnTestRunner } from "../../test-support/test-runner";
 
@@ -85,7 +85,7 @@ const setup = ({
         readonly runtimeProfileId?: string;
         readonly externalSessionId: string;
       };
-  prepareSend?: import("./runtime-handoff-command").RuntimeHandoffOwner["prepareSend"];
+  prepareSend?: import("./runtime-handoff-command-types").RuntimeHandoffOwner["prepareSend"];
   scope?: AgentSessionScope;
   withRootLock?: ReturnType<typeof createSessionOperationOwner>["withRootLock"];
 } = {}) => {
@@ -560,22 +560,9 @@ test("does not start a destination while the source has uncertain native deliver
     ...source,
     sessionScope: { kind: "repository", workspaceId: input.chat.workspaceId },
   };
-  const unexpected = () => Effect.die("Unexpected command preparation");
-  const policy: AgentSessionOperationPolicy = {
-    run: (_target, _operation, work) => work,
-    runSend: (_target, work) => work,
-    validateRef: unexpected,
-    prepareForkSource: unexpected,
-    prepareDelivery: unexpected,
-    prepareSend: unexpected,
-    prepareResume: unexpected,
-    prepareModelUpdate: unexpected,
-    recordAcceptedMessage: unexpected,
-    recordAcceptedGoal: unexpected,
-  };
   const owner = createSessionOperationOwner({
     resolveRoot: () => Effect.succeed(root),
-    policyFor: () => policy,
+    policyFor: () => operationPolicyStub(),
     publish: () => Effect.void,
     retain: () => Effect.void,
   });

@@ -18,7 +18,7 @@ import {
   hostRuntimeStatusQueryKeys,
   hostRuntimeStatusQueryOptions,
 } from "../../queries/host-runtime-status";
-import { toProfileById, toStatusByProfileId } from "../../lib/runtime-profile-labels";
+import { toProfileById } from "../../lib/runtime-profile-labels";
 import type { HostRuntimeStatusMap, HostStatusSnapshot } from "../../types/diagnostics";
 import type { RunnerRuntimeStatus as Status } from "../../types/session-slices";
 import { HostRuntimeStatusContext } from "../../sessions/session-contexts";
@@ -33,7 +33,6 @@ const inactive = (reason: string | null, last?: HostStatusSnapshot): Status => (
   snapshot: null,
   statusByKind: {},
   profilesById: toProfileById(last),
-  statusByProfileId: {},
   isCurrent: false,
   isRefreshing: false,
   readError: reason,
@@ -128,7 +127,6 @@ function RunnerStatusOwner({
     (): Status => ({
       snapshot: snapshot ?? null,
       statusByKind: toStatusByKind(snapshot),
-      statusByProfileId: toStatusByProfileId(snapshot),
       profilesById: toProfileById(snapshot),
       isCurrent: connection.streamError === null && connection.hasBaseline && readError === null,
       isLoading:

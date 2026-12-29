@@ -1,29 +1,33 @@
+import { withNoProxyEntry } from "../../domain/runtimes/loopback-no-proxy";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { Effect, Fiber } from "effect";
 import { formatRuntimeProfileLabel } from "../../domain/runtimes/runtime-profile-launch-fields";
 import { redactError } from "../../domain/runtimes/secret-redaction";
 import {
+  errorMessage,
   HostOperationError,
   type HostOperationErrorAggregate,
   HostValidationError,
   toHostOperationError,
 } from "../../effect/host-errors";
-import { createRuntimeLaunch } from "../../infrastructure/process/runtime-launch";
+import {
+  createRuntimeLaunch,
+  runtimeSpawnOptions,
+} from "../../infrastructure/process/runtime-launch";
 import { resolveCodexNpmShim } from "./codex-npm-shim";
 import {
-  type ProcessTreePlatform,
+  describeProcessExit,
   type ProcessTreeTerminator,
-  shouldStartDetachedProcessGroup,
   terminateProcessTree,
 } from "../../infrastructure/process/process-tree";
 import type { RuntimeLiveSessionLifecyclePort } from "../../ports/runtime-live-session-lifecycle-port";
 import type { RuntimeProfileLaunchResolver } from "../../ports/runtime-profile-launch-port";
 import type { RuntimeStarterPort } from "../../ports/runtime-registry-port";
-import { type ToolDiscoveryPort, validateExactToolPath } from "../../ports/tool-discovery-port";
-import type { CodexLiveSessionAdapterPreparer } from "../agent-sessions/codex-live-session-adapter";
-import { withNoProxyEntry } from "../../domain/runtimes/loopback-no-proxy";
+import type { ToolDiscoveryPort } from "../../ports/tool-discovery-port";
+import type { CodexLiveSessionAdapterPreparer } from "../agent-sessions/codex-live-session-adapter-contract";
 import { withoutOpenDucktorMcpEnvironment } from "../mcp/openducktor-mcp-environment";
+import { initializeCodexAppServer } from "./codex-app-server-initialize";
 import { createCodexAppServerTransport } from "./codex-app-server-transport";
 import type { CodexAppServerTransportRegistry } from "./codex-app-server-transport-registry";
 import { createRuntimeCleanup } from "../runtimes/runtime-cleanup";
@@ -48,7 +52,6 @@ export type CreateCodexRuntimeStarterInput = {
   stopTimeoutMs?: number;
   now?: () => Date;
   runtimeId?: () => string;
-  platform?: ProcessTreePlatform;
   processTreeTerminator?: ProcessTreeTerminator;
 };
 
@@ -73,7 +76,6 @@ export const createCodexRuntimeStarter = ({
   stopTimeoutMs = DEFAULT_STOP_TIMEOUT_MS,
   now = () => new Date(),
   runtimeId = () => randomUUID(),
-  platform = process.platform,
   processTreeTerminator = terminateProcessTree,
 }: CreateCodexRuntimeStarterInput): RuntimeStarterPort => ({
   startRuntime(input) {
@@ -81,10 +83,9 @@ export const createCodexRuntimeStarter = ({
     let reporting: Fiber.Fiber<void, never> | null = null;
     return Effect.gen(function* () {
       const profileLabel = formatRuntimeProfileLabel(input.profile);
-      const { path: binary } = yield* validateExactToolPath(
-        toolDiscovery,
+      const { path: binary } = yield* toolDiscovery.validateToolPath(
         "codex",
-        input.configuredExecutablePath,
+        input.profile.executablePath,
       );
       const launch = yield* runtimeProfileService.resolveLaunchSettings(input.profile, {
         includeSecrets: true,
@@ -99,12 +100,12 @@ export const createCodexRuntimeStarter = ({
             // The HTTP client of Codex reads no port in `NO_PROXY`, and it also reads the system
             // proxy of macOS and Windows.
             { ...launchEnv, ...withNoProxyEntry(launchEnv, "127.0.0.1") },
-            platform,
+            process.platform,
             resolveCodexNpmShim,
           ),
         catch: (cause) =>
           new HostValidationError({
-            message: launch.redact(cause instanceof Error ? cause.message : String(cause)),
+            message: launch.redact(errorMessage(cause)),
             cause: redactError(cause, launch.redact),
             details: { binary, runtimeKind: input.runtimeKind, runtimeProfileId: input.profile.id },
           }),
@@ -176,14 +177,7 @@ export const createCodexRuntimeStarter = ({
       });
       const child = yield* Effect.try({
         try: (): CodexChildProcess =>
-          spawn(command.command, command.args, {
-            cwd: launchDirectory,
-            detached: shouldStartDetachedProcessGroup(platform),
-            env: command.env,
-            stdio: ["pipe", "pipe", "pipe"],
-            windowsHide: command.windowsHide,
-            windowsVerbatimArguments: command.windowsVerbatimArguments,
-          }),
+          spawn(command.command, command.args, runtimeSpawnOptions(command, launchDirectory)),
         catch: (cause) =>
           toHostOperationError(cause, "codexRuntime.spawn", {
             binary,
@@ -193,10 +187,7 @@ export const createCodexRuntimeStarter = ({
       trackManagedProcess(child, command.managed);
       child.once("close", (exitCode, signal) => {
         closed = true;
-        closeDescription =
-          signal === null
-            ? `process exited with code ${exitCode}`
-            : `process exited from signal ${signal}`;
+        closeDescription = describeProcessExit(exitCode, signal);
       });
 
       const transport = createCodexAppServerTransport(
@@ -242,35 +233,18 @@ export const createCodexRuntimeStarter = ({
         codexAppServer,
         nextRuntimeId,
         pid,
-        platform,
         processTreeTerminator,
         stopTimeoutMs,
         transport,
       });
       codexAppServer.registerTransport(nextRuntimeId, transport);
 
-      yield* transport.request({
-        method: "initialize",
-        params: {
-          clientInfo: {
-            name: "openducktor",
-            title: "OpenDucktor",
-            version: clientVersion,
-          },
-          capabilities: {
-            experimentalApi: true,
-            requestAttestation: false,
-            optOutNotificationMethods: [],
-          },
-        },
-      });
-      yield* transport.notify({ method: "initialized" });
+      yield* initializeCodexAppServer(transport, clientVersion);
       yield* liveSession.attach;
 
       startupComplete = true;
       return {
         runtime,
-        configuredExecutablePath: input.configuredExecutablePath,
         effectiveExecutablePath: binary,
         stop() {
           return closeRuntime.pipe(

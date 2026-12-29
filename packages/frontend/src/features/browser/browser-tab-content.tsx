@@ -11,7 +11,6 @@ import {
   useBrowserAnnotationStore,
   useBrowserAnnotations,
 } from "@/features/browser-annotations";
-import type { BrowserTabEntry } from "@/features/session-panels";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 import type { BrowserChannel } from "./browser-channel";
 import { BrowserPageArea, useDevToolsSize } from "./browser-devtools-dock";
@@ -43,7 +42,6 @@ import { useBrowserPicker } from "./use-browser-picker";
 import { useBrowserTabPage } from "./use-browser-tab-page";
 
 export type BrowserTabContentProps = {
-  entry: BrowserTabEntry;
   tab: BrowserTabSummary | null;
   isShown: boolean;
   addressFocusRequest: number;
@@ -81,7 +79,6 @@ function BrowserTabPlaceholder(): ReactElement {
 
 /** An Electron tab: its native page, prompts, annotations, and DevTools. */
 function ElectronTabContent({
-  entry,
   tab,
   isShown,
   addressFocusRequest,
@@ -90,24 +87,24 @@ function ElectronTabContent({
   const { channel } = runtime;
   const hostClient = useHostClient();
   const engine = useBrowserEngineState();
-  const overlayHost = useBrowserOverlayHost(runtime.overlays, browserSurfaceKey(entry.tabId));
+  const overlayHost = useBrowserOverlayHost(runtime.overlays, browserSurfaceKey(tab.tabId));
   const { live } = tab;
-  const picker = useBrowserPicker(channel, tab.runnerId, entry.tabId, live);
+  const picker = useBrowserPicker(channel, tab.runnerId, tab.tabId, live);
   // A browser tab owner is also the owner of its pending annotations.
   const { ownerKey, annotations } = useBrowserAnnotations(tab.owner);
-  const anchors = useBrowserAnchors(channel, entry.tabId, live, tab.url, annotations);
+  const anchors = useBrowserAnchors(channel, tab.tabId, live, tab.url, annotations);
 
   const navigate = (navigation: BrowserNavigation) =>
-    hostClient.browserTabNavigate({ runnerId: tab.runnerId, tabId: entry.tabId, navigation });
+    hostClient.browserTabNavigate({ runnerId: tab.runnerId, tabId: tab.tabId, navigation });
   // A saved tab that failed to start tries the start again.
   const reload = () =>
-    !tab.started ? runtime.requests.start(entry.tabId) : navigate({ kind: "reload" });
+    !tab.started ? runtime.requests.start(tab.tabId) : navigate({ kind: "reload" });
   const newTabPage = useNewTabPage(tab, navigate);
   const replacement = pageReplacement(hostClient, tab, engine, reload) ?? newTabPage;
-  const page = useBrowserTabPage({ tabId: entry.tabId, isShown, addressFocusRequest, replacement });
+  const page = useBrowserTabPage({ tabId: tab.tabId, isShown, addressFocusRequest, replacement });
   // The Electron engine has DevTools for each page while it is ready.
   const supportsDevTools = engine?.kind === "ready";
-  const devToolsSize = useDevToolsSize(entry.tabId, supportsDevTools);
+  const devToolsSize = useDevToolsSize(tab.tabId, supportsDevTools);
   const slotId = useId();
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="browser-tab-view">
@@ -153,7 +150,7 @@ function ElectronTabContent({
       <BrowserTabPromptBars tab={tab} bridge={runtime.bridge} />
       <BrowserPageArea
         runnerId={tab.runnerId}
-        tabId={entry.tabId}
+        tabId={tab.tabId}
         devToolsSize={devToolsSize}
         showsDevTools={isShown && live}
         page={
@@ -200,18 +197,17 @@ function ElectronTabContent({
  * dialogs, permissions, file choosers, and downloads of the page.
  */
 function FrameTabContent({
-  entry,
   tab,
   isShown,
   addressFocusRequest,
   runtime,
 }: ListedTabContentProps & { runtime: FrameBrowserRuntime }): ReactElement {
   const navigate = (navigation: BrowserNavigation) =>
-    navigateFrame(runtime.frameControls.get(entry.tabId), navigation);
+    navigateFrame(runtime.frameControls.get(tab.tabId), navigation);
   const newTabPage = useNewTabPage(tab, navigate);
   const replacement =
     frameReplacement(tab, runtime.bridge.frames, () => navigate({ kind: "reload" })) ?? newTabPage;
-  const page = useBrowserTabPage({ tabId: entry.tabId, isShown, addressFocusRequest, replacement });
+  const page = useBrowserTabPage({ tabId: tab.tabId, isShown, addressFocusRequest, replacement });
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="browser-tab-view">

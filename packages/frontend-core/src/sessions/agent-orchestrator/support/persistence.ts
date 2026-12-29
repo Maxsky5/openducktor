@@ -11,65 +11,24 @@ import {
 } from "@openducktor/core";
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
 import { createSessionMessagesState } from "./messages";
-import { normalizePersistedSelection } from "./models";
-import {
-  readPersistedSessionRuntimeKind,
-  readSelectedModelRuntimeKind,
-} from "./session-runtime-kind";
-import { isWorkflowAgentSession } from "./workflow-session";
+import { toRecordSelectedModel } from "./session-runtime-kind";
 
-export const toPersistedSessionRecord = (session: AgentSessionState): AgentSessionRecord => {
-  if (!isWorkflowAgentSession(session)) {
-    throw new Error(`Session '${session.externalSessionId}' is not a workflow session.`);
-  }
-  const runtimeKind = session.runtimeKind;
-  const runtimeProfileId = resolveRuntimeProfileId(
-    runtimeKind,
-    session.runtimeProfileId ?? session.selectedModel?.runtimeProfileId,
-  );
-  let selectedModel: AgentSessionRecord["selectedModel"] = null;
-  if (session.selectedModel) {
-    const modelProfileId =
-      session.selectedModel.runtimeProfileId ??
-      (runtimeProfileId !== runtimeKind ? runtimeProfileId : undefined);
-    selectedModel = {
-      runtimeKind: readSelectedModelRuntimeKind(
-        `Session '${session.externalSessionId}'`,
-        runtimeKind,
-        session.selectedModel,
+/** The selected model that the task record of a session stores. */
+export const toPersistedSelectedModel = (
+  session: AgentSessionState,
+): AgentSessionRecord["selectedModel"] =>
+  session.selectedModel &&
+  toRecordSelectedModel(
+    `Session '${session.externalSessionId}'`,
+    {
+      runtimeKind: session.runtimeKind,
+      runtimeProfileId: resolveRuntimeProfileId(
+        session.runtimeKind,
+        session.runtimeProfileId ?? session.selectedModel.runtimeProfileId,
       ),
-      providerId: session.selectedModel.providerId,
-      modelId: session.selectedModel.modelId,
-    };
-    if (modelProfileId !== undefined) {
-      selectedModel.runtimeProfileId = modelProfileId;
-    }
-    if (session.selectedModel.variant) {
-      selectedModel.variant = session.selectedModel.variant;
-    }
-    if (session.selectedModel.profileId) {
-      selectedModel.profileId = session.selectedModel.profileId;
-    }
-    if (session.selectedModel.speed) {
-      selectedModel.speed = session.selectedModel.speed;
-    }
-  }
-
-  const record: AgentSessionRecord = {
-    externalSessionId: session.externalSessionId,
-    role: session.sessionAssociation.role,
-    runnerId: session.runnerId,
-    startedAt: session.startedAt,
-    runtimeKind,
-    runtimeProfileId,
-    workingDirectory: session.workingDirectory,
-    selectedModel,
-  };
-  if (session.mcpServerOverrides) {
-    record.mcpServerOverrides = session.mcpServerOverrides;
-  }
-  return record;
-};
+    },
+    session.selectedModel,
+  );
 
 export type PersistedTaskSessionRecord = {
   workspaceId: string;
@@ -80,7 +39,7 @@ export type PersistedTaskSessionRecord = {
 export const toPersistedSessionIdentity = (record: AgentSessionRecord): AgentSessionIdentity => ({
   runnerId: record.runnerId,
   externalSessionId: record.externalSessionId,
-  runtimeKind: readPersistedSessionRuntimeKind(record),
+  runtimeKind: record.runtimeKind,
   workingDirectory: requireSessionWorkingDirectory(
     record.workingDirectory,
     `read persisted session '${record.externalSessionId}'`,
@@ -98,24 +57,13 @@ export const fromPersistedSessionRecord = ({
     record.runtimeProfileId ?? record.selectedModel?.runtimeProfileId,
   );
 
-  let persistedSelectedModel: AgentSessionState["selectedModel"] = null;
-  if (record.selectedModel) {
-    const rawSelectedModel: AgentSessionRecord["selectedModel"] = {
-      ...record.selectedModel,
-      runtimeKind: readSelectedModelRuntimeKind(
-        `Persisted session '${identity.externalSessionId}'`,
-        identity.runtimeKind,
-        record.selectedModel,
-      ),
-    };
-    const modelProfileId =
-      record.selectedModel.runtimeProfileId ??
-      (runtimeProfileId !== identity.runtimeKind ? runtimeProfileId : undefined);
-    if (modelProfileId !== undefined) {
-      rawSelectedModel.runtimeProfileId = modelProfileId;
-    }
-    persistedSelectedModel = normalizePersistedSelection(rawSelectedModel);
-  }
+  const persistedSelectedModel =
+    record.selectedModel &&
+    toRecordSelectedModel(
+      `Persisted session '${identity.externalSessionId}'`,
+      { runtimeKind: identity.runtimeKind, runtimeProfileId },
+      record.selectedModel,
+    );
 
   const state: AgentSessionState = {
     runnerId: identity.runnerId,
@@ -133,10 +81,9 @@ export const fromPersistedSessionRecord = ({
     historyLoadState: "not_requested",
     messages: createSessionMessagesState(identity.externalSessionId),
     contextUsage: null,
-    contextUsageError: null,
     pendingApprovals: [],
     pendingQuestions: [],
-    selectedModel: persistedSelectedModel,
+    selectedModel: persistedSelectedModel ?? null,
   };
   if (record.mcpServerOverrides) {
     state.mcpServerOverrides = record.mcpServerOverrides;

@@ -105,23 +105,10 @@ export const requireBoundSessionAssociation = (
   session: RuntimeSessionContextSource,
   action: string,
 ): AgentSessionScope => {
-  const association = requireSessionAssociation(session, action);
+  const association = session.sessionAssociation;
   if (association.kind === "unbound") {
     throw new Error(
       `Cannot ${action} for unbound session '${session.externalSessionId}'; repository or workflow context is required.`,
-    );
-  }
-  return association;
-};
-
-export const requireSessionAssociation = (
-  session: RuntimeSessionContextSource,
-  action: string,
-): RuntimeSessionContextSource["sessionAssociation"] => {
-  const association = session.sessionAssociation;
-  if (!association) {
-    throw new Error(
-      `Cannot ${action} for session '${session.externalSessionId}' because its association is missing.`,
     );
   }
   return association;

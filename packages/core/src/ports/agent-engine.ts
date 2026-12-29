@@ -7,7 +7,6 @@ import type {
   AgentGeneratedImageBatch,
   AgentGeneratedImageBatchResult,
   AgentGeneratedImageBatchInput,
-  AgentSessionControlForkInput,
   AgentSessionForkPoint,
   AgentSessionResumeIntent,
   AgentMessageQueueManageInput,
@@ -15,7 +14,6 @@ import type {
   AgentSessionUsageLimitAutoResumeCancelInput,
   AgentMessageSubmitInput,
   AgentMessageSubmitResult,
-  AgentSessionControlStartInput,
   AgentSessionControlSummary,
   AgentSessionModelSettings,
   AgentSessionScope,
@@ -36,27 +34,13 @@ import type {
   AgentFileSearchResult,
   AgentModelCatalog,
   AgentModelSelection,
-  AgentPendingApprovalRequest,
-  AgentPendingQuestionRequest,
   AgentRole,
-  AgentSessionActivity,
-  AgentSessionLiveEnvelope,
-  AgentSessionLiveListInput,
-  AgentSessionLiveLoadContextInput,
-  AgentSessionLiveLoadContextResult,
-  AgentSessionLiveReadInput,
-  AgentSessionLiveReadResult,
-  AgentSessionLiveRefreshInput,
-  AgentSessionLiveReplyApprovalInput,
-  AgentSessionLiveReplyQuestionInput,
-  AgentSessionLiveSnapshot,
   AgentSessionTodoItem,
   AgentSkillCatalog,
   AgentSlashCommandCatalog,
   AgentSubagentCatalog,
   AgentUserMessagePart,
   ExternalSessionId,
-  RepoRuntimeRef,
   RuntimeHistoryAnchor,
   RuntimeKind,
   RuntimePendingInputRequestId,
@@ -89,7 +73,6 @@ export type WithRuntimeSessionScope<
   : never;
 
 export type AgentSessionRef = SessionRef & { sessionScope?: RuntimeSessionScope | undefined };
-export type WorkflowSessionRef = SessionRef & { sessionScope: AgentSessionWorkflowScope };
 export type {
   AgentSessionRuntimePolicy,
   AgentRuntimePolicyBinding,
@@ -307,12 +290,6 @@ export type AgentRuntimeCatalogRead = {
 
 export type SearchAgentFilesInput = import("@openducktor/contracts").AgentRuntimeSearchFilesInput;
 
-export type ListSessionRuntimeSnapshotsInput = RepoRuntimeRef & {
-  directories?: string[];
-};
-
-export type ReadSessionRuntimeSnapshotInput = SessionRef;
-
 export type LoadAgentSessionDiffInput =
   import("@openducktor/contracts").AgentRuntimeLoadSessionDiffInput;
 
@@ -329,26 +306,6 @@ export const isSystemPromptHistoryMessage = (message: AgentSessionHistoryMessage
     message.text.startsWith(AGENT_SESSION_SYSTEM_PROMPT_PREFIX));
 
 export type AgentSessionHistoryMessage = ContractsAgentSessionHistoryMessage;
-
-export type AgentSessionRuntimeSnapshot =
-  | {
-      availability: "runtime";
-      classification: AgentSessionActivity;
-      foregroundTurnActive?: boolean;
-      ref: SessionRef;
-      parentExternalSessionId?: ExternalSessionId;
-      title: string;
-      startedAt: string;
-      pendingApprovals: AgentPendingApprovalRequest[];
-      pendingQuestions: AgentPendingQuestionRequest[];
-    }
-  | {
-      availability: "missing";
-      classification: "missing";
-      ref: SessionRef;
-      pendingApprovals: [];
-      pendingQuestions: [];
-    };
 
 export type ReplyApprovalInput = RuntimePolicyBoundSessionRef & {
   requestId: RuntimePendingInputRequestId;
@@ -384,39 +341,16 @@ export type AgentSessionTitleUpdateResult =
   | { readonly status: "renamed"; readonly summary: AgentSessionSummary }
   | { readonly status: "not_attached" };
 
-interface AgentRuntimeDefinitionsPort {
-  listRuntimeDefinitions(): RuntimeDescriptor[];
-}
-
 export interface AgentCatalogPort {
   loadRuntimeCatalog(input: LoadAgentRuntimeCatalogInput): Promise<AgentRuntimeCatalogRead>;
   searchFiles(input: SearchAgentFilesInput): Promise<AgentFileSearchResult[]>;
 }
 
-/** Host-owned, runtime-neutral live session projection. */
-export interface AgentSessionLivePort {
-  listLiveSessions(input: AgentSessionLiveListInput): Promise<AgentSessionLiveSnapshot[]>;
-  readLiveSession(input: AgentSessionLiveReadInput): Promise<AgentSessionLiveReadResult>;
-  observeLiveSessions(
-    input: AgentSessionLiveRefreshInput,
-    listener: (envelope: AgentSessionLiveEnvelope) => void,
-  ): Promise<EventUnsubscribe>;
-  loadLiveSessionContext(
-    input: AgentSessionLiveLoadContextInput,
-  ): Promise<AgentSessionLiveLoadContextResult>;
-  replyLiveSessionApproval(input: AgentSessionLiveReplyApprovalInput): Promise<void>;
-  replyLiveSessionQuestion(input: AgentSessionLiveReplyQuestionInput): Promise<void>;
-}
-
 /** Runtime-neutral session controls owned by the host application boundary. */
 interface AgentSessionControlPort {
-  startSession(input: AgentSessionControlStartInput): Promise<AgentSessionControlSummary>;
-  resumeSession(input: AgentSessionResumeIntent): Promise<AgentSessionControlSummary>;
   continueInterruptedTurn(
     input: Omit<AgentSessionResumeIntent, "resumeMode">,
   ): Promise<AgentSessionControlSummary>;
-  releaseSession(input: SessionRef): Promise<void>;
-  forkSession(input: AgentSessionControlForkInput): Promise<AgentSessionControlSummary>;
   updateSessionModel(input: UpdateControlledAgentSessionModelInput): Promise<void>;
   /** Sends a message now, or adds it to the session queue while the agent works. */
   submitUserMessage(input: AgentMessageSubmitInput): Promise<AgentMessageSubmitResult>;
@@ -461,7 +395,7 @@ interface AgentSessionToolPartReadPort {
   ): Promise<AgentSessionHistoryMessage[]>;
 }
 
-/** Runtime-library session controls and pure history reads. Live state uses AgentSessionLivePort. */
+/** Runtime-library session controls and pure history reads. */
 export interface AgentSessionPort extends AgentRuntimeSessionControlPort, AgentSessionHistoryPort {}
 
 export interface AgentWorkspaceInspectionPort {
@@ -485,9 +419,6 @@ export type AgentGeneratedImageSource =
   | { representation: "inline"; base64: string };
 
 export type AgentEnginePort = AgentGeneratedImageReadPort &
-  AgentRuntimeDefinitionsPort &
-  AgentCatalogPort &
   AgentSessionControlPort &
   AgentSessionHistoryPort &
-  AgentSessionToolPartReadPort &
-  AgentWorkspaceInspectionPort;
+  AgentSessionToolPartReadPort;

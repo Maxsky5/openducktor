@@ -226,7 +226,6 @@ const sharedFieldMask = Object.fromEntries(
 
 /** The shared fields of a repository configuration, with host IDs in every key. */
 export const sharedRepoSettingsValuesSchema = repoConfigSchema.pick(sharedFieldMask).strict();
-export type SharedRepoSettingsValues = z.infer<typeof sharedRepoSettingsValuesSchema>;
 
 export const sharedSettingNameSchema = z.enum(SHARED_SETTING_NAMES);
 
@@ -235,7 +234,6 @@ export const sharedSettingsBlockSchema = z.strictObject({
   names: z.array(sharedSettingNameSchema),
   problem: sharedFileProblemSchema,
 });
-export type SharedSettingsBlock = z.infer<typeof sharedSettingsBlockSchema>;
 
 /**
  * The effective settings of a workspace. A blocked setting keeps its local value, and

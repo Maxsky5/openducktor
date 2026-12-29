@@ -142,7 +142,7 @@ export const toAntigravityApprovalRequest = (
 };
 
 /** The ACP reply of an approval. Fails when the request did not offer that outcome. */
-const toAntigravityPermissionResponse = (
+export const toAntigravityPermissionResponse = (
   request: RequestPermissionRequest,
   outcome: RuntimeApprovalReplyOutcome,
 ): RequestPermissionResponse => {
@@ -164,17 +164,6 @@ export const rejectAntigravityPermission = (
   return option
     ? { outcome: { outcome: "selected", optionId: option.optionId } }
     : { outcome: { outcome: "cancelled" } };
-};
-
-/** The reply that approves a request once without a user decision. */
-export const allowAntigravityPermissionOnce = (
-  request: RequestPermissionRequest,
-): RequestPermissionResponse => {
-  const option = request.options.find((candidate) => candidate.kind === "allow_once");
-  if (!option) {
-    throw new Error("Antigravity offered no 'allow once' reply for an OpenDucktor tool call.");
-  }
-  return { outcome: { outcome: "selected", optionId: option.optionId } };
 };
 
 type QuestionField = {

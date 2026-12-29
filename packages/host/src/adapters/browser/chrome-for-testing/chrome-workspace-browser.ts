@@ -137,29 +137,23 @@ export const startChromeWorkspaceBrowser = (
       }
     };
 
-    const attach = (params: z.infer<typeof attachedToTargetSchema>) =>
-      Effect.gen(function* () {
-        const { targetInfo } = params;
-        const target: ChromePageTarget = {
-          targetId: targetInfo.targetId,
-          sessionId: params.sessionId,
-          tabId: null,
-          historyRestart: "none",
-          mainDocumentUrl: null,
-          frames: new Set(),
-          contexts: new Map(),
-          permissionRequests: new Map(),
-          viewport: null,
-        };
-        targets.set(target.targetId, target);
-        sessions.set(target.sessionId, target);
-        const deferred = readyFor(target.targetId);
-        const setUp = yield* Effect.exit(setUpChromePageTarget(connection, target.sessionId));
-        if (Exit.isFailure(setUp)) {
-          forget(target);
-          yield* Deferred.failCause(deferred, setUp.cause);
-          return;
-        }
+    const attach = (params: z.infer<typeof attachedToTargetSchema>) => {
+      const { targetInfo } = params;
+      const target: ChromePageTarget = {
+        targetId: targetInfo.targetId,
+        sessionId: params.sessionId,
+        tabId: null,
+        historyRestart: "none",
+        mainDocumentUrl: null,
+        contexts: new Map(),
+        permissionRequests: new Map(),
+        viewport: null,
+      };
+      targets.set(target.targetId, target);
+      sessions.set(target.sessionId, target);
+      const deferred = readyFor(target.targetId);
+      return Effect.gen(function* () {
+        yield* setUpChromePageTarget(connection, target.sessionId);
         if (targetInfo.openerId !== undefined) {
           const opener = targets.get(targetInfo.openerId);
           const openerTabId = opener?.tabId ?? null;
@@ -174,14 +168,7 @@ export const startChromeWorkspaceBrowser = (
           const tabId = randomUUID();
           // A popup tab starts with the page size of its opener, before its page runs.
           target.viewport = opener?.viewport ?? null;
-          const sized = yield* Effect.exit(
-            applyChromeViewport(connection, target.sessionId, target.viewport),
-          );
-          if (Exit.isFailure(sized)) {
-            forget(target);
-            yield* Deferred.failCause(deferred, sized.cause);
-            return;
-          }
+          yield* applyChromeViewport(connection, target.sessionId, target.viewport);
           target.tabId = tabId;
           tabs.set(tabId, target);
           emit({
@@ -195,16 +182,15 @@ export const startChromeWorkspaceBrowser = (
           });
           emit({ type: "tab_attached", tabId });
         }
-        const resumed = yield* Effect.exit(
-          cdpCommand(connection, target.sessionId, "Runtime.runIfWaitingForDebugger"),
-        );
-        if (Exit.isFailure(resumed)) {
-          forget(target);
-          yield* Deferred.failCause(deferred, resumed.cause);
-          return;
-        }
+        yield* cdpCommand(connection, target.sessionId, "Runtime.runIfWaitingForDebugger");
         yield* Deferred.succeed(deferred, target);
-      });
+      }).pipe(
+        Effect.catchCause((cause) => {
+          forget(target);
+          return Effect.asVoid(Deferred.failCause(deferred, cause));
+        }),
+      );
+    };
 
     const onRootEvent = (event: CdpEvent): void => {
       switch (event.method) {

@@ -46,17 +46,9 @@ export function CallIcon({ tool }: { tool: ToolType }): ReactElement {
  * The summary of a call, such as a path or a task id. The path of a file shows the icon of its type
  * before it.
  */
-export function CallSummary({
-  summary,
-  file,
-  className,
-}: {
-  summary: string;
-  file: boolean;
-  className: string;
-}): ReactElement {
+export function CallSummary({ summary, file }: { summary: string; file: boolean }): ReactElement {
   return (
-    <span className={className} data-call-text="">
+    <span className="st-call-summary">
       {file && <FileTypeIcon path={summary} />}
       <span data-call-summary="">{summary}</span>
     </span>
@@ -64,17 +56,9 @@ export function CallSummary({
 }
 
 /** The duration of a call that ended, and the time of the call. */
-export function CallTiming({
-  duration,
-  time,
-  className,
-}: {
-  duration: string;
-  time: string;
-  className: string;
-}): ReactElement {
+export function CallTiming({ duration, time }: { duration: string; time: string }): ReactElement {
   return (
-    <span className={className}>
+    <span className="st-call-time">
       <span className="st-call-duration">{duration}</span>
       <span>{time}</span>
     </span>

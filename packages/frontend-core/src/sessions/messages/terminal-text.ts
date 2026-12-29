@@ -176,3 +176,14 @@ export const parseTerminalLines = (text: string): TerminalTextSegment[][] => {
   if (lines.length > 1 && lines[lines.length - 1]?.length === 0) lines.pop();
   return text ? lines : [];
 };
+
+/** The lines of a terminal excerpt. The lines of a diff without colors take the colors of `git`. */
+export const parseTerminalPreviewLines = (text: string): TerminalTextSegment[][] => {
+  const lines = parseTerminalLines(text);
+  if (!isPlainUnifiedDiff(text)) return lines;
+  return lines.map((segments) => {
+    const tone = readDiffLineTone(segments.map((segment) => segment.text).join(""));
+    if (!tone) return segments;
+    return segments.map((segment) => ({ ...segment, fg: { kind: "tone", tone, bright: false } }));
+  });
+};

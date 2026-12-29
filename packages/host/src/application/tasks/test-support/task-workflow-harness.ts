@@ -1,12 +1,8 @@
 import { openPullRequestSync } from "../sync/pull-request-sync-target";
 import { testSyncTargets } from "../../../test-support/task-sync-targets";
-import { requirePullRequestSyncDependencies } from "../support/required-task-dependencies";
-import type { TaskWorkflowAssignment } from "../../../ports/task-workflow-port";
 import { createMachinePathsTestDouble } from "../../../test-support/worktree-bases";
-import { BUILTIN_TASK_ASSIGNMENT } from "../task-workflows";
-import { specPlanBuildReference } from "@openducktor/workflows/test-support";
 import type { TaskWorkflowResolver } from "../../../ports/task-workflow-port";
-import { builtinTaskWorkflows, testWorkspaceWorkflows } from "../../../test-support/task-workflows";
+import { builtinTaskWorkflows } from "../../../test-support/task-workflows";
 import {
   createGitPortTestDouble,
   createSettingsConfigTestDouble,
@@ -24,7 +20,6 @@ import type {
   GitCurrentBranch,
   RepoCheckoutConfig,
   RepoConfig,
-  TaskCard,
 } from "@openducktor/contracts";
 import {
   globalConfigSchema,
@@ -39,7 +34,7 @@ import type { MachineGitPort } from "../../../ports/git-port";
 import type { RuntimeRegistryPort } from "../../../ports/runtime-registry-port";
 import type { SettingsConfigPort } from "../../../ports/settings-config-port";
 import type { SystemCommandPort } from "../../../ports/system-command-port";
-import type { TaskActivityGuardPort as RealTaskActivityGuardPort } from "../../../ports/task-activity-guard-port";
+import type { TaskActivityGuardPort } from "../../../ports/task-activity-guard-port";
 import type { TaskStorePort as RealTaskStorePort } from "../../../ports/task-repository-ports";
 import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
 import { createRuntimeDefinitionsService } from "../../runtimes/runtime-definitions-service";
@@ -54,40 +49,11 @@ import { createDefaultGitProviderResolver } from "./git-provider-test-support";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { workspaceRecordFixture } from "../../../test-support/workspace-record-fixture";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+import { task as baseTask } from "./task-fixture";
 import type { MachinePathsPort } from "../../../ports/machine-paths-port";
 
-const task = (
-  overrides: Partial<TaskCard & TaskWorkflowAssignment> = {},
-): TaskCard & TaskWorkflowAssignment => ({
-  ...BUILTIN_TASK_ASSIGNMENT,
-  id: "task-1",
-  title: "Task 1",
-  description: "",
-  status: "open",
-  priority: 2,
-  issueType: "task",
-  removeWorktreeOnClose: null,
-  pendingRunnerId: null,
-  runnerId: TEST_RUNNER_ID,
-  workflow: specPlanBuildReference(),
-  workflowSteps: [],
-  availableActions: [],
-  labels: [],
-  artifactSummary: {
-    spec: { present: false },
-    plan: { present: false },
-    qaReport: { present: false },
-  },
-  agentWorkflows: {
-    spec: { required: false, canSkip: true, available: false, completed: false },
-    planner: { required: false, canSkip: true, available: false, completed: false },
-    build: { required: true, canSkip: false, available: false, completed: false },
-    qa: { required: true, canSkip: false, available: false, completed: false },
-  },
-  updatedAt: "2026-01-02T03:04:05Z",
-  createdAt: "2026-01-01T03:04:05Z",
-  ...overrides,
-});
+const task = (overrides: Parameters<typeof baseTask>[0] = {}) =>
+  baseTask({ runnerId: TEST_RUNNER_ID, ...overrides });
 const createAgentSessionRecord = (
   overrides: Partial<AgentSessionRecord> = {},
 ): AgentSessionRecord => ({
@@ -110,7 +76,6 @@ const pullRequest = () => ({
   mergedAt: "2026-05-10T11:00:00.000Z",
 });
 type TaskStorePort = TaskStoreTestOverrides;
-type TaskActivityGuardPort = RealTaskActivityGuardPort;
 const createSettingsConfigPort = (
   port: Partial<SettingsConfigPort & MachinePathsPort>,
 ): SettingsConfigPort & MachinePathsPort => ({
@@ -125,8 +90,6 @@ const createSystemCommandPort = <Overrides extends Partial<SystemCommandPort>>(
   runCommandAllowFailure: () => Effect.succeed({ ok: false, stdout: "", stderr: "" }),
   ...port,
 });
-const createWorktreeFilePort = (port: Partial<MachineWorktreeFilePort>): MachineWorktreeFilePort =>
-  createWorktreeFilePortTestDouble(port);
 const unexpectedRuntimeRegistryCall = (operation: string) =>
   Effect.fail(
     new HostOperationError({
@@ -155,10 +118,6 @@ const createGitPort = (port: Partial<MachineGitPort>): MachineGitPort =>
     canonicalizePath: (path: string) => Effect.succeed(path),
     ...port,
   });
-const createWorkspaceSettingsServicePort = (
-  service: Partial<WorkspaceSettingsService> | undefined,
-): WorkspaceSettingsService | undefined =>
-  service ? createWorkspaceSettingsServiceTestDouble(service) : undefined;
 const extendGitPort = (base: MachineGitPort, overrides: Partial<MachineGitPort>): MachineGitPort =>
   createGitPort({ ...base, ...overrides });
 const extendSettingsConfigPort = (
@@ -175,72 +134,41 @@ const extendSettingsConfigPort = (
   if (overrides.updateConfig !== undefined) delete methods.applyConfigChange;
   return createSettingsConfigPort({ ...methods, ...overrides });
 };
-const createTaskStorePort = (overrides: TaskStorePort): RealTaskStorePort =>
-  createTaskStoreTestDouble(overrides);
 type TaskServiceTestInput = Omit<
   CreateTaskServiceInput,
-  "taskStore" | "taskActivityGuard" | "taskWorkflows" | "settingsConfig"
+  "taskStore" | "taskWorkflows" | "settingsConfig"
 > & {
   /** The settings of the server, with the paths of the test runner. */
   settingsConfig?: SettingsConfigPort & Partial<MachinePathsPort>;
-  taskActivityGuard?: TaskActivityGuardPort;
   taskWorkflows?: TaskWorkflowResolver;
 } & (
     | { taskStore: TaskStorePort; atomicTaskStore?: never }
     | { atomicTaskStore: RealTaskStorePort; taskStore?: never }
   );
 
-const createTaskServiceInput = (input: TaskServiceTestInput): CreateTaskServiceInput => {
-  const {
-    taskActivityGuard,
-    taskStore,
-    atomicTaskStore,
-    workspaceSettingsService: workspaceSettingsServiceInput,
-    ...rest
-  } = input;
-  const workspaceSettingsService = createWorkspaceSettingsServicePort(
-    workspaceSettingsServiceInput,
-  );
-  const taskServiceInput: CreateTaskServiceInput = {
+const createTaskServiceInput = ({ taskStore, atomicTaskStore, ...rest }: TaskServiceTestInput) =>
+  ({
     ...rest,
     paths: rest.paths ?? rest.settingsConfig ?? {},
     gitProviderResolver: rest.gitProviderResolver ?? createDefaultGitProviderResolver(),
-    terminalService:
-      rest.terminalService ??
-      ({
-        acquireTaskCleanup: () => Effect.succeed({ closedTerminalIds: [] }),
-      } satisfies NonNullable<CreateTaskServiceInput["terminalService"]>),
+    terminalService: rest.terminalService ?? {
+      acquireTaskCleanup: () => Effect.succeed({ closedTerminalIds: [] }),
+    },
     browserTabs: rest.browserTabs ?? { closeOwnerTabs: () => Effect.succeed(false) },
-    taskStore: atomicTaskStore ?? createTaskStorePort(taskStore!),
+    taskStore: atomicTaskStore ?? createTaskStoreTestDouble(taskStore!),
     taskWorkflows: rest.taskWorkflows ?? builtinTaskWorkflows,
-    workspaceWorkflows:
-      rest.workspaceWorkflows ?? testWorkspaceWorkflows(rest.taskWorkflows ?? builtinTaskWorkflows),
-  };
-  if (workspaceSettingsService) {
-    taskServiceInput.workspaceSettingsService = workspaceSettingsService;
-  }
-  if (taskActivityGuard) {
-    taskServiceInput.taskActivityGuard = taskActivityGuard;
-  }
-  return taskServiceInput;
-};
+    workspaceSettingsService:
+      rest.workspaceSettingsService ?? createWorkspaceSettingsServiceTestDouble({}),
+  }) satisfies CreateTaskServiceInput;
 const createTaskService = (input: TaskServiceTestInput) => {
   const dependencies = createTaskServiceInput(input);
   return {
     ...createRealTaskService(dependencies),
     /** Opens a pass with the provider and the settings of the service, as the server does. */
     openPullRequestPass: (workspaceId: string) =>
-      Effect.suspend(() =>
-        openPullRequestSync(
-          { workspaceId },
-          {
-            syncTargets: dependencies.syncTargets ?? testSyncTargets,
-            ...requirePullRequestSyncDependencies({
-              gitProviderResolver: dependencies.gitProviderResolver,
-              workspaceSettingsService: dependencies.workspaceSettingsService,
-            }),
-          },
-        ),
+      openPullRequestSync(
+        { workspaceId },
+        { ...dependencies, syncTargets: dependencies.syncTargets ?? testSyncTargets },
       ),
   };
 };
@@ -254,27 +182,14 @@ const createAgentSessionTaskStore = (calls: unknown[]): TaskStorePort => ({
     });
   },
 });
+const testPaths: Partial<MachinePathsPort> = {
+  defaultWorktreeBasePath: (workspaceId) => `/worktrees/${workspaceId}`,
+  defaultRepoWorktreeBasePath: () => "/repo-default-worktrees/repo",
+  resolveConfiguredPath: (rawPath) => rawPath,
+  join: (...paths) => paths.join("/").replaceAll(/\/+/g, "/"),
+};
 const createAgentSessionSettingsConfig = (): SettingsConfigPort & MachinePathsPort =>
-  createSettingsConfigPort({
-    readConfig() {
-      return Effect.die(new Error("unexpected read config"));
-    },
-    updateConfig() {
-      return Effect.die(new Error("unexpected write config"));
-    },
-    defaultWorktreeBasePath(workspaceId) {
-      return `/worktrees/${workspaceId}`;
-    },
-    defaultRepoWorktreeBasePath() {
-      return "/repo-default-worktrees/repo";
-    },
-    resolveConfiguredPath(rawPath) {
-      return rawPath;
-    },
-    join(...paths) {
-      return paths.join("/").replaceAll(/\/+/g, "/");
-    },
-  });
+  createSettingsConfigPort(testPaths);
 const createAgentSessionWorkspaceSettingsService = (workspace: {
   repoPath: string;
   effectiveWorktreeBasePath: string | null;
@@ -326,21 +241,7 @@ const createBuildSettingsConfig = (repoPath = "/repo"): SettingsConfigPort & Mac
         }),
       );
     },
-    updateConfig() {
-      return Effect.die(new Error("unexpected write config"));
-    },
-    defaultWorktreeBasePath(workspaceId) {
-      return `/worktrees/${workspaceId}`;
-    },
-    defaultRepoWorktreeBasePath() {
-      return "/repo-default-worktrees/repo";
-    },
-    resolveConfiguredPath(rawPath) {
-      return rawPath;
-    },
-    join(...paths) {
-      return paths.join("/").replaceAll(/\/+/g, "/");
-    },
+    ...testPaths,
   });
 /** A workspace with its checkout folder `repoPath` and worktree override `worktreeBasePath`. */
 const createBuildWorkspaceSettingsService = ({
@@ -374,6 +275,20 @@ const createBuildWorkspaceSettingsService = ({
     getLocalRepoConfigByRepoPath: () => Effect.succeed(saved),
   });
 };
+/** The settings of the workspace "repo" with the GitHub repository openai/openducktor. */
+const githubWorkspaceSettings = createBuildWorkspaceSettingsService({
+  workspaceId: "repo",
+  repoPath: "/repo",
+  hooks: { beforeWorktreeRemoval: [] },
+  git: {
+    provider: {
+      id: "github",
+      enabled: true,
+      repository: { host: "github.com", owner: "openai", name: "openducktor" },
+      autoDetected: false,
+    },
+  },
+});
 const createBuildSystemCommands = (calls: unknown[], ok = true): SystemCommandPort =>
   createSystemCommandPort({
     versionCommand() {
@@ -391,7 +306,7 @@ const createBuildSystemCommands = (calls: unknown[], ok = true): SystemCommandPo
     },
   });
 const createBuildStartWorktreeFiles = (calls: unknown[]): MachineWorktreeFilePort =>
-  createWorktreeFilePort({
+  createWorktreeFilePortTestDouble({
     ensureDirectory(path) {
       return Effect.sync(() => {
         calls.push({ type: "ensureDirectory", path });
@@ -421,11 +336,8 @@ const createBuildStartWorktreeFiles = (calls: unknown[]): MachineWorktreeFilePor
             : ("outside" as const),
       });
     },
-    pathIsWithinRoot(root, candidate) {
-      return Effect.sync(() => {
-        return candidate === root || candidate.startsWith(`${root}/`);
-      });
-    },
+    pathIsWithinRoot: (root, candidate) =>
+      Effect.succeed(candidate === root || candidate.startsWith(`${root}/`)),
   });
 const createBuildStartRuntimeRegistry = (calls: unknown[]): RuntimeRegistryPort =>
   createRuntimeRegistryPort({
@@ -446,13 +358,7 @@ const createBuildStartRuntimeRegistry = (calls: unknown[]): RuntimeRegistryPort 
       return Effect.die(new Error("unexpected stop session"));
     },
   });
-const createBuildStartGitPort = ({
-  calls,
-  references = new Set(["origin/main"]),
-}: {
-  calls: unknown[];
-  references?: Set<string>;
-}): MachineGitPort =>
+const createBuildStartGitPort = ({ calls }: { calls: unknown[] }): MachineGitPort =>
   createGitPort({
     canonicalizePath(path) {
       return Effect.sync(() => {
@@ -478,50 +384,25 @@ const createBuildStartGitPort = ({
         return true;
       });
     },
-    listWorktrees() {
-      return Effect.die(new Error("unexpected list worktrees"));
-    },
     referenceExists(workingDir, reference) {
       return Effect.sync(() => {
         calls.push({ type: "referenceExists", workingDir, reference });
-        return references.has(reference);
+        return reference === "origin/main";
       });
     },
     listRemoteNames() {
       return Effect.succeed([]);
     },
-    listRemotes() {
-      return Effect.sync(() => {
-        return [];
-      });
-    },
-    listBranches() {
-      return Effect.sync(() => {
-        return [];
-      });
-    },
+    listRemotes: () => Effect.succeed([]),
+    listBranches: () => Effect.succeed([]),
     getCurrentBranch(workingDir) {
       return Effect.sync(() => {
         calls.push({ type: "currentBranch", workingDir });
         return { name: "odt/task-1-task-1", detached: false };
       });
     },
-    getStatus() {
-      return Effect.sync(() => {
-        return [];
-      });
-    },
-    getDiff() {
-      return Effect.sync(() => {
-        return [];
-      });
-    },
-    getWorktreeStatusData() {
-      return Effect.die(new Error("unexpected worktree status"));
-    },
-    getWorktreeStatusSummaryData() {
-      return Effect.die(new Error("unexpected worktree status summary"));
-    },
+    getStatus: () => Effect.succeed([]),
+    getDiff: () => Effect.succeed([]),
     createWorktree(repoPath, worktreePath, branch, createBranch, startPoint) {
       return Effect.sync(() => {
         calls.push({
@@ -562,64 +443,11 @@ const createBuildStartGitPort = ({
       });
     },
     isMergeIncluded: () => Effect.succeed(true),
-    isAncestor() {
-      return Effect.sync(() => {
-        return true;
-      });
-    },
-    suggestedSquashCommitMessage() {
-      return Effect.die(new Error("unexpected suggested squash commit message"));
-    },
-    mergeBranch() {
-      return Effect.die(new Error("unexpected merge branch"));
-    },
-    switchBranch() {
-      return Effect.die(new Error("unexpected switch branch"));
-    },
-    commitsAheadBehind() {
-      return Effect.sync(() => {
-        return { ahead: 0, behind: 0 };
-      });
-    },
-    fetchRemote() {
-      return Effect.die(new Error("unexpected fetch"));
-    },
-    listRefTips() {
-      return Effect.die(new Error("unexpected ref tip list"));
-    },
+    isAncestor: () => Effect.succeed(true),
+    commitsAheadBehind: () => Effect.succeed({ ahead: 0, behind: 0 }),
     listRefNames() {
       // No branch exists, as listBranches reports.
       return Effect.succeed([]);
-    },
-    resolveFetchRemotes() {
-      return Effect.die(new Error("unexpected fetch remote resolution"));
-    },
-    countCommitsAhead() {
-      return Effect.die(new Error("unexpected ahead count"));
-    },
-    mergeTreeOids() {
-      return Effect.die(new Error("unexpected merge tree"));
-    },
-    readReflogs() {
-      return Effect.die(new Error("unexpected reflog read"));
-    },
-    pullBranch() {
-      return Effect.die(new Error("unexpected pull"));
-    },
-    commitAll() {
-      return Effect.die(new Error("unexpected commit"));
-    },
-    pushBranch() {
-      return Effect.die(new Error("unexpected push"));
-    },
-    rebaseBranch() {
-      return Effect.die(new Error("unexpected rebase"));
-    },
-    rebaseAbort() {
-      return Effect.die(new Error("unexpected rebase abort"));
-    },
-    abortConflict() {
-      return Effect.die(new Error("unexpected conflict abort"));
     },
   });
 const createDirectMergeGitPort = ({
@@ -664,24 +492,13 @@ const createDirectMergeGitPort = ({
               outcome: "not_issued" as const,
             })),
           }),
-    canonicalizePath(path) {
-      return Effect.sync(() => {
-        return canonicalPaths[path] ?? path;
-      });
-    },
-    isGitRepository() {
-      return Effect.sync(() => {
-        return true;
-      });
-    },
+    canonicalizePath: (path) => Effect.succeed(canonicalPaths[path] ?? path),
+    isGitRepository: () => Effect.succeed(true),
     readCheckout(path) {
       return Effect.succeed({ root: path, commonDirectory: "/shared/.git" });
     },
     isRegisteredWorktree() {
       return Effect.succeed(true);
-    },
-    listWorktrees() {
-      return Effect.die(new Error("unexpected list worktrees"));
     },
     referenceExists() {
       return Effect.succeed(true);
@@ -689,11 +506,7 @@ const createDirectMergeGitPort = ({
     listRemoteNames() {
       return Effect.succeed([]);
     },
-    listRemotes() {
-      return Effect.sync(() => {
-        return [];
-      });
-    },
+    listRemotes: () => Effect.succeed([]),
     listBranches(workingDir) {
       return Effect.sync(() => {
         calls.push({ type: "listBranches", workingDir });
@@ -706,25 +519,8 @@ const createDirectMergeGitPort = ({
         return currentBranches[workingDir] ?? { detached: true };
       });
     },
-    getStatus() {
-      return Effect.sync(() => {
-        return [];
-      });
-    },
-    getDiff() {
-      return Effect.sync(() => {
-        return [];
-      });
-    },
-    getWorktreeStatusData() {
-      return Effect.die(new Error("unexpected worktree status"));
-    },
-    getWorktreeStatusSummaryData() {
-      return Effect.die(new Error("unexpected worktree status summary"));
-    },
-    createWorktree() {
-      return Effect.die(new Error("unexpected create worktree"));
-    },
+    getStatus: () => Effect.succeed([]),
+    getDiff: () => Effect.succeed([]),
     removeWorktree(repoPath, worktreePath, force) {
       calls.push({ type: "removeWorktree", repoPath, worktreePath, force });
       const error = removeWorktreeErrors[`${repoPath}|${worktreePath}|${String(force)}`];
@@ -751,15 +547,6 @@ const createDirectMergeGitPort = ({
       });
     },
     isBranchIncluded: () => Effect.succeed(true),
-    suggestedSquashCommitMessage() {
-      return Effect.die(new Error("unexpected suggested squash commit message"));
-    },
-    mergeBranch() {
-      return Effect.die(new Error("unexpected merge branch"));
-    },
-    switchBranch() {
-      return Effect.die(new Error("unexpected switch branch"));
-    },
     restoreWorktreeToReference(workingDirectory, reference) {
       return Effect.sync(() => {
         calls.push({ type: "restoreWorktree", workingDirectory, reference });
@@ -772,12 +559,6 @@ const createDirectMergeGitPort = ({
         return aheadBehind[`${workingDir}|${targetBranch}`] ?? { ahead: 0, behind: 0 };
       });
     },
-    fetchRemote() {
-      return Effect.die(new Error("unexpected fetch"));
-    },
-    listRefTips() {
-      return Effect.die(new Error("unexpected ref tip list"));
-    },
     listRefNames(workingDir) {
       return Effect.sync(() =>
         (branches[workingDir] ?? [])
@@ -785,46 +566,16 @@ const createDirectMergeGitPort = ({
           .map((branch) => `refs/heads/${branch.name}`),
       );
     },
-    resolveFetchRemotes() {
-      return Effect.die(new Error("unexpected fetch remote resolution"));
-    },
-    countCommitsAhead() {
-      return Effect.die(new Error("unexpected ahead count"));
-    },
-    mergeTreeOids() {
-      return Effect.die(new Error("unexpected merge tree"));
-    },
-    readReflogs() {
-      return Effect.die(new Error("unexpected reflog read"));
-    },
-    pullBranch() {
-      return Effect.die(new Error("unexpected pull"));
-    },
-    commitAll() {
-      return Effect.die(new Error("unexpected commit"));
-    },
-    pushBranch() {
-      return Effect.die(new Error("unexpected push"));
-    },
-    rebaseBranch() {
-      return Effect.die(new Error("unexpected rebase"));
-    },
-    rebaseAbort() {
-      return Effect.die(new Error("unexpected rebase abort"));
-    },
-    abortConflict() {
-      return Effect.die(new Error("unexpected conflict abort"));
-    },
   });
 const createDirectMergeTaskWorktreeService = (
   workingDirectory: string | null,
 ): TaskWorktreeService => ({
   getTaskWorktree: () => Effect.succeed(workingDirectory === null ? null : { workingDirectory }),
 });
-const createApprovalSystemCommands = (available = true): SystemCommandPort =>
+const createApprovalSystemCommands = (): SystemCommandPort =>
   createSystemCommandPort({
     resolveCommandPath(command) {
-      return Effect.succeed(command === "gh" && available ? command : null);
+      return Effect.succeed(command === "gh" ? command : null);
     },
     versionCommand() {
       return Effect.die(new Error("unexpected version command"));
@@ -842,51 +593,58 @@ const createApprovalSystemCommands = (available = true): SystemCommandPort =>
       });
     },
   });
-const githubPullListPayload = (
-  entries: Array<{
-    number: number;
-    state?: string;
-    draft?: boolean;
-    mergedAt?: string | null;
-    updatedAt?: string;
-    head?: string;
-    base?: string;
-  }>,
-): string =>
-  JSON.stringify(
-    entries.map((entry) => ({
-      number: entry.number,
-      html_url: `https://github.com/openai/openducktor/pull/${entry.number}`,
-      draft: entry.draft ?? false,
-      state: entry.state ?? "open",
-      created_at: "2026-05-10T09:00:00.000Z",
-      updated_at: entry.updatedAt ?? "2026-05-10T10:00:00.000Z",
-      merged_at: entry.mergedAt ?? null,
-      closed_at: null,
-      head: { ref: entry.head ?? "odt/task-1" },
-      base: { ref: entry.base ?? "main" },
-    })),
-  );
-const githubPullResponsePayload = (entry: {
+type GithubPullEntry = {
   number: number;
   state?: string;
   draft?: boolean;
   mergedAt?: string | null;
   updatedAt?: string;
-  head?: string;
-  base?: string;
-}): string =>
-  JSON.stringify({
-    number: entry.number,
-    html_url: `https://github.com/openai/openducktor/pull/${entry.number}`,
-    draft: entry.draft ?? false,
-    state: entry.state ?? "open",
-    created_at: "2026-05-10T09:00:00.000Z",
-    updated_at: entry.updatedAt ?? "2026-05-10T10:00:00.000Z",
-    merged_at: entry.mergedAt ?? null,
-    closed_at: null,
-    head: { ref: entry.head ?? "odt/task-1", sha: "c".repeat(40) },
-    base: { ref: entry.base ?? "main" },
+};
+const githubPull = (entry: GithubPullEntry) => ({
+  number: entry.number,
+  html_url: `https://github.com/openai/openducktor/pull/${entry.number}`,
+  draft: entry.draft ?? false,
+  state: entry.state ?? "open",
+  created_at: "2026-05-10T09:00:00.000Z",
+  updated_at: entry.updatedAt ?? "2026-05-10T10:00:00.000Z",
+  merged_at: entry.mergedAt ?? null,
+  closed_at: null,
+  head: { ref: "odt/task-1", sha: "c".repeat(40) },
+  base: { ref: "main" },
+});
+const githubPullListPayload = (entries: GithubPullEntry[]): string =>
+  JSON.stringify(entries.map(githubPull));
+const githubPullResponsePayload = (entry: GithubPullEntry): string =>
+  JSON.stringify(githubPull(entry));
+/** A signed-in `gh` that records its calls. `respond` gives the output of a pull request command. */
+const createGhSystemCommands = ({
+  calls,
+  available = true,
+  respond,
+}: {
+  calls: unknown[];
+  available?: boolean;
+  respond: (args: readonly string[]) => string | undefined;
+}): SystemCommandPort =>
+  createSystemCommandPort({
+    resolveCommandPath(command) {
+      calls.push({ type: "resolveCommand", command });
+      return Effect.succeed(command === "gh" && available ? command : null);
+    },
+    versionCommand: () => Effect.succeed("gh version test"),
+    runCommandAllowFailure(command, args, options) {
+      calls.push({ type: "command", command, args, options });
+      const stdout = args[0] === "api" && args[1] === "user" ? "octocat\n" : respond(args);
+      return stdout === undefined
+        ? Effect.fail(
+            new HostOperationError({
+              operation: "test.runCommandAllowFailure",
+              message: `unexpected command args: ${args.join(" ")}`,
+              details: { command, args, options },
+            }),
+          )
+        : Effect.succeed({ ok: true, stdout, stderr: "" });
+    },
   });
 const createPullRequestDetectSystemCommands = ({
   calls,
@@ -897,36 +655,11 @@ const createPullRequestDetectSystemCommands = ({
   openPayload?: string;
   allPayload?: string;
 }): SystemCommandPort =>
-  createSystemCommandPort({
-    resolveCommandPath(command) {
-      calls.push({ type: "resolveCommand", command });
-      return Effect.succeed(command === "gh" ? command : null);
-    },
-    versionCommand() {
-      return Effect.die(new Error("unexpected version command"));
-    },
-    runCommandAllowFailure(command, args, options) {
-      calls.push({ type: "command", command, args, options });
-      if (args[0] === "api" && args[1] === "user") {
-        return Effect.succeed({
-          ok: true,
-          stdout: "octocat\n",
-          stderr: "",
-        });
-      }
-      if (args.includes("state=open")) {
-        return Effect.succeed({ ok: true, stdout: openPayload, stderr: "" });
-      }
-      if (args.includes("state=all")) {
-        return Effect.succeed({ ok: true, stdout: allPayload, stderr: "" });
-      }
-      return Effect.fail(
-        new HostOperationError({
-          operation: "test.runCommandAllowFailure",
-          message: `unexpected command args: ${args.join(" ")}`,
-          details: { command, args, options },
-        }),
-      );
+  createGhSystemCommands({
+    calls,
+    respond: (args) => {
+      if (args.includes("state=open")) return openPayload;
+      return args.includes("state=all") ? allPayload : undefined;
     },
   });
 const createPullRequestUpsertSystemCommands = ({
@@ -936,71 +669,27 @@ const createPullRequestUpsertSystemCommands = ({
   calls: unknown[];
   payload: string;
 }): SystemCommandPort =>
-  createSystemCommandPort({
-    resolveCommandPath(command) {
-      calls.push({ type: "resolveCommand", command });
-      return Effect.succeed(command === "gh" ? command : null);
-    },
-    versionCommand() {
-      return Effect.succeed("gh version test");
-    },
-    runCommandAllowFailure(command, args, options) {
-      calls.push({ type: "command", command, args, options });
-      if (args[0] === "api" && args[1] === "user") {
-        return Effect.succeed({
-          ok: true,
-          stdout: "octocat\n",
-          stderr: "",
-        });
-      }
-      if (args.includes("--method") && (args.includes("POST") || args.includes("PATCH"))) {
-        return Effect.succeed({ ok: true, stdout: payload, stderr: "" });
-      }
-      return Effect.fail(
-        new HostOperationError({
-          operation: "test.runCommandAllowFailure",
-          message: `unexpected command args: ${args.join(" ")}`,
-          details: { command, args, options },
-        }),
-      );
-    },
+  createGhSystemCommands({
+    calls,
+    respond: (args) =>
+      args.includes("--method") && (args.includes("POST") || args.includes("PATCH"))
+        ? payload
+        : undefined,
   });
 const createPullRequestSyncSystemCommands = ({
-  calls,
-  available = true,
   payload,
+  ...input
 }: {
   calls: unknown[];
   available?: boolean;
   payload: string;
 }): SystemCommandPort =>
-  createSystemCommandPort({
-    resolveCommandPath(command) {
-      calls.push({ type: "resolveCommand", command });
-      return Effect.succeed(command === "gh" && available ? command : null);
-    },
-    versionCommand() {
-      return Effect.succeed("gh version test");
-    },
-    runCommandAllowFailure(command, args, options) {
-      calls.push({ type: "command", command, args, options });
-      if (args[0] === "api" && args[1] === "user") {
-        return Effect.succeed({ ok: true, stdout: "octocat\n", stderr: "" });
-      }
-      if (args.some((arg) => arg.includes("pulls/42"))) {
-        return Effect.succeed({ ok: true, stdout: payload, stderr: "" });
-      }
-      return Effect.fail(
-        new HostOperationError({
-          operation: "test.runCommandAllowFailure",
-          message: `unexpected command args: ${args.join(" ")}`,
-          details: { command, args, options },
-        }),
-      );
-    },
+  createGhSystemCommands({
+    ...input,
+    respond: (args) => (args.some((arg) => arg.includes("pulls/42")) ? payload : undefined),
   });
 
-export type { RuntimeRegistryPort, TaskActivityGuardPort, TaskStorePort, MachineWorktreeFilePort };
+export type { TaskActivityGuardPort, TaskStorePort };
 export {
   createAgentSessionRecord,
   createAgentSessionSettingsConfig,
@@ -1026,6 +715,7 @@ export {
   extendSettingsConfigPort,
   githubPullListPayload,
   githubPullResponsePayload,
+  githubWorkspaceSettings,
   pullRequest,
   task,
 };

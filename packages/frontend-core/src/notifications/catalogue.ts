@@ -1,11 +1,8 @@
 import type {
   AgentNotificationKind,
   TaskNotificationKind,
-  NotificationKind,
   SessionNotificationKind,
 } from "@openducktor/contracts";
-
-export type SettingsNotificationKind = NotificationKind;
 
 export const NOTIFICATION_KIND_LABELS = {
   "agent.permission_requested": "Permission request",

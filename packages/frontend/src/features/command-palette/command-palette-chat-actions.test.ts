@@ -1,34 +1,21 @@
 import { describe, expect, mock, test } from "bun:test";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
-import type { WorkspaceSession } from "@openducktor/contracts";
+import {
+  worktreeExecutionTarget,
+  workspaceSessionRecord,
+} from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { createWorkspaceRecordFixture } from "@/test-utils/shared-test-fixtures";
 import { paletteChatActions } from "./command-palette-chat-actions";
 import type { PaletteChat } from "./command-palette-types";
 
-const chatWith = (externalSessionId: string | null): PaletteChat => {
-  const session: WorkspaceSession = {
-    id: "c-1",
-    runnerId: TEST_RUNNER_ID,
-    runtimeKind: "codex",
+const chatWith = (externalSessionId: string | null): PaletteChat => ({
+  key: "chat:w:c-1",
+  workspace: createWorkspaceRecordFixture(),
+  session: workspaceSessionRecord("c-1", {
     externalSessionId,
-    executionTarget: {
-      kind: "local_worktree",
-      workingDirectory: "/repo/worktrees/c-1",
-      branchName: "c-1",
-      worktreeState: "present",
-    },
-    roleSnapshot: null,
-    selectedModel: null,
-    generatedTitle: "Release notes",
-    manualTitle: null,
-    targetBranch: null,
-    createdAt: 0,
-    lastActivityAt: 0,
-    updatedAt: 0,
-    archivedAt: null,
-  };
-  return { key: "chat:w:c-1", workspace: createWorkspaceRecordFixture(), session, title: "x" };
-};
+    executionTarget: worktreeExecutionTarget(),
+  }),
+  title: "x",
+});
 
 const handlers = () => ({
   open: mock(() => {}),
@@ -77,7 +64,7 @@ describe("paletteChatActions", () => {
 
     for (const action of actions.filter((entry) => entry.key.startsWith("copy-"))) action.run();
 
-    expect(chatHandlers.copy.mock.calls).toEqual([["/repo/worktrees/c-1"], ["native-1"]]);
+    expect(chatHandlers.copy.mock.calls).toEqual([["/worktrees/alpha/chat"], ["native-1"]]);
     expect(chatHandlers.copyLink.mock.calls).toEqual([
       [
         `openducktor://session?workspace=${chatWith(null).workspace.workspaceId}&kind=workspace&session=c-1`,

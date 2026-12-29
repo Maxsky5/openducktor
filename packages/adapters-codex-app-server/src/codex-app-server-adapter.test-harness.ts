@@ -1,27 +1,35 @@
 import type { ManagedMcpServer, WorkflowRolePolicyResolver } from "@openducktor/core";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
-import { expect, mock } from "bun:test";
+import { mock } from "bun:test";
 import { setImmediate } from "node:timers/promises";
 import {
   CODEX_RUNTIME_DESCRIPTOR,
+  type CodexAppServerModelListResponse,
   type CodexAppServerProtocolMessage,
   type CodexAppServerRequestResult,
   type CodexAppServerThread,
   type CodexAppServerThreadGoal,
   type CodexAppServerTurn,
   type CodexAppServerTurnStartResult,
+  type AgentSessionLiveSnapshot,
   type CodexEffectivePolicy,
   type CodexRuntimeConfig,
   DEFAULT_CODEX_RUNTIME_POLICY,
   type RuntimeInstanceSummary,
 } from "@openducktor/contracts";
 import type {
+  AgentEvent,
   PolicyBoundSessionRef,
   SendAgentUserMessageInput,
   StartAgentSessionInput,
 } from "@openducktor/core";
 import { workflowAgentSessionScope } from "@openducktor/core";
-import type { CodexAppServerStreamEvent, CodexServerRequestResponder } from "./types";
+import type {
+  CodexAppServerStreamEvent,
+  CodexLiveSessionMutation,
+  CodexServerRequestResponder,
+  CodexSessionState,
+} from "./types";
 import type { CodexAppServerConfigReadResponse } from "@openducktor/contracts";
 
 import {
@@ -30,11 +38,14 @@ import {
   type CodexJsonRpcRequest,
   type CodexJsonRpcTransport,
 } from "./index";
+import { codexTurnFixture } from "./test-fixtures/codex-protocol";
 import { extractStringField, isPlainObject } from "./codex-app-server-shared";
 
-/** The MCP servers of a Codex configuration, by name. */
 export const TEST_RUNNER_ID = "00000000-0000-4000-8000-000000000001";
 
+export { codexTurnFixture };
+
+/** The MCP servers of a Codex configuration, by name. */
 export type CodexConfiguredMcpServers = NonNullable<
   CodexAppServerConfigReadResponse["config"]["mcp_servers"]
 >;
@@ -65,17 +76,35 @@ export const codexSessionRef = (
   runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
 });
 
+/** The state of a retained workflow session. */
+export const codexSessionStateFixture = (
+  threadId: string,
+  overrides: Partial<CodexSessionState> = {},
+): CodexSessionState => ({
+  summary: {
+    externalSessionId: threadId,
+    title: threadId,
+    status: "running",
+    sessionAssociation: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
+    runtimeKind: "codex",
+    startedAt: "2026-06-13T00:00:00.000Z",
+  },
+  systemPrompt: "",
+  role: "build",
+  runtimeId: "runtime-1",
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "repo",
+  threadId,
+  workingDirectory: "/repo",
+  taskId: "task-1",
+  ...overrides,
+});
+
 export const codexSessionRuntimeRef = (
   externalSessionId = "thread/start-runtime-live",
   overrides: Partial<PolicyBoundSessionRef> = {},
 ): PolicyBoundSessionRef => ({
-  externalSessionId,
-  runnerId: TEST_RUNNER_ID,
-  workspaceId: "repo",
-  runtimeKind: "codex",
-  workingDirectory: "/repo",
-  sessionScope: workflowAgentSessionScope("repo", "task-1", "build"),
-  runtimePolicy: { kind: "codex", policy: defaultCodexEffectivePolicy() },
+  ...codexSessionRef(externalSessionId),
   systemPrompt: "Use the repo rules.",
   model: { providerId: "openai", modelId: "gpt-5", variant: "medium" },
   ...overrides,
@@ -107,7 +136,6 @@ export const codexUserMessageInput = (
   };
 };
 
-type TestRuntimeStreamMessage = CodexAppServerProtocolMessage;
 type TestRuntimeStreamListener = (event: CodexAppServerStreamEvent) => void;
 
 type TestRuntimeStreamSubscription = {
@@ -128,7 +156,7 @@ export const createRuntimeStreamSubscription = () => {
   const emitEvent = (
     subscription: TestRuntimeStreamSubscription,
     kind: "notification" | "server_request",
-    message: TestRuntimeStreamMessage,
+    message: CodexAppServerProtocolMessage,
     receivedAt = new Date().toISOString(),
   ) => {
     subscription.listener({
@@ -140,19 +168,18 @@ export const createRuntimeStreamSubscription = () => {
   };
   const latestActiveSubscription = (): TestRuntimeStreamSubscription => {
     const subscription = subscriptions.findLast(({ active }) => active);
-    expect(subscription).toBeDefined();
     if (!subscription) {
       throw new Error("Expected an active runtime stream subscription.");
     }
     return subscription;
   };
   const capturedSubscription = (subscription: TestRuntimeStreamSubscription) => ({
-    emitNotification: (message: TestRuntimeStreamMessage, receivedAt?: string) =>
+    emitNotification: (message: CodexAppServerProtocolMessage, receivedAt?: string) =>
       emitEvent(subscription, "notification", message, receivedAt),
   });
-  const emitNotification = (message: TestRuntimeStreamMessage, receivedAt?: string) =>
+  const emitNotification = (message: CodexAppServerProtocolMessage, receivedAt?: string) =>
     emitEvent(latestActiveSubscription(), "notification", message, receivedAt);
-  const emitServerRequest = (message: TestRuntimeStreamMessage, receivedAt?: string) =>
+  const emitServerRequest = (message: CodexAppServerProtocolMessage, receivedAt?: string) =>
     emitEvent(latestActiveSubscription(), "server_request", message, receivedAt);
   const captureLatestSubscription = () => capturedSubscription(latestActiveSubscription());
   return {
@@ -162,6 +189,80 @@ export const createRuntimeStreamSubscription = () => {
     captureLatestSubscription,
     subscriptionCount: () => subscriptions.length,
   };
+};
+
+export const childQuestionRequest = () =>
+  ({
+    id: 50,
+    method: "item/tool/requestUserInput",
+    params: {
+      autoResolutionMs: null,
+      isBlocking: true,
+      itemId: "child-question-item",
+      threadId: "child-thread",
+      turnId: "turn-child",
+      questions: [
+        {
+          id: "question-item-1",
+          header: "Choose",
+          question: "Proceed?",
+          isOther: false,
+          isSecret: false,
+          options: [
+            { label: "Yes", description: "Continue" },
+            { label: "No", description: "Stop" },
+          ],
+        },
+      ],
+    },
+  }) satisfies CodexAppServerProtocolMessage;
+
+/** The first pending approval of a live session, after the adapter processed the runtime events. */
+export const readPendingApproval = async (
+  adapter: CodexAppServerAdapter,
+  externalSessionId?: string,
+) => {
+  const [approval] = (await readLiveSession(adapter, externalSessionId)).pendingApprovals;
+  if (!approval) throw new Error("Expected a pending approval.");
+  return approval;
+};
+
+/** The first pending question of a live session, after the adapter processed the runtime events. */
+export const readPendingQuestion = async (
+  adapter: CodexAppServerAdapter,
+  externalSessionId?: string,
+) => {
+  const [question] = (await readLiveSession(adapter, externalSessionId)).pendingQuestions;
+  if (!question) throw new Error("Expected a pending question.");
+  return question;
+};
+
+/** Records the transcript events of one session that the adapter gives to the host. */
+export const createTranscriptRecorder = (externalSessionId = "thread/start-runtime-live") => {
+  const events: AgentEvent[] = [];
+  return {
+    events,
+    onLiveSessionMutation: ({ transcriptEvents }: CodexLiveSessionMutation): void => {
+      events.push(
+        ...transcriptEvents.filter((event) => event.externalSessionId === externalSessionId),
+      );
+    },
+  };
+};
+
+/** The live snapshot of one session, after the adapter processed the events of the fake runtime. */
+export const readLiveSession = async (
+  adapter: CodexAppServerAdapter,
+  externalSessionId = "thread/start-runtime-live",
+): Promise<AgentSessionLiveSnapshot> => {
+  await flushCodexAdapterWork();
+  const snapshot = adapter
+    .listLiveSessionSnapshots("runtime-live")
+    .find(({ ref }) => ref.externalSessionId === externalSessionId);
+  if (!snapshot) {
+    throw new Error(`Expected a live snapshot of the session '${externalSessionId}'.`);
+  }
+  return snapshot;
 };
 
 export const codexGoalFixture = (
@@ -183,17 +284,6 @@ export const codexRpcError = (message: string): Error =>
   new Error(`Codex app-server request failed for runtime runtime-live: ${message}`, {
     cause: { code: -32600, message },
   });
-
-export const codexTurnFixture = (
-  input: Pick<CodexAppServerTurn, "id" | "items" | "status"> & Partial<CodexAppServerTurn>,
-): CodexAppServerTurn => ({
-  completedAt: null,
-  durationMs: null,
-  error: null,
-  itemsView: "full",
-  startedAt: null,
-  ...input,
-});
 
 const recordingTransportHistoryTurns = () => [
   codexTurnFixture({
@@ -347,7 +437,6 @@ const recordingTransportHistoryTurns = () => [
 export const codexThreadFixture = (
   input: Pick<CodexAppServerThread, "id" | "status"> & Partial<CodexAppServerThread>,
 ): CodexAppServerThread => ({
-  id: input.id,
   extra: null,
   sessionId: input.id,
   forkedFromId: null,
@@ -364,7 +453,6 @@ export const codexThreadFixture = (
   createdAt: 1_778_112_000,
   updatedAt: 1_778_112_000,
   recencyAt: 1_778_112_000,
-  status: input.status,
   path: null,
   cwd: "/repo",
   cliVersion: "0.149.0-test",
@@ -421,6 +509,27 @@ export const codexThreadStartResultFixture = (
   }
   return result;
 };
+
+export const codexModelListFixture = (): CodexAppServerModelListResponse => ({
+  data: [
+    {
+      id: "gpt-5",
+      model: "gpt-5",
+      displayName: "GPT-5",
+      description: "GPT-5 model",
+      hidden: false,
+      supportedReasoningEfforts: [
+        { reasoningEffort: "medium", description: "Balanced reasoning" },
+        { reasoningEffort: "high", description: "Deep reasoning" },
+      ],
+      defaultReasoningEffort: "medium",
+      inputModalities: ["text"],
+      serviceTiers: [{ id: "priority", name: "Fast", description: "Fast processing" }],
+      isDefault: true,
+    },
+  ],
+  nextCursor: null,
+});
 
 export const requestThreadId = (params: { threadId: string }): string => params.threadId;
 
@@ -484,13 +593,6 @@ export class RecordingTransport implements CodexJsonRpcTransport {
   async request({ method, params }: CodexJsonRpcRequest): Promise<CodexAppServerRequestResult> {
     this.calls.push({ method, params });
     switch (method) {
-      case "initialize":
-        return {
-          codexHome: "/tmp/codex-home",
-          platformFamily: "unix",
-          platformOs: "macos",
-          userAgent: "codex_cli_rs/0.149.0-test",
-        };
       case "config/read":
         await this.beforeConfigReadAnswer?.();
         return { config: { mcp_servers: this.configuredMcpServers }, layers: this.configLayers };
@@ -511,34 +613,7 @@ export class RecordingTransport implements CodexJsonRpcTransport {
       case "experimentalFeature/list":
         return { data: [{ name: "goals", enabled: this.goalsEnabled }], nextCursor: null };
       case "model/list":
-        return {
-          data: [
-            {
-              id: "gpt-5",
-              additionalSpeedTiers: [],
-              availabilityNux: null,
-              model: "gpt-5",
-              displayName: "GPT-5",
-              description: "GPT-5 model",
-              hidden: false,
-              supportedReasoningEfforts: [
-                { reasoningEffort: "medium", description: "Balanced reasoning" },
-                { reasoningEffort: "high", description: "Deep reasoning" },
-              ],
-              defaultReasoningEffort: "medium",
-              defaultServiceTier: null,
-              inputModalities: ["text"],
-              modelSpecialty: null,
-              multiAgentVersion: null,
-              serviceTiers: [{ id: "priority", name: "Fast", description: "Fast processing" }],
-              supportsPersonality: true,
-              isDefault: true,
-              upgrade: null,
-              upgradeInfo: null,
-            },
-          ],
-          nextCursor: null,
-        };
+        return codexModelListFixture();
       case "thread/start":
       case "thread/resume":
       case "thread/fork": {
@@ -652,8 +727,6 @@ export class RecordingTransport implements CodexJsonRpcTransport {
             status: { type: "active", activeFlags: [] },
           }),
         };
-      case "thread/loaded/list":
-        return { data: ["thread-saved", "thread-idle"], nextCursor: null };
       case "thread/list":
         return {
           data: [
@@ -717,7 +790,11 @@ export const testManagedMcpServer = async (workspaceId: string): Promise<Managed
   },
 });
 
-/** Thread config that `testManagedMcpServer` produces for one workspace and tool list. */
+/**
+ * Thread config that `testManagedMcpServer` produces for one workspace and tool list. A thread
+ * must get no other key: `env_vars` forwarding or a parent `mcp_servers` table would let one
+ * process environment serve several workspaces.
+ */
 export const expectedThreadConfig = (workspaceId: string, enabledTools: readonly string[]) => ({
   "features.step_model_switching": true,
   "mcp_servers.openducktor.url": "http://127.0.0.1:4000/mcp",
@@ -731,23 +808,36 @@ export const expectedThreadConfig = (workspaceId: string, enabledTools: readonly
   "mcp_servers.openducktor.enabled_tools": [...enabledTools],
 });
 
-export const createAdapterWithTransport = (
-  transport: CodexJsonRpcTransport,
-  overrides: Partial<CodexAppServerAdapterOptions> = {},
+type AdapterTransportOptions = Pick<
+  CodexAppServerAdapterOptions,
+  "respondServerRequest" | "transportFactory"
+>;
+
+const createAdapter = (
+  options: AdapterTransportOptions,
+  overrides: Partial<CodexAppServerAdapterOptions>,
 ) =>
   new CodexAppServerAdapter({
     resolveWorkflowRolePolicy: testWorkflowRolePolicy,
     runtime: makeRuntimeSummary("runtime-live"),
     resolveManagedMcpServer: testManagedMcpServer,
     directoriesMatch: async (left, right) => left === right,
-    transportFactory: () => transport,
     onRuntimeEventQueueFailure: () => {
       return undefined;
     },
     subscribeEvents: () => () => {},
-    respondServerRequest: issueServerRequestReply,
+    ...options,
     ...overrides,
   });
+
+export const createAdapterWithTransport = (
+  transport: CodexJsonRpcTransport,
+  overrides: Partial<CodexAppServerAdapterOptions> = {},
+) =>
+  createAdapter(
+    { transportFactory: () => transport, respondServerRequest: issueServerRequestReply },
+    overrides,
+  );
 
 /** Like the host transport, a responder reports the reply as issued before it writes it. */
 const issueServerRequestReply: CodexServerRequestResponder = async (
@@ -776,19 +866,7 @@ export const createHarness = (
   });
   const respondServerRequest = mock(issueServerRequestReply);
 
-  const adapter = new CodexAppServerAdapter({
-    resolveWorkflowRolePolicy: testWorkflowRolePolicy,
-    runtime: makeRuntimeSummary("runtime-live"),
-    resolveManagedMcpServer: testManagedMcpServer,
-    directoriesMatch: async (left, right) => left === right,
-    transportFactory,
-    onRuntimeEventQueueFailure: () => {
-      return undefined;
-    },
-    subscribeEvents: () => () => {},
-    respondServerRequest,
-    ...overrides,
-  });
+  const adapter = createAdapter({ transportFactory, respondServerRequest }, overrides);
 
   return {
     adapter,
@@ -818,5 +896,26 @@ export async function waitForEvent<Event>(
   return event;
 }
 
+/** The failure of an operation, or `null` when it succeeds. */
+export const failureOf = (operation: Promise<unknown>): Promise<Error | null> =>
+  operation.then(
+    () => null,
+    (error: Error) => error,
+  );
+
 /** Yields to the promise queues that process the fake runtime's events. */
 export const flushCodexAdapterWork = (): Promise<void> => setImmediate();
+
+/** Answers the history reads of one thread, and gives each other request to `fallback`. */
+export const createHistoryTransport = (
+  thread: Parameters<typeof codexThreadFixture>[0],
+  readTurns: () => Promise<CodexAppServerTurn[]>,
+  fallback: CodexJsonRpcTransport = new RecordingTransport("runtime-live", false),
+): CodexJsonRpcTransport => ({
+  request: async (request) => {
+    if (request.method === "thread/read") return { thread: codexThreadFixture(thread) };
+    if (request.method === "thread/turns/list")
+      return { data: await readTurns(), nextCursor: null, backwardsCursor: null };
+    return fallback.request(request);
+  },
+});

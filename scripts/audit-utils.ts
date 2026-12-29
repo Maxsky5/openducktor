@@ -1,14 +1,5 @@
 import { z } from "zod";
 
-type AuditAdvisory = {
-  title?: string;
-  url?: string;
-  severity?: string;
-  vulnerable_versions?: string;
-};
-
-export type AuditResult = Record<string, AuditAdvisory[]>;
-
 export type AuditReporter = {
   error: (message: string) => void;
   warn: (message: string) => void;
@@ -32,14 +23,14 @@ const auditAdvisorySchema = z.object({
 
 const auditResultSchema = z.record(z.string(), z.array(auditAdvisorySchema));
 
+export type AuditResult = z.infer<typeof auditResultSchema>;
+
 export type BunAuditJsonResult = {
   parsed: AuditResult;
   exitCode: number;
 };
 
 const BUN_AUDIT_TIMEOUT_MS = 30_000;
-
-const decode = (buffer: Uint8Array): string => new TextDecoder().decode(buffer);
 
 const runBunAuditProcess: BunAuditProcessRunner = (timeoutMs) => {
   const audit = Bun.spawnSync(["bun", "audit", "--json"], {
@@ -52,8 +43,8 @@ const runBunAuditProcess: BunAuditProcessRunner = (timeoutMs) => {
   return {
     exitedDueToTimeout: audit.exitedDueToTimeout,
     exitCode: audit.exitCode,
-    stderr: decode(audit.stderr),
-    stdout: decode(audit.stdout),
+    stderr: audit.stderr.toString(),
+    stdout: audit.stdout.toString(),
   };
 };
 
@@ -71,56 +62,6 @@ class BunAuditCommandError extends Error {
     this.stdout = stdout;
   }
 }
-
-const extractFirstJsonObject = (value: string): string | null => {
-  const start = value.indexOf("{");
-  if (start === -1) {
-    return null;
-  }
-
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-
-  for (let index = start; index < value.length; index += 1) {
-    const char = value[index];
-    if (!char) {
-      continue;
-    }
-
-    if (inString) {
-      if (escaped) {
-        escaped = false;
-        continue;
-      }
-      if (char === "\\") {
-        escaped = true;
-        continue;
-      }
-      if (char === '"') {
-        inString = false;
-      }
-      continue;
-    }
-
-    if (char === '"') {
-      inString = true;
-      continue;
-    }
-    if (char === "{") {
-      depth += 1;
-      continue;
-    }
-    if (char === "}") {
-      depth -= 1;
-      if (depth === 0) {
-        return value.slice(start, index + 1);
-      }
-    }
-  }
-
-  return null;
-};
 
 export const runBunAuditJson = (
   prefix: string,
@@ -143,9 +84,7 @@ export const runBunAuditJson = (
     });
   }
 
-  const jsonPayload = extractFirstJsonObject(stdout);
-
-  if (!jsonPayload) {
+  if (stdout.trim().length === 0) {
     throw new BunAuditCommandError(`${prefix} \`bun audit --json\` failed before returning JSON.`, {
       stderr,
       stdout,
@@ -154,7 +93,7 @@ export const runBunAuditJson = (
 
   try {
     return {
-      parsed: auditResultSchema.parse(JSON.parse(jsonPayload)),
+      parsed: auditResultSchema.parse(JSON.parse(stdout)),
       exitCode: audit.exitCode ?? 1,
     };
   } catch (error) {

@@ -1,7 +1,6 @@
 import type { WorkspaceCheckoutRef } from "../../workspaces/workspace-runner";
 import {
   runtimeDescriptorForProfile,
-  resolveRuntimeProfileId,
   type RuntimeDescriptor,
   type RuntimeKind,
   type RuntimeProfileId,
@@ -16,7 +15,6 @@ import { useMemo, useState } from "react";
 import {
   filterRuntimeDefinitionsForStartMode,
   findRuntimeDefinition,
-  resolveRuntimeKindSelection,
 } from "../../lib/agent-runtime";
 import {
   deriveActiveRuntimeProfileTargets,
@@ -27,7 +25,6 @@ import {
 import { useHostRuntimeProfiles } from "../session-contexts";
 
 type UseSessionStartModalRuntimeStateArgs = {
-  defaultRuntimeKind: RuntimeKind | null;
   defaultRuntimeProfileId?: RuntimeProfileId | null | undefined;
   lockedRuntimeProfileId?: RuntimeProfileId | null | undefined;
   isOpen: boolean;
@@ -55,20 +52,16 @@ const EMPTY_PROFILE_IDS: RuntimeProfileId[] = [];
 
 function resolveSelectedStartModalProfile({
   eligibleRuntimeProfiles,
-  eligibleRuntimeDefinitions,
   lockedRuntimeProfileId,
   requestedRuntimeProfileId,
   requestedRuntimeKind,
-  resolvedDefaultProfileId,
-  defaultRuntimeKind,
+  defaultRuntimeProfileId,
 }: {
   eligibleRuntimeProfiles: readonly RuntimeCatalogProfileTarget[];
-  eligibleRuntimeDefinitions: RuntimeDescriptor[];
   lockedRuntimeProfileId: RuntimeProfileId | null;
   requestedRuntimeProfileId: RuntimeProfileId | null;
   requestedRuntimeKind: RuntimeKind | null;
-  resolvedDefaultProfileId: RuntimeProfileId | null;
-  defaultRuntimeKind: RuntimeKind | null;
+  defaultRuntimeProfileId: RuntimeProfileId | null;
 }): RuntimeCatalogProfileTarget | null {
   if (lockedRuntimeProfileId) {
     return (
@@ -89,23 +82,14 @@ function resolveSelectedStartModalProfile({
     );
     return byRequestedKind ?? null;
   }
-  if (resolvedDefaultProfileId) {
+  if (defaultRuntimeProfileId) {
     return (
       eligibleRuntimeProfiles.find(
-        (profile) => profile.runtimeProfileId === resolvedDefaultProfileId,
+        (profile) => profile.runtimeProfileId === defaultRuntimeProfileId,
       ) ?? null
     );
   }
-  const fallbackKind = resolveRuntimeKindSelection({
-    runtimeDefinitions: eligibleRuntimeDefinitions,
-    requestedRuntimeKind: requestedRuntimeKind ?? defaultRuntimeKind,
-  });
-  if (!fallbackKind) return null;
-  return (
-    eligibleRuntimeProfiles.find((profile) => profile.runtimeKind === fallbackKind) ??
-    eligibleRuntimeProfiles[0] ??
-    null
-  );
+  return null;
 }
 
 function resolveEnabledStartProfileIds(
@@ -149,8 +133,7 @@ function resolveSelectedCatalogState(
 }
 
 export function useSessionStartModalRuntimeState({
-  defaultRuntimeKind,
-  defaultRuntimeProfileId: defaultProfileId = null,
+  defaultRuntimeProfileId = null,
   lockedRuntimeProfileId = null,
   isOpen,
   loadRuntimeCatalog,
@@ -185,31 +168,21 @@ export function useSessionStartModalRuntimeState({
       : profiles;
   }, [allProfiles, eligibleRuntimeDefinitions, lockedRuntimeProfileId]);
 
-  const resolvedDefaultProfileId = useMemo<RuntimeProfileId | null>(
-    () =>
-      defaultProfileId ?? (defaultRuntimeKind ? resolveRuntimeProfileId(defaultRuntimeKind) : null),
-    [defaultProfileId, defaultRuntimeKind],
-  );
-
   const selectedProfile = useMemo<RuntimeCatalogProfileTarget | null>(
     () =>
       resolveSelectedStartModalProfile({
         eligibleRuntimeProfiles,
-        eligibleRuntimeDefinitions,
         lockedRuntimeProfileId,
         requestedRuntimeProfileId,
         requestedRuntimeKind,
-        resolvedDefaultProfileId,
-        defaultRuntimeKind,
+        defaultRuntimeProfileId,
       }),
     [
-      defaultRuntimeKind,
-      eligibleRuntimeDefinitions,
+      defaultRuntimeProfileId,
       eligibleRuntimeProfiles,
       lockedRuntimeProfileId,
       requestedRuntimeKind,
       requestedRuntimeProfileId,
-      resolvedDefaultProfileId,
     ],
   );
 

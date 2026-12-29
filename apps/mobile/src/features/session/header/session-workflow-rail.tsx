@@ -7,7 +7,6 @@ import { useRouter } from "expo-router";
 import {
   type ComponentRef,
   Fragment,
-  memo,
   type ReactElement,
   useCallback,
   useEffect,
@@ -218,7 +217,7 @@ function StepMarks({
   );
 }
 
-const WorkflowStep = memo(function WorkflowStep({
+function WorkflowStep({
   step,
   selected,
   press,
@@ -289,7 +288,7 @@ const WorkflowStep = memo(function WorkflowStep({
       {content}
     </Touchable>
   );
-});
+}
 
 const styles = StyleSheet.create((theme) => ({
   // `border-b border-border bg-card px-4 py-2`, as the desktop rail band.

@@ -4,63 +4,10 @@ import { describe, expect, mock, test } from "bun:test";
 import { Sparkles } from "lucide-react";
 import { toAgentSessionSummary } from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import {
-  type AgentSessionFixtureOverrides,
   createAgentSessionFixture,
   createTaskCardFixture,
 } from "@/test-utils/shared-test-fixtures";
-import type { AgentSessionState } from "@openducktor/frontend-core/types/agent-orchestrator";
 import { buildAgentStudioHeaderModel, buildRoleLabelByRole } from "./agents-page-view-model";
-import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
-
-const createTaskCard = (id: string): TaskCard => ({
-  ...createTaskCardFixture(),
-  id,
-  title: `Task ${id}`,
-  description: "",
-  status: "open",
-  priority: 2,
-  issueType: "task",
-  removeWorktreeOnClose: null,
-  availableActions: [],
-  labels: [],
-  artifactSummary: {
-    spec: { present: false },
-    plan: { present: false },
-    qaReport: { present: false },
-  },
-  agentWorkflows: {
-    spec: { required: false, canSkip: true, available: true, completed: false },
-    planner: { required: false, canSkip: true, available: true, completed: false },
-    build: { required: true, canSkip: false, available: true, completed: false },
-    qa: { required: false, canSkip: true, available: false, completed: false },
-  },
-  updatedAt: "2026-02-22T12:00:00.000Z",
-  createdAt: "2026-02-22T12:00:00.000Z",
-});
-
-type CreateSessionOverrides = AgentSessionFixtureOverrides;
-
-const createSession = (overrides: CreateSessionOverrides = {}): AgentSessionState => {
-  return createAgentSessionFixture(
-    {
-      runtimeKind: "opencode",
-      externalSessionId: "external-1",
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "spec",
-      },
-
-      status: "running",
-      runtimeStatusMessage: null,
-      startedAt: "2026-02-22T12:00:00.000Z",
-      workingDirectory: "/repo",
-      historyLoadState: overrides.historyLoadState ?? "not_requested",
-    },
-    overrides,
-  );
-};
 
 describe("agents-page-view-model", () => {
   test("buildRoleLabelByRole uses only the declared labels", () => {
@@ -80,38 +27,22 @@ describe("agents-page-view-model", () => {
     const onSessionSelectionChange = mock(() => {});
     const onPrepareMessageFirstSession = mock(() => {});
     const onQuickAction = mock(() => {});
-    const activeSession = createSession({
-      pendingApprovals: [
-        {
-          requestId: "req-1",
-          requestType: "permission_grant" as const,
-          title: `Approve permission: ${"read"}`,
-          summary: `Approval request for ${"read"}.`,
-          affectedPaths: ["**/*"],
-          action: { name: "read" },
-          mutation: "read_only" as const,
-          supportedReplyOutcomes: [
-            "approve_once" as const,
-            "approve_session" as const,
-            "reject" as const,
-          ],
-        },
-      ],
-      pendingQuestions: [{ requestId: "q-1", questions: [] }],
-      messages: [{ id: "m-1", role: "assistant", content: "ok", timestamp: "now" }],
+    const task = createTaskCardFixture({ id: "task-1" });
+    const activeSession = createAgentSessionFixture({
+      externalSessionId: "external-1",
+      sessionAssociation: {
+        kind: "workflow",
+        workspaceId: "workspace-1",
+        taskId: "task-1",
+        role: "spec",
+      },
     });
     const activeSessionSummary = toAgentSessionSummary(activeSession);
 
     const model = buildAgentStudioHeaderModel({
-      selectedTask: createTaskCard("task-1"),
+      selectedTask: task,
       onOpenTaskDetails: mock(() => {}),
-      roleOptions: [
-        { role: "qa", label: "Review option", icon: Sparkles },
-        { role: "build", label: "Implementation option", icon: Sparkles },
-        { role: "planner", label: "Plan option", icon: Sparkles },
-        { role: "spec", label: "Specification option", icon: Sparkles },
-      ],
-      workflowRail: buildWorkflowRail(createTaskCard("task-1"), (role) =>
+      workflowRail: buildWorkflowRail(task, (role) =>
         role === "spec"
           ? {
               session: agentSessionIdentityKey(activeSessionSummary),
@@ -121,12 +52,6 @@ describe("agents-page-view-model", () => {
           : { session: null, liveSession: "none", waitingOnBackground: false },
       ),
       selectedRole: "spec",
-      workflowSessionByRole: {
-        spec: activeSessionSummary,
-        planner: null,
-        build: null,
-        qa: null,
-      },
       onWorkflowStepSelect,
       onSessionSelectionChange,
       sessionSelectorAutofocusByValue: {
@@ -172,15 +97,8 @@ describe("agents-page-view-model", () => {
     const model = buildAgentStudioHeaderModel({
       selectedTask: null,
       onOpenTaskDetails: mock(() => {}),
-      roleOptions: [],
       workflowRail: [],
       selectedRole: null,
-      workflowSessionByRole: {
-        spec: null,
-        planner: null,
-        build: null,
-        qa: null,
-      },
       onWorkflowStepSelect: mock(() => {}),
       onSessionSelectionChange: mock(() => {}),
       sessionSelectorAutofocusByValue: {},
@@ -196,6 +114,7 @@ describe("agents-page-view-model", () => {
       isStarting: false,
     });
 
+    expect(model.taskTitle).toBeNull();
     expect(model.onOpenTaskDetails).toBeNull();
   });
 });

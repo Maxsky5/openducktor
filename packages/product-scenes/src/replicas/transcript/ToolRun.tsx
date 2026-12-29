@@ -70,26 +70,20 @@ function RunCall({
         <span className="st-call-main">
           <span className="st-call-name">{call.name}</span>
           {call.command !== undefined ? (
-            <span className="st-call-text" data-call-text="">
+            <span className="st-call-text">
               <code>{call.command}</code>
             </span>
           ) : (
-            call.summary && (
-              <CallSummary
-                summary={call.summary}
-                file={call.file === true}
-                className="st-call-summary"
-              />
-            )
+            call.summary && <CallSummary summary={call.summary} file={call.file === true} />
           )}
         </span>
         {(add > 0 || del > 0) && (
-          <span className="st-call-changes" data-call-text="">
+          <span className="st-call-changes">
             {add > 0 && <span className="st-call-add">+{add}</span>}
             {del > 0 && <span className="st-call-del">-{del}</span>}
           </span>
         )}
-        <CallTiming duration={call.duration} time={call.time} className="st-call-time" />
+        <CallTiming duration={call.duration} time={call.time} />
       </div>
     </li>
   );

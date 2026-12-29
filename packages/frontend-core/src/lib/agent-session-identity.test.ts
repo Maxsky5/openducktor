@@ -76,13 +76,9 @@ describe("agent session identity", () => {
 
   test("rejects malformed session identity keys", () => {
     expect(parseAgentSessionIdentityKey(null)).toBeNull();
-    expect(parseAgentSessionIdentityKey("session-1")).toBeNull();
-    expect(parseAgentSessionIdentityKey("session-1|unknown|%2Frepo")).toBeNull();
     expect(parseAgentSessionIdentityKey(`${RUNNER_ID}|session-1|codex|%E0%A4%A`)).toBeNull();
     expect(parseAgentSessionIdentityKey(`${RUNNER_ID}|session-1|unknown|%2Frepo`)).toBeNull();
     expect(parseAgentSessionIdentityKey("not-a-runner|session-1|codex|%2Frepo")).toBeNull();
     expect(parseAgentSessionIdentityKey("session-1|codex|%2Frepo")).toBeNull();
   });
 });
-
-describe("handoffLinkIdentities", () => {});

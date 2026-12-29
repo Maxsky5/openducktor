@@ -1,11 +1,12 @@
-import {
-  type HostEventChannel,
-  type HostEventEnvelope,
-  parseHostEventChannel as parseContractHostEventChannel,
+import type {
+  HostEventChannel,
+  HostEventEnvelope,
+  HostEventEnvelopeFor,
 } from "@openducktor/contracts";
-import { HostValidationError } from "../effect/host-errors";
 
-export type HostEventListener = (envelope: HostEventEnvelope) => void;
+export type HostEventListener<Channel extends HostEventChannel = HostEventChannel> = (
+  envelope: HostEventEnvelopeFor<Channel>,
+) => void;
 export type HostEventUnsubscribe = () => void;
 type HostEventDeliveryFailure = {
   channel: HostEventChannel;
@@ -16,37 +17,31 @@ export type HostEventDeliveryReporter = {
 };
 
 export type HostEventBusPort = {
-  subscribeDeliveryFailures(
-    listener: (failure: HostEventDeliveryFailure) => void,
-  ): HostEventUnsubscribe;
   publish(envelope: HostEventEnvelope): void;
-  subscribe(channel: string, listener: HostEventListener): HostEventUnsubscribe;
-};
-
-const parseHostEventChannel = (value: string): HostEventChannel => {
-  try {
-    return parseContractHostEventChannel(value);
-  } catch (cause) {
-    throw new HostValidationError({
-      message: `Unknown OpenDucktor host event channel: ${value}`,
-      field: "channel",
-      details: { value },
-      cause,
-    });
-  }
+  subscribe<Channel extends HostEventChannel>(
+    channel: Channel,
+    listener: HostEventListener<Channel>,
+  ): HostEventUnsubscribe;
 };
 
 export const createHostEventBus = (reporter: HostEventDeliveryReporter): HostEventBusPort => {
   const listenersByChannel = new Map<HostEventChannel, Set<HostEventListener>>();
-  const failureListeners = new Set<(failure: HostEventDeliveryFailure) => void>();
+
+  function subscribe<Channel extends HostEventChannel>(
+    channel: Channel,
+    listener: HostEventListener<Channel>,
+  ): HostEventUnsubscribe;
+  // `publish` gives a listener only the envelopes of its channel, so the map needs no channel type.
+  function subscribe(channel: HostEventChannel, listener: HostEventListener): HostEventUnsubscribe {
+    const listeners = listenersByChannel.get(channel) ?? new Set<HostEventListener>();
+    listeners.add(listener);
+    listenersByChannel.set(channel, listeners);
+    return () => {
+      listeners.delete(listener);
+    };
+  }
 
   return {
-    subscribeDeliveryFailures(listener) {
-      failureListeners.add(listener);
-      return () => {
-        failureListeners.delete(listener);
-      };
-    },
     publish(envelope) {
       const listeners = listenersByChannel.get(envelope.channel);
       if (!listeners) {
@@ -58,23 +53,10 @@ export const createHostEventBus = (reporter: HostEventDeliveryReporter): HostEve
         try {
           listener(envelope);
         } catch (cause) {
-          for (const observe of failureListeners) observe({ channel: envelope.channel, cause });
           reporter.report({ channel: envelope.channel, cause });
         }
       }
     },
-    subscribe(channel, listener) {
-      const hostChannel = parseHostEventChannel(channel);
-      const listeners = listenersByChannel.get(hostChannel) ?? new Set<HostEventListener>();
-      listeners.add(listener);
-      listenersByChannel.set(hostChannel, listeners);
-
-      return () => {
-        listeners.delete(listener);
-        if (listeners.size === 0) {
-          listenersByChannel.delete(hostChannel);
-        }
-      };
-    },
+    subscribe,
   };
 };

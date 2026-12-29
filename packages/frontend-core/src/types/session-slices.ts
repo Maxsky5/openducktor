@@ -31,7 +31,6 @@ import type { SessionReadModelLoadStates } from "./agent-session-read-model";
 import type { AgentSessionTransientFault } from "./agent-session-transient-fault";
 import type {
   HostRuntimeProfileEntryMap,
-  HostRuntimeProfileStatusMap,
   HostRuntimeStatusMap,
   HostStatusSnapshot,
 } from "./diagnostics";
@@ -88,7 +87,6 @@ export type HostRuntimeStatusContextValue = RunnerRuntimeStatus & {
 export type RunnerRuntimeStatus = {
   snapshot: HostStatusSnapshot | null;
   statusByKind: HostRuntimeStatusMap;
-  statusByProfileId?: HostRuntimeProfileStatusMap | undefined;
   profilesById?: HostRuntimeProfileEntryMap | undefined;
   /** True only with live updates and a successful baseline read. */
   isCurrent: boolean;
@@ -156,7 +154,6 @@ export type AgentOperationsContextValue = {
     session: AgentSessionIdentity,
     request: AgentApprovalRequest,
     outcome: RuntimeApprovalReplyOutcome,
-    message?: string,
   ) => Promise<void>;
   answerAgentQuestion: (
     session: AgentSessionIdentity,

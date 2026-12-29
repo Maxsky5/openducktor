@@ -9,7 +9,8 @@ import type { HostError } from "../../effect/host-errors";
 import { AgentSessionResumeError } from "../../ports/agent-session-resume-error";
 import type { createRuntimeSessionEngagement } from "./agent-session-runtime-engagement";
 import type { AgentSessionLiveStateService } from "./agent-session-live-state-service";
-import { sessionLiveRef, toContinuationResolutionError } from "./agent-session-continuation-errors";
+import { toContinuationResolutionError } from "./agent-session-continuation-errors";
+import { toLiveSessionRef } from "./live-session-ref";
 
 export const createLiveContinuation = (
   adapterRegistry: AgentSessionLiveAdapterRegistryPort,
@@ -22,12 +23,10 @@ export const createLiveContinuation = (
   const continuationsInFlight = new Set<string>();
   return (input, runtimeProfileId) =>
     Effect.gen(function* () {
-      const adapter = yield* adapterRegistry
-        .resolveControlForScope({ ...input, runtimeProfileId })
-        .pipe(
-          Effect.map(engagement.trackControls),
-          Effect.mapError((cause) => toContinuationResolutionError(cause, input)),
-        );
+      const adapter = yield* adapterRegistry.resolveForScope({ ...input, runtimeProfileId }).pipe(
+        Effect.map(engagement.trackControls),
+        Effect.mapError((cause) => toContinuationResolutionError(cause, input)),
+      );
       const continuationKey = [
         adapter.binding.runtimeId,
         input.externalSessionId,
@@ -37,7 +36,7 @@ export const createLiveContinuation = (
         return yield* Effect.fail(
           new AgentSessionResumeError({
             reason: "continuation_in_progress",
-            sessionRef: sessionLiveRef(input),
+            sessionRef: toLiveSessionRef(input),
             operation: "agent-session.continue-interrupted-turn",
             message: `Session '${input.externalSessionId}' already has a continuation in progress. Wait for it to settle, then retry Resume.`,
           }),
@@ -53,7 +52,7 @@ export const createLiveContinuation = (
             new AgentSessionResumeError({
               reason: "runtime_unavailable",
               nativeOutcome: "accepted",
-              sessionRef: sessionLiveRef(input),
+              sessionRef: toLiveSessionRef(input),
               operation: "agent-session.continue-interrupted-turn",
               message: `${cause.message} The adapter already accepted the continuation, so the runtime can be working on it.`,
               nextAction:

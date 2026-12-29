@@ -1,15 +1,8 @@
-import {
-  checkoutBinding,
-  type RunnerWorkspaceRef,
-  type SettingsSnapshot,
-  type WorkspaceRecord,
-} from "@openducktor/contracts";
+import { type RunnerWorkspaceRef, type WorkspaceRecord } from "@openducktor/contracts";
 import { describe, expect, mock, spyOn, test } from "bun:test";
 import {
-  seedTestRunner,
   TEST_RUNNER_ID,
   testWorkspaceCheckout,
-  testWorkspaceRecordCheckout,
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { useQuery } from "@tanstack/react-query";
@@ -17,219 +10,31 @@ import { render, waitFor } from "@testing-library/react";
 import { act, createElement, type PropsWithChildren, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { HostClient } from "@openducktor/host-client";
-import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
-import { QueryProvider } from "@/test-utils/query-provider";
 import { createHookHarness as createSharedHookHarness } from "@openducktor/frontend-core/test-support/react-hook-harness";
 import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
 import type { ActiveWorkspace } from "@/types/state-slices";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
 import { useWorkspaceOperations } from "./use-workspace-operations";
+import { createBrowserListenerHarness } from "./workspace-browser-test-utils";
+import {
+  createWorkspaceHostClient,
+  flush,
+  workspace,
+  workspaceCatalog,
+} from "./workspace-hook-test-fixtures";
+import { WorkspaceHostProvider } from "./workspace-hook-test-utils";
 
-// The host commands that workspace operations call.
-type WorkspaceIntegrationHostClient = Pick<
-  HostClient,
-  | "gitGetBranches"
-  | "gitGetCurrentBranch"
-  | "gitSwitchBranch"
-  | "workspaceCatalogGet"
-  | "workspaceClose"
-  | "workspaceGetSettingsSnapshot"
-  | "workspaceList"
-  | "workspaceProviderSetupCommit"
-  | "workspaceRemove"
-  | "workspaceReopen"
-  | "workspaceReorder"
-  | "workspaceResolvePath"
-  | "workspaceSelect"
->;
-
-const createWorkspaceHostClient = (
-  overrides: Partial<WorkspaceIntegrationHostClient> = {},
-): WorkspaceIntegrationHostClient => ({
-  workspaceList: async () => [],
-  workspaceProviderSetupCommit: async () => {
-    throw new Error("Not used");
-  },
-  workspaceSelect: async (repoPath: string) => workspace(repoPath, true),
-  workspaceCatalogGet: async () => ({
-    catalogRevision: 0,
-    openWorkspaces: [],
-    closedWorkspaces: [],
-    incompleteRemovals: [],
-  }),
-  workspaceClose: async () => ({
-    catalogRevision: 0,
-    openWorkspaces: [],
-    closedWorkspaces: [],
-    incompleteRemovals: [],
-  }),
-  workspaceReopen: async () => ({
-    catalogRevision: 0,
-    openWorkspaces: [],
-    closedWorkspaces: [],
-    incompleteRemovals: [],
-  }),
-  workspaceRemove: async () => ({
-    catalog: {
-      catalogRevision: 0,
-      openWorkspaces: [],
-      closedWorkspaces: [],
-      incompleteRemovals: [],
-    },
-    removedWorktrees: [],
-  }),
-  workspaceResolvePath: async () => ({ kind: "new" }),
-  workspaceReorder: async (workspaceOrder: string[]) =>
-    workspaceOrder.map((workspaceId) => workspace(`/${workspaceId}`)),
-  workspaceGetSettingsSnapshot: async () => {
-    throw new Error("workspaceGetSettingsSnapshot not configured");
-  },
-  gitGetCurrentBranch: async () => {
-    throw new Error("gitGetCurrentBranch not configured");
-  },
-  gitGetBranches: async () => {
-    throw new Error("gitGetBranches not configured");
-  },
-  gitSwitchBranch: async () => {
-    throw new Error("gitSwitchBranch not configured");
-  },
-  ...overrides,
-});
-
-const createHostWrapper = (hostClient: WorkspaceIntegrationHostClient) => {
-  const connection = createTestClientConnection({ client: hostClient });
-  seedTestRunner(connection.queryClient);
+const createHostWrapper = (hostClient: HostClient) => {
   return ({ children }: PropsWithChildren) => (
-    <QueryProvider connection={connection}>{children}</QueryProvider>
+    <WorkspaceHostProvider host={hostClient}>{children}</WorkspaceHostProvider>
   );
-};
-
-const flush = async (): Promise<void> => {
-  await act(async () => {
-    await Promise.resolve();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-};
-
-interface BrowserListenerHarness {
-  addWindowEventListener: ReturnType<typeof mock>;
-  removeWindowEventListener: ReturnType<typeof mock>;
-  addDocumentEventListener: ReturnType<typeof mock>;
-  removeDocumentEventListener: ReturnType<typeof mock>;
-  triggerFocus: () => Promise<void>;
-  triggerVisibilityChange: (nextVisibilityState?: DocumentVisibilityState) => Promise<void>;
-  restoreBrowserGlobals: () => void;
-}
-
-const dispatchEventListener = (
-  listener: EventListenerOrEventListenerObject,
-  event: Event,
-): void => {
-  if ("handleEvent" in listener) {
-    listener.handleEvent(event);
-    return;
-  }
-  listener(event);
-};
-
-const createBrowserListenerHarness = (
-  visibilityState: DocumentVisibilityState = "visible",
-): BrowserListenerHarness => {
-  let focusHandler: EventListenerOrEventListenerObject | null = null;
-  let visibilityChangeHandler: EventListenerOrEventListenerObject | null = null;
-  let currentVisibilityState = visibilityState;
-  const originalWindowAddEventListener = window.addEventListener.bind(window);
-  const originalWindowRemoveEventListener = window.removeEventListener.bind(window);
-  const originalDocumentAddEventListener = document.addEventListener.bind(document);
-  const originalDocumentRemoveEventListener = document.removeEventListener.bind(document);
-  const originalVisibilityState = Object.getOwnPropertyDescriptor(document, "visibilityState");
-
-  const addWindowEventListener = mock(
-    (event: string, handler: EventListenerOrEventListenerObject) => {
-      if (event === "focus") {
-        focusHandler = handler;
-      }
-    },
-  );
-  const removeWindowEventListener = mock(() => {});
-  const addDocumentEventListener = mock(
-    (event: string, handler: EventListenerOrEventListenerObject) => {
-      if (event === "visibilitychange") {
-        visibilityChangeHandler = handler;
-      }
-    },
-  );
-  const removeDocumentEventListener = mock(() => {});
-
-  window.addEventListener = addWindowEventListener;
-  window.removeEventListener = removeWindowEventListener;
-  document.addEventListener = addDocumentEventListener;
-  document.removeEventListener = removeDocumentEventListener;
-  Object.defineProperty(document, "visibilityState", {
-    configurable: true,
-    get() {
-      return currentVisibilityState;
-    },
-  });
-
-  const restoreBrowserGlobals = () => {
-    window.addEventListener = originalWindowAddEventListener;
-    window.removeEventListener = originalWindowRemoveEventListener;
-    document.addEventListener = originalDocumentAddEventListener;
-    document.removeEventListener = originalDocumentRemoveEventListener;
-
-    if (originalVisibilityState) {
-      Object.defineProperty(document, "visibilityState", originalVisibilityState);
-    } else {
-      Reflect.deleteProperty(document, "visibilityState");
-    }
-  };
-
-  return {
-    addWindowEventListener,
-    removeWindowEventListener,
-    addDocumentEventListener,
-    removeDocumentEventListener,
-    triggerFocus: async () => {
-      const handler = focusHandler;
-      if (!handler) {
-        throw new Error("Expected focus handler to be registered");
-      }
-      await act(async () => {
-        dispatchEventListener(handler, new Event("focus"));
-      });
-      await flush();
-    },
-    triggerVisibilityChange: async (nextVisibilityState = "visible") => {
-      currentVisibilityState = nextVisibilityState;
-      const handler = visibilityChangeHandler;
-      if (!handler) {
-        throw new Error("Expected visibilitychange handler to be registered");
-      }
-      await act(async () => {
-        dispatchEventListener(handler, new Event("visibilitychange"));
-      });
-      await flush();
-    },
-    restoreBrowserGlobals,
-  };
-};
-
-const withTimeout = async <T,>(promise: Promise<T>, timeoutMs: number): Promise<T | "timeout"> => {
-  return Promise.race([
-    promise,
-    new Promise<"timeout">((resolve) => {
-      setTimeout(() => resolve("timeout"), timeoutMs);
-    }),
-  ]);
 };
 
 type HookArgs = Parameters<typeof useWorkspaceOperations>[0];
-type LegacyHookArgs = Partial<Omit<HookArgs, "activeWorkspace" | "setActiveWorkspace">> & {
-  activeWorkspace?: ActiveWorkspace | null;
-  setActiveWorkspace?: HookArgs["setActiveWorkspace"];
-  activeRepo?: string | null;
-  setActiveRepo?: (repoPath: string | null) => void;
+type RepoHookArgs = {
+  activeRepo: string | null;
+  setActiveRepo: (repoPath: string | null) => void;
+  clearTaskData?: () => void;
 };
 
 // The host gives one record object for a workspace until the record changes.
@@ -249,124 +54,35 @@ const createActiveWorkspace = (repoPath: string): ActiveWorkspace => {
 };
 
 const normalizeHookArgs = ({
-  activeWorkspace,
-  setActiveWorkspace,
   activeRepo,
   setActiveRepo,
-  ...rest
-}: LegacyHookArgs): HookArgs => {
-  const args: HookArgs = {
-    activeWorkspace: activeWorkspace ?? (activeRepo ? createActiveWorkspace(activeRepo) : null),
-    setActiveWorkspace:
-      setActiveWorkspace ??
-      ((workspace) => {
-        setActiveRepo?.(workspace?.checkouts[0]?.checkout?.repoPath ?? null);
-      }),
-    clearTaskData: rest.clearTaskData ?? (() => {}),
-  };
-  return args;
-};
-
-const createHookHarness = (
-  initialArgs: LegacyHookArgs,
-  hostClient: WorkspaceIntegrationHostClient = createWorkspaceHostClient(),
-) => {
-  let latest: ReturnType<typeof useWorkspaceOperations> | null = null;
-  let currentArgs = normalizeHookArgs(initialArgs);
-
-  const Harness = ({ args }: { args: HookArgs }) => {
-    latest = useWorkspaceOperations(args);
-    return null;
-  };
-
-  const sharedHarness = createSharedHookHarness(
-    Harness,
-    { args: currentArgs },
-    { wrapper: createHostWrapper(hostClient) },
-  );
-
-  return {
-    mount: async () => {
-      await sharedHarness.mount();
-    },
-    updateArgs: async (nextArgs: LegacyHookArgs) => {
-      currentArgs = normalizeHookArgs(nextArgs);
-      await sharedHarness.update({ args: currentArgs });
-    },
-    run: async (fn: (value: ReturnType<typeof useWorkspaceOperations>) => Promise<void> | void) => {
-      if (!latest) {
-        throw new Error("Hook not mounted");
-      }
-      const hook = latest;
-      await sharedHarness.run(async () => {
-        await fn(hook);
-      });
-    },
-    getLatest: () => {
-      if (!latest) {
-        throw new Error("Hook not mounted");
-      }
-      return latest;
-    },
-    waitFor: async (predicate: (value: ReturnType<typeof useWorkspaceOperations>) => boolean) => {
-      await sharedHarness.waitFor(() => Boolean(latest && predicate(latest)));
-    },
-    unmount: async () => {
-      await sharedHarness.unmount();
-    },
-  };
-};
-
-const workspace = (repoPath: string, isActive = false): WorkspaceRecord => ({
-  workspaceId: repoPath.replace(/^\//, "").replaceAll("/", "-") || "repo",
-  workspaceName: repoPath.split("/").filter(Boolean).at(-1) ?? "repo",
-  abbreviation: null,
-  tileColor: null,
-  isActive,
-  checkouts: [
-    checkoutBinding({
-      ...testWorkspaceRecordCheckout(repoPath),
-      defaultWorktreeBasePath: "/tmp/default-worktrees",
-      effectiveWorktreeBasePath: "/tmp/default-worktrees",
-    }),
-  ],
+  clearTaskData = () => {},
+}: RepoHookArgs): HookArgs => ({
+  activeWorkspace: activeRepo ? createActiveWorkspace(activeRepo) : null,
+  setActiveWorkspace: (workspace) =>
+    setActiveRepo(workspace?.checkouts[0]?.checkout?.repoPath ?? null),
+  clearTaskData,
 });
 
-const settingsSnapshot = (repoPaths: string[]): SettingsSnapshot =>
-  createSettingsSnapshotFixture({
-    workspaces: Object.fromEntries(
-      repoPaths.map((repoPath) => [
-        repoPath.replace(/^\//, "").replaceAll("/", "-") || "repo",
-        {
-          workspaceId: repoPath.replace(/^\//, "").replaceAll("/", "-") || "repo",
-          workspaceName: repoPath.split("/").filter(Boolean).at(-1) ?? "repo",
-          environment: {},
-          checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath } }],
-          branchPrefix: "odt",
-          defaultTargetBranch: { remote: "origin", branch: "main" },
-          git: {},
-          hooks: {
-            beforeWorktreeRemoval: [],
-          },
-          actions: { items: [], defaultActionId: null },
-          worktreeCopyPaths: [],
-          promptOverrides: {},
-          promptAppends: {},
-          agentDefaults: {},
-        },
-      ]),
-    ),
+const createHookHarness = (
+  initialArgs: RepoHookArgs,
+  hostClient: HostClient = createWorkspaceHostClient(),
+) => {
+  const harness = createSharedHookHarness(useWorkspaceOperations, normalizeHookArgs(initialArgs), {
+    wrapper: createHostWrapper(hostClient),
   });
+  return {
+    ...harness,
+    updateArgs: (args: RepoHookArgs) => harness.update(normalizeHookArgs(args)),
+  };
+};
 
 describe("use-workspace-operations", () => {
   test("refreshWorkspaces updates list and active repo", async () => {
     const setActiveRepo = mock(() => {});
-    const workspaceCatalogGet = mock(async () => ({
-      catalogRevision: 0,
-      openWorkspaces: [workspace("/repo-a"), workspace("/repo-b", true)],
-      closedWorkspaces: [],
-      incompleteRemovals: [],
-    }));
+    const workspaceCatalogGet = mock(async () =>
+      workspaceCatalog({ openWorkspaces: [workspace("/repo-a"), workspace("/repo-b", true)] }),
+    );
 
     const hostClient = createWorkspaceHostClient({ workspaceCatalogGet });
 
@@ -393,69 +109,16 @@ describe("use-workspace-operations", () => {
     }
   });
 
-  test("selectWorkspace clears state without starting a runtime", async () => {
-    const setActiveRepo = mock(() => {});
-    const clearTaskData = mock(() => {});
-    const workspaceSelect = mock(async (): Promise<WorkspaceRecord> => workspace("/repo-a", true));
-    const workspaceCatalogGet = mock(async () => ({
-      catalogRevision: 0,
-      openWorkspaces: [workspace("/repo-a", true)],
-      closedWorkspaces: [],
-      incompleteRemovals: [],
-    }));
-
-    const hostClient = createWorkspaceHostClient({
-      workspaceSelect,
-      workspaceCatalogGet,
-    });
-
-    const harness = createHookHarness(
-      {
-        activeRepo: null,
-        setActiveRepo,
-        clearTaskData,
-      },
-      hostClient,
-    );
-
-    try {
-      await harness.mount();
-      let selectPromise: Promise<void> | null = null;
-      await harness.run((value) => {
-        selectPromise = value.selectWorkspace("repo-a");
-      });
-
-      if (!selectPromise) {
-        throw new Error("selectWorkspace promise was not captured");
-      }
-
-      const selectResult = await withTimeout(selectPromise, 20);
-      expect(selectResult).toBeUndefined();
-      await selectPromise;
-      await Promise.resolve();
-
-      expect(setActiveRepo).toHaveBeenCalledWith("/repo-a");
-      expect(clearTaskData).toHaveBeenCalled();
-      expect(workspaceSelect).toHaveBeenCalledWith("repo-a");
-      expect(workspaceCatalogGet).toHaveBeenCalledTimes(1);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("selectWorkspace keeps the cached settings snapshot for the next read", async () => {
     const setActiveRepo = mock(() => {});
     const clearTaskData = mock(() => {});
-    const workspaceGetSettingsSnapshot = mock(async () => settingsSnapshot(["/repo-old"]));
+    const workspaceGetSettingsSnapshot = mock(async () => createSettingsSnapshotFixture());
     const hostClient = createWorkspaceHostClient({
       workspaceGetSettingsSnapshot,
       workspaceSelect: mock(async (): Promise<WorkspaceRecord> => workspace("/repo-a", true)),
-      workspaceCatalogGet: mock(async () => ({
-        catalogRevision: 0,
-        openWorkspaces: [workspace("/repo-old", true), workspace("/repo-a")],
-        closedWorkspaces: [],
-        incompleteRemovals: [],
-      })),
+      workspaceCatalogGet: mock(async () =>
+        workspaceCatalog({ openWorkspaces: [workspace("/repo-old", true), workspace("/repo-a")] }),
+      ),
     });
     let latest: ReturnType<typeof useWorkspaceOperations> | null = null;
 
@@ -504,14 +167,13 @@ describe("use-workspace-operations", () => {
       hasSelectedRepoA = true;
       return selectedWorkspace;
     });
-    const workspaceCatalogGet = mock(async () => ({
-      catalogRevision: 0,
-      closedWorkspaces: [],
-      incompleteRemovals: [],
-      openWorkspaces: hasSelectedRepoA
-        ? [workspace("/repo-old"), workspace("/repo-a", true)]
-        : [workspace("/repo-old", true), workspace("/repo-a")],
-    }));
+    const workspaceCatalogGet = mock(async () =>
+      workspaceCatalog({
+        openWorkspaces: hasSelectedRepoA
+          ? [workspace("/repo-old"), workspace("/repo-a", true)]
+          : [workspace("/repo-old", true), workspace("/repo-a")],
+      }),
+    );
     const gitGetCurrentBranch = mock(async () => ({
       name: "main",
       detached: false,

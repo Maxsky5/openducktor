@@ -18,21 +18,12 @@ const createEmptyScopeStateFixture = (): ScopeState => ({
   error: null,
   hashVersion: null,
   statusHash: null,
-  diffHash: null,
 });
 
 export const createBuildToolsSnapshotFixture = ({
   refreshWorktree = async () => {},
 }: { refreshWorktree?: BuildToolsSnapshot["refreshWorktree"] } = {}): BuildToolsSnapshot => ({
   isEnabled: true,
-  context: {
-    repoPath: "/repo",
-    taskId: "task-1",
-    selectedTaskId: "task-1",
-    viewRole: "build",
-    sessionWorkingDirectory: "/repo",
-    hasSelectedTask: true,
-  },
   diffData: {
     branch: null,
     fileStatuses: [],
@@ -47,15 +38,12 @@ export const createBuildToolsSnapshotFixture = ({
     loadedScopesByScope: { target: false, uncommitted: true },
     upstreamStatus: "tracking",
     commitsAheadBehind: null,
-    hashVersion: null,
-    statusHash: null,
-    diffHash: null,
     upstreamAheadBehind: null,
     isLoading: false,
     statusSnapshotKey: null,
   },
   gitPanelContextMode: "repository",
-  openInTarget: { path: null, disabledReason: null },
+  openInTarget: { path: null, disabledReason: "The session has no working directory." },
   resolvedGitPanelBranch: null,
   repositoryBranchIdentityKey: null,
   targetBranchState: {
@@ -63,13 +51,12 @@ export const createBuildToolsSnapshotFixture = ({
     effectiveTargetBranch: { remote: "origin", branch: "main" },
   },
   worktree: {
-    path: "/repo/.worktrees/task-1",
     status: "resolved",
+    path: "/repo/.worktrees/task-1",
     error: null,
     retry: async () => {},
     isResolving: false,
     shouldBlockDiffLoading: false,
-    resolutionTaskId: null,
   },
   refreshWorktree,
   applyLocalChanges: async () => {},
@@ -105,7 +92,6 @@ export const createGitActionsFixture = (
   gitConflictAction: null,
   gitConflictAutoOpenNonce: 0,
   gitConflictCloseNonce: 0,
-  showLockReasonBanner: false,
   isGitActionsLocked: false,
   gitActionsLockReason: null,
   pendingForcePush: null,

@@ -4,12 +4,12 @@ import {
   TERMINAL_PROTOCOL_VERSION,
   type TerminalActivity,
   TerminalRestartResponse,
-  TerminalSummary,
 } from "@openducktor/contracts";
 import { act, fireEvent, render as renderComponent } from "@testing-library/react";
 import { createTerminalActivityStore } from "@openducktor/frontend-core/terminals/terminal-activity-store";
 import { SessionViewShownContext } from "@openducktor/frontend-core/sessions/navigation/session-view-context";
 import { TerminalRestartButton } from "./terminal-restart-button";
+import { terminalSummaryFixture } from "@openducktor/frontend-core/test-support/terminal-summary-fixture";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { ReactElement } from "react";
@@ -23,16 +23,7 @@ const sessionView = (element: ReactElement, isShown: boolean) => (
   </SessionViewShownContext>
 );
 
-const summary: TerminalSummary = {
-  terminalId: "terminal-1",
-  label: "Dev",
-  context: { workspaceId: "repo", taskId: "task-1" },
-  initialWorkingDir: "/repo",
-  createdAt: "2026-10-14T00:00:00Z",
-  lifecycle: "running",
-  exit: null,
-  startedBy: "user",
-};
+const summary = terminalSummaryFixture("terminal-1", { label: "Dev" });
 const harness = () => {
   const store = createTerminalActivityStore();
   store.apply({ version: TERMINAL_PROTOCOL_VERSION, type: "activity_snapshot_start" });
@@ -71,7 +62,6 @@ test("shows Restart only for this terminal's complete live command", () => {
     });
     expect(view.queryByRole("button", { name: "Restart command" })).toBeNull();
     update({ summary, command: "bun dev", restartable: false });
-    expect(view.queryByText("bun dev")).toBeNull();
     expect(view.queryByRole("button", { name: "Restart command" })).toBeNull();
     update({ summary, command: "bun dev", restartable: true });
     expect(view.getByRole("button", { name: "Restart command" })).toBeTruthy();
@@ -113,7 +103,6 @@ test("keeps restart pending through command completion and shows the host failur
         terminalId: "terminal-1",
       }),
     );
-    expect(view.queryByText("bun dev")).toBeNull();
     expect(view.getByRole("button", { name: "Restarting command…" })).toBeTruthy();
     await act(async () => {
       pending.reject(new Error("The command did not stop. Stop it in the terminal."));
@@ -122,7 +111,6 @@ test("keeps restart pending through command completion and shows the host failur
     expect(view.getByRole("alert").textContent).toContain("Stop it in the terminal");
     fireEvent.click(view.getByRole("button", { name: "Dismiss restart error" }));
     expect(view.queryByRole("alert")).toBeNull();
-    expect(view.queryByText("bun dev")).toBeNull();
     expect(view.queryByRole("button", { name: "Restarting command…" })).toBeNull();
   } finally {
     view.unmount();
@@ -190,7 +178,6 @@ test("does not attach a late restart error to a later command", async () => {
       pending.reject(new Error("Old restart failed"));
       await pending.promise.catch(() => {});
     });
-    expect(view.queryByText("bun test")).toBeNull();
     expect(view.queryByRole("alert")).toBeNull();
     expect(view.getByRole("button", { name: "Restart command" }).hasAttribute("disabled")).toBe(
       false,

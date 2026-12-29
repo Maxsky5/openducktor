@@ -14,7 +14,7 @@ export const createServer = async (
   const mode =
     normalizeOptionalInput(server) ??
     normalizeOptionalInput(serverProcess.env[ODT_MCP_SERVER_MODE_ENV]);
-  if (mode === undefined) return createMcpServer(context, {}, serverProcess);
+  if (mode === undefined) return createMcpServer(context, serverProcess);
   if (mode !== ODT_MCP_WORKFLOWS_SERVER_MODE)
     throw new Error(
       `Unknown OpenDucktor MCP server mode '${mode}'. Use '${ODT_MCP_WORKFLOWS_SERVER_MODE}' or leave ${ODT_MCP_SERVER_MODE_ENV} unset.`,

@@ -1,5 +1,8 @@
 import { isBrowserNavigableUrl } from "@openducktor/contracts";
+import { createListeners } from "@openducktor/frontend-core/lib/listeners";
 import type { ExternalUrlOpener } from "./open-external-url";
+import { readDevicePlatform } from "./device-platform";
+import { hasPlatformModifier, platformKeyLabels } from "./keyboard-shortcuts";
 
 /** Where a link opens: the default browser of the system, or a browser tab of OpenDucktor. */
 export type LinkOpenChoice = "system" | "app";
@@ -18,33 +21,20 @@ export type LinkMenuRequest = { url: string; anchor: ViewportBox };
 
 export type LinkClick = Pick<MouseEvent, "metaKey" | "ctrlKey" | "shiftKey" | "altKey">;
 
-/** The keyboard of this device, which can differ from the host in the web runner. */
-const usesMacKeys = (): boolean => /Mac|iPhone|iPad/u.test(globalThis.navigator.platform);
-
 /** The key cap label of the modifier that a click needs: ⌘ on macOS, Ctrl elsewhere. */
-export const linkModifierLabel = (): string => (usesMacKeys() ? "⌘" : "Ctrl");
+export const linkModifierLabel = (): string => platformKeyLabels(readDevicePlatform()).modifier;
 
 /** Mod+Click opens the system browser, and Shift+Mod+Click a browser tab. Other clicks ask. */
 export const linkOpenChoiceForClick = (click: LinkClick): LinkOpenChoice | null => {
-  const mod = usesMacKeys() ? click.metaKey && !click.ctrlKey : click.ctrlKey && !click.metaKey;
-  if (!mod || click.altKey) return null;
+  if (!hasPlatformModifier(click, readDevicePlatform()) || click.altKey) return null;
   return click.shiftKey ? "app" : "system";
 };
 
 const targets: InAppLinkTarget[] = [];
 let menu: LinkMenuRequest | null = null;
-const listeners = new Set<() => void>();
+const listeners = createListeners();
 
-const notify = (): void => {
-  for (const listener of Array.from(listeners)) listener();
-};
-
-export const subscribeLinkOpen = (listener: () => void): (() => void) => {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-};
+export const subscribeLinkOpen = listeners.subscribe;
 
 /** The browser tabs that open links now: the page that registered last. */
 export const inAppLinkTarget = (): InAppLinkTarget | null => targets[targets.length - 1] ?? null;
@@ -52,11 +42,11 @@ export const inAppLinkTarget = (): InAppLinkTarget | null => targets[targets.len
 /** Lets the page that shows open links in its browser tabs, until the returned call. */
 export const registerInAppLinkTarget = (target: InAppLinkTarget): (() => void) => {
   targets.push(target);
-  notify();
+  listeners.notify();
   return () => {
     const index = targets.lastIndexOf(target);
     if (index >= 0) targets.splice(index, 1);
-    notify();
+    listeners.notify();
   };
 };
 
@@ -65,7 +55,7 @@ export const linkMenuRequest = (): LinkMenuRequest | null => menu;
 export const closeLinkMenu = (): void => {
   if (menu === null) return;
   menu = null;
-  notify();
+  listeners.notify();
 };
 
 /** Opens a link in the chosen browser. A browser tab fails with the reason when none can open. */
@@ -90,7 +80,7 @@ export const openLink = async (
 /** Shows the link menu, such as for a right-click. The menu says why a choice cannot run. */
 export const showLinkMenu = (url: string, anchor: ViewportBox): void => {
   menu = { url, anchor };
-  notify();
+  listeners.notify();
 };
 
 /** Why the link cannot open in a browser tab of OpenDucktor now, or null when it can. */

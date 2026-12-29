@@ -1,8 +1,5 @@
 import { savedRepoSettingsReads } from "../../test-support/repo-settings-test-doubles";
 import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
-import type { TaskWorkflowAssignment } from "../../ports/task-workflow-port";
-import { BUILTIN_TASK_ASSIGNMENT } from "./task-workflows";
-import { specPlanBuildReference } from "@openducktor/workflows/test-support";
 import { describe, expect, test } from "bun:test";
 import { type GitBranch, type TaskMetadataPayload } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -26,45 +23,15 @@ import {
   createTaskService,
 } from "../../test-support/test-task-service";
 import { createRuntimeTaskActivityGuard } from "./runtime-task-activity-guard";
-import { createRuntimeRegistryPort } from "./test-support/task-workflow-harness";
+import { createRuntimeRegistryPort, task as baseTask } from "./test-support/task-workflow-harness";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { runnerCheckoutsOfSettings } from "../../test-support/worktree-bases";
 import { serviceOnTestRunner } from "../../test-support/test-runner";
 
-type StoredTaskCard = import("@openducktor/contracts").TaskCard & TaskWorkflowAssignment;
-
 const worktreePath = "/worktrees/repo/task-1";
 
-const task = (overrides: Partial<StoredTaskCard> = {}): StoredTaskCard => ({
-  ...BUILTIN_TASK_ASSIGNMENT,
-  id: "task-1",
-  title: "Task",
-  description: "",
-  status: "human_review",
-  priority: 2,
-  issueType: "task",
-  removeWorktreeOnClose: null,
-  pendingRunnerId: null,
-  runnerId: TEST_RUNNER_ID,
-  workflow: specPlanBuildReference(),
-  workflowSteps: [],
-  availableActions: [],
-  labels: [],
-  artifactSummary: {
-    spec: { present: false },
-    plan: { present: false },
-    qaReport: { present: false },
-  },
-  agentWorkflows: {
-    spec: { required: false, canSkip: true, available: false, completed: false },
-    planner: { required: false, canSkip: true, available: false, completed: false },
-    build: { required: true, canSkip: false, available: false, completed: false },
-    qa: { required: true, canSkip: false, available: false, completed: false },
-  },
-  updatedAt: "2026-10-01T00:00:00.000Z",
-  createdAt: "2026-10-01T00:00:00.000Z",
-  ...overrides,
-});
+const task = (overrides: Parameters<typeof baseTask>[0] = {}) =>
+  baseTask({ status: "human_review", ...overrides });
 
 const tip = (name: string, checkedOutPath: string | null): GitRefTip => ({
   ref: `refs/heads/${name}`,
@@ -86,7 +53,7 @@ const createService = ({
   transitions = [],
   taskActivityGuard,
 }: {
-  current?: StoredTaskCard;
+  current?: ReturnType<typeof task>;
   metadata?: Partial<TaskMetadataPayload>;
   worktreeExists?: boolean;
   /** The files in the task folder after an incomplete removal. Null while Git tracks it. */
@@ -336,20 +303,6 @@ describe("remove the worktree of a closed task", () => {
 
     unresolved = false;
     await Effect.runPromise(service.removeTaskWorktree(input));
-    expect(calls).toEqual([
-      "stop-terminals",
-      `remove-worktree:${worktreePath}`,
-      "delete-branch:odt/task-1",
-    ]);
-  });
-
-  test("stops task terminals, then removes the worktree and the task branch", async () => {
-    const calls: string[] = [];
-
-    await Effect.runPromise(
-      createService({ current: task({ status: "closed" }), calls }).removeTaskWorktree(input),
-    );
-
     expect(calls).toEqual([
       "stop-terminals",
       `remove-worktree:${worktreePath}`,

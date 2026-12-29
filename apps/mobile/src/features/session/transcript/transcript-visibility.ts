@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
+import { createStore } from "zustand/vanilla";
 
 /**
  * The transcript rows in or near the viewport. Images and isolated pages read it, so they load
@@ -12,22 +13,16 @@ export type VisibleRowsStore = {
 };
 
 export const createVisibleRowsStore = (): VisibleRowsStore => {
-  let visible = new Set<string>();
-  const listeners = new Set<() => void>();
+  const store = createStore<ReadonlySet<string>>(() => new Set());
   return {
     setVisible(keys) {
+      const visible = store.getState();
       const next = new Set(keys);
       if (next.size === visible.size && [...next].every((key) => visible.has(key))) return;
-      visible = next;
-      for (const listener of Array.from(listeners)) listener();
+      store.setState(next, true);
     },
-    isVisible: (key) => visible.has(key),
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    isVisible: (key) => store.getState().has(key),
+    subscribe: store.subscribe,
   };
 };
 

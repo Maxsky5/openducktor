@@ -31,7 +31,6 @@ type UseQuestionDraftState = {
   clearSubmitError: () => void;
   normalizedDraft: AgentQuestionDraftEntry[];
   answeredCount: number;
-  requiredCount: number;
   isComplete: boolean;
   hasMultipleQuestions: boolean;
   isSummaryTab: boolean;
@@ -43,12 +42,6 @@ type UseQuestionDraftState = {
   updateFreeText: (questionIndex: number, value: string) => void;
   resetDraft: () => void;
   buildAnswers: () => string[][];
-};
-
-const EMPTY_DRAFT_ENTRY: AgentQuestionDraftEntry = {
-  selectedOptionValues: [],
-  freeText: "",
-  useFreeText: false,
 };
 
 const createInitialUiState = (request: AgentQuestionRequest): QuestionDraftUiState => ({
@@ -67,7 +60,7 @@ export const useQuestionDraft = ({ request }: UseQuestionDraftArgs): UseQuestion
     if (!request.questions.some((question) => question.secret))
       questionDrafts.set(request, uiState);
   }, [request, uiState]);
-  const [submitError, setSubmitErrorState] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const normalizedDraft = useMemo(
     () => normalizeAgentQuestionDraft(request, uiState.draft),
@@ -82,7 +75,6 @@ export const useQuestionDraft = ({ request }: UseQuestionDraftArgs): UseQuestion
     [request.questions, normalizedDraft],
   );
 
-  const requiredCount = request.questions.length;
   const isComplete = useMemo(
     () => isAgentQuestionRequestComplete(request, normalizedDraft),
     [request, normalizedDraft],
@@ -96,12 +88,8 @@ export const useQuestionDraft = ({ request }: UseQuestionDraftArgs): UseQuestion
     activeQuestionIndex >= 0 ? request.questions[activeQuestionIndex] : undefined;
   const activeEntry = activeQuestionIndex >= 0 ? normalizedDraft[activeQuestionIndex] : undefined;
 
-  const setSubmitError = useCallback((message: string | null) => {
-    setSubmitErrorState(message);
-  }, []);
-
   const clearSubmitError = useCallback(() => {
-    setSubmitErrorState(null);
+    setSubmitError(null);
   }, []);
 
   const setActiveTabId = useCallback(
@@ -126,7 +114,8 @@ export const useQuestionDraft = ({ request }: UseQuestionDraftArgs): UseQuestion
 
       setUiState((current) => {
         const draft = normalizeAgentQuestionDraft(request, current.draft);
-        const target = draft[questionIndex] ?? EMPTY_DRAFT_ENTRY;
+        const target = draft[questionIndex];
+        if (!target) return current;
         const wasSelected = target.selectedOptionValues.includes(optionValue);
         const nextEntry = toggleAgentQuestionOption(question, target, optionValue);
         const shouldAdvance =
@@ -163,8 +152,14 @@ export const useQuestionDraft = ({ request }: UseQuestionDraftArgs): UseQuestion
     [request, hasMultipleQuestions, clearSubmitError],
   );
 
-  const toggleFreeText = useCallback(
-    (questionIndex: number): void => {
+  const editEntry = useCallback(
+    (
+      questionIndex: number,
+      edit: (
+        question: AgentQuestionRequest["questions"][number],
+        entry: AgentQuestionDraftEntry,
+      ) => AgentQuestionDraftEntry,
+    ): void => {
       const question = request.questions[questionIndex];
       if (!question) {
         return;
@@ -172,52 +167,36 @@ export const useQuestionDraft = ({ request }: UseQuestionDraftArgs): UseQuestion
 
       clearSubmitError();
 
-      setUiState((current) => {
-        const draft = normalizeAgentQuestionDraft(request, current.draft);
-        const target = draft[questionIndex] ?? EMPTY_DRAFT_ENTRY;
-        const updated = {
-          ...target,
-          useFreeText: !target.useFreeText,
-          selectedOptionValues:
-            !target.useFreeText && !question.multiple ? [] : target.selectedOptionValues,
-        };
-        return {
-          ...current,
-          draft: draft.map((entry, index) => (index === questionIndex ? updated : entry)),
-        };
-      });
+      setUiState((current) => ({
+        ...current,
+        draft: normalizeAgentQuestionDraft(request, current.draft).map((entry, index) =>
+          index === questionIndex ? edit(question, entry) : entry,
+        ),
+      }));
     },
     [request, clearSubmitError],
   );
 
+  const toggleFreeText = useCallback(
+    (questionIndex: number): void =>
+      editEntry(questionIndex, (question, entry) => ({
+        ...entry,
+        useFreeText: !entry.useFreeText,
+        selectedOptionValues:
+          !entry.useFreeText && !question.multiple ? [] : entry.selectedOptionValues,
+      })),
+    [editEntry],
+  );
+
   const updateFreeText = useCallback(
-    (questionIndex: number, value: string): void => {
-      const question = request.questions[questionIndex];
-      if (!question) {
-        return;
-      }
-
-      clearSubmitError();
-
-      setUiState((current) => {
-        const draft = normalizeAgentQuestionDraft(request, current.draft);
-        const target = draft[questionIndex] ?? {
-          ...EMPTY_DRAFT_ENTRY,
-          useFreeText: true,
-        };
-        const updated = {
-          ...target,
-          freeText: value,
-          useFreeText: true,
-          selectedOptionValues: question.multiple ? target.selectedOptionValues : [],
-        };
-        return {
-          ...current,
-          draft: draft.map((entry, index) => (index === questionIndex ? updated : entry)),
-        };
-      });
-    },
-    [request, clearSubmitError],
+    (questionIndex: number, value: string): void =>
+      editEntry(questionIndex, (question, entry) => ({
+        ...entry,
+        freeText: value,
+        useFreeText: true,
+        selectedOptionValues: question.multiple ? entry.selectedOptionValues : [],
+      })),
+    [editEntry],
   );
 
   const resetDraft = useCallback(() => {
@@ -238,7 +217,6 @@ export const useQuestionDraft = ({ request }: UseQuestionDraftArgs): UseQuestion
     clearSubmitError,
     normalizedDraft,
     answeredCount,
-    requiredCount,
     isComplete,
     hasMultipleQuestions,
     isSummaryTab,

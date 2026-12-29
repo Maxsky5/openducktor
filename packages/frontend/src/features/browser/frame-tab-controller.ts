@@ -23,7 +23,6 @@ import type { BrowserFrameControls } from "./browser-frame-display";
 import type { BrowserSurfaceRegistry } from "./browser-surface-registry";
 
 export type BrowserFrameState = Omit<BrowserTabFrameStateRequest, "runnerId" | "tabId">;
-type FrameState = BrowserFrameState;
 
 /**
  * What the iframe shows: a preview of a host page, whose frame script reports its state, a site
@@ -124,7 +123,7 @@ export const startFrameTabController = ({
   let pendingUrl: string | null = null;
   /** The pages that the address bar and page links opened, for Back and Forward between sites. */
   let history = { urls: [startUrl], index: 0 };
-  let state: FrameState = {
+  let state: BrowserFrameState = {
     url: startUrl,
     title: null,
     favicon: null,
@@ -141,7 +140,7 @@ export const startFrameTabController = ({
     return true;
   };
 
-  const report = (change: Partial<FrameState>): void => {
+  const report = (change: Partial<BrowserFrameState>): void => {
     state = {
       ...state,
       ...change,
@@ -151,7 +150,7 @@ export const startFrameTabController = ({
     reportState(state);
   };
 
-  const showNothing = (change: Partial<FrameState>): void => {
+  const showNothing = (change: Partial<BrowserFrameState>): void => {
     page = { kind: "none" };
     setChecking(false);
     element.src = BROWSER_BLANK_URL;

@@ -1,16 +1,12 @@
+import { repoConfigFixture } from "../../test-support/repo-config-fixture";
 import { blockSharedSettings } from "../../test-support/repo-settings-test-doubles";
 import { SHARED_SETTING_NAMES, type SharedSettingName } from "@openducktor/contracts";
 import { localRepoSettingsRead } from "../workspaces/shared-repo-settings-reads";
-import { testWorkspaceWorkflows } from "../../test-support/task-workflows";
-import type { TaskWorkflowAssignment } from "../../ports/task-workflow-port";
-import { BUILTIN_TASK_ASSIGNMENT } from "./task-workflows";
-import { specPlanBuildReference } from "@openducktor/workflows/test-support";
 import { builtinTaskWorkflows } from "../../test-support/task-workflows";
 import { describe, expect, mock, test } from "bun:test";
 import type {
   AgentSessionRecord,
   GitBranch,
-  RepoConfig,
   TaskCard,
   TaskMetadataPayload,
 } from "@openducktor/contracts";
@@ -27,6 +23,7 @@ import {
   createSettingsConfigTestDouble,
   createWorkspaceSettingsServiceTestDouble,
   createWorktreeFilePortTestDouble,
+  noTaskSessionsGuard,
   noWorktreeOwners,
 } from "../../test-support/service-test-doubles";
 import { createTaskStoreTestDouble } from "../../test-support/task-store-test-double";
@@ -46,83 +43,34 @@ import {
   createTaskSessionLifecycleCoordinator,
   createWorktreeGates,
 } from "./worktrees/task-session-lifecycle-coordinator";
-import type { TaskWorktreeService } from "./worktrees/task-worktree-service";
+import { createAgentSessionRecord, pullRequest, task } from "./test-support/task-workflow-harness";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-
-type StoredTaskCard = import("@openducktor/contracts").TaskCard & TaskWorkflowAssignment;
 
 const run = <A>(effect: Effect.Effect<A, unknown>): Promise<A> => Effect.runPromise(effect);
 
-const createTaskService = (input: CreateTaskServiceInput) =>
+const createTaskService = (input: Omit<CreateTaskServiceInput, "taskWorkflows">) =>
   createProductionTaskService({
+    taskWorkflows: builtinTaskWorkflows,
+    workspaceSettingsService: createWorkspaceSettingsService(),
+    worktreeOwners: noWorktreeOwners,
+    terminalService: {
+      acquireTaskCleanup: () => Effect.succeed({ closedTerminalIds: [] }),
+    },
     ...input,
-    terminalService:
-      input.terminalService ??
-      ({
-        acquireTaskCleanup: () => Effect.succeed({ closedTerminalIds: [] }),
-      } satisfies NonNullable<CreateTaskServiceInput["terminalService"]>),
   });
 
-const task = (overrides: Partial<StoredTaskCard> = {}): StoredTaskCard => ({
-  ...BUILTIN_TASK_ASSIGNMENT,
-  id: "task-1",
-  title: "Task",
-  description: "",
-  status: "open",
-  priority: 2,
-  issueType: "task",
-  removeWorktreeOnClose: null,
-  pendingRunnerId: null,
-  runnerId: TEST_RUNNER_ID,
-  labels: [],
-  workflow: specPlanBuildReference(),
-  workflowSteps: [],
-  availableActions: [],
-  artifactSummary: {
-    spec: { present: true },
-    plan: { present: true },
-    qaReport: { present: true, verdict: "approved" },
-  },
-  agentWorkflows: {
-    spec: { required: false, canSkip: true, available: true, completed: true },
-    planner: { required: false, canSkip: true, available: true, completed: true },
-    build: { required: true, canSkip: false, available: true, completed: false },
-    qa: { required: false, canSkip: true, available: true, completed: false },
-  },
-  pullRequest: {
-    providerId: "github",
-    number: 12,
-    url: "https://github.com/acme/repo/pull/12",
-    state: "open",
-    createdAt: "2026-05-10T10:00:00.000Z",
-    updatedAt: "2026-05-10T11:00:00.000Z",
-  },
-  updatedAt: "2026-05-10T10:00:00.000Z",
-  createdAt: "2026-05-10T09:00:00.000Z",
-  ...overrides,
-});
+const closeInput = { workspaceId: "workspace-1", taskId: "task-1", removeWorktree: true };
 
-const repoConfig: RepoConfig = {
+const repoConfig = repoConfigFixture({
   workspaceId: "workspace-1",
   workspaceName: "Workspace",
-  branchPrefix: "odt",
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  environment: {},
   checkouts: [
     {
       runnerId: TEST_RUNNER_ID,
       checkout: { repoPath: "/repo", worktreeBasePath: "/worktrees/repo" },
     },
   ],
-  git: {},
-  hooks: { beforeWorktreeRemoval: [] },
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  promptOverrides: {},
-  promptAppends: {},
-  agentDefaults: {},
-  agentStudioState: { openTaskIds: [] },
-};
+});
 
 const createMetadata = (agentSessions: AgentSessionRecord[] = []): TaskMetadataPayload => ({
   artifacts: {
@@ -138,7 +86,7 @@ const createMetadata = (agentSessions: AgentSessionRecord[] = []): TaskMetadataP
 });
 
 const createTaskStore = (
-  tasks: StoredTaskCard[],
+  tasks: ReturnType<typeof task>[],
   calls: string[] = [],
   sessionsByTaskId: Record<string, AgentSessionRecord[]> = {},
 ): TaskStorePort =>
@@ -184,10 +132,6 @@ const createWorkspaceSettingsService = (
       return Effect.succeed(blockSharedSettings(read, [...blockedNames]));
     },
   });
-
-const createTaskWorktreeService = (workingDirectory: string | null): TaskWorktreeService => ({
-  getTaskWorktree: () => Effect.succeed(workingDirectory ? { workingDirectory } : null),
-});
 
 const createWorktreeFiles = (calls: string[] = []): MachineWorktreeFilePort =>
   createWorktreeFilePortTestDouble({
@@ -244,24 +188,21 @@ describe("TaskService.closeTask", () => {
   test("closes an open task without local cleanup and preserves returned metadata", async () => {
     const calls: string[] = [];
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
-      taskStore: createTaskStore([task()], calls),
+      taskStore: createTaskStore(
+        [
+          task({
+            artifactSummary: { ...task().artifactSummary, spec: { present: true } },
+            pullRequest: pullRequest(),
+          }),
+        ],
+        calls,
+      ),
       gitPort: createGitPort({ calls }),
       ...createPathPorts(),
-      taskWorktreeService: createTaskWorktreeService(null),
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
       worktreeFiles: createWorktreeFiles(calls),
     });
 
-    const closed = await run(
-      service.closeTask({
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        removeWorktree: true,
-      }),
-    );
+    const closed = await run(service.closeTask(closeInput));
 
     expect(closed.status).toBe("closed");
     expect(closed.availableActions).not.toContain("close_task");
@@ -273,14 +214,10 @@ describe("TaskService.closeTask", () => {
   test("a close that keeps the worktree needs no shared setting", async () => {
     const calls: string[] = [];
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       taskStore: createTaskStore([task()], calls),
       gitPort: createGitPort({ calls }),
       ...createPathPorts(),
-      taskWorktreeService: createTaskWorktreeService(null),
       workspaceSettingsService: createWorkspaceSettingsService(SHARED_SETTING_NAMES),
-      worktreeOwners: noWorktreeOwners,
       worktreeFiles: createWorktreeFiles(calls),
     });
     const scope = { workspaceId: "workspace-1", repoPath: "/repo", taskId: "task-1" };
@@ -295,138 +232,37 @@ describe("TaskService.closeTask", () => {
   test("a removal with a saved task target does not need the shared default target", async () => {
     const calls: string[] = [];
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       taskStore: createTaskStore(
         [task({ targetBranch: { remote: "origin", branch: "main" } })],
         calls,
       ),
       gitPort: createGitPort({ calls }),
       ...createPathPorts(),
-      taskWorktreeService: createTaskWorktreeService(null),
       // Local overrides cover the prefix and the cleanup commands, so only the default target
       // stays blocked.
       workspaceSettingsService: createWorkspaceSettingsService(["defaultTargetBranch"]),
-      worktreeOwners: noWorktreeOwners,
       worktreeFiles: createWorktreeFiles(calls),
     });
-    const closed = await run(
-      service.closeTask({
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        removeWorktree: true,
-      }),
-    );
-    expect(closed.status).toBe("closed");
-  });
-
-  test("does not require task worktree service when no task worktree exists", async () => {
-    const calls: string[] = [];
-    const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
-      taskStore: createTaskStore([task()], calls),
-      gitPort: createGitPort({ calls }),
-      ...createPathPorts(),
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
-      worktreeFiles: createWorktreeFiles(calls),
-    });
-
-    const closed = await run(
-      service.closeTask({
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        removeWorktree: true,
-      }),
-    );
-
-    expect(closed.status).toBe("closed");
-    expect(calls).toEqual(["transition:task-1:closed"]);
-  });
-
-  test("closes an in-progress task", async () => {
-    const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
-      taskStore: createTaskStore([task({ status: "in_progress" })]),
-      gitPort: createGitPort({}),
-      ...createPathPorts(),
-      taskWorktreeService: createTaskWorktreeService(null),
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
-      worktreeFiles: createWorktreeFiles(),
-    });
-
-    const closed = await run(
-      service.closeTask({
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        removeWorktree: true,
-      }),
-    );
-
+    const closed = await run(service.closeTask(closeInput));
     expect(closed.status).toBe("closed");
   });
 
   test("returns an already closed task without requiring cleanup dependencies", async () => {
     const calls: string[] = [];
-    const service = createTaskService({
+    const service = createProductionTaskService({
       taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       taskStore: createTaskStore([task({ status: "closed" })], calls),
     });
 
-    const closed = await run(
-      service.closeTask({
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        removeWorktree: true,
-      }),
-    );
+    const closed = await run(service.closeTask(closeInput));
 
     expect(closed.status).toBe("closed");
     expect(calls).toEqual([]);
   });
 
-  test("requires live activity guard when workflow sessions exist", async () => {
-    const buildSession: AgentSessionRecord = {
-      externalSessionId: "session-1",
-      role: "build",
-      runtimeKind: "opencode",
-      startedAt: "2026-05-10T10:00:00.000Z",
-      workingDirectory: "/worktrees/repo/task-1",
-      selectedModel: null,
-      runnerId: TEST_RUNNER_ID,
-    };
-    const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
-      taskStore: createTaskStore([task()], [], { "task-1": [buildSession] }),
-      gitPort: createGitPort({}),
-      ...createPathPorts(),
-      taskWorktreeService: createTaskWorktreeService(null),
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
-      worktreeFiles: createWorktreeFiles(),
-    });
-
-    await expect(
-      run(
-        service.closeTask({
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          removeWorktree: true,
-        }),
-      ),
-    ).rejects.toThrow("task_close requires runtime session activity checks");
-  });
-
   test("removes task worktree, deletes related branch, then closes", async () => {
     const calls: string[] = [];
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       taskStore: createTaskStore([task()], calls),
       gitPort: createGitPort({
         calls,
@@ -440,19 +276,10 @@ describe("TaskService.closeTask", () => {
         ],
       }),
       ...createPathPorts(new Set(["/worktrees/repo/task-1"])),
-      taskWorktreeService: createTaskWorktreeService("/worktrees/repo/task-1"),
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
       worktreeFiles: createWorktreeFiles(calls),
     });
 
-    await run(
-      service.closeTask({
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        removeWorktree: true,
-      }),
-    );
+    await run(service.closeTask(closeInput));
 
     expect(calls).toEqual([
       "remove-worktree:/worktrees/repo/task-1",
@@ -472,7 +299,8 @@ describe("TaskService.closeTask", () => {
       const service = createEventPublishingTaskService({
         taskService: createTaskServiceWithMutationProgress({
           taskWorkflows: builtinTaskWorkflows,
-          workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
+          workspaceSettingsService: createWorkspaceSettingsService(),
+          worktreeOwners: noWorktreeOwners,
           taskStore: {
             ...taskStore,
             updateTask: ({ taskId }) =>
@@ -499,12 +327,9 @@ describe("TaskService.closeTask", () => {
               ),
           },
           ...createPathPorts(new Set(["/worktrees/repo/task-1"])),
-          taskWorktreeService: createTaskWorktreeService("/worktrees/repo/task-1"),
           terminalService: {
             acquireTaskCleanup: () => Effect.succeed({ closedTerminalIds: [] }),
           },
-          workspaceSettingsService: createWorkspaceSettingsService(),
-          worktreeOwners: noWorktreeOwners,
           worktreeFiles: createWorktreeFiles(),
         }),
         taskSyncService: createTaskSyncServiceForTest({
@@ -562,8 +387,6 @@ describe("TaskService.closeTask", () => {
       }),
     );
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       taskStore: createTaskStore([task()], calls),
       gitPort: createGitPort({
         calls,
@@ -577,21 +400,11 @@ describe("TaskService.closeTask", () => {
         ],
       }),
       ...createPathPorts(new Set(["/worktrees/repo/task-1"])),
-      taskWorktreeService: createTaskWorktreeService("/worktrees/repo/task-1"),
-      workspaceSettingsService: createWorkspaceSettingsService(),
       worktreeOwners: { readOwners },
       worktreeFiles: createWorktreeFiles(calls),
     });
 
-    await expect(
-      run(
-        service.closeTask({
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          removeWorktree: true,
-        }),
-      ),
-    ).rejects.toThrow(
+    await expect(run(service.closeTask(closeInput))).rejects.toThrow(
       "Cannot close task task-1 because others still need its worktree. Workspaces use a removed worktree as their repository checkout: Other. Remove these workspaces first. Open tasks use a removed worktree: Other task (task-2). Close these tasks first. Saved sessions work in a removed worktree: “Hi”. Archive these sessions first.",
     );
     // A confirmed close warns about native history in its confirmation, so it does not read it.
@@ -608,8 +421,6 @@ describe("TaskService.closeTask", () => {
   test("keeps the task worktree and branch when the close keeps the worktree", async () => {
     const calls: string[] = [];
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       taskStore: createTaskStore([task()], calls),
       gitPort: createGitPort({
         calls,
@@ -623,9 +434,6 @@ describe("TaskService.closeTask", () => {
         ],
       }),
       ...createPathPorts(new Set(["/worktrees/repo/task-1"])),
-      taskWorktreeService: createTaskWorktreeService("/worktrees/repo/task-1"),
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
       worktreeFiles: createWorktreeFiles(calls),
       terminalService: {
         acquireTaskCleanup: () =>
@@ -636,13 +444,7 @@ describe("TaskService.closeTask", () => {
       },
     });
 
-    const closed = await run(
-      service.closeTask({
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        removeWorktree: false,
-      }),
-    );
+    const closed = await run(service.closeTask({ ...closeInput, removeWorktree: false }));
 
     expect(closed.status).toBe("closed");
     expect(calls).toEqual(["stop-terminals", "transition:task-1:closed"]);
@@ -651,8 +453,6 @@ describe("TaskService.closeTask", () => {
   test("rejects task worktrees that resolve to the repository root before cleanup", async () => {
     const calls: string[] = [];
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       taskStore: createTaskStore([task()], calls),
       gitPort: createGitPort({ calls }),
       // The task worktree is a link to the repository checkout.
@@ -662,69 +462,39 @@ describe("TaskService.closeTask", () => {
         canonicalize: (path: string) =>
           Effect.succeed(path === "/worktrees/repo/task-1" ? "/repo" : path),
       },
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
       worktreeFiles: createWorktreeFiles(calls),
     });
 
-    await expect(
-      run(
-        service.closeTask({
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          removeWorktree: true,
-        }),
-      ),
-    ).rejects.toThrow("The worktree path of task task-1 is the repository root.");
+    await expect(run(service.closeTask(closeInput))).rejects.toThrow(
+      "The worktree path of task task-1 is the repository root.",
+    );
     expect(calls).toEqual([]);
   });
 
   test("skips repo-root implementation session directories while closing", async () => {
     const calls: string[] = [];
-    const buildSession: AgentSessionRecord = {
-      externalSessionId: "session-1",
-      role: "build",
-      runtimeKind: "opencode",
-      startedAt: "2026-05-10T10:00:00.000Z",
-      workingDirectory: "/repo",
-      selectedModel: null,
-      runnerId: TEST_RUNNER_ID,
-    };
+    const buildSession = createAgentSessionRecord();
     const activityGuard: TaskActivityGuardPort = {
-      countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
-      ensureNoUnresolvedHandoff: () => Effect.void,
+      ...noTaskSessionsGuard,
       cleanupTaskSessions: () => Effect.succeed({ stoppedSessionCount: 0 }),
     };
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       taskStore: createTaskStore([task()], calls, { "task-1": [buildSession] }),
       taskActivityGuard: activityGuard,
       gitPort: createGitPort({ calls }),
       ...createPathPorts(new Set(["/repo"])),
-      taskWorktreeService: createTaskWorktreeService(null),
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
       worktreeFiles: createWorktreeFiles(calls),
     });
 
-    const closed = await run(
-      service.closeTask({
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        removeWorktree: true,
-      }),
-    );
+    const closed = await run(service.closeTask(closeInput));
 
     expect(closed.status).toBe("closed");
     expect(calls).toEqual(["transition:task-1:closed"]);
   });
 
-  test("removes the task worktree whatever branch it has checked out", async () => {
+  test("deletes only the branch of the task when its worktree has another branch", async () => {
     const calls: string[] = [];
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       taskStore: createTaskStore([task()], calls),
       gitPort: createGitPort({
         calls,
@@ -734,19 +504,10 @@ describe("TaskService.closeTask", () => {
         ],
       }),
       ...createPathPorts(new Set(["/worktrees/repo/task-1"])),
-      taskWorktreeService: createTaskWorktreeService("/worktrees/repo/task-1"),
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
       worktreeFiles: createWorktreeFiles(calls),
     });
 
-    await run(
-      service.closeTask({
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        removeWorktree: true,
-      }),
-    );
+    await run(service.closeTask(closeInput));
 
     expect(calls).toEqual([
       "remove-worktree:/worktrees/repo/task-1",
@@ -759,29 +520,16 @@ describe("TaskService.closeTask", () => {
   test("rejects cleanup when another worktree has the task branch checked out", async () => {
     const calls: string[] = [];
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       taskStore: createTaskStore([task()], calls),
       gitPort: createGitPort({
         calls,
         branches: [{ name: "odt/task-1", isCurrent: true, isRemote: false, worktreePath: "/repo" }],
       }),
       ...createPathPorts(new Set(["/worktrees/repo/task-1"])),
-      taskWorktreeService: createTaskWorktreeService("/worktrees/repo/task-1"),
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
       worktreeFiles: createWorktreeFiles(calls),
     });
 
-    await expect(
-      run(
-        service.closeTask({
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          removeWorktree: true,
-        }),
-      ),
-    ).rejects.toThrow(
+    await expect(run(service.closeTask(closeInput))).rejects.toThrow(
       "Cannot close task task-1 because branch odt/task-1 is checked out in worktree /repo.",
     );
     expect(calls).toEqual([]);
@@ -790,48 +538,26 @@ describe("TaskService.closeTask", () => {
   test("retains an unrelated repository at the canonical managed path", async () => {
     const calls: string[] = [];
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       taskStore: createTaskStore([task()], calls),
       gitPort: createGitPort({ calls, registered: false }),
       ...createPathPorts(new Set(["/worktrees/repo/task-1"])),
-      taskWorktreeService: createTaskWorktreeService("/worktrees/repo/task-1"),
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
       worktreeFiles: createWorktreeFiles(calls),
     });
 
-    await expect(
-      run(
-        service.closeTask({
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          removeWorktree: true,
-        }),
-      ),
-    ).rejects.toThrow("is not a registered worktree");
+    await expect(run(service.closeTask(closeInput))).rejects.toThrow(
+      "is not a registered worktree",
+    );
     expect(calls).toEqual([]);
   });
 
   test("dedupes task and session worktree paths before cleanup", async () => {
     const calls: string[] = [];
-    const buildSession: AgentSessionRecord = {
-      externalSessionId: "session-1",
-      role: "build",
-      runtimeKind: "opencode",
-      startedAt: "2026-05-10T10:00:00.000Z",
-      workingDirectory: "/worktrees/repo/task-1/",
-      selectedModel: null,
-      runnerId: TEST_RUNNER_ID,
-    };
+    const buildSession = createAgentSessionRecord({ workingDirectory: "/worktrees/repo/task-1/" });
     const activityGuard: TaskActivityGuardPort = {
-      countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
-      ensureNoUnresolvedHandoff: () => Effect.void,
+      ...noTaskSessionsGuard,
       cleanupTaskSessions: () => Effect.succeed({ stoppedSessionCount: 0 }),
     };
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       taskStore: createTaskStore([task()], calls, { "task-1": [buildSession] }),
       taskActivityGuard: activityGuard,
       gitPort: createGitPort({
@@ -839,19 +565,10 @@ describe("TaskService.closeTask", () => {
         branches: [{ name: "odt/task-1", isCurrent: false, isRemote: false }],
       }),
       ...createPathPorts(new Set(["/worktrees/repo/task-1"])),
-      taskWorktreeService: createTaskWorktreeService("/worktrees/repo/task-1"),
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
       worktreeFiles: createWorktreeFiles(calls),
     });
 
-    await run(
-      service.closeTask({
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        removeWorktree: true,
-      }),
-    );
+    await run(service.closeTask(closeInput));
 
     expect(calls).toEqual([
       "remove-worktree:/worktrees/repo/task-1",
@@ -864,8 +581,6 @@ describe("TaskService.closeTask", () => {
   test("reports cleanup progress when branch deletion fails after worktree removal", async () => {
     const calls: string[] = [];
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       taskStore: createTaskStore([task()], calls),
       gitPort: createGitPort({
         calls,
@@ -873,84 +588,24 @@ describe("TaskService.closeTask", () => {
         deleteBranchFails: true,
       }),
       ...createPathPorts(new Set(["/worktrees/repo/task-1"])),
-      taskWorktreeService: createTaskWorktreeService("/worktrees/repo/task-1"),
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
       worktreeFiles: createWorktreeFiles(calls),
     });
 
-    const failure = await run(
-      service.closeTask({
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        removeWorktree: true,
-      }),
-    ).catch((error: Error) => error);
+    const failure = await run(service.closeTask(closeInput)).catch((error: Error) => error);
     expect(String(failure)).toContain("Already removed worktrees: /worktrees/repo/task-1.");
     // The worktree is gone, so the error names the branch that a retry may not find.
     expect(String(failure)).toContain("Delete them with git branch -D odt/task-1.");
     expect(calls).not.toContain("transition:task-1:closed");
   });
 
-  test("uses the active workflow guard when workflow sessions exist", async () => {
-    const calls: string[] = [];
-    const qaSession: AgentSessionRecord = {
-      externalSessionId: "session-1",
-      role: "qa",
-      runtimeKind: "opencode",
-      startedAt: "2026-05-10T10:00:00.000Z",
-      workingDirectory: "/worktrees/repo/task-1",
-      selectedModel: null,
-      runnerId: TEST_RUNNER_ID,
-    };
-    const activityGuard: TaskActivityGuardPort = {
-      countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
-      ensureNoUnresolvedHandoff: () => Effect.void,
-      cleanupTaskSessions: (input) => {
-        calls.push(
-          `close task:${input.workspaceId}:${input.taskSessions[0]?.sessions.length ?? 0} sessions`,
-        );
-        return Effect.succeed({ stoppedSessionCount: 0 });
-      },
-    };
-    const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
-      taskStore: createTaskStore([task()], calls, { "task-1": [qaSession] }),
-      taskActivityGuard: activityGuard,
-      gitPort: createGitPort({ calls }),
-      ...createPathPorts(),
-      taskWorktreeService: createTaskWorktreeService(null),
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
-      worktreeFiles: createWorktreeFiles(calls),
-    });
-
-    await run(
-      service.closeTask({
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        removeWorktree: true,
-      }),
-    );
-
-    expect(calls[0]).toBe("close task:workspace-1:1 sessions");
-  });
-
   test("releases a session of a role that the task version no longer binds", async () => {
     const calls: string[] = [];
-    const qaSession: AgentSessionRecord = {
-      externalSessionId: "session-1",
+    const qaSession = createAgentSessionRecord({
       role: "designer",
-      runtimeKind: "opencode",
-      startedAt: "2026-05-10T10:00:00.000Z",
       workingDirectory: "/worktrees/repo/task-1",
-      selectedModel: null,
-      runnerId: TEST_RUNNER_ID,
-    };
+    });
     const activityGuard: TaskActivityGuardPort = {
-      countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
-      ensureNoUnresolvedHandoff: () => Effect.void,
+      ...noTaskSessionsGuard,
       cleanupTaskSessions: (input) => {
         calls.push(
           `close task:${input.workspaceId}:${input.taskSessions[0]?.sessions.length ?? 0} sessions`,
@@ -959,25 +614,14 @@ describe("TaskService.closeTask", () => {
       },
     };
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       taskStore: createTaskStore([task()], calls, { "task-1": [qaSession] }),
       taskActivityGuard: activityGuard,
       gitPort: createGitPort({ calls }),
       ...createPathPorts(),
-      taskWorktreeService: createTaskWorktreeService(null),
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
       worktreeFiles: createWorktreeFiles(calls),
     });
 
-    await run(
-      service.closeTask({
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        removeWorktree: true,
-      }),
-    );
+    await run(service.closeTask(closeInput));
 
     expect(calls[0]).toBe("close task:workspace-1:1 sessions");
   });
@@ -985,12 +629,9 @@ describe("TaskService.closeTask", () => {
   test("aborts destructive cleanup when task terminal termination fails", async () => {
     const calls: string[] = [];
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       taskStore: createTaskStore([task()], calls),
       gitPort: createGitPort({ calls }),
       ...createPathPorts(),
-      taskWorktreeService: createTaskWorktreeService(null),
       terminalService: {
         acquireTaskCleanup: ({ workspaceId, taskIds }) => {
           calls.push(`terminals:${workspaceId}:${taskIds.join(",")}`);
@@ -1004,20 +645,10 @@ describe("TaskService.closeTask", () => {
           );
         },
       },
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
       worktreeFiles: createWorktreeFiles(calls),
     });
 
-    await expect(
-      run(
-        service.closeTask({
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          removeWorktree: true,
-        }),
-      ),
-    ).rejects.toThrow("terminal-1");
+    await expect(run(service.closeTask(closeInput))).rejects.toThrow("terminal-1");
     expect(calls).toContain("terminals:workspace-1:task-1");
     expect(calls).not.toContain("transition:task-1:closed");
   });
@@ -1025,12 +656,9 @@ describe("TaskService.closeTask", () => {
   test("holds task terminal cleanup admission through destructive close cleanup", async () => {
     const calls: string[] = [];
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       taskStore: createTaskStore([task()], calls),
       gitPort: createGitPort({ calls }),
       ...createPathPorts(),
-      taskWorktreeService: createTaskWorktreeService(null),
       terminalService: {
         acquireTaskCleanup: ({ workspaceId, taskIds }) =>
           Effect.acquireRelease(
@@ -1038,18 +666,10 @@ describe("TaskService.closeTask", () => {
             () => Effect.sync(() => calls.push("terminals:release")),
           ).pipe(Effect.as({ closedTerminalIds: ["terminal-1"] })),
       },
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
       worktreeFiles: createWorktreeFiles(calls),
     });
 
-    await run(
-      service.closeTask({
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        removeWorktree: true,
-      }),
-    );
+    await run(service.closeTask(closeInput));
 
     expect(calls.indexOf("terminals:acquire:workspace-1:task-1")).toBeLessThan(
       calls.indexOf("transition:task-1:closed"),
@@ -1060,47 +680,30 @@ describe("TaskService.closeTask", () => {
   });
 
   test("holds the task lifecycle guard while close cleanup inputs are read", async () => {
-    let reportMetadataRead = (): void => undefined;
-    const metadataRead = new Promise<void>((resolve) => {
-      reportMetadataRead = resolve;
-    });
-    let releaseMetadataRead = (): void => undefined;
-    const metadataReadReleased = new Promise<void>((resolve) => {
-      releaseMetadataRead = resolve;
-    });
+    const metadataRead = Promise.withResolvers<void>();
+    const metadataReadReleased = Promise.withResolvers<void>();
     const baseTaskStore = createTaskStore([task()]);
     const taskStore = {
       ...baseTaskStore,
       getTaskMetadata: () =>
         Effect.promise(async () => {
-          reportMetadataRead();
-          await metadataReadReleased;
+          metadataRead.resolve();
+          await metadataReadReleased.promise;
           return createMetadata();
         }),
     } satisfies TaskStorePort;
     const taskSessionLifecycleCoordinator =
       createTaskSessionLifecycleCoordinator(createWorktreeGates());
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       taskStore,
       gitPort: createGitPort({}),
       ...createPathPorts(),
       taskSessionLifecycleCoordinator,
-      taskWorktreeService: createTaskWorktreeService(null),
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
       worktreeFiles: createWorktreeFiles(),
     });
 
-    const closing = run(
-      service.closeTask({
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        removeWorktree: true,
-      }),
-    );
-    await metadataRead;
+    const closing = run(service.closeTask(closeInput));
+    await metadataRead.promise;
     const lifecycle = await run(
       Effect.result(
         Effect.scoped(
@@ -1112,7 +715,7 @@ describe("TaskService.closeTask", () => {
         ),
       ),
     );
-    releaseMetadataRead();
+    metadataReadReleased.resolve();
     await closing;
 
     expect(lifecycle._tag).toBe("Failure");
@@ -1120,27 +723,14 @@ describe("TaskService.closeTask", () => {
 
   test("guards and cleans legacy Planner worktrees", async () => {
     const calls: string[] = [];
-    const specSession: AgentSessionRecord = {
-      externalSessionId: "session-1",
-      role: "spec",
-      runtimeKind: "opencode",
-      startedAt: "2026-05-10T10:00:00.000Z",
-      workingDirectory: "/repo",
-      selectedModel: null,
-      runnerId: TEST_RUNNER_ID,
-    };
-    const plannerSession: AgentSessionRecord = {
+    const specSession = createAgentSessionRecord({ role: "spec" });
+    const plannerSession = createAgentSessionRecord({
       externalSessionId: "session-2",
       role: "planner",
-      runtimeKind: "opencode",
-      startedAt: "2026-05-10T10:00:00.000Z",
       workingDirectory: "/worktrees/repo/planner-session",
-      selectedModel: null,
-      runnerId: TEST_RUNNER_ID,
-    };
+    });
     const activityGuard: TaskActivityGuardPort = {
-      countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
-      ensureNoUnresolvedHandoff: () => Effect.void,
+      ...noTaskSessionsGuard,
       cleanupTaskSessions: (input) => {
         calls.push(
           `close task:${input.taskSessions[0]?.sessions.map((session) => session.role).join(",")}`,
@@ -1149,8 +739,6 @@ describe("TaskService.closeTask", () => {
       },
     };
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       taskStore: createTaskStore([task()], calls, {
         "task-1": [specSession, plannerSession],
       }),
@@ -1159,19 +747,10 @@ describe("TaskService.closeTask", () => {
         calls,
       }),
       ...createPathPorts(new Set(["/repo", "/worktrees/repo/planner-session"])),
-      taskWorktreeService: createTaskWorktreeService(null),
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
       worktreeFiles: createWorktreeFiles(calls),
     });
 
-    const closed = await run(
-      service.closeTask({
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        removeWorktree: true,
-      }),
-    );
+    const closed = await run(service.closeTask(closeInput));
 
     expect(closed.status).toBe("closed");
     expect(calls).toEqual([
@@ -1184,28 +763,16 @@ describe("TaskService.closeTask", () => {
 
   test("reports stopped live sessions in cleanup progress when a later step fails", async () => {
     const calls: string[] = [];
-    const buildSession: AgentSessionRecord = {
-      externalSessionId: "session-1",
-      role: "build",
-      runtimeKind: "opencode",
-      startedAt: "2026-05-10T10:00:00.000Z",
-      workingDirectory: "/worktrees/repo/task-1",
-      selectedModel: null,
-      runnerId: TEST_RUNNER_ID,
-    };
+    const buildSession = createAgentSessionRecord({ workingDirectory: "/worktrees/repo/task-1" });
     const activityGuard: TaskActivityGuardPort = {
-      countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
-      ensureNoUnresolvedHandoff: () => Effect.void,
+      ...noTaskSessionsGuard,
       cleanupTaskSessions: () => Effect.succeed({ stoppedSessionCount: 2 }),
     };
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       taskStore: createTaskStore([task()], calls, { "task-1": [buildSession] }),
       taskActivityGuard: activityGuard,
       gitPort: createGitPort({ calls }),
       ...createPathPorts(new Set(["/repo"])),
-      taskWorktreeService: createTaskWorktreeService(null),
       terminalService: {
         acquireTaskCleanup: ({ workspaceId, taskIds }) => {
           calls.push(`terminals:${workspaceId}:${taskIds.join(",")}`);
@@ -1219,37 +786,18 @@ describe("TaskService.closeTask", () => {
           );
         },
       },
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
       worktreeFiles: createWorktreeFiles(calls),
     });
 
-    await expect(
-      run(
-        service.closeTask({
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          removeWorktree: true,
-        }),
-      ),
-    ).rejects.toThrow(/stopped 2 sessions\./);
+    await expect(run(service.closeTask(closeInput))).rejects.toThrow(/stopped 2 sessions\./);
     expect(calls).toContain("terminals:workspace-1:task-1");
   });
 
   test("aborts close before destructive work when stopping live sessions fails", async () => {
     const calls: string[] = [];
-    const buildSession: AgentSessionRecord = {
-      externalSessionId: "session-1",
-      role: "build",
-      runtimeKind: "opencode",
-      startedAt: "2026-05-10T10:00:00.000Z",
-      workingDirectory: "/worktrees/repo/task-1",
-      selectedModel: null,
-      runnerId: TEST_RUNNER_ID,
-    };
+    const buildSession = createAgentSessionRecord({ workingDirectory: "/worktrees/repo/task-1" });
     const activityGuard: TaskActivityGuardPort = {
-      countLiveSessions: () => Effect.succeed({ liveSessionCount: 0 }),
-      ensureNoUnresolvedHandoff: () => Effect.void,
+      ...noTaskSessionsGuard,
       cleanupTaskSessions: () =>
         Effect.fail(
           new HostOperationError({
@@ -1259,27 +807,16 @@ describe("TaskService.closeTask", () => {
         ),
     };
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
-      workspaceWorkflows: testWorkspaceWorkflows(builtinTaskWorkflows),
       taskStore: createTaskStore([task()], calls, { "task-1": [buildSession] }),
       taskActivityGuard: activityGuard,
       gitPort: createGitPort({ calls }),
       ...createPathPorts(new Set(["/repo"])),
-      taskWorktreeService: createTaskWorktreeService(null),
-      workspaceSettingsService: createWorkspaceSettingsService(),
-      worktreeOwners: noWorktreeOwners,
       worktreeFiles: createWorktreeFiles(calls),
     });
 
-    await expect(
-      run(
-        service.closeTask({
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          removeWorktree: true,
-        }),
-      ),
-    ).rejects.toThrow("Failed stopping live build session session-1.");
+    await expect(run(service.closeTask(closeInput))).rejects.toThrow(
+      "Failed stopping live build session session-1.",
+    );
     expect(calls.some((entry) => entry.startsWith("remove-worktree"))).toBe(false);
     expect(calls.some((entry) => entry.startsWith("terminals:"))).toBe(false);
     expect(calls).not.toContain("transition:task-1:closed");

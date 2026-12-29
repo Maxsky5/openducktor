@@ -15,7 +15,7 @@ import type {
   CloneRepository,
 } from "@openducktor/contracts";
 import { cloneProtocolOf } from "@openducktor/core";
-import { useMemo, useReducer, useRef, useState } from "react";
+import { useReducer, useRef, useState } from "react";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import {
   normalizeNamingModelForSave,
@@ -84,10 +84,7 @@ export function useWorkspaceCreation({
   );
   const resolvingRepo = useRef(false);
   const submitInFlight = useRef(false);
-  const existingIds = useMemo(
-    () => new Set(workspaces.map((workspace) => workspace.workspaceId)),
-    [workspaces],
-  );
+  const existingIds = new Set(workspaces.map((workspace) => workspace.workspaceId));
   const validationIssue = workspaceDetailsIssue(
     state,
     workspaces,
@@ -477,7 +474,6 @@ const reducer = (state: State, action: Action): State => {
       return {
         ...initialState,
         source: action.source ?? "folder",
-        modelDraft: emptyModelDraft(),
       };
     case "source":
       return { ...state, source: action.source, error: null };

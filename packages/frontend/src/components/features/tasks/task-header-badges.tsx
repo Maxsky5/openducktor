@@ -1,10 +1,8 @@
 import { taskIssueType } from "@openducktor/workflows";
 import type { ReactElement, ReactNode } from "react";
-import {
-  IssueTypeBadge,
-  PriorityBadge,
-  ReviewRejectedBadge,
-} from "@/components/features/kanban/kanban-task-badges";
+import { IssueTypeBadge } from "@/components/features/kanban/issue-type-badge";
+import { PriorityBadge } from "@/components/features/kanban/priority-badge";
+import { ReviewRejectedBadge } from "@/components/features/kanban/review-rejected-badge";
 import { PullRequestLink } from "@/components/features/pull-request-link";
 import { TaskSourceIssueLink } from "@/components/features/task-source-issue-link";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";

@@ -1,7 +1,4 @@
-import type {
-  PullRequestReviewAggregateStatus,
-  PullRequestReviewCheck,
-} from "@openducktor/contracts";
+import type { PullRequestReviewCheck } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { HostError } from "../../../effect/host-errors";
 import {
@@ -70,22 +67,6 @@ const statusCheck = (commitStatus: GitlabCommitStatus): PullRequestReviewCheck =
     startedAt: commitStatus.started_at ?? commitStatus.created_at ?? null,
     completedAt: state.status === "completed" ? (commitStatus.finished_at ?? null) : null,
   };
-};
-
-export const aggregateGitlabChecks = (
-  checks: readonly PullRequestReviewCheck[],
-): PullRequestReviewAggregateStatus => {
-  if (checks.length === 0) return "unknown";
-  if (
-    checks.some((check) =>
-      ["failure", "cancelled", "timed_out", "action_required"].includes(check.conclusion ?? ""),
-    )
-  )
-    return "failure";
-  if (checks.some((check) => check.status === "queued" || check.status === "in_progress"))
-    return "pending";
-  if (checks.some((check) => check.status === "unknown")) return "unknown";
-  return "success";
 };
 
 /**

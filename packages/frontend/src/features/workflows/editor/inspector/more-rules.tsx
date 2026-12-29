@@ -11,7 +11,7 @@ import { CollapsibleCard } from "./panel-card";
  * request for one of its fields opens it, so a problem click always shows its field.
  */
 export function MoreRules({
-  title = "More rules",
+  title,
   active,
   roots,
   description,
@@ -20,7 +20,7 @@ export function MoreRules({
   inline = false,
   children,
 }: {
-  title?: string;
+  title: string;
   /** One muted line under the title that tells what the group holds. */
   description?: string;
   Icon?: LucideIcon;

@@ -1,5 +1,10 @@
 import path from "node:path";
-import type { GitFileDiff, GitChangeGroup, GitChangeSelectionResult } from "@openducktor/contracts";
+import type { GitChangeGroup, GitChangeSelectionResult } from "@openducktor/contracts";
+import {
+  discardUnavailableReason,
+  hasOnlySubmoduleEdits,
+  wholeFileChangeReason,
+} from "@openducktor/core";
 import { Effect } from "effect";
 import { HostOperationError, HostValidationError } from "../../effect/host-errors";
 import type {
@@ -43,21 +48,6 @@ const runGitStep = (
       );
     }
   });
-
-/**
- * The reason that a file has no independent chunk actions, or null when it has them.
- * The panel shows the same rules in `git-file-row-actions.ts`.
- */
-const chunkActionUnavailableReason = (fileDiff: GitFileDiff): string | null => {
-  if (fileDiff.type === "submodule") return "Submodule changes have no text chunks.";
-  if (fileDiff.type === "added") return "New files change only as a whole file.";
-  if (fileDiff.type === "deleted") return "Deleted files change only as a whole file.";
-  if (fileDiff.type === "renamed") return "Renamed files change only as a whole file.";
-  if (/^(?:old|new) mode 120000$/mu.test(fileDiff.diff)) {
-    return "A symbolic link changes only as a whole file.";
-  }
-  return null;
-};
 
 /**
  * Reads the patch that a write applies. Display diffs lose carriage returns, and the runner reads
@@ -115,7 +105,7 @@ const selectHunkPatch = (
   Effect.gen(function* () {
     const fileDiff = group.fileDiffs.find((diff) => diff.file === filePath);
     if (!fileDiff) return yield* Effect.fail(invalid(STALE_SELECTION_MESSAGE, "selection"));
-    const unavailable = chunkActionUnavailableReason(fileDiff);
+    const unavailable = wholeFileChangeReason(fileDiff);
     if (unavailable) {
       return yield* Effect.fail(invalid(`${unavailable} Use the file action.`, "selection"));
     }
@@ -157,33 +147,23 @@ const selectHunkPatch = (
     return combinePatchHunk(parsed.header, hunk);
   });
 
-/** Edits inside a submodule that stays on its recorded commit. Git shows them with `-dirty`. */
-const SUBMODULE_EDITS_ONLY = /^-Subproject commit ([0-9a-f]+)\n\+Subproject commit \1-dirty$/mu;
-
-const submoduleDiff = (group: GitLocalChangeGroupData, filePath: string) =>
-  group.fileDiffs.find((diff) => diff.file === filePath && diff.type === "submodule");
-
 /**
  * Git applies a submodule change to the index only, and a plain restore does not change the
  * submodule checkout or the files inside it. Discard would report a change that did not happen,
  * so it stops first.
  */
 const requireDiscardable = (group: GitLocalChangeGroupData, filePath: string) => {
-  const diff = submoduleDiff(group, filePath);
-  if (!diff) return Effect.void;
-  return Effect.fail(
-    invalid(
-      SUBMODULE_EDITS_ONLY.test(diff.diff)
-        ? `${filePath} has edits inside the submodule. Discard them inside the submodule, for example with \`git -C ${filePath} restore .\`.`
-        : `${filePath} is a submodule. Discard cannot change the commit that the submodule has checked out. Run \`git submodule update -- ${filePath}\` to check out the recorded commit, or unstage the change.`,
-      "selection",
-    ),
-  );
+  // A file that became a submodule has two diffs with the same path.
+  const reason = group.fileDiffs
+    .filter((entry) => entry.file === filePath)
+    .map(discardUnavailableReason)
+    .find((unavailable) => unavailable !== null);
+  return reason ? Effect.fail(invalid(reason, "selection")) : Effect.void;
 };
 
 /** The parent repository records only the commit of a submodule, so edits inside it cannot stage. */
 const requireStageable = (group: GitLocalChangeGroupData, filePath: string) =>
-  SUBMODULE_EDITS_ONLY.test(submoduleDiff(group, filePath)?.diff ?? "")
+  group.fileDiffs.some((diff) => diff.file === filePath && hasOnlySubmoduleEdits(diff))
     ? Effect.fail(
         invalid(
           `${filePath} has edits only inside the submodule. Commit them in the submodule, then stage its new commit.`,

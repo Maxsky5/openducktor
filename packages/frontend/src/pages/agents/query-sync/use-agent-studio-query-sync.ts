@@ -4,7 +4,6 @@ import type { SetURLSearchParams } from "react-router";
 import {
   type AgentStudioNavigationState,
   type AgentStudioQueryUpdate,
-  clearAgentStudioNavigationState,
   hasAgentStudioNavigationSelection,
   isSameNavigationState,
   parseNavigationStateFromSearchParams,
@@ -19,7 +18,6 @@ type UseAgentStudioQuerySyncArgs = {
   agentStudioState: WorkspaceAgentStudioState | null;
   isLoadingAgentStudioState: boolean;
   agentStudioStateError: Error | null;
-  retryAgentStudioStateLoad: () => void;
   locationKey: string;
   locationState?: unknown;
   navigationType: "POP" | "PUSH" | "REPLACE";
@@ -33,7 +31,6 @@ export function useAgentStudioQuerySync({
   agentStudioState,
   isLoadingAgentStudioState,
   agentStudioStateError,
-  retryAgentStudioStateLoad,
   locationKey,
   locationState,
   navigationType,
@@ -94,33 +91,25 @@ export function useAgentStudioQuerySync({
   }
 
   const shown = searchParams.has("task") ? parsedNavigation : navigation;
-  const hasExplicitRoleParam = shown.role !== null;
-  const roleFromQuery: AgentRole | null = shown.role;
 
   return {
     taskIdParam: shown.taskId,
     sessionExternalIdParam: shown.sessionExternalId,
-    hasExplicitRoleParam,
     keepSessionlessParam: shown.keepSessionless ?? false,
-    roleFromQuery,
+    roleFromQuery: shown.role,
     isNavigationPending: !isSameNavigationState(parsedNavigation, navigation),
     isWorkspaceRestorePending,
     isWorkspaceStateLoaded,
-    navigationPersistenceError: agentStudioStateError,
-    retryNavigationPersistence: retryAgentStudioStateLoad,
     updateQuery,
     writeQueryNow,
   } satisfies {
     taskIdParam: string;
     sessionExternalIdParam: string | null;
-    hasExplicitRoleParam: boolean;
     keepSessionlessParam: boolean;
     roleFromQuery: AgentRole | null;
     isNavigationPending: boolean;
     isWorkspaceRestorePending: boolean;
     isWorkspaceStateLoaded: boolean;
-    navigationPersistenceError: Error | null;
-    retryNavigationPersistence: () => void;
     updateQuery: (updates: AgentStudioQueryUpdate) => void;
     writeQueryNow: (updates: AgentStudioQueryUpdate) => void;
   };
@@ -147,7 +136,7 @@ function navigationForWorkspace(
   // A direct link belongs to its named workspace. A rail switch drops the old selection.
   const navigation =
     workspaceChanged && searchParams.get("workspace") !== workspaceId
-      ? clearAgentStudioNavigationState(parsed)
+      ? { taskId: "", sessionExternalId: null, role: null }
       : parsed;
   return state && !hasAgentStudioNavigationSelection(navigation)
     ? restoreNavigationFromWorkspaceState(navigation, state)

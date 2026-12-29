@@ -23,14 +23,9 @@
     }
     .mob-replies {
       display: flex;
+      flex-direction: column;
       gap: calc(8 * var(--u));
       padding-top: calc(4 * var(--u));
-    }
-    .mob-replies[data-stack="row"] > .mob-reply {
-      flex: 1 1 0;
-    }
-    .mob-replies[data-stack="column"] {
-      flex-direction: column;
     }
   }
 }

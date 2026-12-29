@@ -90,8 +90,7 @@ function footerOf(card: CardData, status: LaneId): CardFooter {
   const artifacts = emptyArtifactSummary();
   if (saved.includes("spec")) artifacts.spec = { present: true };
   if (saved.includes("planner")) artifacts.plan = { present: true };
-  if (saved.includes("qa"))
-    artifacts.qaReport = { present: true, verdict: card.rejected ? "rejected" : "approved" };
+  if (saved.includes("qa")) artifacts.qaReport = { present: true, verdict: "approved" };
   const task = createTaskCardFixture({
     id: card.task,
     issueType: TASKS[card.task].kind,

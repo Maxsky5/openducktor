@@ -2,7 +2,6 @@ import { Check, Plus, X } from "lucide-react";
 import { type KeyboardEvent, type ReactElement, useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { TaskLabelChip } from "@/components/ui/task-label-chip";
-import { cn } from "@/lib/utils";
 import { normalizeTaskLabel } from "@openducktor/frontend-core/tasks/presentation/task-labels";
 
 const EMPTY_SUGGESTIONS: string[] = [];
@@ -67,16 +66,7 @@ export function TagSelector({
     onChange(value.filter((entry) => entry !== label));
   };
 
-  const selectSuggestion = (label: string): void => {
-    addTag(label);
-    setIsFocused(true);
-  };
-
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
-    if (disabled) {
-      return;
-    }
-
     if (commitKeys.some((key) => key === event.key)) {
       if (event.key === "Enter" || candidateTag) event.preventDefault();
       if (candidateTag) addTag(candidateTag);
@@ -144,7 +134,7 @@ export function TagSelector({
               type="button"
               className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => selectSuggestion(candidateTag)}
+              onClick={() => addTag(candidateTag)}
             >
               <Plus className="size-4 text-primary-emphasis" />
               Create "{candidateTag}"
@@ -155,11 +145,9 @@ export function TagSelector({
             <button
               key={label}
               type="button"
-              className={cn(
-                "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-foreground transition-colors hover:bg-accent hover:text-accent-foreground",
-              )}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => selectSuggestion(label)}
+              onClick={() => addTag(label)}
             >
               <Check className="size-4 text-primary-emphasis" />
               <span>{label}</span>

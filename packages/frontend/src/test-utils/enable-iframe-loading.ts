@@ -1,6 +1,6 @@
 declare global {
   interface Window {
-    happyDOM?: {
+    happyDOM: {
       settings: {
         enableIframePageLoading: boolean;
         disableIframePageLoading: boolean;
@@ -10,18 +10,12 @@ declare global {
 }
 
 export const enableIframeLoading = () => {
-  const settings = window.happyDOM?.settings;
-  const previous = settings
-    ? { enable: settings.enableIframePageLoading, disable: settings.disableIframePageLoading }
-    : null;
-  if (settings) {
-    settings.enableIframePageLoading = true;
-    settings.disableIframePageLoading = false;
-  }
+  const { settings } = window.happyDOM;
+  const { enableIframePageLoading, disableIframePageLoading } = settings;
+  settings.enableIframePageLoading = true;
+  settings.disableIframePageLoading = false;
   return () => {
-    if (settings && previous) {
-      settings.enableIframePageLoading = previous.enable;
-      settings.disableIframePageLoading = previous.disable;
-    }
+    settings.enableIframePageLoading = enableIframePageLoading;
+    settings.disableIframePageLoading = disableIframePageLoading;
   };
 };

@@ -4,15 +4,7 @@ import { useSessionNavigationShortcuts } from "@/features/shortcuts/use-session-
 import { SessionPositionsContext } from "@/features/shortcuts/session-positions-context";
 import { sessionShortcutEntries } from "./session-shortcut-entries";
 import { PanelLeftClose, PanelLeftOpen, TriangleAlert } from "lucide-react";
-import {
-  type ReactElement,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type ReactElement, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
@@ -51,6 +43,7 @@ import { SessionGroupingToggle } from "./session-grouping-toggle";
 import { type SessionNavigationScope, SessionScopeSwitch } from "./session-scope-switch";
 import { SidebarFooterLinks, SidebarNavigation } from "./sidebar-navigation";
 import { SessionSelectionScope } from "./session-selection-scope";
+import { useStableCallback } from "@/lib/use-stable-callback";
 
 type WorkspaceSidebarProps = {
   isOpen: boolean;
@@ -180,46 +173,9 @@ export function WorkspaceSidebar({
   const listScopeKey =
     scope === "all" ? scope : `${scope}:${activeWorkspace?.workspaceId ?? "none"}`;
 
-  const navigation = useRef({
-    queryClient,
-    activeWorkspaceId: activeWorkspace?.workspaceId ?? null,
-    isSwitchingWorkspace,
-    guardTransition,
-    navigate,
-    readVisible,
-    selectWorkspace,
-  });
-  useLayoutEffect(() => {
-    navigation.current = {
-      queryClient,
-      activeWorkspaceId: activeWorkspace?.workspaceId ?? null,
-      isSwitchingWorkspace,
-      guardTransition,
-      navigate,
-      readVisible,
-      selectWorkspace,
-    };
-  }, [
-    queryClient,
-    activeWorkspace?.workspaceId,
-    isSwitchingWorkspace,
-    guardTransition,
-    navigate,
-    readVisible,
-    selectWorkspace,
-  ]);
   const openChild = useOpenSideChatTab();
-  const openEntry = useCallback(
+  const openEntry = useStableCallback(
     (entry: SessionNavigationEntry, target: SessionNavigationTarget = entry.target): void => {
-      const {
-        queryClient,
-        activeWorkspaceId,
-        isSwitchingWorkspace,
-        guardTransition,
-        navigate,
-        readVisible,
-        selectWorkspace,
-      } = navigation.current;
       const visible = readVisible();
       const childId = target === entry.target ? entry.attentionChildId : undefined;
       const address = sessionAddressOfNavigationTarget(target);
@@ -241,12 +197,11 @@ export function WorkspaceSidebar({
         // The Sessions page opens the workspace that the address names.
         void navigate(href);
         // An entry of the active workspace cancels a pending switch. Selection reports failures.
-        if (isSwitchingWorkspace && target.workspaceId === activeWorkspaceId) {
+        if (isSwitchingWorkspace && target.workspaceId === activeWorkspace?.workspaceId) {
           void selectWorkspace(target.workspaceId).catch(() => {});
         }
       });
     },
-    [openChild],
   );
 
   // The groups whose fold the user changed, per list scope. The others keep their start fold.
@@ -411,7 +366,6 @@ export function WorkspaceSidebar({
               <DiagnosticsTrigger className="size-9 border-transparent bg-transparent text-sidebar-muted-foreground shadow-none hover:text-sidebar-foreground" />
               <SettingsModal
                 triggerClassName="size-9 border-transparent bg-transparent text-sidebar-muted-foreground shadow-none hover:text-sidebar-foreground"
-                triggerSize="icon"
                 triggerIconOnly
               />
             </div>

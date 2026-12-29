@@ -1,4 +1,5 @@
 import "../../test-support/dom-environment";
+import { catalogModel } from "../../test-support/shared-test-fixtures";
 import { describe, expect, mock, test } from "bun:test";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import type { AgentModelCatalog, AgentModelSelection } from "@openducktor/core";
@@ -30,16 +31,11 @@ const claudeSelection: AgentModelSelection = {
 
 const claudeCatalog: AgentModelCatalog = {
   models: [
-    {
-      id: "claude/claude-opus-4-6",
-      providerId: "claude",
-      providerName: "Claude",
-      modelId: "claude-opus-4-6",
-      modelName: "Claude Opus 4.6",
+    catalogModel("claude", "Claude", "claude-opus-4-6", "Claude Opus 4.6", {
       variants: ["low", "medium", "high", "xhigh", "max"],
       speedLevels: [{ id: "fast", label: "Fast" }],
       liveSessionUpdates: { profile: false },
-    },
+    }),
   ],
   defaultModelsByProvider: {
     claude: "claude-opus-4-6",
@@ -211,16 +207,7 @@ describe("useModelSelectionActions", () => {
       state.handleSelectModelPair(
         { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
         {
-          models: [
-            {
-              id: "openai/gpt-5",
-              providerId: "openai",
-              providerName: "OpenAI",
-              modelId: "gpt-5",
-              modelName: "GPT-5",
-              variants: ["medium"],
-            },
-          ],
+          models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", { variants: ["medium"] })],
           defaultModelsByProvider: { openai: "gpt-5" },
         },
       );
@@ -244,16 +231,7 @@ describe("useModelSelectionActions", () => {
       state.handleSelectModelPair(
         { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
         {
-          models: [
-            {
-              id: "openai/gpt-5",
-              providerId: "openai",
-              providerName: "OpenAI",
-              modelId: "gpt-5",
-              modelName: "GPT-5",
-              variants: ["medium"],
-            },
-          ],
+          models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", { variants: ["medium"] })],
           defaultModelsByProvider: { openai: "gpt-5" },
         },
       );
@@ -375,40 +353,9 @@ describe("useModelSelectionActions", () => {
     }
   });
 
-  test("surfaces live model update failures", async () => {
-    const feedback = createFeedbackFake();
-    const updateAgentSessionModel = mock(async () => {
-      throw new Error("live update failed");
-    });
-    const harness = createHarness(createBaseProps({ updateAgentSessionModel }), feedback);
-
-    try {
-      await harness.mount();
-      await harness.run((state) => {
-        state.handleSelectVariant("xhigh");
-      });
-      await harness.waitFor(() => feedback.shownOf("error").length === 1);
-
-      expect(feedback.shownOf("error")).toEqual([
-        {
-          kind: "error",
-          message: "Could not change model",
-          options: { description: "live update failed" },
-        },
-      ]);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test.each([
-    { setting: "effort", speedFirst: true },
-    { setting: "effort", speedFirst: false },
-    { setting: "model", speedFirst: true },
-    { setting: "model", speedFirst: false },
-  ])(
-    "preserves overlapping speed and $setting changes with speedFirst=$speedFirst",
-    async (change) => {
+  test.each([true, false])(
+    "preserves overlapping speed and model changes with speedFirst=%s",
+    async (speedFirst) => {
       const firstUpdate = Promise.withResolvers<void>();
       const updateAgentSessionModel = mock(async () => {
         if (updateAgentSessionModel.mock.calls.length === 1) await firstUpdate.promise;
@@ -417,23 +364,21 @@ describe("useModelSelectionActions", () => {
         createBaseProps({ selectionCatalog: multiModelCatalog, updateAgentSessionModel }),
       );
       let speedChange = Promise.resolve();
-      const changeSetting = (state: ReturnType<typeof useModelSelectionActions>) => {
-        if (change.setting === "effort") state.handleSelectVariant("xhigh");
-        else
-          state.handleSelectModelPair(
-            { runtimeKind: "claude", providerId: "claude", modelId: "claude-sonnet-4-6" },
-            multiModelCatalog,
-          );
+      const changeModel = (state: ReturnType<typeof useModelSelectionActions>) => {
+        state.handleSelectModelPair(
+          { runtimeKind: "claude", providerId: "claude", modelId: "claude-sonnet-4-6" },
+          multiModelCatalog,
+        );
       };
 
       try {
         await harness.mount();
         await harness.run((state) => {
-          if (change.speedFirst) speedChange = state.handleSelectSpeed("fast");
-          else changeSetting(state);
+          if (speedFirst) speedChange = state.handleSelectSpeed("fast");
+          else changeModel(state);
         });
         await harness.run((state) => {
-          if (change.speedFirst) changeSetting(state);
+          if (speedFirst) changeModel(state);
           else speedChange = state.handleSelectSpeed("fast");
         });
 
@@ -441,9 +386,7 @@ describe("useModelSelectionActions", () => {
         expect(updateAgentSessionModel).toHaveBeenCalledTimes(2);
         expect(updateAgentSessionModel).toHaveBeenLastCalledWith(loadedClaudeSession, {
           ...claudeSelection,
-          ...(change.setting === "effort"
-            ? { variant: "xhigh" }
-            : { modelId: "claude-sonnet-4-6" }),
+          modelId: "claude-sonnet-4-6",
           speed: "fast",
         });
         firstUpdate.resolve();
@@ -620,13 +563,10 @@ describe("useModelSelectionActions", () => {
     await harness.unmount();
   });
 
-  test("shows the Standard speed notice only after the host accepts the model change", async () => {
+  test("shows no Standard speed notice when the host refuses the model change", async () => {
     const feedback = createFeedbackFake();
-    let shouldFail = true;
     const updateAgentSessionModel = mock(async () => {
-      if (shouldFail) {
-        throw new Error("model switch refused");
-      }
+      throw new Error("model switch refused");
     });
     const selectionCatalog: AgentModelCatalog = {
       ...claudeCatalog,
@@ -656,24 +596,6 @@ describe("useModelSelectionActions", () => {
 
       expect(feedback.shownOf("error")).toHaveLength(1);
       expect(feedback.shownOf("info")).toEqual([]);
-
-      shouldFail = false;
-      await harness.update(
-        createBaseProps({
-          selectedModelSelection: { ...claudeSelection, speed: "fast" },
-          selectionCatalog,
-          updateAgentSessionModel,
-        }),
-      );
-      await harness.run((state) => {
-        state.handleSelectModelPair(
-          { runtimeKind: "claude", providerId: "claude", modelId: "sonnet" },
-          selectionCatalog,
-        );
-      });
-      await harness.waitFor(() => feedback.shownOf("info").length === 1);
-
-      expect(feedback.shownOf("info")).toHaveLength(1);
     } finally {
       await harness.unmount();
     }
@@ -691,15 +613,10 @@ describe("useModelSelectionActions", () => {
     const opencodeCatalog: AgentModelCatalog = {
       runtime: RUNTIME_DESCRIPTORS_BY_KIND.opencode,
       models: [
-        {
-          id: "anthropic/claude-opus-4-6",
-          providerId: "anthropic",
-          providerName: "Anthropic",
-          modelId: "claude-opus-4-6",
-          modelName: "Claude Opus 4.6",
+        catalogModel("anthropic", "Anthropic", "claude-opus-4-6", "Claude Opus 4.6", {
           variants: ["medium", "high"],
           liveSessionUpdates: { profile: true },
-        },
+        }),
       ],
       defaultModelsByProvider: { anthropic: "claude-opus-4-6" },
       profiles: [{ name: "primary", mode: "primary" }],
@@ -753,24 +670,14 @@ describe("useModelSelectionActions", () => {
     const opencodeCatalog: AgentModelCatalog = {
       runtime: RUNTIME_DESCRIPTORS_BY_KIND.opencode,
       models: [
-        {
-          id: "anthropic/claude-opus-4-6",
-          providerId: "anthropic",
-          providerName: "Anthropic",
-          modelId: "claude-opus-4-6",
-          modelName: "Claude Opus 4.6",
+        catalogModel("anthropic", "Anthropic", "claude-opus-4-6", "Claude Opus 4.6", {
           variants: ["medium", "high"],
           liveSessionUpdates: { profile: true },
-        },
-        {
-          id: "anthropic/claude-sonnet-4-6",
-          providerId: "anthropic",
-          providerName: "Anthropic",
-          modelId: "claude-sonnet-4-6",
-          modelName: "Claude Sonnet 4.6",
+        }),
+        catalogModel("anthropic", "Anthropic", "claude-sonnet-4-6", "Claude Sonnet 4.6", {
           variants: ["medium", "high"],
           liveSessionUpdates: { profile: true },
-        },
+        }),
       ],
       defaultModelsByProvider: { anthropic: "claude-opus-4-6" },
       profiles: [

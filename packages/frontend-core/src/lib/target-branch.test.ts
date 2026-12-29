@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   canonicalTargetBranch,
-  checkoutTargetBranch,
   effectiveTaskTargetBranch,
   normalizeTargetBranch,
   resolveTaskTargetBranchState,
@@ -31,14 +30,13 @@ describe("target-branch helpers", () => {
     });
   });
 
-  test("derives canonical, checkout, and remote values", () => {
+  test("derives canonical and selection values", () => {
     expect(targetBranchSelectionValue({ remote: "origin", branch: "origin/main" })).toBe(
       "refs/remotes/origin/main",
     );
     expect(targetBranchSelectionValue({ branch: "origin/main" })).toBe("refs/heads/origin/main");
     const target = { remote: "upstream", branch: "release" };
     expect(canonicalTargetBranch(target)).toBe("upstream/release");
-    expect(checkoutTargetBranch(target)).toBe("release");
     expect(canonicalTargetBranch({ branch: UPSTREAM_TARGET_BRANCH })).toBe(UPSTREAM_TARGET_BRANCH);
   });
 

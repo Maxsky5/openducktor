@@ -71,18 +71,12 @@ export function LinkOpenMenu(): ReactElement | null {
   );
 }
 
-/** A zero-size anchor at the clicked point or element, which the menu follows. */
+/** An anchor at the clicked point or element, which the menu follows. */
 function MenuAnchor({ anchor }: { anchor: ViewportBox }): ReactElement {
   const virtualRef = useMemo(
     () => ({
       current: {
-        getBoundingClientRect: () =>
-          DOMRect.fromRect({
-            x: anchor.x,
-            y: anchor.y,
-            width: anchor.width,
-            height: anchor.height,
-          }),
+        getBoundingClientRect: () => DOMRect.fromRect(anchor),
       },
     }),
     [anchor],

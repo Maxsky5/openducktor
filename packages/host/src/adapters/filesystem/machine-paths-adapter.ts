@@ -19,31 +19,19 @@ export const createMachinePaths = (baseDir: string): MachinePathsPort => ({
   },
 });
 
-const sanitizeRepoSlug = (input: string): string => {
-  let slug = "";
-  let lastDash = false;
-
-  for (const character of input) {
+// The slug names durable worktree folders, so its result must not change.
+const sanitizeRepoSlug = (input: string): string =>
+  Array.from(input, (character) => {
     const lower = character.toLowerCase();
-    if (/^[a-z0-9]$/.test(lower)) {
-      slug += lower;
-      lastDash = false;
-      continue;
-    }
-
-    if (!lastDash) {
-      slug += "-";
-      lastDash = true;
-    }
-  }
-
-  const trimmed = slug.replace(/^-+|-+$/g, "");
-  return trimmed.length > 0 ? trimmed : "repo";
-};
+    return /^[a-z0-9]$/.test(lower) ? lower : "-";
+  })
+    .join("")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "") || "repo";
 
 const repoId = (repoPath: string): string => {
   const absolute = path.isAbsolute(repoPath) ? repoPath : path.resolve(repoPath);
-  const slug = sanitizeRepoSlug(path.basename(absolute) || "repo");
+  const slug = sanitizeRepoSlug(path.basename(absolute));
   const hash = createHash("sha256").update(absolute).digest("hex").slice(0, 8);
   return `${slug}-${hash}`;
 };

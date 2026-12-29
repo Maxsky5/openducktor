@@ -10,7 +10,7 @@ export type CodexToolTimingOptions = {
   running?: boolean;
 };
 
-export const safeCodexTimestampFromMilliseconds = (millis: number | null): string | null => {
+const safeCodexTimestampFromMilliseconds = (millis: number | null): string | null => {
   if (millis === null || !Number.isFinite(millis)) {
     return null;
   }
@@ -18,18 +18,8 @@ export const safeCodexTimestampFromMilliseconds = (millis: number | null): strin
   return Number.isFinite(timestamp.getTime()) ? timestamp.toISOString() : null;
 };
 
-const finiteTimingValue = (value: number | null | undefined, label: string): number | null => {
-  if (value === null || value === undefined) {
-    return null;
-  }
-  if (!Number.isFinite(value)) {
-    throw new Error(`Codex tool ${label} must be a finite number when present.`);
-  }
-  return value;
-};
-
 const codexItemDurationMs = (item: CodexTimedThreadItem): number | null =>
-  "durationMs" in item ? finiteTimingValue(item.durationMs, "durationMs") : null;
+  "durationMs" in item ? (item.durationMs ?? null) : null;
 
 export const codexItemTimestamp = (item: CodexTimedThreadItem): string | null =>
   safeCodexTimestampFromMilliseconds(item.completedAtMs ?? item.startedAtMs ?? null);
@@ -39,8 +29,8 @@ export const codexToolTimingFields = (
   options: CodexToolTimingOptions = {},
 ): CodexToolTimingFields => {
   const durationMs = codexItemDurationMs(value);
-  const explicitStartedAtMs = finiteTimingValue(value.startedAtMs, "startedAtMs");
-  const completedAtMs = finiteTimingValue(value.completedAtMs, "completedAtMs");
+  const explicitStartedAtMs = value.startedAtMs ?? null;
+  const completedAtMs = value.completedAtMs ?? null;
   const endedAtMs =
     completedAtMs ??
     (explicitStartedAtMs !== null && durationMs !== null ? explicitStartedAtMs + durationMs : null);

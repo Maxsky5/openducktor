@@ -37,20 +37,6 @@ type ComposerResizableElement = {
   getBoundingClientRect(): Pick<DOMRect, "height">;
 };
 
-const readComposerEditorHeight = (
-  editor: ComposerResizableElement,
-  previousHeightPx?: number,
-): number => {
-  const inlineHeight = readInlineHeightPx(editor.style.height);
-  if (inlineHeight !== null) {
-    return inlineHeight;
-  }
-  if (previousHeightPx !== undefined && Number.isFinite(previousHeightPx) && previousHeightPx > 0) {
-    return previousHeightPx;
-  }
-  return editor.getBoundingClientRect().height;
-};
-
 /**
  * The content height of an editor with `height: auto`. The text spans of the editor align to the
  * middle of the line, which makes each line a fraction of a pixel taller than its line height. The
@@ -60,17 +46,11 @@ const readComposerEditorHeight = (
 const readRenderedContentHeight = (editor: ComposerResizableElement): number =>
   editor.getBoundingClientRect().height;
 
-/** A textarea with `height: auto` takes the height of its rows, so it reads its scroll height. */
-const readScrollContentHeight = (editor: ComposerResizableElement): number => editor.scrollHeight;
-
 export const resizeComposerEditorElement = (
   editor: ComposerResizableElement,
-  serializedDraftText?: string,
-  previousHeightPx?: number,
-  readContentHeight: (editor: ComposerResizableElement) => number = readRenderedContentHeight,
+  previousHeightPx: number,
 ): void => {
-  const resolvedSerializedDraftText = serializedDraftText ?? editor.textContent ?? "";
-  if (resolvedSerializedDraftText.length === 0) {
+  if (!editor.textContent) {
     const nextHeight = COMPOSER_EDITOR_MIN_HEIGHT_PX;
     const inlineHeight = readInlineHeightPx(editor.style.height);
     if (inlineHeight === null || Math.abs(inlineHeight - nextHeight) > 0.5) {
@@ -82,10 +62,13 @@ export const resizeComposerEditorElement = (
     return;
   }
 
-  const currentHeight = readComposerEditorHeight(editor, previousHeightPx);
+  const currentHeight = readInlineHeightPx(editor.style.height) ?? previousHeightPx;
   const previousInlineHeight = editor.style.height;
   editor.style.height = "auto";
-  const layout = computeComposerEditorLayout(readContentHeight(editor), editor.scrollHeight);
+  const layout = computeComposerEditorLayout(
+    readRenderedContentHeight(editor),
+    editor.scrollHeight,
+  );
   editor.style.height = previousInlineHeight;
   const didHeightChange = Math.abs(currentHeight - layout.heightPx) > 0.5;
   if (didHeightChange) {
@@ -96,20 +79,7 @@ export const resizeComposerEditorElement = (
   }
 };
 
-export const resizeComposerTextareaElement = (
-  editor: ComposerResizableElement & { value?: string },
-  serializedDraftText?: string,
-  previousHeightPx?: number,
-): void =>
-  resizeComposerEditorElement(
-    editor,
-    serializedDraftText ?? editor.value ?? editor.textContent ?? "",
-    previousHeightPx,
-    readScrollContentHeight,
-  );
-
 type UseAgentChatLayoutInput = {
-  input?: string;
   displayedSessionKey: string | null;
 };
 
@@ -118,23 +88,17 @@ type UseAgentChatLayoutResult = {
   composerFormRef: React.RefObject<HTMLFormElement | null>;
   composerEditorRef: React.RefObject<HTMLDivElement | null>;
   resizeComposerEditor: () => void;
-  composerTextareaRef: React.RefObject<HTMLTextAreaElement | null>;
-  resizeComposerTextarea: () => void;
 };
 
 export const useAgentChatLayout = ({
-  input: _input,
   displayedSessionKey,
 }: UseAgentChatLayoutInput): UseAgentChatLayoutResult => {
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const composerFormRef = useRef<HTMLFormElement | null>(null);
   const composerEditorRef = useRef<HTMLDivElement | null>(null);
-  const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const resizeFrameIdRef = useRef<number | null>(null);
-  const resizeTextareaFrameIdRef = useRef<number | null>(null);
   const didInitializeComposerForSessionRef = useRef(false);
   const composerEditorHeightRef = useRef(COMPOSER_EDITOR_MIN_HEIGHT_PX);
-  const composerTextareaHeightRef = useRef(COMPOSER_EDITOR_MIN_HEIGHT_PX);
 
   const flushComposerEditorResize = useCallback((): void => {
     const editor = composerEditorRef.current;
@@ -142,90 +106,28 @@ export const useAgentChatLayout = ({
       return;
     }
 
-    resizeComposerEditorElement(editor, undefined, composerEditorHeightRef.current);
+    resizeComposerEditorElement(editor, composerEditorHeightRef.current);
     composerEditorHeightRef.current =
-      readInlineHeightPx(editor.style.height) ??
-      ((editor.textContent ?? "").length === 0
-        ? COMPOSER_EDITOR_MIN_HEIGHT_PX
-        : composerEditorHeightRef.current);
+      readInlineHeightPx(editor.style.height) ?? composerEditorHeightRef.current;
   }, []);
 
   const resizeComposerEditor = useCallback((): void => {
-    const requestAnimationFrameFn = globalThis.requestAnimationFrame;
-    if (requestAnimationFrameFn === undefined) {
-      flushComposerEditorResize();
-      return;
-    }
-
     if (resizeFrameIdRef.current !== null) {
       return;
     }
 
-    resizeFrameIdRef.current = requestAnimationFrameFn(() => {
+    resizeFrameIdRef.current = requestAnimationFrame(() => {
       resizeFrameIdRef.current = null;
       flushComposerEditorResize();
     });
   }, [flushComposerEditorResize]);
 
-  const flushComposerTextareaResize = useCallback((): void => {
-    const textarea = composerTextareaRef.current;
-    if (!textarea) {
-      return;
-    }
-
-    resizeComposerTextareaElement(textarea, undefined, composerTextareaHeightRef.current);
-    composerTextareaHeightRef.current =
-      readInlineHeightPx(textarea.style.height) ??
-      (textarea.value.length === 0
-        ? COMPOSER_EDITOR_MIN_HEIGHT_PX
-        : composerTextareaHeightRef.current);
-  }, []);
-
-  const resizeComposerTextarea = useCallback((): void => {
-    const requestAnimationFrameFn = globalThis.requestAnimationFrame;
-    if (requestAnimationFrameFn === undefined) {
-      flushComposerTextareaResize();
-      return;
-    }
-
-    if (resizeTextareaFrameIdRef.current !== null) {
-      return;
-    }
-
-    resizeTextareaFrameIdRef.current = requestAnimationFrameFn(() => {
-      resizeTextareaFrameIdRef.current = null;
-      flushComposerTextareaResize();
-    });
-  }, [flushComposerTextareaResize]);
-
-  const cancelPendingResizeFrames = useCallback((): void => {
-    const cancelAnimationFrameFn = globalThis.cancelAnimationFrame;
-    if (resizeFrameIdRef.current !== null && cancelAnimationFrameFn !== undefined) {
-      cancelAnimationFrameFn(resizeFrameIdRef.current);
-      resizeFrameIdRef.current = null;
-    }
-    if (resizeTextareaFrameIdRef.current !== null && cancelAnimationFrameFn !== undefined) {
-      cancelAnimationFrameFn(resizeTextareaFrameIdRef.current);
-      resizeTextareaFrameIdRef.current = null;
-    }
-  }, []);
-
+  // The effect below sizes the editor of the new session in the same commit.
   useLayoutEffect(() => {
+    void displayedSessionKey;
     didInitializeComposerForSessionRef.current = false;
     composerEditorHeightRef.current = COMPOSER_EDITOR_MIN_HEIGHT_PX;
-    composerTextareaHeightRef.current = COMPOSER_EDITOR_MIN_HEIGHT_PX;
-    const hasDisplayedSession = displayedSessionKey !== null;
-    if (hasDisplayedSession && resizeFrameIdRef.current !== null) {
-      const cancelAnimationFrameFn = globalThis.cancelAnimationFrame;
-      if (cancelAnimationFrameFn !== undefined) {
-        cancelAnimationFrameFn(resizeFrameIdRef.current);
-      }
-      resizeFrameIdRef.current = null;
-    }
-
-    flushComposerEditorResize();
-    resizeComposerEditor();
-  }, [displayedSessionKey, flushComposerEditorResize, resizeComposerEditor]);
+  }, [displayedSessionKey]);
 
   useLayoutEffect(() => {
     if (didInitializeComposerForSessionRef.current) {
@@ -240,14 +142,19 @@ export const useAgentChatLayout = ({
     resizeComposerEditor();
   });
 
-  useEffect(() => cancelPendingResizeFrames, [cancelPendingResizeFrames]);
+  useEffect(
+    () => () => {
+      if (resizeFrameIdRef.current === null) return;
+      cancelAnimationFrame(resizeFrameIdRef.current);
+      resizeFrameIdRef.current = null;
+    },
+    [],
+  );
 
   return {
     messagesContainerRef,
     composerFormRef,
     composerEditorRef,
     resizeComposerEditor,
-    composerTextareaRef,
-    resizeComposerTextarea,
   };
 };

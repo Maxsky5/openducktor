@@ -42,8 +42,6 @@ export function NotificationSoundPicker<Value extends string>({
           variant="outline"
           disabled={disabled}
           aria-label={label}
-          aria-haspopup="dialog"
-          aria-expanded={open}
           className="w-full min-w-0 justify-between border-input bg-card px-3 font-normal focus-visible:ring-0 focus-visible:border-ring"
         >
           <span className="truncate">{selected.label}</span>

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { RuntimeHealth, RuntimeKind } from "@openducktor/contracts";
+import type { RuntimeKind } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber, Option } from "effect";
 import { HostDependencyError, HostValidationError } from "../../effect/host-errors";
-import type { RuntimeHealthPort } from "../../ports/runtime-health-port";
+import type { RuntimeHealth, RuntimeHealthPort } from "../../ports/runtime-health-port";
 import type { ToolDiscoveryId, ToolDiscoveryPort } from "../../ports/tool-discovery-port";
 import { createRuntimeDefinitionsService } from "./runtime-definitions-service";
 import { createRuntimeExecutableCheckService } from "./runtime-executable-check-service";
@@ -10,13 +10,11 @@ import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const paths = {
   antigravity: "/tools/agy",
-  bun: "",
   opencode: "/tools/opencode",
   codex: "/tools/codex",
   claude: "/tools/claude",
   git: "",
   githubCli: "",
-  node: "",
 } satisfies Record<ToolDiscoveryId, string>;
 
 const toolDiscovery: ToolDiscoveryPort = {
@@ -32,22 +30,7 @@ const toolDiscovery: ToolDiscoveryPort = {
       sourceCategory: "system_path",
     });
   },
-  resolveTool(toolId) {
-    if (toolId === "opencode" || toolId === "codex" || toolId === "claude") {
-      return Effect.succeed({
-        path: paths[toolId],
-        provenance: "path",
-        displayLabel: "test discovery",
-        sourceCategory: "system_path",
-      });
-    }
-    return Effect.fail(
-      new HostDependencyError({ dependency: toolId, message: `${toolId} missing` }),
-    );
-  },
-  resolveToolPath(toolId) {
-    return this.resolveTool(toolId).pipe(Effect.map((tool) => tool.path));
-  },
+  resolveToolPath: () => Effect.die(new Error("Unexpected resolveToolPath call")),
   validateToolPath(toolId, executablePath) {
     if (executablePath.length === 0) {
       return Effect.fail(
@@ -70,7 +53,6 @@ const runtimeHealth: RuntimeHealthPort = {
   getRuntimeHealth(kind, executablePath) {
     return Effect.succeed({
       kind,
-      enabled: true,
       ok: true,
       executablePath,
       version: `${kind} 1.0.0`,
@@ -165,7 +147,6 @@ describe("runtime executable check service", () => {
           if (kind === "claude") {
             return Effect.succeed({
               kind,
-              enabled: true,
               ok: false,
               executablePath,
               version: "2.1.200 (Claude Code)",
@@ -209,7 +190,6 @@ describe("runtime executable check service", () => {
               yield* Deferred.await(release);
               return {
                 kind,
-                enabled: true,
                 ok: true,
                 executablePath,
                 version: `${kind} 1.0.0`,

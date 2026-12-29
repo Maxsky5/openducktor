@@ -1,34 +1,33 @@
 import { describe, expect, test } from "bun:test";
 import { ODT_ROLE_TOOL_NAMES } from "@openducktor/contracts";
+import { roleWritesArtifact } from "../../task-workflow/task-rules";
+import { BUILTIN_ROLES } from "../roles/roles";
 import { specPlanBuildWorkflow } from "./workflow";
-import { builtinRole, BUILTIN_ROLES } from "../roles/roles";
-import { loadWorkflowContractFixture } from "../../../test-support/workflow-contract-fixture";
 
 describe("agent orchestrator role policy contract", () => {
-  test("keeps workflow code writes within each role's responsibility", () => {
-    expect(
-      Object.fromEntries(
-        specPlanBuildWorkflow.definition.roles.map(({ id, writes }) => [id, writes]),
-      ),
-    ).toEqual({
+  test("matches the workflow tool catalog", () => {
+    const grantedTools = new Set(BUILTIN_ROLES.flatMap((role) => role.tools));
+    expect([...grantedTools].sort()).toEqual([...ODT_ROLE_TOOL_NAMES].sort());
+  });
+
+  test("limits which workflow artifacts each role can write", () => {
+    const { roles, artifacts } = specPlanBuildWorkflow.definition;
+    const codes = artifacts.map(({ id }) => id);
+    const writable = (role: string) =>
+      codes.filter((code) => roleWritesArtifact(specPlanBuildWorkflow, role, code));
+    expect(Object.fromEntries(roles.map(({ id }) => [id, writable(id)]))).toEqual({
       spec: ["spec"],
       planner: ["plan"],
       build: ["spec", "plan"],
       qa: ["qaReport"],
     });
   });
-  test("matches the workflow tool catalog", () => {
-    const fixture = loadWorkflowContractFixture();
-    expect([...fixture.tools].sort()).toEqual([...ODT_ROLE_TOOL_NAMES].sort());
-    const grantedTools = new Set(BUILTIN_ROLES.flatMap((role) => role.tools));
-    expect([...grantedTools].sort()).toEqual([...fixture.tools].sort());
-  });
 
-  test("keeps odt_set_pull_request restricted to Builder sessions", () => {
-    expect(builtinRole("build").tools).toContain("odt_set_pull_request");
-    expect(builtinRole("spec").tools).not.toContain("odt_set_pull_request");
-    expect(builtinRole("planner").tools).not.toContain("odt_set_pull_request");
-    expect(builtinRole("qa").tools).not.toContain("odt_set_pull_request");
+  test("only Builder writes to the workspace and creates pull requests", () => {
+    const rolesWith = (matches: (role: (typeof BUILTIN_ROLES)[number]) => boolean) =>
+      BUILTIN_ROLES.filter(matches).map(({ id }) => id);
+    expect(rolesWith(({ workspaceAccess }) => workspaceAccess === "write")).toEqual(["build"]);
+    expect(rolesWith(({ tools }) => tools.includes("odt_set_pull_request"))).toEqual(["build"]);
   });
 
   test("lets every workflow role read task data", () => {

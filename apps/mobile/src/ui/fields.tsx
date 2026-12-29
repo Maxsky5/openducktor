@@ -31,7 +31,6 @@ import {
   withoutLineHeight,
 } from "@/theme/tokens";
 import { haptics } from "./haptics";
-import { Icon } from "./icon";
 import { TextBar } from "./placeholders";
 import { Text } from "./text";
 import { useAnnounce } from "./use-announce";
@@ -41,8 +40,6 @@ export type TextFieldProps = TextInputProps & {
   labelAction?: ReactNode;
   /** Outlines the field in red and names the problem. */
   error?: string | null | undefined;
-  /** A risk that does not stop the action, such as plain HTTP. Hidden while an error shows. */
-  warning?: string | null | undefined;
   /** Help under the field. It also shows under an error, as the next step. */
   hint?: string | null | undefined;
   inputRef?: Ref<ComponentRef<typeof TextInput>>;
@@ -60,7 +57,6 @@ export function TextField({
   label,
   labelAction,
   error,
-  warning,
   hint,
   inputRef,
   mono = false,
@@ -139,13 +135,6 @@ export function TextField({
         <Text variant="footnote" weight="medium" tone="red" accessibilityLiveRegion="polite">
           {error}
         </Text>
-      ) : warning ? (
-        <View style={styles.warning}>
-          <Icon name="triangle-alert" size={13} color="amberText" />
-          <Text variant="footnote" weight="medium" tone="amber" style={styles.warningText}>
-            {warning}
-          </Text>
-        </View>
       ) : null}
       {hint ? (
         <Text variant="footnote" tone="tertiary">
@@ -389,8 +378,6 @@ const styles = StyleSheet.create((theme) => ({
     justifyContent: "space-between",
     gap: theme.space.sm,
   },
-  warning: { flexDirection: "row", alignItems: "center", gap: 6 },
-  warningText: { flex: 1 },
   inputFrame: {
     borderRadius: theme.radius.lg,
     borderCurve: "continuous",

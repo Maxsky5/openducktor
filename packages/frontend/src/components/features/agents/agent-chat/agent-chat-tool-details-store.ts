@@ -13,6 +13,7 @@ import {
   useContext,
   useSyncExternalStore,
 } from "react";
+import { createStore } from "zustand/vanilla";
 
 /** The transcript that shows a tool call, with what the details need to show the call. */
 export type ToolCallSource = {
@@ -80,34 +81,29 @@ const findMessage = (
   session ? (getSessionMessages(session).findLast((item) => item.id === messageId) ?? null) : null;
 
 export const createToolDetailsStore = (): ToolDetailsStore => {
-  let state = closedState(0);
-  const listeners = new Set<() => void>();
-  const set = (next: ToolDetailsState): void => {
-    state = next;
-    for (const listener of listeners) listener();
-  };
+  const store = createStore<ToolDetailsState>(() => closedState(0));
   return {
-    read: () => state,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
+    read: store.getState,
+    subscribe: store.subscribe,
     toggle: (messageId, source, session, trigger) => {
+      const state = store.getState();
       if (state.messageId === messageId && state.source?.key === source.key) {
-        set(closedState(state.revision));
+        store.setState(closedState(state.revision), true);
         return;
       }
       const message = findMessage(session, messageId);
-      set({ messageId, source, message, trigger, revision: state.revision + 1 });
+      store.setState({ messageId, source, message, trigger, revision: state.revision + 1 }, true);
     },
     syncTranscript: (source, session) => {
+      const state = store.getState();
       if (state.messageId === null || state.source?.key !== source.key) return;
       const message = findMessage(session, state.messageId);
       if (state.source === source && state.message === message) return;
-      set({ ...state, source, message });
+      store.setState({ ...state, source, message }, true);
     },
     close: () => {
-      if (state.messageId !== null) set(closedState(state.revision));
+      const { messageId, revision } = store.getState();
+      if (messageId !== null) store.setState(closedState(revision), true);
     },
   };
 };

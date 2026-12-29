@@ -1,3 +1,4 @@
+import { createHostEventBus } from "../../../events/host-event-bus";
 import { savedRepoSettingsReads } from "../../../test-support/repo-settings-test-doubles";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -37,7 +38,6 @@ test("node composition leaves Azure storage untouched without an Azure repositor
   };
   const toolDiscovery: ToolDiscoveryPort = {
     discoverTool: () => Effect.die("Unexpected discoverTool call"),
-    resolveTool: () => Effect.die("Unexpected resolveTool call"),
     resolveToolPath: () => Effect.die("Unexpected resolveToolPath call"),
     validateToolPath: () => Effect.die("Unexpected validateToolPath call"),
   };
@@ -46,6 +46,7 @@ test("node composition leaves Azure storage untouched without an Azure repositor
     const { resolver } = await Effect.runPromise(
       createNodeGitProviderComposition({
         configDir,
+        eventBus: createHostEventBus({ report: () => {} }),
         hostDatabase: { withHostDatabase: () => Effect.die("Unexpected host database call") },
         readOnlineFolders: () => Effect.die("Unexpected checkout read"),
         gitPort: createGitPortTestDouble({}),

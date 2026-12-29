@@ -3,7 +3,12 @@ import { expect, test } from "bun:test";
 import type { WorkflowLaunchRequest } from "@openducktor/contracts";
 import { Deferred, Effect, Fiber } from "effect";
 import { createNodeSessionLaunchControls } from "../../composition/node/server/node-session-launch-controls";
-import { createLaunchHarness, modelFor, requestFor } from "./test-support/workflow-launch-harness";
+import {
+  createLaunchHarness,
+  modelFor,
+  pausePoint,
+  requestFor,
+} from "./test-support/workflow-launch-harness";
 
 const cases = (["fresh", "fork"] as const).flatMap((mode) =>
   (["preparation", "native", "hold"] as const).map((stage) => [mode, stage] as const),
@@ -83,7 +88,12 @@ test("Stop cancels an Autopilot message before the send starts", async () => {
   h.setTaskStatus("in_progress");
   const source = h.addTaskSession("builder", { live: true });
   const ref = { runnerId: TEST_RUNNER_ID, workspaceId: "workspace", ...source };
-  const { commands } = createNodeSessionLaunchControls(h.commands, [h.service], () => Effect.void);
+  const { commands } = createNodeSessionLaunchControls(
+    h.commands,
+    [h.service],
+    () => Effect.void,
+    (_ref, stop) => stop(() => Effect.void),
+  );
   await Effect.runPromise(
     Effect.gen(function* () {
       const launch = yield* Effect.forkChild(
@@ -167,14 +177,3 @@ test.each(["queue", "send"] as const)(
     ).toEqual(stage === "queue" ? ["earlier-message"] : []);
   },
 );
-
-const pausePoint = async () => {
-  const entered = await Effect.runPromise(Deferred.make<void>());
-  const release = await Effect.runPromise(Deferred.make<void>());
-  return {
-    entered,
-    release,
-    pause: Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(release))),
-    open: Deferred.succeed(release, undefined),
-  };
-};

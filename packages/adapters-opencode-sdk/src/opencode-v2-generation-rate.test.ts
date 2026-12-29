@@ -43,6 +43,19 @@ const native = <Type extends NativeEvent["type"]>(
   return event as Extract<NativeEvent, { type: Type }>;
 };
 
+/** The start event of a step. An older server does not send `data.started`. */
+const stepStarted = (step: SessionMessageAssistant, legacy: boolean) => {
+  const { created } = step.time;
+  const event = native("session.step.started", created, {
+    assistantMessageID: step.id,
+    agent: step.agent,
+    model,
+    started: created,
+  });
+  if (legacy) Reflect.deleteProperty(event.data, "started");
+  return event;
+};
+
 const measure = (event: AgentEvent) =>
   event.type === "assistant_message" && event.generationTokensPerSecond !== undefined
     ? [{ messageId: event.messageId, rate: event.generationTokensPerSecond }]
@@ -87,76 +100,51 @@ test("late rate evidence does not restore an execution boundary for a replaced s
 test.each([
   {
     name: "marked turn with steering and a tool wait",
-    legacy: false,
-    missingEnd: false,
-    interrupted: false,
     rate: 42.1,
   },
   {
     name: "first marked turn before its idle record is visible",
-    legacy: false,
     firstTurn: true,
-    missingEnd: false,
-    interrupted: false,
     rate: 42.1,
   },
   {
     name: "first marked turn after a measurable legacy turn",
-    legacy: false,
     earlierLegacy: "measurable",
-    missingEnd: false,
-    interrupted: false,
     rate: 42.1,
   },
   {
     name: "first marked turn after a legacy turn missing its stream end",
-    legacy: false,
     earlierLegacy: "missing stream end",
-    missingEnd: false,
-    interrupted: false,
     rate: 42.1,
   },
   {
     name: "first marked turn after a legacy retry interrupted before output",
-    legacy: false,
     earlierLegacy: "interrupted retry",
-    missingEnd: false,
-    interrupted: false,
     rate: 42.1,
   },
   {
     name: "first turn in a fork whose copied call lacks timing and whose fork event is absent",
-    legacy: false,
     earlierLegacy: "fork prefix",
-    missingEnd: false,
-    interrupted: false,
     rate: 42.1,
   },
   {
     name: "turn missing the tool step stream end",
-    legacy: false,
     missingEnd: true,
-    interrupted: false,
     rate: undefined,
   },
   {
     name: "interrupted turn after a stopped step",
-    legacy: false,
-    missingEnd: false,
     interrupted: true,
     rate: undefined,
   },
   {
     name: "legacy turn with durable success",
     legacy: true,
-    missingEnd: false,
-    interrupted: false,
     rate: 33.5,
   },
   {
     name: "legacy turn with durable interruption",
     legacy: true,
-    missingEnd: false,
     interrupted: true,
     rate: undefined,
   },
@@ -232,13 +220,7 @@ test.each([
         },
         earlier,
       );
-      const started = native("session.step.started", -3_000, {
-        assistantMessageID: earlier.id,
-        agent: earlier.agent,
-        model,
-        started: -3_000,
-      });
-      Reflect.deleteProperty(started.data, "started");
+      const started = stepStarted(earlier, true);
       if (!fork) events.push(started);
       if (fork) {
         earlier.time.completed = -500;
@@ -330,14 +312,7 @@ test.each([
       });
       const stream = (step: SessionMessageAssistant) => {
         const assistantMessageID = step.id;
-        const started = native("session.step.started", step.time.created, {
-          assistantMessageID,
-          agent: step.agent,
-          model,
-          started: step.time.created,
-        });
-        if (legacy) Reflect.deleteProperty(started.data, "started");
-        push(started);
+        push(stepStarted(step, legacy));
         if (step.time.firstToken !== undefined)
           push(native("session.step.first-token", step.time.firstToken, { assistantMessageID }));
         if (step.content.length > 0) {
@@ -441,13 +416,7 @@ test.each([true, false])(
       finish: "stop",
       tokens: { input: 0, output: 100, reasoning: 0, cache: { read: 0, write: 0 } },
     };
-    const started = native("session.step.started", 100, {
-      assistantMessageID: reply.id,
-      agent: reply.agent,
-      model,
-      started: 100,
-    });
-    Reflect.deleteProperty(started.data, "started");
+    const started = stepStarted(reply, true);
     const interrupted = (time: number) =>
       native("session.execution.interrupted", time, { reason: "user" });
     const succeeded = (time: number) => native("session.execution.succeeded", time, {});
@@ -515,13 +484,7 @@ test.each(["settled", "released"])(
       finish: "stop",
       tokens: { input: 0, output: 100, reasoning: 0, cache: { read: 0, write: 0 } },
     };
-    const previousStart = native("session.step.started", 100, {
-      assistantMessageID: older.id,
-      agent: older.agent,
-      model,
-      started: 100,
-    });
-    Reflect.deleteProperty(previousStart.data, "started");
+    const previousStart = stepStarted(older, true);
     const terminal = native("session.execution.succeeded", 1_800, {});
     const other = { ...ref, externalSessionId: "ses_other" };
     const sessionScope = { kind: "repository", workspaceId: "workspace-1" } as const;

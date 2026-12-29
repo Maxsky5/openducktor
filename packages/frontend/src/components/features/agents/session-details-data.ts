@@ -1,5 +1,4 @@
 import type {
-  CommitsAheadBehind,
   GitCurrentBranch,
   GitFileDiff,
   GitLocalChanges,
@@ -16,7 +15,13 @@ import {
   runtimeCatalogQueryKeys,
 } from "@openducktor/frontend-core/queries/runtime-catalog";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
-import { notifyManager, type Query, type QueryClient, useQueryClient } from "@tanstack/react-query";
+import {
+  notifyManager,
+  type Query,
+  type QueryClient,
+  replaceEqualDeep,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import type { SessionPanelsModel } from "@/features/session-panels";
 
@@ -28,8 +33,8 @@ export type SessionDetailsGitSummary = {
   readonly additions: number;
   readonly deletions: number;
   readonly fileCount: number;
-  readonly scopeLabel: string | null;
-  readonly hasDiffStats: boolean;
+  /** What the line counts cover, or null when the cache holds no diff. */
+  readonly changes: "branch" | "uncommitted" | null;
 };
 
 const sumFileDiffStats = (fileDiffs: readonly GitFileDiff[]) => {
@@ -65,11 +70,6 @@ const sumLocalChanges = (localChanges: GitLocalChanges) => {
   };
 };
 
-const formatAheadBehind = (targetAheadBehind: CommitsAheadBehind | null | undefined) => ({
-  ahead: targetAheadBehind?.ahead ?? 0,
-  behind: targetAheadBehind?.behind ?? 0,
-});
-
 const formatShortGitRef = (ref: string | null | undefined): string | null => {
   if (!ref) return null;
   const trimmed = ref.trim();
@@ -98,7 +98,8 @@ export const summarizeDiffData = (
   const uncommittedState = diffData.scopeStatesByScope.uncommitted;
   const branch = formatShortGitRef(diffData.branch) ?? normalizeBranchLabel(diffData.checkout);
   const targetBranch = formatShortGitRef(diffData.targetBranch);
-  const { ahead, behind } = formatAheadBehind(diffData.commitsAheadBehind);
+  const ahead = diffData.commitsAheadBehind?.ahead ?? 0;
+  const behind = diffData.commitsAheadBehind?.behind ?? 0;
 
   if (targetLoaded && !targetState.error) {
     const stats = sumFileDiffStats(targetState.fileDiffs);
@@ -108,8 +109,7 @@ export const summarizeDiffData = (
       ahead,
       behind,
       ...stats,
-      scopeLabel: targetBranch ? `vs ${targetBranch}` : "branch",
-      hasDiffStats: true,
+      changes: "branch",
     };
   }
   if (uncommittedLoaded && !uncommittedState.error) {
@@ -122,8 +122,7 @@ export const summarizeDiffData = (
       ahead,
       behind,
       ...stats,
-      scopeLabel: "uncommitted",
-      hasDiffStats: true,
+      changes: "uncommitted",
     };
   }
   if (!branch) return null;
@@ -135,8 +134,7 @@ export const summarizeDiffData = (
     additions: 0,
     deletions: 0,
     fileCount: diffData.uncommittedFileCount,
-    scopeLabel: null,
-    hasDiffStats: false,
+    changes: null,
   };
 };
 
@@ -185,8 +183,7 @@ const readCachedGitSummary = ({
       ahead: status.targetAheadBehind.ahead,
       behind: status.targetAheadBehind.behind,
       ...stats,
-      scopeLabel: targetBranch ? `vs ${targetBranch}` : "branch",
-      hasDiffStats: true,
+      changes: "branch",
     };
   }
 
@@ -199,23 +196,14 @@ const readCachedGitSummary = ({
 
   if (localChanges) {
     const stats = sumLocalChanges(localChanges);
-    const upstream =
-      localChanges.upstreamAheadBehind.outcome === "tracking"
-        ? {
-            ahead: localChanges.upstreamAheadBehind.ahead,
-            behind: localChanges.upstreamAheadBehind.behind,
-          }
-        : localChanges.upstreamAheadBehind.outcome === "untracked"
-          ? { ahead: localChanges.upstreamAheadBehind.ahead, behind: 0 }
-          : { ahead: 0, behind: 0 };
+    const upstream = localChanges.upstreamAheadBehind;
     return {
       branch: normalizeBranchLabel(localChanges.currentBranch) ?? fallbackBranch,
       targetBranch: null,
-      ahead: upstream.ahead,
-      behind: upstream.behind,
+      ahead: upstream.outcome === "error" ? 0 : upstream.ahead,
+      behind: upstream.outcome === "tracking" ? upstream.behind : 0,
       ...stats,
-      scopeLabel: "uncommitted",
-      hasDiffStats: true,
+      changes: "uncommitted",
     };
   }
 
@@ -234,28 +222,8 @@ const readCachedGitSummary = ({
     additions: 0,
     deletions: 0,
     fileCount: 0,
-    scopeLabel: null,
-    hasDiffStats: false,
+    changes: null,
   };
-};
-
-const gitSummariesEqual = (
-  left: SessionDetailsGitSummary | null,
-  right: SessionDetailsGitSummary | null,
-): boolean => {
-  if (left === right) return true;
-  if (!left || !right) return false;
-  return (
-    left.branch === right.branch &&
-    left.targetBranch === right.targetBranch &&
-    left.ahead === right.ahead &&
-    left.behind === right.behind &&
-    left.additions === right.additions &&
-    left.deletions === right.deletions &&
-    left.fileCount === right.fileCount &&
-    left.scopeLabel === right.scopeLabel &&
-    left.hasDiffStats === right.hasDiffStats
-  );
 };
 
 /**
@@ -285,7 +253,7 @@ export const useCachedSessionGitSummary = ({
   useEffect(() => {
     const sync = (): void => {
       const next = read();
-      setSummary((previous) => (gitSummariesEqual(previous, next) ? previous : next));
+      setSummary((previous) => replaceEqualDeep(previous, next));
     };
     sync();
     if (!checkout || !workingDirectory) return;

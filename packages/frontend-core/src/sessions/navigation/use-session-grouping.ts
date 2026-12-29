@@ -9,8 +9,6 @@ import { useClientConnection, useHostClient } from "../../connection/client-conn
 import { errorMessage } from "../../lib/errors";
 import { settingsSnapshotQueryOptions } from "../../queries/workspace";
 
-const SESSION_GROUPING_MUTATION_KEY = ["settings", "sidebar-session-grouping"] as const;
-
 export type SessionGrouping = {
   grouping: SidebarSessionGrouping;
   /** True until the host settings load. */
@@ -35,8 +33,7 @@ export function useSessionGrouping(): SessionGrouping {
   const options = settingsSnapshotQueryOptions();
   const settings = useQuery(options);
   const mutation = useMutation<SidebarSessionGrouping, Error, SidebarSessionGrouping>({
-    mutationKey: SESSION_GROUPING_MUTATION_KEY,
-    scope: { id: SESSION_GROUPING_MUTATION_KEY[1] },
+    scope: { id: "sidebar-session-grouping" },
     mutationFn: (grouping) => host.workspaceUpdateSidebarSessionGrouping(grouping),
     onMutate: async () => {
       await queryClient.cancelQueries({ queryKey: options.queryKey, exact: true });

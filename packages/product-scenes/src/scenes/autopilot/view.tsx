@@ -12,6 +12,7 @@ import { Pointer } from "../../replicas/shell/Pointer";
 import { Toast } from "../../replicas/shell/Toast";
 import { ToastStack } from "../../replicas/shell/ToastStack";
 import { type AutopilotTemplate, BOARD, CARD_ACTIONS, TOASTS } from "./sample";
+import "../../replicas/shell/AppWindow.css";
 import "./view.css";
 
 function AutopilotStock(): ReactElement {
@@ -48,7 +49,7 @@ export function AutopilotView(props: SceneViewProps): ReactElement {
       stock={<AutopilotStock />}
     >
       <Replica className="auto-stage">
-        <div className="auto-board">
+        <div className="app-window auto-board">
           <BoardHead />
           <Board board={BOARD} />
           <ToastStack />

@@ -1,6 +1,6 @@
 import { accessSync, constants } from "node:fs";
 import { userInfo } from "node:os";
-import { basename, delimiter, isAbsolute } from "node:path";
+import { basename, isAbsolute } from "node:path";
 import { Effect } from "effect";
 import {
   isPathKey,
@@ -41,33 +41,18 @@ export type CreateProcessEnvironmentInput = {
   readUserShell?: ReadUserShell;
 };
 
-const pathDelimiterForPlatform = (platform: NodeJS.Platform): ":" | ";" =>
+export const pathDelimiterForPlatform = (platform: NodeJS.Platform): ":" | ";" =>
   platform === "win32" ? ";" : ":";
 
-const uniquePathEntries = (entries: Iterable<string>): string[] => {
-  const nextEntries: string[] = [];
-  const seen = new Set<string>();
-  for (const entry of entries) {
-    if (!entry) {
-      continue;
-    }
-    if (!seen.has(entry)) {
-      nextEntries.push(entry);
-      seen.add(entry);
-    }
-  }
-
-  return nextEntries;
-};
+/** Joins two search paths. The first copy of each entry stays, and empty entries go away. */
 const mergePathValues = (
   primaryPath: string,
-  secondaryPath: string | undefined,
-  pathDelimiter = delimiter,
+  secondaryPath: string,
+  pathDelimiter: string,
 ): string =>
-  uniquePathEntries([
-    ...primaryPath.split(pathDelimiter),
-    ...(secondaryPath ?? "").split(pathDelimiter),
-  ]).join(pathDelimiter);
+  [...new Set([...primaryPath.split(pathDelimiter), ...secondaryPath.split(pathDelimiter)])]
+    .filter(Boolean)
+    .join(pathDelimiter);
 
 export const pathEnvironmentValue = (
   env: NodeJS.ProcessEnv = process.env,
@@ -105,14 +90,6 @@ export const prependPathEntry = (
     platform,
   );
   return next;
-};
-
-const deletePathEnvironmentValue = (env: NodeJS.ProcessEnv, platform: NodeJS.Platform): void => {
-  for (const key of Object.keys(env)) {
-    if ((platform === "win32" && isPathKey(key)) || key === "PATH") {
-      delete env[key];
-    }
-  }
 };
 
 export const accountUserShell = (): string | null => {
@@ -167,13 +144,9 @@ export const createProcessEnvironment = (
   }
 
   const shell = resolveUserLoginShell(env, readUserShell);
-  if (shell) {
-    env.SHELL = shell;
-  }
-
   if (!shell) {
     const shellName = env.SHELL?.trim() || "unknown";
-    deletePathEnvironmentValue(env, platform);
+    delete env.PATH;
     return Effect.succeed({
       environment: env,
       error: processEnvironmentError(
@@ -184,6 +157,7 @@ export const createProcessEnvironment = (
     });
   }
 
+  env.SHELL = shell;
   const inheritedPath = pathEnvironmentValue(env, platform);
   const probeEnv = sanitizeChildProcessEnvironment(env, platform);
   const loginShellPath = readLoginShellPath
@@ -192,7 +166,7 @@ export const createProcessEnvironment = (
   return Effect.result(loginShellPath).pipe(
     Effect.map((result): UserEnvironmentResolution => {
       if (result._tag === "Failure") {
-        deletePathEnvironmentValue(env, platform);
+        delete env.PATH;
         return { environment: env, error: result.failure };
       }
 

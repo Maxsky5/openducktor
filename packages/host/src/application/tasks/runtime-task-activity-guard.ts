@@ -70,25 +70,33 @@ const collectLiveSessions = (
   Effect.gen(function* () {
     const liveSessions: LiveSession[] = [];
     for (const session of sessions) {
-      const externalSessionId = session.externalSessionId.trim();
-      if (!externalSessionId) {
-        continue;
-      }
+      const { externalSessionId } = session;
       const runtimeProfileId = resolveRuntimeProfileId(
         session.runtimeKind,
         session.runtimeProfileId,
       );
-      const probe = yield* runtimeRegistry.probeSessionStatus({
-        runtimeKind: session.runtimeKind,
-        runtimeProfileId,
-        externalSessionId,
-        workingDirectory: session.workingDirectory,
-      });
+      const probe = yield* runtimeRegistry
+        .probeSessionStatus({
+          runtimeKind: session.runtimeKind,
+          runtimeProfileId,
+          externalSessionId,
+          workingDirectory: session.workingDirectory,
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new HostOperationError({
+                operation: "runtimeTaskActivityGuard.probeSessionStatus",
+                message: `Cannot check whether session ${externalSessionId} is live: ${cause.message}`,
+                cause,
+              }),
+          ),
+        );
       if (!probe.supported) {
         return yield* Effect.fail(
           new HostOperationError({
             operation: "runtimeTaskActivityGuard.probeSessionStatus",
-            message: `Runtime ${session.runtimeKind} cannot check session ${externalSessionId} before task cleanup.`,
+            message: `Runtime ${session.runtimeKind} cannot check session ${externalSessionId} before task cleanup. Stop its session tree, then try again.`,
             details: {
               externalSessionId,
               role: session.role,
@@ -108,35 +116,6 @@ const collectLiveSessions = (
           workingDirectory: session.workingDirectory,
         });
       }
-    }
-    return liveSessions;
-  });
-
-type TaskSessionMembers = {
-  workspaceId: string;
-  taskSessions: Array<{ taskId: string; sessions: TaskSessionMember[] }>;
-};
-
-const collectTaskLiveSessions = (
-  runtimeRegistry: RuntimeRegistryCallsPort,
-  input: TaskSessionMembers & { operation: string; failureContext: string },
-) =>
-  Effect.gen(function* () {
-    const liveSessions: LiveSession[] = [];
-    for (const task of input.taskSessions) {
-      const taskLiveSessions = yield* collectLiveSessions(runtimeRegistry, task.sessions).pipe(
-        Effect.mapError(
-          (error) =>
-            new HostOperationError({
-              operation: input.operation,
-              message: `Failed checking live runtime state before ${input.failureContext} (${task.taskId}): ${
-                error instanceof Error ? error.message : String(error)
-              }`,
-              cause: error,
-            }),
-        ),
-      );
-      liveSessions.push(...taskLiveSessions);
     }
     return liveSessions;
   });
@@ -216,24 +195,18 @@ const childrenFirst = (
   const live = new Map(
     liveSessions.map((session) => [agentSessionRefKey({ workspaceId, ...session }), session]),
   );
-  const children = new Map<string, AgentSessionLiveRef[]>();
-  for (const snapshot of snapshots) {
-    if (!snapshot.parentExternalSessionId) continue;
-    const parentKey = agentSessionRefKey({
-      ...snapshot.ref,
-      externalSessionId: snapshot.parentExternalSessionId,
-    });
-    const siblings = children.get(parentKey) ?? [];
-    siblings.push(snapshot.ref);
-    children.set(parentKey, siblings);
-  }
+  const children = Map.groupBy(snapshots, ({ ref, parentExternalSessionId }) =>
+    parentExternalSessionId
+      ? agentSessionRefKey({ ...ref, externalSessionId: parentExternalSessionId })
+      : null,
+  );
   const visited = new Set<string>();
   const ordered: LiveSession[] = [];
   const visit = (ref: AgentSessionLiveRef) => {
     const key = agentSessionRefKey(ref);
     if (visited.has(key)) return;
     visited.add(key);
-    for (const child of children.get(key) ?? []) visit(child);
+    for (const child of children.get(key) ?? []) visit(child.ref);
     const session = live.get(key);
     if (session) ordered.push(session);
   };
@@ -262,37 +235,25 @@ export const createRuntimeTaskActivityGuard = ({
     );
   const collectOwnedSessions = (records: TaskActivityGuardTaskSessions, operation: string) =>
     Effect.gen(function* () {
-      const input: TaskSessionMembers = {
-        workspaceId: records.workspaceId,
-        taskSessions: records.taskSessions.map(({ taskId, sessions }) => ({
-          taskId,
-          sessions: sessions.flatMap(handoffChatMembers),
-        })),
-      };
-      const liveSessions = yield* collectTaskLiveSessions(runtimeRegistry, {
-        ...input,
-        operation,
-        failureContext: "checking task sessions",
-      });
-      const { workspaceId } = input;
+      const { workspaceId } = records;
+      const members = records.taskSessions.flatMap(({ sessions }) =>
+        sessions.flatMap(handoffChatMembers),
+      );
+      const liveSessions = yield* collectLiveSessions(runtimeRegistry, members);
       const runnerId = yield* selectedRunnerId;
       const roots = yield* readSessionRootRefs({ runnerId, workspaceId });
       const sessions = yield* sessionService.list({ runnerId, workspaceId });
       const affected = new Set(
-        input.taskSessions.flatMap((task) =>
-          task.sessions.map((session) => agentSessionRefKey({ workspaceId, ...session })),
-        ),
+        members.map((session) => agentSessionRefKey({ workspaceId, ...session })),
       );
       const probed = new Set(affected);
       const ownedSnapshots: AgentSessionLiveSnapshot[] = [];
       for (const session of sessions) {
         if (
-          !input.taskSessions.some((task) =>
-            task.sessions.some(
-              (record) =>
-                record.runtimeKind === session.ref.runtimeKind &&
-                record.workingDirectory === session.ref.workingDirectory,
-            ),
+          !members.some(
+            (record) =>
+              record.runtimeKind === session.ref.runtimeKind &&
+              record.workingDirectory === session.ref.workingDirectory,
           )
         )
           continue;
@@ -307,28 +268,13 @@ export const createRuntimeTaskActivityGuard = ({
         const key = agentSessionRefKey(session.ref);
         if (probed.has(key)) continue;
         probed.add(key);
-        const childProfileId = resolveRuntimeProfileId(
-          session.ref.runtimeKind,
-          session.runtimeProfileId ?? root.runtimeProfileId,
+        const role = root.sessionScope.kind === "workflow" ? root.sessionScope.role : "repository";
+        const runtimeProfileId = session.runtimeProfileId ?? root.runtimeProfileId;
+        liveSessions.push(
+          ...(yield* collectLiveSessions(runtimeRegistry, [
+            { ...session.ref, role, runtimeProfileId },
+          ])),
         );
-        const probe = yield* runtimeRegistry.probeSessionStatus({
-          runtimeKind: session.ref.runtimeKind,
-          runtimeProfileId: childProfileId,
-          externalSessionId: session.ref.externalSessionId,
-          workingDirectory: session.ref.workingDirectory,
-        });
-        if (!probe.supported)
-          return yield* new HostOperationError({
-            operation,
-            message: `The runtime cannot check linked child session ${session.ref.externalSessionId}. Stop its owned session tree before completion.`,
-          });
-        if (probe.hasLiveSession) {
-          liveSessions.push({
-            ...session.ref,
-            runtimeProfileId: childProfileId,
-            role: root.sessionScope.kind === "workflow" ? root.sessionScope.role : "repository",
-          });
-        }
       }
       return { liveSessions, ownedSnapshots };
     }).pipe(

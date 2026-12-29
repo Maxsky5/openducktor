@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentSessionHistoryMessage } from "@openducktor/core";
-import { closeBackgroundQuestions, projectBackgroundQuestions } from "./background-questions";
+import {
+  projectSessionHistoryBackgroundQuestions,
+  type AgentSessionHistoryMessage,
+} from "@openducktor/core";
+import { closeBackgroundQuestions } from "./background-questions";
 
 const question = (requestId: string) => ({
   requestId,
@@ -50,7 +53,7 @@ describe("background question projection", () => {
       },
     ];
 
-    expect(projectBackgroundQuestions(history)).toEqual([second]);
+    expect(projectSessionHistoryBackgroundQuestions(history)).toEqual([second]);
   });
 
   test("treats a user message without a marker as handling earlier questions", () => {
@@ -75,7 +78,7 @@ describe("background question projection", () => {
       },
     ];
 
-    expect(projectBackgroundQuestions(history)).toEqual([]);
+    expect(projectSessionHistoryBackgroundQuestions(history)).toEqual([]);
   });
 
   test("closes answered questions and keeps blocking questions", () => {

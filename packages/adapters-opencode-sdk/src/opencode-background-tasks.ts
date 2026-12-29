@@ -98,22 +98,6 @@ const sessionChain = (
   return chain;
 };
 
-/** Tells if `sessionID` is `rootID` or one of its descendants. Stops at a cycle, as `sessionChain`. */
-const isInTree = (
-  parentOf: (sessionID: string) => string | undefined,
-  sessionID: string,
-  rootID: string,
-): boolean => {
-  const seen = new Set<string>();
-  let current: string | undefined = sessionID;
-  while (current !== undefined && !seen.has(current)) {
-    if (current === rootID) return true;
-    seen.add(current);
-    current = parentOf(current);
-  }
-  return false;
-};
-
 /** Reads the task of a completed background tool call of a known source. */
 const readEntry = (
   sessionID: string,
@@ -224,7 +208,7 @@ export class OpenCodeBackgroundTasks extends BackgroundWorkLedger<OpenCodeBackgr
 
   constructor(private readonly parentOf: (sessionID: string) => string | undefined) {
     super((rootID) => ({
-      has: (sessionID) => isInTree(parentOf, sessionID, rootID),
+      has: (sessionID) => sessionChain(parentOf, sessionID).includes(rootID),
     }));
   }
 

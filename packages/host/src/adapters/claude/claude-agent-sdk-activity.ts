@@ -19,7 +19,6 @@ export type ClaudeNativeTaskRun = {
   ambient: boolean;
   background: boolean;
   ended: boolean;
-  listed: boolean;
   /** The fields of the latest `background_tasks_changed` entry of the run. */
   listing?: TaskSnapshot["tasks"][number];
   /** The tool call that started the run, from `task_started`. */
@@ -50,26 +49,12 @@ type ClaudeInputActivityState = {
   subagentEventSessionsByTaskId?: ReadonlyMap<string, ClaudeInputActivityState>;
 };
 
-const claudeBlockingInputActivity = (
-  session: ClaudeInputActivityState,
-): "waiting_for_question" | "waiting_for_permission" | null => {
-  let permission = (session.pendingApprovals?.size ?? 0) > 0;
-  if (
-    [...(session.pendingQuestions?.values() ?? [])].some(
-      (question) => question.event.blocking !== false,
-    )
-  )
-    return "waiting_for_question";
-  for (const child of childSessions(session)) {
-    const activity = claudeBlockingInputActivity(child);
-    if (activity === "waiting_for_question") return activity;
-    permission ||= activity === "waiting_for_permission";
-  }
-  return permission ? "waiting_for_permission" : null;
-};
-
 export const hasClaudeBlockingInput = (session: ClaudeInputActivityState): boolean =>
-  claudeBlockingInputActivity(session) !== null;
+  (session.pendingApprovals?.size ?? 0) > 0 ||
+  [...(session.pendingQuestions?.values() ?? [])].some(
+    (question) => question.event.blocking !== false,
+  ) ||
+  childSessions(session).some(hasClaudeBlockingInput);
 
 export const isClaudeForegroundTurnActive = (
   session: ClaudeNativeActivityState & {
@@ -112,7 +97,6 @@ export const updateBackgroundTasks = (
   session: ClaudeNativeActivityState,
   message: Pick<TaskSnapshot, "tasks">,
 ): void => {
-  session.nativeTaskRuns ??= new Map();
   const next = new Map<string, ClaudeNativeTaskRun>();
   for (const task of message.tasks) {
     const known = session.nativeTaskRuns?.get(task.task_id);
@@ -123,7 +107,6 @@ export const updateBackgroundTasks = (
     }
     const run = taskRun(session, task.task_id, task.run_id, false);
     if (!run) continue;
-    run.listed = true;
     run.listing = task;
     run.ambient = task.ambient === true;
     if (run.ambient) session.nativePendingDeliveries?.delete(run);
@@ -148,27 +131,18 @@ export const acceptTaskEvent = (
 ): boolean => {
   const run = taskRun(session, message.task_id, message.run_id, message.subtype === "task_started");
   if (!run) return false;
-  if (
-    run.ended &&
-    (message.subtype === "task_started" ||
-      message.subtype === "task_progress" ||
-      (message.subtype === "task_updated" &&
-        message.patch.status !== "completed" &&
-        message.patch.status !== "failed" &&
-        message.patch.status !== "killed"))
-  )
-    return false;
+  const patchEnded =
+    message.subtype === "task_updated" &&
+    (message.patch.status === "completed" ||
+      message.patch.status === "failed" ||
+      message.patch.status === "killed");
+  if (run.ended && !patchEnded && message.subtype !== "task_notification") return false;
   if (message.subtype === "task_started") {
     if (message.tool_use_id) run.toolUseId = message.tool_use_id;
-    if (!run.listed) run.ambient = message.ambient === true || message.skip_transcript === true;
+    if (!run.listing) run.ambient = message.ambient === true || message.skip_transcript === true;
     if (run.ambient) session.nativePendingDeliveries?.delete(run);
   } else if (message.subtype === "task_updated") {
-    if (
-      message.patch.status === "completed" ||
-      message.patch.status === "failed" ||
-      message.patch.status === "killed"
-    )
-      endRun(session, run, message.patch.status === "killed");
+    if (patchEnded) endRun(session, run, message.patch.status === "killed");
   } else if (message.subtype === "task_notification") {
     if (message.ambient || message.skip_transcript) {
       run.ambient = true;
@@ -204,7 +178,6 @@ const taskRun = (
     ambient: false,
     background: false,
     ended: false,
-    listed: false,
   };
   session.nativeTaskRuns ??= new Map();
   session.nativeTaskRuns.set(taskId, run);

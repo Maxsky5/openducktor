@@ -16,14 +16,14 @@ import {
   Spline,
   Zap,
 } from "lucide-react";
-import { type ReactElement, useId, useRef } from "react";
+import { type ReactElement, useRef } from "react";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { LINK_BUTTON_CLASS } from "../panels/new-element-button";
 import { ConditionField } from "./condition-builder";
 import { EventSendersField } from "./event-senders-field";
 import { useInspector } from "./inspector-context";
-import { InspectorSection } from "./inspector-section";
+
 import { PanelCard } from "./panel-card";
 import { ToggleChips, useStateDots } from "./toggle-chips";
 import { ItemList } from "./item-list";
@@ -33,6 +33,7 @@ import { SelectField } from "./reference-fields";
 import { IdField, OptionalTextField } from "./text-fields";
 import { useElementEdit } from "./use-element-edit";
 import { FIELD_LABEL_CLASS } from "./field-shell";
+import { roleLabelsOf } from "../sender-icon";
 
 type Outcome = WorkflowEventOutcome;
 
@@ -55,7 +56,7 @@ function RouteSection({ event }: { event: WorkflowEventDefinition }): ReactEleme
   const { edit } = useElementEdit("event", event.id);
   const single = outcomeWithoutBranches(event);
   return (
-    <InspectorSection title="Route" Icon={Spline} color="sky">
+    <PanelCard title="Route" Icon={Spline} color="sky">
       <div className="flex flex-col gap-2">
         <span className={FIELD_LABEL_CLASS}>From</span>
         <ToggleChips
@@ -93,7 +94,7 @@ function RouteSection({ event }: { event: WorkflowEventDefinition }): ReactEleme
       ) : (
         <Branches event={event} />
       )}
-    </InspectorSection>
+    </PanelCard>
   );
 }
 
@@ -315,7 +316,6 @@ const resetSteps = (reviewNames: readonly string[], documentNames: readonly stri
 function WorktreeResetCard({ event }: { event: WorkflowEventDefinition }): ReactElement {
   const { document, options, readOnly } = useInspector();
   const { edit } = useElementEdit("event", event.id);
-  const switchId = useId();
   const reset = event.effects?.find(({ id }) => id === "worktree.reset");
   // The roles of a reset that the user turned off come back when it turns on again.
   const lastRoles = useRef<string[]>([]);
@@ -339,7 +339,6 @@ function WorktreeResetCard({ event }: { event: WorkflowEventDefinition }): React
       color="rose"
       actions={
         <Switch
-          id={switchId}
           aria-label="Reset the work"
           className="mt-1"
           checked={reset !== undefined}
@@ -419,26 +418,23 @@ export function EventInspector({ event }: { event: WorkflowEventDefinition }): R
 
   return (
     <>
-      <InspectorSection>
+      <PanelCard>
         <OptionalTextField
           label="Name"
           path={["label"]}
           value={event.label}
           placeholder={
-            eventNames(
-              document.definition,
-              new Map(catalogRoles.map(({ role }) => [role.id, role.label])),
-            ).get(event.id) ?? ""
+            eventNames(document.definition, roleLabelsOf(catalogRoles)).get(event.id) ?? ""
           }
           onChange={(label) =>
             editText(["label"], (current) => withOptional(current, "label", label))
           }
         />
-      </InspectorSection>
+      </PanelCard>
       <RouteSection event={event} />
-      <InspectorSection title="Triggers" Icon={Zap} color="amber">
+      <PanelCard title="Triggers" Icon={Zap} color="amber">
         <EventSendersField event={event} />
-      </InspectorSection>
+      </PanelCard>
       <WorktreeResetCard event={event} />
       <MoreRules
         title="Requirements"

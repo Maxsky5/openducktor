@@ -90,7 +90,7 @@ function Checkout({
 function RoleSection(): ReactElement {
   return (
     <RoleDefaults>
-      <RoleDefault role="spec" label="Spec" value={null} />
+      <RoleDefault role="spec" value={null} />
     </RoleDefaults>
   );
 }

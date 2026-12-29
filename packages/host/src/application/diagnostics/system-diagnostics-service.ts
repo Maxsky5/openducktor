@@ -81,7 +81,7 @@ export const createTaskStoreDiagnosticsService = (
   repoStoreDiagnostics: RepoStoreDiagnostics,
 ): TaskStoreDiagnosticsService => ({
   taskStoreCheck(workspace) {
-    return repoStoreDiagnostics.diagnoseRepoStore({ ...workspace, prepare: true }).pipe(
+    return repoStoreDiagnostics.diagnoseRepoStore(workspace).pipe(
       Effect.map((repoStoreHealth): TaskStoreCheck => ({
         repoStoreHealth,
         taskStoreOk: repoStoreHealth.isReady,

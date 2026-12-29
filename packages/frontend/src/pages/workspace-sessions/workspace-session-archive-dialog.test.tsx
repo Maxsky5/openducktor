@@ -1,5 +1,8 @@
 import { setupTestingLibraryFakeTimers } from "@openducktor/frontend-core/test-support/testing-library-fake-timers";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  workspaceSessionRecord,
+  worktreeExecutionTarget,
+} from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { expect, jest, test } from "bun:test";
 import type { WorkspaceSession, WorkspaceSessionArchivePreview } from "@openducktor/contracts";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
@@ -10,59 +13,61 @@ import { WorkspaceSessionArchiveDialog } from "./workspace-session-archive-dialo
 
 setupTestingLibraryFakeTimers();
 
-const record = (): WorkspaceSession => ({
-  runnerId: TEST_RUNNER_ID,
-  id: "chat",
-  runtimeKind: "codex",
-  externalSessionId: null,
-  executionTarget: {
-    kind: "local_worktree",
-    workingDirectory: "/worktrees/chat",
-    branchName: "feature/chat",
-    worktreeState: "present",
-  },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: null,
-  manualTitle: "Worktree chat",
-  targetBranch: null,
-  createdAt: 1,
-  updatedAt: 1,
-  archivedAt: null,
+const worktreeChat = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSession =>
+  workspaceSessionRecord("chat", {
+    executionTarget: worktreeExecutionTarget(),
+    manualTitle: "Worktree chat",
+    ...overrides,
+  });
+
+const previewData = (
+  overrides: Partial<WorkspaceSessionArchivePreview> = {},
+): WorkspaceSessionArchivePreview => ({
+  branchName: "feature/chat",
+  worktreeExists: true,
+  hasUncommittedChanges: false,
+  sharedWith: [],
+  taskOwners: [],
+  ...overrides,
 });
+
+const renderArchiveDialog = ({
+  preview,
+  record = worktreeChat(),
+  onClose = () => {},
+}: {
+  preview: () => Promise<WorkspaceSessionArchivePreview>;
+  record?: WorkspaceSession;
+  onClose?: () => void;
+}) => {
+  const requests: boolean[] = [];
+  const connection = createTestClientConnection({
+    client: { workspaceSessionArchivePreview: preview },
+  });
+  const view = render(
+    <QueryProvider connection={connection}>
+      <WorkspaceSessionArchiveDialog
+        open
+        workspaceId="test"
+        record={record}
+        isArchiving={false}
+        onArchive={(remove) => requests.push(remove)}
+        onClose={onClose}
+      />
+    </QueryProvider>,
+  );
+  return { view, requests, connection };
+};
 
 test.each([false, true])(
   "archive keeps its choice and focus during refresh, shared=%s",
   async (shared) => {
     const refresh = Promise.withResolvers<WorkspaceSessionArchivePreview>();
-    const preview: WorkspaceSessionArchivePreview = {
-      branchName: "feature/chat",
-      worktreeExists: true,
-      hasUncommittedChanges: true,
-      sharedWith: [],
-      taskOwners: [],
-    };
+    const preview = previewData({ hasUncommittedChanges: true });
     let reads = 0;
-    const requests: boolean[] = [];
-    const connection = createTestClientConnection({
-      client: {
-        workspaceSessionArchivePreview: () =>
-          ++reads === 1 ? Promise.resolve(preview) : refresh.promise,
-      },
+    const { view, requests, connection } = renderArchiveDialog({
+      preview: () => (++reads === 1 ? Promise.resolve(preview) : refresh.promise),
     });
-    const view = render(
-      <QueryProvider connection={connection}>
-        <WorkspaceSessionArchiveDialog
-          open
-          workspaceId="test"
-          record={record()}
-          isArchiving={false}
-          error={null}
-          onArchive={(remove) => requests.push(remove)}
-          onClose={() => {}}
-        />
-      </QueryProvider>,
-    );
     try {
       const toggle = await view.findByRole("switch", { name: "Remove worktree and branch" });
       toggle.focus();
@@ -122,38 +127,14 @@ test.each([false, true])(
 test.each([false, true])(
   "removal stays enabled by default after the worktree check, dirty=%s",
   async (dirty) => {
-    const requests: boolean[] = [];
     const preview = Promise.withResolvers<WorkspaceSessionArchivePreview>();
-    const connection = createTestClientConnection({
-      client: {
-        workspaceSessionArchivePreview: () => preview.promise,
-      },
-    });
-    const view = render(
-      <QueryProvider connection={connection}>
-        <WorkspaceSessionArchiveDialog
-          open
-          workspaceId="test"
-          record={record()}
-          isArchiving={false}
-          error={null}
-          onArchive={(remove) => requests.push(remove)}
-          onClose={() => {}}
-        />
-      </QueryProvider>,
-    );
+    const { view, requests } = renderArchiveDialog({ preview: () => preview.promise });
     try {
       expect(view.getByRole("status")).toBeTruthy();
       expect(view.queryByRole("switch")).toBeNull();
       expect(view.queryByRole("button", { name: "Archive session" })).toBeNull();
       await act(async () => {
-        preview.resolve({
-          branchName: "feature/chat",
-          worktreeExists: true,
-          hasUncommittedChanges: dirty,
-          sharedWith: [],
-          taskOwners: [],
-        });
+        preview.resolve(previewData({ hasUncommittedChanges: dirty }));
       });
       await act(async () => {
         jest.advanceTimersByTime(499);
@@ -186,13 +167,7 @@ test.each([false, true])(
 
 test("a second opening shows the loader and not the older worktree check", async () => {
   const second = Promise.withResolvers<WorkspaceSessionArchivePreview>();
-  const preview: WorkspaceSessionArchivePreview = {
-    branchName: "feature/chat",
-    worktreeExists: true,
-    hasUncommittedChanges: true,
-    sharedWith: [],
-    taskOwners: [],
-  };
+  const preview = previewData({ hasUncommittedChanges: true });
   let reads = 0;
   const connection = createTestClientConnection({
     client: {
@@ -206,9 +181,8 @@ test("a second opening shows the loader and not the older worktree check", async
         key={key}
         open
         workspaceId="test"
-        record={record()}
+        record={worktreeChat()}
         isArchiving={false}
-        error={null}
         onArchive={() => {}}
         onClose={() => {}}
       />
@@ -229,79 +203,11 @@ test("a second opening shows the loader and not the older worktree check", async
   }
 });
 
-test("saved chat history disables worktree removal and still allows archive", async () => {
-  const requests: boolean[] = [];
-  const connection = createTestClientConnection({
-    client: {
-      workspaceSessionArchivePreview: async () => ({
-        branchName: "feature/chat",
-        worktreeExists: true,
-        hasUncommittedChanges: false,
-        sharedWith: [
-          { workspaceId: "test", sessionId: "archived-child", title: "Archived child chat" },
-        ],
-        taskOwners: [],
-      }),
-    },
-  });
-  const view = render(
-    <QueryProvider connection={connection}>
-      <WorkspaceSessionArchiveDialog
-        open
-        workspaceId="test"
-        record={record()}
-        isArchiving={false}
-        error={null}
-        onArchive={(remove) => requests.push(remove)}
-        onClose={() => {}}
-      />
-    </QueryProvider>,
-  );
-  try {
-    await waitFor(() =>
-      expect(view.getByRole("dialog").getAttribute("aria-busy")).not.toBe("true"),
-    );
-    await view.findByText(
-      "This worktree stays because these saved sessions need it for files or history: Archived child chat.",
-    );
-    const toggle = view.getByRole("switch", { name: "Remove worktree and branch" });
-    expect(toggle.hasAttribute("disabled")).toBe(true);
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    const submit = view.getByRole("button", { name: "Archive session" });
-    expect(submit.hasAttribute("disabled")).toBe(false);
-    fireEvent.click(submit);
-    expect(requests).toEqual([false]);
-  } finally {
-    view.unmount();
-  }
-});
-
 test("a task that needs the worktree disables its removal, names the task, and still allows archive", async () => {
-  const requests: boolean[] = [];
-  const connection = createTestClientConnection({
-    client: {
-      workspaceSessionArchivePreview: async () => ({
-        branchName: "feature/chat",
-        worktreeExists: true,
-        hasUncommittedChanges: false,
-        sharedWith: [],
-        taskOwners: [{ workspaceId: "test", taskId: "task-7", title: "Fix login" }],
-      }),
-    },
+  const { view, requests } = renderArchiveDialog({
+    preview: async () =>
+      previewData({ taskOwners: [{ workspaceId: "test", taskId: "task-7", title: "Fix login" }] }),
   });
-  const view = render(
-    <QueryProvider connection={connection}>
-      <WorkspaceSessionArchiveDialog
-        open
-        workspaceId="test"
-        record={record()}
-        isArchiving={false}
-        error={null}
-        onArchive={(remove) => requests.push(remove)}
-        onClose={() => {}}
-      />
-    </QueryProvider>,
-  );
   try {
     await waitFor(() =>
       expect(view.getByRole("dialog").getAttribute("aria-busy")).not.toBe("true"),
@@ -318,34 +224,13 @@ test("a task that needs the worktree disables its removal, names the task, and s
 });
 
 test("turning removal off keeps Git resources and Cancel sends no archive request", async () => {
-  const requests: boolean[] = [];
   let closed = 0;
-  const connection = createTestClientConnection({
-    client: {
-      workspaceSessionArchivePreview: async () => ({
-        branchName: "feature/chat",
-        worktreeExists: true,
-        hasUncommittedChanges: true,
-        sharedWith: [],
-        taskOwners: [],
-      }),
+  const { view, requests } = renderArchiveDialog({
+    preview: async () => previewData({ hasUncommittedChanges: true }),
+    onClose: () => {
+      closed += 1;
     },
   });
-  const view = render(
-    <QueryProvider connection={connection}>
-      <WorkspaceSessionArchiveDialog
-        open
-        workspaceId="test"
-        record={record()}
-        isArchiving={false}
-        error={null}
-        onArchive={(remove) => requests.push(remove)}
-        onClose={() => {
-          closed += 1;
-        }}
-      />
-    </QueryProvider>,
-  );
   try {
     await waitFor(() =>
       expect(view.getByRole("dialog").getAttribute("aria-busy")).not.toBe("true"),
@@ -366,35 +251,10 @@ test("turning removal off keeps Git resources and Cancel sends no archive reques
 });
 
 test("a missing detached worktree can be archived without removal", async () => {
-  const requests: boolean[] = [];
-  const connection = createTestClientConnection({
-    client: {
-      workspaceSessionArchivePreview: async () => ({
-        branchName: null,
-        worktreeExists: false,
-        hasUncommittedChanges: false,
-        sharedWith: [],
-        taskOwners: [],
-      }),
-    },
+  const { view, requests } = renderArchiveDialog({
+    preview: async () => previewData({ branchName: null, worktreeExists: false }),
+    record: worktreeChat({ executionTarget: worktreeExecutionTarget({ branchName: null }) }),
   });
-  const imported = record();
-  imported.externalSessionId = "native-detached";
-  if (imported.executionTarget.kind !== "local_worktree") throw new Error("Expected worktree");
-  imported.executionTarget.branchName = null;
-  const view = render(
-    <QueryProvider connection={connection}>
-      <WorkspaceSessionArchiveDialog
-        open
-        workspaceId="test"
-        record={imported}
-        isArchiving={false}
-        error={null}
-        onArchive={(remove) => requests.push(remove)}
-        onClose={() => {}}
-      />
-    </QueryProvider>,
-  );
   try {
     await waitFor(() =>
       expect(view.getByRole("dialog").getAttribute("aria-busy")).not.toBe("true"),
@@ -415,27 +275,11 @@ test("a missing detached worktree can be archived without removal", async () => 
 });
 
 test("a failed saved history check blocks removal but allows keeping the worktree", async () => {
-  const requests: boolean[] = [];
-  const connection = createTestClientConnection({
-    client: {
-      workspaceSessionArchivePreview: async () => {
-        throw new Error("Cannot check saved chat history.");
-      },
+  const { view, requests } = renderArchiveDialog({
+    preview: async () => {
+      throw new Error("Cannot check saved chat history.");
     },
   });
-  const view = render(
-    <QueryProvider connection={connection}>
-      <WorkspaceSessionArchiveDialog
-        open
-        workspaceId="test"
-        record={record()}
-        isArchiving={false}
-        error={null}
-        onArchive={(remove) => requests.push(remove)}
-        onClose={() => {}}
-      />
-    </QueryProvider>,
-  );
   try {
     await waitFor(() =>
       expect(view.getByRole("dialog").getAttribute("aria-busy")).not.toBe("true"),
@@ -458,23 +302,17 @@ test("a failed saved history check blocks removal but allows keeping the worktre
   }
 });
 
-test("archive locks the full form and keeps its error and removal choice visible for retry", async () => {
+test("archive locks the full form and keeps its removal choice for a retry", async () => {
   let closed = 0;
   const requests: boolean[] = [];
   const connection = createTestClientConnection({
     client: {
-      workspaceSessionArchivePreview: async () => ({
-        branchName: "feature/chat",
-        worktreeExists: false,
-        hasUncommittedChanges: false,
-        sharedWith: [],
-        taskOwners: [],
-      }),
+      workspaceSessionArchivePreview: async () => previewData({ worktreeExists: false }),
     },
   });
   const props = {
     workspaceId: "test",
-    record: record(),
+    record: worktreeChat(),
     onArchive: (remove: boolean) => requests.push(remove),
     onClose: () => {
       closed += 1;
@@ -482,7 +320,7 @@ test("archive locks the full form and keeps its error and removal choice visible
   };
   const view = render(
     <QueryProvider connection={connection}>
-      <WorkspaceSessionArchiveDialog open {...props} isArchiving error={null} />
+      <WorkspaceSessionArchiveDialog open {...props} isArchiving />
     </QueryProvider>,
   );
   try {
@@ -500,15 +338,9 @@ test("archive locks the full form and keeps its error and removal choice visible
     expect(requests).toEqual([]);
     view.rerender(
       <QueryProvider connection={connection}>
-        <WorkspaceSessionArchiveDialog
-          open
-          {...props}
-          isArchiving={false}
-          error={new Error("Branch removal failed")}
-        />
+        <WorkspaceSessionArchiveDialog open {...props} isArchiving={false} />
       </QueryProvider>,
     );
-    expect(view.getByText("Branch removal failed")).toBeTruthy();
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(view.getByRole("button", { name: "Archive session" }));
     expect(requests).toEqual([true]);

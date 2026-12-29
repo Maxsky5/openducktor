@@ -5,10 +5,6 @@ import {
   ElectronLifecycleError,
 } from "../effect/electron-errors";
 
-type ElectronStartupPhaseDetails = {
-  readonly phase: "configure-ready" | "create-window" | "initialize-host" | "register-activate";
-};
-
 type ElectronMainLifecycleLogger = {
   error(message: string, cause?: unknown): Effect.Effect<void, Error>;
   info(message: string): Effect.Effect<void, Error>;
@@ -75,26 +71,15 @@ export type ElectronMainStartupSteps<PreReady, Ready> = {
 const ensureStartupContinuesEffect = (
   shouldContinueStartup: (() => boolean) | undefined,
   operation: string,
-  details?: ElectronStartupPhaseDetails,
-): Effect.Effect<void, ElectronLifecycleError<ElectronStartupPhaseDetails>> => {
+): Effect.Effect<void, ElectronLifecycleError> => {
   if (!shouldContinueStartup || shouldContinueStartup()) {
     return Effect.void;
   }
-  if (details === undefined) {
-    return Effect.fail(
-      new ElectronLifecycleError<ElectronStartupPhaseDetails>({
-        operation,
-        message: "Electron startup stopped because host shutdown has started.",
-        reason: "shutdown-started",
-      }),
-    );
-  }
   return Effect.fail(
-    new ElectronLifecycleError<ElectronStartupPhaseDetails>({
+    new ElectronLifecycleError({
       operation,
       message: "Electron startup stopped because host shutdown has started.",
       reason: "shutdown-started",
-      details,
     }),
   );
 };
@@ -112,21 +97,13 @@ export const composeElectronMainStartupEffect = <PreReady, Ready>({
     const preReady = yield* preparePreReady();
     yield* ensureStartupContinuesEffect(shouldContinueStartup, "electron.main.before-ready-wait");
     yield* waitUntilReady();
-    yield* ensureStartupContinuesEffect(shouldContinueStartup, "electron.main.configure-ready", {
-      phase: "configure-ready",
-    });
+    yield* ensureStartupContinuesEffect(shouldContinueStartup, "electron.main.configure-ready");
     const ready = yield* configureReady(preReady);
-    yield* ensureStartupContinuesEffect(shouldContinueStartup, "electron.main.create-window", {
-      phase: "create-window",
-    });
+    yield* ensureStartupContinuesEffect(shouldContinueStartup, "electron.main.create-window");
     yield* createMainWindow(ready);
-    yield* ensureStartupContinuesEffect(shouldContinueStartup, "electron.main.initialize-host", {
-      phase: "initialize-host",
-    });
+    yield* ensureStartupContinuesEffect(shouldContinueStartup, "electron.main.initialize-host");
     yield* initializeHost(ready);
-    yield* ensureStartupContinuesEffect(shouldContinueStartup, "electron.main.register-activate", {
-      phase: "register-activate",
-    });
+    yield* ensureStartupContinuesEffect(shouldContinueStartup, "electron.main.register-activate");
     yield* Effect.sync(() => {
       registerActivateHandler(ready);
     });
@@ -251,7 +228,7 @@ export const createElectronMainShutdownController = ({
 }: ShutdownControllerOptions): ElectronMainShutdownController => {
   let hostShutdownStarted = false;
   let hostShutdownComplete = false;
-  let hostShutdownExitCode: number | null = null;
+  let hostShutdownExitCode = 0;
 
   const shutdownHost = async (
     reason: string,
@@ -259,7 +236,7 @@ export const createElectronMainShutdownController = ({
   ): Promise<number | null> => {
     if (hostShutdownStarted) {
       if (hostShutdownComplete) {
-        return hostShutdownExitCode ?? 0;
+        return hostShutdownExitCode;
       }
       if (!rejectIfInProgress) {
         return null;
@@ -276,7 +253,7 @@ export const createElectronMainShutdownController = ({
       () => undefined,
       (cause: unknown) => toLifecycleError(cause, "electron.main.drain-host-commands"),
     );
-    let exitCode = hostShutdownExitCode ?? 0;
+    let exitCode = 0;
     const loggingFailures: Error[] = [];
     const shutdownFailures: Error[] = [];
     const startLoggingFailure = await captureLoggingFailure(() =>
@@ -318,7 +295,7 @@ export const createElectronMainShutdownController = ({
     }
 
     hostShutdownComplete = true;
-    hostShutdownExitCode = Math.max(hostShutdownExitCode ?? 0, exitCode);
+    hostShutdownExitCode = Math.max(hostShutdownExitCode, exitCode);
     return hostShutdownExitCode;
   };
 
@@ -342,7 +319,6 @@ export const createElectronMainShutdownController = ({
     isHostShutdownStarted: () => hostShutdownStarted,
     markHostShutdownComplete: () => {
       hostShutdownComplete = true;
-      hostShutdownExitCode ??= 0;
     },
     markHostShutdownFailed: () => {
       hostShutdownExitCode = 1;

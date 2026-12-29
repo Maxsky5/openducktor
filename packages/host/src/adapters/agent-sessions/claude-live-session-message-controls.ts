@@ -35,7 +35,7 @@ import {
 } from "../claude/claude-agent-sdk-goals";
 import { canStartUserTurn } from "../claude/claude-agent-sdk-turn-policy";
 import type { ClaudeLiveEvent, ClaudeSessionContext } from "../claude/claude-agent-sdk-types";
-import { toClaudeRuntimeUserMessageEvent } from "./claude-live-session-service-inputs";
+import { toLiveSessionRef } from "../../application/agent-sessions/live-session-ref";
 import type { createClaudeLiveSessionEventCoordinator } from "./claude-live-session-event-coordinator";
 import type { createClaudeLiveSessionState } from "./claude-live-session-state";
 
@@ -96,7 +96,7 @@ export const createClaudeMessageControls = ({
             state.reactivateSession(input);
             return {
               value: accepted,
-              changes: state.applyEvent(session, toClaudeRuntimeUserMessageEvent(accepted)),
+              changes: state.applyEvent(session, accepted),
             };
           }),
       ).pipe(
@@ -132,11 +132,7 @@ export const createClaudeMessageControls = ({
         catch: (cause) => toHostOperationError(cause, "claude-live-session.goal"),
       });
       const sendInput: AgentSessionControlSendInput = {
-        runnerId: input.runnerId,
-        workspaceId: input.workspaceId,
-        runtimeKind: input.runtimeKind,
-        workingDirectory: input.workingDirectory,
-        externalSessionId: input.externalSessionId,
+        ...toLiveSessionRef(input),
         sessionScope: input.sessionScope,
         parts: goalCommandParts(command.kind === "set" ? command.objective : "clear"),
         delivery: canStartUserTurn(session) ? "new_turn" : "steer",
@@ -201,11 +197,7 @@ export const createClaudeMessageControls = ({
         return yield* Effect.exit(
           send(
             {
-              runnerId: input.runnerId,
-              workspaceId: input.workspaceId,
-              runtimeKind: input.runtimeKind,
-              workingDirectory: input.workingDirectory,
-              externalSessionId: input.externalSessionId,
+              ...toLiveSessionRef(input),
               sessionScope: session.input.sessionScope,
               parts: [{ kind: "text", text: allow.consent }],
               delivery: canStartUserTurn(session) ? "new_turn" : "steer",

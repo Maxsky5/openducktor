@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type TaskEventTaskSnapshot,
   externalTaskSyncEventSchema,
   taskChangeSetSchema,
   taskEventStatusChangeSchema,
@@ -39,16 +40,22 @@ const card = (id: string): TaskCard => ({
   updatedAt: "2026-04-10T13:00:00.000Z",
 });
 
+const snapshot = (
+  id: string,
+  overrides: Partial<TaskEventTaskSnapshot> = {},
+): TaskEventTaskSnapshot => ({
+  id,
+  title: "Task",
+  status: "open",
+  workflow: { id: "openducktor-spec-plan-build", revision: 2 },
+  ...overrides,
+});
+
 describe("external-task-sync-schemas", () => {
   test("preserves an optional source role and rejects blank roles", () => {
     const change = {
       previousStatus: "blocked",
-      task: {
-        id: "task-1",
-        title: "Task",
-        status: "human_review",
-        workflow: { id: "openducktor-spec-plan-build", revision: 2 },
-      },
+      task: snapshot("task-1", { status: "human_review" }),
     };
     expect(taskEventStatusChangeSchema.parse(change)).toEqual(change);
     expect(taskEventStatusChangeSchema.parse({ ...change, sourceRole: "build" }).sourceRole).toBe(
@@ -67,12 +74,7 @@ describe("external-task-sync-schemas", () => {
       boardChanges: null,
       workspaceId: "repo",
       taskId,
-      taskSnapshot: {
-        id: taskId,
-        title: "Task",
-        status: "open",
-        workflow: { id: "openducktor-spec-plan-build", revision: 2 },
-      },
+      taskSnapshot: snapshot(taskId),
       emittedAt: "2026-04-10T13:00:00.000Z",
     });
 
@@ -93,14 +95,7 @@ describe("external-task-sync-schemas", () => {
       taskIds: ["task-7", "task-8"],
       removedTaskIds: ["task-7"],
       statusChanges: [],
-      taskSnapshots: [
-        {
-          id: "task-8",
-          title: "Task 8",
-          status: "ready_for_dev",
-          workflow: { id: "openducktor-spec-plan-build", revision: 2 },
-        },
-      ],
+      taskSnapshots: [snapshot("task-8", { title: "Task 8", status: "ready_for_dev" })],
       emittedAt: "2026-04-10T13:05:00.000Z",
     });
 
@@ -110,12 +105,7 @@ describe("external-task-sync-schemas", () => {
       expect(parsed.taskIds).toEqual(["task-7", "task-8"]);
       expect(parsed.removedTaskIds).toEqual(["task-7"]);
       expect(parsed.taskSnapshots).toEqual([
-        {
-          id: "task-8",
-          title: "Task 8",
-          status: "ready_for_dev",
-          workflow: { id: "openducktor-spec-plan-build", revision: 2 },
-        },
+        snapshot("task-8", { title: "Task 8", status: "ready_for_dev" }),
       ]);
     }
   });
@@ -129,14 +119,7 @@ describe("external-task-sync-schemas", () => {
       taskIds: ["task-8"],
       removedTaskIds: [],
       statusChanges: [],
-      taskSnapshots: [
-        {
-          id: "task-8",
-          title: "",
-          status: "ready_for_dev",
-          workflow: { id: "openducktor-spec-plan-build", revision: 2 },
-        },
-      ],
+      taskSnapshots: [snapshot("task-8", { title: "", status: "ready_for_dev" })],
       emittedAt: "2026-04-10T13:05:00.000Z",
     });
 
@@ -149,12 +132,7 @@ describe("external-task-sync-schemas", () => {
       kind: "external_task_created" as const,
       workspaceId: "repo",
       taskId: "task-7",
-      taskSnapshot: {
-        id: "task-7",
-        title: "Task",
-        status: "open",
-        workflow: { id: "openducktor-spec-plan-build", revision: 2 },
-      },
+      taskSnapshot: snapshot("task-7"),
       emittedAt: "2026-04-10T13:00:00.000Z",
     };
 
@@ -204,6 +182,8 @@ describe("external-task-sync-schemas", () => {
           boardChanges: null,
           workspaceId: "repo",
           ...invalidChangeSet,
+          statusChanges: [],
+          taskSnapshots: [],
           emittedAt: "2026-04-10T13:10:00.000Z",
         }).success,
       ).toBe(false);
@@ -224,6 +204,8 @@ describe("external-task-sync-schemas", () => {
         boardChanges: null,
         workspaceId: "repo",
         ...invalidChangeSet,
+        statusChanges: [],
+        taskSnapshots: [],
         emittedAt: "2026-04-10T13:15:00.000Z",
       }).success,
     ).toBe(false);
@@ -243,14 +225,7 @@ describe("external-task-sync-schemas", () => {
     expect(
       tasksUpdatedEventSchema.safeParse({
         ...event,
-        taskSnapshots: [
-          {
-            id: "task-8",
-            title: "Task 8",
-            status: "open",
-            workflow: { id: "openducktor-spec-plan-build", revision: 2 },
-          },
-        ],
+        taskSnapshots: [snapshot("task-8", { title: "Task 8" })],
       }).success,
     ).toBe(true);
     expect(tasksUpdatedEventSchema.safeParse({ ...event, taskSnapshots: [] }).success).toBe(false);
@@ -258,14 +233,7 @@ describe("external-task-sync-schemas", () => {
       tasksUpdatedEventSchema.safeParse({
         ...event,
         statusChanges: [],
-        taskSnapshots: [
-          {
-            id: "task-7",
-            title: "Removed",
-            status: "open",
-            workflow: { id: "openducktor-spec-plan-build", revision: 2 },
-          },
-        ],
+        taskSnapshots: [snapshot("task-7", { title: "Removed" })],
       }).success,
     ).toBe(false);
     expect(
@@ -273,18 +241,8 @@ describe("external-task-sync-schemas", () => {
         ...event,
         statusChanges: [],
         taskSnapshots: [
-          {
-            id: "task-8",
-            title: "Task 8",
-            status: "open",
-            workflow: { id: "openducktor-spec-plan-build", revision: 2 },
-          },
-          {
-            id: "task-8",
-            title: "Task 8",
-            status: "spec_ready",
-            workflow: { id: "openducktor-spec-plan-build", revision: 2 },
-          },
+          snapshot("task-8", { title: "Task 8" }),
+          snapshot("task-8", { title: "Task 8", status: "spec_ready" }),
         ],
       }).success,
     ).toBe(false);
@@ -298,14 +256,7 @@ describe("external-task-sync-schemas", () => {
       taskIds: ["task-8"],
       removedTaskIds: [],
       statusChanges: [],
-      taskSnapshots: [
-        {
-          id: changed.id,
-          title: changed.title,
-          status: changed.status,
-          workflow: { id: "openducktor-spec-plan-build", revision: 2 },
-        },
-      ],
+      taskSnapshots: [snapshot(changed.id, { title: changed.title, status: changed.status })],
       boardChanges: { artifactChanges: [], cards: [changed, card("parent")], doneVisibleDays: 1 },
       emittedAt: "2026-04-10T13:15:00.000Z",
     };
@@ -375,12 +326,7 @@ describe("external-task-sync-schemas", () => {
           boardChanges: null,
           workspaceId: "repo",
           taskId: "task-7",
-          taskSnapshot: {
-            id: "task-7",
-            title: "Task",
-            status: "open",
-            workflow: { id: "openducktor-spec-plan-build", revision: 2 },
-          },
+          taskSnapshot: snapshot("task-7"),
           emittedAt: "2026-04-10T13:20:00.000Z",
         },
       }),
@@ -426,23 +372,13 @@ test("creation events require a snapshot for the same task", () => {
   expect(
     externalTaskSyncEventSchema.safeParse({
       ...event,
-      taskSnapshot: {
-        id: "task-2",
-        title: "Other",
-        status: "open",
-        workflow: { id: "openducktor-spec-plan-build", revision: 2 },
-      },
+      taskSnapshot: snapshot("task-2", { title: "Other" }),
     }).success,
   ).toBe(false);
   expect(
     externalTaskSyncEventSchema.safeParse({
       ...event,
-      taskSnapshot: {
-        id: "task-1",
-        title: "Created",
-        status: "open",
-        workflow: { id: "openducktor-spec-plan-build", revision: 2 },
-      },
+      taskSnapshot: snapshot("task-1", { title: "Created" }),
     }).success,
   ).toBe(true);
 });
@@ -455,23 +391,11 @@ test("requires source status changes and keeps them distinct from later task sna
     workspaceId: "repo",
     taskIds: ["task-1"],
     removedTaskIds: [],
-    taskSnapshots: [
-      {
-        id: "task-1",
-        title: "Current",
-        status: "ready_for_dev",
-        workflow: { id: "openducktor-spec-plan-build", revision: 2 },
-      },
-    ],
+    taskSnapshots: [snapshot("task-1", { title: "Current", status: "ready_for_dev" })],
     statusChanges: [
       {
         previousStatus: "open",
-        task: {
-          id: "task-1",
-          title: "At commit",
-          status: "spec_ready",
-          workflow: { id: "openducktor-spec-plan-build", revision: 2 },
-        },
+        task: snapshot("task-1", { title: "At commit", status: "spec_ready" }),
       },
     ],
     emittedAt: "2026-09-06T10:00:00.000Z",
@@ -486,12 +410,7 @@ test("requires source status changes and keeps them distinct from later task sna
       statusChanges: [
         {
           previousStatus: "open",
-          task: {
-            id: "other-task",
-            title: "Other",
-            status: "spec_ready",
-            workflow: { id: "openducktor-spec-plan-build", revision: 2 },
-          },
+          task: snapshot("other-task", { title: "Other", status: "spec_ready" }),
         },
       ],
     }).success,

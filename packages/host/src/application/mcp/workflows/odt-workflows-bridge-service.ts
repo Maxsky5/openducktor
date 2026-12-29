@@ -48,15 +48,8 @@ export type OdtWorkflowsBridgeError =
   | OdtWorkflowsInputError
   | HostError;
 
-/** The host side of the `openducktor_workflows` MCP server. */
-export type OdtWorkflowsBridgeService = {
-  /** The bridge version and the tools. The server calls it before it starts. */
-  ready(body: JSONType): Effect.Effect<OdtWorkflowsHostBridgeReady, HostValidationError>;
-  /**
-   * Marks the server of the caller binding in `body` as ready. The server calls it after the
-   * runtime finished the MCP initialization with it.
-   */
-  connected(body: JSONType): Effect.Effect<{ readonly ok: true }, HostValidationError>;
+/** The tools of the `openducktor_workflows` MCP server that the server runs for a runner. */
+export type OdtWorkflowsServerTools = {
   /**
    * Runs one tool on the server. `body` is the tool input plus `workspaceId`; `caller` is the
    * caller that the runner sent. The root session of the caller must be a Workflow designer
@@ -66,14 +59,6 @@ export type OdtWorkflowsBridgeService = {
     toolName: Name,
     body: JSONType,
     caller: OdtRequestCaller,
-  ): Effect.Effect<OdtWorkflowDesignerToolResults[Name], OdtWorkflowsBridgeError>;
-  /**
-   * Runs one tool for the bridge of this process. `body` also has the native `caller`, which the
-   * runner part reads into a caller chain before the server part runs the tool.
-   */
-  invoke<Name extends OdtWorkflowDesignerToolName>(
-    toolName: Name,
-    body: JSONType,
   ): Effect.Effect<OdtWorkflowDesignerToolResults[Name], OdtWorkflowsBridgeError>;
 };
 
@@ -107,7 +92,7 @@ const parseStartupBody = <Output>(
 export const createOdtWorkflowsServerTools = ({
   savedOwners,
   ...deps
-}: OdtWorkflowsServerToolsInput): Pick<OdtWorkflowsBridgeService, "invokeForwarded"> => {
+}: OdtWorkflowsServerToolsInput): OdtWorkflowsServerTools => {
   const handlers: OdtWorkflowsToolHandlers = {
     ...createWorkflowToolHandlers(deps),
     ...createEditToolHandlers(deps),
@@ -117,7 +102,7 @@ export const createOdtWorkflowsServerTools = ({
     invokeForwarded: (toolName, body, caller) =>
       Effect.gen(function* () {
         const call = yield* parseWorkflowsBridgeBody(toolName, body, caller);
-        yield* requireWorkflowDesignerCaller(savedOwners, toolName, call.workspaceId, call.caller);
+        yield* requireWorkflowDesignerCaller(savedOwners, toolName, call.workspaceId, caller);
         const handler: OdtWorkflowsToolHandlers[typeof toolName] = handlers[toolName];
         // The result schema check keeps a handler from sending a wrong shape.
         return yield* parseResponse(
@@ -167,6 +152,10 @@ export const createOdtWorkflowsRunnerTools = ({
           toolNames: [...ODT_WORKFLOW_DESIGNER_TOOL_NAMES],
         })),
       ),
+    /**
+     * Marks the server of the caller binding in `body` as ready. The server calls it after the
+     * runtime finished the MCP initialization with it.
+     */
     connected: (body: JSONType) =>
       parseStartupBody(
         ODT_WORKFLOWS_MCP_CONNECTED_COMMAND,
@@ -186,32 +175,5 @@ export const createOdtWorkflowsRunnerTools = ({
       toForwardedToolCall(callerChains, toolName, body).pipe(
         Effect.tap((call) => consumeApproval(toolName, call)),
       ),
-  };
-};
-
-/**
- * The runner part and the server part in one process, for tests. The runner composition runs the
- * same parts with the runner link between them.
- */
-export const createOdtWorkflowsBridgeService = ({
-  callerChains,
-  designerApprovals,
-  workflowsReadiness,
-  ...server
-}: OdtWorkflowsServerToolsInput & OdtWorkflowsRunnerToolsInput): OdtWorkflowsBridgeService => {
-  const runner = createOdtWorkflowsRunnerTools({
-    callerChains,
-    designerApprovals,
-    workflowsReadiness,
-  });
-  const { invokeForwarded } = createOdtWorkflowsServerTools(server);
-  return {
-    ready: runner.ready,
-    connected: runner.connected,
-    invokeForwarded,
-    invoke: (toolName, body) =>
-      runner
-        .prepare(toolName, body)
-        .pipe(Effect.flatMap((call) => invokeForwarded(toolName, call.body, call.caller))),
   };
 };

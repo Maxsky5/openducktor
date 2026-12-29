@@ -5,7 +5,6 @@ import type {
   HostEventEnvelopeFor,
   SessionStartupProgressEvent,
   BackgroundOperationProgressEvent,
-  NotificationCursor,
   NotificationStreamFrame,
   TaskEventCursor,
   TaskEventStreamFrame,
@@ -117,7 +116,6 @@ export type HostConnection = {
     listener: (envelope: AgentSessionLiveEnvelope) => void,
   ) => Promise<() => void>;
   subscribeNotificationStream: (
-    input: { cursor: NotificationCursor | null },
     onFrame: (frame: NotificationStreamFrame) => void,
     onFailure: (cause: unknown) => void,
   ) => Promise<() => void>;

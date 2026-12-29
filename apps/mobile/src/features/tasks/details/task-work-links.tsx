@@ -16,14 +16,14 @@ function WorkRow({
   title,
   icon,
   value,
-  first,
+  first = false,
   onPress,
   androidDirectTap = false,
 }: {
   title: string;
   icon: IconName;
   value?: string | null | undefined;
-  first: boolean;
+  first?: boolean;
   onPress: () => void;
   androidDirectTap?: boolean;
 }): ReactElement {
@@ -105,27 +105,23 @@ export const TaskWorkLinks = memo(function TaskWorkLinks({
           androidDirectTap
         />
         <WorkRow
-          first={false}
           title="Files"
           icon="folder-tree"
           onPress={() => openWorktreeView("files")}
           androidDirectTap
         />
         <WorkRow
-          first={false}
           title="Artifacts"
           icon="files"
           value={taskDocumentsSummary(task)}
           onPress={() => router.push(routes.artifacts(workspaceId, task.id))}
         />
         <WorkRow
-          first={false}
           title="CI Checks"
           icon="list-checks"
           onPress={() => router.push(routes.checks(workspaceId, task.id))}
         />
         <WorkRow
-          first={false}
           title="Terminals"
           icon="terminal"
           onPress={() => router.push(routes.terminals(owner))}

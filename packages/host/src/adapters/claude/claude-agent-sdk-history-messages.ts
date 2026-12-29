@@ -16,8 +16,7 @@ import {
 } from "./claude-agent-sdk-ingress-schemas";
 import {
   CLAUDE_TRANSCRIPT_MISSING_MESSAGE,
-  readClaudeTranscript,
-  type ClaudeTranscriptReadOptions,
+  type ClaudeTranscriptReader,
   type ClaudeTranscriptReadFailure,
   type ClaudeTranscriptSource,
 } from "./claude-transcript-reader";
@@ -47,9 +46,7 @@ export type ClaudeHistoryResultMessage = ClaudeHistoryEntry & {
   type: "result";
   errors?: unknown;
   is_error?: unknown;
-  retracted_message_uuids?: unknown;
   result?: unknown;
-  subtype?: unknown;
   stop_reason?: string | null;
   terminal_reason?: unknown;
   usage?: unknown;
@@ -59,7 +56,6 @@ export type ClaudeHistoryResultMessage = ClaudeHistoryEntry & {
 type ClaudeHistoryRetractionMessage = ClaudeHistoryEntry & {
   type: "system";
   subtype: "model_refusal_fallback";
-  retracted_message_uuids?: unknown;
 };
 
 export type ClaudeHistorySubagentSystemMessage = ClaudeHistoryEntry &
@@ -144,15 +140,13 @@ export type ClaudeHistoryReadFailure = ClaudeTranscriptReadFailure | HostValidat
 
 export const loadClaudeHistoryProjectionInput = (
   input: LoadAgentSessionHistoryInput,
-  options: ClaudeTranscriptReadOptions = {},
+  { reader }: { reader: ClaudeTranscriptReader },
 ): Effect.Effect<
   { messages: readonly ClaudeHistoryMessage[]; source: ClaudeTranscriptSource },
   ClaudeHistoryReadFailure
 > =>
   Effect.gen(function* () {
-    const result = yield* options.reader
-      ? options.reader.read(input)
-      : readClaudeTranscript(input, options);
+    const result = yield* reader.read(input);
     return yield* Effect.try({
       try: () => {
         for (const record of result.messages) {
@@ -182,6 +176,6 @@ export const loadClaudeHistoryProjectionInput = (
 
 export const loadClaudeSessionMessages = (
   input: LoadAgentSessionHistoryInput,
-  options: ClaudeTranscriptReadOptions = {},
+  { reader }: { reader: ClaudeTranscriptReader },
 ): Effect.Effect<readonly ClaudeHistoryMessage[], ClaudeHistoryReadFailure> =>
-  loadClaudeHistoryProjectionInput(input, options).pipe(Effect.map((result) => result.messages));
+  loadClaudeHistoryProjectionInput(input, { reader }).pipe(Effect.map((result) => result.messages));

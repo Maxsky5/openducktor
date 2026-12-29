@@ -15,37 +15,27 @@ import { createFilesystemAdapter } from "../../adapters/filesystem/filesystem-ad
 import { createGitCliAdapter } from "../../adapters/git/git-cli-adapter";
 import { createDefaultGitRunner } from "../../infrastructure/git/git-command-runner";
 import { HostOperationError } from "../../effect/host-errors";
-import { gitFixtureCommand, gitFixtureEnv } from "../../test-support/git-repository-fixture";
+import {
+  gitFixtureCommand,
+  gitFixtureEnv,
+  runFixtureGit,
+} from "../../test-support/git-repository-fixture";
 import { resolveGitWorkingDirectory } from "../runner-steps/git/checkout-reads";
 import { createWorkspaceFilesService } from "./workspace-files-service";
 
 const liveRunner = createDefaultGitRunner(() => gitFixtureEnv, { command: gitFixtureCommand });
 const repositorySeed = path.join(tmpdir(), `odt-tree-seed-${randomUUID()}`);
 
-const runGit = async (root: string, args: string[]): Promise<void> => {
-  await Effect.runPromise(
-    liveRunner(root, [
-      "-c",
-      "user.name=Tree test",
-      "-c",
-      "user.email=test@example.com",
-      "-c",
-      "commit.gpgsign=false",
-      ...args,
-    ]),
-  );
-};
-
 beforeAll(async () => {
   await mkdir(repositorySeed);
-  await runGit(repositorySeed, ["init", "--template=", "-b", "main"]);
+  runFixtureGit(repositorySeed, "init", "--template=", "-b", "main");
   await mkdir(path.join(repositorySeed, "src"));
   await writeFile(path.join(repositorySeed, "src/entry.txt"), "original\n");
   await writeFile(path.join(repositorySeed, "collision"), "file\n");
   await writeFile(path.join(repositorySeed, ".gitignore"), "ignored*\n");
-  await runGit(repositorySeed, ["add", "."]);
-  await runGit(repositorySeed, ["commit", "-m", "initial"]);
-  await runGit(repositorySeed, ["branch", "comparison"]);
+  runFixtureGit(repositorySeed, "add", ".");
+  runFixtureGit(repositorySeed, "commit", "-m", "initial");
+  runFixtureGit(repositorySeed, "branch", "comparison");
 });
 
 afterAll(async () => {
@@ -59,11 +49,29 @@ const withRepository = async (
   try {
     await cp(repositorySeed, root, { recursive: true });
     // The copied index must describe this checkout before a test measures its changes.
-    await runGit(root, ["update-index", "--refresh"]);
-    await run(root, (args) => runGit(root, args));
+    runFixtureGit(root, "update-index", "--refresh");
+    await run(root, async (args) => void runFixtureGit(root, ...args));
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+};
+
+/** Reads the whole tree, or only the changes after `base`. */
+const refreshTree = (
+  service: ReturnType<typeof createWorkspaceFilesService>,
+  rootPath: string,
+  refreshId: string,
+  {
+    base,
+    targetBranch,
+  }: { base?: WorkspaceFileTreeCursor | undefined; targetBranch?: string } = {},
+) => {
+  const request = { runnerId: TEST_RUNNER_ID, rootPath, refreshId, targetBranch };
+  return Effect.runPromise(
+    service.refreshTree(
+      base ? { ...request, mode: "incremental", base } : { ...request, mode: "full" },
+    ),
+  );
 };
 
 describe("workspace tree refresh", () => {
@@ -202,27 +210,12 @@ describe("workspace tree refresh", () => {
           },
         }),
       );
-      const initial = await Effect.runPromise(
-        service.refreshTree({
-          runnerId: TEST_RUNNER_ID,
-          rootPath: root,
-          mode: "full",
-          refreshId: "initial",
-        }),
-      );
+      const initial = await refreshTree(service, root, "initial");
       if (initial.kind !== "snapshot") throw new Error("expected snapshot");
       expect(initial.entries).toHaveLength(names.length + 4);
       const entries = new Map(initial.entries.map((entry) => [entry.path, entry]));
       await writeFile(path.join(root, "src/entry.txt"), "edited\n");
-      const edited = await Effect.runPromise(
-        service.refreshTree({
-          runnerId: TEST_RUNNER_ID,
-          rootPath: root,
-          mode: "incremental",
-          base: initial.cursor,
-          refreshId: "edited",
-        }),
-      );
+      const edited = await refreshTree(service, root, "edited", { base: initial.cursor });
       if (edited.kind !== "patch") throw new Error("expected edit patch");
       expect(edited.upserts).toEqual([
         { path: "src/entry.txt", kind: "file", size: null, mtimeMs: null, gitStatus: "modified" },
@@ -256,15 +249,7 @@ describe("workspace tree refresh", () => {
       expect(failed.failure.cause).toBe(failure);
       expect(batches).toBe(2);
       failSecondBatch = false;
-      const recovered = await Effect.runPromise(
-        service.refreshTree({
-          runnerId: TEST_RUNNER_ID,
-          rootPath: root,
-          mode: "incremental",
-          base: edited.cursor,
-          refreshId: "recover",
-        }),
-      );
+      const recovered = await refreshTree(service, root, "recover", { base: edited.cursor });
       if (recovered.kind !== "patch") throw new Error("expected recovery patch");
       expect(recovered.cursor).toEqual({
         ...edited.cursor,
@@ -376,37 +361,19 @@ describe("workspace tree refresh", () => {
       const git = createGitCliAdapter({ runner: liveRunner });
       const service = createWorkspaceFilesService(createFilesystemAdapter(), git);
       const selectedRoot = path.join(root, "src");
-      const first = await Effect.runPromise(
-        service.refreshTree({
-          runnerId: TEST_RUNNER_ID,
-          rootPath: selectedRoot,
-          mode: "full",
-          refreshId: randomUUID(),
-          targetBranch: "comparison",
-        }),
-      );
+      const first = await refreshTree(service, selectedRoot, randomUUID(), {
+        targetBranch: "comparison",
+      });
       if (first.kind !== "snapshot") throw new Error("expected snapshot");
       await command(["mv", "src/entry.txt", "moved.txt"]);
-      const result = await Effect.runPromise(
-        service.refreshTree({
-          runnerId: TEST_RUNNER_ID,
-          rootPath: selectedRoot,
-          mode: "incremental",
-          base: first.cursor,
-          refreshId: randomUUID(),
-          targetBranch: "comparison",
-        }),
-      );
+      const result = await refreshTree(service, selectedRoot, randomUUID(), {
+        base: first.cursor,
+        targetBranch: "comparison",
+      });
       expect(result.kind).toBe("reset_required");
-      const fresh = await Effect.runPromise(
-        service.refreshTree({
-          runnerId: TEST_RUNNER_ID,
-          rootPath: selectedRoot,
-          mode: "full",
-          refreshId: randomUUID(),
-          targetBranch: "comparison",
-        }),
-      );
+      const fresh = await refreshTree(service, selectedRoot, randomUUID(), {
+        targetBranch: "comparison",
+      });
       if (fresh.kind !== "snapshot") throw new Error("expected snapshot");
       expect(fresh.entries).toEqual([
         { path: "entry.txt", kind: "file", size: null, mtimeMs: null, gitStatus: "deleted" },
@@ -445,61 +412,22 @@ describe("workspace tree refresh", () => {
         Effect.succeed(modified ? [{ path: "stable.txt", status: "modified", staged: false }] : []),
     });
     try {
-      const first = await Effect.runPromise(
-        service.refreshTree({
-          runnerId: TEST_RUNNER_ID,
-          rootPath: root,
-          mode: "full",
-          refreshId: "first",
-        }),
-      );
+      const first = await refreshTree(service, root, "first");
       if (first.kind !== "snapshot") throw new Error("expected snapshot");
       modified = true;
-      const changed = await Effect.runPromise(
-        service.refreshTree({
-          runnerId: TEST_RUNNER_ID,
-          rootPath: root,
-          mode: "incremental",
-          base: first.cursor,
-          refreshId: "changed",
-        }),
-      );
+      const changed = await refreshTree(service, root, "changed", { base: first.cursor });
       if (changed.kind !== "patch") throw new Error("expected patch");
       modified = false;
-      const restored = await Effect.runPromise(
-        service.refreshTree({
-          runnerId: TEST_RUNNER_ID,
-          rootPath: root,
-          mode: "incremental",
-          base: first.cursor,
-          refreshId: "restored",
-        }),
-      );
+      const restored = await refreshTree(service, root, "restored", { base: first.cursor });
       expect(restored.kind).toBe("unchanged");
-      const otherBase = await Effect.runPromise(
-        service.refreshTree({
-          runnerId: TEST_RUNNER_ID,
-          rootPath: root,
-          mode: "incremental",
-          base: changed.cursor,
-          refreshId: "restored",
-        }),
-      );
+      const otherBase = await refreshTree(service, root, "restored", { base: changed.cursor });
       expect(otherBase.kind).toBe("patch");
       if (otherBase.kind !== "patch") throw new Error("expected patch");
       expect(otherBase.upserts).toEqual([
         { path: "stable.txt", kind: "file", size: null, mtimeMs: null, gitStatus: null },
       ]);
       const replayChanged = async () => {
-        const replay = await Effect.runPromise(
-          service.refreshTree({
-            runnerId: TEST_RUNNER_ID,
-            rootPath: root,
-            mode: "incremental",
-            base: first.cursor,
-            refreshId: "changed",
-          }),
-        );
+        const replay = await refreshTree(service, root, "changed", { base: first.cursor });
         expect(replay).toEqual({
           kind: "patch",
           rootPath: root,
@@ -517,28 +445,12 @@ describe("workspace tree refresh", () => {
       let cursor = otherBase.cursor;
       for (let i = 0; i < 34; i++) {
         modified = !modified;
-        const result = await Effect.runPromise(
-          service.refreshTree({
-            runnerId: TEST_RUNNER_ID,
-            rootPath: root,
-            mode: "incremental",
-            base: cursor,
-            refreshId: `revision-${i}`,
-          }),
-        );
+        const result = await refreshTree(service, root, `revision-${i}`, { base: cursor });
         if (result.kind === "reset_required") throw new Error("current cursor expired");
         cursor = result.cursor;
       }
       await replayChanged();
-      const delayedBase = await Effect.runPromise(
-        service.refreshTree({
-          runnerId: TEST_RUNNER_ID,
-          rootPath: root,
-          mode: "incremental",
-          base: changed.cursor,
-          refreshId: "restored",
-        }),
-      );
+      const delayedBase = await refreshTree(service, root, "restored", { base: changed.cursor });
       expect(delayedBase).toEqual({
         kind: "patch",
         rootPath: root,
@@ -548,15 +460,7 @@ describe("workspace tree refresh", () => {
         upserts: [{ path: "stable.txt", kind: "file", size: null, mtimeMs: null, gitStatus: null }],
         removals: [],
       });
-      const expired = await Effect.runPromise(
-        service.refreshTree({
-          runnerId: TEST_RUNNER_ID,
-          rootPath: root,
-          mode: "incremental",
-          base: first.cursor,
-          refreshId: "expired",
-        }),
-      );
+      const expired = await refreshTree(service, root, "expired", { base: first.cursor });
       expect(expired).toEqual({ kind: "reset_required", reason: "expired_revision" });
     } finally {
       await Effect.runPromise(service.dispose());
@@ -581,37 +485,16 @@ describe("workspace tree refresh", () => {
               ),
             ),
       });
-      const initial = await Effect.runPromise(
-        service.refreshTree({
-          runnerId: TEST_RUNNER_ID,
-          rootPath: root,
-          mode: "full",
-          refreshId: "initial",
-        }),
-      );
+      const initial = await refreshTree(service, root, "initial");
       if (initial.kind !== "snapshot") throw new Error("expected snapshot");
       await writeFile(path.join(root, "src/entry.txt"), "changed\n");
       switchDuringRead = true;
-      expect(
-        await Effect.runPromise(
-          service.refreshTree({
-            runnerId: TEST_RUNNER_ID,
-            rootPath: root,
-            mode: "incremental",
-            base: initial.cursor,
-            refreshId: "switch",
-          }),
-        ),
-      ).toEqual({ kind: "reset_required", reason: "context_changed" });
+      expect(await refreshTree(service, root, "switch", { base: initial.cursor })).toEqual({
+        kind: "reset_required",
+        reason: "context_changed",
+      });
       switchDuringRead = false;
-      const current = await Effect.runPromise(
-        service.refreshTree({
-          runnerId: TEST_RUNNER_ID,
-          rootPath: root,
-          mode: "full",
-          refreshId: "current",
-        }),
-      );
+      const current = await refreshTree(service, root, "current");
       if (current.kind !== "snapshot") throw new Error("expected current snapshot");
       expect(current.context.branch).toBe("other");
       expect(current.entries.find((entry) => entry.path === "src/entry.txt")?.gitStatus).toBe(
@@ -707,15 +590,9 @@ describe("workspace tree refresh", () => {
       const git = createGitCliAdapter({ runner: liveRunner });
       const service = createWorkspaceFilesService(createFilesystemAdapter(), git);
       try {
-        const result = await Effect.runPromise(
-          service.refreshTree({
-            runnerId: TEST_RUNNER_ID,
-            rootPath: canonicalRoot,
-            targetBranch: "comparison",
-            mode: "full",
-            refreshId: randomUUID(),
-          }),
-        );
+        const result = await refreshTree(service, canonicalRoot, randomUUID(), {
+          targetBranch: "comparison",
+        });
         if (result.kind !== "snapshot") throw new Error("expected snapshot");
         expect(result.context.branch).toBeNull();
         expect(result.context.head).toMatch(/^[0-9a-f]{40}$/);
@@ -738,26 +615,10 @@ function treeFixture(root: string) {
   let cursor: WorkspaceFileTreeCursor | undefined;
   const entries = new Map<string, WorkspaceFileTreeEntry>();
   const refresh = async (mode: "incremental" | "full" = "incremental") => {
-    const result = await Effect.runPromise(
-      service.refreshTree(
-        cursor && mode !== "full"
-          ? {
-              runnerId: TEST_RUNNER_ID,
-              rootPath: root,
-              targetBranch: "comparison",
-              mode: "incremental",
-              base: cursor,
-              refreshId: randomUUID(),
-            }
-          : {
-              runnerId: TEST_RUNNER_ID,
-              rootPath: root,
-              targetBranch: "comparison",
-              mode: "full",
-              refreshId: randomUUID(),
-            },
-      ),
-    );
+    const result = await refreshTree(service, root, randomUUID(), {
+      base: mode === "full" ? undefined : cursor,
+      targetBranch: "comparison",
+    });
     if (result.kind === "reset_required") return result;
     if (result.kind !== "unchanged") applyTreeRefresh(entries, result);
     cursor = result.cursor;

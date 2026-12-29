@@ -24,12 +24,14 @@ import {
   createTestClientConnection,
   createTestHostConnection,
 } from "@openducktor/frontend-core/test-support/test-client-connection";
-import type { WorkspaceStateContextValue } from "@/types/state-slices";
 import { WorkspaceStateContext } from "../app-state-contexts";
 import { useNotificationContext } from "../notifications/notification-context";
 import { NotificationProvider } from "./notification-provider";
 import { createSpecPlanBuildNotificationSettings } from "@openducktor/workflows/test-support";
-import { createWorkspaceRecordFixture } from "@/test-utils/shared-test-fixtures";
+import {
+  createWorkspaceRecordFixture,
+  createWorkspaceStateFixture,
+} from "@/test-utils/shared-test-fixtures";
 
 test("startup feedback suppresses only its in-app Started toast through publication echoes", async () => {
   const settings = createSpecPlanBuildNotificationSettings();
@@ -41,7 +43,7 @@ test("startup feedback suppresses only its in-app Started toast through publicat
   const showOsNotification = mock(async (_request: NotificationOsDeliveryRequest) => ({
     status: "shown" as const,
   }));
-  let onFrame: Parameters<HostConnection["subscribeNotificationStream"]>[1] = () => {};
+  let onFrame: Parameters<HostConnection["subscribeNotificationStream"]>[0] = () => {};
   let onOccurrence: Parameters<NotificationBridge["subscribeOccurrences"]>[0] = () => {};
   let sequence = 0;
   const shellPlatform = {
@@ -60,7 +62,7 @@ test("startup feedback suppresses only its in-app Started toast through publicat
   };
   const connection = createTestClientConnection({
     host: createTestHostConnection({
-      subscribeNotificationStream: async (_input, listener) => {
+      subscribeNotificationStream: async (listener) => {
         onFrame = listener;
         return () => {};
       },
@@ -77,9 +79,8 @@ test("startup feedback suppresses only its in-app Started toast through publicat
       },
     }),
   });
-  const workspace = createWorkspaceState();
   const record = createWorkspaceRecordFixture();
-  workspace.workspaces = [record];
+  const workspace = createWorkspaceStateFixture({ workspaces: [record] });
   const wrapper = ({ children }: PropsWithChildren) => (
     <ShellPlatformContext value={shellPlatform}>
       <ClientConnectionProvider connection={connection}>
@@ -235,8 +236,8 @@ const createHarness = (
       : { status, message: "OS delivery is blocked." },
   );
   let onOccurrence: Parameters<NotificationBridge["subscribeOccurrences"]>[0] | undefined;
-  let onFrame: Parameters<HostConnection["subscribeNotificationStream"]>[1] | undefined;
-  let onStreamFailure: Parameters<HostConnection["subscribeNotificationStream"]>[2] | undefined;
+  let onFrame: Parameters<HostConnection["subscribeNotificationStream"]>[0] | undefined;
+  let onStreamFailure: Parameters<HostConnection["subscribeNotificationStream"]>[1] | undefined;
   const shellPlatform = {
     ...createUnavailableShellBridge(),
     notifications: createBridge({
@@ -259,14 +260,14 @@ const createHarness = (
   };
   const connection = createTestClientConnection({
     host: createTestHostConnection({
-      subscribeNotificationStream: async (_input, listener, onFailure) => {
+      subscribeNotificationStream: async (listener, onFailure) => {
         onFrame = listener;
         onStreamFailure = onFailure;
         return () => {};
       },
     }),
   });
-  const workspace = createWorkspaceState();
+  const workspace = createWorkspaceStateFixture({ workspaces: [], activeWorkspace: null });
   const wrapper = ({ children }: PropsWithChildren) => (
     <ShellPlatformContext value={shellPlatform}>
       <ClientConnectionProvider connection={connection}>
@@ -319,34 +320,3 @@ const createHarness = (
     },
   };
 };
-
-const unused = async (): Promise<never> => {
-  throw new Error("Unexpected workspace operation.");
-};
-
-const createWorkspaceState = (): WorkspaceStateContextValue => ({
-  isSwitchingWorkspace: false,
-  isLoadingBranches: false,
-  isSwitchingBranch: false,
-  branchSyncDegraded: false,
-  workspaces: [],
-  closedWorkspaces: [],
-  incompleteRemovals: [],
-  activeWorkspace: null,
-  branches: [],
-  activeBranch: null,
-  commitWorkspaceProviderSetup: unused,
-  selectWorkspace: unused,
-  closeWorkspace: unused,
-  removeWorkspace: unused,
-  reopenWorkspace: unused,
-  resolveWorkspacePath: unused,
-  reorderWorkspaces: unused,
-  refreshBranches: unused,
-  switchBranch: unused,
-  loadRepoSettings: unused,
-  detectGithubRepository: unused,
-  saveSettingsSnapshot: unused,
-  previewSettingsSnapshotRuntime: unused,
-  saveAgentModelFavorites: unused,
-});

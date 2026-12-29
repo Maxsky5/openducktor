@@ -1,6 +1,5 @@
 import { workspaceScopeValue } from "./workspace-scope";
-import type { WorkspaceRef } from "@openducktor/contracts";
-import type { TaskMergeStatusSnapshot } from "@openducktor/contracts";
+import type { TaskMergeStatusSnapshot, WorkspaceRef } from "@openducktor/contracts";
 import { type QueryClient, type QueryKey, queryOptions } from "@tanstack/react-query";
 import { connectionHost, connectionOf } from "../connection/client-connection";
 import { errorMessage } from "../lib/errors";

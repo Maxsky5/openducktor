@@ -28,7 +28,7 @@ export function AgentStudioGitPanelDialogs({
   const discardDialog = getDiscardDialog(pendingDiscard);
   return (
     <>
-      {conflict.modalActions ? (
+      {conflict.active && conflict.modalActions ? (
         <GitConflictDialog
           conflict={conflict.active}
           open={conflict.hasConflict && conflict.isModalOpen}
@@ -52,9 +52,6 @@ export function AgentStudioGitPanelDialogs({
       />
       <GitConfirmationDialog
         open={pendingDiscard != null}
-        onOpenChange={(open) => {
-          if (!open) model.cancelDiscard?.();
-        }}
         title={discardDialog.title}
         description={discardDialog.description}
         closeLabel="Keep changes"

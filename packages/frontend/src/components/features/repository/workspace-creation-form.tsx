@@ -382,7 +382,6 @@ function WorkspaceModelsFields({
         runnerId={surface.runnerId}
         presentation="creation"
         defaultModelPlaceholder={isProposalPending ? "Loading models…" : undefined}
-        showNamingModel
         selectedRepoConfig={modelDraft}
         availableRuntimeDefinitions={surface.availableRuntimeDefinitions}
         catalogResources={surface.catalogResources}

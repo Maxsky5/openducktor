@@ -6,9 +6,13 @@ import {
   createHookHarness as createSharedHookHarness,
   createTaskCardFixture,
 } from "./agent-studio-test-utils";
+import type { HumanReviewFeedbackStartRequest } from "@openducktor/frontend-core/tasks/workflow/human-review-feedback-flow";
 import { useAgentStudioHumanReviewFeedbackFlow } from "./use-agent-studio-human-review-feedback-flow";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  sessionIdentityFixture,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 
 type HookArgs = Parameters<typeof useAgentStudioHumanReviewFeedbackFlow>[0];
 
@@ -39,10 +43,7 @@ const createHookHarness = (initialProps: HookArgs) =>
   createSharedHookHarness(useAgentStudioHumanReviewFeedbackFlow, initialProps);
 
 const sessionWorkflowResult = (externalSessionId: string) => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId,
-  runtimeKind: "opencode" as const,
-  workingDirectory: `/repo/worktrees/${externalSessionId}`,
+  ...sessionIdentityFixture(externalSessionId),
   postStartActionError: null,
 });
 
@@ -55,24 +56,11 @@ const createBaseArgs = (overrides: Partial<HookArgs> = {}): HookArgs => ({
   ...overrides,
 });
 
-const waitForFeedbackModal = async (
-  harness: ReturnType<typeof createHookHarness>,
-): Promise<NonNullable<ReturnType<typeof harness.getLatest>["humanReviewFeedbackModal"]>> => {
-  await harness.waitFor((state) => state.humanReviewFeedbackModal !== null);
-  const modal = harness.getLatest().humanReviewFeedbackModal;
-  expect(modal).not.toBeNull();
-  if (!modal) {
-    throw new Error("Expected human review feedback modal to be open.");
-  }
-  return modal;
-};
-
 const openFeedbackModal = async (harness: ReturnType<typeof createHookHarness>) => {
   await harness.mount();
   await harness.run((state) => {
     state.openHumanReviewFeedback("build_after_human_request_changes");
   });
-  return waitForFeedbackModal(harness);
 };
 
 const updateFeedbackMessage = async (
@@ -91,100 +79,10 @@ const confirmFeedbackModal = async (harness: ReturnType<typeof createHookHarness
 };
 
 describe("useAgentStudioHumanReviewFeedbackFlow", () => {
-  test("intercepts only build-after-human-request-changes session creation", async () => {
-    const harness = createHookHarness(createBaseArgs());
-
-    await harness.mount();
-
-    expect(
-      harness.getLatest().shouldInterceptCreateSession({
-        id: "build:build_after_human_request_changes:fresh",
-        launchActionId: "build_after_human_request_changes",
-        role: "build",
-        label: "Builder",
-        description: "Create builder session",
-      }),
-    ).toBe(true);
-    expect(
-      harness.getLatest().shouldInterceptCreateSession({
-        id: "build:build_implementation_start:fresh",
-        launchActionId: "build_implementation_start",
-        role: "build",
-        label: "Builder",
-        description: "Create builder session",
-      }),
-    ).toBe(false);
-    expect(
-      harness.getLatest().shouldInterceptCreateSession({
-        id: "qa:qa_review:fresh",
-        launchActionId: "qa_review",
-        role: "qa",
-        label: "QA",
-        description: "Create QA session",
-      }),
-    ).toBe(false);
-
-    await harness.unmount();
-  });
-
-  test("opens the feedback modal with an empty draft", async () => {
-    const harness = createHookHarness(
-      createBaseArgs({
-        sessionsForTask: [createSession({ externalSessionId: "session-build-latest" })],
-      }),
-    );
-
-    const modal = await openFeedbackModal(harness);
-
-    expect(modal.open).toBe(true);
-    expect(modal.taskId).toBe("task-1");
-    expect(modal.message).toBe("");
-
-    await harness.unmount();
-  });
-
-  test("rejects blank feedback without starting the shared workflow", async () => {
-    await withMockedToast(async ({ toastErrorMock }) => {
-      const startSessionRequest = mock(async () => undefined);
-      const harness = createHookHarness(
-        createBaseArgs({
-          startSessionRequest,
-          sessionsForTask: [createSession({ externalSessionId: "session-build-existing" })],
-        }),
-      );
-
-      await openFeedbackModal(harness);
-      await updateFeedbackMessage(harness, "   ");
-      await confirmFeedbackModal(harness);
-
-      expect(toastErrorMock).toHaveBeenCalledWith("Feedback required", {
-        description: "Write your feedback before you send it.",
-      });
-      expect(startSessionRequest).toHaveBeenCalledTimes(0);
-      expect(harness.getLatest().humanReviewFeedbackModal?.open).toBe(true);
-
-      await harness.unmount();
-    });
-  });
-
   test("hands off to the shared start-session workflow with reuse options when builder sessions exist", async () => {
-    const startSessionRequests: Array<{
-      taskId: string;
-      role: "build";
-      existingSessionOptions: Array<{ value: string }>;
-      initialSourceSession?: { externalSessionId: string } | null;
-      initialStartMode?: "fresh" | "reuse" | "fork";
-      postStartAction: "kickoff";
-      message?: string;
-      beforeStartAction?: {
-        eventId: string;
-        note?: string;
-      };
-    }> = [];
-    const startSessionRequest = mock(async (request) => {
-      startSessionRequests.push(request);
-      return sessionWorkflowResult("session-build-new");
-    });
+    const startSessionRequest = mock(async (_request: HumanReviewFeedbackStartRequest) =>
+      sessionWorkflowResult("session-build-new"),
+    );
     const newestSession = createSession({
       externalSessionId: "session-build-existing",
       startedAt: "2026-02-22T13:00:00.000Z",
@@ -204,8 +102,9 @@ describe("useAgentStudioHumanReviewFeedbackFlow", () => {
     await updateFeedbackMessage(harness, "  Ship the requested fixes.  ");
     await confirmFeedbackModal(harness);
 
-    expect(startSessionRequests).toHaveLength(1);
-    expect(startSessionRequests[0]).toMatchObject({
+    expect(startSessionRequest).toHaveBeenCalledTimes(1);
+    const request = startSessionRequest.mock.calls[0]?.[0];
+    expect(request).toMatchObject({
       taskId: "task-1",
       role: "build",
       launchActionId: "build_after_human_request_changes",
@@ -218,7 +117,7 @@ describe("useAgentStudioHumanReviewFeedbackFlow", () => {
       postStartAction: "kickoff",
       humanFeedback: "Ship the requested fixes.",
     });
-    expect(startSessionRequests[0]?.existingSessionOptions.map((option) => option.value)).toEqual([
+    expect(request?.existingSessionOptions.map((option) => option.value)).toEqual([
       agentSessionIdentityKey(newestSession),
       agentSessionIdentityKey(olderSession),
     ]);

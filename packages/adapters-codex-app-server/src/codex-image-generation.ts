@@ -2,7 +2,6 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import type {
   AgentImageGenerationPart,
-  AgentSessionLiveRef,
   CodexAppServerThreadItem,
   CodexAppServerTurn,
 } from "@openducktor/contracts";
@@ -12,7 +11,6 @@ export type CodexImageGenerationItem = Extract<
   { type: "imageGeneration" }
 >;
 export type CodexImageGenerationContext = {
-  ref?: AgentSessionLiveRef;
   liveStart?: boolean;
   turnId?: string;
   turnStatus?: CodexAppServerTurn["status"];

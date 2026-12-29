@@ -10,6 +10,8 @@ import {
   buildQueuedMessageContent,
 } from "../sessions/messages/agent-chat-user-message-content";
 import { describe, expect, test } from "bun:test";
+import type { JSONType } from "zod";
+import { createMemoryClientStorage } from "../platform/client-storage";
 import {
   type AgentChatComposerDraft,
   createComposerAttachment,
@@ -32,25 +34,6 @@ import {
   toAgentChatDraftStorageKey,
   writeAgentChatDraftToStorage,
 } from "./agent-chat-draft-storage";
-
-type TestStorage = Pick<Storage, "length" | "key" | "getItem" | "setItem" | "removeItem">;
-
-const createMemoryStorage = (): TestStorage => {
-  const store = new Map<string, string>();
-  return {
-    get length() {
-      return store.size;
-    },
-    key: (index) => Array.from(store.keys())[index] ?? null,
-    getItem: (key) => store.get(key) ?? null,
-    setItem: (key, value) => {
-      store.set(key, value);
-    },
-    removeItem: (key) => {
-      store.delete(key);
-    },
-  };
-};
 
 const RUNNER_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -117,9 +100,19 @@ const buildStructuredDraft = (): AgentChatComposerDraft => ({
   ],
 });
 
+const storedPayload = (draft: JSONType, overrides: Partial<AgentChatDraftSessionIdentity> = {}) =>
+  JSON.stringify({
+    version: 3,
+    ...identity,
+    taskId: "task-1",
+    updatedAt: "2026-07-01T10:00:00.000Z",
+    draft,
+    ...overrides,
+  });
+
 describe("agent chat draft storage", () => {
   test("keeps exact ordered model targets through storage, queue edits and recall without a catalog", () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const first = {
       runtimeKind: "opencode",
       runtimeProfileId: "company",
@@ -173,7 +166,7 @@ describe("agent chat draft storage", () => {
     }
   });
   test("round-trips a workspace chat draft with no runtime identity and isolates it from Agent Studio", () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const workspaceIdentity = { workspaceId: identity.workspaceId, workspaceSessionId: "chat/one" };
     const draft = buildStructuredDraft();
     const now = new Date();
@@ -208,7 +201,7 @@ describe("agent chat draft storage", () => {
   });
 
   test("round-trips structured segments and path-backed attachment metadata", () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const draft = buildStructuredDraft();
 
     const writeResult = writeAgentChatDraftToStorage({
@@ -244,31 +237,29 @@ describe("agent chat draft storage", () => {
     expect(readResult.value.draft.attachments?.[0]?.previewUrl).toBeUndefined();
   });
 
-  test("preserves valid spaces in stored attachment paths and names", () => {
-    const storage = createMemoryStorage();
+  test("restores saved names and media types independently of the attachment path", () => {
+    const audio = {
+      id: "attachment-2",
+      path: "/tmp/blob.bin",
+      name: "recording-from-runtime",
+      kind: "audio" as const,
+      mime: "audio/ogg",
+    };
+    const storage = createMemoryClientStorage();
     const key = toAgentChatDraftStorageKey(identity);
     storage.setItem(
       key,
-      JSON.stringify({
-        version: 3,
-        workspaceId: identity.workspaceId,
-        runnerId: identity.runnerId,
-        externalSessionId: identity.externalSessionId,
-        runtimeKind: identity.runtimeKind,
-        workingDirectory: identity.workingDirectory,
-        taskId: "task-1",
-        updatedAt: "2026-07-01T10:00:00.000Z",
-        draft: {
-          segments: [{ id: "text-1", kind: "text", text: "Inspect the attachment" }],
-          attachments: [
-            {
-              id: "attachment-1",
-              path: "/repo/image.png ",
-              name: "image.png ",
-              kind: "image",
-            },
-          ],
-        },
+      storedPayload({
+        segments: [{ id: "text-1", kind: "text", text: "Inspect the attachment" }],
+        attachments: [
+          {
+            id: "attachment-1",
+            path: "/repo/image.png ",
+            name: "image.png ",
+            kind: "image",
+          },
+          audio,
+        ],
       }),
     );
 
@@ -283,10 +274,11 @@ describe("agent chat draft storage", () => {
     expect(result.value.draft.attachments?.[0]).toEqual(
       expect.objectContaining({ path: "/repo/image.png ", name: "image.png " }),
     );
+    expect(result.value.draft.attachments?.[1]).toEqual(audio);
   });
 
   test("removes invalid stored payloads for only the affected key", () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const key = toAgentChatDraftStorageKey(identity);
     storage.setItem(key, "{not-json");
     storage.setItem("unrelated", "kept");
@@ -303,26 +295,16 @@ describe("agent chat draft storage", () => {
   });
 
   test("removes payloads with malformed nested reference segments", () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const key = toAgentChatDraftStorageKey(identity);
     storage.setItem(
       key,
-      JSON.stringify({
-        version: 3,
-        workspaceId: identity.workspaceId,
-        runnerId: identity.runnerId,
-        externalSessionId: identity.externalSessionId,
-        runtimeKind: identity.runtimeKind,
-        workingDirectory: identity.workingDirectory,
-        taskId: "task-1",
-        updatedAt: "2026-07-01T10:00:00.000Z",
-        draft: {
-          segments: [
-            { id: "text-1", kind: "text", text: "Use " },
-            { id: "skill-1", kind: "skill_mention", skill: {} },
-          ],
-          attachments: [],
-        },
+      storedPayload({
+        segments: [
+          { id: "text-1", kind: "text", text: "Use " },
+          { id: "skill-1", kind: "skill_mention", skill: {} },
+        ],
+        attachments: [],
       }),
     );
 
@@ -337,24 +319,17 @@ describe("agent chat draft storage", () => {
   });
 
   test("removes payloads whose canonical session identity does not match the key", () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const key = toAgentChatDraftStorageKey(identity);
     storage.setItem(
       key,
-      JSON.stringify({
-        version: 3,
-        workspaceId: identity.workspaceId,
-        runnerId: identity.runnerId,
-        externalSessionId: identity.externalSessionId,
-        runtimeKind: identity.runtimeKind,
-        workingDirectory: "/another/workspace",
-        taskId: "task-1",
-        updatedAt: "2026-07-01T10:00:00.000Z",
-        draft: {
+      storedPayload(
+        {
           segments: [{ id: "text-1", kind: "text", text: "wrong workspace" }],
           attachments: [],
         },
-      }),
+        { workingDirectory: "/another/workspace" },
+      ),
     );
 
     const result = readAgentChatDraftFromStorage({
@@ -368,7 +343,7 @@ describe("agent chat draft storage", () => {
   });
 
   test("removes drafts older than seven days during restore", () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const key = toAgentChatDraftStorageKey(identity);
     writeAgentChatDraftToStorage({
       storage,
@@ -389,7 +364,7 @@ describe("agent chat draft storage", () => {
   });
 
   test("removes drafts with future update dates during restore", () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const key = toAgentChatDraftStorageKey(identity);
     writeAgentChatDraftToStorage({
       storage,
@@ -410,40 +385,27 @@ describe("agent chat draft storage", () => {
   });
 
   test("persists payloads at the size boundary and removes stale payloads above it", () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const key = toAgentChatDraftStorageKey(identity);
     const buildDraft = (textLength: number): AgentChatComposerDraft => ({
       segments: [createTextSegment("x".repeat(textLength), "text-1")],
       attachments: [],
     });
-    const byteLengthForText = (textLength: number): number => {
-      const result = serializeAgentChatDraftPayload({
-        identity,
-        taskId: "task-1",
-        draft: buildDraft(textLength),
-        updatedAt: "2026-07-01T10:00:00.000Z",
-      });
-      return result.status === "serialized" || result.status === "oversized"
-        ? result.byteLength
-        : 0;
-    };
-
-    let low = 1;
-    let high = AGENT_CHAT_DRAFT_STORAGE_MAX_BYTES;
-    while (low < high) {
-      const mid = Math.ceil((low + high) / 2);
-      if (byteLengthForText(mid) <= AGENT_CHAT_DRAFT_STORAGE_MAX_BYTES) {
-        low = mid;
-      } else {
-        high = mid - 1;
-      }
-    }
+    const smallest = serializeAgentChatDraftPayload({
+      identity,
+      taskId: "task-1",
+      draft: buildDraft(1),
+      updatedAt: "2026-07-01T10:00:00.000Z",
+    });
+    if (smallest.status !== "serialized") throw new Error(smallest.status);
+    // Each more character adds one byte to the payload.
+    const boundaryLength = AGENT_CHAT_DRAFT_STORAGE_MAX_BYTES - smallest.byteLength + 1;
 
     const boundaryResult = writeAgentChatDraftToStorage({
       storage,
       identity,
       taskId: "task-1",
-      draft: buildDraft(low),
+      draft: buildDraft(boundaryLength),
       updatedAt: "2026-07-01T10:00:00.000Z",
     });
     expect(boundaryResult.status).toBe("serialized");
@@ -456,7 +418,7 @@ describe("agent chat draft storage", () => {
       storage,
       identity,
       taskId: "task-1",
-      draft: buildDraft(low + 1),
+      draft: buildDraft(boundaryLength + 1),
       updatedAt: "2026-07-01T10:00:00.000Z",
     });
     expect(oversizedResult.status).toBe("oversized");
@@ -464,21 +426,9 @@ describe("agent chat draft storage", () => {
   });
 
   test("cleanup scans only chat draft keys", () => {
-    const storage = createMemoryStorage();
-    const expiredIdentity = {
-      workspaceId: "workspace",
-      runnerId: RUNNER_ID,
-      externalSessionId: "expired",
-      runtimeKind: "opencode" as const,
-      workingDirectory: "/repo",
-    };
-    const freshIdentity = {
-      workspaceId: "workspace",
-      runnerId: RUNNER_ID,
-      externalSessionId: "fresh",
-      runtimeKind: "opencode" as const,
-      workingDirectory: "/repo",
-    };
+    const storage = createMemoryClientStorage();
+    const expiredIdentity = { ...identity, externalSessionId: "expired" };
+    const freshIdentity = { ...identity, externalSessionId: "fresh" };
     writeAgentChatDraftToStorage({
       storage,
       identity: expiredIdentity,
@@ -521,11 +471,11 @@ describe("legacy agent chat draft move", () => {
       updatedAt,
       draft: { segments: [{ id: "text-1", kind: "text", text }], attachments: [] },
     });
-  const move = (storage: ReturnType<typeof createMemoryStorage>) =>
+  const move = (storage: ReturnType<typeof createMemoryClientStorage>) =>
     moveLegacyAgentChatDraft({ storage, identity, now });
 
   test("moves a draft to the key of its runner and removes the old key", () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     storage.setItem(LEGACY_KEY, legacyPayload("Keep me"));
 
     move(storage);
@@ -541,7 +491,7 @@ describe("legacy agent chat draft move", () => {
   });
 
   test("keeps a valid draft in its cleanup and removes an expired one", () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     const otherKey = LEGACY_KEY.replace("session%2Fone", "session%2Ftwo");
     const raw = legacyPayload("Wait");
     storage.setItem(LEGACY_KEY, raw);
@@ -557,7 +507,7 @@ describe("legacy agent chat draft move", () => {
   });
 
   test("does not replace a newer draft", () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     storage.setItem(LEGACY_KEY, legacyPayload("Old"));
     writeAgentChatDraftToStorage({
       storage,
@@ -575,7 +525,7 @@ describe("legacy agent chat draft move", () => {
   });
 
   test("drops an expired draft", () => {
-    const storage = createMemoryStorage();
+    const storage = createMemoryClientStorage();
     storage.setItem(LEGACY_KEY, legacyPayload("Expired", "2026-06-01T10:00:00.000Z"));
 
     move(storage);

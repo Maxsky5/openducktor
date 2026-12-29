@@ -29,8 +29,6 @@ export type AgentStudioGitPanelModel = DiffDataState & {
   commentOwner?: InlineCommentOwner | null;
   commentPlaceholder?: string;
   pullRequest?: PullRequest | null;
-  openInTargetPath?: string | null;
-  openInDisabledReason?: string | null;
   isRefreshing?: boolean;
   refreshError?: string | null;
   isCommitting?: boolean;
@@ -46,7 +44,6 @@ export type AgentStudioGitPanelModel = DiffDataState & {
   gitConflictAction?: GitConflictAction;
   gitConflictAutoOpenNonce?: number;
   gitConflictCloseNonce?: number;
-  showLockReasonBanner?: boolean;
   isGitActionsLocked?: boolean;
   gitActionsLockReason?: string | null;
   gitConflict?: GitConflict | null;

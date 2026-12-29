@@ -73,7 +73,7 @@ const words = await readProductWords([
       dialogs/publish-dialog.tsx dialogs/editor-publish-dialog.tsx dialogs/task-moves-dialog.tsx`
     .split(/\s+/)
     .map((path) => `${EDITOR}/${path}`),
-  "packages/workflows/src/authoring/event-senders.ts",
+  "packages/workflows/src/library/event-senders.ts",
   "packages/frontend/src/features/workflows/library/workflow-availability.ts",
   "packages/frontend/src/features/workflows/use-published-toast.ts",
 ]);

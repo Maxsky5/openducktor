@@ -85,7 +85,7 @@ export const createNodeWorkspaceProviderSetup = (
       savedSettings.updateAgentModelFavorites(change).pipe(
         Effect.tap((favorites) =>
           Effect.sync(() => {
-            input.eventBus?.publish({
+            input.eventBus.publish({
               channel: "openducktor://model-favorites-changed",
               payload: { runnerId: change.target.runnerId, favorites },
             });
@@ -126,7 +126,7 @@ export const createNodeWorkspaceProviderSetup = (
     fetchImplementation,
     publishConnectionState: (event) => service.connectionUpdated(event),
     publishOrganizationConnectionState: (payload) =>
-      eventBus?.publish({ channel: "openducktor://azure-devops-connection-updated", payload }),
+      eventBus.publish({ channel: "openducktor://azure-devops-connection-updated", payload }),
   });
   const azure = new AzureDevOpsProviderAdapter({
     gitPort: git,
@@ -166,7 +166,7 @@ export const createNodeWorkspaceProviderSetup = (
     github: new GithubProviderAdapter({ gitPort: git, systemCommands, toolDiscovery }),
     gitlab: gitlab.adapter,
     publish: (payload) =>
-      eventBus?.publish({ channel: "openducktor://workspace-provider-setup-updated", payload }),
+      eventBus.publish({ channel: "openducktor://workspace-provider-setup-updated", payload }),
     inspectGithub: (host) =>
       Effect.gen(function* () {
         const commandResult = yield* Effect.result(githubCli.resolve());

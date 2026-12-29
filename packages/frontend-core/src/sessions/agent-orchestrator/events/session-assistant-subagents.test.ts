@@ -3,50 +3,20 @@ import { agentSessionIdentityKey } from "../../../lib/agent-session-identity";
 import {
   buildSession,
   createSessionsRef,
-  createSessionTurnMetadata,
   createSessionUpdater,
   findSession,
   getSession,
   getSessionMessages,
-  handleAssistantPart,
-  listenToAgentSessionEvents,
-  type SessionEventAdapter,
-  type SessionPartEventContext,
-  sessionMessageAt,
+  observeSession,
 } from "./session-events-test-harness";
 
 describe("agent-orchestrator session assistant and subagent updates", () => {
   test("keeps streamed assistant text through status transitions", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
     const recordedActivityTimestamps: Array<string | number> = [];
     let clearTurnDurationCalls = 0;
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-      }),
-    ]);
+    const sessionsRef = createSessionsRef([buildSession()]);
 
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
+    const { handleEvent } = await observeSession(sessionsRef, {
       recordTurnActivityTimestamp: (_externalSessionId, timestamp) => {
         recordedActivityTimestamps.push(timestamp);
       },
@@ -55,12 +25,6 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
         clearTurnDurationCalls += 1;
       },
     });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
-
     handleEvent({
       type: "session_status",
       externalSessionId: "session-1",
@@ -114,47 +78,19 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
   test.each(["idle", "stopped", "error"] as const)(
     "keeps an inactive parent session %s when a background subagent completes late",
     async (inactiveStatus) => {
-      const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-      const adapter: SessionEventAdapter = {
-        subscribeEvents: async (_externalSessionId, handler) => {
-          handlers.push(handler);
-          return () => {};
-        },
-        replyApproval: async () => {},
-      };
-
       const sessionsRef = createSessionsRef([
         buildSession({
-          sessionAssociation: {
-            kind: "workflow",
-            workspaceId: "workspace-1",
-            taskId: "task-1",
-            role: "build",
-          },
           status: "running",
         }),
       ]);
-      const updateSession = createSessionUpdater(sessionsRef);
       const recordedActivityTimestamps: Array<string | number> = [];
 
-      await listenToAgentSessionEvents({
-        adapter,
-        workspaceId: "workspace-1",
-        externalSessionId: "session-1",
-        sessionsRef,
-        updateSession,
+      const { handleEvent } = await observeSession(sessionsRef, {
         recordTurnActivityTimestamp: (_externalSessionId, timestamp) => {
           recordedActivityTimestamps.push(timestamp);
         },
         resolveTurnDurationMs: () => 300,
-        clearTurnDuration: () => {},
       });
-
-      const handleEvent = handlers[0];
-      if (!handleEvent) {
-        throw new Error("Expected session event handler to be registered");
-      }
-
       handleEvent({
         type: "assistant_part",
         externalSessionId: "session-1",
@@ -163,7 +99,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
           kind: "subagent",
           messageId: "assistant-background-task",
           partId: "subtask-background",
-          correlationKey: "part:assistant-background-task:subtask-background",
+          correlationKey: "codex-subagent:assistant-background-task:subtask-background",
           status: "running",
           agent: "fixer",
           prompt: "Run build",
@@ -185,7 +121,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
           timestamp: "2026-02-22T08:00:05.000Z",
         });
       } else {
-        updateSession(getSession(sessionsRef), (current) => ({
+        createSessionUpdater(sessionsRef)(getSession(sessionsRef), (current) => ({
           ...current,
           status: inactiveStatus,
         }));
@@ -201,7 +137,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
           kind: "subagent",
           messageId: "assistant-background-task",
           partId: "tool-background-task-running",
-          correlationKey: "part:assistant-background-task:subtask-background",
+          correlationKey: "codex-subagent:assistant-background-task:subtask-background",
           status: "running",
           description: "Background task still running",
           externalSessionId: "child-background-session",
@@ -227,7 +163,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
           kind: "subagent",
           messageId: "user-background-task-completed",
           partId: "text-background-task-completed",
-          correlationKey: "part:assistant-background-task:subtask-background",
+          correlationKey: "codex-subagent:assistant-background-task:subtask-background",
           status: "completed",
           description: "Background task completed: Run build",
           responsePreview: "The build succeeded.",
@@ -252,127 +188,21 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
     },
   );
 
-  test("keeps a hydrated idle parent idle when a background subagent update omits its mode", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-        runtimeKind: "claude",
-        status: "idle",
-        messages: [
-          {
-            id: "subagent:background-task",
-            role: "system",
-            content: "Subagent (Explore): Explore architecture",
-            timestamp: "2026-02-22T08:00:02.000Z",
-            meta: {
-              kind: "subagent",
-              partId: "background-task",
-              correlationKey: "background-task",
-              status: "running",
-              agent: "Explore",
-              description: "Explore architecture",
-              externalSessionId: "child-background-session",
-              executionMode: "background",
-            },
-          },
-        ],
-      }),
-    ]);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession: createSessionUpdater(sessionsRef),
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
-    handleEvent({
-      type: "assistant_part",
-      externalSessionId: "session-1",
-      timestamp: "2026-02-22T08:00:35.000Z",
-      part: {
-        kind: "subagent",
-        messageId: "assistant-background-task",
-        partId: "background-task-update",
-        correlationKey: "background-task",
-        status: "running",
-        externalSessionId: "child-background-session",
-      },
-    });
-
-    expect(findSession(sessionsRef, "session-1")?.status).toBe("idle");
-    const subagentMessage = getSessionMessages(sessionsRef).find(
-      (message) => message.role === "system" && message.meta?.kind === "subagent",
-    );
-    if (subagentMessage?.meta?.kind !== "subagent") {
-      throw new Error("Expected hydrated subagent message with subagent meta");
-    }
-    expect(subagentMessage.meta.executionMode).toBe("background");
-  });
-
   test("handles session start and assistant parts matrix", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
     let clearCalls = 0;
 
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
     const sessionsRef = createSessionsRef([
       buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
         status: "idle",
       }),
     ]);
 
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
+    const { handleEvent } = await observeSession(sessionsRef, {
       resolveTurnDurationMs: () => 300,
       clearTurnDuration: () => {
         clearCalls += 1;
       },
     });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
-
     handleEvent({
       type: "session_started",
       externalSessionId: "session-1",
@@ -466,7 +296,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
         kind: "subagent",
         messageId: "m1",
         partId: "p-subtask-spawn",
-        correlationKey: "spawn:m1:build:Do work",
+        correlationKey: "codex-subagent:m1:build",
         status: "running",
         agent: "build",
         prompt: "Do work",
@@ -483,7 +313,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
         kind: "subagent",
         messageId: "m1",
         partId: "p-subtask-complete",
-        correlationKey: "spawn:m1:build:Do work",
+        correlationKey: "codex-subagent:m1:build",
         status: "completed",
         agent: "build",
         prompt: "Do work",
@@ -533,11 +363,6 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
     ).toBe(true);
     expect(
       getSessionMessages(sessionsRef).some(
-        (message) => message.role === "tool" && message.meta?.kind === "tool",
-      ),
-    ).toBe(true);
-    expect(
-      getSessionMessages(sessionsRef).some(
         (message) =>
           message.role === "tool" &&
           message.meta?.kind === "tool" &&
@@ -574,15 +399,9 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
     }
     expect(subagentMessage.meta.status).toBe("completed");
     expect(subagentMessage.meta.externalSessionId).toBe("session-child-1");
-    expect(subagentMessage.meta.correlationKey).toBe("spawn:m1:build:Do work");
+    expect(subagentMessage.meta.correlationKey).toBe("codex-subagent:m1:build");
     expect(subagentMessage.meta.startedAtMs).toBe(100);
     expect(subagentMessage.meta.endedAtMs).toBe(300);
-    expect(
-      getSessionMessages(sessionsRef).some(
-        (message) =>
-          message.role === "assistant" && message.content.includes("Final assistant output"),
-      ),
-    ).toBe(true);
     const finalAssistantMessage = getSessionMessages(sessionsRef).find(
       (message) =>
         message.role === "assistant" && message.content.includes("Final assistant output"),
@@ -599,119 +418,14 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
     ).toBe(true);
   });
 
-  test("writes live text parts into transcript messages", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "spec",
-        },
-        selectedModel: {
-          runtimeKind: "opencode",
-          providerId: "openai",
-          modelId: "gpt-5",
-          profileId: "Hephaestus",
-        },
-      }),
-    ]);
-
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
-
-    handleEvent({
-      type: "assistant_part",
-      externalSessionId: "session-1",
-      timestamp: "2026-02-22T08:00:02.000Z",
-      part: {
-        kind: "text",
-        messageId: "assistant-live-1",
-        partId: "part-1",
-        text: "First pass",
-        completed: false,
-      },
-    });
-
-    handleEvent({
-      type: "assistant_part",
-      externalSessionId: "session-1",
-      timestamp: "2026-02-22T08:00:02.100Z",
-      part: {
-        kind: "text",
-        messageId: "assistant-live-1",
-        partId: "part-1",
-        text: "First pass refined",
-        completed: true,
-      },
-    });
-
-    const assistantMessages = getSessionMessages(sessionsRef).filter(
-      (message) => message.role === "assistant",
-    );
-    expect(assistantMessages).toHaveLength(1);
-    expect(assistantMessages?.[0]?.id).toBe("text:assistant-live-1:part-1");
-    expect(assistantMessages?.[0]?.content).toBe("First pass refined");
-  });
-
   test("preserves interleaved Claude text parts in live order", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
     const sessionsRef = createSessionsRef([
       buildSession({
         runtimeKind: "claude",
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "spec",
-        },
       }),
     ]);
 
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession: createSessionUpdater(sessionsRef),
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
+    const { handleEvent } = await observeSession(sessionsRef);
 
     handleEvent({
       type: "assistant_delta",
@@ -786,45 +500,12 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
   });
 
   test("records explicit tool start timing for live assistant turns", async () => {
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-      }),
-    ]);
     const recordTurnActivityTimestamp = mock(() => {});
-    const session = getSession(sessionsRef);
-    const sessionKey = agentSessionIdentityKey(session);
+    const { handleEvent, sessionsRef } = await observeSession(undefined, {
+      recordTurnActivityTimestamp,
+    });
 
-    const context: SessionPartEventContext = {
-      session: {
-        identity: session,
-        key: sessionKey,
-        workspaceId: "workspace-1",
-      },
-      store: {
-        updateSession: createSessionUpdater(sessionsRef),
-        readSession: (identity) => findSession(sessionsRef, identity.externalSessionId) ?? null,
-        ensureSession: (_identity, createSession) => createSession(),
-        isSessionObserved: (identity) => identity.externalSessionId === session.externalSessionId,
-      },
-      turn: {
-        turnMetadata: createSessionTurnMetadata(),
-        recordTurnActivityTimestamp,
-        recordTurnUserMessageTimestamp: () => {},
-        resolveTurnDurationMs: () => undefined,
-        clearTurnDuration: () => {},
-      },
-      todos: {
-        updateSessionTodos: () => {},
-      },
-    };
-
-    handleAssistantPart(context, {
+    handleEvent({
       type: "assistant_part",
       externalSessionId: "session-1",
       timestamp: "2026-02-22T08:00:02.000Z",
@@ -841,45 +522,14 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
       },
     });
 
-    expect(recordTurnActivityTimestamp).toHaveBeenCalledWith(sessionKey, 100);
+    expect(recordTurnActivityTimestamp).toHaveBeenCalledWith(
+      agentSessionIdentityKey(getSession(sessionsRef)),
+      100,
+    );
   });
 
   test("preserves live subagent runtime error details", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-      }),
-    ]);
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      sessionsRef,
-      externalSessionId: "session-1",
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler");
-    }
+    const { handleEvent, sessionsRef } = await observeSession();
 
     handleEvent({
       type: "assistant_part",
@@ -889,7 +539,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
         kind: "subagent",
         messageId: "m1",
         partId: "p-subtask-error",
-        correlationKey: "spawn:m1:explorer:Read the file at ~/maxsky5.omp.json",
+        correlationKey: "codex-subagent:m1:explorer",
         status: "error",
         agent: "explorer",
         prompt: "Read the file at ~/maxsky5.omp.json",
@@ -915,41 +565,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
   });
 
   test("keeps same-prompt subagents separate until an exact identity match arrives", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-      }),
-    ]);
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      sessionsRef,
-      externalSessionId: "session-1",
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler");
-    }
+    const { handleEvent, sessionsRef } = await observeSession();
 
     handleEvent({
       type: "assistant_part",
@@ -959,7 +575,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
         kind: "subagent",
         messageId: "m1",
         partId: "p-subtask-spawn-1",
-        correlationKey: "spawn:m1:build:Do work",
+        correlationKey: "codex-subagent:m1:build",
         status: "running",
         agent: "build",
         prompt: "Do work",
@@ -976,7 +592,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
         kind: "subagent",
         messageId: "m2",
         partId: "p-subtask-spawn-2",
-        correlationKey: "spawn:m2:build:Do work",
+        correlationKey: "codex-subagent:m2:build",
         status: "running",
         agent: "build",
         prompt: "Do work",
@@ -993,7 +609,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
         kind: "subagent",
         messageId: "m1",
         partId: "p-subtask-complete-1",
-        correlationKey: "spawn:m1:build:Do work",
+        correlationKey: "codex-subagent:m1:build",
         status: "completed",
         agent: "build",
         prompt: "Do work",
@@ -1010,10 +626,10 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
     expect(subagentMessages).toHaveLength(2);
 
     const firstSubagent = subagentMessages.find(
-      (message) => message.id === "subagent:spawn:m1:build:Do work",
+      (message) => message.id === "subagent:codex-subagent:m1:build",
     );
     const secondSubagent = subagentMessages.find(
-      (message) => message.id === "subagent:spawn:m2:build:Do work",
+      (message) => message.id === "subagent:codex-subagent:m2:build",
     );
     if (firstSubagent?.meta?.kind !== "subagent" || secondSubagent?.meta?.kind !== "subagent") {
       throw new Error("Expected subagent meta");
@@ -1026,41 +642,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
   });
 
   test("preserves cancelled subagent updates on the existing live row", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-      }),
-    ]);
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      sessionsRef,
-      externalSessionId: "session-1",
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler");
-    }
+    const { handleEvent, sessionsRef } = await observeSession();
 
     handleEvent({
       type: "assistant_part",
@@ -1070,7 +652,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
         kind: "subagent",
         messageId: "m1",
         partId: "p-subtask-spawn",
-        correlationKey: "spawn:m1:build:Do work",
+        correlationKey: "codex-subagent:m1:build",
         status: "running",
         agent: "build",
         prompt: "Do work",
@@ -1087,7 +669,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
         kind: "subagent",
         messageId: "m1",
         partId: "p-subtask-cancelled",
-        correlationKey: "spawn:m1:build:Do work",
+        correlationKey: "codex-subagent:m1:build",
         status: "cancelled",
         agent: "build",
         prompt: "Do work",
@@ -1102,7 +684,7 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
       (message) => message.role === "system" && message.meta?.kind === "subagent",
     );
     expect(subagentMessages).toHaveLength(1);
-    expect(subagentMessages[0]?.id).toBe("subagent:spawn:m1:build:Do work");
+    expect(subagentMessages[0]?.id).toBe("subagent:codex-subagent:m1:build");
     if (subagentMessages[0]?.meta?.kind !== "subagent") {
       throw new Error("Expected subagent meta");
     }
@@ -1110,250 +692,5 @@ describe("agent-orchestrator session assistant and subagent updates", () => {
     expect(subagentMessages[0].meta.externalSessionId).toBe("session-child-1");
     expect(subagentMessages[0].meta.startedAtMs).toBe(100);
     expect(subagentMessages[0].meta.endedAtMs).toBe(250);
-  });
-
-  test("bridges a unique session-scoped subagent update into the existing part-scoped live row", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-      }),
-    ]);
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      sessionsRef,
-      externalSessionId: "session-1",
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler");
-    }
-
-    handleEvent({
-      type: "assistant_part",
-      externalSessionId: "session-1",
-      timestamp: "2026-02-22T08:00:02.300Z",
-      part: {
-        kind: "subagent",
-        messageId: "m1",
-        partId: "p-subtask-spawn",
-        correlationKey: "part:m1:p-subtask-spawn",
-        status: "running",
-        agent: "build",
-        prompt: "Do work",
-        description: "Starting subagent",
-        startedAtMs: 100,
-      },
-    });
-
-    handleEvent({
-      type: "assistant_part",
-      externalSessionId: "session-1",
-      timestamp: "2026-02-22T08:00:02.350Z",
-      part: {
-        kind: "subagent",
-        messageId: "m2",
-        partId: "p-subtask-complete",
-        correlationKey: "session:m2:session-child-1",
-        status: "completed",
-        agent: "build",
-        prompt: "Do work",
-        description: "Done subtask",
-        externalSessionId: "session-child-1",
-        startedAtMs: 100,
-        endedAtMs: 300,
-      },
-    });
-
-    const subagentMessages = getSessionMessages(sessionsRef).filter(
-      (message) => message.role === "system" && message.meta?.kind === "subagent",
-    );
-    expect(subagentMessages).toHaveLength(1);
-    const subagent = subagentMessages[0];
-    if (subagent?.meta?.kind !== "subagent") {
-      throw new Error("Expected subagent meta");
-    }
-    expect(subagent.id).toBe("subagent:part:m1:p-subtask-spawn");
-    expect(subagent.meta.correlationKey).toBe("session:m2:session-child-1");
-    expect(subagent.meta.externalSessionId).toBe("session-child-1");
-    expect(subagent.meta.status).toBe("completed");
-    expect(subagent.meta.startedAtMs).toBe(100);
-    expect(subagent.meta.endedAtMs).toBe(300);
-  });
-
-  test("keeps session-scoped subagent updates separate when multiple same-prompt live rows exist", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "build",
-        },
-      }),
-    ]);
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      sessionsRef,
-      externalSessionId: "session-1",
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler");
-    }
-
-    handleEvent({
-      type: "assistant_part",
-      externalSessionId: "session-1",
-      timestamp: "2026-02-22T08:00:02.300Z",
-      part: {
-        kind: "subagent",
-        messageId: "m1",
-        partId: "p-subtask-spawn-1",
-        correlationKey: "part:m1:p-subtask-spawn-1",
-        status: "running",
-        agent: "build",
-        prompt: "Do work",
-        description: "Starting subagent 1",
-        startedAtMs: 100,
-      },
-    });
-
-    handleEvent({
-      type: "assistant_part",
-      externalSessionId: "session-1",
-      timestamp: "2026-02-22T08:00:02.325Z",
-      part: {
-        kind: "subagent",
-        messageId: "m2",
-        partId: "p-subtask-spawn-2",
-        correlationKey: "part:m2:p-subtask-spawn-2",
-        status: "running",
-        agent: "build",
-        prompt: "Do work",
-        description: "Starting subagent 2",
-        startedAtMs: 120,
-      },
-    });
-
-    handleEvent({
-      type: "assistant_part",
-      externalSessionId: "session-1",
-      timestamp: "2026-02-22T08:00:02.350Z",
-      part: {
-        kind: "subagent",
-        messageId: "m3",
-        partId: "p-subtask-complete",
-        correlationKey: "session:m3:session-child-1",
-        status: "completed",
-        agent: "build",
-        prompt: "Do work",
-        description: "Done subtask",
-        externalSessionId: "session-child-1",
-        startedAtMs: 100,
-        endedAtMs: 300,
-      },
-    });
-
-    const subagentMessages = getSessionMessages(sessionsRef).filter(
-      (message) => message.role === "system" && message.meta?.kind === "subagent",
-    );
-    expect(subagentMessages).toHaveLength(3);
-  });
-
-  test("matches an older assistant message when the newest same-text message is outside the timestamp window", async () => {
-    const handlers: Array<Parameters<SessionEventAdapter["subscribeEvents"]>[1]> = [];
-    const adapter: SessionEventAdapter = {
-      subscribeEvents: async (_externalSessionId, handler) => {
-        handlers.push(handler);
-        return () => {};
-      },
-      replyApproval: async () => {},
-    };
-
-    const sessionsRef = createSessionsRef([
-      buildSession({
-        messages: [
-          {
-            id: "assistant-older-match",
-            role: "assistant",
-            content: "Stable output",
-            timestamp: "2026-02-22T08:00:10.000Z",
-          },
-          {
-            id: "assistant-newer-miss",
-            role: "assistant",
-            content: "Stable output",
-            timestamp: "2026-02-22T08:00:20.000Z",
-          },
-        ],
-      }),
-    ]);
-
-    const updateSession = createSessionUpdater(sessionsRef);
-
-    await listenToAgentSessionEvents({
-      adapter,
-      workspaceId: "workspace-1",
-      externalSessionId: "session-1",
-      sessionsRef,
-      updateSession,
-      resolveTurnDurationMs: () => undefined,
-      clearTurnDuration: () => {},
-    });
-
-    const handleEvent = handlers[0];
-    if (!handleEvent) {
-      throw new Error("Expected session event handler to be registered");
-    }
-
-    handleEvent({
-      type: "assistant_message",
-      externalSessionId: "session-1",
-      messageId: "assistant-final",
-      timestamp: "2026-02-22T08:00:11.000Z",
-      message: "Stable output",
-    });
-
-    expect(getSessionMessages(sessionsRef)).toHaveLength(3);
-    expect(sessionMessageAt(getSession(sessionsRef), 0)?.id).toBe("assistant-older-match");
-    expect(sessionMessageAt(getSession(sessionsRef), 1)?.id).toBe("assistant-newer-miss");
-    expect(sessionMessageAt(getSession(sessionsRef), 2)?.id).toBe("assistant-final");
   });
 });

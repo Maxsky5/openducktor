@@ -50,13 +50,13 @@ import { useScreenInView } from "@/navigation/use-screen-in-view";
  */
 export function FileViewer({
   target,
-  showsPath = false,
   onClose,
 }: {
   target: FileActionTarget;
-  /** True when no navigation bar names the file, such as the detail pane of a wide screen. */
-  showsPath?: boolean | undefined;
-  /** Closes the preview, such as in the detail pane of a wide screen. */
+  /**
+   * Closes the preview in the detail pane of a wide screen. No navigation bar names the file there,
+   * so the preview shows its own header.
+   */
   onClose?: (() => void) | undefined;
 }): ReactElement {
   const {
@@ -102,7 +102,7 @@ export function FileViewer({
   }
   return (
     <View style={styles.fill}>
-      {showsPath ? (
+      {onClose ? (
         <PreviewHeader
           path={relativePath}
           menu={<FileMenuButton target={target} size={16} color="secondaryLabel" />}
@@ -132,7 +132,7 @@ function PreviewHeader({
 }: {
   path: string;
   menu: ReactElement;
-  onClose: (() => void) | undefined;
+  onClose: () => void;
 }): ReactElement {
   const theme = useAppTheme();
   return (
@@ -150,15 +150,13 @@ function PreviewHeader({
         {path}
       </Text>
       {menu}
-      {onClose ? (
-        <IconButton
-          icon="x"
-          size={16}
-          color="secondaryLabel"
-          accessibilityLabel="Close file preview"
-          onPress={onClose}
-        />
-      ) : null}
+      <IconButton
+        icon="x"
+        size={16}
+        color="secondaryLabel"
+        accessibilityLabel="Close file preview"
+        onPress={onClose}
+      />
     </View>
   );
 }

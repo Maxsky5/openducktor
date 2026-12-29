@@ -38,20 +38,16 @@ export const recoverPendingModelFocus = ({
     searchInputRef.current?.focus();
     return true;
   }
-  if (renderedRows && (index < renderedRows.startIndex || index > renderedRows.stopIndex)) {
-    if (!listRef.current) {
-      throw new Error("Model list is unavailable for keyboard navigation.");
-    }
-    listRef.current.scrollToRow({ index, align: "auto" });
-    return true;
-  }
+  const isOutsideRenderedRows =
+    renderedRows !== undefined &&
+    (index < renderedRows.startIndex || index > renderedRows.stopIndex);
   const button = modelButtonRefs.current[index];
-  if (button?.isConnected && !button.disabled) {
+  if (!isOutsideRenderedRows && button?.isConnected && !button.disabled) {
     pendingFocusKey.current = null;
     button.focus();
     return true;
   }
-  if (!renderedRows) {
+  if (!renderedRows || isOutsideRenderedRows) {
     if (!listRef.current) {
       throw new Error("Model list is unavailable for keyboard navigation.");
     }

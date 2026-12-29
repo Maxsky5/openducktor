@@ -1,5 +1,3 @@
-import type { AgentSessionUsageLimit } from "@openducktor/contracts";
-
 /** The words of the interrupted-turn resume notice that both clients show. */
 export const INTERRUPTED_TURN_COPY = {
   stoppedTitle: "This turn stopped before it finished.",
@@ -31,7 +29,3 @@ export const usageLimitCountdown = (resetsAtEpochMs: number, now: number): Usage
     resetsAt: new Date(resetsAtEpochMs),
   };
 };
-
-/** The title of the resume notice for the latest turn. */
-export const interruptedTurnTitle = (usageLimit: AgentSessionUsageLimit | undefined): string =>
-  usageLimit ? INTERRUPTED_TURN_COPY.usageLimitTitle : INTERRUPTED_TURN_COPY.stoppedTitle;

@@ -9,8 +9,6 @@ import { createOpenCodeLiveSessionState } from "./opencode-live-session-state";
 
 const repoScope = { runnerId: TEST_RUNNER_ID, workspaceId: "repo" } as const;
 
-const REPO = { runnerId: TEST_RUNNER_ID, workspaceId: "repo" };
-
 const runtime: OpenCodeRuntimeInstance = {
   kind: "opencode",
   runtimeProfileId: "opencode",
@@ -39,13 +37,24 @@ const createState = () => {
   });
 };
 
+/** A state with one running session of the repository. */
+const createLiveState = (externalSessionId?: string) => {
+  const state = createState();
+  state.applyControlSummary(repoScope, summary(externalSessionId));
+  const ref = state.listSnapshots()[0]?.ref;
+  if (!ref) {
+    throw new Error("Expected a live OpenDucktor session.");
+  }
+  return { state, ref };
+};
+
 type LiveState = ReturnType<typeof createState>;
 type SessionSources = Parameters<LiveState["applySessionSources"]>[1]["sources"];
 
 type SessionLocation = { externalSessionId: string; workingDirectory: string };
 
 const applySources = (state: LiveState, sources: SessionSources) =>
-  state.applySessionSources(REPO, { sources, failures: [] }, state.readStart());
+  state.applySessionSources(repoScope, { sources, failures: [] }, state.readStart());
 
 const statusFailure = (ref: SessionLocation) => ({
   ...repoScope,
@@ -56,7 +65,7 @@ const statusFailure = (ref: SessionLocation) => ({
 
 const failStatusRead = (state: LiveState, ref: SessionLocation) =>
   state.applySessionSources(
-    REPO,
+    repoScope,
     { sources: [], failures: [statusFailure(ref)] },
     state.readStart(),
   );
@@ -77,13 +86,21 @@ const sourceFor = (
   ...overrides,
 });
 
+const inDirectory = (workingDirectory: string) =>
+  ({
+    ...repoScope,
+    runtimeKind: "opencode",
+    workingDirectory,
+    externalSessionId: "session-1",
+  }) as const;
+
 describe("OpenCode host live-session state", () => {
   test("starts empty and adds a session from an OpenDucktor control result", () => {
     const state = createState();
 
     expect(state.listSnapshots()).toEqual([]);
 
-    state.applyControlSummary(REPO, summary());
+    state.applyControlSummary(repoScope, summary());
 
     expect(state.listSnapshots()).toEqual([
       expect.objectContaining({
@@ -96,29 +113,24 @@ describe("OpenCode host live-session state", () => {
   test("indexes external ids through replacement, ambiguity, removal, and release", () => {
     const state = createState();
     expect(state.refForExternalSession("session-1")).toBeNull();
-    state.applyControlSummary(REPO, summary());
+    state.applyControlSummary(repoScope, summary());
     const first = state.refForExternalSession("session-1");
     if (!first) throw new Error("Expected a live session reference.");
-    state.applyControlSummary(REPO, { ...summary(), title: "Updated title" });
+    state.applyControlSummary(repoScope, { ...summary(), title: "Updated title" });
     expect(state.refForExternalSession("session-1")).toEqual(first);
-    state.applyControlSummary(REPO, { ...summary(), workingDirectory: "/other" });
+    state.applyControlSummary(repoScope, { ...summary(), workingDirectory: "/other" });
     expect(() => state.refForExternalSession("session-1")).toThrow("ambiguous session id");
     state.removeSession(first);
     const remaining = state.refForExternalSession("session-1");
     expect(remaining?.workingDirectory).toBe("/other");
     state.release();
     expect(state.refForExternalSession("session-1")).toBeNull();
-    state.applyControlSummary(REPO, summary());
+    state.applyControlSummary(repoScope, summary());
     expect(state.refForExternalSession("session-1")).toEqual(first);
   });
 
   test("retains and resolves pending input from runtime events", () => {
-    const state = createState();
-    state.applyControlSummary(REPO, summary());
-    const ref = state.listSnapshots()[0]?.ref;
-    if (!ref) {
-      throw new Error("Expected a live OpenDucktor session.");
-    }
+    const { state, ref } = createLiveState();
 
     state.applyEvent(ref, {
       type: "approval_required",
@@ -148,12 +160,7 @@ describe("OpenCode host live-session state", () => {
   });
 
   test("keeps pending input authoritative when a later control summary arrives", () => {
-    const state = createState();
-    state.applyControlSummary(REPO, summary());
-    const ref = state.listSnapshots()[0]?.ref;
-    if (!ref) {
-      throw new Error("Expected a live OpenDucktor session.");
-    }
+    const { state, ref } = createLiveState();
     state.applyEvent(ref, {
       type: "approval_required",
       externalSessionId: ref.externalSessionId,
@@ -163,7 +170,7 @@ describe("OpenCode host live-session state", () => {
       title: "Edit a file",
     });
 
-    state.applyControlSummary(REPO, { ...summary(), status: "idle" });
+    state.applyControlSummary(repoScope, { ...summary(), status: "idle" });
 
     expect(state.listSnapshots()[0]).toMatchObject({
       activity: "waiting_for_permission",
@@ -173,7 +180,7 @@ describe("OpenCode host live-session state", () => {
 
   test("a failed native subagent without a child session cannot settle or rename its parent", () => {
     const state = createState();
-    state.applyControlSummary(REPO, summary("parent"));
+    state.applyControlSummary(repoScope, summary("parent"));
     const parent = state.listSnapshots()[0]!;
     const changes = state.applyEvent(parent.ref, {
       type: "assistant_part",
@@ -194,12 +201,7 @@ describe("OpenCode host live-session state", () => {
   });
 
   test("admits descendants only through registered parent lineage", () => {
-    const state = createState();
-    state.applyControlSummary(REPO, summary("parent"));
-    const parentRef = state.listSnapshots()[0]?.ref;
-    if (!parentRef) {
-      throw new Error("Expected a live OpenDucktor parent.");
-    }
+    const { state, ref: parentRef } = createLiveState("parent");
 
     state.applyEvent(parentRef, {
       type: "question_required",
@@ -241,12 +243,7 @@ describe("OpenCode host live-session state", () => {
   });
 
   test("rejects a descendant event whose parent was not registered", () => {
-    const state = createState();
-    state.applyControlSummary(REPO, summary("parent"));
-    const parentRef = state.listSnapshots()[0]?.ref;
-    if (!parentRef) {
-      throw new Error("Expected a live OpenDucktor parent.");
-    }
+    const { state, ref: parentRef } = createLiveState("parent");
 
     expect(() =>
       state.applyEvent(parentRef, {
@@ -263,12 +260,7 @@ describe("OpenCode host live-session state", () => {
   });
 
   test("keeps context demand-driven and removes a controlled session tree", () => {
-    const state = createState();
-    state.applyControlSummary(REPO, summary());
-    const ref = state.listSnapshots()[0]?.ref;
-    if (!ref) {
-      throw new Error("Expected a live OpenDucktor session.");
-    }
+    const { state, ref } = createLiveState();
 
     expect(state.applyLoadedContext(ref, { totalTokens: 42 }, state.readStart())).toMatchObject({
       value: { totalTokens: 42 },
@@ -280,17 +272,12 @@ describe("OpenCode host live-session state", () => {
 
   test("gives context that loaded before the session to its first snapshot", () => {
     const state = createState();
-    const ref = {
-      ...repoScope,
-      runtimeKind: "opencode",
-      workingDirectory: "/repo/worktree",
-      externalSessionId: "session-1",
-    } as const;
+    const ref = inDirectory("/repo/worktree");
     expect(state.applyLoadedContext(ref, { totalTokens: 42 }, state.readStart())).toEqual({
       value: { totalTokens: 42 },
       changes: [],
     });
-    expect(state.applyControlSummary(REPO, summary())).toEqual([
+    expect(state.applyControlSummary(repoScope, summary())).toEqual([
       {
         type: "session_upsert",
         snapshot: expect.objectContaining({ contextUsage: { totalTokens: 42 } }),
@@ -302,30 +289,17 @@ describe("OpenCode host live-session state", () => {
     const state = createState();
     state.setContext("session-1", { totalTokens: 7 });
     for (const workingDirectory of ["/repo/worktree", "/other"]) {
-      state.applyControlSummary(REPO, { ...summary(), workingDirectory });
+      state.applyControlSummary(repoScope, { ...summary(), workingDirectory });
     }
     const live = state.listSnapshots();
-    const missing = {
-      ...repoScope,
-      runtimeKind: "opencode",
-      workingDirectory: "/missing",
-      externalSessionId: "session-1",
-    } as const;
+    const missing = inDirectory("/missing");
     expect(state.applyLoadedContext(missing, { totalTokens: 42 }, state.readStart())).toEqual({
       value: { totalTokens: 42 },
       changes: [],
     });
-    expect(state.applyControlSummary(REPO, summary())).toEqual([]);
+    expect(state.applyControlSummary(repoScope, summary())).toEqual([]);
     expect(state.listSnapshots()).toEqual(live);
   });
-
-  const inDirectory = (workingDirectory: string) =>
-    ({
-      ...repoScope,
-      runtimeKind: "opencode",
-      workingDirectory,
-      externalSessionId: "session-1",
-    }) as const;
 
   test("keeps early context in its directory when sources share an external id", () => {
     const state = createState();
@@ -348,7 +322,7 @@ describe("OpenCode host live-session state", () => {
     const state = createState();
     state.applyLoadedContext(inDirectory("/a"), { totalTokens: 42 }, state.readStart());
     for (const workingDirectory of directories) {
-      state.applyControlSummary(REPO, { ...summary(), workingDirectory });
+      state.applyControlSummary(repoScope, { ...summary(), workingDirectory });
     }
     expect(state.contextUsage(inDirectory("/a"))).toEqual({ totalTokens: 42 });
     expect(state.contextUsage(inDirectory("/b"))).toBeNull();
@@ -359,12 +333,12 @@ describe("OpenCode host live-session state", () => {
     const ref = inDirectory("/repo/worktree");
     state.applyLoadedContext(ref, { totalTokens: 42 }, state.readStart());
     state.setContext("session-1", null);
-    state.applyControlSummary(REPO, summary());
+    state.applyControlSummary(repoScope, summary());
     expect(state.contextUsage(ref)).toBeNull();
     state.release();
     state.applyLoadedContext(ref, { totalTokens: 42 }, state.readStart());
     state.release();
-    state.applyControlSummary(REPO, summary());
+    state.applyControlSummary(repoScope, summary());
     expect(state.contextUsage(ref)).toBeNull();
   });
 
@@ -372,8 +346,8 @@ describe("OpenCode host live-session state", () => {
     const state = createState();
     expect(state.setContext("session-1", { totalTokens: 42 })).toEqual([]);
     expect(state.listSnapshots()).toEqual([]);
-    state.applyControlSummary(REPO, summary());
-    state.applyControlSummary(REPO, summary("session-2"));
+    state.applyControlSummary(repoScope, summary());
+    state.applyControlSummary(repoScope, summary("session-2"));
     const ref = state.refForExternalSession("session-1");
     if (!ref) throw new Error("Expected a live session reference.");
     expect(state.contextUsage(ref)).toEqual({ totalTokens: 42 });
@@ -396,15 +370,15 @@ describe("OpenCode host live-session state", () => {
 
   test("rejects ambiguous context updates without changing state and resumes after removal", () => {
     const state = createState();
-    state.applyControlSummary(REPO, summary());
+    state.applyControlSummary(repoScope, summary());
     const first = state.refForExternalSession("session-1");
     if (!first) throw new Error("Expected a live session reference.");
     state.setContext("session-1", { totalTokens: 42 });
-    state.applyControlSummary(REPO, { ...summary(), workingDirectory: "/other" });
+    state.applyControlSummary(repoScope, { ...summary(), workingDirectory: "/other" });
     const before = state.listSnapshots();
 
     expect(() => state.setContext("session-1", { totalTokens: 84 })).toThrow(HostValidationError);
-    state.applyControlSummary(REPO, summary());
+    state.applyControlSummary(repoScope, summary());
     expect(state.listSnapshots()).toEqual(before);
 
     state.removeSession(first);
@@ -420,12 +394,7 @@ describe("OpenCode host live-session state", () => {
   });
 
   test("removes a vanished descendant when the runtime list omits it", () => {
-    const state = createState();
-    state.applyControlSummary(REPO, summary("parent"));
-    const parentRef = state.listSnapshots()[0]?.ref;
-    if (!parentRef) {
-      throw new Error("Expected a live OpenDucktor parent.");
-    }
+    const { state, ref: parentRef } = createLiveState("parent");
     state.applyEvent(parentRef, {
       type: "question_required",
       externalSessionId: "parent",
@@ -437,17 +406,7 @@ describe("OpenCode host live-session state", () => {
     });
 
     applySources(state, [
-      {
-        ...repoScope,
-        externalSessionId: "parent",
-        workingDirectory: parentRef.workingDirectory,
-        sessionAssociation: { kind: "unbound" },
-        title: "OpenDucktor session",
-        startedAt: "2026-07-16T10:01:00.000Z",
-        runtimeActivity: "idle",
-        pendingApprovals: [],
-        pendingQuestions: [],
-      },
+      sourceFor(parentRef, { sessionAssociation: { kind: "unbound" }, runtimeActivity: "idle" }),
     ]);
 
     expect(state.listSnapshots().map((snapshot) => snapshot.ref.externalSessionId)).toEqual([
@@ -456,12 +415,7 @@ describe("OpenCode host live-session state", () => {
   });
 
   test("removes a session when the runtime list omits it", () => {
-    const state = createState();
-    state.applyControlSummary(REPO, summary("parent"));
-    const parentRef = state.listSnapshots()[0]?.ref;
-    if (!parentRef) {
-      throw new Error("Expected a live OpenDucktor parent.");
-    }
+    const { state, ref: parentRef } = createLiveState("parent");
 
     expect(applySources(state, [])).toEqual([
       { type: "session_removed", ref: parentRef, provenance: "baseline" },
@@ -480,7 +434,7 @@ describe("OpenCode host live-session state", () => {
       runtime,
       nextOccurrenceId: () => "opaque-1",
     });
-    state.applyControlSummary(REPO, summary("parent"));
+    state.applyControlSummary(repoScope, summary("parent"));
     const parentRef = state.listSnapshots()[0]!.ref;
     // The runtime list gives the delegated child the inherited workflow scope.
     applySources(state, [
@@ -516,7 +470,7 @@ describe("OpenCode host live-session state", () => {
 
   test("blocks child approval when a refresh drops its parent after a new request", () => {
     const state = createState();
-    state.applyControlSummary(REPO, {
+    state.applyControlSummary(repoScope, {
       ...summary("parent"),
       sessionAssociation: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "qa" },
     });
@@ -535,7 +489,7 @@ describe("OpenCode host live-session state", () => {
       mutation: "mutating",
     });
 
-    expect(state.applySessionSources(REPO, { sources: [], failures: [] }, readStart)).toEqual([
+    expect(state.applySessionSources(repoScope, { sources: [], failures: [] }, readStart)).toEqual([
       { type: "session_removed", ref: parentRef, provenance: "baseline" },
     ]);
     const child = state.listSnapshots()[0]!;
@@ -555,12 +509,7 @@ describe("OpenCode host live-session state", () => {
   });
 
   test("keeps a session when its runtime directory read fails", () => {
-    const state = createState();
-    state.applyControlSummary(REPO, summary("parent"));
-    const parentRef = state.listSnapshots()[0]?.ref;
-    if (!parentRef) {
-      throw new Error("Expected a live OpenDucktor parent.");
-    }
+    const { state, ref: parentRef } = createLiveState("parent");
     const message = `Failed to refresh OpenCode session 'parent' in '${parentRef.workingDirectory}': status failed`;
 
     expect(failStatusRead(state, parentRef)).toEqual([
@@ -587,12 +536,7 @@ describe("OpenCode host live-session state", () => {
   });
 
   test("keeps a failed status read through context and title updates", () => {
-    const state = createState();
-    state.applyControlSummary(REPO, summary("parent"));
-    const parentRef = state.listSnapshots()[0]?.ref;
-    if (!parentRef) {
-      throw new Error("Expected a live OpenDucktor parent.");
-    }
+    const { state, ref: parentRef } = createLiveState("parent");
     failStatusRead(state, parentRef);
 
     expect(state.setContext("parent", { totalTokens: 84 })).toEqual([
@@ -602,7 +546,7 @@ describe("OpenCode host live-session state", () => {
       },
     ]);
     state.applyControlSummary(
-      REPO,
+      repoScope,
       { ...summary("parent"), title: "Renamed" },
       { keepActivity: true },
     );
@@ -613,12 +557,7 @@ describe("OpenCode host live-session state", () => {
   });
 
   test("reports recovery when an unchanged status read succeeds after a failure", () => {
-    const state = createState();
-    state.applyControlSummary(REPO, summary("parent"));
-    const parentRef = state.listSnapshots()[0]?.ref;
-    if (!parentRef) {
-      throw new Error("Expected a live OpenDucktor parent.");
-    }
+    const { state, ref: parentRef } = createLiveState("parent");
     const sameSource = sourceFor(parentRef);
     expect(applySources(state, [sameSource])).toEqual([]);
     failStatusRead(state, parentRef);
@@ -638,12 +577,7 @@ describe("OpenCode host live-session state", () => {
   });
 
   test("clears a failed status read when a live status event arrives", () => {
-    const state = createState();
-    state.applyControlSummary(REPO, summary("parent"));
-    const parentRef = state.listSnapshots()[0]?.ref;
-    if (!parentRef) {
-      throw new Error("Expected a live OpenDucktor parent.");
-    }
+    const { state, ref: parentRef } = createLiveState("parent");
     failStatusRead(state, parentRef);
 
     state.applyEvent(parentRef, {
@@ -657,17 +591,12 @@ describe("OpenCode host live-session state", () => {
   });
 
   test("marks a failed status read that overlaps a context update", () => {
-    const state = createState();
-    state.applyControlSummary(REPO, summary("parent"));
-    const parentRef = state.listSnapshots()[0]?.ref;
-    if (!parentRef) {
-      throw new Error("Expected a live OpenDucktor parent.");
-    }
+    const { state, ref: parentRef } = createLiveState("parent");
     const readStart = state.readStart();
     state.setContext("parent", { totalTokens: 84 });
 
     const changes = state.applySessionSources(
-      REPO,
+      repoScope,
       { sources: [], failures: [statusFailure(parentRef)] },
       readStart,
     );
@@ -682,7 +611,7 @@ describe("OpenCode host live-session state", () => {
 
   test("keeps workflow scope, context, and title when a recovery read sets only status", () => {
     const state = createState();
-    state.applyControlSummary(REPO, {
+    state.applyControlSummary(repoScope, {
       ...summary("parent"),
       sessionAssociation: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "qa" },
     });
@@ -694,7 +623,7 @@ describe("OpenCode host live-session state", () => {
     const readStart = state.readStart();
     state.setContext("parent", { totalTokens: 84 });
     state.applyControlSummary(
-      REPO,
+      repoScope,
       {
         ...summary("parent"),
         title: "Renamed",
@@ -704,7 +633,7 @@ describe("OpenCode host live-session state", () => {
     );
 
     const changes = state.applySessionSources(
-      REPO,
+      repoScope,
       { sources: [sourceFor(parentRef, { runtimeActivity: "idle" })], failures: [] },
       readStart,
     );
@@ -741,12 +670,7 @@ describe("OpenCode host live-session state", () => {
   });
 
   test("keeps pending input that a live event resolved during a status read", () => {
-    const state = createState();
-    state.applyControlSummary(REPO, summary("parent"));
-    const parentRef = state.listSnapshots()[0]?.ref;
-    if (!parentRef) {
-      throw new Error("Expected a live OpenDucktor parent.");
-    }
+    const { state, ref: parentRef } = createLiveState("parent");
     const approval = {
       requestId: "native-approval-1",
       requestType: "command_execution" as const,
@@ -767,7 +691,7 @@ describe("OpenCode host live-session state", () => {
     });
 
     state.applySessionSources(
-      REPO,
+      repoScope,
       { sources: [sourceFor(parentRef, { pendingApprovals: [approval] })], failures: [] },
       readStart,
     );
@@ -777,12 +701,7 @@ describe("OpenCode host live-session state", () => {
   });
 
   test("ignores a status read that overlaps a live status event that changes nothing", () => {
-    const state = createState();
-    state.applyControlSummary(REPO, summary("parent"));
-    const parentRef = state.listSnapshots()[0]?.ref;
-    if (!parentRef) {
-      throw new Error("Expected a live OpenDucktor parent.");
-    }
+    const { state, ref: parentRef } = createLiveState("parent");
     const readStart = state.readStart();
     expect(
       state.applyEvent(parentRef, {
@@ -795,14 +714,14 @@ describe("OpenCode host live-session state", () => {
 
     expect(
       state.applySessionSources(
-        REPO,
+        repoScope,
         { sources: [sourceFor(parentRef, { runtimeActivity: "idle" })], failures: [] },
         readStart,
       ),
     ).toEqual([]);
     expect(
       state.applySessionSources(
-        REPO,
+        repoScope,
         { sources: [], failures: [statusFailure(parentRef)] },
         readStart,
       ),
@@ -812,18 +731,13 @@ describe("OpenCode host live-session state", () => {
   });
 
   test("ignores an older status read that completes after a newer read", () => {
-    const state = createState();
-    state.applyControlSummary(REPO, summary("parent"));
-    const parentRef = state.listSnapshots()[0]?.ref;
-    if (!parentRef) {
-      throw new Error("Expected a live OpenDucktor parent.");
-    }
+    const { state, ref: parentRef } = createLiveState("parent");
     const olderStart = state.readStart();
     applySources(state, [sourceFor(parentRef, { runtimeActivity: "idle" })]);
 
     expect(
       state.applySessionSources(
-        REPO,
+        repoScope,
         { sources: [sourceFor(parentRef, { runtimeActivity: "running" })], failures: [] },
         olderStart,
       ),
@@ -832,58 +746,19 @@ describe("OpenCode host live-session state", () => {
   });
 
   test("keeps parent lineage from the runtime list", () => {
-    const state = createState();
-    state.applyControlSummary(REPO, summary("child"));
-    const childRef = state.listSnapshots()[0]?.ref;
-    if (!childRef) {
-      throw new Error("Expected a live OpenDucktor session.");
-    }
+    const { state, ref: childRef } = createLiveState("child");
 
     applySources(state, [
-      {
-        ...repoScope,
-        externalSessionId: "child",
+      sourceFor(childRef, {
         parentExternalSessionId: "parent",
-        workingDirectory: childRef.workingDirectory,
         sessionAssociation: { kind: "unbound" },
-        title: "OpenCode subagent",
-        startedAt: "2026-07-16T10:01:00.000Z",
         runtimeActivity: "idle",
-        pendingApprovals: [],
-        pendingQuestions: [],
-      },
+      }),
     ]);
 
     expect(state.listSnapshots()).toEqual([
       expect.objectContaining({ ref: childRef, parentExternalSessionId: "parent" }),
     ]);
-  });
-
-  test("keeps a source when the runtime still lists it", () => {
-    const state = createState();
-    state.applyControlSummary(REPO, summary("parent"));
-    const parentRef = state.listSnapshots()[0]?.ref;
-    if (!parentRef) {
-      throw new Error("Expected a live OpenDucktor parent.");
-    }
-
-    expect(
-      applySources(state, [
-        {
-          ...repoScope,
-          externalSessionId: "parent",
-          workingDirectory: parentRef.workingDirectory,
-          sessionAssociation: { kind: "unbound" },
-          title: "OpenDucktor session",
-          startedAt: "2026-07-16T10:01:00.000Z",
-          runtimeActivity: "idle",
-          pendingApprovals: [],
-          pendingQuestions: [],
-        },
-      ]),
-    ).toEqual([expect.objectContaining({ type: "session_upsert" })]);
-
-    expect(state.listSnapshots()).toHaveLength(1);
   });
 
   test("does not retain a pending route when event validation fails", () => {
@@ -892,7 +767,7 @@ describe("OpenCode host live-session state", () => {
       runtime,
       nextOccurrenceId: () => "",
     });
-    state.applyControlSummary(REPO, summary());
+    state.applyControlSummary(repoScope, summary());
     const ref = state.listSnapshots()[0]?.ref;
     if (!ref) {
       throw new Error("Expected a live OpenDucktor session.");

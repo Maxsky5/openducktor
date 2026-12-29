@@ -17,15 +17,14 @@ import { cn } from "@/lib/utils";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { AgentChatToolCallPresentation } from "@openducktor/frontend-core/sessions/send/agent-chat.types";
 import { AgentChatAttachmentChip } from "./agent-chat-attachment-chip";
-import { toTranscriptAttachment } from "@openducktor/frontend-core/drafts/agent-chat-attachments";
 import { BrowserToolMessage } from "./agent-chat-browser-tool";
 import { ComputerUseToolMessage } from "./agent-chat-computer-use";
 import { AgentChatHtmlPreview } from "./agent-chat-html-preview";
 import { readHtmlPreviewToolCall } from "@openducktor/frontend-core/sessions/messages/html-preview-tool";
 import { AgentChatMarkdownRenderer } from "./agent-chat-markdown-renderer";
-import { roleLabel } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model";
+import { roleLabel } from "@openducktor/frontend-core/sessions/messages/message-formatting";
 import {
-  resolveInstructionsMessage,
+  isSystemPromptMessage,
   systemMessageLabel,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-kind";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
@@ -46,7 +45,7 @@ import {
   userMessageOriginLabel,
 } from "@openducktor/frontend-core/sessions/messages/agent-chat-user-message-content";
 import { AgentChatSessionChip } from "./agent-chat-session-chip";
-import { AgentMessageSender, type AgentParty } from "./agent-chat-agent-message";
+import { AgentMessageSender } from "./agent-chat-agent-message";
 import { SessionExchange } from "./agent-chat-session-tool-message";
 import {
   isAgentExchangeLine,
@@ -58,18 +57,14 @@ import { WorkflowToolMessage } from "./agent-chat-workflow-tool-message";
 import { DesignerToolOpenAction } from "./agent-chat-designer-tool-action";
 import { readOdtWorkflowsToolCallName } from "@openducktor/frontend-core/sessions/messages/odt-tool-call";
 import { ArtifactToolMessage } from "./agent-chat-artifact-tool-message";
-import { AssistantRoleIcon } from "./agent-role-icon";
-import { useChatWorkflowTask } from "./agent-chat-workflow-context";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import { SubagentMessage } from "./subagent-message";
 import { buildToolSummary } from "@openducktor/frontend-core/sessions/messages/tool-summary";
-import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
 
 type MessageHeaderProps = {
   message: AgentChatMessage;
   timeLabel: string;
   showHeader: boolean;
-  assistantRole: AgentRole | null;
   compactPadding: boolean;
 };
 
@@ -77,10 +72,8 @@ export const MessageHeader = ({
   message,
   timeLabel,
   showHeader,
-  assistantRole,
   compactPadding,
 }: MessageHeaderProps): ReactElement | null => {
-  const task = useChatWorkflowTask();
   if (!showHeader) {
     return null;
   }
@@ -89,20 +82,13 @@ export const MessageHeader = ({
     <header
       className={cn(
         "mb-1 flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground",
-        message.role === "assistant" ? "mb-2" : "mb-1",
         compactPadding ? "" : "px-1",
       )}
     >
       <span className="inline-flex items-center gap-1">
         {message.role === "thinking" ? <Brain className="size-3" /> : null}
         {message.role === "tool" ? <Hammer className="size-3" /> : null}
-        {message.role === "assistant" && assistantRole ? (
-          <AssistantRoleIcon role={assistantRole} />
-        ) : null}
-        {message.role === "assistant" && assistantRole
-          ? (task?.taskWorkflow.catalogRole(assistantRole)?.label ??
-            roleLabel(message.role, message))
-          : roleLabel(message.role, message)}
+        {roleLabel(message)}
       </span>
       {timeLabel ? <span className="font-normal normal-case">{timeLabel}</span> : null}
     </header>
@@ -173,20 +159,22 @@ const renderUserMessageInlineContent = (nodes: UserMessageContentNode[]): ReactE
 };
 
 type SessionNoticeMessageProps = {
-  message: AgentChatMessage;
+  title: string;
+  content: string;
   timeLabel: string;
 };
 
-const SessionNoticeMessage = ({ message, timeLabel }: SessionNoticeMessageProps): ReactElement => {
-  const meta = message.meta?.kind === "session_notice" ? message.meta : null;
+const SessionNoticeMessage = ({
+  title,
+  content,
+  timeLabel,
+}: SessionNoticeMessageProps): ReactElement => {
   return (
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0 space-y-1">
-        <p className="text-[11px] font-semibold uppercase tracking-wide opacity-80">
-          {meta?.title ?? "Notice"}
-        </p>
+        <p className="text-[11px] font-semibold uppercase tracking-wide opacity-80">{title}</p>
         <AgentChatTranscriptProse className="leading-6 text-inherit">
-          {message.content}
+          {content}
         </AgentChatTranscriptProse>
       </div>
       {timeLabel ? <span className="shrink-0 text-[11px] opacity-70">{timeLabel}</span> : null}
@@ -261,8 +249,7 @@ const UserMessageDisplayContent = ({ display }: { display: UserMessageDisplay })
           {attachments.map((part) => (
             <AgentChatAttachmentChip
               key={part.attachment.id}
-              variant="transcript"
-              attachment={toTranscriptAttachment(part.attachment)}
+              attachment={part.attachment}
               className="w-32"
             />
           ))}
@@ -333,18 +320,6 @@ const UserMessageMeta = ({
   </div>
 );
 
-/** The sender of a message that another agent or the OpenDucktor tools sent, or null. */
-const readAgentParty = (origin: UserMessageOrigin | null): AgentParty | null => {
-  if (!origin || origin.kind === "automation") return null;
-  if (origin.kind === "tools") return { kind: "tools" };
-  return {
-    kind: "session",
-    session: origin.session,
-    label: origin.displayName,
-    title: origin.displayName,
-  };
-};
-
 const UserMessage = ({
   message,
   timeLabel,
@@ -355,7 +330,7 @@ const UserMessage = ({
   const display = useUserMessageDisplay(message);
   const { isUnread, origin } = display;
   // A message that another agent or the tools sent names its sender above the bubble.
-  const agentParty = readAgentParty(origin);
+  const agentParty = origin && origin.kind !== "automation" ? origin : null;
   const originLabel = origin && !agentParty ? userMessageOriginLabel(origin) : null;
 
   return (
@@ -567,11 +542,10 @@ const renderSystemMessage = (
   systemPromptBody: string,
   sessionRuntimeKind: RuntimeKind | null,
 ): ReactElement | null => {
-  const instructions = resolveInstructionsMessage(message, systemPromptBody);
-  if (instructions) {
+  if (isSystemPromptMessage(message)) {
     return (
-      <SystemMessageDisclosure label={instructions.toggleLabel} text={instructions.markdown}>
-        <AgentChatMarkdownRenderer markdown={instructions.markdown} variant="compact" />
+      <SystemMessageDisclosure label="Show system prompt" text={systemPromptBody}>
+        <AgentChatMarkdownRenderer markdown={systemPromptBody} variant="compact" />
       </SystemMessageDisclosure>
     );
   }
@@ -648,7 +622,9 @@ export const MessageBody = ({
   }
 
   if (meta?.kind === "session_notice") {
-    return <SessionNoticeMessage message={message} timeLabel={timeLabel} />;
+    return (
+      <SessionNoticeMessage title={meta.title} content={message.content} timeLabel={timeLabel} />
+    );
   }
 
   const systemMessage = renderSystemMessage(message, systemPromptBody, sessionRuntimeKind);

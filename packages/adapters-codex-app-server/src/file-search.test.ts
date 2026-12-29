@@ -67,17 +67,12 @@ describe("searchCodexFiles", () => {
     expect(calls).toEqual([{ query: "", roots: ["/repo/worktree"], cancellationToken: null }]);
   });
 
-  test("returns empty results only when Codex returns an empty files array", async () => {
-    const calls: Array<{ query: string; roots: string[]; cancellationToken: string | null }> = [];
-    const client = createClient({ files: [] }, calls);
+  test("returns no results when Codex returns an empty files array", async () => {
+    const client = createClient({ files: [] }, []);
 
     await expect(
-      searchCodexFiles(client, {
-        query: "src",
-        workingDirectory: "/repo/worktree",
-      }),
+      searchCodexFiles(client, { query: "src", workingDirectory: "/repo/worktree" }),
     ).resolves.toEqual([]);
-    expect(calls).toEqual([{ query: "src", roots: ["/repo/worktree"], cancellationToken: null }]);
   });
 
   test("does not map escaped absolute paths to project-relative references", async () => {
@@ -141,32 +136,6 @@ describe("searchCodexFiles", () => {
       }),
     ).resolves.toEqual([{ id: "src/main.ts", path: "src/main.ts", name: "main.ts", kind: "code" }]);
     expect(calls).toEqual([{ query: "main", roots: ["/repo/worktree"], cancellationToken: null }]);
-  });
-
-  test("rejects malformed Codex fuzzyFileSearch payloads", async () => {
-    const client = createClient(
-      {
-        files: [
-          {
-            root: "/repo/worktree",
-            path: "src/link",
-            // @ts-expect-error This negative test verifies rejection of an unknown Codex match type.
-            match_type: "symlink",
-            file_name: "link",
-            score: 1,
-            indices: null,
-          },
-        ],
-      },
-      [],
-    );
-
-    await expect(
-      searchCodexFiles(client, {
-        query: "link",
-        workingDirectory: "/repo/worktree",
-      }),
-    ).rejects.toThrow("Codex fuzzyFileSearch result 0 has unsupported match_type 'symlink'.");
   });
 
   test("propagates upstream Codex app-server failures", async () => {

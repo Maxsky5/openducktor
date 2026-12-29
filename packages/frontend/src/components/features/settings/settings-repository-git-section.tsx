@@ -20,31 +20,28 @@ import { GitProviderSelector, type GitProviderSelection } from "./git-provider-s
 type RepositoryGitSectionProps = {
   /** The checkout of the selected workspace, or null when it has none on this computer. */
   selectedCheckout: WorkspaceCheckoutRef | null;
-  selectedRepoConfig: SettingsRepoConfig | null;
+  selectedRepoConfig: SettingsRepoConfig;
   /** The saved provider of the repository. A switch back to it restores its saved settings. */
-  savedGitProvider?: GitProviderConfig | null;
+  savedGitProvider: GitProviderConfig | null;
   providerState: GitProviderState;
   disabled: boolean;
   onDetectGithubRepository: () => Promise<GitProviderRepository | null>;
-  onSaveSettings?: () => Promise<boolean>;
-  onGitProviderValidationChange?: (errorCount: number) => void;
+  onSaveSettings: () => Promise<boolean>;
+  onGitProviderValidationChange: (errorCount: number) => void;
   onUpdateSelectedRepoConfig: (
     updater: (current: SettingsRepoConfig) => SettingsRepoConfig,
   ) => void;
 };
 
-const ignoreValidationChange = (): void => undefined;
-const ignoreSaveSettings = async (): Promise<boolean> => false;
-
 export function RepositoryGitSection({
   selectedCheckout,
   selectedRepoConfig,
-  savedGitProvider = null,
+  savedGitProvider,
   providerState,
   disabled,
   onDetectGithubRepository,
-  onSaveSettings = ignoreSaveSettings,
-  onGitProviderValidationChange = ignoreValidationChange,
+  onSaveSettings,
+  onGitProviderValidationChange,
   onUpdateSelectedRepoConfig,
 }: RepositoryGitSectionProps): ReactElement {
   const model = useRepositoryGitSectionModel({
@@ -55,14 +52,6 @@ export function RepositoryGitSection({
     selectedRepoConfig,
     selectedWorkspaceId: selectedCheckout?.workspaceId ?? null,
   });
-
-  if (!selectedRepoConfig) {
-    return (
-      <div className="rounded-md border border-warning-border bg-warning-surface p-3 text-sm text-warning-surface-foreground">
-        Select a repository to edit Git provider settings.
-      </div>
-    );
-  }
 
   const selectedProviderId = selectedRepoConfig.git.provider?.id;
   const selectProvider = (providerId: Exclude<GitProviderSelection, "unsupported">): void => {

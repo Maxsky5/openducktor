@@ -20,28 +20,22 @@ import {
   submitWorkspaceSessionDraft,
 } from "./launch-workspace-session-draft";
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
+import { workspaceSessionRecord } from "../../test-support/workspace-session-fixtures";
 
 const WORKSPACE_ID = "ws-1";
 const REPO_PATH = "/repo";
 
 const CHECKOUT = { runnerId: TEST_RUNNER_ID, workspaceId: WORKSPACE_ID };
 
-const savedRecord = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
-  id: "saved-1",
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "codex",
-  externalSessionId: "native-1",
-  executionTarget: { kind: "local_repo_root", workingDirectory: REPO_PATH },
-  roleSnapshot: null,
-  selectedModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
-  generatedTitle: "Session title",
-  manualTitle: null,
-  targetBranch: { remote: "origin", branch: "main" },
-  createdAt: 1000,
-  updatedAt: 1000,
-  archivedAt: null,
-  ...overrides,
-});
+const savedRecord = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSession =>
+  workspaceSessionRecord("saved-1", {
+    externalSessionId: "native-1",
+    executionTarget: { kind: "local_repo_root", workingDirectory: REPO_PATH },
+    selectedModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
+    generatedTitle: "Session title",
+    targetBranch: { remote: "origin", branch: "main" },
+    ...overrides,
+  });
 
 const launchRequest = (draftId: string): WorkspaceSessionLaunchRequest => ({
   runnerId: TEST_RUNNER_ID,

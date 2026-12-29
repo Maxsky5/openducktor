@@ -8,6 +8,7 @@ import {
   createMemoryHostStores,
   createRecordingFeedback,
 } from "../test-support/memory-device-store";
+import { releaseDemoTree } from "../test-support/release-demo-tree";
 import {
   createHostSessionOwner,
   type DemoHostSession,
@@ -27,7 +28,7 @@ afterEach(async () => {
   for (const owner of owners.splice(0)) {
     const state = owner.getState();
     if (state.status === "active" && state.session.kind === "demo")
-      await release(owner, () => owner.exitDemo());
+      await releaseDemoTree(owner, () => owner.exitDemo());
   }
 });
 
@@ -84,17 +85,6 @@ const demoSession = (owner: HostSessionOwner): DemoHostSession => {
   return state.session;
 };
 
-/** Runs a reset or an exit and acknowledges the unmount of the demo tree, as the app does. */
-const release = async (owner: HostSessionOwner, run: () => Promise<void>, failure?: Error) => {
-  const { sessionKey } = demoSession(owner);
-  const stop = owner.subscribe(() => {
-    if (owner.getState().status !== "switching") return;
-    stop();
-    queueMicrotask(() => owner.acknowledgeDemoTreeRelease(sessionKey, failure));
-  });
-  await run();
-};
-
 describe("host session owner demo", () => {
   test("opens the demo without any saved host, credential, transport, or device write", async () => {
     const { owner, appStore, realAccess } = setup();
@@ -126,7 +116,7 @@ describe("host session owner demo", () => {
       { workspaceId: "fieldnotes" },
       { title: "A demo change", issueType: "task", priority: 2 },
     );
-    await release(owner, () => owner.resetDemo());
+    await releaseDemoTree(owner, () => owner.resetDemo());
     const second = demoSession(owner);
     expect(second.sessionKey).not.toBe(first.sessionKey);
     expect(lifetimes[0]?.aborted).toBe(true);
@@ -140,7 +130,7 @@ describe("host session owner demo", () => {
     const { owner, appStore, realAccess } = setup();
     const before = new Map(appStore.values);
     await owner.enterDemo();
-    await release(owner, () => owner.exitDemo());
+    await releaseDemoTree(owner, () => owner.exitDemo());
     const state = owner.getState();
     expect(state.status).toBe("no_host");
     expect(state.status === "no_host" && state.hosts.map((host) => host.label)).toEqual(["Studio"]);
@@ -151,7 +141,7 @@ describe("host session owner demo", () => {
   test("shows a cleanup failure on host selection and opens no new demo", async () => {
     const { owner, feedback } = setup();
     await owner.enterDemo();
-    await release(owner, () => owner.resetDemo(), new Error("A preview file stayed."));
+    await releaseDemoTree(owner, () => owner.resetDemo(), new Error("A preview file stayed."));
     expect(owner.getState().status).toBe("no_host");
     expect(feedback.messages).toContainEqual({
       kind: "error",

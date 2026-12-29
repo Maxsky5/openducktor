@@ -1,3 +1,4 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { expect, test } from "bun:test";
 import {
   TEST_RUNNER_ID,
@@ -68,6 +69,7 @@ import {
   createWorkspaceRecordFixture,
   createWorkspaceStateFixture,
 } from "@/test-utils/shared-test-fixtures";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 
 const REPO_PATH = "/repo";
 
@@ -85,16 +87,7 @@ const BRANCHES: GitBranch[] = [
 const MODEL_CATALOG = createRuntimeCatalogFixture({
   models: {
     runtime: CODEX_RUNTIME_DESCRIPTOR,
-    models: [
-      {
-        id: "openai/gpt-5",
-        providerId: "openai",
-        providerName: "OpenAI",
-        modelId: "gpt-5",
-        modelName: "GPT-5",
-        variants: ["high"],
-      },
-    ],
+    models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT-5", { variants: ["high"] })],
     defaultModelsByProvider: { openai: "gpt-5" },
     profiles: [],
   },
@@ -103,22 +96,15 @@ const MODEL_CATALOG = createRuntimeCatalogFixture({
 const makeSessionRecord = (
   id: string,
   overrides: Partial<WorkspaceSession> = {},
-): WorkspaceSession => ({
-  id,
-  runtimeKind: "codex",
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: null,
-  executionTarget: { kind: "local_repo_root", workingDirectory: REPO_PATH },
-  roleSnapshot: null,
-  selectedModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
-  generatedTitle: null,
-  manualTitle: null,
-  targetBranch: { remote: "origin", branch: "main" },
-  createdAt: 1000,
-  updatedAt: 1000,
-  archivedAt: null,
-  ...overrides,
-});
+): WorkspaceSession =>
+  workspaceSessionRecord(id, {
+    externalSessionId: null,
+    executionTarget: { kind: "local_repo_root", workingDirectory: REPO_PATH },
+    selectedModel: { runtimeKind: "codex", providerId: "openai", modelId: "gpt-5" },
+    generatedTitle: null,
+    targetBranch: { remote: "origin", branch: "main" },
+    ...overrides,
+  });
 
 const makeRuntimeSession = (externalSessionId: string): AgentSessionControlSummary => ({
   runnerId: TEST_RUNNER_ID,
@@ -239,7 +225,7 @@ function renderHandoffApp({
                       workspaces: [WORKSPACE],
                     })}
                   >
-                    <TaskSnapshotContext value={tasksState}>
+                    <TaskSnapshotContext value={{ tasks: [], isLoadingTasks: false }}>
                       <TasksStateContext value={tasksState}>
                         <WorkspaceBranchStateContext
                           // SAFETY: test double stubs only the branch context fields read by SessionsPage.
@@ -250,7 +236,6 @@ function renderHandoffApp({
                               isSwitchingBranch: false,
                               isLoadingBranches: false,
                               branchesError: null,
-                              refreshBranches: async () => {},
                               switchBranch: async () => {},
                             } as never
                           }

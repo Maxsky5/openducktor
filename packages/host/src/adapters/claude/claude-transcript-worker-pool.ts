@@ -2,6 +2,7 @@ import { Worker } from "node:worker_threads";
 import { Effect } from "effect";
 import { siblingWorkerUrl } from "../../infrastructure/sibling-worker-url";
 import { HostOperationError } from "../../effect/host-errors";
+import { isPlainHostOperationError } from "./claude-transcript-error";
 import type {
   ClaudeTranscriptWorkerBatch,
   ClaudeTranscriptWorkerFailureReason,
@@ -39,9 +40,6 @@ const workerFailure = (phase: string, cause?: unknown) =>
     message: "Cannot read the Claude transcript in a worker. Load the session again.",
     cause,
   });
-
-const isWorkerFailure = (cause: unknown): cause is HostOperationError =>
-  cause instanceof HostOperationError && cause.details === undefined;
 
 export const createClaudeTranscriptWorkerPool = (
   options: ClaudeTranscriptWorkerOptions = { mode: "history" },
@@ -147,5 +145,5 @@ export const createClaudeTranscriptWorkerPool = (
         throw failure;
       }
     },
-    catch: (cause) => (isWorkerFailure(cause) ? cause : workerFailure("start", cause)),
+    catch: (cause) => (isPlainHostOperationError(cause) ? cause : workerFailure("start", cause)),
   });

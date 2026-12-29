@@ -67,7 +67,6 @@ export function ToggleChips({
   size = "md",
   min = 0,
   leading,
-  chosenClass,
   onChange,
 }: {
   label: string;
@@ -78,14 +77,11 @@ export function ToggleChips({
   /** The icon of an option that is off. */
   Icon: LucideIcon;
   color: ChipColor;
-  /** `sm` fits inside a condition. */
   size?: "sm" | "md";
   /** The fewest chosen values. The last ones cannot turn off. */
   min?: number;
   /** A mark of each option in place of the icon, such as the colour of a state. */
   leading?: ((value: string) => ReactNode) | undefined;
-  /** The colour of a chosen chip from a design system style, such as an issue type badge. */
-  chosenClass?: ((value: string) => string) | undefined;
   onChange: (values: string[]) => void;
 }): ReactElement {
   const { readOnly } = useInspector();
@@ -137,7 +133,7 @@ export function ToggleChips({
           "inline-flex items-center gap-1.5 rounded-full border font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default aria-disabled:cursor-not-allowed [&_svg]:size-3.5",
           size === "sm" ? "h-6 px-2.5 text-xs [&_svg]:size-3" : "h-8 px-3 text-[13px]",
           on
-            ? (chosenClass?.(value) ?? ON_CLASSES[color])
+            ? ON_CLASSES[color]
             : "border-border bg-card text-muted-foreground hover:border-foreground/25 hover:text-foreground",
           !known && "border-destructive-border text-destructive-muted",
         )}

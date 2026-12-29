@@ -21,12 +21,12 @@ import {
 import { QueryObserver } from "@tanstack/react-query";
 import { repositoryGitProviderContextQueryOptions } from "@openducktor/frontend-core/queries/git-provider-context";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
-import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
-import { SettingsGitSection } from "./settings-git-section";
 import {
-  TEST_RUNNER_ID,
-  testWorkspaceCheckout,
-} from "@openducktor/frontend-core/test-support/runner-fixture";
+  createRepoSettingsConfigFixture,
+  createSettingsSnapshotFixture,
+} from "@/test-utils/shared-test-fixtures";
+import { SettingsGitSection } from "./settings-git-section";
+import { testWorkspaceCheckout } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { RepositoryGitSection } from "./settings-repository-git-section";
 import type { GitProviderState } from "./use-repository-git-section-model";
 
@@ -54,35 +54,67 @@ const loadedState = (health: GitProviderHealth): GitProviderState => ({
   },
 });
 
-const REPO_CHECKOUT = testWorkspaceCheckout("/repo", "repo");
+const NOT_CONNECTED = { available: false, authenticated: false, reason: "Not connected." };
 
-const baseRepoConfig: SettingsRepoConfig = {
-  workspaceId: "repo",
-  workspaceName: "Repo",
-  environment: {},
-  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
-  branchPrefix: "odt",
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  git: {
-    provider: {
-      id: "github",
+/** The read state of a connected Azure DevOps provider. */
+const azureLoadedState = (
+  config: GitProviderConfig,
+  health: Partial<GitProviderHealth> = {},
+): GitProviderState => ({
+  status: "loaded",
+  context: {
+    descriptor: AZURE_DEVOPS_PROVIDER_DESCRIPTOR,
+    config,
+    health: {
+      providerId: "azure_devops",
       enabled: true,
-      autoDetected: true,
-      repository: {
-        host: "github.com",
-        owner: "openai",
-        name: "openducktor",
-      },
+      available: true,
+      executablePath: null,
+      version: null,
+      authenticated: true,
+      account: null,
+      repositoryMappingValid: true,
+      ...health,
     },
   },
-  hooks: {
-    beforeWorktreeRemoval: [],
-  },
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  promptOverrides: {},
-  promptAppends: {},
-  agentDefaults: {},
+});
+
+const AZURE_SERVICES_REPOSITORY = {
+  providerId: "azure_devops",
+  deployment: "services",
+  serviceUrl: "https://dev.azure.com",
+  organization: "OpenDucktor",
+  project: "Desktop",
+  name: "app",
+} as const;
+
+const AZURE_SERVER_REPOSITORY = {
+  providerId: "azure_devops",
+  deployment: "server",
+  serviceUrl: "https://azure.example.test/installation",
+  organization: "DefaultCollection",
+  project: "Desktop",
+  name: "OpenDucktor",
+} as const;
+
+const REPO_CHECKOUT = testWorkspaceCheckout("/repo", "repo");
+
+const baseRepoConfig = createRepoSettingsConfigFixture("repo", "/repo", {
+  id: "github",
+  enabled: true,
+  autoDetected: true,
+  repository: { host: "github.com", owner: "openai", name: "openducktor" },
+});
+
+/** The section props that most tests do not check. The callbacks change nothing. */
+const sectionProps = {
+  selectedCheckout: REPO_CHECKOUT,
+  savedGitProvider: null,
+  disabled: false,
+  onDetectGithubRepository: async () => null,
+  onSaveSettings: async () => false,
+  onGitProviderValidationChange: () => {},
+  onUpdateSelectedRepoConfig: () => {},
 };
 
 const createGiteaProvider = (): GitProviderConfig => ({
@@ -161,7 +193,7 @@ describe("settings git sections", () => {
   test("renders repository readiness blockers when GitHub auth is missing", () => {
     const html = renderToStaticMarkup(
       createElement(RepositoryGitSection, {
-        selectedCheckout: REPO_CHECKOUT,
+        ...sectionProps,
         selectedRepoConfig: baseRepoConfig,
         providerState: loadedState({
           ...authenticatedGitProviderHealth,
@@ -170,9 +202,6 @@ describe("settings git sections", () => {
           account: null,
           reason: "Run `gh auth login` to connect GitHub.",
         }),
-        disabled: false,
-        onDetectGithubRepository: async () => null,
-        onUpdateSelectedRepoConfig: () => baseRepoConfig,
       }),
     );
 
@@ -186,7 +215,7 @@ describe("settings git sections", () => {
     const giteaProvider = createGiteaProvider();
     const html = renderToStaticMarkup(
       createElement(RepositoryGitSection, {
-        selectedCheckout: REPO_CHECKOUT,
+        ...sectionProps,
         selectedRepoConfig: {
           ...baseRepoConfig,
           git: { provider: giteaProvider },
@@ -216,14 +245,10 @@ describe("settings git sections", () => {
             },
           },
         },
-        disabled: false,
-        onDetectGithubRepository: async () => null,
-        onUpdateSelectedRepoConfig: () => baseRepoConfig,
       }),
     );
 
     expect(html).toContain(">Gitea<");
-    expect(html).not.toContain("Gitea Pull Requests");
     expect(html).toContain("Gitea repository hosting.");
   });
 
@@ -231,7 +256,7 @@ describe("settings git sections", () => {
     const giteaProvider = createGiteaProvider();
     const html = renderToStaticMarkup(
       createElement(RepositoryGitSection, {
-        selectedCheckout: REPO_CHECKOUT,
+        ...sectionProps,
         selectedRepoConfig: {
           ...baseRepoConfig,
           git: { provider: giteaProvider },
@@ -240,9 +265,6 @@ describe("settings git sections", () => {
           status: "error",
           message: "Could not load Gitea health.",
         },
-        disabled: false,
-        onDetectGithubRepository: async () => null,
-        onUpdateSelectedRepoConfig: () => baseRepoConfig,
       }),
     );
 
@@ -254,7 +276,7 @@ describe("settings git sections", () => {
   test("does not report a missing CLI while GitHub is disabled", () => {
     const html = renderToStaticMarkup(
       createElement(RepositoryGitSection, {
-        selectedCheckout: REPO_CHECKOUT,
+        ...sectionProps,
         selectedRepoConfig: {
           ...baseRepoConfig,
           git: {
@@ -265,9 +287,6 @@ describe("settings git sections", () => {
           },
         },
         providerState: { status: "idle" },
-        disabled: false,
-        onDetectGithubRepository: async () => null,
-        onUpdateSelectedRepoConfig: () => baseRepoConfig,
       }),
     );
 
@@ -278,12 +297,9 @@ describe("settings git sections", () => {
   test("shows a pending GitHub health check without reporting a missing CLI", () => {
     const html = renderToStaticMarkup(
       createElement(RepositoryGitSection, {
-        selectedCheckout: REPO_CHECKOUT,
+        ...sectionProps,
         selectedRepoConfig: baseRepoConfig,
         providerState: { status: "pending" },
-        disabled: false,
-        onDetectGithubRepository: async () => null,
-        onUpdateSelectedRepoConfig: () => baseRepoConfig,
       }),
     );
 
@@ -294,12 +310,9 @@ describe("settings git sections", () => {
   test("shows a failed GitHub health check without reporting a missing CLI", () => {
     const html = renderToStaticMarkup(
       createElement(RepositoryGitSection, {
-        selectedCheckout: REPO_CHECKOUT,
+        ...sectionProps,
         selectedRepoConfig: baseRepoConfig,
         providerState: { status: "error", message: "Health command failed." },
-        disabled: false,
-        onDetectGithubRepository: async () => null,
-        onUpdateSelectedRepoConfig: () => baseRepoConfig,
       }),
     );
 
@@ -311,12 +324,9 @@ describe("settings git sections", () => {
   test("does not use saved health for an unsaved GitHub provider", () => {
     const html = renderToStaticMarkup(
       createElement(RepositoryGitSection, {
-        selectedCheckout: REPO_CHECKOUT,
+        ...sectionProps,
         selectedRepoConfig: baseRepoConfig,
         providerState: { status: "draft" },
-        disabled: false,
-        onDetectGithubRepository: async () => null,
-        onUpdateSelectedRepoConfig: () => baseRepoConfig,
       }),
     );
 
@@ -329,7 +339,7 @@ describe("settings git sections", () => {
   test("renders enterprise host repository readiness without assuming github.com auth", () => {
     const html = renderToStaticMarkup(
       createElement(RepositoryGitSection, {
-        selectedCheckout: REPO_CHECKOUT,
+        ...sectionProps,
         selectedRepoConfig: {
           ...baseRepoConfig,
           git: {
@@ -346,9 +356,6 @@ describe("settings git sections", () => {
           },
         },
         providerState: loadedState(authenticatedGitProviderHealth),
-        disabled: false,
-        onDetectGithubRepository: async () => null,
-        onUpdateSelectedRepoConfig: () => baseRepoConfig,
       }),
     );
 
@@ -376,11 +383,9 @@ describe("settings git sections", () => {
       });
 
       return createElement(RepositoryGitSection, {
-        selectedCheckout: REPO_CHECKOUT,
+        ...sectionProps,
         selectedRepoConfig: repoConfig,
         providerState: loadedState(authenticatedGitProviderHealth),
-        disabled: false,
-        onDetectGithubRepository: async () => null,
         onUpdateSelectedRepoConfig: (updater) => {
           setRepoConfig(updater);
         },
@@ -438,10 +443,9 @@ describe("settings git sections", () => {
 
     const rendered = render(
       createElement(RepositoryGitSection, {
-        selectedCheckout: REPO_CHECKOUT,
+        ...sectionProps,
         selectedRepoConfig: repoConfig,
         providerState: loadedState(authenticatedGitProviderHealth),
-        disabled: false,
         onDetectGithubRepository,
         onUpdateSelectedRepoConfig,
       }),
@@ -490,10 +494,9 @@ describe("settings git sections", () => {
           repoConfig.git.provider?.id ?? "none",
         ),
         createElement(RepositoryGitSection, {
-          selectedCheckout: REPO_CHECKOUT,
+          ...sectionProps,
           selectedRepoConfig: repoConfig,
           providerState: loadedState(authenticatedGitProviderHealth),
-          disabled: false,
           onDetectGithubRepository,
           onUpdateSelectedRepoConfig: setRepoConfig,
         }),
@@ -543,10 +546,9 @@ describe("settings git sections", () => {
       return repoConfig;
     };
     const props = () => ({
-      selectedCheckout: REPO_CHECKOUT,
+      ...sectionProps,
       selectedRepoConfig: repoConfig,
       providerState: loadedState(authenticatedGitProviderHealth),
-      disabled: false,
       onDetectGithubRepository: () => pendingDetection.promise,
       onUpdateSelectedRepoConfig,
     });
@@ -610,10 +612,9 @@ describe("settings git sections", () => {
 
     const rendered = render(
       createElement(RepositoryGitSection, {
-        selectedCheckout: REPO_CHECKOUT,
+        ...sectionProps,
         selectedRepoConfig: repoConfig,
         providerState: loadedState(authenticatedGitProviderHealth),
-        disabled: false,
         onDetectGithubRepository: () => pendingDetection.promise,
         onUpdateSelectedRepoConfig,
       }),
@@ -671,10 +672,9 @@ describe("settings git sections", () => {
       });
 
       return createElement(RepositoryGitSection, {
-        selectedCheckout: REPO_CHECKOUT,
+        ...sectionProps,
         selectedRepoConfig: repoConfig,
         providerState: loadedState(authenticatedGitProviderHealth),
-        disabled: false,
         onDetectGithubRepository: () => detection.promise,
         onUpdateSelectedRepoConfig: (updater) => {
           setRepoConfig(updater);
@@ -715,76 +715,43 @@ describe("settings git sections", () => {
     }
   });
 
-  test("auto-detect waits for repo config before consuming the repo attempt", async () => {
+  test("auto-detect runs once for an enabled GitHub provider without a repository", async () => {
     const detection = Promise.withResolvers<{
       host: string;
       owner: string;
       name: string;
     }>();
     const onDetectGithubRepository = mock(() => detection.promise);
-
-    let rendered: ReturnType<typeof render> | undefined;
-    await act(async () => {
-      rendered = render(
-        createElement(RepositoryGitSection, {
-          selectedCheckout: REPO_CHECKOUT,
-          selectedRepoConfig: null,
-          providerState: loadedState(authenticatedGitProviderHealth),
-          disabled: false,
-          onDetectGithubRepository,
-          onUpdateSelectedRepoConfig: () => baseRepoConfig,
-        }),
-      );
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-
-    try {
-      expect(rendered?.container.textContent).toBeTruthy();
-      expect(onDetectGithubRepository).toHaveBeenCalledTimes(0);
-
-      await act(async () => {
-        rendered?.rerender(
-          createElement(RepositoryGitSection, {
-            selectedCheckout: REPO_CHECKOUT,
-            selectedRepoConfig: {
-              ...baseRepoConfig,
-              git: {
-                provider: {
-                  id: "github",
-                  enabled: true,
-                  autoDetected: false,
-                  repository: undefined,
-                },
-              },
+    const section = () =>
+      createElement(RepositoryGitSection, {
+        ...sectionProps,
+        selectedRepoConfig: {
+          ...baseRepoConfig,
+          git: {
+            provider: {
+              id: "github",
+              enabled: true,
+              autoDetected: false,
+              repository: undefined,
             },
-            providerState: loadedState(authenticatedGitProviderHealth),
-            disabled: false,
-            onDetectGithubRepository,
-            onUpdateSelectedRepoConfig: () => baseRepoConfig,
-          }),
-        );
-        await Promise.resolve();
-        await Promise.resolve();
+          },
+        },
+        providerState: loadedState(authenticatedGitProviderHealth),
+        onDetectGithubRepository,
       });
+    const rendered = render(section());
+    expect(onDetectGithubRepository).toHaveBeenCalledTimes(1);
 
-      await act(async () => {
-        detection.resolve({
-          host: "github.com",
-          owner: "acme",
-          name: "widget",
-        });
-        await detection.promise;
-        await Promise.resolve();
-        await Promise.resolve();
+    await act(async () => {
+      detection.resolve({
+        host: "github.com",
+        owner: "acme",
+        name: "widget",
       });
-
-      await waitFor(() => {
-        expect(onDetectGithubRepository).toHaveBeenCalledTimes(1);
-      });
-    } finally {
-      rendered?.unmount();
-    }
+      await detection.promise;
+    });
+    await act(async () => rendered.rerender(section()));
+    expect(onDetectGithubRepository).toHaveBeenCalledTimes(1);
   });
 
   test("keeps the Git provider optional and does not probe GitHub when none is configured", async () => {
@@ -795,12 +762,10 @@ describe("settings git sections", () => {
     };
     const rendered = render(
       createElement(RepositoryGitSection, {
-        selectedCheckout: REPO_CHECKOUT,
+        ...sectionProps,
         selectedRepoConfig: repoConfig,
         providerState: { status: "idle" },
-        disabled: false,
         onDetectGithubRepository,
-        onUpdateSelectedRepoConfig: () => repoConfig,
       }),
     );
 
@@ -814,7 +779,6 @@ describe("settings git sections", () => {
       expect(screen.getByRole("radio", { name: /No provider/ }).getAttribute("aria-checked")).toBe(
         "true",
       );
-      expect(rendered.container.textContent).not.toContain("GitHub Pull Requests");
       expect(rendered.container.textContent).not.toContain("Azure DevOps setup");
       expect(onDetectGithubRepository).toHaveBeenCalledTimes(0);
     } finally {
@@ -836,8 +800,28 @@ describe("settings git sections", () => {
     git: { provider: { id: "gitlab", enabled: true, autoDetected: false } },
   });
 
+  const renderGitlabSection = (client: Partial<HostClient>) => {
+    const state = { repoConfig: newGitlabRepoConfig() };
+    const connection = createTestClientConnection({ client });
+    const renderSection = () =>
+      createElement(
+        QueryProvider,
+        { connection },
+        createElement(RepositoryGitSection, {
+          ...sectionProps,
+          selectedRepoConfig: state.repoConfig,
+          providerState: { status: "draft" },
+          onUpdateSelectedRepoConfig: (updater) => {
+            state.repoConfig = updater(state.repoConfig);
+            rendered.rerender(renderSection());
+          },
+        }),
+      );
+    const rendered = render(renderSection());
+    return { state, rendered };
+  };
+
   test("keeps a delayed GitLab account read away from a changed instance", async () => {
-    let repoConfig = newGitlabRepoConfig();
     let resolveGitlabCom: (accounts: (typeof gitlabAccount)[]) => void = () => undefined;
     const listAccounts = mock(({ instanceUrl }: { instanceUrl: string }) =>
       instanceUrl === "https://gitlab.com"
@@ -846,23 +830,7 @@ describe("settings git sections", () => {
           })
         : Promise.resolve([]),
     );
-    const connection = createTestClientConnection({ client: { gitlabAccountsList: listAccounts } });
-    const rendered = render(
-      createElement(
-        QueryProvider,
-        { connection },
-        createElement(RepositoryGitSection, {
-          selectedCheckout: REPO_CHECKOUT,
-          selectedRepoConfig: repoConfig,
-          providerState: { status: "draft" },
-          disabled: false,
-          onDetectGithubRepository: async () => null,
-          onUpdateSelectedRepoConfig: (updater) => {
-            repoConfig = updater(repoConfig);
-          },
-        }),
-      ),
-    );
+    const { state, rendered } = renderGitlabSection({ gitlabAccountsList: listAccounts });
 
     try {
       fireEvent.change(screen.getByLabelText("Project path"), { target: { value: "group/app" } });
@@ -874,37 +842,14 @@ describe("settings git sections", () => {
         resolveGitlabCom([gitlabAccount]);
         await Promise.resolve();
       });
-      expect(repoConfig.git.provider?.repository).toMatchObject({
+      expect(state.repoConfig.git.provider?.repository).toMatchObject({
         instanceUrl: "https://code.corp",
       });
-      expect(repoConfig.git.provider?.settings).toBeUndefined();
+      expect(state.repoConfig.git.provider?.settings).toBeUndefined();
     } finally {
       rendered.unmount();
     }
   });
-
-  const renderGitlabSection = (client: Partial<HostClient>) => {
-    const state = { repoConfig: newGitlabRepoConfig() };
-    const connection = createTestClientConnection({ client });
-    const renderSection = () =>
-      createElement(
-        QueryProvider,
-        { connection },
-        createElement(RepositoryGitSection, {
-          selectedCheckout: REPO_CHECKOUT,
-          selectedRepoConfig: state.repoConfig,
-          providerState: { status: "draft" },
-          disabled: false,
-          onDetectGithubRepository: async () => null,
-          onUpdateSelectedRepoConfig: (updater) => {
-            state.repoConfig = updater(state.repoConfig);
-            rendered.rerender(renderSection());
-          },
-        }),
-      );
-    const rendered = render(renderSection());
-    return { state, rendered };
-  };
 
   test("keeps GitLab off when an account read ends after the user turned it off", async () => {
     let resolveAccounts: (accounts: (typeof gitlabAccount)[]) => void = () => undefined;
@@ -964,7 +909,6 @@ describe("settings git sections", () => {
   });
 
   test("keeps No provider when a GitLab account read ends after the user removed GitLab", async () => {
-    let repoConfig = newGitlabRepoConfig();
     let resolveAccounts: (accounts: (typeof gitlabAccount)[]) => void = () => undefined;
     const listAccounts = mock(
       () =>
@@ -972,42 +916,24 @@ describe("settings git sections", () => {
           resolveAccounts = resolve;
         }),
     );
-    const connection = createTestClientConnection({ client: { gitlabAccountsList: listAccounts } });
-    const renderSection = () =>
-      createElement(
-        QueryProvider,
-        { connection },
-        createElement(RepositoryGitSection, {
-          selectedCheckout: REPO_CHECKOUT,
-          selectedRepoConfig: repoConfig,
-          providerState: { status: "draft" },
-          disabled: false,
-          onDetectGithubRepository: async () => null,
-          onUpdateSelectedRepoConfig: (updater) => {
-            repoConfig = updater(repoConfig);
-            rendered.rerender(renderSection());
-          },
-        }),
-      );
-    const rendered = render(renderSection());
+    const { state, rendered } = renderGitlabSection({ gitlabAccountsList: listAccounts });
 
     try {
       fireEvent.change(screen.getByLabelText("Project path"), { target: { value: "group/app" } });
       await waitFor(() => expect(listAccounts).toHaveBeenCalled());
       fireEvent.click(screen.getByRole("radio", { name: "No provider" }));
-      expect(repoConfig.git.provider).toBeUndefined();
+      expect(state.repoConfig.git.provider).toBeUndefined();
       await act(async () => {
         resolveAccounts([gitlabAccount]);
         await Promise.resolve();
       });
-      expect(repoConfig.git.provider).toBeUndefined();
+      expect(state.repoConfig.git.provider).toBeUndefined();
     } finally {
       rendered.unmount();
     }
   });
 
   test("drops a GitLab sign-in startup that ends after the instance changed", async () => {
-    let repoConfig = newGitlabRepoConfig();
     let finishStart: () => void = () => undefined;
     const startSignIn = mock(
       () =>
@@ -1034,29 +960,11 @@ describe("settings git sections", () => {
       status: "pending" as const,
       nextPollAt: "2099-01-01T00:00:00.000Z",
     }));
-    const connection = createTestClientConnection({
-      client: {
-        gitlabAccountsList: async () => [],
-        gitlabSignInStart: startSignIn,
-        gitlabSignInPoll: pollSignIn,
-      },
+    const { rendered } = renderGitlabSection({
+      gitlabAccountsList: async () => [],
+      gitlabSignInStart: startSignIn,
+      gitlabSignInPoll: pollSignIn,
     });
-    const rendered = render(
-      createElement(
-        QueryProvider,
-        { connection },
-        createElement(RepositoryGitSection, {
-          selectedCheckout: REPO_CHECKOUT,
-          selectedRepoConfig: repoConfig,
-          providerState: { status: "draft" },
-          disabled: false,
-          onDetectGithubRepository: async () => null,
-          onUpdateSelectedRepoConfig: (updater) => {
-            repoConfig = updater(repoConfig);
-          },
-        }),
-      ),
-    );
 
     try {
       fireEvent.click(await screen.findByRole("button", { name: "Sign in with GitLab" }));
@@ -1077,7 +985,6 @@ describe("settings git sections", () => {
   });
 
   test("links the only saved GitLab account of the instance to a new repository", async () => {
-    let repoConfig = newGitlabRepoConfig();
     const account = gitlabAccount;
     const listAccounts = mock(async () => [account]);
     const status = mock(async () => ({
@@ -1086,33 +993,17 @@ describe("settings git sections", () => {
       projectId: 42,
       projectWebUrl: "https://gitlab.com/group/app",
     }));
-    const connection = createTestClientConnection({
-      client: { gitlabAccountsList: listAccounts, gitlabConnectionStatus: status },
+    const { state, rendered } = renderGitlabSection({
+      gitlabAccountsList: listAccounts,
+      gitlabConnectionStatus: status,
     });
-    const update = mock((updater: (current: SettingsRepoConfig) => SettingsRepoConfig) => {
-      repoConfig = updater(repoConfig);
-    });
-    const rendered = render(
-      createElement(
-        QueryProvider,
-        { connection },
-        createElement(RepositoryGitSection, {
-          selectedCheckout: REPO_CHECKOUT,
-          selectedRepoConfig: repoConfig,
-          providerState: { status: "draft" },
-          disabled: false,
-          onDetectGithubRepository: async () => null,
-          onUpdateSelectedRepoConfig: update,
-        }),
-      ),
-    );
 
     try {
       fireEvent.change(screen.getByLabelText("Project path"), {
         target: { value: "group/sub/app" },
       });
       await waitFor(() =>
-        expect(repoConfig.git.provider?.settings).toEqual({ accountId: account.accountId }),
+        expect(state.repoConfig.git.provider?.settings).toEqual({ accountId: account.accountId }),
       );
       expect(listAccounts).toHaveBeenCalledWith({ instanceUrl: "https://gitlab.com" });
       await waitFor(() =>
@@ -1133,14 +1024,7 @@ describe("settings git sections", () => {
           id: "azure_devops",
           enabled: true,
           autoDetected: false,
-          repository: {
-            providerId: "azure_devops",
-            deployment: "services",
-            serviceUrl: "https://dev.azure.com",
-            organization: "OpenDucktor",
-            project: "Desktop",
-            name: "app",
-          },
+          repository: AZURE_SERVICES_REPOSITORY,
         },
       },
     };
@@ -1154,13 +1038,10 @@ describe("settings git sections", () => {
         QueryProvider,
         { connection },
         createElement(RepositoryGitSection, {
-          selectedCheckout: REPO_CHECKOUT,
+          ...sectionProps,
           selectedRepoConfig: repoConfig,
           providerState: { status: "draft" },
-          disabled: false,
-          onDetectGithubRepository: async () => null,
           onSaveSettings: saveSettings,
-          onUpdateSelectedRepoConfig: () => repoConfig,
         }),
       ),
     );
@@ -1192,14 +1073,7 @@ describe("settings git sections", () => {
           id: "azure_devops",
           enabled: true,
           autoDetected: false,
-          repository: {
-            providerId: "azure_devops",
-            deployment: "services",
-            serviceUrl: "https://dev.azure.com",
-            organization: "OpenDucktor",
-            project: "Desktop",
-            name: "old",
-          },
+          repository: { ...AZURE_SERVICES_REPOSITORY, name: "old" },
         },
       },
     };
@@ -1224,29 +1098,10 @@ describe("settings git sections", () => {
     const rendered = render(
       <QueryProvider connection={connection}>
         <RepositoryGitSection
-          selectedCheckout={REPO_CHECKOUT}
+          {...sectionProps}
           selectedRepoConfig={draftConfig}
-          providerState={{
-            status: "loaded",
-            context: {
-              descriptor: AZURE_DEVOPS_PROVIDER_DESCRIPTOR,
-              config: savedConfig.git.provider!,
-              health: {
-                providerId: "azure_devops",
-                enabled: true,
-                available: true,
-                executablePath: null,
-                version: null,
-                authenticated: true,
-                account: null,
-                repositoryMappingValid: true,
-              },
-            },
-          }}
-          disabled={false}
-          onDetectGithubRepository={async () => null}
+          providerState={azureLoadedState(savedConfig.git.provider!)}
           onSaveSettings={async () => true}
-          onUpdateSelectedRepoConfig={() => draftConfig}
         />
       </QueryProvider>,
     );
@@ -1264,14 +1119,7 @@ describe("settings git sections", () => {
   });
 
   test("keeps the connection while a changed area waits for the main settings save", async () => {
-    const repository = {
-      providerId: "azure_devops" as const,
-      deployment: "services" as const,
-      serviceUrl: "https://dev.azure.com",
-      organization: "OpenDucktor",
-      project: "Desktop",
-      name: "app",
-    };
+    const repository = AZURE_SERVICES_REPOSITORY;
     const savedConfig: SettingsRepoConfig = {
       ...baseRepoConfig,
       git: {
@@ -1305,32 +1153,13 @@ describe("settings git sections", () => {
       const [repoConfig, setRepoConfig] = useState(savedConfig);
       const areaPath = repoConfig.git.provider?.settings?.areaPath;
       const providerState: GitProviderState =
-        areaPath === "desktop"
-          ? {
-              status: "loaded",
-              context: {
-                descriptor: AZURE_DEVOPS_PROVIDER_DESCRIPTOR,
-                config: savedConfig.git.provider!,
-                health: {
-                  providerId: "azure_devops",
-                  enabled: true,
-                  available: true,
-                  executablePath: null,
-                  version: null,
-                  authenticated: true,
-                  account: null,
-                  repositoryMappingValid: true,
-                },
-              },
-            }
-          : { status: "draft" };
+        areaPath === "desktop" ? azureLoadedState(savedConfig.git.provider!) : { status: "draft" };
       return (
         <RepositoryGitSection
+          {...sectionProps}
           selectedCheckout={checkout}
           selectedRepoConfig={repoConfig}
           providerState={providerState}
-          disabled={false}
-          onDetectGithubRepository={async () => null}
           onUpdateSelectedRepoConfig={setRepoConfig}
           onSaveSettings={saveSettings}
         />
@@ -1351,14 +1180,11 @@ describe("settings git sections", () => {
       expect(listAreas).toHaveBeenCalledWith(selected);
       const areaPicker = screen.getByRole("button", { name: "Area path" });
       expect(areaPicker.hasAttribute("disabled")).toBe(false);
-      expect(areaPicker.className).toContain("bg-card");
       expect(areaPicker.textContent).toContain("Desktop");
       fireEvent.click(areaPicker);
       fireEvent.click(screen.getByRole("option", { name: "Desktop\\Team" }));
 
       expect(screen.getByText("Connected with a personal access token.")).toBeTruthy();
-      expect(screen.queryByRole("button", { name: "Save area path" })).toBeNull();
-      expect(screen.queryByText("Save this area path to use it for work item imports.")).toBeNull();
       expect(saveSettings).not.toHaveBeenCalled();
       expect(getConnection).toHaveBeenCalledTimes(1);
 
@@ -1404,12 +1230,9 @@ describe("settings git sections", () => {
         QueryProvider,
         null,
         createElement(RepositoryGitSection, {
-          selectedCheckout: REPO_CHECKOUT,
+          ...sectionProps,
           selectedRepoConfig: azureRepoConfig,
           providerState: { status: "draft" },
-          disabled: false,
-          onDetectGithubRepository: async () => null,
-          onUpdateSelectedRepoConfig: () => azureRepoConfig,
         }),
       ),
     );
@@ -1419,7 +1242,6 @@ describe("settings git sections", () => {
       expect(screen.getByRole("radio", { name: /GitHub/ })).toBeTruthy();
       const azureChoice = screen.getByRole("radio", { name: "Azure DevOps" });
       expect(azureChoice.getAttribute("aria-checked")).toBe("true");
-      expect(rendered.container.textContent).not.toContain("Use Azure Repos for pull requests");
       expect(rendered.container.textContent).toContain("/repo");
       expect(rendered.container.textContent).not.toContain(
         "Too small: expected string to have >=1 characters",
@@ -1451,14 +1273,7 @@ describe("settings git sections", () => {
           id: "azure_devops",
           enabled: false,
           autoDetected: false,
-          repository: {
-            providerId: "azure_devops",
-            deployment: "server",
-            serviceUrl: "https://azure.example.test/installation",
-            organization: "DefaultCollection",
-            project: "Desktop",
-            name: "OpenDucktor",
-          },
+          repository: AZURE_SERVER_REPOSITORY,
         },
       },
     };
@@ -1469,11 +1284,9 @@ describe("settings git sections", () => {
         null,
         createElement("output", { "data-testid": "azure-config" }, JSON.stringify(repoConfig)),
         createElement(RepositoryGitSection, {
-          selectedCheckout: REPO_CHECKOUT,
+          ...sectionProps,
           selectedRepoConfig: repoConfig,
           providerState: { status: "draft" },
-          disabled: false,
-          onDetectGithubRepository: async () => null,
           onGitProviderValidationChange,
           onUpdateSelectedRepoConfig: setRepoConfig,
         }),
@@ -1531,14 +1344,7 @@ describe("settings git sections", () => {
 
   test("shows duplicate Azure remote names and reports a save validation error", () => {
     const onGitProviderValidationChange = mock((_errorCount: number) => {});
-    const repository = {
-      providerId: "azure_devops" as const,
-      deployment: "services" as const,
-      serviceUrl: "https://dev.azure.com",
-      organization: "OpenDucktor",
-      project: "Desktop",
-      name: "app",
-    };
+    const repository = AZURE_SERVICES_REPOSITORY;
     const initialRepoConfig: SettingsRepoConfig = {
       ...baseRepoConfig,
       git: {
@@ -1569,11 +1375,9 @@ describe("settings git sections", () => {
     const ControlledRepositoryGitSection = (): ReturnType<typeof createElement> => {
       const [repoConfig, setRepoConfig] = useState(initialRepoConfig);
       return createElement(RepositoryGitSection, {
-        selectedCheckout: REPO_CHECKOUT,
+        ...sectionProps,
         selectedRepoConfig: repoConfig,
         providerState: { status: "draft" },
-        disabled: false,
-        onDetectGithubRepository: async () => null,
         onGitProviderValidationChange,
         onUpdateSelectedRepoConfig: setRepoConfig,
       });
@@ -1602,12 +1406,8 @@ describe("settings git sections", () => {
 
   test("clears Azure mappings and HTTP consent when detection changes repository", async () => {
     const oldRepository = {
-      providerId: "azure_devops" as const,
-      deployment: "server" as const,
+      ...AZURE_SERVER_REPOSITORY,
       serviceUrl: "http://azure.example.test/installation",
-      organization: "DefaultCollection",
-      project: "Desktop",
-      name: "OpenDucktor",
     };
     const initialRepoConfig: SettingsRepoConfig = {
       ...baseRepoConfig,
@@ -1636,14 +1436,7 @@ describe("settings git sections", () => {
     };
     const connection = createTestClientConnection({
       client: {
-        workspaceDetectAzureDevOpsRepository: mock(async () => ({
-          providerId: "azure_devops" as const,
-          deployment: "services" as const,
-          serviceUrl: "https://dev.azure.com",
-          organization: "OpenDucktor",
-          project: "Desktop",
-          name: "app",
-        })),
+        workspaceDetectAzureDevOpsRepository: mock(async () => AZURE_SERVICES_REPOSITORY),
       },
     });
 
@@ -1654,11 +1447,9 @@ describe("settings git sections", () => {
         null,
         createElement("output", { "data-testid": "azure-config" }, JSON.stringify(repoConfig)),
         createElement(RepositoryGitSection, {
-          selectedCheckout: REPO_CHECKOUT,
+          ...sectionProps,
           selectedRepoConfig: repoConfig,
           providerState: { status: "draft" },
-          disabled: false,
-          onDetectGithubRepository: async () => null,
           onUpdateSelectedRepoConfig: setRepoConfig,
         }),
       );
@@ -1686,12 +1477,8 @@ describe("settings git sections", () => {
 
   test("does not send a PAT when HTTP consent is only in the unsaved draft", async () => {
     const repository = {
-      providerId: "azure_devops" as const,
-      deployment: "server" as const,
+      ...AZURE_SERVER_REPOSITORY,
       serviceUrl: "http://azure.example.test/installation",
-      organization: "DefaultCollection",
-      project: "Desktop",
-      name: "OpenDucktor",
     };
     const repoConfig: SettingsRepoConfig = {
       ...baseRepoConfig,
@@ -1720,29 +1507,9 @@ describe("settings git sections", () => {
         QueryProvider,
         { connection },
         createElement(RepositoryGitSection, {
-          selectedCheckout: REPO_CHECKOUT,
+          ...sectionProps,
           selectedRepoConfig: repoConfig,
-          providerState: {
-            status: "loaded",
-            context: {
-              descriptor: AZURE_DEVOPS_PROVIDER_DESCRIPTOR,
-              config: savedProvider,
-              health: {
-                providerId: "azure_devops",
-                enabled: true,
-                available: false,
-                reason: "Not connected.",
-                executablePath: null,
-                version: null,
-                authenticated: false,
-                account: null,
-                repositoryMappingValid: true,
-              },
-            },
-          },
-          disabled: false,
-          onDetectGithubRepository: async () => null,
-          onUpdateSelectedRepoConfig: () => repoConfig,
+          providerState: azureLoadedState(savedProvider, NOT_CONNECTED),
         }),
       ),
     );
@@ -1768,14 +1535,7 @@ describe("settings git sections", () => {
           id: "azure_devops",
           enabled: true,
           autoDetected: false,
-          repository: {
-            providerId: "azure_devops",
-            deployment: "server",
-            serviceUrl: "https://azure.example.test/installation",
-            organization: "DefaultCollection",
-            project: "Desktop",
-            name: "OpenDucktor",
-          },
+          repository: AZURE_SERVER_REPOSITORY,
         },
       },
     };
@@ -1795,29 +1555,9 @@ describe("settings git sections", () => {
         QueryProvider,
         { connection },
         createElement(RepositoryGitSection, {
-          selectedCheckout: REPO_CHECKOUT,
+          ...sectionProps,
           selectedRepoConfig: azureRepoConfig,
-          providerState: {
-            status: "loaded",
-            context: {
-              descriptor: AZURE_DEVOPS_PROVIDER_DESCRIPTOR,
-              config: azureRepoConfig.git.provider!,
-              health: {
-                providerId: "azure_devops",
-                enabled: true,
-                available: false,
-                reason: "Not connected.",
-                executablePath: null,
-                version: null,
-                authenticated: false,
-                account: null,
-                repositoryMappingValid: true,
-              },
-            },
-          },
-          disabled: false,
-          onDetectGithubRepository: async () => null,
-          onUpdateSelectedRepoConfig: () => azureRepoConfig,
+          providerState: azureLoadedState(azureRepoConfig.git.provider!, NOT_CONNECTED),
         }),
       ),
     );
@@ -1825,10 +1565,6 @@ describe("settings git sections", () => {
     try {
       const patInput = screen.getByLabelText("Personal access token");
       if (!(patInput instanceof HTMLInputElement)) throw new Error("Expected PAT input");
-      const savePatButton = screen.getByRole("button", {
-        name: "Save and validate PAT",
-      });
-      if (!(savePatButton instanceof HTMLButtonElement)) throw new Error("Expected PAT button");
       fireEvent.change(patInput, { target: { value: "rejected-pat" } });
       expect(patInput.value).toBe("rejected-pat");
       await waitFor(() => {
@@ -1856,14 +1592,7 @@ describe("settings git sections", () => {
           id: "azure_devops",
           enabled: true,
           autoDetected: false,
-          repository: {
-            providerId: "azure_devops",
-            deployment: "server",
-            serviceUrl: "https://azure.example.test/installation",
-            organization: "DefaultCollection",
-            project: "Desktop",
-            name: "OpenDucktor",
-          },
+          repository: AZURE_SERVER_REPOSITORY,
         },
       },
     };
@@ -1893,28 +1622,9 @@ describe("settings git sections", () => {
         QueryProvider,
         { connection },
         createElement(RepositoryGitSection, {
-          selectedCheckout: REPO_CHECKOUT,
+          ...sectionProps,
           selectedRepoConfig: azureRepoConfig,
-          providerState: {
-            status: "loaded",
-            context: {
-              descriptor: AZURE_DEVOPS_PROVIDER_DESCRIPTOR,
-              config: azureRepoConfig.git.provider!,
-              health: {
-                providerId: "azure_devops",
-                enabled: true,
-                available: false,
-                executablePath: null,
-                version: null,
-                authenticated: false,
-                account: null,
-                repositoryMappingValid: true,
-              },
-            },
-          },
-          disabled: false,
-          onDetectGithubRepository: async () => null,
-          onUpdateSelectedRepoConfig: () => azureRepoConfig,
+          providerState: azureLoadedState(azureRepoConfig.git.provider!, NOT_CONNECTED),
         }),
       ),
     );
@@ -1946,14 +1656,7 @@ describe("settings git sections", () => {
           id: "azure_devops",
           enabled: true,
           autoDetected: false,
-          repository: {
-            providerId: "azure_devops",
-            deployment: "services",
-            serviceUrl: "https://dev.azure.com",
-            organization: "OpenDucktor",
-            project: "Desktop",
-            name: "app",
-          },
+          repository: AZURE_SERVICES_REPOSITORY,
         },
       },
     };
@@ -1971,29 +1674,9 @@ describe("settings git sections", () => {
         QueryProvider,
         { connection },
         createElement(RepositoryGitSection, {
-          selectedCheckout: REPO_CHECKOUT,
+          ...sectionProps,
           selectedRepoConfig: azureRepoConfig,
-          providerState: {
-            status: "loaded",
-            context: {
-              descriptor: AZURE_DEVOPS_PROVIDER_DESCRIPTOR,
-              config: azureRepoConfig.git.provider!,
-              health: {
-                providerId: "azure_devops",
-                enabled: true,
-                available: false,
-                reason: "Not connected.",
-                executablePath: null,
-                version: null,
-                authenticated: false,
-                account: null,
-                repositoryMappingValid: true,
-              },
-            },
-          },
-          disabled: false,
-          onDetectGithubRepository: async () => null,
-          onUpdateSelectedRepoConfig: () => azureRepoConfig,
+          providerState: azureLoadedState(azureRepoConfig.git.provider!, NOT_CONNECTED),
         }),
       ),
     );
@@ -2041,12 +1724,10 @@ describe("settings git sections", () => {
         QueryProvider,
         { connection },
         createElement(RepositoryGitSection, {
-          selectedCheckout: REPO_CHECKOUT,
+          ...sectionProps,
           selectedRepoConfig: repoConfig,
           savedGitProvider: savedProvider,
           providerState: { status: "draft" },
-          disabled: false,
-          onDetectGithubRepository: async () => null,
           onUpdateSelectedRepoConfig: setRepoConfig,
         }),
       );

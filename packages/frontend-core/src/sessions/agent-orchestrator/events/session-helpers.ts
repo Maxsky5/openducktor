@@ -1,38 +1,11 @@
 import { recordImageGenerationEnd } from "../support/image-generation-settlement";
-import type { AgentToolData } from "@openducktor/contracts";
 import type { AgentSessionState } from "../../../types/agent-orchestrator";
 import { settleDanglingTodoToolMessages } from "../agent-tool-messages";
-import type { SessionLifecycleEventContext, SessionPart } from "./session-event-types";
+import type { SessionEventContext, SessionPart } from "./session-event-types";
 
 export const eventTimestampMs = (timestamp: string): number => {
   const parsed = Date.parse(timestamp);
   return Number.isNaN(parsed) ? Date.now() : parsed;
-};
-
-const hasMeaningfulToolInputValue = (value: AgentToolData[string]): boolean => {
-  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Transcript tool input has already passed boundary validation.
-  if (typeof value === "string") {
-    return value.trim().length > 0;
-  }
-  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Keep the same finite-number acceptance as the boundary schema.
-  if (typeof value === "number") {
-    return Number.isFinite(value);
-  }
-  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Boolean false is meaningful tool input too.
-  if (typeof value === "boolean") {
-    return true;
-  }
-  if (Array.isArray(value)) {
-    return value.some((entry) => hasMeaningfulToolInputValue(entry));
-  }
-  if (value === null) {
-    return false;
-  }
-  return Object.values(value).some((entry) => hasMeaningfulToolInputValue(entry));
-};
-
-export const hasMeaningfulToolInput = (input: AgentToolData | undefined): boolean => {
-  return input ? Object.values(input).some((value) => hasMeaningfulToolInputValue(value)) : false;
 };
 
 const shouldClearTurnFromCurrentState = (current: AgentSessionState): boolean => {
@@ -44,7 +17,7 @@ const shouldClearTurnFromCurrentState = (current: AgentSessionState): boolean =>
 };
 
 export const settleSessionToIdle = (
-  context: Pick<SessionLifecycleEventContext, "session" | "store">,
+  context: Pick<SessionEventContext, "session" | "store">,
   timestamp: string,
 ): boolean => {
   let shouldClear = false;

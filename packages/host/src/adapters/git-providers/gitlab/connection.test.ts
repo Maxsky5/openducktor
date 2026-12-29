@@ -11,6 +11,18 @@ import { createGitlabConnectionAdapter } from "./connection";
 import { createGitlabHttp } from "./http";
 import { decodeGitlabSecret, type GitlabSecret, type GitlabSecretStore } from "./secret-store";
 
+/** A saved account of `code.corp` whose user matches `selfManagedToken`. */
+const gitlabAccount = (overrides: Partial<GitlabAccount> = {}): GitlabAccount => ({
+  accountId: "4b0b1d5a-1c49-4f43-9f7b-5f1d2d4f0c11",
+  instanceUrl: "https://code.corp",
+  userId: 7,
+  username: "alice",
+  displayName: "Alice",
+  authKind: "token",
+  tokenExpiresAt: null,
+  ...overrides,
+});
+
 type Route = (request: Request) => Response | undefined;
 
 type JsonBody = Readonly<Record<string, string | number | boolean | string[] | null>>;
@@ -223,15 +235,7 @@ describe("GitLab connection adapter", () => {
 
   test("keeps the prior account and secret when a credential write fails", async () => {
     const harness = createHarness(selfManagedToken());
-    const prior: GitlabAccount = {
-      accountId: "4b0b1d5a-1c49-4f43-9f7b-5f1d2d4f0c11",
-      instanceUrl: "https://code.corp",
-      userId: 7,
-      username: "alice",
-      displayName: "Alice",
-      authKind: "oauth",
-      tokenExpiresAt: null,
-    };
+    const prior = gitlabAccount({ authKind: "oauth" });
     const priorSecret: GitlabSecret = {
       kind: "oauth",
       accessToken: "access",
@@ -261,15 +265,7 @@ describe("GitLab connection adapter", () => {
 
   test("replaces a saved credential that no longer decodes", async () => {
     const harness = createHarness(selfManagedToken());
-    const prior: GitlabAccount = {
-      accountId: "4b0b1d5a-1c49-4f43-9f7b-5f1d2d4f0c11",
-      instanceUrl: "https://code.corp",
-      userId: 7,
-      username: "alice",
-      displayName: "Alice",
-      authKind: "token",
-      tokenExpiresAt: null,
-    };
+    const prior = gitlabAccount();
     harness.rows.set(prior.accountId, prior);
     harness.secretValues.setPayload(prior.accountId, "not a credential");
 
@@ -285,15 +281,7 @@ describe("GitLab connection adapter", () => {
     const harness = createHarness([
       route("GET", "/api/v4/projects/group%2Fapp", () => json({ message: "500 Internal" }, 500)),
     ]);
-    const account: GitlabAccount = {
-      accountId: "4b0b1d5a-1c49-4f43-9f7b-5f1d2d4f0c11",
-      instanceUrl: "https://code.corp",
-      userId: 7,
-      username: "alice",
-      displayName: "Alice",
-      authKind: "token",
-      tokenExpiresAt: null,
-    };
+    const account = gitlabAccount();
     harness.rows.set(account.accountId, account);
     harness.secretValues.set(account.accountId, { kind: "token", token: "t" });
 
@@ -314,15 +302,7 @@ describe("GitLab connection adapter", () => {
 
   test("reports an expired token without a network request", async () => {
     const harness = createHarness([], () => Date.parse("2026-11-09T00:00:00Z"));
-    const expired: GitlabAccount = {
-      accountId: crypto.randomUUID(),
-      instanceUrl: "https://code.corp",
-      userId: 7,
-      username: "alice",
-      displayName: "Alice",
-      authKind: "token",
-      tokenExpiresAt: "2026-11-08T00:00:00.000Z",
-    };
+    const expired = gitlabAccount({ tokenExpiresAt: "2026-11-08T00:00:00.000Z" });
     harness.rows.set(expired.accountId, expired);
     harness.secretValues.set(expired.accountId, { kind: "token", token: "t" });
     const status = await Effect.runPromise(
@@ -348,15 +328,11 @@ describe("GitLab connection adapter", () => {
         return json({ access_token: "new-access", refresh_token: "new-refresh", expires_in: 7200 });
       }),
     ]);
-    const account: GitlabAccount = {
-      accountId: crypto.randomUUID(),
+    const account = gitlabAccount({
       instanceUrl: "https://gitlab.com",
       userId: 1,
-      username: "alice",
-      displayName: "Alice",
       authKind: "oauth",
-      tokenExpiresAt: null,
-    };
+    });
     harness.rows.set(account.accountId, account);
     harness.secretValues.set(account.accountId, {
       kind: "oauth",

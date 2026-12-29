@@ -70,7 +70,6 @@ const ACRONYMS = new Map([
   ["oauth", "OAuth"],
   ["ttl", "TTL"],
   ["md", "MD"],
-  ["env", "env"],
 ]);
 
 /** A key as words, such as `Allowed tools` for `allowed-tools` or `Short description`. */

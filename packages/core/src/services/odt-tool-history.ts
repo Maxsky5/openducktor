@@ -4,6 +4,7 @@ import {
   subagentStartReplySchema,
   toClaudeOdtToolAliases,
   toOpencodeExposedOdtToolIds,
+  parseJsonWith,
 } from "@openducktor/contracts";
 
 // Saved transcripts keep these names. They are no longer callable workflow tools.
@@ -46,15 +47,8 @@ export function readSubagentStartReply(
     ...(part.resultContent ?? []).flatMap((item) => (item.kind === "text" ? [item.text] : [])),
   ];
   for (const value of values) {
-    if (!value) continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(value);
-    } catch {
-      continue;
-    }
-    const reply = subagentStartReplySchema.safeParse(parsed);
-    if (reply.success) return reply.data;
+    const reply = parseJsonWith(subagentStartReplySchema, value);
+    if (reply) return reply;
   }
   return null;
 }

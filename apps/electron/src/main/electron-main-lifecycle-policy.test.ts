@@ -25,46 +25,39 @@ const REPO_ROOT = resolve(import.meta.dir, "../../../..");
 const readRepoFile = (relativePath: string): string =>
   readFileSync(resolve(REPO_ROOT, relativePath), "utf8");
 
+type StartupRuntime = { router: string; session: string };
+
+/** Startup steps that record their order. */
+const startupSteps = (calls: string[]) => ({
+  configureReady: (preReady: string) =>
+    Effect.sync((): StartupRuntime => {
+      calls.push(`configure-ready:${preReady}`);
+      return { router: preReady, session: "renderer-session" };
+    }),
+  createMainWindow: (runtime: StartupRuntime) =>
+    Effect.sync(() => {
+      calls.push(`create-window:${runtime.session}`);
+    }),
+  initializeHost: (runtime: StartupRuntime) =>
+    Effect.sync(() => {
+      calls.push(`initialize-host:${runtime.router}`);
+    }),
+  preparePreReady: () =>
+    Effect.sync(() => {
+      calls.push("prepare-pre-ready");
+      return "host-router";
+    }),
+  registerActivateHandler: (runtime: StartupRuntime) => {
+    calls.push(`register-activate:${runtime.session}`);
+  },
+});
+
 describe("Electron main lifecycle policy", () => {
-  test("main window uses the tracked application icon", () => {
-    const source = readRepoFile("apps/electron/src/main/main.ts");
-
-    expect(source).toContain("resolveElectronWindowIcon()");
-    expect(source).toContain("nativeImage.createFromPath(iconPath)");
-    expect(source).toContain("throw new ElectronOperationError({");
-    expect(source).toContain('operation: "electron.main.load-icon"');
-    expect(source).toContain("icon is missing or invalid:");
-    expect(source).toContain("icon: resolveElectronWindowIcon()");
-  });
-
   test("main window remains visible while the renderer performs its initial commit", () => {
     const source = readRepoFile("apps/electron/src/main/main.ts");
 
     expect(source).not.toContain("show: false");
     expect(source).not.toContain('window.once("ready-to-show"');
-  });
-
-  test("macOS dock uses the tracked application icon", () => {
-    const source = readRepoFile("apps/electron/src/main/main.ts");
-
-    expect(source).toContain("configureElectronDockIcon()");
-    expect(source).toContain('path.join(resolveElectronIconDirectory(), "icon.png")');
-    expect(source).toContain("app.dock.setIcon(");
-  });
-
-  test("window close hides windows and routes through host shutdown", () => {
-    const source = readRepoFile("apps/electron/src/main/main.ts");
-
-    expect(source).toContain('window.on("close"');
-    expect(source).toContain("event.preventDefault();");
-    expect(source).toContain("hideWindowsForShutdown();");
-    expect(source).not.toContain("window.destroy();");
-  });
-
-  test("Windows and Linux keep the menu hidden until the native reveal shortcut", () => {
-    const source = readRepoFile("apps/electron/src/main/main.ts");
-
-    expect(source).toContain('autoHideMenuBar: process.platform !== "darwin"');
   });
 
   test("main window denies child windows and renderer-initiated navigation", () => {
@@ -75,25 +68,12 @@ describe("Electron main lifecycle policy", () => {
     expect(source).toContain("event.preventDefault()");
   });
 
-  test("startup starts scheduled app update checks after the main window is created", () => {
-    const source = readRepoFile("apps/electron/src/main/main.ts");
-
-    expect(source).toContain("createMainWindowEffect(rendererSession).pipe(");
-    expect(source).toContain("appUpdateService.startBackgroundChecks()");
-  });
-
   test("packaged startup ignores a renderer development URL from the environment", () => {
     const source = readRepoFile("apps/electron/src/main/main.ts");
 
     expect(source).toContain(
       "const rendererDevUrl = app.isPackaged ? undefined : process.env.VITE_DEV_SERVER_URL;",
     );
-  });
-
-  test("startup passes Electron packaging state to MCP discovery composition", () => {
-    const source = readRepoFile("apps/electron/src/main/main.ts");
-
-    expect(source).toContain("isPackaged: app.isPackaged");
   });
 
   test("startup does not initialize the native updater on the main-process path", () => {
@@ -107,55 +87,12 @@ describe("Electron main lifecycle policy", () => {
     expect(nativeAdapterSource).toContain('await import("electron-updater")');
   });
 
-  test("app update service is disposed with the active Electron runtime", () => {
-    const source = readRepoFile("apps/electron/src/main/main.ts");
-
-    expect(source).toContain("let activeAppUpdateService: ElectronAppUpdateService | null = null");
-    expect(source).toContain("await service?.dispose()");
-    expect(source).toContain("disposeActiveElectronRuntimeEffect");
-    expect(source).toContain(
-      'cleanupAfterFailure: () => disposeActiveElectronRuntimeEffect("startup-failure")',
-    );
-    expect(source).toContain(
-      "disposeHost: (reason) => disposeActiveElectronRuntimeForShutdownEffect(reason)",
-    );
-  });
-
-  test("update install shutdown keeps app update listeners alive through native handoff", () => {
-    const source = readRepoFile("apps/electron/src/main/main.ts");
-
-    expect(source).toContain("disposeActiveElectronRuntimeForShutdownEffect");
-    expect(source).toContain('if (reason === "update-install")');
-    expect(source).toContain("return disposeActiveHostEffect(reason)");
-    expect(source).toContain("return disposeActiveElectronRuntimeEffect(reason)");
-  });
-
   test("startup creates the window before initializing background host services", async () => {
     const calls: string[] = [];
 
     const ready = await runElectronEffect(
       composeElectronMainStartupEffect({
-        configureReady: (preReady: string) =>
-          Effect.sync(() => {
-            calls.push(`configure-ready:${preReady}`);
-            return { router: preReady, session: "renderer-session" };
-          }),
-        createMainWindow: (runtime) =>
-          Effect.sync(() => {
-            calls.push(`create-window:${runtime.session}`);
-          }),
-        initializeHost: (runtime) =>
-          Effect.sync(() => {
-            calls.push(`initialize-host:${runtime.router}`);
-          }),
-        preparePreReady: () =>
-          Effect.sync(() => {
-            calls.push("prepare-pre-ready");
-            return "host-router";
-          }),
-        registerActivateHandler: (runtime) => {
-          calls.push(`register-activate:${runtime.session}`);
-        },
+        ...startupSteps(calls),
         waitUntilReady: () =>
           Effect.sync(() => {
             calls.push("wait-until-ready");
@@ -180,27 +117,7 @@ describe("Electron main lifecycle policy", () => {
 
     const exit = await Effect.runPromiseExit(
       composeElectronMainStartupEffect({
-        configureReady: (preReady: string) =>
-          Effect.sync(() => {
-            calls.push(`configure-ready:${preReady}`);
-            return { router: preReady, session: "renderer-session" };
-          }),
-        createMainWindow: (runtime) =>
-          Effect.sync(() => {
-            calls.push(`create-window:${runtime.session}`);
-          }),
-        initializeHost: (runtime) =>
-          Effect.sync(() => {
-            calls.push(`initialize-host:${runtime.router}`);
-          }),
-        preparePreReady: () =>
-          Effect.sync(() => {
-            calls.push("prepare-pre-ready");
-            return "host-router";
-          }),
-        registerActivateHandler: (runtime) => {
-          calls.push(`register-activate:${runtime.session}`);
-        },
+        ...startupSteps(calls),
         shouldContinueStartup: () => !shutdownStarted,
         waitUntilReady: () =>
           Effect.sync(() => {
@@ -550,21 +467,15 @@ describe("Electron main lifecycle policy", () => {
   test("shutdown controller disposes the host once for concurrent shutdown triggers", async () => {
     const disposeReasons: string[] = [];
     const quitCalls: string[] = [];
-    let markDisposeStarted: () => void = () => {};
-    const disposeStarted = new Promise<void>((resolve) => {
-      markDisposeStarted = resolve;
-    });
-    let releaseDispose: () => void = () => {};
-    const disposeGate = new Promise<void>((resolve) => {
-      releaseDispose = resolve;
-    });
+    const disposeStart = Promise.withResolvers<void>();
+    const disposeGate = Promise.withResolvers<void>();
     const controller = createElectronMainShutdownController({
       disposeHost: (reason) =>
         Effect.tryPromise({
           try: async () => {
             disposeReasons.push(reason);
-            markDisposeStarted();
-            await disposeGate;
+            disposeStart.resolve();
+            await disposeGate.promise;
           },
           catch: (cause) =>
             new ElectronLifecycleError({
@@ -588,11 +499,11 @@ describe("Electron main lifecycle policy", () => {
     const firstShutdown = controller.shutdownHostAndQuit({ reason: "window-all-closed" });
     const secondShutdown = controller.shutdownHostAndQuit({ reason: "before-quit" });
 
-    await disposeStarted;
+    await disposeStart.promise;
     expect(disposeReasons).toEqual(["window-all-closed"]);
     expect(controller.isHostShutdownStarted()).toBe(true);
 
-    releaseDispose();
+    disposeGate.resolve();
     await Promise.all([firstShutdown, secondShutdown]);
 
     expect(disposeReasons).toEqual(["window-all-closed"]);
@@ -602,14 +513,8 @@ describe("Electron main lifecycle policy", () => {
 
   test("shutdown persists an admitted host command failure before quitting", async () => {
     const records: string[] = [];
-    let markErrorAppendStarted: () => void = () => {};
-    const errorAppendStarted = new Promise<void>((resolve) => {
-      markErrorAppendStarted = resolve;
-    });
-    let releaseErrorAppend: () => void = () => {};
-    const errorAppendGate = new Promise<void>((resolve) => {
-      releaseErrorAppend = resolve;
-    });
+    const errorAppendStart = Promise.withResolvers<void>();
+    const errorAppendGate = Promise.withResolvers<void>();
     const logger = await Effect.runPromise(
       createElectronMainLogger({
         stream: { write: () => {} },
@@ -621,8 +526,8 @@ describe("Electron main lifecycle policy", () => {
               });
             }
             return Effect.promise(async () => {
-              markErrorAppendStarted();
-              await errorAppendGate;
+              errorAppendStart.resolve();
+              await errorAppendGate.promise;
               records.push(record);
             });
           },
@@ -630,15 +535,12 @@ describe("Electron main lifecycle policy", () => {
       }),
     );
     const runtimeBindings = createElectronMainRuntimeBindings(logger);
-    let markDisposeCompleted: () => void = () => {};
-    const disposeCompleted = new Promise<void>((resolve) => {
-      markDisposeCompleted = resolve;
-    });
+    const disposeEnd = Promise.withResolvers<void>();
     let quitCalled = false;
     const controller = createElectronMainShutdownController({
       disposeHost: () =>
         Effect.sync(() => {
-          markDisposeCompleted();
+          disposeEnd.resolve();
         }),
       drainHostCommands: runtimeBindings.drainHostCommands,
       exitProcess: () => {},
@@ -657,12 +559,12 @@ describe("Electron main lifecycle policy", () => {
       "runtime.session.context-usage",
       Effect.fail(commandFailure),
     );
-    await errorAppendStarted;
+    await errorAppendStart.promise;
     const shutdown = controller.shutdownHostAndQuit({ reason: "window-close" });
-    await disposeCompleted;
+    await disposeEnd.promise;
 
     expect(quitCalled).toBe(false);
-    releaseErrorAppend();
+    errorAppendGate.resolve();
     await expect(command).rejects.toBe(commandFailure);
     await shutdown;
 

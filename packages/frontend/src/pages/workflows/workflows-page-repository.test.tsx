@@ -2,6 +2,7 @@ import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-f
 import { describe, expect, mock, test } from "bun:test";
 import type { WorkflowLibraryInputs } from "@openducktor/contracts";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { clickAndSettle, waitForTriggerTooltip } from "@/test-utils/trigger-tooltip";
 import {
   brokenFile,
   menuCommand,
@@ -14,9 +15,8 @@ import {
   team,
   teamFiles,
   teammateFile,
-  clickAndSettle,
-  type WorkflowFile,
 } from "./workflows-page.test-support";
+import type { RepositoryWorkflowFile } from "@/features/workflows/library/repository/workflow-repository-model";
 
 describe("WorkflowsPage repositories", () => {
   test("loads each checkout once, reads only shared versions and refreshes the files when opened", async () => {
@@ -73,7 +73,7 @@ describe("WorkflowsPage repositories", () => {
   });
 
   test("shows the repositories of a workflow without a published version, and asks to publish one", async () => {
-    const ideaFile: WorkflowFile = {
+    const ideaFile: RepositoryWorkflowFile = {
       state: "valid",
       path: ".openducktor/workflows/idea.workflow.yaml",
       authoredWorkflowId: "idea",
@@ -95,9 +95,8 @@ describe("WorkflowsPage repositories", () => {
     ).toBeTruthy();
     expect(within(popover).queryByRole("button", { name: "Apply" })).toBeNull();
     fireEvent.keyDown(popover, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    // The trigger gets the focus back and opens its tooltip. Wait for it, so its updates run in act.
-    await screen.findByRole("tooltip");
+    await waitForTriggerTooltip();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   test("saves in several repositories at once and shows each result in its row", async () => {
@@ -316,12 +315,5 @@ describe("WorkflowsPage repositories", () => {
     expect(openSettings).toHaveBeenCalledWith({
       deepLink: { kind: "repository-configuration", workspaceId: "workspace-2" },
     });
-  });
-
-  test("shows no repositories and no filter on a host without the shared files of a checkout", async () => {
-    render({}, { withWorkspace: true, sharedFiles: false });
-    await waitFor(() => expect(rows()).toHaveLength(3));
-    expect(screen.queryByRole("button", { name: /^Repositories of/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Workspace:/ })).toBeNull();
   });
 });

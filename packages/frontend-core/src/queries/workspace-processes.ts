@@ -141,9 +141,8 @@ const outcomeOf = (result: WorkspaceProcessStopResult): WorkspaceProcessStopOutc
 };
 
 /**
- * Sends one stop request for processes that stop together, and updates every cached scope that
- * shows them. Reads that started before the outcome are cancelled, so they cannot restore an old
- * row.
+ * Sends one stop request for processes that stop together. Reads that started before the outcome are
+ * cancelled, so they cannot restore an old row.
  */
 export const stopWorkspaceProcesses = async (
   queryClient: QueryClient,

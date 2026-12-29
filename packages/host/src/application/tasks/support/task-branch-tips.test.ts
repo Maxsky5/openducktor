@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { GitRefTip } from "../../../ports/git-port";
-import { relatedTaskBranchTips, taskCheckout } from "./task-branch-tips";
+import { relatedTaskBranchTips } from "./task-branch-tips";
 
 const tip = (name: string, worktreePath: string | null = null): GitRefTip => ({
   ref: `refs/heads/${name}`,
@@ -9,8 +9,12 @@ const tip = (name: string, worktreePath: string | null = null): GitRefTip => ({
   worktreePath,
 });
 
-const checkout = (branchClaims: string[]) =>
-  taskCheckout("/worktrees/task-1", { id: "task-1", branchClaims }, "main");
+const owner = (branchClaims: string[]) => ({
+  taskId: "task-1",
+  branchClaims,
+  worktreePath: "/worktrees/task-1",
+  targetBranch: "main",
+});
 
 describe("relatedTaskBranchTips", () => {
   const tips = [
@@ -23,11 +27,7 @@ describe("relatedTaskBranchTips", () => {
   ];
 
   test("a claim keeps a branch after the prefix changes, and other tasks keep theirs", () => {
-    const names = relatedTaskBranchTips(
-      tips,
-      "team",
-      checkout(["odt/task-1-old", "feat/model-name"]),
-    )
+    const names = relatedTaskBranchTips(tips, "team", owner(["odt/task-1-old", "feat/model-name"]))
       .map(({ ref }) => ref.replace("refs/heads/", ""))
       .sort();
     expect(names).toEqual([
@@ -39,7 +39,7 @@ describe("relatedTaskBranchTips", () => {
   });
 
   test("the target branch is never a task branch, even when a claim names it", () => {
-    const names = relatedTaskBranchTips(tips, "odt", checkout(["main"])).map(({ ref }) => ref);
+    const names = relatedTaskBranchTips(tips, "odt", owner(["main"])).map(({ ref }) => ref);
     expect(names).not.toContain("refs/heads/main");
   });
 });

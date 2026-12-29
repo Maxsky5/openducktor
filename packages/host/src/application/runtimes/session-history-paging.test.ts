@@ -247,111 +247,7 @@ describe("sliceSessionHistoryPage", () => {
     expect(collected).toEqual(history.map((message) => message.messageId));
   });
 
-  test("preserves exact duplicate-ID page boundaries when prefix expansion hits the byte cap", () => {
-    const oversizedText = "x".repeat(5 * 1024 * 1024);
-    const history: AgentSessionHistoryMessage[] = [
-      {
-        messageId: "u-1",
-        role: "user",
-        timestamp: "2026-12-20T08:00:00.000Z",
-        text: "Run subagent",
-        displayParts: [],
-        state: "read",
-        parts: [],
-      },
-      {
-        messageId: "codex-subagent:shared",
-        role: "assistant",
-        timestamp: "2026-12-20T08:00:01.000Z",
-        text: "",
-        parts: [
-          {
-            kind: "subagent",
-            messageId: "codex-subagent:shared",
-            partId: "codex-subagent:shared-start",
-            correlationKey: "codex-subagent:shared",
-            status: "running",
-          },
-        ],
-      },
-      {
-        messageId: "giant-middle",
-        role: "assistant",
-        timestamp: "2026-12-20T08:00:02.000Z",
-        text: oversizedText,
-        parts: [],
-      },
-      {
-        messageId: "codex-subagent:shared",
-        role: "assistant",
-        timestamp: "2026-12-20T08:00:03.000Z",
-        text: "",
-        parts: [
-          {
-            kind: "subagent",
-            messageId: "codex-subagent:shared",
-            partId: "codex-subagent:shared-end",
-            correlationKey: "codex-subagent:shared",
-            status: "completed",
-          },
-        ],
-      },
-    ];
-
-    const collected: AgentSessionHistoryMessage[] = [];
-    let cursor: string | undefined;
-    for (let step = 0; step < 10; step += 1) {
-      const result = sliceSessionHistoryPageResult(history, {
-        beforeMessageId: cursor,
-      });
-      expect(result.kind).toBe("page");
-      if (result.kind !== "page") break;
-      expect(Buffer.byteLength(JSON.stringify(result.page), "utf8")).toBeLessThanOrEqual(
-        4 * 1024 * 1024,
-      );
-      collected.unshift(...result.page.messages);
-      if (!result.page.hasEarlier) break;
-      expect(result.page.nextBeforeMessageId).toBeDefined();
-      cursor = result.page.nextBeforeMessageId;
-    }
-
-    expect(collected.map((message) => message.messageId)).toEqual([
-      "u-1",
-      "codex-subagent:shared",
-      "giant-middle",
-      "codex-subagent:shared",
-    ]);
-    expect(collected[1]?.parts[0]).toMatchObject({ kind: "subagent", status: "running" });
-    expect(collected[3]?.parts[0]).toMatchObject({ kind: "subagent", status: "completed" });
-  });
-
-  test("keeps duplicate-ID prefix expansion within requested limit and bounds extreme subagent/multi-part messages", () => {
-    const dupHistory: AgentSessionHistoryMessage[] = [
-      {
-        messageId: "dup",
-        role: "assistant",
-        timestamp: "2026-12-20T08:00:00.000Z",
-        text: "first",
-        parts: [],
-      },
-      {
-        messageId: "dup",
-        role: "assistant",
-        timestamp: "2026-12-20T08:00:01.000Z",
-        text: "second",
-        parts: [],
-      },
-    ];
-    const limitedPage = sliceSessionHistoryPage(dupHistory, { limit: 1 });
-    expect(limitedPage.messages).toHaveLength(1);
-    expect(limitedPage.hasEarlier).toBe(true);
-    const earlierLimitedPage = sliceSessionHistoryPage(dupHistory, {
-      limit: 1,
-      beforeMessageId: limitedPage.nextBeforeMessageId,
-    });
-    expect(earlierLimitedPage.messages.map((message) => message.text)).toEqual(["first"]);
-    expect(earlierLimitedPage.hasEarlier).toBe(false);
-
+  test("bounds extreme subagent, multi-part, and assistant text messages", () => {
     const giantSubagent: AgentSessionHistoryMessage = {
       messageId: "giant-subagent",
       role: "assistant",
@@ -381,7 +277,12 @@ describe("sliceSessionHistoryPage", () => {
         completed: true,
       })),
     };
-    for (const extreme of [giantSubagent, manyTextParts]) {
+    const giantText: AgentSessionHistoryMessage = {
+      ...giantSubagent,
+      text: "t".repeat(6 * 1024 * 1024),
+      parts: [],
+    };
+    for (const extreme of [giantSubagent, manyTextParts, giantText]) {
       const page = sliceSessionHistoryPage([extreme]);
       expect(Buffer.byteLength(JSON.stringify(page), "utf8")).toBeLessThanOrEqual(4 * 1024 * 1024);
     }

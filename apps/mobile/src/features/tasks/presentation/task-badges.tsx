@@ -3,12 +3,13 @@ import type { WorkflowIssueTypeDefinition } from "@openducktor/contracts";
 import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import type { PullRequest, SourceIssueReference } from "@openducktor/contracts";
 import { sourceIssueLabel } from "@openducktor/frontend-core/git/git-provider-label";
+import { getPriorityLabel } from "@openducktor/frontend-core/tasks/board/kanban-task-badge-model";
 import { memo, type ReactElement } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useLinkOpener } from "@/rich-content/links/use-link-opener";
 import { useAppTheme } from "@/theme/app-theme-context";
-import { issueTypePaint, priorityPaint, pullRequestPaint } from "./task-badge-paint";
+import { issueTypePaint, pullRequestPaint } from "./task-badge-paint";
 import { TaskChip } from "./task-chip";
 import { issueTypeChipPaint, priorityChipPaint, pullRequestIconColor } from "./task-chip-paint";
 
@@ -17,10 +18,8 @@ type ChipSize = "sm" | "md";
 /** The desktop issue type badge: a colored capsule with the type icon and name. */
 export const IssueTypeBadge = memo(function IssueTypeBadge({
   issueType,
-  size = "md",
 }: {
   issueType: WorkflowIssueTypeDefinition;
-  size?: ChipSize;
 }): ReactElement {
   const paint = issueTypePaint(issueType);
   return (
@@ -28,7 +27,6 @@ export const IssueTypeBadge = memo(function IssueTypeBadge({
       label={paint.label}
       icon={paint.icon}
       paint={issueTypeChipPaint(issueType.icon)}
-      size={size}
       accessibilityLabel={`Issue type ${paint.label}`}
     />
   );
@@ -42,14 +40,14 @@ export const PriorityBadge = memo(function PriorityBadge({
   priority: number;
   size?: ChipSize;
 }): ReactElement {
-  const paint = priorityPaint(priority);
+  const { label, hint } = getPriorityLabel(priority);
   return (
     <TaskChip
-      label={paint.label}
+      label={label}
       dot
       paint={priorityChipPaint(priority)}
       size={size}
-      accessibilityLabel={`Priority ${paint.label}, ${paint.hint}`}
+      accessibilityLabel={`Priority ${label}, ${hint}`}
     />
   );
 });
@@ -153,28 +151,20 @@ export const TaskLabelChip = memo(function TaskLabelChip({
 /** The count of labels that a card does not show, as the desktop "+N" label overflow. */
 export const TaskLabelCountChip = memo(function TaskLabelCountChip({
   count,
-  size = "md",
 }: {
   count: number;
-  size?: ChipSize;
 }): ReactElement {
-  return <TaskChip label={`+${count}`} paint="muted" size={size} weight="semibold" />;
+  return <TaskChip label={`+${count}`} paint="muted" size="sm" weight="semibold" />;
 });
 
 /** The desktop Merged badge: the task branch is merged into its target. */
-const MergedBadge = memo(function MergedBadge({
-  target,
-  size = "md",
-}: {
-  target: string;
-  size?: ChipSize;
-}): ReactElement {
+const MergedBadge = memo(function MergedBadge({ target }: { target: string }): ReactElement {
   return (
     <TaskChip
       label="Merged"
       icon="git-merge"
       paint="status-success"
-      size={size}
+      size="sm"
       accessibilityLabel={`Branch merged into ${target}`}
     />
   );
@@ -188,23 +178,21 @@ export const TaskStatusChips = memo(function TaskStatusChips({
   task,
   reviewRejected,
   mergedTarget,
-  size = "md",
 }: {
   task: TaskCard;
   reviewRejected: boolean;
   /** The target that the task branch is merged into. */
   mergedTarget?: string | undefined;
-  size?: ChipSize;
 }): ReactElement | null {
   if (!reviewRejected && !task.pullRequest && !task.sourceIssue && mergedTarget === undefined) {
     return null;
   }
   return (
     <View pointerEvents="box-none" style={styles.row}>
-      {reviewRejected ? <ReviewRejectedBadge task={task} size={size} /> : null}
-      {task.pullRequest ? <PullRequestBadge pullRequest={task.pullRequest} size={size} /> : null}
-      {task.sourceIssue ? <SourceIssueBadge sourceIssue={task.sourceIssue} size={size} /> : null}
-      {mergedTarget !== undefined ? <MergedBadge target={mergedTarget} size={size} /> : null}
+      {reviewRejected ? <ReviewRejectedBadge task={task} size="sm" /> : null}
+      {task.pullRequest ? <PullRequestBadge pullRequest={task.pullRequest} size="sm" /> : null}
+      {task.sourceIssue ? <SourceIssueBadge sourceIssue={task.sourceIssue} size="sm" /> : null}
+      {mergedTarget !== undefined ? <MergedBadge target={mergedTarget} /> : null}
     </View>
   );
 });

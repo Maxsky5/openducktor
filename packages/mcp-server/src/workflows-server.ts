@@ -31,7 +31,7 @@ type WorkflowsServerOptions = {
   readonly workspaceId: string;
   readonly resolveCaller: RuntimeCallerResolver;
   /**
-   * The caller binding in the process environment. After the runtime finished the MCP
+   * The caller binding in the MCP server settings. After the runtime finished the MCP
    * initialization, the connected call sends it, so the host knows that the server of this session
    * activation is connected. A runtime that names the caller in another way has none.
    */

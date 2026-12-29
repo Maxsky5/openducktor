@@ -26,12 +26,7 @@ import type { RepositoryFilesPort } from "../../ports/repository-files-port";
 import type { ServerRepoConfig, SettingsConfigPort } from "../../ports/settings-config-port";
 import type { FilesystemPort } from "../../ports/filesystem-port";
 import type { WorkspaceCheckoutsPort } from "../../ports/workspace-checkouts-port";
-import {
-  catalogCheckoutOf,
-  checkoutConfigOf,
-  joinRepoConfig,
-  serverRepoConfigSchema,
-} from "../../config/server-settings";
+import { catalogCheckoutOf, checkoutConfigOf, joinRepoConfig } from "../../config/server-settings";
 import {
   effectiveRepoConfigOf,
   localRepoSettingsRead,
@@ -111,18 +106,15 @@ export const createWorkspaceSettingsService = (
         readRepoSettingsOf({ files: repositoryFiles, checkouts: runner.checkouts }, saved, machine),
       ),
     );
+  const lifecycle = createWorkspaceLifecycleSettingsMethods(settingsConfig, runner);
   const service: WorkspaceSettingsService = {
     ...createCustomAgentRoleOperations(settingsConfig),
-    ...createWorkspaceLifecycleSettingsMethods(settingsConfig, runner),
+    ...lifecycle,
     ...createHostIdentitySettingsMethods(settingsConfig),
     listWorkspaces() {
-      return Effect.gen(function* () {
-        const snapshot = yield* readCatalog();
-        return yield* Effect.try({
-          try: () => buildWorkspaceCatalog(snapshot).openWorkspaces,
-          catch: (cause) => new HostValidationError({ message: errorMessage(cause), cause }),
-        });
-      });
+      return lifecycle
+        .getWorkspaceCatalog()
+        .pipe(Effect.map(({ openWorkspaces }) => openWorkspaces));
     },
     addWorkspace(input) {
       return Effect.gen(function* () {
@@ -306,10 +298,10 @@ export const createWorkspaceSettingsService = (
         return yield* saveAndReturnWorkspaceRecord(
           settingsConfig,
           (current) => {
-            current.workspaces[workspaceId] = serverRepoConfigSchema.parse({
+            current.workspaces[workspaceId] = {
               ...requireConfiguredWorkspace(current, workspaceId),
               git,
-            });
+            };
             current.activeWorkspace ??= workspaceId;
             touchRecentWorkspace(current, workspaceId);
             return current;
@@ -356,7 +348,6 @@ export const createWorkspaceSettingsService = (
         rawSnapshot,
       );
     },
-    // Serialize only the preference edit. Catalog reads can wait on another machine.
     updateAgentModelFavorites(change) {
       return Effect.gen(function* () {
         const { favorite, target } = yield* parseConfig(agentModelFavoriteEditSchema, change);

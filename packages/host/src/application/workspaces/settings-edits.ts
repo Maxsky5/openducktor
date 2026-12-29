@@ -45,12 +45,10 @@ export const applySettingsEdits = (
       const repoPath = patch.checkout?.repoPath;
       if (repoPath === undefined || repoPath === patch.checkout?.expectedRepoPath) continue;
       ensureRepoPathAvailable(
-        {
-          workspaces: {
-            ...Object.fromEntries(catalog.map((workspace) => [workspace.workspaceId, workspace])),
-            ...candidate.workspaces,
-          },
-        },
+        Object.values({
+          ...Object.fromEntries(catalog.map((workspace) => [workspace.workspaceId, workspace])),
+          ...candidate.workspaces,
+        }),
         repoPath,
         id,
         patch.checkout?.runnerId,

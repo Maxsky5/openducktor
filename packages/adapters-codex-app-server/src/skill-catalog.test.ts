@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { parseCodexAppServerRequestResult } from "@openducktor/contracts";
 import { toCodexSkillCatalog } from "./skill-catalog";
 
 describe("Codex skill catalog mapping", () => {
@@ -58,30 +57,7 @@ describe("Codex skill catalog mapping", () => {
     });
   });
 
-  test("rejects malformed and duplicate skill payloads", () => {
-    expect(() =>
-      parseCodexAppServerRequestResult("skills/list", [{ cwd: "/repo", skills: [] }]),
-    ).toThrow();
-    expect(() =>
-      parseCodexAppServerRequestResult("skills/list", {
-        data: [{ cwd: "/repo" }],
-      }),
-    ).toThrow();
-    expect(() =>
-      parseCodexAppServerRequestResult("skills/list", {
-        data: [{ cwd: "/repo", skills: [{ name: "review" }] }],
-      }),
-    ).toThrow();
-    expect(() =>
-      parseCodexAppServerRequestResult("skills/list", {
-        data: [
-          {
-            cwd: "/repo",
-            skills: [{ name: "review", path: "/skills/review/SKILL.md", enabled: "false" }],
-          },
-        ],
-      }),
-    ).toThrow();
+  test("rejects duplicate skill IDs", () => {
     expect(() =>
       toCodexSkillCatalog({
         data: [

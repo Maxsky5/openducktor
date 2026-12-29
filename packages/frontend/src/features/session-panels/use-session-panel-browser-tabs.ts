@@ -125,10 +125,8 @@ export function useSessionPanelBrowserTabs({
   // Tabs that the panels asked to start. A tab that keeps failing waits for the user.
   const startedTabIds = useRef(new Set<string>());
 
-  const isSynced = browser?.isSynced ?? false;
-  const closingTabIds = browser?.closingTabIds;
   useEffect(() => {
-    if (!isSynced || browser === null) return;
+    if (!browser?.isSynced) return;
     const started = startedTabIds.current;
     for (const tab of browser.tabs) {
       // A frame page loads in the app, so only host pages start.
@@ -136,11 +134,11 @@ export function useSessionPanelBrowserTabs({
         started.delete(tab.tabId);
         continue;
       }
-      if (started.has(tab.tabId) || closingTabIds?.has(tab.tabId)) continue;
+      if (started.has(tab.tabId) || browser.closingTabIds.has(tab.tabId)) continue;
       started.add(tab.tabId);
       browser.startTab(tab.tabId);
     }
-  }, [browser, closingTabIds, isSynced]);
+  }, [browser]);
 
   // The agent tabs of the last synced list. Null until the list of the owner syncs, so the tabs that
   // the first list discovers, and the saved tabs that the panels start, do not show the right panel.
@@ -151,7 +149,7 @@ export function useSessionPanelBrowserTabs({
   useEffect(() => {
     const known = knownAgentTabs.current;
     const knownTabIds = known.ownerKey === ownerKey ? known.tabIds : null;
-    if (!isSynced || browser === null) {
+    if (!browser?.isSynced) {
       knownAgentTabs.current = { ownerKey, tabIds: knownTabIds };
       return;
     }
@@ -166,7 +164,7 @@ export function useSessionPanelBrowserTabs({
     );
     // The panel shows without a focus request, so keyboard focus stays where the user has it.
     if (hasNewAgentTab && !latest.current.isRightOpen) showRight();
-  }, [browser, isSynced, latest, layout, ownerKey, showRight]);
+  }, [browser, latest, layout, ownerKey, showRight]);
 
   const pickBrowser = useCallback(
     (panel: PanelId): void => {

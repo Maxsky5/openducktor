@@ -6,7 +6,6 @@ import { useNativeParagraphKey } from "./use-native-paragraph-key";
 import { useFontScale } from "./window-metrics";
 
 export type TextVariant =
-  | "largeTitle"
   | "title1"
   | "title2"
   | "title3"
@@ -30,11 +29,7 @@ type TextTone =
   | "red"
   | "orange"
   | "amber"
-  | "green"
-  | "blue"
-  | "purple"
-  | "indigo"
-  | "teal";
+  | "green";
 
 export type TextProps = NativeTextProps & {
   variant?: TextVariant;
@@ -148,7 +143,6 @@ const MONO_WEIGHTS = {
 } as const satisfies Record<TextWeight, string>;
 
 const styles = StyleSheet.create((theme) => ({
-  largeTitle: theme.type.largeTitle,
   title1: theme.type.title1,
   title2: theme.type.title2,
   title3: theme.type.title3,
@@ -171,10 +165,6 @@ const styles = StyleSheet.create((theme) => ({
   orange: { color: theme.colors.orangeText },
   amber: { color: theme.colors.amberText },
   green: { color: theme.colors.greenText },
-  blue: { color: theme.colors.blueText },
-  purple: { color: theme.colors.purpleText },
-  indigo: { color: theme.colors.indigoText },
-  teal: { color: theme.colors.tealText },
   sansRegular: sansWeight("regular"),
   sansMedium: sansWeight("medium"),
   sansSemibold: sansWeight("semibold"),

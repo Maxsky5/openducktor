@@ -4,8 +4,9 @@ import { useCallback } from "react";
 import { toast } from "sonner";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { settingsSnapshotQueryOptions } from "@openducktor/frontend-core/queries/workspace";
-import { KANBAN_TASK_CARD_VIEW_MUTATION_KEY } from "./kanban-task-card-view";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
+
+const KANBAN_TASK_CARD_VIEW_MUTATION_KEY = ["settings", "kanban-task-card-view"] as const;
 
 type KanbanTaskCardViewState = {
   taskCardView: KanbanTaskCardView | null;

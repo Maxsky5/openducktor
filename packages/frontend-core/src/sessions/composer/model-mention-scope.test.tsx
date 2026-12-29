@@ -1,10 +1,7 @@
 import "../../test-support/dom-environment";
 import { seedTestRunner } from "../../test-support/runner-fixture";
 import { expect, mock, test } from "bun:test";
-import {
-  REMOTE_SESSION_MENTIONS_CAPABILITY,
-  REMOTE_SUBAGENTS_CAPABILITY,
-} from "@openducktor/contracts";
+import { REMOTE_SUBAGENTS_CAPABILITY } from "@openducktor/contracts";
 import { renderHook, waitFor } from "@testing-library/react";
 import { WorkspaceScopeContext } from "../../app-state/app-state-contexts";
 import { ClientConnectionProvider } from "../../connection/client-connection-react";
@@ -116,54 +113,42 @@ const setup = (capabilities: string[]) => {
   };
 };
 
-test.each([true, false])(
-  "restored models wait for a runtime snapshot (session mentions %s)",
-  async (sessions) => {
-    const h = setup([
-      REMOTE_SUBAGENTS_CAPABILITY,
-      ...(sessions ? [REMOTE_SESSION_MENTIONS_CAPABILITY] : []),
-    ]);
-    try {
-      expect(h.current().models).toMatchObject({ isLoading: true, notice: null });
-      expect(h.current().unavailable).toBe(false);
-      expect(h.current().chipDisplays.model).toBeUndefined();
-      expect(h.load).not.toHaveBeenCalled();
-      // A bridge event can be the only entry until the new host returns its baseline.
-      h.update(
-        createHostRuntimeStatusContextValue({
-          statusByKind: {},
-          isCurrent: false,
-          isLoading: true,
-        }),
-      );
-      expect(h.current().models).toMatchObject({ isLoading: true, notice: null, error: null });
-      expect(h.current().unavailable).toBe(false);
-      expect(h.current().chipDisplays.model).toBeUndefined();
-      expect(h.load).not.toHaveBeenCalled();
-      h.update(createHostRuntimeStatusContextValue());
-      await waitFor(() => expect(h.current().models.items).toMatchObject([{ target }]));
-      expect(h.current().unavailable).toBe(false);
-      expect(h.current().chipDisplays.model).toEqual({
-        label: "Opus",
-        unavailable: false,
-      });
-      if (sessions) {
-        expect(h.current().resolvePastedText).not.toBeNull();
-        expect(h.directory).toHaveBeenCalled();
-      } else {
-        expect(h.current().resolvePastedText).toBeNull();
-        expect(h.current().sessions).toEqual({ entries: [], error: null, isPending: false });
-        expect(h.directory).not.toHaveBeenCalled();
-      }
-      h.update(createHostRuntimeStatusContextValue({ statusByKind: {} }));
-      expect(h.current().unavailable).toBe(true);
-      expect(h.current().chipDisplays.model?.unavailable).toBe(true);
-      expect(h.current().models.notice).toContain("Enable models");
-    } finally {
-      h.close();
-    }
-  },
-);
+test("restored models wait for a runtime snapshot", async () => {
+  const h = setup([REMOTE_SUBAGENTS_CAPABILITY]);
+  try {
+    expect(h.current().models).toMatchObject({ isLoading: true, notice: null });
+    expect(h.current().unavailable).toBe(false);
+    expect(h.current().chipDisplays.model).toBeUndefined();
+    expect(h.load).not.toHaveBeenCalled();
+    // A bridge event can be the only entry until the new host returns its baseline.
+    h.update(
+      createHostRuntimeStatusContextValue({
+        statusByKind: {},
+        isCurrent: false,
+        isLoading: true,
+      }),
+    );
+    expect(h.current().models).toMatchObject({ isLoading: true, notice: null, error: null });
+    expect(h.current().unavailable).toBe(false);
+    expect(h.current().chipDisplays.model).toBeUndefined();
+    expect(h.load).not.toHaveBeenCalled();
+    h.update(createHostRuntimeStatusContextValue());
+    await waitFor(() => expect(h.current().models.items).toMatchObject([{ target }]));
+    expect(h.current().unavailable).toBe(false);
+    expect(h.current().chipDisplays.model).toEqual({
+      label: "Opus",
+      unavailable: false,
+    });
+    expect(h.current().resolvePastedText).not.toBeNull();
+    expect(h.directory).toHaveBeenCalled();
+    h.update(createHostRuntimeStatusContextValue({ statusByKind: {} }));
+    expect(h.current().unavailable).toBe(true);
+    expect(h.current().chipDisplays.model?.unavailable).toBe(true);
+    expect(h.current().models.notice).toContain("Enable models");
+  } finally {
+    h.close();
+  }
+});
 
 test("a failed first snapshot reports the read error without marking a saved choice unavailable", () => {
   const h = setup([REMOTE_SUBAGENTS_CAPABILITY]);
@@ -198,7 +183,7 @@ test("a failed first snapshot reports the read error without marking a saved cho
 });
 
 test("session mentions without subagents do not read model catalogs", () => {
-  const h = setup([REMOTE_SESSION_MENTIONS_CAPABILITY]);
+  const h = setup([]);
   try {
     h.update(createHostRuntimeStatusContextValue());
     expect(h.current().resolvePastedText).not.toBeNull();

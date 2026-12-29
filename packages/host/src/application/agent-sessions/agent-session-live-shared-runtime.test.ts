@@ -1,24 +1,21 @@
-import { unbatchedPublications } from "../../test-support/live-publication-test-double";
+import { createTestLiveStateService } from "../../test-support/live-state-service";
 import { describe, expect, test } from "bun:test";
 import type {
   AgentSessionAuthorizedRoot,
   AgentSessionControlStartInput,
   AgentSessionLiveEnvelope,
   AgentSessionLiveRef,
-  AgentSessionLiveSnapshot,
   RunnerWorkspaceRef,
   RuntimeKind,
 } from "@openducktor/contracts";
 import { Deferred, Effect } from "effect";
-import { createLiveSessionAdapterRegistry } from "../../adapters/agent-sessions/live-session-adapter-registry";
 import { createTestRuntimeAdmissionGate } from "../../test-support/runtime-admission-test-gate";
 import { type HostError, HostOperationError } from "../../effect/host-errors";
 import type { AgentSessionRuntimeAdapterPort } from "../../ports/agent-session-live-adapter-port";
 import type { RuntimeAdmissionPort } from "../../ports/runtime-admission-port";
 import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
-import { createAgentSessionLiveStateService } from "./agent-session-live-state-service";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
-import { createInMemoryProcessStartAdmission } from "../../test-support/in-memory-process-start-admission";
+import { liveSessionSnapshot } from "../../test-support/live-session-fixture";
 
 const passThroughAdmission: RuntimeAdmissionPort = { admit: (_runtimeKind, effect) => effect };
 
@@ -35,15 +32,7 @@ const ref = (
   externalSessionId,
 });
 
-const snapshot = (sessionRef: AgentSessionLiveRef): AgentSessionLiveSnapshot => ({
-  ref: sessionRef,
-  activity: "idle",
-  title: `Session ${sessionRef.externalSessionId}`,
-  startedAt: "2026-07-16T10:00:00.000Z",
-  pendingApprovals: [],
-  pendingQuestions: [],
-  contextUsage: null,
-});
+const snapshot = (sessionRef: AgentSessionLiveRef) => liveSessionSnapshot(sessionRef);
 
 const sharedAdapter = (
   runtimeId: string,
@@ -64,14 +53,9 @@ const createHarness = (
   } = {},
 ) => {
   const events: AgentSessionLiveEnvelope[] = [];
-  const service = createAgentSessionLiveStateService({
-    readModelPreferences: (_, id) => Effect.succeed({ name: id }),
-    processStartAdmission: createInMemoryProcessStartAdmission(),
-    batchPublications: unbatchedPublications,
-    adapterRegistry: createLiveSessionAdapterRegistry(),
+  const service = createTestLiveStateService({
     runtimeAdmission: input.runtimeAdmission ?? passThroughAdmission,
     readSessionRootRefs: input.readSessionRootRefs ?? (() => Effect.succeed([])),
-    faultLog: () => Effect.void,
     publish: (event) => {
       events.push(event);
     },

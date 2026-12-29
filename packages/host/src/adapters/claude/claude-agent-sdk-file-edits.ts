@@ -10,7 +10,6 @@ import {
 import { readStringProp } from "./claude-agent-sdk-utils";
 
 const stringSchema = z.string();
-const finiteNumberSchema = z.number().finite();
 
 type ClaudeFileEditPayload = {
   fileDiffs?: FileDiff[];
@@ -34,11 +33,6 @@ const readRecordProp = (record: ClaudeProtocolObject, key: string): ClaudeProtoc
   return parsed.success ? parsed.data : null;
 };
 
-const readNumberProp = (record: ClaudeProtocolObject, key: string): number | undefined => {
-  const parsed = finiteNumberSchema.safeParse(record[key]);
-  return parsed.success ? parsed.data : undefined;
-};
-
 const readStringValue = (record: ClaudeProtocolObject, key: string): string | undefined => {
   const parsed = stringSchema.safeParse(record[key]);
   return parsed.success ? parsed.data : undefined;
@@ -46,8 +40,6 @@ const readStringValue = (record: ClaudeProtocolObject, key: string): string | un
 
 const diffHeaderPath = (file: string): string =>
   file.replaceAll("\\", "/").replace(/^\/+/, "").replace(/^\.\//, "");
-
-const structuredPatchRange = (start: number, lines: number): string => `${start},${lines}`;
 
 const readStructuredPatchHunk = (value: ClaudeProtocolObject[string]): string | null => {
   const parsed = structuredPatchHunkSchema.safeParse(value);
@@ -59,10 +51,7 @@ const readStructuredPatchHunk = (value: ClaudeProtocolObject[string]): string | 
     const text = stringSchema.safeParse(line);
     return text.success && text.data.length > 0 ? [text.data] : [];
   });
-  return [
-    `@@ -${structuredPatchRange(oldStart, oldLines)} +${structuredPatchRange(newStart, newLines)} @@`,
-    ...hunkLines,
-  ].join("\n");
+  return [`@@ -${oldStart},${oldLines} +${newStart},${newLines} @@`, ...hunkLines].join("\n");
 };
 
 const readStructuredPatch = (
@@ -89,59 +78,31 @@ const readInputFilePath = (input: ClaudeDecodedToolUse["input"]): string | undef
   if (!input) {
     return undefined;
   }
-  return (
-    readStringProp(input, "file_path") ??
-    readStringProp(input, "notebook_path") ??
-    readStringProp(input, "filePath") ??
-    readStringProp(input, "path") ??
-    readStringProp(input, "file")
-  );
+  return readStringProp(input, "file_path") ?? readStringProp(input, "notebook_path");
 };
 
 const readFilePath = (
   record: ClaudeProtocolObject,
   input: ClaudeDecodedToolUse["input"],
-): string | undefined =>
-  readStringProp(record, "file") ??
-  readStringProp(record, "file_path") ??
-  readStringProp(record, "filePath") ??
-  readStringProp(record, "filepath") ??
-  readStringProp(record, "relativePath") ??
-  readInputFilePath(input);
+): string | undefined => readStringProp(record, "filePath") ?? readInputFilePath(input);
 
 const readPatchFromRecord = (
   record: ClaudeProtocolObject,
   file: string | undefined,
   tool: string,
 ): string | null => {
-  const directPatch = readStringProp(record, "patch") ?? readStringProp(record, "diff");
-  if (directPatch) {
-    return directPatch;
-  }
   const originalFile = readStringProp(record, "original_file");
   const updatedFile = readStringProp(record, "updated_file");
   if (file && originalFile !== undefined && updatedFile !== undefined) {
     return createTwoFilesPatch(file, file, originalFile, updatedFile, "", "", { context: 3 });
   }
 
-  for (const key of ["gitDiff", "structuredPatch", "fileDiff", "filediff"] as const) {
-    const nested = record[key];
-    const nestedText = stringSchema.safeParse(nested);
-    if (nestedText.success && nestedText.data.trim().length > 0) {
-      return nestedText.data;
-    }
-    const structuredPatch = readStructuredPatch(nested, file);
-    if (structuredPatch) {
-      return structuredPatch;
-    }
-    const nestedRecord = claudeProtocolObjectSchema.safeParse(nested);
-    if (nestedRecord.success) {
-      const nestedPatch =
-        readStringProp(nestedRecord.data, "patch") ?? readStringProp(nestedRecord.data, "diff");
-      if (nestedPatch) {
-        return nestedPatch;
-      }
-    }
+  const gitDiff = readRecordProp(record, "gitDiff");
+  const patch =
+    (gitDiff && readStringProp(gitDiff, "patch")) ??
+    readStructuredPatch(record.structuredPatch, file);
+  if (patch) {
+    return patch;
   }
 
   if (normalizeToolName(tool) === "write" && file) {
@@ -157,74 +118,6 @@ const readPatchFromRecord = (
   }
 
   return null;
-};
-
-const readResultRecords = (raw: ClaudeDecodedToolResult["raw"]): ClaudeProtocolObject[] => {
-  const records: ClaudeProtocolObject[] = [raw];
-  for (const key of ["structuredContent", "result", "output", "toolUseResult", "file"] as const) {
-    const value = claudeProtocolObjectSchema.safeParse(raw[key]);
-    if (value.success) {
-      records.push(value.data);
-    }
-  }
-  const content = raw.content;
-  const contentRecord = claudeProtocolObjectSchema.safeParse(content);
-  if (contentRecord.success) {
-    records.push(contentRecord.data);
-  }
-  if (Array.isArray(content)) {
-    for (const entry of content) {
-      const entryRecord = claudeProtocolObjectSchema.safeParse(entry);
-      if (entryRecord.success) {
-        records.push(entryRecord.data);
-        const structuredContent = claudeProtocolObjectSchema.safeParse(
-          entryRecord.data.structuredContent,
-        );
-        if (structuredContent.success) {
-          records.push(structuredContent.data);
-        }
-      }
-    }
-  }
-  return records;
-};
-
-const fileRecordsFromResult = (raw: ClaudeDecodedToolResult["raw"]): ClaudeProtocolObject[] => {
-  const records = readResultRecords(raw);
-  const result: ClaudeProtocolObject[] = [];
-  for (const record of records) {
-    result.push(record);
-    for (const key of ["files", "fileDiffs", "changes", "edits"] as const) {
-      const files = record[key];
-      if (!Array.isArray(files)) {
-        continue;
-      }
-      result.push(
-        ...files.flatMap((file) => {
-          const parsed = claudeProtocolObjectSchema.safeParse(file);
-          return parsed.success ? [parsed.data] : [];
-        }),
-      );
-    }
-    const gitDiff = readRecordProp(record, "gitDiff");
-    const structuredPatch = readRecordProp(record, "structuredPatch");
-    if (gitDiff) {
-      result.push(gitDiff);
-      const files = gitDiff.files;
-      if (Array.isArray(files)) {
-        result.push(
-          ...files.flatMap((file) => {
-            const parsed = claudeProtocolObjectSchema.safeParse(file);
-            return parsed.success ? [parsed.data] : [];
-          }),
-        );
-      }
-    }
-    if (structuredPatch) {
-      result.push(structuredPatch);
-    }
-  }
-  return result;
 };
 
 const changeTypeFromToolInput = (
@@ -244,11 +137,7 @@ const normalizeClaudeFileDiff = ({
   file,
   patch,
   type,
-  additions,
-  deletions,
 }: {
-  additions?: number;
-  deletions?: number;
   file: string | undefined;
   patch: string | null;
   type: FileDiff["type"];
@@ -263,14 +152,8 @@ const normalizeClaudeFileDiff = ({
   if (!diff) {
     return null;
   }
-  const counts = countRenderableFileDiffLines(diff);
-  return {
-    file,
-    type,
-    additions: additions ?? counts.additions,
-    deletions: deletions ?? counts.deletions,
-    diff,
-  };
+  const { additions, deletions } = countRenderableFileDiffLines(diff);
+  return { file, type, additions, deletions, diff };
 };
 
 const readClaudeFileDiffs = ({
@@ -284,23 +167,12 @@ const readClaudeFileDiffs = ({
 }): FileDiff[] => {
   const diffs: FileDiff[] = [];
   const seen = new Set<string>();
-  for (const record of fileRecordsFromResult(raw)) {
+  const toolUseResult = readRecordProp(raw, "toolUseResult");
+  for (const record of toolUseResult ? [raw, toolUseResult] : [raw]) {
     const type = changeTypeFromToolInput(tool, input, record);
-    const additions = readNumberProp(record, "additions");
-    const deletions = readNumberProp(record, "deletions");
     const file = readFilePath(record, input);
-    const diffInput: Parameters<typeof normalizeClaudeFileDiff>[0] = {
-      file,
-      patch: readPatchFromRecord(record, file, tool),
-      type,
-    };
-    if (additions !== undefined) {
-      diffInput.additions = additions;
-    }
-    if (deletions !== undefined) {
-      diffInput.deletions = deletions;
-    }
-    const diff = normalizeClaudeFileDiff(diffInput);
+    const patch = readPatchFromRecord(record, file, tool);
+    const diff = normalizeClaudeFileDiff({ file, patch, type });
     if (!diff) {
       continue;
     }

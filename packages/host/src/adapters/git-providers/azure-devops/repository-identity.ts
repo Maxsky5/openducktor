@@ -1,25 +1,15 @@
-import type { AzureDevOpsRepository } from "@openducktor/contracts";
+import { type AzureDevOpsRepository, parseScpRemote, stripGitSuffix } from "@openducktor/contracts";
 import { azureDevOpsCollectionUrl } from "@openducktor/core";
 
 const CLOUD_HTTPS_HOST = "dev.azure.com";
 const CLOUD_SSH_HOST = "ssh.dev.azure.com";
 const LEGACY_CLOUD_SUFFIX = ".visualstudio.com";
-const SCP_GIT_PREFIX = "git@";
-
-type RemoteParts = {
-  host: string;
-  path: string;
-};
 
 export const azureDevOpsProjectUrl = (repository: AzureDevOpsRepository): string =>
-  joinUrl(azureDevOpsCollectionUrl(repository), repository.project);
+  `${azureDevOpsCollectionUrl(repository)}/${encodeURIComponent(repository.project)}`;
 
 export const parseAzureDevOpsRepositoryUrl = (remoteUrl: string): AzureDevOpsRepository | null => {
   const value = remoteUrl.trim();
-  if (!value) {
-    return null;
-  }
-
   const scp = parseScpRemote(value);
   if (scp) {
     if (scp.host.toLowerCase() !== CLOUD_SSH_HOST) {
@@ -141,26 +131,8 @@ const parseServerSegments = (parsed: URL, segments: string[]): AzureDevOpsReposi
   };
 };
 
-const parseScpRemote = (value: string): RemoteParts | null => {
-  if (!value.startsWith(SCP_GIT_PREFIX)) {
-    return null;
-  }
-  const remainder = value.slice(SCP_GIT_PREFIX.length);
-  const separatorIndex = remainder.indexOf(":");
-  if (separatorIndex <= 0 || separatorIndex === remainder.length - 1) {
-    return null;
-  }
-  return {
-    host: remainder.slice(0, separatorIndex),
-    path: remainder.slice(separatorIndex + 1),
-  };
-};
-
 const decodePathSegments = (path: string): string[] | null => {
   const rawSegments = path.replace(/^\/+|\/+$/gu, "").split("/");
-  if (rawSegments.length === 1 && rawSegments[0] === "") {
-    return [];
-  }
   try {
     const segments = rawSegments.map((segment) => decodeURIComponent(segment));
     return segments.some((segment) => !segment || segment === "." || segment === "..")
@@ -170,9 +142,3 @@ const decodePathSegments = (path: string): string[] | null => {
     return null;
   }
 };
-
-const joinUrl = (base: string, segment: string): string =>
-  `${base.replace(/\/+$/u, "")}/${encodeURIComponent(segment)}`;
-
-const stripGitSuffix = (value: string): string =>
-  value.endsWith(".git") ? value.slice(0, -4) : value;

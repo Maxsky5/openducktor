@@ -1,4 +1,5 @@
 import {
+  type AgentSessionControlUpdateTitleInput,
   type AgentSessionLiveRef,
   RUNTIME_DESCRIPTORS_BY_KIND,
   RUNTIME_HOST_TRAITS_BY_KIND,
@@ -105,20 +106,29 @@ export const syncsTitleAfterTurn = (runtimeKind: RuntimeKind): boolean =>
  * runtime that syncs after the turn, because its native title can lag behind the saved one.
  */
 export const planNativeRename = (
-  session: Pick<
-    WorkspaceSession,
-    "runtimeKind" | "externalSessionId" | "generatedTitle" | "manualTitle"
-  >,
+  { ref, session }: LocatedSession,
   nextTitle: string | null,
   { resendUnchanged = false }: { resendUnchanged?: boolean } = {},
-): { externalSessionId: string; title: string } | null => {
+): AgentSessionControlUpdateTitleInput | null => {
   const mode = titleSyncMode(session.runtimeKind);
   if (mode === "none") return null;
-  const rename = planRuntimeTitleRename(session, nextTitle);
-  if (rename || !resendUnchanged || mode !== "after_turn") return rename;
-  return session.externalSessionId !== null && nextTitle !== null
-    ? { externalSessionId: session.externalSessionId, title: nextTitle }
-    : null;
+  const resent =
+    resendUnchanged &&
+    mode === "after_turn" &&
+    session.externalSessionId !== null &&
+    nextTitle !== null
+      ? { externalSessionId: session.externalSessionId, title: nextTitle }
+      : null;
+  const rename = planRuntimeTitleRename(session, nextTitle) ?? resent;
+  return (
+    rename && {
+      ...rename,
+      runnerId: session.runnerId,
+      workspaceId: ref.workspaceId,
+      runtimeKind: session.runtimeKind,
+      workingDirectory: session.executionTarget.workingDirectory,
+    }
+  );
 };
 
 type LocatedSession = { ref: WorkspaceSessionStoreRef; session: WorkspaceSession };

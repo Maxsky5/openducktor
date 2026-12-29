@@ -1,15 +1,13 @@
-import {
-  type AgentSessionIdentity,
-  agentSessionRecordSchema,
-  type PullRequest,
-  type TaskCreateInput,
-  type TaskDirectMergeInput,
-  type TaskAssetDescriptionMutation,
-  type TaskUpdatePatch,
-} from "@openducktor/contracts";
+import { type AgentSessionIdentity, agentSessionRecordSchema } from "@openducktor/contracts";
 import { z } from "zod";
 import { HostValidationError } from "../../effect/host-errors";
-import { commandInputStringSchema, type CommandInputRecord, requireRecord } from "./command-inputs";
+import {
+  commandInputStringSchema,
+  type CommandInputRecord,
+  requireRecord,
+  requireString,
+} from "./command-inputs";
+import type { PullRequestUpsertInput } from "../../application/tasks/task-inputs";
 
 const invalidInput = (message: string, field?: string): HostValidationError =>
   new HostValidationError({
@@ -17,46 +15,14 @@ const invalidInput = (message: string, field?: string): HostValidationError =>
     field,
   });
 
-type PullRequestContent = {
-  title: string;
-  body: string;
-};
-
-export const requireString = (result: z.ZodSafeParseResult<string>, label: string): string => {
-  if (!result.success || result.data.trim().length === 0) {
-    throw invalidInput(`${label} is required.`, label);
-  }
-
-  return result.data.trim();
-};
-
-export const parseCreateInput = (
-  result: z.ZodSafeParseResult<TaskCreateInput>,
-): TaskCreateInput => {
-  if (result.success) {
-    return result.data;
-  }
-
-  throw invalidInput(`task_create input.input is invalid: ${result.error.message}`, "input.input");
-};
-
-export const parseUpdatePatch = (
-  result: z.ZodSafeParseResult<TaskUpdatePatch>,
-): TaskUpdatePatch => {
-  if (result.success) {
-    return result.data;
-  }
-
-  throw invalidInput(`task_update input.patch is invalid: ${result.error.message}`, "input.patch");
-};
-
-export const parseDescriptionAssets = (
-  result: z.ZodSafeParseResult<TaskAssetDescriptionMutation | undefined>,
-): TaskAssetDescriptionMutation | undefined => {
-  if (result.success) {
-    return result.data;
-  }
-  throw invalidInput(`descriptionAssets is invalid: ${result.error.message}`, "descriptionAssets");
+/** The value of a parsed part of a command input. A failure names the part. */
+export const requireValid = <T>(
+  result: z.ZodSafeParseResult<T>,
+  label: string,
+  field: string,
+): T => {
+  if (result.success) return result.data;
+  throw invalidInput(`${label} is invalid: ${result.error.message}`, field);
 };
 
 export const parseRequiredBoolean = (
@@ -74,16 +40,11 @@ export const parseRequiredMarkdown = (
   result: z.ZodSafeParseResult<string>,
   label: string,
 ): string => {
-  if (!result.success) {
+  if (!result.success || !result.data.trim()) {
     throw invalidInput(`${label} markdown cannot be empty.`, label);
   }
 
-  const trimmed = result.data.trim();
-  if (!trimmed) {
-    throw invalidInput(`${label} markdown cannot be empty.`, label);
-  }
-
-  return trimmed;
+  return result.data.trim();
 };
 
 const agentSessionStringKeys = [
@@ -121,33 +82,9 @@ export const normalizedAgentSessionIdentitySchema = normalizedAgentSessionInputS
   },
 );
 
-export const parseAgentSessionIdentity = (
-  result: z.ZodSafeParseResult<AgentSessionIdentity>,
-): AgentSessionIdentity => {
-  if (result.success) {
-    return result.data;
-  }
-
-  throw invalidInput(
-    `agent_session_delete input.identity is invalid: ${result.error.message}`,
-    "input.identity",
-  );
-};
-
-export const parsePullRequest = (result: z.ZodSafeParseResult<PullRequest>): PullRequest => {
-  if (result.success) {
-    return result.data;
-  }
-
-  throw invalidInput(
-    `task_pull_request_link_merged input.pullRequest is invalid: ${result.error.message}`,
-    "input.pullRequest",
-  );
-};
-
 export const parsePullRequestContent = (
   result: z.ZodSafeParseResult<CommandInputRecord>,
-): PullRequestContent => {
+): PullRequestUpsertInput["content"] => {
   const record = requireRecord(result, "task_pull_request_upsert input.input");
   const title = requireString(commandInputStringSchema.safeParse(record.title), "input.title");
   const body = commandInputStringSchema.safeParse(record.body);
@@ -156,17 +93,4 @@ export const parsePullRequestContent = (
   }
 
   return { title, body: body.data };
-};
-
-export const parseTaskDirectMergeInput = (
-  result: z.ZodSafeParseResult<TaskDirectMergeInput>,
-): TaskDirectMergeInput => {
-  if (result.success) {
-    return result.data;
-  }
-
-  throw invalidInput(
-    `task_direct_merge input.input is invalid: ${result.error.message}`,
-    "input.input",
-  );
 };

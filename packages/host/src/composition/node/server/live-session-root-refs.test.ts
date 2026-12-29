@@ -1,15 +1,15 @@
 import { BUILTIN_TASK_ASSIGNMENT } from "../../../application/tasks/task-workflows";
 import { expect, test } from "bun:test";
-import { type WorkspaceSession } from "@openducktor/contracts";
 import { Effect, Result } from "effect";
 import { workspaceSessionOwnership } from "../../../test-support/workspace-session-ownership";
 import { createOpenSessionWorkspaceReader } from "../../../application/workspaces/workspace-session-runtime-owners";
 import { createSqliteTaskStoreHarness } from "../../../adapters/sqlite/sqlite-task-store-test-support";
 import { createSqliteWorkspaceSessionStore } from "../../../adapters/sqlite/sqlite-workspace-session-store";
-import { createAgentSessionRecord } from "../../../ports/task-store-port-contract.test-support";
+import { createAgentSessionRecord } from "../../../ports/task-store-port-contract-fixtures";
 import { createLiveSessionRootRefsReader } from "./live-session-root-refs";
 import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+import { workspaceSessionRecord } from "../../../test-support/workspace-session-fixture";
 
 test("reload roots recover workflow roles and repository scope from persisted owners", async () => {
   const harness = await createSqliteTaskStoreHarness();
@@ -79,21 +79,10 @@ test("reload roots recover workflow roles and repository scope from persisted ow
     const history = await Effect.runPromise(
       harness.store.getTaskMetadata({ ...harness.scope, taskId: closed.id }),
     );
-    const chat: WorkspaceSession = {
-      id: "repository-chat",
-      runtimeKind: "opencode",
-      runnerId: TEST_RUNNER_ID,
+    const chat = workspaceSessionRecord("repository-chat", {
       externalSessionId: "repository-native",
       executionTarget: { kind: "local_repo_root", workingDirectory: repoPath },
-      roleSnapshot: null,
-      selectedModel: null,
-      generatedTitle: null,
-      manualTitle: null,
-      targetBranch: null,
-      createdAt: 1,
-      updatedAt: 1,
-      archivedAt: null,
-    };
+    });
     for (const session of [chat, { ...chat, id: "draft", externalSessionId: null }])
       await Effect.runPromise(
         store.create({

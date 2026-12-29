@@ -9,7 +9,10 @@ import { createTestClientConnection } from "../../test-support/test-client-conne
 import {
   openWorkspaces,
   otherWorkspace,
+  readStagedAssetIds,
   renderController,
+  stagedAssetId,
+  stagedImageHost,
 } from "./use-task-create-modal-controller.test-harness";
 
 describe("New task workspace", () => {
@@ -239,19 +242,10 @@ describe("New task workspace", () => {
   });
 
   describe("description images staged in a picked workspace", () => {
-    const assetId = "550e8400-e29b-41d4-a716-446655440000";
-    const imageMarkdown = `![diagram](odt-asset:${assetId})`;
+    const imageMarkdown = `![diagram](odt-asset:${stagedAssetId})`;
     const stageOptions = () => ({
-      client: {
-        taskAssetStage: mock(async () => ({
-          assetId,
-          scope: "description" as const,
-          originalName: "diagram.png",
-          verifiedMediaType: "image/png" as const,
-          byteSize: 3,
-        })),
-      },
-      collectAssetIds: (markdown: string) => new Set(markdown.includes(assetId) ? [assetId] : []),
+      client: { taskAssetStage: stagedImageHost().taskAssetStage },
+      collectAssetIds: readStagedAssetIds,
     });
     const stageImageInOtherWorkspace = async (
       harness: ReturnType<typeof renderController>,
@@ -372,7 +366,7 @@ describe("New task workspace", () => {
             operation: "create",
             code: "partial_state",
             taskId: "created-task",
-            assetIds: [assetId],
+            assetIds: [stagedAssetId],
             failedPhase: "compensate_create",
             durableState: "created_partial",
             retryAllowed: false,
@@ -431,7 +425,7 @@ describe("New task workspace", () => {
         expect(createTask).toHaveBeenCalledWith(
           { workspaceId: "workspace-2", workspaceName: "Other workspace" },
           expect.objectContaining({ description: imageMarkdown }),
-          { stagedAssetIds: [assetId] },
+          { stagedAssetIds: [stagedAssetId] },
           undefined,
         );
       } finally {

@@ -1,4 +1,4 @@
-import type { RuntimeKind, UsageFigure, UsageReport } from "@openducktor/contracts";
+import type { UsageFigure, UsageReport } from "@openducktor/contracts";
 import type { ReactElement } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import {
@@ -13,8 +13,6 @@ import {
   PERIOD_TEXT,
   shareOf,
   shownValue,
-  USAGE_RUNTIME_COLORS,
-  USAGE_RUNTIME_LABELS,
   type UsageMetric,
   type UsageSeriesItem,
 } from "./usage-format";
@@ -48,7 +46,7 @@ function RuntimeRow({
   return (
     <li className="flex flex-col gap-1">
       <div className="flex min-w-0 items-center gap-2">
-        <RuntimeDot runtime={item.runtime} color={item.color} />
+        <RuntimeDot color={item.color} />
         <AgentRuntimeIcon runtimeKind={item.runtime} className="size-4 shrink-0" />
         <span className="truncate text-sm font-medium">{item.label}</span>
         <span className="ml-auto flex shrink-0 items-center gap-1.5 text-sm font-semibold tabular-nums">
@@ -80,27 +78,16 @@ function RuntimeRow({
 /** The total of the range, each runtime or source's part of it, and the trend. */
 export function UsageOverview({
   report,
-  runtimes,
   series,
   metric,
 }: {
   report: UsageReport;
-  runtimes: readonly RuntimeKind[];
-  series?: readonly UsageSeriesItem[];
+  series: readonly UsageSeriesItem[];
   metric: UsageMetric;
 }): ReactElement {
   const { totals } = report;
   const summary = [formatCountOf(totals.sessions, "session"), otherMetricText(totals, metric)];
   const note = leftOutNote(totals, metric);
-  const effectiveSeries: readonly UsageSeriesItem[] =
-    series ??
-    runtimes.map((runtime) => ({
-      id: runtime,
-      runtime,
-      label: USAGE_RUNTIME_LABELS[runtime],
-      color: USAGE_RUNTIME_COLORS[runtime],
-      isSource: false,
-    }));
   const runtimeFigures = new Map(report.byRuntime.map((row) => [row.runtime, row.figure]));
   const sourceFigures = new Map((report.bySource ?? []).map((row) => [row.source, row.figure]));
   const chartTitle = `${PERIOD_TEXT[report.granularity].adjective} ${METRIC_TEXT[metric].trend}`;
@@ -130,7 +117,7 @@ export function UsageOverview({
           aria-label="By runtime"
           className="grid grid-cols-1 gap-x-8 gap-y-4 @3xl:grid-cols-3 @4xl:grid-cols-1"
         >
-          {effectiveSeries.map((item) => {
+          {series.map((item) => {
             const figure = item.isSource
               ? sourceFigures.get(item.id)
               : runtimeFigures.get(item.runtime);
@@ -149,7 +136,7 @@ export function UsageOverview({
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-sm font-semibold">{chartTitle}</h2>
-          {effectiveSeries.length > 1 ? (
+          {series.length > 1 ? (
             // The runtime list is the legend of the bands; the total line needs its own.
             <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <span className="h-0.5 w-3 rounded-full bg-foreground" aria-hidden="true" />
@@ -160,8 +147,7 @@ export function UsageOverview({
         <UsageTrendChart
           periods={report.periods}
           granularity={report.granularity}
-          runtimes={runtimes}
-          series={effectiveSeries}
+          series={series}
           metric={metric}
           inProgress={endsToday(report)}
         />

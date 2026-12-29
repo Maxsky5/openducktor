@@ -44,14 +44,14 @@ const discoveryTransport = (failure: Error | null): RemoteTransport => ({
   openSocket: () => Promise.reject(new Error("No socket in this test.")),
 });
 
-const connect = (failure: Error | null) =>
+const connectTo = (transport: RemoteTransport, queryClient = createClientQueryClient()) =>
   createRemoteHostConnection({
     authorizationStore: savedTestAuthorizationStore(),
     clientKind: "mobile",
     endpoint: "https://host.test/remote",
     version: "mobile-release",
-    transport: discoveryTransport(failure),
-    queryClient: createClientQueryClient(),
+    transport,
+    queryClient,
   });
 
 let errors: ReturnType<typeof spyOn> | null = null;
@@ -63,7 +63,7 @@ afterEach(() => {
 describe("createRemoteHostConnection", () => {
   test("logs no failure when its owner disconnects during the first connection", async () => {
     errors = spyOn(console, "error").mockImplementation(() => {});
-    const connection = connect(null);
+    const connection = connectTo(discoveryTransport(null));
     expect(connection.remote.readState().status).toBe("connecting");
     await connection.remote.disconnect();
     await Promise.resolve();
@@ -73,23 +73,13 @@ describe("createRemoteHostConnection", () => {
 
   test("logs a real failure of the first connection", async () => {
     errors = spyOn(console, "error").mockImplementation(() => {});
-    const connection = connect(new Error("The network is down."));
+    const connection = connectTo(discoveryTransport(new Error("The network is down.")));
     await waitForExpectation(() =>
       expect(errors).toHaveBeenCalledWith("Remote host connection failed", expect.anything()),
     );
     await connection.remote.disconnect();
   });
 });
-
-const connectTo = (transport: RemoteTransport) =>
-  createRemoteHostConnection({
-    authorizationStore: savedTestAuthorizationStore(),
-    clientKind: "mobile",
-    endpoint: "https://host.test/remote",
-    version: "mobile-release",
-    transport,
-    queryClient: createClientQueryClient(),
-  });
 
 const reconnectAfterChannelClose = async (
   channel: FakeHostChannel,
@@ -370,14 +360,7 @@ describe("an oversized reply during recovery", () => {
       }),
     });
     const queryClient = createClientQueryClient();
-    const connection = createRemoteHostConnection({
-      authorizationStore: savedTestAuthorizationStore(),
-      clientKind: "mobile",
-      endpoint: "https://host.test/remote",
-      version: "mobile-release",
-      transport: host.transport,
-      queryClient,
-    });
+    const connection = connectTo(host.transport, queryClient);
     const stop = new QueryObserver(queryClient, {
       queryKey: ["custom-agent-roles"],
       queryFn: () => connection.client.customAgentRoleList(),
@@ -416,14 +399,7 @@ describe("Usage results across a reconnect", () => {
       descriptor: () => testRemoteDescriptor({ hostInstanceId: instance }),
     });
     const queryClient = createClientQueryClient();
-    const connection = createRemoteHostConnection({
-      authorizationStore: savedTestAuthorizationStore(),
-      clientKind: "mobile",
-      endpoint: "https://host.test/remote",
-      version: "mobile-release",
-      transport,
-      queryClient,
-    });
+    const connection = connectTo(transport, queryClient);
     const key = usageReportQueryOptions({ range: { kind: "all_time" }, runtime: null }).queryKey;
     try {
       await connection.waitForAdmission();
@@ -442,14 +418,7 @@ describe("a slow Usage read during a reconnect", () => {
   test("does not hold the connection", async () => {
     const { transport, channel } = createChannelTestTransport();
     const queryClient = createClientQueryClient();
-    const connection = createRemoteHostConnection({
-      authorizationStore: savedTestAuthorizationStore(),
-      clientKind: "mobile",
-      endpoint: "https://host.test/remote",
-      version: "mobile-release",
-      transport,
-      queryClient,
-    });
+    const connection = connectTo(transport, queryClient);
     const options = usageReportQueryOptions({ range: { kind: "last_30_days" }, runtime: null });
     // SAFETY: The test only needs an open report to read again; no reader uses its fields.
     queryClient.setQueryData(options.queryKey, { resultAt: "earlier" } as never);
@@ -487,47 +456,23 @@ describe("optional capabilities", () => {
     return connection;
   };
 
-  test("report shared files only for a host that has them", async () => {
-    const older = await admitted([]);
-    const current = await admitted([REMOTE_SHARED_REPO_FILES_CAPABILITY]);
+  test.each([
+    ["shared files", REMOTE_SHARED_REPO_FILES_CAPABILITY, []],
+    ["side chat title updates", REMOTE_SIDE_CHAT_TITLES_CAPABILITY, [REMOTE_SIDE_CHATS_CAPABILITY]],
+    ["session directory context ranking", REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY, []],
+  ])("reports %s only for a host that has it", async (_name, capability, companions) => {
+    const older = await admitted(companions);
+    const current = await admitted([...companions, capability]);
     try {
-      expect(older.hasCapability?.(REMOTE_SHARED_REPO_FILES_CAPABILITY)).toBe(false);
-      expect(current.hasCapability?.(REMOTE_SHARED_REPO_FILES_CAPABILITY)).toBe(true);
+      expect(older.hasCapability?.(capability)).toBe(false);
+      expect(current.hasCapability?.(capability)).toBe(true);
+      for (const companion of companions) {
+        expect(older.hasCapability?.(companion)).toBe(true);
+        expect(current.hasCapability?.(companion)).toBe(true);
+      }
     } finally {
       await older.remote.disconnect();
       await current.remote.disconnect();
     }
   });
-
-  test.each([false, true])(
-    "negotiates side chat title updates separately (supported: %s)",
-    async (supported) => {
-      const connection = await admitted([
-        REMOTE_SIDE_CHATS_CAPABILITY,
-        ...(supported ? [REMOTE_SIDE_CHAT_TITLES_CAPABILITY] : []),
-      ]);
-      try {
-        expect(connection.hasCapability?.(REMOTE_SIDE_CHATS_CAPABILITY)).toBe(true);
-        expect(connection.hasCapability?.(REMOTE_SIDE_CHAT_TITLES_CAPABILITY)).toBe(supported);
-      } finally {
-        await connection.remote.disconnect();
-      }
-    },
-  );
-
-  test.each([false, true])(
-    "negotiates session directory context ranking separately (supported: %s)",
-    async (supported) => {
-      const connection = await admitted(
-        supported ? [REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY] : [],
-      );
-      try {
-        expect(connection.hasCapability?.(REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY)).toBe(
-          supported,
-        );
-      } finally {
-        await connection.remote.disconnect();
-      }
-    },
-  );
 });

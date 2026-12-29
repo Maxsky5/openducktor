@@ -22,7 +22,6 @@ import type { SystemCommandPort } from "../../ports/system-command-port";
 import { createSystemCommandRunner } from "../system/system-command-runner";
 import { resolveMacOsAppIconDataUrl } from "./macos-open-in-icons";
 import {
-  bundleNameForApp,
   buildLaunchArgs,
   buildOpenExternalUrlCommand,
   candidateApplicationPaths,
@@ -119,11 +118,10 @@ export const createOpenInToolsAdapter = ({
     );
   const supportedCommandMetadata = () =>
     COMMAND_OPEN_IN_TOOL_CATALOG.filter((metadata) => metadata.platforms.includes(platform));
-  const resolveCommandPath = (command: string) => systemCommands.resolveCommandPath(command);
   const resolveCommandTool = (metadata: CommandOpenInToolMetadata) =>
     Effect.gen(function* () {
       for (const command of metadata.commands) {
-        const resolvedCommand = yield* resolveCommandPath(command);
+        const resolvedCommand = yield* systemCommands.resolveCommandPath(command);
         if (resolvedCommand) {
           return {
             metadata,
@@ -136,13 +134,7 @@ export const createOpenInToolsAdapter = ({
     });
   const resolveCommandToolOrFail = (toolId: SystemOpenInToolId) =>
     Effect.gen(function* () {
-      const metadata = yield* Effect.try({
-        try: () => commandMetadataForTool(toolId, platform),
-        catch: (cause) =>
-          cause instanceof HostValidationError
-            ? cause
-            : toHostOperationError(cause, "openInTools.commandMetadataForTool"),
-      });
+      const metadata = yield* commandMetadataForTool(toolId, platform);
       const resolved = yield* resolveCommandTool(metadata);
       if (!resolved) {
         return yield* Effect.fail(
@@ -211,8 +203,7 @@ export const createOpenInToolsAdapter = ({
     appName: string,
   ): Effect.Effect<string | null, HostOperationErrorAggregate | HostPathAccessErrorAggregate> =>
     Effect.gen(function* () {
-      const bundleName = bundleNameForApp(appName);
-      const output = yield* runRequiredOpenInCommand("mdfind", ["-name", bundleName]);
+      const output = yield* runRequiredOpenInCommand("mdfind", ["-name", `${appName}.app`]);
 
       for (const line of output.stdout.split(/\r?\n/)) {
         const candidate = line.trim();
@@ -249,26 +240,6 @@ export const createOpenInToolsAdapter = ({
       return null;
     });
 
-  const buildToolInfo = (
-    metadata: MacOpenInToolMetadata,
-    appPath: string,
-  ): Effect.Effect<
-    SystemOpenInToolInfo,
-    HostOperationErrorAggregate | HostPathAccessErrorAggregate
-  > =>
-    Effect.gen(function* () {
-      const iconDataUrl = yield* resolveMacOsAppIconDataUrl({
-        appLabel: metadata.label,
-        appPath,
-        pathExists,
-        runCommand: runOpenInCommand,
-      });
-      return {
-        toolId: metadata.id,
-        iconDataUrl,
-      };
-    });
-
   const resolveDiscoveredTool = (
     metadata: MacOpenInToolMetadata,
   ): Effect.Effect<
@@ -280,7 +251,12 @@ export const createOpenInToolsAdapter = ({
       if (!appPath) {
         return null;
       }
-      return yield* buildToolInfo(metadata, appPath);
+      const iconDataUrl = yield* resolveMacOsAppIconDataUrl({
+        appPath,
+        pathExists,
+        runCommand: runOpenInCommand,
+      });
+      return { toolId: metadata.id, iconDataUrl };
     });
 
   /** Opens a directory, or a file in an editor, in a detected tool. */
@@ -292,13 +268,7 @@ export const createOpenInToolsAdapter = ({
         return;
       }
 
-      const metadata = yield* Effect.try({
-        try: () => macMetadataForTool(toolId),
-        catch: (cause) =>
-          cause instanceof HostValidationError
-            ? cause
-            : toHostOperationError(cause, "openInTools.macMetadataForTool"),
-      });
+      const metadata = yield* macMetadataForTool(toolId);
       const appPath = yield* resolveApplicationPath(metadata);
       if (!appPath) {
         return yield* Effect.fail(
@@ -324,15 +294,9 @@ export const createOpenInToolsAdapter = ({
     });
 
   return {
-    canonicalizePath(inputPath) {
-      return realpathFn(inputPath);
-    },
-    isDirectory(directoryPath) {
-      return pathIsDirectory(directoryPath);
-    },
-    isFile(filePath) {
-      return pathIsFile(filePath);
-    },
+    canonicalizePath: realpathFn,
+    isDirectory: pathIsDirectory,
+    isFile: pathIsFile,
     discoverOpenInTools() {
       return Effect.gen(function* () {
         if (platform === "darwin") {
@@ -343,7 +307,7 @@ export const createOpenInToolsAdapter = ({
               concurrency: "unbounded",
             },
           );
-          return discoveredTools.filter((tool): tool is SystemOpenInToolInfo => tool !== null);
+          return discoveredTools.filter((tool) => tool !== null);
         }
 
         const commandMetadata = supportedCommandMetadata();
@@ -360,15 +324,7 @@ export const createOpenInToolsAdapter = ({
           concurrency: "unbounded",
         });
         return discoveredTools
-          .filter(
-            (
-              tool,
-            ): tool is {
-              metadata: CommandOpenInToolMetadata;
-              command: string;
-              resolvedCommand: string;
-            } => tool !== null,
-          )
+          .filter((tool) => tool !== null)
           .map(({ metadata }) => ({ toolId: metadata.id, iconDataUrl: null }));
       });
     },
@@ -429,13 +385,6 @@ export const createOpenInToolsAdapter = ({
             staysOpen: platform === "linux",
           })
           .pipe(
-            Effect.mapError((cause) =>
-              toHostOperationError(cause, "openInTools.openExternalUrl", {
-                url,
-                platform,
-                command: command.program,
-              }),
-            ),
             Effect.mapError(
               (error) =>
                 new HostOperationError({

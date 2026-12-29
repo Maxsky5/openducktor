@@ -19,6 +19,7 @@ import {
 import { changesViewReducer, createChangesViewState, readChangesFocus } from "./changes-view-state";
 import { activeGitConflict } from "./conflict-model";
 import type { DiffBodyRow } from "./diff-body-model";
+import { createGitConflictFixture } from "@openducktor/frontend-core/test-support/local-changes-fixture";
 
 const diff = (file: string, type: GitFileDiff["type"] = "modified"): GitFileDiff => ({
   file,
@@ -71,9 +72,6 @@ const diffData = (overrides: Partial<DiffDataState> = {}): DiffDataState => ({
   upstreamAheadBehind: { ahead: 1, behind: 2 },
   upstreamStatus: "tracking",
   fileStatuses: [],
-  hashVersion: null,
-  statusHash: null,
-  diffHash: null,
   uncommittedFileCount: 3,
   isLoading: false,
   ...overrides,
@@ -486,14 +484,7 @@ describe("changes rows", () => {
 
 describe("git conflict", () => {
   test("uses the conflict that Git reports", () => {
-    const conflict = {
-      operation: "rebase" as const,
-      currentBranch: "feature",
-      targetBranch: "origin/main",
-      conflictedFiles: ["src/conflict.ts"],
-      output: "CONFLICT",
-      workingDir: "/repo/wt",
-    };
+    const conflict = createGitConflictFixture();
     expect(activeGitConflict(diffData({ gitConflict: conflict }))).toBe(conflict);
   });
 

@@ -47,6 +47,10 @@ const supportedFixtures = [
     markdown: "Euler wrote $e^{i\\pi}+1=0$.\n\n$$\n\\int_0^1 x^2 dx\n$$",
   },
   {
+    name: "adjacent inline math",
+    markdown: "Values $x$ and $y$ are valid.",
+  },
+  {
     name: "valid and invalid Mermaid source remains fenced Markdown",
     markdown: "```mermaid\ngraph TD\n  A --> B\n```\n\n```mermaid\nthis is invalid\n```",
   },
@@ -89,7 +93,7 @@ describe("task description Markdown dialect", () => {
 
   test("does not mistake lookalike syntax in code for unsupported source", () => {
     const markdown =
-      "`<span>code</span>`\n\n```md\n<div>still code</div>\n[ref][id]\n![x](odt-asset:not-an-id)\n```";
+      "`<span>code</span>`\n\n```md\n<div>still code</div>\n[ref][id]\n![x](odt-asset:not-an-id)\n$$\nx\n$$\n```";
     expect(assessVisualMarkdownCompatibility(markdown)).toEqual({ compatible: true });
   });
 
@@ -145,14 +149,6 @@ describe("task description Markdown dialect", () => {
   });
 
   test.each([
-    ["inline math", "Euler wrote $e^{i\\pi}+1=0$."],
-    ["block math", "$$\n\\int_0^1 x^2 dx\n$$"],
-    ["adjacent inline math", "Values $x$ and $y$ are valid."],
-  ])("keeps valid %s available in Visual mode", (_name, markdown) => {
-    expect(assessVisualMarkdownCompatibility(markdown)).toEqual({ compatible: true });
-  });
-
-  test.each([
     ["a bullet item", "- $$\n  x\n  $$"],
     ["an ordered item", "1. $$\n   x\n   $$"],
     ["a task item", "- [ ] $$\n  x\n  $$"],
@@ -174,22 +170,12 @@ describe("task description Markdown dialect", () => {
       "- [ ] $$\n  x\n  $$\n\n  $$\n  y\n  $$\n\n  After **bold**",
     ],
     ["math before a nested list", "- $$\n  x\n  $$\n\n  - nested"],
+    ["1. math with trailing prose", "1. $$\n   x\n   $$\n\n   After"],
+    ["10. math with trailing prose", "10. $$\n    x\n    $$\n\n    After"],
+    ["99. math with trailing prose", "99. $$\n    x\n    $$\n\n    After"],
+    ["repeated ordered math before prose", "1. $$\n   x\n   $$\n\n   $$\n   y\n   $$\n\n   After"],
+    ["ordered math before a nested list", "1. $$\n   x\n   $$\n\n   - nested"],
   ])("semantically round-trips compound list math with %s", (_name, markdown) => {
-    expect(assessVisualMarkdownCompatibility(markdown)).toEqual({ compatible: true });
-
-    const canonical = serializeMarkdown(markdown);
-
-    expect(hasMarkdownMath(canonical)).toBe(true);
-    expect(assessVisualMarkdownCompatibility(canonical)).toEqual({ compatible: true });
-  });
-
-  test.each([
-    ["1. with trailing prose", "1. $$\n   x\n   $$\n\n   After"],
-    ["10. with trailing prose", "10. $$\n    x\n    $$\n\n    After"],
-    ["99. with trailing prose", "99. $$\n    x\n    $$\n\n    After"],
-    ["repeated math before prose", "1. $$\n   x\n   $$\n\n   $$\n   y\n   $$\n\n   After"],
-    ["math before a nested list", "1. $$\n   x\n   $$\n\n   - nested"],
-  ])("semantically round-trips ordered-list block math for %s", (_name, markdown) => {
     expect(assessVisualMarkdownCompatibility(markdown)).toEqual({ compatible: true });
 
     const canonical = serializeMarkdown(markdown);
@@ -205,15 +191,6 @@ describe("task description Markdown dialect", () => {
     ["a leading heading", "- # Heading"],
     ["a leading nested list", "- - nested"],
     ["a blockquote followed by prose", "- > quote\n\n  After"],
-  ])("semantically round-trips list items with %s", (_name, markdown) => {
-    expect(assessVisualMarkdownCompatibility(markdown)).toEqual({ compatible: true });
-
-    const canonical = serializeMarkdown(markdown);
-
-    expect(assessVisualMarkdownCompatibility(canonical)).toEqual({ compatible: true });
-  });
-
-  test.each([
     ["bold text", "1. **bold**"],
     ["an HTTP image", "1. ![HTTP image](https://example.com/image.png)"],
     ["a task asset image", "1. ![Asset image](odt-asset:550e8400-e29b-41d4-a716-446655440000)"],
@@ -222,11 +199,11 @@ describe("task description Markdown dialect", () => {
       "1. **bold**, *italic*, ~~strike~~, `code`, and [link](https://example.com)\n\n   > quote",
     ],
     ["a 1. blockquote", "1. > quote"],
-    ["a leading fenced code block", "1. ```ts\n   const value = 1\n   ```"],
-    ["a leading Mermaid block", "1. ```mermaid\n   graph TD\n     A --> B\n   ```"],
-    ["a blockquote followed by prose", "1. > quote\n\n   After"],
+    ["a leading ordered fenced code block", "1. ```ts\n   const value = 1\n   ```"],
+    ["a leading ordered Mermaid block", "1. ```mermaid\n   graph TD\n     A --> B\n   ```"],
+    ["an ordered blockquote followed by prose", "1. > quote\n\n   After"],
     ["a nested ordered blockquote", "1. Parent\n   1. > nested quote"],
-    ["a leading heading", "1. # Heading"],
+    ["a leading ordered heading", "1. # Heading"],
     ["a leading nested ordered list", "1. 1. nested"],
     ["a nested ordered list followed by parent prose", "1. Before\n   1. Nested\n\n   After"],
     ["a nested ordered list followed by a parent quote", "1. Before\n   1. Nested\n\n   > quote"],
@@ -259,7 +236,7 @@ describe("task description Markdown dialect", () => {
       "1. $$\n   x\n   $$\n\n   ![Diagram](https://example.com/diagram.png)",
     ],
     ["block math followed by a thematic rule", "1. $$\n   x\n   $$\n\n   ---"],
-  ])("semantically round-trips ordered list items with %s", (_name, markdown) => {
+  ])("semantically round-trips list items with %s", (_name, markdown) => {
     expect(assessVisualMarkdownCompatibility(markdown)).toEqual({ compatible: true });
 
     const canonical = serializeMarkdown(markdown);
@@ -315,11 +292,14 @@ describe("task description Markdown dialect", () => {
   });
 
   test.each([
-    ["open-only block", "$$\nx"],
-    ["open block that absorbs later inline math", "$$\nx\n\nThen $y$"],
-    ["close-only block after inline math", "Before $y$\n\nx\n$$"],
-    ["CRLF open-only block", "$$\r\nx\r\n\r\nAfter"],
-  ])("keeps malformed %s in Markdown mode", (_name, markdown) => {
+    ["an open-only block", "$$\nx"],
+    ["an open block that absorbs later inline math", "$$\nx\n\nThen $y$"],
+    ["a close-only block after inline math", "Before $y$\n\nx\n$$"],
+    ["a CRLF open-only block", "$$\r\nx\r\n\r\nAfter"],
+    ["one same-line double-dollar formula", "$$x$$"],
+    ["same-line double-dollar math in a text", "Before $$x$$ after"],
+    ["adjacent same-line double-dollar formulas", "$$x$$ and $$y$$"],
+  ])("keeps %s in Markdown mode", (_name, markdown) => {
     const result = assessVisualMarkdownCompatibility(markdown);
 
     expect(result.compatible).toBe(false);
@@ -328,35 +308,12 @@ describe("task description Markdown dialect", () => {
     }
   });
 
-  test.each([["fenced code", "````md\n$$\nx\n$$\n````"]])(
-    "does not gate block-math lookalikes in %s",
-    (_name, markdown) => {
-      expect(assessVisualMarkdownCompatibility(markdown)).toEqual({ compatible: true });
-    },
-  );
-
   test("uses neutral guidance for a non-math renderer mismatch", () => {
     expect(assessVisualMarkdownCompatibility("a &copy; b")).toEqual({
       compatible: false,
       reason: expect.not.stringContaining("Block math delimiters"),
     });
   });
-
-  test.each([
-    ["one formula", "$$x$$"],
-    ["surrounding text", "Before $$x$$ after"],
-    ["adjacent formulas", "$$x$$ and $$y$$"],
-  ])(
-    "keeps same-line double-dollar math in Markdown mode for %s when Visual serialization changes renderer meaning",
-    (_name, markdown) => {
-      const result = assessVisualMarkdownCompatibility(markdown);
-
-      expect(result.compatible).toBe(false);
-      if (!result.compatible) {
-        expect(result.reason).toContain("Block math delimiters");
-      }
-    },
-  );
 });
 
 describe("task description list editing", () => {

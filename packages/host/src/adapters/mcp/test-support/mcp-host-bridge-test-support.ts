@@ -1,52 +1,30 @@
 import { request } from "node:http";
-import type { RepoConfig } from "@openducktor/contracts";
-import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
 import { Effect } from "effect";
-import type { OdtMcpBridgeService } from "../../../application/mcp/odt-mcp-bridge-service";
 import type { WorkspaceSettingsService } from "../../../application/workspaces/workspace-settings-service";
 import { HostOperationError } from "../../../effect/host-errors";
 import { createWorkspaceSettingsServiceTestDouble } from "../../../test-support/service-test-doubles";
+import type { McpHostBridgeService } from "../mcp-host-bridge-request-handler";
 
-export const repoConfig: RepoConfig = {
-  workspaceId: "repo",
-  workspaceName: "Repo",
-  environment: {},
-  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
-  branchPrefix: "odt",
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  git: {},
-  hooks: { beforeWorktreeRemoval: [] },
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  promptOverrides: {},
-  promptAppends: {},
-  agentDefaults: {},
-  agentStudioState: { openTaskIds: [] },
-};
-export const unexpectedBrowserTool: OdtMcpBridgeService["invokeBrowserTool"] = () =>
+export const repoConfig = repoConfigFixture();
+export const unexpectedBrowserTool: McpHostBridgeService["invokeBrowserTool"] = () =>
   Effect.die(new Error("unexpected browser tool invocation"));
-export const unexpectedTaskTool: OdtMcpBridgeService["invoke"] = () =>
+export const unexpectedTaskTool: McpHostBridgeService["invoke"] = () =>
   Effect.die(new Error("unexpected scoped tool invocation"));
-export const unexpectedSessionTool: OdtMcpBridgeService["invokeSessionTool"] = () =>
+export const unexpectedSessionTool: McpHostBridgeService["invokeSessionTool"] = () =>
   Effect.die(new Error("unexpected session tool invocation"));
 export const createWorkspaceSettingsService = (): WorkspaceSettingsService =>
   createWorkspaceSettingsServiceTestDouble({
     getLocalRepoConfig(workspace) {
       const workspaceId = workspace instanceof Object ? workspace.workspaceId : workspace;
-      return Effect.tryPromise({
-        try: async () => {
-          if (workspaceId !== "repo") {
-            throw new Error(`Workspace is not configured: ${workspaceId}`);
-          }
-          return repoConfig;
-        },
-        catch: (cause) =>
-          new HostOperationError({
-            operation: "test.effect",
-            message: cause instanceof Error ? cause.message : String(cause),
-            cause: cause,
-          }),
-      });
+      return workspaceId === "repo"
+        ? Effect.succeed(repoConfig)
+        : Effect.fail(
+            new HostOperationError({
+              operation: "test.effect",
+              message: `Workspace is not configured: ${workspaceId}`,
+            }),
+          );
     },
   });
 export const requestJson = (

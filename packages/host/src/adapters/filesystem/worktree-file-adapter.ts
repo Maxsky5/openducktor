@@ -4,19 +4,22 @@ import path from "node:path";
 import { copyPathProblem } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
+  errorMessage,
   HostOperationError,
   HostValidationError,
+  type HostValidationErrorAggregate,
   toHostOperationError,
 } from "../../effect/host-errors";
 import type { MachineWorktreeFilePort, WorktreeFileError } from "../../ports/worktree-file-port";
+import { existingStat } from "./existing-stat";
 import { hasErrorCode } from "./filesystem-error-code";
 import { retryWhilePathIsHeld } from "./held-path-retry";
 import { ensureCopiedLinkStaysInWorktree, validateSourceTree } from "./worktree-copy-checks";
 import { copyFolder } from "./worktree-folder-copy";
 import { countLeftoverFiles } from "./worktree-leftover-files";
 import { plainFiles } from "./plain-files";
+import { isStrictPathDescendant } from "../../infrastructure/path-containment";
 
-const normalizeMissingPath = (inputPath: string): string => path.resolve(inputPath);
 const resolvePathThroughExistingAncestor = (
   inputPath: string,
   missingSegments: string[] = [],
@@ -39,15 +42,6 @@ const resolvePathThroughExistingAncestor = (
     },
   );
 };
-const isStrictPathDescendant = (root: string, candidate: string): boolean => {
-  const relativePath = path.relative(root, candidate);
-  return (
-    relativePath !== "" &&
-    !path.isAbsolute(relativePath) &&
-    relativePath !== ".." &&
-    !relativePath.startsWith(`..${path.sep}`)
-  );
-};
 const pathUsesSymlinkedComponent = async (
   trustedRoot: string,
   candidate: string,
@@ -64,12 +58,7 @@ const pathUsesSymlinkedComponent = async (
   let current = scanRoot;
   for (const component of relativeCandidate.split(path.sep)) {
     current = path.join(current, component);
-    const stats = await plainFiles.lstat(current).catch((cause: unknown) => {
-      if (hasErrorCode(cause, "ENOENT")) {
-        return null;
-      }
-      throw cause;
-    });
+    const stats = await existingStat(current);
     if (!stats) {
       return false;
     }
@@ -81,61 +70,37 @@ const pathUsesSymlinkedComponent = async (
 };
 const normalizeForComparison = (inputPath: string) =>
   Effect.tryPromise({
-    try: () => plainFiles.realpath(inputPath),
-    catch: (cause) =>
-      toHostOperationError(cause, "worktreeFile.normalizeForComparison", {
-        path: inputPath,
+    try: () =>
+      plainFiles.realpath(inputPath).catch((cause: unknown) => {
+        if (hasErrorCode(cause, "ENOENT")) return path.resolve(inputPath);
+        throw cause;
       }),
-  }).pipe(
-    Effect.catch((error) => {
-      if (hasErrorCode(error.cause, "ENOENT")) {
-        return Effect.succeed(normalizeMissingPath(inputPath));
-      }
-      return Effect.fail(
-        new HostOperationError({
-          operation: "worktreeFile.normalizeForComparison",
-          message: `Failed resolving path ${inputPath}: ${error.message}`,
-          cause: error,
-          details: { path: inputPath },
+    catch: (cause) =>
+      new HostOperationError({
+        operation: "worktreeFile.normalizeForComparison",
+        message: `Failed resolving path ${inputPath}: ${errorMessage(cause)}`,
+        cause,
+        details: { path: inputPath },
+      }),
+  });
+/** Checks a configured copy path with the rule of the shared settings file. */
+const ensureRelativeCopyPath = (
+  relativePath: string,
+): Effect.Effect<string, HostValidationErrorAggregate> => {
+  const problem = copyPathProblem(relativePath);
+  return problem === null
+    ? Effect.succeed(path.normalize(relativePath))
+    : Effect.fail(
+        new HostValidationError({
+          field: "relativePath",
+          message: `Configured worktree copy path "${relativePath}" is invalid. ${problem}`,
+          details: { relativePath },
         }),
       );
-    }),
-  );
-/** Checks a configured copy path with the rule of the shared settings file. */
-const ensureRelativeCopyPath = (relativePath: string): string => {
-  const problem = copyPathProblem(relativePath);
-  if (problem !== null)
-    throw new HostValidationError({
-      field: "relativePath",
-      message: `Configured worktree copy path "${relativePath}" is invalid. ${problem}`,
-      details: { relativePath },
-    });
-  return path.normalize(relativePath);
 };
-const ensurePathWithinRoot = (
-  rootPath: string,
-  candidatePath: string,
-  original: string,
-  role: string,
-): Effect.Effect<void, WorktreeFileError> =>
-  Effect.gen(function* () {
-    const root = yield* normalizeForComparison(rootPath);
-    const candidate = yield* normalizeForComparison(candidatePath);
-    if (candidate === root || candidate.startsWith(`${root}${path.sep}`)) {
-      return;
-    }
-    return yield* Effect.fail(
-      new HostValidationError({
-        field: role,
-        message: `Configured worktree copy ${role} escapes its root: ${original}`,
-        details: { rootPath, candidatePath, original, role },
-      }),
-    );
-  });
 const ensureNoSymlinkedDestinationComponents = (
   worktreePath: string,
   relativePath: string,
-  original: string,
 ): Effect.Effect<void, WorktreeFileError> =>
   Effect.gen(function* () {
     const components = relativePath.split(path.sep);
@@ -143,14 +108,10 @@ const ensureNoSymlinkedDestinationComponents = (
     for (const component of components.slice(0, -1)) {
       current = path.join(current, component);
       const stats = yield* Effect.tryPromise({
-        try: () => plainFiles.lstat(current),
+        try: () => existingStat(current),
         catch: (cause) =>
           toHostOperationError(cause, "worktreeFile.lstatDestinationComponent", { path: current }),
-      }).pipe(
-        Effect.catch((error) =>
-          hasErrorCode(error.cause, "ENOENT") ? Effect.succeed(null) : Effect.fail(error),
-        ),
-      );
+      });
       if (!stats) {
         return;
       }
@@ -158,8 +119,8 @@ const ensureNoSymlinkedDestinationComponents = (
         return yield* Effect.fail(
           new HostValidationError({
             field: "relativePath",
-            message: `Configured worktree copy destination cannot use symlinked path components: ${original}`,
-            details: { worktreePath, relativePath, original, componentPath: current },
+            message: `Configured worktree copy destination cannot use symlinked path components: ${relativePath}`,
+            details: { worktreePath, relativePath, componentPath: current },
           }),
         );
       }
@@ -177,26 +138,15 @@ const copyPath = (
     const stats = yield* Effect.tryPromise({
       try: () => plainFiles.lstat(sourcePath),
       catch: (cause) =>
-        toHostOperationError(cause, "worktreeFile.lstatCopySource", { path: sourcePath }),
-    }).pipe(
-      Effect.mapError(
-        (error) =>
-          new HostOperationError({
-            operation: "worktreeFile.lstatCopySource",
-            message: `Configured worktree copy source is unavailable: ${sourcePath}`,
-            cause: error,
-            details: { sourcePath },
-          }),
-      ),
-    );
+        new HostOperationError({
+          operation: "worktreeFile.lstatCopySource",
+          message: `Configured worktree copy source is unavailable: ${sourcePath}`,
+          cause,
+          details: { sourcePath },
+        }),
+    });
     yield* validateSourceTree(repoPath, sourcePath, relativePath, links);
-    yield* ensureNoSymlinkedDestinationComponents(worktreePath, relativePath, relativePath);
-    yield* ensurePathWithinRoot(
-      worktreePath,
-      path.dirname(destinationPath),
-      relativePath,
-      "destination",
-    );
+    yield* ensureNoSymlinkedDestinationComponents(worktreePath, relativePath);
     if (stats.isDirectory()) {
       yield* copyFolder(sourcePath, destinationPath);
       return;
@@ -273,44 +223,26 @@ export const createWorktreeFileAdapter = (): MachineWorktreeFilePort => ({
       const worktreeRoot = yield* Effect.tryPromise({
         try: () => plainFiles.realpath(worktreePath),
         catch: (cause) =>
-          toHostOperationError(cause, "worktreeFile.resolveWorktreePathForCopy", { worktreePath }),
-      }).pipe(
-        Effect.mapError(
-          (error) =>
-            new HostOperationError({
-              operation: "worktreeFile.resolveWorktreePathForCopy",
-              message: `Failed resolving worktree path before copying configured paths: ${worktreePath}`,
-              details: { worktreePath },
-              cause: error,
-            }),
-        ),
-      );
+          new HostOperationError({
+            operation: "worktreeFile.resolveWorktreePathForCopy",
+            message: `Failed resolving worktree path before copying configured paths: ${worktreePath}`,
+            details: { worktreePath },
+            cause,
+          }),
+      });
       const repoRoot = yield* Effect.tryPromise({
         try: () => plainFiles.realpath(repoPath),
         catch: (cause) =>
-          toHostOperationError(cause, "worktreeFile.resolveRepoPathForCopy", { repoPath }),
-      }).pipe(
-        Effect.mapError(
-          (error) =>
-            new HostOperationError({
-              operation: "worktreeFile.resolveRepoPathForCopy",
-              message: `Failed resolving repository path before copying configured paths: ${repoPath}`,
-              details: { repoPath },
-              cause: error,
-            }),
-        ),
-      );
+          new HostOperationError({
+            operation: "worktreeFile.resolveRepoPathForCopy",
+            message: `Failed resolving repository path before copying configured paths: ${repoPath}`,
+            details: { repoPath },
+            cause,
+          }),
+      });
       const links: string[] = [];
       for (const relativePath of relativePaths) {
-        const normalizedRelativePath = yield* Effect.try({
-          try: () => ensureRelativeCopyPath(relativePath),
-          catch: (cause) =>
-            cause instanceof HostValidationError
-              ? cause
-              : toHostOperationError(cause, "worktreeFile.ensureRelativeCopyPath", {
-                  relativePath,
-                }),
-        });
+        const normalizedRelativePath = yield* ensureRelativeCopyPath(relativePath);
         yield* copyPath(repoRoot, worktreeRoot, normalizedRelativePath, links);
       }
       // A link can point to a file that a later copy path adds, so the check runs after all copies.

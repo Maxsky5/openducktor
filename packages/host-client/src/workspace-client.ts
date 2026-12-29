@@ -1,7 +1,9 @@
 import {
   type ShortcutPreferences,
+  type RunnerId,
   type StagedLocalAttachment,
-  type WorkspaceRef,
+  type LocalAttachmentPathInput,
+  type LocalAttachmentStageInput,
   type LocalImageReadInput,
   type LocalImageReadResult,
   localImageReadInputSchema,
@@ -38,7 +40,6 @@ import {
   type AzureDevOpsDeviceCode,
   type AzureDevOpsRepository,
   type CustomAgentRole,
-  type CustomAgentRoleInput,
   type GitProviderRepository,
   type KanbanTaskCardView,
   type RepositoryGitProviderContext,
@@ -48,7 +49,6 @@ import {
   type SettingsSnapshotSaveInput,
   type SidebarSessionGrouping,
   type WorkspaceRecord,
-  type WorkspaceAgentStudioState,
   type WorkspaceAgentStudioStateAction,
   type WorkspaceCatalog,
   type WorkspacePathResolution,
@@ -58,7 +58,6 @@ import {
   type WorkspaceResolvePathInput,
   workspaceResolvePathInputSchema,
   workspaceProviderSetupBeginSchema,
-  type RunnerId,
   type RunnersListResult,
   type WorkspaceProviderScope,
   type ThemePreference,
@@ -69,205 +68,13 @@ import type { HostCommandInvoke, InvokeOptions } from "./invoke-utils";
 /** Starts the setup of a new workspace for a folder of a runner. */
 type WorkspaceProviderSetupBeginInput = z.infer<typeof workspaceProviderSetupBeginSchema>;
 
-export type ResolvedLocalAttachment = StagedLocalAttachment;
-
-const workspaceList = async (invokeFn: HostCommandInvoke): Promise<WorkspaceRecord[]> => {
-  return invokeFn("workspace_list", undefined);
-};
-
-const runnersList = async (invokeFn: HostCommandInvoke): Promise<RunnersListResult> => {
-  return invokeFn("runners_list", undefined);
-};
-
-const workspaceSelect = async (
-  invokeFn: HostCommandInvoke,
-  workspaceId: string,
-): Promise<WorkspaceRecord> => {
-  return invokeFn("workspace_select", { workspaceId });
-};
-
-const workspaceCatalogGet = async (invokeFn: HostCommandInvoke): Promise<WorkspaceCatalog> => {
-  return invokeFn("workspace_catalog_get", undefined);
-};
-
-const workspaceResolvePath = async (
-  invokeFn: HostCommandInvoke,
-  input: WorkspaceResolvePathInput,
-): Promise<WorkspacePathResolution> => {
-  return invokeFn("workspace_resolve_path", workspaceResolvePathInputSchema.parse(input));
-};
-
-const workspaceClose = async (
-  invokeFn: HostCommandInvoke,
-  workspaceId: string,
-): Promise<WorkspaceCatalog> => {
-  return invokeFn("workspace_close", { workspaceId });
-};
-
-const workspaceReopen = async (
-  invokeFn: HostCommandInvoke,
-  workspaceId: string,
-): Promise<WorkspaceCatalog> => {
-  return invokeFn("workspace_reopen", { workspaceId });
-};
-
-const workspaceRemove = async (
-  invokeFn: HostCommandInvoke,
-  input: WorkspaceRemovalInput,
-): Promise<WorkspaceRemovalCommandResult> => {
-  return invokeFn("workspace_remove", workspaceRemovalInputSchema.parse(input));
-};
-
-const workspaceReorder = async (
-  invokeFn: HostCommandInvoke,
-  workspaceOrder: string[],
-): Promise<WorkspaceRecord[]> => {
-  return invokeFn("workspace_reorder", { workspaceOrder });
-};
-
-const workspaceGetRepoConfig = async (
-  invokeFn: HostCommandInvoke,
-  workspaceId: string,
-  targetRunnerId?: RunnerId | null,
-): Promise<EffectiveRepoConfig> => {
-  return invokeFn("workspace_get_repo_config", {
-    ...(targetRunnerId !== undefined && { targetRunnerId }),
-    workspaceId,
-  });
-};
-
-const workspaceReplaceAgentStudioState = async (
-  invokeFn: HostCommandInvoke,
-  workspaceId: string,
-  state: WorkspaceAgentStudioState,
-): Promise<RepoConfig> => {
-  return invokeFn("workspace_replace_agent_studio_state", { workspaceId, state });
-};
-
-const workspaceApplyAgentStudioStateAction = async (
-  invokeFn: HostCommandInvoke,
-  workspaceId: string,
-  action: WorkspaceAgentStudioStateAction,
-): Promise<RepoConfig> => {
-  return invokeFn("workspace_apply_agent_studio_state_action", { workspaceId, action });
-};
-
-const workspaceGetSettingsSnapshot = async (
-  invokeFn: HostCommandInvoke,
-  targetRunnerId?: RunnerId,
-): Promise<SettingsSnapshot> => {
-  return invokeFn(
-    "workspace_get_settings_snapshot",
-    targetRunnerId ? { targetRunnerId } : undefined,
-  );
-};
-
-const workspacePreviewSettingsSnapshotRuntime = async (
-  invokeFn: HostCommandInvoke,
-  snapshot: SettingsSnapshotSaveInput,
-  targetRunnerId?: RunnerId,
-): Promise<SettingsSnapshotRuntimePreview> => {
-  return invokeFn("workspace_preview_settings_snapshot_runtime", {
-    ...(targetRunnerId && { targetRunnerId }),
-    snapshot,
-  });
-};
-
-const workspaceSaveSettingsSnapshot = async (
-  invokeFn: HostCommandInvoke,
-  snapshot: SettingsSnapshotSaveInput,
-  runtimeConfirmation?: string,
-  targetRunnerId?: RunnerId,
-): Promise<SettingsSnapshotSaveResult> => {
-  return invokeFn("workspace_save_settings_snapshot", {
-    snapshot,
-    ...(runtimeConfirmation !== undefined && { runtimeConfirmation }),
-    ...(targetRunnerId && { targetRunnerId }),
-  });
-};
-
-const workspaceUpdateAgentModelFavorites = async (
-  invokeFn: HostCommandInvoke,
-  change: AgentModelFavoriteEdit,
-): Promise<AgentModelFavorite[]> => {
-  return invokeFn("workspace_update_agent_model_favorites", {
-    change: agentModelFavoriteEditSchema.parse(change),
-  });
-};
-
-const workspaceUpdateKanbanTaskCardView = async (
-  invokeFn: HostCommandInvoke,
-  taskCardView: KanbanTaskCardView,
-): Promise<KanbanTaskCardView> => {
-  return invokeFn("workspace_update_kanban_task_card_view", { taskCardView });
-};
-
-const workspaceUpdateSidebarSessionGrouping = async (
-  invokeFn: HostCommandInvoke,
-  grouping: SidebarSessionGrouping,
-): Promise<SidebarSessionGrouping> =>
-  invokeFn("workspace_update_sidebar_session_grouping", { grouping });
-
 const providerTarget = ({ workspaceId, targetRunnerId }: WorkspaceProviderScope) => ({
   workspaceId,
   ...(targetRunnerId && { targetRunnerId }),
 });
 
-const workspaceDetectGithubRepository = async (
-  invokeFn: HostCommandInvoke,
-  scope: WorkspaceRef,
-): Promise<GitProviderRepository | null> => {
-  return invokeFn("workspace_detect_github_repository", providerTarget(scope));
-};
-
-const workspaceDetectAzureDevOpsRepository = async (
-  invokeFn: HostCommandInvoke,
-  scope: WorkspaceRef,
-): Promise<GitProviderRepository> =>
-  invokeFn("workspace_detect_azure_devops_repository", providerTarget(scope));
-
 export type AzureDevOpsConnectionInput = WorkspaceProviderScope & {
   repository: AzureDevOpsRepository;
-};
-
-const workspaceGetGitProviderContext = async (
-  invokeFn: HostCommandInvoke,
-  scope: WorkspaceRef,
-  options?: InvokeOptions,
-): Promise<RepositoryGitProviderContext> => {
-  return invokeFn("workspace_get_git_provider_context", providerTarget(scope), options);
-};
-
-const setTheme = async (invokeFn: HostCommandInvoke, theme: string): Promise<void> => {
-  await invokeFn("set_theme", { theme });
-};
-
-/** A file that a client copies to a runner, so an agent of that runner can read it. */
-type LocalAttachmentStageInput = {
-  runnerId: RunnerId;
-  name: string;
-  mime?: string;
-  base64Data: string;
-};
-
-/** A file of a runner that an agent message names. */
-type LocalAttachmentPathInput = {
-  runnerId: RunnerId;
-  path: string;
-};
-
-const workspaceStageLocalAttachment = async (
-  invokeFn: HostCommandInvoke,
-  input: LocalAttachmentStageInput,
-): Promise<StagedLocalAttachment> => {
-  return invokeFn("workspace_stage_local_attachment", input);
-};
-
-const workspaceResolveLocalAttachmentPath = async (
-  invokeFn: HostCommandInvoke,
-  input: LocalAttachmentPathInput,
-): Promise<ResolvedLocalAttachment> => {
-  return invokeFn("workspace_resolve_local_attachment_path", input);
 };
 
 export class HostWorkspaceClient {
@@ -302,13 +109,6 @@ export class HostWorkspaceClient {
     return this.invokeFn("workspace_provider_setup_target_branches", {
       setupId: input.setupId,
       revision: input.revision,
-    });
-  }
-  workspaceProviderSetupGithub(input: WorkspaceProviderSetupRef & { host: string }) {
-    return this.invokeFn("workspace_provider_setup_github", {
-      setupId: input.setupId,
-      revision: input.revision,
-      host: input.host,
     });
   }
   workspaceProviderSetupAreas(input: WorkspaceProviderSetupRef) {
@@ -368,20 +168,8 @@ export class HostWorkspaceClient {
     return this.invokeFn("custom_agent_role_list", undefined);
   }
 
-  async customAgentRoleCreate(input: CustomAgentRoleInput): Promise<CustomAgentRole> {
-    return this.invokeFn("custom_agent_role_create", { input });
-  }
-
-  async customAgentRoleUpdate(id: string, input: CustomAgentRoleInput): Promise<CustomAgentRole> {
-    return this.invokeFn("custom_agent_role_update", { id, input });
-  }
-
-  async customAgentRoleDelete(id: string): Promise<void> {
-    return this.invokeFn("custom_agent_role_delete", { id });
-  }
-
   async workspaceList(): Promise<WorkspaceRecord[]> {
-    return workspaceList(this.invokeFn);
+    return this.invokeFn("workspace_list", undefined);
   }
 
   runnerRename(targetRunnerId: RunnerId, displayName: string) {
@@ -435,35 +223,35 @@ export class HostWorkspaceClient {
   }
   /** The runners that the server knows, with their current status. */
   async runnersList(): Promise<RunnersListResult> {
-    return runnersList(this.invokeFn);
+    return this.invokeFn("runners_list", undefined);
   }
 
   async workspaceSelect(workspaceId: string): Promise<WorkspaceRecord> {
-    return workspaceSelect(this.invokeFn, workspaceId);
+    return this.invokeFn("workspace_select", { workspaceId });
   }
 
   async workspaceCatalogGet(): Promise<WorkspaceCatalog> {
-    return workspaceCatalogGet(this.invokeFn);
+    return this.invokeFn("workspace_catalog_get", undefined);
   }
 
   async workspaceResolvePath(input: WorkspaceResolvePathInput): Promise<WorkspacePathResolution> {
-    return workspaceResolvePath(this.invokeFn, input);
+    return this.invokeFn("workspace_resolve_path", workspaceResolvePathInputSchema.parse(input));
   }
 
   async workspaceClose(workspaceId: string): Promise<WorkspaceCatalog> {
-    return workspaceClose(this.invokeFn, workspaceId);
+    return this.invokeFn("workspace_close", { workspaceId });
   }
 
   async workspaceReopen(workspaceId: string): Promise<WorkspaceCatalog> {
-    return workspaceReopen(this.invokeFn, workspaceId);
+    return this.invokeFn("workspace_reopen", { workspaceId });
   }
 
   async workspaceRemove(input: WorkspaceRemovalInput): Promise<WorkspaceRemovalCommandResult> {
-    return workspaceRemove(this.invokeFn, input);
+    return this.invokeFn("workspace_remove", workspaceRemovalInputSchema.parse(input));
   }
 
   async workspaceReorder(workspaceOrder: string[]): Promise<WorkspaceRecord[]> {
-    return workspaceReorder(this.invokeFn, workspaceOrder);
+    return this.invokeFn("workspace_reorder", { workspaceOrder });
   }
 
   /** An explicit null reads saved server data without consulting a checkout. */
@@ -471,32 +259,34 @@ export class HostWorkspaceClient {
     workspaceId: string,
     targetRunnerId?: RunnerId | null,
   ): Promise<EffectiveRepoConfig> {
-    return workspaceGetRepoConfig(this.invokeFn, workspaceId, targetRunnerId);
-  }
-
-  async workspaceReplaceAgentStudioState(
-    workspaceId: string,
-    state: WorkspaceAgentStudioState,
-  ): Promise<RepoConfig> {
-    return workspaceReplaceAgentStudioState(this.invokeFn, workspaceId, state);
+    return this.invokeFn("workspace_get_repo_config", {
+      ...(targetRunnerId !== undefined && { targetRunnerId }),
+      workspaceId,
+    });
   }
 
   async workspaceApplyAgentStudioStateAction(
     workspaceId: string,
     action: WorkspaceAgentStudioStateAction,
   ): Promise<RepoConfig> {
-    return workspaceApplyAgentStudioStateAction(this.invokeFn, workspaceId, action);
+    return this.invokeFn("workspace_apply_agent_studio_state_action", { workspaceId, action });
   }
 
   async workspaceGetSettingsSnapshot(targetRunnerId?: RunnerId): Promise<SettingsSnapshot> {
-    return workspaceGetSettingsSnapshot(this.invokeFn, targetRunnerId);
+    return this.invokeFn(
+      "workspace_get_settings_snapshot",
+      targetRunnerId ? { targetRunnerId } : undefined,
+    );
   }
 
   async workspacePreviewSettingsSnapshotRuntime(
     snapshot: SettingsSnapshotSaveInput,
     targetRunnerId?: RunnerId,
   ): Promise<SettingsSnapshotRuntimePreview> {
-    return workspacePreviewSettingsSnapshotRuntime(this.invokeFn, snapshot, targetRunnerId);
+    return this.invokeFn("workspace_preview_settings_snapshot_runtime", {
+      ...(targetRunnerId && { targetRunnerId }),
+      snapshot,
+    });
   }
 
   async workspaceSaveSettingsSnapshot(
@@ -504,18 +294,19 @@ export class HostWorkspaceClient {
     runtimeConfirmation?: string,
     targetRunnerId?: RunnerId,
   ): Promise<SettingsSnapshotSaveResult> {
-    return workspaceSaveSettingsSnapshot(
-      this.invokeFn,
+    return this.invokeFn("workspace_save_settings_snapshot", {
       snapshot,
-      runtimeConfirmation,
-      targetRunnerId,
-    );
+      ...(runtimeConfirmation !== undefined && { runtimeConfirmation }),
+      ...(targetRunnerId && { targetRunnerId }),
+    });
   }
 
   async workspaceUpdateAgentModelFavorites(
     change: AgentModelFavoriteEdit,
   ): Promise<AgentModelFavorite[]> {
-    return workspaceUpdateAgentModelFavorites(this.invokeFn, change);
+    return this.invokeFn("workspace_update_agent_model_favorites", {
+      change: agentModelFavoriteEditSchema.parse(change),
+    });
   }
 
   async workspaceGetKeyboardShortcuts(): Promise<ShortcutPreferences> {
@@ -529,25 +320,25 @@ export class HostWorkspaceClient {
   async workspaceUpdateKanbanTaskCardView(
     taskCardView: KanbanTaskCardView,
   ): Promise<KanbanTaskCardView> {
-    return workspaceUpdateKanbanTaskCardView(this.invokeFn, taskCardView);
+    return this.invokeFn("workspace_update_kanban_task_card_view", { taskCardView });
   }
 
   async workspaceUpdateSidebarSessionGrouping(
     grouping: SidebarSessionGrouping,
   ): Promise<SidebarSessionGrouping> {
-    return workspaceUpdateSidebarSessionGrouping(this.invokeFn, grouping);
+    return this.invokeFn("workspace_update_sidebar_session_grouping", { grouping });
   }
 
   async workspaceDetectGithubRepository(
     scope: WorkspaceProviderScope,
   ): Promise<GitProviderRepository | null> {
-    return workspaceDetectGithubRepository(this.invokeFn, scope);
+    return this.invokeFn("workspace_detect_github_repository", providerTarget(scope));
   }
 
   async workspaceDetectAzureDevOpsRepository(
     scope: WorkspaceProviderScope,
   ): Promise<GitProviderRepository> {
-    return workspaceDetectAzureDevOpsRepository(this.invokeFn, scope);
+    return this.invokeFn("workspace_detect_azure_devops_repository", providerTarget(scope));
   }
 
   async workspaceGetAzureDevOpsConnection(
@@ -606,19 +397,19 @@ export class HostWorkspaceClient {
     scope: WorkspaceProviderScope,
     options?: InvokeOptions,
   ): Promise<RepositoryGitProviderContext> {
-    return workspaceGetGitProviderContext(this.invokeFn, scope, options);
+    return this.invokeFn("workspace_get_git_provider_context", providerTarget(scope), options);
   }
 
   async workspaceStageLocalAttachment(
     input: LocalAttachmentStageInput,
   ): Promise<StagedLocalAttachment> {
-    return workspaceStageLocalAttachment(this.invokeFn, input);
+    return this.invokeFn("workspace_stage_local_attachment", input);
   }
 
   async workspaceResolveLocalAttachmentPath(
     input: LocalAttachmentPathInput,
-  ): Promise<ResolvedLocalAttachment> {
-    return workspaceResolveLocalAttachmentPath(this.invokeFn, input);
+  ): Promise<StagedLocalAttachment> {
+    return this.invokeFn("workspace_resolve_local_attachment_path", input);
   }
 
   /** Reads an image file of the host, such as an agent screenshot that a reply shows. */
@@ -634,6 +425,6 @@ export class HostWorkspaceClient {
   }
 
   async setTheme(theme: string): Promise<void> {
-    return setTheme(this.invokeFn, theme);
+    await this.invokeFn("set_theme", { theme });
   }
 }

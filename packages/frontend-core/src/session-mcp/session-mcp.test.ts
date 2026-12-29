@@ -13,6 +13,7 @@ import {
   toggleSessionMcpOverride,
 } from "./session-mcp-overrides";
 import { resolveTaskStartMcpTarget, sessionMcpOptionsQueryOptions } from "./session-mcp-queries";
+import { workspaceSessionRecord } from "../test-support/workspace-session-fixtures";
 
 describe("session MCP frontend-core model", () => {
   test("toggles, compacts, and ignores locked or managed servers", () => {
@@ -75,22 +76,13 @@ describe("session MCP frontend-core model", () => {
   });
 
   test("gates fork mcpServerOverrides on host capability", () => {
-    const record: WorkspaceSession = {
-      id: "ws-ses-1",
+    const record: WorkspaceSession = workspaceSessionRecord("ws-ses-1", {
       runtimeKind: "claude",
-      runnerId: TEST_RUNNER_ID,
       externalSessionId: "ext-1",
       executionTarget: { kind: "local_repo_root", workingDirectory: "/repo" },
-      roleSnapshot: null,
-      selectedModel: null,
       generatedTitle: "Chat",
-      manualTitle: null,
-      targetBranch: null,
-      createdAt: 1,
-      updatedAt: 1,
-      archivedAt: null,
       mcpServerOverrides: { github: false },
-    };
+    });
     const base = {
       workspaceId: "ws-1",
       record,

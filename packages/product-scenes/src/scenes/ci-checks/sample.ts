@@ -6,7 +6,7 @@
 import type { CheckState, CiCheck } from "../../replicas/studio/model";
 import type { CallData } from "../../replicas/transcript/model";
 import { bash } from "../../sample/calls";
-import { CI_CHECKS } from "../../sample/studio";
+import { CI_CHECKS, PR_TITLE } from "../../sample/studio";
 import { TASK_BRANCH } from "../../sample/worktree";
 
 export const PR_NUMBER = 42;
@@ -58,12 +58,7 @@ export const RUNS = {
   publish: [
     bash("checks", "bun run lint && bun test", "6.1s", "10:24:16 AM"),
     bash("publish", `git push -u origin ${TASK_BRANCH}`, "1.4s", "10:24:31 AM"),
-    bash(
-      "create",
-      'gh pr create --base main --title "feat(search): open search from anywhere with Cmd+K"',
-      "1.9s",
-      "10:24:40 AM",
-    ),
+    bash("create", `gh pr create --base main --title "${PR_TITLE}"`, "1.9s", "10:24:40 AM"),
   ],
   watch: [
     bash("watch", `gh pr checks ${PR_NUMBER} --watch`, "1m58s", "10:24:47 AM"),

@@ -35,7 +35,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { InlineCodeText } from "@/components/ui/inline-code-text";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { RuntimeExecutableValidationResult } from "@openducktor/frontend-core/queries/use-runtime-executable-validation";
-import type { WorkspaceStateContextValue } from "@/types/state-slices";
+import { cn } from "@/lib/utils";
+import { useWorkspaceState } from "@/state/app-state-provider";
 
 const setupSteps = (computer: string) => [
   {
@@ -138,7 +139,7 @@ type RuntimeStageProps = {
   onContinue: () => void;
 };
 
-export type RuntimeStageActivity = "idle" | "loading" | "validating" | "rediscovering";
+export type RuntimeStageActivity = "idle" | "loading" | "rediscovering";
 
 export function RuntimeStage({
   runtimeDraft,
@@ -161,11 +162,7 @@ export function RuntimeStage({
 }: RuntimeStageProps): ReactElement {
   const isLoading = activity === "loading";
   const isRediscovering = activity === "rediscovering";
-  const scanDisabled =
-    !runtimeDraft ||
-    isRediscovering ||
-    activity === "validating" ||
-    checkingRuntimeKinds.length > 0;
+  const scanDisabled = !runtimeDraft || isRediscovering || checkingRuntimeKinds.length > 0;
 
   return (
     <>
@@ -215,27 +212,18 @@ export function RuntimeStage({
               role="status"
               aria-label="Loading coding agent settings"
             >
-              <div className="flex items-center gap-3 rounded-lg border border-border p-4">
-                <Skeleton className="size-9 shrink-0" />
-                <div className="flex flex-1 flex-col gap-2">
-                  <Skeleton className="h-4 w-32" />
-                  <Skeleton className="h-9 w-full" />
+              {["w-32", "w-28", "w-24"].map((width) => (
+                <div
+                  key={width}
+                  className="flex items-center gap-3 rounded-lg border border-border p-4"
+                >
+                  <Skeleton className="size-9 shrink-0" />
+                  <div className="flex flex-1 flex-col gap-2">
+                    <Skeleton className={cn("h-4", width)} />
+                    <Skeleton className="h-9 w-full" />
+                  </div>
                 </div>
-              </div>
-              <div className="flex items-center gap-3 rounded-lg border border-border p-4">
-                <Skeleton className="size-9 shrink-0" />
-                <div className="flex flex-1 flex-col gap-2">
-                  <Skeleton className="h-4 w-28" />
-                  <Skeleton className="h-9 w-full" />
-                </div>
-              </div>
-              <div className="flex items-center gap-3 rounded-lg border border-border p-4">
-                <Skeleton className="size-9 shrink-0" />
-                <div className="flex flex-1 flex-col gap-2">
-                  <Skeleton className="h-4 w-24" />
-                  <Skeleton className="h-9 w-full" />
-                </div>
-              </div>
+              ))}
             </div>
           ) : runtimeDraft ? (
             <RuntimeExecutablePanel
@@ -246,8 +234,6 @@ export function RuntimeStage({
               isChecking={isRediscovering}
               checkingRuntimeKinds={checkingRuntimeKinds}
               onChange={onChange}
-              onCheckAgain={onCheckAgain}
-              checkAgainPlacement="hidden"
             />
           ) : null}
 
@@ -389,18 +375,17 @@ export function NotificationsStage({
 }
 
 type WorkspaceStageProps = {
-  workspaceState: WorkspaceStateContextValue;
   isFinalizing: boolean;
   onBack: () => void;
   onComplete: (scope: WorkspaceRef) => Promise<void>;
 };
 
 export function WorkspaceStage({
-  workspaceState,
   isFinalizing,
   onBack,
   onComplete,
 }: WorkspaceStageProps): ReactElement {
+  const workspaceState = useWorkspaceState();
   const rawWorkspaceCreation = useWorkspaceCreation({
     workspaces: [
       ...workspaceState.workspaces,

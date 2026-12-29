@@ -1,16 +1,9 @@
-import type {
-  ElectronShortcutRules,
-  EmbeddedShortcutEvent,
-  ShortcutRoute,
-} from "@openducktor/contracts";
+import type { ElectronShortcutRules, EmbeddedShortcutEvent } from "@openducktor/contracts";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useShellPlatform } from "@/lib/shell-platform";
 import type { EmbeddedShortcutListener } from "./embedded-sources";
 
-export type NativeShortcutRoutes = {
-  claims: readonly string[];
-  guestRoutes: Readonly<Record<string, readonly ShortcutRoute[]>>;
-};
+export type NativeShortcutRoutes = Pick<ElectronShortcutRules, "claims" | "guestRoutes">;
 
 /**
  * Installs the Electron window rules: the claimed signatures, the routes of each browser guest,
@@ -43,12 +36,9 @@ export function useNativeShortcutRouting({
       if (!bridge) throw new Error("The desktop shortcut bridge is unavailable. Restart the app.");
       const owner = control.current;
       const rules: ElectronShortcutRules = {
+        ...next,
         revision: ++owner.revision,
         recording: active,
-        claims: [...next.claims],
-        guestRoutes: Object.fromEntries(
-          Object.entries(next.guestRoutes).map(([tabId, list]) => [tabId, [...list]]),
-        ),
       };
       owner.installed = JSON.stringify([next, active]);
       try {

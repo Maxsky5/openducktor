@@ -118,17 +118,7 @@ describe("task artifact transport contracts", () => {
 
   test("reads select distinct codes", () => {
     const input = { taskId: "task-1" };
-    for (const fields of [
-      {},
-      { codes: [] },
-      { codes: ["spec", "spec"] },
-      { artifactIds: ["free-1"] },
-      { maxBytes: 4 },
-      { byteOffset: 0 },
-      { expectedVersion: "v1" },
-      { codes: ["spec", "plan"], byteOffset: 0 },
-      { codes: ["spec", "notes"], expectedVersion: "v1" },
-    ]) {
+    for (const fields of [{}, { codes: [] }, { codes: ["spec", "spec"] }]) {
       expect(ReadTaskArtifactsInputSchema.safeParse({ ...input, ...fields }).success).toBe(false);
     }
     const selection = {

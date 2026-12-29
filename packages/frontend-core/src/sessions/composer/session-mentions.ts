@@ -23,8 +23,6 @@ import {
   sessionDirectoryQueryKeys,
   sessionDirectorySearchQueryOptions,
   sessionEntryQueryOptions,
-  supportsSessionDirectoryContext,
-  useSessionMentionsAvailable,
 } from "../../queries/session-directory";
 import { SKIPPED_QUERY_KEY_SEGMENT, skippedQueryOptions } from "../../queries/skipped-query";
 import {
@@ -42,7 +40,7 @@ type SessionMentionDirectory = SessionLinkScope & {
   context: SessionDirectorySearchContext | null;
 };
 
-/** The host advertises session links and model mentions independently. */
+/** Without a workspace there are no session links. An older host has no model mentions. */
 export type SessionMentionScope = {
   directory: SessionMentionDirectory | null;
   modelCheckout?: WorkspaceCheckoutRef;
@@ -56,7 +54,6 @@ export const useSessionMentionScope = (
   workingDirectory?: string,
   runnerId?: string | null,
 ): SessionMentionScope | null => {
-  const available = useSessionMentionsAvailable();
   const workspace = use(WorkspaceScopeContext)?.workspaces.find(
     (item) => item.workspaceId === workspaceId,
   );
@@ -69,7 +66,7 @@ export const useSessionMentionScope = (
   const workspaceSessionId =
     current?.kind === "workspace" ? current.workspaceSessionId.trim() : null;
   const directory = useMemo(() => {
-    if (!available || workspaceId === null) return null;
+    if (workspaceId === null) return null;
     let context: SessionDirectorySearchContext | null = null;
     if (kind === "task" && taskId) {
       context =
@@ -84,7 +81,7 @@ export const useSessionMentionScope = (
       currentSessionId: sessionDirectoryContextSessionId(context),
       context,
     };
-  }, [available, externalSessionId, kind, taskId, workspaceId, workspaceSessionId]);
+  }, [externalSessionId, kind, taskId, workspaceId, workspaceSessionId]);
   const modelCheckout = models && workspaceId !== null ? checkout : null;
   return useMemo(() => {
     if (!directory && !modelCheckout) return null;
@@ -155,11 +152,10 @@ const filterMentionEntries = (
 const resolveActiveMentionQuery = (
   scope: SessionMentionDirectory | null,
   query: string | null,
-  supportsContext: boolean,
 ): string | null => {
   if (scope === null || query === null) return null;
   if (query.length > 0) return query;
-  return scope.context !== null && supportsContext ? query : null;
+  return scope.context !== null ? query : null;
 };
 
 const sessionMentionSearchOptions = (
@@ -191,7 +187,7 @@ const sessionMentionSearchOptions = (
 /**
  * The sessions that the `@` menu offers for the query: at most 5, ranked for the current composer
  * context, without the current session. A bare `@` proposes only sessions from the current task or
- * chat family on hosts that support context ranking; a null scope or null query offers none.
+ * chat family; a null scope or null query offers none.
  * Typed queries wait as long as a file search after the last key, keeping previous rows only for
  * the same composer context while the next query loads.
  */
@@ -201,10 +197,9 @@ export const useSessionMentionResults = (
 ): SessionMentionResults => {
   const scope = mentions?.directory ?? null;
   const queryClient = useQueryClient();
-  const supportsContext = supportsSessionDirectoryContext(queryClient);
   const contextKey = scope === null ? null : sessionDirectoryContextKey(scope.context);
   const scopeKey = scope === null ? null : `${scope.workspaceId}\0${contextKey}`;
-  const activeQuery = resolveActiveMentionQuery(scope, query, supportsContext);
+  const activeQuery = resolveActiveMentionQuery(scope, query);
   const currentContextOnly = activeQuery === "";
   const settledQuery = useScopedSettledQuery(scopeKey, activeQuery);
   const search = useQuery(
@@ -226,9 +221,6 @@ export const useSessionMentionResults = (
   };
 };
 
-const sessionMentionsOf = (draft: AgentChatComposerDraft) =>
-  draft.segments.flatMap((segment) => (segment.kind === "session_mention" ? [segment] : []));
-
 /**
  * The display of each session or model chip in a draft. Use its current title, or mark it as not
  * available, also after a failed read. A null scope reads nothing. The record keeps its identity
@@ -244,7 +236,9 @@ const useSessionChipDisplays = (
     scope,
     models.map(({ target }) => target),
   );
-  const mentions = scope?.directory ? sessionMentionsOf(draft) : [];
+  const mentions = scope?.directory
+    ? draft.segments.filter((segment) => segment.kind === "session_mention")
+    : [];
   // The query client shares the structure of an equal result, so the record stays the same.
   return useQueries({
     queries: mentions.map(({ session }) => sessionEntryQueryOptions(queryClient, session)),

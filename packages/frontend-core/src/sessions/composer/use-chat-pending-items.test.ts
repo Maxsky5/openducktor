@@ -27,9 +27,7 @@ import type { ChatCitationOwner } from "../../citations/chat-citation-storage";
 import { toChatCitationOwnerKey } from "../../citations/chat-citation-store";
 import { readSentMessageBlocks } from "../messages/sent-message-blocks";
 import { useChatPendingItems } from "./use-chat-pending-items";
-
 import { createAppVisibilityFake, VISIBLE_APP } from "../../test-support/app-visibility-fake";
-// The test client never hides, so only unmount writes the drafts.
 
 /** The review comment group and the send of a chat without citations. */
 const useComments = ({

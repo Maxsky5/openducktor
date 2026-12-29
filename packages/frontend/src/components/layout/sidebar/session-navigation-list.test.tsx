@@ -335,11 +335,7 @@ describe("SessionNavigationList", () => {
     const started = screen.getByRole("button", { name: /Task started/ });
     expect(started.textContent).toContain("2h");
     fireEvent.focus(started);
-    await waitFor(() =>
-      expect(document.querySelector('[data-slot="popover-content"]')?.textContent).toContain(
-        "Started 2h ago",
-      ),
-    );
+    expect((await screen.findByRole("dialog")).textContent).toContain("Started 2h ago");
   });
 
   test("marks only the visible session selected and keeps its running style", () => {
@@ -387,11 +383,7 @@ describe("SessionNavigationList", () => {
     expect(row.querySelector("[title]")).toBeNull();
     fireEvent.focus(row);
 
-    const card = await waitFor(() => {
-      const tooltip = document.querySelector('[data-slot="popover-content"]');
-      if (!tooltip) throw new Error("The session details card is not open.");
-      return tooltip;
-    });
+    const card = await screen.findByRole("dialog");
     expect(card.textContent).toContain(entry.title);
     expect(card.textContent).toContain("QA");
     expect(card.textContent).toContain("Session status is unavailable.");

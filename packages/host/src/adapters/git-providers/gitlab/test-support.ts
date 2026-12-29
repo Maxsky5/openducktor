@@ -1,10 +1,10 @@
-import type { GitlabAccount, GitlabRepository, RepoConfig } from "@openducktor/contracts";
+import type { GitlabAccount, GitlabRepository } from "@openducktor/contracts";
 import { Effect } from "effect";
 import type { GitlabConnectionPort } from "../../../ports/gitlab-connection-port";
 import type { GitProviderFetch } from "../git-provider-fetch";
+import { providerWorkspaceFixture } from "../provider-workspace.test-support";
 import { createGitlabHttp } from "./http";
 import { createGitlabRestClient, type GitlabRestClient } from "./rest-client";
-import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 
 export const INSTANCE_URL = "https://gitlab.example.com";
 export const PROJECT_ID = 42;
@@ -18,14 +18,7 @@ export const gitlabTestRepository: GitlabRepository = {
   projectPath: PROJECT_PATH,
 };
 
-export const gitlabTestRepoConfig: RepoConfig & { repoPath: string } = {
-  workspaceId: "workspace-1",
-  workspaceName: "OpenDucktor",
-  environment: {},
-  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
-  repoPath: "/repo",
-  branchPrefix: "odt",
-  defaultTargetBranch: { remote: "origin", branch: "main" },
+export const gitlabTestRepoConfig = providerWorkspaceFixture({
   git: {
     provider: {
       id: "gitlab",
@@ -34,14 +27,7 @@ export const gitlabTestRepoConfig: RepoConfig & { repoPath: string } = {
       repository: gitlabTestRepository,
     },
   },
-  hooks: { beforeWorktreeRemoval: [] },
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  promptOverrides: {},
-  promptAppends: {},
-  agentDefaults: {},
-  agentStudioState: { openTaskIds: [] },
-};
+});
 
 const account: GitlabAccount = {
   accountId: "0b9d3f0e-58f4-4b64-9d4e-5bb4f7f0e001",

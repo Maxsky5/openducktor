@@ -189,12 +189,6 @@ export const taskSessionToRow = (
       position,
       externalSessionId: record.externalSessionId,
     });
-    if (value.lastActivityAt !== undefined && !Number.isSafeInteger(value.lastActivityAt))
-      return yield* new SqliteTaskStoreDataError({
-        field: "lastActivityAt",
-        message: "Session activity must be a nonnegative safe integer in milliseconds.",
-        details: { workspaceId, taskId, position, externalSessionId: record.externalSessionId },
-      });
     const instant = parseAgentSessionStartedAt(value.startedAt);
     if (!instant.success)
       return yield* new SqliteTaskStoreDataError({

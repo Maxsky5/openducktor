@@ -10,38 +10,82 @@ import { Effect } from "effect";
 import { claudeSubagentEventSession } from "./claude-agent-sdk-event-session";
 import { handleClaudeSdkMessage } from "./claude-agent-sdk-events";
 import { createEventTestSession } from "./claude-agent-sdk-events.test-support";
-import { createClaudeQueryFixture } from "./claude-agent-sdk-session-io.test-support";
+import {
+  awaitClaudeContinuationAdmission,
+  createClaudeAgentSdkSession,
+  type CreateClaudeAgentSdkSessionInput,
+} from "./claude-agent-sdk-session-factory";
+import {
+  createClaudeQueryFixture,
+  openClaudeQueryWithMessages,
+} from "./claude-agent-sdk-session-io.test-support";
 import { createClaudeAgentSdkSessionStore } from "./claude-agent-sdk-session-store";
 import { claudeSdkMessageFixture } from "./claude-agent-sdk-test-messages";
-import type { ClaudeLiveEvent, CreateClaudeAgentSdkServiceInput } from "./claude-agent-sdk-types";
+import type {
+  ClaudeLiveEvent,
+  ClaudeSessionInput,
+  CreateClaudeAgentSdkServiceInput,
+} from "./claude-agent-sdk-types";
 
-const claudeWorkspace1Scope = {
-  runnerId: TEST_RUNNER_ID,
-  workspaceId: "workspace-1",
-  runtimeKind: "claude",
-} as const;
+type FactoryOverrides = Pick<CreateClaudeAgentSdkSessionInput, "sessionInput" | "sessionStore"> &
+  Partial<Omit<CreateClaudeAgentSdkSessionInput, "input" | "serviceInput">> & {
+    input?: Partial<Pick<ClaudeSessionInput, "sessionScope" | "mcpPlan" | "onWorkAccepted">> & {
+      systemPrompt?: string;
+    };
+    serviceInput?: Partial<CreateClaudeAgentSdkServiceInput>;
+  };
 
-const createToolDiscovery = (): CreateClaudeAgentSdkServiceInput["toolDiscovery"] => ({
-  discoverTool: () => Effect.die("unused"),
-  resolveTool: () => Effect.die("unused"),
-  resolveToolPath: () => Effect.succeed(process.execPath),
-  validateToolPath: () => Effect.die("unused"),
-});
+/** Creates a build session. A test passes only the values that it is about. */
+const createSession = ({ input, serviceInput, ...overrides }: FactoryOverrides) =>
+  createClaudeAgentSdkSession({
+    checkoutPath: process.cwd(),
+    emit: () => {},
+    input: {
+      runnerId: TEST_RUNNER_ID,
+      workspaceId: "workspace-1",
+      runtimeKind: "claude",
+      workingDirectory: process.cwd(),
+      runtimePolicy: { kind: "claude" },
+      sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
+      systemPrompt: "Build",
+      ...input,
+    },
+    initialTodos: [],
+    now: () => "2026-06-25T20:00:00.000Z",
+    randomId: () => "id",
+    resolvedDependencies: {
+      claudeExecutablePath: process.execPath,
+      mcpBridgeConnection: {
+        workspaceId: "workspace-1",
+        hostUrl: "http://127.0.0.1:1",
+        hostToken: "bridge-secret-value",
+      },
+    },
+    runtimeId: "runtime-1",
+    serviceInput: {
+      resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
+      composerPredictionsEnabled: () => false,
+      claudeExecutablePath: process.execPath,
+      launchPolicy: { resolve: () => Effect.succeed({}) },
+      onBackgroundFailure: () => Effect.void,
+      resolveCheckoutPath: () => Effect.succeed(process.cwd()),
+      resolveMcpBridgeConnection: () => Effect.die("unused"),
+      sessionStore: overrides.sessionStore,
+      toolDiscovery: {
+        discoverTool: () => Effect.die("unused"),
+        resolveToolPath: () => Effect.succeed(process.execPath),
+        validateToolPath: () => Effect.die("unused"),
+      },
+      ...serviceInput,
+    },
+    ...overrides,
+  });
 
 describe("createClaudeAgentSdkSession", () => {
   test("fails a repository session when the workspace-bound OpenDucktor MCP is disconnected", async () => {
     const streamFinished = Promise.withResolvers<void>();
     const fakeQuery = createClaudeQueryFixture({
       close: () => streamFinished.resolve(),
-      initializationResult: async () => ({
-        account: {},
-        agents: [],
-        available_output_styles: [],
-        claude_code_version: "2.1.332",
-        commands: [],
-        models: [],
-        output_style: "default",
-      }),
       mcpServerStatus: async () => [
         { name: "openducktor", status: "failed", error: "bridge unavailable" },
       ],
@@ -57,46 +101,14 @@ describe("createClaudeAgentSdkSession", () => {
     const querySpy = spyOn(realClaudeSdk, "query").mockImplementation(() => fakeQuery);
 
     try {
-      const { createClaudeAgentSdkSession } = await import("./claude-agent-sdk-session-factory");
       const sessionStore = createClaudeAgentSdkSessionStore();
-      const serviceInput: CreateClaudeAgentSdkServiceInput = {
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        composerPredictionsEnabled: () => false,
-        claudeExecutablePath: process.execPath,
-        launchPolicy: {
-          resolve: () => Effect.succeed({}),
-        },
-        onBackgroundFailure: () => Effect.void,
-        resolveCheckoutPath: () => Effect.succeed(process.cwd()),
-        resolveMcpBridgeConnection: () => Effect.die("unused"),
-        sessionStore,
-        toolDiscovery: createToolDiscovery(),
-      };
 
       await expect(
-        createClaudeAgentSdkSession({
-          checkoutPath: process.cwd(),
-          emit: () => {},
+        createSession({
           input: {
-            ...claudeWorkspace1Scope,
-            workingDirectory: process.cwd(),
-            runtimePolicy: { kind: "claude" },
             sessionScope: { kind: "repository", workspaceId: "workspace-1" },
             systemPrompt: "Help with this repository",
           },
-          initialTodos: [],
-          now: () => "2026-06-25T20:00:00.000Z",
-          randomId: () => "id",
-          resolvedDependencies: {
-            claudeExecutablePath: process.execPath,
-            mcpBridgeConnection: {
-              workspaceId: "workspace-1",
-              hostUrl: "http://127.0.0.1:1",
-              hostToken: "bridge-secret-value",
-            },
-          },
-          runtimeId: "runtime-1",
-          serviceInput,
           sessionInput: {
             externalSessionId: "session-repository",
             options: { sessionId: "session-repository" },
@@ -118,103 +130,14 @@ describe("createClaudeAgentSdkSession", () => {
     }
   });
 
-  test.each([undefined, "auto"] as const)(
-    "starts a session with %s mode without a policy notice before Claude reports its mode",
-    async (permissionMode) => {
-      const streamFinished = Promise.withResolvers<void>();
-      const fakeQuery = createClaudeQueryFixture({
-        close: () => streamFinished.resolve(),
-        initializationResult: async () => ({
-          account: {},
-          agents: [],
-          available_output_styles: [],
-          claude_code_version: "2.1.332",
-          commands: [],
-          models: [],
-          output_style: "default",
-        }),
-        async *[Symbol.asyncIterator]() {
-          await streamFinished.promise;
-          yield* [];
-        },
-      });
-      const querySpy = spyOn(realClaudeSdk, "query").mockImplementation(() => fakeQuery);
-
-      try {
-        const { createClaudeAgentSdkSession } = await import("./claude-agent-sdk-session-factory");
-        const events: ClaudeLiveEvent[] = [];
-        const sessionStore = createClaudeAgentSdkSessionStore();
-        const serviceInput: CreateClaudeAgentSdkServiceInput = {
-          resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-          composerPredictionsEnabled: () => false,
-          claudeExecutablePath: process.execPath,
-          launchPolicy: {
-            resolve: () => Effect.succeed({}),
-          },
-          onBackgroundFailure: () => Effect.void,
-          resolveCheckoutPath: () => Effect.succeed(process.cwd()),
-          resolveMcpBridgeConnection: () => Effect.die("unused"),
-          sessionStore,
-          toolDiscovery: createToolDiscovery(),
-        };
-
-        await expect(
-          createClaudeAgentSdkSession({
-            checkoutPath: process.cwd(),
-            emit: (_session, event) => events.push(event),
-            input: {
-              ...claudeWorkspace1Scope,
-              workingDirectory: process.cwd(),
-              runtimePolicy: { kind: "claude" },
-              sessionScope: {
-                kind: "workflow",
-                workspaceId: "repo",
-                taskId: "task-1",
-                role: "build",
-              },
-              systemPrompt: "Build",
-            },
-            initialTodos: [],
-            now: () => "2026-06-25T20:00:00.000Z",
-            randomId: () => "id",
-            resolvedDependencies: {
-              claudeExecutablePath: process.execPath,
-              mcpBridgeConnection: {
-                workspaceId: "workspace-1",
-                hostUrl: "http://127.0.0.1:1",
-                hostToken: "bridge-secret-value",
-              },
-            },
-            runtimeId: "runtime-1",
-            serviceInput,
-            sessionInput: {
-              externalSessionId: "session-1",
-              claudePolicy: permissionMode ? { permissionMode } : null,
-              options: {},
-              startedMessage: "Started build session",
-            },
-            sessionStore,
-          }),
-        ).resolves.toMatchObject({
-          externalSessionId: "session-1",
-          status: "idle",
-        });
-
-        expect(events.map((event) => event.type)).toEqual(["session_started", "session_idle"]);
-        const session = sessionStore.get("session-1");
-        if (!session) {
-          throw new Error("Expected initialized session");
-        }
-        sessionStore.close(session);
-      } finally {
-        streamFinished.resolve();
-        querySpy.mockRestore();
-      }
-    },
-  );
-
   test.each([
     { name: "fresh", options: {}, events: ["session_started", "session_idle"] },
+    {
+      name: "fresh in auto mode, without a policy notice",
+      options: {},
+      claudePolicy: { permissionMode: "auto" as const },
+      events: ["session_started", "session_idle"],
+    },
     { name: "restored", options: { resume: "session-1" }, events: [] },
     {
       name: "restored child with excluded MCP overrides",
@@ -228,51 +151,17 @@ describe("createClaudeAgentSdkSession", () => {
       events: ["session_started", "session_idle"],
     },
   ])("publishes startup activity only for new sessions: $name", async (scenario) => {
-    const streamFinished = Promise.withResolvers<void>();
-    const fakeQuery = createClaudeQueryFixture({
-      close: () => streamFinished.resolve(),
-      initializationResult: async () => ({
-        account: {},
-        agents: [],
-        available_output_styles: [],
-        claude_code_version: "2.1.332",
-        commands: [],
-        models: [],
-        output_style: "default",
-      }),
-      async *[Symbol.asyncIterator]() {
-        await streamFinished.promise;
-        yield* [];
-      },
-    });
-    const querySpy = spyOn(realClaudeSdk, "query").mockImplementation(() => fakeQuery);
+    const open = openClaudeQueryWithMessages([]);
+    const querySpy = spyOn(realClaudeSdk, "query").mockImplementation(() => open.query);
 
     try {
-      const { createClaudeAgentSdkSession } = await import("./claude-agent-sdk-session-factory");
       const events: ClaudeLiveEvent[] = [];
       const sessionStore = createClaudeAgentSdkSessionStore();
-      const serviceInput: CreateClaudeAgentSdkServiceInput = {
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        composerPredictionsEnabled: () => false,
-        claudeExecutablePath: process.execPath,
-        launchPolicy: {
-          resolve: () => Effect.succeed({}),
-        },
-        onBackgroundFailure: () => Effect.void,
-        resolveCheckoutPath: () => Effect.succeed(process.cwd()),
-        resolveMcpBridgeConnection: () => Effect.die("unused"),
-        sessionStore,
-        toolDiscovery: createToolDiscovery(),
-      };
 
       await expect(
-        createClaudeAgentSdkSession({
-          checkoutPath: process.cwd(),
+        createSession({
           emit: (_session, event) => events.push(event),
           input: {
-            ...claudeWorkspace1Scope,
-            workingDirectory: process.cwd(),
-            runtimePolicy: { kind: "claude" },
             sessionScope: {
               kind: "workflow",
               workspaceId: "repo",
@@ -301,23 +190,10 @@ describe("createClaudeAgentSdkSession", () => {
                 ],
               },
             }),
-            systemPrompt: "Build",
           },
-          initialTodos: [],
-          now: () => "2026-06-25T20:00:00.000Z",
-          randomId: () => "id",
-          resolvedDependencies: {
-            claudeExecutablePath: process.execPath,
-            mcpBridgeConnection: {
-              workspaceId: "workspace-1",
-              hostUrl: "http://127.0.0.1:1",
-              hostToken: "bridge-secret-value",
-            },
-          },
-          runtimeId: "runtime-1",
-          serviceInput,
           sessionInput: {
             externalSessionId: "session-1",
+            claudePolicy: scenario.claudePolicy ?? null,
             options: scenario.options,
             startedMessage: "Started build session",
           },
@@ -329,7 +205,7 @@ describe("createClaudeAgentSdkSession", () => {
       });
 
       if (scenario.child) {
-        expect(fakeQuery.mcpServerStatus).not.toHaveBeenCalled();
+        expect(open.query.mcpServerStatus).not.toHaveBeenCalled();
         expect(querySpy.mock.calls[0]?.[0].options?.mcpServers?.private).toBeUndefined();
       }
       expect(events.map((event) => event.type)).toEqual([...scenario.events]);
@@ -339,77 +215,20 @@ describe("createClaudeAgentSdkSession", () => {
       }
       sessionStore.close(session);
     } finally {
-      streamFinished.resolve();
+      open.release();
       querySpy.mockRestore();
     }
   });
 
   test("shares nested transcript state between SDK hooks and session events", async () => {
-    const streamFinished = Promise.withResolvers<void>();
-    const fakeQuery = createClaudeQueryFixture({
-      close: () => streamFinished.resolve(),
-      initializationResult: async () => ({
-        account: {},
-        agents: [],
-        available_output_styles: [],
-        claude_code_version: "2.1.332",
-        commands: [],
-        models: [],
-        output_style: "default",
-      }),
-      async *[Symbol.asyncIterator]() {
-        await streamFinished.promise;
-        yield* [];
-      },
-    });
-    let capturedOptions: realClaudeSdk.Options | undefined;
-    const querySpy = spyOn(realClaudeSdk, "query").mockImplementation(
-      (input: Parameters<typeof realClaudeSdk.query>[0]) => {
-        capturedOptions = input.options;
-        return fakeQuery;
-      },
-    );
+    const open = openClaudeQueryWithMessages([]);
+    const querySpy = spyOn(realClaudeSdk, "query").mockImplementation(() => open.query);
 
     try {
-      const { createClaudeAgentSdkSession } = await import("./claude-agent-sdk-session-factory");
       const sessionStore = createClaudeAgentSdkSessionStore();
-      const serviceInput: CreateClaudeAgentSdkServiceInput = {
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        composerPredictionsEnabled: () => false,
-        claudeExecutablePath: process.execPath,
-        launchPolicy: {
-          resolve: () => Effect.succeed({}),
-        },
-        onBackgroundFailure: () => Effect.void,
-        resolveCheckoutPath: () => Effect.succeed(process.cwd()),
-        resolveMcpBridgeConnection: () => Effect.die("unused"),
-        sessionStore,
-        toolDiscovery: createToolDiscovery(),
-      };
 
-      await createClaudeAgentSdkSession({
-        checkoutPath: process.cwd(),
-        emit: () => {},
-        input: {
-          ...claudeWorkspace1Scope,
-          workingDirectory: process.cwd(),
-          runtimePolicy: { kind: "claude" },
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-          systemPrompt: "Build",
-        },
-        initialTodos: [],
+      await createSession({
         now: () => "2026-06-25T20:00:01.000Z",
-        randomId: () => "id",
-        resolvedDependencies: {
-          claudeExecutablePath: process.execPath,
-          mcpBridgeConnection: {
-            workspaceId: "workspace-1",
-            hostUrl: "http://127.0.0.1:1",
-            hostToken: "bridge-secret-value",
-          },
-        },
-        runtimeId: "runtime-1",
-        serviceInput,
         sessionInput: {
           externalSessionId: "session-1",
           options: {},
@@ -423,7 +242,8 @@ describe("createClaudeAgentSdkSession", () => {
         throw new Error("Expected initialized session");
       }
       session.subagentTaskIdsByToolUseId.set("agent-tool-1", "agent-1");
-      const postToolUseHook = capturedOptions?.hooks?.PostToolUse?.[0]?.hooks[0];
+      const postToolUseHook =
+        querySpy.mock.calls[0]?.[0].options?.hooks?.PostToolUse?.[0]?.hooks[0];
       if (!postToolUseHook) {
         throw new Error("Expected PostToolUse hook");
       }
@@ -453,7 +273,7 @@ describe("createClaudeAgentSdkSession", () => {
       );
       sessionStore.close(session);
     } finally {
-      streamFinished.resolve();
+      open.release();
       querySpy.mockRestore();
     }
   });
@@ -469,45 +289,11 @@ describe("createClaudeAgentSdkSession", () => {
     const querySpy = spyOn(realClaudeSdk, "query").mockImplementation(() => fakeQuery);
 
     try {
-      const { createClaudeAgentSdkSession } = await import("./claude-agent-sdk-session-factory");
       const events: ClaudeLiveEvent[] = [];
       const sessionStore = createClaudeAgentSdkSessionStore();
-      const serviceInput: CreateClaudeAgentSdkServiceInput = {
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        composerPredictionsEnabled: () => false,
-        claudeExecutablePath: process.execPath,
-        launchPolicy: {
-          resolve: () => Effect.succeed({}),
-        },
-        onBackgroundFailure: () => Effect.void,
-        resolveCheckoutPath: () => Effect.succeed(process.cwd()),
-        resolveMcpBridgeConnection: () => Effect.die("unused"),
-        sessionStore,
-        toolDiscovery: createToolDiscovery(),
-      };
-      const createPromise = createClaudeAgentSdkSession({
-        checkoutPath: process.cwd(),
+
+      const createPromise = createSession({
         emit: (_session, event) => events.push(event),
-        input: {
-          ...claudeWorkspace1Scope,
-          workingDirectory: process.cwd(),
-          runtimePolicy: { kind: "claude" },
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-          systemPrompt: "Build",
-        },
-        initialTodos: [],
-        now: () => "2026-06-25T20:00:00.000Z",
-        randomId: () => "id",
-        resolvedDependencies: {
-          claudeExecutablePath: process.execPath,
-          mcpBridgeConnection: {
-            workspaceId: "workspace-1",
-            hostUrl: "http://127.0.0.1:1",
-            hostToken: "bridge-secret-value",
-          },
-        },
-        runtimeId: "runtime-1",
-        serviceInput,
         sessionInput: {
           externalSessionId: "session-1",
           options: {},
@@ -540,73 +326,22 @@ describe("createClaudeAgentSdkSession", () => {
   });
 
   test("starts a titled fresh session without renaming a transcript that does not exist yet", async () => {
-    const streamFinished = Promise.withResolvers<void>();
-    const fakeQuery = createClaudeQueryFixture({
-      close: () => streamFinished.resolve(),
-      initializationResult: async () => ({
-        account: {},
-        agents: [],
-        available_output_styles: [],
-        claude_code_version: "2.1.332",
-        commands: [],
-        models: [],
-        output_style: "default",
-      }),
-      async *[Symbol.asyncIterator]() {
-        await streamFinished.promise;
-        yield* [];
-      },
-    });
+    const open = openClaudeQueryWithMessages([]);
     const renameSession = mock(async () => {
       throw new Error("fresh sessions must not be renamed before their first message");
     });
-    const query = mock((_input: Parameters<typeof realClaudeSdk.query>[0]) => fakeQuery);
+    const query = mock((_input: Parameters<typeof realClaudeSdk.query>[0]) => open.query);
     const querySpy = spyOn(realClaudeSdk, "query").mockImplementation(query);
     const renameSessionSpy = spyOn(realClaudeSdk, "renameSession").mockImplementation(
       renameSession,
     );
 
     try {
-      const { createClaudeAgentSdkSession } = await import("./claude-agent-sdk-session-factory");
       const events: ClaudeLiveEvent[] = [];
       const sessionStore = createClaudeAgentSdkSessionStore();
-      const serviceInput: CreateClaudeAgentSdkServiceInput = {
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        composerPredictionsEnabled: () => false,
-        claudeExecutablePath: process.execPath,
-        launchPolicy: {
-          resolve: () => Effect.succeed({}),
-        },
-        onBackgroundFailure: () => Effect.void,
-        resolveCheckoutPath: () => Effect.succeed(process.cwd()),
-        resolveMcpBridgeConnection: () => Effect.die("unused"),
-        sessionStore,
-        toolDiscovery: createToolDiscovery(),
-      };
 
-      const summary = await createClaudeAgentSdkSession({
-        checkoutPath: process.cwd(),
+      const summary = await createSession({
         emit: (_session, event) => events.push(event),
-        input: {
-          ...claudeWorkspace1Scope,
-          workingDirectory: process.cwd(),
-          runtimePolicy: { kind: "claude" },
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-          systemPrompt: "Build",
-        },
-        initialTodos: [],
-        now: () => "2026-06-25T20:00:00.000Z",
-        randomId: () => "id",
-        resolvedDependencies: {
-          claudeExecutablePath: process.execPath,
-          mcpBridgeConnection: {
-            workspaceId: "workspace-1",
-            hostUrl: "http://127.0.0.1:1",
-            hostToken: "bridge-secret-value",
-          },
-        },
-        runtimeId: "runtime-1",
-        serviceInput,
         sessionInput: {
           externalSessionId: "session-1",
           options: { sessionId: "session-1" },
@@ -629,7 +364,7 @@ describe("createClaudeAgentSdkSession", () => {
       }
       sessionStore.close(session);
     } finally {
-      streamFinished.resolve();
+      open.release();
       querySpy.mockRestore();
       renameSessionSpy.mockRestore();
     }
@@ -647,15 +382,6 @@ describe("createClaudeAgentSdkSession", () => {
     });
     const fakeQuery = createClaudeQueryFixture({
       close: () => streamFinished.resolve(),
-      initializationResult: async () => ({
-        account: {},
-        agents: [],
-        available_output_styles: [],
-        claude_code_version: "2.1.332",
-        commands: [],
-        models: [],
-        output_style: "default",
-      }),
       async *[Symbol.asyncIterator]() {
         yield claudeSdkMessageFixture({
           type: "system",
@@ -676,48 +402,13 @@ describe("createClaudeAgentSdkSession", () => {
     });
 
     try {
-      const { createClaudeAgentSdkSession } = await import("./claude-agent-sdk-session-factory");
       const events: ClaudeLiveEvent[] = [];
       const onContinuationAdmission = mock(() => {});
       const sessionStore = createClaudeAgentSdkSessionStore();
-      const serviceInput: CreateClaudeAgentSdkServiceInput = {
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        composerPredictionsEnabled: () => false,
-        claudeExecutablePath: process.execPath,
-        launchPolicy: {
-          resolve: () => Effect.succeed({}),
-        },
-        onBackgroundFailure: () => Effect.void,
-        resolveCheckoutPath: () => Effect.succeed(process.cwd()),
-        resolveMcpBridgeConnection: () => Effect.die("unused"),
-        sessionStore,
-        toolDiscovery: createToolDiscovery(),
-      };
 
-      const creation = createClaudeAgentSdkSession({
-        checkoutPath: process.cwd(),
+      const creation = createSession({
         emit: (_session, event) => events.push(event),
-        input: {
-          ...claudeWorkspace1Scope,
-          workingDirectory: process.cwd(),
-          runtimePolicy: { kind: "claude" },
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-          systemPrompt: "Build",
-        },
-        initialTodos: [],
-        now: () => "2026-06-25T20:00:00.000Z",
         onContinuationAdmission,
-        randomId: () => "id",
-        resolvedDependencies: {
-          claudeExecutablePath: process.execPath,
-          mcpBridgeConnection: {
-            workspaceId: "workspace-1",
-            hostUrl: "http://127.0.0.1:1",
-            hostToken: "bridge-secret-value",
-          },
-        },
-        runtimeId: "runtime-1",
-        serviceInput,
         sessionInput: {
           externalSessionId: "session-1",
           options: { resume: "session-1" },
@@ -759,70 +450,23 @@ describe("createClaudeAgentSdkSession", () => {
   });
 
   test("keeps a resumed repository session when the durable title cannot be reconciled", async () => {
-    const streamFinished = Promise.withResolvers<void>();
-    const fakeQuery = createClaudeQueryFixture({
-      close: () => streamFinished.resolve(),
-      initializationResult: async () => ({
-        account: {},
-        agents: [],
-        available_output_styles: [],
-        claude_code_version: "2.1.332",
-        commands: [],
-        models: [],
-        output_style: "default",
-      }),
-      mcpServerStatus: async () => [{ name: "openducktor", status: "connected" }],
-      async *[Symbol.asyncIterator]() {
-        await streamFinished.promise;
-        yield* [];
-      },
-    });
-    const querySpy = spyOn(realClaudeSdk, "query").mockImplementation(() => fakeQuery);
+    const open = openClaudeQueryWithMessages([]);
+    open.query.mcpServerStatus = async () => [{ name: "openducktor", status: "connected" }];
+    const querySpy = spyOn(realClaudeSdk, "query").mockImplementation(() => open.query);
     const renameSessionSpy = spyOn(realClaudeSdk, "renameSession").mockImplementation(async () => {
       throw new Error("rename unavailable");
     });
 
     try {
-      const { createClaudeAgentSdkSession } = await import("./claude-agent-sdk-session-factory");
       const events: ClaudeLiveEvent[] = [];
       const sessionStore = createClaudeAgentSdkSessionStore();
-      const serviceInput: CreateClaudeAgentSdkServiceInput = {
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        composerPredictionsEnabled: () => false,
-        claudeExecutablePath: process.execPath,
-        launchPolicy: {
-          resolve: () => Effect.succeed({}),
-        },
-        onBackgroundFailure: () => Effect.void,
-        resolveCheckoutPath: () => Effect.succeed(process.cwd()),
-        resolveMcpBridgeConnection: () => Effect.die("unused"),
-        sessionStore,
-        toolDiscovery: createToolDiscovery(),
-      };
 
-      const summary = await createClaudeAgentSdkSession({
-        checkoutPath: process.cwd(),
+      const summary = await createSession({
         emit: (_session, event) => events.push(event),
         input: {
-          ...claudeWorkspace1Scope,
-          workingDirectory: process.cwd(),
-          runtimePolicy: { kind: "claude" },
           sessionScope: { kind: "repository", workspaceId: "workspace-1", title: "Fairnest" },
           systemPrompt: "",
         },
-        initialTodos: [],
-        now: () => "2026-06-25T20:00:00.000Z",
-        randomId: () => "id",
-        resolvedDependencies: {
-          claudeExecutablePath: process.execPath,
-          mcpBridgeConnection: {
-            workspaceId: "workspace-1",
-            hostUrl: "http://127.0.0.1:1",
-            hostToken: "bridge-secret-value",
-          },
-        },
-        runtimeId: "runtime-1",
-        serviceInput,
         sessionInput: {
           externalSessionId: "session-1",
           options: { resume: "session-1" },
@@ -844,7 +488,7 @@ describe("createClaudeAgentSdkSession", () => {
       const session = sessionStore.get("session-1");
       if (session) sessionStore.close(session);
     } finally {
-      streamFinished.resolve();
+      open.release();
       querySpy.mockRestore();
       renameSessionSpy.mockRestore();
     }
@@ -887,7 +531,6 @@ describe("createClaudeAgentSdkSession", () => {
     const querySpy = spyOn(realClaudeSdk, "query").mockImplementation(() => fakeQuery);
 
     try {
-      const { createClaudeAgentSdkSession } = await import("./claude-agent-sdk-session-factory");
       const events: ClaudeLiveEvent[] = [];
       const priorSession = createEventTestSession();
       priorSession.externalSessionId = "session-continuation";
@@ -912,44 +555,10 @@ describe("createClaudeAgentSdkSession", () => {
       expect(priorNotice).toBeDefined();
       const onContinuationAdmission = mock(() => {});
       const sessionStore = createClaudeAgentSdkSessionStore();
-      const serviceInput: CreateClaudeAgentSdkServiceInput = {
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        composerPredictionsEnabled: () => false,
-        claudeExecutablePath: process.execPath,
-        launchPolicy: {
-          resolve: () => Effect.succeed({}),
-        },
-        onBackgroundFailure: () => Effect.void,
-        resolveCheckoutPath: () => Effect.succeed(process.cwd()),
-        resolveMcpBridgeConnection: () => Effect.die("unused"),
-        sessionStore,
-        toolDiscovery: createToolDiscovery(),
-      };
 
-      const creation = createClaudeAgentSdkSession({
-        checkoutPath: process.cwd(),
+      const creation = createSession({
         emit: (_session, event) => events.push(event),
-        input: {
-          ...claudeWorkspace1Scope,
-          workingDirectory: process.cwd(),
-          runtimePolicy: { kind: "claude" },
-          sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-          systemPrompt: "Build",
-        },
-        initialTodos: [],
-        now: () => "2026-06-25T20:00:00.000Z",
         onContinuationAdmission,
-        randomId: () => "id",
-        resolvedDependencies: {
-          claudeExecutablePath: process.execPath,
-          mcpBridgeConnection: {
-            workspaceId: "workspace-1",
-            hostUrl: "http://127.0.0.1:1",
-            hostToken: "bridge-secret-value",
-          },
-        },
-        runtimeId: "runtime-1",
-        serviceInput,
         sessionInput: {
           externalSessionId: "session-continuation",
           options: {},
@@ -1012,52 +621,12 @@ describe("createClaudeAgentSdkSession", () => {
     const querySpy = spyOn(realClaudeSdk, "query").mockImplementation(() => fakeQuery);
 
     try {
-      const { createClaudeAgentSdkSession } = await import("./claude-agent-sdk-session-factory");
       const events: ClaudeLiveEvent[] = [];
       const sessionStore = createClaudeAgentSdkSessionStore();
-      const serviceInput: CreateClaudeAgentSdkServiceInput = {
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        composerPredictionsEnabled: () => false,
-        claudeExecutablePath: process.execPath,
-        launchPolicy: {
-          resolve: () => Effect.succeed({}),
-        },
-        onBackgroundFailure: () => Effect.void,
-        resolveCheckoutPath: () => Effect.succeed(process.cwd()),
-        resolveMcpBridgeConnection: () => Effect.die("unused"),
-        sessionStore,
-        toolDiscovery: createToolDiscovery(),
-      };
 
       await expect(
-        createClaudeAgentSdkSession({
-          checkoutPath: process.cwd(),
+        createSession({
           emit: (_session, event) => events.push(event),
-          input: {
-            ...claudeWorkspace1Scope,
-            workingDirectory: process.cwd(),
-            runtimePolicy: { kind: "claude" },
-            sessionScope: {
-              kind: "workflow",
-              workspaceId: "repo",
-              taskId: "task-1",
-              role: "build",
-            },
-            systemPrompt: "Build",
-          },
-          initialTodos: [],
-          now: () => "2026-06-25T20:00:00.000Z",
-          randomId: () => "id",
-          resolvedDependencies: {
-            claudeExecutablePath: process.execPath,
-            mcpBridgeConnection: {
-              workspaceId: "workspace-1",
-              hostUrl: "http://127.0.0.1:1",
-              hostToken: "bridge-secret-value",
-            },
-          },
-          runtimeId: "runtime-1",
-          serviceInput,
           sessionInput: {
             externalSessionId: "session-continuation",
             options: {},
@@ -1086,8 +655,6 @@ describe("createClaudeAgentSdkSession", () => {
   });
 
   test("refuses a continuation that the runtime never admits", async () => {
-    const { awaitClaudeContinuationAdmission } = await import("./claude-agent-sdk-session-factory");
-
     await expect(
       awaitClaudeContinuationAdmission({
         admission: new Promise<void>(() => {}),
@@ -1126,52 +693,12 @@ describe("createClaudeAgentSdkSession", () => {
       const querySpy = spyOn(realClaudeSdk, "query").mockImplementation(() => fakeQuery);
 
       try {
-        const { createClaudeAgentSdkSession } = await import("./claude-agent-sdk-session-factory");
         const events: ClaudeLiveEvent[] = [];
         const sessionStore = createClaudeAgentSdkSessionStore();
-        const serviceInput: CreateClaudeAgentSdkServiceInput = {
-          resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-          composerPredictionsEnabled: () => false,
-          claudeExecutablePath: process.execPath,
-          launchPolicy: {
-            resolve: () => Effect.succeed({}),
-          },
-          onBackgroundFailure: () => Effect.void,
-          resolveCheckoutPath: () => Effect.succeed(process.cwd()),
-          resolveMcpBridgeConnection: () => Effect.die("unused"),
-          sessionStore,
-          toolDiscovery: createToolDiscovery(),
-        };
 
         await expect(
-          createClaudeAgentSdkSession({
-            checkoutPath: process.cwd(),
+          createSession({
             emit: (_session, event) => events.push(event),
-            input: {
-              ...claudeWorkspace1Scope,
-              workingDirectory: process.cwd(),
-              runtimePolicy: { kind: "claude" },
-              sessionScope: {
-                kind: "workflow",
-                workspaceId: "repo",
-                taskId: "task-1",
-                role: "build",
-              },
-              systemPrompt: "Build",
-            },
-            initialTodos: [],
-            now: () => "2026-06-25T20:00:00.000Z",
-            randomId: () => "id",
-            resolvedDependencies: {
-              claudeExecutablePath: process.execPath,
-              mcpBridgeConnection: {
-                workspaceId: "workspace-1",
-                hostUrl: "http://127.0.0.1:1",
-                hostToken: "bridge-secret-value",
-              },
-            },
-            runtimeId: "runtime-1",
-            serviceInput,
             sessionInput: {
               externalSessionId: "session-continuation",
               options: {},
@@ -1228,51 +755,12 @@ describe("createClaudeAgentSdkSession", () => {
   ])("redacts profile secrets from $label", async ({ secret, externalSessionId, mockQuery }) => {
     const querySpy = spyOn(realClaudeSdk, "query").mockImplementation(mockQuery(secret));
     try {
-      const { createClaudeAgentSdkSession } = await import("./claude-agent-sdk-session-factory");
       const sessionStore = createClaudeAgentSdkSessionStore();
-      const serviceInput: CreateClaudeAgentSdkServiceInput = {
-        resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-        composerPredictionsEnabled: () => false,
-        claudeExecutablePath: process.execPath,
-        launchPolicy: { resolve: () => Effect.succeed({}) },
-        onBackgroundFailure: () => Effect.void,
-        redact: (text) => text.replaceAll(secret, "[REDACTED]"),
-        resolveCheckoutPath: () => Effect.succeed(process.cwd()),
-        resolveMcpBridgeConnection: () => Effect.die("unused"),
-        sessionStore,
-        toolDiscovery: createToolDiscovery(),
-      };
 
       let caught: Error | null = null;
       try {
-        await createClaudeAgentSdkSession({
-          checkoutPath: process.cwd(),
-          emit: () => {},
-          input: {
-            ...claudeWorkspace1Scope,
-            workingDirectory: process.cwd(),
-            runtimePolicy: { kind: "claude" },
-            sessionScope: {
-              kind: "workflow",
-              workspaceId: "repo",
-              taskId: "task-1",
-              role: "build",
-            },
-            systemPrompt: "Build",
-          },
-          initialTodos: [],
-          now: () => "2026-06-25T20:00:01.000Z",
-          randomId: () => "id",
-          resolvedDependencies: {
-            claudeExecutablePath: process.execPath,
-            mcpBridgeConnection: {
-              workspaceId: "workspace-1",
-              hostUrl: "http://127.0.0.1:1",
-              hostToken: "bridge-secret-value",
-            },
-          },
-          runtimeId: "runtime-1",
-          serviceInput,
+        await createSession({
+          serviceInput: { redact: (text) => text.replaceAll(secret, "[REDACTED]") },
           sessionInput: {
             externalSessionId,
             options: {},
@@ -1312,14 +800,8 @@ describe("createClaudeAgentSdkSession for a Workflow designer session", () => {
     const sessionStore = createClaudeAgentSdkSessionStore();
     const onWorkAccepted = mock(() => {});
     try {
-      const { createClaudeAgentSdkSession } = await import("./claude-agent-sdk-session-factory");
-      const started = createClaudeAgentSdkSession({
-        checkoutPath: process.cwd(),
-        emit: () => {},
+      const started = createSession({
         input: {
-          ...claudeWorkspace1Scope,
-          workingDirectory: process.cwd(),
-          runtimePolicy: { kind: "claude" },
           sessionScope: {
             kind: "repository",
             workspaceId: "workspace-1",
@@ -1337,29 +819,6 @@ describe("createClaudeAgentSdkSession for a Workflow designer session", () => {
           },
           systemPrompt: "Design OpenDucktor workflows",
           onWorkAccepted,
-        },
-        initialTodos: [],
-        now: () => "2026-12-02T10:00:00.000Z",
-        randomId: () => "id",
-        resolvedDependencies: {
-          claudeExecutablePath: process.execPath,
-          mcpBridgeConnection: {
-            workspaceId: "workspace-1",
-            hostUrl: "http://127.0.0.1:1",
-            hostToken: "bridge-secret-value",
-          },
-        },
-        runtimeId: "runtime-1",
-        serviceInput: {
-          resolveWorkflowRolePolicy: builtinWorkflowRolePolicy,
-          composerPredictionsEnabled: () => false,
-          claudeExecutablePath: process.execPath,
-          launchPolicy: { resolve: () => Effect.succeed({}) },
-          onBackgroundFailure: () => Effect.void,
-          resolveCheckoutPath: () => Effect.succeed(process.cwd()),
-          resolveMcpBridgeConnection: () => Effect.die("unused"),
-          sessionStore,
-          toolDiscovery: createToolDiscovery(),
         },
         sessionInput: {
           externalSessionId: "designer-session",

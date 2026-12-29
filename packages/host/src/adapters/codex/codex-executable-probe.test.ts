@@ -5,10 +5,7 @@ import { CodexAppServerClosedError } from "../../ports/codex-app-server-port";
 import type { CodexAppServerChildTransport } from "./codex-app-server-transport-types";
 import { createCodexExecutableProbe, verifyCodexAppServerProtocol } from "./codex-executable-probe";
 
-type CodexProbeTransport = Pick<
-  CodexAppServerChildTransport,
-  "close" | "notify" | "rejectPendingRequestsForShutdown" | "request"
->;
+type CodexProbeTransport = Pick<CodexAppServerChildTransport, "notify" | "request">;
 
 describe("verifyCodexAppServerProtocol", () => {
   test("completes the app-server initialize handshake", async () => {
@@ -27,8 +24,6 @@ describe("verifyCodexAppServerProtocol", () => {
         calls.push(input);
         return Effect.void;
       },
-      close: () => Effect.void,
-      rejectPendingRequestsForShutdown: () => Effect.void,
     };
 
     await Effect.runPromise(
@@ -68,8 +63,6 @@ describe("verifyCodexAppServerProtocol", () => {
         notified = true;
         return Effect.void;
       },
-      close: () => Effect.void,
-      rejectPendingRequestsForShutdown: () => Effect.void,
     };
 
     const failure = await Effect.runPromise(
@@ -96,8 +89,6 @@ describe("verifyCodexAppServerProtocol", () => {
           }),
         ),
       notify: () => Effect.void,
-      close: () => Effect.void,
-      rejectPendingRequestsForShutdown: () => Effect.void,
     };
 
     const failure = await Effect.runPromise(
@@ -125,8 +116,6 @@ describe("verifyCodexAppServerProtocol", () => {
           }),
         ),
       notify: () => Effect.void,
-      close: () => Effect.void,
-      rejectPendingRequestsForShutdown: () => Effect.void,
     };
 
     const failure = await Effect.runPromise(
@@ -147,8 +136,6 @@ describe("verifyCodexAppServerProtocol", () => {
     const transport: CodexProbeTransport = {
       request: () => Effect.fail(operationFailure),
       notify: () => Effect.void,
-      close: () => Effect.void,
-      rejectPendingRequestsForShutdown: () => Effect.void,
     };
 
     const failure = await Effect.runPromise(

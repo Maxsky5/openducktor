@@ -48,8 +48,9 @@ const keyOf = (target: AgentMessageTarget): PersistedQueueKey => ({
 });
 
 export const queueIdentityFilter = (key: PersistedQueueKey) =>
+  and(eq(queues.runnerId, key.runnerId), queueSessionFilter(key));
+export const queueSessionFilter = (key: Omit<PersistedQueueKey, "runnerId">) =>
   and(
-    eq(queues.runnerId, key.runnerId),
     eq(queues.workspaceId, key.workspaceId),
     eq(queues.runtimeKind, key.runtimeKind),
     eq(queues.externalSessionId, key.externalSessionId),
@@ -188,7 +189,6 @@ const requireOpenQueueOwner = (session: HostDatabaseSession, target: AgentMessag
       row.externalSessionId !== null &&
       hasSameAgentSessionIdentity(target, {
         ...row,
-        runtimeKind: runtimeKindSchema.parse(row.runtimeKind),
         externalSessionId: row.externalSessionId,
       });
     if (scope.kind === "workflow") {

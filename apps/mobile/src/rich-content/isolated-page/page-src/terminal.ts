@@ -24,7 +24,7 @@ import { restoreTerminalPrecedingJoinState } from "@openducktor/frontend-core/te
 import { checkHttpUrl } from "@openducktor/frontend-core/terminals/terminal-url-policy";
 import { createLiveTerminalFitScheduler } from "@openducktor/frontend-core/terminals/terminal-viewport-policy";
 import { Terminal, type XtermPageElement } from "@xterm/xterm/lib/xterm.mjs";
-import { decodeBase64 } from "../terminal-bytes";
+import { decodeBase64 } from "@openducktor/frontend-core/lib/base64";
 import {
   MAX_TERMINAL_PAGE_TEXT_LENGTH,
   TERMINAL_PAGE_CHANNEL,

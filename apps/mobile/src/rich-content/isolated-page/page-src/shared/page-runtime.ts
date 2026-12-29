@@ -23,11 +23,9 @@ type PageRect = {
 };
 
 export type PageElement = {
-  id: string;
   className: string;
   innerHTML: string;
   textContent: string | null;
-  readonly parentElement: PageElement | null;
   readonly children: ArrayLike<PageElement>;
   readonly style: {
     setProperty(name: string, value: string): void;

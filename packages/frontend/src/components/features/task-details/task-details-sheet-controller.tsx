@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type ReactElement, type Ref, useEffect, useImperativeHandle, useState } from "react";
 import { toast } from "sonner";
 import { useRecentItems } from "@/features/command-palette/recent-items";
-import { useTaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
+import { useRequiredTaskWorkflowActions } from "@openducktor/frontend-core/tasks/workflow/task-workflow-actions-context";
 import { unfilteredRepoTaskDataQueryOptions } from "@openducktor/frontend-core/queries/tasks";
 import { TaskDetailsSheet } from "./task-details-sheet";
 import type { TaskDetailsSheetProps } from "./task-details-sheet-types";
@@ -33,8 +33,7 @@ export function TaskDetailsSheetController(props: TaskDetailsSheetControllerProp
 
 function WorkspaceTaskDetailsSheetController(props: TaskDetailsSheetControllerProps): ReactElement {
   const { allTasks, ref, ...sheetProps } = props;
-  const workflowActions = useTaskWorkflowActions();
-  const deleteTask = workflowActions?.onDelete;
+  const { onDelete: deleteTask } = useRequiredTaskWorkflowActions();
   const workspaceId = sheetProps.activeWorkspace?.workspaceId ?? null;
   const [taskId, setTaskId] = useState<string | null>(null);
   const [deletingTask, setDeletingTask] = useState<{
@@ -99,19 +98,15 @@ function WorkspaceTaskDetailsSheetController(props: TaskDetailsSheetControllerPr
       {...sheetProps}
       task={task}
       open={open}
-      {...(deleteTask && {
-        onDelete: async (deletedTaskId: string) => {
-          setDeletingTask({ id: deletedTaskId, task });
-          try {
-            await deleteTask(deletedTaskId);
-            setTaskId((currentTaskId) => (currentTaskId === deletedTaskId ? null : currentTaskId));
-            setDeletingTask((current) => (current?.id === deletedTaskId ? null : current));
-          } catch (error) {
-            setDeletingTask((current) => (current?.id === deletedTaskId ? null : current));
-            throw error;
-          }
-        },
-      })}
+      onDelete={async (deletedTaskId) => {
+        setDeletingTask({ id: deletedTaskId, task });
+        try {
+          await deleteTask(deletedTaskId);
+          setTaskId((currentTaskId) => (currentTaskId === deletedTaskId ? null : currentTaskId));
+        } finally {
+          setDeletingTask((current) => (current?.id === deletedTaskId ? null : current));
+        }
+      }}
       onOpenChange={(nextOpen) => {
         if (!nextOpen) {
           setDeletingTask(null);

@@ -1,38 +1,23 @@
+import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
 import { renderWithWorkflow as render } from "@/test-utils/render-with-workflow";
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   CODEX_RUNTIME_DESCRIPTOR,
   OPENCODE_RUNTIME_DESCRIPTOR,
   type RuntimeDescriptor,
-  type SettingsRepoConfig,
 } from "@openducktor/contracts";
 import type { AgentModelCatalog } from "@openducktor/core";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { act, useReducer } from "react";
-import { toast } from "sonner";
 import type { WorkspaceModelDefaultsDraft } from "@/types/state-slices";
-import {
-  REPOSITORY_SPEED_RESET_DESCRIPTION,
-  REPOSITORY_SPEED_RESET_NOTICE,
-} from "./repository-agent-selection";
 import { RepositoryDefaultModelBlock } from "./repository-default-model";
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
-
-const repoConfig: SettingsRepoConfig = {
-  workspaceId: "repo",
-  workspaceName: "Repo",
-  environment: {},
-  checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: "/repo" } }],
-  branchPrefix: "odt",
-  defaultTargetBranch: { remote: "origin", branch: "main" },
-  git: {},
-  hooks: { beforeWorktreeRemoval: [] },
-  actions: { items: [], defaultActionId: null },
-  worktreeCopyPaths: [],
-  promptOverrides: {},
-  promptAppends: {},
-  agentDefaults: {},
-};
+import {
+  expectSpeedResetNotice,
+  fastModelDefault,
+  loadedCatalogResource,
+  speedCodexCatalog,
+} from "./repository-model-defaults.test-support";
+import { createFavoriteStateFixture } from "@openducktor/frontend-core/test-support/favorite-state-fixture";
 
 const codexCatalog: AgentModelCatalog = {
   runtime: CODEX_RUNTIME_DESCRIPTOR,
@@ -54,31 +39,15 @@ const codexCatalog: AgentModelCatalog = {
 const opencodeCatalog: AgentModelCatalog = {
   runtime: OPENCODE_RUNTIME_DESCRIPTOR,
   models: [
-    {
-      id: "anthropic/claude-sonnet",
-      providerId: "anthropic",
-      providerName: "Anthropic",
-      modelId: "claude-sonnet",
-      modelName: "Claude Sonnet",
+    catalogModel("anthropic", "Anthropic", "claude-sonnet", "Claude Sonnet", {
       variants: ["low", "high"],
-    },
+    }),
   ],
   defaultModelsByProvider: { anthropic: "claude-sonnet" },
   profiles: [{ id: "build", label: "Builder", mode: "primary" }],
 };
 
-const favoriteState = {
-  favorites: [],
-  isLoading: false,
-  unavailableReason: null,
-  readError: null,
-  isMutationPending: false,
-  mutationError: null,
-  canMutate: true,
-  toggleFavorite: () => {},
-  retryRead: () => {},
-  retryMutation: () => {},
-};
+const favoriteState = createFavoriteStateFixture();
 
 const renderBlock = ({
   descriptor,
@@ -88,26 +57,15 @@ const renderBlock = ({
 }: {
   descriptor: RuntimeDescriptor;
   catalog: AgentModelCatalog;
-  defaultModel: SettingsRepoConfig["defaultModel"];
+  defaultModel: WorkspaceModelDefaultsDraft["defaultModel"];
   onUpdateField?: (field: string, value: string) => void;
 }) =>
   render(
     <RepositoryDefaultModelBlock
       runnerId={null}
-      selectedRepoConfig={{ ...repoConfig, defaultModel }}
+      selectedRepoConfig={{ agentDefaults: {}, defaultModel }}
       availableRuntimeDefinitions={[descriptor]}
-      catalogResources={[
-        {
-          runtimeKind: descriptor.kind,
-          runtimeProfileId: descriptor.kind,
-          catalog,
-          isLoading: false,
-          unavailableReason: null,
-          isEnabled: true,
-          error: null,
-          retry: async () => {},
-        },
-      ]}
+      catalogResources={[loadedCatalogResource({ ...catalog, runtime: descriptor })]}
       favoriteState={favoriteState}
       loadingState={{ isLoadingSettings: false, isSaving: false }}
       getCatalogForRuntime={() => catalog}
@@ -230,78 +188,21 @@ describe("RepositoryDefaultModelBlock", () => {
   });
 
   test("emits the speed reset notice when switching default model through a reducer-backed updater", async () => {
-    const infoSpy = spyOn(toast, "info").mockImplementation(() => "");
-    const speedCodexCatalog: AgentModelCatalog = {
-      runtime: CODEX_RUNTIME_DESCRIPTOR,
-      models: [
-        {
-          id: "openai/gpt-5-fast",
-          providerId: "openai",
-          providerName: "OpenAI",
-          modelId: "gpt-5-fast",
-          modelName: "GPT-5 Fast",
-          variants: ["high"],
-          speedLevels: [{ id: "priority", label: "Fast" }],
-        },
-        {
-          id: "openai/gpt-5-plain",
-          providerId: "openai",
-          providerName: "OpenAI",
-          modelId: "gpt-5-plain",
-          modelName: "GPT-5 Plain",
-          variants: ["high"],
-          speedLevels: [],
-        },
-      ],
-      defaultModelsByProvider: {},
-    };
-
     function ReducerBackedDefaultModel() {
       const [draft, dispatch] = useReducer(
         (
           state: WorkspaceModelDefaultsDraft,
           updater: (current: WorkspaceModelDefaultsDraft) => WorkspaceModelDefaultsDraft,
         ) => updater(state),
-        {
-          defaultModel: {
-            runtimeKind: "codex",
-            providerId: "openai",
-            modelId: "gpt-5-fast",
-            variant: "high",
-            profileId: "",
-            speed: "priority",
-          },
-          agentDefaults: {},
-        },
+        { defaultModel: fastModelDefault, agentDefaults: {} },
       );
       return (
         <RepositoryDefaultModelBlock
           runnerId={null}
           selectedRepoConfig={draft}
           availableRuntimeDefinitions={[CODEX_RUNTIME_DESCRIPTOR]}
-          catalogResources={[
-            {
-              runtimeKind: "codex",
-              runtimeProfileId: "codex",
-              catalog: speedCodexCatalog,
-              isLoading: false,
-              unavailableReason: null,
-              isEnabled: true,
-              error: null,
-              retry: async () => {},
-            },
-          ]}
-          favoriteState={{
-            favorites: [],
-            isLoading: false,
-            readError: null,
-            isMutationPending: false,
-            mutationError: null,
-            canMutate: true,
-            toggleFavorite: () => {},
-            retryRead: () => {},
-            retryMutation: () => {},
-          }}
+          catalogResources={[loadedCatalogResource(speedCodexCatalog)]}
+          favoriteState={favoriteState}
           loadingState={{ isLoadingSettings: false, isSaving: false }}
           getCatalogForRuntime={() => speedCodexCatalog}
           isCatalogLoadingForRuntime={() => false}
@@ -312,20 +213,6 @@ describe("RepositoryDefaultModelBlock", () => {
       );
     }
 
-    try {
-      render(<ReducerBackedDefaultModel />);
-      await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: /Select model, Codex, GPT-5 Fast/ }));
-      });
-      await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "Select GPT-5 Plain model" }));
-      });
-
-      expect(infoSpy).toHaveBeenCalledWith(REPOSITORY_SPEED_RESET_NOTICE, {
-        description: REPOSITORY_SPEED_RESET_DESCRIPTION,
-      });
-    } finally {
-      infoSpy.mockRestore();
-    }
+    await expectSpeedResetNotice(<ReducerBackedDefaultModel />);
   });
 });

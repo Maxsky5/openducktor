@@ -7,7 +7,6 @@ import type { BrowserClientSession, BrowserClientSessionInput } from "./browser-
 import type { BrowserTabService } from "./browser-tab-service";
 
 type ConnectedClient = {
-  readonly clientId: string;
   readonly send: BrowserClientSessionInput["send"];
   /** Tabs whose annotation anchor boxes this client follows. */
   readonly anchorTabs: Set<string>;
@@ -87,7 +86,6 @@ export const createBrowserClientHub = ({ tabs, picker }: BrowserClientHubInput) 
   return {
     connect(input: BrowserClientSessionInput): BrowserClientSession {
       const client: ConnectedClient = {
-        clientId: input.clientId,
         send: input.send,
         anchorTabs: new Set(),
       };

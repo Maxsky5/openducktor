@@ -79,7 +79,6 @@ export function useAgentChatWindow({
   } = useAgentChatRowWindow({
     rows,
     turnAnchors,
-    shouldResetForTranscriptLoad,
     isFollowingLatestWindow: isPinned,
     displayedSessionKey,
     messagesContainerRef,

@@ -10,7 +10,7 @@ import {
 } from "./claude-agent-sdk-tool-input-stream";
 import {
   type ClaudeDecodedToolUse,
-  createClaudePendingToolPart,
+  createClaudeRunningToolPart,
   decodeClaudeToolUseBlock,
   isClaudeToolUseBlockType,
 } from "./claude-agent-sdk-tool-shapes";
@@ -21,13 +21,11 @@ import { emitClaudeRunningToolPart } from "./claude-agent-sdk-running-tool";
 
 const emitClaudePendingToolPart = ({
   emit,
-  fallbackMessageId,
   session,
   timestamp,
   toolUse,
 }: {
   emit: (event: ClaudeAgentSdkEvent) => void;
-  fallbackMessageId: string;
   session: ClaudeEventSession;
   timestamp: string;
   toolUse: ClaudeDecodedToolUse;
@@ -36,7 +34,7 @@ const emitClaudePendingToolPart = ({
   if (!session.toolMessageIdsByCallId.has(toolUse.callId)) {
     session.backgroundToolCallIdsSinceSnapshot?.add(toolUse.callId);
   }
-  const messageId = session.toolMessageIdsByCallId.get(toolUse.callId) ?? fallbackMessageId;
+  const messageId = session.toolMessageIdsByCallId.get(toolUse.callId) ?? toolUse.callId;
   session.toolMessageIdsByCallId.set(toolUse.callId, messageId);
   session.toolNamesByCallId.set(toolUse.callId, toolUse.toolName);
   if (toolUse.input) {
@@ -47,7 +45,11 @@ const emitClaudePendingToolPart = ({
     externalSessionId: session.externalSessionId,
     timestamp,
     ...(session.streamAssistantModelId && { reportedModelId: session.streamAssistantModelId }),
-    part: createClaudePendingToolPart({ inputStreaming: true, messageId, toolUse }),
+    part: {
+      ...createClaudeRunningToolPart({ messageId, toolUse }),
+      status: "pending",
+      inputStreaming: true,
+    },
   });
 };
 
@@ -123,7 +125,6 @@ export const handleClaudeStreamEvent = ({
     rememberClaudeStreamToolStart(session, index, toolUse);
     emitClaudePendingToolPart({
       emit,
-      fallbackMessageId: toolUse.callId,
       session,
       timestamp,
       toolUse,

@@ -33,27 +33,20 @@ export type SessionStartSourceOption = SelectOption & {
   mcpServerOverrides?: SessionMcpServerOverrides | undefined;
 };
 
-/** The choices that confirm a start. `true` or no input confirms nothing. */
-export type SessionStartModalConfirmInput =
-  | boolean
-  | {
-      runInBackground: boolean;
-      startMode: AgentSessionStartMode;
-      sourceSessionOptionValue: string | null;
-      targetBranch?: string;
-      kickoffPrompt?: string | undefined;
-      /** Goal mode: the goal that the start sets with its first message. */
-      goalObjective?: string | undefined;
-      speed?: string;
-      mcpServerOverrides?: SessionMcpServerOverrides | undefined;
-    };
+/** The choices that confirm a start. */
+export type SessionStartModalConfirmInput = {
+  runInBackground: boolean;
+  startMode: AgentSessionStartMode;
+  sourceSessionOptionValue: string | null;
+  targetBranch?: string;
+  kickoffPrompt?: string | undefined;
+  /** Goal mode: the goal that the start sets with its first message. */
+  goalObjective?: string | undefined;
+  speed?: string;
+  mcpServerOverrides?: SessionMcpServerOverrides | undefined;
+};
 
-export type SessionStartModalConfirmPayload = Exclude<SessionStartModalConfirmInput, boolean>;
-
-export type SessionStartModalConfirmDraft = Omit<
-  SessionStartModalConfirmPayload,
-  "runInBackground"
->;
+export type SessionStartModalConfirmDraft = Omit<SessionStartModalConfirmInput, "runInBackground">;
 
 /** Goal mode of a launch that declares it. */
 export type SessionStartGoalMode = {
@@ -91,8 +84,6 @@ export type SessionStartModalModel = {
   goalMode?: SessionStartGoalMode | undefined;
   title: string;
   confirmLabel: string;
-  backgroundConfirmLabel?: string;
-  cancelLabel?: string;
   selectedModelSelection: AgentModelSelection | null;
   /** Uncoerced initial fresh-session speed from explicit launch intent or saved repo/role defaults. */
   initialFreshSpeed?: string | undefined;
@@ -128,14 +119,13 @@ export type SessionStartModalModel = {
   targetBranchError?: string | null;
   onSelectStartMode: (startMode: AgentSessionStartMode) => void;
   onSelectSourceSessionValue: (sourceSessionValue: string) => void;
-  onSelectTargetBranch?: (branch: string) => void;
+  onSelectTargetBranch: (branch: string) => void;
   onSelectRuntimeProfile: (profileId: string) => void;
   onSelectModelPair: (value: ModelPickerValue) => void;
   onSelectVariant: (variant: string) => void;
-  allowRunInBackground?: boolean;
   isStarting: boolean;
   onOpenChange: (nextOpen: boolean) => void;
-  onConfirm: (input?: SessionStartModalConfirmInput) => void;
+  onConfirm: (input: SessionStartModalConfirmInput) => void;
 };
 
 export type SessionStartAvailability = {

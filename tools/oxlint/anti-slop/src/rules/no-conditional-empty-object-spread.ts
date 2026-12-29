@@ -1,42 +1,27 @@
 import { defineRule } from "@oxlint/plugins";
-import type { ESTree, Scope, SourceCode } from "@oxlint/plugins";
+import type { ESTree, SourceCode } from "@oxlint/plugins";
 
-function unwrapParentheses(node: ESTree.Expression): ESTree.Expression {
-  let current = node;
-  while (current.type === "ParenthesizedExpression") {
-    current = current.expression;
-  }
-  return current;
-}
+import { isImplicitGlobal } from "../shared/scope.ts";
 
 function isEmptyObjectExpression(node: ESTree.Expression): boolean {
   return node.type === "ObjectExpression" && node.properties.length === 0;
 }
 
 function isGlobalUndefined(sourceCode: SourceCode, node: ESTree.Expression): boolean {
-  if (node.type !== "Identifier" || node.name !== "undefined") return false;
-  if (sourceCode.isGlobalReference(node)) return true;
-
-  let scope: Scope | null = sourceCode.getScope(node);
-  while (scope !== null) {
-    const variable = scope.set.get(node.name);
-    if (variable !== undefined) return variable.defs.length === 0;
-    scope = scope.upper;
-  }
-  return true;
+  return (
+    node.type === "Identifier" && node.name === "undefined" && isImplicitGlobal(sourceCode, node)
+  );
 }
 
 function isOmissionExpression(sourceCode: SourceCode, node: ESTree.Expression): boolean {
-  const expression = unwrapParentheses(node);
-  return isEmptyObjectExpression(expression) || isGlobalUndefined(sourceCode, expression);
+  return isEmptyObjectExpression(node) || isGlobalUndefined(sourceCode, node);
 }
 
 function isConditionalOmissionSpread(sourceCode: SourceCode, node: ESTree.Expression): boolean {
-  const conditional = unwrapParentheses(node);
   return (
-    conditional.type === "ConditionalExpression" &&
-    (isOmissionExpression(sourceCode, conditional.consequent) ||
-      isOmissionExpression(sourceCode, conditional.alternate))
+    node.type === "ConditionalExpression" &&
+    (isOmissionExpression(sourceCode, node.consequent) ||
+      isOmissionExpression(sourceCode, node.alternate))
   );
 }
 

@@ -8,16 +8,14 @@ import { disabledNamingService } from "../../../test-support/naming-test-doubles
 import type { AgentSessionLiveEnvelope, AgentSessionLiveRef } from "@openducktor/contracts";
 import { Effect, Result } from "effect";
 import { createSqliteTaskRepository } from "../../../adapters/sqlite/sqlite-task-repository";
-import { createSqliteHostDatabaseManager } from "../../../adapters/sqlite/sqlite-task-repository-context";
 import {
   createSqliteTaskStoreHarness,
-  openHostDatabaseTestConnection,
+  createTestHostDatabaseManager,
 } from "../../../adapters/sqlite/sqlite-task-store-test-support";
 import { createSqliteWorkspaceSessionStore } from "../../../adapters/sqlite/sqlite-workspace-session-store";
 import { createHostEventBus } from "../../../events/host-event-bus";
 import { createAgentSessionRecord } from "../../../ports/task-store-port-contract-fixtures";
 import { createGitPortTestDouble } from "../../../test-support/service-test-doubles";
-import { builtinTaskWorkflows } from "../../../test-support/task-workflows";
 import { workspaceSessionOwnership } from "../../../test-support/workspace-session-ownership";
 import { createNodeWorkspaceSessionPersistence } from "./node-workspace-session-persistence";
 import { createInProcessSessionFacts } from "../../../application/agent-sessions/test-support/in-process-session-facts";
@@ -26,11 +24,7 @@ import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 test("activity still saves after another host closes the running session's task", async () => {
   const fixture = await createHarness();
   const { database, session, ref, records, observe } = fixture;
-  const secondHost = createSqliteHostDatabaseManager({
-    configDir: database.configDir,
-    taskWorkflows: builtinTaskWorkflows,
-    openConnection: openHostDatabaseTestConnection,
-  });
+  const secondHost = createTestHostDatabaseManager(database.configDir);
   const secondStore = createSqliteTaskRepository({
     contextProvider: secondHost.withDatabase,
     now: () => new Date("2026-06-10T10:02:00.000Z"),

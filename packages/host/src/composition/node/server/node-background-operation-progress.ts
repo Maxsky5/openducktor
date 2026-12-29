@@ -29,7 +29,7 @@ export const createNodeBackgroundOperationTracker = ({
   settings,
 }: {
   hostInstanceId: string;
-  eventBus: HostEventBusPort | undefined;
+  eventBus: HostEventBusPort;
   settings: Pick<WorkspaceSettingsService, "getEffectiveRepoConfig">;
 }) => {
   const workers = createHostOperationWorkers();
@@ -74,7 +74,7 @@ export const createNodeBackgroundOperationTracker = ({
           const progress = createBackgroundOperationProgress(
             { operationId, hostInstanceId, workspace, target },
             (payload) =>
-              eventBus?.publish({
+              eventBus.publish({
                 channel: "openducktor://background-operation-progress",
                 payload,
               }),

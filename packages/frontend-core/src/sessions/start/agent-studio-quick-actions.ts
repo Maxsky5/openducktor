@@ -23,7 +23,7 @@ import {
   CLOSE_TASK_ACTION,
   type CoreTaskAction,
 } from "../../tasks/workflow/core-task-actions";
-import { eventActionStep } from "../../tasks/workflow/task-action-destination";
+import { eventCollectsFeedback } from "../../tasks/workflow/task-action-destination";
 import type { AgentSessionSummary } from "../agent-sessions-store";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
 
@@ -151,7 +151,7 @@ export const buildAgentStudioQuickActions = (
     .filter((id) => !launchActionIds.has(id))
     .map((id) => {
       const action = task.taskWorkflow.action(id);
-      const feedback = eventActionStep(task.taskWorkflow, id) === "feedback";
+      const feedback = eventCollectsFeedback(task.taskWorkflow, id);
       const followingLaunches =
         feedback && action.kind === "event" ? (action.launchActionIds ?? []) : [];
       return { id, action, feedback, follows: followingLaunches.length > 0, followingLaunches };

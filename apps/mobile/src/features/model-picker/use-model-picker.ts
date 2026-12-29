@@ -1,25 +1,18 @@
-import {
-  resolveRuntimeProfileId,
-  type AgentModelFavorite,
-  type RuntimeKind,
-  type RuntimeProfileId,
-} from "@openducktor/contracts";
+import { resolveRuntimeProfileId, type AgentModelFavorite } from "@openducktor/contracts";
 import { type AgentModelSelection, resolveSavedModelAlias } from "@openducktor/core";
 
 import {
   buildModelPickerItems,
-  matchesRuntimeProfileLock,
+  findSelectableCatalogForPickerValue,
   modelPickerRuntimeProfileId,
   type ModelPickerRuntime,
   type ModelPickerValue,
   type ModelPickerView,
-  selectableModelPickerCatalog,
 } from "@openducktor/frontend-core/sessions/model-selection/model-picker-model";
 import { useCallback, useMemo, useState } from "react";
 import {
   buildModelPickerRows,
   type ModelPickerListRow,
-  type ModelPickerLock,
   type ModelPickerTab,
   modelPickerTabs,
   openingModelPickerView,
@@ -39,19 +32,6 @@ export type ModelPicker = {
   rows: ModelPickerListRow[];
 };
 
-const filterShownPickerRuntimes = (
-  runtimes: readonly ModelPickerRuntime[],
-  lockedRuntimeKind: RuntimeKind | null,
-  lockedRuntimeProfileId: RuntimeProfileId | null,
-  searching: boolean,
-  view: ModelPickerView,
-): ModelPickerRuntime[] =>
-  runtimes.filter(
-    (runtime) =>
-      matchesRuntimeProfileLock(runtime, lockedRuntimeKind, lockedRuntimeProfileId) &&
-      (searching || view === "favorites" || modelPickerRuntimeProfileId(runtime) === view),
-  );
-
 /**
  * The state of a model picker, with the desktop rules: it opens on Favorites when a runtime has a
  * favorite model, else on the runtime profile of the selection. A search covers every runtime that the
@@ -62,30 +42,21 @@ export function useModelPicker({
   runtimes,
   selection,
   favorites,
-  lock,
 }: {
   visible: boolean;
   runtimes: readonly ModelPickerRuntime[];
   selection: AgentModelSelection | null;
   favorites: readonly AgentModelFavorite[] | null;
-  lock: ModelPickerLock | null;
 }): ModelPicker {
-  const lockedRuntimeKind = lock?.runtimeKind ?? null;
-  const lockedRuntimeProfileId = lock?.runtimeProfileId ?? null;
   const selectionRuntimeKind = selection?.runtimeKind ?? null;
   const selectionProfileId = selectionRuntimeKind
     ? resolveRuntimeProfileId(selectionRuntimeKind, selection?.runtimeProfileId)
     : null;
+  const viewInput = { runtimes, favorites, selectionRuntimeKind, selectionProfileId };
   const opened = () => ({
     visible,
     query: "",
-    view: openingModelPickerView({
-      runtimes,
-      favorites,
-      lock,
-      selectionRuntimeKind,
-      selectionProfileId,
-    }),
+    view: openingModelPickerView(viewInput),
     // Forms mount their picker while it is closed. Its first opening builds the list, which then
     // stays while an iOS sheet slides out.
     prepared: visible,
@@ -105,21 +76,10 @@ export function useModelPicker({
     [],
   );
   const searching = query.trim().length > 0;
-  const tabs = useMemo(
-    () => modelPickerTabs(runtimes, favorites, lock),
-    [favorites, lock, runtimes],
-  );
+  const tabs = useMemo(() => modelPickerTabs(runtimes, favorites), [favorites, runtimes]);
   // The Favorites tab hides with the last favorite, and the picker then shows a runtime. The state
   // keeps that runtime, so a new favorite does not switch the list back by itself.
-  const shownView = shownModelPickerView({
-    view,
-    tabs,
-    runtimes,
-    favorites,
-    lock,
-    selectionRuntimeKind,
-    selectionProfileId,
-  });
+  const shownView = shownModelPickerView({ view, tabs, ...viewInput });
   if (shownView !== view) setView(shownView);
   const rows = useMemo(() => {
     if (!prepared) return [];
@@ -128,37 +88,18 @@ export function useModelPicker({
       favorites,
       activeView: view,
       searchQuery: query,
-      lockedRuntimeKind,
-      lockedRuntimeProfileId,
+      lockedRuntimeKind: null,
     });
-    const selectedValue = selectedPickerValue(
-      runtimes,
-      selection,
-      lockedRuntimeKind,
-      lockedRuntimeProfileId,
-    );
+    const selectedValue = selectedPickerValue(runtimes, selection);
     return buildModelPickerRows({ items, view, searching, selectedValue });
-  }, [
-    favorites,
-    lockedRuntimeKind,
-    lockedRuntimeProfileId,
-    prepared,
-    query,
-    runtimes,
-    searching,
-    selection,
-    view,
-  ]);
+  }, [favorites, prepared, query, runtimes, searching, selection, view]);
   const shownRuntimes = useMemo(
     () =>
-      filterShownPickerRuntimes(
-        runtimes,
-        lockedRuntimeKind,
-        lockedRuntimeProfileId,
-        searching,
-        view,
+      runtimes.filter(
+        (runtime) =>
+          searching || view === "favorites" || modelPickerRuntimeProfileId(runtime) === view,
       ),
-    [lockedRuntimeKind, lockedRuntimeProfileId, runtimes, searching, view],
+    [runtimes, searching, view],
   );
   return {
     query,
@@ -176,37 +117,22 @@ export function useModelPicker({
 const selectedPickerValue = (
   runtimes: readonly ModelPickerRuntime[],
   selection: AgentModelSelection | null,
-  lockedRuntimeKind: RuntimeKind | null,
-  lockedRuntimeProfileId: RuntimeProfileId | null,
 ): ModelPickerValue | null => {
   if (!selection) return null;
   // A session selection can omit its runtime. It then belongs to the one runtime of the picker.
-  const runtimeKind =
-    selection.runtimeKind ??
-    lockedRuntimeKind ??
-    (runtimes.length === 1 ? runtimes[0]?.descriptor.kind : null);
+  const onlyRuntime = runtimes.length === 1 ? runtimes[0] : undefined;
+  const runtimeKind = selection.runtimeKind ?? onlyRuntime?.descriptor.kind;
   if (!runtimeKind) return null;
-  const targetProfileId = resolveRuntimeProfileId(
+  const runtimeProfileId = resolveRuntimeProfileId(
     runtimeKind,
-    selection.runtimeProfileId ??
-      lockedRuntimeProfileId ??
-      (runtimes.length === 1 ? runtimes[0]?.runtimeProfileId : undefined),
+    selection.runtimeProfileId ?? onlyRuntime?.runtimeProfileId,
   );
-  const runtime =
-    runtimes.find((entry) => modelPickerRuntimeProfileId(entry) === targetProfileId) ??
-    runtimes.find((entry) => entry.descriptor.kind === runtimeKind);
-  const catalog = selectableModelPickerCatalog(runtime?.resource);
+  const catalog = findSelectableCatalogForPickerValue(runtimes, { runtimeKind, runtimeProfileId });
   const resolved = catalog ? resolveSavedModelAlias(catalog, selection) : selection;
-  const value: ModelPickerValue = {
+  return {
     runtimeKind,
+    runtimeProfileId,
     providerId: resolved.providerId,
     modelId: resolved.modelId,
   };
-  if (
-    selection.runtimeProfileId ??
-    (targetProfileId !== runtimeKind ? targetProfileId : undefined)
-  ) {
-    value.runtimeProfileId = targetProfileId;
-  }
-  return value;
 };

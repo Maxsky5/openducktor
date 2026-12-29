@@ -9,10 +9,8 @@ import {
   type ToolCallSourceContextValue,
   ToolDetailsStoreContext,
 } from "./agent-chat-tool-details-store";
-import {
-  createDefaultTestChatSettings,
-  createMessageCardElement,
-} from "./agent-chat-message-card-test-harness";
+import { createChatSettingsFixture } from "@/test-utils/shared-test-fixtures";
+import { createMessageCardElement } from "./agent-chat-message-card-test-harness";
 import { resolveAgentChatRuntimePresentation } from "@openducktor/frontend-core/sessions/send/agent-chat-runtime-presentation";
 import { formatTime } from "@openducktor/frontend-core/sessions/messages/message-formatting";
 
@@ -395,7 +393,6 @@ describe("AgentChatMessageCard tool presentation", () => {
 
     const answers = document.querySelectorAll('[data-slot="question-answers"] li');
     expect([...answers].map((answer) => answer.textContent)).toEqual(["Incoming webhooks"]);
-    expect(document.body.textContent).not.toContain("Questions and answers");
   });
 
   test("shows the label and the answer of each question of a question tool", () => {
@@ -583,10 +580,7 @@ describe("AgentChatMessageCard tool presentation", () => {
             ],
           },
         },
-        chatSettings: {
-          ...createDefaultTestChatSettings(),
-          expandFileDiffsByDefault: false,
-        },
+        chatSettings: createChatSettingsFixture({ expandFileDiffsByDefault: false }),
       }),
     );
 
@@ -632,10 +626,7 @@ describe("AgentChatMessageCard tool presentation", () => {
             output: "Updated 2 files",
           },
         },
-        chatSettings: {
-          ...createDefaultTestChatSettings(),
-          expandFileDiffsByDefault: false,
-        },
+        chatSettings: createChatSettingsFixture({ expandFileDiffsByDefault: false }),
       }),
     );
 

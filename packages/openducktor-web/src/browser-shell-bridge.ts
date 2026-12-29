@@ -2,17 +2,15 @@ import { MEDIA_PREVIEW_PATH } from "@openducktor/contracts";
 import { createBrowserRemoteAccessBridge } from "./browser-remote-access-bridge";
 import { browserArtifactPreviewEnvironment } from "@openducktor/frontend/lib/artifact-preview-environment";
 import { getAppVersion } from "@openducktor/frontend/lib/app-version";
+import { openExternalBrowserUrl } from "@openducktor/frontend/lib/open-external-browser-url";
 import {
   createDisabledAppUpdateBridge,
   type ShellBridge,
 } from "@openducktor/frontend/lib/shell-bridge";
 import { Effect } from "effect";
 import { getBrowserBackendUrlEffect } from "./browser-config";
-import { validateExternalBrowserUrlEffect } from "./browser-url-validation";
 import {
-  errorMessage,
   runWebBoundary,
-  WebDependencyError,
   type WebError,
   WebValidationError,
 } from "@openducktor/remote-host/effect/web-errors";
@@ -25,22 +23,6 @@ import {
 import { createBrowserTabBridge } from "./browser-tabs/browser-tab-bridge";
 import { createBrowserTerminalBridge } from "./terminals/browser-terminal-transport";
 import { createBrowserNotificationBridge } from "./browser-notification-bridge";
-
-const openExternalUrlEffect = (url: string): Effect.Effect<void, WebError> =>
-  Effect.gen(function* () {
-    const validatedUrl = yield* validateExternalBrowserUrlEffect(url);
-    yield* Effect.try({
-      try: () => window.open(validatedUrl, "_blank", "noopener,noreferrer"),
-      catch: (cause) =>
-        new WebDependencyError({
-          dependency: "browser-window",
-          operation: "open-external-url",
-          message: errorMessage(cause),
-          cause,
-          details: { url: validatedUrl },
-        }),
-    });
-  });
 
 const resolveLocalAttachmentPreviewSrcEffect = (input: {
   runnerId: string;
@@ -77,7 +59,7 @@ export const createBrowserShellBridge = (): ShellBridge => {
       canPreviewLocalAttachments: true,
     },
     notifications: createBrowserNotificationBridge(),
-    openExternalUrl: (url) => runWebBoundary(openExternalUrlEffect(url)),
+    openExternalUrl: openExternalBrowserUrl,
     resolveMediaSource: async (streamId) => ({
       src: (await runWebBoundary(getBrowserBackendUrlEffect())) + MEDIA_PREVIEW_PATH + streamId,
       crossOrigin: "use-credentials",

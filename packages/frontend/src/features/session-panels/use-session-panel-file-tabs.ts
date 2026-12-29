@@ -153,7 +153,6 @@ export function useSessionPanelFileTabs({
   const requestClose = useCallback(
     (panel: PanelId, tab: FileTabEntry): boolean => {
       const policy = leavePolicy(tab);
-      // A save that runs keeps the tab, as the file view did before tabs.
       if (policy === "confirm") setCloseCandidate({ panel, tab });
       return policy === "allow";
     },

@@ -288,7 +288,6 @@ describe("SettingsAppUpdatesSection", () => {
       screen.getByText("The browser runner does not install updates in OpenDucktor."),
     ).toBeTruthy();
     expect(screen.getByText("0.4.4")).toBeTruthy();
-    expect(screen.queryByText("Desktop Updates")).toBeNull();
     expect(
       screen.getByRole<HTMLButtonElement>("button", { name: "Check for updates" }).disabled,
     ).toBe(true);

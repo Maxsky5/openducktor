@@ -15,7 +15,7 @@ import {
   type AgentSessionLiveAdapterRegistryPort,
 } from "../../ports/agent-session-live-adapter-port";
 import type { RuntimeLiveSessionLifecyclePort } from "../../ports/runtime-live-session-lifecycle-port";
-import type { LiveStateCoordinator } from "./live-state-coordinator";
+import type { SerialLane } from "../../effect/serial-gate";
 import { createRetryableCleanup } from "../../effect/retryable-cleanup";
 import { parseAdapterOutput } from "../../effect/zod-output";
 import { createLiveRuntimeRelease, type OpenRelease } from "./agent-session-live-runtime-release";
@@ -39,7 +39,7 @@ export const createAgentSessionLiveRuntimeLifecycle = ({
   releaseRoot,
 }: {
   readonly adapterRegistry: AgentSessionLiveAdapterRegistryPort;
-  readonly coordinator: LiveStateCoordinator;
+  readonly coordinator: SerialLane;
   readonly publishChanges: (
     changes: ReadonlyArray<AgentSessionLiveAdapterChange>,
   ) => Effect.Effect<void, HostError>;

@@ -3,7 +3,6 @@ import {
   type HostRuntimeLifecycleTrigger,
   type HostRuntimeStatus,
   type RuntimeProfileSettings,
-  runtimeInstanceSummarySchema,
 } from "@openducktor/contracts";
 import { Cause, Effect, Exit, Fiber } from "effect";
 import { causeMessage } from "../domain/failure-message";
@@ -171,7 +170,6 @@ export const createRuntimeSlotLifecycle = <E>({
           restore(
             drivers[slot.kind].start({
               profile: request.profile,
-              configuredExecutablePath: request.profile.executablePath,
               ownCleanup: (cleanup) => {
                 if (slot.generation === generation) slot.orphanCleanup = cleanup;
               },
@@ -231,20 +229,6 @@ export const createRuntimeSlotLifecycle = <E>({
         return false;
       }
       const handle = exit.value;
-      const parsed = runtimeInstanceSummarySchema.safeParse(handle.runtime);
-      if (!parsed.success) {
-        yield* stopHandle(slot, request, "stopping");
-        update(slot, {
-          state: "error",
-          failure: newFailure(
-            request.trigger,
-            "start",
-            `The ${label(slot)} runtime returned an invalid summary: ${parsed.error.message}`,
-            startNextAction(label(slot)),
-          ),
-        });
-        return false;
-      }
       const reuseExistingVersion =
         request.trigger === "settings" &&
         slot.effectiveExecutablePath === handle.effectiveExecutablePath &&
@@ -259,7 +243,6 @@ export const createRuntimeSlotLifecycle = <E>({
       if (slot.handle !== handle || isShuttingDown()) return false;
       update(slot, {
         state: "ready",
-        configuredExecutablePath: handle.configuredExecutablePath,
         effectiveExecutablePath: handle.effectiveExecutablePath,
         version,
         failure: null,
@@ -275,10 +258,8 @@ export const createRuntimeSlotLifecycle = <E>({
     Effect.gen(function* () {
       // The saved settings travel with the first status change of the action.
       const settings = {
-        name: request.profile.name,
         profile: request.profile,
         enabled: request.profile.enabled,
-        configuredExecutablePath: request.profile.executablePath,
       };
       const hadHandle = slot.handle !== null;
       const stopped = yield* stopHandle(

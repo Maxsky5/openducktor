@@ -57,14 +57,18 @@ export function useWorkspaceSessionSelection({
 
   const save = useCallback((): void => {
     try {
-      writeSelection(storage, storageKey, selectedId);
+      if (selectedId === null) storage.removeItem(storageKey);
+      else storage.setItem(storageKey, selectedId);
       savedSelection.current = { workspaceId, sessionId: selectedId };
       setFailure((current) => (current?.workspaceId === workspaceId ? null : current));
     } catch (cause) {
       setFailure({
         workspaceId,
         sessionId: selectedId,
-        error: cause instanceof Error ? cause : new Error(errorMessage(cause)),
+        error: new Error(
+          `Failed to save workspace session selection "${storageKey}": ${errorMessage(cause)}`,
+          { cause },
+        ),
       });
     }
   }, [selectedId, storage, storageKey, workspaceId]);
@@ -181,21 +185,5 @@ const readSelection = (storage: ClientStorage, storageKey: string): SelectionRea
         { cause },
       ),
     };
-  }
-};
-
-const writeSelection = (
-  storage: ClientStorage,
-  storageKey: string,
-  sessionId: string | null,
-): void => {
-  try {
-    if (sessionId === null) storage.removeItem(storageKey);
-    else storage.setItem(storageKey, sessionId);
-  } catch (cause) {
-    throw new Error(
-      `Failed to save workspace session selection "${storageKey}": ${errorMessage(cause)}`,
-      { cause },
-    );
   }
 };

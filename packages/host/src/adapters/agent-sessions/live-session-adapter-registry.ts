@@ -4,30 +4,11 @@ import { HostInvariantError, HostResourceError } from "../../effect/host-errors"
 import type {
   AgentSessionLiveAdapterPort,
   AgentSessionLiveAdapterRegistryPort,
-  AgentSessionRuntimeAdapterPort,
 } from "../../ports/agent-session-live-adapter-port";
 
 /** Holds at most one shared live adapter for each runtime profile. */
 export const createLiveSessionAdapterRegistry = (): AgentSessionLiveAdapterRegistryPort => {
   const adaptersByRuntimeId = new Map<string, AgentSessionLiveAdapterPort>();
-  const requireControlAdapter = (
-    adapter: AgentSessionLiveAdapterPort,
-  ): Effect.Effect<
-    AgentSessionRuntimeAdapterPort,
-    HostResourceError<{ readonly runtimeId: string }>
-  > => {
-    if (adapter.supportsSessionControl) {
-      return Effect.succeed(adapter);
-    }
-    return Effect.fail(
-      new HostResourceError<{ readonly runtimeId: string }>({
-        resource: "agent_session_control_adapter",
-        operation: "resolveControl",
-        message: `Live runtime '${adapter.binding.runtimeId}' does not provide session control.`,
-        details: { runtimeId: adapter.binding.runtimeId },
-      }),
-    );
-  };
   const findForProfile = (runtimeProfileId: RuntimeProfileId) =>
     [...adaptersByRuntimeId.values()].find(
       (adapter) => adapter.binding.runtimeProfileId === runtimeProfileId,
@@ -88,7 +69,5 @@ export const createLiveSessionAdapterRegistry = (): AgentSessionLiveAdapterRegis
       }),
     list: () => [...adaptersByRuntimeId.values()],
     resolveForScope,
-    resolveControlForScope: (scope) =>
-      resolveForScope(scope).pipe(Effect.flatMap(requireControlAdapter)),
   };
 };

@@ -9,7 +9,7 @@ import { PierreFilePairDiffViewer } from "@/components/features/agents/pierre-fi
 import { Badge } from "@/components/ui/badge";
 import { FileTypeIcon } from "@/components/ui/file-type-icon";
 import { cn } from "@/lib/utils";
-import type { FileEditData } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model";
+import type { FileEditData } from "@openducktor/frontend-core/sessions/messages/file-edit-tool";
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import {
   FILE_DIFF_UNAVAILABLE_MESSAGE,
@@ -36,8 +36,6 @@ const STATUS_CONFIG = {
   deleted: { color: "text-red-400", badge: "D" },
 };
 
-const DEFAULT_CONFIG = { color: "text-blue-400", badge: "M" } as const;
-
 const FileEditCardHeader = ({
   data,
   canExpand,
@@ -49,8 +47,7 @@ const FileEditCardHeader = ({
   isExpanded: boolean;
   onToggle: () => void;
 }): ReactElement => {
-  const status = inferFileEditStatus(data);
-  const config = STATUS_CONFIG[status] ?? DEFAULT_CONFIG;
+  const config = STATUS_CONFIG[inferFileEditStatus(data)];
   const ExpandIcon = isExpanded ? ChevronDown : ChevronRight;
 
   const { fileName, dirName } = splitFileEditPath(data.filePath);
@@ -141,23 +138,18 @@ const FileEditCardBody = ({
 };
 
 const FileEditCardExpandedContent = ({
-  hasContent,
   data,
   deferredMeta,
   workingDirectory,
   chatSettings,
 }: {
-  hasContent: boolean;
   data: FileEditData;
   deferredMeta: ToolMeta | undefined;
   workingDirectory: string | null | undefined;
   chatSettings: ChatSettings;
-}): ReactElement | null => {
-  if (hasContent) {
-    return <FileEditCardBody data={data} chatSettings={chatSettings} />;
-  }
+}): ReactElement => {
   if (!deferredMeta) {
-    return null;
+    return <FileEditCardBody data={data} chatSettings={chatSettings} />;
   }
   return (
     <FullToolPartDetails meta={deferredMeta} fallbackClassName="px-3 py-2">
@@ -187,9 +179,7 @@ export const AgentChatFileEditCard = memo(function AgentChatFileEditCard({
   defaultExpanded?: boolean;
 }): ReactElement {
   const chatSettings = useAgentChatSettings() ?? DEFAULT_CHAT_SETTINGS;
-  const isDeferred = deferredMeta !== undefined;
-  const hasContent = !isDeferred && data.kind !== "path";
-  const canExpand = hasContent || isDeferred;
+  const canExpand = deferredMeta !== undefined || data.kind !== "path";
   const startsExpanded = defaultExpanded ?? chatSettings.expandFileDiffsByDefault;
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
   const isExpanded = canExpand && (userExpanded ?? startsExpanded);
@@ -216,7 +206,6 @@ export const AgentChatFileEditCard = memo(function AgentChatFileEditCard({
 
       {isExpanded ? (
         <FileEditCardExpandedContent
-          hasContent={hasContent}
           data={data}
           deferredMeta={deferredMeta}
           workingDirectory={workingDirectory}

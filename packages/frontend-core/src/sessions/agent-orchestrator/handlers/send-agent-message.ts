@@ -11,7 +11,6 @@ import {
   resolveAgentSessionAssociationTransition,
 } from "@openducktor/core";
 import { agentSessionIdentityKey } from "../../../lib/agent-session-identity";
-import { AgentMessageSendError } from "../../../lib/agent-message-send-error";
 import { isAgentSessionBlockedOnInput } from "../../../lib/agent-session-waiting-input";
 import { isAgentSessionForegroundActive } from "../../../lib/agent-session-activity-state";
 import { errorMessage } from "../../../lib/errors";
@@ -29,11 +28,7 @@ import type {
 import type { UpdateSession } from "../events/session-event-types";
 import { now } from "../support/core";
 import { closeBackgroundQuestions } from "../support/background-questions";
-import {
-  appendSessionMessage,
-  someSessionMessage,
-  upsertUserSessionMessage,
-} from "../support/messages";
+import { appendSessionMessage, upsertUserSessionMessage } from "../support/messages";
 import {
   type ReadSessionSnapshot,
   requireLoadedSession,
@@ -69,8 +64,6 @@ const withSendScope = (
 export type SendAgentMessageDependencies = {
   feedback: ClientFeedback;
   workspaceId: string | null;
-  repoEpochRef: { current: number };
-  currentWorkspaceIdRef: { current: string | null };
   adapter: Pick<AgentEnginePort, "submitUserMessage">;
   messageQueues: Pick<AgentMessageQueuesStore, "apply" | "getQueue">;
   readSessionSnapshot: ReadSessionSnapshot;
@@ -87,7 +80,6 @@ export type SendAgentMessageDependencies = {
 
 const settleStartingSession = (
   identity: AgentSessionIdentity,
-  status: Extract<AgentSessionState["status"], "idle" | "error">,
   readSessionSnapshot: ReadSessionSnapshot,
   updateSession: UpdateSession,
 ): void => {
@@ -99,7 +91,7 @@ const settleStartingSession = (
     current.status === "starting" && current.executionEpisodeId === session.executionEpisodeId
       ? {
           ...current,
-          status,
+          status: "idle",
           runtimeStatusMessage: null,
         }
       : current,
@@ -110,12 +102,7 @@ const rejectSendWhileWaitingForInput = (
   session: AgentSessionState,
   dependencies: Pick<SendAgentMessageDependencies, "readSessionSnapshot" | "updateSession">,
 ): never => {
-  settleStartingSession(
-    session,
-    "idle",
-    dependencies.readSessionSnapshot,
-    dependencies.updateSession,
-  );
+  settleStartingSession(session, dependencies.readSessionSnapshot, dependencies.updateSession);
   throw new Error(
     "Cannot send a message while the session is waiting for a blocking request. Answer or reject the blocking request first.",
   );
@@ -129,10 +116,9 @@ const markSessionRunningForSend = (
   >,
 ): number => {
   const sessionKey = agentSessionIdentityKey(session);
-  const selectedModel = session.selectedModel ?? undefined;
   const pendingUserMessageStartedAt = Date.now();
   dependencies.recordTurnUserMessageTimestamp(sessionKey, pendingUserMessageStartedAt);
-  dependencies.turnMetadata.recordModel(sessionKey, selectedModel ?? null);
+  dependencies.turnMetadata.recordModel(sessionKey, session.selectedModel);
   dependencies.updateSession(session, (current) => ({
     ...current,
     status: "running",
@@ -147,7 +133,6 @@ export const appendSendFailureNotice = (
   message: string,
   updateSession: UpdateSession,
   removeRunningCompactionNotice: boolean,
-  errorAttentionId?: string,
   unresolvedSubmissionId?: string,
 ): void => {
   const meta: Extract<
@@ -159,9 +144,6 @@ export const appendSendFailureNotice = (
     reason: "session_error",
     title: "Error",
   };
-  if (errorAttentionId) {
-    meta.attentionId = errorAttentionId;
-  }
   if (unresolvedSubmissionId) meta.unresolvedSubmissionId = unresolvedSubmissionId;
   updateSession(session, (current) => ({
     ...current,
@@ -186,12 +168,12 @@ export const appendSendFailureNotice = (
 export const upsertAcceptedUserMessage = (
   session: AgentSessionIdentity,
   acceptedUserMessage: AcceptedAgentInput,
-  resolvedQuestionRequestIds: readonly string[] | undefined,
   updateSession: UpdateSession,
+  resolvedQuestionRequestIds: readonly string[] = [],
 ): void => {
   if (acceptedUserMessage.type === "command_accepted") return;
   const handledRequestIds =
-    acceptedUserMessage.resolvedQuestionRequestIds ?? resolvedQuestionRequestIds ?? [];
+    acceptedUserMessage.resolvedQuestionRequestIds ?? resolvedQuestionRequestIds;
   updateSession(session, (current) => ({
     ...current,
     ...closeBackgroundQuestions(current, handledRequestIds),
@@ -218,35 +200,17 @@ export const createSendAgentMessage = (dependencies: SendAgentMessageDependencie
       systemInvocation.kind === "goal" && !goalCommandStartsWork(systemInvocation.command);
 
     await dependencies.settleModelUpdates(identity);
-    const currentSession = withSendScope(
+    const readySession = withSendScope(
       requireLoadedSession(dependencies.readSessionSnapshot, identity),
       options?.sessionScope,
     );
-    options?.assertCanSubmit?.(currentSession);
-    const externalSessionId = currentSession.externalSessionId;
-    if (isAgentSessionBlockedOnInput(currentSession)) {
-      rejectSendWhileWaitingForInput(currentSession, dependencies);
+    options?.assertCanSubmit?.(readySession);
+    if (isAgentSessionBlockedOnInput(readySession)) {
+      rejectSendWhileWaitingForInput(readySession, dependencies);
     }
 
     const mode = options?.mode ?? "default";
     const workspaceId = requireWorkspaceId(dependencies.workspaceId);
-    const loadedReadySession = dependencies.readSessionSnapshot(currentSession);
-    if (!loadedReadySession || isAgentSessionBlockedOnInput(loadedReadySession)) {
-      if (!loadedReadySession) {
-        settleStartingSession(
-          currentSession,
-          "idle",
-          dependencies.readSessionSnapshot,
-          dependencies.updateSession,
-        );
-        throw new Error(
-          `Session '${externalSessionId}' is no longer available. Reopen it to send your draft.`,
-        );
-      }
-      rejectSendWhileWaitingForInput(loadedReadySession, dependencies);
-    }
-    const readySession = withSendScope(loadedReadySession, options?.sessionScope);
-    options?.assertCanSubmit?.(readySession);
     const runtimeSessionRef = toBoundRuntimeSessionRef(workspaceId, readySession, "send message");
 
     // The host decides if the message starts a turn or waits in the queue. An idle session shows
@@ -257,7 +221,6 @@ export const createSendAgentMessage = (dependencies: SendAgentMessageDependencie
       sessionIsRunning || startsNoWork
         ? undefined
         : markSessionRunningForSend(readySession, dependencies);
-    const resolvedQuestionRequestIds = undefined;
 
     let sentMessage: AcceptedAgentInput | null = null;
     const submissionId = crypto.randomUUID();
@@ -333,12 +296,7 @@ export const createSendAgentMessage = (dependencies: SendAgentMessageDependencie
       sentMessage = acceptedUserMessage;
       acknowledgeAttempt();
       if (!isManualCompactionSend) {
-        upsertAcceptedUserMessage(
-          readySession,
-          acceptedUserMessage,
-          resolvedQuestionRequestIds,
-          dependencies.updateSession,
-        );
+        upsertAcceptedUserMessage(readySession, acceptedUserMessage, dependencies.updateSession);
       }
       return {
         outcome: "accepted",
@@ -368,30 +326,18 @@ export const createSendAgentMessage = (dependencies: SendAgentMessageDependencie
           message,
           dependencies.updateSession,
           removeCompaction,
-          options?.errorAttentionId,
         );
       };
       const acceptedMessage =
         sentMessage ??
         (error instanceof HostInvokeError
-          ? getAcceptedMessageAfterSendFailure(error, {
-              runnerId: readySession.runnerId,
-              workspaceId,
-              runtimeKind: readySession.runtimeKind,
-              workingDirectory: readySession.workingDirectory,
-              externalSessionId,
-            })
+          ? getAcceptedMessageAfterSendFailure(error, runtimeSessionRef)
           : null);
       if (acceptedMessage) {
         try {
           acknowledgeAttempt();
           if (!sentMessage && !isManualCompactionSend) {
-            upsertAcceptedUserMessage(
-              readySession,
-              acceptedMessage,
-              resolvedQuestionRequestIds,
-              dependencies.updateSession,
-            );
+            upsertAcceptedUserMessage(readySession, acceptedMessage, dependencies.updateSession);
           }
           reportFailure(errorMessage(error));
         } catch (updateError) {
@@ -435,7 +381,6 @@ export const createSendAgentMessage = (dependencies: SendAgentMessageDependencie
           `The host response was lost or delivery remains uncertain. Inspect this submission before sending it again. ${errorMessage(error)}`,
           dependencies.updateSession,
           false,
-          options?.errorAttentionId,
           submissionId,
         );
         return { outcome: "uncertain", recipient: identity, submissionId };
@@ -446,21 +391,6 @@ export const createSendAgentMessage = (dependencies: SendAgentMessageDependencie
         `Failed to send message: ${errorMessage(error)}`,
         isManualCompactionSend && !sessionIsRunning,
       );
-      const errorAttentionId = options?.errorAttentionId;
-      const failedSession = dependencies.readSessionSnapshot(readySession);
-      if (
-        errorAttentionId &&
-        failedSession &&
-        someSessionMessage(
-          failedSession,
-          (message) =>
-            message.meta?.kind === "session_notice" &&
-            message.meta.reason === "session_error" &&
-            message.meta.attentionId === errorAttentionId,
-        )
-      ) {
-        throw new AgentMessageSendError(error, errorAttentionId);
-      }
       throw error;
     }
   };

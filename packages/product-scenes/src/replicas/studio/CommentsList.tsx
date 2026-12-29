@@ -8,13 +8,7 @@ import type { ReactElement } from "react";
 import { flag } from "../flag";
 import { Switch } from "../ui/Switch";
 import { CommentCard } from "./CommentCard";
-import {
-  type CiComment,
-  COMMENT_FILTERS,
-  COMMENTS_TEXT,
-  type CommentFilter,
-  commentCounts,
-} from "./comments";
+import { type CiComment, COMMENT_FILTERS, COMMENTS_TEXT, commentCounts } from "./comments";
 import "./CommentsList.css";
 
 type CommentsListProps = {
@@ -22,24 +16,15 @@ type CommentsListProps = {
   comments: readonly CiComment[];
   /** The time of the last read of the pull request, for the relative times. */
   now: string;
-  filter?: CommentFilter;
   hideResolved?: boolean;
-  /** The Filter comments popover is open. */
-  menu?: boolean;
-  /** The ids of the comments that the frame does not show yet, such as a later review. */
-  later?: readonly string[];
 };
 
 export function CommentsList({
   comments,
   now,
-  filter = "all",
   hideResolved = false,
-  menu = false,
-  later = [],
 }: CommentsListProps): ReactElement {
-  const shown = comments.filter((comment) => !later.includes(comment.id));
-  const counts = commentCounts(shown, hideResolved);
+  const counts = commentCounts(comments, hideResolved);
   return (
     <div className="cl-section" data-comments="">
       <div className="st-checks-sum st-comments">
@@ -47,12 +32,12 @@ export function CommentsList({
         <MessageSquare className="st-comments-icon" />
         <b>{COMMENTS_TEXT.title}</b>
         <span className="st-comments-count" data-comments-total="">
-          {shown.length}
+          {comments.length}
         </span>
       </div>
       <div
         className="cl-content"
-        data-filter={filter}
+        data-filter="all"
         data-hide-resolved={flag(hideResolved)}
         data-comments-list=""
       >
@@ -61,7 +46,7 @@ export function CommentsList({
             {COMMENT_FILTERS.map((item) => (
               <span
                 className="cl-filter"
-                data-active={flag(item.id === filter)}
+                data-active={flag(item.id === "all")}
                 data-comment-filter={item.id}
                 key={item.id}
               >
@@ -73,7 +58,7 @@ export function CommentsList({
           <span className="cl-menu-button" data-comments-menu-button="">
             <ListFilter />
           </span>
-          <div className="cl-menu" hidden={!menu} data-comments-menu="">
+          <div className="cl-menu" hidden data-comments-menu="">
             <div>
               <span>{COMMENTS_TEXT.hideResolved}</span>
               <Switch checked={hideResolved} data-hide-resolved-switch="" />
@@ -82,12 +67,7 @@ export function CommentsList({
         </div>
         <div className="cl-cards">
           {comments.map((comment) => (
-            <CommentCard
-              comment={comment}
-              now={now}
-              hidden={later.includes(comment.id)}
-              key={comment.id}
-            />
+            <CommentCard comment={comment} now={now} key={comment.id} />
           ))}
         </div>
       </div>

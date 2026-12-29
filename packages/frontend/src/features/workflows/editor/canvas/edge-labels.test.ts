@@ -1,10 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { elementKey, type EventSender } from "@openducktor/workflows";
+import type { EventSender } from "@openducktor/workflows";
 import type { EventEdgeData } from "../model/canvas-graph";
 import {
   edgeLabelText,
   LABEL_MIN_ZOOM,
-  nextEventKey,
   selectZoomShowsLabels,
   showsEdgeLabel,
 } from "./edge-labels";
@@ -12,7 +11,7 @@ import {
 const button = (label: string): EventSender => ({ kind: "action", label, key: null });
 const line = (data: Partial<EventEdgeData>): EventEdgeData => ({
   kind: "arrow",
-  eventIds: ["start"],
+  eventId: "start",
   senders: [],
   triggered: false,
   label: null,
@@ -21,7 +20,6 @@ const line = (data: Partial<EventEdgeData>): EventEdgeData => ({
   sourceLabels: [],
   fromAnyState: false,
   actionId: null,
-  sendersByEvent: [],
   labelled: true,
   ...data,
 });
@@ -68,21 +66,6 @@ describe("edge label text", () => {
     ).toBe("Start the implementation again");
   });
 
-  test("a line of several transitions names their triggers when they fit, else their count", () => {
-    expect(
-      text({ eventIds: ["a", "b"], sendersByEvent: [[button("Approve")], [button("Reject")]] }),
-    ).toBe("Approve · Reject");
-    expect(
-      text({
-        eventIds: ["a", "b"],
-        sendersByEvent: [[button("Approve the change")], [button("Request more changes")]],
-      }),
-    ).toBe("2 transitions");
-    expect(text({ kind: "loop", eventIds: ["a", "b", "c"], sendersByEvent: [[], [], []] })).toBe(
-      "3 loops",
-    );
-  });
-
   test("an entry names its transition and its source count", () => {
     expect(text({ kind: "entry", label: "Spec saved", sourceLabels: ["A", "B", "C", "D"] })).toBe(
       "Spec saved · from 4 states",
@@ -96,15 +79,5 @@ describe("edge label text", () => {
     expect(
       text({ sourceLabels: ["A", "B", "C"], senders: [button("Start")], triggered: true }),
     ).toBe("Start");
-  });
-});
-
-describe("next event key", () => {
-  test("a click selects the first transition, then each next one in turn", () => {
-    const ids = ["a", "b", "c"];
-    expect(nextEventKey(ids, null)).toBe(elementKey("event", "a"));
-    expect(nextEventKey(ids, elementKey("event", "a"))).toBe(elementKey("event", "b"));
-    expect(nextEventKey(ids, elementKey("event", "c"))).toBe(elementKey("event", "a"));
-    expect(nextEventKey(ids, elementKey("state", "a"))).toBe(elementKey("event", "a"));
   });
 });

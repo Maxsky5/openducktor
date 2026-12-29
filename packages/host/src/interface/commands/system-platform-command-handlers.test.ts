@@ -1,19 +1,14 @@
-import { invokeHostCommand } from "../../test-support/invoke-host-command";
-import { describe, expect, test } from "bun:test";
 import {
-  type CreateHostCommandRouterInput,
-  createEffectHostCommandRouter,
-  toPromiseHostCommandRouter,
-} from "../router/host-command-router";
+  createTestHostCommandRouter,
+  invokeHostCommand,
+} from "../../test-support/invoke-host-command";
+import { describe, expect, test } from "bun:test";
 import { createSystemPlatformCommandHandlers } from "./system-platform-command-handlers";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
-const createHostCommandRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
-
 describe("createSystemPlatformCommandHandlers", () => {
   test("routes system_get_platform to the validated platform source", async () => {
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: createSystemPlatformCommandHandlers(() => "linux"),
     });
 
@@ -23,7 +18,7 @@ describe("createSystemPlatformCommandHandlers", () => {
   });
 
   test("rejects unsupported host platforms with an actionable validation error", async () => {
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: createSystemPlatformCommandHandlers(() => "freebsd"),
     });
 

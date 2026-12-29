@@ -32,10 +32,6 @@ export const createContinueInterruptedTurn = ({
       );
     }
     const sessionRef = toBoundRuntimeSessionRef(requireWorkspaceId(workspaceId), session, "resume");
-    const continuationInput: Parameters<typeof adapter.continueInterruptedTurn>[0] = {
-      ...sessionRef,
-    };
-    // Keep the host failure intact: the chat reads its typed reason and next action.
-    await adapter.continueInterruptedTurn(continuationInput);
+    await adapter.continueInterruptedTurn(sessionRef);
   };
 };

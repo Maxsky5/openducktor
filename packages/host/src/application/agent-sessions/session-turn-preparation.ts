@@ -211,16 +211,6 @@ export const createSessionTurnPreparation = (deps: {
               message:
                 "This runtime cannot change the agent of a live session. Start a new session with the required agent.",
             });
-          if (
-            current.variant !== previous?.variant &&
-            current.variant &&
-            !model?.variants.includes(current.variant)
-          )
-            return yield* new HostValidationError({
-              field: "model",
-              message:
-                "The model does not support this variant. Select a variant of the model or start a new session.",
-            });
         }
         return decision.selection;
       }).pipe(Effect.mapError((cause) => toHostOperationError(cause, "session.prepare-model"))),

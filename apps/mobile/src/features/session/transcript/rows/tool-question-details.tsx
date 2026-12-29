@@ -8,14 +8,14 @@ import {
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
 import type { QuestionToolDetail } from "@openducktor/frontend-core/sessions/messages/question-tool-parser";
 import type { ReactElement } from "react";
-import { ScrollView, View } from "react-native";
+import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { sansWeight } from "@/theme/tokens";
 import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { optionIcon } from "../../pending-input/question-option-icon";
-import { DetailsError, type DetailsTiming, RawCallData, StatusLine } from "./tool-details-parts";
+import { DetailsError, DetailsScroll, type DetailsTiming, RawCallData } from "./tool-details-parts";
 
 /**
  * The desktop `QuestionToolDetails`: the status and run facts of a question tool, its error, each
@@ -30,17 +30,9 @@ export function QuestionToolDetails({
 }: { meta: ToolMeta; questions: QuestionDetailEntry[] } & DetailsTiming): ReactElement {
   const error = readToolDetailsError(meta);
   return (
-    <ScrollView style={styles.fillHeight} contentContainerStyle={styles.padded}>
-      <StatusLine
-        meta={meta}
-        messageTimestamp={messageTimestamp}
-        timeLabel={timeLabel}
-        exitCode={null}
-        timeoutMs={null}
-      />
+    <DetailsScroll meta={meta} messageTimestamp={messageTimestamp} timeLabel={timeLabel}>
       {error ? <DetailsError error={error} /> : null}
       {/* A question tool asks a few questions, so they render in the scroll view of the details. */}
-      {/* react-doctor-disable-next-line react-doctor/rn-no-scrollview-mapped-list */}
       {questions.map(({ key, detail }, index) => (
         <QuestionCard
           key={key}
@@ -49,7 +41,7 @@ export function QuestionToolDetails({
         />
       ))}
       <RawCallData meta={meta} />
-    </ScrollView>
+    </DetailsScroll>
   );
 }
 
@@ -169,13 +161,6 @@ function QuestionCard({
 }
 
 const styles = StyleSheet.create((theme) => ({
-  fillHeight: { flex: 1 },
-  padded: {
-    gap: theme.space.md,
-    paddingHorizontal: theme.layout.screenPadding,
-    paddingTop: theme.space.sm,
-    paddingBottom: theme.space.lg,
-  },
   fill: { flex: 1, minWidth: 0 },
   meta: { ...sansWeight("regular"), fontSize: 12.5, lineHeight: 18 },
   block: { gap: 6 },

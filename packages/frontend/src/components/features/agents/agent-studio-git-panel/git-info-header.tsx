@@ -40,7 +40,6 @@ export type GitInfoHeaderProps = Pick<
   | "detectPullRequestDisabledReason"
   | "isGitActionsLocked"
   | "gitActionsLockReason"
-  | "showLockReasonBanner"
   | "pushError"
   | "rebaseError"
   | "targetBranchOptions"
@@ -147,38 +146,12 @@ export const GitInfoHeader = memo(function GitInfoHeader(props: GitInfoHeaderPro
 
 /** Everything the header shows, derived from its props outside the render function. */
 function getGitInfoHeaderView(props: GitInfoHeaderProps) {
-  const targetBranchOptions = props.targetBranchOptions ?? [];
-  const state = getGitInfoHeaderState({
-    branchKnown: props.branchKnown ?? true,
-    worktreeMissing: props.worktreeMissing ?? false,
-    contextMode: props.contextMode ?? "worktree",
-    pullRequest: props.pullRequest,
-    branch: props.branch,
-    targetBranch: props.targetBranch,
-    commitsAheadBehind: props.commitsAheadBehind,
-    upstreamAheadBehind: props.upstreamAheadBehind,
-    upstreamStatus: props.upstreamStatus,
-    uncommittedFileCount: props.uncommittedFileCount,
-    isLoading: props.isLoading,
-    isRefreshing: props.isRefreshing,
-    isCommitting: props.isCommitting,
-    isPushing: props.isPushing,
-    isRebasing: props.isRebasing,
-    isChanging: props.isChanging,
-    isGitActionsLocked: props.isGitActionsLocked,
-    gitActionsLockReason: props.gitActionsLockReason,
-    pushBranch: props.pushBranch,
-    rebaseOntoTarget: props.rebaseOntoTarget,
-    pullFromUpstream: props.pullFromUpstream,
-    onDetectPullRequest: props.onDetectPullRequest,
-    targetBranchOptions,
-    onUpdateTargetBranch: props.onUpdateTargetBranch,
-  });
+  const state = getGitInfoHeaderState(props);
   const comparisonShown = !props.comparisonUnavailableReason && !props.comparisonPending;
   const detectPullRequestDisabledReason = props.detectPullRequestDisabledReason ?? null;
   return {
     state,
-    targetBranchOptions,
+    targetBranchOptions: props.targetBranchOptions ?? [],
     targetBranchSelectionValue: props.targetBranchSelectionValue ?? "",
     canEditTargetBranch: props.targetBranchEditable ?? state.canEditTargetBranch,
     repositoryBranchControl: state.isRepositoryMode
@@ -200,10 +173,6 @@ function getGitInfoHeaderView(props: GitInfoHeaderProps) {
     },
     notices: gitHeaderNotices({
       detectPullRequestError: state.showDetectPullRequest ? detectPullRequestDisabledReason : null,
-      lockReason:
-        props.showLockReasonBanner && props.isGitActionsLocked
-          ? (props.gitActionsLockReason ?? null)
-          : null,
       refreshError: props.refreshError,
       upstreamStatus: props.upstreamStatus,
       upstreamError: props.upstreamError ?? null,

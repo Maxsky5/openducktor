@@ -1,5 +1,7 @@
 import {
   createOpenDucktorDailyLogWriter,
+  formatLogTimestamp,
+  logStreamSupportsColor,
   type OpenDucktorConfigDirScope,
   type OpenDucktorDailyLogWriter,
 } from "@openducktor/host";
@@ -36,35 +38,6 @@ const CYAN = "\u001b[36m";
 const MAGENTA = "\u001b[35m";
 const GREEN = "\u001b[32m";
 const RED = "\u001b[31m";
-
-const forceColorEnabled = (environment: NodeJS.ProcessEnv): boolean => {
-  const value = environment.FORCE_COLOR?.trim();
-  return value !== undefined && value !== "" && value !== "0";
-};
-
-const supportsColor = (environment: NodeJS.ProcessEnv, stdout: WebLogOutputStream): boolean => {
-  if (environment.NO_COLOR !== undefined) {
-    return false;
-  }
-  return forceColorEnabled(environment) || stdout.isTTY === true;
-};
-
-const pad = (value: number, length = 2): string => String(value).padStart(length, "0");
-
-const timezoneOffset = (date: Date): string => {
-  const offsetMinutes = -date.getTimezoneOffset();
-  const sign = offsetMinutes >= 0 ? "+" : "-";
-  const absoluteMinutes = Math.abs(offsetMinutes);
-  return `${sign}${pad(Math.floor(absoluteMinutes / 60))}:${pad(absoluteMinutes % 60)}`;
-};
-
-const timestamp = (date: Date): string =>
-  `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
-    date.getHours(),
-  )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(
-    date.getMilliseconds(),
-    3,
-  )}${timezoneOffset(date)}`;
 
 const colorLevel = (useColor: boolean, level: LogLevel): string => {
   if (!useColor) {
@@ -123,8 +96,8 @@ export const createWebLogger = ({
       ): Effect.Effect<void, unknown> =>
         Effect.gen(function* () {
           const recordedAt = now();
-          const useColor = supportsColor(environment, stdout);
-          const plainTimestamp = timestamp(recordedAt);
+          const useColor = logStreamSupportsColor(environment, stdout);
+          const plainTimestamp = formatLogTimestamp(recordedAt);
           const renderedTimestamp = useColor ? `${DIM}${plainTimestamp}${RESET}` : plainTimestamp;
           const line = `${renderedTimestamp}  ${colorLevel(useColor, level)} ${renderMessage(
             useColor,

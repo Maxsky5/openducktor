@@ -62,7 +62,6 @@ describe("buildHtmlPreviewDocument", () => {
 
     const mobileInline = buildHtmlPreviewDocument("<p>Mobile inline</p>", theme, {
       containScroll: true,
-      maxContentHeight: 2000,
       allowVerticalScrollAtMaxHeight: false,
     });
     expect(mobileInline).toContain('document.documentElement.style.overflowY = "clip"');

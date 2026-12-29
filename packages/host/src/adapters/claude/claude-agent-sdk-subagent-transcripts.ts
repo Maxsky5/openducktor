@@ -16,17 +16,16 @@ export const claudeSubagentExternalSessionId = (
 ): string => `${parentExternalSessionId}${CLAUDE_SUBAGENT_TRANSCRIPT_SEPARATOR}${taskId}`;
 
 export const parseClaudeTranscriptTarget = (externalSessionId: string): ClaudeTranscriptTarget => {
-  const [sessionId, ...taskIds] = externalSessionId.split(CLAUDE_SUBAGENT_TRANSCRIPT_SEPARATOR);
-  if (taskIds.length === 0) {
-    return { sessionId: externalSessionId };
-  }
-  const lastTaskId = taskIds.at(-1);
-  if (!sessionId || !lastTaskId || taskIds.some((taskId) => !taskId)) {
+  const agentId = claudeSubagentAgentId(externalSessionId);
+  if (!agentId) {
     return { sessionId: externalSessionId };
   }
   return {
-    sessionId,
-    subpath: claudeSubagentSubpath(lastTaskId),
+    sessionId: externalSessionId.slice(
+      0,
+      externalSessionId.indexOf(CLAUDE_SUBAGENT_TRANSCRIPT_SEPARATOR),
+    ),
+    subpath: claudeSubagentSubpath(agentId),
   };
 };
 

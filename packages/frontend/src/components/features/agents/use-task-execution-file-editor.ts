@@ -71,7 +71,7 @@ const editorSaveStatus = (
 type UseTaskExecutionFileEditorInput = {
   /** The runner that reads and saves the file. */
   runnerId: RunnerId;
-  selectedFile: TaskExecutionSelectedFile | null;
+  selectedFile: TaskExecutionSelectedFile;
   readyResult: TextFileResult | null;
   branch: string | null;
   requireBranch: boolean;
@@ -124,7 +124,7 @@ export const useTaskExecutionFileEditor = ({
     };
   });
   const branchRef = useRef(branch);
-  const selectedFileId = selectedFile ? taskExecutionSelectedFileKey(selectedFile) : null;
+  const selectedFileId = taskExecutionSelectedFileKey(selectedFile);
   const selectedFileIdRef = useRef(selectedFileId);
 
   useLayoutEffect(() => {
@@ -140,19 +140,10 @@ export const useTaskExecutionFileEditor = ({
   }, [branch]);
 
   useLayoutEffect(() => {
-    if (!selectedFile) {
-      if (state.session) dispatch({ type: "reset" });
-      return;
-    }
-    const id = taskExecutionSelectedFileKey(selectedFile);
-    if (state.session && state.session.id !== id) {
-      dispatch({ type: "reset" });
-      return;
-    }
     if (!readyResult) return;
     if (!state.session) {
-      const draft = readRetainedDraft(id);
-      dispatch({ type: "seed", id, branch, result: readyResult, draft });
+      const draft = readRetainedDraft(selectedFileId);
+      dispatch({ type: "seed", id: selectedFileId, branch, result: readyResult, draft });
       return;
     }
     if (state.isDirty || state.isSaving) {
@@ -173,7 +164,7 @@ export const useTaskExecutionFileEditor = ({
     dispatch,
     readyResult,
     requireBranch,
-    selectedFile,
+    selectedFileId,
     readRetainedDraft,
     state.isDirty,
     state.isSaving,
@@ -283,7 +274,7 @@ export const useTaskExecutionFileEditor = ({
     syncArchiveDraft,
   ]);
 
-  const reviewLatestVersion = useCallback(async (): Promise<void> => {
+  const reviewLatestVersion = async (): Promise<void> => {
     const session = state.session;
     if (
       !session ||
@@ -331,21 +322,10 @@ export const useTaskExecutionFileEditor = ({
         message: errorMessage(cause),
       });
     }
-  }, [
-    dispatch,
-    hasStaleConflict,
-    queryClient,
-    requireBranch,
-    runnerId,
-    scope,
-    state.isReviewingConflict,
-    state.session,
-  ]);
+  };
 
-  const closeConflictReview = useCallback(() => {
-    dispatch({ type: "conflict_review_closed" });
-  }, [dispatch]);
-  const acceptLatestBaseline = useCallback(() => {
+  const closeConflictReview = () => dispatch({ type: "conflict_review_closed" });
+  const acceptLatestBaseline = () => {
     const review = state.conflictReview;
     if (!review || review.branch !== branchRef.current || (requireBranch && review.branch === null))
       return;
@@ -356,7 +336,7 @@ export const useTaskExecutionFileEditor = ({
       result: review.result,
       isDirty,
     });
-  }, [dispatch, editorStore, requireBranch, state.conflictReview]);
+  };
 
   const session = useMemo(
     () =>
@@ -366,36 +346,21 @@ export const useTaskExecutionFileEditor = ({
     [openedDraft, state.session],
   );
 
-  return useMemo(
-    () => ({
-      session,
-      draftContents: state.draftContents,
-      isDirty: state.isDirty,
-      isSaving: state.isSaving,
-      saveError,
-      hasStaleConflict,
-      canReviewConflict,
-      isReviewingConflict: state.isReviewingConflict,
-      conflictReview: state.conflictReview?.result ?? null,
-      onContentsChange,
-      onItemEditChange,
-      save,
-      reviewLatestVersion,
-      closeConflictReview,
-      acceptLatestBaseline,
-    }),
-    [
-      acceptLatestBaseline,
-      canReviewConflict,
-      closeConflictReview,
-      hasStaleConflict,
-      onContentsChange,
-      onItemEditChange,
-      reviewLatestVersion,
-      save,
-      saveError,
-      session,
-      state,
-    ],
-  );
+  return {
+    session,
+    draftContents: state.draftContents,
+    isDirty: state.isDirty,
+    isSaving: state.isSaving,
+    saveError,
+    hasStaleConflict,
+    canReviewConflict,
+    isReviewingConflict: state.isReviewingConflict,
+    conflictReview: state.conflictReview?.result ?? null,
+    onContentsChange,
+    onItemEditChange,
+    save,
+    reviewLatestVersion,
+    closeConflictReview,
+    acceptLatestBaseline,
+  };
 };

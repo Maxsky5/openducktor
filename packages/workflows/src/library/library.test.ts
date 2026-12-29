@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { WorkflowDocument, WorkflowVersionDocument } from "@openducktor/contracts";
+import type { WorkflowDocument } from "@openducktor/contracts";
 import { BUILTIN_ROLES } from "../builtin/roles/roles";
 import { specPlanBuildWorkflow } from "../builtin/spec-plan-build/workflow";
 import { createTaskWorkflow } from "../task-workflow/task-workflow";
@@ -16,6 +16,7 @@ import {
   definitionOfDocument,
   idFromLabel,
   newWorkflowDocument,
+  nextVersionDocument,
   nextVersionPrompts,
   promptTemplatesOfDocument,
 } from "./documents";
@@ -273,11 +274,7 @@ describe("workflow roles", () => {
       description: "Go.",
       note: "optional",
     };
-    const version: WorkflowVersionDocument = {
-      definition: definitionOfDocument(document, 1),
-      prompts: nextVersionPrompts(document.prompts, []),
-      layout: document.layout,
-    };
+    const version = nextVersionDocument(document, [], 1);
     const problems = checkWorkflowRole(
       { ...input, tools: input.tools.filter((tool) => tool !== "odt_apply_workflow_event") },
       { roles: [...BUILTIN_ROLES, role], mode: "update", bindingVersions: [version] },

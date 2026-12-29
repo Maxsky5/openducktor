@@ -17,19 +17,12 @@ export type WorkspaceActivityPort = {
   releaseSessions(workspaceId: string): Effect.Effect<void, HostOperationErrorAggregate>;
 };
 
-const toHostOperationError = (operation: string, message: string, cause: unknown) =>
-  new HostOperationError({
-    operation,
-    message,
-    cause: cause instanceof Error ? cause : new Error(String(cause)),
-  });
-
 export const createWorkspaceActivityInspector = ({
   agentSessionLiveStateService,
   subagents,
   terminalService,
 }: {
-  subagents?: Pick<
+  subagents: Pick<
     import("../subagents/subagent-coordinator").SubagentCoordinator,
     "hasWork" | "withOwnerCleanup"
   >;
@@ -42,16 +35,17 @@ export const createWorkspaceActivityInspector = ({
       const sessions = yield* agentSessionLiveStateService
         .list({ runnerId: yield* selectedRunnerId, workspaceId })
         .pipe(
-          Effect.mapError((cause) =>
-            toHostOperationError(
-              "workspace.inspectAgentSessions",
-              `Failed to inspect agent sessions for workspace ${workspaceId}. Stop the running work and retry.`,
-              cause,
-            ),
+          Effect.mapError(
+            (cause) =>
+              new HostOperationError({
+                operation: "workspace.inspectAgentSessions",
+                message: `Failed to inspect agent sessions for workspace ${workspaceId}. Stop the running work and retry.`,
+                cause,
+              }),
           ),
         );
       for (const session of sessions) {
-        if (hasSessionWork(session) || subagents?.hasWork(session.ref)) {
+        if (hasSessionWork(session) || subagents.hasWork(session.ref)) {
           blockers.push({
             kind: "agent-session",
             label:
@@ -62,17 +56,16 @@ export const createWorkspaceActivityInspector = ({
         }
       }
 
-      const terminalActivity = yield* terminalService
-        .inspectWorkspaceActivity(workspaceId)
-        .pipe(
-          Effect.mapError((cause) =>
-            toHostOperationError(
-              "workspace.inspectTerminals",
-              `Failed to inspect terminals for workspace ${workspaceId}. Close the affected terminals and retry.`,
+      const terminalActivity = yield* terminalService.inspectWorkspaceActivity(workspaceId).pipe(
+        Effect.mapError(
+          (cause) =>
+            new HostOperationError({
+              operation: "workspace.inspectTerminals",
+              message: `Failed to inspect terminals for workspace ${workspaceId}. Close the affected terminals and retry.`,
               cause,
-            ),
-          ),
-        );
+            }),
+        ),
+      );
       for (const terminalId of terminalActivity.activeTerminalIds) {
         blockers.push({
           kind: "terminal",
@@ -93,35 +86,33 @@ export const createWorkspaceActivityInspector = ({
       const sessions = yield* agentSessionLiveStateService
         .list({ runnerId: yield* selectedRunnerId, workspaceId })
         .pipe(
-          Effect.mapError((cause) =>
-            toHostOperationError(
-              "workspace.releaseAgentSessions",
-              `Failed to list agent sessions before removing workspace ${workspaceId}. Retry removal.`,
-              cause,
-            ),
+          Effect.mapError(
+            (cause) =>
+              new HostOperationError({
+                operation: "workspace.releaseAgentSessions",
+                message: `Failed to list agent sessions before removing workspace ${workspaceId}. Retry removal.`,
+                cause,
+              }),
           ),
         );
       const release = Effect.forEach(
         sessions,
         (session) =>
-          agentSessionLiveStateService
-            .releaseSession(session.ref)
-            .pipe(
-              Effect.mapError((cause) =>
-                toHostOperationError(
-                  "workspace.releaseAgentSessions",
-                  `Failed to release agent session ${session.ref.externalSessionId} before removing workspace ${workspaceId}. Retry removal.`,
+          agentSessionLiveStateService.releaseSession(session.ref).pipe(
+            Effect.mapError(
+              (cause) =>
+                new HostOperationError({
+                  operation: "workspace.releaseAgentSessions",
+                  message: `Failed to release agent session ${session.ref.externalSessionId} before removing workspace ${workspaceId}. Retry removal.`,
                   cause,
-                ),
-              ),
+                }),
             ),
+          ),
         { discard: true },
       );
-      yield* subagents
-        ? subagents.withOwnerCleanup(
-            sessions.map((s) => s.ref),
-            release,
-          )
-        : release;
+      yield* subagents.withOwnerCleanup(
+        sessions.map((s) => s.ref),
+        release,
+      );
     }),
 });

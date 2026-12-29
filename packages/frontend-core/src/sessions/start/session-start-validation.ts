@@ -1,4 +1,4 @@
-import type { RuntimeDescriptor, RuntimeKind } from "@openducktor/contracts";
+import type { RuntimeDescriptor } from "@openducktor/contracts";
 import type { AgentSessionStartMode } from "@openducktor/core";
 import { runtimeSupportsRole, runtimeSupportsStartMode } from "../../lib/agent-runtime";
 import type { WorkflowRoleId as AgentRole } from "@openducktor/workflows";
@@ -7,7 +7,6 @@ export const assertRuntimeSupportsSelectedStartMode = ({
   launchActionId,
   role,
   runtimeDescriptor,
-  runtimeKind,
   startMode,
   taskId,
   taskWorkflow,
@@ -15,7 +14,6 @@ export const assertRuntimeSupportsSelectedStartMode = ({
   launchActionId: string;
   role: AgentRole;
   runtimeDescriptor: RuntimeDescriptor | null;
-  runtimeKind: RuntimeKind | null;
   startMode: AgentSessionStartMode;
   taskId: string;
   taskWorkflow: import("@openducktor/workflows").TaskWorkflow;
@@ -33,8 +31,7 @@ export const assertRuntimeSupportsSelectedStartMode = ({
     return;
   }
 
-  const runtimeLabel = runtimeDescriptor.label || runtimeKind || runtimeDescriptor.kind;
   throw new Error(
-    `Runtime "${runtimeLabel}" does not support ${startMode} session starts for ${launchActionId}. Select a compatible runtime or start mode.`,
+    `Runtime "${runtimeDescriptor.label}" does not support ${startMode} session starts for ${launchActionId}. Select a compatible runtime or start mode.`,
   );
 };

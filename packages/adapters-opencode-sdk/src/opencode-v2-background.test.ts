@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { OpencodeSessionRuntimeSignal } from "./opencode-session-runtime-signals";
 import { prepareFixture } from "./opencode-v2-live.test-support";
 import {
+  acceptedPrompt,
   cursorPage,
   model,
   noContent,
@@ -191,6 +192,26 @@ const prepareTree = async (
         },
       });
     },
+    /** A shell `sh_<name>` that keeps running in the background. */
+    shell: (sessionID: string, name: string, command: string) => {
+      events.backgroundCall(
+        sessionID,
+        `call_${name}`,
+        "shell",
+        { command },
+        { shellID: `sh_${name}`, truncated: false },
+      );
+    },
+    /** A subagent of the root that keeps running in the background in the child conversation. */
+    subagent: (call: string) => {
+      events.backgroundCall(
+        ref.externalSessionId,
+        call,
+        "subagent",
+        { agent: "research", description: "Find references", prompt: "Find references" },
+        { sessionID: CHILD },
+      );
+    },
     /** The end of an execution that an interrupt stopped. OpenCode resumes it after a shutdown. */
     interrupted: (sessionID: string, reason: "user" | "shutdown" = "user") => {
       push({
@@ -288,6 +309,11 @@ const lifecycle = (signals: OpencodeSessionRuntimeSignal[]) =>
     return [];
   });
 
+const lastBackground = (signals: OpencodeSessionRuntimeSignal[]) =>
+  lifecycle(signals)
+    .filter((item) => "background" in item)
+    .at(-1);
+
 type NoticePayload = {
   text: string;
   description?: string;
@@ -331,13 +357,7 @@ describe("OpenCode background tasks", () => {
     const { runtime, events, flush, take } = await prepareTree();
     try {
       events.started(ref.externalSessionId);
-      events.backgroundCall(
-        ref.externalSessionId,
-        "call_dev",
-        "shell",
-        { command: "bun run dev", background: true },
-        { shellID: "sh_dev", truncated: false },
-      );
+      events.shell(ref.externalSessionId, "dev", "bun run dev");
       await flush();
       const started = take();
       expect(lifecycle(started)).toEqual([
@@ -381,13 +401,7 @@ describe("OpenCode background tasks", () => {
   test("marks a reply that the task result starts as a foreground turn", async () => {
     const { runtime, events, flush, take } = await prepareTree();
     try {
-      events.backgroundCall(
-        ref.externalSessionId,
-        "call_build",
-        "shell",
-        { command: "bun run build" },
-        { shellID: "sh_build", truncated: false },
-      );
+      events.shell(ref.externalSessionId, "build", "bun run build");
       events.notice(
         ref.externalSessionId,
         "msg_build_done",
@@ -412,20 +426,8 @@ describe("OpenCode background tasks", () => {
   test("lists the subagent task and the tasks of the child on the parent, oldest first", async () => {
     const { runtime, events, flush, take } = await prepareTree();
     try {
-      events.backgroundCall(
-        ref.externalSessionId,
-        "call_research",
-        "subagent",
-        { agent: "research", description: "Find references", prompt: "Find references" },
-        { sessionID: CHILD },
-      );
-      events.backgroundCall(
-        CHILD,
-        "call_watch",
-        "shell",
-        { command: "bun test --watch" },
-        { shellID: "sh_watch", truncated: false },
-      );
+      events.subagent("call_research");
+      events.shell(CHILD, "watch", "bun test --watch");
       await flush();
       const updates = take().filter((signal) => signal.type === "background_updated");
       expect(updates.at(-1)).toEqual({
@@ -477,20 +479,12 @@ describe("OpenCode background tasks", () => {
       text: `<background-result kind="subagent" sessionID="${CHILD}" state="completed" description="Find references">\nFound\n</background-result>`,
       metadata: { source: "subagent", childID: CHILD, agent: "research", state: "completed" },
     };
-    const callResearch = (call: string) =>
-      events.backgroundCall(
-        ref.externalSessionId,
-        call,
-        "subagent",
-        { agent: "research", prompt: "Find references" },
-        { sessionID: CHILD },
-      );
     try {
-      callResearch("call_first");
+      events.subagent("call_first");
       events.notice(ref.externalSessionId, "msg_first_done", research);
       events.delivered(ref.externalSessionId, "msg_first_done");
       // The agent continues the same child in the background.
-      callResearch("call_again");
+      events.subagent("call_again");
       await flush();
       expect(lifecycle(take()).at(-1)).toEqual({
         background: ref.externalSessionId,
@@ -501,13 +495,7 @@ describe("OpenCode background tasks", () => {
       // A fast shell sends its notice before its start, and the agent gets it before the start.
       events.notice(ref.externalSessionId, "msg_fast_done", shellNotice("sh_fast", "ls"));
       events.delivered(ref.externalSessionId, "msg_fast_done");
-      events.backgroundCall(
-        ref.externalSessionId,
-        "call_fast",
-        "shell",
-        { command: "ls" },
-        { shellID: "sh_fast", truncated: false },
-      );
+      events.shell(ref.externalSessionId, "fast", "ls");
       await flush();
       expect(lifecycle(take()).filter((entry) => "background" in entry)).toEqual([]);
     } finally {
@@ -518,13 +506,7 @@ describe("OpenCode background tasks", () => {
   test("keeps the parent running while its child runs a round of its own, until the report", async () => {
     const { runtime, events, flush, take } = await prepareTree();
     try {
-      events.backgroundCall(
-        CHILD,
-        "call_build",
-        "shell",
-        { command: "bun run build" },
-        { shellID: "sh_build", truncated: false },
-      );
+      events.shell(CHILD, "build", "bun run build");
       await flush();
       take();
       // The shell result wakes the child. OpenCode 2.3.0 and later report that round to the parent.
@@ -592,11 +574,7 @@ describe("OpenCode background tasks", () => {
       events.started(CHILD);
       events.step(CHILD);
       await flush();
-      expect(
-        lifecycle(take())
-          .filter((item) => "background" in item)
-          .at(-1),
-      ).toEqual({
+      expect(lastBackground(take())).toEqual({
         background: ref.externalSessionId,
         tasks: [expect.stringMatching(new RegExp(`^subagent:${CHILD}:`))],
         resultPending: false,
@@ -616,13 +594,7 @@ describe("OpenCode background tasks", () => {
   test("ends the task of a subagent call when a shutdown interrupt stops its child", async () => {
     const { runtime, events, flush, take } = await prepareTree();
     try {
-      events.backgroundCall(
-        ref.externalSessionId,
-        "call_child",
-        "subagent",
-        { agent: "research", prompt: "Check" },
-        { sessionID: CHILD },
-      );
+      events.subagent("call_child");
       events.started(CHILD);
       events.step(CHILD);
       await flush();
@@ -664,19 +636,9 @@ describe("OpenCode background tasks", () => {
       events.delivered(ref.externalSessionId, "msg_earlier_report");
       await flush();
       take();
-      events.backgroundCall(
-        ref.externalSessionId,
-        "call_again",
-        "subagent",
-        { agent: "research", prompt: "Check again" },
-        { sessionID: CHILD },
-      );
+      events.subagent("call_again");
       await flush();
-      expect(
-        lifecycle(take())
-          .filter((item) => "background" in item)
-          .at(-1),
-      ).toEqual({
+      expect(lastBackground(take())).toEqual({
         background: ref.externalSessionId,
         tasks: [`subagent:${CHILD}:call_again`],
         resultPending: false,
@@ -690,8 +652,7 @@ describe("OpenCode background tasks", () => {
     ["generate_image", "Generate image", "image_1"],
     ["generate_video", "Generate video", "video_1"],
   ] as const)("tracks and stops the job of %s", async (tool, title, jobID) => {
-    let events!: TreeEvents;
-    const tree = await prepareTree(({ url, method }) => {
+    const { fixture, runtime, events, flush, take } = await prepareTree(({ url, method }) => {
       if (method === "POST" && url.pathname === `/api/experimental/job/${jobID}/cancel`) {
         events.notice(ref.externalSessionId, `msg_${jobID}_done`, {
           text: `<background-result kind="${tool === "generate_image" ? "image" : "video"}" id="${jobID}" state="cancelled">\nCancelled\n</background-result>`,
@@ -702,8 +663,6 @@ describe("OpenCode background tasks", () => {
       if (url.pathname.endsWith("/interrupt")) return interruptReply(events, url);
       return undefined;
     });
-    events = tree.events;
-    const { fixture, runtime, flush, take } = tree;
     try {
       events.backgroundCall(
         ref.externalSessionId,
@@ -734,20 +693,20 @@ describe("OpenCode background tasks", () => {
         fixture.requests.filter(({ url }) => url.pathname.startsWith("/api/experimental/job/")),
       ).toHaveLength(1);
       await flush();
-      expect(
-        lifecycle(take())
-          .filter((item) => "background" in item)
-          .at(-1),
-      ).toEqual({ background: ref.externalSessionId, tasks: [], resultPending: false });
+      expect(lastBackground(take())).toEqual({
+        background: ref.externalSessionId,
+        tasks: [],
+        resultPending: false,
+      });
     } finally {
       await runtime.release();
     }
   });
 
   test("ends a stopped Code Mode script at its job update, because OpenCode sends no notice", async () => {
-    const tree = await prepareTree(({ url, method }) => {
+    const { fixture, runtime, events, flush, take } = await prepareTree(({ url, method }) => {
       if (method === "POST" && url.pathname === "/api/experimental/job/script_1/cancel") {
-        tree.fixture.channel.push({
+        fixture.channel.push({
           id: "evt_script_1_cancelled",
           type: "experimental.job.updated",
           created: 50,
@@ -763,10 +722,9 @@ describe("OpenCode background tasks", () => {
         });
         return noContent();
       }
-      if (url.pathname.endsWith("/interrupt")) return interruptReply(tree.events, url);
+      if (url.pathname.endsWith("/interrupt")) return interruptReply(events, url);
       return undefined;
     });
-    const { fixture, runtime, events, flush, take } = tree;
     try {
       events.backgroundCall(
         ref.externalSessionId,
@@ -776,11 +734,7 @@ describe("OpenCode background tasks", () => {
         { jobID: "script_1" },
       );
       await flush();
-      expect(
-        lifecycle(take())
-          .filter((item) => "background" in item)
-          .at(-1),
-      ).toEqual({
+      expect(lastBackground(take())).toEqual({
         background: ref.externalSessionId,
         tasks: ["job:script_1"],
         resultPending: false,
@@ -790,11 +744,11 @@ describe("OpenCode background tasks", () => {
         fixture.requests.filter(({ url }) => url.pathname.startsWith("/api/experimental/job/")),
       ).toHaveLength(1);
       await flush();
-      expect(
-        lifecycle(take())
-          .filter((item) => "background" in item)
-          .at(-1),
-      ).toEqual({ background: ref.externalSessionId, tasks: [], resultPending: false });
+      expect(lastBackground(take())).toEqual({
+        background: ref.externalSessionId,
+        tasks: [],
+        resultPending: false,
+      });
     } finally {
       await runtime.release();
     }
@@ -802,8 +756,7 @@ describe("OpenCode background tasks", () => {
 
   test("sends the next input with a kept result as one steer, so the agent reads both together", async () => {
     const deliveries: unknown[] = [];
-    let events!: TreeEvents;
-    const tree = await prepareTree(({ url, method, body }) => {
+    const { runtime, events, flush, kept } = await prepareTree(({ url, method, body }) => {
       if (method === "DELETE" && url.pathname === "/api/shell/sh_build") {
         events.notice(
           ref.externalSessionId,
@@ -816,27 +769,16 @@ describe("OpenCode background tasks", () => {
       if (method === "PUT" && url.pathname.includes("/instructions/entries/")) return noContent();
       if (method === "POST" && url.pathname === `/api/session/${ref.externalSessionId}/prompt`) {
         deliveries.push(body.delivery);
-        return response({
+        return acceptedPrompt({
           id: body.id,
-          sessionID: ref.externalSessionId,
-          time: { created: 99 },
-          type: "user",
           payload: { text: body.text },
           delivery: body.delivery,
         });
       }
       return undefined;
     });
-    events = tree.events;
-    const { runtime, flush, kept } = tree;
     try {
-      events.backgroundCall(
-        ref.externalSessionId,
-        "call_build",
-        "shell",
-        { command: "bun run build" },
-        { shellID: "sh_build", truncated: false },
-      );
+      events.shell(ref.externalSessionId, "build", "bun run build");
       await flush();
       await runtime.connection.stopSession(ref);
       expect(kept).toHaveLength(1);
@@ -861,20 +803,11 @@ describe("OpenCode background tasks", () => {
   });
 
   test("tracks a later run of a stopped subagent after its report waits for the next input", async () => {
-    let events!: TreeEvents;
-    const tree = await prepareTree(({ url }) =>
+    const { runtime, events, flush, take, kept } = await prepareTree(({ url }) =>
       url.pathname.endsWith("/interrupt") ? interruptReply(events, url) : undefined,
     );
-    events = tree.events;
-    const { runtime, flush, take, kept } = tree;
     try {
-      events.backgroundCall(
-        ref.externalSessionId,
-        "call_child",
-        "subagent",
-        { agent: "research", prompt: "Check" },
-        { sessionID: CHILD },
-      );
+      events.subagent("call_child");
       events.started(CHILD);
       events.step(CHILD);
       await flush();
@@ -889,19 +822,9 @@ describe("OpenCode background tasks", () => {
       ]);
       // OpenCode delivers the kept report with the next input. It ends no task and wakes no stop.
       events.delivered(ref.externalSessionId, kept[0]!.id);
-      events.backgroundCall(
-        ref.externalSessionId,
-        "call_again",
-        "subagent",
-        { agent: "research", prompt: "Check again" },
-        { sessionID: CHILD },
-      );
+      events.subagent("call_again");
       await flush();
-      expect(
-        lifecycle(take())
-          .filter((item) => "background" in item)
-          .at(-1),
-      ).toEqual({
+      expect(lastBackground(take())).toEqual({
         background: ref.externalSessionId,
         tasks: [`subagent:${CHILD}:call_again`],
         resultPending: false,
@@ -917,13 +840,7 @@ describe("OpenCode background tasks", () => {
       // OpenCode starts the completion observer of a shell before it returns the tool result.
       events.started(ref.externalSessionId);
       events.notice(ref.externalSessionId, "msg_fast_done", shellNotice("sh_fast", "ls"));
-      events.backgroundCall(
-        ref.externalSessionId,
-        "call_fast",
-        "shell",
-        { command: "ls" },
-        { shellID: "sh_fast", truncated: false },
-      );
+      events.shell(ref.externalSessionId, "fast", "ls");
       events.succeeded(ref.externalSessionId);
       await flush();
       expect(lifecycle(take())).toEqual([
@@ -981,20 +898,8 @@ describe("OpenCode background tasks", () => {
         )
         .map(({ url }) => `${url.pathname}?${url.searchParams}`);
     try {
-      events.backgroundCall(
-        ref.externalSessionId,
-        "call_research",
-        "subagent",
-        { agent: "research", prompt: "Find references" },
-        { sessionID: CHILD },
-      );
-      events.backgroundCall(
-        CHILD,
-        "call_watch",
-        "shell",
-        { command: "bun test --watch" },
-        { shellID: "sh_watch", truncated: false },
-      );
+      events.subagent("call_research");
+      events.shell(CHILD, "watch", "bun test --watch");
       await flush();
 
       // The subagent task belongs to the parent, so the child tree does not contain it.
@@ -1033,13 +938,7 @@ describe("OpenCode background tasks", () => {
   test("rejects a one-task stop with the reason after the adapter lost the tracking of the tree", async () => {
     const { fixture, runtime, events, flush } = await prepareTree();
     try {
-      events.backgroundCall(
-        ref.externalSessionId,
-        "call_dev",
-        "shell",
-        { command: "bun run dev" },
-        { shellID: "sh_dev", truncated: false },
-      );
+      events.shell(ref.externalSessionId, "dev", "bun run dev");
       events.notice(ref.externalSessionId, "msg_dev_done", {
         text: "Done",
         metadata: { source: "shell", shellID: "sh_dev", state: "stopped" },
@@ -1072,13 +971,7 @@ describe("OpenCode background tasks", () => {
     });
     const lost = `The conversation '${CHILD}' was released while these background tasks still ran: 'bun run build'. OpenDucktor cannot confirm that they ended, so the status of the parent conversations is unavailable. Check the tasks, then restart the runtime.`;
     try {
-      events.backgroundCall(
-        CHILD,
-        "call_build",
-        "shell",
-        { command: "bun run build" },
-        { shellID: "sh_build", truncated: false },
-      );
+      events.shell(CHILD, "build", "bun run build");
       await flush();
       take();
 
@@ -1133,13 +1026,7 @@ describe("OpenCode background tasks", () => {
         ({ method, url }) => method === "DELETE" && url.pathname.startsWith("/api/shell/"),
       );
     try {
-      events.backgroundCall(
-        GRANDCHILD,
-        "call_build",
-        "shell",
-        { command: "bun run build" },
-        { shellID: "sh_build", truncated: false },
-      );
+      events.shell(GRANDCHILD, "build", "bun run build");
       await flush();
       expect(lifecycle(take()).at(-1)).toEqual({
         background: ref.externalSessionId,
@@ -1184,13 +1071,7 @@ describe("OpenCode background tasks", () => {
     );
     const lost = `The conversation '${CHILD}' was released while 1 background task result was not delivered. OpenDucktor cannot confirm that they ended, so the status of the parent conversations is unavailable. Check the tasks, then restart the runtime.`;
     try {
-      events.backgroundCall(
-        CHILD,
-        "call_build",
-        "shell",
-        { command: "bun run build" },
-        { shellID: "sh_build", truncated: false },
-      );
+      events.shell(CHILD, "build", "bun run build");
       events.notice(CHILD, "msg_build_done", shellNotice("sh_build", "bun run build"));
       await flush();
       expect(lifecycle(take()).at(-1)).toEqual({
@@ -1230,22 +1111,14 @@ describe("OpenCode background tasks", () => {
     );
     const interrupts = () =>
       fixture.requests.filter(({ url }) => url.pathname.endsWith("/interrupt")).length;
-    const callResearch = (call: string) =>
-      events.backgroundCall(
-        ref.externalSessionId,
-        call,
-        "subagent",
-        { agent: "research", prompt: "Find references" },
-        { sessionID: CHILD },
-      );
     try {
-      callResearch("call_first");
+      events.subagent("call_first");
       events.notice(ref.externalSessionId, "msg_first_done", {
         text: `<background-result kind="subagent" sessionID="${CHILD}" state="completed" description="Find references">\nFound\n</background-result>`,
         metadata: { source: "subagent", childID: CHILD, agent: "research", state: "completed" },
       });
       events.delivered(ref.externalSessionId, "msg_first_done");
-      callResearch("call_again");
+      events.subagent("call_again");
       await flush();
       take();
 
@@ -1269,38 +1142,23 @@ describe("OpenCode background tasks", () => {
   });
 
   test("stops every task of the tree and keeps undelivered results without a wake", async () => {
-    let push!: (sessionID: string, inboxID: string, shellID: string) => void;
     const { fixture, runtime, events, flush, take, kept } = await prepareTree(({ url, method }) => {
       if (method === "DELETE" && url.pathname === "/api/shell/sh_dev") {
         // OpenCode fails the job of a removed shell and sends its notice.
-        push(ref.externalSessionId, "msg_dev_done", "sh_dev");
-        return noContent();
-      }
-      if (method === "DELETE" && url.pathname.includes("/inbox/")) {
-        events.cancelled(ref.externalSessionId, url.pathname.split("/").at(-1)!);
+        events.notice(
+          ref.externalSessionId,
+          "msg_dev_done",
+          shellNotice("sh_dev", "bun run dev", "error"),
+        );
         return noContent();
       }
       if (url.pathname.endsWith("/interrupt")) return interruptReply(events, url);
       return undefined;
     });
-    push = (sessionID, inboxID, shellID) =>
-      events.notice(sessionID, inboxID, shellNotice(shellID, "bun run dev", "error"));
     try {
-      events.backgroundCall(
-        ref.externalSessionId,
-        "call_lint",
-        "shell",
-        { command: "bun run lint" },
-        { shellID: "sh_lint", truncated: false },
-      );
+      events.shell(ref.externalSessionId, "lint", "bun run lint");
       events.notice(ref.externalSessionId, "msg_lint_done", shellNotice("sh_lint", "bun run lint"));
-      events.backgroundCall(
-        ref.externalSessionId,
-        "call_dev",
-        "shell",
-        { command: "bun run dev" },
-        { shellID: "sh_dev", truncated: false },
-      );
+      events.shell(ref.externalSessionId, "dev", "bun run dev");
       await flush();
       take();
       const from = fixture.requests.length;
@@ -1343,11 +1201,11 @@ describe("OpenCode background tasks", () => {
         idle: ref.externalSessionId,
         outcome: undefined,
       });
-      expect(
-        lifecycle(signals)
-          .filter((item) => "background" in item)
-          .at(-1),
-      ).toEqual({ background: ref.externalSessionId, tasks: [], resultPending: false });
+      expect(lastBackground(signals)).toEqual({
+        background: ref.externalSessionId,
+        tasks: [],
+        resultPending: false,
+      });
       // The cards of the stopped calls keep their results.
       const cards = new Map(
         signals.flatMap((signal) =>
@@ -1372,8 +1230,7 @@ describe("OpenCode background tasks", () => {
   });
 
   test("stops a task that a woken conversation starts while Stop session waits", async () => {
-    let events!: TreeEvents;
-    const tree = await prepareTree(({ url, method }) => {
+    const { fixture, runtime, events, flush, take } = await prepareTree(({ url, method }) => {
       if (method === "DELETE" && url.pathname.startsWith("/api/shell/")) {
         const shellID = url.pathname.split("/").at(-1)!;
         events.notice(CHILD, `msg_${shellID}_done`, shellNotice(shellID, shellID, "error"));
@@ -1382,34 +1239,15 @@ describe("OpenCode background tasks", () => {
         if (shellID === "sh_one") {
           events.started(CHILD);
           events.delivered(CHILD, "msg_sh_one_done");
-          events.backgroundCall(
-            CHILD,
-            "call_replacement",
-            "shell",
-            { command: "sh_replacement" },
-            { shellID: "sh_replacement", truncated: false },
-          );
+          events.shell(CHILD, "replacement", "sh_replacement");
         }
-        return noContent();
-      }
-      if (method === "DELETE" && url.pathname.includes("/inbox/")) {
-        events.cancelled(CHILD, url.pathname.split("/").at(-1)!);
         return noContent();
       }
       if (url.pathname.endsWith("/interrupt")) return interruptReply(events, url);
       return undefined;
     });
-    events = tree.events;
-    const { fixture, runtime, flush, take } = tree;
     try {
-      for (const shellID of ["sh_one", "sh_two"])
-        events.backgroundCall(
-          CHILD,
-          `call_${shellID}`,
-          "shell",
-          { command: shellID },
-          { shellID, truncated: false },
-        );
+      for (const name of ["one", "two"]) events.shell(CHILD, name, `sh_${name}`);
       await flush();
       take();
       const from = fixture.requests.length;
@@ -1428,11 +1266,7 @@ describe("OpenCode background tasks", () => {
         requests.filter((request) => request === `POST /api/session/${CHILD}/interrupt`),
       ).toHaveLength(1);
       await flush();
-      expect(
-        lifecycle(take())
-          .filter((item) => "background" in item)
-          .at(-1),
-      ).toEqual({
+      expect(lastBackground(take())).toEqual({
         background: ref.externalSessionId,
         tasks: [],
         resultPending: false,
@@ -1443,35 +1277,20 @@ describe("OpenCode background tasks", () => {
   });
 
   test("fails Stop session when the tree keeps starting tasks, and keeps the last task", async () => {
-    let events!: TreeEvents;
-    const tree = await prepareTree(({ url, method }) => {
+    const { fixture, runtime, events, flush, take } = await prepareTree(({ url, method }) => {
       if (method === "DELETE" && url.pathname.startsWith("/api/shell/")) {
         // The conversation starts the next task before the stopped one ends.
         const shellID = url.pathname.split("/").at(-1)!;
-        const next = `sh_${Number(shellID.slice(3)) + 1}`;
-        events.backgroundCall(
-          ref.externalSessionId,
-          `call_${next}`,
-          "shell",
-          { command: `watch ${next}` },
-          { shellID: next, truncated: false },
-        );
+        const next = Number(shellID.slice(3)) + 1;
+        events.shell(ref.externalSessionId, `${next}`, `watch sh_${next}`);
         events.notice(ref.externalSessionId, `msg_${shellID}_done`, shellNotice(shellID, shellID));
         return noContent();
       }
       if (url.pathname.endsWith("/interrupt")) return interruptReply(events, url);
       return undefined;
     });
-    events = tree.events;
-    const { fixture, runtime, flush, take } = tree;
     try {
-      events.backgroundCall(
-        ref.externalSessionId,
-        "call_sh_0",
-        "shell",
-        { command: "watch sh_0" },
-        { shellID: "sh_0", truncated: false },
-      );
+      events.shell(ref.externalSessionId, "0", "watch sh_0");
       await flush();
       take();
       const failed = await runtime.connection.stopSession(ref).catch((cause: unknown) => cause);
@@ -1484,11 +1303,7 @@ describe("OpenCode background tasks", () => {
         ),
       ).toHaveLength(3);
       await flush();
-      expect(
-        lifecycle(take())
-          .filter((item) => "background" in item)
-          .at(-1),
-      ).toEqual({
+      expect(lastBackground(take())).toEqual({
         background: ref.externalSessionId,
         tasks: ["shell:sh_3"],
         resultPending: true,
@@ -1499,10 +1314,7 @@ describe("OpenCode background tasks", () => {
   });
 
   test("waits for the end of the interrupted reply before Stop session checks the tree", async () => {
-    let answered!: () => void;
-    const answer = new Promise<void>((resolve) => {
-      answered = resolve;
-    });
+    const { promise: answer, resolve: answered } = Promise.withResolvers<void>();
     let rootInterrupts = 0;
     const { fixture, runtime, events, flush, take } = await prepareTree(({ url, method }) => {
       if (method === "DELETE" && url.pathname === "/api/shell/sh_late") {
@@ -1511,10 +1323,6 @@ describe("OpenCode background tasks", () => {
           "msg_late_done",
           shellNotice("sh_late", "bun run dev", "error"),
         );
-        return noContent();
-      }
-      if (method === "DELETE" && url.pathname.includes("/inbox/")) {
-        events.cancelled(ref.externalSessionId, url.pathname.split("/").at(-1)!);
         return noContent();
       }
       if (url.pathname === `/api/session/${ref.externalSessionId}/interrupt`) {
@@ -1539,13 +1347,7 @@ describe("OpenCode background tasks", () => {
       expect(stopped).toBe(false);
 
       // The reply started a background shell before its interruption.
-      events.backgroundCall(
-        ref.externalSessionId,
-        "call_late",
-        "shell",
-        { command: "bun run dev" },
-        { shellID: "sh_late", truncated: false },
-      );
+      events.shell(ref.externalSessionId, "late", "bun run dev");
       events.interrupted(ref.externalSessionId);
       await stopping;
       expect(
@@ -1556,11 +1358,7 @@ describe("OpenCode background tasks", () => {
           .map(({ url }) => url.pathname),
       ).toEqual(["/api/shell/sh_late"]);
       await flush();
-      expect(
-        lifecycle(take())
-          .filter((item) => "background" in item)
-          .at(-1),
-      ).toEqual({
+      expect(lastBackground(take())).toEqual({
         background: ref.externalSessionId,
         tasks: [],
         resultPending: false,
@@ -1571,10 +1369,7 @@ describe("OpenCode background tasks", () => {
   });
 
   test("fails Stop session when the runtime is released before the interrupted reply ends", async () => {
-    let answered!: () => void;
-    const answer = new Promise<void>((resolve) => {
-      answered = resolve;
-    });
+    const { promise: answer, resolve: answered } = Promise.withResolvers<void>();
     const { runtime, events, flush } = await prepareTree(({ url }) => {
       if (!url.pathname.endsWith("/interrupt")) return undefined;
       answered();
@@ -1591,24 +1386,16 @@ describe("OpenCode background tasks", () => {
   });
 
   test("fails Stop session when the runtime is released before the wait for the stopped task starts", async () => {
-    let release!: () => Promise<void>;
     const { runtime, events, flush } = await prepareTree(({ url, method }) => {
       if (method === "DELETE" && url.pathname === "/api/shell/sh_dev") {
         // The release comes after OpenCode removed the shell, before its notice arrives.
-        void release();
+        void runtime.release();
         return noContent();
       }
       if (url.pathname.endsWith("/interrupt")) return interruptReply(events, url);
       return undefined;
     });
-    release = () => runtime.release();
-    events.backgroundCall(
-      ref.externalSessionId,
-      "call_dev",
-      "shell",
-      { command: "bun run dev" },
-      { shellID: "sh_dev", truncated: false },
-    );
+    events.shell(ref.externalSessionId, "dev", "bun run dev");
     await flush();
     const failed = await runtime.connection.stopSession(ref).catch((cause: unknown) => cause);
     expect(String(failed)).toContain("OpenCode could not stop the background tasks");
@@ -1616,22 +1403,14 @@ describe("OpenCode background tasks", () => {
   });
 
   test("fails Stop session when the child is released before the wait for its stopped task starts", async () => {
-    let releaseChild!: () => Promise<void>;
     const { runtime, events, flush } = await prepareTree(({ url, method }) => {
       if (method === "DELETE" && url.pathname === "/api/shell/sh_build")
-        return releaseChild().then(noContent);
+        return runtime.connection.releaseSession(childRef).then(noContent);
       if (url.pathname.endsWith("/interrupt")) return interruptReply(events, url);
       return undefined;
     });
-    releaseChild = () => runtime.connection.releaseSession(childRef);
     try {
-      events.backgroundCall(
-        CHILD,
-        "call_build",
-        "shell",
-        { command: "bun run build" },
-        { shellID: "sh_build", truncated: false },
-      );
+      events.shell(CHILD, "build", "bun run build");
       await flush();
       const failed = await runtime.connection.stopSession(ref).catch((cause: unknown) => cause);
       expect(String(failed)).toContain("OpenCode could not stop the background tasks");
@@ -1649,13 +1428,7 @@ describe("OpenCode background tasks", () => {
       return undefined;
     });
     try {
-      events.backgroundCall(
-        ref.externalSessionId,
-        "call_dev",
-        "shell",
-        { command: "bun run dev" },
-        { shellID: "sh_dev", truncated: false },
-      );
+      events.shell(ref.externalSessionId, "dev", "bun run dev");
       await flush();
       take();
       const failed = await runtime.connection.stopSession(ref).catch((cause: unknown) => cause);
@@ -1668,9 +1441,8 @@ describe("OpenCode background tasks", () => {
   });
 
   test("stops a task that a conversation starts when it takes a result during its cancellation", async () => {
-    let events!: TreeEvents;
     let childInterrupts = 0;
-    const tree = await prepareTree(({ url, method }) => {
+    const { fixture, runtime, events, flush, take, kept } = await prepareTree(({ url, method }) => {
       if (method === "DELETE" && url.pathname.startsWith("/api/shell/")) {
         const shellID = url.pathname.split("/").at(-1)!;
         events.notice(CHILD, `msg_${shellID}_done`, shellNotice(shellID, shellID, "error"));
@@ -1681,18 +1453,8 @@ describe("OpenCode background tasks", () => {
         // reply then ended by itself. OpenCode answers the cancellation conflict with success.
         events.started(CHILD);
         events.delivered(CHILD, "msg_sh_build_done");
-        events.backgroundCall(
-          CHILD,
-          "call_replacement",
-          "shell",
-          { command: "sh_replacement" },
-          { shellID: "sh_replacement", truncated: false },
-        );
+        events.shell(CHILD, "replacement", "sh_replacement");
         events.succeeded(CHILD);
-        return noContent();
-      }
-      if (method === "DELETE" && url.pathname.includes("/inbox/")) {
-        events.cancelled(CHILD, url.pathname.split("/").at(-1)!);
         return noContent();
       }
       if (url.pathname === `/api/session/${CHILD}/interrupt`) {
@@ -1704,16 +1466,8 @@ describe("OpenCode background tasks", () => {
       if (url.pathname.endsWith("/interrupt")) return interruptReply(events, url);
       return undefined;
     });
-    events = tree.events;
-    const { fixture, runtime, flush, take, kept } = tree;
     try {
-      events.backgroundCall(
-        CHILD,
-        "call_build",
-        "shell",
-        { command: "sh_build" },
-        { shellID: "sh_build", truncated: false },
-      );
+      events.shell(CHILD, "build", "sh_build");
       await flush();
       take();
       await runtime.connection.stopSession(ref);
@@ -1739,11 +1493,7 @@ describe("OpenCode background tasks", () => {
         ]),
       );
       await flush();
-      expect(
-        lifecycle(take())
-          .filter((item) => "background" in item)
-          .at(-1),
-      ).toEqual({
+      expect(lastBackground(take())).toEqual({
         background: ref.externalSessionId,
         tasks: [],
         resultPending: false,
@@ -1759,10 +1509,7 @@ describe("OpenCode background tasks", () => {
   ])(
     "fails Stop session with the reason when the end notice of a stopped task is unreadable, %s the removal answer",
     async (_order, noticeFirst) => {
-      let removed!: () => void;
-      const removal = new Promise<void>((resolve) => {
-        removed = resolve;
-      });
+      const { promise: removal, resolve: removed } = Promise.withResolvers<void>();
       const { runtime, events, flush, take } = await prepareTree(({ url, method }) => {
         if (method === "DELETE" && url.pathname === "/api/shell/sh_dev") {
           if (noticeFirst) unreadableNotice();
@@ -1778,13 +1525,7 @@ describe("OpenCode background tasks", () => {
           metadata: { source: "shell", shellID: "sh_dev", state: "stopped" },
         });
       try {
-        events.backgroundCall(
-          ref.externalSessionId,
-          "call_dev",
-          "shell",
-          { command: "bun run dev" },
-          { shellID: "sh_dev", truncated: false },
-        );
+        events.shell(ref.externalSessionId, "dev", "bun run dev");
         await flush();
         take();
         const stopping = runtime.connection.stopSession(ref).catch((cause: unknown) => cause);
@@ -1815,14 +1556,8 @@ describe("OpenCode background tasks", () => {
   ])(
     "interrupts a reply that a task result starts %s, and waits for its end",
     async (_when, duringRootInterrupt) => {
-      let received!: () => void;
-      const rootInterruptReceived = new Promise<void>((resolve) => {
-        received = resolve;
-      });
-      let answer!: () => void;
-      const rootAnswer = new Promise<void>((resolve) => {
-        answer = resolve;
-      });
+      const { promise: rootInterruptReceived, resolve: received } = Promise.withResolvers<void>();
+      const { promise: rootAnswer, resolve: answer } = Promise.withResolvers<void>();
       const { fixture, runtime, events, flush, take } = await prepareTree(({ url }) => {
         if (url.pathname === `/api/session/${ref.externalSessionId}/interrupt`) {
           received();
@@ -1841,13 +1576,7 @@ describe("OpenCode background tasks", () => {
         await flush();
       };
       try {
-        events.backgroundCall(
-          CHILD,
-          "call_build",
-          "shell",
-          { command: "bun run build" },
-          { shellID: "sh_build", truncated: false },
-        );
+        events.shell(CHILD, "build", "bun run build");
         await flush();
         if (!duringRootInterrupt) await childTakesResult();
         take();

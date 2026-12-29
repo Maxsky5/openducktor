@@ -15,7 +15,7 @@ import { PendingFeedbackRow } from "@/features/feedback/pending-feedback-row";
 import { type FakeHighlight, installFakeHighlights } from "@/test-utils/fake-highlights";
 import { createCitationSourceRegistry } from "./citation-source-registry";
 import { CitationSurface } from "./citation-surface";
-import { readCitationSource } from "@openducktor/frontend-core/citations/chat-citations";
+import { readCitationSources } from "@openducktor/frontend-core/citations/chat-citations";
 
 const OWNER = toChatCitationOwnerKey({ workspaceId: "w", workspaceSessionId: "s" })!;
 const MESSAGES: AgentChatMessage[] = [
@@ -56,10 +56,7 @@ const Harness = ({ citable, children }: { citable: boolean; children?: ReactNode
         registry={registry}
         ownerKey={OWNER}
         containerRef={containerRef}
-        sourceOf={(key) => {
-          const message = MESSAGES.find((candidate) => candidate.id === key);
-          return message ? readCitationSource(MESSAGES, message) : null;
-        }}
+        sourceOf={(key) => readCitationSources(MESSAGES).get(key) ?? null}
       >
         <div ref={containerRef}>
           <CitationSourceRoot

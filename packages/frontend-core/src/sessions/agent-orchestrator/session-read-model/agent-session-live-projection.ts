@@ -1,19 +1,18 @@
 import type {
   AgentSessionAssociation,
   AgentSessionLiveEnvelope,
-  AgentSessionLivePendingApprovalRequest,
-  AgentSessionLivePendingQuestionRequest,
-  AgentSessionLiveRef,
   AgentSessionLiveSnapshot,
 } from "@openducktor/contracts";
 import {
   agentSessionStatusFromActivity,
-  agentSessionScopesEqual,
   describeAgentSessionScope,
   resolveAgentSessionAssociationTransition,
 } from "@openducktor/core";
 import { replaceEqualDeep } from "@tanstack/react-query";
-import { agentSessionIdentityKey } from "../../../lib/agent-session-identity";
+import {
+  agentSessionIdentityKey,
+  toAgentSessionIdentity,
+} from "../../../lib/agent-session-identity";
 import {
   type AgentSessionCollection,
   editAgentSessionCollection,
@@ -21,9 +20,7 @@ import {
   replaceAgentSession,
 } from "../../agent-session-collection";
 import type {
-  AgentApprovalRequest,
   AgentPendingInputSource,
-  AgentQuestionRequest,
   AgentSessionIdentity,
   AgentSessionRuntimeTarget,
   AgentSessionState,
@@ -137,23 +134,6 @@ export const rebuildProjectedPendingInput = (
   return rebuilt ?? collection;
 };
 
-const toSessionIdentity = (ref: AgentSessionLiveRef): AgentSessionIdentity => ({
-  runnerId: ref.runnerId,
-  externalSessionId: ref.externalSessionId,
-  runtimeKind: ref.runtimeKind,
-  workingDirectory: ref.workingDirectory,
-});
-
-const agentSessionLiveSnapshotsByIdentityKey = (
-  snapshots: readonly AgentSessionLiveSnapshot[],
-): ReadonlyMap<string, AgentSessionLiveSnapshot> =>
-  new Map(
-    snapshots.map((snapshot) => [
-      agentSessionIdentityKey(toSessionIdentity(snapshot.ref)),
-      snapshot,
-    ]),
-  );
-
 const isTerminalSessionStatus = (status: AgentSessionState["status"]): boolean =>
   status === "stopped" || status === "error";
 
@@ -256,174 +236,6 @@ const settleAbsentSessionActivity = (
   return { status: "idle", pendingUserMessageStartedAt: undefined };
 };
 
-type PendingInputRouting = {
-  source: AgentPendingInputSource;
-  responseSession: AgentSessionRuntimeTarget;
-};
-
-const toApprovalRequest = (
-  request: AgentSessionLivePendingApprovalRequest,
-  routing?: PendingInputRouting,
-): AgentApprovalRequest => {
-  const approval: AgentApprovalRequest = {
-    requestId: request.requestId,
-    requestType: request.requestType,
-    title: request.title,
-  };
-  if (request.summary !== undefined) {
-    approval.summary = request.summary;
-  }
-  if (request.details !== undefined) {
-    approval.details = request.details;
-  }
-  if (request.affectedPaths !== undefined) {
-    approval.affectedPaths = request.affectedPaths;
-  }
-  if (request.command !== undefined) {
-    const command: NonNullable<AgentApprovalRequest["command"]> = {
-      command: request.command.command,
-    };
-    if (request.command.workingDirectory !== undefined) {
-      command.workingDirectory = request.command.workingDirectory;
-    }
-    approval.command = command;
-  }
-  if (request.action !== undefined) {
-    const action: NonNullable<AgentApprovalRequest["action"]> = { name: request.action.name };
-    if (request.action.description !== undefined) {
-      action.description = request.action.description;
-    }
-    approval.action = action;
-  }
-  if (request.tool !== undefined) {
-    const tool: NonNullable<AgentApprovalRequest["tool"]> = { name: request.tool.name };
-    if (request.tool.title !== undefined) {
-      tool.title = request.tool.title;
-    }
-    if (request.tool.input !== undefined) {
-      tool.input = request.tool.input;
-    }
-    approval.tool = tool;
-  }
-  if (request.mutation !== undefined) {
-    approval.mutation = request.mutation;
-  }
-  if (request.supportedReplyOutcomes !== undefined) {
-    approval.supportedReplyOutcomes = request.supportedReplyOutcomes;
-  }
-  if (request.persistentGrant !== undefined) {
-    approval.persistentGrant = request.persistentGrant;
-  }
-  if (request.rejectGroupId !== undefined) {
-    approval.rejectGroupId = request.rejectGroupId;
-  }
-  if (routing) {
-    approval.source = routing.source;
-    approval.responseSession = routing.responseSession;
-  }
-  return approval;
-};
-
-const toQuestionRequest = (
-  request: AgentSessionLivePendingQuestionRequest,
-  routing?: PendingInputRouting,
-): AgentQuestionRequest => {
-  const questions: AgentQuestionRequest["questions"] = request.questions.map((question) => {
-    const projectedQuestion: AgentQuestionRequest["questions"][number] = {
-      header: question.header,
-      question: question.question,
-      options: question.options,
-    };
-    if (question.multiple !== undefined) {
-      projectedQuestion.multiple = question.multiple;
-    }
-    if (question.custom !== undefined) {
-      projectedQuestion.custom = question.custom;
-    }
-    if (question.required !== undefined) {
-      projectedQuestion.required = question.required;
-    }
-    return projectedQuestion;
-  });
-  const questionRequest: AgentQuestionRequest = { requestId: request.requestId, questions };
-  if (request.requestInstanceId !== undefined) {
-    questionRequest.requestInstanceId = request.requestInstanceId;
-  }
-  if (request.blocking !== undefined) {
-    questionRequest.blocking = request.blocking;
-  }
-  if (request.canCancel !== undefined) {
-    questionRequest.canCancel = request.canCancel;
-  }
-  if (request.unsupportedReason !== undefined) {
-    questionRequest.unsupportedReason = request.unsupportedReason;
-  }
-  if (routing) {
-    questionRequest.source = routing.source;
-    questionRequest.responseSession = routing.responseSession;
-  }
-  return questionRequest;
-};
-
-export const toContextUsage = (
-  contextUsage: AgentSessionLiveSnapshot["contextUsage"],
-): Exclude<AgentSessionState["contextUsage"], undefined> => {
-  if (contextUsage === null) {
-    return null;
-  }
-  const projected: NonNullable<AgentSessionState["contextUsage"]> = {
-    totalTokens: contextUsage.totalTokens,
-  };
-  if (contextUsage.contextWindow !== undefined) {
-    projected.contextWindow = contextUsage.contextWindow;
-  }
-  if (contextUsage.outputLimit !== undefined) {
-    projected.outputLimit = contextUsage.outputLimit;
-  }
-  if (contextUsage.providerId !== undefined) {
-    projected.providerId = contextUsage.providerId;
-  }
-  if (contextUsage.modelId !== undefined) {
-    projected.modelId = contextUsage.modelId;
-  }
-  if (contextUsage.variant !== undefined) {
-    projected.variant = contextUsage.variant;
-  }
-  if (contextUsage.profileId !== undefined) {
-    projected.profileId = contextUsage.profileId;
-  }
-  return projected;
-};
-
-const sameContextUsage = (
-  current: Exclude<AgentSessionState["contextUsage"], undefined>,
-  incoming: AgentSessionLiveSnapshot["contextUsage"],
-): boolean => {
-  if (!current || !incoming) {
-    return current === incoming;
-  }
-  return (
-    current.totalTokens === incoming.totalTokens &&
-    current.contextWindow === incoming.contextWindow &&
-    current.outputLimit === incoming.outputLimit &&
-    current.providerId === incoming.providerId &&
-    current.modelId === incoming.modelId &&
-    current.variant === incoming.variant &&
-    current.profileId === incoming.profileId
-  );
-};
-
-const sameGoal = (
-  left: AgentSessionLiveSnapshot["goal"],
-  right: AgentSessionLiveSnapshot["goal"],
-): boolean =>
-  left === right ||
-  (left !== undefined &&
-    right !== undefined &&
-    left.objective === right.objective &&
-    left.status === right.status &&
-    left.reason === right.reason);
-
 const toLiveSessionAssociation = (snapshot: AgentSessionLiveSnapshot): AgentSessionAssociation =>
   snapshot.repositoryScope ?? { kind: "unbound" };
 
@@ -441,31 +253,27 @@ const applyDirectSnapshot = (
       `Cannot apply live snapshot for session '${current.externalSessionId}' because its registered ${describeAgentSessionScope(transition.previous)} does not match the incoming ${describeAgentSessionScope(transition.incoming)}.`,
     );
   }
-  const sessionAssociation = sameSessionAssociation(
-    current.sessionAssociation,
-    transition.association,
-  )
-    ? current.sessionAssociation
-    : transition.association;
+  // The scopes of a bound session match here, so it keeps its association.
+  const sessionAssociation =
+    current.sessionAssociation.kind !== "unbound" || transition.association.kind === "unbound"
+      ? current.sessionAssociation
+      : transition.association;
   const selectedModel = current.selectedModel ?? snapshot.model ?? null;
   const currentContextUsage = current.contextUsage ?? null;
   const preserveLastMeasurement =
     snapshot.contextUsage === null && (current.status === "stopped" || current.status === "error");
-  const contextUsage =
-    preserveLastMeasurement || sameContextUsage(currentContextUsage, snapshot.contextUsage)
-      ? currentContextUsage
-      : toContextUsage(snapshot.contextUsage);
+  const contextUsage = preserveLastMeasurement
+    ? currentContextUsage
+    : replaceEqualDeep(currentContextUsage, snapshot.contextUsage);
   const activity = projectSessionSnapshotActivity(current, snapshot);
-  const directApprovals = snapshot.pendingApprovals.map((request) => toApprovalRequest(request));
-  const directQuestions = snapshot.pendingQuestions.map((request) => toQuestionRequest(request));
   const childApprovals = current.pendingApprovals.filter((request) => request.source !== undefined);
   const childQuestions = current.pendingQuestions.filter((request) => request.source !== undefined);
   const pendingApprovals = reuseEqualRequests(current.pendingApprovals, [
-    ...directApprovals,
+    ...snapshot.pendingApprovals,
     ...childApprovals,
   ]);
   const pendingQuestions = reuseEqualRequests(current.pendingQuestions, [
-    ...directQuestions,
+    ...snapshot.pendingQuestions,
     ...childQuestions,
   ]);
 
@@ -481,7 +289,7 @@ const applyDirectSnapshot = (
     pendingApprovals,
     pendingQuestions,
     contextUsage,
-    goal: sameGoal(current.goal, snapshot.goal) ? current.goal : snapshot.goal,
+    goal: replaceEqualDeep(current.goal, snapshot.goal),
     deniedActions:
       snapshot.deniedActions && snapshot.deniedActions.length > 0
         ? replaceEqualDeep(current.deniedActions, snapshot.deniedActions)
@@ -503,7 +311,7 @@ export const createSessionFromLiveIdentity = (
   sessionAssociation: AgentSessionAssociation,
 ): AgentSessionState => {
   return {
-    ...toSessionIdentity(ref),
+    ...toAgentSessionIdentity(ref),
     title,
     sessionAssociation,
     status: "idle",
@@ -525,17 +333,6 @@ export const createObservedSession = (
 ): AgentSessionState =>
   applyDirectSnapshot(createSessionFromLiveIdentity(snapshot, association), snapshot);
 
-const sameSessionAssociation = (
-  left: AgentSessionAssociation,
-  right: AgentSessionAssociation,
-): boolean => {
-  if (left.kind !== right.kind) {
-    return false;
-  }
-  if (left.kind === "unbound" || right.kind === "unbound") return true;
-  return agentSessionScopesEqual(left, right);
-};
-
 export const closeProjectedBackgroundQuestions = (
   collection: AgentSessionCollection,
   identity: AgentSessionIdentity,
@@ -549,25 +346,30 @@ export const closeProjectedBackgroundQuestions = (
   return rebuildProjectedPendingInput(replaceAgentSession(collection, { ...session, ...closed }));
 };
 
+/** The live fields that a session loses when no live evidence covers them. */
+const NO_LIVE_STATE = {
+  runtimeStatusMessage: null,
+  foregroundTurnActive: undefined,
+  runningTurnModel: undefined,
+  statusUnavailableReason: null,
+  goal: undefined,
+  deniedActions: undefined,
+  mcpNotices: undefined,
+  composerPrediction: undefined,
+  backgroundTasks: undefined,
+  backgroundResultPending: undefined,
+  contextUsage: null,
+} satisfies Partial<AgentSessionState>;
+
 const settleRemovedDirectSession = (session: AgentSessionState): AgentSessionState => {
   const activity = settleAbsentSessionActivity(session);
   return {
     ...session,
     ...activity,
-    runtimeStatusMessage: null,
+    ...NO_LIVE_STATE,
     livePresence: "absent",
-    foregroundTurnActive: undefined,
-    runningTurnModel: undefined,
-    statusUnavailableReason: null,
-    goal: undefined,
-    deniedActions: undefined,
-    mcpNotices: undefined,
-    composerPrediction: undefined,
-    backgroundTasks: undefined,
-    backgroundResultPending: undefined,
     pendingApprovals: session.pendingApprovals.filter((request) => request.source !== undefined),
     pendingQuestions: session.pendingQuestions.filter((request) => request.source !== undefined),
-    contextUsage: null,
   };
 };
 
@@ -593,20 +395,10 @@ export const resetSessionLiveStateForSnapshot = (
             messages,
             session.messages.version + 1,
           ),
-    runtimeStatusMessage: null,
+    ...NO_LIVE_STATE,
     livePresence: hasLiveSnapshot ? "present" : "absent",
-    foregroundTurnActive: undefined,
-    runningTurnModel: undefined,
-    statusUnavailableReason: null,
-    goal: undefined,
-    deniedActions: undefined,
-    mcpNotices: undefined,
-    composerPrediction: undefined,
-    backgroundTasks: undefined,
-    backgroundResultPending: undefined,
     pendingApprovals: [],
     pendingQuestions: [],
-    contextUsage: null,
   };
 };
 
@@ -631,7 +423,9 @@ export const buildAgentSessionLiveCollection = ({
   current: AgentSessionCollection;
   snapshots: readonly AgentSessionLiveSnapshot[];
 }): AgentSessionCollection => {
-  const liveSnapshots = agentSessionLiveSnapshotsByIdentityKey(snapshots);
+  const liveSnapshots = new Map(
+    snapshots.map((snapshot) => [agentSessionIdentityKey(snapshot.ref), snapshot]),
+  );
   const collection = editAgentSessionCollection(current, (draft) => {
     for (const session of current.values()) {
       if (runnerId !== undefined && runnerId !== session.runnerId) continue;
@@ -668,7 +462,7 @@ export const applyLiveSnapshotsToAddedSessions = ({
   const added: AgentSessionLiveSnapshot[] = [];
   let children: { snapshot: AgentSessionLiveSnapshot; parent: AgentSessionIdentity }[] = [];
   for (const snapshot of snapshots) {
-    const identity = toSessionIdentity(snapshot.ref);
+    const identity = toAgentSessionIdentity(snapshot.ref);
     if (getAgentSession(previous, identity)) {
       continue;
     }
@@ -695,7 +489,7 @@ export const applyLiveSnapshotsToAddedSessions = ({
     for (const child of children) {
       if (isAddedParent(child.parent)) {
         added.push(child.snapshot);
-        placedChildKeys.add(agentSessionIdentityKey(toSessionIdentity(child.snapshot.ref)));
+        placedChildKeys.add(agentSessionIdentityKey(toAgentSessionIdentity(child.snapshot.ref)));
       } else {
         waiting.push(child);
       }
@@ -722,7 +516,7 @@ const placeLiveSnapshots = (
       const deferred: AgentSessionLiveSnapshot[] = [];
       let applied = 0;
       for (const snapshot of remaining) {
-        const session = draft.get(toSessionIdentity(snapshot.ref));
+        const session = draft.get(toAgentSessionIdentity(snapshot.ref));
         if (session) {
           draft.replace(applyDirectSnapshot(session, snapshot));
           applied += 1;
@@ -730,7 +524,7 @@ const placeLiveSnapshots = (
         }
         const parent = snapshot.parentExternalSessionId
           ? draft.get({
-              ...toSessionIdentity(snapshot.ref),
+              ...toAgentSessionIdentity(snapshot.ref),
               externalSessionId: snapshot.parentExternalSessionId,
             })
           : null;
@@ -757,7 +551,7 @@ export const applyAgentSessionLiveDelta = ({
 }): AgentSessionCollection => {
   if (envelope.type === "transcript_event") {
     if (envelope.provenance === "baseline") return current;
-    const identity = toSessionIdentity(envelope.event.sessionRef);
+    const identity = toAgentSessionIdentity(envelope.event.sessionRef);
     const session = getAgentSession(current, identity);
     if (!session) return current;
     const next = projectSessionTranscriptActivity(session, envelope.event);
@@ -772,29 +566,12 @@ export const applyAgentSessionLiveDelta = ({
     return next === session ? current : rebuildProjectedPendingInput(projected);
   }
   if (envelope.type === "session_upsert") {
-    const identity = toSessionIdentity(envelope.session.ref);
-    const session = getAgentSession(current, identity);
-    const parent = envelope.session.parentExternalSessionId
-      ? getAgentSession(current, {
-          ...identity,
-          externalSessionId: envelope.session.parentExternalSessionId,
-        })
-      : null;
-    const isRepositoryRoot = envelope.session.repositoryScope?.kind === "repository";
-    if (!session && !parent && !isRepositoryRoot) {
-      return current;
-    }
-    const withDirectSnapshot = replaceAgentSession(
-      current,
-      session
-        ? applyDirectSnapshot(session, envelope.session)
-        : createObservedSession(envelope.session),
-    );
-    return rebuildProjectedPendingInput(withDirectSnapshot);
+    const collection = placeLiveSnapshots(current, [envelope.session]);
+    return collection === current ? current : rebuildProjectedPendingInput(collection);
   }
 
   let collection = current;
-  const directSession = getAgentSession(collection, toSessionIdentity(envelope.ref));
+  const directSession = getAgentSession(collection, toAgentSessionIdentity(envelope.ref));
   if (directSession) {
     collection = replaceAgentSession(collection, settleRemovedDirectSession(directSession));
   }

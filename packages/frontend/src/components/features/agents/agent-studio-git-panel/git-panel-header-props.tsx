@@ -13,7 +13,7 @@ export function getGitInfoHeaderProps(
 ): ComponentProps<typeof GitInfoHeader> {
   const local = model.scopeStatesByScope.uncommitted;
   const counts = gitPanelTabCounts(model);
-  const props: ComponentProps<typeof GitInfoHeader> = {
+  return {
     contextKey: view.contextKey,
     workspaceId: model.gitProviderWorkspaceId ?? null,
     onDismissActionError: model.dismissActionError,
@@ -51,7 +51,6 @@ export function getGitInfoHeaderProps(
     detectPullRequestDisabledReason: model.detectPullRequestDisabledReason ?? null,
     isGitActionsLocked: model.isGitActionsLocked ?? false,
     gitActionsLockReason: model.gitActionsLockReason ?? null,
-    showLockReasonBanner: !view.conflict.hasConflict && (model.showLockReasonBanner ?? true),
     pushError: model.pushError ?? null,
     rebaseError: model.rebaseError ?? null,
     pushBranch: model.pushBranch ?? null,
@@ -65,13 +64,8 @@ export function getGitInfoHeaderProps(
     retryTargetBranches: model.retryTargetBranches,
     targetBranchOptions: model.targetBranchOptions ?? NO_TARGET_OPTIONS,
     targetBranchSelectionValue: model.targetBranchSelectionValue ?? "",
+    onUpdateTargetBranch: model.onUpdateTargetBranch,
+    repositoryBranchControl: model.repositoryBranchControl,
     onRefresh,
   };
-  if (model.onUpdateTargetBranch) {
-    props.onUpdateTargetBranch = model.onUpdateTargetBranch;
-  }
-  if (model.repositoryBranchControl) {
-    props.repositoryBranchControl = model.repositoryBranchControl;
-  }
-  return props;
 }

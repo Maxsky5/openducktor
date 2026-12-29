@@ -33,20 +33,15 @@ export type UsageLocations = {
   antigravity: string;
 };
 
-const canonicalFolderAsync = async (folder: string): Promise<string> => {
+/** The ID that the usage index stores for a history folder, or for the target of its links. */
+const usageSourceId = async (runtimeKind: RuntimeKind, folder: string): Promise<string> => {
   const resolved = path.resolve(folder);
-  try {
-    return await realpath(resolved);
-  } catch {
-    return resolved;
-  }
+  const canonicalPath = await realpath(resolved).catch(() => resolved);
+  return createHash("sha256")
+    .update(`${runtimeKind}\u0000${canonicalPath}`)
+    .digest("hex")
+    .slice(0, 16);
 };
-
-const hashUsageSourceId = (runtimeKind: RuntimeKind, canonicalPath: string): string =>
-  createHash("sha256").update(`${runtimeKind}\u0000${canonicalPath}`).digest("hex").slice(0, 16);
-
-const usageSourceIdOfAsync = async (runtimeKind: RuntimeKind, folder: string): Promise<string> =>
-  hashUsageSourceId(runtimeKind, await canonicalFolderAsync(folder));
 
 /**
  * The native history folders of each runtime, with the variables that each runtime reads:
@@ -72,95 +67,47 @@ export const resolveUsageLocations = (env: NodeJS.ProcessEnv, homeDir: string): 
   };
 };
 
-type UsageSourceDraft = {
-  readonly profileName: string;
-  readonly runtimeKind: RuntimeKind;
-  readonly canonicalTarget: string;
-  readonly toLocation: (id: string) => UsageSourceLocation;
-};
-
-const draftForRuntime = (
-  runtimeKind: RuntimeKind,
-  locations: UsageLocations,
-  profileName: string,
-): UsageSourceDraft => {
-  switch (runtimeKind) {
-    case "claude":
-      return {
-        profileName,
-        runtimeKind,
-        canonicalTarget: locations.claude,
-        toLocation: (id) => ({
-          id,
-          runtimeKind,
-          runtimeProfileNames: [profileName],
-          projectsDirectory: locations.claude,
-        }),
-      };
-    case "codex":
-      return {
-        profileName,
-        runtimeKind,
-        canonicalTarget: path.dirname(locations.codex[0] ?? ""),
-        toLocation: (id) => ({
-          id,
-          runtimeKind,
-          runtimeProfileNames: [profileName],
-          sessionDirectories: locations.codex,
-        }),
-      };
-    case "opencode":
-      return {
-        profileName,
-        runtimeKind,
-        canonicalTarget: locations.opencode.databaseFile ?? locations.opencode.directory,
-        toLocation: (id) => ({
-          id,
-          runtimeKind,
-          runtimeProfileNames: [profileName],
-          directory: locations.opencode.directory,
-          databaseFile: locations.opencode.databaseFile,
-        }),
-      };
-    case "antigravity":
-      return {
-        profileName,
-        runtimeKind,
-        canonicalTarget: locations.antigravity,
-        toLocation: (id) => ({
-          id,
-          runtimeKind,
-          runtimeProfileNames: [profileName],
-          conversationsDirectory: locations.antigravity,
-        }),
-      };
-  }
-};
-
-const locationsForProfile = (
+const usageSourceOf = (
   env: NodeJS.ProcessEnv,
   homeDir: string,
   profile: RuntimeProfileSettings,
-): UsageLocations => resolveUsageLocations(buildProfileNonSecretLaunch(env, profile).env, homeDir);
-
-const mergeUsageSourceEntries = (
-  entries: ReadonlyArray<{ readonly location: UsageSourceLocation; readonly profileName: string }>,
-): UsageSourceLocation[] => {
-  const sourcesById = new Map<string, { location: UsageSourceLocation; names: string[] }>();
-  for (const { location, profileName } of entries) {
-    const existing = sourcesById.get(location.id);
-    if (existing) {
-      if (!existing.names.includes(profileName)) {
-        existing.names.push(profileName);
-      }
-      continue;
+) => {
+  const { runtimeKind } = profile;
+  const runtimeProfileNames = [profile.name];
+  const locations = resolveUsageLocations(buildProfileNonSecretLaunch(env, profile).env, homeDir);
+  switch (runtimeKind) {
+    case "claude":
+      return {
+        canonicalTarget: locations.claude,
+        runtimeKind,
+        runtimeProfileNames,
+        projectsDirectory: locations.claude,
+      } as const;
+    case "codex":
+      return {
+        canonicalTarget: path.dirname(locations.codex[0] ?? ""),
+        runtimeKind,
+        runtimeProfileNames,
+        sessionDirectories: locations.codex,
+      } as const;
+    case "opencode": {
+      const { directory, databaseFile } = locations.opencode;
+      return {
+        canonicalTarget: databaseFile ?? directory,
+        runtimeKind,
+        runtimeProfileNames,
+        directory,
+        databaseFile,
+      } as const;
     }
-    sourcesById.set(location.id, { location, names: [profileName] });
+    case "antigravity":
+      return {
+        canonicalTarget: locations.antigravity,
+        runtimeKind,
+        runtimeProfileNames,
+        conversationsDirectory: locations.antigravity,
+      } as const;
   }
-  return [...sourcesById.values()].map(({ location, names }) => ({
-    ...location,
-    runtimeProfileNames: names,
-  }));
 };
 
 const configuredUsageSources = (
@@ -170,13 +117,7 @@ const configuredUsageSources = (
 ) =>
   profiles
     .filter(isRuntimeProfileConfiguredAndEnabled)
-    .map((profile) =>
-      draftForRuntime(
-        profile.runtimeKind,
-        locationsForProfile(env, homeDir, profile),
-        profile.name,
-      ),
-    );
+    .map((profile) => usageSourceOf(env, homeDir, profile));
 
 /**
  * Resolves one usage source per distinct history folder across enabled and configured profiles.
@@ -188,16 +129,19 @@ export const resolveUsageSourcesAsync = async (
   homeDir: string,
   profiles: readonly RuntimeProfileSettings[],
 ): Promise<UsageSourceLocation[]> => {
-  const drafts = configuredUsageSources(env, homeDir, profiles);
   const resolved = await Promise.all(
-    drafts.map(async (draft) => ({
-      profileName: draft.profileName,
-      location: draft.toLocation(
-        await usageSourceIdOfAsync(draft.runtimeKind, draft.canonicalTarget),
-      ),
+    configuredUsageSources(env, homeDir, profiles).map(async ({ canonicalTarget, ...source }) => ({
+      ...source,
+      id: await usageSourceId(source.runtimeKind, canonicalTarget),
     })),
   );
-  return mergeUsageSourceEntries(resolved);
+  const sources = new Map<string, UsageSourceLocation>();
+  for (const source of resolved) {
+    const first = sources.get(source.id) ?? source;
+    const names = new Set([...first.runtimeProfileNames, ...source.runtimeProfileNames]);
+    sources.set(source.id, { ...first, runtimeProfileNames: [...names] });
+  }
+  return [...sources.values()];
 };
 
 /** Compare physical histories only for a multi-runner read. The server sees no paths or file metadata. */
@@ -214,7 +158,7 @@ export const usageHistoryKeys = (
         homeDir,
         profiles,
       )) {
-        const id = await usageSourceIdOfAsync(runtimeKind, canonicalTarget);
+        const id = await usageSourceId(runtimeKind, canonicalTarget);
         if (keys.has(id)) continue;
         try {
           const { dev, ino, birthtimeNs } = await stat(canonicalTarget, { bigint: true });

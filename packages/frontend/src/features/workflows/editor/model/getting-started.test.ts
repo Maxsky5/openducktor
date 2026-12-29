@@ -12,10 +12,7 @@ const done = (steps: ReturnType<typeof gettingStartedSteps>) =>
 
 describe("getting started", () => {
   test("a blank workflow has every step left, and names the state to connect", () => {
-    const steps = gettingStartedSteps(newWorkflowDocument("flow", "Flow").definition, {
-      published: false,
-      hasDraft: true,
-    });
+    const steps = gettingStartedSteps(newWorkflowDocument("flow", "Flow").definition, 0);
     expect(done(steps)).toEqual([]);
     expect(steps[1]!.how).toContain("“Backlog”");
   });
@@ -24,28 +21,20 @@ describe("getting started", () => {
     let document = addState(newWorkflowDocument("flow", "Flow"), "Review").document;
     document = addEvent(document, "open", "review").document;
     document = addEvent(document, "review", "closed").document;
-    expect(
-      done(gettingStartedSteps(document.definition, { published: false, hasDraft: true })),
-    ).toEqual(["columns", "connect"]);
+    expect(done(gettingStartedSteps(document.definition, 0))).toEqual(["columns", "connect"]);
   });
 
-  test("a published copy of the built-in workflow has every step done", () => {
-    expect(
-      done(
-        gettingStartedSteps(builtinWorkflowDocument().definition, {
-          published: true,
-          hasDraft: false,
-        }),
-      ),
-    ).toEqual(["columns", "connect", "triggers", "agent", "publish"]);
+  test("the built-in workflow has every step done but the publication", () => {
+    expect(done(gettingStartedSteps(builtinWorkflowDocument().definition, 0))).toEqual([
+      "columns",
+      "connect",
+      "triggers",
+      "agent",
+    ]);
   });
 
   test("names the problems to fix while they block the publication", () => {
-    const steps = gettingStartedSteps(newWorkflowDocument("flow", "Flow").definition, {
-      published: false,
-      hasDraft: true,
-      errorCount: 2,
-    });
+    const steps = gettingStartedSteps(newWorkflowDocument("flow", "Flow").definition, 2);
     expect(steps.at(-1)).toMatchObject({ id: "publish", title: "Fix 2 problems", done: false });
   });
 });

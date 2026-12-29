@@ -25,13 +25,7 @@ export type AzureRemoteMappingDraft = {
 
 export type AzureRepositoryDraftField = keyof AzureRepositoryDraft;
 export type AzureRemoteMappingDraftField = keyof AzureRemoteMappingDraft;
-export type AzureRepositoryDraftErrors = {
-  deployment: string | null;
-  serviceUrl: string | null;
-  organization: string | null;
-  project: string | null;
-  name: string | null;
-};
+export type AzureRepositoryDraftErrors = { [Field in AzureRepositoryDraftField]: string | null };
 export type AzureRemoteMappingDraftErrors = {
   remoteName: string | null;
   fetchUrl: string | null;
@@ -49,7 +43,6 @@ export const isAzureDevOpsConnectionEventCurrent = (
   selection: AzureConnectionSelection,
 ): boolean =>
   event.workspaceId === selection.workspaceId &&
-  event.providerId === "azure_devops" &&
   event.configurationFingerprint === selection.configurationFingerprint &&
   event.attemptId === selection.attemptId;
 

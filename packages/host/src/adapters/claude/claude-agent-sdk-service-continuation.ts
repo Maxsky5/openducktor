@@ -12,7 +12,7 @@ import {
   HostValidationError,
   toHostOperationError,
 } from "../../effect/host-errors";
-import { loadClaudeHistory } from "./claude-agent-sdk-catalog";
+import { loadClaudeHistory } from "./claude-agent-sdk-history-loader";
 import {
   type ClaudeContinuationDecision,
   decideClaudeContinuation,

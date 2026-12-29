@@ -14,12 +14,7 @@ const workflowRecordKeySchema = (kind: string) =>
 const workflowFactIdSchema = workflowRecordKeySchema("Fact");
 export const workflowArtifactIdSchema = workflowRecordKeySchema("Artifact");
 
-export const workflowValueSchema = z.union([
-  z.string(),
-  z.number().finite(),
-  z.boolean(),
-  z.null(),
-]);
+const workflowValueSchema = z.union([z.string(), z.number().finite(), z.boolean(), z.null()]);
 export type WorkflowValue = z.infer<typeof workflowValueSchema>;
 
 export const workflowFactDefinitionSchema = z.discriminatedUnion("type", [

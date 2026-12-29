@@ -1,36 +1,5 @@
 import type { useSettingsTarget } from "./use-settings-target";
-import { hasAnyDirtySections } from "./settings-modal-save-policy";
-import { type JsonValue, jsonValuesEqual, type SettingsSnapshot } from "@openducktor/contracts";
-
-export type DirtySections = {
-  customAgentRoles: boolean;
-  general: boolean;
-  appearance: boolean;
-  chat: boolean;
-  notifications: boolean;
-  reusablePrompts: boolean;
-  globalGit: boolean;
-  agentRuntimes?: boolean;
-  kanban: boolean;
-  autopilot: boolean;
-  globalPrompts: boolean;
-  repoSettings: boolean;
-};
-
-export const EMPTY_DIRTY_SECTIONS: DirtySections = {
-  customAgentRoles: false,
-  general: false,
-  appearance: false,
-  chat: false,
-  notifications: false,
-  reusablePrompts: false,
-  globalGit: false,
-  agentRuntimes: false,
-  kanban: false,
-  autopilot: false,
-  globalPrompts: false,
-  repoSettings: false,
-};
+import { jsonValuesEqual, type SettingsSnapshot } from "@openducktor/contracts";
 
 type UseSettingsModalDirtyStateArgs = {
   open: boolean;
@@ -48,48 +17,44 @@ export const useSettingsModalDirtyState = ({
 }: UseSettingsModalDirtyStateArgs) => {
   const { owner, setOwner, runnerId, machine, snapshotState } = target;
   const { draftBaseline: baseline, snapshotDraft: draft } = snapshotState;
-  const dirtySections =
+  const runtimeDirty =
     open && baseline && draft
-      ? changedSections(baseline, draft, hasPendingSecrets)
-      : EMPTY_DIRTY_SECTIONS;
-  const machineDirty = sharedFilesDirty || !!dirtySections.agentRuntimes;
+      ? hasPendingSecrets || changed(baseline, draft, RUNTIME_SETTINGS)
+      : false;
+  const machineDirty = sharedFilesDirty || runtimeDirty;
   // Keep the same computer across settings pages while its edits are pending.
   const draftOwner = machineDirty ? runnerId : null;
   if (draft && owner !== draftOwner) setOwner(draftOwner);
   return {
-    dirtySections,
     machineDirty,
     unavailableTargetError:
       snapshotState.unavailableTargetError ?? (machineDirty ? machine.reason : null),
-    hasUnsavedChanges: sharedFilesDirty || hasAnyDirtySections(dirtySections),
+    hasUnsavedChanges:
+      machineDirty ||
+      (open && baseline && draft ? changed(baseline, draft, SHARED_SETTINGS) : false),
   };
 };
 
-function changedSections(
+/** The settings of one computer. The rest belongs to every computer. */
+const RUNTIME_SETTINGS = ["agentRuntimes", "runtimeProfiles"] as const;
+const SHARED_SETTINGS = [
+  "customAgentRoles",
+  "general",
+  "appearance",
+  "system",
+  "chat",
+  "notifications",
+  "reusablePrompts",
+  "git",
+  "kanban",
+  "autopilot",
+  "globalPromptOverrides",
+  "globalPromptAppends",
+  "workspaces",
+] as const;
+
+const changed = (
   baseline: SettingsSnapshot,
   draft: SettingsSnapshot,
-  hasPendingSecrets: boolean,
-): DirtySections {
-  return {
-    customAgentRoles: different(baseline.customAgentRoles, draft.customAgentRoles),
-    general: different(baseline.general, draft.general),
-    appearance:
-      different(baseline.appearance, draft.appearance) || different(baseline.system, draft.system),
-    chat: different(baseline.chat, draft.chat),
-    notifications: different(baseline.notifications, draft.notifications),
-    reusablePrompts: different(baseline.reusablePrompts, draft.reusablePrompts),
-    globalGit: different(baseline.git, draft.git),
-    agentRuntimes:
-      different(baseline.agentRuntimes, draft.agentRuntimes) ||
-      different(baseline.runtimeProfiles ?? [], draft.runtimeProfiles ?? []) ||
-      hasPendingSecrets,
-    kanban: different(baseline.kanban, draft.kanban),
-    autopilot: different(baseline.autopilot, draft.autopilot),
-    globalPrompts:
-      different(baseline.globalPromptOverrides, draft.globalPromptOverrides) ||
-      different(baseline.globalPromptAppends, draft.globalPromptAppends),
-    repoSettings: different(baseline.workspaces, draft.workspaces),
-  };
-}
-
-const different = (left: JsonValue, right: JsonValue): boolean => !jsonValuesEqual(left, right);
+  keys: readonly (keyof SettingsSnapshot)[],
+): boolean => keys.some((key) => !jsonValuesEqual(baseline[key] ?? [], draft[key] ?? []));

@@ -93,8 +93,12 @@ const makeRunnerStore = (configRoot: string) => {
   runnerStores.push(store);
   return store;
 };
-const sharedSettingsOf = (configRoot: string, manager: ReturnType<typeof makeManager>) =>
-  createSqliteSharedSettingsDatabase(manager);
+const readTaskRows = (manager: ReturnType<typeof makeManager>) =>
+  run(
+    manager.withHostDatabase("test.rows", (session) =>
+      session.execute((db) => db.select().from(tasks), "test.rows"),
+    ),
+  );
 const initialize = (configRoot: string, manager: ReturnType<typeof makeManager>) =>
   // Startup reads the legacy config only while the import is pending, as `createNodeSharedStorage` does.
   manager
@@ -172,7 +176,7 @@ describe("atomic host database import", () => {
     await run(initialize(root.configRoot, manager));
     expect(await readFile(root.configPath, "utf8")).toBe(root.originalConfig);
     expect(
-      (await run(sharedSettingsOf(root.configRoot, manager).readConfig()))?.agentRuntimes,
+      (await run(createSqliteSharedSettingsDatabase(manager).readConfig()))?.agentRuntimes,
     ).toEqual(
       // The server keeps the runtime policies. The runner store keeps the machine settings.
       serverAgentRuntimesSchema.parse(
@@ -237,11 +241,7 @@ describe("atomic host database import", () => {
         }),
       ),
     ).rejects.toThrow("closed");
-    const stored = await run(
-      manager.withHostDatabase("test.rows", (session) =>
-        session.execute((db) => db.select().from(tasks), "test.rows"),
-      ),
-    );
+    const stored = await readTaskRows(manager);
     expect(stored.map(({ title }) => title).sort()).toEqual(["abcdefghij-one", "abcdefghij-two"]);
     await writeFile(root.configPath, "invalid JSON after import");
     expect(
@@ -364,21 +364,13 @@ describe("atomic host database import", () => {
     await expect(run(initialize(root.configRoot, manager))).rejects.toThrow("abcdefghij-two");
     expect(await readFile(root.configPath, "utf8")).toBe(root.originalConfig);
     expect(await readFile(bad, "utf8")).toBe("invalid sqlite bytes");
-    const rows = await run(
-      manager.withHostDatabase("test.rows", (session) =>
-        session.execute((db) => db.select().from(tasks), "test.rows"),
-      ),
-    );
+    const rows = await readTaskRows(manager);
     expect(rows).toEqual([]);
     await rm(bad);
     await createSource(root.configRoot, "abcdefghij-two");
     await run(initialize(root.configRoot, manager));
     await run(initialize(root.configRoot, manager));
-    const finalRows = await run(
-      manager.withHostDatabase("test.rows", (session) =>
-        session.execute((db) => db.select().from(tasks), "test.rows"),
-      ),
-    );
+    const finalRows = await readTaskRows(manager);
     expect(finalRows).toHaveLength(2);
   });
 
@@ -390,11 +382,7 @@ describe("atomic host database import", () => {
       select 'page-'||i, 'Task', 'open', 'task', 2, '[]', case when i=101 then 'invalid' else '[]' end, 0, 0 from n`);
     const manager = makeManager(root.configRoot);
     await expect(run(initialize(root.configRoot, manager))).rejects.toThrow("agentSessions");
-    const rows = await run(
-      manager.withHostDatabase("test.rows", (session) =>
-        session.execute((db) => db.select().from(tasks), "test.rows"),
-      ),
-    );
+    const rows = await readTaskRows(manager);
     expect(rows).toEqual([]);
     expect(source.query("select agent_sessions_json from tasks where id='page-101'").get()).toEqual(
       { agent_sessions_json: "invalid" },
@@ -402,11 +390,7 @@ describe("atomic host database import", () => {
     expect(await readFile(root.configPath, "utf8")).toBe(root.originalConfig);
     source.run("update tasks set agent_sessions_json='[]' where id='page-101'");
     await run(initialize(root.configRoot, manager));
-    const stored = await run(
-      manager.withHostDatabase("test.rows", (session) =>
-        session.execute((db) => db.select().from(tasks), "test.rows"),
-      ),
-    );
+    const stored = await readTaskRows(manager);
     expect(stored).toHaveLength(102);
   });
 
@@ -419,8 +403,8 @@ describe("atomic host database import", () => {
       run(initialize(root.configRoot, first)),
       run(initialize(root.configRoot, second)),
     ]);
-    const left = sharedSettingsOf(root.configRoot, first);
-    const right = sharedSettingsOf(root.configRoot, second);
+    const left = createSqliteSharedSettingsDatabase(first);
+    const right = createSqliteSharedSettingsDatabase(second);
     await Promise.all([
       run(
         left.updateConfig((current) => ({
@@ -447,17 +431,13 @@ describe("atomic host database import", () => {
 
 describe("default runtime profiles", () => {
   const readProfiles = (configRoot: string) => {
-    const store = new Database(resolveRunnerStorePath(configRoot), { readonly: true });
-    try {
-      // `quote` shows the stored type of each value, so equal results mean equal stored bytes.
-      return store
-        .query(
-          "SELECT quote(id), quote(runtime_kind), quote(name), quote(enabled), quote(executable_path), quote(login_folder), quote(arguments_json), quote(environment_json), quote(created_at_ms), quote(removed_at_ms) FROM runtime_profiles ORDER BY id",
-        )
-        .values();
-    } finally {
-      store.close();
-    }
+    using store = new Database(resolveRunnerStorePath(configRoot), { readonly: true });
+    // `quote` shows the stored type of each value, so equal results mean equal stored bytes.
+    return store
+      .query(
+        "SELECT quote(id), quote(runtime_kind), quote(name), quote(enabled), quote(executable_path), quote(login_folder), quote(arguments_json), quote(environment_json), quote(created_at_ms), quote(removed_at_ms) FROM runtime_profiles ORDER BY id",
+      )
+      .values();
   };
 
   test("the import writes the same rows as a runner settings save", async () => {

@@ -33,8 +33,8 @@ export const useSessionIconOf = (): SessionIconOf => {
 
 const iconMarkups = new Map<LucideIcon, string>();
 
-/** The markup of a session icon, for the chips that the composer draws as markup. */
-export const sessionIconMarkup = (Icon: LucideIcon): string => {
+/** The markup of an icon, for the chips that the composer draws as markup. */
+export const chipIconMarkup = (Icon: LucideIcon): string => {
   const known = iconMarkups.get(Icon);
   if (known !== undefined) return known;
   const markup = renderToStaticMarkup(

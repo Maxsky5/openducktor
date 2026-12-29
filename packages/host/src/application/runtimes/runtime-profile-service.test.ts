@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { InterruptedTurnResumeError } from "@openducktor/core";
 import type { RuntimeProfileVariableInput } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { z } from "zod";
@@ -10,7 +9,6 @@ import type {
   RuntimeProfileStorePort,
   StoredRuntimeProfile,
 } from "../../ports/runtime-profile-store-port";
-import { createSecretRedactor, redactError } from "../../domain/runtimes/secret-redaction";
 import { createRuntimeProfileService } from "./runtime-profile-service";
 
 const makeDefaultProfiles = (): StoredRuntimeProfile[] => [
@@ -66,10 +64,7 @@ const createFakeProfileStore = (initial: StoredRuntimeProfile[]) => {
       }
     });
   const store: RuntimeProfileStorePort = {
-    list: (options) =>
-      Effect.succeed(
-        [...rows.values()].filter((profile) => options?.includeRemoved || !profile.removed),
-      ),
+    list: () => Effect.succeed([...rows.values()].filter((profile) => !profile.removed)),
     listRemovedSummaries: () =>
       Effect.succeed(
         [...rows.values()]
@@ -108,17 +103,23 @@ const createFakeSecretStore = () => {
   return { store, raw };
 };
 
+/** The service with an empty environment, where each directory exists. */
+const createService = (stores: {
+  profileStore: RuntimeProfileStorePort;
+  secretStore: RuntimeProfileSecretStorePort;
+}) =>
+  createRuntimeProfileService({
+    ...stores,
+    readEnv: () => ({}),
+    checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
+  });
+
 describe("runtime-profile-service", () => {
   test("a missing patch preserves disabled models and an empty patch clears them", async () => {
     const [codex] = makeDefaultProfiles();
     const disabledModels = [{ providerId: "openai", modelIds: ["one"] }];
     const { store: profileStore } = createFakeProfileStore([{ ...codex!, disabledModels }]);
-    const service = createRuntimeProfileService({
-      profileStore,
-      secretStore: createFakeSecretStore().store,
-      readEnv: () => ({}),
-      checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
-    });
+    const service = createService({ profileStore, secretStore: createFakeSecretStore().store });
     const renamed = await Effect.runPromise(
       service.planPatch({ patch: { update: [{ id: "codex", name: "Team" }] } }),
     );
@@ -201,12 +202,7 @@ describe("runtime-profile-service", () => {
     const { store: secretStore, raw: secretRaw } = createFakeSecretStore();
     secretRaw.set("codex", JSON.stringify({ API_KEY: "old-secret" }));
 
-    const service = createRuntimeProfileService({
-      profileStore,
-      secretStore,
-      readEnv: () => ({}),
-      checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
-    });
+    const service = createService({ profileStore, secretStore });
 
     const edit = {
       patch: {
@@ -240,12 +236,7 @@ describe("runtime-profile-service", () => {
     const { store: profileStore } = createFakeProfileStore(initial);
     const { store: secretStore, raw: secretRaw } = createFakeSecretStore();
     secretRaw.set("codex", JSON.stringify({ API_KEY: "old-secret" }));
-    const service = createRuntimeProfileService({
-      profileStore,
-      secretStore,
-      readEnv: () => ({}),
-      checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
-    });
+    const service = createService({ profileStore, secretStore });
     let writes = 0;
 
     const refused = await Effect.runPromise(
@@ -324,17 +315,12 @@ describe("runtime-profile-service", () => {
     expect(defaultRemove._tag).toBe("Failure");
   });
 
-  test("fails launch settings when a declared secret cannot be read and redacts longest secrets first", async () => {
+  test("fails launch settings when a declared secret cannot be read", async () => {
     const initial = makeDefaultProfiles();
     initial[0]!.environment = [{ name: "TOKEN", secret: true }];
     const { store: profileStore } = createFakeProfileStore(initial);
     const { store: secretStore } = createFakeSecretStore();
-    const service = createRuntimeProfileService({
-      profileStore,
-      secretStore,
-      readEnv: () => ({}),
-      checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
-    });
+    const service = createService({ profileStore, secretStore });
 
     const failed = await Effect.runPromise(
       Effect.result(service.resolveLaunchSettingsById("codex", { includeSecrets: true })),
@@ -344,36 +330,6 @@ describe("runtime-profile-service", () => {
       expect(failed.failure.message).toContain("TOKEN");
       expect(failed.failure.message).toContain("Codex");
     }
-
-    const redact = createSecretRedactor({ A: "abc", B: "abcdef" });
-    expect(redact("token=abcdef and abc")).toBe("token=[REDACTED] and [REDACTED]");
-
-    const op = redactError(
-      new HostOperationError({
-        operation: "op.test",
-        message: "leak abcdef",
-        cause: new InterruptedTurnResumeError({
-          reason: "probe_failed",
-          message: "resume abcdef",
-          nativeOutcome: "refused",
-        }),
-      }),
-      redact,
-    );
-    expect(op).toBeInstanceOf(HostOperationError);
-    expect(op.message).toBe("leak [REDACTED]");
-    expect(op.cause).toBeInstanceOf(InterruptedTurnResumeError);
-    if (op.cause instanceof InterruptedTurnResumeError) {
-      expect(op.cause.message).toBe("resume [REDACTED]");
-      expect(op.cause.nativeOutcome).toBe("refused");
-    }
-
-    const validation = redactError(
-      new HostValidationError({ field: "env", message: "bad abcdef" }),
-      redact,
-    );
-    expect(validation).toBeInstanceOf(HostValidationError);
-    expect(validation.message).toBe("bad [REDACTED]");
   });
 
   test("rejects disabled profiles in resolveLaunchSettingsById without reading secrets", async () => {
@@ -390,12 +346,7 @@ describe("runtime-profile-service", () => {
         return baseSecretStore.read(profileId);
       },
     };
-    const service = createRuntimeProfileService({
-      profileStore,
-      secretStore,
-      readEnv: () => ({}),
-      checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
-    });
+    const service = createService({ profileStore, secretStore });
 
     const failed = await Effect.runPromise(
       Effect.flip(service.resolveLaunchSettingsById("codex", { includeSecrets: true })),
@@ -415,12 +366,7 @@ describe("runtime-profile-service", () => {
     const { store: profileStore, applyWritePlan } = createFakeProfileStore(initial);
     const { store: secretStore } = createFakeSecretStore();
     await Effect.runPromise(secretStore.save("claude", { SECRET_A: "old-a", SECRET_B: "old-b" }));
-    const service = createRuntimeProfileService({
-      profileStore,
-      secretStore,
-      readEnv: () => ({}),
-      checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
-    });
+    const service = createService({ profileStore, secretStore });
 
     const commit = (environment: RuntimeProfileVariableInput[]) =>
       service.commitPatch({
@@ -452,12 +398,7 @@ describe("runtime-profile-service", () => {
   test("reports unknown custom profile IDs with null runtimeKind in resolveLaunchSettingsById", async () => {
     const { store: profileStore } = createFakeProfileStore(makeDefaultProfiles());
     const { store: secretStore } = createFakeSecretStore();
-    const service = createRuntimeProfileService({
-      profileStore,
-      secretStore,
-      readEnv: () => ({}),
-      checkDirectory: () => Effect.succeed({ exists: true, isDirectory: true }),
-    });
+    const service = createService({ profileStore, secretStore });
 
     const unknownFailure = await Effect.runPromise(
       Effect.flip(

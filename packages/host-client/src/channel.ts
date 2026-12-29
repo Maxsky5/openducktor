@@ -230,14 +230,10 @@ export const createHostChannelSession = ({
           if (body === null)
             throw new HostChannelProtocolError("The host channel sent an event without a body.");
           const bytes = body;
-          let text: string | null = null;
           const event: HostChannelEvent = {
             id: message.id,
             name: message.name,
-            body: () => {
-              text ??= decodeChannelBody(bytes);
-              return text;
-            },
+            body: () => decodeChannelBody(bytes),
           };
           run(() => handlers.hostEvent(event));
           return;

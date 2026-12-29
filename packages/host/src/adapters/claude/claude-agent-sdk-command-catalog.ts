@@ -139,37 +139,41 @@ const CLAUDE_NON_SKILL_COMMANDS = new Set([
 const isClaudeSkillCommand = (command: SlashCommand): boolean =>
   !HIDDEN_CLAUDE_SLASH_COMMANDS.has(command.name) && !CLAUDE_NON_SKILL_COMMANDS.has(command.name);
 
+/**
+ * Claude references are addressable by name. Inherited scopes may expose multiple definitions for
+ * that name, so publish the first SDK entry once.
+ */
+const firstByName = (
+  commands: SlashCommand[],
+  isIncluded: (command: SlashCommand) => boolean,
+): SlashCommand[] => {
+  const byName = new Map<string, SlashCommand>();
+  for (const command of commands) {
+    if (isIncluded(command) && !byName.has(command.name)) byName.set(command.name, command);
+  }
+  return [...byName.values()];
+};
+
 export const toClaudeSlashCommandCatalog = (
   commands: SlashCommand[],
 ): ClaudeSlashCommandCatalog => {
-  // Claude command references are addressable by name. Inherited scopes may expose
-  // multiple definitions for that name, so publish the first SDK entry once.
-  const commandsByName = new Map<string, SlashCommand>();
-  for (const command of commands) {
-    if (!HIDDEN_CLAUDE_SLASH_COMMANDS.has(command.name) && !commandsByName.has(command.name)) {
-      commandsByName.set(command.name, command);
-    }
-  }
-
   const catalog: ClaudeSlashCommandCatalog = {
-    commands: [...commandsByName.values()]
-      .map((command) =>
-        command.name === MANUAL_SESSION_COMPACTION_SLASH_COMMAND.trigger
-          ? MANUAL_SESSION_COMPACTION_SLASH_COMMAND
-          : (() => {
-              const item: ClaudeSlashCommandCatalog["commands"][number] = {
-                id: command.name,
-                trigger: command.name,
-                title: command.name,
-                source: isClaudeSkillCommand(command) ? ("skill" as const) : ("command" as const),
-                hints: command.argumentHint ? [command.argumentHint] : [],
-              };
-              if (command.description) {
-                item.description = command.description;
-              }
-              return item;
-            })(),
-      )
+    commands: firstByName(commands, ({ name }) => !HIDDEN_CLAUDE_SLASH_COMMANDS.has(name))
+      .map((command) => {
+        if (command.name === MANUAL_SESSION_COMPACTION_SLASH_COMMAND.trigger)
+          return MANUAL_SESSION_COMPACTION_SLASH_COMMAND;
+        const item: ClaudeSlashCommandCatalog["commands"][number] = {
+          id: command.name,
+          trigger: command.name,
+          title: command.name,
+          source: isClaudeSkillCommand(command) ? "skill" : "command",
+          hints: command.argumentHint ? [command.argumentHint] : [],
+        };
+        if (command.description) {
+          item.description = command.description;
+        }
+        return item;
+      })
       .sort((left, right) => left.trigger.localeCompare(right.trigger)),
   };
   slashCommandCatalogSchema.parse(catalog);
@@ -177,17 +181,8 @@ export const toClaudeSlashCommandCatalog = (
 };
 
 export const toClaudeSkillCatalog = (commands: SlashCommand[]): AgentSkillCatalog => {
-  // Claude prompt references are addressable by name. Inherited scopes may expose
-  // multiple definitions for that name, so publish the first SDK entry once.
-  const skillsByName = new Map<string, SlashCommand>();
-  for (const command of commands) {
-    if (isClaudeSkillCommand(command) && !skillsByName.has(command.name)) {
-      skillsByName.set(command.name, command);
-    }
-  }
-
   return skillCatalogSchema.parse({
-    skills: [...skillsByName.values()]
+    skills: firstByName(commands, isClaudeSkillCommand)
       .map((skill) => {
         const item: AgentSkillCatalog["skills"][number] = {
           id: skill.name,

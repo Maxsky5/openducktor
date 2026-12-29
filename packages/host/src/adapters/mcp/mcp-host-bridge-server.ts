@@ -8,6 +8,7 @@ import {
   causeMessage,
   HostOperationError,
   type HostOperationErrorAggregate,
+  toHostOperationError,
 } from "../../effect/host-errors";
 import { createMcpHttpHandler, MCP_HTTP_PATH } from "./mcp-http-endpoint";
 import type { OpenDucktorMcpBridgeConnection } from "./openducktor-mcp-environment";
@@ -22,7 +23,6 @@ import {
   type McpHostBridgeService,
   type McpHostWorkflowsService,
 } from "./mcp-host-bridge-request-handler";
-import { toMcpHostBridgeError } from "../../application/mcp/mcp-host-bridge-errors";
 
 type McpHostBridgeConnectionInput = {
   workspaceId: string;
@@ -35,12 +35,8 @@ export type McpHostBridgeServer = {
   ensureExternalDiscoveryReady(): Effect.Effect<void, HostOperationErrorAggregate>;
   /** The current bridge state. The host starts the bridge; reading the status never starts it. */
   status(): HostMcpBridgeStatus;
-  close(): Effect.Effect<McpHostBridgeCloseResult, HostOperationErrorAggregate>;
-};
-
-type McpHostBridgeCloseResult = {
-  baseUrl: string | null;
-  closed: boolean;
+  /** Closes the bridge and returns its URL, or null when no bridge runs. */
+  close(): Effect.Effect<string | null, HostOperationErrorAggregate>;
 };
 
 export type CreateMcpHostBridgeServerInput = {
@@ -58,77 +54,30 @@ export type CreateMcpHostBridgeServerInput = {
 type StartedMcpHostBridge = {
   baseUrl: string;
   discovery: McpBridgeDiscoveryFile;
-  port: number;
   server: BridgeHttpServer;
-};
-
-type McpHostBridgeStartup = {
-  deferred: Deferred.Deferred<{ baseUrl: string; port: number }, HostOperationErrorAggregate>;
 };
 
 const tcpAddressSchema = z.object({ port: z.number() }).passthrough();
 
 const listen = (server: Server): Effect.Effect<number, HostOperationErrorAggregate> =>
-  Effect.callback<number, HostOperationErrorAggregate>((resume, signal) => {
-    let settled = false;
-    const finish = (effect: Effect.Effect<number, HostOperationErrorAggregate>): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      signal.removeEventListener("abort", abort);
-      server.off("error", onError);
-      resume(effect);
-    };
-    const closeThenFinish = (effect: Effect.Effect<number, HostOperationErrorAggregate>): void => {
-      if (!server.listening) {
-        finish(effect);
-        return;
-      }
-      server.close((error) => {
-        if (error) {
-          finish(Effect.fail(toMcpHostBridgeError(error, "mcpHostBridge.listen.close")));
-          return;
-        }
-        finish(effect);
-      });
-    };
-    const abort = () =>
-      closeThenFinish(
-        Effect.fail(
-          new HostOperationError({
-            operation: "mcpHostBridge.listen",
-            message: "MCP host bridge listen was aborted.",
-          }),
-        ),
-      );
+  Effect.callback((resume) => {
     const onError = (error: Error) =>
-      finish(Effect.fail(toMcpHostBridgeError(error, "mcpHostBridge.listen")));
-    signal.addEventListener("abort", abort, { once: true });
-    if (signal.aborted) {
-      abort();
-      return;
-    }
+      resume(Effect.fail(toHostOperationError(error, "mcpHostBridge.listen")));
     server.once("error", onError);
-    try {
-      server.listen(0, "127.0.0.1", () => {
-        const address = tcpAddressSchema.safeParse(server.address());
-        if (!address.success) {
-          closeThenFinish(
-            Effect.fail(
+    server.listen(0, "127.0.0.1", () => {
+      server.off("error", onError);
+      const address = tcpAddressSchema.safeParse(server.address());
+      resume(
+        address.success
+          ? Effect.succeed(address.data.port)
+          : Effect.fail(
               new HostOperationError({
                 operation: "mcpHostBridge.listen",
                 message: "Failed to bind MCP host bridge on 127.0.0.1.",
               }),
             ),
-          );
-          return;
-        }
-        finish(Effect.succeed(address.data.port));
-      });
-    } catch (error) {
-      finish(Effect.fail(toMcpHostBridgeError(error, "mcpHostBridge.listen")));
-    }
+      );
+    });
   });
 
 type BridgeHttpServer = {
@@ -163,29 +112,13 @@ const closeServer = ({
   server,
   endConnectionsAfterAnswers,
 }: BridgeHttpServer): Effect.Effect<void, HostOperationErrorAggregate> =>
-  Effect.callback<void, HostOperationErrorAggregate>((resume, signal) => {
-    let settled = false;
-    const finish = (effect: Effect.Effect<void, HostOperationErrorAggregate>): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      signal.removeEventListener("abort", abort);
-      resume(effect);
-    };
-    const abort = () => finish(Effect.void);
-    signal.addEventListener("abort", abort, { once: true });
-    server.close((error) => {
-      if (error) {
-        finish(Effect.fail(toMcpHostBridgeError(error, "mcpHostBridge.closeServer")));
-        return;
-      }
-      finish(Effect.void);
-    });
+  Effect.callback((resume) => {
+    server.close((error) =>
+      resume(
+        error ? Effect.fail(toHostOperationError(error, "mcpHostBridge.closeServer")) : Effect.void,
+      ),
+    );
     endConnectionsAfterAnswers();
-    if (signal.aborted) {
-      abort();
-    }
   });
 
 export const createMcpHostBridgeServer = ({
@@ -199,10 +132,9 @@ export const createMcpHostBridgeServer = ({
   const respond = createBridgeResponder(bridgeService, workflowsService, token);
   const handleBridgeRequest = createBridgeRequestHandler(respond);
   const handleMcpRequest = createMcpHttpHandler(respond, token);
-  let server: BridgeHttpServer | null = null;
-  let baseUrl: string | null = null;
-  let publishedDiscovery: McpBridgeDiscoveryFile | null = null;
-  let startupFlight: McpHostBridgeStartup | null = null;
+  let running: StartedMcpHostBridge | null = null;
+  /** Gives the base URL to every caller that waits for the current startup. */
+  let startupFlight: Deferred.Deferred<string, HostOperationErrorAggregate> | null = null;
   /** A failed startup stays failed. Operations that need the bridge report it; none retry it. */
   let startupFailure: string | null = null;
   const startupFailureMessage = (cause: string) =>
@@ -237,20 +169,10 @@ export const createMcpHostBridgeServer = ({
       };
 
       const publishResult = yield* Effect.result(
-        writeMcpBridgeDiscoveryFile(discoveryPath, discovery).pipe(
-          Effect.mapError((cause) =>
-            toMcpHostBridgeError(cause, "mcpHostBridge.writeDiscoveryFile"),
-          ),
-        ),
+        writeMcpBridgeDiscoveryFile(discoveryPath, discovery),
       );
       if (publishResult._tag === "Failure") {
-        const closeResult = yield* Effect.result(
-          closeServer(nextServer).pipe(
-            Effect.mapError((cause) =>
-              toMcpHostBridgeError(cause, "mcpHostBridge.closeUnpublishedServer"),
-            ),
-          ),
-        );
+        const closeResult = yield* Effect.result(closeServer(nextServer));
         if (closeResult._tag === "Failure") {
           return yield* Effect.fail(
             new HostOperationError({
@@ -267,62 +189,31 @@ export const createMcpHostBridgeServer = ({
       return {
         baseUrl: nextBaseUrl,
         discovery,
-        port,
         server: nextServer,
       };
     });
 
-  const ensureStarted = (): Effect.Effect<
-    { baseUrl: string; port: number },
-    HostOperationErrorAggregate
-  > =>
+  const ensureStarted = (): Effect.Effect<string, HostOperationErrorAggregate> =>
     Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
-        const reservation = yield* Effect.sync(() => {
-          if (baseUrl) {
-            return {
-              _tag: "ready" as const,
-              connection: { baseUrl, port: Number(new URL(baseUrl).port) },
-            };
-          }
-          if (startupFlight) {
-            return { _tag: "existing" as const, flight: startupFlight };
-          }
-          if (startupFailure !== null) {
-            return { _tag: "failed" as const, cause: startupFailure };
-          }
-          const flight: McpHostBridgeStartup = {
-            deferred: Deferred.makeUnsafe(),
-          };
-          startupFlight = flight;
-          return { _tag: "created" as const, flight };
-        });
-
-        if (reservation._tag === "ready") {
-          return reservation.connection;
+        if (running) {
+          return running.baseUrl;
         }
-        if (reservation._tag === "existing") {
-          return yield* restore(Deferred.await(reservation.flight.deferred));
+        if (startupFlight) {
+          return yield* restore(Deferred.await(startupFlight));
         }
-        if (reservation._tag === "failed") {
+        if (startupFailure !== null) {
           return yield* new HostOperationError({
             operation: "mcpHostBridgeServer.ensureStarted",
-            message: startupFailureMessage(reservation.cause),
+            message: startupFailureMessage(startupFailure),
           });
         }
 
-        const { flight } = reservation;
+        const flight = Deferred.makeUnsafe<string, HostOperationErrorAggregate>();
+        startupFlight = flight;
         yield* Effect.forkDetach(
           Effect.gen(function* () {
-            const exit = yield* Effect.exit(
-              Effect.gen(function* () {
-                const started = yield* startBridge();
-                server = started.server;
-                baseUrl = started.baseUrl;
-                publishedDiscovery = started.discovery;
-                return { baseUrl: started.baseUrl, port: started.port };
-              }),
-            );
+            const exit = yield* Effect.exit(startBridge());
             if (Exit.isFailure(exit)) {
               startupFailure = causeMessage(exit.cause);
               changeStatus({
@@ -331,20 +222,22 @@ export const createMcpHostBridgeServer = ({
                 failure: startupFailureMessage(startupFailure),
               });
             } else {
-              changeStatus({ state: "ready", hostUrl: exit.value.baseUrl, failure: null });
+              running = exit.value;
+              changeStatus({ state: "ready", hostUrl: running.baseUrl, failure: null });
             }
-            yield* Deferred.done(flight.deferred, exit);
+            yield* Deferred.done(
+              flight,
+              Exit.map(exit, (started) => started.baseUrl),
+            );
           }).pipe(
             Effect.ensuring(
               Effect.sync(() => {
-                if (startupFlight === flight) {
-                  startupFlight = null;
-                }
+                startupFlight = null;
               }),
             ),
           ),
         );
-        return yield* restore(Deferred.await(flight.deferred));
+        return yield* restore(Deferred.await(flight));
       }),
     );
 
@@ -355,13 +248,13 @@ export const createMcpHostBridgeServer = ({
           .getLocalRepoConfig(input.workspaceId)
           .pipe(
             Effect.mapError((cause) =>
-              toMcpHostBridgeError(cause, "mcpHostBridge.getLocalRepoConfig"),
+              toHostOperationError(cause, "mcpHostBridge.getLocalRepoConfig"),
             ),
           );
-        const connection = yield* ensureStarted();
+        const hostUrl = yield* ensureStarted();
         return {
           workspaceId: repoConfig.workspaceId,
-          hostUrl: connection.baseUrl,
+          hostUrl,
           hostToken: token,
         };
       });
@@ -373,32 +266,20 @@ export const createMcpHostBridgeServer = ({
     close() {
       return Effect.gen(function* () {
         if (startupFlight) {
-          yield* Effect.result(
-            Deferred.await(startupFlight.deferred).pipe(
-              Effect.mapError((cause) =>
-                toMcpHostBridgeError(cause, "mcpHostBridge.awaitStartupBeforeClose"),
-              ),
+          yield* Effect.result(Deferred.await(startupFlight));
+        }
+        const current = running;
+        running = null;
+        if (current) {
+          yield* closeServer(current.server);
+          yield* removeMcpBridgeDiscoveryFile(discoveryPath, current.discovery).pipe(
+            Effect.mapError((cause) =>
+              toHostOperationError(cause, "mcpHostBridge.removeDiscoveryFile"),
             ),
           );
+          return current.baseUrl;
         }
-        const current = server;
-        const currentBaseUrl = baseUrl;
-        const currentDiscovery = publishedDiscovery;
-        server = null;
-        baseUrl = null;
-        publishedDiscovery = null;
-        if (current) {
-          yield* closeServer(current);
-          if (currentDiscovery !== null) {
-            yield* removeMcpBridgeDiscoveryFile(discoveryPath, currentDiscovery).pipe(
-              Effect.mapError((cause) =>
-                toMcpHostBridgeError(cause, "mcpHostBridge.removeDiscoveryFile"),
-              ),
-            );
-          }
-          return { baseUrl: currentBaseUrl, closed: true };
-        }
-        return { baseUrl: null, closed: false };
+        return null;
       });
     },
   };

@@ -2,7 +2,6 @@ import type {
   AgentSessionAuthorizedRoot,
   RunnerWorkspaceRef,
   WorkflowTaskRef,
-  WorkspaceRecord,
 } from "@openducktor/contracts";
 import { agentSessionRefKey } from "@openducktor/core";
 import { Effect } from "effect";
@@ -78,8 +77,8 @@ export const createMovedTaskPublisher =
   (tasks: readonly WorkflowTaskRef[]): Effect.Effect<void, HostError> =>
     Effect.gen(function* () {
       const catalog = yield* settings.getWorkspaceCatalog();
-      const openWorkspaces = new Map<string, WorkspaceRecord>(
-        catalog.openWorkspaces.map((workspace) => [workspace.workspaceId, workspace]),
+      const openWorkspaceIds = new Set(
+        catalog.openWorkspaces.map(({ workspaceId }) => workspaceId),
       );
       const taskIdsByWorkspace = new Map<string, string[]>();
       for (const { workspaceId, taskId } of tasks)
@@ -90,7 +89,7 @@ export const createMovedTaskPublisher =
       yield* Effect.forEach(
         taskIdsByWorkspace,
         ([workspaceId, taskIds]) => {
-          if (!openWorkspaces.has(workspaceId)) return Effect.void;
+          if (!openWorkspaceIds.has(workspaceId)) return Effect.void;
           return taskSync.publishTasksUpdated(
             { workspaceId },
             { taskIds, removedTaskIds: [] },

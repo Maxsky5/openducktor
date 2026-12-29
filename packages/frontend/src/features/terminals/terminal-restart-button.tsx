@@ -53,7 +53,7 @@ export function TerminalRestartButton({
     setError(null);
   });
   const [lastCommand, setLastCommand] = useState(activity?.command);
-  const restartDisabled = pending || !activity?.restartable || state.status !== "ready";
+  const restartDisabled = pending || !activity?.restartable;
 
   if (activity?.command !== lastCommand) {
     setLastCommand(activity?.command);

@@ -212,7 +212,7 @@ function TitleRow({
           <Text
             numberOfLines={1}
             accessibilityRole="header"
-            style={[styles.titleText, options.headerTitleStyle, { color: tint }]}
+            style={[options.headerTitleStyle, { color: tint }]}
           >
             {title}
           </Text>
@@ -247,10 +247,8 @@ export const withAndroidHeader =
  * Memoizes `withAndroidHeader` so hidden tab stacks keep a stable `screenOptions` reference when
  * Expo Router re-renders mounted layouts during navigation.
  */
-export const useAndroidHeaderOptions = (
-  base: NativeStackNavigationOptions,
-  drawn: (routeName: string) => boolean = everyScreen,
-) => useMemo(() => withAndroidHeader(base, drawn), [base, drawn]);
+export const useAndroidHeaderOptions = (base: NativeStackNavigationOptions) =>
+  useMemo(() => withAndroidHeader(base), [base]);
 
 const styles = StyleSheet.create((theme) => ({
   // The search row has the measures of `HeaderRow`.
@@ -262,7 +260,6 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.space.xs,
   },
   navigation: { width: 56, alignItems: "center" },
-  titleText: { color: theme.colors.label },
   searchInput: {
     ...theme.type.body,
     flex: 1,

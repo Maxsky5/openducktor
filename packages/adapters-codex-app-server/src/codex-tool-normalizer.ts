@@ -6,7 +6,6 @@ import type {
 } from "@openducktor/core";
 import {
   arrayFromCodexJsonValue,
-  codexNamespacedToolName,
   extractStringField,
   isCodexApplyPatchTool,
   isCodexExecCommandTool,
@@ -41,7 +40,6 @@ export type AgentToolStatus = Extract<
 
 type CodexToolInvocationMetadata = {
   codexServerRequest?: boolean;
-  codexTodoUpdate?: boolean;
   requestId?: string;
   questions?: CodexToolQuestion[];
   answers?: Record<string, { answers: string[] }>;
@@ -126,54 +124,31 @@ export type NormalizedCodexToolInvocation = CodexToolTimingFields & {
 };
 
 export const statusFromCodexStatus = (status: string | undefined): AgentToolStatus => {
-  const normalized = status
-    ? status
-        .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-        .toLowerCase()
-        .replace(/-/g, "_")
-    : "";
   if (
-    normalized === "failed" ||
-    normalized === "interrupted" ||
-    normalized === "failure" ||
-    normalized === "error" ||
-    normalized === "declined"
+    status === "failed" ||
+    status === "interrupted" ||
+    status === "error" ||
+    status === "declined"
   ) {
     return "error";
   }
-  if (normalized === "running" || normalized === "pending" || normalized === "in_progress") {
+  if (status === "running" || status === "inProgress") {
     return "running";
   }
   return "completed";
 };
 
-export const stableToolTitle = (tool: string): string => {
-  if (tool === "read") {
-    return "Read";
-  }
-  if (tool === "view_image") {
-    return "View image";
-  }
-  if (tool === "search") {
-    return "Search";
-  }
-  if (tool === "list") {
-    return "List";
-  }
-  if (tool === "bash") {
-    return "Bash";
-  }
-  if (tool === "apply_patch") {
-    return "Apply patch";
-  }
-  if (tool === "request_user_input") {
-    return "Question";
-  }
-  if (tool === "websearch") {
-    return "websearch";
-  }
-  return tool;
-};
+const TOOL_TITLES = new Map([
+  ["read", "Read"],
+  ["view_image", "View image"],
+  ["search", "Search"],
+  ["list", "List"],
+  ["bash", "Bash"],
+  ["apply_patch", "Apply patch"],
+  ["request_user_input", "Question"],
+]);
+
+export const stableToolTitle = (tool: string): string => TOOL_TITLES.get(tool) ?? tool;
 
 const canonicalOdtToolName = (rawToolName: string): string | null => {
   if (rawToolName.startsWith("odt_")) {
@@ -186,11 +161,7 @@ const codexToolType = (
   rawToolName: string,
   input?: Record<string, CodexAppServerJsonValue>,
   server?: string,
-): AgentToolType | null => {
-  if (isCodexWriteStdinTool(rawToolName)) {
-    return null;
-  }
-
+): AgentToolType => {
   if (server === COMPUTER_USE_MCP_SERVER) {
     return "computer_use";
   }
@@ -302,21 +273,6 @@ const toolPreviewFromInput = (
 };
 
 type CodexToolInput = Record<string, CodexAppServerJsonValue>;
-type CodexReadCommandInput = {
-  command: string;
-  cwd?: string;
-  path?: string;
-};
-type CodexSearchCommandInput = {
-  command: string;
-  query?: string;
-  path?: string;
-  cwd?: string;
-};
-type CodexShellCommandInput = {
-  command: string;
-  cwd?: string;
-};
 
 const codexExecCommandInput = (input: CodexToolInput, tool: string) => {
   const command = extractStringField(input, ["cmd", "command"]);
@@ -324,38 +280,14 @@ const codexExecCommandInput = (input: CodexToolInput, tool: string) => {
   if (!command) {
     return Object.keys(input).length > 0 ? input : undefined;
   }
+  const commandInput: CodexToolInput =
+    tool === "search" ? { ...searchInputFromCommand(command) } : { command };
   if (tool === "read") {
-    const commandInput: CodexReadCommandInput = {
-      command,
-    };
-    if (cwd) {
-      commandInput.cwd = cwd;
-    }
     const path = readPathFromCommand(command);
     if (path) {
       commandInput.path = path;
     }
-    return commandInput;
   }
-  if (tool === "search") {
-    const searchInput = searchInputFromCommand(command);
-    const commandInput: CodexSearchCommandInput = {
-      command: searchInput.command,
-    };
-    if (searchInput.query !== undefined) {
-      commandInput.query = searchInput.query;
-    }
-    if (searchInput.path !== undefined) {
-      commandInput.path = searchInput.path;
-    }
-    if (cwd) {
-      commandInput.cwd = cwd;
-    }
-    return commandInput;
-  }
-  const commandInput: CodexShellCommandInput = {
-    command,
-  };
   if (cwd) {
     commandInput.cwd = cwd;
   }
@@ -394,10 +326,10 @@ export const normalizeCodexToolInvocation = ({
   ...ids
 }: NormalizedCodexToolInvocation): import("@openducktor/core").AgentStreamPart | null => {
   const tool = canonicalCodexToolName(rawToolName);
-  const toolType = codexToolType(rawToolName, input, metadata?.server);
-  if (!tool || !toolType) {
+  if (!tool) {
     return null;
   }
+  const toolType = codexToolType(rawToolName, input, metadata?.server);
 
   const resolvedInput = normalizerInput(toolType, rawToolName, input);
   const resolvedError = error && error.trim().length > 0 ? error : null;
@@ -457,5 +389,3 @@ export const requireNormalizedCodexToolInvocation = (
   }
   return part;
 };
-
-export { codexNamespacedToolName };

@@ -25,6 +25,7 @@ import {
   TEST_RUNNER_ID,
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
+import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 
 test.each(["catalog", "config"] as const)(
   "keeps an unobserved workspace %s after an hour",
@@ -167,21 +168,9 @@ test("loads only visited workspaces and shows cached data during a stale return 
 });
 
 function makeRepoConfig(workspaceId: string): EffectiveRepoConfig {
-  return {
+  return effectiveRepoConfigFixture({
     workspaceId,
-    blockedSharedSettings: null,
     workspaceName: workspaceId,
-    environment: {},
     checkouts: [{ runnerId: TEST_RUNNER_ID, checkout: { repoPath: `/${workspaceId}` } }],
-    branchPrefix: "odt",
-    defaultTargetBranch: { remote: "origin", branch: "main" },
-    git: {},
-    hooks: { beforeWorktreeRemoval: [] },
-    actions: { items: [], defaultActionId: null },
-    worktreeCopyPaths: [],
-    promptOverrides: {},
-    promptAppends: {},
-    agentDefaults: {},
-    agentStudioState: { openTaskIds: [] },
-  };
+  });
 }

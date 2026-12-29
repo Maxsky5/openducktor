@@ -1,21 +1,20 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { createClientQueryClient } from "@openducktor/frontend-core/connection/client-query-client";
-import {
-  attachImageCacheBudget,
-  recordCachedImageBytes,
-} from "@openducktor/frontend-core/queries/image-cache-budget";
+import { recordCachedImageBytes } from "@openducktor/frontend-core/queries/image-cache-budget";
 import {
   getCachedBase64ImageUrl,
   getCachedThumbnailImageUrl,
   warmCachedBase64Image,
 } from "./image-object-url";
 
+/** Two images of 40 of these exceed the image cache budget. */
+const MB = 1024 * 1024;
+
 describe("image-object-url", () => {
   test("reuses one blob URL per cached result object and revokes it on QueryCache eviction", () => {
     const createSpy = spyOn(URL, "createObjectURL");
     const revokeSpy = spyOn(URL, "revokeObjectURL");
     const client = createClientQueryClient();
-    attachImageCacheBudget(client, 64);
     try {
       const keyA = ["local-image", "runner-1", "/a.png"] as const;
       const keyB = ["local-image", "runner-1", "/b.png"] as const;
@@ -23,7 +22,7 @@ describe("image-object-url", () => {
       const resultB = { mediaType: "image/png", bytesBase64: "BBBB" };
 
       client.setQueryData(keyA, resultA);
-      recordCachedImageBytes(client, keyA, 40);
+      recordCachedImageBytes(client, keyA, 40 * MB);
 
       const url1 = getCachedBase64ImageUrl(resultA, resultA.mediaType, resultA.bytesBase64, {
         client,
@@ -39,7 +38,7 @@ describe("image-object-url", () => {
 
       // Exceeding budget evicts keyA and revokes its blob URL.
       client.setQueryData(keyB, resultB);
-      recordCachedImageBytes(client, keyB, 40);
+      recordCachedImageBytes(client, keyB, 40 * MB);
       expect(revokeSpy).toHaveBeenCalledWith(url1);
     } finally {
       client.clear();
@@ -94,7 +93,6 @@ describe("image-object-url", () => {
 
     const revokeSpy = spyOn(URL, "revokeObjectURL");
     const client = createClientQueryClient();
-    attachImageCacheBudget(client, 64);
     try {
       const largeKey = ["local-image", "runner-1", "/large.png"] as const;
       const smallKey = ["local-image", "runner-1", "/small.png"] as const;
@@ -103,7 +101,7 @@ describe("image-object-url", () => {
       const svg = { mediaType: "image/svg+xml", bytesBase64: "CCCC" };
 
       client.setQueryData(largeKey, large);
-      recordCachedImageBytes(client, largeKey, 40);
+      recordCachedImageBytes(client, largeKey, 40 * MB);
 
       const largeUrl = await warmCachedBase64Image(large, large.mediaType, large.bytesBase64, {
         height: 1680,
@@ -124,7 +122,7 @@ describe("image-object-url", () => {
 
       // Evicting the cached query revokes both the full-resolution URL and the thumbnail URL.
       client.setQueryData(smallKey, small);
-      recordCachedImageBytes(client, smallKey, 40);
+      recordCachedImageBytes(client, smallKey, 40 * MB);
       expect(revokeSpy).toHaveBeenCalledWith(largeUrl);
       expect(revokeSpy).toHaveBeenCalledWith(thumbUrl);
       expect(getCachedThumbnailImageUrl(large)).toBeUndefined();
@@ -147,7 +145,6 @@ describe("image-object-url", () => {
   test("keeps blob URLs across unchanged refetches and revokes structural-sharing replacements on update or removal", async () => {
     const revokeSpy = spyOn(URL, "revokeObjectURL");
     const client = createClientQueryClient();
-    attachImageCacheBudget(client, 1024);
     try {
       type ImagePayload = {
         readonly kind: "image";

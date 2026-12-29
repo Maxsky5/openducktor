@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { TERMINAL_PROTOCOL_VERSION, type TerminalRef } from "@openducktor/contracts";
 import type { TerminalFrameListener } from "@openducktor/frontend-core/terminals/terminal-transport-controller";
 import type { TerminalPageInbound } from "@/rich-content/isolated-page/terminal-page-messages";
-import { decodeBase64 } from "@/rich-content/isolated-page/terminal-bytes";
+import { decodeBase64 } from "@openducktor/frontend-core/lib/base64";
 import { createTerminalOutputSession } from "./terminal-output-session";
 
 const setup = () => {

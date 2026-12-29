@@ -24,8 +24,6 @@ export type AgentChatEmptyStateModel = {
   title: string;
   actionLabel?: string;
   onAction?: () => void;
-  actionDisabled?: boolean;
-  isActionPending?: boolean;
 };
 
 export type AgentChatTranscriptNoticeAction = {
@@ -42,8 +40,7 @@ export type AgentChatTranscriptNotice = {
     | "session_failed"
     | "session_history_warning"
     | "runtime_blocked"
-    | "catalog_warning"
-    | "branch_naming";
+    | "catalog_warning";
   severity: "loading" | "error";
   title: string;
   description: string;
@@ -72,7 +69,6 @@ export type AgentChatRuntimePresentation = {
 
 export type AgentChatInterruptedTurnResumeModel = {
   isPending: boolean;
-  isDisabled?: boolean;
   error: string | null;
   onResume: () => void;
   usageLimit?: AgentSessionUsageLimit | undefined;

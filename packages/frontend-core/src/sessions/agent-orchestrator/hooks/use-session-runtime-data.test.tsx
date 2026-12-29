@@ -22,20 +22,23 @@ import { useRuntimeModelCatalogs } from "../../../queries/use-runtime-model-cata
 import { settingsSnapshotQueryOptions } from "../../../queries/workspace";
 import { createHookHarness } from "../../../test-support/react-hook-harness";
 import {
+  catalogModel,
   createHostRuntimeStatusContextValue,
   createSettingsSnapshotFixture,
   createWireTaskCardFixture,
 } from "../../../test-support/shared-test-fixtures";
-import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
+import type { AgentSessionState } from "../../../types/agent-orchestrator";
 import { createSessionMessagesState } from "../support/messages";
 import { useSessionRuntimeData } from "./use-session-runtime-data";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
-
-const cloneRuntimeDescriptor = (descriptor: RuntimeDescriptor): RuntimeDescriptor =>
-  structuredClone(descriptor);
+import {
+  identityTarget,
+  sessionState,
+  sessionTarget,
+} from "../../../test-support/session-runtime-target-fixture";
 
 const createRuntimeDefinitions = ({ supportsTodos }: { supportsTodos: boolean }) => {
-  const runtimeDefinition = cloneRuntimeDescriptor(OPENCODE_RUNTIME_DESCRIPTOR);
+  const runtimeDefinition: RuntimeDescriptor = structuredClone(OPENCODE_RUNTIME_DESCRIPTOR);
   runtimeDefinition.capabilities.optionalSurfaces.supportsTodos = supportsTodos;
   return [runtimeDefinition];
 };
@@ -47,6 +50,13 @@ const emptyCatalog: AgentModelCatalog = {
   defaultModelsByProvider: {},
 };
 
+const catalogQueryKey = runtimeCatalogQueryKeys.catalog({
+  runnerId: TEST_RUNNER_ID,
+  workspaceId: "workspace-1",
+  runtimeKind: "opencode",
+  workingDirectory: "/repo",
+});
+
 const availableRuntimeCatalog = (catalog: AgentModelCatalog): AgentRuntimeCatalog => ({
   models: { status: "available", catalog },
 });
@@ -57,50 +67,6 @@ const todoFixture: AgentSessionTodoItem = {
   status: "pending",
   priority: "high",
 };
-
-const sessionIdentity = (overrides: Partial<AgentSessionIdentity> = {}): AgentSessionIdentity => ({
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: "external-1",
-  runtimeKind: "opencode",
-  workingDirectory: "/repo",
-  ...overrides,
-});
-
-const sessionState = (overrides: Partial<AgentSessionState> = {}): AgentSessionState => {
-  const identity = sessionIdentity(overrides);
-  return {
-    ...identity,
-    sessionAssociation: {
-      kind: "workflow",
-      workspaceId: "workspace-1",
-      taskId: "task-1",
-      role: "build",
-    },
-    status: "idle",
-    runtimeStatusMessage: null,
-    startedAt: "2026-06-12T08:00:00.000Z",
-    livePresence: "unobserved",
-    historyLoadState: "loaded",
-    messages: createSessionMessagesState(identity.externalSessionId),
-    contextUsage: null,
-    pendingApprovals: [],
-    pendingQuestions: [],
-    selectedModel: null,
-    ...overrides,
-  };
-};
-
-const identityTarget = (identity = sessionIdentity()) => ({
-  identity,
-  sessionAssociation: { kind: "unbound" as const },
-  selectedModel: null,
-});
-
-const sessionTarget = (state = sessionState()) => ({
-  identity: sessionIdentity(state),
-  sessionAssociation: state.sessionAssociation,
-  selectedModel: state.selectedModel,
-});
 
 const readyRuntimeStatus = createHostRuntimeStatusContextValue();
 
@@ -313,12 +279,7 @@ describe("useSessionRuntimeData", () => {
       });
       await harness.run(({ queryClient }) =>
         queryClient.invalidateQueries({
-          queryKey: runtimeCatalogQueryKeys.catalog({
-            runnerId: TEST_RUNNER_ID,
-            workspaceId: "workspace-1",
-            runtimeKind: "opencode",
-            workingDirectory: "/repo",
-          }),
+          queryKey: catalogQueryKey,
           exact: true,
         }),
       );
@@ -379,26 +340,14 @@ describe("useSessionRuntimeData", () => {
   });
 
   test("keeps a cached selected-session catalog without loading during a background refresh", async () => {
-    let resolveSuccessfulRefresh: ((catalog: AgentRuntimeCatalog) => void) | undefined;
-    const successfulRefresh = new Promise<AgentRuntimeCatalog>((resolve) => {
-      resolveSuccessfulRefresh = resolve;
-    });
+    const successfulRefresh = Promise.withResolvers<AgentRuntimeCatalog>();
     const refreshedCatalog: AgentModelCatalog = {
       ...emptyCatalog,
-      models: [
-        {
-          id: "openai/gpt-5",
-          providerId: "openai",
-          providerName: "OpenAI",
-          modelId: "gpt-5",
-          modelName: "GPT 5",
-          variants: [],
-        },
-      ],
+      models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT 5")],
     };
     const catalogRequests = [
       Promise.resolve(availableRuntimeCatalog(emptyCatalog)),
-      successfulRefresh,
+      successfulRefresh.promise,
     ];
     const loadRuntimeCatalog = mock(() => {
       const request = catalogRequests.shift();
@@ -427,24 +376,14 @@ describe("useSessionRuntimeData", () => {
 
       await harness.run(({ queryClient }) => {
         void queryClient.invalidateQueries({
-          queryKey: runtimeCatalogQueryKeys.catalog({
-            runnerId: TEST_RUNNER_ID,
-            workspaceId: "workspace-1",
-            runtimeKind: "opencode",
-            workingDirectory: "/repo",
-          }),
+          queryKey: catalogQueryKey,
           exact: true,
         });
       });
       await harness.waitFor(() => loadRuntimeCatalog.mock.calls.length === 2);
       expect(
         harness.getLatest().queryClient.isFetching({
-          queryKey: runtimeCatalogQueryKeys.catalog({
-            runnerId: TEST_RUNNER_ID,
-            workspaceId: "workspace-1",
-            runtimeKind: "opencode",
-            workingDirectory: "/repo",
-          }),
+          queryKey: catalogQueryKey,
           exact: true,
         }),
       ).toBe(1);
@@ -456,7 +395,7 @@ describe("useSessionRuntimeData", () => {
         }),
       );
 
-      resolveSuccessfulRefresh?.(availableRuntimeCatalog(refreshedCatalog));
+      successfulRefresh.resolve(availableRuntimeCatalog(refreshedCatalog));
       await harness.waitFor(
         (latest) =>
           latest.runtimeData.modelCatalog?.models[0]?.modelId === "gpt-5" &&
@@ -468,11 +407,11 @@ describe("useSessionRuntimeData", () => {
   });
 
   test("keeps the cached selected-session catalog and reports a failed background refresh", async () => {
-    let rejectRefresh: ((reason: Error) => void) | undefined;
-    const failedRefresh = new Promise<AgentRuntimeCatalog>((_resolve, reject) => {
-      rejectRefresh = reject;
-    });
-    const catalogRequests = [Promise.resolve(availableRuntimeCatalog(emptyCatalog)), failedRefresh];
+    const failedRefresh = Promise.withResolvers<AgentRuntimeCatalog>();
+    const catalogRequests = [
+      Promise.resolve(availableRuntimeCatalog(emptyCatalog)),
+      failedRefresh.promise,
+    ];
     const loadRuntimeCatalog = mock(() => {
       const request = catalogRequests.shift();
       if (!request) {
@@ -498,12 +437,7 @@ describe("useSessionRuntimeData", () => {
       await harness.waitFor((latest) => latest.runtimeData.modelCatalog === emptyCatalog);
       await harness.run(({ queryClient }) => {
         void queryClient.invalidateQueries({
-          queryKey: runtimeCatalogQueryKeys.catalog({
-            runnerId: TEST_RUNNER_ID,
-            workspaceId: "workspace-1",
-            runtimeKind: "opencode",
-            workingDirectory: "/repo",
-          }),
+          queryKey: catalogQueryKey,
           exact: true,
         });
       });
@@ -512,7 +446,7 @@ describe("useSessionRuntimeData", () => {
         expect.objectContaining({ isLoadingModelCatalog: false, catalogError: null }),
       );
 
-      rejectRefresh?.(new Error("Catalog refresh failed"));
+      failedRefresh.reject(new Error("Catalog refresh failed"));
       await harness.waitFor(
         (latest) => latest.runtimeData.catalogError === "Catalog refresh failed",
       );
@@ -558,12 +492,7 @@ describe("useSessionRuntimeData", () => {
       await harness.waitFor((latest) => latest.runtimeData.modelCatalog === emptyCatalog);
       await harness.run(({ queryClient }) =>
         queryClient.invalidateQueries({
-          queryKey: runtimeCatalogQueryKeys.catalog({
-            runnerId: TEST_RUNNER_ID,
-            workspaceId: "workspace-1",
-            runtimeKind: "opencode",
-            workingDirectory: "/repo",
-          }),
+          queryKey: catalogQueryKey,
           exact: true,
         }),
       );
@@ -588,7 +517,7 @@ describe("useSessionRuntimeData", () => {
           ? { runnerId: TEST_RUNNER_ID, workspaceId: args.workspaceId, repoPath: "/repo" }
           : null,
         runtimeKinds: ["opencode"] as const,
-        enabledRuntimeKinds: [] as const,
+        enabledProfileIds: [],
         loadRuntimeCatalog: args.loadRuntimeCatalog,
       }).resources,
     });
@@ -611,12 +540,7 @@ describe("useSessionRuntimeData", () => {
 
       await harness.run(({ queryClient }) =>
         queryClient.invalidateQueries({
-          queryKey: runtimeCatalogQueryKeys.catalog({
-            runnerId: TEST_RUNNER_ID,
-            workspaceId: "workspace-1",
-            runtimeKind: "opencode",
-            workingDirectory: "/repo",
-          }),
+          queryKey: catalogQueryKey,
           exact: true,
         }),
       );

@@ -40,13 +40,13 @@ export const createNodeMessageDelivery = ({
       runQueueMaintenance: NonNullable<AgentMessageDeliveryDependencies["runQueueMaintenance"]>;
     };
   };
-  readonly eventBus: HostEventBusPort | undefined;
+  readonly eventBus: HostEventBusPort;
   readonly onBackgroundFailure: (
     failure: HostOperationErrorAggregate,
   ) => Effect.Effect<void, never>;
   readonly runtimeRegistry: Pick<RuntimeRegistryPort, "status">;
   readonly runtimeDefinitions: RuntimeDefinitionsService;
-  readonly resolveSessionProfileId?: SessionProfileIdLookup | undefined;
+  readonly resolveSessionProfileId: SessionProfileIdLookup;
 }) => {
   // Owns background deliveries. Closing the scope interrupts them and waits.
   const deliveriesScope = Scope.makeUnsafe();
@@ -99,10 +99,7 @@ export const createNodeMessageDelivery = ({
         .digest("hex"),
     steeringAvailability: (kind, ref) =>
       Effect.gen(function* () {
-        const profileId =
-          ref && resolveSessionProfileId
-            ? ((yield* resolveSessionProfileId(ref)) ?? undefined)
-            : undefined;
+        const profileId = ref && (yield* resolveSessionProfileId(ref));
         const [descriptor, status] = yield* Effect.all([
           resolveRuntimeDescriptor(runtimeDefinitions, kind),
           runtimeRegistry.status(resolveRuntimeProfileId(kind, profileId)),

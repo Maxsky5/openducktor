@@ -22,15 +22,17 @@ import {
 } from "../../effect/host-errors";
 import { trackManagedProcess } from "../../infrastructure/process/managed-processes";
 import {
-  type ProcessTreePlatform,
-  type ProcessTreeTerminator,
+  describeProcessExit,
   processTreeIsAlive,
-  shouldStartDetachedProcessGroup,
   terminateProcessTree,
   waitForChildProcessClose,
 } from "../../infrastructure/process/process-tree";
 import type { Readable, Writable } from "node:stream";
-import { createRuntimeLaunch } from "../../infrastructure/process/runtime-launch";
+import { withTimeout } from "../../infrastructure/with-timeout";
+import {
+  createRuntimeLaunch,
+  runtimeSpawnOptions,
+} from "../../infrastructure/process/runtime-launch";
 import { describeAntigravityRequestError } from "./antigravity-native-contract";
 
 type AntigravityChildProcess = ChildProcessByStdio<Writable, Readable, Readable>;
@@ -56,7 +58,7 @@ export type AntigravityAcpProcess = {
   readonly isClosed: () => boolean;
   /** How the process stopped, once it stopped. */
   readonly closeDescription: () => string | null;
-  readonly redact?: (text: string) => string;
+  readonly redact: (text: string) => string;
 };
 
 const STDERR_TAIL_LIMIT = 4_000;
@@ -82,35 +84,27 @@ export const spawnAntigravityAcp = ({
   cwd,
   handlers,
   redact = (text) => text,
-  platform = process.platform,
 }: {
   executablePath: string;
   env: NodeJS.ProcessEnv;
   cwd: string;
   handlers: AntigravityClientHandlers;
   redact?: (text: string) => string;
-  platform?: ProcessTreePlatform;
 }): AntigravityAcpProcess => {
   // Antigravity ships a native binary, so no npm shim resolves to it.
-  const launch = createRuntimeLaunch(executablePath, ["acp"], env, platform, () => null);
-  const child: AntigravityChildProcess = spawn(launch.command, launch.args, {
-    cwd,
-    detached: shouldStartDetachedProcessGroup(platform),
-    env: launch.env,
-    stdio: ["pipe", "pipe", "pipe"],
-    windowsHide: launch.windowsHide,
-    windowsVerbatimArguments: launch.windowsVerbatimArguments,
-  });
+  const launch = createRuntimeLaunch(executablePath, ["acp"], env, process.platform, () => null);
+  const child: AntigravityChildProcess = spawn(
+    launch.command,
+    launch.args,
+    runtimeSpawnOptions(launch, cwd),
+  );
   trackManagedProcess(child, launch.managed);
   let closed = false;
   let closeDescription: string | null = null;
   let stderr = "";
   child.once("close", (exitCode, signal) => {
     closed = true;
-    closeDescription =
-      signal === null
-        ? `process exited with code ${exitCode}`
-        : `process exited from signal ${signal}`;
+    closeDescription = describeProcessExit(exitCode, signal);
   });
   // A spawn failure, such as a missing executable, closes the process without a close event.
   child.once("error", (error) => {
@@ -165,36 +159,19 @@ export const initializeAntigravityAcp = (
   clientCapabilities: ClientCapabilities,
 ): Effect.Effect<InitializeResponse, HostOperationErrorAggregate> =>
   Effect.tryPromise({
-    try: async (): Promise<InitializeResponse> => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () =>
-            reject(
-              new Error(
-                `Antigravity did not answer initialize within ${INITIALIZE_TIMEOUT_MS / 1000} seconds.`,
-              ),
-            ),
-          INITIALIZE_TIMEOUT_MS,
-        );
-      });
-      try {
-        return await Promise.race([
-          acp.connection.agent.request(methods.agent.initialize, {
-            protocolVersion: PROTOCOL_VERSION,
-            clientCapabilities,
-            clientInfo: { name: "openducktor", title: "OpenDucktor", version: clientVersion },
-          }),
-          timeout,
-        ]);
-      } finally {
-        clearTimeout(timer);
-      }
-    },
+    try: () =>
+      withTimeout(
+        acp.connection.agent.request(methods.agent.initialize, {
+          protocolVersion: PROTOCOL_VERSION,
+          clientCapabilities,
+          clientInfo: { name: "openducktor", title: "OpenDucktor", version: clientVersion },
+        }),
+        INITIALIZE_TIMEOUT_MS,
+        `Antigravity did not answer initialize within ${INITIALIZE_TIMEOUT_MS / 1000} seconds.`,
+      ),
     catch: (cause) => {
-      const redact = acp.redact ?? ((text: string) => text);
       const stderr = acp.stderrTail();
-      const message = redact(describeAntigravityRequestError(cause));
+      const message = acp.redact(describeAntigravityRequestError(cause));
       return new HostOperationError({
         operation: "antigravity.initialize",
         message: stderr ? `${message} Antigravity output: ${stderr}` : message,
@@ -209,8 +186,6 @@ const STOP_TIMEOUT_MS = 3_000;
 export const stopAntigravityAcp = (
   acp: AntigravityAcpProcess,
   label: string,
-  platform: ProcessTreePlatform = process.platform,
-  processTreeTerminator: ProcessTreeTerminator = terminateProcessTree,
 ): Effect.Effect<void, HostOperationErrorAggregate> =>
   Effect.gen(function* () {
     acp.connection.close();
@@ -218,10 +193,10 @@ export const stopAntigravityAcp = (
     acp.child.stdin.end();
     const pid = acp.child.pid;
     if (pid === undefined || pid <= 0) return;
-    yield* processTreeTerminator({
+    yield* terminateProcessTree({
       pid,
       label,
-      isClosed: () => acp.isClosed() && !processTreeIsAlive(pid, platform),
+      isClosed: () => acp.isClosed() && !processTreeIsAlive(pid),
       waitForExit: (timeoutMs) => waitForChildProcessClose(acp.child, acp.isClosed, timeoutMs),
       stopTimeoutMs: STOP_TIMEOUT_MS,
     }).pipe(Effect.mapError((cause) => toHostOperationError(cause, "antigravity.stopProcess")));

@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { useOptionalCommandGate } from "@/host-session/active-session-context";
+import { useCommandBlocked } from "@/host-session/active-session-context";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { sansWeight } from "@/theme/tokens";
 import { Icon, type IconName } from "@/ui/icon";
@@ -51,11 +51,7 @@ export function SessionButton({
   fill = false,
 }: SessionButtonProps): ReactElement {
   const theme = useAppTheme();
-  const gate = useOptionalCommandGate();
-  if (command && !gate) {
-    throw new Error(`The ${label} button sends a host command outside a host connection.`);
-  }
-  const blockedByConnection = command && gate !== null && !gate.open;
+  const blockedByConnection = useCommandBlocked(command, label);
   const inactive = disabled || loading || blockedByConnection;
   // `default` is a reserved Unistyles variant name, so the style calls it `primary`.
   styles.useVariants({ tone: variant === "default" ? "primary" : variant });

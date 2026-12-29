@@ -1,14 +1,14 @@
 import { expect, test } from "bun:test";
-import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { artifactPreviewBootstrapResponse } from "./artifact-preview-bootstrap";
 import {
-  type Evaluation,
   type FrameTree,
   type Target,
   connectChromeDevTools as connect,
+  evaluateInChrome,
+  launchChrome,
 } from "./test-support/chrome-cdp";
 
 const executable = process.env.ODT_ARTIFACT_PREVIEW_CHROME;
@@ -62,50 +62,11 @@ test.skipIf(executable === undefined)(
         ]);
         const dynamic = document.createElement('a'); dynamic.id = 'dynamic-link'; dynamic.href = '#design'; dynamic.textContent = 'Dynamic'; document.body.prepend(dynamic);
       </script>`;
-    let chrome: ReturnType<typeof spawn> | undefined;
-    let exited = Promise.resolve();
+    let browser: ReturnType<typeof launchChrome> | undefined;
     let cdp: Awaited<ReturnType<typeof connect>> | undefined;
     try {
-      chrome = spawn(
-        executable ?? "",
-        [
-          "--headless=new",
-          "--remote-debugging-port=0",
-          "--remote-debugging-address=127.0.0.1",
-          `--user-data-dir=${profile}`,
-          "--no-first-run",
-          "--no-default-browser-check",
-          "--disable-background-networking",
-          "--disable-extensions",
-          "--window-size=1000,800",
-          "about:blank",
-        ],
-        { stdio: ["ignore", "ignore", "pipe"] },
-      );
-      const browserProcess = chrome;
-      exited = new Promise<void>((resolve) => {
-        browserProcess.once("exit", () => resolve());
-        browserProcess.once("error", () => resolve());
-      });
-      const endpoint = await new Promise<string>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("Test Chrome did not start CDP.")), 10_000);
-        browserProcess.once("error", (error) => {
-          clearTimeout(timer);
-          reject(error);
-        });
-        browserProcess.once("exit", () => {
-          clearTimeout(timer);
-          reject(new Error("Test Chrome exited before CDP started."));
-        });
-        browserProcess.stderr?.on("data", (chunk) => {
-          const endpoint = /DevTools listening on (ws:\/\/[^\s]+)/.exec(String(chunk))?.[1];
-          if (endpoint) {
-            clearTimeout(timer);
-            resolve(endpoint);
-          }
-        });
-      });
-      cdp = await connect(endpoint);
+      browser = launchChrome(executable ?? "", profile);
+      cdp = await connect(await browser.endpoint);
       const { targetId } = await cdp.send<{ targetId: string }>("Target.createTarget", {
         url: "about:blank",
       });
@@ -119,24 +80,8 @@ test.skipIf(executable === undefined)(
       const loaded = cdp.next("Page.loadEventFired");
       await cdp.send("Page.navigate", { url: String(server.url) }, sessionId);
       await loaded;
-      const evaluate = async <T = unknown>(expression: string, contextId?: number): Promise<T> => {
-        const response = await cdp!.send<Evaluation>(
-          "Runtime.evaluate",
-          {
-            expression,
-            contextId,
-            awaitPromise: true,
-            returnByValue: true,
-          },
-          sessionId,
-        );
-        if (response.exceptionDetails)
-          throw new Error(
-            response.exceptionDetails.exception?.description ?? response.exceptionDetails.text,
-          );
-        // SAFETY: This test owns each expression and its expected result type.
-        return response.result.value as T;
-      };
+      const evaluate = <T = unknown>(expression: string, contextId?: number): Promise<T> =>
+        evaluateInChrome<T>(cdp!, sessionId, expression, contextId);
       await evaluate("window.displayed");
       expect(
         await evaluate(
@@ -229,8 +174,8 @@ test.skipIf(executable === undefined)(
       expect(requests.filter((pathname) => pathname.startsWith("/forbidden"))).toEqual([]);
     } finally {
       cdp?.close();
-      chrome?.kill("SIGKILL");
-      await exited;
+      browser?.chrome.kill("SIGKILL");
+      await browser?.exited;
       await server.stop(true);
       await rm(profile, { recursive: true, force: true });
     }

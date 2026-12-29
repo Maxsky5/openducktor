@@ -1,4 +1,7 @@
-import { invokeHostCommand } from "../../test-support/invoke-host-command";
+import {
+  createTestHostCommandRouter,
+  invokeHostCommand,
+} from "../../test-support/invoke-host-command";
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -7,24 +10,16 @@ import { createFilesystemService } from "../../application/filesystem/filesystem
 import { HostOperationError } from "../../effect/host-errors";
 import { Effect } from "effect";
 import type { FilesystemService } from "../../application/filesystem/filesystem-service";
-import {
-  type CreateHostCommandRouterInput,
-  createEffectHostCommandRouter,
-  toPromiseHostCommandRouter,
-} from "../router/host-command-router";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 import { createFilesystemCommandHandlers } from "./filesystem-command-handlers";
-
-const createHostCommandRouter = (input: Omit<CreateHostCommandRouterInput, "runnerId">) =>
-  toPromiseHostCommandRouter(createEffectHostCommandRouter({ runnerId: TEST_RUNNER_ID, ...input }));
 
 describe("createFilesystemCommandHandlers", () => {
   test("resolves an owner alias and returns null after its directory is removed", async () => {
     const folder = await mkdtemp(path.join(tmpdir(), "openducktor-owner-path-"));
     const directory = path.join(folder, "worktree");
     const alias = path.join(folder, "alias");
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: createFilesystemCommandHandlers(createFilesystemService(createFilesystemAdapter())),
     });
     try {
@@ -67,7 +62,7 @@ describe("createFilesystemCommandHandlers", () => {
           cause: Object.assign(new Error("EACCES"), { code: "EACCES" }),
         }),
       );
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: createFilesystemCommandHandlers(createFilesystemService(filesystem)),
     });
     await expect(
@@ -94,7 +89,7 @@ describe("createFilesystemCommandHandlers", () => {
         });
       },
     };
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: createFilesystemCommandHandlers(filesystemService),
     });
     await expect(
@@ -118,11 +113,11 @@ describe("createFilesystemCommandHandlers", () => {
         return Effect.die(new Error("should not call filesystem service"));
       },
     };
-    const router = createHostCommandRouter({
+    const router = createTestHostCommandRouter({
       handlers: createFilesystemCommandHandlers(filesystemService),
     });
     await expect(
       router.dispatch("filesystem_list_directory", { runnerId: TEST_RUNNER_ID, path: 123 }),
-    ).rejects.toThrow("filesystem_list_directory received invalid arguments.");
+    ).rejects.toThrow("filesystem_list_directory input is invalid");
   });
 });

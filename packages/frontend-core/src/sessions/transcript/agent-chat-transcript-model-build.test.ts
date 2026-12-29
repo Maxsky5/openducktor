@@ -58,8 +58,6 @@ const renderedRows = (model: AgentChatTranscriptModel) => ({
     rowKey,
     rowIndex,
   })),
-  lastUserMessageKey: model.lastUserMessageKey,
-  hasAttachmentMessages: model.hasAttachmentMessages,
   activeStreamingAssistantMessageId: model.activeStreamingAssistantMessageId,
 });
 

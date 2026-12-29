@@ -17,6 +17,7 @@ import {
   type SessionNavigationTarget,
   sessionNavigationTargetKey,
 } from "./session-navigation-target";
+import { createStore } from "zustand/vanilla";
 
 /**
  * Holds the conversation or task context that is on screen now.
@@ -45,31 +46,23 @@ type VisibleSessionStore = VisibleSessionControls;
  * it. React does not walk the app tree to look for consumers each time a session opens.
  */
 const createVisibleSessionStore = (): VisibleSessionStore => {
-  let visible: VisibleSession | null = null;
-  const listeners = new Set<() => void>();
-  const setVisible = (next: VisibleSession | null): void => {
-    if (next === visible) return;
-    visible = next;
-    for (const listener of listeners) listener();
-  };
+  const store = createStore<VisibleSession | null>(() => null);
+  const readVisible = store.getState;
   return {
     publish(next) {
-      if (!visible || !sameVisibleSession(visible, next)) setVisible(next);
+      const visible = readVisible();
+      if (!visible || !sameVisibleSession(visible, next)) store.setState(next, true);
     },
     clear(viewId, targetKey) {
+      const visible = readVisible();
       if (visible?.viewId === viewId && sessionNavigationTargetKey(visible.target) === targetKey)
-        setVisible(null);
+        store.setState(null, true);
     },
     hideView(viewId) {
-      if (visible?.viewId === viewId) setVisible(null);
+      if (readVisible()?.viewId === viewId) store.setState(null, true);
     },
-    readVisible: () => visible,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    readVisible,
+    subscribe: store.subscribe,
   };
 };
 

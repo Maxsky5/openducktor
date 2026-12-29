@@ -75,7 +75,6 @@ import type {
   OpencodeRefreshTurn,
   OpencodeRuntimeSnapshotRead,
   OpencodeRuntimeSnapshotSource,
-  OpencodeRuntimeSnapshotFailure,
 } from "./live-session-snapshots";
 import type {
   OpencodeSessionRuntimeSignal,
@@ -181,6 +180,13 @@ const eventSessionId = (event: V2Event): string | undefined =>
       ? event.data.sessionID
       : undefined;
 
+/** Waits for the end of the work, without its value or its failure. */
+const settled = (work: Promise<unknown>): Promise<void> =>
+  work.then(
+    () => undefined,
+    () => undefined,
+  );
+
 export const createPrepareOpencodeSessionRuntime =
   (
     options: OpencodeSdkAdapterOptions & {
@@ -206,13 +212,17 @@ export const createPrepareOpencodeSessionRuntime =
     const runtimeConnection = input.connection;
     const toRedactedFault = (cause: unknown) => {
       const error = requester.redactError(cause);
-      return error instanceof OpenCodeOperationError
-        ? {
-            error,
-            message: error.message,
-            runtimeOperationFailure: error.failure?.runtimeOperationFailure,
-          }
-        : { error, message: error.message, runtimeOperationFailure: undefined };
+      const runtimeOperationFailure =
+        error instanceof OpenCodeOperationError
+          ? error.failure?.runtimeOperationFailure
+          : undefined;
+      return {
+        error,
+        report: {
+          message: error.message,
+          ...(runtimeOperationFailure && { runtimeOperationFailure }),
+        },
+      };
     };
     const abort = new AbortController();
     const abortFromHost = () => abort.abort();
@@ -282,28 +292,14 @@ export const createPrepareOpencodeSessionRuntime =
       failure = redacted.error;
       background.close(failure);
       controller.close();
-      const fault = {
-        type: "fault" as const,
-        message: `OpenCode live event observation failed: ${redacted.message}`,
-      };
-      emit(
-        redacted.runtimeOperationFailure
-          ? { ...fault, runtimeOperationFailure: redacted.runtimeOperationFailure }
-          : fault,
-      );
+      emit({
+        type: "fault",
+        ...redacted.report,
+        message: `OpenCode live event observation failed: ${redacted.error.message}`,
+      });
     };
     const failSession = (externalSessionId: string, cause: unknown) => {
-      const redacted = toRedactedFault(cause);
-      const fault = {
-        type: "session_fault" as const,
-        externalSessionId,
-        message: redacted.message,
-      };
-      emit(
-        redacted.runtimeOperationFailure
-          ? { ...fault, runtimeOperationFailure: redacted.runtimeOperationFailure }
-          : fault,
-      );
+      emit({ type: "session_fault", externalSessionId, ...toRedactedFault(cause).report });
     };
     /** The conversations whose live events stopped applying, until a read seeds them again. */
     const faulted = new Set<string>();
@@ -373,18 +369,13 @@ export const createPrepareOpencodeSessionRuntime =
       projectors.delete(sessionID);
       nativeRunning.delete(sessionID);
       background.lose(sessionID, redacted.error);
-      const fault = {
-        type: "session_fault" as const,
+      emit({
+        type: "session_fault",
         externalSessionId: sessionID,
-        message: redacted.message,
-        statusUnavailable: true as const,
-        backgroundTrackingLost: true as const,
-      };
-      emit(
-        redacted.runtimeOperationFailure
-          ? { ...fault, runtimeOperationFailure: redacted.runtimeOperationFailure }
-          : fault,
-      );
+        ...redacted.report,
+        statusUnavailable: true,
+        backgroundTrackingLost: true,
+      });
     };
     abort.signal.addEventListener("abort", () => controller.close(), { once: true });
     if (abort.signal.aborted) controller.close();
@@ -651,17 +642,13 @@ export const createPrepareOpencodeSessionRuntime =
             } while (cursor);
           });
         } catch (cause) {
-          const redacted = toRedactedFault(cause);
-          const failure: OpencodeRuntimeSnapshotFailure = {
+          result.failures.push({
             runnerId: ref.runnerId,
             workspaceId: ref.workspaceId,
             externalSessionId: ref.externalSessionId,
             workingDirectory: ref.workingDirectory,
-            message: redacted.message,
-          };
-          if (redacted.runtimeOperationFailure)
-            failure.runtimeOperationFailure = redacted.runtimeOperationFailure;
-          result.failures.push(failure);
+            ...toRedactedFault(cause).report,
+          });
         }
       };
       const picked = [...selected.values()].filter((root) => turn?.reads(root) ?? true);
@@ -721,23 +708,12 @@ export const createPrepareOpencodeSessionRuntime =
         processing = reading.then(holdLaterSignals, holdLaterSignals);
         return reading;
       });
-      setAttachTail(
-        workspaceKey,
-        read.then(
-          () => undefined,
-          () => undefined,
-        ),
-      );
+      setAttachTail(workspaceKey, settled(read));
       // The caller applies the signals from before the read first, so they do not replace it.
       return read.then((result) => earlierSignals.then(() => result));
     };
     let initialConnected = false;
-    let readyResolve!: () => void;
-    let readyReject!: (cause: unknown) => void;
-    const ready = new Promise<void>((resolve, reject) => {
-      readyResolve = resolve;
-      readyReject = reject;
-    });
+    const ready = Promise.withResolvers<void>();
     const seenEvents = new Set<string>();
     const sequence = new Map<string, number>();
     const handleEvent = async (event: V2Event) => {
@@ -917,7 +893,6 @@ export const createPrepareOpencodeSessionRuntime =
           "identity_mismatch",
           "The native conversation location does not match the verified conversation.",
         );
-      if (options.logEvent) options.logEvent({ externalSessionId, relevant: true, event });
       if (event.type === OPENCODE_GOAL_CHANGED_EVENT) {
         emit({
           type: "goal_updated",
@@ -1011,6 +986,10 @@ export const createPrepareOpencodeSessionRuntime =
         delete binding.detail.revert;
       if (event.type === "session.model.selected") binding.detail.model = event.data.model;
       if (event.type === "session.agent.selected") binding.detail.agent = event.data.agent;
+      const executionEnded =
+        event.type === "session.execution.succeeded" ||
+        event.type === "session.execution.failed" ||
+        event.type === "session.execution.interrupted";
       for (let projected of projector.apply(event, !nativeRunning.has(externalSessionId))) {
         // A live inbox event can start the turn before the prompt receipt arrives.
         if (projected.type === "user_message") {
@@ -1030,11 +1009,7 @@ export const createPrepareOpencodeSessionRuntime =
           (projected.type === "session_status" && projected.status.type === "idle")
         ) {
           nativeRunning.delete(externalSessionId);
-          const terminalExecution =
-            event.type === "session.execution.succeeded" ||
-            event.type === "session.execution.failed" ||
-            event.type === "session.execution.interrupted";
-          if (terminalExecution)
+          if (executionEnded)
             for (const turn of awaitingTurns.get(externalSessionId) ?? [])
               if (turn.submitted && turn.customCommand) settleTurn(turn);
           if (awaitingTurns.has(externalSessionId)) continue;
@@ -1054,12 +1029,7 @@ export const createPrepareOpencodeSessionRuntime =
         emit({ type: "session_event", externalSessionId, event: projected });
       }
       if (inputSettled && !nativeRunning.has(externalSessionId)) reportActivity(binding.ref);
-      if (
-        event.type === "session.execution.succeeded" ||
-        event.type === "session.execution.failed" ||
-        event.type === "session.execution.interrupted"
-      )
-        background.executionEnded(externalSessionId);
+      if (executionEnded) background.executionEnded(externalSessionId);
       try {
         const parentID = binding.detail.parentID;
         if (parentID) {
@@ -1162,7 +1132,7 @@ export const createPrepareOpencodeSessionRuntime =
             generationModels.modelsChanged(event.location.directory);
           if (event.type === "plugin.updated" && event.location)
             catalogReadiness.pluginsChanged(event.location.directory);
-          if (event.type === "server.connected" && !initialConnected) readyResolve();
+          if (event.type === "server.connected" && !initialConnected) ready.resolve();
           processing = processing
             .then(() => handleEvent(event))
             .catch((cause: unknown) => {
@@ -1177,7 +1147,7 @@ export const createPrepareOpencodeSessionRuntime =
         }
         if (!abort.signal.aborted) throw new Error("The native event stream ended.");
       } catch (cause) {
-        readyReject(cause);
+        ready.reject(cause);
         if (abort.signal.aborted) return;
         fail(cause);
         // The abort ends waits for the MCP bridge, generation models, and catalogs.
@@ -1185,7 +1155,7 @@ export const createPrepareOpencodeSessionRuntime =
       }
     })();
     const rejectOnAbort = () =>
-      readyReject(
+      ready.reject(
         requester.operationError(
           runtimeIdentity,
           "observe native events",
@@ -1195,7 +1165,7 @@ export const createPrepareOpencodeSessionRuntime =
       );
     abort.signal.addEventListener("abort", rejectOnAbort, { once: true });
     try {
-      await ready;
+      await ready.promise;
     } catch (cause) {
       released = true;
       abort.abort();
@@ -1291,20 +1261,14 @@ export const createPrepareOpencodeSessionRuntime =
         const pending = { ref: messageInput, controller: new AbortController() };
         pendingSends.add(pending);
         const signal = pending.controller.signal;
-        let rejectAborted!: () => void;
-        const aborted = new Promise<never>((_resolve, reject) => {
-          rejectAborted = () => reject(signal.reason);
-        });
-        const abort = () => rejectAborted();
+        const { promise: aborted, reject: rejectAborted } = Promise.withResolvers<never>();
+        const abort = () => rejectAborted(signal.reason);
         signal.addEventListener("abort", abort, { once: true });
         const clearPending = (): void => {
           signal.removeEventListener("abort", abort);
           pendingSends.delete(pending);
         };
-        let markSent!: () => void;
-        const sent = new Promise<void>((resolve) => {
-          markSent = resolve;
-        });
+        const { promise: sent, resolve: markSent } = Promise.withResolvers<void>();
         const workspaceKey = runnerWorkspaceKey(messageInput);
         const sending = (attachTails.get(workspaceKey) ?? Promise.resolve()).then(() => {
           signal.throwIfAborted();
@@ -1328,16 +1292,7 @@ export const createPrepareOpencodeSessionRuntime =
             },
           });
         });
-        setAttachTail(
-          workspaceKey,
-          Promise.race([
-            sent,
-            sending.then(
-              () => undefined,
-              () => undefined,
-            ),
-          ]),
-        );
+        setAttachTail(workspaceKey, Promise.race([sent, settled(sending)]));
         return Promise.race([sending, aborted])
           .then((sentReceipt) => {
             // Nothing runs ahead of a message that an idle session takes, so it shows as read.
@@ -1358,10 +1313,7 @@ export const createPrepareOpencodeSessionRuntime =
               }
               return receipt;
             });
-            processing = accepted.then(
-              () => undefined,
-              () => undefined,
-            );
+            processing = settled(accepted);
             return accepted;
           })
           .catch((cause: unknown) => {
@@ -1386,10 +1338,7 @@ export const createPrepareOpencodeSessionRuntime =
               if (messageInput.submissionId) shown.submissionId = messageInput.submissionId;
               return shown;
             });
-            processing = recovered.then(
-              () => undefined,
-              () => undefined,
-            );
+            processing = settled(recovered);
             return recovered;
           })
           .finally(clearPending);

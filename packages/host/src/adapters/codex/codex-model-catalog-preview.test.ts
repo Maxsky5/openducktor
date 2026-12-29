@@ -18,7 +18,6 @@ const createToolDiscovery = (): ToolDiscoveryPort => {
   };
   return {
     discoverTool: () => Effect.succeed(resolved),
-    resolveTool: () => Effect.succeed(resolved),
     resolveToolPath: () => Effect.succeed(executablePath),
     validateToolPath: () => Effect.succeed(resolved),
   };

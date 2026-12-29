@@ -49,7 +49,7 @@ export const createCallerChainResolver = ({
   liveSessions,
 }: CreateCallerChainResolverInput): CallerChainResolver => {
   /**
-   * The session that holds a caller binding. A runtime that starts the MCP process before the
+   * The session that holds a caller binding. A runtime that connects to MCP before the
    * session has an ID names a binding, and its live adapter resolves it.
    */
   const toRuntimeSessionCaller = (caller: OdtCaller): Effect.Effect<RuntimeCaller, HostError> => {

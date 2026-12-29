@@ -16,14 +16,15 @@ import {
 } from "@openducktor/core";
 import { Effect } from "effect";
 import { z } from "zod";
-import { errorMessage, HostOperationError, HostValidationError } from "../../effect/host-errors";
+import type { ClaudeAgentSdkServiceError } from "../../application/runtimes/claude-agent-sdk-service";
+import {
+  HostOperationError,
+  HostValidationError,
+  toHostOperationError,
+} from "../../effect/host-errors";
 import { toAgentSessionSendError } from "../../ports/agent-session-send-error";
 import type { ClaudeProtocolObject } from "./claude-agent-sdk-ingress-schemas";
-import type {
-  ClaudeAgentSdkServiceError,
-  ClaudeSessionContext,
-  ClaudeSessionInput,
-} from "./claude-agent-sdk-types";
+import type { ClaudeSessionContext, ClaudeSessionInput } from "./claude-agent-sdk-types";
 
 type ClaudeAssistantSdkMessage = Extract<SDKMessage, { type: "assistant" }>["message"];
 type ClaudeAssistantContentBlock = ClaudeAssistantSdkMessage["content"][number];
@@ -55,14 +56,7 @@ export const toClaudeServiceError = (
 ): ClaudeAgentSdkServiceError => {
   const sendError = toAgentSessionSendError(cause);
   if (sendError) return sendError;
-  if (cause instanceof HostValidationError || cause instanceof HostOperationError) {
-    return cause;
-  }
-  return new HostOperationError({
-    operation,
-    message: errorMessage(cause),
-    cause,
-  });
+  return cause instanceof HostValidationError ? cause : toHostOperationError(cause, operation);
 };
 
 /** The signal aborts when the caller of the effect is interrupted. */
@@ -77,28 +71,6 @@ export const fromSync = <A>(
   run: () => A,
 ): Effect.Effect<A, ClaudeAgentSdkServiceError> =>
   Effect.try({ try: run, catch: (cause) => toClaudeServiceError(operation, cause) });
-
-/** Rejects with the error that `toError` makes from `message` when `promise` takes too long. */
-export const withTimeout = async <A>(
-  promise: Promise<A>,
-  timeoutMs: number,
-  message: string,
-  toError: (message: string) => Error = (text) => new Error(text),
-): Promise<A> => {
-  let timeout: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<never>((_resolve, reject) => {
-        timeout = setTimeout(() => reject(toError(message)), timeoutMs);
-      }),
-    ]);
-  } finally {
-    if (timeout) {
-      clearTimeout(timeout);
-    }
-  }
-};
 
 const claudeTextSchema = z.string();
 const claudeContentBlockSchema = z.looseObject({
@@ -121,13 +93,11 @@ export const readStringProp = (
     : readText(Object.getOwnPropertyDescriptor(value, key)?.value);
 };
 
-export const claudeSessionScope = (input: ClaudeSessionInput) => input.sessionScope;
-
 export const claudeWorkflowScope = (
   input: ClaudeSessionInput,
 ): AgentSessionWorkflowScope | null => {
-  const scope = claudeSessionScope(input);
-  return scope?.kind === "workflow" ? scope : null;
+  const scope = input.sessionScope;
+  return scope.kind === "workflow" ? scope : null;
 };
 
 export const claudeWorkflowRole = (input: ClaudeSessionInput): AgentRole | null =>
@@ -161,7 +131,6 @@ export const permissionRequestTypeForTool = (
 
 export const mutationForTool = (
   toolName: string,
-  _input?: Parameters<CanUseTool>[1],
 ): NonNullable<AgentPendingApprovalRequest["mutation"]> => {
   if (/bash|shell/iu.test(toolName)) {
     return "unknown";

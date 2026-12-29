@@ -23,12 +23,3 @@ export type ClaudeSdkPermissionDeniedMessageProjection =
 export type ClaudeSdkSubagentSystemMessageProjection = ClaudeSdkSystemMessage<
   "task_started" | "task_progress" | "task_updated" | "task_notification"
 >;
-type ClaudeSdkNonUserMessageProjection = Exclude<SDKMessage, { type: "user" }>;
-
-/**
- * Live SDK messages. User messages carry the CLI's hidden-turn `isSynthetic` flag, which
- * the live-ingress guard filters.
- */
-export type ClaudeSdkMessageProjection =
-  | ClaudeSdkNonUserMessageProjection
-  | ClaudeSdkUserMessageProjection;

@@ -7,7 +7,6 @@ import {
   HostOperationError,
   type HostOperationErrorAggregate,
   type HostPathAccessErrorAggregate,
-  toHostOperationError,
 } from "../../effect/host-errors";
 import type {
   SystemCommandRunOptions,
@@ -16,7 +15,6 @@ import type {
 import { iconsetRepresentationScore } from "./macos-open-in-iconset";
 
 type ResolveMacOsAppIconInput = {
-  appLabel: string;
   appPath: string;
   pathExists: (inputPath: string) => Effect.Effect<boolean, HostPathAccessErrorAggregate>;
   runCommand: RunOpenInCommand;
@@ -30,65 +28,38 @@ type RunOpenInCommand = (
 
 const iconFileName = (value: string): string => (value.endsWith(".icns") ? value : `${value}.icns`);
 
-const runIconCommand = (
-  runCommand: RunOpenInCommand,
-  program: string,
-  args: string[],
-  operation: string,
-) =>
+/** Every caller treats a failure as a missing icon, so the error has no details. */
+const runIconCommand = (runCommand: RunOpenInCommand, program: string, args: string[]) =>
   runCommand(program, args).pipe(
-    Effect.mapError((cause) => toHostOperationError(cause, operation, { program, args })),
-    Effect.flatMap((result) =>
-      result.ok
-        ? Effect.succeed(result)
-        : Effect.fail(
-            new HostOperationError({
-              operation,
-              message: `Command ${program} exited unsuccessfully.`,
-              details: { program, args, stderr: result.stderr },
-            }),
-          ),
+    Effect.filterOrFail(
+      (result) => result.ok,
+      () =>
+        new HostOperationError({
+          operation: "openInTools.icon",
+          message: `Command ${program} exited unsuccessfully.`,
+        }),
     ),
   );
 
-const readDirectoryEntries = (directoryPath: string, operation: string) =>
-  Effect.tryPromise({
-    try: () => readdir(directoryPath),
-    catch: (cause) => toHostOperationError(cause, operation, { directoryPath }),
-  });
-
-const readBinaryFile = (filePath: string, operation: string) =>
-  Effect.tryPromise({
-    try: () => readFile(filePath),
-    catch: (cause) => toHostOperationError(cause, operation, { filePath }),
-  });
-
 const removePath = (targetPath: string, recursive = false) =>
-  Effect.tryPromise({
-    try: () => rm(targetPath, { force: true, recursive }),
-    catch: (cause) => toHostOperationError(cause, "openInTools.icon.cleanup", { targetPath }),
-  });
+  Effect.tryPromise(() => rm(targetPath, { force: true, recursive })).pipe(Effect.ignore);
 
 const readBundleIconFile = ({
   appPath,
   pathExists,
   runCommand,
-}: Omit<ResolveMacOsAppIconInput, "appLabel">): Effect.Effect<
-  string | null,
-  HostOperationErrorAggregate | HostPathAccessErrorAggregate
-> =>
+}: ResolveMacOsAppIconInput): Effect.Effect<string | null, HostPathAccessErrorAggregate> =>
   Effect.gen(function* () {
     const infoPlistPath = path.posix.join(appPath, "Contents", "Info.plist");
     if (!(yield* pathExists(infoPlistPath))) {
       return null;
     }
 
-    const output = yield* runIconCommand(
-      runCommand,
-      "defaults",
-      ["read", infoPlistPath, "CFBundleIconFile"],
-      "openInTools.icon.readBundleIconFile",
-    ).pipe(Effect.catch(() => Effect.succeed(null)));
+    const output = yield* runIconCommand(runCommand, "defaults", [
+      "read",
+      infoPlistPath,
+      "CFBundleIconFile",
+    ]).pipe(Effect.catch(() => Effect.succeed(null)));
     const iconName = output?.stdout.trim();
     return iconName ? iconFileName(iconName) : null;
   });
@@ -96,17 +67,14 @@ const readBundleIconFile = ({
 const resolveMetadataIconFile = ({
   appPath,
   runCommand,
-}: Pick<ResolveMacOsAppIconInput, "appPath" | "runCommand">): Effect.Effect<
-  string | null,
-  HostOperationErrorAggregate
-> =>
+}: Pick<ResolveMacOsAppIconInput, "appPath" | "runCommand">): Effect.Effect<string | null> =>
   Effect.gen(function* () {
-    const output = yield* runIconCommand(
-      runCommand,
-      "mdls",
-      ["-name", "kMDItemIconFile", "-raw", appPath],
-      "openInTools.icon.resolveMetadataIconFile",
-    ).pipe(Effect.catch(() => Effect.succeed(null)));
+    const output = yield* runIconCommand(runCommand, "mdls", [
+      "-name",
+      "kMDItemIconFile",
+      "-raw",
+      appPath,
+    ]).pipe(Effect.catch(() => Effect.succeed(null)));
     const iconName = output?.stdout.trim();
     if (!iconName || iconName === "(null)") {
       return null;
@@ -115,14 +83,11 @@ const resolveMetadataIconFile = ({
     return iconFileName(iconName);
   });
 
-const findFirstResourceIcon = (
-  resourcesPath: string,
-): Effect.Effect<string | null, HostOperationErrorAggregate> =>
+const findFirstResourceIcon = (resourcesPath: string): Effect.Effect<string | null> =>
   Effect.gen(function* () {
-    const entries = yield* readDirectoryEntries(
-      resourcesPath,
-      "openInTools.icon.findFirstResourceIcon",
-    ).pipe(Effect.catch(() => Effect.succeed([])));
+    const entries = yield* Effect.tryPromise(() => readdir(resourcesPath)).pipe(
+      Effect.catch(() => Effect.succeed([])),
+    );
     return entries.find((entry) => path.extname(entry).toLowerCase() === ".icns") ?? null;
   });
 
@@ -130,10 +95,7 @@ const resolveAppIconPath = ({
   appPath,
   pathExists,
   runCommand,
-}: Omit<ResolveMacOsAppIconInput, "appLabel">): Effect.Effect<
-  string | null,
-  HostOperationErrorAggregate | HostPathAccessErrorAggregate
-> =>
+}: ResolveMacOsAppIconInput): Effect.Effect<string | null, HostPathAccessErrorAggregate> =>
   Effect.gen(function* () {
     if (!(yield* pathExists(appPath))) {
       return null;
@@ -154,31 +116,19 @@ const resolveAppIconPath = ({
     return (yield* pathExists(iconPath)) ? iconPath : null;
   });
 
-const sanitizedTempName = (value: string): string => {
-  const sanitized = value.replaceAll(/[^a-zA-Z0-9]/g, "_");
-  return sanitized.length > 0 ? sanitized : "app";
-};
-
-const tempIconOutputPath = (appLabel: string, extension: string): string => {
-  return path.join(
-    tmpdir(),
-    `openducktor-open-in-icon-${sanitizedTempName(appLabel)}-${process.pid}-${randomUUID()}.${extension}`,
-  );
-};
+const tempIconOutputPath = (extension: string): string =>
+  path.join(tmpdir(), `openducktor-open-in-icon-${randomUUID()}.${extension}`);
 
 type IconsetRepresentation = {
   path: string;
   score: number;
 };
 
-const resolveBestIconsetRepresentation = (
-  iconsetDirectory: string,
-): Effect.Effect<string | null, HostOperationErrorAggregate> =>
+const resolveBestIconsetRepresentation = (iconsetDirectory: string): Effect.Effect<string | null> =>
   Effect.gen(function* () {
-    const entries = yield* readDirectoryEntries(
-      iconsetDirectory,
-      "openInTools.icon.resolveBestIconsetRepresentation",
-    ).pipe(Effect.catch(() => Effect.succeed([])));
+    const entries = yield* Effect.tryPromise(() => readdir(iconsetDirectory)).pipe(
+      Effect.catch(() => Effect.succeed([])),
+    );
     let bestMatch: IconsetRepresentation | null = null;
 
     for (const entry of entries) {
@@ -199,51 +149,52 @@ const resolveBestIconsetRepresentation = (
   });
 
 const extractBestPngFromIconset = ({
-  appLabel,
   iconPath,
   runCommand,
-}: Pick<ResolveMacOsAppIconInput, "appLabel" | "runCommand"> & {
+}: Pick<ResolveMacOsAppIconInput, "runCommand"> & {
   iconPath: string;
-}): Effect.Effect<Buffer | null, HostOperationErrorAggregate> => {
-  const iconsetDirectory = tempIconOutputPath(appLabel, "iconset");
+}): Effect.Effect<Buffer | null> => {
+  const iconsetDirectory = tempIconOutputPath("iconset");
 
   return Effect.gen(function* () {
-    yield* runIconCommand(
-      runCommand,
-      "iconutil",
-      ["-c", "iconset", iconPath, "-o", iconsetDirectory],
-      "openInTools.icon.extractIconset",
-    );
+    yield* runIconCommand(runCommand, "iconutil", [
+      "-c",
+      "iconset",
+      iconPath,
+      "-o",
+      iconsetDirectory,
+    ]);
     const bestIconPath = yield* resolveBestIconsetRepresentation(iconsetDirectory);
-    return bestIconPath
-      ? yield* readBinaryFile(bestIconPath, "openInTools.icon.readIconsetRepresentation")
-      : null;
+    return bestIconPath ? yield* Effect.tryPromise(() => readFile(bestIconPath)) : null;
   }).pipe(
     Effect.catch(() => Effect.succeed(null)),
-    Effect.ensuring(removePath(iconsetDirectory, true).pipe(Effect.ignore)),
+    Effect.ensuring(removePath(iconsetDirectory, true)),
   );
 };
 
 const convertIconToPng = ({
-  appLabel,
   iconPath,
   runCommand,
-}: Pick<ResolveMacOsAppIconInput, "appLabel" | "runCommand"> & {
+}: Pick<ResolveMacOsAppIconInput, "runCommand"> & {
   iconPath: string;
-}): Effect.Effect<Buffer | null, HostOperationErrorAggregate> => {
-  const outputPath = tempIconOutputPath(appLabel, "png");
+}): Effect.Effect<Buffer | null> => {
+  const outputPath = tempIconOutputPath("png");
 
   return Effect.gen(function* () {
-    yield* runIconCommand(
-      runCommand,
-      "sips",
-      ["-s", "format", "png", "-Z", "256", iconPath, "--out", outputPath],
-      "openInTools.icon.convertIconToPng",
-    );
-    return yield* readBinaryFile(outputPath, "openInTools.icon.readConvertedPng");
+    yield* runIconCommand(runCommand, "sips", [
+      "-s",
+      "format",
+      "png",
+      "-Z",
+      "256",
+      iconPath,
+      "--out",
+      outputPath,
+    ]);
+    return yield* Effect.tryPromise(() => readFile(outputPath));
   }).pipe(
     Effect.catch(() => Effect.succeed(null)),
-    Effect.ensuring(removePath(outputPath).pipe(Effect.ignore)),
+    Effect.ensuring(removePath(outputPath)),
   );
 };
 
@@ -257,7 +208,7 @@ const iconBytesToDataUrl = (bytes: Buffer): string | null => {
 
 export const resolveMacOsAppIconDataUrl = (
   input: ResolveMacOsAppIconInput,
-): Effect.Effect<string | null, HostOperationErrorAggregate | HostPathAccessErrorAggregate> =>
+): Effect.Effect<string | null, HostPathAccessErrorAggregate> =>
   Effect.gen(function* () {
     const iconPath = yield* resolveAppIconPath(input);
     if (!iconPath) {

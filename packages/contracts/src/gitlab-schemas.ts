@@ -20,11 +20,7 @@ const instanceUrlIssue = (value: string): string | null => {
   if (url.username || url.password || url.search || url.hash || value.includes("\\")) {
     return "The GitLab instance URL must not contain credentials, a query, or a fragment.";
   }
-  for (const segment of url.pathname.split("/")) {
-    if (segment === "." || segment === ".." || segment.includes("%")) {
-      return "The GitLab instance URL contains an unsafe path.";
-    }
-  }
+  if (url.pathname.includes("%")) return "The GitLab instance URL contains an unsafe path.";
   return null;
 };
 
@@ -78,7 +74,7 @@ export const gitlabProviderSettingsSchema = z.strictObject({
   httpConsentInstanceUrl: z.url().optional(),
 });
 
-export const gitlabAuthKindSchema = z.enum(["oauth", "token"]);
+const gitlabAuthKindSchema = z.enum(["oauth", "token"]);
 export type GitlabAuthKind = z.infer<typeof gitlabAuthKindSchema>;
 
 export const gitlabAccountSchema = z.strictObject({
@@ -117,7 +113,7 @@ export const gitlabAccountRefusedDetailsSchema = z.strictObject({
   reason: z.literal(GITLAB_ACCOUNT_REFUSED_REASON),
 });
 
-export const gitlabFixActionSchema = z.enum([
+const gitlabFixActionSchema = z.enum([
   "replace_token",
   "sign_in_again",
   "use_another_account",

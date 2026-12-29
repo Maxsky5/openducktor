@@ -11,8 +11,6 @@ import {
   type ArtifactSaveResult,
   type ArtifactScope,
   type PullRequest,
-  type RepoPullRequestSyncRequest,
-  type RepoPullRequestSyncResponse,
   type RepoPullRequestSyncSkipReason,
   type TaskAgentSessions,
   type TaskApprovalContextLoadResult,
@@ -29,6 +27,7 @@ import {
   type TaskWorktreeCleanupImpact,
   type TaskWorktreeOwners,
   type TaskWorktreeOwnersRequest,
+  type WorkspaceRef,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { TaskPolicyError } from "../../domain/task/task-policy-error";
@@ -68,7 +67,6 @@ import type {
   AgentSessionUpsertInput,
   CloseTaskInput,
   CreateTaskUseCaseInput,
-  DeleteTaskInput,
   DirectMergeInput,
   ListAgentSessionsForTasksInput,
   ListTasksInput,
@@ -77,7 +75,6 @@ import type {
   PullRequestLinkMergedInput,
   PullRequestNumberInput,
   PullRequestUpsertInput,
-  RepoPathInput,
   TaskIdInput,
   ApplyTaskEventInput,
   UpdateTaskInput,
@@ -86,7 +83,6 @@ import {
   TaskMutationProgressFailure,
   TaskCreationProgressFailure,
 } from "./task-mutation-progress-failure";
-import { withoutTaskMutationProgress } from "./task-mutation-result";
 import { createTaskCloseUseCase } from "./use-cases/close-task";
 import { createTaskCompleteDirectMergeUseCase } from "./use-cases/complete-direct-merge";
 import { createTaskCompletionState } from "./task-completion-state";
@@ -145,14 +141,14 @@ export type TaskService = {
     input: ArtifactDeleteRequest,
   ): Effect.Effect<Omit<ArtifactDeleteResult, "cursor">, TaskServiceError>;
   findTask(input: TaskIdInput): Effect.Effect<TaskCard | null, TaskServiceError>;
-  listTaskReferences(input: RepoPathInput): Effect.Effect<TaskReference[], TaskServiceError>;
+  listTaskReferences(input: WorkspaceRef): Effect.Effect<TaskReference[], TaskServiceError>;
   searchTasks(
     input: TaskSearchInput,
   ): Effect.Effect<{ tasks: TaskCard[]; totalCount: number }, TaskServiceError>;
   listTasks(input: ListTasksInput): Effect.Effect<TaskCard[], TaskServiceError>;
-  listKanbanTasks(input: RepoPathInput): Effect.Effect<TaskCard[], TaskServiceError>;
+  listKanbanTasks(input: WorkspaceRef): Effect.Effect<TaskCard[], TaskServiceError>;
   /** The IDs of all tasks of a repository, also closed tasks that the Kanban board hides. */
-  listTaskIds(input: RepoPathInput): Effect.Effect<string[], TaskServiceError>;
+  listTaskIds(input: WorkspaceRef): Effect.Effect<string[], TaskServiceError>;
   getTaskStopImpact(input: TaskStopImpactRequest): Effect.Effect<TaskStopImpact, TaskServiceError>;
   getTaskWorktreeCleanupImpact(
     input: TaskIdInput,
@@ -194,7 +190,7 @@ export type TaskService = {
     input: import("@openducktor/contracts").TaskDirectMergeCompleteIntent,
   ): Effect.Effect<TaskCard, TaskServiceError>;
   createTask(input: CreateTaskUseCaseInput): Effect.Effect<TaskCard, TaskServiceError>;
-  deleteTask(input: DeleteTaskInput): Effect.Effect<TaskDeleteResult, TaskServiceError>;
+  deleteTask(input: TaskIdInput): Effect.Effect<TaskDeleteResult, TaskServiceError>;
   closeTask(input: CloseTaskInput): Effect.Effect<TaskCard, TaskServiceError>;
   resetTask(input: TaskIdInput): Effect.Effect<TaskCard, TaskServiceError>;
   updateTask(input: UpdateTaskInput): Effect.Effect<TaskCard, TaskServiceError>;
@@ -213,9 +209,6 @@ export type TaskService = {
   workflowArtifactSave(
     input: WorkflowArtifactSaveInput,
   ): Effect.Effect<WorkflowArtifactSaveResult, TaskServiceError>;
-  repoPullRequestSync(
-    input: RepoPullRequestSyncRequest,
-  ): Effect.Effect<RepoPullRequestSyncResponse, TaskServiceError>;
   /** Refreshes the linked pull requests of the tasks and links tasks to open pull requests. */
   repoPullRequestSyncDetailed(
     pass: PullRequestSync,
@@ -250,7 +243,7 @@ export type TaskServiceWithMutationProgress = Omit<
     input: CreateTaskUseCaseInput,
   ): Effect.Effect<TaskCard, TaskServiceError | TaskCreationProgressFailure>;
   deleteTask(
-    input: DeleteTaskInput,
+    input: TaskIdInput,
   ): Effect.Effect<TaskDeleteResult, TaskServiceError | TaskMutationProgressFailure>;
   directMerge(
     input: DirectMergeInput,
@@ -294,13 +287,6 @@ export type {
   TaskTerminalCleanupPort,
 } from "./task-dependencies";
 export const createTaskServiceWithMutationProgress = (
-  input: CreateTaskServiceInput,
-): TaskServiceWithMutationProgress => createTaskServiceImplementation(input);
-
-export const createTaskService = (input: CreateTaskServiceInput): TaskService =>
-  withoutTaskMutationProgress(createTaskServiceWithMutationProgress(input));
-
-const createTaskServiceImplementation = (
   input: CreateTaskServiceInput,
 ): TaskServiceWithMutationProgress => {
   const useCaseInput: TaskServiceUseCaseInput = {
@@ -365,7 +351,6 @@ const createTaskServiceImplementation = (
       mapTaskServiceErrors(service.getTaskWorktreeCleanupImpact(input)),
     getTaskWorktreeOwners: (input) => mapTaskServiceErrors(service.getTaskWorktreeOwners(input)),
     removeTaskWorktree: (input) => mapTaskServiceErrors(service.removeTaskWorktree(input)),
-    repoPullRequestSync: (input) => mapTaskServiceErrors(service.repoPullRequestSync(input)),
     repoPullRequestSyncDetailed: (pass) =>
       mapTaskMutationProgressErrors(service.repoPullRequestSyncDetailed(pass)),
     resetTask: (input) => mapTaskMutationProgressErrors(service.resetTask(input)),

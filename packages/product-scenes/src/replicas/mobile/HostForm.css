@@ -83,16 +83,7 @@
       height: calc(1 * var(--u));
       background: var(--border);
     }
-    /* TextField of ui/fields.tsx: the label, the 48 point field, and the hint. */
-    .mob-field {
-      display: grid;
-      gap: calc(8 * var(--u));
-    }
-    .mob-field-label {
-      font-size: calc(13 * var(--u));
-      font-weight: 500;
-      line-height: calc(18 * var(--u));
-    }
+    /* TextField of ui/fields.tsx: the 48 point field. FormRows.css has its label. */
     /* The frame draws the border around the 48 point input. */
     .mob-field-input {
       display: flex;
@@ -173,50 +164,23 @@
       gap: calc(8 * var(--u));
       padding-top: calc(4 * var(--u));
     }
-    /* Button of ui/button.tsx at size lg: 48 points, rounded 12, 15 point medium text, and 18
-       point icons. */
-    .mob-button {
-      display: flex;
+    /* The buttons share the row, with the 20 point side padding of size lg. */
+    .mob-host-actions > .mob-fbutton {
       flex: 1 1 0;
-      align-items: center;
-      justify-content: center;
-      gap: calc(6 * var(--u));
       min-width: 0;
-      min-height: calc(48 * var(--u));
       padding: 0 calc(20 * var(--u));
-      border: calc(1 * var(--u)) solid transparent;
-      border-radius: calc(12 * var(--u));
-      font-size: calc(15 * var(--u));
-      font-weight: 500;
-      line-height: calc(20 * var(--u));
-      letter-spacing: calc(-0.1 * var(--u));
-      white-space: nowrap;
-    }
-    .mob-button .lucide {
-      width: calc(18 * var(--u));
-      height: calc(18 * var(--u));
-    }
-    .mob-button[data-variant="filled"] {
-      background: var(--primary);
-      color: var(--primary-foreground);
-      box-shadow: var(--m-shadow-primary);
-    }
-    .mob-button[data-variant="outline"] {
-      border-color: var(--input);
-      background: var(--raised);
-      color: var(--foreground);
     }
     /* A disabled button at half opacity. Android draws each part of the button at that opacity,
        one over the other: the background and its shadow, and then the label, so the violet shows
        through the label. */
-    .mob-button[data-variant="filled"][data-disabled] {
+    .mob-host-actions .mob-fbutton[data-disabled] {
       background: color-mix(in oklab, var(--primary) 50%, transparent);
       color: color-mix(in oklab, var(--primary-foreground) 50%, transparent);
       box-shadow:
         0 calc(1 * var(--u)) calc(2 * var(--u)) rgb(81 0 255 / 0.1),
         0 calc(4 * var(--u)) calc(12 * var(--u)) calc(-4 * var(--u)) rgb(81 0 255 / 0.225);
     }
-    :where([data-theme="dark"]) & .mob-button[data-variant="filled"][data-disabled] {
+    :where([data-theme="dark"]) & .mob-host-actions .mob-fbutton[data-disabled] {
       box-shadow: 0 calc(4 * var(--u)) calc(14 * var(--u)) calc(-4 * var(--u)) rgb(81 0 255 / 0.3);
     }
     /* RemoteNetworkNotice: footnote text between the info icon and the chevron. */

@@ -75,7 +75,6 @@ export function ActionMenu<Id extends string = string>({
   titleDetail,
   items,
   onSelect,
-  accessibilityLabel,
   disabled = false,
   openOnLongPress = false,
   runImmediately = false,
@@ -87,8 +86,6 @@ export function ActionMenu<Id extends string = string>({
   title?: string | undefined;
   /** Up to two lines of context below the menu title. */
   titleDetail?: ReactElement | undefined;
-  /** The spoken name of a menu without a title. */
-  accessibilityLabel?: string | undefined;
   items: readonly ActionMenuItem<Id>[];
   onSelect: (id: Id) => void;
   /**
@@ -146,11 +143,7 @@ export function ActionMenu<Id extends string = string>({
   return (
     <View ref={trigger} collapsable={false} style={fill ? styles.fill : null}>
       <MenuTriggerContext value={triggerValue}>{children}</MenuTriggerContext>
-      <AnchoredPopover
-        popover={view}
-        accessibilityRole="menu"
-        accessibilityLabel={title ?? accessibilityLabel}
-      >
+      <AnchoredPopover popover={view} accessibilityRole="menu" accessibilityLabel={title}>
         {({ screen, insets }) => (
           <MenuTriggerContext value={null}>
             <MenuCard

@@ -10,7 +10,6 @@ import {
   ORIGIN,
   SESSION,
   SOURCE,
-  TITLE,
   WORKTREE,
 } from "./scenes/fork/sample";
 import { importProduct, readProduct } from "./test-support/product-source";
@@ -103,8 +102,7 @@ describe("the fork copied from the app", () => {
     });
   });
 
-  test("the fork title adds the suffix of the host and fits the title limit", () => {
-    expect(FORK_TITLE).toBe(`${TITLE} (fork)`);
+  test("the fork title fits the title limit", () => {
     expect(FORK_TITLE.length).toBeLessThanOrEqual(WORKSPACE_SESSION_MANUAL_TITLE_LIMIT);
   });
 

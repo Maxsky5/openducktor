@@ -39,14 +39,16 @@ import {
   type AgentStudioChatDraftScope,
   agentStudioChatDraftScopeKey,
 } from "@openducktor/frontend-core/sessions/composer/agent-studio-chat-draft";
+import { createFavoriteStateFixture } from "@openducktor/frontend-core/test-support/favorite-state-fixture";
 import {
   createAgentSessionFixture,
-  createSelectedSessionTranscriptStateFixture,
   createHookHarness as createSharedHookHarness,
   createTaskCardFixture,
+  createWorkflowAssociationFixture,
 } from "./agent-studio-test-utils";
 import { TEST_ROLE_OPTIONS as ROLE_OPTIONS } from "@/components/features/agents/agent-chat/agent-chat-test-fixtures";
 import { buildRoleLabelByRole } from "./agents-page-view-model";
+import { useAgentStudioPageModels } from "./use-agent-studio-page-models";
 import {
   type AgentStudioSelectedSessionContextInput,
   buildAgentStudioSelectedSessionContext,
@@ -55,11 +57,9 @@ import {
 const renderToStaticMarkup = (element: ReactElement): string =>
   renderMarkup(createElement(QueryProvider, null, element));
 
-// A load in a test hook counts against the 1000 ms limit of the hook.
-const { useAgentStudioPageModels } = await import("./use-agent-studio-page-models");
-type UseAgentStudioPageModelsHook = typeof useAgentStudioPageModels;
-
-type HookArgs = Parameters<UseAgentStudioPageModelsHook>[0] & { sessions: AgentSessionSummary[] };
+type HookArgs = Parameters<typeof useAgentStudioPageModels>[0] & {
+  sessions: AgentSessionSummary[];
+};
 const DEFAULT_SKILLS: HookArgs["modelSelection"]["skills"] = [];
 const reloadSessionReadModel = () => undefined;
 
@@ -105,11 +105,9 @@ const createTask = () =>
     },
   });
 
-type CreateSessionOverrides = AgentSessionFixtureOverrides;
-
 const createSession = (
   externalSessionId = "external-1",
-  overrides: CreateSessionOverrides = {},
+  overrides: AgentSessionFixtureOverrides = {},
 ): AgentSessionState => {
   return createAgentSessionFixture({
     externalSessionId,
@@ -186,7 +184,7 @@ const createHookArgs = (overrides: HookArgsOverrides = {}): HookArgs => {
     taskId: "task-1",
     role: "spec",
     selectedTask: createTask(),
-    transcriptState: createSelectedSessionTranscriptStateFixture(),
+    transcriptState: { kind: "visible" },
     sessionRuntimeData: emptyRuntimeData,
     ...overrides.selectedSessionCore,
     sessionsForTask,
@@ -247,16 +245,13 @@ const createHookArgs = (overrides: HookArgsOverrides = {}): HookArgs => {
     supportsFileSearch: true,
     supportsSkillReferences: false,
     supportsSubagentReferences: false,
-    slashCommandCatalog: { commands: [] },
     slashCommands: [],
     slashCommandsError: null,
     isSlashCommandsLoading: false,
     isMcpPromptsLoading: false,
-    skillCatalog: null,
     skills: DEFAULT_SKILLS,
     skillsError: null,
     isSkillsLoading: false,
-    subagentCatalog: null,
     subagents: [],
     subagentsError: null,
     isSubagentsLoading: false,
@@ -271,17 +266,7 @@ const createHookArgs = (overrides: HookArgsOverrides = {}): HookArgs => {
       runtimes: [],
       value: null,
       selectionPolicy: { kind: "editable" as const },
-      favoriteState: {
-        favorites: [],
-        isLoading: false,
-        readError: null,
-        isMutationPending: false,
-        mutationError: null,
-        canMutate: true,
-        toggleFavorite: () => {},
-        retryRead: () => {},
-        retryMutation: () => {},
-      },
+      favoriteState: createFavoriteStateFixture(),
       onValueChange: () => {},
       onOpenChange: () => {},
     },
@@ -420,13 +405,9 @@ const createHookHarness = (initialProps: HookArgs) => {
 
 const createAgentChatThreadElement = (model: AgentChatSurfaceModel) =>
   createElement(
-    QueryProvider,
-    null,
-    createElement(
-      AgentChatSettingsProvider,
-      { value: model.chatSettings },
-      createElement(AgentChatThread, { model: model.thread }),
-    ),
+    AgentChatSettingsProvider,
+    { value: model.chatSettings },
+    createElement(AgentChatThread, { model: model.thread }),
   );
 
 describe("useAgentStudioPageModels", () => {
@@ -522,7 +503,6 @@ describe("useAgentStudioPageModels", () => {
       kind: "subagent" as const,
       parentExternalSessionId: "parent",
       childExternalSessionId: "shared-child",
-      subagentCorrelationKey: "child-part",
     };
     const parent = createSession("parent", {
       pendingApprovals: [
@@ -563,20 +543,12 @@ describe("useAgentStudioPageModels", () => {
   });
   test("shows custom slash commands in the spec task composer", async () => {
     const command = { id: "review", trigger: "review", title: "Review", hints: [] };
-    const selected = createSession("external-command", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "spec",
-      },
-    });
+    const selected = createSession("external-command");
     const harness = createHookHarness(
       createHookArgs({
         selectedSessionCore: { role: "spec", loadedSession: selected },
         modelSelection: {
           slashCommands: [command],
-          slashCommandCatalog: { commands: [command] },
         },
       }),
     );
@@ -640,8 +612,6 @@ describe("useAgentStudioPageModels", () => {
   });
 
   test("builds page models and forwards wrapper callbacks", async () => {
-    const onRefreshChecks = mock(async () => {});
-    const onKickoff = mock(async () => {});
     const onSend = mock(async () => true);
     const onStopSession = mock(async () => {});
 
@@ -651,13 +621,9 @@ describe("useAgentStudioPageModels", () => {
         composer: {
           draftScope: draftScopeFixture("draft-message"),
         },
-        runtimeReadiness: {
-          refreshChecks: onRefreshChecks,
-        },
         sessionActions: {
           messageDelivery: createAgentChatSendFixture({ onSend }),
           stopAgentSession: onStopSession,
-          startLaunchKickoff: onKickoff,
         },
       }),
     );
@@ -748,15 +714,7 @@ describe("useAgentStudioPageModels", () => {
       createHookArgs({
         selectedSessionCore: {
           loadedSession: codexSession,
-          sessionRuntimeData: {
-            modelCatalog: null,
-            todos: [],
-            isLoadingModelCatalog: true,
-            catalogError: null,
-            todosError: null,
-            runtimePolicyError: null,
-            contextError: null,
-          },
+          sessionRuntimeData: { ...emptyRuntimeData, isLoadingModelCatalog: true },
           sessionsForTask: [toAgentSessionSummary(codexSession)],
         },
         modelSelection: {
@@ -766,7 +724,6 @@ describe("useAgentStudioPageModels", () => {
             modelId: "gpt-5.3-codex",
             profileId: "Ares (Legacy Agent)",
           },
-          supportsProfiles: false,
         },
       }),
     );
@@ -778,16 +735,12 @@ describe("useAgentStudioPageModels", () => {
 
     const html = renderToStaticMarkup(
       createElement(
-        QueryProvider,
-        null,
-        createElement(
-          AgentChatSettingsProvider,
-          { value: harness.getLatest().agentChatModel.chatSettings },
-          // The accent check renders no session mentions, which need a router.
-          createElement(AgentChatComposer, {
-            model: { ...composer!, isSessionWorking: true, sessionMentionScope: null },
-          }),
-        ),
+        AgentChatSettingsProvider,
+        { value: harness.getLatest().agentChatModel.chatSettings },
+        // The accent check renders no session mentions, which need a router.
+        createElement(AgentChatComposer, {
+          model: { ...composer!, isSessionWorking: true, sessionMentionScope: null },
+        }),
       ),
     );
     expect(html).toContain("--odt-border-ray-color:var(--odt-runtime-accent-codex)");
@@ -799,15 +752,7 @@ describe("useAgentStudioPageModels", () => {
     const harness = createHookHarness(
       createHookArgs({
         selectedSessionCore: {
-          sessionRuntimeData: {
-            modelCatalog: null,
-            todos: [],
-            isLoadingModelCatalog: false,
-            catalogError: null,
-            todosError: "todos unavailable",
-            runtimePolicyError: null,
-            contextError: null,
-          },
+          sessionRuntimeData: { ...emptyRuntimeData, todosError: "todos unavailable" },
         },
       }),
     );
@@ -887,14 +832,16 @@ describe("useAgentStudioPageModels", () => {
     const state = harness.getLatest();
     state.agentChatModel.composer!.scrollToBottomOnSendRef.current = scrollToBottomOnSend;
 
+    const draft = createComposerDraft("message");
     let sendPromise: Promise<AgentChatSendResult> | null = null;
     await act(async () => {
-      sendPromise = state.agentChatModel.composer!.onSend(createComposerDraft("message"), "steer");
+      sendPromise = state.agentChatModel.composer!.onSend(draft, "steer");
       await Promise.resolve();
     });
 
     expect(scrollToBottomOnSend).toHaveBeenCalledTimes(1);
     expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend).toHaveBeenCalledWith(draft, "steer");
 
     if (!sendResolver.current) {
       throw new Error("Expected pending send resolver");
@@ -920,7 +867,7 @@ describe("useAgentStudioPageModels", () => {
         selectedSessionCore: {
           loadedSession: cachedSession,
           sessionsForTask: [toAgentSessionSummary(cachedSession)],
-          transcriptState: createSelectedSessionTranscriptStateFixture({ kind: "visible" }),
+          transcriptState: { kind: "visible" },
         },
         runtimeReadiness: {
           state: "checking",
@@ -947,36 +894,7 @@ describe("useAgentStudioPageModels", () => {
         selectedSessionCore: {
           loadedSession: null,
           sessionsForTask: [selectedSummary],
-          transcriptState: createSelectedSessionTranscriptStateFixture({ kind: "runtime_waiting" }),
-        },
-        runtimeReadiness: {
-          state: "checking",
-        },
-        sessionActions: {
-          canUseKickoffPrompt: true,
-          kickoffLabel: "Start Spec",
-        },
-      }),
-    );
-
-    await harness.mount();
-
-    const html = renderToStaticMarkup(
-      createAgentChatThreadElement(harness.getLatest().agentChatModel),
-    );
-    expect(html).toContain("Runtime is starting");
-    expect(html).not.toContain("Start Spec");
-
-    await harness.unmount();
-  });
-
-  test("shows runtime loading instead of kickoff before selected session state is known", async () => {
-    const harness = createHookHarness(
-      createHookArgs({
-        selectedSessionCore: {
-          loadedSession: null,
-          sessionsForTask: [],
-          transcriptState: createSelectedSessionTranscriptStateFixture({ kind: "runtime_waiting" }),
+          transcriptState: { kind: "runtime_waiting" },
         },
         runtimeReadiness: {
           state: "checking",
@@ -1005,10 +923,10 @@ describe("useAgentStudioPageModels", () => {
         selectedSessionCore: {
           loadedSession: null,
           sessionsForTask: [],
-          transcriptState: createSelectedSessionTranscriptStateFixture({
+          transcriptState: {
             kind: "session_loading",
             reason: "preparing",
-          }),
+          },
         },
         sessionActions: {
           canUseKickoffPrompt: true,
@@ -1024,40 +942,6 @@ describe("useAgentStudioPageModels", () => {
     );
     expect(html).toContain("Loading session");
     expect(html).not.toContain("Start Spec");
-
-    await harness.unmount();
-  });
-
-  test("does not mark session history loading during background history load when transcript can render", async () => {
-    const cachedSession = createSession("external-history-loading", {
-      messages: [
-        {
-          id: "assistant-cached",
-          role: "assistant",
-          content: "Cached transcript",
-          timestamp: "2026-02-22T08:00:05.000Z",
-        },
-      ],
-    });
-    const harness = createHookHarness(
-      createHookArgs({
-        selectedSessionCore: {
-          loadedSession: cachedSession,
-          sessionsForTask: summarizeSessions([cachedSession]),
-          transcriptState: createSelectedSessionTranscriptStateFixture({ kind: "visible" }),
-        },
-      }),
-    );
-
-    await harness.mount();
-
-    const thread = harness.getLatest().agentChatModel.thread;
-    expect(thread.transcript.notice).toBeNull();
-    const html = renderToStaticMarkup(
-      createAgentChatThreadElement(harness.getLatest().agentChatModel),
-    );
-    expect(html).toContain("Cached transcript");
-    expect(html).not.toContain("Loading session");
 
     await harness.unmount();
   });
@@ -1085,10 +969,10 @@ describe("useAgentStudioPageModels", () => {
         selectedSessionCore: {
           loadedSession,
           sessionsForTask: summarizeSessions([loadedSession]),
-          transcriptState: createSelectedSessionTranscriptStateFixture({
+          transcriptState: {
             kind: "visible",
             historyFailure,
-          }),
+          },
         },
         sessionActions: sessionActionsWithHistoryRetry,
       }),
@@ -1107,12 +991,7 @@ describe("useAgentStudioPageModels", () => {
 
   test("renders Planner subagent waiting-input state", async () => {
     const plannerSession = createSession("external-planner", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "planner",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("planner"),
       runtimeKind: "opencode",
       workingDirectory: "/repo",
       messages: [
@@ -1136,12 +1015,7 @@ describe("useAgentStudioPageModels", () => {
       ],
     });
     const childSession = createSession("external-child", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "other-task",
-        role: "spec",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("spec", "other-task"),
       pendingApprovals: [createPendingApproval("perm-child")],
     });
     const harness = createHookHarness(
@@ -1175,10 +1049,10 @@ describe("useAgentStudioPageModels", () => {
         selectedSessionCore: {
           loadedSession: pendingSession,
           sessionsForTask: summarizeSessions([pendingSession]),
-          transcriptState: createSelectedSessionTranscriptStateFixture({
+          transcriptState: {
             kind: "session_loading",
             reason: "history",
-          }),
+          },
         },
       }),
     );
@@ -1223,12 +1097,7 @@ describe("useAgentStudioPageModels", () => {
   test("keeps the artifact choice until the user selects another role session", async () => {
     const artifactScope = { taskId: "task-1", workspaceId: "workspace-1" };
     const planner = createSession("planner-1", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "planner",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("planner"),
     });
     const plannerArgs = createHookArgs({
       artifactScope,
@@ -1285,12 +1154,7 @@ describe("useAgentStudioPageModels", () => {
         state.taskExecutionDocumentPanelModel?.onSelectionChange({ kind: "collection" });
       });
       const anotherPlanner = createSession("planner-2", {
-        sessionAssociation: {
-          kind: "workflow",
-          workspaceId: "workspace-1",
-          taskId: "task-1",
-          role: "planner",
-        },
+        sessionAssociation: createWorkflowAssociationFixture("planner"),
       });
       await harness.update(
         createHookArgs({
@@ -1336,25 +1200,10 @@ describe("useAgentStudioPageModels", () => {
     }
   });
 
-  test("keeps the header model stable across approval-only session changes", async () => {
+  test("shows the step as running again when its approval clears", async () => {
     const approvalSession = createSession("external-1", {
       status: "running",
-      pendingApprovals: [
-        {
-          requestId: "p-1",
-          requestType: "permission_grant" as const,
-          title: `Approve permission: ${"shell"}`,
-          summary: `Approval request for ${"shell"}.`,
-          affectedPaths: ["rm -rf /tmp"],
-          action: { name: "shell" },
-          mutation: "mutating" as const,
-          supportedReplyOutcomes: [
-            "approve_once" as const,
-            "approve_session" as const,
-            "reject" as const,
-          ],
-        },
-      ],
+      pendingApprovals: [createPendingApproval("p-1")],
     });
     const harness = createHookHarness(
       createHookArgs({
@@ -1366,7 +1215,9 @@ describe("useAgentStudioPageModels", () => {
     );
 
     await harness.mount();
-    const initialHeaderModel = harness.getLatest().agentStudioHeaderModel;
+    expect(harness.getLatest().agentStudioHeaderModel.workflowSteps[0]?.state.liveSession).toBe(
+      "waiting_input",
+    );
 
     const approvalSessionWithoutRequests = createSession("external-1", {
       status: "running",
@@ -1385,7 +1236,6 @@ describe("useAgentStudioPageModels", () => {
     expect(harness.getLatest().agentStudioHeaderModel.workflowSteps[0]?.state.liveSession).toBe(
       "running",
     );
-    expect(harness.getLatest().agentStudioHeaderModel).not.toBe(initialHeaderModel);
     await harness.unmount();
   });
 
@@ -1440,7 +1290,6 @@ describe("useAgentStudioPageModels", () => {
       workingDirectory: "/repo/session-b",
     });
     const sharedOverrides: HookArgsOverrides = {
-      selectedSessionCore: {},
       sessionActions: {
         isSessionWorking: false,
       },
@@ -1451,7 +1300,6 @@ describe("useAgentStudioPageModels", () => {
       createHookArgs({
         ...sharedOverrides,
         selectedSessionCore: {
-          ...sharedOverrides.selectedSessionCore,
           sessionsForTask: summarizeSessions([sessionA, sessionB]),
           loadedSession: sessionA,
         },
@@ -1470,7 +1318,6 @@ describe("useAgentStudioPageModels", () => {
       createHookArgs({
         ...sharedOverrides,
         selectedSessionCore: {
-          ...sharedOverrides.selectedSessionCore,
           sessionsForTask: summarizeSessions([sessionA, sessionB]),
           loadedSession: sessionB,
         },
@@ -1487,7 +1334,6 @@ describe("useAgentStudioPageModels", () => {
       createHookArgs({
         ...sharedOverrides,
         selectedSessionCore: {
-          ...sharedOverrides.selectedSessionCore,
           sessionsForTask: summarizeSessions([sessionA, sessionB]),
           loadedSession: sessionA,
         },
@@ -1631,38 +1477,6 @@ describe("useAgentStudioPageModels", () => {
     await harness.unmount();
   });
 
-  test("updates chat settings when file diff expansion default changes without rebuilding thread or composer", async () => {
-    const session = createSession("external-1");
-    const baseProps = createHookArgs({
-      selectedSessionCore: {
-        loadedSession: session,
-        sessionsForTask: summarizeSessions([session]),
-      },
-      composer: {
-        draftScope: draftScopeFixture("draft-diff-toggle"),
-      },
-      chatSettings: createChatSettingsFixture(),
-    });
-    const harness = createHookHarness(baseProps);
-
-    await harness.mount();
-    const initialState = harness.getLatest();
-    const initialThreadModel = initialState.agentChatModel.thread;
-    const initialComposerModel = initialState.agentChatModel.composer!;
-
-    await harness.update({
-      ...baseProps,
-      chatSettings: createChatSettingsFixture({ expandFileDiffsByDefault: false }),
-    });
-
-    const nextState = harness.getLatest();
-    expect(nextState.agentChatModel.thread).toBe(initialThreadModel);
-    expect(nextState.agentChatModel.composer!).toBe(initialComposerModel);
-    expect(nextState.agentChatModel.chatSettings?.expandFileDiffsByDefault).toBe(false);
-
-    await harness.unmount();
-  });
-
   test("updates thread model for pending request maps without rebuilding composer", async () => {
     const session = createSession("external-1");
     const baseProps = createHookArgs({
@@ -1731,12 +1545,7 @@ describe("useAgentStudioPageModels", () => {
   test("derives subagent pending approval counts from all live session summaries", async () => {
     const parentSession = createSession("external-parent");
     const childWithApproval = createSession("external-child-1", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "other-task",
-        role: "spec",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("spec", "other-task"),
       pendingApprovals: [
         createPendingApproval("perm-1"),
         createPendingApproval("perm-2", "shell", ["git status"]),
@@ -1770,71 +1579,10 @@ describe("useAgentStudioPageModels", () => {
     await harness.unmount();
   });
 
-  test("keeps subagent pending approval counts unchanged when unrelated sessions change", async () => {
-    const parentSession = createSession("external-parent");
-    const childWithApproval = createSession("external-child-1", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "other-task",
-        role: "spec",
-      },
-      pendingApprovals: [createPendingApproval("perm-1")],
-    });
-    const initialProps = createHookArgs({
-      sessions: [toAgentSessionSummary(parentSession), toAgentSessionSummary(childWithApproval)],
-      selectedSessionCore: {
-        loadedSession: parentSession,
-        sessionsForTask: [toAgentSessionSummary(parentSession)],
-      },
-    });
-    const harness = createHookHarness(initialProps);
-
-    await harness.mount();
-
-    const initialCounts =
-      harness.getLatest().agentChatModel.thread.subagentPendingApprovalCountBySessionKey;
-
-    await harness.update(
-      createHookArgs({
-        sessions: [
-          toAgentSessionSummary(parentSession),
-          toAgentSessionSummary(childWithApproval),
-          toAgentSessionSummary(
-            createSession("external-child-2", {
-              sessionAssociation: {
-                kind: "workflow",
-                workspaceId: "workspace-1",
-                taskId: "other-task",
-                role: "spec",
-              },
-              pendingApprovals: [],
-            }),
-          ),
-        ],
-        selectedSessionCore: {
-          loadedSession: parentSession,
-          sessionsForTask: [toAgentSessionSummary(parentSession)],
-        },
-      }),
-    );
-
-    expect(
-      harness.getLatest().agentChatModel.thread.subagentPendingApprovalCountBySessionKey,
-    ).toEqual(initialCounts);
-
-    await harness.unmount();
-  });
-
   test("derives subagent pending question counts from all live session summaries", async () => {
     const parentSession = createSession("external-parent");
     const childWithQuestion = createSession("external-child-1", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "other-task",
-        role: "spec",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("spec", "other-task"),
       pendingQuestions: [createPendingQuestion("question-1"), createPendingQuestion("question-2")],
     });
     const childWithoutQuestion = createSession("external-child-2", {
@@ -1865,70 +1613,8 @@ describe("useAgentStudioPageModels", () => {
     await harness.unmount();
   });
 
-  test("keeps subagent pending question counts unchanged when unrelated sessions change", async () => {
-    const parentSession = createSession("external-parent");
-    const childWithQuestion = createSession("external-child-1", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "other-task",
-        role: "spec",
-      },
-      pendingQuestions: [createPendingQuestion("question-1")],
-    });
-    const initialProps = createHookArgs({
-      sessions: [toAgentSessionSummary(parentSession), toAgentSessionSummary(childWithQuestion)],
-      selectedSessionCore: {
-        loadedSession: parentSession,
-        sessionsForTask: [toAgentSessionSummary(parentSession)],
-      },
-    });
-    const harness = createHookHarness(initialProps);
-
-    await harness.mount();
-
-    const initialCounts =
-      harness.getLatest().agentChatModel.thread.subagentPendingQuestionCountBySessionKey;
-
-    await harness.update(
-      createHookArgs({
-        sessions: [
-          toAgentSessionSummary(parentSession),
-          toAgentSessionSummary(childWithQuestion),
-          toAgentSessionSummary(
-            createSession("external-child-2", {
-              sessionAssociation: {
-                kind: "workflow",
-                workspaceId: "workspace-1",
-                taskId: "other-task",
-                role: "spec",
-              },
-              pendingQuestions: [],
-            }),
-          ),
-        ],
-        selectedSessionCore: {
-          loadedSession: parentSession,
-          sessionsForTask: [toAgentSessionSummary(parentSession)],
-        },
-      }),
-    );
-
-    expect(
-      harness.getLatest().agentChatModel.thread.subagentPendingQuestionCountBySessionKey,
-    ).toEqual(initialCounts);
-
-    await harness.unmount();
-  });
-
   test("keeps composer identity tied to selected session instead of loaded session state", async () => {
     const initialSession = createSession("external-1", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "spec",
-      },
       status: "running",
       workingDirectory: "/repo/selected-worktree",
     });
@@ -1953,12 +1639,6 @@ describe("useAgentStudioPageModels", () => {
     const selectedSessionKey = agentSessionIdentityKey(selectedSessionIdentity);
 
     const sameSessionIdNewRef = createSession("external-1", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "spec",
-      },
       status: "running",
       workingDirectory: "/repo/stale-worktree",
     });
@@ -1984,12 +1664,6 @@ describe("useAgentStudioPageModels", () => {
 
   test("updates composer model when a running session starts waiting for input", async () => {
     const initialSession = createSession("external-1", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "spec",
-      },
       status: "running",
       pendingQuestions: [],
     });
@@ -2013,25 +1687,8 @@ describe("useAgentStudioPageModels", () => {
     expect(initialComposerModel.isWaitingInput).toBe(false);
 
     const waitingSession = createSession("external-1", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "spec",
-      },
       status: "running",
-      pendingQuestions: [
-        {
-          requestId: "question-1",
-          questions: [
-            {
-              header: "Question",
-              question: "Need input",
-              options: [{ label: "Reply", description: "Provide input" }],
-            },
-          ],
-        },
-      ],
+      pendingQuestions: [createPendingQuestion()],
     });
     await harness.update(
       createHookArgs({
@@ -2105,12 +1762,7 @@ describe("useAgentStudioPageModels", () => {
       },
     });
     const runningPlannerSession = createSession("external-plan", {
-      sessionAssociation: {
-        kind: "workflow",
-        workspaceId: "workspace-1",
-        taskId: "task-1",
-        role: "planner",
-      },
+      sessionAssociation: createWorkflowAssociationFixture("planner"),
       status: "running",
     });
 

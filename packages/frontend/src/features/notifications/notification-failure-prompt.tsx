@@ -21,10 +21,6 @@ export function NotificationFailurePrompt({
       title = "Browser notification coordination failed";
       action = { label: "Reload", onClick: onReload };
     }
-    if (failure.channel === "settings") {
-      title = "Notification settings could not be loaded";
-      action = { label: "Reload", onClick: onReload };
-    }
     if (failure.channel === "sound") title = "Notification sound failed";
     const osDenied = failure.channel === "os" && failure.osStatus === "denied";
     if (osDenied) title = "OS notifications are not allowed";

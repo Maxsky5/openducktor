@@ -40,7 +40,7 @@ export const createAntigravitySessionImportAdapter = ({
   connection,
   readNativeSession,
   reattach,
-  redact = (text) => text,
+  redact,
 }: {
   connection: AntigravityAgentConnection;
   readNativeSession: (
@@ -51,7 +51,7 @@ export const createAntigravitySessionImportAdapter = ({
     input: AntigravityReattachRequest,
     operation: string,
   ) => Effect.Effect<void, HostError>;
-  redact?: SecretRedactor | undefined;
+  redact: SecretRedactor;
 }): AgentSessionRuntimeAdapterPort["sessionImport"] => ({
   scanSessions: () => {
     let batches: WorkspaceSessionExternal[][] | null = null;

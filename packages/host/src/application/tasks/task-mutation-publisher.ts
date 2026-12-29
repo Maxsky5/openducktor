@@ -8,8 +8,10 @@ import type {
   TaskArtifactChange,
   TaskEventCursor,
   TaskEventStatusChange,
+  WorkspaceRef,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
+import { changeForTask } from "./artifact-changes";
 import { TaskMutationProgressFailure } from "./task-mutation-progress-failure";
 import type { TaskMutationOperation } from "./task-mutation-operation";
 import type { TaskServiceError } from "./task-service";
@@ -82,8 +84,7 @@ export const createMutationPublisher = ({
   return {
     publish<A>(
       operation: TaskMutationOperation,
-      workspace: TaskMutationScope,
-      changes: TaskChangeSet,
+      input: WorkspaceRef & { taskId: string },
       mutation: Effect.Effect<A, TaskServiceError | TaskMutationProgressFailure>,
       options: {
         changes?: (result: A) => TaskChangeSet;
@@ -91,12 +92,12 @@ export const createMutationPublisher = ({
         onCommitted?: (() => void) | undefined;
       } = {},
     ): Effect.Effect<{ value: A; cursor: TaskEventCursor }, TaskServiceError> {
-      return runMutation(operation, workspace, mutation, (value, statusChanges) => {
+      return runMutation(operation, input, mutation, (value, statusChanges) => {
         options.onCommitted?.();
         return taskSyncService
           .publishTasksUpdated(
-            workspace,
-            options.changes?.(value) ?? changes,
+            input,
+            options.changes?.(value) ?? changeForTask(input.taskId),
             operation,
             statusChanges,
             undefined,
@@ -107,15 +108,14 @@ export const createMutationPublisher = ({
     },
     publishWhen<A>(
       operation: TaskMutationOperation,
-      workspace: TaskMutationScope,
-      changes: TaskChangeSet,
+      input: WorkspaceRef & { taskId: string },
       mutation: Effect.Effect<A, TaskServiceError | TaskMutationProgressFailure>,
       mutated: (value: A) => boolean,
     ): Effect.Effect<A, TaskServiceError> {
-      return runMutation(operation, workspace, mutation, (value, statusChanges) =>
+      return runMutation(operation, input, mutation, (value, statusChanges) =>
         mutated(value)
           ? taskSyncService
-              .publishTasksUpdated(workspace, changes, operation, statusChanges)
+              .publishTasksUpdated(input, changeForTask(input.taskId), operation, statusChanges)
               .pipe(Effect.as(value))
           : Effect.succeed(value),
       );

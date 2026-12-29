@@ -123,22 +123,19 @@ type TipPlace = { left: number; top: number };
  */
 export function tipPlace(box: ChartBox, x: number, width: number, height: number): TipPlace {
   const top = box.top - height / 2;
-  const sides = [x + TIP_OFFSET, x - TIP_OFFSET - width];
-  const overflow = (left: number): number =>
-    Math.max(0, TIP_EDGE - left) +
-    Math.max(0, left + width + TIP_EDGE - box.width) +
+  const right = x + TIP_OFFSET;
+  const left = x - TIP_OFFSET - width;
+  const overflow = (side: number): number =>
+    Math.max(0, TIP_EDGE - side) +
+    Math.max(0, side + width + TIP_EDGE - box.width) +
     Math.max(0, TIP_EDGE - top) +
     Math.max(0, top + height + TIP_EDGE - box.height);
-  let left = sides[0] ?? x;
-  for (const side of sides) {
-    if (overflow(side) === 0) {
-      left = side;
-      break;
-    }
-    if (overflow(side) < overflow(left)) left = side;
-  }
   return {
-    left: clamp(left, TIP_EDGE, box.width - TIP_EDGE - width),
+    left: clamp(
+      overflow(left) < overflow(right) ? left : right,
+      TIP_EDGE,
+      box.width - TIP_EDGE - width,
+    ),
     top: clamp(top, TIP_EDGE, box.height - TIP_EDGE - height),
   };
 }

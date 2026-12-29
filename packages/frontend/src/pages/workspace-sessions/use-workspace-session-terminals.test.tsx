@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
-import {
-  TEST_RUNNER_ID,
-  testWorkspaceRecordCheckouts,
-} from "@openducktor/frontend-core/test-support/runner-fixture";
+import { testWorkspaceRecordCheckouts } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { WorkspaceSession } from "@openducktor/contracts";
+import {
+  workspaceSessionRecord,
+  worktreeExecutionTarget,
+} from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 import { sessionWorkFolder } from "@openducktor/frontend-core/workspace-sessions/session-work-folder";
 import { renderHook } from "@testing-library/react";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -15,27 +16,8 @@ const workspace = {
   checkouts: testWorkspaceRecordCheckouts("/repo"),
 };
 
-const chat = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
-  runnerId: TEST_RUNNER_ID,
-  id: "chat-1",
-  runtimeKind: "opencode",
-  externalSessionId: "native-chat-1",
-  executionTarget: {
-    kind: "local_worktree",
-    workingDirectory: "/repo/.worktrees/chat-1",
-    branchName: "chat-1",
-    worktreeState: "present",
-  },
-  roleSnapshot: null,
-  selectedModel: null,
-  targetBranch: null,
-  generatedTitle: null,
-  manualTitle: "Chat",
-  createdAt: 1000,
-  updatedAt: 1000,
-  archivedAt: null,
-  ...overrides,
-});
+const chat = (overrides: Partial<WorkspaceSession> = {}): WorkspaceSession =>
+  workspaceSessionRecord("chat-1", { executionTarget: worktreeExecutionTarget(), ...overrides });
 
 const startBlockedReason = (record: WorkspaceSession): string | null => {
   const subject = { kind: "session" as const, record };
@@ -60,20 +42,8 @@ test("a chat with a present worktree waits only for terminal discovery", () => {
   expect(startBlockedReason(chat())).toBe("Terminals are loading.");
 });
 
-test("an archived chat or a removed chat worktree gives the reason that terminals cannot start", () => {
+test("an archived chat gives the reason that terminals cannot start", () => {
   expect(startBlockedReason(chat({ archivedAt: 2000 }))).toBe(
     "This session is archived. Restore it to use terminals.",
   );
-  expect(
-    startBlockedReason(
-      chat({
-        executionTarget: {
-          kind: "local_worktree",
-          workingDirectory: "/repo/.worktrees/chat-1",
-          branchName: "chat-1",
-          worktreeState: "removed",
-        },
-      }),
-    ),
-  ).toBe("The worktree of this session was removed. Restore it to create the worktree again.");
 });

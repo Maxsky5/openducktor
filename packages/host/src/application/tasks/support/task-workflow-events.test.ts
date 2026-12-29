@@ -1,15 +1,11 @@
-import type { TaskWorkflowAssignment } from "../../../ports/task-workflow-port";
-import { BUILTIN_TASK_ASSIGNMENT } from "../task-workflows";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
-import {
-  createReviewTaskWorkflow,
-  specPlanBuildReference,
-} from "@openducktor/workflows/test-support";
+import { createReviewTaskWorkflow } from "@openducktor/workflows/test-support";
 import { describe, expect, test } from "bun:test";
 import { Effect, Result } from "effect";
 import { TaskPolicyError } from "../../../domain/task";
 import { singleTaskWorkflow } from "../../../test-support/task-workflows";
 import { HostValidationError } from "../../../effect/host-errors";
+import { task as openTask } from "../test-support/task-fixture";
 import {
   coreTaskTransition,
   decideCoreTaskAction,
@@ -19,38 +15,8 @@ import {
   decideTaskEventInput,
 } from "./task-workflow-events";
 
-type StoredTaskCard = import("@openducktor/contracts").TaskCard & TaskWorkflowAssignment;
-
-const task = (overrides: Partial<StoredTaskCard> = {}): StoredTaskCard => ({
-  ...BUILTIN_TASK_ASSIGNMENT,
-  id: "task-1",
-  title: "Task",
-  description: "",
-  status: "open",
-  priority: 1,
-  issueType: "feature",
-  removeWorktreeOnClose: null,
-  pendingRunnerId: null,
-  runnerId: null,
-  labels: [],
-  artifactSummary: {
-    spec: { present: false },
-    plan: { present: false },
-    qaReport: { present: false },
-  },
-  workflow: specPlanBuildReference(),
-  workflowSteps: [],
-  availableActions: [],
-  agentWorkflows: {
-    spec: { required: true, canSkip: false, available: true, completed: false },
-    planner: { required: true, canSkip: false, available: false, completed: false },
-    build: { required: true, canSkip: false, available: false, completed: false },
-    qa: { required: false, canSkip: true, available: false, completed: false },
-  },
-  updatedAt: "2026-05-10T10:00:00.000Z",
-  createdAt: "2026-05-10T09:00:00.000Z",
-  ...overrides,
-});
+const task = (overrides: Parameters<typeof openTask>[0] = {}) =>
+  openTask({ priority: 1, issueType: "feature", ...overrides });
 
 const policyError = async (effect: Effect.Effect<unknown, unknown>) => {
   const error = await Effect.runPromise(Effect.flip(effect));

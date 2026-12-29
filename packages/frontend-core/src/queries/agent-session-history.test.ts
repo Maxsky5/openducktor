@@ -1,8 +1,11 @@
 import { describe, expect, mock, test } from "bun:test";
 import type { AgentSessionHistoryMessage, LoadAgentSessionHistoryInput } from "@openducktor/core";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import type { AgentSessionLiveEnvelope, AgentSessionLiveSnapshot } from "@openducktor/contracts";
-import { createLiveSnapshotEnvelope } from "../test-support/agent-session-live-fixture";
+import type { AgentSessionLiveEnvelope } from "@openducktor/contracts";
+import {
+  createLiveSessionSnapshot,
+  createLiveSnapshotEnvelope,
+} from "../test-support/agent-session-live-fixture";
 import { getSessionHistoryFreshnessTracker } from "./agent-session-history-freshness-tracker";
 import { agentSessionHistoryQueryKeys, sessionHistoryQueryOptions } from "./agent-session-history";
 import { TEST_RUNNER_ID, testRunnerWorkspace } from "../test-support/runner-fixture";
@@ -34,15 +37,7 @@ const historyMessageFixture: AgentSessionHistoryMessage = {
 };
 
 describe("agent session history queries", () => {
-  const snapshot: AgentSessionLiveSnapshot = {
-    ref: sessionRefFixture,
-    activity: "idle",
-    title: "Chat",
-    startedAt: "2026-02-22T12:00:00.000Z",
-    pendingApprovals: [],
-    pendingQuestions: [],
-    contextUsage: null,
-  };
+  const snapshot = createLiveSessionSnapshot(sessionRefFixture);
 
   test("reuses current history on reopen and reads again after activity, a gap, or observation teardown", async () => {
     const client = new QueryClient();
@@ -351,11 +346,31 @@ describe("agent session history queries", () => {
     const client = new QueryClient();
     const result = Promise.withResolvers<AgentSessionHistoryMessage[]>();
     const reader = mock(() => result.promise);
+    const codexInput = (
+      sandboxMode: "read-only" | "workspace-write",
+    ): LoadAgentSessionHistoryInput => ({
+      ...SCOPE,
+      runtimeKind: "codex",
+      workingDirectory: "/repo/worktree",
+      externalSessionId: "session-1",
+      runtimePolicy: {
+        kind: "codex",
+        policy: {
+          sandboxMode,
+          approvalPolicy: "on-request",
+          approvalsReviewer: "auto_review",
+          approvalsReviewerApplies: true,
+          commandNetworkAccess: true,
+        },
+      },
+    });
     const inputs: LoadAgentSessionHistoryInput[] = [
       sessionRefFixture,
       { ...sessionRefFixture, limit: 5 },
       { ...sessionRefFixture, systemPrompt: "Read only" },
       { ...sessionRefFixture, sessionScope: { kind: "repository", workspaceId: "workspace-1" } },
+      codexInput("read-only"),
+      codexInput("workspace-write"),
     ];
     const reads = inputs.flatMap((input) => [
       client.fetchQuery(sessionHistoryQueryOptions(input, reader, client)),
@@ -365,25 +380,6 @@ describe("agent session history queries", () => {
     result.resolve([historyMessageFixture]);
     await Promise.all(reads);
   });
-  test("keys session history by the concrete runtime session identity", () => {
-    expect(agentSessionHistoryQueryKeys.history(sessionRefFixture)).toEqual([
-      "agent-session-history",
-      TEST_RUNNER_ID,
-      "workspace-1",
-      "opencode",
-      "/repo/worktree",
-      "session-1",
-      {
-        runtimePolicy: { kind: "opencode" },
-        sessionScope: undefined,
-        limit: undefined,
-        systemPromptContext: undefined,
-        systemPrompt: undefined,
-        model: undefined,
-      },
-    ]);
-  });
-
   test("resolves after the directory entries of the sessions that the history names", async () => {
     const address: SessionAddress = {
       workspaceId: "ws-1",

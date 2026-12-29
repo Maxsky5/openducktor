@@ -284,12 +284,10 @@ const selectPrefix = (
     if (metadata.uuid && graph.get(metadata.uuid)?.index !== index && isGraphEntry(metadata))
       continue;
     let parent = metadata.parentUuid ? graph.get(metadata.parentUuid) : undefined;
-    if (parent && !isConversation(parent.metadata)) {
-      const visited = new Set<number>();
-      while (parent && !isConversation(parent.metadata) && !visited.has(parent.index)) {
-        visited.add(parent.index);
-        parent = parent.parentUuid ? graph.get(parent.parentUuid) : undefined;
-      }
+    const visited = new Set<number>();
+    while (parent && !isConversation(parent.metadata) && !visited.has(parent.index)) {
+      visited.add(parent.index);
+      parent = parent.parentUuid ? graph.get(parent.parentUuid) : undefined;
     }
     if (
       parent ? indices.has(parent.index) : indices.has(precedingConversation ?? firstConversation)
@@ -306,15 +304,12 @@ export const selectClaudeTranscriptEntries = (
   const includeSidechains = options.includeSidechains ?? false;
   const selected = new Set<number>();
   const latest = new Map<string, number>();
-  for (let index = 0; index < records.length; index++) {
-    const uuid = records[index]?.uuid;
+  for (const [index, { uuid }] of records.entries()) {
     if (uuid) latest.set(uuid, index);
   }
   if (!records.some((record) => record.hasParentUuid)) {
-    for (let index = 0; index < records.length; index++) {
-      const metadata = records[index];
-      if (metadata && (includeSidechains || !metadata.isSidechain) && !metadata.teamName)
-        selected.add(index);
+    for (const [index, metadata] of records.entries()) {
+      if ((includeSidechains || !metadata.isSidechain) && !metadata.teamName) selected.add(index);
     }
   } else {
     const pending = [records.length];

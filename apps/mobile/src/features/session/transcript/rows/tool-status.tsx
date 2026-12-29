@@ -11,7 +11,7 @@ import { Icon } from "@/ui/icon";
 import { LoaderSpinner } from "@/ui/loader-spinner";
 import { Text } from "@/ui/text";
 import { useEndlessAnimation } from "@/ui/use-endless-animation";
-import { useValueAtMount } from "@/ui/use-value-at-mount";
+import { useValueAtMount } from "@openducktor/frontend-core/lib/use-value-at-mount";
 import { toolIcon } from "./tool-icon";
 import { TOOL_STATUS } from "./tool-status-presentation";
 
@@ -65,29 +65,16 @@ export const ToolRunningBars = memo(function ToolRunningBars({
   );
 });
 
-/** The desktop `ToolStatusIcon`: the icon of the phase of a tool call, with its label. */
-export function ToolStatusIcon({
-  phase,
-  decorative = false,
-  colorValue,
-}: {
-  phase: ToolLifecyclePhase;
-  /** True next to the visible label, so screen readers skip the icon. */
-  decorative?: boolean;
-  /** Replaces the color of the phase, such as for a quiet success in a log. */
-  colorValue?: string | undefined;
-}): ReactElement {
+/**
+ * The desktop `ToolStatusIcon`: the icon of the phase of a tool call. It shows next to the visible
+ * label, so screen readers skip it.
+ */
+export function ToolStatusIcon({ phase }: { phase: ToolLifecyclePhase }): ReactElement {
   const { desktop } = useAppTheme();
   const status = TOOL_STATUS[phase];
-  const color = colorValue ?? status.color(desktop);
+  const color = status.color(desktop);
   return (
-    <View
-      style={styles.icon}
-      accessible={!decorative}
-      accessibilityRole={decorative ? undefined : "image"}
-      accessibilityLabel={decorative ? undefined : status.label}
-      importantForAccessibility={decorative ? "no-hide-descendants" : "auto"}
-    >
+    <View style={styles.icon} accessible={false} importantForAccessibility="no-hide-descendants">
       {status.icon === null ? (
         <ToolRunningBars color={color} />
       ) : (

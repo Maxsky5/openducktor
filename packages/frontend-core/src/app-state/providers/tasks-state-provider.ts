@@ -17,12 +17,10 @@ export function TasksStateProvider({ children }: PropsWithChildren): ReactElemen
     tasksAreCurrent,
     isForegroundLoadingTasks,
     isRefreshingTasksInBackground,
-    isLoadingTasks,
     detectingPullRequestTaskIds,
     linkingMergedPullRequestTaskId,
     unlinkingPullRequestTaskIds,
     pendingMergedPullRequest,
-    setIsLoadingTasks,
     clearTaskData,
     refreshTaskData,
     loadWorkspaceTasks,
@@ -49,7 +47,6 @@ export function TasksStateProvider({ children }: PropsWithChildren): ReactElemen
       tasksAreCurrent,
       isForegroundLoadingTasks,
       isRefreshingTasksInBackground,
-      isLoadingTasks,
       detectingPullRequestTaskIds,
       linkingMergedPullRequestTaskId,
       unlinkingPullRequestTaskIds,
@@ -79,7 +76,6 @@ export function TasksStateProvider({ children }: PropsWithChildren): ReactElemen
       tasksAreCurrent,
       isForegroundLoadingTasks,
       isRefreshingTasksInBackground,
-      isLoadingTasks,
       linkMergedPullRequest,
       linkingMergedPullRequestTaskId,
       pendingMergedPullRequest,
@@ -98,9 +94,9 @@ export function TasksStateProvider({ children }: PropsWithChildren): ReactElemen
   const taskSnapshotValue = useMemo<TaskSnapshotContextValue>(
     () => ({
       tasks,
-      isLoadingTasks,
+      isLoadingTasks: isForegroundLoadingTasks,
     }),
-    [isLoadingTasks, tasks],
+    [isForegroundLoadingTasks, tasks],
   );
 
   const taskControlValue = useMemo<TaskControlContextValue>(
@@ -109,15 +105,8 @@ export function TasksStateProvider({ children }: PropsWithChildren): ReactElemen
       loadWorkspaceTasks,
       refreshTasksWithOptions,
       clearTaskData,
-      setIsLoadingTasks,
     }),
-    [
-      clearTaskData,
-      loadWorkspaceTasks,
-      refreshTaskData,
-      refreshTasksWithOptions,
-      setIsLoadingTasks,
-    ],
+    [clearTaskData, loadWorkspaceTasks, refreshTaskData, refreshTasksWithOptions],
   );
 
   return createElement(

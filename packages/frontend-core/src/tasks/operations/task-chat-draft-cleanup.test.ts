@@ -1,20 +1,11 @@
-import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { describe, expect, mock, test } from "bun:test";
-import type { AgentSessionRecord } from "@openducktor/contracts";
 import { QueryClient } from "@tanstack/react-query";
 import type { AgentSessionReadPort } from "../../queries/agent-sessions";
 import { createTaskChatDraftCleanup } from "./task-chat-draft-cleanup";
 import { createFeedbackFake } from "../../test-support/feedback-fake";
+import { agentSessionRecordFixture } from "../../test-support/agent-session-record-fixture";
 
-const session: AgentSessionRecord = {
-  runnerId: TEST_RUNNER_ID,
-  runtimeKind: "opencode",
-  externalSessionId: "session-1",
-  role: "build",
-  startedAt: "2026-07-23T10:00:00.000Z",
-  workingDirectory: "/repo/worktree",
-  selectedModel: null,
-};
+const session = agentSessionRecordFixture("session-1");
 
 const createQueryClient = (): QueryClient =>
   new QueryClient({ defaultOptions: { queries: { retry: false } } });

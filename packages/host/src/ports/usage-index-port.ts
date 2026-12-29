@@ -45,10 +45,10 @@ export type UsageReadInput = {
   runtimes: readonly RuntimeKind[];
   /** The enabled and configured runtimes of the host. First reads and catch-up stay within them. */
   enabledRuntimes: readonly RuntimeKind[];
-  /** The selected usage source IDs for this report, when profile sources are active. */
-  sourceIds?: readonly string[];
+  /** The selected usage source IDs for this report. */
+  sourceIds: readonly string[];
   /** All enabled usage source IDs of the host. */
-  enabledSourceIds?: readonly string[];
+  enabledSourceIds: readonly string[];
   /** Resolved disk locations of all enabled usage sources of the host. */
   enabledSources: readonly UsageSourceLocation[];
   /** A null start reads all history and starts at the earliest activity of the runtimes. */

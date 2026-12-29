@@ -17,14 +17,13 @@ import {
 import type { TerminalBridge } from "@openducktor/frontend-core/terminals/terminal-bridge";
 import { type HostClient, HostTerminalClientError } from "@openducktor/host-client";
 import type { DemoClock } from "./demo-clock";
-import { DEMO_RUNNER_ID } from "./demo-world";
+import { DEMO_HOST_INSTANCE_ID, DEMO_RUNNER_ID } from "./demo-world";
 
 /** The first line of every demo terminal. */
 export const SIMULATED_TERMINAL_NOTICE = "Simulated terminal. Commands do not run on any computer.";
 export const UNKNOWN_COMMAND_TEXT =
   "This command does not run in the demo. Type help to list the demo commands.";
 
-const HOST_INSTANCE_ID = "demo-host";
 const ESC = "\u001b";
 const DIM = `${ESC}[2m`;
 const GREEN = `${ESC}[32m`;
@@ -183,7 +182,7 @@ export const createDemoTerminals = (world: DemoTerminalWorld, clock: DemoClock):
   };
 
   const listResponse = (filter: TerminalListFilter): TerminalListResponse => ({
-    hostInstanceId: HOST_INSTANCE_ID,
+    hostInstanceId: DEMO_HOST_INSTANCE_ID,
     revision,
     terminals: [...terminals.values()]
       .filter((terminal) => contextMatches(terminal.summary.context, filter))
@@ -440,7 +439,7 @@ export const createDemoTerminals = (world: DemoTerminalWorld, clock: DemoClock):
           version: TERMINAL_PROTOCOL_VERSION,
           type: "list_snapshot_start",
           subscriptionId: message.subscriptionId,
-          hostInstanceId: HOST_INSTANCE_ID,
+          hostInstanceId: DEMO_HOST_INSTANCE_ID,
           revision: list.revision,
         });
         for (const summary of list.terminals) {

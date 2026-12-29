@@ -26,7 +26,7 @@ export const findRetainedSessionOwner = ({
         : undefined;
     }
     const route = subagents.routeForChild(currentThreadId, runtimeId);
-    if (!route || (route.runtimeId && route.runtimeId !== runtimeId)) {
+    if (!route) {
       return undefined;
     }
     targetRoute ??= route;

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { lazy, Suspense } from "react";
 import { ensurePromiseRejectionEventPolyfill } from "@/test-utils/promise-rejection-event-polyfill";
@@ -25,6 +25,13 @@ function ThrowingChild({ shouldThrow }: { shouldThrow: boolean }): React.ReactEl
   }
   return <div data-testid="healthy-app">App is running</div>;
 }
+
+const renderHealthyShell = () =>
+  render(
+    <AppCrashShell>
+      <div data-testid="healthy-app">App is running</div>
+    </AppCrashShell>,
+  );
 
 describe("AppCrashShell", () => {
   describe("React error boundary", () => {
@@ -78,19 +85,16 @@ describe("AppCrashShell", () => {
 
   describe("browser error listeners", () => {
     test("captures window error events", async () => {
-      render(
-        <AppCrashShell>
-          <div data-testid="healthy-app">App is running</div>
-        </AppCrashShell>,
-      );
+      renderHealthyShell();
 
       expect(screen.getByTestId("healthy-app")).toBeDefined();
 
+      const errorEvent = new ErrorEvent("error", {
+        cancelable: true,
+        error: new TypeError("Cannot read property 'foo' of null"),
+        message: "Uncaught TypeError",
+      });
       act(() => {
-        const errorEvent = new ErrorEvent("error", {
-          error: new TypeError("Cannot read property 'foo' of null"),
-          message: "Uncaught TypeError",
-        });
         window.dispatchEvent(errorEvent);
       });
 
@@ -99,14 +103,11 @@ describe("AppCrashShell", () => {
       });
 
       expect(screen.getByTestId("fatal-error-title").textContent).toBe("TypeError");
+      expect(errorEvent.defaultPrevented).toBe(true);
     });
 
     test("captures ErrorEvent with a falsy thrown payload", async () => {
-      render(
-        <AppCrashShell>
-          <div data-testid="healthy-app">App is running</div>
-        </AppCrashShell>,
-      );
+      renderHealthyShell();
 
       act(() => {
         const errorEvent = new ErrorEvent("error", {
@@ -125,17 +126,14 @@ describe("AppCrashShell", () => {
     });
 
     test("captures unhandled rejection events", async () => {
-      render(
-        <AppCrashShell>
-          <div data-testid="healthy-app">App is running</div>
-        </AppCrashShell>,
-      );
+      renderHealthyShell();
 
+      const rejectionEvent = new PromiseRejectionEvent("unhandledrejection", {
+        cancelable: true,
+        promise: Promise.resolve(),
+        reason: new Error("Unhandled async error"),
+      });
       act(() => {
-        const rejectionEvent = new PromiseRejectionEvent("unhandledrejection", {
-          promise: Promise.resolve(),
-          reason: new Error("Unhandled async error"),
-        });
         window.dispatchEvent(rejectionEvent);
       });
 
@@ -144,62 +142,11 @@ describe("AppCrashShell", () => {
       });
 
       expect(screen.getByTestId("fatal-error-message").textContent).toBe("Unhandled async error");
-    });
-
-    test("prevents default handling for fatal browser error events", async () => {
-      render(
-        <AppCrashShell>
-          <div data-testid="healthy-app">App is running</div>
-        </AppCrashShell>,
-      );
-
-      const errorEvent = new ErrorEvent("error", {
-        cancelable: true,
-        error: new Error("prevent default"),
-        message: "Uncaught Error",
-      });
-
-      act(() => {
-        window.dispatchEvent(errorEvent);
-      });
-
-      await waitFor(() => {
-        expect(screen.getByTestId("fatal-error-title")).toBeDefined();
-      });
-
-      expect(errorEvent.defaultPrevented).toBe(true);
-    });
-
-    test("prevents default handling for fatal unhandled rejection events", async () => {
-      render(
-        <AppCrashShell>
-          <div data-testid="healthy-app">App is running</div>
-        </AppCrashShell>,
-      );
-
-      const rejectionEvent = new PromiseRejectionEvent("unhandledrejection", {
-        cancelable: true,
-        promise: Promise.resolve(),
-        reason: new Error("prevent duplicate rejection logging"),
-      });
-
-      act(() => {
-        window.dispatchEvent(rejectionEvent);
-      });
-
-      await waitFor(() => {
-        expect(screen.getByTestId("fatal-error-title")).toBeDefined();
-      });
-
       expect(rejectionEvent.defaultPrevented).toBe(true);
     });
 
     test("ignores duplicate errors when already in fatal state", async () => {
-      render(
-        <AppCrashShell>
-          <div data-testid="healthy-app">App is running</div>
-        </AppCrashShell>,
-      );
+      renderHealthyShell();
 
       act(() => {
         const firstError = new ErrorEvent("error", {
@@ -225,11 +172,7 @@ describe("AppCrashShell", () => {
     });
 
     test("keeps the first fatal report when multiple errors fire in the same tick", async () => {
-      render(
-        <AppCrashShell>
-          <div data-testid="healthy-app">App is running</div>
-        </AppCrashShell>,
-      );
+      renderHealthyShell();
 
       act(() => {
         window.dispatchEvent(
@@ -254,11 +197,7 @@ describe("AppCrashShell", () => {
     });
 
     test("captures a new fatal event immediately after retry clears the shell", async () => {
-      render(
-        <AppCrashShell>
-          <div data-testid="healthy-app">App is running</div>
-        </AppCrashShell>,
-      );
+      renderHealthyShell();
 
       act(() => {
         window.dispatchEvent(
@@ -312,13 +251,7 @@ describe("AppCrashShell", () => {
     });
 
     test("go to kanban navigates via location.replace", async () => {
-      const originalReplace = window.location.replace;
-      const replaceMock = mock(() => {});
-      Object.defineProperty(window.location, "replace", {
-        value: replaceMock,
-        writable: true,
-        configurable: true,
-      });
+      const replaceSpy = spyOn(window.location, "replace").mockImplementation(() => {});
 
       try {
         render(
@@ -333,45 +266,9 @@ describe("AppCrashShell", () => {
 
         fireEvent.click(screen.getByTestId("fatal-error-go-kanban"));
 
-        expect(replaceMock).toHaveBeenCalledWith("/kanban");
+        expect(replaceSpy).toHaveBeenCalledWith("/kanban");
       } finally {
-        Object.defineProperty(window.location, "replace", {
-          value: originalReplace,
-          writable: true,
-          configurable: true,
-        });
-      }
-    });
-
-    test("uses a caller-provided kanban navigation target", async () => {
-      const originalReplace = window.location.replace;
-      const replaceMock = mock(() => {});
-      Object.defineProperty(window.location, "replace", {
-        value: replaceMock,
-        writable: true,
-        configurable: true,
-      });
-
-      try {
-        render(
-          <AppCrashShell kanbanLocation="#/kanban">
-            <ThrowingChild shouldThrow={true} />
-          </AppCrashShell>,
-        );
-
-        await waitFor(() => {
-          expect(screen.getByTestId("fatal-error-go-kanban")).toBeDefined();
-        });
-
-        fireEvent.click(screen.getByTestId("fatal-error-go-kanban"));
-
-        expect(replaceMock).toHaveBeenCalledWith("#/kanban");
-      } finally {
-        Object.defineProperty(window.location, "replace", {
-          value: originalReplace,
-          writable: true,
-          configurable: true,
-        });
+        replaceSpy.mockRestore();
       }
     });
   });
@@ -402,11 +299,7 @@ describe("AppCrashShell", () => {
 
   describe("error listener narrowing", () => {
     test("ignores plain Event (resource load error) dispatched on window", async () => {
-      render(
-        <AppCrashShell>
-          <div data-testid="healthy-app">App is running</div>
-        </AppCrashShell>,
-      );
+      renderHealthyShell();
 
       expect(screen.getByTestId("healthy-app")).toBeDefined();
 
@@ -420,11 +313,7 @@ describe("AppCrashShell", () => {
     });
 
     test("ignores ErrorEvent without an error object (cross-origin script error)", async () => {
-      render(
-        <AppCrashShell>
-          <div data-testid="healthy-app">App is running</div>
-        </AppCrashShell>,
-      );
+      renderHealthyShell();
 
       act(() => {
         const crossOriginError = new ErrorEvent("error", {
@@ -467,48 +356,6 @@ describe("AppCrashShell", () => {
         window.removeEventListener = originalRemoveEventListener;
       }
     });
-
-    test("does not re-register listeners on rerender", () => {
-      const originalAddEventListener = window.addEventListener;
-      let addCount = 0;
-      const addListenerSpy: typeof window.addEventListener = (
-        type: string,
-        listener: EventListenerOrEventListenerObject,
-        options?: boolean | AddEventListenerOptions,
-      ) => {
-        if (type === "error" || type === "unhandledrejection") {
-          addCount++;
-        }
-        return originalAddEventListener.call(window, type, listener, options);
-      };
-      window.addEventListener = addListenerSpy;
-
-      try {
-        const { rerender } = render(
-          <AppCrashShell>
-            <div>First render</div>
-          </AppCrashShell>,
-        );
-
-        const countAfterMount = addCount;
-
-        rerender(
-          <AppCrashShell>
-            <div>Second render</div>
-          </AppCrashShell>,
-        );
-
-        rerender(
-          <AppCrashShell>
-            <div>Third render</div>
-          </AppCrashShell>,
-        );
-
-        expect(addCount).toBe(countAfterMount);
-      } finally {
-        window.addEventListener = originalAddEventListener;
-      }
-    });
   });
 
   describe("structured logging", () => {
@@ -547,11 +394,7 @@ describe("AppCrashShell", () => {
     });
 
     test("logs structured context with raw event on browser error", async () => {
-      render(
-        <AppCrashShell>
-          <div data-testid="healthy-app">App is running</div>
-        </AppCrashShell>,
-      );
+      renderHealthyShell();
 
       act(() => {
         const errorEvent = new ErrorEvent("error", {

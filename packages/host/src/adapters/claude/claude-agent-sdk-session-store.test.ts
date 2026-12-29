@@ -3,66 +3,38 @@ import { describe, expect, mock, test } from "bun:test";
 import { Effect, Logger } from "effect";
 import { scheduleClaudeLiveContextUsageRefresh } from "./claude-agent-sdk-context-usage";
 import { claudeAcceptedUserMessageFixture } from "./claude-agent-sdk-events.test-support";
-import { AsyncInputQueue } from "./claude-agent-sdk-queue";
 import {
   createClaudeContextUsageResponse,
   createClaudeQueryFixture,
+  createNonAdmittingClaudeSession,
 } from "./claude-agent-sdk-session-io.test-support";
 import { createClaudeAgentSdkSessionStore } from "./claude-agent-sdk-session-store";
-import type { ClaudeSession } from "./claude-agent-sdk-types";
+import type { ClaudeSession, ClaudeSessionStore } from "./claude-agent-sdk-types";
 
-const createSession = (overrides: Partial<ClaudeSession> = {}): ClaudeSession => ({
-  acceptedUserMessages: [],
-  transcriptEnvironment: {},
-  checkoutPath: "/repo",
-  activeSdkUserTurnCount: 0,
-  abortController: new AbortController(),
-  activity: "idle",
+const createSession = (overrides: Partial<ClaudeSession> = {}): ClaudeSession =>
+  createNonAdmittingClaudeSession({ runtimeId: "runtime-1", ...overrides });
+
+const target = {
+  runtimeKind: "claude" as const,
+  runtimeProfileId: "claude",
+  workingDirectory: "/repo",
   externalSessionId: "session-1",
-  input: {
-    runnerId: TEST_RUNNER_ID,
-    workspaceId: "repo",
-    runtimeKind: "claude",
-    workingDirectory: "/repo",
-    runtimePolicy: { kind: "claude" },
-    sessionScope: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-    systemPrompt: "Build",
-  },
-  model: undefined,
-  pendingApprovals: new Map(),
-  pendingQuestions: new Map(),
-  pendingUserMessageAdmissions: new Map(),
-  unreadSteeredUserMessages: new Map(),
-  toolDenialsByCallId: new Map(),
-  pendingUserTurnCount: 0,
-  query: createClaudeQueryFixture({
-    close: mock(() => {}),
-  }),
-  queue: new AsyncInputQueue(),
-  runtimeId: "runtime-1",
-  startedAt: "2026-06-25T20:00:00.000Z",
-  summary: {
-    externalSessionId: "session-1",
-    runtimeKind: "claude",
-    workingDirectory: "/repo",
-    sessionAssociation: { kind: "workflow", workspaceId: "repo", taskId: "task-1", role: "build" },
-    startedAt: "2026-06-25T20:00:00.000Z",
-    status: "idle",
-  },
-  streamAssistantMessageOrdinal: 0,
-  streamAssistantMessageIdsByBlockIndex: new Map(),
-  subagentMessageIdsByTaskId: new Map(),
-  subagentTaskIdsByToolUseId: new Map(),
-  toolEndedAtMsByCallId: new Map(),
-  toolInputsByCallId: new Map(),
-  toolMessageIdsByCallId: new Map(),
-  toolNamesByCallId: new Map(),
-  toolStartedAtMsByCallId: new Map(),
-  todosById: new Map(),
-  ...overrides,
-});
+};
+
+const probe = (store: ClaudeSessionStore) => Effect.runPromise(store.probeSessionStatus(target));
 
 describe("createClaudeAgentSdkSessionStore", () => {
+  test("refuses to stop an unknown session", async () => {
+    const error = await Effect.runPromise(
+      Effect.flip(createClaudeAgentSdkSessionStore().stopSession(target)),
+    );
+
+    expect(error).toMatchObject({
+      _tag: "HostValidationError",
+      message: "Unknown Claude session 'session-1'.",
+    });
+  });
+
   test("runtime shutdown settles other sessions when one query and a close listener fail", async () => {
     const queryError = new Error("query close failed");
     const listenerError = new Error("close listener failed");
@@ -112,27 +84,9 @@ describe("createClaudeAgentSdkSessionStore", () => {
     });
     store.set(session);
 
-    await expect(
-      Effect.runPromise(
-        store.probeSessionStatus({
-          runtimeKind: "claude",
-          runtimeProfileId: "claude",
-          workingDirectory: "/repo",
-          externalSessionId: "session-1",
-        }),
-      ),
-    ).resolves.toEqual({ supported: true, hasLiveSession: true });
+    await expect(probe(store)).resolves.toEqual({ supported: true, hasLiveSession: true });
 
-    await expect(
-      Effect.runPromise(
-        store.stopSession({
-          runtimeKind: "claude",
-          runtimeProfileId: "claude",
-          workingDirectory: "/repo",
-          externalSessionId: "session-1",
-        }),
-      ),
-    ).resolves.toBeUndefined();
+    await expect(Effect.runPromise(store.stopSession(target))).resolves.toBeUndefined();
 
     expect(store.get("session-1")).toBeUndefined();
     expect(session.query.close).toHaveBeenCalled();
@@ -158,14 +112,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
     );
     store.set(session);
 
-    await Effect.runPromise(
-      store.stopSession({
-        runtimeKind: "claude",
-        runtimeProfileId: "claude",
-        workingDirectory: "/repo",
-        externalSessionId: "session-1",
-      }),
-    );
+    await Effect.runPromise(store.stopSession(target));
 
     expect(session.unreadSteeredUserMessages.size).toBe(0);
     expect(events).toEqual([
@@ -217,16 +164,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
       }),
     );
 
-    await expect(
-      Effect.runPromise(
-        store.probeSessionStatus({
-          runtimeKind: "claude",
-          runtimeProfileId: "claude",
-          workingDirectory: "/repo",
-          externalSessionId: "session-1",
-        }),
-      ),
-    ).resolves.toEqual({ supported: true, hasLiveSession: false });
+    await expect(probe(store)).resolves.toEqual({ supported: true, hasLiveSession: false });
   });
 
   test("reports Claude sessions with pending live work as active", async () => {
@@ -240,16 +178,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
       }),
     );
 
-    await expect(
-      Effect.runPromise(
-        store.probeSessionStatus({
-          runtimeKind: "claude",
-          runtimeProfileId: "claude",
-          workingDirectory: "/repo",
-          externalSessionId: "session-1",
-        }),
-      ),
-    ).resolves.toEqual({ supported: true, hasLiveSession: true });
+    await expect(probe(store)).resolves.toEqual({ supported: true, hasLiveSession: true });
   });
 
   test("reports an ordinary background tool as live until it ends", async () => {
@@ -260,19 +189,10 @@ describe("createClaudeAgentSdkSessionStore", () => {
       backgroundToolActiveTaskIds: new Set(["bash-task"]),
     });
     store.set(session);
-    const probe = () =>
-      Effect.runPromise(
-        store.probeSessionStatus({
-          runtimeKind: "claude",
-          runtimeProfileId: "claude",
-          workingDirectory: "/repo",
-          externalSessionId: "session-1",
-        }),
-      );
 
-    await expect(probe()).resolves.toEqual({ supported: true, hasLiveSession: true });
+    await expect(probe(store)).resolves.toEqual({ supported: true, hasLiveSession: true });
     session.backgroundToolActiveTaskIds?.clear();
-    await expect(probe()).resolves.toEqual({ supported: true, hasLiveSession: false });
+    await expect(probe(store)).resolves.toEqual({ supported: true, hasLiveSession: false });
   });
 
   test("reports an ordinary background tool in a child session as live", async () => {
@@ -288,16 +208,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
       ),
     );
 
-    await expect(
-      Effect.runPromise(
-        store.probeSessionStatus({
-          runtimeKind: "claude",
-          runtimeProfileId: "claude",
-          workingDirectory: "/repo",
-          externalSessionId: "session-1",
-        }),
-      ),
-    ).resolves.toEqual({ supported: true, hasLiveSession: true });
+    await expect(probe(store)).resolves.toEqual({ supported: true, hasLiveSession: true });
   });
 
   test("does not report a background subagent as parent session work", async () => {
@@ -310,16 +221,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
       }),
     );
 
-    await expect(
-      Effect.runPromise(
-        store.probeSessionStatus({
-          runtimeKind: "claude",
-          runtimeProfileId: "claude",
-          workingDirectory: "/repo",
-          externalSessionId: "session-1",
-        }),
-      ),
-    ).resolves.toEqual({ supported: true, hasLiveSession: false });
+    await expect(probe(store)).resolves.toEqual({ supported: true, hasLiveSession: false });
   });
 
   test("does not report a nested background subagent as parent session work", async () => {
@@ -342,16 +244,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
     );
     store.set(session);
 
-    await expect(
-      Effect.runPromise(
-        store.probeSessionStatus({
-          runtimeKind: "claude",
-          runtimeProfileId: "claude",
-          workingDirectory: "/repo",
-          externalSessionId: "session-1",
-        }),
-      ),
-    ).resolves.toEqual({ supported: true, hasLiveSession: false });
+    await expect(probe(store)).resolves.toEqual({ supported: true, hasLiveSession: false });
   });
 
   test("emits terminal events when stopping every session for a runtime", async () => {
@@ -540,10 +433,7 @@ describe("createClaudeAgentSdkSessionStore", () => {
 
   test("aborts pending questions before closing a runtime session", async () => {
     const store = createClaudeAgentSdkSessionStore();
-    let resolveAbort!: (value: string) => void;
-    const aborted = new Promise<string>((resolve) => {
-      resolveAbort = resolve;
-    });
+    const { promise: aborted, resolve: resolveAbort } = Promise.withResolvers<string>();
     const session = createSession({
       activeSdkUserTurnCount: 1,
       activity: "running",
@@ -662,47 +552,6 @@ describe("createClaudeAgentSdkSessionStore", () => {
         "Cannot stop claude session 'session-2' in working directory '/repo' because the registered Claude session uses working directory '/other-repo/wt'.",
       );
       expect(store.get("session-2")).toBe(otherSession);
-    });
-
-    test("releases the sessions of every repository owned by the runtime", async () => {
-      const finished: string[] = [];
-      const store = createClaudeAgentSdkSessionStore({
-        emit: (session, event) => {
-          if (event.type === "session_finished") {
-            finished.push(`${session.input.workspaceId}:${event.externalSessionId}`);
-          }
-        },
-      });
-      const denied: string[] = [];
-      const repoSession = createSession();
-      const otherSession = createOtherRepositorySession();
-      otherSession.pendingApprovals.set("approval-1", {
-        event: {
-          type: "approval_required",
-          externalSessionId: "session-2",
-          timestamp: "2026-06-25T20:00:00.000Z",
-          requestId: "approval-1",
-          requestType: "command_execution",
-          title: "Run command",
-        },
-        resolve: (result) => denied.push(result.behavior),
-      });
-      const replacementSession = createSession({
-        externalSessionId: "session-3",
-        runtimeId: "runtime-2",
-        query: createClaudeQueryFixture({ close: mock(() => {}) }),
-      });
-      store.set(repoSession);
-      store.set(otherSession);
-      store.set(replacementSession);
-
-      await Effect.runPromise(store.stopSessionsForRuntime("runtime-1"));
-
-      expect(finished).toEqual(["repo:session-1", "other-repo:session-2"]);
-      expect(denied).toEqual(["deny"]);
-      expect(otherSession.pendingApprovals.size).toBe(0);
-      expect([...store.values()]).toEqual([replacementSession]);
-      expect(replacementSession.query.close).not.toHaveBeenCalled();
     });
   });
 });

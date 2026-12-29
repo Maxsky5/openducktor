@@ -1,3 +1,5 @@
+import { createStore } from "zustand/vanilla";
+
 /**
  * Pure state and timing helpers for Android swipe-back transitions. Kept separate from React Native
  * imports so unit tests can verify settle math and revealed-route updates directly.
@@ -46,8 +48,7 @@ export function swipeDismissTriggerX(x: number, width: number, durationMs: numbe
   return x + remaining * progress;
 }
 
-let revealedRouteKey: string | null = null;
-const listeners = new Set<() => void>();
+const revealedRouteKey = createStore<string | null>(() => null);
 
 /**
  * Publishes the route key of the screen currently revealed behind an attached swipe-back so its
@@ -55,24 +56,13 @@ const listeners = new Set<() => void>();
  * staying frozen until the route regains navigation focus.
  */
 export function setSwipeRevealedRouteKey(next: string | null): void {
-  if (next === revealedRouteKey) return;
-  revealedRouteKey = next;
-  for (const listener of listeners) listener();
+  revealedRouteKey.setState(next, true);
 }
 
 export function clearSwipeRevealedRouteKey(expectedKey: string): void {
-  if (revealedRouteKey !== expectedKey) return;
-  revealedRouteKey = null;
-  for (const listener of listeners) listener();
+  if (revealedRouteKey.getState() === expectedKey) setSwipeRevealedRouteKey(null);
 }
 
-export function getSwipeRevealedRouteKey(): string | null {
-  return revealedRouteKey;
-}
+export const getSwipeRevealedRouteKey = revealedRouteKey.getState;
 
-export function subscribeSwipeRevealedRoute(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
+export const subscribeSwipeRevealedRoute = revealedRouteKey.subscribe;

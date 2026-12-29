@@ -1,15 +1,15 @@
+import { createRuntimeDefinitionsContextValue } from "../../test-support/runtime-hook-harness";
 import "../../test-support/dom-environment";
 import { expect, test } from "bun:test";
 import {
   ANTIGRAVITY_RUNTIME_DESCRIPTOR,
   CLAUDE_RUNTIME_DESCRIPTOR,
   CODEX_RUNTIME_DESCRIPTOR,
-  DEFAULT_AGENT_RUNTIMES,
   OPENCODE_RUNTIME_DESCRIPTOR,
   RUNTIME_DESCRIPTORS_BY_KIND,
   type HostRuntimeStatus,
 } from "@openducktor/contracts";
-import type { AgentModelCatalog, AgentRuntimeCatalog } from "@openducktor/core";
+import type { AgentModelCatalog } from "@openducktor/core";
 import type { PropsWithChildren, ReactElement } from "react";
 import {
   RuntimeDefinitionsContext,
@@ -19,6 +19,7 @@ import { HostRuntimeStatusContext } from "../session-contexts";
 import { createHookHarness } from "../../test-support/react-hook-harness";
 import { IsolatedQueryWrapper } from "../../test-support/isolated-query-wrapper";
 import {
+  catalogModel,
   createHostMcpBridgeStatusFixture,
   createHostRuntimeStatusContextValue,
   createHostRuntimeStatusFixture,
@@ -32,16 +33,7 @@ import { source } from "../../test-support/runtime-handoff-fixture";
 const CHECKOUT = testWorkspaceCheckout("/repo");
 
 const catalog: AgentModelCatalog = {
-  models: [
-    {
-      id: "openai/gpt-5",
-      providerId: "openai",
-      providerName: "OpenAI",
-      modelId: "gpt-5",
-      modelName: "GPT 5",
-      variants: [],
-    },
-  ],
+  models: [catalogModel("openai", "OpenAI", "gpt-5", "GPT 5")],
   defaultModelsByProvider: {},
 };
 
@@ -71,7 +63,7 @@ const snapshot: HostStatusSnapshot = {
   mcpBridge: createHostMcpBridgeStatusFixture(),
 };
 
-const definitions: RuntimeDefinitionsContextValue = {
+const definitions: RuntimeDefinitionsContextValue = createRuntimeDefinitionsContextValue({
   runtimeDefinitions: [
     OPENCODE_RUNTIME_DESCRIPTOR,
     CODEX_RUNTIME_DESCRIPTOR,
@@ -83,18 +75,9 @@ const definitions: RuntimeDefinitionsContextValue = {
     CODEX_RUNTIME_DESCRIPTOR,
     CLAUDE_RUNTIME_DESCRIPTOR,
   ],
-  agentRuntimes: DEFAULT_AGENT_RUNTIMES,
-  isLoadingRuntimeDefinitions: false,
-  runtimeDefinitionsError: null,
   refreshRuntimeDefinitions: async () => definitions.runtimeDefinitions,
-  isLoadingRuntimeSettings: false,
-  runtimeSettingsError: null,
-  hasRuntimeSettingsSnapshot: true,
-  refreshRuntimeSettings: async () => {},
-  loadRepoRuntimeCatalog: async (): Promise<AgentRuntimeCatalog> =>
-    createRuntimeCatalogFixture({ models: catalog }),
-  loadRepoRuntimeFileSearch: async () => [],
-};
+  loadRepoRuntimeCatalog: async () => createRuntimeCatalogFixture({ models: catalog }),
+});
 
 const createWrapper =
   (hostSnapshot: HostStatusSnapshot) =>

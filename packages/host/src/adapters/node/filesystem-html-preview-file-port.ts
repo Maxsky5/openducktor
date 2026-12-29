@@ -4,11 +4,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { imagePreviewMime, ODT_HTML_PREVIEW_MAX_STORED_BYTES } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostValidationError } from "../../effect/host-errors";
+import { isPathInside, isStrictPathDescendant } from "../../infrastructure/path-containment";
 import type {
   HtmlPreviewFilePort,
   LocalPreviewImageReference,
 } from "../../ports/html-preview-file-port";
-import { isPathWithinRoot, readRegularFileNoFollow } from "./html-preview-fs";
+import { readRegularFileNoFollow } from "./html-preview-fs";
 
 const HTML_FILE_EXTENSION = /\.html?$/i;
 const HTML_LEADING_COMMENTS = /^\s*(?:<!--[\s\S]*?-->\s*)*/;
@@ -120,11 +121,10 @@ type RootAccessCheck = "ok" | "blocked" | "unreadable";
 const isBlockedPath = (resolved: string, policy: PathRootPolicy): boolean =>
   policy.blockedRoots.some(
     (blocked) =>
-      isPathWithinRoot(resolved, blocked, { allowEqual: true }) &&
+      isPathInside(blocked, resolved) &&
       !policy.workspaceRoots.some(
         (workspaceRoot) =>
-          isPathWithinRoot(workspaceRoot, blocked, { allowEqual: false }) &&
-          isPathWithinRoot(resolved, workspaceRoot, { allowEqual: true }),
+          isStrictPathDescendant(blocked, workspaceRoot) && isPathInside(workspaceRoot, resolved),
       ),
   );
 

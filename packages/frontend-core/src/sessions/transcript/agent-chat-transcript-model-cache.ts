@@ -1,3 +1,4 @@
+import { setBoundedMapEntry } from "@openducktor/core";
 import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
 import { areSessionMessagesSameRevision } from "../agent-orchestrator/support/messages";
 import type { AgentChatTranscriptSession } from "./agent-chat-transcript.types";
@@ -27,9 +28,6 @@ export type TranscriptModelCacheLookup = {
   latest: TranscriptModelCacheEntry | null;
 };
 
-export const createTranscriptModelCache = (): TranscriptModelCache =>
-  new Map<string, TranscriptModelCacheEntry>();
-
 export const writeTranscriptModelCacheEntry = ({
   session,
   showThinkingMessages,
@@ -56,7 +54,7 @@ export const writeTranscriptModelCacheEntry = ({
     showThinkingMessages,
   };
   if (touch) {
-    touchEntry(cache, cacheKey, entry);
+    setBoundedMapEntry(cache, cacheKey, entry, MAX_CACHED_TRANSCRIPTS);
   } else if (cache.has(cacheKey)) {
     cache.set(cacheKey, entry);
   }
@@ -84,7 +82,7 @@ export const readTranscriptModelCache = ({
   const isCurrent = areSessionMessagesSameRevision(cacheEntry.session, session);
 
   if (isCurrent && touchCurrent) {
-    touchEntry(cache, cacheKey, cacheEntry);
+    setBoundedMapEntry(cache, cacheKey, cacheEntry, MAX_CACHED_TRANSCRIPTS);
   }
   return {
     current: isCurrent ? cacheEntry : null,
@@ -97,20 +95,3 @@ export const transcriptModelCacheKey = (
   sessionKey: string,
   showThinkingMessages: boolean,
 ): string => `${sessionKey}:${showThinkingMessages ? "thinking:on" : "thinking:off"}`;
-
-const touchEntry = (
-  cache: TranscriptModelCache,
-  cacheKey: string,
-  entry: TranscriptModelCacheEntry,
-): void => {
-  cache.delete(cacheKey);
-  cache.set(cacheKey, entry);
-
-  while (cache.size > MAX_CACHED_TRANSCRIPTS) {
-    const oldestKey = cache.keys().next().value;
-    if (oldestKey === undefined) {
-      break;
-    }
-    cache.delete(oldestKey);
-  }
-};

@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { GitCurrentBranch } from "@openducktor/contracts";
 import {
-  BRANCH_PROBE_ERROR_TOAST_THROTTLE_MS,
   branchProbeErrorSignature,
   classifyBranchProbeError,
   shouldProbeExternalBranchChange,
@@ -24,7 +23,6 @@ describe("workspace-operations-model", () => {
   test("checks probe preconditions", () => {
     expect(
       shouldProbeExternalBranchChange({
-        activeCheckoutWorkspaceId: "workspace-1",
         isSwitchingWorkspace: false,
         isSwitchingBranch: false,
         isLoadingBranches: false,
@@ -34,7 +32,6 @@ describe("workspace-operations-model", () => {
 
     expect(
       shouldProbeExternalBranchChange({
-        activeCheckoutWorkspaceId: "workspace-1",
         isSwitchingWorkspace: true,
         isSwitchingBranch: false,
         isLoadingBranches: false,
@@ -121,7 +118,6 @@ describe("workspace-operations-model", () => {
     expect(
       shouldReportBranchProbeError({
         nowMs: 1000,
-        throttleMs: BRANCH_PROBE_ERROR_TOAST_THROTTLE_MS,
         errorSignature: initialSignature,
         lastReportedAtMs: null,
         lastReportedSignature: null,
@@ -131,7 +127,6 @@ describe("workspace-operations-model", () => {
     expect(
       shouldReportBranchProbeError({
         nowMs: 5000,
-        throttleMs: BRANCH_PROBE_ERROR_TOAST_THROTTLE_MS,
         errorSignature: sameClassDifferentMessageSignature,
         lastReportedAtMs: 1000,
         lastReportedSignature: initialSignature,
@@ -141,7 +136,6 @@ describe("workspace-operations-model", () => {
     expect(
       shouldReportBranchProbeError({
         nowMs: 7000,
-        throttleMs: BRANCH_PROBE_ERROR_TOAST_THROTTLE_MS,
         errorSignature: changedStageSignature,
         lastReportedAtMs: 1000,
         lastReportedSignature: initialSignature,

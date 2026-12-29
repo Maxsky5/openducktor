@@ -39,6 +39,21 @@ function SessionProbe(): ReactElement {
   );
 }
 
+const renderProbe = (
+  connection: ReturnType<typeof createTestClientConnection>,
+  path = "/workflows/bug_fix",
+) =>
+  render(
+    <QueryProvider connection={connection}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/workflows/:workflowId" element={<SessionProbe />} />
+          <Route path="/workflows/:workflowId/versions/:version" element={<SessionProbe />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryProvider>,
+  );
+
 describe("useEditorSession", () => {
   test("opens the draft after a version view of the same workflow", async () => {
     const connection = createTestClientConnection({
@@ -47,16 +62,7 @@ describe("useEditorSession", () => {
           view(input.version ?? null),
       },
     });
-    render(
-      <QueryProvider connection={connection}>
-        <MemoryRouter initialEntries={["/workflows/bug_fix/versions/11"]}>
-          <Routes>
-            <Route path="/workflows/:workflowId" element={<SessionProbe />} />
-            <Route path="/workflows/:workflowId/versions/:version" element={<SessionProbe />} />
-          </Routes>
-        </MemoryRouter>
-      </QueryProvider>,
-    );
+    renderProbe(connection, "/workflows/bug_fix/versions/11");
     await waitFor(() => expect(screen.getByLabelText("Session").textContent).toBe("bug_fix 11"));
 
     act(() => goTo("/workflows/bug_fix"));
@@ -74,16 +80,7 @@ describe("useEditorSession", () => {
         },
       },
     });
-    render(
-      <QueryProvider connection={connection}>
-        <MemoryRouter initialEntries={["/workflows/bug_fix"]}>
-          <Routes>
-            <Route path="/workflows/:workflowId" element={<SessionProbe />} />
-            <Route path="/workflows/:workflowId/versions/:version" element={<SessionProbe />} />
-          </Routes>
-        </MemoryRouter>
-      </QueryProvider>,
-    );
+    renderProbe(connection);
     await waitFor(() => expect(screen.getByLabelText("Session").textContent).toBe("bug_fix draft"));
     const draft = openSession!;
 
@@ -109,16 +106,7 @@ describe("useEditorSession", () => {
         },
       },
     });
-    render(
-      <QueryProvider connection={connection}>
-        <MemoryRouter initialEntries={["/workflows/bug_fix"]}>
-          <Routes>
-            <Route path="/workflows/:workflowId" element={<SessionProbe />} />
-            <Route path="/workflows/:workflowId/versions/:version" element={<SessionProbe />} />
-          </Routes>
-        </MemoryRouter>
-      </QueryProvider>,
-    );
+    renderProbe(connection);
     await waitFor(() => expect(screen.getByLabelText("Session").textContent).toBe("bug_fix draft"));
 
     act(() => goTo("/workflows/bug_fix/versions/99"));
@@ -135,15 +123,7 @@ describe("useEditorSession", () => {
       },
     });
     const { queryClient } = connection;
-    render(
-      <QueryProvider connection={connection}>
-        <MemoryRouter initialEntries={["/workflows/bug_fix"]}>
-          <Routes>
-            <Route path="/workflows/:workflowId" element={<SessionProbe />} />
-          </Routes>
-        </MemoryRouter>
-      </QueryProvider>,
-    );
+    renderProbe(connection);
     await waitFor(() => expect(openSession).not.toBeNull());
     const { store } = openSession!;
     queryClient.setQueryData(workflowLibraryQueryKeys.list, { workflows: [] });
@@ -165,15 +145,7 @@ describe("useEditorSession", () => {
     const { queryClient } = connection;
     queryClient.setQueryData(workflowLibraryQueryKeys.document("bug_fix", null), view(null));
     await queryClient.invalidateQueries({ queryKey: workflowLibraryQueryKeys.all });
-    render(
-      <QueryProvider connection={connection}>
-        <MemoryRouter initialEntries={["/workflows/bug_fix"]}>
-          <Routes>
-            <Route path="/workflows/:workflowId" element={<SessionProbe />} />
-          </Routes>
-        </MemoryRouter>
-      </QueryProvider>,
-    );
+    renderProbe(connection);
 
     await waitFor(() => expect(screen.getByLabelText("Session").textContent).toBe("bug_fix draft"));
     expect(screen.getByLabelText("Workflow name").textContent).toBe("Imported");
@@ -190,15 +162,7 @@ describe("useEditorSession", () => {
         },
       },
     });
-    render(
-      <QueryProvider connection={connection}>
-        <MemoryRouter initialEntries={["/workflows/bug_fix"]}>
-          <Routes>
-            <Route path="/workflows/:workflowId" element={<SessionProbe />} />
-          </Routes>
-        </MemoryRouter>
-      </QueryProvider>,
-    );
+    renderProbe(connection);
     await waitFor(() => expect(openSession).not.toBeNull());
     const session = openSession!;
 

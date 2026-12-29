@@ -243,6 +243,9 @@ type OptionsOf = {
   palette: PaletteOptions;
 };
 
+/** The scenes that take options from their host. */
+export type SceneWithOptions = keyof OptionsOf;
+
 /** The options that a host gives to the scene `Name`. A scene without options takes none. */
 export type SceneOptions<Name extends SceneName> = Name extends keyof OptionsOf
   ? OptionsOf[Name]

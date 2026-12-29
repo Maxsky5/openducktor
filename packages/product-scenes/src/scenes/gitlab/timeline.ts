@@ -52,7 +52,6 @@ export const build: SceneBuilder = (scene) => {
   // card asks for an account.
   const clicked = cursor.click(git.detectButton, picked + 0.9, 0.9);
   const detected = git.detect(PROJECT_PATH, clicked, DETECT);
-  scene.mark("detected", detected);
   scene.mark("detect-end", detected - 0.05);
   scene.mark("detected-rest", detected + 0.1);
 
@@ -67,7 +66,6 @@ export const build: SceneBuilder = (scene) => {
   const revealed = revealing + SCROLL;
   const signedIn = cursor.click(git.signInButton, revealed + 0.1, 0.8);
   const waiting = git.startSignIn(signedIn, SIGN_IN);
-  scene.mark("waiting", waiting);
   scene.mark("to-sign-in", waiting - 1.45);
   scene.mark("to-sign-in-end", waiting - 0.6);
   scene.mark("approval", waiting + 0.3);

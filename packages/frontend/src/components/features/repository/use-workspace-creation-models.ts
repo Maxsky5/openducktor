@@ -72,7 +72,6 @@ export function useWorkspaceCreationModels({
       deriveActiveRuntimeProfileTargets(
         hostProfiles,
         runtime.availableRuntimeDefinitions.map((definition) => definition.kind),
-        { includeExecutablePath: true },
       ),
     [hostProfiles, runtime.availableRuntimeDefinitions],
   );
@@ -144,21 +143,13 @@ export function useWorkspaceCreationWithRecommendedDefault(
     !controller.modelDraft.defaultModel &&
     recommendedDefault !== null;
 
-  const effectiveModelDraft = useMemo(
-    () =>
-      shouldApplyRecommended
-        ? { ...controller.modelDraft, defaultModel: { ...recommendedDefault } }
-        : controller.modelDraft,
-    [controller.modelDraft, recommendedDefault, shouldApplyRecommended],
-  );
-
   if (!shouldApplyRecommended) {
     return controller;
   }
 
   return {
     ...controller,
-    modelDraft: effectiveModelDraft,
+    modelDraft: { ...controller.modelDraft, defaultModel: { ...recommendedDefault } },
     updateModelDraft: (updater) =>
       controller.updateModelDraft((current) =>
         updater(

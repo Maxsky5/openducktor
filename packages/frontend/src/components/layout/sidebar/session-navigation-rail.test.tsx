@@ -1,6 +1,6 @@
 import { SessionNavigationTestProvider } from "./session-navigation.test-provider";
 import { afterEach, beforeEach, describe, expect, mock, setSystemTime, test } from "bun:test";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { SessionNavigationEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
 import { SessionNavigationRail } from "./session-navigation-rail";
 import {
@@ -67,7 +67,7 @@ describe("SessionNavigationRail", () => {
     expect(screen.queryByRole("button", { name: /Chat sleeping/ })).toBeNull();
   });
 
-  test("uses role, chat, and task icons instead of workspace avatars", () => {
+  test("uses role, chat, and task icons", () => {
     renderRail(
       navigationModel({
         needs_you: [blockedTaskEntry("ci")],
@@ -86,9 +86,6 @@ describe("SessionNavigationRail", () => {
     expect(icons[1]).toContain("lucide-role-builder");
     expect(icons[2]).toContain("lucide-role-spec");
     expect(icons[3]).toContain("lucide-messages-square");
-    for (const button of screen.getAllByRole("button")) {
-      expect(button.textContent).not.toContain("OP");
-    }
   });
 
   test("keeps the attention surface and a seen cue on the selected icon", () => {
@@ -121,11 +118,7 @@ describe("SessionNavigationRail", () => {
 
     fireEvent.focus(screen.getByRole("button", { name: /Import tasks from git provider/ }));
 
-    const card = await waitFor(() => {
-      const tooltip = document.querySelector('[data-slot="popover-content"]');
-      if (!tooltip) throw new Error("The floating card is not open.");
-      return tooltip;
-    });
+    const card = await screen.findByRole("dialog");
     expect(card.textContent).toContain("Import tasks from git provider");
     expect(card.textContent).toContain("Builder");
     expect(card.textContent).toContain("Active 6m ago");

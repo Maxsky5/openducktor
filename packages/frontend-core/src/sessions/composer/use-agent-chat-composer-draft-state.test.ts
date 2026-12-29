@@ -4,7 +4,6 @@ import { createAppVisibilityFake } from "../../test-support/app-visibility-fake"
 import { createHookHarness } from "../../test-support/react-hook-harness";
 import {
   type AgentChatComposerDraft,
-  appendTerminalExcerptToDraft,
   createEmptyComposerDraft,
   createTextSegment,
 } from "../../drafts/agent-chat-composer-draft";
@@ -16,10 +15,11 @@ import type {
 } from "../send/agent-chat-draft-scope";
 import { createAgentChatDraftStore } from "../../drafts/agent-chat-draft-store";
 import { createMemoryClientStorage } from "../../platform/client-storage";
-import { toAgentChatDraftStorageKey } from "../../drafts/agent-chat-draft-storage";
+import { createScopedChatDraftPersistence } from "./scoped-chat-draft-persistence";
 import { useAgentChatComposerDraftState } from "./use-agent-chat-composer-draft-state";
 import { createWorkspaceSessionChatDraftPersistence } from "./workspace-session-chat-draft";
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
+import { appendTerminalExcerptToDraft } from "../../test-support/terminal-excerpt-draft";
 
 type HookArgs = Omit<Parameters<typeof useAgentChatComposerDraftState>[0], "visibility">;
 type HookResult = ReturnType<typeof useAgentChatComposerDraftState>;
@@ -37,6 +37,11 @@ const buildDraft = (text: string): AgentChatComposerDraft => ({
   segments: [createTextSegment(text, "text-1")],
   attachments: [],
 });
+
+const createTestDraftStore = () =>
+  createAgentChatDraftStore({
+    storage: createMemoryClientStorage(),
+  });
 
 let fakePersistenceId = 0;
 
@@ -271,29 +276,18 @@ describe("useAgentChatComposerDraftState", () => {
       expect.objectContaining({ text: "newer input" }),
     );
 
-    let snapshot: ReturnType<HookResult["createSubmittedDraftSnapshot"]> | null = null;
-    await harness.run((value) => {
-      const updatedDraft = buildDraft("replacement updated");
-      value.commitDraft(updatedDraft);
-      snapshot = value.createSubmittedDraftSnapshot(updatedDraft);
-    });
+    const updatedDraft = buildDraft("replacement updated");
+    await harness.run((value) => value.commitDraft(updatedDraft));
+    const snapshot = harness.getLatest().createSubmittedDraftSnapshot(updatedDraft);
     expect(second.readDraft().segments[0]).toEqual(
       expect.objectContaining({ text: "replacement updated" }),
     );
 
     await harness.run((value) => {
-      if (!snapshot) {
-        throw new Error("Expected submitted draft snapshot.");
-      }
       value.clearSubmittedDraft(snapshot);
       value.setDisplayedDraft(createEmptyComposerDraft());
     });
-    await harness.run((value) => {
-      if (!snapshot) {
-        throw new Error("Expected submitted draft snapshot.");
-      }
-      value.restoreSubmittedDraft(snapshot);
-    });
+    await harness.run((value) => value.restoreSubmittedDraft(snapshot));
     expect(first.clear).not.toHaveBeenCalled();
     expect(second.clear).toHaveBeenCalledWith({ onlyIfVersion: 2 });
     expect(second.readDraft().segments[0]).toEqual(
@@ -354,19 +348,12 @@ describe("useAgentChatComposerDraftState", () => {
       key: "conversation:versioned",
       persistence: persistence.adapter,
     });
-    let snapshot: ReturnType<HookResult["createSubmittedDraftSnapshot"]> | null = null;
+    const submitted = buildDraft("submitted");
 
-    await harness.run((value) => {
-      value.commitDraft(buildDraft("submitted"));
-      snapshot = value.createSubmittedDraftSnapshot(buildDraft("submitted"));
-      value.commitDraft(buildDraft("new input"));
-    });
-    await harness.run((value) => {
-      if (!snapshot) {
-        throw new Error("Expected submitted draft snapshot.");
-      }
-      value.clearSubmittedDraft(snapshot);
-    });
+    await harness.run((value) => value.commitDraft(submitted));
+    const snapshot = harness.getLatest().createSubmittedDraftSnapshot(submitted);
+    await harness.run((value) => value.commitDraft(buildDraft("new input")));
+    await harness.run((value) => value.clearSubmittedDraft(snapshot));
 
     expect(persistence.clear).toHaveBeenCalledWith({ onlyIfVersion: 1 });
     expect(persistence.readDraft().segments[0]).toEqual(
@@ -382,19 +369,13 @@ describe("useAgentChatComposerDraftState", () => {
       persistence: persistence.adapter,
     });
     const submittedDraft = buildDraft("restore me");
-    let snapshot: ReturnType<HookResult["createSubmittedDraftSnapshot"]> | null = null;
 
+    await harness.run((value) => value.commitDraft(submittedDraft));
+    const snapshot = harness.getLatest().createSubmittedDraftSnapshot(submittedDraft);
     await harness.run((value) => {
-      value.commitDraft(submittedDraft);
-      snapshot = value.createSubmittedDraftSnapshot(submittedDraft);
       value.setDisplayedDraft(createEmptyComposerDraft());
     });
-    await harness.run((value) => {
-      if (!snapshot) {
-        throw new Error("Expected submitted draft snapshot.");
-      }
-      value.restoreSubmittedDraft(snapshot);
-    });
+    await harness.run((value) => value.restoreSubmittedDraft(snapshot));
 
     expect(harness.getLatest().draft.segments[0]).toEqual(
       expect.objectContaining({ text: "restore me" }),
@@ -412,20 +393,14 @@ describe("useAgentChatComposerDraftState", () => {
       persistence: persistence.adapter,
     });
     const submittedDraft = buildDraft("submitted");
-    let snapshot: ReturnType<HookResult["createSubmittedDraftSnapshot"]> | null = null;
 
+    await harness.run((value) => value.commitDraft(submittedDraft));
+    const snapshot = harness.getLatest().createSubmittedDraftSnapshot(submittedDraft);
     await harness.run((value) => {
-      value.commitDraft(submittedDraft);
-      snapshot = value.createSubmittedDraftSnapshot(submittedDraft);
       value.setDisplayedDraft(createEmptyComposerDraft());
       value.commitDraft(buildDraft("new input"));
     });
-    await harness.run((value) => {
-      if (!snapshot) {
-        throw new Error("Expected submitted draft snapshot.");
-      }
-      value.restoreSubmittedDraft(snapshot);
-    });
+    await harness.run((value) => value.restoreSubmittedDraft(snapshot));
 
     expect(harness.getLatest().draft.segments[0]).toEqual(
       expect.objectContaining({ text: "new input" }),
@@ -433,33 +408,16 @@ describe("useAgentChatComposerDraftState", () => {
     await harness.unmount();
   });
 
-  test("ignores a late restore for a no-longer-active identity", async () => {
+  test("keeps a failed message out of the empty conversation that the user opened", async () => {
     const first = createFakePersistence();
     const second = createFakePersistence();
-    const harness = await mountHarness({
-      key: "conversation:first",
-      persistence: first.adapter,
-    });
-    const submittedDraft = buildDraft("first submission");
-    let snapshot: ReturnType<HookResult["createSubmittedDraftSnapshot"]> | null = null;
+    const harness = await mountHarness({ key: "first", persistence: first.adapter });
+    const submitted = buildDraft("first submission");
+    await harness.run((state) => state.commitDraft(submitted));
+    const snapshot = harness.getLatest().createSubmittedDraftSnapshot(submitted);
 
-    await harness.run((value) => {
-      value.commitDraft(submittedDraft);
-      snapshot = value.createSubmittedDraftSnapshot(submittedDraft);
-      value.setDisplayedDraft(createEmptyComposerDraft());
-    });
-    await harness.update({
-      scope: {
-        key: "conversation:second",
-        persistence: second.adapter,
-      },
-    });
-    await harness.run((value) => {
-      if (!snapshot) {
-        throw new Error("Expected submitted draft snapshot.");
-      }
-      value.restoreSubmittedDraft(snapshot);
-    });
+    await harness.update({ scope: { key: "second", persistence: second.adapter } });
+    await harness.run((state) => state.restoreSubmittedDraft(snapshot));
 
     expect(draftHasMeaningfulContent(harness.getLatest().draft)).toBe(false);
     expect(draftHasMeaningfulContent(second.readDraft())).toBe(false);
@@ -640,17 +598,8 @@ test.each([false, true])(
       workingDirectory: "/repo/worktree",
     };
     const taskId = "task-recovery";
-    const drafts = createAgentChatDraftStore({
-      storage: createMemoryClientStorage(),
-    });
-    const persistence: AgentChatDraftPersistence = {
-      targetKey: toAgentChatDraftStorageKey(identity),
-      hydrate: () => drafts.hydrate(identity, taskId),
-      set: (draft) => drafts.set(identity, taskId, draft),
-      readVersion: () => drafts.readVersion(identity),
-      clear: (options) => drafts.clear(identity, options),
-      flush: () => drafts.flush(identity),
-    };
+    const drafts = createTestDraftStore();
+    const persistence = createScopedChatDraftPersistence(drafts, identity, taskId);
     const scope = { key: "persisted-source", persistence };
     const harness = await mountHarness(scope);
     try {
@@ -679,9 +628,7 @@ test.each([false, true])(
 );
 
 test("restores external workspace session draft writes into a mounted composer without echoing local commits", async () => {
-  const drafts = createAgentChatDraftStore({
-    storage: createMemoryClientStorage(),
-  });
+  const drafts = createTestDraftStore();
   const persistence = createWorkspaceSessionChatDraftPersistence(drafts, "ws-1", "saved-1");
   const externalEvents = mock(() => {});
   const stopExternal = persistence.subscribeExternalChange?.(externalEvents);
@@ -710,9 +657,7 @@ test("restores external workspace session draft writes into a mounted composer w
 });
 
 test("restores terminal excerpts on failed send and prevents stale recovery from overwriting newer external adds", async () => {
-  const drafts = createAgentChatDraftStore({
-    storage: createMemoryClientStorage(),
-  });
+  const drafts = createTestDraftStore();
   const persistence = createAgentStudioChatDraftPersistence({
     drafts,
     workspaceId: "ws-1",

@@ -1,6 +1,5 @@
 import { Fragment, type ReactElement, type ReactNode } from "react";
 import { type DimensionValue, ScrollView } from "react-native";
-import { StyleSheet } from "react-native-unistyles";
 import { SkeletonFrame } from "@/ui/placeholders";
 import { ArchivedChatRowPlaceholder } from "./archived-chat-row";
 import { ChatSectionHeaderPlaceholder } from "./chat-section-header";
@@ -36,11 +35,7 @@ const SECTIONS: readonly { id: string; rows: readonly PlaceholderRow[] }[] = [
  */
 export function ChatListSkeleton({ header }: { header: ReactNode }): ReactElement {
   return (
-    <ScrollView
-      scrollEnabled={false}
-      contentInsetAdjustmentBehavior="automatic"
-      contentContainerStyle={styles.content}
-    >
+    <ScrollView scrollEnabled={false} contentInsetAdjustmentBehavior="automatic">
       {header}
       <SkeletonFrame label="Loading sessions">
         {SECTIONS.map((section, index) => (
@@ -59,8 +54,3 @@ export function ChatListSkeleton({ header }: { header: ReactNode }): ReactElemen
     </ScrollView>
   );
 }
-
-const styles = StyleSheet.create((theme) => ({
-  // The end space of the archived chat list.
-  content: { paddingBottom: theme.space.xxxl },
-}));

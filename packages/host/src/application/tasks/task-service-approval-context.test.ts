@@ -21,6 +21,7 @@ import {
   createTaskService,
   extendGitPort,
   extendSettingsConfigPort,
+  githubWorkspaceSettings,
   type TaskStorePort,
   task,
 } from "./test-support/task-workflow-harness";
@@ -34,108 +35,24 @@ describe("createTaskService approval context", () => {
   test("loads approval context from the active task worktree", async () => {
     const calls: unknown[] = [];
     const taskStore: TaskStorePort = {
-      getTask(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "get", input });
-            return task({
-              status: "human_review",
-              targetBranch: { remote: "origin", branch: "release" },
-            });
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      getTaskMetadata(input) {
-        return Effect.tryPromise({
-          try: async () => {
-            calls.push({ type: "metadata", input });
-            return {
-              artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-              agentSessions: [],
-            };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected list");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      getTask: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "get", input });
+          return task({
+            status: "human_review",
+            targetBranch: { remote: "origin", branch: "release" },
+          });
+        }),
+      getTaskMetadata: (input) =>
+        Effect.sync(() => {
+          calls.push({ type: "metadata", input });
+          return {
+            artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
+            agentSessions: [],
+          };
+        }),
     };
     const service = createTaskService({
-      taskWorkflows: builtinTaskWorkflows,
       gitProviderResolver: unusedGitProviderResolver,
       gitPort: extendGitPort(
         createDirectMergeGitPort({
@@ -145,80 +62,40 @@ describe("createTaskService approval context", () => {
           },
         }),
         {
-          listRemotes(workingDir) {
-            return Effect.tryPromise({
-              try: async () => {
-                calls.push({ type: "listRemotes", workingDir });
-                return [{ name: "origin", url: "git@github.com:openai/openducktor.git" }];
-              },
-              catch: (cause) =>
-                new HostOperationError({
-                  operation: "test.effect",
-                  message: cause instanceof Error ? cause.message : String(cause),
-                  cause: cause,
-                }),
-            });
-          },
-          getWorktreeStatusSummaryData(workingDir, targetBranch, diffScope) {
-            return Effect.sync(() => {
-              calls.push({ type: "summary", workingDir, targetBranch, diffScope });
-              return {
-                currentBranch: { name: "odt/task-1", detached: false },
-                fileStatuses: [
-                  { path: "src/main.ts", status: "modified", staged: false },
-                  { path: "src/app.ts", status: "added", staged: true },
-                ],
-                fileStatusCounts: { total: 2, staged: 1, unstaged: 1 },
-                targetAheadBehind: { ahead: 3, behind: 0 },
-                upstreamAheadBehind: { outcome: "untracked", ahead: 3 },
-              };
-            });
-          },
-          suggestedSquashCommitMessage(workingDir, sourceBranch, targetBranch) {
-            return Effect.tryPromise({
-              try: async () => {
-                calls.push({ type: "suggestedSquash", workingDir, sourceBranch, targetBranch });
-                return "Ship task approval context";
-              },
-              catch: (cause) =>
-                new HostOperationError({
-                  operation: "test.effect",
-                  message: cause instanceof Error ? cause.message : String(cause),
-                  cause: cause,
-                }),
-            });
-          },
+          listRemotes: (workingDir) =>
+            Effect.sync(() => {
+              calls.push({ type: "listRemotes", workingDir });
+              return [{ name: "origin", url: "git@github.com:openai/openducktor.git" }];
+            }),
+          getStatus: (workingDir) =>
+            Effect.sync(() => {
+              calls.push({ type: "status", workingDir });
+              return [
+                { path: "src/main.ts", status: "modified", staged: false },
+                { path: "src/app.ts", status: "added", staged: true },
+              ];
+            }),
+          suggestedSquashCommitMessage: (workingDir, sourceBranch, targetBranch) =>
+            Effect.sync(() => {
+              calls.push({ type: "suggestedSquash", workingDir, sourceBranch, targetBranch });
+              return "Ship task approval context";
+            }),
         },
       ),
       filesystem: createExistingPathsFilesystemTestDouble(
         new Set(["/repo", "/worktrees/repo/task-1"]),
       ),
       settingsConfig: extendSettingsConfigPort(createBuildSettingsConfig(), {
-        readConfig() {
-          return Effect.sync(() => {
-            return {
-              ...createDefaultGlobalConfig(),
-              git: { ...DEFAULT_GLOBAL_GIT_CONFIG, defaultMergeMethod: "squash" },
-            };
-          });
-        },
+        readConfig: () =>
+          Effect.succeed({
+            ...createDefaultGlobalConfig(),
+            git: { ...DEFAULT_GLOBAL_GIT_CONFIG, defaultMergeMethod: "squash" },
+          }),
       }),
       systemCommands: createApprovalSystemCommands(),
       taskStore,
       taskWorktreeService: createDirectMergeTaskWorktreeService("/worktrees/repo/task-1"),
-      workspaceSettingsService: createBuildWorkspaceSettingsService({
-        workspaceId: "repo",
-        repoPath: "/repo",
-        hooks: { beforeWorktreeRemoval: [] },
-        git: {
-          provider: {
-            id: "github",
-            enabled: true,
-            repository: { host: "github.com", owner: "openai", name: "openducktor" },
-            autoDetected: false,
-          },
-        },
-      }),
+      workspaceSettingsService: githubWorkspaceSettings,
     });
     const result = await Effect.runPromise(
       service.getApprovalContext({ workspaceId: "repo", taskId: "task-1" }),
@@ -241,10 +118,8 @@ describe("createTaskService approval context", () => {
     if (result.outcome !== "ready") throw new Error("Expected ready approval context");
     expect(Object.hasOwn(result.approvalContext, "pullRequest")).toBe(false);
     expect(calls).toContainEqual({
-      type: "summary",
+      type: "status",
       workingDir: "/worktrees/repo/task-1",
-      targetBranch: "origin/release",
-      diffScope: "uncommitted",
     });
     expect(calls).toContainEqual({
       type: "suggestedSquash",
@@ -262,108 +137,17 @@ describe("createTaskService approval context", () => {
       mergedAt: "2026-05-10T11:00:00.000Z",
     };
     const taskStore: TaskStorePort = {
-      getTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            return task({ status: "human_review" });
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      getTaskMetadata() {
-        return Effect.tryPromise({
-          try: async () => {
-            return {
-              artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
-              directMerge,
-              agentSessions: [
-                createAgentSessionRecord({ workingDirectory: "/worktrees/repo/task-1" }),
-              ],
-            };
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      listTasks() {
-        return Effect.tryPromise({
-          try: async () => {
-            return [task({ status: "human_review" })];
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      createTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected create");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      updateTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected update");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      transitionTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected transition");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
-      deleteTask() {
-        return Effect.tryPromise({
-          try: async () => {
-            throw new Error("unexpected delete");
-          },
-          catch: (cause) =>
-            new HostOperationError({
-              operation: "test.effect",
-              message: cause instanceof Error ? cause.message : String(cause),
-              cause: cause,
-            }),
-        });
-      },
+      getTask: () => Effect.succeed(task({ status: "human_review" })),
+      getTaskMetadata: () =>
+        Effect.succeed({
+          artifacts: { spec: { markdown: "# Spec" }, plan: { markdown: "# Plan" } },
+          directMerge,
+          agentSessions: [createAgentSessionRecord({ workingDirectory: "/worktrees/repo/task-1" })],
+        }),
     };
     await expect(
       Effect.runPromise(
         createTaskService({
-          taskWorkflows: builtinTaskWorkflows,
           gitProviderResolver: unusedGitProviderResolver,
           gitPort: createDirectMergeGitPort({
             calls,
@@ -465,14 +249,7 @@ describe("approval preparation", () => {
             name: scenario === "unnamed" ? "  " : "odt/task-1",
             detached: scenario === "detached",
           }),
-        getWorktreeStatusSummaryData: () =>
-          read("status", {
-            currentBranch: { name: "odt/task-1", detached: false },
-            fileStatuses: [],
-            fileStatusCounts: { total: 0, staged: 0, unstaged: 0 },
-            targetAheadBehind: { ahead: 1, behind: 0 },
-            upstreamAheadBehind: { outcome: "untracked" as const, ahead: 1 },
-          }),
+        getStatus: () => read("status", []),
         suggestedSquashCommitMessage: () => read("message", undefined),
       }),
     });
@@ -592,16 +369,10 @@ test.each([
           },
         }),
         {
-          getWorktreeStatusSummaryData: (workingDirectory, targetBranch, diffScope) =>
+          getStatus: (workingDirectory) =>
             Effect.sync(() => {
-              calls.push({ type: "status", workingDirectory, targetBranch, diffScope });
-              return {
-                currentBranch: { name: "odt/task-1", detached: false },
-                fileStatuses: [],
-                fileStatusCounts: { total: 0, staged: 0, unstaged: 0 },
-                targetAheadBehind: { ahead: 1, behind: 0 },
-                upstreamAheadBehind: { outcome: "untracked" as const, ahead: 1 },
-              };
+              calls.push({ type: "status", workingDirectory });
+              return [];
             }),
           suggestedSquashCommitMessage: (repoPath, sourceBranch, targetBranch) =>
             Effect.sync(() => {
@@ -636,8 +407,6 @@ test.each([
       {
         type: "status",
         workingDirectory: "/worktrees/repo/task-1",
-        targetBranch: "upstream/release",
-        diffScope: "uncommitted",
       },
       {
         type: "message",
@@ -652,7 +421,6 @@ test.each([
 test("approval context with a saved task target needs no shared setting", async () => {
   const repoConfig = repoConfigFixture();
   const service = createTaskService({
-    taskWorkflows: builtinTaskWorkflows,
     gitProviderResolver: unusedGitProviderResolver,
     taskStore: {
       getTask: () =>
@@ -676,14 +444,6 @@ test("approval context with a saved task target needs no shared setting", async 
         currentBranches: { "/worktrees/repo/task-1": { name: "odt/task-1", detached: false } },
       }),
       {
-        getWorktreeStatusSummaryData: () =>
-          Effect.succeed({
-            currentBranch: { name: "odt/task-1", detached: false },
-            fileStatuses: [],
-            fileStatusCounts: { total: 0, staged: 0, unstaged: 0 },
-            targetAheadBehind: { ahead: 1, behind: 0 },
-            upstreamAheadBehind: { outcome: "untracked" as const, ahead: 1 },
-          }),
         suggestedSquashCommitMessage: () => Effect.succeed(undefined),
       },
     ),

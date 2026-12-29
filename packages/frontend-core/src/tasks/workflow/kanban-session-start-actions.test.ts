@@ -27,8 +27,7 @@ const startInput = (runSessionStartWorkflow: RunSessionStartWorkflow) => ({
     selectedModel: { runtimeKind: "opencode" as const, providerId: "openai", modelId: "gpt-5" },
   },
   startInBackground: false,
-  tasks: [createTaskCardFixture({}, { id: "TASK-1" })],
-  workspaceId: "workspace-1",
+  task: createTaskCardFixture({}, { id: "TASK-1" }),
   runSessionStartWorkflow,
   openStartedSession: mock(() => {}),
 });

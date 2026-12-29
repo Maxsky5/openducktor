@@ -1,4 +1,4 @@
-import type { ClaudeSdkMessageProjection } from "./claude-agent-sdk-message-projection";
+import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ClaudePromptSuggestionEvent, ClaudeSessionContext } from "./claude-agent-sdk-types";
 
 /**
@@ -13,7 +13,7 @@ export const emitClaudePromptSuggestion = ({
   timestamp,
 }: {
   emit: (event: ClaudePromptSuggestionEvent) => void;
-  message: ClaudeSdkMessageProjection;
+  message: SDKMessage;
   session: Pick<ClaudeSessionContext, "externalSessionId">;
   timestamp: string;
 }): boolean => {

@@ -1,5 +1,5 @@
 import type { ToolMeta } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model.types";
-import { findFailureLine } from "@openducktor/frontend-core/sessions/messages/agent-chat-tool-presentation";
+import { findFailureLine } from "@openducktor/core";
 import {
   countTextLines,
   EMPTY_SHELL_OUTPUT,
@@ -42,8 +42,10 @@ import { cn } from "@/lib/utils";
 import {
   DetailsCopyButton,
   DetailsHeading,
+  DetailsSection,
   type ToolDetailsTiming,
 } from "./agent-chat-tool-details-content";
+import { TerminalSegment } from "./agent-chat-terminal-segment";
 
 /**
  * The details of a shell command call: the program and its status, then the command as the input
@@ -68,8 +70,6 @@ export const ShellCommandDetails = ({
   /** The close control of details that are not a panel tab. */
   closeAction?: ReactNode;
 } & ToolDetailsTiming): ReactElement => {
-  // The panel is narrow, so long lines wrap until the reader turns wrap off to keep columns.
-  const [wrap, setWrap] = useState(true);
   const call = readShellCommandCall(meta);
   const phase = getToolLifecyclePhase(meta);
   const { text, error, isError, message } = readShellCommandOutput(meta);
@@ -90,7 +90,13 @@ export const ShellCommandDetails = ({
       {message ? (
         <DetailsSection
           label="Message to the agent"
-          actions={<DetailsCopyButton text={readTerminalText(message)} what="message" />}
+          actions={
+            <DetailsCopyButton
+              text={readTerminalText(message)}
+              what="message"
+              className="-mr-1.5"
+            />
+          }
         >
           <p className="rounded-lg border border-border px-3 py-2.5 text-xs leading-5 whitespace-pre-wrap text-foreground/85">
             {readTerminalText(message)}
@@ -104,8 +110,6 @@ export const ShellCommandDetails = ({
           phase={phase}
           isLive={phase === "executing" && showsRunningOutput}
           emptyText={readEmptyShellOutput(phase, showsRunningOutput)}
-          wrap={wrap}
-          onWrapChange={setWrap}
         />
       )}
     </div>
@@ -115,32 +119,6 @@ export const ShellCommandDetails = ({
 /** The surface of the integrated terminal, for the command and its output. */
 const TERMINAL_BLOCK =
   "rounded-lg border border-[var(--terminal-border)] bg-[var(--terminal-panel)] font-mono text-[12px] leading-5 text-[var(--terminal-foreground)]";
-
-/** A part of the details: its label, its facts and actions, then its content. */
-const DetailsSection = ({
-  label,
-  facts,
-  actions,
-  className,
-  children,
-}: {
-  label: string;
-  facts?: ReactNode;
-  actions?: ReactNode;
-  className?: string;
-  children: ReactNode;
-}): ReactElement => (
-  <section aria-label={label} className={cn("flex shrink-0 flex-col gap-1.5", className)}>
-    <div className="flex h-7 items-center justify-between gap-2">
-      <div className="flex min-w-0 items-center gap-2">
-        <h3 className="text-xs font-medium">{label}</h3>
-        {facts}
-      </div>
-      {actions ? <div className="-mr-1.5 flex shrink-0 items-center gap-0.5">{actions}</div> : null}
-    </div>
-    {children}
-  </section>
-);
 
 /** The command of a call after a prompt, with its folder and its timeout. */
 const CommandSection = ({
@@ -156,7 +134,11 @@ const CommandSection = ({
     <DetailsSection
       label="Command"
       className="max-h-[40%]"
-      actions={call.command ? <DetailsCopyButton text={call.command} what="command" /> : null}
+      actions={
+        call.command ? (
+          <DetailsCopyButton text={call.command} what="command" className="-mr-1.5" />
+        ) : null
+      }
     >
       <div className={cn(TERMINAL_BLOCK, "flex min-h-0 gap-2 overflow-y-auto px-3 py-2.5")}>
         <span aria-hidden="true" className="shrink-0 font-semibold text-green-400 select-none">
@@ -190,8 +172,6 @@ const OutputSection = ({
   phase,
   isLive,
   emptyText,
-  wrap,
-  onWrapChange,
 }: {
   text: string;
   /** The error of a failed command that also gave output. */
@@ -202,9 +182,9 @@ const OutputSection = ({
   isLive: boolean;
   /** What the output says before the command gave output. */
   emptyText: string;
-  wrap: boolean;
-  onWrapChange: (wrap: boolean) => void;
 }): ReactElement => {
+  // The panel is narrow, so long lines wrap until the reader turns wrap off to keep columns.
+  const [wrap, setWrap] = useState(true);
   const copyText = useMemo(() => (text ? readTerminalText(text) : ""), [text]);
   const lineCount = copyText ? countTextLines(copyText) : 0;
   return (
@@ -230,7 +210,7 @@ const OutputSection = ({
         </>
       }
       actions={
-        <>
+        <div className="-mr-1.5 flex shrink-0 items-center gap-0.5">
           <Button
             type="button"
             variant="ghost"
@@ -240,13 +220,13 @@ const OutputSection = ({
               "h-6 gap-1.5 px-1.5 text-[11px] text-muted-foreground hover:text-foreground",
               wrap && "bg-muted text-foreground",
             )}
-            onClick={() => onWrapChange(!wrap)}
+            onClick={() => setWrap(!wrap)}
           >
             <WrapText aria-hidden="true" className="size-3.5" />
             Wrap lines
           </Button>
           {copyText ? <DetailsCopyButton text={copyText} what="output" /> : null}
-        </>
+        </div>
       }
     >
       <CommandOutput
@@ -261,43 +241,6 @@ const OutputSection = ({
     </DetailsSection>
   );
 };
-
-// The output shows on the surface of the integrated terminal, so it takes the terminal colors.
-
-const segmentStyle = (segment: TerminalTextSegment): CSSProperties | undefined => {
-  if (!segment.fg && !segment.bg) return undefined;
-  return {
-    color: segment.fg ? terminalColorValue(segment.fg) : undefined,
-    backgroundColor: segment.bg ? terminalColorValue(segment.bg) : undefined,
-  };
-};
-
-const isPlainSegment = (segment: TerminalTextSegment): boolean =>
-  !segment.fg &&
-  !segment.bg &&
-  !segment.bold &&
-  !segment.dim &&
-  !segment.italic &&
-  !segment.underline &&
-  !segment.strikethrough;
-
-const OutputSegment = ({ segment }: { segment: TerminalTextSegment }): ReactNode =>
-  isPlainSegment(segment) ? (
-    segment.text
-  ) : (
-    <span
-      style={segmentStyle(segment)}
-      className={cn(
-        segment.bold && "font-semibold",
-        segment.dim && "opacity-60",
-        segment.italic && "italic",
-        segment.underline && "underline",
-        segment.strikethrough && "line-through",
-      )}
-    >
-      {segment.text}
-    </span>
-  );
 
 /** The wrapped part of a line indents at most this many columns. */
 const MAX_WRAP_INDENT_COLUMNS = 24;
@@ -413,7 +356,7 @@ const OutputLine = memo(function OutputLine({
     >
       {line.runs.length === 0 ? "​" : null}
       {line.runs.map(({ segment, key }) => (
-        <OutputSegment key={key} segment={segment} />
+        <TerminalSegment key={key} segment={segment} />
       ))}
       {hasCursor ? <OutputCursor /> : null}
     </div>
@@ -626,14 +569,11 @@ const CommandOutput = ({
   emptyText: string;
   wrap: boolean;
 }): ReactElement => {
-  // The cursor marks output that grows while the command runs.
-  const follow = isLive;
   const failureLine = useMemo(
     () => (phase === "failed" && text ? findFailureLine(readTerminalText(text)) : null),
     [phase, text],
   );
   const { regionRef, scroll, onScroll, scrollToEnd } = useOutputScroll({ text, wrap });
-  const cursor = follow ? <OutputCursor /> : null;
   return (
     <div className={cn(TERMINAL_BLOCK, "relative flex min-h-0 flex-1 flex-col overflow-hidden")}>
       <div
@@ -658,16 +598,15 @@ const CommandOutput = ({
           <OutputLines
             text={text}
             wrap={wrap}
-            isLive={follow}
+            isLive={isLive}
             failureLine={failureLine?.index ?? null}
           />
-        ) : null}
-        {!text ? (
+        ) : (
           <p className="font-sans text-xs leading-5 text-[var(--terminal-muted)]">
             {emptyText}
-            {cursor}
+            {isLive ? <OutputCursor /> : null}
           </p>
-        ) : null}
+        )}
       </div>
       {scroll.hasMoreAbove ? (
         <span
@@ -684,8 +623,8 @@ const CommandOutput = ({
       {scroll.isAtEnd ? null : (
         <button
           type="button"
-          aria-label={follow ? "Show the latest output" : "Show the end of the output"}
-          title={follow ? "Latest output" : "End of output"}
+          aria-label={isLive ? "Show the latest output" : "Show the end of the output"}
+          title={isLive ? "Latest output" : "End of output"}
           className="absolute right-3 bottom-3 inline-flex size-8 items-center justify-center rounded-full border border-white/15 bg-[var(--terminal-tab-inactive)] text-[var(--terminal-foreground)] shadow-lg outline-none hover:bg-[var(--terminal-border)] focus-visible:ring-2 focus-visible:ring-ring"
           onClick={scrollToEnd}
         >

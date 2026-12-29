@@ -2,10 +2,12 @@ import type { SetGitActionError } from "./use-agent-studio-git-action-errors";
 import type { RunnerWorkspaceRef } from "@openducktor/contracts";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
-import type { AgentStudioPendingForcePush } from "@openducktor/frontend-core/git/contracts";
+import type {
+  AgentStudioPendingForcePush,
+  GitDiffRefresh,
+} from "@openducktor/frontend-core/git/contracts";
 import {
   type GitActionKind,
-  type RefreshGitDiffData,
   refreshAfterGitAction,
   toErrorMessage,
 } from "./use-agent-studio-git-action-utils";
@@ -13,26 +15,17 @@ import { useHostClient } from "@openducktor/frontend-core/connection/client-conn
 
 type UseAgentStudioGitPushActionsArgs = {
   isCurrentContext: () => boolean;
-  /** The key of the Git folder of the actions: its runner, workspace, and folder. */
-  directoryKey: string;
   checkout: RunnerWorkspaceRef | null;
   workingDir: string | null;
   branch: string | null;
-  refreshDiffData: RefreshGitDiffData;
+  refreshDiffData: GitDiffRefresh;
   clearActionErrors: () => void;
   ensureGitActionsUnlocked: (kind: GitActionKind) => boolean;
   setActionError: SetGitActionError;
 };
 
-type GitPushTarget = {
-  repo: RunnerWorkspaceRef;
-  branch: string;
-  workingDir: string | null;
-};
-
 export function useAgentStudioGitPushActions({
   isCurrentContext,
-  directoryKey,
   checkout,
   workingDir,
   branch,
@@ -43,23 +36,20 @@ export function useAgentStudioGitPushActions({
 }: UseAgentStudioGitPushActionsArgs) {
   const host = useHostClient();
   const [isPushing, setIsPushing] = useState(false);
-  const [pendingForcePush, setPendingForcePush] = useState<{
-    directoryKey: string;
-    confirmation: AgentStudioPendingForcePush;
-  } | null>(null);
+  const [pendingForcePush, setPendingForcePush] = useState<AgentStudioPendingForcePush | null>(
+    null,
+  );
 
-  const pushBranchInternal = useCallback(
-    async (options?: { forceWithLease?: boolean; target?: GitPushTarget }): Promise<void> => {
-      if (isPushing) {
-        return;
-      }
+  /** Pushes the current branch, or force pushes the target of a confirmation. */
+  const pushBranch = useCallback(
+    async (confirmed?: AgentStudioPendingForcePush): Promise<void> => {
       if (!ensureGitActionsUnlocked("push")) {
         return;
       }
 
-      const resolvedRepo = options?.target?.repo ?? checkout;
-      const resolvedBranch = options?.target?.branch ?? branch;
-      const resolvedWorkingDir = options?.target?.workingDir ?? workingDir;
+      const resolvedRepo = confirmed?.repo ?? checkout;
+      const resolvedBranch = confirmed?.branch ?? branch;
+      const resolvedWorkingDir = confirmed?.workingDir ?? workingDir;
 
       if (!resolvedRepo) {
         setActionError("push", "Cannot push because no repository is selected.");
@@ -71,7 +61,7 @@ export function useAgentStudioGitPushActions({
         return;
       }
 
-      const forceWithLease = options?.forceWithLease ?? false;
+      const forceWithLease = confirmed !== undefined;
       setIsPushing(true);
       setActionError("push", null);
       try {
@@ -96,16 +86,12 @@ export function useAgentStudioGitPushActions({
             return;
           }
 
-          // Only a push of this folder asks for a force push, so the key of this folder names it.
           setPendingForcePush({
-            directoryKey,
-            confirmation: {
-              remote: pushResult.remote,
-              branch: pushResult.branch,
-              output: pushResult.output,
-              repo: resolvedRepo,
-              workingDir: resolvedWorkingDir,
-            },
+            remote: pushResult.remote,
+            branch: pushResult.branch,
+            output: pushResult.output,
+            repo: resolvedRepo,
+            workingDir: resolvedWorkingDir,
           });
           return;
         }
@@ -140,37 +126,21 @@ export function useAgentStudioGitPushActions({
       branch,
       clearActionErrors,
       ensureGitActionsUnlocked,
-      isPushing,
       refreshDiffData,
       checkout,
-      directoryKey,
       setActionError,
       workingDir,
     ],
   );
 
-  const pushBranch = useCallback(async (): Promise<void> => {
-    await pushBranchInternal();
-  }, [pushBranchInternal]);
-
-  // A push can finish after the user selects another worktree, so its confirmation shows only in its own worktree.
-  const worktreePendingForcePush =
-    pendingForcePush?.directoryKey === directoryKey ? pendingForcePush.confirmation : null;
-
   const confirmForcePush = useCallback(async (): Promise<void> => {
-    if (!worktreePendingForcePush) {
+    if (!pendingForcePush) {
       return;
     }
 
-    const confirmedTarget = {
-      repo: worktreePendingForcePush.repo,
-      branch: worktreePendingForcePush.branch,
-      workingDir: worktreePendingForcePush.workingDir,
-    } satisfies GitPushTarget;
-
     setPendingForcePush(null);
-    await pushBranchInternal({ forceWithLease: true, target: confirmedTarget });
-  }, [pushBranchInternal, worktreePendingForcePush]);
+    await pushBranch(pendingForcePush);
+  }, [pendingForcePush, pushBranch]);
 
   const cancelForcePush = useCallback((): void => {
     setPendingForcePush(null);
@@ -179,7 +149,7 @@ export function useAgentStudioGitPushActions({
 
   return {
     isPushing,
-    pendingForcePush: worktreePendingForcePush,
+    pendingForcePush,
     pushBranch,
     confirmForcePush,
     cancelForcePush,

@@ -11,13 +11,11 @@ import {
 } from "@openducktor/frontend-core/test-support/test-client-connection";
 import { WorkspaceStateContext } from "@/state/app-state-contexts";
 import { AgentOperationsContext } from "@openducktor/frontend-core/sessions/session-contexts";
-import {
-  NotificationContext,
-  type NotificationContextValue,
-} from "@/state/notifications/notification-context";
+import { NotificationContext } from "@/state/notifications/notification-context";
 import {
   createWorkspaceRecordFixture,
   createWorkspaceStateFixture,
+  createNotificationContextFixture,
 } from "@/test-utils/shared-test-fixtures";
 import { workspaceQueryKeys } from "@openducktor/frontend-core/queries/workspace";
 import { taskWorktreeQueryKeys } from "@openducktor/frontend-core/queries/build-runtime";
@@ -52,30 +50,7 @@ const skipped = (outcomeId: string, workspace: WorkspaceRecord): AutopilotOutcom
   reason: "The task moved on.",
 });
 
-const notifications: NotificationContextValue = {
-  deliveryFailure: null,
-  getCapability: async () => ({
-    platform: "browser",
-    supported: true,
-    permission: "prompt",
-    canGuaranteeSilent: true,
-    canOpenSystemSettings: false,
-  }),
-  requestPermission: async () => {
-    throw new Error("Unexpected notification permission request.");
-  },
-  openSystemSettings: async () => {},
-  previewCue: async () => {},
-  testInApp: async () => {},
-  testOs: async () => ({ status: "shown" }),
-  registerNavigator: () => () => {},
-  sessionStartNotifications: {
-    publishSessionStarted: () => {},
-    publishSessionError: async () => true,
-    markInAppFeedbackHandled: () => {},
-    reportFailure: () => {},
-  },
-};
+const notifications = createNotificationContextFixture();
 
 const agentOperations = createAgentOperationsFixture();
 

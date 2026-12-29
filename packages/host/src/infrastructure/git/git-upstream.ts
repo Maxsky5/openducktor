@@ -14,7 +14,7 @@ import {
   runGit,
   runGitAllowFailure,
 } from "./git-command-runner";
-import { parseAheadBehind } from "./git-status";
+import { nonEmptyLines, parseAheadBehind } from "./git-status";
 
 const gitOperationError = (message: string, operation: string): HostOperationError =>
   new HostOperationError({ message, operation });
@@ -70,11 +70,9 @@ export const resolveFallbackRemoteRefForBranch = (
         ),
       );
     }
-    const matches = result.stdout
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .filter((line) => matchesRemoteBranchName(line, branch));
+    const matches = nonEmptyLines(result.stdout).filter((line) =>
+      matchesRemoteBranchName(line, branch),
+    );
     if (matches.length === 0) {
       return undefined;
     }
@@ -240,16 +238,12 @@ export const resolveUpstreamAheadBehind = (
   );
 const resolveGitPath = (runner: GitCommandRunner, workingDirectory: string, suffix: string) =>
   Effect.gen(function* () {
-    const output = yield* runGit(runner, workingDirectory, [
+    const gitPath = (yield* runGit(runner, workingDirectory, [
       "rev-parse",
       "--path-format=absolute",
       "--git-path",
       suffix,
-    ]);
-    const gitPath = output
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .find(Boolean);
+    ])).trim();
     if (!gitPath) {
       return yield* Effect.fail(
         gitResourceError(
@@ -282,13 +276,6 @@ const hasGitPath = (runner: GitCommandRunner, workingDirectory: string, suffix: 
   Effect.gen(function* () {
     return yield* pathExists(yield* resolveGitPath(runner, workingDirectory, suffix));
   });
-const normalizeHeadName = (value: string | undefined): string | undefined => {
-  const trimmed = value?.trim();
-  if (!trimmed) {
-    return undefined;
-  }
-  return trimmed.startsWith("refs/heads/") ? trimmed.slice("refs/heads/".length) : trimmed;
-};
 /**
  * The branch that a rebase in progress rewrites, or undefined when no rebase runs. Git detaches
  * HEAD during a rebase and records the branch in `head-name`.
@@ -339,7 +326,7 @@ export const loadRebaseConflictContext = (
         "Cannot restore the rebase destination: Git rebase metadata has no onto commit.",
         "git.rebase.context",
       );
-    const currentBranchName = currentBranch.name ?? normalizeHeadName(headName);
+    const currentBranchName = currentBranch.name ?? headName?.replace(/^refs\/heads\//, "");
     const statusOutput = yield* runGitAllowFailure(runner, workingDirectory, [
       "status",
       "--untracked-files=no",

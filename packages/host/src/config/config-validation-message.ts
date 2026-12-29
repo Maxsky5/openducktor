@@ -45,8 +45,6 @@ export const configValidationError = (
 const MAX_REPORTED_ISSUES = 5;
 const MAX_REPORTED_VALUE_LENGTH = 60;
 
-const nestedIssueSchema = z.object({ issues: z.array(z.object({ message: z.string() })) });
-
 const payloadValueSchema: z.ZodType<PayloadValue> = z.lazy(() =>
   z.union([
     z.string(),
@@ -59,10 +57,6 @@ const payloadValueSchema: z.ZodType<PayloadValue> = z.lazy(() =>
   ]),
 );
 
-const recordSchema = z.record(z.string(), payloadValueSchema);
-const arraySchema = z.array(payloadValueSchema);
-const scalarSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
-
 export const toPayloadValue = <Value>(value: Value): PayloadValue | undefined => {
   const parsed = payloadValueSchema.safeParse(value);
   return parsed.success ? parsed.data : undefined;
@@ -70,9 +64,8 @@ export const toPayloadValue = <Value>(value: Value): PayloadValue | undefined =>
 
 const formatIssueLine = (issue: z.core.$ZodIssue, payload?: PayloadValue): string => {
   const path = formatPath(issue.path);
-  const nested = nestedIssueSchema.safeParse(issue);
-  if (nested.success) {
-    return `${path}: ${cleanLine(nested.data.issues[0]?.message ?? issue.message)} (invalid key)`;
+  if (issue.code === "invalid_key") {
+    return `${path}: ${cleanLine(issue.issues[0]?.message ?? issue.message)} (invalid key)`;
   }
 
   const reason = cleanLine(issue.message);
@@ -91,18 +84,10 @@ const formatPath = (path: readonly PropertyKey[]): string =>
 const readPathValue = (payload: PayloadValue, path: readonly PropertyKey[]): PayloadValue => {
   let current: PayloadValue = payload;
   for (const segment of path) {
-    const key = String(segment);
-    const record = recordSchema.safeParse(current);
-    if (record.success) {
-      current = record.data[key];
-      continue;
-    }
-
-    const array = arraySchema.safeParse(current);
-    if (!array.success) {
+    if (!(current instanceof Object)) {
       return undefined;
     }
-    current = array.data[Number(key)];
+    current = Array.isArray(current) ? current[Number(segment)] : current[String(segment)];
   }
   return current;
 };
@@ -112,15 +97,17 @@ const formatValueHint = (value: PayloadValue): string => {
     return " (missing)";
   }
 
-  const scalar = scalarSchema.safeParse(value);
-  if (scalar.success) {
-    const serialized = JSON.stringify(scalar.data) ?? String(scalar.data);
-    const text =
-      serialized.length > MAX_REPORTED_VALUE_LENGTH
-        ? `${serialized.slice(0, MAX_REPORTED_VALUE_LENGTH)}...`
-        : serialized;
-    return ` (found ${text})`;
+  if (Array.isArray(value)) {
+    return " (found array)";
+  }
+  if (value instanceof Object) {
+    return " (found object)";
   }
 
-  return Array.isArray(value) ? " (found array)" : " (found object)";
+  const serialized = JSON.stringify(value);
+  const text =
+    serialized.length > MAX_REPORTED_VALUE_LENGTH
+      ? `${serialized.slice(0, MAX_REPORTED_VALUE_LENGTH)}...`
+      : serialized;
+  return ` (found ${text})`;
 };

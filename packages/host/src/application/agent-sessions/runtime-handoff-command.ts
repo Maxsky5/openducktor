@@ -50,8 +50,6 @@ import type {
   RuntimeHandoffOwner,
 } from "./runtime-handoff-command-types";
 
-export type { RuntimeHandoffOwner };
-
 const invalid = (message: string) => new HostValidationError({ field: "handoff", message });
 
 export type RuntimeHandoffFactory = (

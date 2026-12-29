@@ -24,7 +24,6 @@ export {
   BACKGROUND_OPERATION_EVENT_STREAM_NAME,
   USAGE_EVENT_STREAM_NAME,
   hostEventStreamEventName,
-  agentSessionLiveEnvelopeScope,
   liveSessionStreamEventName,
 } from "@openducktor/contracts";
 export { createAgentSessionLiveAttachment } from "./agent-session-live-attachment";
@@ -65,7 +64,7 @@ type PublicMethods<Client> = {
   ]: Client[Key];
 };
 
-type HostClientApi = {
+export type HostClient = {
   notificationPublishAction(occurrence: NotificationOccurrence): Promise<SelectedNotification>;
   autopilotStateRead(input: AutopilotStateReadInput): Promise<AutopilotState>;
   autopilotRecoveryClaim(input: AutopilotRecoveryClaimInput): Promise<AutopilotRecoveryClaimResult>;
@@ -87,9 +86,7 @@ type HostClientApi = {
   PublicMethods<HostWorkflowLibraryClient> &
   PublicMethods<HostSharedRepoFilesClient>;
 
-export type HostClient = HostClientApi;
-
-const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
+export const createHostClient = (invokeWithSchema: InvokeFn): HostClient => {
   const invokeFn: HostCommandInvoke = <Command extends HostCommandName>(
     command: Command,
     args: HostCommandArgs,
@@ -114,7 +111,7 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
   const gitClient = new HostGitClient(invokeFn);
   const workflowLibraryClient = new HostWorkflowLibraryClient(invokeFn);
   const sharedRepoFilesClient = new HostSharedRepoFilesClient(invokeFn);
-  const hostClient = {
+  return {
     workspaceGetSharedRepoSettings:
       sharedRepoFilesClient.workspaceGetSharedRepoSettings.bind(sharedRepoFilesClient),
     workspaceSaveSharedRepoSettings:
@@ -160,7 +157,6 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
       workspaceSessionClient.workspaceSessionListActive.bind(workspaceSessionClient),
     workspaceSessionListArchived:
       workspaceSessionClient.workspaceSessionListArchived.bind(workspaceSessionClient),
-    workspaceSessionGet: workspaceSessionClient.workspaceSessionGet.bind(workspaceSessionClient),
     workspaceSessionWorktreesList:
       workspaceSessionClient.workspaceSessionWorktreesList.bind(workspaceSessionClient),
     workspaceSessionStart:
@@ -185,9 +181,6 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
     workspaceSessionRestore:
       workspaceSessionClient.workspaceSessionRestore.bind(workspaceSessionClient),
     customAgentRoleList: workspaceClient.customAgentRoleList.bind(workspaceClient),
-    customAgentRoleCreate: workspaceClient.customAgentRoleCreate.bind(workspaceClient),
-    customAgentRoleUpdate: workspaceClient.customAgentRoleUpdate.bind(workspaceClient),
-    customAgentRoleDelete: workspaceClient.customAgentRoleDelete.bind(workspaceClient),
     workspaceList: workspaceClient.workspaceList.bind(workspaceClient),
     runnerRename: workspaceClient.runnerRename.bind(workspaceClient),
     runnerRevoke: workspaceClient.runnerRevoke.bind(workspaceClient),
@@ -213,8 +206,6 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
       workspaceClient.workspaceProviderSetupStatus.bind(workspaceClient),
     workspaceProviderSetupTargetBranches:
       workspaceClient.workspaceProviderSetupTargetBranches.bind(workspaceClient),
-    workspaceProviderSetupGithub:
-      workspaceClient.workspaceProviderSetupGithub.bind(workspaceClient),
     workspaceProviderSetupAreas: workspaceClient.workspaceProviderSetupAreas.bind(workspaceClient),
     workspaceProviderSetupSignIn:
       workspaceClient.workspaceProviderSetupSignIn.bind(workspaceClient),
@@ -237,8 +228,6 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
     workspaceResolvePath: workspaceClient.workspaceResolvePath.bind(workspaceClient),
     workspaceReorder: workspaceClient.workspaceReorder.bind(workspaceClient),
     workspaceGetRepoConfig: workspaceClient.workspaceGetRepoConfig.bind(workspaceClient),
-    workspaceReplaceAgentStudioState:
-      workspaceClient.workspaceReplaceAgentStudioState.bind(workspaceClient),
     workspaceApplyAgentStudioStateAction:
       workspaceClient.workspaceApplyAgentStudioStateAction.bind(workspaceClient),
     workspaceGetSettingsSnapshot:
@@ -290,7 +279,6 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
     filesystemListDirectory: filesystemClient.filesystemListDirectory.bind(filesystemClient),
     filesystemResolvePath: filesystemClient.filesystemResolvePath.bind(filesystemClient),
     filesystemRefreshTree: filesystemClient.filesystemRefreshTree.bind(filesystemClient),
-    filesystemListTree: filesystemClient.filesystemListTree.bind(filesystemClient),
     filesystemReadTextFile: filesystemClient.filesystemReadTextFile.bind(filesystemClient),
     filesystemWriteTextFile: filesystemClient.filesystemWriteTextFile.bind(filesystemClient),
     filesystemPrepareFileDownload:
@@ -382,7 +370,6 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
     taskPullRequestDetect: agentClient.taskPullRequestDetect.bind(agentClient),
     taskPullRequestLinkMerged: agentClient.taskPullRequestLinkMerged.bind(agentClient),
     repoPullRequestSync: agentClient.repoPullRequestSync.bind(agentClient),
-    agentSessionStop: agentClient.agentSessionStop.bind(agentClient),
     agentSessionControlFork:
       agentSessionLiveClient.agentSessionControlFork.bind(agentSessionLiveClient),
     agentSessionWorkflowFork:
@@ -413,8 +400,6 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
       agentSessionLiveClient.agentSessionControlStart.bind(agentSessionLiveClient),
     agentSessionWorkflowLaunch:
       agentSessionLiveClient.agentSessionWorkflowLaunch.bind(agentSessionLiveClient),
-    agentSessionWorkflowStart:
-      agentSessionLiveClient.agentSessionWorkflowStart.bind(agentSessionLiveClient),
     agentSessionControlStop:
       agentSessionLiveClient.agentSessionControlStop.bind(agentSessionLiveClient),
     agentSessionUsageLimitAutoResumeCancel:
@@ -425,7 +410,6 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
       agentSessionLiveClient.agentSessionBackgroundTaskStop.bind(agentSessionLiveClient),
     agentSessionControlUpdateModel:
       agentSessionLiveClient.agentSessionControlUpdateModel.bind(agentSessionLiveClient),
-    agentSessionLiveList: agentSessionLiveClient.agentSessionLiveList.bind(agentSessionLiveClient),
     agentSessionBeginGeneratedImageBatch:
       agentSessionLiveClient.agentSessionBeginGeneratedImageBatch.bind(agentSessionLiveClient),
     agentSessionReleaseGeneratedImageBatch:
@@ -436,8 +420,6 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
       agentSessionLiveClient.agentSessionReadGeneratedImage.bind(agentSessionLiveClient),
     agentSessionLiveLoadContext:
       agentSessionLiveClient.agentSessionLiveLoadContext.bind(agentSessionLiveClient),
-    agentSessionLiveLoadDiff:
-      agentSessionLiveClient.agentSessionLiveLoadDiff.bind(agentSessionLiveClient),
     agentSessionLiveRead: agentSessionLiveClient.agentSessionLiveRead.bind(agentSessionLiveClient),
     agentSessionLiveAttach:
       agentSessionLiveClient.agentSessionLiveAttach.bind(agentSessionLiveClient),
@@ -489,8 +471,6 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
     gitGetCurrentBranch: gitClient.gitGetCurrentBranch.bind(gitClient),
     gitGetComparisonTarget: gitClient.gitGetComparisonTarget.bind(gitClient),
     gitSwitchBranch: gitClient.gitSwitchBranch.bind(gitClient),
-    gitCreateWorktree: gitClient.gitCreateWorktree.bind(gitClient),
-    gitRemoveWorktree: gitClient.gitRemoveWorktree.bind(gitClient),
     gitPushBranch: gitClient.gitPushBranch.bind(gitClient),
     gitPullBranch: gitClient.gitPullBranch.bind(gitClient),
     gitFetchRemote: gitClient.gitFetchRemote.bind(gitClient),
@@ -501,11 +481,7 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
     gitGetLocalChanges: gitClient.gitGetLocalChanges.bind(gitClient),
     gitGetHistoryPage: gitClient.gitGetHistoryPage.bind(gitClient),
     gitRebaseBranch: gitClient.gitRebaseBranch.bind(gitClient),
-    gitRebaseAbort: gitClient.gitRebaseAbort.bind(gitClient),
     gitAbortConflict: gitClient.gitAbortConflict.bind(gitClient),
-    gitGetStatus: gitClient.gitGetStatus.bind(gitClient),
-    gitGetDiff: gitClient.gitGetDiff.bind(gitClient),
-    gitCommitsAheadBehind: gitClient.gitCommitsAheadBehind.bind(gitClient),
     gitGetWorktreeStatus: gitClient.gitGetWorktreeStatus.bind(gitClient),
     workflowLibraryList: workflowLibraryClient.workflowLibraryList.bind(workflowLibraryClient),
     workflowDocumentGet: workflowLibraryClient.workflowDocumentGet.bind(workflowLibraryClient),
@@ -527,13 +503,5 @@ const createHostClientApi = (invokeWithSchema: InvokeFn): HostClientApi => {
     workflowAvailabilitySet:
       workflowLibraryClient.workflowAvailabilitySet.bind(workflowLibraryClient),
     workflowDefaultSet: workflowLibraryClient.workflowDefaultSet.bind(workflowLibraryClient),
-  } satisfies HostClientApi;
-  for (const methodName of Object.keys(hostClient)) {
-    Object.defineProperty(hostClient, methodName, { enumerable: false });
-  }
-  return hostClient;
+  } satisfies HostClient;
 };
-
-export function createHostClient(invokeFn: InvokeFn): HostClient {
-  return createHostClientApi(invokeFn);
-}

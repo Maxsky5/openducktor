@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import {
   buildSessionNavigationHref,
   buildSessionsPageHref,
-  buildWorkspaceSessionDraftHref,
   parseSessionsPageKind,
 } from "./sessions-route";
 
@@ -46,9 +45,6 @@ describe("Sessions page addresses", () => {
         sessionId: "chat 1",
       }),
     ).toBe("/sessions?workspace=w&kind=workspace&session=chat+1");
-    expect(buildWorkspaceSessionDraftHref("w", "draft-1")).toBe(
-      "/sessions?workspace=w&kind=workspace&draft=draft-1",
-    );
     expect(
       buildSessionNavigationHref({
         kind: "workspace_session_draft",

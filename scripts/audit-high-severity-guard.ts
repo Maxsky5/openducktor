@@ -1,9 +1,4 @@
-import {
-  runBunAuditCli,
-  runBunAuditJson,
-  type AuditReporter,
-  type AuditResult,
-} from "./audit-utils";
+import type { AuditReporter, AuditResult } from "./audit-utils";
 
 const HIGH_SEVERITY_LEVELS = new Set(["high", "critical"]);
 
@@ -39,7 +34,7 @@ const isAccepted = (url: string | undefined): boolean =>
 
 export const checkHighSeverityAdvisories = (
   parsed: AuditResult,
-  reporter: AuditReporter = console,
+  reporter: AuditReporter,
 ): number => {
   const blockingAdvisories = Object.entries(parsed).flatMap(([pkg, advisories]) =>
     advisories
@@ -68,10 +63,3 @@ export const checkHighSeverityAdvisories = (
 
   return 1;
 };
-
-if (import.meta.main) {
-  runBunAuditCli(() => {
-    const { parsed } = runBunAuditJson("[deps:audit:high]");
-    return checkHighSeverityAdvisories(parsed);
-  });
-}

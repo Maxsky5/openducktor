@@ -9,18 +9,16 @@ import type { AgentGeneratedImageReadInput } from "@openducktor/contracts";
 import type { AgentEnginePort } from "@openducktor/core";
 import { queryOptions } from "@tanstack/react-query";
 
-export type AgentGeneratedImageQueryInput = AgentGeneratedImageReadInput;
-
 const batchImagePreview = createGeneratedImageBatcher<Blob>();
 
 export const agentGeneratedImageQueryKeys = {
   all: ["agent-generated-images"] as const,
-  image: (input: AgentGeneratedImageQueryInput) =>
+  image: (input: AgentGeneratedImageReadInput) =>
     [...agentGeneratedImageQueryKeys.all, ...generatedImageReadIdentity(input)] as const,
 };
 
 export const agentGeneratedImageQueryOptions = (
-  input: AgentGeneratedImageQueryInput,
+  input: AgentGeneratedImageReadInput,
   reader: Pick<
     AgentEnginePort,
     "readGeneratedImage" | "beginGeneratedImageBatch" | "releaseGeneratedImageBatch"

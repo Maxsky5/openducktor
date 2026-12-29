@@ -9,9 +9,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import type { MouseEvent, ReactElement } from "react";
-import { toast } from "sonner";
-import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import { useOpenExternalUrl } from "@/lib/open-external-url";
+import { useOpenExternalUrlOrToast } from "@/lib/open-external-url";
 import { cn } from "@/lib/utils";
 import {
   checkBadgeVariant,
@@ -40,29 +38,16 @@ export function TaskExecutionCiCheckCard({
 }: {
   check: PullRequestReviewCheck;
 }): ReactElement {
-  const openExternalUrl = useOpenExternalUrl();
-  const openCheckUrl = (url: string): void => {
-    void openExternalUrl(url).catch((error) => {
-      toast.error("Failed to open check", {
-        description: errorMessage(error),
-      });
-    });
-  };
+  const openCheckUrl = useOpenExternalUrlOrToast();
   const variant = checkBadgeVariant(check);
   const StatusIcon = CHECK_ICON_BY_VARIANT[variant];
   const label = checkLabel(check);
+  // An auxiliary click opens the link only with the middle button.
   const openCheckLink = (event: MouseEvent<HTMLAnchorElement>): void => {
     event.preventDefault();
     event.stopPropagation();
-    if (check.url) {
-      openCheckUrl(check.url);
-    }
-  };
-  const openCheckLinkFromAuxiliaryClick = (event: MouseEvent<HTMLAnchorElement>): void => {
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.button === 1 && check.url) {
-      openCheckUrl(check.url);
+    if (check.url && event.button <= 1) {
+      openCheckUrl(check.url, "Failed to open check");
     }
   };
 
@@ -86,7 +71,7 @@ export function TaskExecutionCiCheckCard({
             className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground outline-none transition hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             aria-label={`Open ${check.name} check`}
             onClick={openCheckLink}
-            onAuxClick={openCheckLinkFromAuxiliaryClick}
+            onAuxClick={openCheckLink}
             onContextMenu={(event) => {
               event.preventDefault();
               event.stopPropagation();

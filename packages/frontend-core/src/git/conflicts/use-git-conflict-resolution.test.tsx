@@ -1,19 +1,21 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
-import { EMPTY_PROMPT_SETTINGS } from "@openducktor/workflows";
 import "../../test-support/dom-environment";
 import { createAgentMessageSendReceipt } from "../../test-support/agent-message-send-fixture";
 import { describe, expect, mock, test } from "bun:test";
-import type { GitConflict } from "../contracts";
 import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
 import {
   type AgentSessionSummary,
   toAgentSessionSummary,
 } from "../../sessions/agent-sessions-store";
 import { createHookHarness } from "../../test-support/react-hook-harness";
-import { IsolatedQueryWrapper } from "../../test-support/isolated-query-wrapper";
+import { createGitConflictFixture } from "../../test-support/local-changes-fixture";
+import { effectiveRepoConfigFixture } from "../../test-support/repo-config-fixture";
+import { createTestClientConnection } from "../../test-support/test-client-connection";
+import { ClientConnectionProvider } from "../../connection/client-connection-react";
 import {
   type AgentSessionFixtureOverrides,
   createAgentSessionFixture,
+  createSettingsSnapshotFixture,
   createTaskCardFixture,
 } from "../../test-support/shared-test-fixtures";
 import {
@@ -69,17 +71,28 @@ const sessionIdentity = (
   }),
 });
 
-type GitConflictOverrides = Partial<GitConflict>;
-
-const createConflict = (overrides: GitConflictOverrides = {}) => ({
-  operation: "rebase" as const,
-  currentBranch: "feature/task-1",
-  targetBranch: "origin/main",
-  conflictedFiles: ["src/conflict.ts"],
-  output: "CONFLICT (content): Merge conflict in src/conflict.ts",
-  workingDir: "/repo/worktrees/task-1",
-  ...overrides,
-});
+const createHarness = (
+  startConflictResolutionSession: Parameters<
+    typeof useGitConflictResolution
+  >[0]["startConflictResolutionSession"],
+  readRepoConfig = async (workspaceId: string) => effectiveRepoConfigFixture({ workspaceId }),
+) => {
+  const connection = createTestClientConnection({
+    client: {
+      workspaceGetRepoConfig: readRepoConfig,
+      workspaceGetSettingsSnapshot: async () => createSettingsSnapshotFixture(),
+    },
+  });
+  return createHookHarness(
+    useGitConflictResolution,
+    { workspaceId: "workspace-repo", startConflictResolutionSession },
+    {
+      wrapper: ({ children }) => (
+        <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
+      ),
+    },
+  );
+};
 
 describe("useGitConflictResolution", () => {
   test.each([false, true])(
@@ -91,22 +104,14 @@ describe("useGitConflictResolution", () => {
       const { postStartMessageReceipt: _receipt, ...identity } = sessionIdentity("build-new");
       const started = {
         ...identity,
-        postStartActionError: new SessionStartWorkflowError(error, true),
+        postStartActionError: new SessionStartWorkflowError(error),
       };
       const startConflictResolutionSession = mock(async () => started);
       const opened = mock(() => {});
-      const harness = createHookHarness(
-        useGitConflictResolution,
-        {
-          workspaceId: "workspace-repo",
-          startConflictResolutionSession,
-          loadPromptSettings: async () => EMPTY_PROMPT_SETTINGS,
-        },
-        { wrapper: IsolatedQueryWrapper },
-      );
+      const harness = createHarness(startConflictResolutionSession);
       try {
         await harness.mount();
-        const result = harness.getLatest().handleResolveGitConflict(createConflict(), {
+        const result = harness.getLatest().handleResolveGitConflict(createGitConflictFixture(), {
           taskId: "task-1",
           task: createTaskCardFixture({ id: "task-1" }),
           builderSessions: [],
@@ -125,148 +130,93 @@ describe("useGitConflictResolution", () => {
       }
     },
   );
-  test("filters reusable Builder sessions to the conflicted worktree", async () => {
-    const startConflictResolutionSession = mock(async () =>
-      sessionIdentity("external-build-1", "/repo/worktrees/task-1"),
-    );
-    const harness = createHookHarness(
-      useGitConflictResolution,
-      {
-        workspaceId: "workspace-repo",
-        startConflictResolutionSession,
-        loadPromptSettings: async () => EMPTY_PROMPT_SETTINGS,
-      },
-      { wrapper: IsolatedQueryWrapper },
-    );
+  test.each([false, true])(
+    "reuses a Builder without a model (viewing another worktree %s)",
+    async (viewingOther) => {
+      const startedId = viewingOther ? "external-build-1" : "build-new";
+      const startConflictResolutionSession = mock(async () => sessionIdentity(startedId));
+      const harness = createHarness(startConflictResolutionSession);
 
-    try {
-      await harness.mount();
+      try {
+        await harness.mount();
 
-      const wrongWorktreeSession = buildSession({
-        externalSessionId: "build-other",
-        workingDirectory: "/repo/worktrees/other",
-      });
-      const matchingWorktreeSession = buildSession({
-        externalSessionId: "build-1",
-        workingDirectory: "/repo/worktrees/task-1",
-      });
-      const openedSessions: string[] = [];
+        const wrongWorktreeSession = buildSession({
+          externalSessionId: "build-other",
+          workingDirectory: "/repo/worktrees/other",
+        });
+        const matchingWorktreeSession = buildSession({
+          externalSessionId: "build-1",
+          workingDirectory: "/repo/worktrees/task-1",
+          selectedModel: null,
+        });
+        const openedSessions: string[] = [];
 
-      const resolved = await harness.getLatest().handleResolveGitConflict(createConflict(), {
-        taskId: "task-1",
-        task: createTaskCardFixture({ id: "task-1", title: "Resolve rebase conflict" }),
-        builderSessions: [wrongWorktreeSession, matchingWorktreeSession],
-        currentViewSession: wrongWorktreeSession,
-        onOpenSession: (session) => {
-          openedSessions.push(session.externalSessionId);
-        },
-      });
+        const resolved = await harness
+          .getLatest()
+          .handleResolveGitConflict(createGitConflictFixture(), {
+            taskId: "task-1",
+            task: createTaskCardFixture({ id: "task-1", title: "Resolve rebase conflict" }),
+            builderSessions: viewingOther
+              ? [wrongWorktreeSession, matchingWorktreeSession]
+              : [matchingWorktreeSession],
+            currentViewSession: viewingOther ? wrongWorktreeSession : null,
+            onOpenSession: (session) => {
+              openedSessions.push(session.externalSessionId);
+            },
+          });
 
-      expect(resolved).toEqual(
-        expect.objectContaining({ acceptedMessage: expect.objectContaining({ state: "read" }) }),
-      );
-      expect(startConflictResolutionSession).toHaveBeenCalledWith(
-        expect.objectContaining({
-          taskId: "task-1",
-          role: "build",
-          message: expect.any(String),
-          existingSessionOptions: [
-            expect.objectContaining({
-              value: agentSessionIdentityKey(matchingWorktreeSession),
-              sourceSession: {
-                runnerId: TEST_RUNNER_ID,
-                externalSessionId: "external-build-1",
-                runtimeKind: "opencode",
-                workingDirectory: "/repo/worktrees/task-1",
-              },
-            }),
-          ],
-          initialStartMode: "reuse",
-          initialSourceSession: {
-            runnerId: TEST_RUNNER_ID,
-            externalSessionId: "external-build-1",
-            runtimeKind: "opencode",
-            workingDirectory: "/repo/worktrees/task-1",
-          },
-        }),
-      );
-      expect(openedSessions).toEqual(["external-build-1"]);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
-  test("allows starting a new conflict-resolution session without an existing selected model", async () => {
-    const startConflictResolutionSession = mock(async () => sessionIdentity("build-new"));
-    const harness = createHookHarness(
-      useGitConflictResolution,
-      {
-        workspaceId: "workspace-repo",
-        startConflictResolutionSession,
-        loadPromptSettings: async () => EMPTY_PROMPT_SETTINGS,
-      },
-      { wrapper: IsolatedQueryWrapper },
-    );
-
-    try {
-      await harness.mount();
-
-      const resolved = await harness.getLatest().handleResolveGitConflict(createConflict(), {
-        taskId: "task-1",
-        task: createTaskCardFixture({ id: "task-1", title: "Resolve rebase conflict" }),
-        builderSessions: [
-          buildSession({
-            externalSessionId: "build-1",
-            workingDirectory: "/repo/worktrees/task-1",
-            selectedModel: null,
+        expect(resolved).toEqual(
+          expect.objectContaining({ acceptedMessage: expect.objectContaining({ state: "read" }) }),
+        );
+        expect(startConflictResolutionSession).toHaveBeenCalledWith(
+          expect.objectContaining({
+            taskId: "task-1",
+            role: "build",
+            message: expect.any(String),
+            existingSessionOptions: [
+              expect.objectContaining({
+                value: agentSessionIdentityKey(matchingWorktreeSession),
+                sourceSession: {
+                  runnerId: TEST_RUNNER_ID,
+                  externalSessionId: "external-build-1",
+                  runtimeKind: "opencode",
+                  workingDirectory: "/repo/worktrees/task-1",
+                },
+              }),
+            ],
+            initialStartMode: "reuse",
+            targetWorkingDirectory: "/repo/worktrees/task-1",
+            initialSourceSession: {
+              runnerId: TEST_RUNNER_ID,
+              externalSessionId: "external-build-1",
+              runtimeKind: "opencode",
+              workingDirectory: "/repo/worktrees/task-1",
+            },
           }),
-        ],
-        currentViewSession: null,
-        onOpenSession: () => undefined,
-      });
-
-      expect(resolved).toEqual(
-        expect.objectContaining({ acceptedMessage: expect.objectContaining({ state: "read" }) }),
-      );
-      expect(startConflictResolutionSession).toHaveBeenCalledWith(
-        expect.objectContaining({
-          initialStartMode: "reuse",
-          initialSourceSession: {
-            runnerId: TEST_RUNNER_ID,
-            externalSessionId: "external-build-1",
-            runtimeKind: "opencode",
-            workingDirectory: "/repo/worktrees/task-1",
-          },
-          targetWorkingDirectory: "/repo/worktrees/task-1",
-        }),
-      );
-    } finally {
-      await harness.unmount();
-    }
-  });
+        );
+        expect(openedSessions).toEqual([startedId]);
+      } finally {
+        await harness.unmount();
+      }
+    },
+  );
 
   test("passes the conflicted worktree when starting a fresh conflict-resolution session", async () => {
     const startConflictResolutionSession = mock(async () => sessionIdentity("build-new"));
-    const harness = createHookHarness(
-      useGitConflictResolution,
-      {
-        workspaceId: "workspace-repo",
-        startConflictResolutionSession,
-        loadPromptSettings: async () => EMPTY_PROMPT_SETTINGS,
-      },
-      { wrapper: IsolatedQueryWrapper },
-    );
+    const harness = createHarness(startConflictResolutionSession);
 
     try {
       await harness.mount();
 
-      const resolved = await harness.getLatest().handleResolveGitConflict(createConflict(), {
-        taskId: "task-1",
-        task: createTaskCardFixture({ id: "task-1", title: "Resolve rebase conflict" }),
-        builderSessions: [],
-        currentViewSession: null,
-        onOpenSession: () => undefined,
-      });
+      const resolved = await harness
+        .getLatest()
+        .handleResolveGitConflict(createGitConflictFixture(), {
+          taskId: "task-1",
+          task: createTaskCardFixture({ id: "task-1", title: "Resolve rebase conflict" }),
+          builderSessions: [],
+          currentViewSession: null,
+          onOpenSession: () => undefined,
+        });
 
       expect(resolved).toEqual(
         expect.objectContaining({ acceptedMessage: expect.objectContaining({ state: "read" }) }),
@@ -284,32 +234,28 @@ describe("useGitConflictResolution", () => {
 
   test("loads prompt overrides with the workspace id", async () => {
     const startConflictResolutionSession = mock(async () => sessionIdentity("build-new"));
-    const loadPromptSettings = mock(async () => EMPTY_PROMPT_SETTINGS);
-    const harness = createHookHarness(
-      useGitConflictResolution,
-      {
-        workspaceId: "workspace-repo",
-        startConflictResolutionSession,
-        loadPromptSettings,
-      },
-      { wrapper: IsolatedQueryWrapper },
+    const readRepoConfig = mock(async (workspaceId: string) =>
+      effectiveRepoConfigFixture({ workspaceId }),
     );
+    const harness = createHarness(startConflictResolutionSession, readRepoConfig);
 
     try {
       await harness.mount();
 
-      const resolved = await harness.getLatest().handleResolveGitConflict(createConflict(), {
-        taskId: "task-1",
-        task: createTaskCardFixture({ id: "task-1", title: "Resolve rebase conflict" }),
-        builderSessions: [],
-        currentViewSession: null,
-        onOpenSession: () => undefined,
-      });
+      const resolved = await harness
+        .getLatest()
+        .handleResolveGitConflict(createGitConflictFixture(), {
+          taskId: "task-1",
+          task: createTaskCardFixture({ id: "task-1", title: "Resolve rebase conflict" }),
+          builderSessions: [],
+          currentViewSession: null,
+          onOpenSession: () => undefined,
+        });
 
       expect(resolved).toEqual(
         expect.objectContaining({ acceptedMessage: expect.objectContaining({ state: "read" }) }),
       );
-      expect(loadPromptSettings).toHaveBeenCalledWith("workspace-repo");
+      expect(readRepoConfig.mock.calls[0]?.[0]).toBe("workspace-repo");
     } finally {
       await harness.unmount();
     }
@@ -317,27 +263,21 @@ describe("useGitConflictResolution", () => {
 
   test("fails fast when the conflicted working directory is missing", async () => {
     const startConflictResolutionSession = mock(async () => sessionIdentity("build-new"));
-    const harness = createHookHarness(
-      useGitConflictResolution,
-      {
-        workspaceId: "workspace-repo",
-        startConflictResolutionSession,
-        loadPromptSettings: async () => EMPTY_PROMPT_SETTINGS,
-      },
-      { wrapper: IsolatedQueryWrapper },
-    );
+    const harness = createHarness(startConflictResolutionSession);
 
     try {
       await harness.mount();
 
       await expect(
-        harness.getLatest().handleResolveGitConflict(createConflict({ workingDir: null }), {
-          taskId: "task-1",
-          task: createTaskCardFixture({ id: "task-1", title: "Resolve rebase conflict" }),
-          builderSessions: [],
-          currentViewSession: null,
-          onOpenSession: () => undefined,
-        }),
+        harness
+          .getLatest()
+          .handleResolveGitConflict(createGitConflictFixture({ workingDir: null }), {
+            taskId: "task-1",
+            task: createTaskCardFixture({ id: "task-1", title: "Resolve rebase conflict" }),
+            builderSessions: [],
+            currentViewSession: null,
+            onOpenSession: () => undefined,
+          }),
       ).rejects.toThrow(
         'Cannot resolve a git conflict for task "task-1" because the conflicted working directory is missing.',
       );

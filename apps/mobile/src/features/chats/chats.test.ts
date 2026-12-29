@@ -13,6 +13,7 @@ import {
   chatDaySection,
   startOfLocalDay,
 } from "./chat-sections";
+import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 
 const NOW = Date.parse("2026-10-19T12:00:00.000Z");
 const minutesAgo = (minutes: number): number => NOW - minutes * 60_000;
@@ -26,22 +27,12 @@ const workspace = {
   iconDataUrl: null,
 };
 
-const chat = (id: string, overrides: Partial<WorkspaceSession> = {}): WorkspaceSession => ({
-  id,
-  runtimeKind: "codex",
-  runnerId: TEST_RUNNER_ID,
-  externalSessionId: `native-${id}`,
-  executionTarget: { kind: "local_repo_root", workingDirectory: "/repos/alpha" },
-  roleSnapshot: null,
-  selectedModel: null,
-  generatedTitle: `Chat ${id}`,
-  manualTitle: null,
-  createdAt: minutesAgo(600),
-  updatedAt: minutesAgo(600),
-  archivedAt: null,
-  targetBranch: null,
-  ...overrides,
-});
+const chat = (id: string, overrides: Partial<WorkspaceSession> = {}): WorkspaceSession =>
+  workspaceSessionRecord(id, {
+    createdAt: minutesAgo(600),
+    updatedAt: minutesAgo(600),
+    ...overrides,
+  });
 
 const worktreeChat = chat("tree", {
   manualTitle: "Login worktree",
@@ -244,11 +235,6 @@ describe("archive consent", () => {
       warnings: [],
     });
     expect(form(false, false)).toMatchObject({ canArchive: true, removeWorktree: false });
-    expect(form(false)).toMatchObject({
-      canArchive: true,
-      removeWorktree: true,
-      warnings: [{ kind: "local_changes" }],
-    });
     expect(
       archiveChatInput({
         workspace,

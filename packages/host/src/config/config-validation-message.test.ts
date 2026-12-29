@@ -7,23 +7,12 @@ const schema = z.object({
   tags: z.array(z.string()).min(1),
 });
 
-const messagesFor = (payload: PayloadValue): string[] => {
-  const result = schema.safeParse(payload);
-  if (result.success) {
-    throw new Error("Expected validation failure");
-  }
-
-  return configValidationMessage(result.error, payload).split("\n");
-};
+const messagesFor = (payload: PayloadValue): string[] =>
+  configValidationMessage(schema.safeParse(payload).error, payload).split("\n");
 
 const issueLines = (rejected: Record<string, number>): string[] => {
-  const record = z.record(z.string(), z.string());
-  const result = record.safeParse(rejected);
-  if (result.success) {
-    throw new Error("Expected validation failure");
-  }
-
-  return configValidationMessage(result.error, rejected).split("\n");
+  const { error } = z.record(z.string(), z.string()).safeParse(rejected);
+  return configValidationMessage(error, rejected).split("\n");
 };
 
 describe("config validation message", () => {
@@ -46,12 +35,9 @@ describe("config validation message", () => {
   });
 
   test("formats issues without a payload", () => {
-    const result = schema.safeParse({ theme: [], tags: ["a"] });
-    if (result.success) {
-      throw new Error("Expected validation failure");
-    }
+    const { error } = schema.safeParse({ theme: [], tags: ["a"] });
 
-    expect(configValidationMessage(result.error)).toBe(
+    expect(configValidationMessage(error)).toBe(
       'theme: Invalid option: expected one of "light"|"dark"',
     );
   });
@@ -79,14 +65,9 @@ describe("config validation message", () => {
 
   test("reports the rule for an invalid record key", () => {
     const keyed = z.record(z.string().regex(/^[a-z]+$/, "Lowercase only."), z.number());
-    const result = keyed.safeParse({ BAD: 1 });
-    if (result.success) {
-      throw new Error("Expected validation failure");
-    }
+    const { error } = keyed.safeParse({ BAD: 1 });
 
-    expect(configValidationMessage(result.error, { BAD: 1 })).toBe(
-      "BAD: Lowercase only. (invalid key)",
-    );
+    expect(configValidationMessage(error, { BAD: 1 })).toBe("BAD: Lowercase only. (invalid key)");
   });
 
   test("names distinct unknown nested settings and counts those omitted", () => {
@@ -94,10 +75,9 @@ describe("config validation message", () => {
     const payload = {
       general: { enabled: true, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 },
     };
-    const result = schema.safeParse(payload);
-    if (result.success) throw new Error("Expected unknown settings to fail");
+    const { error } = schema.safeParse(payload);
 
-    expect(configValidationMessage(result.error, payload).split("\n")).toEqual([
+    expect(configValidationMessage(error, payload).split("\n")).toEqual([
       "general.one: Unknown setting.",
       "general.two: Unknown setting.",
       "general.three: Unknown setting.",
@@ -109,12 +89,9 @@ describe("config validation message", () => {
 
   test("collapses newlines in a rejected field reason", () => {
     const multiline = z.string().refine(() => false, "First line.\nSecond line.");
-    const result = multiline.safeParse("x");
-    if (result.success) {
-      throw new Error("Expected validation failure");
-    }
+    const { error } = multiline.safeParse("x");
 
-    expect(configValidationMessage(result.error, "x")).toBe(
+    expect(configValidationMessage(error, "x")).toBe(
       'config: First line. Second line. (found "x")',
     );
   });

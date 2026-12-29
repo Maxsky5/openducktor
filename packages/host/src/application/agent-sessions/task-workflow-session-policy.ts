@@ -86,35 +86,18 @@ export const createTaskWorkflowSessionPolicy = ({
   });
   return {
     startWorkflowSession: (input: AgentWorkflowSessionStartInput) =>
-      operations.start(input, progress).pipe(
-        Effect.flatMap(({ session, publish }) =>
-          publish.pipe(
-            Effect.as(session),
-            Effect.mapError((cause) => toHostOperationError(cause, "task-workflow-session.create")),
-          ),
-        ),
-      ),
+      operations.start(input, progress).pipe(Effect.map(({ session }) => session)),
     forkSession: (input: Parameters<RuntimeControl["forkSession"]>[0]) =>
       operations
         .fork(input, {
           ...progress,
-          workStartGuard: input.workStartGuard,
           checkCanceled: () =>
             Effect.try({
               try: () => input.workStartGuard?.assertCurrent(),
               catch: (cause) => toHostOperationError(cause, "task.fork.canceled"),
             }),
         })
-        .pipe(
-          Effect.flatMap(({ session, publish }) =>
-            publish.pipe(
-              Effect.as(session),
-              Effect.mapError((cause) =>
-                toHostOperationError(cause, "task-workflow-session.create"),
-              ),
-            ),
-          ),
-        ),
+        .pipe(Effect.map(({ session }) => session)),
 
     forScope: (scope: AgentSessionWorkflowScope): AgentSessionOperationPolicy => {
       const readStored = (
@@ -162,9 +145,7 @@ export const createTaskWorkflowSessionPolicy = ({
                   overrides: stored.mcpServerOverrides,
                 })
               : null;
-            const nextOverrides = resolvedMcp
-              ? resolvedMcp.prunedOverrides
-              : stored.mcpServerOverrides;
+            const nextOverrides = resolvedMcp?.prunedOverrides;
             const basePrepared = {
               input: {
                 ...input,
@@ -196,26 +177,19 @@ export const createTaskWorkflowSessionPolicy = ({
             if (!isRoot || !resolvedMcp?.changed) return basePrepared;
             return {
               ...basePrepared,
-              saveContinued: () => {
-                const updatedSession: AgentSessionRecord = { ...stored };
-                if (nextOverrides) {
-                  updatedSession.mcpServerOverrides = nextOverrides;
-                } else {
-                  delete updatedSession.mcpServerOverrides;
-                }
-                return tasks
+              saveContinued: () =>
+                tasks
                   .agentSessionUpsert({
                     workspaceId: scope.workspaceId,
                     taskId: scope.taskId,
-                    session: updatedSession,
+                    session: { ...stored, mcpServerOverrides: nextOverrides },
                   })
                   .pipe(
                     Effect.asVoid,
                     Effect.mapError((cause) =>
                       toHostOperationError(cause, "task-workflow-session.prune-mcp"),
                     ),
-                  );
-              },
+                  ),
             };
           }),
         prepareForkSource: (input) =>

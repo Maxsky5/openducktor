@@ -2,17 +2,12 @@ import { type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { TASK_CLOSED_STATE, type KanbanEmptyColumnDisplay } from "@openducktor/contracts";
 import type { KanbanColumn, KanbanColumnId } from "@openducktor/workflows";
 
-/**
- * The short name of each lane in the phone lane rail, where a lane has about 44 points. The lane
- * header under the rail shows the full desktop title.
- */
 /** A board column as the app shows it. */
 export type BoardColumn = {
   id: KanbanColumnId;
   title: string;
+  /** The name in the phone lane rail, where a lane has about 44 points. */
   shortLabel: string;
-  /** The column of the core `closed` state, which keeps Done tasks for the host setting. */
-  closed: boolean;
   acceptsNewTask?: boolean;
   tone: KanbanColumn["tone"];
   tasks: TaskCard[];
@@ -71,7 +66,6 @@ export const buildBoardColumns = (input: BuildBoardColumnsInput): BoardColumn[] 
         id: column.id,
         title: column.title,
         shortLabel: column.shortLabel ?? column.title,
-        closed: column.id === TASK_CLOSED_STATE,
         acceptsNewTask: column.id === input.creationStateId,
         tone: column.tone,
         tasks,

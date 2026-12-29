@@ -65,18 +65,6 @@ export const readTickState = (tick: MinimapTick, markers: MinimapMarkers): Minim
 // The section of a row starts at the last user message at or before it. Rows before the first
 // user message belong to no section.
 function findSectionOfRow(anchors: AgentChatUserMessageAnchor[], row: number): number | null {
-  let low = 0;
-  let high = anchors.length - 1;
-  let section: number | null = null;
-  while (low <= high) {
-    const middle = Math.floor((low + high) / 2);
-    const anchor = anchors[middle];
-    if (anchor && anchor.rowIndex <= row) {
-      section = middle;
-      low = middle + 1;
-    } else {
-      high = middle - 1;
-    }
-  }
-  return section;
+  const section = anchors.findLastIndex((anchor) => anchor.rowIndex <= row);
+  return section < 0 ? null : section;
 }

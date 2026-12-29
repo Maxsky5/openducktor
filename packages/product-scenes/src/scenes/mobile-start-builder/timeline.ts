@@ -9,9 +9,6 @@ import { stepList } from "../../replicas/mobile/steps";
 import { toolRuns } from "../../replicas/mobile/tool-runs";
 import { FIRST_LANE, READY_LANE } from "./sample";
 
-/** The reply that the Builder adds after the start. The tool runs show their calls as they come. */
-const LATER_ROWS = ["plan"];
-
 /**
  * Seconds of each part of the start: until the first snapshot of the host, which has the steps of
  * the new task worktree, then the steps of the host.
@@ -43,7 +40,6 @@ export const build: SceneBuilder = (scene) => {
   // Start: the board shows Backlog, and the session does not exist yet.
   phone.only("tasks");
   pager.select(FIRST_LANE);
-  for (const id of LATER_ROWS) row(id).hidden = true;
   runs.later("guide", "shell", "search", "list");
 
   // Two swipes move the board through Spec Ready to Ready for Dev.
@@ -55,7 +51,6 @@ export const build: SceneBuilder = (scene) => {
   scene.mark("lane-rest", first + 0.1);
   scene.mark("lane-rest-end", first + 1 - 0.05);
   const ready = pager.swipe(FIRST_LANE + 1, READY_LANE, first + 1);
-  scene.mark("ready", ready);
   scene.mark("card-rest", ready + 0.3);
 
   // The card of the search shortcut task offers Start Builder, and a tap opens the start sheet.
@@ -64,10 +59,8 @@ export const build: SceneBuilder = (scene) => {
     () => must(root, '[data-task-card="shortcut"] [data-card-start]'),
     ready + 1.8,
   );
-  scene.mark("tap", tapped);
   scene.mark("card-rest-end", tapped - 0.6);
   const opened = phone.present("start", tapped);
-  scene.mark("sheet", opened);
   scene.mark("sheet-rest", opened + 0.15);
 
   // The visitor checks the choices and starts the session. The button shows the progress, the
@@ -77,7 +70,6 @@ export const build: SceneBuilder = (scene) => {
   steps.show(3, opened + 0.3);
   const button = must(sheet, "[data-start-session]");
   const started = tap(() => button, opened + 3.2);
-  scene.mark("start", started);
   scene.mark("sheet-rest-end", started - 0.6);
   scene.mark("startup", started + 0.45);
   phone.busy("start", button, started);
@@ -108,7 +100,6 @@ export const build: SceneBuilder = (scene) => {
   const shell = runs.call("shell", guide + 0.3, 0.5);
   const search = runs.call("search", shell + 0.3, 0.7);
   const said = rows.say(row("plan"), search + 0.4);
-  scene.mark("working", said);
   runs.fold("reading", search + 0.4);
   runs.start("list", said + 0.4);
   scene.endAt(said + 3.4);

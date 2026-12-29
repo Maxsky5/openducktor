@@ -3,6 +3,7 @@ import { type AgentSessionRecord, RUNTIME_DESCRIPTORS_BY_KIND } from "@openduckt
 import {
   agentSessionIdentityKey,
   handoffLinkIdentities,
+  toAgentSessionIdentity,
 } from "@openducktor/frontend-core/lib/agent-session-identity";
 import {
   type AgentSessionRecencySummary,
@@ -24,7 +25,7 @@ import {
 } from "@openducktor/frontend-core/lib/agent-session-activity-state";
 import type { AgentSessionActivityState } from "@openducktor/frontend-core/types/agent-session-activity";
 import type { IconName } from "@/ui/icon-names";
-import type { Tone } from "@/ui/tones";
+import type { Tone } from "@/theme/tokens";
 
 export type TaskSessionRow = {
   key: string;
@@ -107,10 +108,7 @@ const toEntry = (
   session: AgentSessionRecord | AgentSessionSummary,
   live: AgentSessionSummary | undefined,
 ): SessionEntry => ({
-  runnerId: session.runnerId,
-  externalSessionId: session.externalSessionId,
-  runtimeKind: session.runtimeKind,
-  workingDirectory: session.workingDirectory,
+  ...toAgentSessionIdentity(session),
   role: session.role,
   startedAt: session.startedAt,
   activityState: live?.activityState ?? null,
@@ -182,12 +180,7 @@ export const groupTaskSessions = (
       const { presentation: status, activityState } = entryStatus(entry);
       return {
         key,
-        identity: {
-          runnerId: entry.runnerId,
-          externalSessionId: entry.externalSessionId,
-          runtimeKind: entry.runtimeKind,
-          workingDirectory: entry.workingDirectory,
-        },
+        identity: toAgentSessionIdentity(entry),
         label: formatAgentSessionOptionLabel({
           session: entry,
           sessionNumber: sessionNumbers.get(key) ?? index + 1,

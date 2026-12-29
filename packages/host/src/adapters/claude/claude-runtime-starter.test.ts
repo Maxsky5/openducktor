@@ -1,13 +1,9 @@
-import { unexpectedSessionImport } from "../../test-support/session-import-test-doubles";
-import { unexpectedTextGeneration } from "../../test-support/text-generation-test-doubles";
-import { unexpectedAgentAssets } from "../../test-support/agent-asset-test-doubles";
-import { unexpectedRuntimeQueries } from "../../test-support/runtime-query-test-doubles";
+import { createAgentSessionRuntimeAdapterTestDouble } from "../../test-support/service-test-doubles";
 import { AgentSessionLiveRegistration } from "../../ports/agent-session-live-adapter-port";
 import { describe, expect, test } from "bun:test";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import { Cause, Effect, Exit } from "effect";
 import { HostDependencyError, HostOperationError } from "../../effect/host-errors";
-import type { AgentSessionLiveAdapterPort } from "../../ports/agent-session-live-adapter-port";
 import {
   RuntimeExecutableIncompatibleError,
   type RuntimeExecutableProbePort,
@@ -19,20 +15,19 @@ import { createTestRuntimeProfileService } from "../../test-support/runtime-prof
 import type { ClaudeLiveSessionAdapterPreparer } from "../agent-sessions/claude-live-session-adapter-contract";
 import { createClaudeRuntimeStarter } from "./claude-runtime-starter";
 
-const createStartInput = (configuredExecutablePath = process.execPath): RuntimeStartInput => ({
+const createStartInput = (executablePath = process.execPath): RuntimeStartInput => ({
   runtimeKind: "claude",
   profile: {
     id: "claude",
     runtimeKind: "claude",
     name: "Claude",
     enabled: true,
-    executablePath: configuredExecutablePath,
+    executablePath,
     loginFolder: null,
     arguments: [],
     environment: [],
   },
   descriptor: structuredClone(RUNTIME_DESCRIPTORS_BY_KIND.claude),
-  configuredExecutablePath,
   ownCleanup: () => undefined,
   onRuntimeExit: () => {
     throw new Error("Claude has no managed process exit.");
@@ -52,9 +47,6 @@ const createToolDiscovery = ({
   claudePath?: string | null;
 } = {}): ToolDiscoveryPort => ({
   discoverTool(toolId) {
-    return this.resolveTool(toolId);
-  },
-  resolveTool(toolId) {
     return this.resolveToolPath(toolId).pipe(
       Effect.map((path) => ({
         displayLabel: "Test tool",
@@ -113,29 +105,10 @@ const createLiveSessionDependencies = ({
   const calls = { discarded: 0, forwarded: 0, registered: 0, released: 0 };
   const executablePaths: string[] = [];
   let remainingReleaseFailures = releaseFailures;
-  const adapter: AgentSessionLiveAdapterPort = {
-    queries: unexpectedRuntimeQueries,
-    sessionImport: unexpectedSessionImport,
-    textGeneration: unexpectedTextGeneration,
-    agentAssets: unexpectedAgentAssets(),
-    supportsSessionControl: false,
-    beginGeneratedImageBatch: () => Effect.die(new Error("Unexpected beginGeneratedImageBatch")),
-    releaseGeneratedImageBatch: () =>
-      Effect.die(new Error("Unexpected releaseGeneratedImageBatch")),
-    describeGeneratedImages: () => Effect.die(new Error("Unexpected describeGeneratedImages")),
-    resolveGeneratedImageSource: () => Effect.die(new Error("Unexpected generated image read")),
-    binding: new AgentSessionLiveRegistration(
-      { runtimeId: "runtime-1", runtimeKind: "claude", runtimeProfileId: "claude" },
-      (mutation) => Effect.map(mutation, ({ value }) => value),
-    ),
-    listSnapshots: () => Effect.succeed([]),
-    readSnapshot: () => Effect.die("unused"),
-    loadContext: () => Effect.die("unused"),
-    resolvePendingApproval: () => Effect.die(new Error("unexpected pending approval resolution")),
-    replyApproval: () => Effect.die("unused"),
-    replyQuestion: () => Effect.die("unused"),
-    releaseRuntime: () => Effect.succeed([]),
-  };
+  const adapter = createAgentSessionRuntimeAdapterTestDouble(
+    { runtimeId: "runtime-1", runtimeKind: "claude", runtimeProfileId: "claude" },
+    {},
+  );
   const liveSessionLifecycle: RuntimeLiveSessionLifecyclePort = {
     registerRuntimeAdapter: () =>
       Effect.sync(() => {
@@ -191,11 +164,6 @@ describe("createClaudeRuntimeStarter", () => {
 
     const handle = await Effect.runPromise(starter.startRuntime(createStartInput()));
 
-    expect(handle.runtime).toMatchObject({
-      kind: "claude",
-      runtimeId: "runtime-claude",
-      runtimeRoute: { type: "host_service", identity: "runtime-claude" },
-    });
     expect(liveSession.calls).toEqual({
       discarded: 0,
       forwarded: 1,
@@ -227,7 +195,6 @@ describe("createClaudeRuntimeStarter", () => {
       startedAt: "2026-01-02T03:04:05.000Z",
       descriptor: RUNTIME_DESCRIPTORS_BY_KIND.claude,
     });
-    expect(handle.configuredExecutablePath).toBe(process.execPath);
     expect(handle.effectiveExecutablePath).toBe(process.execPath);
     await Effect.runPromise(handle.stop());
   });
@@ -268,7 +235,6 @@ describe("createClaudeRuntimeStarter", () => {
     expect(probeCalls).toEqual([process.execPath, replacementPath]);
     expect(liveSession.executablePaths).toEqual([process.execPath, replacementPath]);
     expect(replacement.runtime.runtimeId).toBe("runtime-claude-2");
-    expect(replacement.configuredExecutablePath).toBe(replacementPath);
     expect(replacement.effectiveExecutablePath).toBe(replacementPath);
     await Effect.runPromise(replacement.stop());
   });

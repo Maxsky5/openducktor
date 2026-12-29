@@ -1,7 +1,6 @@
 import type {
   AddInlineCommentDraftInput,
   InlineCommentDraft,
-  InlineCommentDraftStore,
 } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { toInlineCommentDraftOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import type { InlineCommentOwner } from "@openducktor/frontend-core/drafts/inline-comment-owner";
@@ -11,16 +10,6 @@ import { useCallback, useMemo } from "react";
 import { changedFileComments } from "./changed-file-comments";
 
 const NO_DRAFTS: InlineCommentDraft[] = [];
-
-/** Every inline comment of an owner. The store keeps one array for each owner revision. */
-const useOwnerDrafts = (ownerKey: string | null): InlineCommentDraft[] => {
-  const selectOwnerDrafts = useCallback(
-    (store: InlineCommentDraftStore) =>
-      ownerKey === null ? NO_DRAFTS : (store.draftsByOwner[ownerKey] ?? NO_DRAFTS),
-    [ownerKey],
-  );
-  return useInlineCommentDraftStore(selectOwnerDrafts);
-};
 
 export type OwnerDiffComments = {
   /** The comments that each changed file shows, by `changedFileKey`. */
@@ -42,7 +31,10 @@ export function useOwnerDiffComments(
   diffData: DiffDataState,
 ): OwnerDiffComments {
   const ownerKey = toInlineCommentDraftOwnerKey(owner);
-  const ownerDrafts = useOwnerDrafts(ownerKey);
+  // The store keeps one array for each owner revision.
+  const ownerDrafts = useInlineCommentDraftStore((store) =>
+    ownerKey === null ? NO_DRAFTS : (store.draftsByOwner[ownerKey] ?? NO_DRAFTS),
+  );
   const addDraft = useInlineCommentDraftStore((store) => store.addDraft);
   const updateDraft = useInlineCommentDraftStore((store) => store.updateDraft);
   const removeDraft = useInlineCommentDraftStore((store) => store.removeDraft);

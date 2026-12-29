@@ -1,23 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkflowDocument } from "@openducktor/contracts";
-import { builtinCompiledCatalogFixture } from "@openducktor/frontend-core/test-support/workflow-fixtures";
 import { addState, newWorkflowDocument, updateDefinition } from "@openducktor/workflows";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { EditorContext, type EditorEnvironment } from "../editor-context";
-import type { EditorCheckContext } from "../model/editor-derivation";
-import { createViewOf } from "../use-editor-derivation";
+import { EditorContext } from "../editor-context";
 import { createEditorStore, type EditorStore } from "../model/editor-store";
 import { OutlinePanel } from "./outline-panel";
-
-const CONTEXT: EditorCheckContext = {
-  roles: builtinCompiledCatalogFixture.roles,
-  otherWorkflows: [],
-  takenWorkflowIds: new Set(),
-  sharedStateIds: new Set(),
-  sharedStates: new Map(),
-};
+import { editorEnvironmentFixture } from "../editor.test-support";
 
 /** Backlog, Done, Triage, Fixing in the list: Done is not last, as in an older document. */
 const document = (): WorkflowDocument => {
@@ -31,23 +21,29 @@ const document = (): WorkflowDocument => {
 };
 
 function Harness({ store }: { store: EditorStore }): ReactElement {
-  const environment: EditorEnvironment = {
-    store,
-    viewOf: createViewOf(CONTEXT, true),
-    catalogRoles: [],
-    roles: { newRole: () => {}, editRole: () => {}, duplicateRole: () => {} },
-    published: false,
-    takenWorkflowIds: new Set(),
-    sharedStates: new Map(),
-  };
   return (
-    <EditorContext value={environment}>
+    <EditorContext value={editorEnvironmentFixture(store)}>
       <TooltipProvider>
         <OutlinePanel />
       </TooltipProvider>
     </EditorContext>
   );
 }
+
+const renderOutline = (): EditorStore => {
+  const store = createEditorStore(
+    {
+      workflowId: "flow",
+      document: document(),
+      readOnly: false,
+      hasDraft: true,
+      viewPositions: {},
+    },
+    { saveDraft: async (workflowId) => ({ workflowId }) },
+  );
+  render(<Harness store={store} />);
+  return store;
+};
 
 const stateRows = () => {
   const group = screen.getByRole("region", { name: "States" });
@@ -58,17 +54,7 @@ const stateRows = () => {
 
 describe("outline", () => {
   test("lists Backlog first and Done last, as the board does, without their move buttons", () => {
-    const store = createEditorStore(
-      {
-        workflowId: "flow",
-        document: document(),
-        readOnly: false,
-        hasDraft: true,
-        viewPositions: {},
-      },
-      { saveDraft: async (workflowId) => ({ workflowId }) },
-    );
-    render(<Harness store={store} />);
+    const store = renderOutline();
     expect(stateRows()).toEqual(["Backlog", "Triage", "Fixing", "Done"]);
     expect(screen.queryByRole("button", { name: "Move Backlog down" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Move Done up" })).toBeNull();
@@ -91,17 +77,7 @@ describe("outline", () => {
   });
 
   test("names each section and offers its add command, and an empty section folds", () => {
-    const store = createEditorStore(
-      {
-        workflowId: "flow",
-        document: document(),
-        readOnly: false,
-        hasDraft: true,
-        viewPositions: {},
-      },
-      { saveDraft: async (workflowId) => ({ workflowId }) },
-    );
-    render(<Harness store={store} />);
+    renderOutline();
     const transitions = screen.getByRole("region", { name: "Transitions" });
     expect(within(transitions).getAllByRole("button", { name: "Add a transition" })).toHaveLength(
       1,
@@ -119,17 +95,7 @@ describe("outline", () => {
   });
 
   test("a search finds elements inside Advanced, and says when nothing matches", () => {
-    const store = createEditorStore(
-      {
-        workflowId: "flow",
-        document: document(),
-        readOnly: false,
-        hasDraft: true,
-        viewPositions: {},
-      },
-      { saveDraft: async (workflowId) => ({ workflowId }) },
-    );
-    render(<Harness store={store} />);
+    renderOutline();
     const search = screen.getByRole("textbox", { name: "Find an element" });
     fireEvent.change(search, { target: { value: "Launch order" } });
     expect(screen.getByRole("button", { name: /^Launch order/ })).toBeTruthy();
@@ -139,17 +105,7 @@ describe("outline", () => {
   });
 
   test("adds a step with its kind from the add form", () => {
-    const store = createEditorStore(
-      {
-        workflowId: "flow",
-        document: document(),
-        readOnly: false,
-        hasDraft: true,
-        viewPositions: {},
-      },
-      { saveDraft: async (workflowId) => ({ workflowId }) },
-    );
-    render(<Harness store={store} />);
+    const store = renderOutline();
     const steps = screen.getByRole("region", { name: "Steps" });
     fireEvent.click(within(steps).getAllByRole("button", { name: "Add a step" })[0]!);
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Review" } });

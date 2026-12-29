@@ -1,25 +1,22 @@
-import { type MutableRefObject, useCallback, useState } from "react";
+import { useCallback, useState } from "react";
 import { useClientConnection } from "../../connection/client-connection-react";
 import type { TaskRefreshOptions } from "../../app-state/app-state-contexts";
-import { createTaskRefreshController, type TaskRefreshController } from "./task-refresh-controller";
+import {
+  createTaskRefreshController,
+  type TaskRefreshController,
+  type TaskToastDedupeRef,
+} from "./task-refresh-controller";
 import type { UseTaskReadFlowResult } from "./use-task-read-flow";
 
 type UseTaskRefreshFlowArgs = {
   activeWorkspaceId: string | null;
   refreshTaskData: UseTaskReadFlowResult["refreshTaskData"];
-  lastTaskRefreshToastRef: MutableRefObject<{
-    workspaceId: string;
-    description: string;
-  } | null>;
-  lastTaskLoadErrorToastRef: MutableRefObject<{
-    workspaceId: string;
-    description: string;
-  } | null>;
+  lastTaskRefreshToastRef: TaskToastDedupeRef;
+  lastTaskLoadErrorToastRef: TaskToastDedupeRef;
 };
 
 export type TaskRefreshFlow = {
   isManualLoadingTasks: boolean;
-  setIsLoadingTasks: (value: boolean) => void;
   resetManualLoading: () => void;
   refreshTasksWithOptions: (options?: TaskRefreshOptions) => Promise<void>;
   refreshTasks: () => Promise<void>;
@@ -61,14 +58,9 @@ export function useTaskRefreshFlow({
     await refreshTasksWithOptions({ trigger: "manual" });
   }, [refreshTasksWithOptions]);
 
-  const resetManualLoading = useCallback(() => {
-    refreshController.resetManualLoading();
-  }, [refreshController]);
-
   return {
     isManualLoadingTasks,
-    setIsLoadingTasks: setIsManualLoadingTasks,
-    resetManualLoading,
+    resetManualLoading: refreshController.resetManualLoading,
     refreshTasksWithOptions,
     refreshTasks,
   };

@@ -1,5 +1,6 @@
-import { getToolDuration } from "@openducktor/frontend-core/sessions/messages/agent-chat-message-card-model";
+import { getToolDuration } from "@openducktor/frontend-core/sessions/messages/tool-duration";
 import {
+  previewLine,
   type SessionToolTarget,
   sessionToolTargetKey,
 } from "@openducktor/frontend-core/sessions/messages/session-tool-call";
@@ -15,15 +16,13 @@ import { sansWeight } from "@/theme/tokens";
 import { Icon, type IconName } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable, type TouchableProps } from "@/ui/touchable";
-import type { AgentExchangeListItem } from "../transcript-list-items";
+import type { AgentExchangeItem } from "@openducktor/frontend-core/sessions/transcript/agent-exchange";
 import { type MessageRowKind, messageRowKind } from "../transcript-row-type";
 import { useTranscriptRows } from "../transcript-rows-context";
 import { messageTimeLabel } from "../transcript-text";
 import { useAgentParty } from "./agent-message";
 import {
-  type ExchangeReply,
   noReplySummary,
-  previewLine,
   readExchangeReply,
   replyLineLabel,
   sentLineLabel,
@@ -161,10 +160,7 @@ function WaitLine({
   const { desktop } = useAppTheme();
   const { line, meta } = call.row;
   const time = messageTimeLabel(call.message);
-  const reply: ExchangeReply = readExchangeReply(
-    line,
-    getToolDuration(meta, call.message.timestamp),
-  );
+  const reply = readExchangeReply(line, getToolDuration(meta, call.message.timestamp));
   const shared = { call, label: replyLineLabel({ title, reply, time }), actions };
   const timeText = time.length > 0 ? <Text style={styles.meta}>{time}</Text> : null;
   if (reply.kind === "waiting") {
@@ -320,7 +316,7 @@ const useExchangeCall = (message: AgentChatMessage): ExchangeCall | null => {
 export const AgentExchangeRow = memo(function AgentExchangeRow({
   item,
 }: {
-  item: AgentExchangeListItem;
+  item: AgentExchangeItem;
 }): ReactElement {
   const send = useExchangeCall(item.send.message);
   const wait = useExchangeCall(item.wait.message);

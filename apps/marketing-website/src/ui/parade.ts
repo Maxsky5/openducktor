@@ -1,4 +1,4 @@
-import { all, must } from "./dom";
+import { all, must } from "@openducktor/product-scenes/motion/dom";
 import { gsap } from "@openducktor/product-scenes/motion/gsap";
 import { watchPlayback, whileMotionAllowed } from "@openducktor/product-scenes/motion/player";
 import { EASE } from "@openducktor/product-scenes/motion/tokens";

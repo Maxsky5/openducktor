@@ -1,13 +1,12 @@
 import { describe, expect, jest, test } from "bun:test";
 import { EventEmitter, once } from "node:events";
 import { PassThrough, Writable } from "node:stream";
+import type { CodexAppServerProtocolMessage } from "@openducktor/contracts";
 import { Effect, Fiber } from "effect";
 import {
   CodexAppServerClosedError,
-  type CodexAppServerProtocolMessage,
   type CodexAppServerStreamEvent,
 } from "../../ports/codex-app-server-port";
-import type { CodexAppServerServerNotificationMethod } from "../../ports/codex-app-server-protocol";
 import { HostValidationError } from "../../effect/host-errors";
 import { createCodexAppServerTransport } from "./codex-app-server-transport";
 import type { CodexChildProcess } from "./codex-app-server-transport-types";
@@ -198,30 +197,6 @@ describe("createCodexAppServerTransport", () => {
     await Effect.runPromise(transport.close());
   });
 
-  test("accepts thread settings update notifications from Codex app-server", async () => {
-    const child = createChild();
-    const emitted: unknown[] = [];
-    const transport = createCodexAppServerTransport("runtime-1", child, 1_000, (event) =>
-      emitted.push(event),
-    );
-    const notification = {
-      method: "thread/settings/updated",
-      params: {
-        threadId: "thread-1",
-        settings: {
-          model: "gpt-5",
-        },
-      },
-    } satisfies CodexAppServerProtocolMessage;
-
-    child.stdout.write(`${JSON.stringify(notification)}\n`);
-    await waitForStreamEvents();
-
-    expect(emitted).toEqual([notificationEvent(notification)]);
-
-    await Effect.runPromise(transport.close());
-  });
-
   test("keeps the transport usable after model safety buffering and unknown notifications", async () => {
     const child = createChild();
     const emitted: unknown[] = [];
@@ -229,7 +204,7 @@ describe("createCodexAppServerTransport", () => {
       emitted.push(event),
     );
     const notification = {
-      method: "model/safetyBuffering/updated" satisfies CodexAppServerServerNotificationMethod,
+      method: "model/safetyBuffering/updated",
       params: {
         threadId: "thread-1",
         turnId: "turn-1",

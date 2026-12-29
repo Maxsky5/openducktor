@@ -1,11 +1,9 @@
-import {
-  type PullRequestsSearchResult,
-  REMOTE_PULL_REQUEST_SEARCH_CAPABILITY,
-  type RepositoryGitProviderContext,
+import type {
+  PullRequestsSearchResult,
+  RepositoryGitProviderContext,
 } from "@openducktor/contracts";
 import { type Query, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { useHostCapability } from "../../connection/use-host-capability";
 import {
   REPOSITORY_GIT_PROVIDER_CONTEXT_STALE_TIME_MS,
   repositoryGitProviderContextQueryOptionsOrSkip,
@@ -96,12 +94,9 @@ export const usePullRequestPicker = (
   source: PullRequestPickerSource | null,
   query: string | null,
 ): PullRequestPickerState | null => {
-  const hostCanSearch = useHostCapability(REMOTE_PULL_REQUEST_SEARCH_CAPABILITY);
   const activeSource = query === null ? null : source;
   const providerQuery = useQuery({
-    ...repositoryGitProviderContextQueryOptionsOrSkip(
-      hostCanSearch ? (activeSource?.workspace ?? null) : null,
-    ),
+    ...repositoryGitProviderContextQueryOptionsOrSkip(activeSource?.workspace ?? null),
     // The provider check starts processes and a network request, so a ready provider is not
     // checked again at each `#`. A search reports a provider that broke since, and a settings
     // change reads the context again.
@@ -119,15 +114,13 @@ export const usePullRequestPicker = (
 
   let state: PullRequestPickerState | null = null;
   if (activeSource !== null && query !== null) {
-    state = hostCanSearch
-      ? pullRequestPickerState({
-          query,
-          providerRead: providerQuery,
-          readiness,
-          searchRead,
-          searchStarted,
-        })
-      : { kind: "host_outdated" };
+    state = pullRequestPickerState({
+      query,
+      providerRead: providerQuery,
+      readiness,
+      searchRead,
+      searchStarted,
+    });
   }
   return useLoadingRow(state);
 };

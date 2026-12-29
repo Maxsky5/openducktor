@@ -111,9 +111,7 @@ const readEntry = async (root: string, relative: string): Promise<RepositoryFile
   if (entry.kind === "missing") return { state: "missing" };
   if (entry.isDirectory)
     throw fail(relative, `${relative} is a folder.`, "Replace the folder with a file.");
-  const handle = await open(entry.realPath, "r").catch((cause: unknown) => {
-    throw ioFailure(relative, cause);
-  });
+  const handle = await open(entry.realPath, "r");
   try {
     const stats = await handle.stat();
     if (!stats.isFile())
@@ -133,9 +131,6 @@ const readEntry = async (root: string, relative: string): Promise<RepositoryFile
       throw fail(relative, `${relative} is not UTF-8 text.`, "Save the file as UTF-8.", cause);
     }
     return { state: "file", text, revision: repositoryFileRevisionOf(bytes) };
-  } catch (cause) {
-    if (cause instanceof RepositoryFileError) throw cause;
-    throw ioFailure(relative, cause);
   } finally {
     await handle.close();
   }
