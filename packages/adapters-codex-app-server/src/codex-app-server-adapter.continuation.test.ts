@@ -143,7 +143,7 @@ describe("CodexAppServerAdapter interrupted-turn continuation", () => {
     });
     await expect(adapter.continueInterruptedTurn(continuationInput())).rejects.toMatchObject({
       nativeOutcome: "not_issued",
-      resumeCause: { name: "AgentSessionTurnActiveError" },
+      cause: { name: "AgentSessionTurnActiveError" },
     });
     expect(methodsOf(calls)).not.toContain("turn/start");
   });

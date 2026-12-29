@@ -8,7 +8,7 @@ import { Text } from "@/ui/text";
 import { type WorkspaceTileSource, workspaceTileFace } from "./workspace-tile-face";
 
 /** The sizes of a workspace tile, from the 18-point tile of a row to the 40-point tile of a list. */
-const TILE_SIZES = { xs: 18, sm: 28, lg: 40 } as const;
+const TILE_SIZES = { xs: 18, sm: 28, md: 32, lg: 40 } as const;
 
 /**
  * The workspace face of the desktop rail: its image, or its abbreviation on the color that the
@@ -70,6 +70,7 @@ const styles = StyleSheet.create((theme) => ({
       size: {
         xs: { width: TILE_SIZES.xs, height: TILE_SIZES.xs, borderRadius: 5 },
         sm: { width: TILE_SIZES.sm, height: TILE_SIZES.sm, borderRadius: theme.radius.sm },
+        md: { width: TILE_SIZES.md, height: TILE_SIZES.md, borderRadius: theme.radius.sm },
         lg: { width: TILE_SIZES.lg, height: TILE_SIZES.lg, borderRadius: theme.radius.sm },
       },
       active: {
@@ -90,6 +91,7 @@ const styles = StyleSheet.create((theme) => ({
       size: {
         xs: { fontSize: 8, lineHeight: 10 },
         sm: { fontSize: 11, lineHeight: 14 },
+        md: { fontSize: 12, lineHeight: 15 },
         lg: { fontSize: 12, lineHeight: 15 },
       },
       long: {

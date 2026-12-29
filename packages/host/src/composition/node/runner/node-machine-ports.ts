@@ -97,6 +97,7 @@ export type CreateNodeHostDefaultPortsInput = CreateNodeHostEnvironmentInput & {
     processInspector: ProcessInspectorPort;
     /** The processes of the shell around the host. The Processes view never shows them. */
     shellProcessIds: () => readonly number[];
+    runtimeExecutableProbes: RuntimeExecutableProbesByKind;
     runtimeHealth: RuntimeHealthPort;
   }>;
 
@@ -115,7 +116,9 @@ export const createNodeMachinePorts = (
       try: () => {
         const { systemCommands, toolDiscovery } = createNodeCommandTools(input, readEnv);
         const processNative = createProcessNativeLoader(input.processNativeDirectory);
-        const runtimeExecutableProbes = createRuntimeExecutableProbes({ readEnv, clientVersion });
+        const runtimeExecutableProbes =
+          input.runtimeExecutableProbes ??
+          createRuntimeExecutableProbes({ readEnv, clientVersion });
         const runtimeHealth =
           input.runtimeHealth ??
           createRuntimeHealthProbe(systemCommands, toolDiscovery, runtimeExecutableProbes);

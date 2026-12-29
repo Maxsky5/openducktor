@@ -1,4 +1,4 @@
-import { sessionLiveRef } from "./agent-session-continuation-errors";
+import { toLiveSessionRef } from "./live-session-ref";
 import { CurrentRunner } from "../../ports/runner-registry-port";
 import { readRunnerFailure } from "../runners/runner-failure";
 import { UncommittedReceiptError } from "./agent-message-send-outcome";
@@ -242,7 +242,7 @@ export function createSideChatDelivery(
               (cause) =>
                 new UncommittedReceiptError(
                   {
-                    sessionRef: sessionLiveRef(request),
+                    sessionRef: toLiveSessionRef(request),
                     acceptedMessage: accepted,
                     stage: "record_message",
                   },

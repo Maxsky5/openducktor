@@ -14,7 +14,7 @@ import { createHostEventBus } from "../../events/host-event-bus";
 import { createInMemoryLinkTransport } from "../../infrastructure/runner-link/in-memory-link-transport";
 import { resolveSqliteHostDatabasePath } from "../../infrastructure/sqlite/sqlite-host-database-path";
 import { RunnerConnectionError, type RunnerConnectorPort } from "../../ports/runner-connector-port";
-import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
+import { createAgentSessionRecord } from "../../ports/task-store-port-contract-fixtures";
 import { createBrowserEngineTestDouble } from "../../test-support/browser-engine-test-double";
 import { initGitRepository } from "../../test-support/git-repository-fixture";
 import { repoConfigFixture } from "../../test-support/repo-config-fixture";

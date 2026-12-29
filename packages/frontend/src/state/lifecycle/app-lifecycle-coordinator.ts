@@ -21,7 +21,7 @@ export type LifecycleNotificationPort = {
 type RepositoryLoadInput = {
   workspaceId: string;
   isCurrent: () => boolean;
-  refreshBranches: () => Promise<void>;
+  refreshBranches: (force?: boolean) => Promise<void>;
   refreshTaskStoreCheckForRepo: (scope: WorkspaceRef, force?: boolean) => Promise<TaskStoreCheck>;
   loadWorkspaceTasks: (scope: WorkspaceRef) => Promise<void>;
   notifications: LifecycleNotificationPort;
@@ -94,7 +94,7 @@ export const startRepositoryLoad = ({
     }
   })();
 
-  void refreshBranches().catch((cause: unknown) => {
+  void refreshBranches(false).catch((cause: unknown) => {
     if (isActive()) {
       notifications.error("Repository branches unavailable", errorMessage(cause));
     }

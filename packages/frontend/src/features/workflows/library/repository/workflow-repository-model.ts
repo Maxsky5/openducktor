@@ -278,7 +278,10 @@ export const saveInput = (workflowId: string, version: number, state: WorkspaceW
 });
 
 /** The removal of a readable file. It names the revision of the review. */
-export const removeInput = (state: WorkspaceWorkflowState, file: RemovableWorkflowFile) => ({
+export const removeInput = (
+  state: Pick<WorkspaceWorkflowState, "workspace">,
+  file: RemovableWorkflowFile,
+) => ({
   scope: { workspaceId: state.workspace.workspaceId },
   runnerId: scopeOf(state.workspace).runnerId,
   path: file.path,

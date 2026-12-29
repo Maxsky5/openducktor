@@ -81,7 +81,7 @@ type LaunchExtra = Partial<Pick<WorkflowLaunch, "goal" | "startup" | "targetBran
 /** Starts the Builder of a task. */
 export const buildLaunch = (demo: Demo, taskId: string, extra: LaunchExtra = {}) =>
   demo.client.agentSessionWorkflowLaunch({
-    ...FIELDNOTES,
+    ...FIELDNOTES_CHECKOUT,
     taskId,
     policy: {
       kind: "manual",
@@ -98,7 +98,7 @@ export const buildLaunch = (demo: Demo, taskId: string, extra: LaunchExtra = {})
 /** Starts the Spec role of a task. */
 export const specLaunch = (demo: Demo, taskId: string, extra: LaunchExtra = {}) =>
   demo.client.agentSessionWorkflowLaunch({
-    ...FIELDNOTES,
+    ...FIELDNOTES_CHECKOUT,
     taskId,
     policy: {
       kind: "manual",

@@ -711,7 +711,7 @@ export const createNewWorkspaceSessionDraftStore = ({
         location: record.draft.options.location,
         customAgentRoleId: record.draft.options.customAgentRoleId,
       };
-      retainDraftFiles(nextComposer, reportError);
+      retainDraftFiles(nextComposer, console.error);
       chatDrafts.clear(chatIdentityFor(record.draft.workspaceId, draftId));
       if (draftHasMeaningfulContent(nextComposer)) {
         chatDrafts.set(chatIdentityFor(nextWorkspaceId, draftId), null, nextComposer);

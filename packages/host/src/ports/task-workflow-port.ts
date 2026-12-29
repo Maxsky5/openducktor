@@ -80,6 +80,7 @@ export type TaskWorkflowVersionCache = TaskWorkflowResolver & {
 
 /** A valid workflow file of a checkout, with host IDs for the workflow and its bundled roles. */
 export type RepositoryWorkflowBundle = {
+  readonly text: string;
   readonly authoredWorkflowId: string;
   readonly workflowId: string;
   readonly document: WorkflowDocument;

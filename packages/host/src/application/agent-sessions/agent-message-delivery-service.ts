@@ -52,11 +52,7 @@ import {
 } from "./agent-message-session-conditions";
 import { createQueueRegistry } from "./agent-message-queue-registry";
 import { createQueuePauses } from "./agent-message-queue-pauses";
-import {
-  endsWithoutTurn,
-  reconcileAcceptedOutcome,
-  sendOutcome,
-} from "./agent-message-send-outcome";
+import { endsWithoutTurn, sendOutcome } from "./agent-message-send-outcome";
 import type { AgentSessionSendContent } from "./agent-session-operation-policy";
 import type { SubagentMessageDelivery } from "./subagent-message-delivery";
 
@@ -201,8 +197,8 @@ export const createAgentMessageDeliveryService = (
       }
       queue.sendingNewTurn = true;
       return yield* Effect.gen(function* () {
-        const outcome = reconcileAcceptedOutcome(
-          yield* sendOutcome(dependencies.send({ ...content, delivery: "new_turn" }, options)),
+        const outcome = yield* sendOutcome(
+          dependencies.send({ ...content, delivery: "new_turn" }, options),
         );
         switch (outcome.kind) {
           case "accepted":
@@ -251,8 +247,7 @@ export const createAgentMessageDeliveryService = (
   /** A failed steer pauses the session's current queue, which can change during the send. */
   const submitSteer = (content: SubmittedContent, options?: SubmitOptions) =>
     Effect.gen(function* () {
-      const sent = yield* steer(content, options);
-      const outcome = sent.kind === "blocked" ? sent : reconcileAcceptedOutcome(sent);
+      const outcome = yield* steer(content, options);
       switch (outcome.kind) {
         case "accepted":
           return { kind: "accepted", acceptedMessage: outcome.acceptedMessage } as const;

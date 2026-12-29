@@ -685,62 +685,9 @@ export class CodexAppServerAdapter
       });
       return { ...session.summary, firstTurnCompleted };
     }
-    if (!input.model) {
-      const session = await this.openThreadState(input);
-      markAgentWorkAccepted(input);
-      return session;
-    }
-    const model = requireModelSelection(input.model);
-    const { client, runtimeId } = await this.resolveSessionClient(
-      input,
-      sessionPolicy,
-      "resume session",
-    );
-    await this.runtimeEvents.ensureRuntimeEventSubscription(runtimeId);
-    await this.models.validate(client, runtimeId, model);
-    const policy = sessionPolicy.runtimePolicy;
-
-    const threadResumeInput: CodexAppServerThreadResumeParams = {
-      ...codexTransportPolicy(policy),
-      config: await this.threadConfig(
-        client,
-        input,
-        sessionPolicy,
-        this.resolveInputMcpOverrides(input),
-      ),
-      threadId: input.externalSessionId,
-      cwd: input.workingDirectory,
-      excludeTurns: true,
-      model: toTransportModelSelection(model).model,
-    };
-    const checkFirstTurn =
-      sessionPolicy.kind === "repository" &&
-      (!current || this.freshTitleState.get(current) === "pending");
-    if (input.systemPrompt) {
-      threadResumeInput.developerInstructions = input.systemPrompt;
-    }
-    assertAgentWorkStartCurrent(input);
-    markAgentWorkIssued(input);
-    const { firstTurnCompleted, session } = await this.runtimeEvents.resumeReplay.withHold(
-      input.externalSessionId,
-      async (onResponse) => {
-        const response = await client.threadResume(threadResumeInput, onResponse);
-        const session = sessionStateFromThreadResume(input, runtimeId, model, response);
-        markAgentWorkAccepted(input);
-        const firstTurnCompleted =
-          !checkFirstTurn ||
-          (await this.readFirstTurnCompleted(client, response, input.externalSessionId));
-        if (!firstTurnCompleted) this.freshTitleState.set(session, "pending");
-        this.localSessions.remember(session, response);
-        return { firstTurnCompleted, session };
-      },
-    );
-    const repositoryTitle = sessionPolicy.kind === "repository" ? sessionPolicy.title : undefined;
-    await this.applyRepositoryTitle(input, session, repositoryTitle);
-
-    return sessionPolicy.kind === "repository"
-      ? { ...session.summary, firstTurnCompleted }
-      : session.summary;
+    const session = await this.openThreadState(input);
+    markAgentWorkAccepted(input);
+    return session;
   }
 
   async continueInterruptedTurn(

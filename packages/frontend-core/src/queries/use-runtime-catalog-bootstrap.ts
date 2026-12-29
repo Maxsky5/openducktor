@@ -48,18 +48,19 @@ export function useRuntimeCatalogBootstrap({
     const checkout = catalogCheckout(runnerId, workspaces, active);
     if (!checkout) return [];
     const owner = statusForRunner(runnerId);
-    return deriveActiveRuntimeProfileTargets(owner.profilesById, kinds).flatMap(
-      ({ runtimeKind, runtimeProfileId }) => {
-        const definition = RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind];
-        if (readRuntimeProfileReadiness(owner, definition, runtimeProfileId).state !== "ready")
-          return [];
-        const ref = checkoutRuntimeRef(checkout, {
-          runtimeKind,
-          runtimeProfileId: runtimeProfileId === runtimeKind ? undefined : runtimeProfileId,
-        });
-        return [runtimeCatalogQueryOptions(ref, loadRepoRuntimeCatalog)];
-      },
-    );
+    return deriveActiveRuntimeProfileTargets(
+      Object.values(owner.profilesById ?? {}),
+      kinds,
+    ).flatMap(({ runtimeKind, runtimeProfileId }) => {
+      const definition = RUNTIME_DESCRIPTORS_BY_KIND[runtimeKind];
+      if (readRuntimeProfileReadiness(owner, definition, runtimeProfileId).state !== "ready")
+        return [];
+      const ref = checkoutRuntimeRef(checkout, {
+        runtimeKind,
+        runtimeProfileId: runtimeProfileId === runtimeKind ? undefined : runtimeProfileId,
+      });
+      return [runtimeCatalogQueryOptions(ref, loadRepoRuntimeCatalog)];
+    });
   });
   const expired = useQueries({ queries, combine: expiredReads });
   useEffect(() => {

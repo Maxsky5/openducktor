@@ -20,7 +20,7 @@ export type ChecksOperationsContextValue = {
 };
 
 export type WorkspaceOperationsContextValue = {
-  refreshBranches: () => Promise<void>;
+  refreshBranches: (force?: boolean) => Promise<void>;
   clearBranchData: () => void;
 };
 

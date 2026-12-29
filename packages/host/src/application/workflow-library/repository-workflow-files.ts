@@ -64,6 +64,7 @@ export const unreadableWorkflowFiles = (error: RepositoryFileError): RepositoryW
 const bundleOf = (
   workspaceId: string,
   path: string,
+  text: string,
   file: WorkflowFile,
   otherWorkflows: readonly CompiledWorkflowDefinition[],
   digestOf: (content: string) => string,
@@ -136,6 +137,7 @@ const bundleOf = (
   return {
     authoredWorkflowId,
     workflowId,
+    text,
     document,
     roles,
     digest: digestOf(JSON.stringify({ document, roles })),
@@ -199,7 +201,14 @@ export const readRepositoryWorkflowFiles = (input: {
       if (claims.get(entry.file.workflow.id)!.length > 1) continue;
       standalone.set(
         entry,
-        bundleOf(input.workspaceId, entry.path, entry.file, input.hostWorkflows, input.revisionOf),
+        bundleOf(
+          input.workspaceId,
+          entry.path,
+          entry.text,
+          entry.file,
+          input.hostWorkflows,
+          input.revisionOf,
+        ),
       );
     }
     const peerDefinitions = new Map(
@@ -240,6 +249,7 @@ export const readRepositoryWorkflowFiles = (input: {
           : bundleOf(
               input.workspaceId,
               entry.path,
+              entry.text,
               entry.file,
               [...input.hostWorkflows, ...peers],
               input.revisionOf,

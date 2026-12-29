@@ -1,12 +1,14 @@
 import { sql } from "drizzle-orm";
 import { check, index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import { runners, workspaceReference } from "./sqlite-host-settings-schema";
+import { runners, workspaces } from "./sqlite-host-settings-schema";
 import { column } from "./sqlite-schema-sql";
 
 export const tasks = sqliteTable(
   "tasks",
   {
-    workspaceId: workspaceReference(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.workspaceId, { onDelete: "cascade" }),
     id: text("id").notNull(),
     title: text("title").notNull(),
     description: text("description"),

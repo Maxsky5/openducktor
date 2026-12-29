@@ -1,5 +1,6 @@
 import { expect } from "bun:test";
 import {
+  seedTestRunner,
   TEST_RUNNER_ID,
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
@@ -294,6 +295,7 @@ export const renderPage = ({
   void connection.queryClient.ensureQueryData(workflowCatalogQueryOptions());
   for (const workflowId of ["idea", "review-flow"])
     void connection.queryClient.ensureQueryData(workflowDocumentQueryOptions(workflowId, null));
+  seedTestRunner(connection.queryClient);
   const overrides: Parameters<typeof createWorkspaceStateFixture>[0] = withWorkspace
     ? { selectWorkspace }
     : { activeWorkspace: null };

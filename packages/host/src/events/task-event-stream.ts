@@ -39,6 +39,7 @@ type TaskEventStreamSubscription = {
 };
 
 export type TaskEventStreamPort = {
+  reset(): TaskEventCursor;
   publish(event: ExternalTaskSyncEvent): TaskEventCursor;
   subscribe(
     input: TaskEventStreamSubscribe,
@@ -153,6 +154,17 @@ export const createTaskEventStream = ({
   };
 
   return {
+    reset() {
+      sequence += 1;
+      replayFloor = sequence;
+      buffer.length = 0;
+      bufferBytes = 0;
+      for (const subscription of subscribers.values()) {
+        subscription.snapshotBoundary = null;
+        enqueueSnapshot(subscription, "buffer_gap");
+      }
+      return currentCursor();
+    },
     publish(event) {
       const parsed = externalTaskSyncEventSchema.safeParse(event);
       if (!parsed.success) {

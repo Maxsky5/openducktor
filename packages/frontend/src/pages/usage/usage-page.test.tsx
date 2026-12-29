@@ -61,7 +61,7 @@ describe("UsagePage", () => {
       let sessions = 4;
       const { queryClient } = renderPage(async () => report({ totals: figure({ sessions }) }));
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
       expect(screen.getByText("4 sessions · $12.50")).toBeTruthy();
       sessions = 7;
       // React can receive the final online list without rendering the intermediate offline state.
@@ -70,7 +70,7 @@ describe("UsagePage", () => {
       queryClient.setQueryData(runnerQueryKeys.list, { ...list, hostInstanceId, revision: 2 });
       advanceClock(1);
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
       expect(screen.getByText("7 sessions · $12.50")).toBeTruthy();
     } finally {
       jest.useRealTimers();
@@ -82,7 +82,7 @@ describe("UsagePage", () => {
     try {
       const { queryClient, read } = renderPage(async () => report());
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
       // A new registration token gives the list a new revision.
       queryClient.setQueryData(runnerQueryKeys.list, { ...testRunnersList(), revision: 1 });
       await flushQueryResult();
@@ -146,7 +146,7 @@ describe("UsagePage", () => {
       await act(() => connection.runnerChanges.list());
       await flushQueryResult();
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
       expect(screen.getByText(/^Studio is offline/)).toBeTruthy();
       expect(read).toHaveBeenCalledTimes(1);
 
@@ -187,7 +187,7 @@ describe("UsagePage", () => {
       // The usage sources of the online runner load before the report.
       await flushQueryResult();
       await flushQueryResult();
-      advanceClock(SKELETON_MIN_MS);
+      advanceClock(MINIMUM_LOADER_MS);
       expect(screen.getByText("Incomplete usage from This computer")).toBeTruthy();
       expect(
         screen.getByText("Studio is offline. Reconnect this runner to include its usage."),

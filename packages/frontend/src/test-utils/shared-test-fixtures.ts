@@ -135,6 +135,9 @@ export const createWorkspaceStateFixture = (
     reorderWorkspaces: async () => {},
     switchBranch: async () => {},
     saveSettingsSnapshot: async () => savedSettingsResult(),
+    saveAgentModelFavorites: async () => [],
+    detectGithubRepository: async () => null,
+    previewSettingsSnapshotRuntime: async () => ({ impact: null }),
     ...overrides,
   };
 };

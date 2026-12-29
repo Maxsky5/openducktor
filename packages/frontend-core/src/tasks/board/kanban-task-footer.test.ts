@@ -1,3 +1,4 @@
+import type { AgentSessionRecord } from "@openducktor/contracts";
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { createTaskCardFixture } from "../../test-support/shared-test-fixtures";
 import { describe, expect, test } from "bun:test";

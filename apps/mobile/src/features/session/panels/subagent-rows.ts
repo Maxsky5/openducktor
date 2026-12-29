@@ -49,7 +49,7 @@ export type SubagentRow = SubagentView & {
   active: boolean;
   /** 0 for a subagent of the session, 1 for its subagents, and so on. */
   depth: number;
-  runtime: Pick<ParentSessionRuntimeContext, "runtimeKind" | "runtimeProfileId">;
+  runtime: ParentSessionRuntimeContext;
   startedAtMs?: number | undefined;
 };
 
@@ -122,7 +122,13 @@ export const subagentTreeRow = (item: SubagentTreeItem): SubagentRow => {
     active: isActiveSubagentRowState(item.state),
     title,
     depth: item.depth,
-    runtime: meta.managed?.run?.model ?? meta.sourceSession ?? parent,
+    runtime: {
+      ...(meta.sourceSession ?? parent),
+      ...(meta.managed?.run && {
+        runtimeKind: meta.managed.run.model.runtimeKind,
+        runtimeProfileId: meta.managed.run.model.runtimeProfileId,
+      }),
+    },
     startedAtMs: meta.startedAtMs,
   };
 };

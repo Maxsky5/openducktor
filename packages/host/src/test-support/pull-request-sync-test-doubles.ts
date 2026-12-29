@@ -1,3 +1,4 @@
+import { runnerSyncFailure } from "../application/tasks/sync/runner-sync-failure";
 import { TEST_RUNNER_ID } from "./runner-id";
 import type { PullRequestSync } from "../application/tasks/sync/pull-request-sync-target";
 import type { RunOnCheckout } from "../application/tasks/sync/task-sync-targets";
@@ -95,6 +96,13 @@ export const runTaskPullRequestSync = (
       ),
     );
 
+export const syncTasks = (...args: Parameters<typeof runTaskPullRequestSync>) =>
+  runTaskPullRequestSync(...args).pipe(
+    Effect.flatMap((result) => {
+      const failure = runnerSyncFailure("repo_pull_request_sync", result.runnerFailures ?? []);
+      return failure ? Effect.fail(failure) : Effect.void;
+    }),
+  );
 /** The global settings with this merge action for sessions without their own choice. */
 export const mergeActionSettingsConfig = (action: SessionPullRequestMergeAction = "keep") => {
   const config = createDefaultGlobalConfig();

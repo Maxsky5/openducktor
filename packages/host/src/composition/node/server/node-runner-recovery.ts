@@ -36,7 +36,7 @@ export const createNodeRunnerRecovery = ({
       }
       if (notice.type === "favorites") {
         const { agentModelFavorites } = yield* settingsConfig.readGlobalConfig();
-        return eventBus?.publish({
+        return eventBus.publish({
           channel: "openducktor://model-favorites-changed",
           payload: { runnerId: notice.runnerId, favorites: agentModelFavorites },
         });

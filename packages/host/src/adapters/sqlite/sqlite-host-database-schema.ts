@@ -4,7 +4,7 @@ import {
   sessionMessageQueues,
   sessionMessageQueueEntries,
 } from "./sqlite-session-message-queue-schema";
-import type { TaskAssetScope } from "@openducktor/contracts";
+import { taskAssetScopeSchema } from "@openducktor/contracts";
 import { sql } from "drizzle-orm";
 import {
   blob,
@@ -31,6 +31,12 @@ export { agentSessionTurns } from "./sqlite-agent-session-turn-schema";
 
 export const TASK_WORKFLOW_ARTIFACT_FORMAT_PLAIN_TEXT = "plain_text";
 const TASK_WORKFLOW_ARTIFACT_FORMATS = [TASK_WORKFLOW_ARTIFACT_FORMAT_PLAIN_TEXT] as const;
+const nonEmptyEnumOptions = <T extends string>(options: readonly T[]): readonly [T, ...T[]] => {
+  const first = options[0];
+  if (first === undefined) throw new Error("Task asset scopes must define at least one value.");
+  return [first, ...options.slice(1)];
+};
+const TASK_ASSET_SCOPES = nonEmptyEnumOptions(taskAssetScopeSchema.options);
 
 const taskForeignKey = (table: { workspaceId: AnySQLiteColumn; taskId: AnySQLiteColumn }) =>
   foreignKey({
@@ -377,7 +383,7 @@ export const taskAssets = sqliteTable(
     workspaceId: text("workspace_id").notNull(),
     id: text("id").notNull(),
     taskId: text("task_id").notNull(),
-    scope: text("scope").$type<TaskAssetScope>().notNull(),
+    scope: text("scope", { enum: TASK_ASSET_SCOPES }).notNull(),
     originalName: text("original_name").notNull(),
     mediaType: text("media_type").notNull(),
     byteSize: integer("byte_size").notNull(),
@@ -416,7 +422,8 @@ export type TaskRow = typeof tasks.$inferSelect;
 export type TaskInsert = typeof tasks.$inferInsert;
 export type TaskArtifactRow = typeof taskArtifacts.$inferSelect;
 export type TaskArtifactInsert = typeof taskArtifacts.$inferInsert;
-
+export type TaskAssetRow = typeof taskAssets.$inferSelect;
+export type TaskAssetInsert = typeof taskAssets.$inferInsert;
 export type TaskSessionRow = typeof taskSessions.$inferSelect;
 /** A task repository session checks its workspace scope again when a transaction starts. */
 export type HostDatabaseSession = SqliteDrizzleSession<

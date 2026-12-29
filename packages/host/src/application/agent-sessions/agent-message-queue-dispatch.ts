@@ -28,7 +28,6 @@ import {
   UncommittedReceiptError,
   type SendOutcome,
   sendOutcome,
-  reconcileAcceptedOutcome,
 } from "./agent-message-send-outcome";
 import type { AgentSessionSendContent } from "./agent-session-operation-policy";
 
@@ -245,14 +244,13 @@ export const createQueuedMessageDispatch = ({
         const content = yield* prepareDelivery(queue, head.submissionId, "sending", isCurrent);
         if (!content || "failure" in content) return;
         publish(queue);
-        const sent = yield* sendOutcome(
+        const outcome = yield* sendOutcome(
           Effect.suspend(() =>
             isCurrent()
               ? dependencies.send({ ...content, delivery: "new_turn" }, { assertCurrent })
               : pausedDeliveryError(),
           ),
         );
-        const outcome = reconcileAcceptedOutcome(sent);
         if (registry.find(queue.key) !== queue) return;
         const settlement =
           outcome.kind === "refused" && !isCurrent()
@@ -299,11 +297,10 @@ export const createQueuedMessageDispatch = ({
         const sent = isCurrent()
           ? yield* steer(content, { assertCurrent })
           : { kind: "blocked" as const, error: pausedDeliveryError() };
-        const reconciled = sent.kind === "blocked" ? sent : reconcileAcceptedOutcome(sent);
         const outcome =
-          reconciled.kind === "refused" && !isCurrent()
+          sent.kind === "refused" && !isCurrent()
             ? { kind: "blocked" as const, error: pausedDeliveryError() }
-            : reconciled;
+            : sent;
         if (registry.find(queue.key) === queue) {
           yield* settleEntry(queue, entry.submissionId, outcome, true).pipe(
             Effect.tapError((failure) => persistence.holdAfterWriteFailure(queue, failure)),

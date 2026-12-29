@@ -1,5 +1,5 @@
 import type { AgentSessionLiveSnapshot, WorkspaceSession } from "@openducktor/contracts";
-import { TEST_RUNNER_ID, testWorkspaceRecordCheckout } from "./runner-fixture";
+import { TEST_RUNNER_ID, testWorkspaceRecordCheckouts } from "./runner-fixture";
 import { createWorkspaceRecordFixture } from "./shared-test-fixtures";
 import { workspaceSessionRecord } from "./workspace-session-fixtures";
 
@@ -7,11 +7,11 @@ import { workspaceSessionRecord } from "./workspace-session-fixtures";
 // workspace `a`.
 export const workspaceA = createWorkspaceRecordFixture({
   workspaceId: "a",
-  checkout: testWorkspaceRecordCheckout("/a"),
+  checkouts: testWorkspaceRecordCheckouts("/a"),
 });
 export const workspaceB = createWorkspaceRecordFixture({
   workspaceId: "b",
-  checkout: testWorkspaceRecordCheckout("/b"),
+  checkouts: testWorkspaceRecordCheckouts("/b"),
 });
 
 export const record = (repoPath: string): WorkspaceSession =>

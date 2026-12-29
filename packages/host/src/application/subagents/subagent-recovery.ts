@@ -6,7 +6,7 @@ import { type HostError, HostOperationError } from "../../effect/host-errors";
 import type { AgentSessionTurnRecord } from "../../ports/agent-session-turn-store-port";
 import { VerifyingJournalEvidence } from "../../ports/journal-store-port";
 import type { SavedSubagent } from "../../ports/side-chat-store-port";
-import { sessionLiveRef } from "../agent-sessions/agent-session-continuation-errors";
+import { toLiveSessionRef } from "../agent-sessions/live-session-ref";
 import type { ContinuedSession, ContinuedSessions } from "../runners/outage-recovery";
 import { withHistoryTurnReads } from "../runtimes/session-history-turn-reads";
 import type { SubagentEvents } from "./subagent-events";
@@ -32,7 +32,7 @@ const savedEnd = (
 ): ContinuedSession["savedEnd"] =>
   lastTurn?.end && {
     kind: "turn_ended",
-    ref: sessionLiveRef(target),
+    ref: toLiveSessionRef(target),
     completedAtMs: Date.parse(lastTurn.end.completedAt),
     outcome: lastTurn.end.outcome,
     turn: {

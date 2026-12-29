@@ -19,7 +19,7 @@ import { listRuntimeSessionOwners } from "./sqlite-runtime-session-owners";
 import {
   clearMessageQueues,
   clearWorkspaceSessionMessageQueues,
-  queueIdentityFilter,
+  queueSessionFilter,
   taskQueuesFilter,
 } from "./sqlite-session-message-queues";
 import {
@@ -197,7 +197,7 @@ const removeUnused = (
       const { first, taskId } = child;
       yield* clearMessageQueues(
         tx,
-        and(taskQueuesFilter(workspaceId, taskId), queueIdentityFilter({ workspaceId, ...first })),
+        and(taskQueuesFilter(workspaceId, taskId), queueSessionFilter({ workspaceId, ...first })),
         onQueuesCleared,
       );
       yield* tx.execute(

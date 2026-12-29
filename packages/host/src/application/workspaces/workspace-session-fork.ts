@@ -312,7 +312,10 @@ const forkAndSave = (
                   "The runtime did not return a distinct idle fork in the selected folder. Reopen the source session and retry.",
               });
             const now = yield* Clock.currentTimeMillis;
-            const ownershipScope = yield* resolveRuntimeOwnershipScope(deps, input);
+            const ownershipScope = yield* resolveRuntimeOwnershipScope(deps, {
+              ...input,
+              runnerId: input.source.runnerId,
+            });
             const record: WorkspaceSession = {
               id: input.id,
               runnerId: input.source.runnerId,

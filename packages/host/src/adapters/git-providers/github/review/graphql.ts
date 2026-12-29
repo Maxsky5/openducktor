@@ -5,7 +5,7 @@ import { runGithubApi, type GithubCli } from "../cli";
 
 export type GithubReviewReadInput = {
   githubCli: GithubCli;
-  repoPath: string;
+  repoPath: string | null;
   repository: GithubGitProviderRepository;
   pullRequestNumber: number;
 };

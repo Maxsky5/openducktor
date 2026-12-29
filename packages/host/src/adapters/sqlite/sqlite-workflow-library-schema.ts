@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { check, index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import { workspaceReference } from "./sqlite-host-settings-schema";
+import { workspaces } from "./sqlite-host-settings-schema";
 import { column } from "./sqlite-schema-sql";
 
 /**
@@ -71,7 +71,9 @@ export const workflowAvailabilityWorkspaces = sqliteTable(
     workflowId: text("workflow_id")
       .notNull()
       .references(() => workflowAvailability.workflowId, { onDelete: "cascade" }),
-    workspaceId: workspaceReference(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.workspaceId, { onDelete: "cascade" }),
   },
   (table) => [primaryKey({ columns: [table.workflowId, table.workspaceId] })],
 );
@@ -86,7 +88,9 @@ export const repositoryWorkflowVersions = sqliteTable(
   {
     workflowId: text("workflow_id").notNull(),
     version: integer("version").notNull(),
-    workspaceId: workspaceReference(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.workspaceId, { onDelete: "cascade" }),
     contentDigest: text("content_digest").notNull(),
     publishedAtMs: integer("published_at_ms").notNull(),
     rolesJson: text("roles_json").notNull(),

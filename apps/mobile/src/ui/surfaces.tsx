@@ -89,7 +89,8 @@ export type ListRowProps = {
   leading?: ReactNode | undefined;
   trailing?: ReactNode | undefined;
   /** `chevron` for a row that opens a screen. */
-  accessory: "chevron" | "none";
+  disabled?: boolean | undefined;
+  accessory?: "chevron" | "none";
   onPress: () => void;
   accessibilityLabel?: string | undefined;
   accessibilityHint?: string | undefined;
@@ -110,6 +111,7 @@ export function ListRow({
   onPress,
   accessibilityLabel,
   accessibilityHint,
+  disabled = false,
   selected = false,
   titleLines = 2,
 }: ListRowProps): ReactElement {
@@ -120,7 +122,8 @@ export function ListRow({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? title}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ selected }}
+      disabled={disabled}
+      accessibilityState={{ selected, disabled }}
       style={styles.row}
     >
       <RowSeparator inset={icon !== undefined || leading !== undefined} />

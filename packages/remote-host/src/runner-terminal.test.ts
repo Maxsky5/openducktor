@@ -6,13 +6,13 @@ import {
   TERMINAL_PROTOCOL_VERSION as version,
   decodeTerminalListSummary,
 } from "@openducktor/contracts";
-import type { TerminalPtyHandlers, TerminalPtyPort } from "@openducktor/host";
+import type { TerminalPtyPort } from "@openducktor/host";
 import { createRunnerFixture } from "./runner-network.test-support";
 
 const run = Effect.runPromise;
 
 const createPty = () => {
-  const started = Promise.withResolvers<TerminalPtyHandlers>();
+  const started = Promise.withResolvers<Parameters<TerminalPtyPort["start"]>[1]>();
   const writes: string[] = [];
   let resized = Promise.withResolvers<number>();
   const port: TerminalPtyPort = {

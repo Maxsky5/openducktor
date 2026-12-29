@@ -15,7 +15,7 @@ import { StyleSheet } from "react-native-unistyles";
 import { Icon, type IconName } from "@/ui/icon";
 import { StatusDot } from "@/ui/badge";
 import type { RunnerSummary } from "@openducktor/contracts";
-import type { Tone } from "@/ui/tones";
+import type { Tone } from "@/theme/tokens";
 
 // Each state has its own shape, so color is never the only signal.
 const indicators = {

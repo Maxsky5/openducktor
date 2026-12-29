@@ -1,7 +1,7 @@
 import { pathStartsWith } from "@openducktor/path-support";
 import { Effect } from "effect";
 import { missingCheckout } from "../../../domain/workspace-checkout";
-import { HostValidationError } from "../../../effect/host-errors";
+import { type HostOperationErrorAggregate, HostValidationError } from "../../../effect/host-errors";
 import type { FilesystemPort } from "../../../ports/filesystem-port";
 import type { RunnerWorkspaceCheckoutsPort } from "../../../ports/workspace-checkouts-port";
 import type { WorktreeBasesPort } from "../../../ports/worktree-bases-port";
@@ -60,10 +60,14 @@ export const validateTaskSessionDirectory = (
     if (pathStartsWith(canonicalWorkingDirectory, canonicalRepoPath)) {
       return;
     }
+    let rootError: HostOperationErrorAggregate | null = null;
     for (const root of worktreeBases.managedRoots(checkout, canonicalRepoPath)) {
-      const canonicalRoot = yield* canonicalizeWorktreeBasePath(filesystem, root);
-      if (canonicalRoot && pathStartsWith(canonicalWorkingDirectory, canonicalRoot)) return;
+      const read = yield* Effect.result(canonicalizeWorktreeBasePath(filesystem, root));
+      if (read._tag === "Failure") rootError ??= read.failure;
+      else if (read.success && pathStartsWith(canonicalWorkingDirectory, read.success)) return;
     }
+    // The session can be in another managed root, so an unreadable root fails only at the end.
+    if (rootError) return yield* Effect.fail(rootError);
     return yield* Effect.fail(
       new HostValidationError({
         field: "workingDirectory",

@@ -250,6 +250,7 @@ export const createDefaultGitRunner = (
           },
           commandEnv,
           command,
+          platform,
         );
         const stdout = yield* readStdout(Buffer.concat(chunks), options.strictUtf8 === true, args);
         return { ...result, stdout };

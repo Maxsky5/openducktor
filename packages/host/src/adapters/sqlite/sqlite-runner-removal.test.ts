@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { expect, onTestFinished, test } from "bun:test";
 import type { AgentChatRef, WorkspaceSession } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { createAgentSessionRecord } from "../../ports/task-store-port-contract.test-support";
+import { createAgentSessionRecord } from "../../ports/task-store-port-contract-fixtures";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { createSqliteAgentSessionTurnStore } from "./sqlite-agent-session-turn-store";
 import { createSqliteRunnerRegistrations } from "./sqlite-runner-registrations";

@@ -64,7 +64,7 @@ const mcpHostBridge: McpHostBridgeServer = {
     updatedAt: "2026-12-23T10:00:00.000Z",
     revision: 1,
   }),
-  close: () => Effect.succeed({ baseUrl: null, closed: false }),
+  close: () => Effect.succeed(null),
 };
 
 const start = async (
@@ -74,6 +74,7 @@ const start = async (
   const failures: string[] = [];
   const router = await run(
     createNodeEffectHostCommandRouter({
+      eventBus: createHostEventBus({ report: () => {} }),
       configDirScope: "test",
       lifecycleLogger: { info: () => Effect.void, error: () => Effect.void },
       mcpBridgeDiscoveryMode: "production",
@@ -268,7 +269,6 @@ test("a restart verifies the first side chat message in the native history befor
     sourceCategory: "provided_path",
   } as const;
   const { router } = await start(configRoot, {
-    eventBus: createHostEventBus({ report: () => {} }),
     runtimeExecutableProbes: {
       antigravity: { probeExecutable: unexpected },
       claude: { probeExecutable: () => Effect.void },
@@ -277,7 +277,6 @@ test("a restart verifies the first side chat message in the native history befor
     },
     toolDiscovery: {
       discoverTool: () => Effect.succeed(discovered),
-      resolveTool: () => Effect.succeed(discovered),
       resolveToolPath: () => Effect.succeed("git"),
       validateToolPath: () => Effect.succeed(discovered),
     },

@@ -10,6 +10,7 @@ export const directoryEntrySchema = z.object({
   isDirectory: z.boolean(),
   isGitRepo: z.boolean(),
 });
+export type DirectoryEntry = z.infer<typeof directoryEntrySchema>;
 
 export const filesystemListDirectoryInputSchema = z.object({
   runnerId: runnerIdSchema,

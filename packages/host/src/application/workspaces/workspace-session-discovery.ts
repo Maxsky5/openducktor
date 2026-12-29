@@ -18,7 +18,7 @@ import {
   type WorkspaceSessionImportDependencies as Dependencies,
 } from "./workspace-session-import-types";
 
-export const matchesSessionSearch = (row: WorkspaceSessionExternal, search: string) =>
+const matchesSessionSearch = (row: WorkspaceSessionExternal, search: string) =>
   [row.title, row.externalSessionId, row.workingDirectory].some((value) =>
     value?.toLowerCase().includes(search),
   );
@@ -139,7 +139,7 @@ export const createWorkspaceSessionDiscovery = ({
       });
       if (current.binding.runtimeId !== adapter.binding.runtimeId)
         return yield* invalidImport("The selected runtime restarted. Reload sessions.");
-      return [...records.values()];
+      return matches();
     });
   return { collect, listRuntimeOwners };
 };

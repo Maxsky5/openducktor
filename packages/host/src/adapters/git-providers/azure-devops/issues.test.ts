@@ -195,6 +195,14 @@ describe("Azure DevOps issue reader", () => {
     );
   });
 
+  test("refuses an invalid work item ID before it reads the server", async () => {
+    const { reader, requests } = fixture();
+    await expect(Effect.runPromise(reader.get({ repoConfig, sourceId: "bad" }))).rejects.toThrow(
+      "Choose a valid Azure DevOps work item ID.",
+    );
+    expect(requests).toEqual([]);
+  });
+
   test("reads the states of eight types together and reports the first type that fails", async () => {
     const types = Array.from({ length: 20 }, (_, index) => `Type ${index + 1}`);
     let active = 0;

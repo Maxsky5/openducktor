@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { codexTurnItemsFromThreadRead, toStreamPart } from "./codex-app-server-transcript";
+import {
+  codexTurnItemsFromThreadRead,
+  toHistoryMessage,
+  toStreamPart,
+} from "./codex-app-server-transcript";
 import { projectCodexCanonicalEvents } from "./codex-canonical-projector";
 import { createCodexEventMapperPipeline } from "./codex-event-mapper-pipeline";
 import { codexTurnFixture, codexUserMessageItemFixture } from "./test-fixtures/codex-protocol";

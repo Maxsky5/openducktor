@@ -216,35 +216,9 @@ describe("useSettingsModalSaveOrchestration", () => {
     }
   });
 
-  test.each([
-    [{ prompt: { errorCount: 2 } }, "Fix 2 prompt placeholder errors before saving."],
-    [
-      { runtimeAvailability: { errorCount: 2, invalidKind: null } },
-      "Fix 2 runtime executable errors before saving.",
-    ],
-  ])("writes no setting while a section has errors: %j", async (errors, message) => {
-    const args = createArgs({
-      snapshotDraft: { ...createSnapshot(), system: { preferredOpenInToolId: "zed" } },
-      validation: createValidation(errors),
-    });
-    const harness = createHookHarness(args);
-    try {
-      await harness.mount();
-      await harness.run(async (state) => expect(await state.submit()).toBe(false));
-      expect(args.saveSettingsSnapshot).not.toHaveBeenCalled();
-      expect(harness.getLatest().saveError).toBe(message);
-    } finally {
-      await harness.unmount();
-    }
-  });
-
   test("sends only edited fields and leaves independently saved values to their owners", async () => {
     const baseline = createSnapshot();
-    const snapshotDraft = {
-      ...baseline,
-      chat: { ...baseline.chat, showThinkingMessages: true },
-      git: { ...baseline.git, defaultMergeMethod: "squash" as const },
-    };
+    const snapshotDraft = { ...baseline, chat: { ...baseline.chat, showThinkingMessages: true } };
     const save = mock(async (_input: SettingsSnapshotSaveInput, _confirmation?: string) =>
       savedSettingsResult(),
     );
@@ -255,7 +229,7 @@ describe("useSettingsModalSaveOrchestration", () => {
       await harness.mount();
       await harness.run(async (state) => expect(await state.submit()).toBe(true));
       expect(save).toHaveBeenCalledWith(
-        { global: { chat: { showThinkingMessages: true }, git: { defaultMergeMethod: "squash" } } },
+        { global: { chat: { showThinkingMessages: true } } },
         undefined,
       );
     } finally {

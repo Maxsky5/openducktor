@@ -32,7 +32,7 @@ export type SendOutcome =
   | { readonly kind: "refused"; readonly error: HostError };
 
 /** Native acceptance can arrive after the send fails, before its result is classified. */
-export const reconcileAcceptedOutcome = (outcome: SendOutcome): SendOutcome => {
+const reconcileAcceptedOutcome = (outcome: SendOutcome): SendOutcome => {
   if (
     outcome.kind === "accepted" ||
     outcome.kind === "accepted_then_failed" ||

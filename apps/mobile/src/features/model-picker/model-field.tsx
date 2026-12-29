@@ -1,4 +1,4 @@
-import type { RuntimeKind } from "@openducktor/contracts";
+import type { AgentModelFavorite, RuntimeKind } from "@openducktor/contracts";
 import { type AgentModelSelection, STANDARD_SPEED } from "@openducktor/core";
 
 import type { SelectOption } from "@openducktor/frontend-core/lib/select-option";
@@ -170,6 +170,7 @@ export function SpeedField({
  */
 export function ModelField({
   runnerId,
+  favorites,
   runtimes,
   selection,
   fallbackRuntimeKind = null,
@@ -182,6 +183,7 @@ export function ModelField({
   onChoose,
 }: {
   runnerId: string | null;
+  favorites: readonly AgentModelFavorite[] | null;
   runtimes: readonly ModelPickerRuntime[];
   selection: AgentModelSelection | null;
   /** The runtime of a session selection that does not name its runtime. */
@@ -221,6 +223,7 @@ export function ModelField({
       />
       <ModelPickerSheet
         runnerId={runnerId}
+        favorites={favorites}
         visible={open}
         runtimes={runtimes}
         selection={selection}

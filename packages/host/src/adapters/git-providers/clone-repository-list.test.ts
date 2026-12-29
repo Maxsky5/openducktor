@@ -27,7 +27,6 @@ const setup = ({
   const repositories = createCloneRepositoryList({
     toolDiscovery: {
       discoverTool: unexpected,
-      resolveTool: unexpected,
       resolveToolPath: (toolId) => (github ? Effect.succeed(`/tools/${toolId}`) : unexpected()),
       validateToolPath: unexpected,
     },

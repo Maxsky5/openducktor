@@ -3,6 +3,7 @@ import {
   gitProviderTestDouble,
   pullRequestProviderTestDouble,
   runTaskPullRequestSync,
+  syncTasks,
 } from "../../test-support/pull-request-sync-test-doubles";
 import {
   createExistingPathsFilesystemTestDouble,
@@ -176,18 +177,15 @@ const createClosedLinkService = (persistedProviderId: string) => {
 describe("createTaskService Pull Request provider ports", () => {
   test("syncs only the linked pull requests of each available owner", async () => {
     const refreshed: number[] = [];
-    const provider = createProvider(
-      giteaDescriptor,
-      createPullRequestPort("gitea", {
-        refresh: ({ linkedPullRequest: linked }) =>
-          Effect.sync(() => {
-            refreshed.push(linked.number);
-            return { ...resolvedPullRequest("gitea"), record: linked };
-          }),
-      }),
-    );
+    const gitProviderResolver = giteaResolver({
+      refresh: ({ linkedPullRequest: linked }) =>
+        Effect.sync(() => {
+          refreshed.push(linked.number);
+          return { ...resolvedPullRequest("gitea"), record: linked };
+        }),
+    });
     const service = createTaskService({
-      gitProviderResolver: Effect.runSync(createGitProviderResolver([provider])),
+      gitProviderResolver,
       workspaceSettingsService,
       syncTargets: () =>
         Effect.succeed(
@@ -219,20 +217,17 @@ describe("createTaskService Pull Request provider ports", () => {
   test("a runner failure keeps the sync of the other runner and is reported", async () => {
     const failure = new HostOperationError({ operation: "checkout", message: "Folder missing." });
     const saved: string[] = [];
-    const provider = createProvider(
-      giteaDescriptor,
-      createPullRequestPort("gitea", {
-        refresh: ({ linkedPullRequest: linked }) =>
-          Effect.succeed({
-            ...resolvedPullRequest("gitea"),
-            record: { ...linked, state: "draft" },
-          }),
-      }),
-    );
+    const gitProviderResolver = giteaResolver({
+      refresh: ({ linkedPullRequest: linked }) =>
+        Effect.succeed({
+          ...resolvedPullRequest("gitea"),
+          record: { ...linked, state: "draft" },
+        }),
+    });
     const broken: RunOnCheckout = () => Effect.fail(failure);
     const valid: RunOnCheckout = (work) => work;
     const service = createTaskService({
-      gitProviderResolver: Effect.runSync(createGitProviderResolver([provider])),
+      gitProviderResolver,
       workspaceSettingsService,
       syncTargets: () =>
         Effect.succeed(
@@ -265,9 +260,9 @@ describe("createTaskService Pull Request provider ports", () => {
       deferredTaskIds: ["task-a"],
       runnerFailures: [failure, failure],
     });
-    expect(
-      await Effect.runPromise(Effect.flip(service.repoPullRequestSync({ workspaceId: "repo" }))),
-    ).toBe(failure);
+    expect(await Effect.runPromise(Effect.flip(syncTasks(service, { workspaceId: "repo" })))).toBe(
+      failure,
+    );
     expect(saved).toEqual(["task-b", "task-b"]);
   });
 
@@ -464,7 +459,7 @@ describe("createTaskService Pull Request provider ports", () => {
     });
 
     const failure = await Effect.runPromise(
-      service.repoPullRequestSync({ workspaceId: "repo" }).pipe(Effect.flip),
+      syncTasks(service, { workspaceId: "repo" }).pipe(Effect.flip),
     );
 
     expect(failure).toMatchObject({

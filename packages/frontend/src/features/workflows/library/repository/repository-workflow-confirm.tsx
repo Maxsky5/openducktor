@@ -5,7 +5,7 @@ import { Replace, Trash2 } from "lucide-react";
 import type { ReactElement } from "react";
 import { ConfirmDialog, ConfirmSubject } from "@/components/features/confirm/confirm-dialog";
 import { confirmationOf, type RepositoryChange } from "./repository-changes";
-import { type RemovableWorkflowFile, scopeOf } from "./workflow-repository-model";
+import { type RemovableWorkflowFile, removeInput } from "./workflow-repository-model";
 
 /** A removal of a workflow file from the repository of a workspace. */
 export type RepositoryWorkflowRemoval = {
@@ -46,16 +46,7 @@ export function RepositoryWorkflowRemoveConfirm({
       variant="destructive"
       pending={remove.isPending}
       error={remove.error ? errorMessage(remove.error) : null}
-      onConfirm={() =>
-        remove.mutate(
-          {
-            scope: scopeOf(request.workspace),
-            path: request.file.path,
-            expectedRevision: request.file.revision,
-          },
-          { onSuccess: close },
-        )
-      }
+      onConfirm={() => remove.mutate(removeInput(request, request.file), { onSuccess: close })}
     />
   );
 }

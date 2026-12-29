@@ -262,12 +262,7 @@ export const createNotificationService = ({
     },
     /** Reads what a link outage hid. A live snapshot of a connected runner is no change. */
     acceptOutageRecovery(recovery: OutageRecovery) {
-      if (stopped) return;
-      const { workspaceId } = recovery.snapshot;
-      const input: WorkspaceNotificationInput = { type: "outage_recovery", recovery };
-      const state = workspaces.get(workspaceId);
-      if (state) state.observer.accept(input);
-      else if (startup !== "ready") captureStartup(workspaceId, input);
+      acceptInput(recovery.snapshot.workspaceId, { type: "outage_recovery", recovery });
     },
     acceptSubagentWork(work: SubagentWork) {
       acceptInput(work.parent.workspaceId, { type: "subagent_work", work });

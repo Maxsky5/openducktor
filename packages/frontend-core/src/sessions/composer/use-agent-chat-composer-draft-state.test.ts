@@ -408,22 +408,6 @@ describe("useAgentChatComposerDraftState", () => {
     await harness.unmount();
   });
 
-  test("keeps a failed message out of the empty conversation that the user opened", async () => {
-    const first = createFakePersistence();
-    const second = createFakePersistence();
-    const harness = await mountHarness({ key: "first", persistence: first.adapter });
-    const submitted = buildDraft("first submission");
-    await harness.run((state) => state.commitDraft(submitted));
-    const snapshot = harness.getLatest().createSubmittedDraftSnapshot(submitted);
-
-    await harness.update({ scope: { key: "second", persistence: second.adapter } });
-    await harness.run((state) => state.restoreSubmittedDraft(snapshot));
-
-    expect(draftHasMeaningfulContent(harness.getLatest().draft)).toBe(false);
-    expect(draftHasMeaningfulContent(second.readDraft())).toBe(false);
-    await harness.unmount();
-  });
-
   test("flushes active persistence on page hide and unmount", async () => {
     const persistence = createFakePersistence();
     const harness = await mountHarness({

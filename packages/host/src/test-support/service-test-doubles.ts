@@ -322,10 +322,7 @@ export const createWorktreeFilePortTestDouble = (
 export const noTaskSessionsGuard: TaskActivityGuardPort = {
   ensureNoUnresolvedHandoff: () => Effect.void,
   countLiveSessions: unexpectedEffectCall("task activity guard", "countLiveSessions"),
-  cleanupTaskSessions: ({ taskSessions }) =>
-    taskSessions.every(({ sessions }) => sessions.length === 0)
-      ? Effect.succeed({ stoppedSessionCount: 0 })
-      : Effect.die(new Error("Unexpected task sessions to stop.")),
+  cleanupTaskSessions: unexpectedEffectCall("task activity guard", "cleanupTaskSessions"),
 };
 
 /** No other owner needs a task worktree, so task cleanup can remove every task worktree. */

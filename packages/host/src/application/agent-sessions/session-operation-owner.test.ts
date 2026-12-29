@@ -7,7 +7,7 @@ import { HostOperationError, HostResourceError } from "../../effect/host-errors"
 import { AgentSessionResumeError } from "../../ports/agent-session-resume-error";
 import { createSessionOperationOwner } from "./session-operation-owner";
 import { operationPolicyStub } from "./test-support/operation-policy-stub";
-import { reconcileAcceptedOutcome, sendOutcome } from "./agent-message-send-outcome";
+import { sendOutcome } from "./agent-message-send-outcome";
 import {
   AgentSessionAcceptanceUnknownError,
   AgentSessionBusyError,
@@ -124,9 +124,9 @@ describe("session execution ownership", () => {
           owner.run(
             target,
             "submission",
-            Effect.gen(function* () {
-              const classified = yield* sendOutcome(
-                owner.run(
+            sendOutcome(
+              owner
+                .run(
                   target,
                   "submission",
                   Effect.gen(function* () {
@@ -139,25 +139,28 @@ describe("session execution ownership", () => {
                     });
                   }),
                   "submission-1",
+                )
+                .pipe(
+                  Effect.tapError(() =>
+                    Effect.sync(() =>
+                      owner.observe({
+                        type: "transcript_event",
+                        event: {
+                          type: "user_message",
+                          sessionRef: target,
+                          externalSessionId: target.externalSessionId,
+                          submissionId: matching ? "submission-1" : "other-submission",
+                          messageId: "message-1",
+                          timestamp: "2026-10-14T00:00:00Z",
+                          message: "hello",
+                          parts: [],
+                          state: "read",
+                        },
+                      }),
+                    ),
+                  ),
                 ),
-              );
-              expect(classified.kind).toBe("unknown");
-              owner.observe({
-                type: "transcript_event",
-                event: {
-                  type: "user_message",
-                  sessionRef: target,
-                  externalSessionId: target.externalSessionId,
-                  submissionId: matching ? "submission-1" : "other-submission",
-                  messageId: "message-1",
-                  timestamp: "2026-10-14T00:00:00Z",
-                  message: "hello",
-                  parts: [],
-                  state: "read",
-                },
-              });
-              return reconcileAcceptedOutcome(classified);
-            }),
+            ),
             "submission-1",
           ),
         );

@@ -51,6 +51,31 @@ const acknowledge = (
 ) => stream.acknowledge({ subscriptionId, cursor });
 
 describe("createTaskEventStream", () => {
+  test("a database reset replaces a pending snapshot with a new stream boundary", async () => {
+    const { stream } = createStream();
+    const frames: TaskEventStreamFrame[] = [];
+    const subscription = stream.subscribe({ cursor: null }, (frame) => {
+      frames.push(frame);
+    });
+    await flush();
+    expect(frames[0]).toMatchObject({ type: "snapshot_required", cursor: { epoch, sequence: 0 } });
+    stream.reset();
+    const boundary = stream.reset();
+    await flush();
+    expect(boundary).toEqual({ epoch, sequence: 2 });
+    expect(frames.at(-1)).toMatchObject({ type: "snapshot_required", cursor: boundary });
+    const next = stream.publish(event("after-reset"));
+    await flush();
+    expect(frames.at(-1)?.type).toBe("snapshot_required");
+    acknowledge(stream, subscription.subscriptionId, boundary);
+    await flush();
+    expect(frames.at(-1)).toMatchObject({
+      type: "change",
+      cursor: next,
+      event: { taskId: "task-after-reset" },
+    });
+    subscription.unsubscribe();
+  });
   test("recovers a future subscription cursor through its delivered snapshot boundary", async () => {
     const { stream } = createStream();
     const frames: TaskEventStreamFrame[] = [];

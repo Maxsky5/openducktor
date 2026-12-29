@@ -63,6 +63,9 @@ const createServices = (
     taskService: base,
     mergeDetection: noMergeDetection,
     taskEventStream: {
+      reset: () => {
+        throw new Error("Unexpected stream reset");
+      },
       publish: (event) => {
         events.push(event);
         return { epoch: "11111111-1111-4111-8111-111111111111", sequence: events.length };

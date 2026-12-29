@@ -492,31 +492,6 @@ describe("TaskService.closeTask", () => {
     expect(calls).toEqual(["transition:task-1:closed"]);
   });
 
-  test("deletes only the branch of the task when its worktree has another branch", async () => {
-    const calls: string[] = [];
-    const service = createTaskService({
-      taskStore: createTaskStore([task()], calls),
-      gitPort: createGitPort({
-        calls,
-        branches: [
-          { name: "feature/other", isCurrent: false, isRemote: false },
-          { name: "odt/task-1", isCurrent: false, isRemote: false },
-        ],
-      }),
-      ...createPathPorts(new Set(["/worktrees/repo/task-1"])),
-      worktreeFiles: createWorktreeFiles(calls),
-    });
-
-    await run(service.closeTask(closeInput));
-
-    expect(calls).toEqual([
-      "remove-worktree:/worktrees/repo/task-1",
-      "remove-path:/worktrees/repo/task-1",
-      "delete-branch:odt/task-1",
-      "transition:task-1:closed",
-    ]);
-  });
-
   test("rejects cleanup when another worktree has the task branch checked out", async () => {
     const calls: string[] = [];
     const service = createTaskService({

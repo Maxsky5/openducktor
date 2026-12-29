@@ -27,6 +27,7 @@ import { acquireForStartup } from "./shared/startup-resource";
 type StandaloneRunnerInput = CreateNodeHostDefaultPortsInput &
   Pick<
     CreateNodeHostCommandRouterInput,
+    | "clientVersion"
     | "lifecycleLogger"
     | "mcpBridgeDiscoveryMode"
     | "mcpHostBridge"
@@ -70,6 +71,7 @@ export const createNodeStandaloneRunner = (input: StandaloneRunnerInput) =>
           localAttachments: input.localAttachments ?? createLocalAttachmentAdapter(root, runnerId),
         },
         environment,
+        clientVersion,
         imageWorkers,
       );
       yield* initializeRunnerProfiles(store, machine, environment);

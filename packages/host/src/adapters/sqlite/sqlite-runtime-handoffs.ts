@@ -24,6 +24,7 @@ import type { SqliteTaskRepositoryContextProvider } from "./sqlite-task-reposito
 import {
   runtimeHandoffs,
   sideChats,
+  tasks,
   taskSessions,
   workspaceSessions,
   type HostDatabaseSession,

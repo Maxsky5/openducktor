@@ -2,7 +2,7 @@ import type { AzureDevOpsRepository } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { toHostValidationError } from "../../../effect/host-errors";
 import type { GitProviderRepositoryPort } from "../../../ports/git-provider-port";
-import type { GitProviderWorkspace } from "../../../ports/git-provider-workspace";
+import type { GitProviderReadScope } from "../../../ports/git-provider-workspace";
 import { parseAzureRepository } from "./models";
 import type { AzureDevOpsRestClient } from "./rest-client";
 
@@ -15,7 +15,7 @@ export const resolveAzureRepository = ({
 }: {
   client: AzureDevOpsRestClient;
   repositoryPort: GitProviderRepositoryPort<AzureDevOpsRepository>;
-  repoConfig: GitProviderWorkspace;
+  repoConfig: GitProviderReadScope;
   operation: string;
 }) =>
   Effect.gen(function* () {

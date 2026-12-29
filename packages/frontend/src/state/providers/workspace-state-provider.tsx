@@ -92,7 +92,12 @@ export function WorkspaceStateProvider({ children }: PropsWithChildren): ReactEl
     }
   }, [activeWorkspace, matchedActiveWorkspace]);
 
-  const { saveSettingsSnapshot } = useRepoSettingsOperations({ applyWorkspaceRecords });
+  const {
+    saveSettingsSnapshot,
+    saveAgentModelFavorites,
+    detectGithubRepository,
+    previewSettingsSnapshotRuntime,
+  } = useRepoSettingsOperations({ applyWorkspaceRecords });
 
   const workspaceStateValue = useMemo<WorkspaceStateContextValue>(
     () => ({
@@ -115,6 +120,9 @@ export function WorkspaceStateProvider({ children }: PropsWithChildren): ReactEl
       reorderWorkspaces,
       switchBranch,
       saveSettingsSnapshot,
+      saveAgentModelFavorites,
+      detectGithubRepository,
+      previewSettingsSnapshotRuntime,
     }),
     [
       activeBranch,
@@ -133,6 +141,9 @@ export function WorkspaceStateProvider({ children }: PropsWithChildren): ReactEl
       resolveWorkspacePath,
       reorderWorkspaces,
       saveSettingsSnapshot,
+      saveAgentModelFavorites,
+      detectGithubRepository,
+      previewSettingsSnapshotRuntime,
       selectWorkspace,
       switchBranch,
       workspaces,

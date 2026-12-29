@@ -1140,11 +1140,16 @@ function renderModel(
     workingDirectoryError: "Task task-1 has no available worktree.",
   };
   const mountConsumer = () =>
-    renderHook(() => useTerminals({ scope, isScopeLoading: false, ...scopeLoad }, dependencies), {
-      wrapper: ({ children }: PropsWithChildren) => (
-        <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
-      ),
-    });
+    renderHook(
+      ({ scope, isScopeLoading }: { scope: TerminalScope; isScopeLoading: boolean }) =>
+        useTerminals({ scope, isScopeLoading, ...scopeLoad }, dependencies),
+      {
+        initialProps: { scope, isScopeLoading: false },
+        wrapper: ({ children }: PropsWithChildren) => (
+          <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
+        ),
+      },
+    );
   const view = mountConsumer();
   return {
     ...view,

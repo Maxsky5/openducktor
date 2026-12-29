@@ -1,3 +1,4 @@
+import type { AgentSessionRecord } from "@openducktor/contracts";
 import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
 import { resolveWorkspaceBoard, type ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import {

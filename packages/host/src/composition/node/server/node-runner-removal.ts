@@ -50,7 +50,7 @@ export const createNodeRunnerRemoval = ({
     },
     publishBindings: ports.runners.publishBindings,
     publishFavorites: (runnerId, favorites) =>
-      eventBus?.publish({
+      eventBus.publish({
         channel: "openducktor://model-favorites-changed",
         payload: { runnerId, favorites },
       }),

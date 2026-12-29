@@ -512,7 +512,7 @@ export const createRemoteWorkInterface = (
               result.failure,
               "Registration refused. Check the token and the runner ID.",
             );
-          return remoteJson(result.success, 201);
+          return remoteJson(result.success, 201, {});
         }
         if (
           request.method !== "GET" ||

@@ -34,6 +34,11 @@ export const validateRepoActionFields = (fields: RepoActionFields): RepoActionFi
   return errors;
 };
 
+export const createRepoAction = (fields: RepoActionFields): RepoAction => ({
+  ...fields,
+  id: crypto.randomUUID(),
+});
+
 /** The delete of the default action clears the choice, so the first action becomes the default. */
 export const deleteRepoAction = (actions: RepoActions, actionId: string): RepoActions =>
   withLocalAction(actions, actionId, undefined);

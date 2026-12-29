@@ -19,7 +19,7 @@ import type { HostLifecycleLogger } from "../../host-lifecycle";
 export type NodeServerCoreInput = {
   /** The fetch of the Azure DevOps and GitLab REST adapters. */
   gitProviderFetch?: GitProviderFetch | undefined;
-  eventBus?: HostEventBusPort;
+  eventBus: HostEventBusPort;
   lifecycleLogger?: HostLifecycleLogger;
   onBackgroundFailure(failure: HostOperationErrorAggregate): Effect.Effect<void, never>;
   taskEventPublicationReporter: TaskEventPublicationReporter;

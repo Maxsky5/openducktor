@@ -1,3 +1,4 @@
+import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import type { WorkspaceRef } from "@openducktor/contracts";
 import "../../test-support/dom-environment";
 import { describe, expect, mock, test } from "bun:test";
