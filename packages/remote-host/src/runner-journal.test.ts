@@ -60,7 +60,8 @@ test("a failed cursor write rolls back acceptance and queue removal until the sa
         submissionId: "question",
       }),
     );
-    for (let i = 1; i <= 35; i++)
+    // Each fact costs several disk flushes, so a long replay belongs in the journal unit test.
+    for (let i = 1; i <= 3; i++)
       await run(facts.append({ kind: "session_activity", rootRef: ref, atMs: 2000 + i }));
     const firstRestart = await restartServer();
     const stalled = await wait(runnerId, "stalled");
@@ -73,7 +74,7 @@ test("a failed cursor write rolls back acceptance and queue removal until the sa
       ["question"],
     ]);
     expect(db.query("SELECT applied_cursor FROM runner_journal_cursors").values()).toEqual([]);
-    expect((await run(facts.readAfter(0, 40))).rows).toHaveLength(36);
+    expect((await run(facts.readAfter(0, 40))).rows).toHaveLength(4);
     expect(
       (await run(Effect.flip(firstRestart.server.dispatch("system_get_platform", { runnerId }))))
         .message,
@@ -87,15 +88,15 @@ test("a failed cursor write rolls back acceptance and queue removal until the sa
     expect(db.query("SELECT submission_id FROM session_message_queue_entries").values()).toEqual(
       [],
     );
-    expect(db.query("SELECT applied_cursor FROM runner_journal_cursors").values()).toEqual([[36]]);
+    expect(db.query("SELECT applied_cursor FROM runner_journal_cursors").values()).toEqual([[4]]);
     expect(
       await run(
         secondRestart.server.dispatch("workspace_session_get", { workspaceId, sessionId: "chat" }),
       ),
-    ).toMatchObject({ lastActivityAt: 2035 });
+    ).toMatchObject({ lastActivityAt: 2003 });
     await restartServer();
     await wait(runnerId, "online");
-    expect(await run(facts.readAfter(0, 40))).toEqual({ lastCursor: 36, rows: [] });
+    expect(await run(facts.readAfter(0, 40))).toEqual({ lastCursor: 4, rows: [] });
     expect(db.query("SELECT user_message_id FROM agent_session_turns").values()).toEqual([
       ["input"],
     ]);
