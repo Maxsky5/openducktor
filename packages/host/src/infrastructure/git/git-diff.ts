@@ -112,15 +112,14 @@ export const buildFileDiffs = (
         untrackedFiles.set(file.path, file);
       }
     }
-    results.push(
-      ...(yield* loadUntrackedDiffs(
-        runner,
-        workingDirectory,
-        untrackedFiles,
-        options.fullIndex === true,
-        budget,
-      )),
+    const untracked = yield* loadUntrackedDiffs(
+      runner,
+      workingDirectory,
+      untrackedFiles,
+      options.fullIndex === true,
+      budget,
     );
+    for (const entry of untracked) results.push(entry);
     results.sort((left, right) => left.file.localeCompare(right.file));
     return results;
   });

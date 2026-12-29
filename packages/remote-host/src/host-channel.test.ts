@@ -531,6 +531,32 @@ test("a cancel drops the unsent parts of a large result", async () => {
   expect(typesOf(read)).toEqual(["result_part"]);
 });
 
+test("sends file lists in parts and keeps the reply limit for an individual patch", async () => {
+  const files = Array.from({ length: 4000 }, (_, i) => ({
+    file: `src/file-${i}.ts`,
+    type: "modified",
+    additions: 1,
+    deletions: 0,
+    diff: "+one",
+  }));
+  const socket = createHost({
+    maxReplyBytes: 1024,
+    invoke: async () => ({ result: files }),
+  }).connect();
+  const list = socket.request({ method: "invoke", command: "git_get_diff", args: {} });
+  const patch = socket.request({ method: "invoke", command: "git_get_file_patch", args: {} });
+  await waitFor(
+    () => socket.reply(list) !== undefined && socket.reply(patch) !== undefined,
+    "Git replies",
+  );
+  expect(JSON.stringify(files).length).toBeGreaterThan(HOST_CHANNEL_RESULT_PART_BYTES);
+  expect(socket.result(list)).toEqual(files);
+  expect(socket.reply(patch)?.header).toMatchObject({
+    type: "error",
+    error: { kind: "reply_too_large" },
+  });
+});
+
 test("sends a host error and refuses a reply over the size limit", async () => {
   const socket = createHost({
     maxReplyBytes: 16,
