@@ -265,4 +265,25 @@ describe("agent-user-message-parts", () => {
 
     expect(serializeAgentUserMessagePartsToText([{ kind: "attachment", attachment }])).toBe("");
   });
+
+  test("adds no space for the attachments after a reference", () => {
+    const file = createFileReference();
+    const attachment = createAttachment();
+
+    expect(
+      serializeAgentUserMessagePartsToText([
+        { kind: "text", text: "see " },
+        { kind: "file_reference", file },
+        { kind: "attachment", attachment },
+        { kind: "attachment", attachment },
+      ]),
+    ).toBe("see @src/index.ts");
+    expect(
+      serializeAgentUserMessagePartsToText([
+        { kind: "file_reference", file },
+        { kind: "attachment", attachment },
+        { kind: "text", text: "please" },
+      ]),
+    ).toBe("@src/index.ts please");
+  });
 });

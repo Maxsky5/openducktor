@@ -1,3 +1,4 @@
+import { type AgentUserMessagePart, serializeAgentUserMessagePartsToText } from "@openducktor/core";
 import { describe, expect, test } from "bun:test";
 import { codexTurnItemsFromThreadRead, toHistoryMessage } from "./codex-app-server-transcript";
 import { codexUserInputListToText, toDisplayParts } from "./codex-user-input-display";
@@ -127,6 +128,42 @@ describe("Codex user inputs and display parts", () => {
     expect(codexUserInputListToText(input)).toBe(
       "Tell me what's in @apps/api/src/routes/auth.ts please",
     );
+  });
+
+  test.each([
+    { before: "Compare with ", after: "." },
+    { before: "Read ", after: ", please" },
+    { before: "Did you read ", after: "?" },
+    { before: "Fix the entry (", after: ") first" },
+    { before: "Look at ", after: "please" },
+    { before: "Look at ", after: " please" },
+  ])("reads the sent text back from history: $before@file$after", ({ before, after }) => {
+    const references: AgentUserMessagePart[] = [
+      {
+        kind: "file_reference",
+        file: { id: "src/a.ts", path: "src/a.ts", name: "a.ts", kind: "code" },
+      },
+      { kind: "skill_mention", skill: { id: "review", name: "review", path: "/skills/review" } },
+    ];
+    for (const reference of references) {
+      const parts: AgentUserMessagePart[] = [
+        { kind: "text", text: before },
+        reference,
+        { kind: "text", text: after },
+      ];
+      expect(codexUserInputListToText(toCodexTurnInputList(parts))).toBe(
+        serializeAgentUserMessagePartsToText(parts),
+      );
+    }
+  });
+
+  test("separates the sentences that another Codex client sends as text inputs", () => {
+    expect(
+      codexUserInputListToText([
+        { type: "text", text: "Read the file." },
+        { type: "text", text: "Then fix it." },
+      ]),
+    ).toBe("Read the file. Then fix it.");
   });
 
   test("adds a display boundary after Codex file chips before adjacent words", () => {
