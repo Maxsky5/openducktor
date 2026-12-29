@@ -12,7 +12,7 @@ import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { RUNTIME_DESCRIPTORS_BY_KIND } from "@openducktor/contracts";
 import type { AgentSessionGoalCommand, AgentSessionSummary } from "@openducktor/core";
 import { interruptedTurnResumeError } from "@openducktor/core";
-import { Effect } from "effect";
+import { Effect, Logger } from "effect";
 import {
   AgentSessionMessageAcceptedError,
   AgentSessionMessageRejectedError,
@@ -746,14 +746,24 @@ describe("Claude host live-session adapter", () => {
         }),
       );
       await Effect.runPromise(harness.adapter.startSession(startInput));
+      const logs: unknown[] = [];
+      const capture = Effect.provideService(
+        Logger.CurrentLoggers,
+        new Set([Logger.make(({ logLevel, message }) => logs.push([logLevel, message]))]),
+      );
       if (operation === "Stop") {
-        await Effect.runPromise(harness.adapter.stopSession(sessionRef));
+        await Effect.runPromise(harness.adapter.stopSession(sessionRef).pipe(capture));
         expect(harness.changes.filter((change) => change.type === "session_removed")).toHaveLength(
           1,
         );
       } else {
-        expect(await Effect.runPromise(harness.adapter.releaseRuntime())).toEqual([sessionRef]);
+        expect(await Effect.runPromise(harness.adapter.releaseRuntime().pipe(capture))).toEqual([
+          sessionRef,
+        ]);
       }
+      expect(logs).toEqual([
+        ["Warn", ["Claude input interruption failed.", "No interrupt receipt"]],
+      ]);
       expect(disposed).toBe(operation === "runtime release");
       expect(store.getForCleanup(current.externalSessionId)).toBeUndefined();
       expect(harness.changes).toContainEqual(
