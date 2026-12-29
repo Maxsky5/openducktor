@@ -560,7 +560,11 @@ test("AgentStudioWorkspaceScope reads another open workspace immediately and sta
   );
   try {
     await state.mount();
-    await state.waitFor(({ session }) => session !== null);
+    // The session shows before its read model is ready.
+    await state.waitFor(
+      ({ session, readModel }) =>
+        session !== null && readModel.sessionReadModelLoadState.kind === "ready",
+    );
     const storeBeforeSwitch = state.getLatest().store;
     const readModelBeforeSwitch = state.getLatest().readModel;
     expect(state.getLatest().session?.title).toBe("/b");

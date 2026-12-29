@@ -901,11 +901,26 @@ describe("useRuntimeTranscriptSessionHistory", () => {
 
   test("does not request history again after it is loaded", async () => {
     const readSessionHistory = mock(async () => []);
-    const harness = createHarness(session({ historyLoadState: "loaded" }), readSessionHistory);
+    const loadHistory = mock(async () => null);
+    const harness = createHarness(
+      session({
+        historyLoadState: "loaded",
+        sessionAssociation: {
+          kind: "workflow",
+          workspaceId: "workspace-1",
+          taskId: "task-1",
+          role: "build",
+        },
+      }),
+      readSessionHistory,
+      undefined,
+      loadHistory,
+    );
 
     try {
       await harness.mount();
       expect(readSessionHistory).not.toHaveBeenCalled();
+      expect(loadHistory).not.toHaveBeenCalled();
       expect(harness.getLatest().transcriptState).toEqual({ kind: "visible" });
     } finally {
       await harness.unmount();

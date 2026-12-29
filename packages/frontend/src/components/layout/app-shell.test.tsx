@@ -102,6 +102,7 @@ import { WorkspaceActivityContext } from "@openducktor/frontend-core/workspace-a
 import { SettingsModalProvider } from "@/components/features/settings/settings-modal";
 import { FeatureTourProvider } from "@/features/feature-tour/feature-tour-context";
 import { FeatureTourDialogHost } from "@/features/feature-tour/feature-tour-dialog-host";
+import { featureTourDialogLoader } from "@/features/feature-tour/feature-tour-dialog-loader";
 import { DiagnosticsPanelProvider } from "@/components/features/diagnostics";
 import {
   type TaskWorkflowActions,
@@ -643,6 +644,14 @@ async function prepareFirstWorkspace() {
   fireEvent.click(continueToModels);
   return screen.findByRole("button", { name: "Create workspace" });
 }
+
+// The shell loads these views in real time, and the fake clock of findBy does not wait for them.
+await Promise.all([
+  featureTourDialogLoader.load(),
+  import("@/components/features/repository/open-repository-modal"),
+  import("@/components/features/settings/settings-dialog"),
+  import("@/pages/onboarding/onboarding-page"),
+]);
 
 describe("AppShell", () => {
   beforeEach(() => {
