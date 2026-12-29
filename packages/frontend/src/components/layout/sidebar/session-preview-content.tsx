@@ -179,9 +179,7 @@ function SessionPreviewHeader({
   const workspaceDraft = entry.context.kind === "workspace_draft" ? entry.context : null;
   const sessionRole = workspaceSession?.roleSnapshot;
   const runnerId = sessionEntryRunnerId(entry);
-  const runner = runnerId ? (
-    <RunnerOwner runnerId={runnerId} pending={!!task?.pendingRunnerId} expanded />
-  ) : null;
+  const runner = runnerId ? <RunnerOwner runnerId={runnerId} task={task} expanded /> : null;
   return (
     <header className="space-y-3 p-4 pb-3">
       <div className="flex items-start gap-3">

@@ -4,6 +4,8 @@ import { expect, test } from "bun:test";
 import type { RunnerSummary } from "@openducktor/contracts";
 import { createMemoryClientStorage } from "../../platform/client-storage";
 import { runnerQueryKeys } from "../../queries/runner-keys";
+import { taskQueryKeys } from "../../queries/tasks";
+import { createTaskCardFixture } from "../../test-support/shared-test-fixtures";
 import { rememberManualLaunch } from "../../queries/runners";
 import { effectiveRepoConfigFixture } from "../../test-support/repo-config-fixture";
 import { TEST_RUNNER_ID, testTwoRunnerWorkspace } from "../../test-support/runner-fixture";
@@ -226,6 +228,46 @@ test("an early runner change blocks launch until its settings arrive and never r
     await h.dispose();
   }
 });
+
+test.each(["prepared", "absent"])(
+  "an open dialog follows a start through recovery to %s",
+  async (state) => {
+    const h = setup();
+    h.publish("online", "online");
+    const placement = { runnerId: null, pendingRunnerId: h.remote.runnerId };
+    const task = createTaskCardFixture({ id: specRequest.taskId, ...placement });
+    const publish = (card: typeof task) =>
+      h.connection.queryClient.setQueryData(taskQueryKeys.repoData({ workspaceId: "repo" }), {
+        tasks: [card],
+      });
+    try {
+      publish(task);
+      await h.harness.mount();
+      await h.harness.update({ ...specRequest, placement });
+      expect(h.choice().reason).toContain("starting");
+      await h.harness.run(() => publish({ ...task, startUnconfirmed: true }));
+      await h.harness.waitFor(
+        ({ runnerChoice }) => runnerChoice.reason?.includes("unconfirmed") === true,
+      );
+      expect(h.choice().ready).toBe(false);
+      expect(h.reads).toEqual([]);
+      const assigned = state === "prepared";
+      await h.harness.run(() =>
+        publish({ ...task, pendingRunnerId: null, runnerId: assigned ? h.remote.runnerId : null }),
+      );
+      await h.harness.waitFor(
+        ({ repoSettings }) => repoSettings?.branchPrefix === (assigned ? "studio" : "local"),
+      );
+      expect(h.choice()).toMatchObject({
+        ready: true,
+        locked: assigned,
+        runnerId: assigned ? h.remote.runnerId : TEST_RUNNER_ID,
+      });
+    } finally {
+      await h.dispose();
+    }
+  },
+);
 
 test("a pinned task reads only its own runner and surfaces its checkout failure", async () => {
   const settings = Promise.withResolvers<void>();

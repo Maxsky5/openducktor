@@ -4,6 +4,7 @@ import { enrichTask, enrichTasks } from "../support/task-workflow-helpers";
 import type { CreateTaskServiceInput, TaskService } from "../task-service";
 import { resolveRuntimeOwnershipScopeInCatalog } from "../../workspaces/workspace-session-import-owners";
 import { requireCheckout } from "../../../domain/workspace-checkout";
+import type { ListTasksInput } from "../task-inputs";
 
 export const createTaskQueryUseCases = ({
   taskStore,
@@ -11,6 +12,7 @@ export const createTaskQueryUseCases = ({
   settingsConfig,
   workspaceSettingsService,
   checkoutReads,
+  isPlacementActive,
 }: CreateTaskServiceInput): Pick<
   TaskService,
   | "searchTasks"
@@ -25,6 +27,19 @@ export const createTaskQueryUseCases = ({
   | "agentSessionsListForTasks"
   | "agentSessionUpsert"
 > => {
+  const listTasks = (input: ListTasksInput) =>
+    Effect.gen(function* () {
+      const cards = enrichTasks(taskWorkflows, yield* taskStore.listTasks(input));
+      for (const card of cards) {
+        if (!card.pendingRunnerId) continue;
+        const active = yield* isPlacementActive({
+          workspaceId: input.workspaceId,
+          taskId: card.id,
+        });
+        if (!active) card.startUnconfirmed = true;
+      }
+      return cards;
+    });
   return {
     findTask: (input) =>
       taskStore
@@ -41,22 +56,16 @@ export const createTaskQueryUseCases = ({
         .pipe(
           Effect.map((result) => ({ ...result, tasks: enrichTasks(taskWorkflows, result.tasks) })),
         ),
-    listTasks: (input) =>
-      Effect.gen(function* () {
-        const tasks = yield* taskStore.listTasks(input);
-        return enrichTasks(taskWorkflows, tasks);
-      }),
+    listTasks,
 
     listKanbanTasks(input) {
       return Effect.gen(function* () {
         // The board settings belong to the server, so the read needs no runner operation.
         const settings = yield* settingsConfig.readGlobalConfig();
-        const tasks = yield* taskStore.listTasks({
+        return yield* listTasks({
           ...input,
           doneVisibleDays: settings.kanban.doneVisibleDays,
         });
-
-        return enrichTasks(taskWorkflows, tasks);
       });
     },
 

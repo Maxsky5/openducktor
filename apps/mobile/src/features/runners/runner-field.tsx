@@ -7,6 +7,7 @@ import {
 import {
   runnerCaption,
   runnerPickerHint,
+  type TaskPlacement,
 } from "@openducktor/frontend-core/connection/runner-selection";
 import { FormField, MenuSelect } from "@/ui/form-rows";
 import { Text } from "@/ui/text";
@@ -44,24 +45,12 @@ export function RunnerIcon({
   );
 }
 
-export function TaskRunnerLabel({
-  task,
-}: {
-  task: { runnerId: string | null; pendingRunnerId: string | null };
-}) {
+export function TaskRunnerLabel({ task }: { task: TaskPlacement }) {
   const runnerId = task.runnerId ?? task.pendingRunnerId;
-  return runnerId ? (
-    <RunnerLabel runnerId={runnerId} pending={Boolean(task.pendingRunnerId)} />
-  ) : null;
+  return runnerId ? <RunnerLabel runnerId={runnerId} task={task} /> : null;
 }
-export function RunnerLabel({
-  runnerId,
-  pending = false,
-}: {
-  runnerId: string;
-  pending?: boolean;
-}) {
-  const identity = useRunnerIdentity(runnerId, pending);
+export function RunnerLabel({ runnerId, task }: { runnerId: string; task?: TaskPlacement }) {
+  const identity = useRunnerIdentity(runnerId, task);
   return identity ? <RunnerName identity={identity} /> : null;
 }
 

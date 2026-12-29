@@ -69,21 +69,42 @@ function isOnlyRunner(list: RunnersListResult | undefined, runnerId: string | nu
   return !others.length && only?.runnerId === runnerId && only.status === "online";
 }
 
-export function useRunnerIdentity(runnerId: string | null | undefined, pending = false) {
+function pendingStartReason(
+  task: TaskPlacement | null | undefined,
+  runner: RunnerSummary | undefined,
+) {
+  if (!task?.pendingRunnerId) return null;
+  if (!task.startUnconfirmed) return "This task is starting. Please wait.";
+  const action = runner?.kind === "embedded" ? "Restart the host" : "Reconnect the runner";
+  return `The previous start is unconfirmed. ${action} to check the task worktree.`;
+}
+
+export function useRunnerIdentity(
+  runnerId: string | null | undefined,
+  task?: TaskPlacement | null,
+) {
   const { data, error } = useRunners();
   if (!runnerId || (!data && !error)) return;
-  if (!error && isOnlyRunner(data, runnerId)) return;
   const runner = data?.runners.find((row) => row.runnerId === runnerId);
-  const name = runner?.displayName ?? "Runner";
   if (error || !runner) {
     return {
       status: undefined,
-      label: `${name} unavailable`,
+      label: `${runner?.displayName ?? "Runner"} unavailable`,
       problem: error?.message ?? "Check the connection under Runners.",
     };
   }
-  if (pending && runner.status === "online") return;
-  if (pending && runner.status === "offline") {
+  return runnerIdentity(runner, isOnlyRunner(data, runnerId), task);
+}
+
+function runnerIdentity(runner: RunnerSummary, only: boolean, task?: TaskPlacement | null) {
+  const name = runner.displayName;
+  if (task?.pendingRunnerId && runner.status === "online") {
+    if (!task.startUnconfirmed) return;
+    const label = only ? "Start unconfirmed" : `Start unconfirmed on ${name}`;
+    return { status: runner.status, label, problem: pendingStartReason(task, runner) };
+  }
+  if (only) return;
+  if (task?.pendingRunnerId && runner.status === "offline") {
     const label = `Start pending on ${name}`;
     return { status: runner.status, label, problem: `${label}. Reconnect to check the result.` };
   }
@@ -151,7 +172,7 @@ export const useRunnerSelection = (
     preferenceError ??
     error?.message ??
     runnerBlockReason(data, runnerId, workspace) ??
-    (task?.pendingRunnerId ? "This task is starting. Please wait." : null);
+    pendingStartReason(task, runner);
   const locked = Boolean(task?.runnerId || task?.pendingRunnerId);
   const checkouts = workspace?.checkouts;
   useEffect(() => {

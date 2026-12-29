@@ -63,12 +63,28 @@ const removeStaleSocket = async (path: string) => {
   }
 };
 
+const guardName = (key: readonly string[]) => "guard-" + localKey(JSON.stringify(key));
+
+export const isOperationGuardHeld = (root: string, key: readonly string[]) =>
+  Effect.tryPromise({
+    try: async () => {
+      const path = socketPath(await localEndpointDirectory(root), guardName(key));
+      return (await occupied(path, false)) === "busy";
+    },
+    catch: (cause) =>
+      new HostOperationError({
+        operation: "host.operationGuard",
+        message: "Cannot check the operation across local hosts. Check the local socket directory.",
+        cause,
+      }),
+  });
+
 const acquire = async (
   root: string,
   key: readonly string[],
   wait: boolean,
 ): Promise<Release | null> => {
-  const name = "guard-" + localKey(JSON.stringify(key));
+  const name = guardName(key);
   const path = socketPath(await localEndpointDirectory(root), name);
   for (;;) {
     const release = await bind(path);

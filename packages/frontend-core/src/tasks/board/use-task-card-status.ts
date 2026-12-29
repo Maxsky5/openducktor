@@ -19,13 +19,11 @@ export function hasTaskCardStatus({ task, taskSessions, autoCloseFailure }: Task
 }
 
 export function useTaskCardStatus({ task, taskSessions, autoCloseFailure }: TaskCardStatusProps) {
-  const identity = useRunnerIdentity(
-    task.runnerId ?? task.pendingRunnerId,
-    Boolean(task.pendingRunnerId),
-  );
+  const identity = useRunnerIdentity(task.runnerId ?? task.pendingRunnerId, task);
   // Several sessions can report the same connection failure.
   const issues = new Map<string, string>();
-  if (identity?.problem) issues.set(identity.problem, "Runner connection");
+  if (identity?.problem)
+    issues.set(identity.problem, identity.status === "online" ? "Task start" : "Runner connection");
   for (const session of taskSessions) {
     const reason = session.statusUnavailableReason;
     if (!reason || issues.has(reason)) continue;

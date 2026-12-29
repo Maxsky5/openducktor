@@ -2,6 +2,7 @@ import { runnerIdSchema } from "@openducktor/contracts";
 import type { Effect } from "effect";
 import { z } from "zod";
 import type { TryGuard } from "./operation-guard-port";
+import type { HostOperationError } from "../effect/host-errors";
 
 export const changeSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("workspace_removed"), workspaceId: z.string().min(1) }),
@@ -26,4 +27,5 @@ export type CommittedChange = z.infer<typeof changeSchema>;
 export type ServerInstancePort = {
   notify(change: CommittedChange): Effect.Effect<void>;
   tryGuard: TryGuard;
+  isGuardHeld(key: readonly string[]): Effect.Effect<boolean, HostOperationError>;
 };

@@ -555,12 +555,13 @@ test("an online runner reservation blocks a second start without a connection wa
   const { list, remote } = testTwoRunnerWorkspace();
   const connection = createTestClientConnection();
   connection.queryClient.setQueryData(runnersListQueryOptions().queryKey, list);
+  const pending = { runnerId: null, pendingRunnerId: remote.runnerId, startUnconfirmed: false };
   const harness = createRuntimeHookHarness(
-    (pendingRunnerId: string) => ({
-      identity: useRunnerIdentity(pendingRunnerId, true),
-      choice: useRunnerSelection(undefined, { runnerId: null, pendingRunnerId }),
+    (task: typeof pending) => ({
+      identity: useRunnerIdentity(task.pendingRunnerId, task),
+      choice: useRunnerSelection(undefined, task),
     }),
-    remote.runnerId,
+    pending,
     { connection },
   );
   try {
@@ -569,6 +570,12 @@ test("an online runner reservation blocks a second start without a connection wa
     expect(identity).toBeUndefined();
     expect(choice).toMatchObject({ runnerId: remote.runnerId, locked: true, ready: false });
     expect(choice.reason).toBe("This task is starting. Please wait.");
+    await harness.update({ ...pending, startUnconfirmed: true });
+    const unresolved = harness.getLatest();
+    expect(unresolved.identity?.label).toBe("Start unconfirmed on Studio");
+    expect(unresolved.identity?.problem).toContain("Reconnect the runner");
+    expect(unresolved.choice.ready).toBe(false);
+    expect(unresolved.identity?.problem).toBe(unresolved.choice.reason);
   } finally {
     await harness.unmount();
     await connection.dispose();

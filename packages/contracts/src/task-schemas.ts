@@ -89,6 +89,8 @@ export const taskWorkflowStepStateSchema = z.strictObject({
 });
 export type TaskWorkflowStepState = z.infer<typeof taskWorkflowStepStateSchema>;
 export const taskCardSchema = taskRecordDataSchema.extend({
+  /** The reservation remains, but no host is preparing or checking the task. */
+  startUnconfirmed: z.boolean().optional(),
   workflow: workflowReferenceSchema,
   workflowSteps: z.array(taskWorkflowStepStateSchema),
   availableActions: z.array(taskActionSchema),
