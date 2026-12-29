@@ -575,25 +575,35 @@ describe("CodexAppServerAdapter repository sessions", () => {
     },
   );
 
-  test("does not claim the repository title on a send after its name write failed", async () => {
+  test("rejects a failed rename on resume with a model and sends without retrying it", async () => {
     const transport = new NameFailingTransport("runtime-live", false);
     const adapter = createAdapterWithTransport(transport);
+    const sessionScope = { kind: "repository", workspaceId: "repo", title: "Fairnest" } as const;
+    const ref = codexSessionRuntimeRef("thread-resume", { sessionScope });
 
-    await adapter.resumeSession({
-      ...codexSessionRef("thread-resume"),
-      sessionScope: { kind: "repository", workspaceId: "repo", title: "Fairnest" },
-      systemPrompt: "Use the repo rules.",
+    await expect(adapter.resumeSession(ref)).rejects.toThrow("name failed");
+    expect(transport.calls.find(({ method }) => method === "thread/resume")?.params).toMatchObject({
+      config: repositoryThreadConfig,
+      model: "gpt-5",
+      developerInstructions: "Use the repo rules.",
     });
 
     await adapter.sendUserMessage(
       codexUserMessageInput({
-        externalSessionId: "thread-resume",
-        sessionScope: { kind: "repository", workspaceId: "repo", title: "Fairnest" },
+        externalSessionId: ref.externalSessionId,
+        sessionScope,
         parts: [{ kind: "text", text: "Continue" }],
       }),
     );
 
-    expect((await readLiveSession(adapter, "thread-resume")).title).toBe("Live Codex session");
+    expect(transport.calls.filter(({ method }) => method === "thread/name/set")).toHaveLength(1);
+    expect(transport.calls.at(-1)).toMatchObject({
+      method: "turn/start",
+      params: { threadId: ref.externalSessionId },
+    });
+    expect((await readLiveSession(adapter, ref.externalSessionId)).title).toBe(
+      "Live Codex session",
+    );
   });
 
   test("rejects stale history identity before changing a retained session", async () => {
@@ -740,6 +750,7 @@ describe("CodexAppServerAdapter repository sessions", () => {
         }),
       ),
     ).resolves.toBeDefined();
+    expect((await readLiveSession(adapter, "thread-history")).title).toBe("Live Codex session");
     expect(transport.calls.find((call) => call.method === "thread/resume")?.params).toEqual({
       config: repositoryThreadConfig,
       threadId: "thread-history",

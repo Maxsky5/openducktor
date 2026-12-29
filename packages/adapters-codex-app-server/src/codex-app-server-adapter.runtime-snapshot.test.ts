@@ -1,10 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import {
   codexSessionRef,
   codexSessionRuntimeRef,
   codexStartSessionInput,
   createAdapterWithTransport,
   createHarness,
+  createHistoryTransport,
   createRuntimeStreamSubscription,
   readLiveSession,
   readPendingQuestion,
@@ -29,7 +30,12 @@ class ThreadIdOnlyResumeTransport extends RecordingTransport {
 describe("CodexAppServerAdapter runtime snapshots", () => {
   test("keeps real pending input visible after a Codex idle history load", async () => {
     const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
-    const { adapter } = createHarness({ subscribeEvents });
+    const readTurns = mock(async () => []);
+    const transport = createHistoryTransport(
+      { id: "thread-idle", status: { type: "idle" } },
+      readTurns,
+    );
+    const adapter = createAdapterWithTransport(transport, { subscribeEvents });
     await adapter.resumeSession(codexSessionRuntimeRef("thread-idle"));
     emitServerRequest({
       id: "idle-question",
@@ -55,6 +61,7 @@ describe("CodexAppServerAdapter runtime snapshots", () => {
     const question = await readPendingQuestion(adapter, "thread-idle");
 
     await adapter.loadSessionHistory(codexSessionRef("thread-idle"));
+    expect(readTurns).toHaveBeenCalledTimes(1);
 
     expect(await readLiveSession(adapter, "thread-idle")).toMatchObject({
       activity: "waiting_for_question",

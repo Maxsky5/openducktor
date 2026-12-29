@@ -14,7 +14,6 @@ import {
   createAdapterWithTransport,
   createHarness,
   createRuntimeStreamSubscription,
-  defaultCodexEffectivePolicy,
   defaultCodexRuntimeConfig,
   flushCodexAdapterWork,
   RecordingTransport,
@@ -36,7 +35,13 @@ const workflowThreadConfig = (role: AgentRole) =>
 const expectedTurnPolicy = (workingDirectory: string) => ({
   approvalPolicy: "on-request",
   approvalsReviewer: "auto_review",
-  sandboxPolicy: codexSandboxPolicy(defaultCodexEffectivePolicy(), workingDirectory),
+  sandboxPolicy: {
+    type: "workspaceWrite",
+    writableRoots: [workingDirectory],
+    networkAccess: false,
+    excludeTmpdirEnvVar: true,
+    excludeSlashTmp: true,
+  },
 });
 const codexPolicy = (
   config: ReturnType<typeof defaultCodexRuntimeConfig>,
@@ -260,8 +265,8 @@ describe("CodexAppServerAdapter lifecycle", () => {
     });
   });
 
-  test("preserves a resumed workflow title when applying later session context", async () => {
-    const { adapter } = createHarness();
+  test("preserves the title and sandbox of a resumed build session on its first send", async () => {
+    const { adapter, transports } = createHarness();
     await expect(
       adapter.resumeSession(codexSessionRuntimeRef("thread-custom-title")),
     ).resolves.toMatchObject({
@@ -274,6 +279,13 @@ describe("CodexAppServerAdapter lifecycle", () => {
       }),
     );
 
+    const calls = transports.get("runtime-live")?.calls;
+    expect(calls?.find(({ method }) => method === "thread/resume")?.params).toMatchObject(
+      expectedThreadPolicy,
+    );
+    expect(calls?.find(({ method }) => method === "turn/start")?.params).toMatchObject(
+      expectedTurnPolicy("/repo"),
+    );
     expect(adapter.listLiveSessionSnapshots("runtime-live")).toContainEqual(
       expect.objectContaining({
         title: "Live Codex session",

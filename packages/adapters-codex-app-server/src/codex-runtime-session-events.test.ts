@@ -1,4 +1,5 @@
 import {
+  childQuestionRequest,
   codexSessionStateFixture,
   createRuntimeStreamSubscription,
   flushCodexAdapterWork,
@@ -992,23 +993,31 @@ describe("CodexRuntimeSessionEvents", () => {
     );
   });
 
-  test("emits and resolves nested grandchild approvals through the grandchild event identity", async () => {
+  test.each(["root", "all"])("routes grandchild approvals with %s retained", async (scope) => {
     const { subscribeEvents, emitNotification, emitServerRequest } =
       createRuntimeStreamSubscription();
     const rootSession = createSession("root-thread");
+    const parentSession = createSession("child-thread");
     const grandchildSession = createRoutedSession(rootSession, "grandchild-thread");
+    const sessions = new Map([[rootSession.threadId, rootSession]]);
+    if (scope === "all") {
+      sessions.set(parentSession.threadId, parentSession);
+      sessions.set(grandchildSession.threadId, grandchildSession);
+    }
     const subagents = new CodexSubagentLinkState();
     linkSubagent(subagents, rootSession.threadId, "child-thread");
     linkSubagent(subagents, "child-thread", grandchildSession.threadId);
     const pendingInput = new CodexPendingInputState();
+    const parentEvents: AgentEvent[] = [];
     const grandchildEvents: unknown[] = [];
     const sessionEvents = new CodexSessionEventBus();
+    sessionEvents.subscribe(codexSessionRef(parentSession), (event) => parentEvents.push(event));
     sessionEvents.subscribe(codexSessionRef(grandchildSession), (event) =>
       grandchildEvents.push(event),
     );
     const runtimeEvents = createRuntimeEvents({
       subscribeEvents,
-      sessions: new Map([[rootSession.threadId, rootSession]]),
+      sessions,
       subagents,
       pendingInput,
       sessionEvents,
@@ -1044,9 +1053,21 @@ describe("CodexRuntimeSessionEvents", () => {
       entry: { threadId: grandchildSession.threadId },
     });
     const requestId = pending?.entry.request.requestId;
+    if (scope === "all") {
+      expect(parentEvents).toContainEqual(
+        expect.objectContaining({
+          type: "approval_required",
+          requestId,
+          externalSessionId: parentSession.threadId,
+          parentExternalSessionId: parentSession.threadId,
+          childExternalSessionId: grandchildSession.threadId,
+        }),
+      );
+    }
     expect(grandchildEvents).toContainEqual(
       expect.objectContaining({
         type: "approval_required",
+        requestId,
         externalSessionId: grandchildSession.threadId,
         parentExternalSessionId: "child-thread",
         childExternalSessionId: grandchildSession.threadId,
@@ -1415,14 +1436,18 @@ describe("CodexRuntimeSessionEvents", () => {
     });
   });
 
-  test("routes buffered child server requests through a loaded linked parent", async () => {
+  test("delivers a child question to its retained parent when the child is absent", async () => {
     const { subscribeEvents, emitServerRequest } = createRuntimeStreamSubscription();
     const parentSession = createSession("parent-thread");
     const sessions = new Map([[parentSession.threadId, parentSession]]);
     const pendingInput = new CodexPendingInputState();
     const subagents = new CodexSubagentLinkState();
     linkSubagent(subagents, "parent-thread", "child-thread");
+    const sessionEvents = new CodexSessionEventBus();
+    const parentEvents: AgentEvent[] = [];
+    sessionEvents.subscribe(codexSessionRef(parentSession), (event) => parentEvents.push(event));
     const runtimeEvents = createRuntimeEvents({
+      sessionEvents,
       subscribeEvents,
       sessions,
       pendingInput,
@@ -1430,33 +1455,20 @@ describe("CodexRuntimeSessionEvents", () => {
     });
 
     await runtimeEvents.ensureRuntimeEventSubscription("runtime-1");
-    emitServerRequest({
-      id: 50,
-      method: "item/tool/requestUserInput",
-      params: {
-        autoResolutionMs: null,
-        isBlocking: true,
-        itemId: "child-question-item",
-        threadId: "child-thread",
-        turnId: "turn-child",
-        questions: [
-          {
-            id: "question-item-1",
-            header: "Choose",
-            question: "Proceed?",
-            isOther: false,
-            isSecret: false,
-            options: [
-              { label: "Yes", description: "Continue" },
-              { label: "No", description: "Stop" },
-            ],
-          },
-        ],
-      },
-    });
+    const request = childQuestionRequest();
+    emitServerRequest(request);
     await flushCodexAdapterWork();
 
-    expect(pendingInput.nativeRequest("runtime-1", "child-thread", 50)?.entry).toMatchObject({
+    const pending = pendingInput.nativeRequest("runtime-1", "child-thread", request.id);
+    expect(parentEvents).toContainEqual(
+      expect.objectContaining({
+        type: "question_required",
+        externalSessionId: parentSession.threadId,
+        childExternalSessionId: "child-thread",
+        requestId: pending?.entry.request.requestId,
+      }),
+    );
+    expect(pending?.entry).toMatchObject({
       threadId: "child-thread",
       route: {
         parentExternalSessionId: "parent-thread",

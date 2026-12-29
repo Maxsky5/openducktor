@@ -191,6 +191,32 @@ export const createRuntimeStreamSubscription = () => {
   };
 };
 
+export const childQuestionRequest = () =>
+  ({
+    id: 50,
+    method: "item/tool/requestUserInput",
+    params: {
+      autoResolutionMs: null,
+      isBlocking: true,
+      itemId: "child-question-item",
+      threadId: "child-thread",
+      turnId: "turn-child",
+      questions: [
+        {
+          id: "question-item-1",
+          header: "Choose",
+          question: "Proceed?",
+          isOther: false,
+          isSecret: false,
+          options: [
+            { label: "Yes", description: "Continue" },
+            { label: "No", description: "Stop" },
+          ],
+        },
+      ],
+    },
+  }) satisfies CodexAppServerProtocolMessage;
+
 /** The first pending approval of a live session, after the adapter processed the runtime events. */
 export const readPendingApproval = async (
   adapter: CodexAppServerAdapter,

@@ -283,26 +283,27 @@ test("passes the exact session identity through transient navigation state", asy
   );
 });
 
-test.each([{ runtimeKind: "opencode" as const }, { workingDirectory: "/other" }])(
-  "rejects a matching native ID from another runtime or worktree: %o",
-  async (difference) => {
-    const navigate = mock(() => {});
-    const reportStale = mock(() => {});
-    await navigateToNotificationTarget(
-      target,
-      createDependencies({
-        activeWorkspaceId: "workspace",
-        workspaces: [{ workspaceId: "workspace" }],
-        loadTasks: async () => [createTaskCardFixture({ id: "task-1" })],
-        loadTaskSessions: async () => [{ ...session, ...difference }],
-        navigate,
-        reportStale,
-      }),
-    );
-    expect(reportStale).toHaveBeenCalledWith("The exact Agent Session is no longer available.");
-    expect(navigate).not.toHaveBeenCalled();
-  },
-);
+test.each([
+  { runtimeKind: "opencode" as const },
+  { workingDirectory: "/other" },
+  { externalSessionId: "other-session" },
+])("never opens another session of the task: %o", async (difference) => {
+  const navigate = mock(() => {});
+  const reportStale = mock(() => {});
+  await navigateToNotificationTarget(
+    target,
+    createDependencies({
+      activeWorkspaceId: "workspace",
+      workspaces: [{ workspaceId: "workspace" }],
+      loadTasks: async () => [createTaskCardFixture({ id: "task-1" })],
+      loadTaskSessions: async () => [{ ...session, ...difference }],
+      navigate,
+      reportStale,
+    }),
+  );
+  expect(reportStale).toHaveBeenCalledWith("The exact Agent Session is no longer available.");
+  expect(navigate).not.toHaveBeenCalled();
+});
 
 test.each(["missing", "failed"])(
   "checks a %s notification target before asking to discard edits",

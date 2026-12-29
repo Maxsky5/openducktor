@@ -5,6 +5,7 @@ import {
 } from "@openducktor/contracts";
 import type { AgentEvent } from "@openducktor/core";
 import {
+  childQuestionRequest,
   codexSessionRuntimeRef,
   codexStartSessionInput,
   codexTurnFixture,
@@ -32,7 +33,7 @@ const requireTransport = (transports: Map<string, RecordingTransport>): Recordin
 };
 
 describe("CodexAppServerAdapter approvals", () => {
-  test("answers the approval of a spawned child from its parent session", async () => {
+  test("answers the approval and question of a spawned child from its parent session", async () => {
     const { subscribeEvents, emitNotification, emitServerRequest } =
       createRuntimeStreamSubscription();
     const { adapter, respondServerRequest } = createHarness({ subscribeEvents });
@@ -86,6 +87,22 @@ describe("CodexAppServerAdapter approvals", () => {
       { decision: "accept" },
       undefined,
       expect.any(Function),
+    );
+
+    const request = childQuestionRequest();
+    emitServerRequest(request);
+    const question = await readPendingQuestion(adapter, "child-thread");
+    await adapter.replyLiveQuestion({
+      runtimeId: "runtime-live",
+      externalSessionId: "parent-thread",
+      requestId: question.requestId,
+      answers: [["Yes"]],
+    });
+    expect(respondServerRequest).toHaveBeenCalledWith(
+      "runtime-live",
+      request.id,
+      { answers: { "question-item-1": { answers: ["Yes"] } } },
+      undefined,
     );
   });
 
