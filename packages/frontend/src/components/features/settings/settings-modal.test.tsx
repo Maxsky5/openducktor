@@ -1,4 +1,4 @@
-import { beforeAll, expect, mock, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
 import {
   OPENCODE_RUNTIME_DESCRIPTOR,
   knownRuntimeKindValues,
@@ -55,17 +55,15 @@ import {
 
 type SettingsContent = ReturnType<typeof within>;
 /** The overview row of a prompt, named by its label. */
-// The app loads the dialog before the user can open it.
-beforeAll(preloadSettingsDialog);
-
 const promptRow = (content: SettingsContent, label: string) =>
   content.getByRole("button", { name: label });
 /** An open prompt shows its editor, with the prompt label as its heading. */
 const isSelectedPrompt = (content: SettingsContent, label: string) =>
   content.queryByRole("heading", { name: label }) !== null;
 
-// The tour host loads the dialog and its scenes lazily. Load both here, so no test pays for the
-// first load.
+// The app loads Settings before the user can open it, and the tour host loads its dialog and scenes
+// lazily. A hook has the time limit of a test, so these loads run before the tests.
+await preloadSettingsDialog();
 await (
   await import("@/features/feature-tour/feature-tour-dialog-loader")
 ).featureTourDialogLoader.load();
