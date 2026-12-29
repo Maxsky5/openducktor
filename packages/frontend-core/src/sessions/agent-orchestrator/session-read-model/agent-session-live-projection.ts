@@ -571,7 +571,7 @@ const settleRemovedDirectSession = (session: AgentSessionState): AgentSessionSta
   };
 };
 
-const resetSessionLiveStateForSnapshot = (
+export const resetSessionLiveStateForSnapshot = (
   session: AgentSessionState,
   hasLiveSnapshot: boolean,
 ): AgentSessionState => {

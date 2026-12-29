@@ -8,7 +8,9 @@ import type { AgentSessionIdentity, AgentSessionState } from "../../../types/age
 import type { AgentSessionTransientFault } from "../../../types/agent-session-transient-fault";
 import type { ActiveWorkspace } from "../../../types/session-slices";
 import { agentSessionRefKey } from "@openducktor/core";
+import { settleUnverifiedSessionHistory } from "../history/session-history-freshness";
 import { createSessionMessagesState } from "../support/messages";
+import { resetSessionLiveStateForSnapshot } from "./agent-session-live-projection";
 
 export const workspaceSessionIdentity = (record: WorkspaceSession): AgentSessionIdentity | null =>
   record.externalSessionId === null
@@ -100,16 +102,12 @@ export const projectWorkspaceSessionRecord = (
   if (current) {
     session = current;
   } else if (prior) {
-    session = {
-      ...prior,
-      status: "idle",
-      livePresence: "absent",
-      pendingApprovals: [],
-      pendingQuestions: [],
-      contextUsage: null,
-      pendingUserMessageStartedAt: undefined,
-      runtimeStatusMessage: null,
-    };
+    // The live projection drops a chat that its snapshot omits. The record keeps the chat, which then
+    // settles as an omitted task session does.
+    session = resetSessionLiveStateForSnapshot(
+      settleUnverifiedSessionHistory(prior, undefined),
+      false,
+    );
   } else {
     session = {
       ...identity,
