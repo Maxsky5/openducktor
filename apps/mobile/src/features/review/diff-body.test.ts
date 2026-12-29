@@ -125,9 +125,31 @@ describe("diff body", () => {
         "unstaged",
       ),
     );
-    expect(loaded[0]).toMatchObject({ kind: "preview", bytes: 25000000, canViewFile: true });
+    expect(loaded[0]).toMatchObject({
+      kind: "preview",
+      message: "This diff is 25 MB. Only its first part shows.",
+      canViewFile: true,
+    });
     expect(kinds(loaded)).toContain("comment");
-    expect(kinds(loaded)).not.toContain("unplaced");
+    const noLine = body(
+      prepareFileDiff(
+        {
+          ...fileDiff(""),
+          deferredPatch: { hash: "b".repeat(64), bytes: 5 * 1024 * 1024 },
+          patchRead: { kind: "ready", truncated: true },
+        },
+        "unstaged",
+      ),
+    );
+    expect(noLine[0]).toMatchObject({
+      kind: "preview",
+      message: "This file has a line that is too long to show here (5.2 MB).",
+    });
+    expect(noLine[1]).toMatchObject({
+      kind: "unplaced",
+      message: expect.stringContaining("These comments are outside the part that shows."),
+    });
+    expect(kinds(noLine)).toContain("comment");
   });
 
   test("places a comment under its last line and closes the body", () => {

@@ -1,8 +1,8 @@
-import type { GitFileDiffView as GitFileDiff } from "@openducktor/frontend-core/git/use-git-file-patches";
 import type { GitChangeGroup } from "@openducktor/contracts";
 import { type LucideIcon, Minus, Plus } from "lucide-react";
 import type { GitChangeIntent } from "@openducktor/frontend-core/git/contracts";
 import { gitChangeIntentKey } from "@openducktor/frontend-core/git/model/git-change-intent";
+import type { GitFileDiffView } from "@openducktor/frontend-core/git/use-git-file-patches";
 
 /** Write actions of one local group. Branch changes and conflicts have none. */
 export type GitFileRowActions = {
@@ -16,9 +16,9 @@ export type GitFileRowActions = {
  * Chunk actions need a text chunk that Git can apply alone. The host enforces the same rules in
  * `git-local-change-selection.ts`. Untracked files have the `added` type.
  */
-export function chunkActionUnavailableReason(diff: GitFileDiff): string | null {
+export function chunkActionUnavailableReason(diff: GitFileDiffView): string | null {
   if (diff.patchRead?.kind === "ready" && diff.patchRead.truncated)
-    return "Chunk actions need the complete patch.";
+    return "Chunk actions need the complete diff.";
   if (diff.type === "submodule") return "Submodule changes have no text chunks.";
   if (diff.type === "added") return "New files change only as a whole file.";
   if (diff.type === "deleted") return "Deleted files change only as a whole file.";
@@ -36,7 +36,7 @@ const SUBMODULE_EDITS_ONLY = /^-Subproject commit ([0-9a-f]+)\n\+Subproject comm
  * Discard cannot change the commit that a submodule has checked out, or the files inside it. The
  * host refuses it with the same reasons in `git-local-change-selection.ts`.
  */
-export function discardUnavailableReason(diff: GitFileDiff): string | null {
+export function discardUnavailableReason(diff: GitFileDiffView): string | null {
   if (diff.type !== "submodule") return null;
   return SUBMODULE_EDITS_ONLY.test(diff.diff)
     ? `${diff.file} has edits inside the submodule. Discard them inside the submodule, for example with \`git -C ${diff.file} restore .\`.`

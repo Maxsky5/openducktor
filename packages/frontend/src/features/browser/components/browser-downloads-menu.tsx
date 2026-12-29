@@ -1,11 +1,10 @@
 import { ShortcutScope, ShortcutButton } from "@/features/shortcuts/shortcut-controls";
-
 import { useLocalShortcuts } from "@/features/shortcuts/use-local-shortcuts";
 import type { BrowserDownload, BrowserDownloadState } from "@openducktor/contracts";
 import { FolderOpen } from "lucide-react";
 import { useRef, type ReactElement } from "react";
+import { formatBytes } from "@openducktor/frontend-core/lib/format-bytes";
 import { cn } from "@/lib/utils";
-import { formatBrowserBytes } from "./browser-format";
 import { BrowserProgressBar } from "./browser-progress-bar";
 
 export type BrowserDownloadsMenuProps = {
@@ -97,9 +96,9 @@ function DownloadRow({
 }
 
 const downloadSizeText = (download: BrowserDownload): string => {
-  const received = formatBrowserBytes(download.receivedBytes);
+  const received = formatBytes(download.receivedBytes);
   if (download.totalBytes === null) return received;
-  return `${received} of ${formatBrowserBytes(download.totalBytes)}`;
+  return `${received} of ${formatBytes(download.totalBytes)}`;
 };
 
 /** The state, size, and failure reason of a download. */
@@ -108,7 +107,7 @@ const downloadStatusText = (download: BrowserDownload): string => {
     case "in_progress":
       return `Downloading, ${downloadSizeText(download)}`;
     case "completed":
-      return `Done, ${formatBrowserBytes(download.receivedBytes)}`;
+      return `Done, ${formatBytes(download.receivedBytes)}`;
     case "failed":
       return download.error ? `Failed: ${download.error}` : "Failed";
     case "canceled":

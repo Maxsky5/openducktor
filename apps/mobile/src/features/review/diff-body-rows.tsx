@@ -72,8 +72,7 @@ export function DiffBodyRowView({
       return (
         <View style={styles.page}>
           <Text variant="caption1" style={styles.unplaced}>
-            The lines of these comments changed. They stay pending, and Send includes their saved
-            code context.
+            {row.message}
           </Text>
         </View>
       );
@@ -130,8 +129,7 @@ function PatchPreviewRow({
   return (
     <View style={styles.page}>
       <Text variant="footnote" style={styles.unplaced}>
-        {row.hasLines ? "Partial patch" : "No complete line fits"} (
-        {row.bytes.toLocaleString("en-US")} bytes).
+        {row.message}
       </Text>
       {row.canViewFile ? (
         <Touchable

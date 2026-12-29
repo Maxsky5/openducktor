@@ -1,9 +1,9 @@
-import type { GitFileDiffView } from "@openducktor/frontend-core/git/use-git-file-patches";
 import { describe, expect, mock, test } from "bun:test";
 import type { GitFileDiff, GitChangeGroup } from "@openducktor/contracts";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { act, type ReactElement, useMemo, useState } from "react";
 import type { DiffScope, GitChangeIntent } from "@openducktor/frontend-core/git/contracts";
+import type { GitFileDiffView } from "@openducktor/frontend-core/git/use-git-file-patches";
 import { gitChangeIntentKey } from "@openducktor/frontend-core/git/model/git-change-intent";
 import { toInlineCommentDraftStorageKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-storage";
 import type { InlineCommentDraft } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
@@ -198,7 +198,12 @@ test("loads a deferred row, retries in place and keeps file actions and comments
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(retry).toHaveBeenCalledTimes(1);
   view.rerender(row({ kind: "ready", truncated: true }, COMMENTABLE_PATCH));
-  expect(screen.getByText(/25,000,000 bytes/)).toBeTruthy();
+  expect(
+    screen.getByText(
+      "This diff is 25 MB. Only its first part shows. Chunk actions need the complete diff. Use the file actions.",
+    ),
+  ).toBeTruthy();
+  expect(screen.getByTestId("pierre-diff-viewer").getAttribute("data-height-mode")).toBe("virtual");
   expect(viewerMock.mock.calls.at(-1)?.[0].hunkActions).toBeUndefined();
   fireEvent.click(screen.getByRole("button", { name: "View file" }));
   expect(onViewFile).toHaveBeenCalledWith(file);
@@ -208,6 +213,39 @@ test("loads a deferred row, retries in place and keeps file actions and comments
   view.rerender(row({ kind: "ready", truncated: false }, COMMENTABLE_PATCH));
   expect(screen.getByText("Review this")).toBeTruthy();
   expect(viewerMock.mock.calls.at(-1)?.[0].hunkActions).toHaveLength(2);
+  view.rerender(row({ kind: "ready", truncated: true }));
+  expect(
+    screen.getByText(/This file has a line that is too long to show here \(25 MB\)\./),
+  ).toBeTruthy();
+  expect(screen.getByText(/These comments are outside the part that shows\./)).toBeTruthy();
+});
+
+test.each([
+  [30_000, 230, "full"],
+  [512 * 1024, 5000, "full"],
+  [512 * 1024 + 1, 200, "virtual"],
+  [30_000, 5001, "virtual"],
+] as const)("chooses the viewer before loading %i bytes and %i changes", (bytes, changes, mode) => {
+  const file = "src/example.ts";
+  const row = (ready: boolean) => (
+    <FileDiffListHarness
+      patch={{
+        ...commentableFileDiff(file),
+        additions: changes - 1,
+        deletions: 1,
+        diff: ready ? COMMENTABLE_PATCH : "",
+        deferredPatch: { hash: "a".repeat(64), bytes },
+        patchRead: ready ? { kind: "ready", truncated: false } : { kind: "loading" },
+      }}
+    />
+  );
+  const view = render(row(false));
+  fireEvent.click(fileToggle(file));
+  const loader = screen.getByRole("status").parentElement!;
+  if (mode === "full") expect(parseFloat(loader.style.height)).toBeGreaterThan(changes * 16);
+  else expect(loader.className).toContain("50vh");
+  view.rerender(row(true));
+  expect(screen.getByTestId("pierre-diff-viewer").getAttribute("data-height-mode")).toBe(mode);
 });
 
 function ScopeSwitchFileDiffListHarness(): ReactElement {

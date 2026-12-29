@@ -1,4 +1,8 @@
 import type { InlineCommentDraft } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
+import {
+  diffPreviewNotice,
+  unplacedCommentsNotice,
+} from "@openducktor/frontend-core/git/model/diff-preview";
 import { type DiffRow, diffRowType } from "@/rich-content/diff/diff-row-model";
 import { placeDiffComments } from "./diff-comment-model";
 import type { PreparedFileDiff } from "./prepared-diff";
@@ -20,13 +24,12 @@ export type DiffBodyRow =
       key: string;
       fileKey: string;
       path: string;
-      bytes: number;
+      message: string;
       canViewFile: boolean;
-      hasLines: boolean;
     }
   | { kind: "diff"; key: string; fileKey: string; row: DiffRow }
   | { kind: "comment"; key: string; fileKey: string; commentId: string }
-  | { kind: "unplaced"; key: string; fileKey: string }
+  | { kind: "unplaced"; key: string; fileKey: string; message: string }
   | { kind: "more"; key: string; fileKey: string; hiddenLines: number }
   | { kind: "no-text"; key: string; fileKey: string; message: string }
   | { kind: "end"; key: string; fileKey: string };
@@ -68,12 +71,17 @@ export const buildDiffBody = ({
       key: `${fileKey}|preview`,
       fileKey,
       path,
-      ...prepared.preview,
-      hasLines: prepared.rows.length > 0,
+      canViewFile: prepared.preview.canViewFile,
+      message: diffPreviewNotice(prepared.preview.bytes, prepared.rows.length > 0),
     });
   const placed = placeDiffComments(prepared.rows, comments);
   if (placed.unplaced.length > 0) {
-    if (!prepared.preview) body.push({ kind: "unplaced", key: `${fileKey}|unplaced`, fileKey });
+    body.push({
+      kind: "unplaced",
+      key: `${fileKey}|unplaced`,
+      fileKey,
+      message: unplacedCommentsNotice(Boolean(prepared.preview)),
+    });
     for (const comment of placed.unplaced) {
       body.push({
         kind: "comment",
