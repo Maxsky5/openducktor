@@ -275,7 +275,6 @@ test.each([false, true])(
               throw new Error(failure.message);
             },
             onDraftReplaced: () => {},
-            onSettledInScope: () => {},
           });
           return { delivery, draftState, submit };
         },

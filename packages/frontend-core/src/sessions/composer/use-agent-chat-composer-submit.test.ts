@@ -33,6 +33,7 @@ type Props = {
   typedGoalIsCommand?: boolean;
   steerBlockedReason?: string | null;
   reportError: (failure: ComposerFailure) => void;
+  onSent?: () => void;
 };
 
 const useComposer = ({
@@ -41,6 +42,7 @@ const useComposer = ({
   typedGoalIsCommand = false,
   steerBlockedReason = null,
   reportError,
+  onSent,
 }: Props) => {
   const draftState = useAgentChatComposerDraftState({
     scope: { key: "chat-1", persistence: null },
@@ -67,7 +69,7 @@ const useComposer = ({
     defaultSendDisabled: false,
     reportError,
     onDraftReplaced: () => {},
-    onSettledInScope: () => {},
+    onSent,
   });
   return { draftState, submit };
 };
@@ -148,6 +150,27 @@ describe("useAgentChatComposerSubmit", () => {
     expect(draftToSerializedText(harness.getLatest().draftState.draft)).toBe("");
     await harness.unmount();
   });
+
+  test.each([true, false])(
+    "reports the send when the draft clears, and not again when it ends (accepted: %s)",
+    async (accepted) => {
+      const onSent = mock(() => {});
+      const send = deferredSend();
+      const harness = await mountComposer({ onSend: send.onSend, onSent, reportError: () => {} });
+      let sending: Promise<void> = Promise.resolve();
+      await harness.run((state) => {
+        sending = state.submit("default");
+      });
+      expect(onSent).toHaveBeenCalledTimes(1);
+
+      await harness.run(async () => {
+        send.settle(() => accepted);
+        await sending;
+      });
+      expect(onSent).toHaveBeenCalledTimes(1);
+      await harness.unmount();
+    },
+  );
 
   test("sends a draft once when a second submit comes before the cleared draft renders", async () => {
     const send = deferredSend();

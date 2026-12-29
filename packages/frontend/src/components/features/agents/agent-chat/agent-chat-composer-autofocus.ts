@@ -30,7 +30,7 @@ const completeComposerAutofocusState = (state: ComposerAutofocusState): Composer
   waitAnchor: null,
 });
 
-const didFocusStayOnWaitAnchor = (
+export const didFocusStayOnWaitAnchor = (
   waitAnchor: Element | null,
   activeElement: Element | null,
 ): boolean => {

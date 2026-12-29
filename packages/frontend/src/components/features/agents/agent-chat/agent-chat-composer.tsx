@@ -52,6 +52,7 @@ import {
 } from "./agent-chat-attachment-intake";
 import {
   createComposerAutofocusState,
+  didFocusStayOnWaitAnchor,
   resolveComposerAutofocus,
 } from "./agent-chat-composer-autofocus";
 import {
@@ -303,7 +304,19 @@ export function AgentChatComposer({
     draft,
     readConversationMessages: model.readConversationMessages,
   });
-  const handleSubmit = useAgentChatComposerSubmit({
+  const focusAtSendRef = useRef<Element | null>(null);
+  /** A send ends later, so the focus and the caret stay where the user moved them since. */
+  const handleDraftReplaced = useCallback((): void => {
+    onComposerEditorInput();
+    const activeElement = document.activeElement;
+    if (
+      didFocusStayOnWaitAnchor(focusAtSendRef.current, activeElement) ||
+      composerEditorRef.current?.contains(activeElement)
+    ) {
+      scheduleComposerFocus();
+    }
+  }, [composerEditorRef, onComposerEditorInput, scheduleComposerFocus]);
+  const submitDraft = useAgentChatComposerSubmit({
     model,
     draftState: {
       createSubmittedDraftSnapshot,
@@ -316,9 +329,15 @@ export function AgentChatComposer({
     sendInputBlocked,
     defaultSendDisabled,
     reportError: reportSendError,
-    onDraftReplaced: onComposerEditorInput,
-    onSettledInScope: scheduleComposerFocus,
+    onDraftReplaced: handleDraftReplaced,
   });
+  const handleSubmit = useCallback(
+    (mode: AgentMessageSubmitMode): Promise<void> => {
+      focusAtSendRef.current = document.activeElement;
+      return submitDraft(mode);
+    },
+    [submitDraft],
+  );
   const steerQueuedMessages = useSteerQueuedMessages();
   // A steer from the keyboard without content steers the queued messages instead.
   const handleEditorSend = useStableCallback(

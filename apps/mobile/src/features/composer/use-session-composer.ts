@@ -372,7 +372,7 @@ export function useSessionComposer({ onSent }: { onSent: () => void }) {
     reportError: setFailure,
     // The editor keeps one input and moves its caret for a draft that it did not write itself.
     onDraftReplaced: noop,
-    onSettledInScope: onSent,
+    onSent,
   });
 
   return {
