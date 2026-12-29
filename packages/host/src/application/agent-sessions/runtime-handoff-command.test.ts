@@ -53,6 +53,7 @@ const setup = ({
   failRelease = false,
   unrecognizedReceipt = false,
   acceptedThenFailed = false,
+  destinationWindow = 64_000,
   savedLinks = [],
   activeOverride,
   delegation,
@@ -65,6 +66,8 @@ const setup = ({
   failRelease?: boolean;
   unrecognizedReceipt?: boolean;
   acceptedThenFailed?: boolean;
+  /** null: the runtime does not report the window. */
+  destinationWindow?: number | null;
   savedLinks?: HandoffLink[];
   activeOverride?: HandoffLink["to"];
   delegation?: { saved: SubagentBinding; activated: SubagentBinding };
@@ -268,7 +271,8 @@ const setup = ({
     resolveParts: Effect.succeed,
     ensureNoScheduledWork: () => Effect.void,
     checkActiveMember: () => Effect.void,
-    readDestinationBudget: () => Effect.succeed({ contextWindow: 64_000, usedTokens: 0 }),
+    readDestinationBudget: () =>
+      Effect.succeed({ contextWindow: destinationWindow ?? undefined, usedTokens: 0 }),
     readStagedHistory: () => {
       const messageId = sent[0]?.handoff?.admissionId;
       return Effect.succeed(
@@ -303,6 +307,21 @@ const setup = ({
   });
   return { commands, sent, committed, started, events, released, catalogReads };
 };
+
+test("sends the same history to a model with an unknown context window", async () => {
+  const known = setup();
+  const unknown = setup({ destinationWindow: null });
+  try {
+    await Effect.runPromise(known.commands.send(input));
+    await Effect.runPromise(unknown.commands.send(input));
+    const [sent] = unknown.sent;
+    expect(sent?.handoff?.historyPrefix).toContain('User: "Review src/app.ts."');
+    expect(sent?.handoff?.historyPrefix).toBe(known.sent[0]?.handoff?.historyPrefix ?? null);
+  } finally {
+    await Effect.runPromise(known.commands.shutdown());
+    await Effect.runPromise(unknown.commands.shutdown());
+  }
+});
 
 test("sends an attributed history and original draft exactly once to the selected runtime", async () => {
   const { commands, sent, committed, started, released, catalogReads } = setup();

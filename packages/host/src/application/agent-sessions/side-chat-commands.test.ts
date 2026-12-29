@@ -318,7 +318,11 @@ const setup = async (
     digestPrefix: digestHandoffPrefix,
     admission: nativeHandoffAdmission,
     readDestinationBudget: (_target, model) =>
-      Effect.succeed({ contextWindow: model.modelId === "tiny" ? 300 : 64000, usedTokens: 0 }),
+      Effect.succeed({
+        contextWindow:
+          model.modelId === "unlisted" ? undefined : model.modelId === "tiny" ? 300 : 64000,
+        usedTokens: 0,
+      }),
     creation: {
       startSession: (request) =>
         Effect.sync(() => {
@@ -734,6 +738,13 @@ test("a side chat in the wrong checkout is released before it can receive contex
   expect(h.releases).toEqual(["child-native"]);
   expect(h.sent).toHaveLength(0);
   expect(h.events).toHaveLength(0);
+});
+
+test("a side chat starts on a model with an unknown context window", async () => {
+  const h = await setup();
+  h.model.modelId = "unlisted";
+  await h.start();
+  expect(h.releases).toEqual([]);
 });
 
 test("an empty start releases a child that cannot fit the context", async () => {

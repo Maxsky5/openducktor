@@ -171,8 +171,6 @@ export const prepareRuntimeHandoffHistory = (input: {
     ? `${INTRO}Handoff ID: ${input.antigravityAdmissionId}\n`
     : INTRO;
   const window = input.contextWindow;
-  if (!window) return null;
-  const workReserve = Math.min(Math.max(16_000, Math.ceil(window / 4)), Math.ceil(window / 2));
   const draftReserve =
     byteCount(JSON.stringify(input.parts)) +
     input.parts.reduce(
@@ -180,9 +178,14 @@ export const prepareRuntimeHandoffHistory = (input: {
         total + (part.kind === "attachment" ? (part.attachment.kind === "image" ? 8192 : 4096) : 0),
       0,
     );
-  let remaining =
-    Math.min(HISTORY_LIMIT, window - input.usedTokens - workReserve - draftReserve) -
-    byteCount(JSON.stringify(header + END));
+  // The runtime does not always report the window. The limit alone is small enough for a current model.
+  const available = window
+    ? window -
+      input.usedTokens -
+      Math.min(Math.max(16_000, Math.ceil(window / 4)), Math.ceil(window / 2)) -
+      draftReserve
+    : HISTORY_LIMIT;
+  let remaining = Math.min(HISTORY_LIMIT, available) - byteCount(JSON.stringify(header + END));
   const selected = new Map<number, string>();
   const tryAdd = (index: number) => {
     const item = items[index];
