@@ -7,7 +7,8 @@ import {
 import { useOpenSessionAddress } from "@openducktor/frontend-core/sessions/session-chip";
 import { MessagesSquare } from "lucide-react";
 import { roleIconForHint } from "@/lib/agent-role-presentation";
-import { reportSessionOpenFailure, useOpenSessionEntry } from "./agent-chat-session-chip";
+import { useOpenSessionEntry } from "./agent-chat-session-chip";
+import { reportSessionOpenFailure } from "./report-session-open-failure";
 import { type SessionIconOf, useSessionIconOf } from "./session-icon-of";
 
 /** What the editor of a composer with session mentions can do. */

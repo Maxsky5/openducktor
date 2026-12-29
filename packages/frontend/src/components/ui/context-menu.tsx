@@ -2,16 +2,9 @@ import * as ContextMenuPrimitive from "@radix-ui/react-context-menu";
 import { Check, ChevronRight } from "lucide-react";
 import { createContext, use } from "react";
 import type * as React from "react";
-import { isContextMenuKey } from "@/lib/context-menu-key";
+import { isContextMenuKey, openContextMenuAt } from "@/lib/context-menu-key";
 import { cn } from "@/lib/utils";
 import { useOverlayOpenState } from "./use-overlay-open-state";
-
-/** Opens the context menu of a trigger without a pointer, such as from a key or a button. */
-const openContextMenuAt = (trigger: Element, clientX: number, clientY: number): void => {
-  trigger.dispatchEvent(
-    new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX, clientY }),
-  );
-};
 
 const ContextMenuMountedContext = createContext(true);
 
@@ -196,7 +189,6 @@ function ContextMenuLabel({
 }
 
 export {
-  openContextMenuAt,
   ContextMenu,
   ContextMenuCheckboxItem,
   ContextMenuLabel,

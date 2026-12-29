@@ -16,8 +16,8 @@ import {
   ContextMenuLabel,
   ContextMenuSeparator,
   ContextMenuTrigger,
-  openContextMenuAt,
 } from "@/components/ui/context-menu";
+import { openContextMenuAt } from "@/lib/context-menu-key";
 import { cn } from "@/lib/utils";
 import {
   HISTORY_COLUMNS,

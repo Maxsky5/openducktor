@@ -5,6 +5,7 @@ import {
   describeAgentSessionScope,
   type PolicyBoundSessionRef,
   resolveAgentSessionAssociationTransition,
+  type RuntimeKind,
   type RuntimeWorkingDirectoryRef,
 } from "@openducktor/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -186,12 +187,12 @@ export function useRuntimeTranscriptSessionHistory(
     : historyQuery.isFetching;
   const refetchHistory = usePagedHistory ? pagedHistoryQuery.refetch : historyQuery.refetch;
   const skillsQuery = useRuntimeCatalogQuery({
-    // Only an active Claude transcript reads runtime skills, to restore its skill mentions. A
-    // runtime that is not ready gets no ref, so the view shows no earlier read error and no retry.
-    runtimeRef:
-      emptyReason === null && runtimeReadinessState === "ready" && targetRuntimeKind === "claude"
-        ? runtimeRef
-        : null,
+    runtimeRef: skillsRuntimeRef({
+      emptyReason,
+      runtimeReadinessState,
+      targetRuntimeKind,
+      runtimeRef,
+    }),
     loadRuntimeCatalog: loadRepoRuntimeCatalog,
   });
   const skillSurface = resolveRuntimeCatalogSurface(skillsQuery.data?.skills, skillsQuery.error);
@@ -379,6 +380,25 @@ const useTranscriptTargetResolution = ({
       : null;
   return { stableTarget, emptyReason, matchingSession, targetRuntimeKind };
 };
+
+/**
+ * Only an active Claude transcript reads runtime skills, to restore its skill mentions. A runtime
+ * that is not ready gets no ref, so the view shows no earlier read error and no retry.
+ */
+const skillsRuntimeRef = ({
+  emptyReason,
+  runtimeReadinessState,
+  targetRuntimeKind,
+  runtimeRef,
+}: {
+  emptyReason: AgentSessionTranscriptEmptyReason | null;
+  runtimeReadinessState: RuntimeReadinessState;
+  targetRuntimeKind: RuntimeKind | null;
+  runtimeRef: RuntimeWorkingDirectoryRef | null;
+}): RuntimeWorkingDirectoryRef | null =>
+  emptyReason === null && runtimeReadinessState === "ready" && targetRuntimeKind === "claude"
+    ? runtimeRef
+    : null;
 
 type TranscriptScopeResult =
   | {

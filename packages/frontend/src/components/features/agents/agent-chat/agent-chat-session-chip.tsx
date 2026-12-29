@@ -7,10 +7,7 @@ import {
   type SessionDirectoryLookup,
   useSessionDirectoryEntry,
 } from "@openducktor/frontend-core/queries/session-directory";
-import {
-  type SessionOpenFailure,
-  useOpenSessionEntryTarget,
-} from "@openducktor/frontend-core/sessions/session-chip";
+import { useOpenSessionEntryTarget } from "@openducktor/frontend-core/sessions/session-chip";
 import { sessionChipOfLookup } from "@openducktor/frontend-core/sessions/session-directory-presentation";
 import { useTranscriptSessions } from "@openducktor/frontend-core/sessions/transcript/transcript-session-references";
 import { sessionNavigationTargetOfEntry } from "@openducktor/frontend-core/sessions/navigation/session-navigation-target";
@@ -27,6 +24,7 @@ import {
   AGENT_CHAT_SESSION_CHIP_UNAVAILABLE_CLASS_NAME,
 } from "./agent-chat-session-chip-markup";
 import { SessionIcon } from "./agent-chat-session-icon";
+import { reportSessionOpenFailure } from "./report-session-open-failure";
 import { sessionCardAttributes } from "./session-card-attributes";
 
 /** Opens the active session of a directory entry. */
@@ -57,12 +55,6 @@ export const useOpenSessionEntry = (): ((entry: SessionDirectoryEntry) => void) 
     [client, dialogs, navigate, openTab],
   );
   return useOpenSessionEntryTarget(open, reportSessionOpenFailure);
-};
-
-/** Shows why a session did not open, in a toast. */
-export const reportSessionOpenFailure = (failure: SessionOpenFailure): void => {
-  const show = failure.tone === "warning" ? toast.warning : toast.error;
-  show(failure.title, { description: failure.description });
 };
 
 type SessionChipProps = {
