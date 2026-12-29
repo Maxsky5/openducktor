@@ -52,12 +52,15 @@ const readHeightRectEdge = (rects: DOMRectList, edge: "start" | "end"): DOMRect 
 const readContentVerticalBounds = (contentRoot: HTMLElement): ContentVerticalBounds | null => {
   const contentRange = contentRoot.ownerDocument.createRange();
   contentRange.selectNodeContents(contentRoot);
-  const rects = Array.from(contentRange.getClientRects()).filter(hasRectHeight);
-  if (rects.length === 0) return null;
-  return {
-    minBottom: Math.min(...rects.map((rect) => rect.bottom)),
-    maxTop: Math.max(...rects.map((rect) => rect.top)),
-  };
+  let minBottom = Number.POSITIVE_INFINITY;
+  let maxTop = Number.NEGATIVE_INFINITY;
+  // A long prompt has more rects than one function call can take as arguments.
+  for (const rect of contentRange.getClientRects()) {
+    if (rect.height <= 0) continue;
+    minBottom = Math.min(minBottom, rect.bottom);
+    maxTop = Math.max(maxTop, rect.top);
+  }
+  return minBottom === Number.POSITIVE_INFINITY ? null : { minBottom, maxTop };
 };
 
 const readExtendedLineRect = (

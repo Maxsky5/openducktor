@@ -1,6 +1,7 @@
 import { LoaderCircle, RotateCcw, Sparkles } from "lucide-react";
 import { memo, type ReactElement } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import type { GitConflictActionsModel } from "@openducktor/frontend-core/git/conflicts/git-conflict-actions-model";
 
 type GitConflictActionsProps = {
@@ -8,6 +9,8 @@ type GitConflictActionsProps = {
   abortTestId: string;
   askBuilderTestId: string;
   size?: "default" | "sm" | "lg" | "icon";
+  /** Puts the buttons on more rows when they do not fit. */
+  wrap?: boolean;
 };
 
 export const GitConflictActions = memo(function GitConflictActions({
@@ -15,10 +18,11 @@ export const GitConflictActions = memo(function GitConflictActions({
   abortTestId,
   askBuilderTestId,
   size = "sm",
+  wrap = false,
 }: GitConflictActionsProps): ReactElement {
   return (
     <div className="flex min-w-0 max-w-full flex-col items-end gap-2">
-      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+      <div className={cn("flex min-w-0 max-w-full items-center gap-2", wrap && "flex-wrap")}>
         <Button
           type="button"
           variant="outline"
