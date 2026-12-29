@@ -300,6 +300,34 @@ describe("Sidebar session previews", () => {
     },
   );
 
+  test.each(["focused row", "pinned preview"] as const)(
+    "Escape on the %s cancels the hovered row's pending preview and tooltip",
+    async (source) => {
+      const { row } = mountSidebar([], workspaceSessionEntry("hover"));
+      const focused =
+        source === "focused row" ? row : screen.getByRole("button", { name: /Chat other/ });
+      jest.useFakeTimers();
+      try {
+        fireEvent.focus(focused);
+        if (source === "pinned preview") fireEvent.keyDown(focused, { key: "ArrowRight" });
+        else fireEvent.keyDown(focused, { key: "Escape" });
+        act(() => jest.advanceTimersByTime(300));
+        const target = source === "focused row" ? focused : screen.getByRole("dialog");
+        fireEvent.pointerEnter(row, { pointerType: "mouse" });
+        const archive = within(row.closest("li")!).getByRole("button", { name: "Archive session" });
+        fireEvent.pointerMove(archive, { pointerType: "mouse" });
+        act(() => jest.advanceTimersByTime(20));
+        fireEvent.keyDown(target, { key: "Escape" });
+        act(() => jest.advanceTimersByTime(300));
+        expect(screen.queryByRole("dialog")?.textContent).toBeUndefined();
+        expect(screen.queryByRole("tooltip")?.textContent).toBeUndefined();
+        await act(async () => {});
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
   test("a press on a row opens its session without its preview", () => {
     const { row } = mountSidebar([session()], fixtureEntry());
     fireEvent.pointerDown(row);

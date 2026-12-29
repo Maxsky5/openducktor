@@ -34,6 +34,8 @@ type PreviewController = {
   open: (key: string, fromKeyboard?: boolean) => void;
   close: (key: string) => void;
   pin: (key: string) => void;
+  setHovered: (key: string | null) => void;
+  cancelHover: () => void;
   dismissActive: (returnFocus: boolean) => void;
   /** Adds the row on screen for an entry. Returns the removal. */
   registerRow: (key: string, row: RowHandle) => () => void;
@@ -52,6 +54,7 @@ type PreviewController = {
 type RowHandle = {
   focus: () => void;
   element: () => HTMLElement | null;
+  cancelHover: () => void;
   dismiss: (returnFocus: boolean) => void;
 };
 
@@ -106,6 +109,7 @@ const PreviewContext = createContext<PreviewController | null>(null);
 const createPreviewController = (onRowHidden: (key: string) => void): PreviewController => {
   let activeKey: string | null = null;
   let pinnedKey: string | null = null;
+  let hoveredKey: string | null = null;
   const listeners = new Set<() => void>();
   const setActiveKey = (next: string | null): void => {
     if (next === activeKey) return;
@@ -150,6 +154,12 @@ const createPreviewController = (onRowHidden: (key: string) => void): PreviewCon
     pin(key) {
       pinnedKey = key;
     },
+    setHovered(key) {
+      hoveredKey = key;
+    },
+    cancelHover() {
+      if (hoveredKey !== null) rows.get(hoveredKey)?.cancelHover();
+    },
     dismissActive(returnFocus) {
       if (activeKey !== null) rows.get(activeKey)?.dismiss(returnFocus);
     },
@@ -158,7 +168,9 @@ const createPreviewController = (onRowHidden: (key: string) => void): PreviewCon
       // The row that moved mounts in the commit that moved it, so it takes the focus at once.
       if (pendingFocus === key && focusIfInView(row)) pendingFocus = null;
       return () => {
-        if (rows.get(key) === row) rows.delete(key);
+        if (rows.get(key) !== row) return;
+        rows.delete(key);
+        if (hoveredKey === key) hoveredKey = null;
       };
     },
     setAside(key) {
@@ -323,6 +335,11 @@ export function SessionEntryPreview({
     interacting.current = false;
     closePreview(entry.key);
   }, [clearTimers, closePreview, entry.key]);
+  const escape = () => {
+    // The pointer can be over a different row from the one with keyboard focus.
+    controller.cancelHover();
+    close();
+  };
   useEffect(() => close, [close]);
   const scheduleClose = () => {
     clearTimer();
@@ -355,6 +372,11 @@ export function SessionEntryPreview({
         anchor.current?.focus({ preventScroll: true });
       },
       element: () => anchor.current,
+      cancelHover: () => {
+        clearTimers();
+        // Reset the Radix provider to cancel a pending tooltip as well as a visible one.
+        setTooltipKey((key) => key + 1);
+      },
       dismiss: (returnFocus) => {
         if (!returnFocus) keyboard.current = false;
         close();
@@ -375,6 +397,7 @@ export function SessionEntryPreview({
       if (event.pointerType === "touch" || menuOpen) return;
       // React also sends enter events from the Snooze menu in its portal.
       if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+      if (renderActions) controller.setHovered(entry.key);
       clearTimer();
       // Closing a modal can expose a row under a stationary pointer after focus returns.
       if (
@@ -391,6 +414,7 @@ export function SessionEntryPreview({
       }, 180);
     },
     onPointerLeave() {
+      if (renderActions) controller.setHovered(null);
       clearPreload();
       scheduleClose();
     },
@@ -455,7 +479,7 @@ export function SessionEntryPreview({
         if (event.key === "ArrowRight" || (event.key === "Tab" && open && !event.shiftKey)) {
           event.preventDefault();
           enterFromKeyboard();
-        } else if (event.key === "Escape") close();
+        } else if (event.key === "Escape") escape();
       }}
       onClickCapture={() => {
         close();
@@ -526,12 +550,7 @@ export function SessionEntryPreview({
           onFocusOutside={(event) => {
             if (event.target === anchor.current) event.preventDefault();
           }}
-          onEscapeKeyDown={() => {
-            // Radix sends Escape only to the top layer. Reset this row's provider
-            // to dismiss visible tooltips and cancel any delayed opening.
-            if (actions) setTooltipKey((key) => key + 1);
-            close();
-          }}
+          onEscapeKeyDown={escape}
         >
           <SessionPreviewContent
             entry={entry}
