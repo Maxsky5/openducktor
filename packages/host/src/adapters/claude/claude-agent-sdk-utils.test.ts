@@ -349,7 +349,16 @@ describe("mutationForTool", () => {
     expect(mutationForTool("WebSearch")).toBe("unknown");
     expect(mutationForTool("Skill")).toBe("read_only");
     expect(mutationForTool("Write")).toBe("mutating");
+    expect(mutationForTool("Edit")).toBe("mutating");
+    expect(mutationForTool("MultiEdit")).toBe("mutating");
+    expect(mutationForTool("NotebookEdit")).toBe("mutating");
     expect(mutationForTool("TodoWrite")).toBe("mutating");
+  });
+
+  test("does not classify an MCP tool by the words in its name", () => {
+    expect(mutationForTool("mcp__todoist__find-tasks")).toBe("unknown");
+    expect(mutationForTool("mcp__notebooklm__list_sources")).toBe("unknown");
+    expect(mutationForTool("mcp__filesystem__write_file")).toBe("unknown");
   });
 
   test("classifies OpenDucktor task and page reads, workflow writes, and browser actions", () => {
