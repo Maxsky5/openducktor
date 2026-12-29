@@ -209,6 +209,9 @@ export function TaskDocumentEditor({
 
   return (
     <div className="space-y-3">
+      <p role="status" className="sr-only">
+        {shouldShowLoadingSkeleton ? "Loading document…" : ""}
+      </p>
       <TaskDocumentEditorHeader
         title={title}
         subtitle={subtitle}
