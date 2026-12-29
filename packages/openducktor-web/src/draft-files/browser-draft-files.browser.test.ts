@@ -9,12 +9,18 @@ const openPage = async () => {
   await view.scrollTo("[data-ready]", { timeout: 3_000 });
 };
 
-// The browser and the bundle start before the tests, so the tests measure only the store.
+const call = (expression: string) => view.evaluate(`window.draftFiles.${expression}`);
+
+// The browser starts, creates its database, and reloads the page before the tests. A slow computer
+// needs more than one second for that work, and the tests measure only the store.
 beforeAll(async () => {
   view = createTestWebView();
   app = await serveFixturePage(
     new URL("../../../frontend/src/lib/browser-draft-files.fixture.ts", import.meta.url),
   );
+  await openPage();
+  await call(`write("draft-1", "shot.png", [0, 137, 255])`);
+  await call(`write("draft-2", "notes.txt", [])`);
   await openPage();
 }, 30_000);
 
@@ -23,17 +29,11 @@ afterAll(async () => {
   await app.stop(true);
 });
 
-const call = (expression: string) => view.evaluate(`window.draftFiles.${expression}`);
-
 /** The error message of a store call. */
 const failure = (expression: string) =>
   view.evaluate(`window.draftFiles.${expression}.then(() => null, (error) => error.message)`);
 
 test("a draft file keeps its bytes across a page reload until the draft removes it", async () => {
-  await call(`write("draft-1", "shot.png", [0, 137, 255])`);
-  await call(`write("draft-2", "notes.txt", [])`);
-  await openPage();
-
   // The draft record keeps the name and the type. The store keeps only the bytes.
   expect(await call(`read("draft-1", "renamed.png", "image/png")`)).toEqual({
     name: "renamed.png",
