@@ -123,10 +123,6 @@ export type IssueReaderPort = {
   scope(
     repoConfig: GitProviderReadScope,
   ): Effect.Effect<string, HostError | GitProviderRepositoryError>;
-  resolveLegacyScope?(
-    repoConfig: GitProviderReadScope,
-    legacyScope: string,
-  ): Effect.Effect<string | undefined, HostError | GitProviderRepositoryError>;
   list(input: {
     repoConfig: GitProviderReadScope;
     scope?: string;

@@ -1,11 +1,9 @@
 import { sqliteValues } from "./sqlite-parameters";
 import type { SourceIssueReference } from "@openducktor/contracts";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { Effect } from "effect";
-import { HostValidationError } from "../../effect/host-errors";
 import type { TaskRecord } from "../../ports/task-repository-ports";
 import type { IssueImportStorePort } from "../../ports/issue-import-store-port";
-import { recordCommittedTaskMutation } from "../../ports/task-status-changes";
 import { commitTaskMutation } from "./sqlite-task-mutation";
 import { getTaskRecord } from "./sqlite-task-card-read-model";
 import { insertTaskFromCreateInput } from "./sqlite-task-create";
@@ -104,90 +102,6 @@ export const createSqliteIssueImportStore = ({
                   ),
                 ),
           ),
-    findSourceScopes: (input) =>
-      input.sourceIds.length === 0
-        ? Effect.succeed([])
-        : withDatabase(
-            input,
-            "sqliteIssueImportStore.findSourceScopes",
-            ({ session, workspaceId }) =>
-              session
-                .execute(
-                  (db) =>
-                    db
-                      .selectDistinct({ scope: taskIssueLinks.providerScope })
-                      .from(taskIssueLinks)
-                      .where(
-                        and(
-                          eq(taskIssueLinks.workspaceId, workspaceId),
-                          eq(taskIssueLinks.providerId, input.providerId),
-                          ne(taskIssueLinks.providerScope, input.scope),
-                          inArray(taskIssueLinks.externalId, sqliteValues(input.sourceIds)),
-                        ),
-                      ),
-                  "sqliteIssueImportStore.findSourceScopes.query",
-                )
-                .pipe(Effect.map((rows) => rows.map(({ scope }) => scope))),
-          ),
-    replaceSourceScope(input) {
-      if (input.sourceIds.length === 0 || input.oldScope === input.scope) return Effect.void;
-      return withDatabase(input, "sqliteIssueImportStore.replaceSourceScope", (context) =>
-        context.session.transaction("sqliteIssueImportStore.replaceSourceScope", (session) =>
-          Effect.gen(function* () {
-            const old = and(
-              eq(taskIssueLinks.workspaceId, context.workspaceId),
-              eq(taskIssueLinks.providerId, input.providerId),
-              eq(taskIssueLinks.providerScope, input.oldScope),
-              inArray(taskIssueLinks.externalId, sqliteValues(input.sourceIds)),
-            );
-            const oldRows = yield* session.execute(
-              (db) =>
-                db
-                  .select({ taskId: taskIssueLinks.taskId, sourceId: taskIssueLinks.externalId })
-                  .from(taskIssueLinks)
-                  .where(old),
-              "sqliteIssueImportStore.replaceSourceScope.oldRows",
-            );
-            if (oldRows.length === 0) return undefined;
-            const collisions = yield* session.execute(
-              (db) =>
-                db
-                  .select({ taskId: taskIssueLinks.taskId })
-                  .from(taskIssueLinks)
-                  .where(
-                    and(
-                      eq(taskIssueLinks.workspaceId, context.workspaceId),
-                      eq(taskIssueLinks.providerId, input.providerId),
-                      eq(taskIssueLinks.providerScope, input.scope),
-                      inArray(
-                        taskIssueLinks.externalId,
-                        sqliteValues(oldRows.map((row) => row.sourceId)),
-                      ),
-                    ),
-                  ),
-              "sqliteIssueImportStore.replaceSourceScope.collisions",
-            );
-            if (collisions.length > 0)
-              return yield* new HostValidationError({
-                field: "sourceScope",
-                message:
-                  "Two Tasks are linked to the same GitHub Issue. Remove one linked Task before importing again.",
-              });
-            yield* session.execute(
-              (db) => db.update(taskIssueLinks).set({ providerScope: input.scope }).where(old),
-              "sqliteIssueImportStore.replaceSourceScope.update",
-            );
-            yield* session.afterCommit(
-              recordCommittedTaskMutation({
-                taskIds: oldRows.map((row) => row.taskId),
-                removedTaskIds: [],
-                artifactChanges: [],
-              }),
-            );
-          }),
-        ),
-      );
-    },
     createImportedTask: (input) =>
       withDatabase(input, "sqliteIssueImportStore.createImportedTask", (context) =>
         commitTaskMutation<

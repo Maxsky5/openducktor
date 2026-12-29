@@ -204,16 +204,6 @@ export const createTaskAssetFileOwnership = (
   const clearExpiredStaging = async (): Promise<number> => {
     const deadOwners = await listDead();
     let removed = 0;
-    if (await existingStat(stagingRoot)) {
-      const legacyEntries = await readdir(stagingRoot, { withFileTypes: true });
-      for (const entry of legacyEntries) {
-        if (entry.name === "instances") {
-          continue;
-        }
-        await fileChanges.removeTree(path.join(stagingRoot, entry.name));
-        removed += 1;
-      }
-    }
     for (const owner of deadOwners) {
       const ownerStagingRoot = path.join(stagingRoot, "instances", owner.instanceId);
       if (await existingStat(ownerStagingRoot)) {
@@ -252,7 +242,6 @@ export const createTaskAssetFileOwnership = (
     listDead,
     ownedQuarantineRoot,
     ownedStagingRoot,
-    quarantineRoot,
     quarantineRootFor,
     stagingRoot,
   };

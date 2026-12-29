@@ -290,15 +290,6 @@ const createLocalAttachments = (): LocalAttachmentPort => ({
   canonicalizePath: (path) => Effect.succeed(path),
   ensureDirectory: () => Effect.succeed(undefined),
   writeFile: () => Effect.succeed(undefined),
-  readDirectory: () =>
-    Effect.succeed([
-      {
-        path: "/tmp/openducktor-local-attachments/00000000-0000-0000-0000-000000000000-brief.pdf",
-        fileName: "00000000-0000-0000-0000-000000000000-brief.pdf",
-      },
-    ]),
-  modifiedTimeMs: () => Effect.succeed(1),
-  exists: () => Effect.succeed(true),
   fileInfo: () => Effect.succeed({ isFile: true, byteSize: 5 }),
   readFile: () => Effect.die(new Error("Unexpected local attachment readFile.")),
 });
@@ -521,23 +512,20 @@ describe("createElectronHostCommandRouter", () => {
     });
     const runnerId = await embeddedRunnerId(router);
 
-    expect(
-      await invokeHostCommand(router, "workspace_stage_local_attachment", {
-        runnerId,
-        name: "brief.pdf",
-        base64Data: "YnJpZWY=",
-      }),
-    ).toMatchObject({
+    const staged = await invokeHostCommand(router, "workspace_stage_local_attachment", {
+      runnerId,
+      name: "brief.pdf",
+      base64Data: "YnJpZWY=",
+    });
+    expect(staged).toMatchObject({
       path: expect.stringContaining("/tmp/openducktor-local-attachments/"),
     });
     expect(
       await invokeHostCommand(router, "workspace_resolve_local_attachment_path", {
         runnerId,
-        path: "brief.pdf",
+        path: staged.path,
       }),
-    ).toEqual({
-      path: "/tmp/openducktor-local-attachments/00000000-0000-0000-0000-000000000000-brief.pdf",
-    });
+    ).toEqual(staged);
   });
 
   test("lists, requires, and restarts shared runtimes through host commands", async () => {

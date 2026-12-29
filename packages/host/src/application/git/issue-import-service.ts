@@ -113,8 +113,7 @@ const githubImageRepoConfig = (
     parts?.length !== 4 ||
     parts[2] !== "issues" ||
     parts[3] !== source.sourceId ||
-    (source.scope.toLowerCase() !== `${issueUrl.host}/${owner}/${name}`.toLowerCase() &&
-      !stableScopeMatches)
+    !stableScopeMatches
   ) {
     return Effect.fail(
       new HostValidationError({
@@ -174,35 +173,6 @@ export const createIssueImportService = ({
       const resolved = yield* resolveReader(workspace);
       const scope = yield* resolved.reader.scope(resolved.repoConfig);
       return { ...resolved, scope };
-    });
-
-  const reconcileSourceScopes = (
-    workspace: WorkspaceRef,
-    repoConfig: GitProviderReadScope,
-    reader: IssueReaderPort,
-    scope: string,
-    sourceIds: string[],
-  ) =>
-    Effect.gen(function* () {
-      // Only the GitHub reader has scopes of an older form.
-      if (!reader.resolveLegacyScope || sourceIds.length === 0) return;
-      const oldScopes = yield* store.findSourceScopes({
-        workspaceId: workspace.workspaceId,
-        providerId: reader.providerId,
-        scope,
-        sourceIds,
-      });
-      if (oldScopes.length === 0) return;
-      for (const oldScope of oldScopes) {
-        if ((yield* reader.resolveLegacyScope(repoConfig, oldScope)) !== scope) continue;
-        yield* store.replaceSourceScope({
-          workspaceId: workspace.workspaceId,
-          providerId: reader.providerId,
-          oldScope,
-          scope,
-          sourceIds,
-        });
-      }
     });
 
   return {
@@ -268,7 +238,6 @@ export const createIssueImportService = ({
         const { repoConfig, reader, scope } = yield* resolve(input);
         const item = yield* reader.get({ repoConfig, scope, sourceId: input.sourceId });
         yield* requireOwnItem(item, input.sourceId, reader, scope);
-        yield* reconcileSourceScopes(input, repoConfig, reader, scope, [input.sourceId]);
         const linked = yield* store.findLinkedTaskIds({
           workspaceId: input.workspaceId,
           providerId: reader.providerId,
@@ -306,13 +275,6 @@ export const createIssueImportService = ({
               "The provider returned an Issue outside this repository. Check the provider settings and retry.",
           });
         }
-        yield* reconcileSourceScopes(
-          input,
-          repoConfig,
-          reader,
-          scope,
-          result.items.map((item) => item.sourceId),
-        );
         const linked = yield* store.findLinkedTaskIds({
           workspaceId: input.workspaceId,
           providerId: reader.providerId,
@@ -383,7 +345,6 @@ export const createIssueImportService = ({
                     "The source item changed since review. Refresh it and review the new content.",
                 });
               }
-              yield* reconcileSourceScopes(input, repoConfig, reader, scope, [review.sourceId]);
               return yield* runStatusMutation(
                 input,
                 "create-task",

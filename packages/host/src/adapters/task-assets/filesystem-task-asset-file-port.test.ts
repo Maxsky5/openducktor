@@ -195,16 +195,6 @@ describe("node task asset file port", () => {
       ).toEqual([]);
   });
 
-  test("cleans an empty quarantine directory left after its manifest was removed", async () => {
-    const { configDir, port } = await createHarness();
-    const quarantineId = "50000000-0000-4000-8000-000000000002";
-    const quarantineRoot = path.join(configDir, "task-asset-quarantine", quarantineId);
-    await mkdir(quarantineRoot, { recursive: true });
-
-    expect(await Effect.runPromise(port.listQuarantines())).toEqual([]);
-    expect(await readdir(path.dirname(quarantineRoot))).not.toContain(quarantineId);
-  });
-
   // The claim relies on an exclusive rename. Node renames by path on Windows (MoveFileExW), so a
   // second claim of a moved quarantine fails. Bun, which runs these tests, renames through a handle
   // that it opens first, so two concurrent claims in one Bun process can both succeed there.
@@ -708,45 +698,6 @@ describe("node task asset file port", () => {
     expect(await readdir(ownersRoot)).not.toContain(`${staleInstanceId}.json`);
     await Effect.runPromise(port.cleanupCurrentOwner());
   }, 1_000);
-
-  test("recovers legacy ownerless quarantine data and clears legacy staging", async () => {
-    const { configDir, port } = await createHarness();
-    const quarantineId = "50000000-0000-4000-8000-000000000001";
-    const legacyQuarantineRoot = path.join(configDir, "task-asset-quarantine", quarantineId);
-    await mkdir(legacyQuarantineRoot, { recursive: true });
-    await writeFile(
-      path.join(legacyQuarantineRoot, "manifest.json"),
-      JSON.stringify({
-        version: 1,
-        id: quarantineId,
-        workspaceId,
-        taskId,
-        operation: "update",
-        assetIds: [assetId],
-        promotedAssetIds: [],
-      }),
-    );
-    await writeFile(path.join(legacyQuarantineRoot, assetId), new Uint8Array([7]));
-    const legacyStagingFile = path.join(configDir, "task-asset-staging", workspaceId, assetId);
-    await mkdir(path.dirname(legacyStagingFile), { recursive: true });
-    await writeFile(legacyStagingFile, new Uint8Array([8]));
-
-    expect(await Effect.runPromise(port.listQuarantines())).toEqual([
-      {
-        id: quarantineId,
-        workspaceId,
-        taskId,
-        operation: "update",
-        assetIds: [assetId],
-        promotedAssetIds: [],
-      },
-    ]);
-    await Effect.runPromise(port.restoreQuarantine(quarantineId));
-    expect(await Effect.runPromise(port.clearStaging())).toBe(1);
-    expect(await Effect.runPromise(port.readDurable({ workspaceId, taskId, assetId }))).toEqual(
-      new Uint8Array([7]),
-    );
-  });
 
   test("reports malformed owner records without deleting their state", async () => {
     const { configDir, port } = await createHarness();

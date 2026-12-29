@@ -173,37 +173,6 @@ export const createGithubIssueReader = ({
       .getRepository(repoConfig)
       .pipe(Effect.flatMap((repository) => repositoryScope(githubCli, repoConfig, repository)));
   },
-  resolveLegacyScope(repoConfig, legacyScope) {
-    return Effect.gen(function* () {
-      const repository = yield* repositoryPort.getRepository(repoConfig);
-      const parts = legacyScope.split("/");
-      if (parts[0]?.toLowerCase() !== repository.host.toLowerCase()) return undefined;
-      if (parts[1] === "@repository" && /^[1-9]\d*$/u.test(parts[2] ?? "")) {
-        return undefined;
-      }
-      if (parts.length !== 3 || !parts[1] || !parts[2]) {
-        return yield* new HostValidationError({
-          field: "sourceScope",
-          message:
-            "A saved GitHub Task link has an invalid repository. Check that Task before importing.",
-        });
-      }
-      return yield* repositoryScope(githubCli, repoConfig, {
-        host: repository.host,
-        owner: parts[1],
-        name: parts[2],
-      }).pipe(
-        Effect.mapError(
-          (cause) =>
-            new HostValidationError({
-              field: "sourceScope",
-              message: `Cannot verify saved GitHub Task links for ${legacyScope}. Check GitHub access or remove the old linked Task before importing.`,
-              cause,
-            }),
-        ),
-      );
-    });
-  },
   list(input) {
     return Effect.gen(function* () {
       const repository = yield* repositoryPort.getRepository(input.repoConfig);

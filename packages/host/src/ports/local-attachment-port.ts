@@ -5,10 +5,6 @@ import type {
   HostPathNotFoundErrorAggregate,
 } from "../effect/host-errors";
 
-export type LocalAttachmentEntry = {
-  path: string;
-  fileName: string;
-};
 export type LocalAttachmentPort = {
   stageDirectory(): string;
   queueDirectory?(): string;
@@ -18,9 +14,6 @@ export type LocalAttachmentPort = {
   canonicalizePath(path: string): Effect.Effect<string, HostOperationErrorAggregate>;
   ensureDirectory(path: string): Effect.Effect<void, HostOperationErrorAggregate>;
   writeFile(path: string, bytes: Uint8Array): Effect.Effect<void, HostOperationErrorAggregate>;
-  readDirectory(path: string): Effect.Effect<LocalAttachmentEntry[], HostOperationErrorAggregate>;
-  modifiedTimeMs(path: string): Effect.Effect<number, HostOperationErrorAggregate>;
-  exists(path: string): Effect.Effect<boolean, HostPathAccessErrorAggregate>;
   fileInfo(
     path: string,
   ): Effect.Effect<LocalFileInfo, HostPathAccessErrorAggregate | HostPathNotFoundErrorAggregate>;

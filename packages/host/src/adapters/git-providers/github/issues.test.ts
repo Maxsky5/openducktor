@@ -57,7 +57,7 @@ const fixture = (
       ok: !missingNumber,
       stdout: JSON.stringify(
         repositoryRequest
-          ? { id: repositoryRequest.endsWith("/unrelated") ? 456 : 123 }
+          ? { id: 123 }
           : isSearch
             ? { total_count: 2, incomplete_results: false, items: searchItems }
             : isNumberLookup
@@ -203,22 +203,9 @@ describe("GitHub issue reader", () => {
     expect(calls[1]).toContain("per_page=20");
   });
 
-  test("keeps source identity after a rename or transfer and separates other repositories", async () => {
+  test("uses the GitHub repository ID as the issue scope", async () => {
     const { reader } = fixture([]);
     expect(await Effect.runPromise(reader.scope(repoConfig))).toBe("github.com/@repository/123");
-    expect(
-      await Effect.runPromise(
-        reader.resolveLegacyScope!(repoConfig, "github.com/example/old-name"),
-      ),
-    ).toBe("github.com/@repository/123");
-    expect(
-      await Effect.runPromise(reader.resolveLegacyScope!(repoConfig, "github.com/previous/repo")),
-    ).toBe("github.com/@repository/123");
-    expect(
-      await Effect.runPromise(
-        reader.resolveLegacyScope!(repoConfig, "github.com/example/unrelated"),
-      ),
-    ).toBe("github.com/@repository/456");
   });
 
   test.each(["132", "#132"])("finds an open Issue by number from %s", async (search) => {
