@@ -14,6 +14,7 @@ import {
   createTasksStateFixture,
   createWorkspaceRecordFixture,
 } from "@/test-utils/shared-test-fixtures";
+import { mockDialogExitMotion } from "@/test-utils/dialog-exit-motion";
 import { restoreAfterTestBody } from "@/test-utils/restore-after-test-body";
 import { WorkflowTestProvider } from "@/test-utils/workflow-provider";
 import { useTaskWorkflowComposer } from "./use-task-workflow-composer";
@@ -63,22 +64,8 @@ const withComposerFlow = async (body: () => Promise<void>, state = tasksState): 
   const form = spyOn(taskDetailsFormModule, "TaskDetailsForm").mockImplementation(() => (
     <div>Task details</div>
   ));
-  // happy-dom does not load dialog.css, so Radix Presence would remove a closed dialog at once,
-  // and `useDialogPresence` would read no exit time. The exit outlasts the test, so a slow machine
-  // cannot remove the closing dialog before the test reads it.
-  document.documentElement.style.setProperty("--modal-close-dur", "60s");
-  const nativeGetComputedStyle = globalThis.getComputedStyle;
-  const computedStyle = spyOn(globalThis, "getComputedStyle").mockImplementation((element) => {
-    const style = nativeGetComputedStyle(element);
-    const slot = element.getAttribute("data-slot");
-    if (slot !== "dialog-content" && slot !== "dialog-positioner") return style;
-    return Object.create(style, {
-      animationName: {
-        get: () => `${slot}-${element.getAttribute("data-state") === "open" ? "in" : "out"}`,
-      },
-      getPropertyValue: { value: style.getPropertyValue.bind(style) },
-    });
-  });
+  // Keep the closing dialog mounted until the test finishes.
+  const restoreMotion = mockDialogExitMotion("60s");
   const view = render(
     <WorkflowTestProvider>
       <WorkspaceScopeContext value={{ workspaces: [workspace], activeWorkspace: workspace }}>
@@ -97,8 +84,7 @@ const withComposerFlow = async (body: () => Promise<void>, state = tasksState): 
   const restore = restoreAfterTestBody(() => {
     view.unmount();
     form.mockRestore();
-    computedStyle.mockRestore();
-    document.documentElement.style.removeProperty("--modal-close-dur");
+    restoreMotion();
   });
   try {
     await body();

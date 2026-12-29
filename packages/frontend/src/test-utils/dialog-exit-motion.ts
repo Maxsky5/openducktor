@@ -1,12 +1,15 @@
 import { spyOn } from "bun:test";
 
-/**
- * Gives a closed dialog the exit animation of dialog.css, which happy-dom does not load. Without
- * it, Radix removes the dialog at once and `useDialogPresence` reads no exit time. Returns the
- * restore.
- */
-export const mockDialogExitMotion = () => {
-  document.documentElement.style.setProperty("--modal-close-dur", "50ms");
+export function mockDialogExitDuration(duration: string) {
+  const { style } = document.documentElement;
+  const previous = style.getPropertyValue("--modal-close-dur");
+  style.setProperty("--modal-close-dur", duration);
+  return () => style.setProperty("--modal-close-dur", previous);
+}
+
+/** Simulate the exit animation from dialog.css, which happy-dom does not load. */
+export const mockDialogExitMotion = (duration = "50ms") => {
+  const restoreDuration = mockDialogExitDuration(duration);
   const nativeGetComputedStyle = globalThis.getComputedStyle;
   const computedStyle = spyOn(globalThis, "getComputedStyle").mockImplementation((element) => {
     const style = nativeGetComputedStyle(element);
@@ -21,6 +24,6 @@ export const mockDialogExitMotion = () => {
   });
   return () => {
     computedStyle.mockRestore();
-    document.documentElement.style.removeProperty("--modal-close-dur");
+    restoreDuration();
   };
 };
