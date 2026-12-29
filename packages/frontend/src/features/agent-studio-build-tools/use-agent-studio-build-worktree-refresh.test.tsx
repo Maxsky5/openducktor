@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
 import type { AgentToolData } from "@openducktor/contracts";
 import {
   createAgentSessionFixture,
@@ -9,15 +9,11 @@ import {
   sessionMessagesToArray,
 } from "@openducktor/frontend-core/test-support/session-message-test-helpers";
 import type { AgentChatMessage } from "@openducktor/frontend-core/types/agent-orchestrator";
-
-type UseAgentStudioBuildWorktreeRefreshHook =
-  (typeof import("./use-agent-studio-build-worktree-refresh"))["useAgentStudioBuildWorktreeRefresh"];
-
-let useAgentStudioBuildWorktreeRefresh: UseAgentStudioBuildWorktreeRefreshHook;
+import { useAgentStudioBuildWorktreeRefresh } from "./use-agent-studio-build-worktree-refresh";
 
 const refreshWorktreeMock = mock(async (_mode?: string) => {});
 
-type HookArgs = Parameters<UseAgentStudioBuildWorktreeRefreshHook>[0];
+type HookArgs = Parameters<typeof useAgentStudioBuildWorktreeRefresh>[0];
 
 const createHookHarness = (initialProps: HookArgs) =>
   createSharedHookHarness(useAgentStudioBuildWorktreeRefresh, initialProps);
@@ -83,11 +79,6 @@ const createBaseArgs = (
 ): HookArgs => ({
   selectedView: createSelectedView(selectedViewOverrides),
   refreshWorktree: refreshWorktreeMock,
-});
-
-beforeAll(async () => {
-  ({ useAgentStudioBuildWorktreeRefresh } =
-    await import("./use-agent-studio-build-worktree-refresh"));
 });
 
 beforeEach(() => {
