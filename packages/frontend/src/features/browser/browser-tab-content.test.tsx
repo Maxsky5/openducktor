@@ -11,6 +11,7 @@ import {
   encodeBrowserChannelMessage,
 } from "@openducktor/contracts";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { clickAndSettle } from "@/test-utils/trigger-tooltip";
 import type { ReactElement } from "react";
 import { browserAnnotationStoreOf } from "@/features/browser-annotations/browser-annotation-store";
 import { QueryProvider } from "@/test-utils/query-provider";
@@ -489,7 +490,7 @@ describe("BrowserTabContent page size", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Page size" }));
     const sizes = within(await screen.findByRole("list", { name: "Common sizes" }));
-    fireEvent.click(sizes.getByRole("button", { name: /^Laptop/ }));
+    await clickAndSettle(sizes.getByRole("button", { name: /^Laptop/ }));
 
     await waitFor(() =>
       expect(setViewport).toHaveBeenCalledWith({

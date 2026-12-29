@@ -417,13 +417,3 @@ export const openRepositories = async (name: string) => {
   );
   return screen.findByRole("dialog");
 };
-
-/**
- * Clicks a control that closes the list or the dialog. Radix gives the focus back to the trigger
- * in a timer, and the trigger opens its tooltip after the tooltip delay. The wait ends when the
- * tooltip shows, so each of these updates runs in act.
- */
-export const clickAndSettle = async (target: HTMLElement) => {
-  fireEvent.click(target);
-  await screen.findByRole("tooltip");
-};

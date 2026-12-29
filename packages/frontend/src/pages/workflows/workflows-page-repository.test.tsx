@@ -2,6 +2,7 @@ import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-f
 import { describe, expect, mock, test } from "bun:test";
 import type { WorkflowLibraryInputs } from "@openducktor/contracts";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { clickAndSettle, waitForTriggerTooltip } from "@/test-utils/trigger-tooltip";
 import {
   brokenFile,
   menuCommand,
@@ -14,7 +15,6 @@ import {
   team,
   teamFiles,
   teammateFile,
-  clickAndSettle,
 } from "./workflows-page.test-support";
 import type { RepositoryWorkflowFile } from "@/features/workflows/library/repository/workflow-repository-model";
 
@@ -95,9 +95,8 @@ describe("WorkflowsPage repositories", () => {
     ).toBeTruthy();
     expect(within(popover).queryByRole("button", { name: "Apply" })).toBeNull();
     fireEvent.keyDown(popover, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    // The trigger gets the focus back and opens its tooltip. Wait for it, so its updates run in act.
-    await screen.findByRole("tooltip");
+    await waitForTriggerTooltip();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   test("saves in several repositories at once and shows each result in its row", async () => {

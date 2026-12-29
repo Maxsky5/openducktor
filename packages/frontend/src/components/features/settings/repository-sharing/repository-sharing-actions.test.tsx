@@ -6,6 +6,7 @@ import {
   type SharedRepoSettingsSaveInput,
 } from "@openducktor/contracts";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { clickAndSettle } from "@/test-utils/trigger-tooltip";
 import {
   localConfig,
   openSharingMenu,
@@ -132,7 +133,7 @@ describe("actions in the repository", () => {
   test("Use a server value copies the action and keeps it at its place", async () => {
     const { state } = renderActions({ version: 1, actions: [install, lint] });
     const menu = await openSharingMenu(/^Lint: In repository$/);
-    fireEvent.click(within(menu).getByRole("menuitem", { name: "Use a server value" }));
+    await clickAndSettle(within(menu).getByRole("menuitem", { name: "Use a server value" }));
     expect(await screen.findByRole("button", { name: "Lint: Server value" })).toBeTruthy();
     expect(state.current.local.actions.items).toEqual([own, lint]);
     expect(state.current.local.sharedSettingOverrides).toEqual([
