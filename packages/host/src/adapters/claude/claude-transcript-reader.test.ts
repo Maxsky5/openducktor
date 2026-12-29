@@ -489,6 +489,17 @@ describe("Claude transcript reader through saved history", () => {
     });
   });
 
+  test("rejects a transcript from another working directory on first read", async () => {
+    await withTranscript(async ({ user, write, input, options }) => {
+      await write([
+        { ...user("user", null, "Other project"), cwd: join(input.workingDirectory, "other") },
+      ]);
+      await expect(
+        Effect.runPromise(loadClaudeSessionMessages(input, options)),
+      ).rejects.toMatchObject({ code: "scope_mismatch" });
+    });
+  });
+
   test("rejects a selected child from another native session", async () => {
     await withTranscript(async ({ user, write, input, project, options }) => {
       await write([user("root-user", null, "Read this session")]);

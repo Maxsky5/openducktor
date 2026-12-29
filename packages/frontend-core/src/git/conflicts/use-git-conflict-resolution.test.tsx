@@ -130,70 +130,76 @@ describe("useGitConflictResolution", () => {
       }
     },
   );
-  test("filters reusable Builder sessions to the conflicted worktree", async () => {
-    const startConflictResolutionSession = mock(async () =>
-      sessionIdentity("external-build-1", "/repo/worktrees/task-1"),
-    );
-    const harness = createHarness(startConflictResolutionSession);
+  test.each([false, true])(
+    "reuses a Builder without a model (viewing another worktree %s)",
+    async (viewingOther) => {
+      const startedId = viewingOther ? "external-build-1" : "build-new";
+      const startConflictResolutionSession = mock(async () => sessionIdentity(startedId));
+      const harness = createHarness(startConflictResolutionSession);
 
-    try {
-      await harness.mount();
+      try {
+        await harness.mount();
 
-      const wrongWorktreeSession = buildSession({
-        externalSessionId: "build-other",
-        workingDirectory: "/repo/worktrees/other",
-      });
-      const matchingWorktreeSession = buildSession({
-        externalSessionId: "build-1",
-        workingDirectory: "/repo/worktrees/task-1",
-      });
-      const openedSessions: string[] = [];
-
-      const resolved = await harness
-        .getLatest()
-        .handleResolveGitConflict(createGitConflictFixture(), {
-          taskId: "task-1",
-          task: createTaskCardFixture({ id: "task-1", title: "Resolve rebase conflict" }),
-          builderSessions: [wrongWorktreeSession, matchingWorktreeSession],
-          currentViewSession: wrongWorktreeSession,
-          onOpenSession: (session) => {
-            openedSessions.push(session.externalSessionId);
-          },
+        const wrongWorktreeSession = buildSession({
+          externalSessionId: "build-other",
+          workingDirectory: "/repo/worktrees/other",
         });
+        const matchingWorktreeSession = buildSession({
+          externalSessionId: "build-1",
+          workingDirectory: "/repo/worktrees/task-1",
+          selectedModel: null,
+        });
+        const openedSessions: string[] = [];
 
-      expect(resolved).toEqual(
-        expect.objectContaining({ acceptedMessage: expect.objectContaining({ state: "read" }) }),
-      );
-      expect(startConflictResolutionSession).toHaveBeenCalledWith(
-        expect.objectContaining({
-          taskId: "task-1",
-          role: "build",
-          message: expect.any(String),
-          existingSessionOptions: [
-            expect.objectContaining({
-              value: agentSessionIdentityKey(matchingWorktreeSession),
-              sourceSession: {
-                runnerId: TEST_RUNNER_ID,
-                externalSessionId: "external-build-1",
-                runtimeKind: "opencode",
-                workingDirectory: "/repo/worktrees/task-1",
-              },
-            }),
-          ],
-          initialStartMode: "reuse",
-          initialSourceSession: {
-            runnerId: TEST_RUNNER_ID,
-            externalSessionId: "external-build-1",
-            runtimeKind: "opencode",
-            workingDirectory: "/repo/worktrees/task-1",
-          },
-        }),
-      );
-      expect(openedSessions).toEqual(["external-build-1"]);
-    } finally {
-      await harness.unmount();
-    }
-  });
+        const resolved = await harness
+          .getLatest()
+          .handleResolveGitConflict(createGitConflictFixture(), {
+            taskId: "task-1",
+            task: createTaskCardFixture({ id: "task-1", title: "Resolve rebase conflict" }),
+            builderSessions: viewingOther
+              ? [wrongWorktreeSession, matchingWorktreeSession]
+              : [matchingWorktreeSession],
+            currentViewSession: viewingOther ? wrongWorktreeSession : null,
+            onOpenSession: (session) => {
+              openedSessions.push(session.externalSessionId);
+            },
+          });
+
+        expect(resolved).toEqual(
+          expect.objectContaining({ acceptedMessage: expect.objectContaining({ state: "read" }) }),
+        );
+        expect(startConflictResolutionSession).toHaveBeenCalledWith(
+          expect.objectContaining({
+            taskId: "task-1",
+            role: "build",
+            message: expect.any(String),
+            existingSessionOptions: [
+              expect.objectContaining({
+                value: agentSessionIdentityKey(matchingWorktreeSession),
+                sourceSession: {
+                  runnerId: TEST_RUNNER_ID,
+                  externalSessionId: "external-build-1",
+                  runtimeKind: "opencode",
+                  workingDirectory: "/repo/worktrees/task-1",
+                },
+              }),
+            ],
+            initialStartMode: "reuse",
+            targetWorkingDirectory: "/repo/worktrees/task-1",
+            initialSourceSession: {
+              runnerId: TEST_RUNNER_ID,
+              externalSessionId: "external-build-1",
+              runtimeKind: "opencode",
+              workingDirectory: "/repo/worktrees/task-1",
+            },
+          }),
+        );
+        expect(openedSessions).toEqual([startedId]);
+      } finally {
+        await harness.unmount();
+      }
+    },
+  );
 
   test("passes the conflicted worktree when starting a fresh conflict-resolution session", async () => {
     const startConflictResolutionSession = mock(async () => sessionIdentity("build-new"));

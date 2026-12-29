@@ -2577,6 +2577,17 @@ describe("useRepoSessionReadModel", () => {
       await state.harness.waitFor((value) => value.sessionReadModelLoadState.kind === "failed");
       expectLiveStreamFailure();
 
+      const refreshed = { ...record, externalSessionId: "thread-refreshed" };
+      await state.harness.run(() => {
+        state.queryClient.setQueryData(agentSessionQueryKeys.list(workspaceScope, "task-1"), [
+          refreshed,
+        ]);
+      });
+      await state.harness.waitFor(
+        () => state.getStoredSession(toAgentSessionIdentity(refreshed)) !== null,
+      );
+      expectLiveStreamFailure();
+
       // A task-record read fails. The stream failure stays public, so views do not show the
       // last live state as current.
       await failTaskRecordRead(state, "task-1", "record read failed");

@@ -4,7 +4,11 @@ import {
   ODT_SUBAGENT_TOOL_NAMES,
 } from "@openducktor/contracts";
 import { describe, expect, test } from "bun:test";
-import { EMPTY_PROMPT_SETTINGS, type PromptSettings } from "../../task-workflow/prompt-layers";
+import {
+  EMPTY_PROMPT_SETTINGS,
+  isPromptOverrideOutdated,
+  type PromptSettings,
+} from "../../task-workflow/prompt-layers";
 import {
   BASE_PROMPT_PLACEHOLDERS,
   GIT_PLACEHOLDERS,
@@ -30,6 +34,9 @@ const taskContext = {
   issueType: "feature" as const,
   status: "spec_ready",
   description: "Rebuild agent workflows",
+  specMarkdown: "Saved spec body",
+  planMarkdown: "Saved plan body",
+  latestQaReportMarkdown: "Saved QA body",
 };
 
 const systemPromptForRole = (role: string): string =>
@@ -75,7 +82,7 @@ describe("buildAgentSystemPrompt", () => {
     );
   });
 
-  test("names the session task, its fields, and the tools of the role", () => {
+  test("keeps the task restrictions and omits saved artifact bodies from the role prompt", () => {
     const prompt = systemPromptForRole("planner");
 
     expectPromptToContainAll(prompt, [
@@ -86,6 +93,9 @@ describe("buildAgentSystemPrompt", () => {
       "description: Rebuild agent workflows",
       'After odt_read_task, read needed content with odt_read_task_artifacts, for example odt_read_task_artifacts({"taskId":"task-42","codes":["spec"]}).',
     ]);
+    expect(prompt).not.toContain(taskContext.specMarkdown);
+    expect(prompt).not.toContain(taskContext.planMarkdown);
+    expect(prompt).not.toContain(taskContext.latestQaReportMarkdown);
     // The MCP definitions describe browser tool input, so the prompt names the tools only.
     expect(prompt).toContain(`- Browser tools: ${ODT_BROWSER_TOOL_NAMES.join(", ")}`);
     expect(prompt).not.toContain("odt_browser_click({");
@@ -449,23 +459,24 @@ describe("kickoff and permission prompts", () => {
     );
   });
 
-  test("builds a concise git conflict resolution message with useful conflict context", () => {
-    const prompt = specPlanBuildWorkflow.prompts.messagePrompt({
-      role: "build",
-      launchActionId: "build_rebase_conflict_resolution",
-      task: {
-        taskId: "task-1",
-      },
-      git: {
-        operationLabel: "direct merge (rebase)",
-        currentBranch: "feature/task-1",
-        targetBranch: "origin/main",
-        conflictedFiles: ["src/main.ts", "src/lib.ts"],
-        conflictOutput: "CONFLICT (content): Merge conflict in src/main.ts",
-      },
-      settings: EMPTY_PROMPT_SETTINGS,
-    }).prompt;
+  test("the built-in conflict message keeps Git context and omits raw output of any length", () => {
+    const message = (conflictOutput: string) =>
+      specPlanBuildWorkflow.prompts.messagePrompt({
+        role: "build",
+        launchActionId: "build_rebase_conflict_resolution",
+        task: { taskId: "task-1" },
+        git: {
+          operationLabel: "direct merge (rebase)",
+          currentBranch: "feature/task-1",
+          targetBranch: "origin/main",
+          conflictedFiles: ["src/main.ts", "src/lib.ts"],
+          conflictOutput,
+        },
+        settings: EMPTY_PROMPT_SETTINGS,
+      }).prompt;
 
+    const prompt = message("CONFLICT (content): Merge conflict in src/main.ts");
+    expect(message("x".repeat(10_000))).toBe(prompt);
     expectPromptToContainAll(prompt, [
       "Resolve the conflicts below and finish the interrupted git operation.",
       "Git context:",
@@ -568,6 +579,73 @@ describe("prompt layers", () => {
       task: { taskId: "task-7" },
       settings,
     }).prompt;
+
+  test.each([
+    [rolePromptKey("spec"), "spec", null],
+    [rolePromptKey("planner"), "planner", null],
+    [rolePromptKey("build"), "build", null],
+    [rolePromptKey("qa"), "qa", null],
+    [specPlanBuildPromptKey("workflow.rules"), "build", null],
+    [specPlanBuildPromptKey("workflow.tool_rules"), "build", null],
+    [specPlanBuildPromptKey("workflow.task_context"), "build", null],
+    [specStart, "spec", "spec_initial"],
+    [specPlanBuildPromptKey("messages.plan_start"), "planner", "planner_initial"],
+    [specPlanBuildPromptKey("messages.build_start"), "build", "build_implementation_start"],
+    [
+      specPlanBuildPromptKey("messages.build_after_qa_rejection"),
+      "build",
+      "build_after_qa_rejected",
+    ],
+    [
+      specPlanBuildPromptKey("messages.build_requested_changes"),
+      "build",
+      "build_after_human_request_changes",
+    ],
+    [specPlanBuildPromptKey("messages.pull_request"), "build", "pull_request"],
+    [specPlanBuildPromptKey("messages.qa_review"), "qa", "qa_review"],
+    [
+      specPlanBuildPromptKey("messages.build_git_conflict"),
+      "build",
+      "build_rebase_conflict_resolution",
+    ],
+    [specPlanBuildPromptKey("workflow.read_only_rejection"), "qa", null],
+    [specPlanBuildPromptKey("workflow.goal"), "build", "build_implementation_start"],
+  ] as const)(
+    "uses the older saved override of %s and reports it as outdated",
+    (key, role, launchActionId) => {
+      const { prompts } = specPlanBuildWorkflow;
+      const current = prompts.templates.find((entry) => entry.key === key)!;
+      const required = (current.requiredPlaceholders ?? []).map((name) => `{{${name}}}`);
+      const override = {
+        template: ["Custom {{role}}", ...required].join(" "),
+        baseVersion: current.builtinVersion - 1,
+        enabled: true,
+      };
+      expect(isPromptOverrideOutdated(override, current.builtinVersion)).toBe(true);
+
+      const input = { role, task: taskContext, settings: withOverrides({ [key]: override }) };
+      const launch = { ...input, launchActionId: launchActionId! };
+      const render = {
+        system: () => prompts.systemPrompt(input).prompt,
+        permission: () => prompts.readOnlyRejection(input),
+        goal: () => prompts.goalPrompt(launch).prompt,
+        message: () => prompts.messagePrompt(launch).prompt,
+        kickoff: () =>
+          prompts.kickoffPrompt({
+            ...launch,
+            humanFeedback: "Fix it.",
+            targetBranch: { branch: "main" },
+          }).prompt,
+      };
+      expect(render[current.purpose]()).toContain(`Custom ${role}`);
+    },
+  );
+
+  test("an enabled empty override sends no kickoff text", () => {
+    expect(
+      kickoff(withOverrides({ [specStart]: { template: "", baseVersion: 1, enabled: true } })),
+    ).toBe("");
+  });
 
   test("uses the repository override over the global override", () => {
     expect(

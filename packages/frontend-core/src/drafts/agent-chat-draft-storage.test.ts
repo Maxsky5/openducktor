@@ -237,7 +237,14 @@ describe("agent chat draft storage", () => {
     expect(readResult.value.draft.attachments?.[0]?.previewUrl).toBeUndefined();
   });
 
-  test("preserves valid spaces in stored attachment paths and names", () => {
+  test("restores saved names and media types independently of the attachment path", () => {
+    const audio = {
+      id: "attachment-2",
+      path: "/tmp/blob.bin",
+      name: "recording-from-runtime",
+      kind: "audio" as const,
+      mime: "audio/ogg",
+    };
     const storage = createMemoryClientStorage();
     const key = toAgentChatDraftStorageKey(identity);
     storage.setItem(
@@ -251,6 +258,7 @@ describe("agent chat draft storage", () => {
             name: "image.png ",
             kind: "image",
           },
+          audio,
         ],
       }),
     );
@@ -266,6 +274,7 @@ describe("agent chat draft storage", () => {
     expect(result.value.draft.attachments?.[0]).toEqual(
       expect.objectContaining({ path: "/repo/image.png ", name: "image.png " }),
     );
+    expect(result.value.draft.attachments?.[1]).toEqual(audio);
   });
 
   test("removes invalid stored payloads for only the affected key", () => {

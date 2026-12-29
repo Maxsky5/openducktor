@@ -319,6 +319,14 @@ describe("serial gate", () => {
   );
 });
 
+test("a serial lane releases the queue after a failed operation", async () => {
+  const lane = createSerialLane();
+  await expect(
+    Effect.runPromise(lane.run(Effect.fail(new Error("expected failure")))),
+  ).rejects.toThrow("expected failure");
+  await expect(Effect.runPromise(lane.run(Effect.succeed("ready")))).resolves.toBe("ready");
+});
+
 test("a serial lane keeps later operations behind an operation in progress", async () => {
   const lane = createSerialLane();
   const order: string[] = [];

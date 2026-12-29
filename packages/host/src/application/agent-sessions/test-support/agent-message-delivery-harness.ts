@@ -243,7 +243,9 @@ export const createHarness = (
       state,
     };
     if (submissionId) event.submissionId = submissionId;
-    Effect.runSync(service.observeChanges([transcript(event)]));
+    const receipt = transcript(event);
+    Effect.runSync(service.observeChanges([receipt]));
+    return receipt;
   };
   return {
     calls,

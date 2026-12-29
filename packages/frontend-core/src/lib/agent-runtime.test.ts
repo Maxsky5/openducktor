@@ -257,14 +257,19 @@ describe("agent-runtime capability policies", () => {
   });
 
   test("runtime selection resolution never falls back to OpenCode implicitly", () => {
-    const select = (requestedRuntimeKind: RuntimeKind | null) =>
-      resolveRuntimeKindSelection({
-        runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
-        requestedRuntimeKind,
-      });
+    const select = (
+      requestedRuntimeKind: RuntimeKind | null,
+      runtimeDefinitions: RuntimeDescriptor[] = [
+        OPENCODE_RUNTIME_DESCRIPTOR,
+        CODEX_RUNTIME_DESCRIPTOR,
+      ],
+    ) => resolveRuntimeKindSelection({ runtimeDefinitions, requestedRuntimeKind });
     expect(select("codex")).toBe("codex");
     expect(select("claude")).toBeNull();
     expect(select(null)).toBeNull();
+    expect(select(null, [OPENCODE_RUNTIME_DESCRIPTOR])).toBeNull();
+    expect(select("codex", [OPENCODE_RUNTIME_DESCRIPTOR])).toBeNull();
+    expect(select("codex", [])).toBeNull();
   });
 
   test("uses role-specific scopes for role selection while defaults require all scopes", () => {

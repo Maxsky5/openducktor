@@ -16,6 +16,8 @@ const recordFixture = agentSessionRecordFixture("external-1", {
     runtimeKind: "opencode",
     providerId: "openai",
     modelId: "gpt-5",
+    variant: "low",
+    profileId: "xhigh",
   },
 });
 
@@ -31,7 +33,7 @@ describe("agent-orchestrator/support/persistence", () => {
     expect(loadedSession.pendingApprovals).toEqual([]);
     expect(loadedSession.pendingQuestions).toEqual([]);
     expect(sessionMessagesToArray(loadedSession)).toEqual([]);
-    expect(loadedSession.selectedModel?.modelId).toBe("gpt-5");
+    expect(loadedSession.selectedModel).toEqual(recordFixture.selectedModel);
   });
 
   test("keeps the selected speed through load and persistence", () => {

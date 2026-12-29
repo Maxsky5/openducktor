@@ -10,6 +10,7 @@ import {
   type RuntimeProfileSettings,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
+import type { UsageIndexFigures } from "../../domain/usage/usage-report";
 import { createUsagePricer } from "../../domain/usage/usage-pricing";
 import { createDefaultGlobalConfig } from "../../config/global-config";
 import { createUsageReportService } from "../../application/usage/usage-report-service";
@@ -335,7 +336,7 @@ describe("createUsageIndexReader", () => {
     expect(parsedJobs).toEqual([]);
   });
 
-  test("stops a first read without recording a check when retired mid-parse", async () => {
+  const prepareSources = async (runtimes: Runtimes): Promise<UsageIndexReadInput> => {
     const claudeProject = path.join(directory, "claude", "projects", "-repo");
     const opencodeDir = path.join(directory, "opencode");
     await mkdir(claudeProject, { recursive: true });
@@ -343,6 +344,128 @@ describe("createUsageIndexReader", () => {
     await writeFile(path.join(claudeProject, "session.jsonl"), "{}\n");
     await writeFile(path.join(opencodeDir, "opencode.db"), "stub");
 
+    return {
+      timeZone: "UTC",
+      runtimes,
+      enabledRuntimes: runtimes,
+      sourceIds: runtimes,
+      enabledSourceIds: runtimes,
+      enabledSources: testSources(directory, runtimes),
+      range: { start: "2026-11-01", end: "2026-11-22" },
+      workspaces: [],
+      refresh: false,
+      separateFolders: [],
+    };
+  };
+
+  const holdRatesBeforeDiscovery = (phase: "first read" | "catch-up") => {
+    const { pool, parsedJobs } = createRecordingPool();
+    const reader = createUsageIndexReader({ store, pool });
+    const waiting = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const idle = Promise.withResolvers<void>();
+    const result = Promise.withResolvers<UsageIndexFigures>();
+    const replies: UsageIndexReply[] = [];
+    let calls = 0;
+    const queue = createUsageIndexQueue({
+      index: reader,
+      rates: {
+        current: () =>
+          Effect.suspend(() => {
+            calls++;
+            if (phase === "catch-up" && calls === 1) return Effect.succeed(emptyPricing());
+            waiting.resolve();
+            return Effect.promise(() => release.promise).pipe(Effect.as(emptyPricing()));
+          }),
+      },
+      reply: (reply) => {
+        if (reply.kind !== "progress") replies.push(reply);
+        if (reply.kind === "result") result.resolve(reply.result);
+        if (reply.kind === "error") result.reject(new Error(reply.message));
+        if (reply.kind === "idle") idle.resolve();
+      },
+    });
+    const finish = async () => {
+      release.resolve();
+      await idle.promise;
+      expect(parsedJobs).toEqual([]);
+    };
+    return {
+      reader,
+      queue,
+      parsedJobs,
+      waiting: waiting.promise,
+      result: result.promise,
+      replies,
+      finish,
+    };
+  };
+
+  test("retires the first read before discovery when all runtimes are disabled", async () => {
+    const { queue, waiting, finish, replies } = holdRatesBeforeDiscovery("first read");
+    queue.read(1, await prepareSources(["claude", "opencode"]));
+    await waiting;
+    queue.setEnabledRuntimes([]);
+    await finish();
+    expect(replies).toEqual([{ kind: "retired", requestId: 1 }, { kind: "idle" }]);
+  });
+
+  test("dispatches no catch-up jobs after all runtimes are disabled", async () => {
+    const { reader, queue, parsedJobs, waiting, result, finish } =
+      holdRatesBeforeDiscovery("catch-up");
+    // A later read of Claude leaves the new OpenCode source for catch-up.
+    await Effect.runPromise(
+      reader.read({
+        input: await prepareSources(["claude"]),
+        pricing: emptyPricing(),
+        first: true,
+        isCancelled: () => false,
+        onProgress: () => {},
+      }),
+    );
+    expect(parsedJobs.map((job) => job.runtime)).toEqual(["claude"]);
+    parsedJobs.length = 0;
+
+    const config = createDefaultGlobalConfig();
+    for (const kind of ["claude", "opencode"] as const) {
+      config.agentRuntimes[kind].enabled = true;
+      config.agentRuntimes[kind].executablePath = "/bin/" + kind;
+    }
+    const syncEnabledRuntimes: UsageIndexPort["setEnabledRuntimes"] = (kinds, ids) =>
+      Effect.sync(() => queue.setEnabledRuntimes(kinds, ids));
+    const service = createTestUsageReportService({
+      directory,
+      config,
+      index: {
+        resolveSources: (profiles) => Effect.succeed(testSourcesForProfiles(directory, profiles)),
+        beginReadScope: () => ({
+          syncEnabledRuntimes,
+          read: (input) =>
+            Effect.promise(() => {
+              queue.read(1, input);
+              return result;
+            }),
+        }),
+        setEnabledRuntimes: syncEnabledRuntimes,
+        shutdown: () => Effect.void,
+      },
+    });
+    const report = {
+      range: { start: "2026-10-24", end: "2026-11-22" },
+      timeZone: "UTC",
+      granularity: "day",
+    } as const;
+    await Effect.runPromise(service.read({ ...report, runtime: "claude", refresh: true }));
+    await waiting;
+    config.agentRuntimes.claude.enabled = false;
+    config.agentRuntimes.opencode.enabled = false;
+    const empty = await Effect.runPromise(service.read({ ...report, runtime: null }));
+    expect(empty.coverage).toEqual([]);
+    await finish();
+  });
+
+  test("stops a first read without recording a check when retired mid-parse", async () => {
+    const input = await prepareSources(["claude", "opencode"]);
     let retired = false;
     const { pool, parsedJobs } = createRecordingPool({
       respectCancel: true,
@@ -351,18 +474,6 @@ describe("createUsageIndexReader", () => {
       },
     });
     const reader = createUsageIndexReader({ store, pool });
-    const input: UsageIndexReadInput = {
-      timeZone: "UTC",
-      runtimes: ["claude", "opencode"],
-      enabledRuntimes: ["claude", "opencode"],
-      sourceIds: ["claude", "opencode"],
-      enabledSourceIds: ["claude", "opencode"],
-      enabledSources: testSources(directory, ["claude", "opencode"]),
-      range: { start: "2026-11-01", end: "2026-11-22" },
-      workspaces: [],
-      refresh: false,
-      separateFolders: [],
-    };
     const pricing = emptyPricing();
 
     const progressPhases: string[] = [];

@@ -180,28 +180,35 @@ describe("loadClaudeHistory", () => {
     });
   });
 
-  test("rechecks fresh work after the transcript read starts", async () => {
-    let hasActiveWork = true;
+  test.each([
+    ["fresh work stops during the read", "fresh", true],
+    ["fresh work has stopped", "fresh", false],
+    ["a resumed session has no new turns", "persisted", false],
+  ] as const)("rejects a missing transcript when %s", async (_, source, initiallyActive) => {
+    let hasActiveWork = initiallyActive;
     const history = Effect.runPromise(
       loadClaudeHistory(
         {
           ...claudeRepoScope,
           workingDirectory: "/missing-worktree",
-          externalSessionId: "fresh-session",
+          externalSessionId: source === "fresh" ? "fresh-session" : "resumed-session",
           runtimePolicy: { kind: "claude" },
         },
         () => "2026-07-17T10:01:01.000Z",
         {
           activeBackgroundTaskIds: () => new Set(),
           hasActiveWork: () => hasActiveWork,
-          source: "fresh",
-          userMessages: [
-            {
-              messageId: "user-1",
-              text: "Inspect the prompt builder.",
-              timestamp: "2026-07-17T10:01:00.000Z",
-            },
-          ],
+          source,
+          userMessages:
+            source === "persisted"
+              ? []
+              : [
+                  {
+                    messageId: "user-1",
+                    text: "Inspect the prompt builder.",
+                    timestamp: "2026-07-17T10:01:00.000Z",
+                  },
+                ],
         },
         { reader: createClaudeTranscriptReader() },
       ),

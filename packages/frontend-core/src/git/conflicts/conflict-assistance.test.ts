@@ -6,6 +6,7 @@ import { createAgentMessageSendReceipt } from "../../test-support/agent-message-
 import { createTaskCardFixture } from "../../test-support/shared-test-fixtures";
 import {
   buildTaskConflictPrompt,
+  buildWorkspaceConflictPrompt,
   CHAT_CONFLICT_DIRECTORY_MISMATCH_REASON,
   chatConflictBlockedReason,
   conflictBuilderSessions,
@@ -83,16 +84,24 @@ describe("conflict assistance", () => {
     });
     expect(prompt).toContain("src/conflict.ts");
     expect(prompt).toContain("Use taskId task-1");
-    for (const missing of [{ operation: null }, { workingDir: null }])
+  });
+
+  test.each([{ operation: null }, { workingDir: null }, { workingDir: "" }, { workingDir: " " }])(
+    "blocks task and workspace conflict requests with %j",
+    (missing) => {
+      const conflict = createGitConflictFixture(missing);
+      const message = "Restore the Git conflict operation and working directory";
+      expect(() => buildWorkspaceConflictPrompt(conflict)).toThrow(message);
       expect(() =>
         buildTaskConflictPrompt({
-          conflict: { ...conflict, ...missing },
+          conflict,
           taskId: "task-1",
           task: createTaskCardFixture({ id: "task-1" }),
           settings: EMPTY_PROMPT_SETTINGS,
         }),
-      ).toThrow("Restore the Git conflict operation and working directory");
-  });
+      ).toThrow(message);
+    },
+  );
 
   test("describes the receipt of a conflict request", () => {
     const accepted = createAgentMessageSendReceipt();

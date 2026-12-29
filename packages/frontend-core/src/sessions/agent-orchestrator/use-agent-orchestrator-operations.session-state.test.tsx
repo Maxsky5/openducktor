@@ -1,5 +1,9 @@
 import "../../test-support/dom-environment";
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { specPlanBuildPromptKey } from "@openducktor/workflows/test-support";
+import { workspaceQueryKeys } from "../../queries/workspace";
+import { effectiveRepoConfigFixture } from "../../test-support/repo-config-fixture";
+import { createSettingsSnapshotFixture } from "../../test-support/shared-test-fixtures";
 import type { HostClient } from "@openducktor/host-client";
 import type { AgentSessionLiveEnvelope, RuntimeKind } from "@openducktor/contracts";
 import type { AgentSessionHistoryMessage } from "@openducktor/core";
@@ -140,6 +144,77 @@ describe("use-agent-orchestrator-operations session state", () => {
         workspaceId: "repo",
       });
       expect(sessionListCalls).toBe(1);
+    } finally {
+      await harness.unmount();
+    }
+  });
+
+  test("leaves initial and new mutating approvals for the host on a read-only role", async () => {
+    const initial = {
+      requestId: "initial-mutating",
+      requestType: "file_change",
+      title: "Edit file",
+      mutation: "mutating",
+    } as const;
+    const later = { ...initial, requestId: "later-mutating" };
+    const session = createAgentSessionLiveSnapshotFixture({
+      ref: { runtimeKind: "codex" },
+      pendingApprovals: [initial],
+    });
+    const stream = createLiveSessionStreamFixture([session]);
+    const reply = mock(async () => {});
+    const dependencies = createTestDependencies(
+      host,
+      {
+        agentSessionsListForTasks: async () => [
+          {
+            taskId: "task-1",
+            agentSessions: [{ ...persistedSessionFixture, role: "spec", runtimeKind: "codex" }],
+          },
+        ],
+      },
+      { ...stream.portOverrides, agentSessionLiveReplyApproval: reply },
+    );
+    dependencies.queryClient.setQueryData(
+      workspaceQueryKeys.repoConfig("repo"),
+      effectiveRepoConfigFixture({
+        promptOverrides: {
+          [specPlanBuildPromptKey("workflow.read_only_rejection")]: {
+            template: "Custom read-only rejection for {{role}}.",
+            baseVersion: 1,
+            enabled: true,
+          },
+        },
+      }),
+    );
+    dependencies.queryClient.setQueryData(
+      workspaceQueryKeys.settingsSnapshot(),
+      createSettingsSnapshotFixture(),
+    );
+    const harness = createHookHarness({
+      activeRepo: "/tmp/repo",
+      tasks: [taskFixture],
+      dependencies,
+    });
+    const pending = () =>
+      listHarnessSessions(harness.getLatest())[0]?.pendingApprovals.map(
+        ({ requestId }) => requestId,
+      );
+    try {
+      await harness.mount();
+      await harness.waitFor(
+        (state) => state.readModelState.sessionReadModelLoadState.kind === "ready",
+      );
+      expect(pending()).toEqual([initial.requestId]);
+      expect(reply).not.toHaveBeenCalled();
+      await harness.run(() =>
+        stream.emit({
+          type: "session_upsert",
+          session: { ...session, pendingApprovals: [initial, later] },
+        }),
+      );
+      expect(pending()).toEqual([initial.requestId, later.requestId]);
+      expect(reply).not.toHaveBeenCalled();
     } finally {
       await harness.unmount();
     }

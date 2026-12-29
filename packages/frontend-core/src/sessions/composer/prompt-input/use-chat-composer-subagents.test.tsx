@@ -30,35 +30,45 @@ const sessionRuntime: ChatComposerPromptInputRuntime = {
 };
 
 describe("useChatComposerSubagents", () => {
-  test("keeps waiting runtimes silent until a runtime ref is available", async () => {
-    const loadRuntimeCatalog = mock(async () => catalogFixture);
-    const harness = createHookHarness(
-      useChatComposerSubagents,
-      {
-        promptInputRuntime: {
-          state: "waiting",
-          runtimeKind: "opencode",
-          message: "File search is unavailable until the runtime is ready.",
-        },
-        supportsSubagentReferences: true,
-        loadRuntimeCatalog,
+  test.each([
+    {
+      reason: "waiting for a runtime",
+      promptInputRuntime: {
+        state: "waiting" as const,
+        runtimeKind: "opencode" as const,
+        message: "File search is unavailable until the runtime is ready.",
       },
-      { wrapper },
-    );
+      supportsSubagentReferences: true,
+    },
+    {
+      reason: "references are unsupported",
+      promptInputRuntime: sessionRuntime,
+      supportsSubagentReferences: false,
+    },
+  ])(
+    "skips the subagent catalog when $reason",
+    async ({ promptInputRuntime, supportsSubagentReferences }) => {
+      const loadRuntimeCatalog = mock(async () => catalogFixture);
+      const harness = createHookHarness(
+        useChatComposerSubagents,
+        { promptInputRuntime, supportsSubagentReferences, loadRuntimeCatalog },
+        { wrapper },
+      );
 
-    try {
-      await harness.mount();
+      try {
+        await harness.mount();
 
-      expect(loadRuntimeCatalog).not.toHaveBeenCalled();
-      expect(harness.getLatest()).toMatchObject({
-        subagents: [],
-        subagentsError: null,
-        isSubagentsLoading: false,
-      });
-    } finally {
-      await harness.unmount();
-    }
-  });
+        expect(loadRuntimeCatalog).not.toHaveBeenCalled();
+        expect(harness.getLatest()).toMatchObject({
+          subagents: [],
+          subagentsError: null,
+          isSubagentsLoading: false,
+        });
+      } finally {
+        await harness.unmount();
+      }
+    },
+  );
 
   test("reads session-scoped subagents using the session working directory", async () => {
     const catalog: AgentSubagentCatalog = {
