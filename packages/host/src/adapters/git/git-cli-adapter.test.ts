@@ -670,18 +670,24 @@ describe("createGitCliAdapter", () => {
     });
     await expect(Effect.runPromise(git.resolveFetchRemotes("/repo", "main"))).resolves.toEqual([]);
   });
-  test("pulls upstream commits with a fast-forward merge after fetching the configured upstream", async () => {
+  test.each([
+    { merged: true, outcome: "pulled" as const },
+    // For example with the Git option branch.<name>.mergeOptions=--squash.
+    { merged: false, outcome: "up_to_date" as const },
+  ])("pulls the configured upstream with a fast-forward merge: %j", async ({ merged, outcome }) => {
     const calls: string[] = [];
+    let head = "before\n";
     const git = createGitCliAdapter({
       runner: (_workingDirectory, args) => {
         const command = args.join(" ");
         calls.push(command);
+        if (merged && command.startsWith("merge ")) head = "after\n";
         return Effect.succeed({
           ok: true,
           stdout:
             {
               "branch --show-current": "feature/electron\n",
-              "rev-parse HEAD": "before\n",
+              "rev-parse HEAD": head,
               "config --get branch.feature/electron.remote": "origin\n",
               "config --get branch.feature/electron.merge": "refs/heads/feature/electron\n",
               "for-each-ref --format=%(upstream) refs/heads/feature/electron":
@@ -698,7 +704,7 @@ describe("createGitCliAdapter", () => {
       },
     });
     await expect(Effect.runPromise(git.pullBranch("/repo"))).resolves.toEqual({
-      outcome: "pulled",
+      outcome,
       output: "Fast-forward",
     });
     expect(calls).toContain(

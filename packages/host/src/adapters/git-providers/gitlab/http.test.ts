@@ -50,6 +50,14 @@ describe("GitLab HTTP", () => {
     }
   });
 
+  test("names the missing scope of a token", async () => {
+    const http = createGitlabHttp(async () =>
+      Response.json({ error: "insufficient_scope" }, { status: 403 }),
+    );
+    const failure = await Effect.runPromise(Effect.flip(http.send(request)));
+    expect(gitlabProblemOf(failure)?.problem).toBe("missing_scope");
+  });
+
   test.each([
     {
       name: "a message in a long JSON body",

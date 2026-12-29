@@ -419,6 +419,20 @@ describe("GitLab review adapter", () => {
     });
   });
 
+  test("keeps a block that GitLab does not read as a suggestion", async () => {
+    const cPosition = position({ old_path: "src/c.ts", new_path: "src/c.ts", new_line: 2 });
+    const body = "Try:\n```suggestion:-2\nnew\n```\n```suggestions\nnew\n```";
+    const { context, requests } = await readContext({
+      [`GET ${MR}/discussions`]: {
+        json: [{ id: "t1", individual_note: false, notes: [diffNote(1, body, cPosition)] }],
+      },
+      [`GET ${MR}/versions`]: { json: [] },
+    });
+
+    expect(commentById(context, "1")).toMatchObject({ body, suggestionPatches: [] });
+    expect(requests.map(({ path }) => path)).not.toContain(`${P}/repository/files/src%2Fc.ts/raw`);
+  });
+
   test("turns suggestions into patches and reads each suggested file once", async () => {
     const cPosition = position({ old_path: "src/c.ts", new_path: "src/c.ts", new_line: 2 });
     const missingPosition = position({ old_path: "src/x.ts", new_path: "src/x.ts", new_line: 1 });

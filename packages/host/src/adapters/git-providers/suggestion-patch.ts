@@ -36,14 +36,18 @@ export const fileSuggestionPatch = (
 // A suggestion that contains a code block has a longer fence. The block ends at a line with the
 // same fence, so a shorter inner fence stays part of the suggestion.
 const SUGGESTION_BLOCK = /^(`{3,})suggestion([^\r\n]*)\r?\n([\s\S]*?)^\1[ \t]*\r?$/gmu;
+/** GitLab reads only this form, with the lines above and below, and shows any other block as code. */
+export const GITLAB_SUGGESTION_BLOCK =
+  /^(`{3,})suggestion((?::-\d+\+\d+)?[ \t]*)\r?\n([\s\S]*?)^\1[ \t]*\r?$/gmu;
 
-export const hasSuggestion = (body: string): boolean => body.search(SUGGESTION_BLOCK) !== -1;
+export const hasSuggestion = (body: string, block = SUGGESTION_BLOCK): boolean =>
+  body.search(block) !== -1;
 
 /** Cuts the suggestion blocks out of a comment. `info` is the text after the word `suggestion`. */
-export const extractSuggestions = (body: string) => {
+export const extractSuggestions = (body: string, block = SUGGESTION_BLOCK) => {
   const blocks: { info: string; replacement: string }[] = [];
   const text = body
-    .replace(SUGGESTION_BLOCK, (_block, _fence: string, info: string, replacement: string) => {
+    .replace(block, (_block, _fence: string, info: string, replacement: string) => {
       blocks.push({ info: info.trim(), replacement: replacement.replace(/\r?\n$/u, "") });
       return "";
     })

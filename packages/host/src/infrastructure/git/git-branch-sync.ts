@@ -95,6 +95,7 @@ export const pullBranch = (
         output: "No upstream commits to pull",
       };
     }
+    const beforeHead = yield* runGit(runner, workingDirectory, ["rev-parse", "HEAD"]);
     const command =
       upstreamCounts.ahead === 0
         ? {
@@ -110,6 +111,8 @@ export const pullBranch = (
     if (!commandResult.ok) {
       return yield* mergeConflictOrError(runner, workingDirectory, command.name, output);
     }
+    const afterHead = yield* runGit(runner, workingDirectory, ["rev-parse", "HEAD"]);
+    if (beforeHead === afterHead) return { outcome: "up_to_date", output };
     return {
       outcome: "pulled",
       output,

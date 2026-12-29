@@ -164,12 +164,21 @@ export const collectCloseWorktreePaths = <E>(
     const collected: CollectedPaths = { seen: new Set(), paths: [] };
     const task = { repoPath, taskId, operationLabel: "close" };
     const worktreePath = yield* readTaskWorktree;
-    if (worktreePath !== null)
+    if (worktreePath !== null) {
+      if (normalizePathForComparison(worktreePath) === normalizePathForComparison(repoPath))
+        return yield* Effect.fail(
+          new HostValidationError({
+            field: "taskId",
+            message: `Cannot close task ${taskId} because worktree ${worktreePath} resolves to the repository root.`,
+            details: { repoPath, taskId, worktreePath },
+          }),
+        );
       yield* collectExistingWorktree(dependencies, collected, {
         ...task,
         worktreePath,
         acceptsLeftover: true,
       });
+    }
     yield* collectSessionDirectories(dependencies, collected, { ...task, sessionDirectories });
     return collected.paths;
   });

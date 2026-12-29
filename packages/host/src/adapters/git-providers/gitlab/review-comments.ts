@@ -13,6 +13,7 @@ import {
 } from "./models";
 import {
   extractSuggestions,
+  GITLAB_SUGGESTION_BLOCK,
   fileSuggestionPatch,
   hasSuggestion,
   splitLines,
@@ -152,7 +153,12 @@ const readSuggestionFiles = (
   const files = new Map<string, { sha: string; path: string }>();
   for (const { discussion, position } of diffDiscussions) {
     if (!position.head_sha || !position.new_path || !position.new_line) continue;
-    if (!discussion.notes.some((note) => !note.system && hasSuggestion(note.body))) continue;
+    if (
+      !discussion.notes.some(
+        (note) => !note.system && hasSuggestion(note.body, GITLAB_SUGGESTION_BLOCK),
+      )
+    )
+      continue;
     files.set(suggestionFileKey(position.head_sha, position.new_path), {
       sha: position.head_sha,
       path: position.new_path,
@@ -196,7 +202,7 @@ const parseGitlabNoteContent = (
   position: GitlabPosition,
   file: SuggestionFile | undefined,
 ): NoteContent => {
-  const { body: markdownBody, blocks } = extractSuggestions(body);
+  const { body: markdownBody, blocks } = extractSuggestions(body, GITLAB_SUGGESTION_BLOCK);
   if (blocks.length === 0)
     return { body: markdownBody, suggestionPatches: [], suggestionWarning: null };
   const keep = (suggestionWarning: string): NoteContent => ({

@@ -21,10 +21,13 @@ export const createMachinePaths = (baseDir: string): MachinePathsPort => ({
 
 // The slug names durable worktree folders, so its result must not change.
 const sanitizeRepoSlug = (input: string): string =>
-  input
-    .replace(/[^a-z0-9]+/gi, "-")
-    .replace(/^-+|-+$/g, "")
-    .toLowerCase() || "repo";
+  Array.from(input, (character) => {
+    const lower = character.toLowerCase();
+    return /^[a-z0-9]$/.test(lower) ? lower : "-";
+  })
+    .join("")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "") || "repo";
 
 const repoId = (repoPath: string): string => {
   const absolute = path.isAbsolute(repoPath) ? repoPath : path.resolve(repoPath);

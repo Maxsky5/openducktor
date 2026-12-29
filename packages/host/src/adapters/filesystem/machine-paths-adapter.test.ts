@@ -9,6 +9,8 @@ describe("createMachinePaths", () => {
     ["Café İstanbul", "caf-stanbul"],
     ["🦆🦆 duck", "duck"],
     ["日本語", "repo"],
+    // The lower case of the Kelvin sign is the letter k.
+    ["Project\u212Aelvin", "projectkelvin"],
   ])("names the worktree folder of the repository %p with the slug %p", (name, slug) => {
     const folder = createMachinePaths("/config").defaultRepoWorktreeBasePath(`/repos/${name}`);
     expect(path.dirname(folder)).toBe(path.join("/config", "worktrees"));
