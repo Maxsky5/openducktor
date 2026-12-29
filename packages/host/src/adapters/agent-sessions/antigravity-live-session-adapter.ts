@@ -249,9 +249,6 @@ export const createAntigravityLiveSessionAdapterPreparer =
             );
           }),
         loadSessionTodos: () => Effect.succeed([]),
-        loadSessionDiff: () =>
-          Effect.fail(new Error("Antigravity does not provide session diffs.")),
-        loadFileStatus: () => Effect.fail(new Error("Antigravity does not provide file status.")),
         loadSessionMcpServers: () => Effect.succeed({ availability: "not_live" as const }),
       });
 

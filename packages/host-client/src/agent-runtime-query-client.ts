@@ -7,8 +7,6 @@ import {
 } from "@openducktor/contracts";
 import type {
   LoadAgentRuntimeCatalogInput,
-  LoadAgentFileStatusInput,
-  LoadAgentSessionDiffInput,
   LoadAgentSessionHistoryInput,
   LoadAgentSessionHistoryPageInput,
   LoadAgentSessionTodosInput,
@@ -81,18 +79,6 @@ export class HostAgentRuntimeQueryClient {
 
   agentRuntimeLoadSessionToolPart(input: LoadAgentSessionToolPartInput) {
     const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionToolPart;
-    const parsed = contract.inputSchema.parse(input);
-    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
-  }
-
-  agentRuntimeLoadSessionDiff(input: LoadAgentSessionDiffInput) {
-    const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionDiff;
-    const parsed = contract.inputSchema.parse(input);
-    return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
-  }
-
-  agentRuntimeFileStatus(input: LoadAgentFileStatusInput) {
-    const contract = AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.fileStatus;
     const parsed = contract.inputSchema.parse(input);
     return this.invokeFn(contract.command, { runnerId: parsed.runnerId, input: parsed });
   }

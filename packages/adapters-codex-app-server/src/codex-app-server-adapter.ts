@@ -52,13 +52,10 @@ import type {
   AgentSessionTodoItem,
   AgentSkillCatalog,
   AgentSlashCommandCatalog,
-  AgentWorkspaceInspectionPort,
   AgentWorkStartOptions,
   ContinueInterruptedAgentTurnInput,
   ForkAgentSessionInput,
-  LoadAgentFileStatusInput,
   LoadAgentRuntimeCatalogInput,
-  LoadAgentSessionDiffInput,
   LoadAgentSessionHistoryInput,
   LoadAgentSessionTodosInput,
   ReplyQuestionInput,
@@ -107,13 +104,11 @@ import {
   type ActiveCodexTurn,
   isCodexThreadNotLoadedError,
   readCodexRpcError,
-  unsupported,
 } from "./codex-app-server-shared";
 import type { CodexDeniedActionLocator } from "./codex-denied-actions";
 import type { CodexDeniedActionClaim } from "./codex-tool-denials";
 import { createCodexAcceptedUserMessage } from "./codex-app-server-streaming";
 import { codexTodosFromThreadRead } from "./event-mappers/todo";
-import { fileDiffsFromUnifiedDiff } from "./codex-file-diffs";
 import { CodexLocalSessionState } from "./codex-local-session-state";
 import { predictCodexNextPrompt } from "./codex-next-prompt";
 import { CodexMessageAcceptedError } from "./codex-message-accepted-error";
@@ -272,9 +267,7 @@ const CODEX_HANDOFF_CONTEXT_WINDOWS: ReadonlyMap<string, number> = new Map([
   ["gpt-5.2", 272_000],
 ]);
 
-export class CodexAppServerAdapter
-  implements AgentCatalogPort, AgentSessionPort, AgentWorkspaceInspectionPort
-{
+export class CodexAppServerAdapter implements AgentCatalogPort, AgentSessionPort {
   private readonly runtimeClients: CodexRuntimeClientResolver;
   private readonly sessionEvents = new CodexSessionEventBus();
   private readonly pendingInput = new CodexPendingInputState();
@@ -2768,30 +2761,5 @@ export class CodexAppServerAdapter
       codexPolicyForSession: (session) =>
         requireCodexRuntimePolicy(session.runtimePolicy, "start Codex turn"),
     };
-  }
-
-  async loadSessionDiff(
-    input: LoadAgentSessionDiffInput,
-  ): Promise<import("@openducktor/contracts").FileDiff[]> {
-    const { client, runtimeId } = await this.runtimeClients.resolve(
-      input,
-      "load Codex session diff",
-    );
-    const session = this.querySession(input, runtimeId);
-    if (!session) {
-      await this.readScopedThread(client, input);
-    }
-    const diff = this.runtimeEvents.sessionDiff(
-      runtimeId,
-      input.externalSessionId,
-      input.runtimeHistoryAnchor,
-    );
-    return fileDiffsFromUnifiedDiff(diff);
-  }
-
-  async loadFileStatus(
-    _input: LoadAgentFileStatusInput,
-  ): Promise<import("@openducktor/contracts").FileStatus[]> {
-    return unsupported("loadFileStatus");
   }
 }

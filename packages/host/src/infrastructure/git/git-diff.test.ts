@@ -484,3 +484,44 @@ test("matches the recorded patches with real Git, including directory expansion"
     },
   );
 });
+
+test("returns sorted file diffs with additions and deletions", async () => {
+  const fullDiff = [
+    "diff --git a/src/b.ts b/src/b.ts",
+    "index 123..456 100644",
+    "--- a/src/b.ts",
+    "+++ b/src/b.ts",
+    "@@ -1 +1,2 @@",
+    " old",
+    "+new",
+    "+line",
+    "diff --git a/src/a.ts b/src/a.ts",
+    "new file mode 100644",
+    "index 000..789",
+    "--- /dev/null",
+    "+++ b/src/a.ts",
+    "@@ -0,0 +1 @@",
+    "+first",
+    "",
+  ].join("\n");
+  const runner: GitCommandRunner = () => Effect.die("Unexpected Git call");
+  const numstat = "2\t0\tsrc/b.ts\x001\t0\tsrc/a.ts\x00";
+  await expect(
+    Effect.runPromise(buildFileDiffs(runner, "/repo", [], numstat, fullDiff)),
+  ).resolves.toEqual([
+    {
+      file: "src/a.ts",
+      type: "added",
+      additions: 1,
+      deletions: 0,
+      diff: expect.stringContaining("new file mode"),
+    },
+    {
+      file: "src/b.ts",
+      type: "modified",
+      additions: 2,
+      deletions: 0,
+      diff: expect.stringContaining("@@ -1 +1,2 @@"),
+    },
+  ]);
+});

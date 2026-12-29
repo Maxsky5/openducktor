@@ -1,9 +1,6 @@
 import type {
-  CommitsAheadBehind,
-  GitFileDiff,
   GitFilePatch,
   GitFilePatchRequest,
-  FileStatus,
   GitBranch,
   GitChangeSelectionRequest,
   GitChangeSelectionResult,
@@ -34,10 +31,8 @@ import type { SettingsConfigError } from "../../ports/settings-config-port";
 import type { WorktreeFileError } from "../../ports/worktree-file-port";
 import type {
   GitAbortConflictInput,
-  GitAheadBehindInput,
   GitCommitAllInput,
   GitComparisonTargetInput,
-  GitDiffInput,
   GitPathInput,
   GitPushBranchInput,
   GitRebaseBranchInput,
@@ -62,9 +57,7 @@ export type GitService = {
   getComparisonTarget(
     input: GitComparisonTargetInput,
   ): Effect.Effect<GitComparisonTarget, GitServiceError>;
-  getStatus(input: GitScopeInput): Effect.Effect<FileStatus[], GitServiceError>;
   getFilePatch(input: GitFilePatchRequest): Effect.Effect<GitFilePatch, GitServiceError>;
-  getDiff(input: GitDiffInput): Effect.Effect<GitFileDiff[], GitServiceError>;
   getWorktreeStatus(
     input: GitWorktreeStatusInput,
   ): Effect.Effect<GitWorktreeStatus, GitServiceError>;
@@ -81,9 +74,6 @@ export type GitService = {
     GitServiceError
   >;
   switchBranch(input: GitSwitchBranchInput): Effect.Effect<GitCurrentBranch, GitServiceError>;
-  commitsAheadBehind(
-    input: GitAheadBehindInput,
-  ): Effect.Effect<CommitsAheadBehind, GitServiceError>;
   /** Fetches the remotes of the current branch and the compare target through the shared fetch. */
   fetchRemote(input: GitFetchRemoteRequest): Effect.Effect<GitFetchRemoteResult, GitServiceError>;
   pullBranch(input: GitScopeInput): Effect.Effect<GitPullBranchResult, GitServiceError>;

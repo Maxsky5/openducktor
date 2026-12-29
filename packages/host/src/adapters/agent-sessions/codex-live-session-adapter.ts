@@ -266,11 +266,6 @@ export const createCodexLiveSessionAdapterPreparer = ({
                 controller.readSessionContextUsage(runtime.runtimeId, input.externalSessionId),
                 "codex-live-session.normalize-context",
               ),
-        loadSessionDiff: (input) =>
-          Effect.tryPromise({
-            try: () => controller.loadSessionDiff(input),
-            catch: sessionError("codex-live-session.load-diff", input.externalSessionId),
-          }),
         predictNextPrompt: ({ ref }) =>
           Effect.tryPromise({
             try: () => controller.predictNextPrompt(ref),

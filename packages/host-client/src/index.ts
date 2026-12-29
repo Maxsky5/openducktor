@@ -327,7 +327,6 @@ export const createHostClient = (invokeWithSchema: InvokeFn): HostClient => {
     workflowArtifactGet: taskClient.workflowArtifactGet.bind(taskClient),
     workflowArtifactSave: taskClient.workflowArtifactSave.bind(taskClient),
     agentSessionsList: taskClient.agentSessionsList.bind(taskClient),
-    agentSessionDelete: taskClient.agentSessionDelete.bind(taskClient),
     agentSessionsListForTasks: taskClient.agentSessionsListForTasks.bind(taskClient),
     taskStopImpactGet: taskClient.taskStopImpactGet.bind(taskClient),
     terminalCreate: terminalClient.terminalCreate.bind(terminalClient),
@@ -431,8 +430,6 @@ export const createHostClient = (invokeWithSchema: InvokeFn): HostClient => {
       agentSessionLiveClient.agentSessionLiveReplyQuestion.bind(agentSessionLiveClient),
     agentSessionLiveAllowDeniedAction:
       agentSessionLiveClient.agentSessionLiveAllowDeniedAction.bind(agentSessionLiveClient),
-    agentRuntimeFileStatus:
-      agentRuntimeQueryClient.agentRuntimeFileStatus.bind(agentRuntimeQueryClient),
     agentRuntimeLoadCatalog:
       agentRuntimeQueryClient.agentRuntimeLoadCatalog.bind(agentRuntimeQueryClient),
     agentRuntimeClaudeToolCatalog:
@@ -441,8 +438,6 @@ export const createHostClient = (invokeWithSchema: InvokeFn): HostClient => {
       agentRuntimeQueryClient.agentRuntimeGenerateText.bind(agentRuntimeQueryClient),
     agentRuntimePreviewModels:
       agentRuntimeQueryClient.agentRuntimePreviewModels.bind(agentRuntimeQueryClient),
-    agentRuntimeLoadSessionDiff:
-      agentRuntimeQueryClient.agentRuntimeLoadSessionDiff.bind(agentRuntimeQueryClient),
     agentRuntimeLoadSessionHistory:
       agentRuntimeQueryClient.agentRuntimeLoadSessionHistory.bind(agentRuntimeQueryClient),
     agentRuntimeLoadSessionHistoryPage:

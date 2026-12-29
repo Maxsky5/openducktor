@@ -261,7 +261,6 @@ const createGit = (): MachineGitPort =>
     removeWorktree: () => Effect.succeed(undefined),
     deleteLocalBranch: () => Effect.succeed(undefined),
     isAncestor: () => Effect.succeed(true),
-    commitsAheadBehind: () => Effect.succeed({ ahead: 3, behind: 2 }),
     fetchRemote: () => Effect.succeed("Fetched origin"),
   });
 

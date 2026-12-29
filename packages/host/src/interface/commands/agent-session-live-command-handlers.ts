@@ -18,9 +18,7 @@ import {
   type AgentSessionGoalControlInput,
   agentSessionLiveAllowDeniedActionInputSchema,
   agentSessionLiveAttachInputSchema,
-  agentSessionLiveListInputSchema,
   agentSessionLiveLoadContextInputSchema,
-  agentSessionLiveLoadDiffInputSchema,
   agentSessionLiveReadInputSchema,
   agentSessionLiveRefreshInputSchema,
   agentSessionLiveReplyApprovalInputSchema,
@@ -81,9 +79,7 @@ type AgentSessionCommandService = Pick<
   | "allowDeniedAction"
   | "attach"
   | "forkSession"
-  | "list"
   | "loadContext"
-  | "loadSessionDiff"
   | "read"
   | "refresh"
   | "releaseSession"
@@ -284,12 +280,6 @@ export const createAgentSessionLiveCommandHandlers = (
         args,
         "agent_session_live_load_context",
       ).pipe(Effect.flatMap(service.loadContext)),
-    agent_session_live_load_diff: (args) =>
-      parseCommandInput(
-        agentSessionLiveLoadDiffInputSchema,
-        args,
-        "agent_session_live_load_diff",
-      ).pipe(Effect.flatMap(service.loadSessionDiff)),
     agent_session_live_allow_denied_action: (args) =>
       parseCommandInput(
         agentSessionLiveAllowDeniedActionInputSchema,
@@ -325,7 +315,7 @@ export const createSessionSnoozeCommandHandlers = (
 
 /** Runs the live session reads on the runner, with its live sessions. */
 export const createAgentSessionLiveReadCommandHandlers = (
-  service: Pick<AgentSessionLiveControlPort, "list" | "read" | "refresh">,
+  service: Pick<AgentSessionLiveControlPort, "read" | "refresh">,
 ) =>
   ({
     agent_session_live_refresh: (args) =>
@@ -334,10 +324,6 @@ export const createAgentSessionLiveReadCommandHandlers = (
         args,
         "agent_session_live_refresh",
       ).pipe(Effect.flatMap(service.refresh)),
-    agent_session_live_list: (args) =>
-      parseCommandInput(agentSessionLiveListInputSchema, args, "agent_session_live_list").pipe(
-        Effect.flatMap(service.list),
-      ),
     agent_session_live_read: (args) =>
       parseCommandInput(agentSessionLiveReadInputSchema, args, "agent_session_live_read").pipe(
         Effect.flatMap(service.read),

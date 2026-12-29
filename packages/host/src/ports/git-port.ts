@@ -203,7 +203,6 @@ export type MachineGitPort = {
   releaseReadCaptures(): Effect.Effect<void>;
   canonicalizePath(path: string): Effect.Effect<string, HostOperationErrorAggregate>;
   isGitRepository(path: string): Effect.Effect<boolean, GitPortError>;
-  getRepositoryRoot(workingDirectory: string): Effect.Effect<string, GitPortError>;
   /**
    * Reads a directory with one Git process. Null when the directory is not in a work tree.
    * One read context shares one read of each directory.
@@ -275,7 +274,6 @@ export type MachineGitPort = {
     workingDir: string,
     input: GitFilePatchRequest,
   ): Effect.Effect<GitFilePatch, GitPortError>;
-  getDiff(workingDir: string, targetBranch?: string): Effect.Effect<GitFileDiff[], GitPortError>;
   getWorktreeStatusData(
     workingDir: string,
     targetBranch: string,
@@ -364,10 +362,6 @@ export type MachineGitPort = {
     workingDirectory: string,
     reference: string,
   ): Effect.Effect<boolean, GitPortError>;
-  commitsAheadBehind(
-    workingDir: string,
-    targetBranch: string,
-  ): Effect.Effect<CommitsAheadBehind, GitPortError>;
   /** The remotes that a Git panel fetch updates for the current branch and the compare target. */
   resolveFetchRemotes(
     workingDir: string,

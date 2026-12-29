@@ -3,7 +3,6 @@ import type { createGitWorktreeCreationService } from "../../application/git/wor
 import type { HostCommandHandlerDefinitions } from "../router/host-command-router";
 import {
   parseGitAbortConflictInput,
-  parseGitAheadBehindInput,
   parseGitCancelCloneInput,
   parseGitFetchRemoteInput,
   parseGitChangeSelectionInput,
@@ -11,7 +10,6 @@ import {
   parseGitCommitStagedInput,
   parseGitComparisonTargetInput,
   parseGitCreateWorktreeInput,
-  parseGitDiffInput,
   parseGitHistoryPageInput,
   parseGitLocalChangesInput,
   parseGitFilePatchInput,
@@ -35,16 +33,12 @@ export const createGitCommandHandlers = (gitService: GitService) =>
     git_commit_staged: (args) => gitService.commitStaged(parseGitCommitStagedInput(args)),
     git_comparison_target_get: (args) =>
       gitService.getComparisonTarget(parseGitComparisonTargetInput(args)),
-    git_commits_ahead_behind: (args) =>
-      gitService.commitsAheadBehind(parseGitAheadBehindInput(args)),
     git_fetch_remote: (args) => gitService.fetchRemote(parseGitFetchRemoteInput(args)),
     git_get_branches: (args) => gitService.getBranches(parseGitScopeInput(args)),
     git_get_current_branch: (args) => gitService.getCurrentBranch(parseGitScopeInput(args)),
-    git_get_diff: (args) => gitService.getDiff(parseGitDiffInput(args)),
     git_get_history_page: (args) => gitService.getHistoryPage(parseGitHistoryPageInput(args)),
     git_get_file_patch: (args) => gitService.getFilePatch(parseGitFilePatchInput(args)),
     git_get_local_changes: (args) => gitService.getLocalChanges(parseGitLocalChangesInput(args)),
-    git_get_status: (args) => gitService.getStatus(parseGitScopeInput(args)),
     git_get_worktree_status: (args) =>
       gitService.getWorktreeStatus(parseGitWorktreeStatusInput(args)),
     git_pull_branch: (args) => gitService.pullBranch(parseGitScopeInput(args)),

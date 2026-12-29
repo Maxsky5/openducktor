@@ -25,7 +25,6 @@ import type {
   AgentSessionHistoryPort,
   AgentSessionMcpStatusPort,
   AgentSessionQueryParentPort,
-  AgentWorkspaceInspectionPort,
   RuntimeSessionImportPort,
   SessionRef,
 } from "@openducktor/core";
@@ -151,7 +150,6 @@ export type PreparedOpencodeSessionRuntime = {
   readonly sessionImport: RuntimeSessionImportPort;
   readonly queries: AgentCatalogPort &
     AgentSessionHistoryPort &
-    AgentWorkspaceInspectionPort &
     AgentSessionQueryParentPort &
     AgentSessionMcpStatusPort;
   readonly connection: OpencodeSessionRuntimeConnection;
@@ -1548,8 +1546,6 @@ export const createPrepareOpencodeSessionRuntime =
         loadSessionHistory: (target) => controller.loadSessionHistory(target),
         loadSessionTodos: (target) => controller.loadSessionTodos(target),
         resolveSessionParent: (target) => controller.resolveSessionParent(target),
-        loadSessionDiff: (target) => controller.loadSessionDiff(target),
-        loadFileStatus: (target) => controller.loadFileStatus(target),
         loadSessionMcpServers: (target) => controller.loadSessionMcpServers(target),
       },
       sessionImport,

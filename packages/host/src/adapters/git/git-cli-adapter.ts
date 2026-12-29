@@ -8,7 +8,6 @@ import { realpath } from "node:fs/promises";
 import { isAbsolute, relative, sep } from "node:path";
 import { Effect } from "effect";
 import {
-  commitsAgainstTargetOrDefault,
   readRebasingBranch,
   resolveTrackedUpstreamReference,
 } from "../../infrastructure/git/git-upstream";
@@ -23,13 +22,11 @@ import {
   type GitCommandRunner,
   type ResolveGitCommand,
   referenceExists,
-  requireNonEmptyEffect,
   runGit,
   runGitAllowFailure,
 } from "../../infrastructure/git/git-command-runner";
 import { readBranchRefs } from "../../infrastructure/git/git-branch-refs";
 import { readFilePatch } from "../../infrastructure/git/git-file-patch";
-import { buildFileDiffs, loadDiffPayload } from "../../infrastructure/git/git-diff";
 import { createGitCliLocalChangeMethods } from "./git-cli-local-change-methods";
 import { createGitCliCheckoutMethods } from "./git-cli-checkout-methods";
 import {
@@ -319,20 +316,6 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
     getFilePatch(workingDirectory, input) {
       return readFilePatch(runner, workingDirectory, input);
     },
-    getDiff(workingDirectory, targetBranch) {
-      return Effect.gen(function* () {
-        const payload = yield* loadDiffPayload(runner, workingDirectory, targetBranch);
-        const fileStatuses = yield* getStatusUnchecked(runner, workingDirectory);
-        return yield* buildFileDiffs(
-          runner,
-          workingDirectory,
-          fileStatuses,
-          payload.numstat,
-          payload.diff,
-          { budget: payload.budget },
-        );
-      });
-    },
     getWorktreeStatusData(workingDirectory, targetBranch, diffScope, context) {
       return buildWorktreeStatusData(runner, workingDirectory, targetBranch, diffScope, {
         branch: () => branch(workingDirectory, context),
@@ -385,11 +368,6 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
     },
     restoreWorktreeToReference(workingDirectory, reference) {
       return restoreWorktreeToReference(runner, workingDirectory, reference);
-    },
-    commitsAheadBehind(workingDirectory, targetBranch) {
-      return requireNonEmptyEffect(targetBranch, "target branch").pipe(
-        Effect.flatMap((target) => commitsAgainstTargetOrDefault(runner, workingDirectory, target)),
-      );
     },
     resolveFetchRemotes(workingDirectory, targetBranch) {
       return resolveFetchRemotes(runner, workingDirectory, targetBranch);

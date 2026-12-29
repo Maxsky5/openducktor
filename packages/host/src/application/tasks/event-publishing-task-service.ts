@@ -182,8 +182,6 @@ export const createEventPublishingTaskService = ({
         Effect.flatMap(({ updated, publish }) => publish.pipe(Effect.as(updated))),
       ),
     agentSessionUpdateModelDeferredPublication,
-    agentSessionDelete: (input) =>
-      publishAfterMutation("agent-session-delete", input, taskService.agentSessionDelete(input)),
     getApprovalContext: (input) => taskService.getApprovalContext(input),
     detectPullRequest: (input) =>
       publishWhen(

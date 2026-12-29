@@ -31,13 +31,11 @@ import {
   agentSessionContextUsageSchema,
   agentSessionLiveAllowDeniedActionInputSchema,
   agentSessionLiveLoadContextInputSchema,
-  agentSessionLiveLoadDiffInputSchema,
   agentSessionLiveReadResultSchema,
   agentSessionLiveReplyQuestionInputSchema,
   agentSessionLiveSnapshotEnvelopeSchema,
   agentSessionLiveSnapshotSchema,
 } from "../agent-session-live-schemas";
-import { fileDiffSchema } from "../git-schemas";
 import { startupPreparedHandoffSchema } from "../session-startup-schemas";
 import {
   sessionOperationObservationSchema,
@@ -259,11 +257,6 @@ export const LIVE_OPERATIONS = {
         }),
       ])
       .nullable(),
-    access: "read",
-  },
-  "live.loadSessionDiff": {
-    input: z.strictObject({ input: z.object(agentSessionLiveLoadDiffInputSchema.shape) }),
-    result: z.array(fileDiffSchema),
     access: "read",
   },
   /** The sessions that started on the runner and have no saved record yet. */

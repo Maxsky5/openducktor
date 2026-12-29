@@ -13,7 +13,6 @@ import type {
   AgentSessionControlSendInput,
   AgentSessionControlStartInput,
   AgentSessionLiveEnvelope,
-  AgentSessionLiveLoadDiffInput,
   AgentSessionLiveSnapshot,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
@@ -83,7 +82,6 @@ const createHarness = async (
   const userMessages: unknown[] = [];
   const subagentMessages: unknown[] = [];
   const backgroundTaskStops: unknown[] = [];
-  const diffLoads: unknown[] = [];
   const starts: AgentSessionControlStartInput[] = [];
   const adapter: AgentSessionRuntimeAdapterPort = {
     queries: unexpectedRuntimeQueries,
@@ -110,19 +108,6 @@ const createHarness = async (
       );
     },
     loadContext: () => Effect.succeed(null),
-    loadSessionDiff: (input) =>
-      Effect.sync(() => {
-        diffLoads.push(input);
-        return [
-          {
-            file: "src/app.ts",
-            type: "modified",
-            additions: 1,
-            deletions: 1,
-            diff: "--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-old\n+new\n",
-          },
-        ];
-      }),
     resolvePendingApproval: () => Effect.die(new Error("unexpected pending approval resolution")),
     replyApproval: () => Effect.void,
     replyQuestion: () => Effect.void,
@@ -184,7 +169,6 @@ const createHarness = async (
   await Effect.runPromise(service.registerRuntimeAdapter(adapter));
   return {
     envelopes,
-    diffLoads,
     forks,
     resumes,
     router: createEffectHostCommandRouter({
@@ -288,28 +272,6 @@ describe("createAgentSessionLiveCommandHandlers", () => {
       ),
     ).resolves.toMatchObject({ externalSessionId: "workflow-1" });
     expect(inputs).toHaveLength(1);
-  });
-
-  test("routes live session diff reads to the owning adapter", async () => {
-    const { diffLoads, router } = await createHarness();
-    await Effect.runPromise(
-      invokeHostCommand(router, "agent_session_control_start", { ...startInput }),
-    );
-    const input: AgentSessionLiveLoadDiffInput = {
-      runnerId: TEST_RUNNER_ID,
-      workspaceId: "repo",
-      runtimeKind: "opencode",
-      workingDirectory: "/repo/worktree",
-      externalSessionId: "session-1",
-      runtimeHistoryAnchor: "turn-1",
-    };
-
-    await expect(
-      Effect.runPromise(invokeHostCommand(router, "agent_session_live_load_diff", input)),
-    ).resolves.toEqual([
-      expect.objectContaining({ file: "src/app.ts", additions: 1, deletions: 1 }),
-    ]);
-    expect(diffLoads).toEqual([input]);
   });
 
   test("parses and routes a normalized session-control command", async () => {

@@ -13,7 +13,6 @@ const routerWith = (overrides: Partial<WorkspaceFilesService>) =>
     handlers: createWorkspaceFilesCommandHandlers({
       dispose: () => Effect.void,
       refreshTree: () => Effect.die("Unexpected refreshTree"),
-      listTree: () => Effect.die("Unexpected listTree"),
       readTextFile: () => Effect.die("Unexpected readTextFile"),
       prepareDownload: () => Effect.die("Unexpected prepareDownload"),
       writeTextFile: () => Effect.die("Unexpected writeTextFile"),
@@ -55,10 +54,6 @@ describe("createWorkspaceFilesCommandHandlers", () => {
   test("preserves significant whitespace in workspace root paths", async () => {
     const receivedRootPaths: string[] = [];
     const router = routerWith({
-      listTree: (input) => {
-        receivedRootPaths.push(input.rootPath);
-        return Effect.succeed({ rootPath: input.rootPath, entries: [] });
-      },
       readTextFile: (input) => {
         receivedRootPaths.push(input.rootPath);
         return Effect.succeed({
@@ -74,12 +69,6 @@ describe("createWorkspaceFilesCommandHandlers", () => {
     });
 
     await Effect.runPromise(
-      invokeHostCommand(router, "filesystem_list_tree", {
-        runnerId: TEST_RUNNER_ID,
-        rootPath: " /repo ",
-      }),
-    );
-    await Effect.runPromise(
       invokeHostCommand(router, "filesystem_read_text_file", {
         runnerId: TEST_RUNNER_ID,
         rootPath: " /repo ",
@@ -87,7 +76,7 @@ describe("createWorkspaceFilesCommandHandlers", () => {
       }),
     );
 
-    expect(receivedRootPaths).toEqual([" /repo ", " /repo "]);
+    expect(receivedRootPaths).toEqual([" /repo "]);
   });
 
   test("preserves significant whitespace in relative file paths", async () => {

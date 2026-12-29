@@ -13,7 +13,6 @@ import type { TaskService } from "../../application/tasks/task-service";
 import type { HostCommandHandlerDefinitions } from "../router/host-command-router";
 import type { HostCommandArgs } from "./command-inputs";
 import {
-  parseAgentSessionDeleteInput,
   parseCloseTaskInput,
   parseCreateTaskInput,
   parseApplyTaskEventInput,
@@ -49,8 +48,6 @@ export type TaskCommandService = TaskService &
 
 export const createTaskCommandHandlers = (taskService: TaskCommandService) =>
   ({
-    agent_session_delete: (args) =>
-      taskService.agentSessionDelete(parseAgentSessionDeleteInput(args)),
     agent_sessions_list: (args) =>
       taskService.agentSessionsList({
         ...parseTaskIdInput(args, "agent_sessions_list input"),

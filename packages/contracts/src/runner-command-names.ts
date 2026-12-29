@@ -21,9 +21,7 @@ export const RUNNER_COMMAND_NAMES: readonly RunnerCommandName[] = commandNames;
  * command names, and the runner runs it.
  */
 export const SERVER_RUN_RUNNER_COMMANDS = [
-  "agent_runtime_file_status",
   "agent_runtime_load_catalog",
-  "agent_runtime_load_session_diff",
   "agent_runtime_load_session_history",
   "agent_runtime_load_session_history_page",
   "agent_runtime_load_session_mcp_servers",
@@ -41,7 +39,6 @@ export const SERVER_RUN_RUNNER_COMMANDS = [
   "agent_session_live_allow_denied_action",
   "agent_session_live_attach",
   "agent_session_live_load_context",
-  "agent_session_live_load_diff",
   "agent_session_live_reply_question",
   "agent_session_message_queue_manage",
   "agent_session_message_submit",

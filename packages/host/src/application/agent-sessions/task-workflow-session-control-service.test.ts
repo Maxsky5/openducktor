@@ -149,7 +149,6 @@ const createAgentSessionCommandService = ({
       releaseSession: () => Effect.die(new Error("unexpected release")),
       controlGoal: () => Effect.die(new Error("unexpected goal action")),
       loadContext: () => Effect.die(new Error("unexpected context read")),
-      loadSessionDiff: () => Effect.die(new Error("unexpected diff read")),
       replyQuestion: () => Effect.die(new Error("unexpected question reply")),
       allowDeniedAction: () => Effect.die(new Error("unexpected allow")),
       ...input.runtime,

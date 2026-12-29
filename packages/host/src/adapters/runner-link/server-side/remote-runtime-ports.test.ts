@@ -82,8 +82,6 @@ describe("remote runtime ports", () => {
               { name: "github", state: "connected" as const, hiddenForSession: true, error: null },
             ],
           }),
-        loadSessionDiff: () => Effect.succeed([]),
-        loadFileStatus: () => Effect.succeed([]),
         resolveSessionParent: () => Effect.succeed("parent-1"),
       },
     });
@@ -224,9 +222,14 @@ describe("remote runtime ports", () => {
     });
 
     // A read of a workspace without a checkout on the runner fails before the runtime read.
-    const missing = await run(Effect.flip(reads.loadFileStatus({ ...ref, workspaceId: "other" })));
+    const missing = await run(
+      Effect.flip(reads.loadSessionMcpServers({ ...ref, workspaceId: "other" })),
+    );
     expect(missing).toBeInstanceOf(RuntimeQueryError);
-    expect(missing.failure).toMatchObject({ code: "scope_mismatch", operation: "loadFileStatus" });
+    expect(missing.failure).toMatchObject({
+      code: "scope_mismatch",
+      operation: "loadSessionMcpServers",
+    });
   });
 });
 

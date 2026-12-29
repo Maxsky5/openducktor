@@ -56,10 +56,10 @@ describe("runner link", () => {
       }),
     });
     const [fromServer, fromRunner] = await Promise.all([
-      link.server.request({ method: "invoke", command: "git_get_status", args: { a: 1 } }),
+      link.server.request({ method: "invoke", command: "git_get_branches", args: { a: 1 } }),
       link.runner.request({ method: "invoke", command: "owner_read", args: { b: 2 } }),
     ]);
-    expect(fromServer).toEqual({ side: "runner", command: "git_get_status", args: '{"a":1}' });
+    expect(fromServer).toEqual({ side: "runner", command: "git_get_branches", args: '{"a":1}' });
     expect(fromRunner).toEqual({ side: "server", command: "owner_read", args: '{"b":2}' });
   });
 
@@ -172,7 +172,7 @@ describe("runner link", () => {
       reportFailure: () => {},
     });
     const early = peer
-      .request({ method: "invoke", command: "git_get_status", args: {} })
+      .request({ method: "invoke", command: "git_get_branches", args: {} })
       .catch((cause: unknown) => cause);
     const opened = await openRunnerLinkEnd(
       runner,
@@ -450,7 +450,7 @@ describe("runner link", () => {
     // The runner never answers the request itself, so only the newer reply can end it.
     const link = await openLink({ runnerInvoke: () => new Promise<HostChannelReply>(() => {}) });
     const failure = link.server
-      .request({ method: "invoke", command: "git_get_status", args: {} })
+      .request({ method: "invoke", command: "git_get_branches", args: {} })
       .catch((cause: unknown) => cause);
     // The first request of the server has the ID 0.
     link.runner.sendFrame(

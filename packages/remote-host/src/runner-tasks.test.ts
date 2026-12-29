@@ -121,14 +121,7 @@ test(
       expect(await run(server.dispatch("pull_request_review_context_get", task))).toMatchObject({
         status: "no_pull_request",
       });
-      const wrongRunner = server.dispatch("agent_session_delete", {
-        ...task,
-        identity: { ...identity, runnerId: crypto.randomUUID() },
-      });
-      expect(await refusal(wrongRunner)).toContain("another runner");
-      expect(await run(server.dispatch("agent_sessions_list", task))).toHaveLength(1);
-      expect(await run(server.dispatch("agent_session_delete", { ...task, identity }))).toBe(true);
-      expect(await run(server.dispatch("agent_sessions_list", task))).toEqual([]);
+      expect(await run(server.dispatch("agent_sessions_list", task))).toMatchObject([identity]);
       expect(
         await run(
           server.dispatch("task_apply_event", { ...task, eventId: "human-request-changes" }),

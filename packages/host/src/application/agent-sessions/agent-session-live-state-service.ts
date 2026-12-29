@@ -12,7 +12,6 @@ import {
   type AgentSessionLiveReadResult,
   type AgentSessionLiveSnapshot,
   agentSessionContextUsageSchema,
-  agentSessionLiveLoadDiffResultSchema,
   agentSessionLiveReadResultSchema,
   defaultRuntimeProfileId,
   isAgentSessionLiveStateEnvelope,
@@ -21,7 +20,7 @@ import {
 } from "@openducktor/contracts";
 import { agentSessionRefKey, runnerWorkspaceKey } from "@openducktor/core";
 import { Effect } from "effect";
-import { type HostError, HostInvariantError, HostValidationError } from "../../effect/host-errors";
+import { type HostError, HostInvariantError } from "../../effect/host-errors";
 import { createSerialLane } from "../../effect/serial-gate";
 import { createKeyedSharedFlight } from "../../effect/shared-flight";
 import { parseAdapterOutput } from "../../effect/zod-output";
@@ -451,28 +450,6 @@ export const createAgentSessionLiveStateService = ({
             agentSessionContextUsageSchema.nullable(),
             result,
             "agent-session-live.load-context",
-          ),
-        ),
-      ),
-    loadSessionDiff: (input) =>
-      resolveAdapter(input).pipe(
-        Effect.flatMap((adapter) => {
-          if (!adapter.loadSessionDiff) {
-            return Effect.fail(
-              new HostValidationError({
-                field: "runtimeKind",
-                message: `Runtime '${input.runtimeKind}' does not expose live session diff state.`,
-                details: { runtimeKind: input.runtimeKind },
-              }),
-            );
-          }
-          return adapter.loadSessionDiff(input);
-        }),
-        Effect.flatMap((result) =>
-          parseAdapterOutput(
-            agentSessionLiveLoadDiffResultSchema,
-            result,
-            "agent-session-live.load-diff",
           ),
         ),
       ),

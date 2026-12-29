@@ -1,4 +1,3 @@
-import { type AgentSessionIdentity, agentSessionRecordSchema } from "@openducktor/contracts";
 import { z } from "zod";
 import { HostValidationError } from "../../effect/host-errors";
 import {
@@ -46,41 +45,6 @@ export const parseRequiredMarkdown = (
 
   return result.data.trim();
 };
-
-const agentSessionStringKeys = [
-  "runnerId",
-  "externalSessionId",
-  "runtimeKind",
-  "workingDirectory",
-] as const satisfies ReadonlyArray<keyof AgentSessionIdentity>;
-const normalizedAgentSessionInputSchema = z.record(z.string(), z.json()).transform((record) => {
-  const normalized = { ...record };
-  for (const key of agentSessionStringKeys) {
-    const value = normalized[key];
-    const parsed = commandInputStringSchema.safeParse(value);
-    if (parsed.success) {
-      normalized[key] = parsed.data.trim();
-    }
-  }
-  return normalized;
-});
-
-const agentSessionIdentitySchema = agentSessionRecordSchema.pick({
-  runnerId: true,
-  externalSessionId: true,
-  runtimeKind: true,
-  workingDirectory: true,
-});
-export const normalizedAgentSessionIdentitySchema = normalizedAgentSessionInputSchema.transform(
-  (record, context) => {
-    const parsed = agentSessionIdentitySchema.safeParse(record);
-    if (parsed.success) return parsed.data;
-    for (const issue of parsed.error.issues) {
-      context.addIssue({ code: "custom", message: issue.message, path: issue.path });
-    }
-    return z.NEVER;
-  },
-);
 
 export const parsePullRequestContent = (
   result: z.ZodSafeParseResult<CommandInputRecord>,

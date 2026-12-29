@@ -1,27 +1,19 @@
 import {
   type WorkspaceFileDownload,
   type WorkspaceFileDownloadInput,
-  type WorkspaceFileTree,
   type WorkspaceFileTreeRefreshInput,
   type WorkspaceFileTreeRefreshResult,
   type WorkspaceTextFileReadResult,
   type WorkspaceTextFileReadInput,
   type WorkspaceTextFileWriteInput,
   type WorkspaceTextFileWriteResult,
-  workspaceFileTreeSchema,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { type HostValidationErrorAggregate } from "../../effect/host-errors";
 import type { FilesystemPort } from "../../ports/filesystem-port";
 import type { MachineGitPort } from "../../ports/git-port";
-import {
-  canonicalizeWorkspaceRoot,
-  requireWorkspaceCheckout,
-  workspaceFileValidationError,
-} from "./workspace-file-access";
 import { prepareWorkspaceFileDownload } from "./workspace-file-download";
-import { buildWorkspaceTree } from "./workspace-files-projection";
-import { createWorkspaceTreeRefresh, loadWorkspaceFileEntries } from "./workspace-tree-refresh";
+import { createWorkspaceTreeRefresh } from "./workspace-tree-refresh";
 import {
   createWorkspaceTextFileService,
   type WorkspaceTextFileWriteError,
@@ -33,10 +25,6 @@ export type WorkspaceFilesService<Extra = never> = {
   refreshTree(
     input: WorkspaceFileTreeRefreshInput,
   ): Effect.Effect<WorkspaceFileTreeRefreshResult, HostValidationErrorAggregate | Extra>;
-  listTree(input: {
-    rootPath: string;
-    targetBranch?: string;
-  }): Effect.Effect<WorkspaceFileTree, HostValidationErrorAggregate>;
   readTextFile(
     input: WorkspaceTextFileReadInput,
   ): Effect.Effect<WorkspaceTextFileReadResult, HostValidationErrorAggregate | Extra>;
@@ -67,48 +55,6 @@ export const createWorkspaceFilesService = (
     ...textFiles,
     dispose: refreshTree.dispose,
     refreshTree,
-    listTree(input) {
-      return Effect.gen(function* () {
-        const canonicalRoot = yield* canonicalizeWorkspaceRoot(filesystem, input.rootPath);
-        const repositoryRoot = yield* requireWorkspaceCheckout(gitPort, canonicalRoot);
-        const listedFiles = yield* loadWorkspaceFileEntries(gitPort, canonicalRoot);
-        const targetChanges = input.targetBranch
-          ? yield* gitPort.listChangedFiles(canonicalRoot, input.targetBranch).pipe(
-              Effect.mapError((cause) =>
-                workspaceFileValidationError(
-                  cause,
-                  `Unable to read Git diff for '${canonicalRoot}' against '${input.targetBranch}'.`,
-                  {
-                    rootPath: canonicalRoot,
-                    targetBranch: input.targetBranch,
-                  },
-                ),
-              ),
-            )
-          : [];
-        const statuses = yield* gitPort.getStatus(canonicalRoot).pipe(
-          Effect.mapError((cause) =>
-            workspaceFileValidationError(
-              cause,
-              `Unable to read Git status for '${canonicalRoot}'.`,
-              {
-                rootPath: canonicalRoot,
-              },
-            ),
-          ),
-        );
-        return workspaceFileTreeSchema.parse(
-          yield* buildWorkspaceTree(
-            filesystem,
-            repositoryRoot,
-            canonicalRoot,
-            listedFiles,
-            statuses,
-            targetChanges,
-          ),
-        );
-      });
-    },
     prepareDownload(input) {
       return prepareWorkspaceFileDownload(filesystem, gitPort, input);
     },

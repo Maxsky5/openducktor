@@ -41,8 +41,6 @@ export type CreateClaudeLiveSessionAdapterPreparerInput = {
     | "loadSessionTodos"
     | "loadSessionMcpServers"
     | "createUsageLimitStopReader"
-    | "loadSessionDiff"
-    | "loadFileStatus"
     | "continueInterruptedTurn"
     | "dispose"
     | "forkSession"

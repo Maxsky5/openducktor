@@ -58,14 +58,6 @@ export const workspaceFileTreeSchema = z.object({
 });
 export type WorkspaceFileTree = z.infer<typeof workspaceFileTreeSchema>;
 
-/** A full tree read. A `targetBranch` marks the files that differ from that branch. */
-export const workspaceFileTreeInputSchema = z.object({
-  runnerId: runnerIdSchema,
-  rootPath: z.string().min(1),
-  targetBranch: z.string().nullable().optional(),
-});
-export type WorkspaceFileTreeInput = z.infer<typeof workspaceFileTreeInputSchema>;
-
 const chatFileScopeSchema = z.strictObject({
   kind: z.literal("chat"),
   session: workspaceSessionRefInputSchema,

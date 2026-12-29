@@ -50,8 +50,6 @@ const queryLabels = {
   loadSessionHistory: "load session history",
   loadSessionTodos: "load session todos",
   loadSessionMcpServers: "load session MCP servers",
-  loadSessionDiff: "load session diff",
-  loadFileStatus: "load file status",
   readLatestUsageLimitStop: "read latest usage limit stop",
   readUsageLimitRecovery: "read usage limit recovery",
 } satisfies Record<QueryMethod, string>;
@@ -110,8 +108,6 @@ const createQueryAdapter = <Source extends QuerySourceKind>(
       read("loadSessionTodos", input, () => native.loadSessionTodos(input)),
     loadSessionMcpServers: (input) =>
       read("loadSessionMcpServers", input, () => native.loadSessionMcpServers(input)),
-    loadSessionDiff: (input) => read("loadSessionDiff", input, () => native.loadSessionDiff(input)),
-    loadFileStatus: (input) => read("loadFileStatus", input, () => native.loadFileStatus(input)),
     ...usageLimitQueries,
   };
 };

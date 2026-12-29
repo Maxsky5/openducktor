@@ -35,9 +35,7 @@ import {
 import {
   agentSessionLiveAllowDeniedActionInputSchema,
   agentSessionLiveAttachInputSchema,
-  agentSessionLiveListInputSchema,
   agentSessionLiveLoadContextInputSchema,
-  agentSessionLiveLoadDiffInputSchema,
   agentSessionLiveReadInputSchema,
   agentSessionLiveRefreshInputSchema,
   agentSessionLiveReplyApprovalInputSchema,
@@ -63,7 +61,6 @@ import {
   filesystemResolvePathInputSchema,
   localAttachmentPathInputSchema,
   localAttachmentStageInputSchema,
-  workspaceFileTreeInputSchema,
   workspaceFileDownloadInputSchema,
   workspaceFileTreeRefreshInputSchema,
   workspaceTextFileReadInputSchema,
@@ -153,17 +150,11 @@ export const RUNNER_COMMAND_INPUT_SCHEMAS = {
   agent_runtime_claude_tool_catalog: envelopeOf(
     AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.claudeToolCatalog.inputSchema,
   ),
-  agent_runtime_file_status: envelopeOf(
-    AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.fileStatus.inputSchema,
-  ),
   agent_runtime_generate_text: envelopeOf(
     AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.generateText.inputSchema,
   ),
   agent_runtime_load_catalog: envelopeOf(
     AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadCatalog.inputSchema,
-  ),
-  agent_runtime_load_session_diff: envelopeOf(
-    AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionDiff.inputSchema,
   ),
   agent_runtime_load_session_history: envelopeOf(
     AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistory.inputSchema,
@@ -198,9 +189,7 @@ export const RUNNER_COMMAND_INPUT_SCHEMAS = {
   agent_session_goal_control: agentSessionGoalControlInputSchema,
   agent_session_live_allow_denied_action: agentSessionLiveAllowDeniedActionInputSchema,
   agent_session_live_attach: agentSessionLiveAttachInputSchema,
-  agent_session_live_list: agentSessionLiveListInputSchema,
   agent_session_live_load_context: agentSessionLiveLoadContextInputSchema,
-  agent_session_live_load_diff: agentSessionLiveLoadDiffInputSchema,
   agent_session_live_read: agentSessionLiveReadInputSchema,
   agent_session_live_refresh: agentSessionLiveRefreshInputSchema,
   agent_session_live_reply_approval: agentSessionLiveReplyApprovalInputSchema,
@@ -230,7 +219,6 @@ export const RUNNER_COMMAND_INPUT_SCHEMAS = {
   browser_tab_start: browserTabStartRequestSchema,
   browser_tabs_list: runnerRefSchema,
   filesystem_list_directory: filesystemListDirectoryInputSchema,
-  filesystem_list_tree: workspaceFileTreeInputSchema,
   filesystem_prepare_file_download: workspaceFileDownloadInputSchema,
   filesystem_read_text_file: workspaceTextFileReadInputSchema,
   filesystem_refresh_tree: workspaceFileTreeRefreshInputSchema,
@@ -241,7 +229,6 @@ export const RUNNER_COMMAND_INPUT_SCHEMAS = {
   git_cancel_clone: runnerRefSchema.extend({ destination: z.string().trim().min(1) }),
   git_canonicalize_path: runnerRefSchema.extend({ repoPath: z.string() }),
   git_commit_all: gitCommitAllRequestSchema,
-  git_commits_ahead_behind: gitScopeInputSchema.extend({ targetBranch: z.string() }),
   git_comparison_target_get: gitScopeInputSchema.extend({ target: gitTargetBranchSchema }),
   git_create_worktree: workspaceRefInputSchema.extend({
     worktreePath: z.string(),
@@ -250,8 +237,6 @@ export const RUNNER_COMMAND_INPUT_SCHEMAS = {
   }),
   git_get_branches: gitScopeInputSchema,
   git_get_current_branch: gitScopeInputSchema,
-  git_get_diff: gitScopeInputSchema.extend({ targetBranch: z.string().nullable().optional() }),
-  git_get_status: gitScopeInputSchema,
   git_get_worktree_status: gitScopeInputSchema.extend({
     targetBranch: z.string(),
     diffScope: gitDiffScopeSchema.nullable().optional(),

@@ -381,7 +381,6 @@ describe("createTaskService direct merge", () => {
             { name: "odt/task-1", isCurrent: false, isRemote: false },
           ],
         },
-        aheadBehind: { "/repo|origin/main": { ahead: 0, behind: 0 } },
         ancestorResults: { "/repo|odt/task-1|main": false },
       }),
       taskStore,
@@ -467,7 +466,6 @@ describe("createTaskService direct merge", () => {
             { name: "odt/task-1", isCurrent: false, isRemote: false },
           ],
         },
-        aheadBehind: { "/repo|origin/main": { ahead: 0, behind: 0 } },
         ancestorResults: { "/repo|odt/task-1|main": false },
       }),
       taskStore,
@@ -522,7 +520,6 @@ describe("createTaskService direct merge", () => {
             ...createDirectMergeGitPort({
               calls,
               currentBranches: { "/repo": { name: "main", detached: false } },
-              aheadBehind: { "/repo|origin/main": { ahead: 1, behind: 0 } },
             }),
             inspectPublication: () =>
               Effect.succeed([{ destinationIdentity: "origin", oid: null }]),

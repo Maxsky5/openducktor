@@ -261,7 +261,8 @@ describe("workspace tree refresh", () => {
       expect(recovered.removals).toEqual([removed]);
       for (const name of recovered.removals) entries.delete(name);
       for (const entry of recovered.upserts) entries.set(entry.path, entry);
-      const full = await Effect.runPromise(service.listTree({ rootPath: root }));
+      const full = await refreshTree(service, root, randomUUID());
+      if (full.kind !== "snapshot") throw new Error("expected snapshot");
       expect([...entries.values()].sort((a, b) => a.path.localeCompare(b.path))).toEqual(
         [...full.entries].sort((a, b) => a.path.localeCompare(b.path)),
       );
@@ -625,9 +626,11 @@ function treeFixture(root: string) {
     return result;
   };
   const expectMatchesFullRead = async () => {
-    const fresh = await Effect.runPromise(
-      service.listTree({ rootPath: root, targetBranch: "comparison" }),
-    );
+    const oracle = createWorkspaceFilesService(createFilesystemAdapter(), git);
+    const fresh = await refreshTree(oracle, root, randomUUID(), {
+      targetBranch: "comparison",
+    }).finally(() => Effect.runPromise(oracle.dispose()));
+    if (fresh.kind !== "snapshot") throw new Error("expected snapshot");
     expect([...entries.values()].sort((a, b) => a.path.localeCompare(b.path))).toEqual(
       [...fresh.entries].sort((a, b) => a.path.localeCompare(b.path)),
     );

@@ -27,8 +27,6 @@ import { readClaudeToolCatalog } from "./claude-agent-sdk-tool-catalog";
 import type {
   ContinueInterruptedAgentTurnInput,
   ForkAgentSessionInput,
-  LoadAgentFileStatusInput,
-  LoadAgentSessionDiffInput,
   LoadAgentSessionHistoryInput,
   LoadAgentSessionTodosInput,
   ReplyApprovalInput,
@@ -90,7 +88,7 @@ import type {
   ClaudeSessionStore,
   CreateClaudeAgentSdkServiceInput,
 } from "./claude-agent-sdk-types";
-import { fromPromise, fromSync, toClaudeServiceError, unsupported } from "./claude-agent-sdk-utils";
+import { fromPromise, fromSync, toClaudeServiceError } from "./claude-agent-sdk-utils";
 
 const defaultClaudeAgentSdkServiceDependencies: ClaudeContextUsageDependencies = {
   loadDetachedSessionContextUsage: (input) =>
@@ -443,14 +441,6 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
 
   stopSession(input: RuntimeSessionTarget) {
     return this.sessionStore.stopSession(input);
-  }
-
-  loadSessionDiff(_input: LoadAgentSessionDiffInput) {
-    return fromPromise("claudeRuntime.loadSessionDiff", async () => unsupported("session diff"));
-  }
-
-  loadFileStatus(_input: LoadAgentFileStatusInput) {
-    return fromPromise("claudeRuntime.loadFileStatus", async () => unsupported("file status"));
   }
 
   stopSessionsForRuntime(runtimeId: string) {

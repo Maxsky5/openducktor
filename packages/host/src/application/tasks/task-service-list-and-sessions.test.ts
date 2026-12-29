@@ -347,35 +347,6 @@ describe("createTaskService list and session reads", () => {
     expect(failure.message).toBe("Workspace is not configured: repo");
     expect(calls).toEqual([]);
   });
-  test("deletes one exact durable agent session identity", async () => {
-    const calls: Array<Parameters<NonNullable<TaskStorePort["deleteAgentSession"]>>[0]> = [];
-    const taskStore: TaskStorePort = {
-      deleteAgentSession(input: Parameters<NonNullable<TaskStorePort["deleteAgentSession"]>>[0]) {
-        return Effect.sync(() => {
-          calls.push(input);
-          return true;
-        });
-      },
-    };
-    const service = createTaskService({ taskStore });
-    const identity = {
-      runnerId: TEST_RUNNER_ID,
-      externalSessionId: "session-1",
-      runtimeKind: "opencode" as const,
-      workingDirectory: "/repo/task-1",
-    };
-
-    await expect(
-      Effect.runPromise(
-        service.agentSessionDelete({
-          workspaceId: "repo",
-          taskId: "task-1",
-          identity,
-        }),
-      ),
-    ).resolves.toBe(true);
-    expect(calls).toEqual([{ workspaceId: "repo", taskId: "task-1", identity }]);
-  });
   test("validates the selected workspace worktree base when two workspaces share a repository", async () => {
     const calls: unknown[] = [];
     const base = createAgentSessionWorkspaceSettingsService({

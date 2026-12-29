@@ -6,6 +6,7 @@ import {
   splitHostChannelFrame,
   hostEventEnvelopeSchema,
   taskEventLeaseSchema,
+  type GitWorktreeStatus,
   type HostEventEnvelope,
   type RemoteAccessState,
   type TaskEventCursor,
@@ -532,25 +533,40 @@ test("a cancel drops the unsent parts of a large result", async () => {
 });
 
 test("sends file lists in parts and keeps the reply limit for an individual patch", async () => {
-  const files = Array.from({ length: 4000 }, (_, i) => ({
-    file: `src/file-${i}.ts`,
-    type: "modified",
-    additions: 1,
-    deletions: 0,
-    diff: "+one",
-  }));
+  const status: GitWorktreeStatus = {
+    currentBranch: { name: "main", detached: false },
+    fileStatuses: [],
+    fileDiffs: Array.from({ length: 4000 }, (_, i) => ({
+      file: `src/file-${i}.ts`,
+      type: "modified",
+      additions: 1,
+      deletions: 0,
+      diff: "+one",
+    })),
+    targetAheadBehind: { ahead: 0, behind: 0 },
+    upstreamAheadBehind: { outcome: "untracked", ahead: 0 },
+    snapshot: {
+      effectiveWorkingDir: "/repo",
+      targetBranch: "main",
+      diffScope: "uncommitted",
+      observedAtMs: 0,
+      hashVersion: 1,
+      statusHash: "0".repeat(16),
+      diffHash: "0".repeat(16),
+    },
+  };
   const socket = createHost({
     maxReplyBytes: 1024,
-    invoke: async () => ({ result: files }),
+    invoke: async () => ({ result: status }),
   }).connect();
-  const list = socket.request({ method: "invoke", command: "git_get_diff", args: {} });
+  const list = socket.request({ method: "invoke", command: "git_get_worktree_status", args: {} });
   const patch = socket.request({ method: "invoke", command: "git_get_file_patch", args: {} });
   await waitFor(
     () => socket.reply(list) !== undefined && socket.reply(patch) !== undefined,
     "Git replies",
   );
-  expect(JSON.stringify(files).length).toBeGreaterThan(HOST_CHANNEL_RESULT_PART_BYTES);
-  expect(socket.result(list)).toEqual(files);
+  expect(JSON.stringify(status).length).toBeGreaterThan(HOST_CHANNEL_RESULT_PART_BYTES);
+  expect(socket.result(list)).toEqual(status);
   expect(socket.reply(patch)?.header).toMatchObject({
     type: "error",
     error: { kind: "reply_too_large" },

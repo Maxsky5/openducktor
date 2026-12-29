@@ -4,13 +4,7 @@ import type {
   CodexAppServerJsonValue,
   FileDiff,
 } from "@openducktor/contracts";
-import {
-  countRenderableFileDiffLines,
-  decodeGitQuotedPath,
-  normalizeRenderableFileDiffCandidate,
-  selectRenderableFileDiff,
-  splitFileDiffCandidates,
-} from "@openducktor/core";
+import { countRenderableFileDiffLines, selectRenderableFileDiff } from "@openducktor/core";
 import { extractStringField } from "./codex-app-server-shared";
 
 export class CodexFileDiffParseError extends Error {
@@ -83,67 +77,6 @@ const parseFileDiffEntry = (entry: CodexAppServerFileUpdateChange, index: number
 
 export const toFileDiffs = (changes: CodexAppServerFileUpdateChange[]): FileDiff[] =>
   changes.map(parseFileDiffEntry);
-
-const unifiedDiffHeaderPath = (
-  candidate: string,
-  prefix: "--- " | "+++ ",
-  index: number,
-): string | null => {
-  const line = candidate.split("\n").find((candidateLine) => candidateLine.startsWith(prefix));
-  if (!line) {
-    return null;
-  }
-  const rawPath = line.slice(prefix.length).split("\t", 1)[0] ?? "";
-  const startsWithQuote = rawPath.startsWith('"');
-  const endsWithQuote = rawPath.endsWith('"');
-  const decodedPath = decodeGitQuotedPath(rawPath);
-  const filePath = decodedPath?.replace(/^(?:a|b)\//, "");
-  if (
-    startsWithQuote !== endsWithQuote ||
-    filePath === undefined ||
-    (startsWithQuote && filePath.length === 0)
-  ) {
-    throw new CodexFileDiffParseError(
-      `unified diff entry ${index} has a malformed ${prefix.trim()} file header.`,
-    );
-  }
-  if (!decodedPath?.trim() || decodedPath === "/dev/null") {
-    return null;
-  }
-  return filePath;
-};
-
-export const fileDiffsFromUnifiedDiff = (unifiedDiff: string): FileDiff[] =>
-  splitFileDiffCandidates(unifiedDiff).map((candidate, index) => {
-    const previousPath = unifiedDiffHeaderPath(candidate, "--- ", index);
-    const nextPath = unifiedDiffHeaderPath(candidate, "+++ ", index);
-    const file = nextPath ?? previousPath;
-    if (!file) {
-      throw new CodexFileDiffParseError(
-        `unified diff entry ${index} is missing a non-null file header.`,
-      );
-    }
-    let type: FileDiff["type"] = "modified";
-    if (previousPath === null) {
-      type = "added";
-    } else if (nextPath === null) {
-      type = "deleted";
-    }
-    const diff = normalizeRenderableFileDiffCandidate(candidate, file);
-    if (!diff) {
-      throw new CodexFileDiffParseError(
-        `unified diff entry ${index} for '${file}' is not renderable.`,
-      );
-    }
-    const counts = countRenderableFileDiffLines(diff);
-    return {
-      file,
-      type,
-      additions: counts.additions,
-      deletions: counts.deletions,
-      diff,
-    };
-  });
 
 export const fileDiffsPatchOutput = (fileDiffs: ReadonlyArray<{ diff: string }>): string | null => {
   const diffs = fileDiffs.map((fileDiff) => fileDiff.diff.trim()).filter((diff) => diff.length > 0);

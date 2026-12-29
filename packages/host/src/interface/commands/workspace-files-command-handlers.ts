@@ -7,40 +7,7 @@ import {
 import { Effect } from "effect";
 import type { WorkspaceFilesService } from "../../application/filesystem/workspace-files-service";
 import type { HostCommandHandlerDefinitions } from "../router/host-command-router";
-import {
-  decodeCommandInput,
-  commandInputOptionalStringSchema,
-  commandInputRecordSchema,
-  commandInputStringSchema,
-  type HostCommandArgs,
-  optionalString,
-  parseCommandInput,
-  requireRecord,
-  requireStringPreservingWhitespace,
-} from "./command-inputs";
-
-const parseListTreeInput = (
-  args: HostCommandArgs,
-): Parameters<WorkspaceFilesService["listTree"]>[0] => {
-  const record = requireRecord(
-    commandInputRecordSchema.safeParse(args),
-    "filesystem_list_tree input",
-  );
-  const targetBranch = optionalString(
-    commandInputOptionalStringSchema.safeParse(record.targetBranch),
-    "targetBranch",
-  );
-  const input: Parameters<WorkspaceFilesService["listTree"]>[0] = {
-    rootPath: requireStringPreservingWhitespace(
-      commandInputStringSchema.safeParse(record.rootPath),
-      "rootPath",
-    ),
-  };
-  if (targetBranch) {
-    input.targetBranch = targetBranch;
-  }
-  return input;
-};
+import { decodeCommandInput, parseCommandInput } from "./command-inputs";
 
 export const createWorkspaceFilesCommandHandlers = <E>(
   workspaceFilesService: WorkspaceFilesService<E>,
@@ -50,7 +17,6 @@ export const createWorkspaceFilesCommandHandlers = <E>(
       workspaceFilesService.refreshTree(
         parseCommandInput(workspaceFileTreeRefreshInputSchema, args, "filesystem_refresh_tree"),
       ),
-    filesystem_list_tree: (args) => workspaceFilesService.listTree(parseListTreeInput(args)),
     filesystem_read_text_file: (args) =>
       workspaceFilesService.readTextFile(
         parseCommandInput(workspaceTextFileReadInputSchema, args, "filesystem_read_text_file"),

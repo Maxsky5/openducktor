@@ -21,7 +21,6 @@ import {
   type ArtifactReadResult,
   type ArtifactSaveResult,
   type ArtifactDeleteResult,
-  type AgentSessionIdentity,
   type AgentSessionRecord,
   type TaskAgentSessions,
   type TaskAssetDescriptionMutation,
@@ -399,18 +398,6 @@ export class HostTaskClient {
     return this.invokeFn("agent_sessions_list_for_tasks", {
       workspaceId: scope.workspaceId,
       taskIds,
-    });
-  }
-
-  async agentSessionDelete(
-    scope: WorkspaceRef,
-    taskId: string,
-    identity: AgentSessionIdentity,
-  ): Promise<void> {
-    await this.invokeFn("agent_session_delete", {
-      workspaceId: scope.workspaceId,
-      taskId,
-      identity,
     });
   }
 }

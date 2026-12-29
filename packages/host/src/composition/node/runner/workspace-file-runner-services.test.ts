@@ -101,7 +101,14 @@ describe("workspace file runner services", () => {
   test("relays the tree and a chat file read with the saved chat of the server", async () => {
     const files = await openWorkspaceFiles();
 
-    expect(await files.invoke("filesystem_list_tree", { rootPath: repo })).toMatchObject({
+    expect(
+      await files.invoke("filesystem_refresh_tree", {
+        rootPath: repo,
+        mode: "full",
+        refreshId: "tree",
+      }),
+    ).toMatchObject({
+      kind: "snapshot",
       rootPath: repo,
       entries: [{ path: "README.md", kind: "file", gitStatus: "untracked" }],
     });

@@ -22,8 +22,6 @@ import type {
   RuntimeSessionScope,
   AgentUserMessageDelivery,
   AgentSessionHistoryMessage as ContractsAgentSessionHistoryMessage,
-  FileDiff,
-  FileStatus,
   RuntimeApprovalReplyOutcome,
   RuntimeDescriptor,
   SessionLiveMcpServersResponse,
@@ -290,11 +288,6 @@ export type AgentRuntimeCatalogRead = {
 
 export type SearchAgentFilesInput = import("@openducktor/contracts").AgentRuntimeSearchFilesInput;
 
-export type LoadAgentSessionDiffInput =
-  import("@openducktor/contracts").AgentRuntimeLoadSessionDiffInput;
-
-export type LoadAgentFileStatusInput = RuntimeWorkingDirectoryRef;
-
 export const AGENT_SESSION_SYSTEM_PROMPT_PREFIX = "System prompt:\n\n";
 export const AGENT_SESSION_SYSTEM_PROMPT_ID_PREFIX = "history:system-prompt:";
 
@@ -397,11 +390,6 @@ interface AgentSessionToolPartReadPort {
 
 /** Runtime-library session controls and pure history reads. */
 export interface AgentSessionPort extends AgentRuntimeSessionControlPort, AgentSessionHistoryPort {}
-
-export interface AgentWorkspaceInspectionPort {
-  loadSessionDiff(input: LoadAgentSessionDiffInput): Promise<FileDiff[]>;
-  loadFileStatus(input: LoadAgentFileStatusInput): Promise<FileStatus[]>;
-}
 
 export interface AgentGeneratedImageReadPort {
   describeGeneratedImages(

@@ -10,7 +10,6 @@ import type {
 import { createTaskServiceTestDouble } from "../../test-support/task-service-test-double";
 import { taskCardFixture } from "../../test-support/task-card-fixture";
 import { createTaskCommandHandlers } from "./task-command-handlers";
-import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const taskFixture = taskCardFixture({
   id: "task-1",
@@ -122,7 +121,6 @@ describe("createTaskCommandHandlers", () => {
           return result;
         });
     const service = createTaskServiceTestDouble({
-      agentSessionDelete: record("agent_session_delete", true),
       agentSessionsList: record("agent_sessions_list", []),
       agentSessionsListForTasks: record("agent_sessions_list_for_tasks", []),
       getApprovalContext: record("task_approval_context_get", approvalContextFixture),
@@ -180,20 +178,6 @@ describe("createTaskCommandHandlers", () => {
     await expect(
       Effect.runPromise(handlers.task_metadata_get({ workspaceId: "repo", taskId: "task-1" })),
     ).resolves.toBeDefined();
-    await expect(
-      Effect.runPromise(
-        handlers.agent_session_delete({
-          workspaceId: "repo",
-          taskId: "task-1",
-          identity: {
-            runnerId: TEST_RUNNER_ID,
-            externalSessionId: "session-1",
-            runtimeKind: "opencode",
-            workingDirectory: "/repo/task-1",
-          },
-        }),
-      ),
-    ).resolves.toBe(true);
     await expect(
       Effect.runPromise(
         handlers.agent_sessions_list({
@@ -365,19 +349,6 @@ describe("createTaskCommandHandlers", () => {
       {
         command: "task_metadata_get",
         input: { workspaceId: "repo", rootsOnly: true, taskId: "task-1" },
-      },
-      {
-        command: "agent_session_delete",
-        input: {
-          workspaceId: "repo",
-          taskId: "task-1",
-          identity: {
-            runnerId: TEST_RUNNER_ID,
-            externalSessionId: "session-1",
-            runtimeKind: "opencode",
-            workingDirectory: "/repo/task-1",
-          },
-        },
       },
       {
         command: "agent_sessions_list",

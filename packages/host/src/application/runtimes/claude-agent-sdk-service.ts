@@ -3,8 +3,6 @@ import type {
   ClaudeToolCatalogInput,
   AgentSessionContextUsage,
   AgentSessionControlUpdateTitleInput,
-  FileDiff,
-  FileStatus,
   SessionLiveMcpServersResponse,
 } from "@openducktor/contracts";
 import type {
@@ -20,8 +18,6 @@ import type {
   ContinueInterruptedAgentTurnInput,
   ForkAgentSessionInput,
   LoadAgentRuntimeCatalogInput,
-  LoadAgentFileStatusInput,
-  LoadAgentSessionDiffInput,
   LoadAgentSessionHistoryInput,
   LoadAgentSessionTodosInput,
   ReplyApprovalInput,
@@ -154,12 +150,6 @@ export type ClaudeAgentSdkService = {
   ): Effect.Effect<ClaudePendingInputResolution, ClaudeAgentSdkServiceError>;
   /** Finds the session by runtime kind, external session ID, and working directory. */
   stopSession(input: RuntimeSessionTarget): Effect.Effect<void, ClaudeAgentSdkServiceError>;
-  loadSessionDiff(
-    input: LoadAgentSessionDiffInput,
-  ): Effect.Effect<FileDiff[], ClaudeAgentSdkServiceError>;
-  loadFileStatus(
-    input: LoadAgentFileStatusInput,
-  ): Effect.Effect<FileStatus[], ClaudeAgentSdkServiceError>;
   stopSessionsForRuntime(runtimeId: string): Effect.Effect<void, HostOperationErrorAggregate>;
   dispose(): Effect.Effect<void>;
 };

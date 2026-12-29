@@ -12,7 +12,6 @@ import { errorMessage } from "../../effect/host-errors";
 import type { TaskRecord, TaskStorePort } from "../../ports/task-repository-ports";
 import {
   clearAgentSessionsByRoles,
-  deleteAgentSession,
   recordAgentSessionActivity,
   updateAgentSessionModel,
   upsertAgentSession,
@@ -176,12 +175,6 @@ export const createSqliteTaskRepository = ({
           publishSideChat,
         ).pipe(
           Effect.tap(() => session.afterCommit(Effect.sync(() => onSessionsCleared?.(input)))),
-          Effect.map((value) => ({ value, taskId: input.taskId })),
-        ),
-      ),
-    deleteAgentSession: (input) =>
-      mutate(input, "sqliteTaskRepository.deleteAgentSession", ({ session, workspaceId }) =>
-        deleteAgentSession(session, workspaceId, input, now(), onQueuesCleared).pipe(
           Effect.map((value) => ({ value, taskId: input.taskId })),
         ),
       ),

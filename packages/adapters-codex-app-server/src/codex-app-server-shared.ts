@@ -8,10 +8,6 @@ import {
 } from "@openducktor/contracts";
 import type { CodexSessionState, CodexTurnStartResult } from "./types";
 
-export const unsupported = (surface: string): never => {
-  throw new Error(`Codex App Server adapter does not support ${surface}.`);
-};
-
 const codexStringValueSchema = z.string();
 const codexJsonObjectSchema = z.record(z.string(), z.json());
 

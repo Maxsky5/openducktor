@@ -21,7 +21,6 @@ export const createTaskQueryUseCases = ({
   | "listTaskIds"
   | "getTaskMetadata"
   | "agentSessionsList"
-  | "agentSessionDelete"
   | "agentSessionUpdateModel"
   | "agentSessionsListForTasks"
   | "agentSessionUpsert"
@@ -114,10 +113,6 @@ export const createTaskQueryUseCases = ({
 
     agentSessionUpdateModel(input) {
       return taskStore.updateAgentSessionModel(input);
-    },
-
-    agentSessionDelete(input) {
-      return taskStore.deleteAgentSession(input);
     },
   };
 };

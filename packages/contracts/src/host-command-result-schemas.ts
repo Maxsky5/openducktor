@@ -30,10 +30,8 @@ import {
 } from "./agent-session-control-schemas";
 import {
   agentSessionContextUsageSchema,
-  agentSessionLiveLoadDiffResultSchema,
   agentSessionLiveReadResultSchema,
   agentSessionLiveSnapshotEnvelopeSchema,
-  agentSessionLiveSnapshotSchema,
 } from "./agent-session-live-schemas";
 import { autopilotRecoveryClaimResultSchema, autopilotStateSchema } from "./autopilot-schemas";
 import {
@@ -62,17 +60,13 @@ import {
   directoryListingSchema,
   filesystemResolvedPathSchema,
   workspaceFileTreeRefreshResultSchema,
-  workspaceFileTreeSchema,
   workspaceFileDownloadSchema,
   workspaceTextFileReadResultSchema,
   workspaceTextFileWriteResultSchema,
   stagedLocalAttachmentSchema,
 } from "./filesystem-schemas";
 import {
-  commitsAheadBehindSchema,
-  gitFileDiffSchema,
   gitFilePatchSchema,
-  fileStatusSchema,
   gitBranchSchema,
   gitChangeSelectionResultSchema,
   gitCommitAllResultSchema,
@@ -242,11 +236,8 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   agent_chat_handoff_send: agentChatHandoffResultSchema,
   agent_runtime_claude_tool_catalog:
     AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.claudeToolCatalog.responseSchema,
-  agent_runtime_file_status: AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.fileStatus.responseSchema,
   agent_runtime_generate_text: AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.generateText.responseSchema,
   agent_runtime_load_catalog: AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadCatalog.responseSchema,
-  agent_runtime_load_session_diff:
-    AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionDiff.responseSchema,
   agent_runtime_load_session_history:
     AGENT_RUNTIME_QUERY_COMMAND_CONTRACTS.loadSessionHistory.responseSchema,
   agent_runtime_load_session_history_page:
@@ -267,14 +258,11 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   agent_session_control_start: agentSessionStartupResultSchema,
   agent_session_control_stop: voidResultSchema,
   agent_session_control_update_model: voidResultSchema,
-  agent_session_delete: z.boolean(),
   agent_session_describe_generated_images: agentGeneratedImageDescribeResultSchema,
   agent_session_goal_control: voidResultSchema,
   agent_session_live_allow_denied_action: voidResultSchema,
   agent_session_live_attach: agentSessionLiveSnapshotEnvelopeSchema,
-  agent_session_live_list: z.array(agentSessionLiveSnapshotSchema),
   agent_session_live_load_context: agentSessionContextUsageSchema.nullable(),
-  agent_session_live_load_diff: agentSessionLiveLoadDiffResultSchema,
   agent_session_live_read: agentSessionLiveReadResultSchema,
   agent_session_live_refresh: voidResultSchema,
   agent_session_live_reply_approval: voidResultSchema,
@@ -318,7 +306,6 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   custom_agent_role_list: z.array(customAgentRoleSchema),
   custom_agent_role_update: customAgentRoleSchema,
   filesystem_list_directory: directoryListingSchema,
-  filesystem_list_tree: workspaceFileTreeSchema,
   filesystem_prepare_file_download: workspaceFileDownloadSchema,
   filesystem_read_text_file: workspaceTextFileReadResultSchema,
   filesystem_refresh_tree: z.lazy(() => z.compile(workspaceFileTreeRefreshResultSchema)),
@@ -332,17 +319,14 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   git_check: gitCheckSchema,
   git_commit_all: gitCommitAllResultSchema,
   git_commit_staged: gitCommitAllResultSchema,
-  git_commits_ahead_behind: commitsAheadBehindSchema,
   git_comparison_target_get: gitComparisonTargetSchema,
   git_create_worktree: gitWorktreeSummarySchema,
   git_fetch_remote: gitFetchRemoteResultSchema,
   git_get_branches: z.array(gitBranchSchema),
   git_get_current_branch: gitCurrentBranchSchema,
-  git_get_diff: z.array(gitFileDiffSchema),
   git_get_file_patch: gitFilePatchSchema,
   git_get_history_page: gitHistoryPageSchema,
   git_get_local_changes: gitLocalChangesSchema,
-  git_get_status: z.array(fileStatusSchema),
   git_get_worktree_status: gitWorktreeStatusSchema,
   git_pull_branch: gitPullBranchResultSchema,
   git_push_branch: gitPushBranchResultSchema,

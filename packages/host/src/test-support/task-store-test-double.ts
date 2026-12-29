@@ -102,7 +102,6 @@ export const createTaskStoreTestDouble = (overrides: TaskStoreTestOverrides): Ta
     clearWorkflowArtifacts: unexpectedTaskStoreCall("clearWorkflowArtifacts"),
     clearTaskArtifacts: unexpectedTaskStoreCall("clearTaskArtifacts"),
     createTask: unexpectedTaskStoreCall("createTask"),
-    deleteAgentSession: unexpectedTaskStoreCall("deleteAgentSession"),
     deleteTask: unexpectedTaskStoreCall("deleteTask"),
     diagnoseRepoStore: unexpectedTaskStoreCall("diagnoseRepoStore"),
     findTask: unexpectedTaskStoreCall("findTask"),
