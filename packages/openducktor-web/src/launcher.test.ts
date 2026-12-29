@@ -1267,6 +1267,7 @@ describe("startWebLauncherHostBackendEffect", () => {
     const startHost = spyOn(backend, "startTypescriptHostBackendEffect").mockReturnValue(
       Effect.succeed(hostBackendFixture()),
     );
+    process.env.ODT_LAUNCHER_TEST = "inherited";
     try {
       await Effect.runPromise(
         startWebLauncherHostBackendEffect({
@@ -1285,9 +1286,10 @@ describe("startWebLauncherHostBackendEffect", () => {
       expect(hostOptions?.configDirScope).toBe("dev");
       expect(hostOptions?.mcpBridgeDiscoveryMode).toBe("development");
       expect(hostOptions?.processEnv?.[OPENDUCKTOR_DEV_INSTANCE_ENV]).toBe("instance-one");
-      expect(hostOptions?.processEnv?.PATH).toBe(process.env.PATH);
+      expect(hostOptions?.processEnv?.ODT_LAUNCHER_TEST).toBe("inherited");
       expect(hostOptions?.processEnv).not.toBe(process.env);
     } finally {
+      delete process.env.ODT_LAUNCHER_TEST;
       startHost.mockRestore();
     }
   });
