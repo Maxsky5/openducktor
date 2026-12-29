@@ -324,17 +324,20 @@ describe("launcher internals", () => {
     },
   );
 
-  test("rejects a non-loopback bind without an external URL", async () => {
-    await expect(
-      Effect.runPromise(
-        validateLauncherNetworkOptionsEffect({
-          basePath: undefined,
-          bindHost: "0.0.0.0",
-          externalUrl: undefined,
-        }),
-      ),
-    ).rejects.toThrow("binds a non-loopback host");
-  });
+  test.each([undefined, "http://127.0.0.1:1420", "http://localhost.:1420"])(
+    "rejects a non-loopback bind with the external URL %s",
+    async (externalUrl) => {
+      await expect(
+        Effect.runPromise(
+          validateLauncherNetworkOptionsEffect({
+            basePath: undefined,
+            bindHost: "0.0.0.0",
+            externalUrl,
+          }),
+        ),
+      ).rejects.toThrow("binds a non-loopback host");
+    },
+  );
 
   test("rejects a base path without an external URL", async () => {
     await expect(
