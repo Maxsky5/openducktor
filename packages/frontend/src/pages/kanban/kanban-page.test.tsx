@@ -7,6 +7,7 @@ import {
 import { WorkspaceActivityContext } from "@openducktor/frontend-core/workspace-activity/workspace-activity-context";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import { createAgentStudioStartupTestHost } from "../agents/agent-studio-startup-test-host";
+import { mockDialogExitDuration } from "@/test-utils/dialog-exit-motion";
 import { savedSettingsResult } from "@/test-utils/settings-save-fixtures";
 import { workspaceRefFixture } from "@openducktor/frontend-core/test-support/workspace-ref-fixture";
 import { workflowQueryKeys } from "@openducktor/frontend-core/queries/workflows";
@@ -1076,14 +1077,17 @@ describe("KanbanPage session start modal flow", () => {
       expect(renderer.getComposerModel()?.task?.id).toBe(currentTaskFixture.id);
 
       // The closed form keeps its task until its exit ends. This exit does not end in the test.
-      document.documentElement.style.setProperty("--modal-close-dur", "60s");
-      await act(async () => {
-        renderer.getComposerModel()?.onOpenChange(false);
-      });
-      expect(renderer.getComposerModel()?.open).toBe(false);
-      expect(renderer.getComposerModel()?.task?.id).toBe(currentTaskFixture.id);
+      const restoreDuration = mockDialogExitDuration("60s");
+      try {
+        await act(async () => {
+          renderer.getComposerModel()?.onOpenChange(false);
+        });
+        expect(renderer.getComposerModel()?.open).toBe(false);
+        expect(renderer.getComposerModel()?.task?.id).toBe(currentTaskFixture.id);
+      } finally {
+        restoreDuration();
+      }
 
-      document.documentElement.style.removeProperty("--modal-close-dur");
       await act(async () => {
         actions.onEdit(currentTaskFixture.id);
       });
@@ -1092,7 +1096,6 @@ describe("KanbanPage session start modal flow", () => {
       });
       await waitFor(() => expect(renderer.getComposerModel()?.task).toBeNull());
     } finally {
-      document.documentElement.style.removeProperty("--modal-close-dur");
       await unmountPageIfRendered(renderer);
     }
   });
