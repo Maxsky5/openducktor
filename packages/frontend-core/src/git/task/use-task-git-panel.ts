@@ -106,6 +106,8 @@ export function useTaskGitPanel(input: TaskGitPanelInput): TaskGitPanel {
     useTaskSessionComparison({
       repo,
       directory,
+      directoryPending: worktree.isResolving,
+      directoryError: worktree.error,
       viewKey,
       contextMode,
       savedTarget,
@@ -131,12 +133,14 @@ export function useTaskGitPanel(input: TaskGitPanelInput): TaskGitPanel {
     label: taskComparisonLabel(contextMode, comparison.target, targetBranchState),
     checkout: currentBranch,
   });
+  const worktreeMissing = worktree.status === "missing";
   const diffData = useMemo(
     () => ({
       ...comparisonView,
+      worktreeMissing,
       isLoading: comparisonView.isLoading || worktree.isResolving || isWaitingForCheckout,
     }),
-    [comparisonView, isWaitingForCheckout, worktree.isResolving],
+    [comparisonView, isWaitingForCheckout, worktree.isResolving, worktreeMissing],
   );
   // A Refresh, its pending state, and its failure belong to the session, directory, chosen
   // target, and checkout.
@@ -165,6 +169,16 @@ export function useTaskGitPanel(input: TaskGitPanelInput): TaskGitPanel {
     refreshOnFocus: input.refreshOnFocus,
     visibility: input.visibility,
   });
+  // Without a worktree, a Refresh has only the worktree to read. A failed read shows its own error.
+  const missingRefresh = useMemo<ManualRefresh>(
+    () => ({
+      refresh: () => worktree.retry().catch(() => {}),
+      isRefreshing: worktree.isReading,
+      refreshError: null,
+    }),
+    [worktree],
+  );
+  const manualRefresh = worktreeMissing ? missingRefresh : gitRefresh.manual;
   return useMemo(
     () => ({
       targetBranchState,
@@ -175,7 +189,7 @@ export function useTaskGitPanel(input: TaskGitPanelInput): TaskGitPanel {
       diffData,
       comparison,
       refresh: gitRefresh.refresh,
-      manualRefresh: gitRefresh.manual,
+      manualRefresh,
       applyLocalChanges: reads.applyLocalChanges,
     }),
     [
@@ -183,8 +197,8 @@ export function useTaskGitPanel(input: TaskGitPanelInput): TaskGitPanel {
       comparison,
       currentBranch,
       diffData,
-      gitRefresh.manual,
       gitRefresh.refresh,
+      manualRefresh,
       queriedPath,
       reads.applyLocalChanges,
       targetBranchState,
@@ -206,6 +220,8 @@ function taskComparisonLabel(
 type TaskComparisonInput = {
   repo: WorkspaceCheckoutRef | null;
   directory: string | null;
+  directoryPending: boolean;
+  directoryError: string | null;
   viewKey: string;
   contextMode: TaskGitContextMode;
   savedTarget: GitTargetBranch | undefined;
@@ -233,6 +249,8 @@ function useTaskSessionComparison(input: TaskComparisonInput) {
     viewKey: input.viewKey,
     repo,
     workingDirectory: directory,
+    workingDirectoryPending: input.directoryPending,
+    workingDirectoryError: input.directoryError,
     target,
     targetError,
     targetReadFailed,

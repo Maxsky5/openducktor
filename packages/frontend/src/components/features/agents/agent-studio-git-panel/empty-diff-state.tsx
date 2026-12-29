@@ -2,6 +2,7 @@ import { FolderGit2 } from "lucide-react";
 import type { ReactElement } from "react";
 import type { DiffScope } from "@openducktor/frontend-core/git/contracts";
 import { emptyDiffCopy } from "@openducktor/frontend-core/git/model/empty-diff-copy";
+import { NO_TASK_WORKTREE } from "@openducktor/frontend-core/git/task/task-worktree-paths";
 
 /**
  * A list whose read failed. The panel shows the error, so this state must not claim a clean
@@ -41,6 +42,21 @@ export function EmptyDiffState({
     upstreamStatus,
   });
 
+  return <EmptyState title={title} description={description} />;
+}
+
+/** The normal state of a task before its first session. */
+export function NoWorktreeState(): ReactElement {
+  return <EmptyState {...NO_TASK_WORKTREE} />;
+}
+
+function EmptyState({
+  title,
+  description,
+}: {
+  title: string;
+  description: string | null;
+}): ReactElement {
   return (
     <div className="flex flex-col items-center justify-center gap-3 p-10 text-center">
       <div className="flex size-12 items-center justify-center rounded-full bg-muted/60">

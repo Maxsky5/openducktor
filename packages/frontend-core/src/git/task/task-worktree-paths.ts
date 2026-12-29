@@ -5,7 +5,13 @@ import type { DiffDataState } from "../contracts";
 /** Whether the Git and file views of a task read the repository root or the task worktree. */
 export type TaskGitContextMode = "repository" | "worktree";
 
-export type TaskWorktreeStatus = "idle" | "resolving" | "resolved" | "failed";
+/** `missing`: the task has no worktree yet, because its first session creates it. */
+export type TaskWorktreeStatus = "idle" | "resolving" | "resolved" | "missing" | "failed";
+
+export const NO_TASK_WORKTREE = {
+  title: "No worktree yet",
+  description: "The first session of this task creates it.",
+};
 
 type QueriedBuildWorktreePathResult = {
   path: string | null;
@@ -43,12 +49,9 @@ export const resolveQueriedBuildWorktreePath = ({
   taskId: string;
   queriedWorkingDirectory: string | null;
 }): QueriedBuildWorktreePathResult => {
-  // A task gets its worktree when its Builder starts, so a retry cannot help before that.
+  // The first session of a task creates its worktree, so this is not a failure.
   if (!queriedWorkingDirectory || queriedWorkingDirectory.trim().length === 0) {
-    return {
-      path: null,
-      error: `Task ${taskId} has no worktree yet. Start the Builder to create one.`,
-    };
+    return { path: null, error: null };
   }
 
   if (!isNonRepoWorktreePath(repoPath, queriedWorkingDirectory)) {
@@ -92,7 +95,8 @@ export const resolveTaskExecutionFileExplorerRoot = ({
     }
     return {
       rootPath: null,
-      unavailableReason: worktreeError ?? "Task worktree is unavailable.",
+      unavailableReason:
+        worktreeError ?? `${NO_TASK_WORKTREE.title}. ${NO_TASK_WORKTREE.description}`,
     };
   }
 

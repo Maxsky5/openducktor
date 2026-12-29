@@ -120,7 +120,9 @@ export function BranchSummary({
   /** True when the choice sends a host command, so it follows the command gate. */
   chooseSendsCommand?: boolean | undefined;
 }): ReactElement {
-  const branch = currentBranchLabel(currentBranch, diffData.branch, diffData.isLoading);
+  const branch = diffData.worktreeMissing
+    ? "No branch yet"
+    : currentBranchLabel(currentBranch, diffData.branch, diffData.isLoading);
   const target = targetBranchLabel(diffData);
   const targetCounts = shownTargetCounts(diffData);
   const upstream = upstreamSummary(diffData);

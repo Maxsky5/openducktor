@@ -4,7 +4,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { collectUnmergedFilePaths } from "@openducktor/frontend-core/git/model/unmerged-file-paths";
 import { toInlineCommentDraftOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { PRELOAD_DIFF_LIMIT } from "./constants";
-import { DiffLoadFailedState, EmptyDiffState } from "./empty-diff-state";
+import { DiffLoadFailedState, EmptyDiffState, NoWorktreeState } from "./empty-diff-state";
 import { FileDiffListWithHeader } from "./file-diff-list";
 import { type FileListViewMode, useFileListViewModeStore } from "./file-list-view-preference";
 import { listFileKey } from "./git-file-row-actions";
@@ -26,6 +26,14 @@ export function AgentStudioGitTabContent({
   );
   const viewMode = useFileListViewModeStore((store) => store.viewMode);
   const setViewMode = useFileListViewModeStore((store) => store.setViewMode);
+
+  if (model.worktreeMissing) {
+    return (
+      <ScrollArea className="min-h-0 flex-1">
+        <NoWorktreeState />
+      </ScrollArea>
+    );
+  }
 
   if (view.activeTab === "history") {
     return (

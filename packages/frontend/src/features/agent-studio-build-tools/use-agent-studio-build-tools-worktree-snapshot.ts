@@ -118,6 +118,7 @@ export function useAgentStudioBuildToolsWorktreeSnapshot({
     visibility: windowReturnVisibility,
   });
   const { worktree, diffData, currentBranch, queriedWorktreePath } = panel;
+  const isWorktreeMissing = worktree.status === "missing";
   const resolvedGitPanelBranch = resolveAgentStudioGitPanelBranch({
     contextMode: gitPanelContextMode,
     workspaceActiveBranch: currentBranch ?? activeBranch,
@@ -132,11 +133,13 @@ export function useAgentStudioBuildToolsWorktreeSnapshot({
         queriedWorktreePath,
         sessionWorkingDirectory: buildToolsBootstrap.sessionWorkingDirectory,
         isWorktreeResolving: worktree.isResolving,
+        isWorktreeMissing,
       }),
     [
       buildToolsBootstrap.sessionWorkingDirectory,
       diffData.worktreePath,
       gitPanelContextMode,
+      isWorktreeMissing,
       worktree.isResolving,
       queriedWorktreePath,
       workspaceRepoPath,

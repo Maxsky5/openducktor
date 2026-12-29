@@ -6,17 +6,14 @@ import {
 } from "./task-worktree-paths";
 
 describe("resolveQueriedBuildWorktreePath", () => {
-  test("says that a task without a worktree gets one when its Builder starts", () => {
+  test("gives no error for a task that has no worktree yet", () => {
     expect(
       resolveQueriedBuildWorktreePath({
         repoPath: "/repo",
         taskId: "task-24",
         queriedWorkingDirectory: null,
       }),
-    ).toEqual({
-      path: null,
-      error: "Task task-24 has no worktree yet. Start the Builder to create one.",
-    });
+    ).toEqual({ path: null, error: null });
   });
 
   test("asks for a refresh when the worktree resolves to the repository root", () => {

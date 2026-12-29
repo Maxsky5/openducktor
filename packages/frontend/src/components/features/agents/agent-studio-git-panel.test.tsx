@@ -307,6 +307,23 @@ describe("AgentStudioGitPanel", () => {
     });
   });
 
+  test("shows a task without a worktree as a normal state on each tab", () => {
+    const model = baseModel({
+      worktreeMissing: true,
+      branch: null,
+      branchKnown: false,
+      comparisonUnavailableReason: "The selected working directory is unavailable.",
+    });
+    render(createElement(AgentStudioGitPanel, { model }));
+    expect(screen.getByTestId("agent-studio-git-current-branch").textContent).toBe("No branch yet");
+    for (const tab of screen.getAllByRole("tab")) {
+      fireEvent.mouseDown(tab, { button: 0 });
+      expect(screen.getByText("No worktree yet")).toBeDefined();
+      expect(screen.getByText("The first session of this task creates it.")).toBeDefined();
+    }
+    expect(screen.queryByText("The selected working directory is unavailable.")).toBeNull();
+  });
+
   test("shows an invalid task target branch banner without falling back to a repo target label", async () => {
     let renderer: RenderResult | null = null;
     await act(async () => {

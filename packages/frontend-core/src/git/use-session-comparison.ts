@@ -30,6 +30,10 @@ export type SessionComparisonInput = {
   /** The checkout, or null before it is known. The comparison waits for it. */
   repo: WorkspaceCheckoutRef | null;
   workingDirectory: string | null;
+  /** True while the directory is read, so its absence is not a problem yet. */
+  workingDirectoryPending?: boolean;
+  /** Why the directory could not be read. */
+  workingDirectoryError?: string | null;
   target: GitTargetBranch | null;
   targetError: string | null;
   /** True when the target error is a failed read. Otherwise it explains the settings. */
@@ -185,10 +189,11 @@ function comparisonState(
   return {
     failure,
     isPending:
-      input.workingDirectory !== null &&
-      !input.branchError &&
-      !input.targetError &&
-      (!input.branchReady || !input.target || comparison.isPending),
+      input.workingDirectory === null
+        ? input.workingDirectoryPending === true
+        : !input.branchError &&
+          !input.targetError &&
+          (!input.branchReady || !input.target || comparison.isPending),
     resolvedTarget:
       unavailableReason === null && comparison.data?.kind === "available"
         ? comparison.data.reference
@@ -215,7 +220,10 @@ function comparisonUnavailableReason(
   failure: string | null,
 ): string | null {
   if (!input.workingDirectory)
-    return "The selected working directory is unavailable. Restore the session worktree to use Git tools.";
+    return (
+      input.workingDirectoryError ??
+      "The selected working directory is unavailable. Restore the session worktree to use Git tools."
+    );
   if (failure) return failure;
   if (input.targetError) return input.targetError;
   if (!input.branchReady || !input.target || comparison.isPending)

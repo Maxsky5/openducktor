@@ -22,6 +22,7 @@ export type GitInfoHeaderProps = Pick<
   | "contextMode"
   | "comparisonPending"
   | "branchKnown"
+  | "worktreeMissing"
   | "comparisonUnavailableReason"
   | "pullRequest"
   | "branch"
@@ -149,6 +150,7 @@ function getGitInfoHeaderView(props: GitInfoHeaderProps) {
   const targetBranchOptions = props.targetBranchOptions ?? [];
   const state = getGitInfoHeaderState({
     branchKnown: props.branchKnown ?? true,
+    worktreeMissing: props.worktreeMissing ?? false,
     contextMode: props.contextMode ?? "worktree",
     pullRequest: props.pullRequest,
     branch: props.branch,

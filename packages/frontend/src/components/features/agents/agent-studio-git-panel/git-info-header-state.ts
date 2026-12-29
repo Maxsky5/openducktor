@@ -114,6 +114,7 @@ const getPushTooltip = ({
 
 export type GitInfoHeaderStateInput = {
   branchKnown: boolean;
+  worktreeMissing: boolean;
   branch: GitInfoHeaderProps["branch"];
   commitsAheadBehind: GitInfoHeaderProps["commitsAheadBehind"];
   contextMode: GitInfoHeaderProps["contextMode"];
@@ -224,6 +225,7 @@ export const getGitInfoHeaderState = (props: GitInfoHeaderStateInput) => {
 };
 
 function getBranchLabel(props: GitInfoHeaderStateInput): string {
+  if (props.worktreeMissing) return "No branch yet";
   if (!props.branchKnown) return props.isLoading ? "Reading branch..." : "Branch unavailable";
   return props.branch?.trim() ? props.branch : "Detached HEAD";
 }

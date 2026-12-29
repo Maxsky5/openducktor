@@ -89,3 +89,72 @@ test.each([
     connection.queryClient.clear();
   }
 });
+
+test("a task without a worktree shows that state, and its Refresh ends without an error", async () => {
+  const taskWorktreeGet = mock(async () => null);
+  const { panel, close } = renderPanelWithoutSession(taskWorktreeGet);
+  try {
+    await waitFor(() => expect(panel.result.current.worktree.status).toBe("missing"));
+    expect(panel.result.current.diffData).toMatchObject({
+      worktreeMissing: true,
+      isLoading: false,
+      comparisonPending: false,
+    });
+
+    const states: string[] = [];
+    await act(async () => {
+      const refresh = panel.result.current.manualRefresh.refresh();
+      states.push(panel.result.current.worktree.status);
+      await refresh;
+    });
+    states.push(panel.result.current.worktree.status);
+    expect(taskWorktreeGet).toHaveBeenCalledTimes(2);
+    expect(states).toEqual(["missing", "missing"]);
+    expect(panel.result.current.manualRefresh).toMatchObject({
+      isRefreshing: false,
+      refreshError: null,
+    });
+  } finally {
+    close();
+  }
+});
+
+test("a Refresh ends with its reason when the worktree read fails", async () => {
+  const taskWorktreeGet = mock(async () => {
+    throw new Error("The host could not read the worktree.");
+  });
+  const { panel, close } = renderPanelWithoutSession(taskWorktreeGet);
+  try {
+    await waitFor(() => expect(panel.result.current.worktree.status).toBe("failed"));
+    expect(panel.result.current.diffData.comparisonUnavailableReason).toContain(
+      "The host could not read the worktree.",
+    );
+    act(() => {
+      void panel.result.current.manualRefresh.refresh();
+    });
+    expect(panel.result.current.manualRefresh.isRefreshing).toBe(true);
+    await waitFor(() => expect(panel.result.current.manualRefresh.isRefreshing).toBe(false));
+    expect(panel.result.current.manualRefresh.refreshError).toBe(
+      "The host could not read the worktree.",
+    );
+  } finally {
+    close();
+  }
+});
+
+const renderPanelWithoutSession = (taskWorktreeGet: () => Promise<null>) => {
+  const connection = createTestClientConnection({ client: { taskWorktreeGet } });
+  const panel = renderHook(useTaskGitPanel, {
+    initialProps: { ...input, sessionWorktreePath: null },
+    wrapper: ({ children }: PropsWithChildren) => (
+      <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
+    ),
+  });
+  return {
+    panel,
+    close: () => {
+      panel.unmount();
+      connection.queryClient.clear();
+    },
+  };
+};

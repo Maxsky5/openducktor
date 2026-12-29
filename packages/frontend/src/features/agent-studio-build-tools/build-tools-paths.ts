@@ -1,5 +1,6 @@
 import {
   isNonRepoWorktreePath,
+  NO_TASK_WORKTREE,
   type TaskGitContextMode,
 } from "@openducktor/frontend-core/git/task/task-worktree-paths";
 
@@ -39,6 +40,7 @@ export const resolveBuildToolsOpenInTarget = ({
   queriedWorktreePath,
   sessionWorkingDirectory,
   isWorktreeResolving,
+  isWorktreeMissing = false,
 }: {
   contextMode: TaskGitContextMode;
   repoPath: string | null;
@@ -46,6 +48,7 @@ export const resolveBuildToolsOpenInTarget = ({
   queriedWorktreePath: string | null;
   sessionWorkingDirectory: string | null;
   isWorktreeResolving: boolean;
+  isWorktreeMissing?: boolean;
 }): BuildToolsOpenInTarget => {
   if (contextMode === "repository") {
     if (repoPath && repoPath.trim().length > 0) {
@@ -66,6 +69,13 @@ export const resolveBuildToolsOpenInTarget = ({
 
   if (isWorktreeResolving) {
     return { path: null, disabledReason: "Resolving task worktree path..." };
+  }
+
+  if (isWorktreeMissing) {
+    return {
+      path: null,
+      disabledReason: `${NO_TASK_WORKTREE.title}. ${NO_TASK_WORKTREE.description}`,
+    };
   }
 
   return {

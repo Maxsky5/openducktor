@@ -43,6 +43,8 @@ export type DiffDataState = {
   repo?: WorkspaceCheckoutRef | null;
   branch: string | null;
   branchKnown?: boolean;
+  /** True while the task has no worktree yet, so there is no branch and no change to show. */
+  worktreeMissing?: boolean;
   /** The confirmed checkout. History reads only this commit. */
   checkout?: GitCurrentBranch | null;
   worktreePath: string | null;
