@@ -405,6 +405,28 @@ describe("createOpenInToolsAdapter", () => {
     ]);
   });
 
+  test("lets Linux apps stay open after their launch", async () => {
+    const staysOpen: Record<string, boolean | undefined> = {};
+    const { systemCommands } = createSystemCommands({
+      resolvedCommands: { konsole: "/usr/bin/konsole" },
+      runCommand: ({ command, args, options }) => {
+        staysOpen[`${command} ${args.at(-1)}`] = options?.staysOpen;
+        return Effect.succeed({ ok: true, stdout: "", stderr: "" });
+      },
+    });
+    const port = createOpenInToolsAdapter({ platform: "linux", systemCommands });
+
+    await Effect.runPromise(port.openDirectoryInTool("/repo", "terminal"));
+    await Effect.runPromise(port.openFile("/repo/a.png", { kind: "default_app" }));
+    await Effect.runPromise(port.openExternalUrl("https://openducktor.dev/"));
+
+    expect(staysOpen).toEqual({
+      "/usr/bin/konsole /repo": true,
+      "xdg-open /repo/a.png": true,
+      "xdg-open https://openducktor.dev/": true,
+    });
+  });
+
   test("discovers and launches Windows tools through command resolution", async () => {
     const { launches, systemCommands } = createSystemCommands({
       resolvedCommands: {

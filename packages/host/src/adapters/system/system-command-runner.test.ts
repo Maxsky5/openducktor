@@ -400,6 +400,40 @@ describe("createSystemCommandRunner", () => {
   });
 
   test.skipIf(process.platform === "win32")(
+    "keeps an app that stays open running in its own process group",
+    async () => {
+      await withTempDir(async (root) => {
+        const pidFile = join(root, "pid");
+        const port = createSystemCommandRunner();
+
+        const result = await Effect.runPromise(
+          port.runCommandAllowFailure("sh", ["-c", 'echo $$ > "$0"; exec sleep 30', pidFile], {
+            staysOpen: true,
+            timeoutMs: 500,
+          }),
+        );
+
+        expect(result.ok).toBe(true);
+        const pid = Number(await readFile(pidFile, "utf8"));
+        // A negative ID names a process group, so this fails when the app stopped or shares a group.
+        expect(process.kill(-pid, "SIGKILL")).toBe(true);
+      });
+    },
+  );
+
+  test("reports an app that fails when it starts", async () => {
+    const port = createSystemCommandRunner();
+
+    const result = await Effect.runPromise(
+      port.runCommandAllowFailure(process.execPath, ["-e", "process.exit(3)"], {
+        staysOpen: true,
+      }),
+    );
+
+    expect(result).toMatchObject({ ok: false, exitCode: 3 });
+  });
+
+  test.skipIf(process.platform === "win32")(
     "reads the environment for each command, so a later PATH applies",
     async () => {
       let env: NodeJS.ProcessEnv = { PATH: "" };

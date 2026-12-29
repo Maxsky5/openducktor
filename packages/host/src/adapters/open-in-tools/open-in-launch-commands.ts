@@ -97,7 +97,10 @@ export const runFileCommand = (
     const action = kind === "reveal" ? "reveal" : "open";
     const details = { filePath, platform, command: command.program, args: command.args };
     const result = yield* systemCommands
-      .runCommandAllowFailure(command.program, command.args, { cwd: path.dirname(filePath) })
+      .runCommandAllowFailure(command.program, command.args, {
+        cwd: path.dirname(filePath),
+        staysOpen: platform === "linux",
+      })
       .pipe(
         Effect.mapError(
           (error) =>

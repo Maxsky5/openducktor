@@ -10,6 +10,13 @@ export type SystemCommandRunOptions = {
   timeoutMs?: number;
   stdoutEncoding?: "utf8" | "base64";
   maxStdoutBytes?: number;
+  /**
+   * The command can be an app that runs until the user closes it, such as a terminal. An app that
+   * still runs after the start time (`timeoutMs`) is a success and keeps running. On macOS and
+   * Linux, it also keeps running after the host stops. The result has no output, because an app
+   * dies when its output pipe closes.
+   */
+  staysOpen?: boolean;
 };
 
 export type SystemCommandRunResult = {
