@@ -110,11 +110,16 @@ export const readRunnerInventory = (
     observeOnlineRunner(registry, { runnerId }, settings.readValues()),
   );
 
-/** See `viewInventory` of the port. `changed` makes the clients read the workspaces again. */
+/**
+ * See `viewInventory` of the port. `changed` makes the clients read the workspaces again.
+ * `reportFailure` gets the failure of a late answer, which must not fail the view of the other
+ * runners.
+ */
 export const viewRunnerInventory = (
   registry: RunnerRegistryPort,
   settings: RunnerSettingsReadPort,
   changed: () => Effect.Effect<unknown, HostError>,
+  reportFailure: (error: HostError) => Effect.Effect<unknown>,
 ) => {
   const reports = new Map<string, ReportedRunnerSettingsValues>();
   const late = new Set<string>();
@@ -143,8 +148,7 @@ export const viewRunnerInventory = (
           Effect.flatMap((report) =>
             report && !Equal.equals(report, shown) ? changed() : Effect.void,
           ),
-          // The next view reads the runner again and reports its failure.
-          Effect.ignore,
+          Effect.catch(reportFailure),
           Effect.ensuring(Effect.sync(() => late.delete(runnerId))),
         ),
       );

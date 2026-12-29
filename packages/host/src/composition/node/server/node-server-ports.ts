@@ -65,8 +65,11 @@ export const createNodeServerPorts = (
       runnerSettings: {
         ...calls.runnerSettings,
         readInventory: readRunnerInventory(runners.registry, sharedSettings),
-        viewInventory: viewRunnerInventory(runners.registry, sharedSettings, () =>
-          runners.publishBindings(),
+        viewInventory: viewRunnerInventory(
+          runners.registry,
+          sharedSettings,
+          () => runners.publishBindings(),
+          (error) => input.onBackgroundFailure(toHostOperationError(error, "runnerSettings.view")),
         ),
       },
     };

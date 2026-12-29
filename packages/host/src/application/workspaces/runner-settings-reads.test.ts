@@ -1,6 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import { Deferred, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
+import { HostOperationError } from "../../effect/host-errors";
 import type { RunnerInventory } from "../../ports/runner-settings-port";
 import { CurrentRunner } from "../../ports/runner-registry-port";
 import type { ReportedRunnerSettingsValues } from "../../ports/settings-config-port";
@@ -28,13 +29,14 @@ const report = (runnerId: string, repoPath: string): ReportedRunnerSettingsValue
 const folders = ({ values }: RunnerInventory) =>
   [TEST_RUNNER_ID, LAPTOP].map((id) => values.get(id)?.checkouts.get("repo")?.repoPath);
 
-test("a view does not wait for a runner that hangs, and its late answer shows once", async () => {
+test("a view does not wait for a runner that hangs, and reports its late answer or failure", async () => {
   const runners = createTestRunnerRegistry([
     { runnerId: TEST_RUNNER_ID, workspaceId: "repo" },
     { runnerId: LAPTOP, workspaceId: "repo" },
   ]);
-  let laptop: Effect.Effect<string> = Effect.succeed("/laptop/repo");
+  let laptop: Effect.Effect<string, HostOperationError> = Effect.succeed("/laptop/repo");
   const changed = mock(() => Effect.void);
+  const failures: Error[] = [];
   const view = viewRunnerInventory(
     runners.registry,
     {
@@ -45,6 +47,7 @@ test("a view does not wait for a runner that hangs, and its late answer shows on
         }),
     },
     changed,
+    (error) => Effect.sync(() => failures.push(error)),
   );
   const lateView = Effect.gen(function* () {
     const running = yield* Effect.forkChild(view());
@@ -74,6 +77,18 @@ test("a view does not wait for a runner that hangs, and its late answer shows on
       laptop = Deferred.await(moved);
       expect(yield* lateView).toEqual(["/repo", "/laptop/repo"]);
       yield* answer(moved, "/laptop/moved");
+      expect(changed).toHaveBeenCalledTimes(2);
+      expect(failures).toEqual([]);
+
+      const broken = Deferred.makeUnsafe<string, HostOperationError>();
+      laptop = Deferred.await(broken);
+      expect(yield* lateView).toEqual(["/repo", "/laptop/moved"]);
+      const failure = new HostOperationError({
+        operation: "runnerSettings.read",
+        message: "The runner store is damaged.",
+      });
+      yield* Deferred.fail(broken, failure).pipe(Effect.andThen(TestClock.adjust(0)));
+      expect(failures).toEqual([failure]);
       expect(changed).toHaveBeenCalledTimes(2);
     }).pipe(Effect.provide(TestClock.layer())),
   );
