@@ -2465,6 +2465,49 @@ describe("useRepoSessionReadModel", () => {
     }
   });
 
+  test.each(["fails", "succeeds"] as const)(
+    "keeps a workspace ready when a retry of the previous workspace %s",
+    async (outcome) => {
+      const retry = Promise.withResolvers<TaskSessionRecordBatch>();
+      const reads = mock((_input: { workspaceId: string }) => retry.promise);
+      reads.mockImplementationOnce(async () => {
+        throw new Error("read failed");
+      });
+      const state = createState((emit) => emit(createLiveSnapshotEnvelope({ sessions: [] })), [], {
+        agentSessionsListForTasks: reads,
+      });
+      const next = { ...TEST_WORKSPACE, workspaceId: "workspace-2" };
+      state.queryClient.setQueryData(
+        agentSessionQueryKeys.list({ workspaceId: next.workspaceId }, "task-3"),
+        [],
+      );
+
+      try {
+        await state.harness.mount();
+        await state.harness.update({ ...state.props, taskIds: ["task-2"] });
+        await state.harness.waitFor((value) => value.sessionReadModelLoadState.kind === "failed");
+        await state.harness.run((value) => value.reloadSessionReadModel());
+        expect(reads).toHaveBeenCalledTimes(2);
+        await state.harness.update({ ...state.props, workspace: next, taskIds: ["task-3"] });
+        await state.harness.waitFor((value) => value.sessionReadModelLoadState.kind === "ready");
+        const observations = state.observeAgentSessionLive.mock.calls.length;
+
+        await state.harness.run(() => {
+          if (outcome === "fails") retry.reject(new Error("late failure"));
+          else retry.resolve([{ taskId: "task-2", agentSessions: [] }]);
+        });
+
+        expect(state.harness.getLatest().sessionReadModelLoadState).toEqual({
+          kind: "ready",
+          workspaceId: next.workspaceId,
+        });
+        expect(state.observeAgentSessionLive).toHaveBeenCalledTimes(observations);
+      } finally {
+        await state.harness.unmount();
+      }
+    },
+  );
+
   test("shows loading while a hydrating task set supersedes a stale failure", async () => {
     const deferredB = Promise.withResolvers<TaskSessionRecordBatch>();
     const batchList = mock(() => deferredB.promise);

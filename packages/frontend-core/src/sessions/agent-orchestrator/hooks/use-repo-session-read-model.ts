@@ -8,7 +8,15 @@ import type {
 } from "@openducktor/contracts";
 import { agentSessionRefKey, runnerWorkspaceKey } from "@openducktor/core";
 import type { QueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { errorMessage } from "../../../lib/errors";
 import type { ClientFeedback } from "../../../platform/client-feedback";
 import type { HostConnection } from "../../../connection/host-connection";
@@ -259,6 +267,10 @@ export const useRepoSessionReadModel = ({
   );
   const [recordRetry, setRecordRetry] = useState<RecordRetry | null>(null);
   const retryIdRef = useRef(0);
+  // A retry of another workspace must not change the state of this one when it ends.
+  useLayoutEffect(() => {
+    retryIdRef.current += 1;
+  }, [workspaceId]);
   const taskRecordApplyRef = useRef<TaskRecordApplyState | null>(null);
   const taskIdsKey = taskIdsScopeKey(taskIds);
   const readCurrentTaskIdsKey = useEffectEvent(() => taskIdsKey);
