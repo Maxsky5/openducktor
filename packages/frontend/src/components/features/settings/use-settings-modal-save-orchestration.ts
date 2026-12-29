@@ -24,7 +24,6 @@ import { getSettingsSaveBlocker, type SettingsSaveValidation } from "./settings-
 import type { RuntimeProfileConfirmEntry } from "./settings-runtime-profile-confirm-dialog";
 import {
   findDefaultsUsingProfile,
-  hasPendingSecretEdits,
   type PendingRuntimeProfileSecrets,
 } from "./settings-runtime-profiles-model";
 import { reportSettingsSaveFollowUps } from "./settings-save/runtime-settings-application";
@@ -300,7 +299,7 @@ export const useSettingsModalSaveOrchestration = ({
     setSaveError(null);
 
     const localDirty =
-      hasPendingSecretEdits(pendingSecrets) || !jsonValuesEqual(loadedSnapshot, snapshotDraft);
+      Object.keys(pendingSecrets).length > 0 || !jsonValuesEqual(loadedSnapshot, snapshotDraft);
     if (!localDirty && !sharedFiles.dirty) {
       return true;
     }

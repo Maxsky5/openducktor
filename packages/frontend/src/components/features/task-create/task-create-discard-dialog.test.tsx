@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { render, screen } from "@testing-library/react";
 import { TaskCreateDiscardDialog } from "./task-create-discard-dialog";
 
-const actions = { onOpenChange: () => {}, onKeepEditing: () => {}, onDiscardChanges: () => {} };
+const actions = { onKeepEditing: () => {}, onDiscardChanges: () => {} };
 
 test("names the document only when the discard keeps the task changes", () => {
   const view = render(<TaskCreateDiscardDialog intent={{ type: "close-modal" }} {...actions} />);

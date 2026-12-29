@@ -41,6 +41,15 @@ describe("deriveToolPreview", () => {
     }
   });
 
+  test("cuts a long command earlier than another long preview", () => {
+    const long = "a".repeat(140);
+
+    expect(deriveToolPreview({ tool: "bash", rawInput: { command: long } })).toBe(
+      `${"a".repeat(120)}...`,
+    );
+    expect(deriveToolPreview({ tool: "grep", rawInput: { pattern: long } })).toBe(long);
+  });
+
   test("derives previews for namespaced ODT tool ids", () => {
     expect(
       deriveToolPreview({

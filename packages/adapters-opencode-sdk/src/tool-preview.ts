@@ -248,5 +248,5 @@ export const deriveToolPreview = (input: {
   if (!resolvedPreview) {
     return undefined;
   }
-  return compactSingleLineText(resolvedPreview, PREVIEW_MAX_LENGTH);
+  return compactSingleLineText(resolvedPreview, tool === "bash" ? 120 : PREVIEW_MAX_LENGTH);
 };

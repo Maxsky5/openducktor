@@ -51,6 +51,7 @@ export const createBuildToolsSnapshotFixture = ({
     effectiveTargetBranch: { remote: "origin", branch: "main" },
   },
   worktree: {
+    status: "resolved",
     path: "/repo/.worktrees/task-1",
     error: null,
     retry: async () => {},

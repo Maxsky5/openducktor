@@ -91,7 +91,6 @@ export function SessionRowActions({
     if (snoozeAction.kind === "wake") {
       return button(SESSION_SNOOZE_LABELS.wake, AlarmClockOff, () => {
         onActivate();
-        setAside(entry.key);
         focusRow(entry.key);
         void snooze.wake(chat);
       });

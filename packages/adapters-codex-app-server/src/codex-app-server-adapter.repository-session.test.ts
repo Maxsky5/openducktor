@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ODT_MCP_TOOL_NAMES } from "@openducktor/contracts";
+import { BUILTIN_WORKFLOW_DESIGNER_ROLE_ID, ODT_MCP_TOOL_NAMES } from "@openducktor/contracts";
 import { specPlanBuildWorkflow } from "@openducktor/workflows";
 import {
   codexSessionRef,
@@ -216,6 +216,77 @@ describe("CodexAppServerAdapter repository sessions", () => {
     expect(calls.find((call) => call.method === "thread/resume")?.params).toMatchObject({
       config: repositoryThreadConfig,
     });
+  });
+
+  test("keeps the policy of a session with a role prompt when it resumes and starts a turn", async () => {
+    const sessionScope = { kind: "repository", workspaceId: "repo", title: "Saved title" } as const;
+    const transport = new RecordingTransport("runtime-live", false);
+    const adapter = createAdapterWithTransport(transport);
+
+    const resumed = await adapter.resumeSession({
+      ...codexSessionRef("thread-resume"),
+      sessionScope,
+      systemPrompt: "Review this repository.",
+      model: { providerId: "openai", modelId: "gpt-5" },
+    });
+    await adapter.sendUserMessage(
+      codexUserMessageInput({
+        externalSessionId: "thread-resume",
+        sessionScope,
+        parts: [{ kind: "text", text: "Continue" }],
+      }),
+    );
+
+    expect(resumed.firstTurnCompleted).toBe(true);
+    const paramsOf = (method: string) =>
+      transport.calls.find((call) => call.method === method)?.params;
+    expect(paramsOf("thread/resume")).toMatchObject({
+      approvalPolicy: "on-request",
+      approvalsReviewer: "auto_review",
+      sandbox: "workspace-write",
+      cwd: "/repo",
+    });
+    expect(paramsOf("turn/start")).toMatchObject({
+      approvalPolicy: "on-request",
+      approvalsReviewer: "auto_review",
+    });
+  });
+
+  test("waits for the first turn before it names a resumed Workflow Designer session", async () => {
+    const transport = new RecordingTransport("runtime-live", false);
+    transport.firstTurnStatus = null;
+    const adapter = createAdapterWithTransport(transport);
+
+    const resumed = await adapter.resumeSession({
+      ...codexSessionRef("thread-resume"),
+      sessionScope: {
+        kind: "repository",
+        workspaceId: "repo",
+        title: "Saved title",
+        builtinRole: BUILTIN_WORKFLOW_DESIGNER_ROLE_ID,
+      },
+      model: { providerId: "openai", modelId: "gpt-5" },
+    });
+
+    expect(resumed.firstTurnCompleted).toBe(false);
+    expect(transport.calls.filter((call) => call.method === "thread/name/set")).toEqual([]);
+  });
+
+  test.each([
+    ["waitingOnApproval", "waiting_for_permission"],
+    ["waitingOnUserInput", "waiting_for_question"],
+  ] as const)("shows a resumed workflow session that is %s as %s", async (flag, activity) => {
+    const transport = new RecordingTransport("runtime-live", false);
+    transport.resumeStatus = { type: "active", activeFlags: [flag] };
+    const adapter = createAdapterWithTransport(transport);
+
+    await adapter.resumeSession(codexSessionRuntimeRef("thread-waiting"));
+
+    expect(
+      adapter
+        .listLiveSessionSnapshots("runtime-live")
+        .find((snapshot) => snapshot.ref.externalSessionId === "thread-waiting")?.activity,
+    ).toBe(activity);
   });
 
   test("renames a live repository session through the native thread name", async () => {
