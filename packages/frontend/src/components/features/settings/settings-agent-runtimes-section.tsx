@@ -21,7 +21,6 @@ import { RuntimeProfileEditor } from "./settings-runtime-profile-editor";
 import type { ProfileModelSelection } from "./settings-runtime-models";
 import {
   EMPTY_RUNTIME_PROFILE_VALIDATION,
-  type PendingRuntimeProfileSecrets,
   syncAgentRuntimesWithProfiles,
   validateRuntimeProfilesDraft,
 } from "./settings-runtime-profiles-model";
@@ -56,14 +55,12 @@ type AgentRuntimesSectionProps = {
   onFocusRequestHandled?: ((request: SettingsContentFocusRequest) => void) | undefined;
 };
 
-const EMPTY_SECRETS: PendingRuntimeProfileSecrets = {};
 const NOOP = (): void => {};
 const DEFAULT_EDITOR = {
   baseline: undefined,
   supportsRuntimeProfiles: true,
-  pendingSecrets: EMPTY_SECRETS,
-  setSecretValue: NOOP,
-  clearSecretDraft: NOOP,
+  secretValues: new Map(),
+  setSecretValues: NOOP,
   setActiveIncompleteEnvironmentRow: NOOP,
 };
 
@@ -282,9 +279,7 @@ function RuntimeProfiles({
       selectedProfileIdByKind,
     });
   const validation = useMemo(
-    () =>
-      runtimeProfiles?.validation ??
-      validateRuntimeProfilesDraft(effectiveProfiles, undefined, EMPTY_SECRETS),
+    () => runtimeProfiles?.validation ?? validateRuntimeProfilesDraft(effectiveProfiles, undefined),
     [effectiveProfiles, runtimeProfiles?.validation],
   );
 
@@ -340,6 +335,7 @@ function RuntimeProfiles({
 
   const kind = selectedDefinition.kind;
   const removeSelectedProfile = () => {
+    if (selectedProfile) editorSlice.setSecretValues(selectedProfile.id, []);
     updateProfiles((current) => current.filter((entry) => entry.id !== selectedProfile?.id));
     selectProfile(kind, kind);
   };

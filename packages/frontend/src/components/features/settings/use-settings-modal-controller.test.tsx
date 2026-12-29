@@ -286,6 +286,15 @@ describe("useSettingsModalController", () => {
   });
 
   test("a forgotten runner takes its unsaved secrets with it", async () => {
+    settingsSnapshotFactory = () => {
+      const snapshot = createProfileSettingsSnapshot();
+      snapshot.runtimeProfiles = ensureRuntimeProfiles(snapshot).map((profile) =>
+        profile.id === "codex"
+          ? { ...profile, environment: [{ name: "TOKEN", secret: true }] }
+          : profile,
+      );
+      return snapshot;
+    };
     const harness = createHookHarness(true);
     const list = testRunnersList();
     const studio = { ...list.runners[0]!, kind: "remote" as const, runnerId: crypto.randomUUID() };
@@ -296,7 +305,9 @@ describe("useSettingsModalController", () => {
     try {
       await harness.mount();
       await harness.waitFor((state) => state.snapshotDraft !== null);
-      await harness.run((state) => state.runtimeProfiles.setSecretValue("codex", "TOKEN", "new"));
+      await harness.run((state) =>
+        state.runtimeProfiles.setSecretValues("codex", [{ name: "TOKEN", value: "new" }]),
+      );
       expect(harness.getLatest()).toMatchObject({ machineDirty: true, hasUnsavedChanges: true });
 
       await harness.run(() => {
@@ -304,7 +315,7 @@ describe("useSettingsModalController", () => {
       });
       await harness.waitFor((state) => state.machine.runnerId === TEST_RUNNER_ID);
       expect(harness.getLatest()).toMatchObject({ machineDirty: false, hasUnsavedChanges: false });
-      expect(harness.getLatest().runtimeProfiles.pendingSecrets).toEqual({});
+      expect(harness.getLatest().runtimeProfiles.secretValues.size).toBe(0);
     } finally {
       await harness.unmount();
     }

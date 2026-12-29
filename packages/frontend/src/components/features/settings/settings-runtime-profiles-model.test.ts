@@ -37,7 +37,7 @@ describe("validateRuntimeProfilesDraft", () => {
       { ...codexDefault, id: "codex-work", name: "Work" },
     ];
 
-    const result = validateRuntimeProfilesDraft(profiles, baseline.runtimeProfiles, {});
+    const result = validateRuntimeProfilesDraft(profiles, baseline.runtimeProfiles);
     expect(result.firstInvalidKind).toBe("claude");
     expect(result.totalErrorCount).toBe(2);
     expect(result.byProfileId["claude-work"]?.nameError).toBe(
@@ -71,7 +71,7 @@ describe("validateRuntimeProfilesDraft", () => {
         : profile,
     );
 
-    const missingNew = validateRuntimeProfilesDraft(draftWithNewSecret, savedProfiles, {});
+    const missingNew = validateRuntimeProfilesDraft(draftWithNewSecret, savedProfiles);
     expect(missingNew.totalErrorCount).toBe(1);
     expect(missingNew.byProfileId.claude?.errors).toEqual([
       'Enter a value for secret variable "NEW_TOKEN" on "Claude".',
@@ -83,9 +83,11 @@ describe("validateRuntimeProfilesDraft", () => {
       1: "value",
     });
 
-    const providedNew = validateRuntimeProfilesDraft(draftWithNewSecret, savedProfiles, {
-      claude: { NEW_TOKEN: "secret-value" },
-    });
+    const providedNew = validateRuntimeProfilesDraft(
+      draftWithNewSecret,
+      savedProfiles,
+      new Map([["claude", [undefined, { name: "NEW_TOKEN", value: "secret-value" }]]]),
+    );
     expect(providedNew.errors).toEqual([]);
     expect(providedNew.totalErrorCount).toBe(0);
   });
@@ -105,7 +107,7 @@ describe("validateRuntimeProfilesDraft", () => {
           }
         : profile,
     );
-    const result = validateRuntimeProfilesDraft(draft, baseline.runtimeProfiles, {});
+    const result = validateRuntimeProfilesDraft(draft, baseline.runtimeProfiles);
     expect(result.firstInvalidKind).toBe("claude");
     expect(result.totalErrorCount).toBe(3);
     expect(result.byProfileId.claude?.environmentRowErrorsByIndex).toEqual({
@@ -130,9 +132,11 @@ describe("validateRuntimeProfilesDraft", () => {
           }
         : profile,
     );
-    const result = validateRuntimeProfilesDraft(draft, baseline.runtimeProfiles, {
-      claude: { API_TOKEN: "secret" },
-    });
+    const result = validateRuntimeProfilesDraft(
+      draft,
+      baseline.runtimeProfiles,
+      new Map([["claude", [{ name: "API_TOKEN", value: "secret" }]]]),
+    );
     expect(result.totalErrorCount).toBe(1);
     expect(result.byProfileId.claude?.environmentRowErrorsByIndex).toEqual({
       0: 'Variable "api_token" is already defined on this profile.',
@@ -156,7 +160,7 @@ describe("validateRuntimeProfilesDraft", () => {
         : profile,
     );
 
-    const validation = validateRuntimeProfilesDraft(draft, baseline.runtimeProfiles, {});
+    const validation = validateRuntimeProfilesDraft(draft, baseline.runtimeProfiles);
     expect(validation.errors).toEqual([]);
     expect(validation.totalErrorCount).toBe(0);
 
@@ -180,7 +184,7 @@ describe("validateRuntimeProfilesDraft", () => {
         : profile,
     );
 
-    const validation = validateRuntimeProfilesDraft(draft, baseline.runtimeProfiles, {});
+    const validation = validateRuntimeProfilesDraft(draft, baseline.runtimeProfiles);
     expect(validation.totalErrorCount).toBe(2);
     expect(validation.byProfileId.claude?.errors).toEqual([
       "Enter a variable name.",
@@ -207,9 +211,11 @@ describe("validateRuntimeProfilesDraft", () => {
         : profile,
     );
 
-    const validation = validateRuntimeProfilesDraft(draft, baseline.runtimeProfiles, {
-      claude: { EMPTY_SECRET: "" },
-    });
+    const validation = validateRuntimeProfilesDraft(
+      draft,
+      baseline.runtimeProfiles,
+      new Map([["claude", [{ name: "EMPTY_SECRET", value: "" }]]]),
+    );
     expect(validation.byProfileId.claude?.errors).toEqual([
       'Enter a value for secret variable "EMPTY_SECRET" on "Claude".',
     ]);
@@ -229,14 +235,9 @@ describe("validateRuntimeProfilesDraft", () => {
         : profile,
     );
 
-    const deferred = validateRuntimeProfilesDraft(
-      draft,
-      baseline.runtimeProfiles,
-      {},
-      {
-        deferIncompleteRow: { profileId: "claude", index: 0 },
-      },
-    );
+    const deferred = validateRuntimeProfilesDraft(draft, baseline.runtimeProfiles, new Map(), {
+      deferIncompleteRow: { profileId: "claude", index: 0 },
+    });
     expect(deferred.errors).toEqual([]);
     expect(deferred.totalErrorCount).toBe(0);
     expect(deferred.byProfileId.claude?.environmentRowErrorsByIndex).toEqual({});
@@ -252,7 +253,7 @@ describe("validateRuntimeProfilesDraft", () => {
     const invalidNameResult = validateRuntimeProfilesDraft(
       invalidNameDraft,
       baseline.runtimeProfiles,
-      {},
+      new Map(),
       { deferIncompleteRow: { profileId: "claude", index: 0 } },
     );
     expect(invalidNameResult.totalErrorCount).toBe(1);
