@@ -82,7 +82,7 @@ test.each([false, true])(
         expect(view.queryByText(/This worktree has local changes/)).toBeNull();
         expect(view.getByText("The worktree and its branch will stay on disk.")).toBeDefined();
       }
-      expect(view.getByRole("status").textContent).toBe("Loading worktree details…");
+      expect(view.queryByRole("status")).toBeNull();
       expect(view.getByRole("dialog").getAttribute("aria-busy")).not.toBe("true");
       expect(view.getByText("Worktree chat")).toBeDefined();
       expect(view.getByRole("button", { name: "Cancel" }).hasAttribute("disabled")).toBe(false);
@@ -183,6 +183,51 @@ test.each([false, true])(
     }
   },
 );
+
+test("a second opening shows the loader and not the older worktree check", async () => {
+  const second = Promise.withResolvers<WorkspaceSessionArchivePreview>();
+  const preview: WorkspaceSessionArchivePreview = {
+    branchName: "feature/chat",
+    worktreeExists: true,
+    hasUncommittedChanges: true,
+    sharedWith: [],
+    taskOwners: [],
+  };
+  let reads = 0;
+  const connection = createTestClientConnection({
+    client: {
+      workspaceSessionArchivePreview: () =>
+        ++reads === 1 ? Promise.resolve(preview) : second.promise,
+    },
+  });
+  const opening = (key: string) => (
+    <QueryProvider connection={connection}>
+      <WorkspaceSessionArchiveDialog
+        key={key}
+        open
+        workspaceId="test"
+        record={record()}
+        isArchiving={false}
+        error={null}
+        onArchive={() => {}}
+        onClose={() => {}}
+      />
+    </QueryProvider>
+  );
+  const view = render(opening("first"));
+  try {
+    await view.findByRole("switch", { name: "Remove worktree and branch" });
+    view.rerender(<QueryProvider connection={connection}>{null}</QueryProvider>);
+    act(() => jest.advanceTimersByTime(1));
+    view.rerender(opening("second"));
+    expect(view.getByRole("status").textContent).toBe("Loading worktree details…");
+    expect(view.queryByRole("switch")).toBeNull();
+  } finally {
+    view.unmount();
+    second.resolve(preview);
+    await connection.dispose();
+  }
+});
 
 test("saved chat history disables worktree removal and still allows archive", async () => {
   const requests: boolean[] = [];

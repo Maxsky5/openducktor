@@ -344,12 +344,6 @@ export function TaskCreateModal({
     <>
       <Dialog open={open} onOpenChange={controller.onDialogOpenChange}>
         <DialogContent
-          loading={
-            controller.activeDocument?.isLoading === true &&
-            !controller.activeDocument.loaded &&
-            !controller.isBusy
-          }
-          loadingLabel="Loading document…"
           className="grid max-h-[92vh] max-w-6xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden p-0"
           onOpenAutoFocus={() => {
             openerRef.current =

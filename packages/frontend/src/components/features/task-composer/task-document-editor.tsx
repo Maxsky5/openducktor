@@ -15,6 +15,7 @@ import { humanDate } from "@openducktor/frontend-core/tasks/presentation/task-di
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
 import { cn } from "@/lib/utils";
 import type { DocumentEditorView } from "@openducktor/frontend-core/tasks/create/task-composer-types";
+import { useMinimumLoader } from "@openducktor/frontend-core/lib/use-minimum-loader";
 
 type TaskDocumentEditorProps = {
   title: string;
@@ -202,7 +203,9 @@ export function TaskDocumentEditor({
   const showEditor = view !== "preview";
   const showPreview = view !== "write";
   const showMobileSplitHint = view === "split";
-  const shouldShowLoadingSkeleton = isLoading && !hasUnsavedChanges && markdown.trim().length === 0;
+  const shouldShowLoadingSkeleton = useMinimumLoader(
+    isLoading && !hasUnsavedChanges && markdown.trim().length === 0,
+  );
 
   return (
     <div className="space-y-3">

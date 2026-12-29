@@ -10,5 +10,7 @@ export const workspaceSessionArchivePreviewQueryOptions = (
     queryFn: ({ client }) =>
       connectionHost(client).workspaceSessionArchivePreview({ workspaceId, sessionId }),
     staleTime: 0,
+    // Each opening of the dialog reads again behind its loader. An older result would change on screen.
+    gcTime: 0,
     retry: false,
   });

@@ -127,7 +127,7 @@ describe("DialogContent", () => {
     expect(screen.queryByText("Mounted")).not.toBeNull();
   });
 
-  test("keeps the closing surface mounted and reuses it when reopened", () => {
+  test("keeps the closing surface with its content and reuses it when reopened", () => {
     const nativeGetComputedStyle = globalThis.getComputedStyle;
     const computedStyle = spyOn(globalThis, "getComputedStyle").mockImplementation((element) => {
       const style = nativeGetComputedStyle(element);
@@ -152,7 +152,7 @@ describe("DialogContent", () => {
     const renderDialog = (open: boolean) => (
       <Dialog open={open}>
         <DialogContent>
-          <DialogTitle>Exit test</DialogTitle>
+          <DialogTitle>{open ? "Exit test" : "The caller cleared its data"}</DialogTitle>
         </DialogContent>
       </Dialog>
     );
@@ -162,6 +162,7 @@ describe("DialogContent", () => {
 
       const closingDialog = document.querySelector('[data-slot="dialog-content"]');
       expect(closingDialog?.getAttribute("data-state")).toBe("closed");
+      expect(closingDialog?.querySelector("h2")?.textContent).toBe("Exit test");
       view.rerender(renderDialog(true));
       expect(document.querySelector('[data-slot="dialog-content"]')).toBe(closingDialog);
       expect(closingDialog?.getAttribute("data-state")).toBe("open");
