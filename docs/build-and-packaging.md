@@ -10,7 +10,6 @@ Electron and the web runner bundle the shared frontend and host from workspace s
 | Electron | Renderer | Vite |
 | Web runner | CLI, workers, shared chunks | Bun, Node target |
 | Web runner | Browser UI | Vite |
-| Web runner | MCP entrypoint | Bun, Node target |
 | MCP package | JavaScript entrypoint | Bun, Bun target |
 
 The standalone MCP package bundles the MCP SDK and Zod in `dist/index.js`. Its public entrypoint exports no library API, so the build copies the empty module declaration to `dist/index.d.ts`.
@@ -21,7 +20,7 @@ The Electron main process and the web CLI use Bun code splitting to share module
 
 Both Vite builds set `reportCompressedSize: false` to skip gzip work that only produces size reports. This option does not change the generated assets or package compression. See [Vite compressed size reports](https://vite.dev/config/build-options.html#build-reportcompressedsize).
 
-The web package builds the web shell, CLI, and MCP entrypoint in parallel. It builds the standalone client after that group completes to keep only one Vite build in memory at a time.
+The web package builds the web shell and CLI in parallel. It builds the standalone client after that group completes to keep only one Vite build in memory at a time.
 
 ## Runtime dependencies
 

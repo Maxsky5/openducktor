@@ -36,7 +36,7 @@ From the OpenDucktor repository root:
 bun run browser:dev
 ```
 
-Workspace mode runs the Node host in-process and serves the frontend with Vite. The development script builds the Node CLI and MCP helper before it starts them. Published installs use bundled static frontend assets and the Node host in `dist/cli.js`.
+Workspace mode runs the Node host in-process and serves the frontend with Vite. The development script builds the Node CLI before it starts it. Published installs use bundled static frontend assets and the Node host in `dist/cli.js`.
 
 Workspace mode lets the OS assign frontend and backend ports, prints both resolved URLs, and publishes external MCP discovery to `runtime/dev-instances/<instanceId>/mcp-bridge.json`. Published installs keep fixed default ports and use `runtime/mcp-bridge.json`. For automatic development discovery, external MCP clients must set `OPENDUCKTOR_CHANNEL=dev` and the printed `OPENDUCKTOR_DEV_INSTANCE` value. Clients can instead use `ODT_HOST_URL` or `--host-url`.
 

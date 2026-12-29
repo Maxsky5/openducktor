@@ -223,7 +223,7 @@ type AgentSessionLiveAdapterBase = {
     roots?: AgentSessionAuthorizedRoot[],
   ) => Effect.Effect<void, HostError>;
   /**
-   * Resolves the caller binding ID that a runtime gives its managed MCP process to the session
+   * Resolves the caller binding ID that a runtime gives its managed MCP server to the session
    * that holds it. Only a runtime that cannot name the calling session in a call has it.
    */
   readonly resolveCallerBinding?: (

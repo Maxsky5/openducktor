@@ -42,12 +42,11 @@ const writeExecutable = async (path: string): Promise<void> => {
 };
 
 const builtInOverrideCases = [
-  { command: "bun", toolId: "bun", variable: "OPENDUCKTOR_BUN_PATH" },
+  { command: "agy", toolId: "antigravity", variable: "OPENDUCKTOR_ANTIGRAVITY_BINARY" },
   { command: "claude", toolId: "claude", variable: "OPENDUCKTOR_CLAUDE_BINARY" },
   { command: "codex", toolId: "codex", variable: "OPENDUCKTOR_CODEX_BINARY" },
   { command: "git", toolId: "git", variable: "OPENDUCKTOR_GIT_PATH" },
   { command: "gh", toolId: "githubCli", variable: "OPENDUCKTOR_GH_PATH" },
-  { command: "node", toolId: "node", variable: "OPENDUCKTOR_NODE_PATH" },
   {
     command: "opencode",
     toolId: "opencode",
@@ -104,27 +103,27 @@ describe("discoverToolPath", () => {
   test("returns the validated command path for command-name environment overrides", async () => {
     await expect(
       discoverBuiltInTool({
-        env: { OPENDUCKTOR_BUN_PATH: "bun" },
-        systemCommands: createSystemCommands({ available: ["bun"] }),
-        toolId: "bun",
+        env: { OPENDUCKTOR_GIT_PATH: "git" },
+        systemCommands: createSystemCommands({ available: ["git"] }),
+        toolId: "git",
       }),
-    ).resolves.toBe("/path/bun");
+    ).resolves.toBe("/path/git");
   });
 
   test("rejects Windows environment overrides that are not runnable command files", async () => {
     await withTempDir(async (root) => {
-      const override = join(root, "bun.txt");
+      const override = join(root, "git.txt");
       await writeFile(override, "");
 
       await expect(
         discoverBuiltInTool({
-          env: { OPENDUCKTOR_BUN_PATH: override },
+          env: { OPENDUCKTOR_GIT_PATH: override },
           options: { homeDir: root, platform: "win32" },
           systemCommands: createSystemCommandRunner({
             readEnv: () => ({ PATH: "" }),
             platform: "win32",
           }),
-          toolId: "bun",
+          toolId: "git",
         }),
       ).rejects.toThrow("points to a missing or non-executable file");
     });
@@ -225,23 +224,23 @@ describe("discoverToolPath", () => {
 
   test("reports environment override, provided path, and PATH provenance distinctly", async () => {
     await withTempDir(async (root) => {
-      const provided = join(root, "provided-bun");
-      const override = join(root, "override-bun");
+      const provided = join(root, "provided-git");
+      const override = join(root, "override-git");
       await writeExecutable(provided);
       await writeExecutable(override);
 
       await expect(
         discoverBuiltInToolResult({
-          env: { OPENDUCKTOR_BUN_PATH: override },
+          env: { OPENDUCKTOR_GIT_PATH: override },
           options: {
             platform: "linux",
-            providedToolPaths: { bun: provided },
+            providedToolPaths: { git: provided },
           },
           systemCommands: createSystemCommandRunner({
             readEnv: () => ({ PATH: "" }),
             platform: "linux",
           }),
-          toolId: "bun",
+          toolId: "git",
         }),
       ).resolves.toEqual({
         displayLabel: "Environment override",
@@ -253,13 +252,13 @@ describe("discoverToolPath", () => {
         discoverBuiltInToolResult({
           options: {
             platform: "linux",
-            providedToolPaths: { bun: provided },
+            providedToolPaths: { git: provided },
           },
           systemCommands: createSystemCommandRunner({
             readEnv: () => ({ PATH: "" }),
             platform: "linux",
           }),
-          toolId: "bun",
+          toolId: "git",
         }),
       ).resolves.toEqual({
         displayLabel: "Provided path",
@@ -270,12 +269,12 @@ describe("discoverToolPath", () => {
       await expect(
         discoverBuiltInToolResult({
           options: { platform: "linux" },
-          systemCommands: createSystemCommands({ available: ["bun"] }),
-          toolId: "bun",
+          systemCommands: createSystemCommands({ available: ["git"] }),
+          toolId: "git",
         }),
       ).resolves.toEqual({
         displayLabel: "System PATH",
-        path: "/path/bun",
+        path: "/path/git",
         sourceCategory: "system_path",
       });
     });
@@ -366,8 +365,8 @@ describe("discoverToolPath", () => {
 
   test("does not resolve executable POSIX directories from PATH", async () => {
     await withTempDir(async (root) => {
-      await mkdir(join(root, "bun"));
-      await chmod(join(root, "bun"), 0o755);
+      await mkdir(join(root, "git"));
+      await chmod(join(root, "git"), 0o755);
 
       await expect(
         discoverBuiltInTool({
@@ -377,9 +376,9 @@ describe("discoverToolPath", () => {
             readEnv: () => ({ PATH: root }),
             platform: "linux",
           }),
-          toolId: "bun",
+          toolId: "git",
         }),
-      ).rejects.toThrow("bun not found");
+      ).rejects.toThrow("git not found");
     });
   });
 
@@ -422,13 +421,13 @@ describe("discoverToolPath", () => {
       readEnv: () => ({}),
       options: {
         platform: "linux",
-        providedToolPaths: { bun: "/missing/provided-bun" },
+        providedToolPaths: { git: "/missing/provided-git" },
       },
-      systemCommands: createSystemCommands({ available: ["bun"] }),
+      systemCommands: createSystemCommands({ available: ["git"] }),
     });
 
-    await expect(Effect.runPromise(adapter.resolveToolPath("bun"))).rejects.toThrow(
-      "Provided bun path for bun points to a missing or non-executable file: /missing/provided-bun",
+    await expect(Effect.runPromise(adapter.resolveToolPath("git"))).rejects.toThrow(
+      "Provided git path for git points to a missing or non-executable file: /missing/provided-git",
     );
   });
 
@@ -439,8 +438,8 @@ describe("discoverToolPath", () => {
       systemCommands: createSystemCommands(),
     });
 
-    await expect(Effect.runPromise(adapter.resolveToolPath("bun"))).rejects.toThrow(
-      "bun not found. Checked OPENDUCKTOR_BUN_PATH, PATH. Install bun and ensure it is available on PATH, or set OPENDUCKTOR_BUN_PATH.",
+    await expect(Effect.runPromise(adapter.resolveToolPath("git"))).rejects.toThrow(
+      "git not found. Checked OPENDUCKTOR_GIT_PATH, PATH. Install git and ensure it is available on PATH, or set OPENDUCKTOR_GIT_PATH.",
     );
   });
 
@@ -471,14 +470,14 @@ describe("discoverToolPath", () => {
 
     await expect(
       Effect.runPromise(
-        Effect.all([adapter.resolveToolPath("bun"), adapter.resolveToolPath("bun")], {
+        Effect.all([adapter.resolveToolPath("git"), adapter.resolveToolPath("git")], {
           concurrency: "unbounded",
         }),
       ),
-    ).resolves.toEqual(["/path/bun", "/path/bun"]);
+    ).resolves.toEqual(["/path/git", "/path/git"]);
     expect(resolveCalls).toBe(1);
 
-    await expect(Effect.runPromise(adapter.resolveToolPath("bun"))).resolves.toBe("/path/bun");
+    await expect(Effect.runPromise(adapter.resolveToolPath("git"))).resolves.toBe("/path/git");
     expect(resolveCalls).toBe(1);
   });
 

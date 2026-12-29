@@ -1,9 +1,8 @@
 import type { RuntimeKind } from "./agent-runtime-schemas";
 
 /**
- * How the managed MCP process of a runtime names the calling session: in the `_meta` of each call
- * under `metaKey`, in its process environment, or as a host-issued caller binding in its
- * environment when the runtime starts the process before the session has an ID.
+ * The runtime names the caller in `_meta` under `metaKey` or in the MCP server settings.
+ * The settings hold the session ID or a caller binding if the session has no ID yet.
  */
 type RuntimeMcpCaller =
   | { readonly source: "call_meta"; readonly metaKey: string }
@@ -66,7 +65,7 @@ export const RUNTIME_HOST_TRAITS_BY_KIND = {
     sessionOwnsProcess: false,
     // ACP has no rename, so a session keeps its native title.
     sessionTitleSync: "none",
-    // The MCP process starts before `session/new` returns the session ID.
+    // The runtime connects to MCP before `session/new` returns the session ID.
     mcpCaller: { source: "process_binding" },
     serverProcess: { program: "agy", subcommand: "acp" },
   },

@@ -65,7 +65,7 @@ export type NodeRunnerMcpRuntimeParts = {
   designerApprovals: WorkflowDesignerApprovalLedger;
   /** The bridge records `openducktor_workflows` ready calls. Antigravity waits for them. */
   workflowsReadiness: WorkflowsMcpReadiness;
-  /** The connection that the MCP processes of the runtimes of a workspace get. */
+  /** The MCP bridge connection for one workspace. */
   ensureConnection(input: {
     workspaceId: string;
   }): Effect.Effect<OpenDucktorMcpBridgeConnection, HostError>;

@@ -230,9 +230,8 @@ export const odtCallerIdSchema = z.string().trim().min(1).max(512);
 
 /**
  * The runtime session that made an ODT tool call. A runtime names the calling session in each call
- * or in the MCP process environment. A runtime that starts the MCP process before it returns the
- * session ID names a caller binding instead: the host gives each session activation a binding ID,
- * and the live adapter of the runtime resolves it to the session.
+ * or in the MCP server settings. If the runtime connects before it returns the session ID,
+ * the host gives each activation a binding ID. The live adapter resolves it to the session.
  */
 export const odtCallerSchema = z.union([
   z.strictObject({ runtime: knownRuntimeKindSchema, runtimeSessionId: odtCallerIdSchema }),

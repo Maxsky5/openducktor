@@ -16,14 +16,13 @@ export const OPENDUCKTOR_MCP_ENV_VAR_NAMES = [
 ] as const;
 
 /**
- * The Claude session that owns an OpenDucktor MCP process. Claude starts one MCP process for
- * each session and sends no session ID with a tool call, so browser tools read it here.
+ * Claude sends no session ID with a tool call. Browser tools read it from the server settings.
  */
 export const OPENDUCKTOR_MCP_RUNTIME_SESSION_ID_ENV = "ODT_RUNTIME_SESSION_ID";
 
 /**
- * The host-issued caller binding of one session activation, for a runtime that starts the MCP
- * process before the session has an ID. Tools that need the caller send this binding.
+ * The host-issued caller binding of one session activation, for a runtime that connects to MCP
+ * before the session has an ID. Tools that need the caller send this binding.
  */
 export const OPENDUCKTOR_MCP_CALLER_BINDING_ID_ENV = "ODT_RUNTIME_CALLER_BINDING_ID";
 

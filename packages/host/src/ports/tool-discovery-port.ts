@@ -1,15 +1,7 @@
 import type { Effect } from "effect";
 import type { HostDependencyError, HostValidationError } from "../effect/host-errors";
 
-export type ToolDiscoveryId =
-  | "antigravity"
-  | "bun"
-  | "claude"
-  | "codex"
-  | "git"
-  | "githubCli"
-  | "node"
-  | "opencode";
+export type ToolDiscoveryId = "antigravity" | "claude" | "codex" | "git" | "githubCli" | "opencode";
 
 export type ToolDiscoveryDetails = {
   readonly directories?: readonly string[];

@@ -32,7 +32,6 @@ describe("macOS signing filter", () => {
     ];
     const codeFiles = [
       `${app}/MacOS/OpenDucktor`,
-      `${app}/Resources/bin/openducktor-mcp`,
       `${app}/Resources/app.asar.unpacked/node_modules/keytar/build/Release/keytar.node`,
       `${app}/Frameworks/Electron Framework.framework/Libraries/libffmpeg.dylib`,
       `${app}/Frameworks/Electron Framework.framework`,

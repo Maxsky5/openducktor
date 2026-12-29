@@ -29,7 +29,6 @@ import {
   type OpenDucktorConfigDirScope,
   resolveDevelopmentInstanceIdFromEnvironment,
   type TaskAssetReadService,
-  type ToolDiscoveryId,
 } from "@openducktor/host";
 import { createChromeForTestingBrowserEngine } from "@openducktor/host/chrome-for-testing";
 import { createNodePtyPort } from "@openducktor/host/node-pty";
@@ -89,7 +88,6 @@ export type TypescriptHostBackendOptions = {
   mcpBridgeDiscoveryMode: McpBridgeDiscoveryMode;
   onBackgroundFailure(cause: unknown): void;
   processEnv?: NodeJS.ProcessEnv;
-  providedToolPaths?: Partial<Record<ToolDiscoveryId, string>>;
 };
 
 const scheduleNonFatalWebEventFailure = (
@@ -564,7 +562,6 @@ export const startTypescriptHostBackendEffect = ({
   mcpBridgeDiscoveryMode,
   onBackgroundFailure,
   processEnv,
-  providedToolPaths,
 }: TypescriptHostBackendOptions): Effect.Effect<TypescriptHostBackend, WebOperationError> =>
   Effect.gen(function* () {
     const configRoot = path.resolve(
@@ -639,9 +636,6 @@ export const startTypescriptHostBackendEffect = ({
     };
     if (processEnv) {
       routerInput.processEnvironmentInput = { baseEnv: processEnv };
-    }
-    if (providedToolPaths) {
-      routerInput.providedToolPaths = providedToolPaths;
     }
     const originalRouter: EffectNodeHostCommandRouter = yield* createNodeEffectHostCommandRouter(
       routerInput,

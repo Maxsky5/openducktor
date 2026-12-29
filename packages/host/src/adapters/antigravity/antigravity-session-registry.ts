@@ -149,7 +149,7 @@ export class AntigravitySessionRegistry {
     this.sessionIdsByBinding.delete(session.callerBindingId);
   }
 
-  /** The session whose managed MCP process got this caller binding. */
+  /** The session that holds this MCP caller binding. */
   resolveCallerBinding(callerBindingId: string): AgentSessionLiveRef | null {
     const sessionId = this.sessionIdsByBinding.get(callerBindingId);
     const session = sessionId === undefined ? undefined : this.sessionsById.get(sessionId);

@@ -10,13 +10,11 @@ import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 
 const paths = {
   antigravity: "/tools/agy",
-  bun: "",
   opencode: "/tools/opencode",
   codex: "/tools/codex",
   claude: "/tools/claude",
   git: "",
   githubCli: "",
-  node: "",
 } satisfies Record<ToolDiscoveryId, string>;
 
 const toolDiscovery: ToolDiscoveryPort = {

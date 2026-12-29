@@ -69,7 +69,7 @@ describe("OdtTaskStore", () => {
     ]);
   });
 
-  test("encodes UTF-8 artifact writes once before the bridge and sends a rename without content", async () => {
+  test("encodes artifact text once, refuses content that the encoding changes, and sends a rename without content", async () => {
     const calls: unknown[] = [];
     const client: OdtHostBridgeClientPort = {
       ready: async () => ({
@@ -111,6 +111,13 @@ describe("OdtTaskStore", () => {
       content: "\ufeffé\r\n\u0000",
     });
     expect(calls).toEqual([{ ...input, dataBase64: "77u/w6kNCgA=" }]);
+    await expect(store.setTaskArtifact({ ...input, content: "\ud800" })).rejects.toThrow(
+      "unpaired Unicode surrogate",
+    );
+    await expect(store.setTaskArtifact({ ...input, dataBase64: "AQJ=" })).rejects.toThrow(
+      "canonical base64",
+    );
+    expect(calls).toHaveLength(1);
     await store.setTaskArtifact({ taskId: "task-1", code: "notes", name: "Renamed" });
     expect(calls[1]).toEqual({ taskId: "task-1", code: "notes", name: "Renamed" });
   });

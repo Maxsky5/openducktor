@@ -106,7 +106,7 @@ export const createOpenCodeMcpBridge = ({
         `connect the '${server}' MCP server`,
         "runtime_unavailable",
         "The native MCP connection remained pending.",
-        "Check the workspace MCP bridge command, then restart the selected runtime.",
+        "Check the MCP bridge in Diagnostics, then restart the selected runtime.",
       ),
     );
 
@@ -183,7 +183,7 @@ export const createOpenCodeMcpBridge = ({
           "error" in listed.status
             ? listed.status.error
             : `Native MCP status: ${listed.status.status}.`,
-          "Check the workspace MCP bridge command, then restart the selected runtime.",
+          "Check the MCP bridge in Diagnostics, then restart the selected runtime.",
         );
       await waitForChange(seen, server, identity);
     }
