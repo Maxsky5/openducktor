@@ -554,6 +554,23 @@ describe("launcher internals", () => {
     expect(reportedFailures).toEqual([failure]);
   });
 
+  test("answers the runtime config request only after the host has a config", async () => {
+    const config = Promise.withResolvers<string>();
+    const bodies: string[] = [];
+    const written = writeRuntimeConfigResponse(
+      config.promise,
+      { end: (body) => bodies.push(body), setHeader: () => {}, statusCode: 0 },
+      () => {},
+    );
+
+    await Promise.resolve();
+    expect(bodies).toEqual([]);
+    config.resolve('{"backendUrl":"http://127.0.0.1:14327"}');
+    await written;
+
+    expect(bodies).toEqual(['{"backendUrl":"http://127.0.0.1:14327"}']);
+  });
+
   test("waits for the fake host health and token-authenticated session endpoints", async () => {
     const requests: Array<{
       url: string;

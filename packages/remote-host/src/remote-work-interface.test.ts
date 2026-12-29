@@ -601,6 +601,14 @@ test("negotiates across app releases and refuses bypass, origins, missing capabi
     );
     const id = accepted.result.connectionId;
     expect(accepted.response.headers.has("set-cookie")).toBe(false);
+    // Only the header names a connection. A cookie must not, because each page of a site sends it.
+    const cookie = `openducktor_remote_connection=${id}`;
+    const cookieOnly = await fetch(`${f.base}/invoke/set_theme`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: '{"theme":"dark"}',
+    });
+    expect(cookieOnly.status).toBe(409);
     expect(
       (
         await fetch(`${f.base}/invoke/set_theme`, {
@@ -608,6 +616,7 @@ test("negotiates across app releases and refuses bypass, origins, missing capabi
           headers: {
             "content-type": "application/json",
             [REMOTE_CONNECTION_HEADER]: "expired",
+            cookie,
           },
           body: '{"theme":"dark"}',
         })
@@ -626,6 +635,21 @@ test("negotiates across app releases and refuses bypass, origins, missing capabi
         })
       ).status,
     ).toBe(403);
+    // Commands, events, and task streams use the channel. Their HTTP routes are gone.
+    for (const [method, route] of [
+      ["POST", "/invoke/set_theme"],
+      ["GET", "/events"],
+      ["POST", "/task-events/subscriptions"],
+    ] as const) {
+      const init: RequestInit = {
+        method,
+        headers: { "content-type": "application/json", ...f.headers(id) },
+      };
+      if (method === "POST") init.body = "{}";
+      const removed = await fetch(`${f.base}${route}`, init);
+      expect(removed.status).toBe(409);
+      expect(await removed.json()).toMatchObject({ failure: { code: "function_unavailable" } });
+    }
     const channel = await f.channel(id);
     try {
       const work = await channel.request({
