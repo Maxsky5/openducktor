@@ -6,18 +6,29 @@ import {
   CLAUDE_RUNTIME_DESCRIPTOR,
   CODEX_RUNTIME_DESCRIPTOR,
   DEFAULT_AGENT_RUNTIMES,
+  defaultRuntimeProfileFromSetting,
   OPENCODE_RUNTIME_DESCRIPTOR,
   type RuntimeProfileSettings,
 } from "@openducktor/contracts";
-import { fireEvent, screen, render as testingRender, waitFor } from "@testing-library/react";
-import { type ComponentProps, createElement, type ReactNode, useState } from "react";
+import { act, fireEvent, screen, render as testingRender, waitFor } from "@testing-library/react";
+import {
+  type ComponentProps,
+  createElement,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+  useState,
+} from "react";
 import { AgentRuntimesSection } from "./settings-agent-runtimes-section";
 import {
-  type ActiveRuntimeProfileEnvironmentRow,
   type PendingRuntimeProfileSecrets,
   validateRuntimeProfilesDraft,
 } from "./settings-runtime-profiles-model";
-import type { RuntimeProfilesControllerSlice } from "./use-settings-modal-controller-helpers";
+import { createSettingsSnapshotFixture } from "@/test-utils/shared-test-fixtures";
+import {
+  type RuntimeProfilesControllerSlice,
+  useRuntimeProfileSecretsState,
+} from "./use-settings-modal-controller-helpers";
 
 const withQueryProvider = (ui: ReactNode): ReactNode => (
   <WorkflowTestProvider>{ui}</WorkflowTestProvider>
@@ -740,8 +751,8 @@ describe("AgentRuntimesSection", () => {
       draft: profiles,
       baseline: undefined,
       supportsRuntimeProfiles: true,
-      pendingSecrets: {},
-      validation: validateRuntimeProfilesDraft(profiles, undefined, {}),
+      secretValues: new Map(),
+      validation: validateRuntimeProfilesDraft(profiles, undefined),
       confirmEntries: null,
       confirm: () => {},
       cancelConfirm: () => {},
@@ -749,8 +760,7 @@ describe("AgentRuntimesSection", () => {
         profiles = updater(profiles);
         renderer.rerender(renderWithProfiles());
       },
-      setSecretValue: () => {},
-      clearSecretDraft: () => {},
+      setSecretValues: () => {},
       setActiveIncompleteEnvironmentRow: () => {},
     });
     const renderWithProfiles = (focus = false) =>
@@ -798,60 +808,155 @@ describe("AgentRuntimesSection", () => {
     }
   });
 
-  test("manages plain environment variables and keychain secrets in separate sections", async () => {
-    let latestProfiles: RuntimeProfileSettings[] = [];
-    let latestPendingSecrets: PendingRuntimeProfileSecrets = {};
+  function renderProfiles(...names: string[]) {
+    const initial: RuntimeProfileSettings = {
+      ...defaultRuntimeProfileFromSetting("claude", DEFAULT_AGENT_RUNTIMES.claude),
+      environment: names.map((name) => ({ name, secret: true })),
+    };
+    const snapshot = createSettingsSnapshotFixture({ runtimeProfiles: [initial] });
+    let latestProfiles = [initial];
+    let pending: PendingRuntimeProfileSecrets = {};
+    let updateProfiles: Dispatch<SetStateAction<RuntimeProfileSettings[]>> = () => {};
     function Harness() {
-      const [profiles, setProfiles] = useState<RuntimeProfileSettings[]>([
-        {
-          id: "claude",
-          runtimeKind: "claude" as const,
-          name: "Claude",
-          enabled: true,
-          executablePath: "/usr/local/bin/claude",
-          loginFolder: null,
-          arguments: [],
-          environment: [],
-        },
-      ]);
-      const [pendingSecrets, setPendingSecrets] = useState<PendingRuntimeProfileSecrets>({});
-      const [activeIncompleteRow, setActiveIncompleteRow] =
-        useState<ActiveRuntimeProfileEnvironmentRow | null>(null);
+      const [profiles, setProfiles] = useState([initial]);
+      updateProfiles = setProfiles;
+      const secrets = useRuntimeProfileSecretsState({
+        open: true,
+        snapshotDraft: { ...snapshot, runtimeProfiles: profiles },
+        draftBaseline: snapshot,
+      });
       latestProfiles = profiles;
-      latestPendingSecrets = pendingSecrets;
-      const runtimeProfiles: RuntimeProfilesControllerSlice = {
-        draft: profiles,
-        baseline: undefined,
-        supportsRuntimeProfiles: true,
-        pendingSecrets,
-        validation: validateRuntimeProfilesDraft(profiles, undefined, pendingSecrets, {
-          deferIncompleteRow: activeIncompleteRow,
-        }),
-        confirmEntries: null,
-        confirm: () => {},
-        cancelConfirm: () => {},
-        updateProfiles: setProfiles,
-        setSecretValue: (profileId, name, value) => {
-          setPendingSecrets((current) => ({
-            ...current,
-            [profileId]: { ...current[profileId], [name]: value },
-          }));
-        },
-        clearSecretDraft: (profileId, name) => {
-          setPendingSecrets((current) => {
-            const nextProfileSecrets = { ...current[profileId] };
-            delete nextProfileSecrets[name];
-            return { ...current, [profileId]: nextProfileSecrets };
-          });
-        },
-        setActiveIncompleteEnvironmentRow: setActiveIncompleteRow,
-      };
+      pending = secrets.pendingRuntimeProfileSecrets;
       return createSection(DEFAULT_AGENT_RUNTIMES, {
-        runtimeProfiles,
-        runtimeDefinitions: [CLAUDE_RUNTIME_DESCRIPTOR],
+        runtimeProfiles: {
+          draft: secrets.runtimeProfilesDraft,
+          baseline: secrets.baselineRuntimeProfiles,
+          supportsRuntimeProfiles: true,
+          validation: secrets.visibleRuntimeProfileValidation,
+          confirmEntries: null,
+          confirm: () => {},
+          cancelConfirm: () => {},
+          updateProfiles: setProfiles,
+          secretValues: secrets.secretValues,
+          setSecretValues: secrets.setSecretValues,
+          setActiveIncompleteEnvironmentRow: secrets.setActiveIncompleteEnvironmentRow,
+        },
+        runtimeDefinitions: [CLAUDE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
       });
     }
-    const renderer = render(createElement(Harness));
+    const renderer = render(<Harness />);
+    return {
+      unmount: renderer.unmount,
+      environment: () => latestProfiles[0]?.environment,
+      pending: () => pending.claude ?? {},
+      profilesWithChanges: () => Object.keys(pending),
+      /** A settings read shows that another client removed the first variable. */
+      removeFirstInHost: () =>
+        act(() =>
+          updateProfiles((current) =>
+            current.map((profile) => ({ ...profile, environment: profile.environment.slice(1) })),
+          ),
+        ),
+    };
+  }
+
+  const rename = (index: number, value: string) =>
+    fireEvent.change(screen.getAllByLabelText("Secret name")[index]!, { target: { value } });
+  const password = (index: number) =>
+    screen.getAllByLabelText<HTMLInputElement>(/^Secret value for /)[index]!;
+  const setPassword = (index: number, value: string) =>
+    fireEvent.change(password(index), { target: { value } });
+
+  function renderDuplicate() {
+    const editor = renderProfiles("TOKEN", "OTHER");
+    setPassword(0, "first");
+    setPassword(1, "second");
+    rename(1, "TOKEN");
+    return editor;
+  }
+
+  test("typing a second name through a saved name never borrows its replacement", () => {
+    const editor = renderProfiles("TOKEN");
+    setPassword(0, "first");
+    fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
+    rename(1, "TOKEN");
+    expect(password(1).value.length).toBe(0);
+    expect(Object.keys(editor.pending())).toEqual([]);
+    rename(1, "TOKEN_2");
+    expect(editor.pending()).toEqual({ TOKEN: "first" });
+  });
+
+  test("editing a duplicate secret changes only its own value after the names diverge", () => {
+    const editor = renderDuplicate();
+    expect(password(1).value).toBe("second");
+    setPassword(1, "edited");
+    expect(password(0).value).toBe("first");
+    rename(1, "TOKEN_2");
+    expect(editor.pending()).toEqual({ TOKEN: "first", TOKEN_2: "edited" });
+  });
+
+  test("renaming the original secret publishes the remaining row under its now unique name", () => {
+    const editor = renderDuplicate();
+    rename(0, "API");
+    expect(editor.pending()).toEqual({ API: "first", TOKEN: "second" });
+  });
+
+  test.each([0, 1])("removing duplicate row %i keeps the other row's value", (index) => {
+    const editor = renderDuplicate();
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove secret TOKEN" })[index]!);
+    const remaining = index === 0 ? "second" : "first";
+    expect(editor.pending()).toEqual({ TOKEN: remaining });
+    expect(password(0).value).toBe(remaining);
+  });
+
+  test("a secret keeps its value across a profile switch while its name is empty", () => {
+    const editor = renderProfiles("TOKEN");
+    setPassword(0, "first");
+    rename(0, "");
+    fireEvent.click(screen.getByRole("tab", { name: /Codex/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /Claude/i }));
+    rename(0, "NEW");
+    expect(editor.pending()).toEqual({ NEW: "first" });
+  });
+
+  test("a typed secret never goes to another secret after a settings read moves the rows", () => {
+    const editor = renderProfiles("TOKEN", "OTHER");
+    setPassword(0, "first");
+    editor.removeFirstInHost();
+    expect(password(0).value).toBe("");
+    expect(Object.keys(editor.pending())).toEqual([]);
+  });
+
+  test("a new secret named constructor requires a typed value", () => {
+    const editor = renderProfiles("OTHER");
+    rename(0, "constructor");
+    expect(password(0).getAttribute("aria-invalid")).toBe("true");
+    setPassword(0, "first");
+    expect(editor.pending()).toEqual({ constructor: "first" });
+  });
+
+  test("a secret with an invalid name becomes pending only after correction", () => {
+    const editor = renderProfiles("TOKEN");
+    setPassword(0, "first");
+    rename(0, "1BAD");
+    expect(Object.keys(editor.pending())).toEqual([]);
+    rename(0, "VALID");
+    expect(editor.pending()).toEqual({ VALID: "first" });
+  });
+
+  test("removing a draft profile drops its pending secret changes", () => {
+    const editor = renderProfiles();
+    fireEvent.click(screen.getByRole("button", { name: "Add Claude profile" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
+    rename(0, "TOKEN");
+    setPassword(0, "first");
+    expect(editor.profilesWithChanges()).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(editor.profilesWithChanges()).toEqual([]);
+  });
+
+  test("manages plain environment variables and keychain secrets in separate sections", async () => {
+    const renderer = renderProfiles();
 
     try {
       fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
@@ -870,7 +975,7 @@ describe("AgentRuntimesSection", () => {
       const secretInput = screen.getByLabelText<HTMLInputElement>("Secret value for API_TOKEN");
       expect(secretInput.disabled).toBe(false);
       fireEvent.change(secretInput, { target: { value: "top-secret" } });
-      expect(latestPendingSecrets.claude?.API_TOKEN).toBe("top-secret");
+      expect(renderer.pending().API_TOKEN).toBe("top-secret");
 
       fireEvent.click(screen.getByRole("button", { name: "Add variable" }));
       await waitFor(() => {
@@ -880,9 +985,10 @@ describe("AgentRuntimesSection", () => {
       // Variables and secrets each count their rows from 1.
       expect(screen.getByRole("button", { name: "Remove variable 1" })).toBeTruthy();
       fireEvent.change(screen.getByLabelText("Variable name"), {
-        target: { value: "API_TOKEN" },
+        target: { value: "api_token" },
       });
       expect(screen.getAllByRole("alert")).toHaveLength(2);
+      expect(Object.keys(renderer.pending())).toEqual([]);
 
       fireEvent.change(screen.getByLabelText("Variable name"), {
         target: { value: "MY_ENV" },
@@ -891,16 +997,16 @@ describe("AgentRuntimesSection", () => {
         target: { value: "work-mode" },
       });
       expect(screen.queryByRole("alert")).toBeNull();
-      expect(latestProfiles[0]?.environment).toEqual([
+      expect(renderer.environment()).toEqual([
         { name: "API_TOKEN", secret: true },
         { name: "MY_ENV", secret: false, value: "work-mode" },
       ]);
 
       fireEvent.click(screen.getByRole("button", { name: "Remove secret API_TOKEN" }));
-      expect(latestProfiles[0]?.environment).toEqual([
+      expect(renderer.environment()).toEqual([
         { name: "MY_ENV", secret: false, value: "work-mode" },
       ]);
-      expect(latestPendingSecrets.claude?.API_TOKEN).toBeUndefined();
+      expect(renderer.pending().API_TOKEN).toBeUndefined();
     } finally {
       renderer.unmount();
     }

@@ -28,6 +28,28 @@ import {
  */
 export type PendingRuntimeProfileSecrets = Record<RuntimeProfileId, Record<string, string>>;
 
+/** The typed value of a secret row, with the name that the row shows. */
+export type SecretDraft = { readonly name: string; readonly value: string };
+
+/** Drafts follow the environment row order, including ordinary variable slots. */
+export type RuntimeProfileSecretValues = ReadonlyMap<
+  RuntimeProfileId,
+  readonly (SecretDraft | undefined)[]
+>;
+
+/**
+ * The typed value of a row. A settings read from the host can move the rows, so the draft of another
+ * name does not belong to the row.
+ */
+export const secretDraftValue = (
+  drafts: readonly (SecretDraft | undefined)[] | undefined,
+  index: number,
+  name: string,
+): string => {
+  const draft = drafts?.[index];
+  return draft?.name === name ? draft.value : "";
+};
+
 export type RuntimeProfileEnvironmentInvalidField = "name" | "value";
 
 export type RuntimeProfileValidation = {
@@ -201,8 +223,25 @@ export const isSavedEmptyOrdinaryVariable = (
   );
 };
 
-export const hasPendingSecretEdits = (pendingSecrets: PendingRuntimeProfileSecrets): boolean =>
-  Object.values(pendingSecrets).some((vars) => Object.keys(vars).length > 0);
+export const collectPendingSecrets = (
+  profiles: readonly RuntimeProfileSettings[],
+  secretValues: RuntimeProfileSecretValues,
+  validation: RuntimeProfileValidationResult,
+): PendingRuntimeProfileSecrets => {
+  const pending: PendingRuntimeProfileSecrets = Object.create(null);
+  for (const { id, environment } of profiles) {
+    const values = secretValues.get(id);
+    if (!values) continue;
+    const errors = validation.byProfileId[id]!.environmentRowErrorsByIndex;
+    environment.forEach(({ name, secret }, index) => {
+      const value = secretDraftValue(values, index, name);
+      if (secret && value && name.trim() && !errors[index]) {
+        (pending[id] ??= Object.create(null))[name] = value;
+      }
+    });
+  }
+  return pending;
+};
 
 /** Returns the parent directory of an executable path for the folder picker. */
 export const executableDirectory = (executablePath: string): string | undefined => {
@@ -270,7 +309,7 @@ const validateProfileEnvironment = ({
   profile: RuntimeProfileSettings;
   trimmedName: string;
   baselineProfiles: readonly RuntimeProfileSettings[] | undefined;
-  profileSecrets: Readonly<Record<string, string>>;
+  profileSecrets: readonly (SecretDraft | undefined)[] | undefined;
   deferRowIndex: number | null;
 }) => {
   const environmentRowErrorsByIndex: Record<number, string> = {};
@@ -338,9 +377,7 @@ const validateProfileEnvironment = ({
       continue;
     }
     const saved = isSavedSecretVariable(baselineProfiles, profile.id, variable.name);
-    const pendingValue = profileSecrets[variable.name];
-    const hasPending = pendingValue !== undefined && pendingValue.length > 0;
-    if (!saved && !hasPending) {
+    if (!saved && !secretDraftValue(profileSecrets, index, variable.name)) {
       environmentRowErrorsByIndex[index] = "Enter a secret value.";
       environmentRowInvalidFieldByIndex[index] = "value";
       errors.push(`Enter a value for secret variable "${variable.name}" on "${profileLabel}".`);
@@ -374,7 +411,7 @@ const validateProfileArguments = (profile: RuntimeProfileSettings, trimmedName: 
 export const validateRuntimeProfilesDraft = (
   profiles: readonly RuntimeProfileSettings[],
   baselineProfiles: readonly RuntimeProfileSettings[] | undefined,
-  pendingSecrets: PendingRuntimeProfileSecrets,
+  secretValues: RuntimeProfileSecretValues = new Map(),
   options?: {
     readonly deferIncompleteRow?: ActiveRuntimeProfileEnvironmentRow | null | undefined;
   },
@@ -397,7 +434,7 @@ export const validateRuntimeProfilesDraft = (
       profile,
       trimmedName,
       baselineProfiles,
-      profileSecrets: pendingSecrets[profile.id] ?? {},
+      profileSecrets: secretValues.get(profile.id),
       deferRowIndex,
     });
     profileErrors.push(...envValidation.errors);

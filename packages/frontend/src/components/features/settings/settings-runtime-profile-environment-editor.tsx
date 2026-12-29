@@ -9,28 +9,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import {
-  type ActiveRuntimeProfileEnvironmentRow,
   isSavedEmptyOrdinaryVariable,
   isSavedSecretVariable,
-  type PendingRuntimeProfileSecrets,
   type RuntimeProfileEnvironmentInvalidField,
+  secretDraftValue,
 } from "./settings-runtime-profiles-model";
 import { RuntimeProfileListField } from "./settings-runtime-profile-fields";
 import { useStableRowKeys } from "./settings-runtime-profile-row-keys";
+import type { RuntimeProfilesControllerSlice } from "./use-settings-modal-controller-helpers";
 
-export type RuntimeProfileEnvironmentSlice = {
-  readonly baseline: readonly RuntimeProfileSettings[] | undefined;
-  readonly pendingSecrets: PendingRuntimeProfileSecrets;
-  readonly setSecretValue: (
-    profileId: RuntimeProfileId,
-    variableName: string,
-    value: string,
-  ) => void;
-  readonly clearSecretDraft: (profileId: RuntimeProfileId, variableName: string) => void;
-  readonly setActiveIncompleteEnvironmentRow: (
-    row: ActiveRuntimeProfileEnvironmentRow | null,
-  ) => void;
-};
+export type RuntimeProfileEnvironmentSlice = Pick<
+  RuntimeProfilesControllerSlice,
+  "baseline" | "secretValues" | "setSecretValues" | "setActiveIncompleteEnvironmentRow"
+>;
 
 type EnvironmentEditorProps = {
   baseId: string;
@@ -49,12 +40,10 @@ type SecretValueInputProps = {
   inputRef?: RefObject<HTMLInputElement | null>;
   variableName: string;
   savedSecret: boolean;
-  hasDraftReplacement: boolean;
   secretDraftValue: string;
   invalid: boolean;
   disabled: boolean;
   onSecretDraftChange: (value: string) => void;
-  onKeepSaved: () => void;
 };
 
 function SecretValueInput({
@@ -62,16 +51,14 @@ function SecretValueInput({
   inputRef,
   variableName,
   savedSecret,
-  hasDraftReplacement,
   secretDraftValue,
   invalid,
   disabled,
   onSecretDraftChange,
-  onKeepSaved,
 }: SecretValueInputProps): ReactElement {
   const hasName = variableName.trim().length > 0;
   const variableLabel = variableName || "variable";
-  const showResetButton = savedSecret && hasDraftReplacement;
+  const showResetButton = savedSecret && secretDraftValue.length > 0;
   const placeholder = !hasName
     ? "Enter variable name first"
     : savedSecret
@@ -94,7 +81,7 @@ function SecretValueInput({
         autoComplete="off"
         aria-label={`Secret value for ${variableLabel}`}
         aria-invalid={invalid}
-        value={hasDraftReplacement ? secretDraftValue : ""}
+        value={secretDraftValue}
         disabled={disabled || !hasName}
         placeholder={placeholder}
         className={cn(
@@ -110,7 +97,7 @@ function SecretValueInput({
           title="Keep saved secret"
           disabled={disabled}
           className="absolute top-1/2 right-1.5 flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
-          onClick={onKeepSaved}
+          onClick={() => onSecretDraftChange("")}
         >
           <RotateCcw className="size-3.5" aria-hidden="true" />
         </button>
@@ -129,7 +116,7 @@ type EnvironmentRowProps = {
   rowError: string | null;
   invalidField: RuntimeProfileEnvironmentInvalidField | undefined;
   baselineProfiles: readonly RuntimeProfileSettings[] | undefined;
-  profileSecrets: Record<string, string>;
+  secretDraftValue: string;
   disabled: boolean;
   shouldFocusName: boolean;
   onNameFocused: () => void;
@@ -137,7 +124,6 @@ type EnvironmentRowProps = {
   onRowFocusLeave: () => void;
   onNameChange: (nextName: string) => void;
   onOrdinaryValueChange: (nextValue: string) => void;
-  onKeepSaved: () => void;
   onSecretDraftChange: (value: string) => void;
   onRemove: () => void;
 };
@@ -148,20 +134,15 @@ const resolveEnvironmentRowViewState = ({
   rowError,
   invalidField,
   baselineProfiles,
-  profileSecrets,
 }: {
   profileId: RuntimeProfileId;
   entry: RuntimeProfileVariable;
   rowError: string | null;
   invalidField: RuntimeProfileEnvironmentInvalidField | undefined;
   baselineProfiles: readonly RuntimeProfileSettings[] | undefined;
-  profileSecrets: Record<string, string>;
 }) => {
   const savedSecret =
     entry.secret && isSavedSecretVariable(baselineProfiles, profileId, entry.name);
-  const secretDraftValue = profileSecrets[entry.name] ?? "";
-  const hasDraftReplacement =
-    entry.secret && Object.hasOwn(profileSecrets, entry.name) && secretDraftValue.length > 0;
   const savedEmptyOrdinary =
     !entry.secret &&
     entry.name.trim().length > 0 &&
@@ -169,8 +150,6 @@ const resolveEnvironmentRowViewState = ({
     isSavedEmptyOrdinaryVariable(baselineProfiles, profileId, entry.name);
   return {
     savedSecret,
-    secretDraftValue,
-    hasDraftReplacement,
     savedEmptyOrdinary,
     nameInvalid: rowError !== null && invalidField === "name",
     valueInvalid: rowError !== null && invalidField === "value",
@@ -187,7 +166,7 @@ function EnvironmentVariableRow({
   rowError,
   invalidField,
   baselineProfiles,
-  profileSecrets,
+  secretDraftValue,
   disabled,
   shouldFocusName,
   onNameFocused,
@@ -195,7 +174,6 @@ function EnvironmentVariableRow({
   onRowFocusLeave,
   onNameChange,
   onOrdinaryValueChange,
-  onKeepSaved,
   onSecretDraftChange,
   onRemove,
 }: EnvironmentRowProps): ReactElement {
@@ -213,22 +191,14 @@ function EnvironmentVariableRow({
     onNameFocused();
   }, [shouldFocusName, onNameFocused]);
 
-  const {
-    savedSecret,
-    secretDraftValue,
-    hasDraftReplacement,
-    savedEmptyOrdinary,
-    nameInvalid,
-    valueInvalid,
-    kindLabel,
-  } = resolveEnvironmentRowViewState({
-    profileId: profile.id,
-    entry,
-    rowError,
-    invalidField,
-    baselineProfiles,
-    profileSecrets,
-  });
+  const { savedSecret, savedEmptyOrdinary, nameInvalid, valueInvalid, kindLabel } =
+    resolveEnvironmentRowViewState({
+      profileId: profile.id,
+      entry,
+      rowError,
+      invalidField,
+      baselineProfiles,
+    });
   const rowId = `${baseId}-env-${index}`;
 
   return (
@@ -271,12 +241,10 @@ function EnvironmentVariableRow({
             inputRef={valueInputRef}
             variableName={entry.name}
             savedSecret={savedSecret}
-            hasDraftReplacement={hasDraftReplacement}
             secretDraftValue={secretDraftValue}
             invalid={valueInvalid}
             disabled={disabled}
             onSecretDraftChange={onSecretDraftChange}
-            onKeepSaved={onKeepSaved}
           />
         ) : (
           <Input
@@ -324,9 +292,8 @@ export function RuntimeProfileEnvironmentEditor({
 }: EnvironmentEditorProps): ReactElement {
   const {
     baseline: baselineProfiles,
-    pendingSecrets,
-    setSecretValue: onSetSecretValue,
-    clearSecretDraft: onClearSecretDraft,
+    secretValues,
+    setSecretValues,
     setActiveIncompleteEnvironmentRow: onActiveEnvironmentRowChange,
   } = runtimeProfiles;
   const { pairRows, appendKey, removeKeyAt } = useStableRowKeys(
@@ -336,7 +303,7 @@ export function RuntimeProfileEnvironmentEditor({
   const [focusIndex, setFocusIndex] = useState<number | null>(null);
   const clearFocusIndex = useCallback(() => setFocusIndex(null), []);
   useEffect(() => () => onActiveEnvironmentRowChange(null), [onActiveEnvironmentRowChange]);
-  const profileSecrets = pendingSecrets[profile.id] ?? {};
+  const values = secretValues.get(profile.id) ?? [];
   const rows = pairRows(profile.environment);
   const ordinaryRows = rows.filter(({ item }) => !item.secret);
   const secretRows = rows.filter(({ item }) => item.secret);
@@ -352,28 +319,22 @@ export function RuntimeProfileEnvironmentEditor({
     ]);
   };
 
-  const handleRenameVariable = (
-    entry: RuntimeProfileVariable,
-    index: number,
-    nextName: string,
-  ): void => {
-    const prevName = entry.name;
-    if (entry.secret && prevName !== nextName && Object.hasOwn(profileSecrets, prevName)) {
-      const prevVal = profileSecrets[prevName] ?? "";
-      onClearSecretDraft(profile.id, prevName);
-      if (nextName) {
-        onSetSecretValue(profile.id, nextName, prevVal);
-      }
-    }
+  const handleSecretChange = (index: number, name: string, value: string): void => {
+    const next = [...values];
+    next[index] = { name, value };
+    setSecretValues(profile.id, next);
+  };
+
+  const handleRename = (entry: RuntimeProfileVariable, index: number, name: string): void => {
+    const value = entry.secret && secretDraftValue(values, index, entry.name);
+    if (value) handleSecretChange(index, name, value);
     onUpdateEnvironment((current) =>
-      current.map((item, idx) => (idx === index ? { ...item, name: nextName } : item)),
+      current.map((item, idx) => (idx === index ? { ...item, name } : item)),
     );
   };
 
-  const handleRemoveVariable = (entry: RuntimeProfileVariable, index: number): void => {
-    if (entry.secret && entry.name) {
-      onClearSecretDraft(profile.id, entry.name);
-    }
+  const handleRemoveVariable = (index: number): void => {
+    setSecretValues(profile.id, values.toSpliced(index, 1));
     setFocusIndex(null);
     onActiveEnvironmentRowChange(null);
     removeKeyAt(index);
@@ -393,13 +354,13 @@ export function RuntimeProfileEnvironmentEditor({
           rowError={rowErrorsByIndex[index] ?? null}
           invalidField={rowInvalidFieldByIndex[index]}
           baselineProfiles={baselineProfiles}
-          profileSecrets={profileSecrets}
+          secretDraftValue={secretDraftValue(values, index, entry.name)}
           disabled={disabled}
           shouldFocusName={focusIndex === index}
           onNameFocused={clearFocusIndex}
           onRowFocusActive={() => onActiveEnvironmentRowChange({ profileId: profile.id, index })}
           onRowFocusLeave={() => onActiveEnvironmentRowChange(null)}
-          onNameChange={(nextName) => handleRenameVariable(entry, index, nextName)}
+          onNameChange={(name) => handleRename(entry, index, name)}
           onOrdinaryValueChange={(nextValue) =>
             onUpdateEnvironment((current) =>
               current.map((item, idx) =>
@@ -407,18 +368,8 @@ export function RuntimeProfileEnvironmentEditor({
               ),
             )
           }
-          onKeepSaved={() => {
-            onClearSecretDraft(profile.id, entry.name);
-          }}
-          onSecretDraftChange={(value) => {
-            if (!entry.name) return;
-            if (value.length === 0) {
-              onClearSecretDraft(profile.id, entry.name);
-            } else {
-              onSetSecretValue(profile.id, entry.name, value);
-            }
-          }}
-          onRemove={() => handleRemoveVariable(entry, index)}
+          onSecretDraftChange={(value) => handleSecretChange(index, entry.name, value)}
+          onRemove={() => handleRemoveVariable(index)}
         />
       ))}
     </div>

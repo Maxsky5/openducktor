@@ -18,8 +18,9 @@ import type { RuntimeProfileConfirmEntry } from "./settings-runtime-profile-conf
 import {
   type ActiveRuntimeProfileEnvironmentRow,
   ensureRuntimeProfiles,
-  hasPendingSecretEdits,
-  type PendingRuntimeProfileSecrets,
+  collectPendingSecrets,
+  type RuntimeProfileSecretValues,
+  type SecretDraft,
   type RuntimeProfileValidationResult,
   validateRuntimeProfilesDraft,
 } from "./settings-runtime-profiles-model";
@@ -29,7 +30,7 @@ export type RuntimeProfilesControllerSlice = {
   readonly draft: RuntimeProfileSettings[];
   readonly baseline: readonly RuntimeProfileSettings[] | undefined;
   readonly supportsRuntimeProfiles: boolean;
-  readonly pendingSecrets: PendingRuntimeProfileSecrets;
+  readonly secretValues: RuntimeProfileSecretValues;
   readonly validation: RuntimeProfileValidationResult;
   readonly confirmEntries: readonly RuntimeProfileConfirmEntry[] | null;
   readonly confirm: () => void;
@@ -37,36 +38,16 @@ export type RuntimeProfilesControllerSlice = {
   readonly updateProfiles: (
     updater: (current: RuntimeProfileSettings[]) => RuntimeProfileSettings[],
   ) => void;
-  readonly setSecretValue: (
+  readonly setSecretValues: (
     profileId: RuntimeProfileId,
-    variableName: string,
-    value: string,
+    values: readonly (SecretDraft | undefined)[],
   ) => void;
-  readonly clearSecretDraft: (profileId: RuntimeProfileId, variableName: string) => void;
   readonly setActiveIncompleteEnvironmentRow: (
     row: ActiveRuntimeProfileEnvironmentRow | null,
   ) => void;
 };
 import type { SettingsWorkspaceSelectionPolicy } from "./settings-workspace-selection";
 import { useSettingsModalRuntimeValidation } from "./use-settings-modal-runtime-validation";
-
-const removeSecretDraftEntry = (
-  current: PendingRuntimeProfileSecrets,
-  profileId: RuntimeProfileId,
-  variableName: string,
-): PendingRuntimeProfileSecrets => {
-  const existing = current[profileId];
-  if (!existing || !Object.hasOwn(existing, variableName)) return current;
-  const nextProfileSecrets = { ...existing };
-  delete nextProfileSecrets[variableName];
-  const next = { ...current };
-  if (Object.keys(nextProfileSecrets).length === 0) {
-    delete next[profileId];
-  } else {
-    next[profileId] = nextProfileSecrets;
-  }
-  return next;
-};
 
 export const useRuntimeProfileSecretsState = ({
   open,
@@ -77,17 +58,14 @@ export const useRuntimeProfileSecretsState = ({
   snapshotDraft: SettingsSnapshot | null;
   draftBaseline: SettingsSnapshot | null;
 }) => {
-  const [pendingRuntimeProfileSecrets, setPendingRuntimeProfileSecrets] =
-    useState<PendingRuntimeProfileSecrets>({});
+  const [secretValues, setValues] = useState<RuntimeProfileSecretValues>(() => new Map());
   const [activeIncompleteEnvironmentRow, setActiveIncompleteEnvironmentRow] =
     useState<ActiveRuntimeProfileEnvironmentRow | null>(null);
   const [previousOpenForSecrets, setPreviousOpenForSecrets] = useState(open);
   if (previousOpenForSecrets !== open) {
     setPreviousOpenForSecrets(open);
     if (!open) {
-      if (hasPendingSecretEdits(pendingRuntimeProfileSecrets)) {
-        setPendingRuntimeProfileSecrets({});
-      }
+      setValues(new Map());
       if (activeIncompleteEnvironmentRow !== null) {
         setActiveIncompleteEnvironmentRow(null);
       }
@@ -95,27 +73,17 @@ export const useRuntimeProfileSecretsState = ({
   }
 
   const clearPendingSecrets = useCallback((): void => {
-    setPendingRuntimeProfileSecrets({});
+    setValues(new Map());
   }, []);
 
-  const setRuntimeProfileSecretValue = useCallback(
-    (profileId: RuntimeProfileId, variableName: string, value: string): void => {
-      setPendingRuntimeProfileSecrets((current) => ({
-        ...current,
-        [profileId]: {
-          ...current[profileId],
-          [variableName]: value,
-        },
-      }));
-    },
-    [],
-  );
-
-  const clearRuntimeProfileSecretDraft = useCallback(
-    (profileId: RuntimeProfileId, variableName: string): void => {
-      setPendingRuntimeProfileSecrets((current) =>
-        removeSecretDraftEntry(current, profileId, variableName),
-      );
+  const setSecretValues = useCallback<RuntimeProfilesControllerSlice["setSecretValues"]>(
+    (profileId, values) => {
+      setValues((current) => {
+        const next = new Map(current);
+        if (values.some((draft) => draft?.value)) next.set(profileId, values);
+        else next.delete(profileId);
+        return next;
+      });
     },
     [],
   );
@@ -129,13 +97,8 @@ export const useRuntimeProfileSecretsState = ({
     [draftBaseline],
   );
   const runtimeProfileValidation = useMemo(
-    () =>
-      validateRuntimeProfilesDraft(
-        runtimeProfilesDraft,
-        baselineRuntimeProfiles,
-        pendingRuntimeProfileSecrets,
-      ),
-    [baselineRuntimeProfiles, pendingRuntimeProfileSecrets, runtimeProfilesDraft],
+    () => validateRuntimeProfilesDraft(runtimeProfilesDraft, baselineRuntimeProfiles, secretValues),
+    [baselineRuntimeProfiles, secretValues, runtimeProfilesDraft],
   );
   const visibleRuntimeProfileValidation = useMemo(
     () =>
@@ -143,34 +106,34 @@ export const useRuntimeProfileSecretsState = ({
         ? validateRuntimeProfilesDraft(
             runtimeProfilesDraft,
             baselineRuntimeProfiles,
-            pendingRuntimeProfileSecrets,
+            secretValues,
             { deferIncompleteRow: activeIncompleteEnvironmentRow },
           )
         : runtimeProfileValidation,
     [
       activeIncompleteEnvironmentRow,
       baselineRuntimeProfiles,
-      pendingRuntimeProfileSecrets,
+      secretValues,
       runtimeProfilesDraft,
       runtimeProfileValidation,
     ],
   );
-  const hasPendingSecrets = useMemo(
-    () => hasPendingSecretEdits(pendingRuntimeProfileSecrets),
-    [pendingRuntimeProfileSecrets],
+  const pendingRuntimeProfileSecrets = useMemo(
+    () => collectPendingSecrets(runtimeProfilesDraft, secretValues, runtimeProfileValidation),
+    [runtimeProfilesDraft, secretValues, runtimeProfileValidation],
   );
 
   return {
     pendingRuntimeProfileSecrets,
+    secretValues,
+    setSecretValues,
     clearPendingSecrets,
-    setRuntimeProfileSecretValue,
-    clearRuntimeProfileSecretDraft,
     setActiveIncompleteEnvironmentRow,
     runtimeProfilesDraft,
     baselineRuntimeProfiles,
     runtimeProfileValidation,
     visibleRuntimeProfileValidation,
-    hasPendingSecrets,
+    hasPendingSecrets: Object.keys(pendingRuntimeProfileSecrets).length > 0,
   };
 };
 
