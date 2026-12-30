@@ -436,9 +436,16 @@ It leaves the automation session open for inspection and restores light appearan
 After review, run `agent-device close --session <name>`.
 The ordinary Bun suites exclude `native-tests`, since they do not load React Native components.
 
-### Snooze menu position
+### Session swipe actions
 
-On a phone in portrait, swipe a session to the right to reveal **Snooze**. From `apps/mobile`, run `bun run native-tests/snooze-anchor.test.ts <agent-device-session>`. The test taps **Snooze** and checks that the menu aligns with the button as the row slides back. Repeat with a row near the top and a row near the bottom of the screen.
+On a phone in portrait, swipe a session to the right for **Snooze** or a workspace session to the left for **Archive**. From `apps/mobile`, run the command for the visible action.
+
+```sh
+bun run native-tests/swipe-actions.test.ts <agent-device-session> Snooze
+bun run native-tests/swipe-actions.test.ts <agent-device-session> Archive
+```
+
+The test checks that the button fills the height of the session. For **Snooze**, it also taps the button and checks that the menu stays aligned with it. Repeat with a row near the top and a row near the bottom of the screen. Check a two-line title with large text.
 
 ### Snooze during a live list update
 

@@ -11,11 +11,9 @@ import {
 import { Pressable, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
-  Extrapolation,
-  interpolate,
+  clamp,
   type SharedValue,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withSpring,
 } from "react-native-reanimated";
@@ -66,47 +64,41 @@ type SwipeButtonProps = {
   onPress: (id: SessionSwipeAction["id"], anchor: PopoverTrigger) => void;
 };
 
-const HIDDEN_ACTION = { opacity: 0 };
-
 function SwipeButton({ action, side, offset, open, onPress }: SwipeButtonProps): ReactElement {
   const anchor = useRef<ComponentRef<typeof View>>(null);
-  const reducedMotion = useReducedMotion();
-  // The action grows into place as the row opens. Reduced motion keeps the fade only.
-  const actionStyle = useAnimatedStyle(() => {
-    const shown = offset.get() / (side === "left" ? ACTION_WIDTH : -ACTION_WIDTH);
-    if (shown <= 0) return HIDDEN_ACTION;
-    return {
-      opacity: interpolate(shown, [0, 0.6], [0, 1], Extrapolation.CLAMP),
-      transform: [
-        { scale: reducedMotion ? 1 : interpolate(shown, [0, 1], [0.85, 1], Extrapolation.CLAMP) },
-      ],
-    };
+  const reveal = useAnimatedStyle(() => {
+    const distance = side === "left" ? offset.get() : -offset.get();
+    return { opacity: clamp(distance / (ACTION_WIDTH / 2), 0, 1) };
   });
   return (
-    <View
-      ref={anchor}
-      collapsable={false}
-      style={[styles.action, styles[side]]}
+    <Animated.View
+      style={[styles.action, styles[side], styles[action.id], reveal]}
       pointerEvents={open ? "auto" : "none"}
       accessibilityElementsHidden={!open}
       importantForAccessibility={open ? "auto" : "no-hide-descendants"}
     >
-      <Animated.View style={[styles.actionFrame, actionStyle]}>
+      <View ref={anchor} collapsable={false} style={styles.actionFrame}>
         <Touchable
-          feedback="scale"
+          feedback="opacity"
           onPress={() => onPress(action.id, anchor)}
           accessibilityRole="button"
           accessibilityLabel={action.label}
           containerStyle={styles.actionTouch}
           style={styles.actionButton}
         >
-          <Icon name={action.icon} size={18} color="onTint" />
-          <Text variant="caption2" tone="onTint" numberOfLines={1}>
+          <Icon name={action.icon} size={22} color="onTint" />
+          <Text
+            variant="caption1"
+            weight="semibold"
+            tone="onTint"
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.5}
+          >
             {action.label}
           </Text>
         </Touchable>
-      </Animated.View>
-    </View>
+      </View>
+    </Animated.View>
   );
 }
 
@@ -221,7 +213,7 @@ export function SwipeRow({
         />
       ) : null}
       <GestureDetector gesture={pan}>
-        <Animated.View style={frontStyle}>
+        <Animated.View style={[styles.front, frontStyle]}>
           <View
             pointerEvents={open ? "none" : "auto"}
             accessibilityElementsHidden={open}
@@ -245,25 +237,31 @@ export function SwipeRow({
 
 const styles = StyleSheet.create((theme) => ({
   closeOverlay: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 },
+  // Some session surfaces are translucent. Keep the action behind the rounded card.
+  front: {
+    backgroundColor: theme.desktop.sidebar,
+    borderRadius: theme.radius.lg,
+    borderCurve: "continuous",
+  },
   action: {
     position: "absolute",
     top: 0,
     bottom: 0,
-    width: ACTION_WIDTH,
-    paddingVertical: theme.space.sm,
+    width: "50%",
+    borderRadius: theme.radius.lg,
+    borderCurve: "continuous",
   },
-  left: { left: 0, paddingLeft: theme.space.sm, paddingRight: theme.space.xs },
-  right: { right: 0, paddingRight: theme.space.sm, paddingLeft: theme.space.xs },
-  actionFrame: { flex: 1 },
+  left: { left: 0, alignItems: "flex-start" },
+  right: { right: 0, alignItems: "flex-end" },
+  snooze: { backgroundColor: theme.palette.indigo600 },
+  archive: { backgroundColor: theme.palette.cyan700 },
+  discard_draft: { backgroundColor: theme.desktop.destructiveFill },
+  actionFrame: { flex: 1, width: ACTION_WIDTH },
   actionTouch: { flex: 1 },
   actionButton: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: 3,
-    borderRadius: theme.radius.lg,
-    borderCurve: "continuous",
-    backgroundColor: theme.colors.tintFill,
-    boxShadow: theme.shadows.primary,
+    gap: theme.space.xs,
   },
 }));
