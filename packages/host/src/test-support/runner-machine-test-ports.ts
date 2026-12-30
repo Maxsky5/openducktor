@@ -127,7 +127,7 @@ export const createRunnerMcpBridgeTestDouble = (
   discoveryPath: "/nonexistent/odt-test-runner-config/mcp-bridge.json",
   hostInstanceId: "test-host",
   lifecycleLogger: silentLogger,
-  configured: createMcpHostBridgeTestDouble(),
+  configured: () => createMcpHostBridgeTestDouble(),
   ...overrides,
 });
 

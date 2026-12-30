@@ -161,7 +161,7 @@ ODT_LIVE_CLAUDE="/path/to/claude" \
 
 ## Subagent tool evaluations
 
-The [12 scenarios](../packages/mcp-server/src/evals/scenarios.ts) test [subagent tools](external-mcp.md#subagent-tools) with the delegation instructions and MCP tool definitions from this checkout. A real parent model calls a local MCP server. The evaluator simulates the host, child models, and sessions. A delegation cannot start a real child. The provider can charge for parent model requests.
+The [12 scenarios](../packages/mcp-server/src/evals/scenarios.ts) test [subagent tools](external-mcp.md#subagent-tools) with the delegation instructions and MCP tool definitions from this checkout. A real parent model calls the local MCP server. The evaluator records each tool call before MCP input validation. It simulates the catalog, child launches, and follow-up replies. Other OpenDucktor tool calls fail the sample. The provider can charge for parent model requests.
 
 ### Use a runner profile
 
@@ -175,9 +175,13 @@ bun run eval:subagents --runtime codex --model gpt-6-luna --effort low --case SU
 
 Use `--runtime` for the default profile or `--profile <id>` for a named profile. Specify `--model provider/model` if two providers have the same model ID. The optional `--effort` selects the effort of the parent. The parent must still set `model.effort` for each child.
 
-The evaluator reads `runner.sqlite` in the [selected config directory](../CONTRIBUTING.md) in read-only mode. It uses the development directory unless the runner sets `OPENDUCKTOR_CONFIG_DIR`. To select the production root, follow the config directory instructions in that guide and use `--allow-production-config`. Use the existing runtime login. The evaluator starts a separate process in a temporary directory for each sample. Codex ignores the user configuration file. OpenCode archives its sessions. Antigravity can retain sessions in its own history.
+The evaluator reads `runner.sqlite` in the [selected config directory](../CONTRIBUTING.md) in read-only mode. It uses the development directory unless the runner sets `OPENDUCKTOR_CONFIG_DIR`. To select the production root, follow the config directory instructions in that guide and use `--allow-production-config`. Use the existing runtime login.
 
-Omit `--case` to run the full suite. Use `--samples` to repeat each case. Progress goes to standard error. Redirect standard output to save the JSON report and use it as a baseline for the same profile, model, and effort.
+Each sample starts an isolated host and runner with the selected profile. The evaluator launches a repository chat with `workspace_session_launch` in a temporary Git repository that contains `client.ts`. The host and the runtime adapter supply the instructions, MCP connection, session tools, and permissions. The MCP server uses the session headers and the normal tool definitions. Only the tool results come from the scenario.
+
+This setup uses the default workspace settings. It excludes the original repository, previous turns, and workflow roles. The runtime can use its own configuration, tools, and history. The evaluator stops if the session requires user input or approval. It removes the temporary checkout and host data after the run.
+
+Omit `--case` to run the full suite. Use `--samples` to repeat each case. Progress goes to standard error. Redirect standard output to save the JSON report and use it as a baseline for the same mode, profile, model, and effort. Create a new baseline if your old report has no `mode` field.
 
 ```sh
 bun run eval:subagents --profile claude --model claude-haiku-5-5 --samples 3 > /tmp/before.json
@@ -204,6 +208,6 @@ The evaluator checks tool order and polling. It checks English unavailability re
 
 ### Other evaluation modes
 
-Use `bun run eval:subagents --dry-run --case SUB-02` to inspect the input without a model request. Run `bun test packages/mcp-server/src/evals packages/host/src/evals` for deterministic tests.
+Use `bun run eval:subagents --dry-run --case SUB-02` to inspect the isolated Chat Completions input without a model request. This mode uses a fixed prompt and a subset of the tools. Use a runner profile to evaluate runtime behavior. Run `bun test packages/mcp-server/src/evals packages/host/src/evals` for deterministic tests.
 
 To use Chat Completions directly, set `ODT_EVAL_URL` to the full endpoint URL and run `bun run eval:subagents --model "$MODEL"`. Set `ODT_EVAL_API_KEY` if the provider requires a bearer token. This mode permits up to six model turns and reports token usage when available.

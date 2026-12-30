@@ -1,10 +1,14 @@
+import { createSqliteRuntimeProfileStore } from "../adapters/sqlite/runner-store/sqlite-runtime-profiles-store";
 import { resolveRunnerStorePath } from "../adapters/sqlite/runner-store/sqlite-runner-store-connection";
 import { HostOperationError } from "../effect/host-errors";
 import { Effect } from "effect";
 import { isModelDisabled } from "@openducktor/core";
 import type { AgentModelDescriptor, RuntimeProfileSettings } from "@openducktor/contracts";
 import { createNodeCommandTools } from "../composition/node/shared/node-host-environment";
-import { createNodeRuntimeProfileService } from "../composition/node/runner/node-runtime-profile-composition";
+import {
+  createNodeRuntimeProfileService,
+  type NodeRuntimeProfileSource,
+} from "../composition/node/runner/node-runtime-profile-composition";
 import { resolveOpenDucktorBaseDir } from "../config/openducktor-config-dir";
 import {
   runnerStoreSchema,
@@ -12,7 +16,6 @@ import {
 } from "../adapters/sqlite/runner-store/sqlite-runner-store-schema";
 import { openSqliteDrizzleConnection } from "../infrastructure/sqlite/sqlite-drizzle-client";
 import { createNodeModelCatalogPreview } from "../adapters/runtimes/process-model-catalog-preview";
-import { resolveRuntimePreviewLaunch } from "../adapters/runtimes/runtime-preview-launch";
 import { withoutOpenDucktorMcpEnvironment } from "../adapters/mcp/openducktor-mcp-environment";
 
 export type NativeOptions = {
@@ -81,14 +84,13 @@ export const readEvaluationProfile = (options: NativeOptions, cwd: string) =>
         delete env.ODT_EVAL_API_KEY;
         delete env.ODT_EVAL_URL;
         delete env.CODEX_THREAD_ID;
+        delete env.OPENDUCKTOR_CONFIG_DIR;
         return env;
       };
-      const runtimeProfileService = createNodeRuntimeProfileService({
-        configRoot,
-        readEnv,
+      const profileStore = createSqliteRuntimeProfileStore({
         runnerStore: { withRunnerStore: (_operation, use) => use(session) },
       });
-      const profiles = yield* runtimeProfileService.listActiveProfiles();
+      const profiles = yield* profileStore.list();
       if (!options.runtime && !options.profile)
         return {
           list: profiles
@@ -96,6 +98,19 @@ export const readEvaluationProfile = (options: NativeOptions, cwd: string) =>
             .map(({ runtimeKind, id, name }) => ({ runtime: runtimeKind, profile: id, name })),
         };
       const profile = selectProfile(profiles, options);
+      // Keep the selected profile in memory. The temporary host must not start any other profile.
+      const runtimeProfileSource: NodeRuntimeProfileSource = {
+        configRoot,
+        profileStore: {
+          list: () => Effect.succeed([profile]),
+          getById: (id) => Effect.succeed(id === profile.id ? profile : null),
+          listRemovedSummaries: () => Effect.succeed([]),
+        },
+      };
+      const runtimeProfileService = createNodeRuntimeProfileService({
+        ...runtimeProfileSource,
+        readEnv,
+      });
       const { toolDiscovery } = createNodeCommandTools({}, readEnv);
       const preview = createNodeModelCatalogPreview({
         runtimeProfileService,
@@ -122,12 +137,16 @@ export const readEvaluationProfile = (options: NativeOptions, cwd: string) =>
           })),
         };
       const model = selectModel(enabled, options.model, options.effort);
-      const launch = yield* resolveRuntimePreviewLaunch({
-        kind: profile.runtimeKind,
-        runtimeProfileId: profile.id,
-        runtimeProfileService,
-        toolDiscovery,
+      const { redact } = yield* runtimeProfileService.resolveLaunchSettingsById(profile.id, {
+        includeSecrets: true,
       });
-      return { launch, model, effort: options.effort };
+      return {
+        profile,
+        runtimeProfileSource,
+        processEnv: readEnv(),
+        redact,
+        model,
+        effort: options.effort,
+      };
     }),
   );

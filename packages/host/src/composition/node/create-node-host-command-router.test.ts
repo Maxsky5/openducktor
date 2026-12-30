@@ -184,7 +184,7 @@ const createRouter = async (input: {
     eventBus: input.eventBus ?? createEventBus(),
     lifecycleLogger: input.logger,
     mcpBridgeDiscoveryMode: "production",
-    mcpHostBridge: input.mcpHostBridge ?? createMcpHostBridgeTestDouble(),
+    mcpHostBridge: () => input.mcpHostBridge ?? createMcpHostBridgeTestDouble(),
     onBackgroundFailure: input.onBackgroundFailure ?? (() => Effect.void),
     processEnv: { ...process.env, OPENDUCKTOR_CONFIG_DIR: configRoot },
     taskEventPublicationReporter: { report: () => Effect.void },

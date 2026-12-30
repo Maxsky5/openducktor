@@ -73,7 +73,7 @@ const start = async (
       configDirScope: "test",
       lifecycleLogger: { info: () => Effect.void, error: () => Effect.void },
       mcpBridgeDiscoveryMode: "production",
-      mcpHostBridge,
+      mcpHostBridge: () => mcpHostBridge,
       onBackgroundFailure: (failure) => Effect.sync(() => failures.push(failure.message)),
       processEnv: { ...process.env, OPENDUCKTOR_CONFIG_DIR: configRoot },
       taskEventPublicationReporter: { report: () => Effect.void },

@@ -7,12 +7,12 @@ import { Effect } from "effect";
 import { evaluate } from "@openducktor/mcp-server/src/evals/run";
 import { scenarios, type Scenario } from "@openducktor/mcp-server/src/evals/scenarios";
 import { createEvalSession } from "@openducktor/mcp-server/src/evals/session";
-import { evaluateRuntime } from "@openducktor/mcp-server/src/evals/native";
+import { evaluateWorkspace } from "./workspace";
 import { readEvaluationProfile } from "./profiles";
 import { admitConfigDirScope } from "../config/openducktor-config-dir";
-import { runNative } from "./runtimes";
 
 const baselineSchema = z.object({
+  mode: z.enum(["workspace", "chat-completions"]),
   model: z.string(),
   results: z.array(z.object({ id: z.string(), passed: z.boolean() })),
 });
@@ -41,13 +41,17 @@ bun run eval:subagents (--runtime <kind> | --profile <id>) --model <provider/mod
     [--effort <level>] [--case SUB-01] [--samples 1] [--baseline report.json]
 
 Set OPENDUCKTOR_CONFIG_DIR to the runner directory. Use --allow-production-config for the production root.
-Use --dry-run to inspect prompts or set ODT_EVAL_URL and pass --model alone for Chat Completions.`);
+Use --dry-run to inspect the Chat Completions input or set ODT_EVAL_URL and pass --model alone for Chat Completions.`);
     return;
   }
   const selected = scenarios.filter((s) => !values.case || s.id === values.case);
   if (!selected.length) throw new Error("Unknown case. Select SUB-01 through SUB-12.");
   const samples = z.coerce.number().int().positive().parse(values.samples);
+  const native = values.runtime || values.profile;
+  const mode = native ? "workspace" : "chat-completions";
   if (values["dry-run"]) {
+    if (native)
+      throw new Error("--dry-run only shows Chat Completions input. Omit --runtime and --profile.");
     for (const scenario of selected) {
       const session = await createEvalSession(scenario);
       try {
@@ -60,7 +64,6 @@ Use --dry-run to inspect prompts or set ODT_EVAL_URL and pass --model alone for 
   }
   const cwd = await mkdtemp(join(tmpdir(), "odt-eval-"));
   try {
-    const native = values.runtime || values.profile;
     let model: string;
     let run: (scenario: Scenario) => ReturnType<typeof evaluate>;
     if (native || values.list || !values.model) {
@@ -70,14 +73,10 @@ Use --dry-run to inspect prompts or set ODT_EVAL_URL and pass --model alone for 
         console.log(JSON.stringify(resolved.list, null, 2));
         return;
       }
-      const { launch, model: target, effort } = resolved;
+      const { profile, model: target, effort } = resolved;
       model =
-        [launch.profile.id, target.providerId, target.modelId].join("/") +
-        (effort ? "#" + effort : "");
-      run = (scenario) =>
-        evaluateRuntime(scenario, launch.profile.runtimeKind, (input) =>
-          runNative({ ...input, cwd, launch, model: target, effort }),
-        );
+        [profile.id, target.providerId, target.modelId].join("/") + (effort ? "#" + effort : "");
+      run = (scenario) => evaluateWorkspace(scenario, cwd, resolved);
     } else {
       const endpoint = process.env.ODT_EVAL_URL;
       if (!endpoint || values.effort)
@@ -91,8 +90,8 @@ Use --dry-run to inspect prompts or set ODT_EVAL_URL and pass --model alone for 
     const baseline = values.baseline
       ? baselineSchema.parse(await Bun.file(values.baseline).json())
       : null;
-    if (baseline && baseline.model !== model)
-      throw new Error("Use the same model as the baseline.");
+    if (baseline && (baseline.model !== model || baseline.mode !== mode))
+      throw new Error("Use the same mode and model as the baseline.");
     const results: Awaited<ReturnType<typeof evaluate>>[] = [];
     for (const scenario of selected) {
       for (let i = 0; i < samples; i++) {
@@ -132,7 +131,7 @@ Use --dry-run to inspect prompts or set ODT_EVAL_URL and pass --model alone for 
     };
     console.log(
       JSON.stringify(
-        { model, passed, total: results.length, metrics, regressions, results },
+        { mode, model, passed, total: results.length, metrics, regressions, results },
         null,
         2,
       ),

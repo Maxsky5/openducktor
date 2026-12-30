@@ -47,10 +47,12 @@ export const echoedBody = (result: JSONType | undefined) =>
 export const withMcpBridge = async (
   run: (hostUrl: string, close: () => Promise<void>) => Promise<void>,
   {
+    createBridge = createMcpHostBridgeServer,
     invokeSessionTool = echoSessionTool,
     workflowsService = unusedWorkflows,
     beforeReady = Effect.void,
   }: {
+    createBridge?: typeof createMcpHostBridgeServer;
     /** Holds the check that the bridge does before it starts a server. */
     beforeReady?: Effect.Effect<void>;
     invokeSessionTool?: McpHostBridgeService["invokeSessionTool"];
@@ -58,7 +60,7 @@ export const withMcpBridge = async (
   } = {},
 ) => {
   const tempDir = await mkdtemp(path.join(tmpdir(), "openducktor-mcp-connection-"));
-  const bridge = createMcpHostBridgeServer({
+  const bridge = createBridge({
     discoveryPath: path.join(tempDir, "mcp-bridge.json"),
     token: "token-1",
     workspaceSettingsService: createWorkspaceSettingsService(),

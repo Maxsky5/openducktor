@@ -126,6 +126,7 @@ export const createNodeEffectHostCommandRouter = (input: CreateNodeHostCommandRo
                   configured: input.mcpHostBridge,
                 },
                 runtimeStarter: input.runtimeStarter,
+                runtimeProfileSource: input.runtimeProfileSource,
                 reportFailure: input.onBackgroundFailure,
               }),
             catch: (cause) => toHostOperationError(cause, "host.create-router"),

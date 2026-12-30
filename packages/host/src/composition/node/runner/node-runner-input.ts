@@ -1,3 +1,4 @@
+import { createSqliteRuntimeProfileStore } from "../../../adapters/sqlite/runner-store/sqlite-runtime-profiles-store";
 import type { HeadlessSecrets } from "../../../infrastructure/security/headless-secret-store";
 import type { Effect } from "effect";
 import type { GeneratedImageWorkers } from "../../../adapters/attachments/generated-image-worker-client";
@@ -6,7 +7,7 @@ import {
   type McpBridgeDiscoveryMode,
   resolveMcpBridgeDiscoveryPath,
 } from "../../../adapters/mcp/mcp-bridge-discovery-file";
-import type { McpHostBridgeServer } from "../../../adapters/mcp/mcp-host-bridge-server";
+import type { createMcpHostBridgeServer } from "../../../adapters/mcp/mcp-host-bridge-server";
 import { createMachinePaths } from "../../../adapters/filesystem/machine-paths-adapter";
 import type { HostOperationErrorAggregate } from "../../../effect/host-errors";
 import type { RuntimeStarterPort } from "../../../ports/runtime-registry-port";
@@ -14,7 +15,10 @@ import type { HostLifecycleLogger } from "../../host-lifecycle";
 import type { NodeHostEnvironment } from "../shared/node-host-environment";
 import type { NodeRunnerMachinePorts } from "./create-node-runner-core";
 import type { NodeMachinePorts } from "./node-machine-ports";
-import { createNodeRuntimeProfileService } from "./node-runtime-profile-composition";
+import {
+  createNodeRuntimeProfileService,
+  type NodeRuntimeProfileSource,
+} from "./node-runtime-profile-composition";
 import { createNodeQueueAttachments } from "./queue-attachment-composition";
 import type { createNodeRunnerStore } from "./runner-store-composition";
 
@@ -34,10 +38,11 @@ export type NodeRunnerInput = {
   mcpBridge: {
     discoveryMode: McpBridgeDiscoveryMode;
     /** Replaces the MCP host bridge server, for example in tests. */
-    configured: McpHostBridgeServer | undefined;
+    configured: typeof createMcpHostBridgeServer | undefined;
   };
   /** Replaces the native runtime starters, for example in tests. */
   runtimeStarter: RuntimeStarterPort | undefined;
+  runtimeProfileSource?: NodeRuntimeProfileSource | undefined;
   reportFailure: (failure: HostOperationErrorAggregate) => Effect.Effect<void>;
 };
 
@@ -52,6 +57,7 @@ export const createNodeRunnerMachinePorts = ({
   imageWorkers,
   lifecycleLogger,
   mcpBridge,
+  runtimeProfileSource,
 }: NodeRunnerInput): NodeRunnerMachinePorts => {
   const { configDir, readEnv, startupEnv } = environment;
   return {
@@ -63,8 +69,10 @@ export const createNodeRunnerMachinePorts = ({
     store: store.ports,
     runtimeSettings: {
       runtimeProfiles: createNodeRuntimeProfileService({
-        runnerStore: store.manager,
-        configRoot: configDir.root,
+        ...(runtimeProfileSource ?? {
+          profileStore: createSqliteRuntimeProfileStore({ runnerStore: store.manager }),
+          configRoot: configDir.root,
+        }),
         headless: secrets,
         readEnv,
       }),

@@ -80,11 +80,16 @@ const readMessage = async (request: IncomingMessage): Promise<JSONType> => {
 /** The requests that start a connection or read the states of the host. */
 const checkedRequestSchema = z.object({ method: z.enum(["initialize", "tools/list"]) });
 
+type BridgeFetch = ReturnType<typeof createBridgeFetch>;
+/** Binds one bridge to the raw request, before the SDK validates the tool input. */
+export type RequestBridge = (message: JSONType, bridge: BridgeFetch) => BridgeFetch;
+
 const answerRequest = async (
   request: IncomingMessage,
   response: ServerResponse,
   respond: BridgeResponder,
   token: string,
+  requestBridge?: RequestBridge,
 ): Promise<void> => {
   const abandoned = new AbortController();
   response.once("close", () => {
@@ -99,6 +104,7 @@ const answerRequest = async (
     return;
   }
   await nextTurn();
+  const bridge = createBridgeFetch(respond, abandoned.signal);
   const server = await createServer(
     {},
     {
@@ -107,7 +113,7 @@ const answerRequest = async (
         ODT_HOST_URL: "http://127.0.0.1",
         ODT_HOST_TOKEN: token,
       },
-      fetchImpl: createBridgeFetch(respond, abandoned.signal),
+      fetchImpl: requestBridge ? requestBridge(message, bridge) : bridge,
       skipsHostChecks: !checkedRequestSchema.safeParse(message).success,
     },
   );
@@ -132,14 +138,14 @@ const answerRequest = async (
  * that closes, or a lost connection leaves nothing to free.
  */
 export const createMcpHttpHandler =
-  (respond: BridgeResponder, token: string) =>
+  (respond: BridgeResponder, token: string, requestBridge?: RequestBridge) =>
   (request: IncomingMessage, response: ServerResponse): void => {
     const refusal = refusalOf(request, token);
     if (refusal) {
       refuse(response, refusal);
       return;
     }
-    answerRequest(request, response, respond, token).catch((error) => {
+    answerRequest(request, response, respond, token, requestBridge).catch((error) => {
       if (response.headersSent) response.destroy();
       else refuse(response, { statusCode: 503, reason: toErrorMessage(error) });
     });
