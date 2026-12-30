@@ -447,6 +447,8 @@ bun run native-tests/swipe-actions.test.ts <agent-device-session> Archive
 
 The test checks that the button fills the height of the session. For **Snooze**, it also taps the button and checks that the menu stays aligned with it. Repeat with a row near the top and a row near the bottom of the screen. Check a two-line title with large text.
 
+On a session with both actions, reveal **Snooze**. Swipe left quickly past the closed position. The row must stop at its original position without showing **Archive**. Repeat in the other direction with **Archive** open.
+
 ### Snooze during a live list update
 
 The Sessions list passes `entry.key` to `ActionMenu` as `ownerKey`. When FlashList reuses a row, `usePopoverState` discards the old menu and cancels pending measurements. The row keeps its native views.
