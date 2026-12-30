@@ -84,6 +84,7 @@
   --destructive-foreground: oklch(1 0 0);
   /* The fill of a destructive button or check, behind the white foreground. */
   --destructive-fill: oklch(0.577 0.245 27.325); /* ~red-600 */
+  --archive-fill: oklch(0.553 0.195 38.402); /* orange-700 */
   /* The hover fill of a control in a status color, such as a ghost destructive button. */
   --destructive-hover: var(--destructive-surface);
   --warning-hover: var(--warning-surface);
