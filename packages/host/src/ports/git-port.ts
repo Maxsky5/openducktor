@@ -181,13 +181,16 @@ export type GitBranchRefs = {
 };
 /**
  * The tracked upstream of the current checkout branch (or rebasing branch): its Git tracking ref
- * (`%(upstream)`) and configured `branch.<name>.remote` (`"."` for a local upstream).
+ * (`%(upstream)`), configured `branch.<name>.remote` (`"."` for a local upstream), and normalized
+ * remote source ref (`branch.<name>.merge`).
  */
 export type GitTrackedUpstreamTarget = {
   /** The full ref Git resolves `@{upstream}` to, or null when unmapped or untracked. */
   reference: string | null;
   /** The configured `branch.<name>.remote` (`"."` for local), or null when unset. */
   remote: string | null;
+  /** The normalized `branch.<name>.merge` source ref (e.g. `refs/heads/main`), or null. */
+  mergeRef: string | null;
 };
 /**
  * The Git port of the machine of a checkout. The runner has all of it. The Git port of the server
@@ -387,13 +390,14 @@ export type MachineGitPort = {
    */
   fetchRemote(repoPath: string, remote: string): Effect.Effect<string, GitPortError>;
   /**
-   * Fetches one branch of `remote` into `refs/remotes/<remote>/<branch>` without pruning other
-   * tracking refs. Returns `missing` when the remote branch no longer exists.
+   * Fetches one remote ref (`sourceRef`) into `trackingRef` without pruning unrelated tracking
+   * refs. Returns `missing` when the remote ref no longer exists.
    */
-  fetchRemoteTargetBranch(
+  fetchRemoteTargetRef(
     repoPath: string,
     remote: string,
-    branch: string,
+    sourceRef: string,
+    trackingRef: string,
   ): Effect.Effect<{ outcome: "fetched"; output: string } | { outcome: "missing" }, GitPortError>;
   /** Reads the configured `remote.<remote>.fetch` refspecs of a repository. */
   readRemoteFetchRefspecs(repoPath: string, remote: string): Effect.Effect<string[], GitPortError>;

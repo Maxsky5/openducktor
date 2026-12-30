@@ -48,24 +48,21 @@ const mapPositiveFetchRefspec = (spec: string, sourceRef: string): string | null
 };
 
 /**
- * True when `remote.<remote>.fetch` refspecs map `refs/heads/<branch>` to
- * `refs/remotes/<remote>/<branch>` and no negative refspec (`^...`) excludes that ref.
+ * True when `remote.<remote>.fetch` refspecs map `sourceRef` to `trackingRef` and no negative
+ * refspec (`^...`) excludes either ref.
  */
-export const remoteFetchRefspecsCoverBranch = (
+export const remoteFetchRefspecsCoverMapping = (
   refspecs: readonly string[],
-  remote: string,
-  branch: string,
+  sourceRef: string,
+  trackingRef: string,
 ): boolean => {
-  const sourceRef = `refs/heads/${branch}`;
-  const expectedTrackingRef = `refs/remotes/${remote}/${branch}`;
-
   for (const raw of refspecs) {
     const spec = raw.trim();
     if (!spec.startsWith("^")) continue;
     const excluded = spec.slice(1);
     if (
       matchRefspecPattern(excluded, sourceRef) !== null ||
-      matchRefspecPattern(excluded, expectedTrackingRef) !== null
+      matchRefspecPattern(excluded, trackingRef) !== null
     ) {
       return false;
     }
@@ -74,13 +71,28 @@ export const remoteFetchRefspecsCoverBranch = (
   for (const raw of refspecs) {
     const spec = raw.trim();
     if (!spec || spec.startsWith("^")) continue;
-    if (mapPositiveFetchRefspec(spec, sourceRef) === expectedTrackingRef) {
+    if (mapPositiveFetchRefspec(spec, sourceRef) === trackingRef) {
       return true;
     }
   }
 
   return false;
 };
+
+/**
+ * True when `remote.<remote>.fetch` refspecs map `refs/heads/<branch>` to
+ * `refs/remotes/<remote>/<branch>` and no negative refspec (`^...`) excludes that ref.
+ */
+export const remoteFetchRefspecsCoverBranch = (
+  refspecs: readonly string[],
+  remote: string,
+  branch: string,
+): boolean =>
+  remoteFetchRefspecsCoverMapping(
+    refspecs,
+    `refs/heads/${branch}`,
+    `refs/remotes/${remote}/${branch}`,
+  );
 
 /** Returns the branch name under `refs/remotes/<remote>/`, or null when outside that prefix. */
 export const extractRemoteTrackingBranchName = (

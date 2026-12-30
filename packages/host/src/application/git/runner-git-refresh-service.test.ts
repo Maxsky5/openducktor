@@ -5,7 +5,10 @@ import { HostOperationError } from "../../effect/host-errors";
 import { selectedRunnerId } from "../../ports/runner-registry-port";
 import type { ReportedCheckoutValues } from "../../ports/settings-config-port";
 import { createRunnerRegistry } from "../runners/runner-registry";
-import { unexpectedEffectCall } from "../../test-support/service-test-doubles";
+import {
+  createGitPortTestDouble,
+  unexpectedEffectCall,
+} from "../../test-support/service-test-doubles";
 import { createTestRunnerConnection } from "../../test-support/test-runner";
 import { createRemoteFetchService } from "./remote-fetch-service";
 import { createRunnerGitRefreshService } from "./runner-git-refresh-service";
@@ -107,15 +110,17 @@ const createHarness = (options?: {
   const fetchServiceFor = (runnerId: string) => {
     let service = sharedByRunner.get(runnerId);
     if (!service) {
-      service = createRemoteFetchService({
-        fetchRemote: (repoPath, remote) =>
-          Effect.suspend(() => {
-            fetchCalls.push({ runnerId, repoPath, remote });
-            return options?.fetchRemote
-              ? options.fetchRemote(repoPath, remote)
-              : Effect.succeed(`Fetched ${remote}`);
-          }),
-      });
+      service = createRemoteFetchService(
+        createGitPortTestDouble({
+          fetchRemote: (repoPath, remote) =>
+            Effect.suspend(() => {
+              fetchCalls.push({ runnerId, repoPath, remote });
+              return options?.fetchRemote
+                ? options.fetchRemote(repoPath, remote)
+                : Effect.succeed(`Fetched ${remote}`);
+            }),
+        }),
+      );
       sharedByRunner.set(runnerId, service);
     }
     return service;

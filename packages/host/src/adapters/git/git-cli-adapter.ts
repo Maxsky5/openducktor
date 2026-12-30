@@ -253,6 +253,7 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
         return {
           reference: reference ?? null,
           remote: config?.remote ?? null,
+          mergeRef: config?.mergeRef ?? null,
         };
       });
     },

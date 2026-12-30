@@ -353,10 +353,11 @@ export const restoreWorkspaceWorktree = (
         const fetched = yield* restore(
           verifyRemoteFetchCoverage(repoPath, fetchRemote, input.startPoint).pipe(
             Effect.flatMap((remoteBranch) =>
-              remoteFetch.fetchTargetBranch({
+              remoteFetch.fetchTargetRef({
                 repoPath,
                 remote: fetchRemote,
-                branch: remoteBranch,
+                sourceRef: `refs/heads/${remoteBranch}`,
+                trackingRef: input.startPoint,
               }),
             ),
             Effect.mapError(

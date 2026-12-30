@@ -1,7 +1,7 @@
 import { Clock, type Duration, Effect } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import { createKeyedSharedFlight } from "../../effect/shared-flight";
-import { remoteFetchRefspecsCoverBranch } from "../../domain/git/git-fetch-refspecs";
+import { remoteFetchRefspecsCoverMapping } from "../../domain/git/git-fetch-refspecs";
 import type { GitPortError, MachineGitPort } from "../../ports/git-port";
 
 /** A fetch of the last 5 minutes is current enough for a fetch that nobody asked for. */
@@ -35,23 +35,23 @@ export type RemoteFetchService = {
   }): Effect.Effect<RemoteFetchResult, RemoteFetchError>;
 };
 
-/** Runner-local fetch service that also guarantees target-branch coverage for worktree starts. */
+/** Runner-local fetch service that also guarantees target-ref coverage for worktree starts. */
 export type RunnerRemoteFetchService = RemoteFetchService & {
   /**
-   * Forces a fetch covering `refs/heads/<branch>` -> `refs/remotes/<remote>/<branch>`. Shares the
-   * standard remote fetch flight when `remote.<remote>.fetch` already maps that branch; otherwise
-   * runs a shared single-branch fetch without pruning unrelated tracking refs.
+   * Forces a fetch covering `sourceRef` -> `trackingRef` on `remote`. Shares the standard remote
+   * fetch flight when `remote.<remote>.fetch` already maps that pair without excluding it;
+   * otherwise runs a shared single-ref fetch without pruning unrelated tracking refs.
    */
-  fetchTargetBranch(input: {
+  fetchTargetRef(input: {
     repoPath: string;
     remote: string;
-    branch: string;
+    sourceRef: string;
+    trackingRef: string;
   }): Effect.Effect<RemoteTargetFetchResult, RemoteFetchError>;
 };
 
 export const createRemoteFetchService = (
-  gitPort: Pick<MachineGitPort, "fetchRemote"> &
-    Partial<Pick<MachineGitPort, "readRemoteFetchRefspecs" | "fetchRemoteTargetBranch">>,
+  gitPort: Pick<MachineGitPort, "fetchRemote" | "readRemoteFetchRefspecs" | "fetchRemoteTargetRef">,
 ): RunnerRemoteFetchService => {
   // The remote branches of a repository are the same for each of its worktrees.
   const fetchedAt = new Map<string, number>();
@@ -78,8 +78,13 @@ export const createRemoteFetchService = (
       Effect.tap(() => Clock.currentTimeMillis.pipe(Effect.map((now) => fetchedAt.set(key, now)))),
     );
 
-  const runTargetBranchFetch = (repoPath: string, remote: string, branch: string) =>
-    gitPort.fetchRemoteTargetBranch!(repoPath, remote, branch).pipe(
+  const runTargetRefFetch = (
+    repoPath: string,
+    remote: string,
+    sourceRef: string,
+    trackingRef: string,
+  ) =>
+    gitPort.fetchRemoteTargetRef(repoPath, remote, sourceRef, trackingRef).pipe(
       Effect.timeoutOrElse({
         duration: FETCH_TIMEOUT,
         orElse: () =>
@@ -87,7 +92,7 @@ export const createRemoteFetchService = (
             new HostOperationError({
               operation: "git.fetch",
               message: `git fetch ${remote} did not finish in time.`,
-              details: { repoPath, remote, branch },
+              details: { repoPath, remote, sourceRef, trackingRef },
             }),
           ),
       }),
@@ -105,20 +110,19 @@ export const createRemoteFetchService = (
         const output = yield* flights.run(key, runFetch(key, repoPath, remote));
         return { outcome: "fetched", output } as const;
       }),
-    fetchTargetBranch: ({ repoPath, remote, branch }) =>
+    fetchTargetRef: ({ repoPath, remote, sourceRef, trackingRef }) =>
       Effect.gen(function* () {
-        const remoteKey = `${repoPath}\u0000${remote}`;
-        if (!gitPort.readRemoteFetchRefspecs || !gitPort.fetchRemoteTargetBranch) {
-          const output = yield* flights.run(remoteKey, runFetch(remoteKey, repoPath, remote));
-          return { outcome: "fetched", output } as const;
-        }
         const refspecs = yield* gitPort.readRemoteFetchRefspecs(repoPath, remote);
-        if (remoteFetchRefspecsCoverBranch(refspecs, remote, branch)) {
+        if (remoteFetchRefspecsCoverMapping(refspecs, sourceRef, trackingRef)) {
+          const remoteKey = `${repoPath}\u0000${remote}`;
           const output = yield* flights.run(remoteKey, runFetch(remoteKey, repoPath, remote));
           return { outcome: "fetched", output } as const;
         }
-        const targetKey = `${repoPath}\u0000${remote}\u0000${branch}`;
-        return yield* targetFlights.run(targetKey, runTargetBranchFetch(repoPath, remote, branch));
+        const targetKey = `${repoPath}\u0000${remote}\u0000${sourceRef}\u0000${trackingRef}`;
+        return yield* targetFlights.run(
+          targetKey,
+          runTargetRefFetch(repoPath, remote, sourceRef, trackingRef),
+        );
       }),
   };
 };

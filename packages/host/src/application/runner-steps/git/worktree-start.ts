@@ -19,10 +19,7 @@ import type {
 } from "../../../ports/worktree-start-port";
 import type { WorktreeActionRun, WorktreeActionRunner } from "../../actions/worktree-action-runner";
 import type { RunnerRemoteFetchService } from "../../git/remote-fetch-service";
-import {
-  remoteTrackingRefPrefix,
-  verifyRemoteFetchCoverage,
-} from "../../git/worktree-target-errors";
+import { verifyRemoteFetchCoverage } from "../../git/worktree-target-errors";
 import { readBranchRefNames } from "../../naming/branch-naming";
 import { prepareTaskWorktree, rollbackTaskWorktree } from "../tasks/task-worktree-preparation";
 import { validateExistingGitTaskWorktree } from "../../tasks/support/task-worktree-start";
@@ -88,30 +85,31 @@ const readReferences = (
 const UPSTREAM_TARGET_REF = "@{upstream}";
 
 /**
- * Resolves the remote and branch to force-fetch before reading `references` for a new task
- * worktree, verifying that the target ref is a tracking ref under `refs/remotes/<remote>/`. Local
- * targets and local `@{upstream}` branches return null without touching the network.
+ * Resolves the remote, remote source ref, and local tracking ref to force-fetch before reading
+ * `references` for a new task worktree. Local targets and local `@{upstream}` branches return null
+ * without touching the network.
  */
 const resolveTaskFetchTarget = (
   git: Pick<MachineGitPort, "getTrackedUpstreamTarget">,
   repoPath: string,
   explicitRemote: string | null,
   references: readonly string[],
-): Effect.Effect<{ remote: string; branch: string } | null, GitPortError> =>
+): Effect.Effect<{ remote: string; sourceRef: string; trackingRef: string } | null, GitPortError> =>
   Effect.gen(function* () {
     if (explicitRemote) {
-      let branch: string | null = null;
+      let target: { sourceRef: string; trackingRef: string } | null = null;
       for (const reference of references) {
-        branch = yield* verifyRemoteFetchCoverage(repoPath, explicitRemote, reference);
+        const branch = yield* verifyRemoteFetchCoverage(repoPath, explicitRemote, reference);
+        target = { sourceRef: `refs/heads/${branch}`, trackingRef: reference };
       }
-      if (branch === null) {
+      if (target === null) {
         return yield* new HostOperationError({
           operation: "worktreeStart.fetchTarget",
           message: `No target reference was supplied for remote ${explicitRemote}.`,
           details: { repoPath, remote: explicitRemote },
         });
       }
-      return { remote: explicitRemote, branch };
+      return { remote: explicitRemote, ...target };
     }
     if (!references.includes(UPSTREAM_TARGET_REF)) {
       return null;
@@ -120,15 +118,18 @@ const resolveTaskFetchTarget = (
     if (!upstream.remote || upstream.remote === ".") {
       return null;
     }
-    if (!upstream.reference) {
+    if (!upstream.reference || !upstream.mergeRef) {
       return yield* new HostOperationError({
         operation: "worktreeStart.fetchTarget",
-        message: `Tracked upstream on remote ${upstream.remote} is not mapped to a remote-tracking ref under ${remoteTrackingRefPrefix(upstream.remote)}*.`,
+        message: `Tracked upstream on remote ${upstream.remote} is not mapped to a remote-tracking ref.`,
         details: { repoPath, remote: upstream.remote },
       });
     }
-    const branch = yield* verifyRemoteFetchCoverage(repoPath, upstream.remote, upstream.reference);
-    return { remote: upstream.remote, branch };
+    return {
+      remote: upstream.remote,
+      sourceRef: upstream.mergeRef,
+      trackingRef: upstream.reference,
+    };
   });
 
 /**
@@ -239,10 +240,11 @@ export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWo
                 if (!fetchTarget) {
                   return null;
                 }
-                return yield* remoteFetch.fetchTargetBranch({
+                return yield* remoteFetch.fetchTargetRef({
                   repoPath: canonicalRepoPath,
                   remote: fetchTarget.remote,
-                  branch: fetchTarget.branch,
+                  sourceRef: fetchTarget.sourceRef,
+                  trackingRef: fetchTarget.trackingRef,
                 });
               }),
             );
@@ -354,10 +356,11 @@ export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWo
                 remote,
                 startPoint,
               );
-              return yield* remoteFetch.fetchTargetBranch({
+              return yield* remoteFetch.fetchTargetRef({
                 repoPath: canonicalRepoPath,
                 remote,
-                branch,
+                sourceRef: `refs/heads/${branch}`,
+                trackingRef: startPoint,
               });
             }),
           );

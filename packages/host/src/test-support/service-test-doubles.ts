@@ -91,7 +91,7 @@ export const createGitPortTestDouble = (overrides: Partial<MachineGitPort>): Mac
   restoreDeletedBranch: unexpectedEffectCall("Git port", "restoreDeletedBranch"),
   deleteOwnedReference: unexpectedEffectCall("Git port", "deleteOwnedReference"),
   fetchRemote: unexpectedEffectCall("Git port", "fetchRemote"),
-  fetchRemoteTargetBranch: unexpectedEffectCall("Git port", "fetchRemoteTargetBranch"),
+  fetchRemoteTargetRef: unexpectedEffectCall("Git port", "fetchRemoteTargetRef"),
   // Standard clones map all remote branches into refs/remotes/<remote>/*.
   readRemoteFetchRefspecs: (_repoPath, remote) =>
     Effect.succeed([`+refs/heads/*:refs/remotes/${remote}/*`]),

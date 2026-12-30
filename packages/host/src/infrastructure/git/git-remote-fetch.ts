@@ -13,10 +13,10 @@ import {
 export const createGitRemoteFetchMethods = (
   runner: GitCommandRunner,
   readEnv: () => NodeJS.ProcessEnv,
-): Pick<MachineGitPort, "fetchRemote" | "fetchRemoteTargetBranch" | "readRemoteFetchRefspecs"> => ({
+): Pick<MachineGitPort, "fetchRemote" | "fetchRemoteTargetRef" | "readRemoteFetchRefspecs"> => ({
   fetchRemote: (repoPath, remote) => fetchRemote(runner, readEnv(), repoPath, remote),
-  fetchRemoteTargetBranch: (repoPath, remote, branch) =>
-    fetchRemoteTargetBranch(runner, readEnv(), repoPath, remote, branch),
+  fetchRemoteTargetRef: (repoPath, remote, sourceRef, trackingRef) =>
+    fetchRemoteTargetRef(runner, readEnv(), repoPath, remote, sourceRef, trackingRef),
   readRemoteFetchRefspecs: (repoPath, remote) => readRemoteFetchRefspecs(runner, repoPath, remote),
 });
 
@@ -78,15 +78,16 @@ export const readRemoteFetchRefspecs = (
   });
 
 /**
- * Fetches one specific branch from `remote` into `refs/remotes/<remote>/<branch>` without pruning
- * unrelated tracking refs. Returns `missing` when the remote no longer has `refs/heads/<branch>`.
+ * Fetches one specific remote ref (`sourceRef`) into `trackingRef` without pruning unrelated
+ * tracking refs. Returns `missing` when the remote no longer has `sourceRef`.
  */
-export const fetchRemoteTargetBranch = (
+export const fetchRemoteTargetRef = (
   runner: GitCommandRunner,
   env: NodeJS.ProcessEnv,
   repoPath: string,
   remote: string,
-  branch: string,
+  sourceRef: string,
+  trackingRef: string,
 ): Effect.Effect<
   { outcome: "fetched"; output: string } | { outcome: "missing" },
   GitCommandError
@@ -100,7 +101,7 @@ export const fetchRemoteTargetBranch = (
         "--no-write-fetch-head",
         "--end-of-options",
         remote,
-        `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`,
+        `+${sourceRef}:${trackingRef}`,
       ],
       // Force English diagnostics so missing remote ref detection is locale-independent.
       { allowFailure: true, env: { ...noPromptEnv, LC_ALL: "C" } },
@@ -113,12 +114,13 @@ export const fetchRemoteTargetBranch = (
       return yield* new HostOperationError({
         operation: "git.fetch",
         message: `git fetch ${remote} failed: ${output}`,
-        details: { repoPath, remote, branch },
+        details: { repoPath, remote, sourceRef, trackingRef },
       });
     }
     return {
       outcome: "fetched" as const,
-      output: combineOptionalOutput(result.stdout, result.stderr) || `Fetched ${remote}/${branch}`,
+      output:
+        combineOptionalOutput(result.stdout, result.stderr) || `Fetched ${remote} ${sourceRef}`,
     };
   });
 
