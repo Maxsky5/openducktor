@@ -97,19 +97,19 @@ const resolveTaskFetchTarget = (
 ): Effect.Effect<{ remote: string; sourceRef: string; trackingRef: string } | null, GitPortError> =>
   Effect.gen(function* () {
     if (explicitRemote) {
-      let target: { sourceRef: string; trackingRef: string } | null = null;
-      for (const reference of references) {
-        const branch = yield* verifyRemoteFetchCoverage(repoPath, explicitRemote, reference);
-        target = { sourceRef: `refs/heads/${branch}`, trackingRef: reference };
-      }
-      if (target === null) {
+      const [reference] = references;
+      if (references.length !== 1 || reference === undefined) {
         return yield* new HostOperationError({
           operation: "worktreeStart.fetchTarget",
-          message: `No target reference was supplied for remote ${explicitRemote}.`,
-          details: { repoPath, remote: explicitRemote },
+          message:
+            references.length === 0
+              ? `No target reference was supplied for remote ${explicitRemote}.`
+              : `Expected a single target reference for remote ${explicitRemote}, received ${references.length}.`,
+          details: { repoPath, remote: explicitRemote, references: [...references] },
         });
       }
-      return { remote: explicitRemote, ...target };
+      const branch = yield* verifyRemoteFetchCoverage(repoPath, explicitRemote, reference);
+      return { remote: explicitRemote, sourceRef: `refs/heads/${branch}`, trackingRef: reference };
     }
     if (!references.includes(UPSTREAM_TARGET_REF)) {
       return null;

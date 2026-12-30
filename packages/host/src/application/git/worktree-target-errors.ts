@@ -61,7 +61,7 @@ const targetErrorDetails = (context: WorktreeTargetErrorContext) => {
 };
 
 /** The remote-tracking ref prefix updated and pruned by `fetchRemote(repoPath, remote)`. */
-export const remoteTrackingRefPrefix = (remote: string): string => `refs/remotes/${remote}/`;
+const remoteTrackingRefPrefix = (remote: string): string => `refs/remotes/${remote}/`;
 
 /**
  * Ensures `reference` is a tracking ref under `refs/remotes/<remote>/` and returns its branch name.

@@ -62,8 +62,12 @@ export const createRemoteFetchService = (
     RemoteFetchError
   >();
 
-  const runFetch = (key: string, repoPath: string, remote: string) =>
-    gitPort.fetchRemote(repoPath, remote).pipe(
+  const withFetchTimeout = <A>(
+    effect: Effect.Effect<A, RemoteFetchError>,
+    remote: string,
+    details: Record<string, string>,
+  ): Effect.Effect<A, RemoteFetchError> =>
+    effect.pipe(
       Effect.timeoutOrElse({
         duration: FETCH_TIMEOUT,
         orElse: () =>
@@ -71,10 +75,14 @@ export const createRemoteFetchService = (
             new HostOperationError({
               operation: "git.fetch",
               message: `git fetch ${remote} did not finish in time.`,
-              details: { repoPath, remote },
+              details,
             }),
           ),
       }),
+    );
+
+  const runFetch = (key: string, repoPath: string, remote: string) =>
+    withFetchTimeout(gitPort.fetchRemote(repoPath, remote), remote, { repoPath, remote }).pipe(
       Effect.tap(() => Clock.currentTimeMillis.pipe(Effect.map((now) => fetchedAt.set(key, now)))),
     );
 
@@ -84,18 +92,10 @@ export const createRemoteFetchService = (
     sourceRef: string,
     trackingRef: string,
   ) =>
-    gitPort.fetchRemoteTargetRef(repoPath, remote, sourceRef, trackingRef).pipe(
-      Effect.timeoutOrElse({
-        duration: FETCH_TIMEOUT,
-        orElse: () =>
-          Effect.fail(
-            new HostOperationError({
-              operation: "git.fetch",
-              message: `git fetch ${remote} did not finish in time.`,
-              details: { repoPath, remote, sourceRef, trackingRef },
-            }),
-          ),
-      }),
+    withFetchTimeout(
+      gitPort.fetchRemoteTargetRef(repoPath, remote, sourceRef, trackingRef),
+      remote,
+      { repoPath, remote, sourceRef, trackingRef },
     );
 
   return {

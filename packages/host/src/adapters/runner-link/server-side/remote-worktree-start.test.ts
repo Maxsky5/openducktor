@@ -545,6 +545,28 @@ describe("remote worktree starts", () => {
         capableInspection.worktree.success.references[0]?.exists,
     ).toEqual(Result.succeed(true));
 
+    // Multiple references with an explicit fetchRemote fail fast instead of silently discarding earlier refs.
+    const multiRefInspection = await Effect.runPromise(
+      capableStarts.inspectTask({
+        repoPath: "/repo",
+        workspaceId: "repo",
+        taskId: "task-multi-ref",
+        role: "build",
+        targetWorkingDirectory: null,
+        references: ["refs/remotes/origin/main", "refs/remotes/origin/beta"],
+        fetchRemote: "origin",
+      }),
+    );
+    expect(
+      multiRefInspection.worktree !== null &&
+        Result.isSuccess(multiRefInspection.worktree) &&
+        !multiRefInspection.worktree.success.exists &&
+        multiRefInspection.worktree.success.fetch !== undefined &&
+        Result.isFailure(multiRefInspection.worktree.success.fetch) &&
+        multiRefInspection.worktree.success.fetch.failure.message,
+    ).toContain("Expected a single target reference for remote origin, received 2.");
+    expect(fetchCalls).toEqual(["origin"]);
+
     // Simulate an older runner lacking `worktree.fetch_target.v1` over a real embedded runner link:
     // its wire handlers return pre-capability responses without `fetch`/`fetchFailure`, and
     // `git.fetchRemoteShared` must not be called as an unverified worktree fetch.
