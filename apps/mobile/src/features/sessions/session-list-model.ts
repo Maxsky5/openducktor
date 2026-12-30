@@ -462,6 +462,25 @@ export const sessionMenuItems = (
   return items;
 };
 
+/** Swipe shortcuts use the same available actions as the long-press menu. */
+export function sessionSwipeActions(
+  items: readonly ActionMenuItem[],
+  { starting, connected }: { starting: boolean; connected: boolean },
+) {
+  let swipeLeft = null;
+  let swipeRight = null;
+  if (starting) return { swipeLeft, swipeRight };
+  for (const { id, icon, disabled, command, submenu } of items) {
+    if (!icon || disabled || (command && !connected)) continue;
+    if (id === "archive" || id === "discard_draft") {
+      swipeLeft = { id, icon, label: id === "archive" ? "Archive" : "Discard" };
+    } else if (id === "snooze" && submenu) {
+      swipeRight = { id, icon, label: "Snooze" };
+    }
+  }
+  return { swipeLeft, swipeRight };
+}
+
 /** The menu reports the item ID as a string. */
 export const parseSessionMenuAction = (id: string): SessionMenuAction | null => {
   const wakeAt = /^snooze:(\d+)$/.exec(id)?.[1];

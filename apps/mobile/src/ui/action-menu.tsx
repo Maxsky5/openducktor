@@ -4,6 +4,7 @@ import {
   type PropsWithChildren,
   type ReactElement,
   type RefObject,
+  useCallback,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -58,7 +59,7 @@ export type ActionMenuItem<Id extends string = string> = {
 };
 
 /** Opens a menu from code, such as from the long press of a row. */
-export type ActionMenuHandle = { show: () => void };
+export type ActionMenuHandle = { show: (submenuId?: string) => void };
 
 /** The line heights of an item title, a detail line, and the menu title at the default text size. */
 const TITLE_LINE = 22;
@@ -115,14 +116,24 @@ export function ActionMenu<Id extends string = string>({
     onOpenChange,
   );
   const { close } = view;
+  const [initialSubmenu, setInitialSubmenu] = useState<ActionMenuItem<Id>["submenu"]>();
+  const open = useCallback(() => {
+    setInitialSubmenu(undefined);
+    show();
+  }, [show]);
   useImperativeHandle(
     menuRef,
     () => ({
-      show: () => {
-        if (!triggerDisabled) show();
+      show: (submenuId) => {
+        if (triggerDisabled) return;
+        if (submenuId === undefined) return open();
+        const item = items.find((candidate) => candidate.id === submenuId);
+        if (!item?.submenu || item.disabled || (item.command && commandsBlocked)) return;
+        setInitialSubmenu(item.submenu);
+        show();
       },
     }),
-    [show, triggerDisabled],
+    [commandsBlocked, items, open, show, triggerDisabled],
   );
 
   // On iOS, default choices run after the menu closes so they can open a dialog or native picker.
@@ -136,8 +147,8 @@ export function ActionMenu<Id extends string = string>({
     close(() => onSelect(id));
   };
   const triggerValue = useMemo(
-    () => (triggerDisabled ? null : { open: show, onLongPress: openOnLongPress }),
-    [openOnLongPress, show, triggerDisabled],
+    () => (triggerDisabled ? null : { open, onLongPress: openOnLongPress }),
+    [openOnLongPress, open, triggerDisabled],
   );
 
   return (
@@ -147,6 +158,7 @@ export function ActionMenu<Id extends string = string>({
         {({ screen, insets }) => (
           <MenuTriggerContext value={null}>
             <MenuCard
+              initialSubmenu={initialSubmenu}
               title={title}
               titleDetail={titleDetail}
               items={items}
@@ -207,6 +219,7 @@ const menuLayout = <Id extends string>(
 
 /** The card of an open menu. It mounts only while the menu is open. */
 function MenuCard<Id extends string>({
+  initialSubmenu,
   title,
   titleDetail,
   items,
@@ -215,6 +228,7 @@ function MenuCard<Id extends string>({
   commandsBlocked,
   onChoose,
 }: {
+  initialSubmenu: ActionMenuItem<Id>["submenu"];
   title: string | undefined;
   titleDetail: ReactElement | undefined;
   items: readonly ActionMenuItem<Id>[];
@@ -228,7 +242,9 @@ function MenuCard<Id extends string>({
   const [submenu, setSubmenu] = useState<{
     title: string;
     items: readonly ActionMenuItem<Id>[];
-  } | null>(null);
+  } | null>(() =>
+    initialSubmenu ? { title: initialSubmenu.title, items: initialSubmenu.items() } : null,
+  );
   const columns = submenu
     ? splitMenuColumns(orderMenuItems(submenu.items), menuColumns.length)
     : menuColumns;

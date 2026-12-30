@@ -16,7 +16,7 @@ import {
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-entry-labels";
 import { resolveSessionProfileBadge } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { useHostRuntimeProfiles } from "@openducktor/frontend-core/sessions/session-contexts";
-import { memo, type ReactElement, useCallback, useMemo } from "react";
+import { memo, type ReactElement, useCallback, useMemo, useRef } from "react";
 import {
   ActivityIndicator,
   type AccessibilityActionEvent,
@@ -24,11 +24,12 @@ import {
   View,
 } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
+import { useCommandGate } from "@/host-session/active-session-context";
 import type { CommandFailure } from "@/host-session/command-outcome";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { themeStyleCache } from "@/theme/theme-style-cache";
 import { Badge, BadgePlaceholder } from "@/ui/badge";
-import { ActionMenu } from "@/ui/action-menu";
+import { ActionMenu, type ActionMenuHandle } from "@/ui/action-menu";
 import { RoleIcon, RuntimeIcon } from "@/ui/brand-icons";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
@@ -45,6 +46,7 @@ import {
   sessionEntryIconColor,
   sessionEntryTitleColor,
   sessionMenuItems,
+  sessionSwipeActions,
   sessionRowAccessibleLabel,
   type SessionRowSurface,
   sessionRowSurface,
@@ -205,34 +207,12 @@ function SessionContextBadge({ entry }: { entry: SessionNavigationEntry }): Reac
   return null;
 }
 
-function resolveSwipeAction(
-  entry: SessionNavigationEntry,
-  starting: boolean,
-  onArchive: () => void,
-  onDiscardDraft: () => void,
-) {
-  if (entry.context.kind === "workspace_draft") {
-    return {
-      label: "Discard",
-      icon: "trash-2" as const,
-      onAction: onDiscardDraft,
-      enabled: !entry.context.isStarting,
-    };
-  }
-  return {
-    label: "Archive",
-    icon: "archive" as const,
-    onAction: onArchive,
-    enabled: entry.context.kind === "workspace" && !starting,
-  };
-}
-
 /**
  * One session as the desktop sidebar row: the read dot, the workspace, the task status, and what
  * the session asks or when it last worked on the first line; the role or chat icon, the title, and
  * the runtime mark on the second. The row takes the warning color when the session needs you and
  * the running color while it works. A long press opens the session menu. A swipe to the left
- * archives a chat or discards a draft.
+ * shows Archive or Discard. A swipe to the right shows Snooze.
  */
 export const SessionRow = memo(function SessionRow({
   entry,
@@ -281,7 +261,8 @@ export const SessionRow = memo(function SessionRow({
     () => sessionMenuItems(entry, unread, { snoozeSupported }),
     [entry, snoozeSupported, unread],
   );
-  // The snooze choices show in the menu, which the long press action opens.
+  const menu = useRef<ActionMenuHandle>(null);
+  const { open: connected } = useCommandGate();
   const accessibilityActions = useMemo(
     () =>
       items
@@ -291,6 +272,7 @@ export const SessionRow = memo(function SessionRow({
   );
   const select = useCallback(
     (id: string) => {
+      if (id === "snooze") return menu.current?.show(id);
       const action = parseSessionMenuAction(id);
       if (action) onAction(entry, action, unread);
     },
@@ -300,18 +282,13 @@ export const SessionRow = memo(function SessionRow({
     (event: AccessibilityActionEvent) => select(event.nativeEvent.actionName),
     [select],
   );
-  const archive = useCallback(() => onAction(entry, "archive", unread), [entry, onAction, unread]);
-  const discardDraft = useCallback(
-    () => onAction(entry, "discard_draft", unread),
-    [entry, onAction, unread],
-  );
   const open = useCallback(() => {
     swipeGroup.closeOpenRow();
     onOpen(entry);
   }, [entry, onOpen, swipeGroup]);
   const isDraftStarting = entry.context.kind === "workspace_draft" && entry.context.isStarting;
   const rowStarting = starting || isDraftStarting;
-  const swipe = resolveSwipeAction(entry, starting, archive, discardDraft);
+  const swipes = sessionSwipeActions(items, { starting: rowStarting, connected });
   const notStarted = sessionEntryDestination(entry).kind === "not_started";
   const commandCount = useSessionCommandCount(entry);
   const label =
@@ -322,16 +299,14 @@ export const SessionRow = memo(function SessionRow({
 
   return (
     <View style={styles.cell}>
-      <SwipeRow
-        resetKey={entry.key}
-        label={swipe.label}
-        icon={swipe.icon}
-        onAction={swipe.onAction}
-        enabled={swipe.enabled}
-        group={swipeGroup}
-      >
-        {/* A tap opens the session; only a long press opens the session menu. */}
-        <ActionMenu title={entry.title} items={items} onSelect={select} openOnLongPress>
+      <SwipeRow resetKey={entry.key} group={swipeGroup} onAction={select} {...swipes}>
+        <ActionMenu
+          menuRef={menu}
+          title={entry.title}
+          items={items}
+          onSelect={select}
+          openOnLongPress
+        >
           <SessionListPress
             onPress={open}
             onPressIn={() => onPressIn(entry)}
