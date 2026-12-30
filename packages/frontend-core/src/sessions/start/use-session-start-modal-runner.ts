@@ -42,7 +42,7 @@ import { useSessionStartModalCoordinator } from "./use-session-start-modal-coord
 import { useSessionStartKickoffPrompt } from "./use-session-start-kickoff-prompt";
 import { useSessionMcpCapability } from "../../session-mcp/session-mcp-capabilities";
 import { useStartupAttempt } from "../startup/use-startup-attempts";
-import { startupIsPending, startupPhaseEnded } from "../startup/startup-navigation";
+import { startupIsPending } from "../startup/startup-navigation";
 
 type LaunchFields = Pick<
   ResolvedSessionStartDecision,
@@ -428,10 +428,7 @@ export function useSessionStartModalRunner({
           request: requestContext,
         });
         const outcome = startupAttempts.getAttempt(attemptId);
-        if (
-          startupIsPending(outcome) &&
-          (outcome?.operations.length !== 0 || outcome.status.confirmation === "unconfirmed")
-        ) {
+        if (startupIsPending(outcome) && outcome?.operations.length !== 0) {
           pendingRun.cancel();
           return;
         }
@@ -445,7 +442,7 @@ export function useSessionStartModalRunner({
       } catch (error) {
         if (pendingRun.startupAttemptId) {
           const attempt = startupAttempts.getAttempt(pendingRun.startupAttemptId);
-          if (attempt && attempt.operations.length === 0 && !startupPhaseEnded(attempt)) {
+          if (attempt && attempt.operations.length === 0 && startupIsPending(attempt)) {
             startupAttempts.rejectBeforeDispatch(attempt.id, errorMessage(error));
           } else {
             startupAttempts.recordFailure(pendingRun.startupAttemptId, errorMessage(error), false);
@@ -496,8 +493,7 @@ export function useSessionStartModalRunner({
       onEditChoices: () => {
         if (!startupAttemptId) return;
         const attempt = startupAttempts.getAttempt(startupAttemptId);
-        if (attempt?.ownership.state !== "not_saved" || attempt.status.confirmation !== "current")
-          return;
+        if (attempt?.ownership.state !== "not_saved" || attempt.recoveryBlocked) return;
         startupAttempts.dismiss(startupAttemptId);
         if (pendingRunRef.current) delete pendingRunRef.current.startupAttemptId;
       },

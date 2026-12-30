@@ -10,6 +10,7 @@ import type {
 import type { HostConnection } from "../../connection/host-connection";
 import { HostInvokeError } from "@openducktor/host-client";
 import type { AgentChatComposerDraft } from "../../drafts/agent-chat-composer-draft";
+import { errorMessage } from "../../lib/errors";
 import { createListeners } from "../../lib/listeners";
 import type { SessionNavigationTarget } from "../navigation/session-navigation-target";
 import {
@@ -18,13 +19,11 @@ import {
   startupInstructionDelivered,
   startupIsPending,
   startupNavigationTarget,
-  startupPhaseEnded,
 } from "./startup-navigation";
 import { startupHasWarningOrFailure } from "./startup-trace";
 
 export type StartupAttemptStatus = {
   phase: "submitting" | "waiting" | "running" | "settling" | "ready" | "failed" | "canceled";
-  confirmation: "current" | "unconfirmed";
   successExpiresAt?: number;
 };
 
@@ -57,6 +56,8 @@ export type StartupAttempt = {
   toastHidden?: boolean;
   navigationTarget?: SessionNavigationTarget;
   recoveryActions?: readonly StartupRecoveryAction[];
+  /** Blocks blind retry/edit actions when a dispatched failure lacked host confirmation. */
+  recoveryBlocked?: boolean;
   error?: string;
 };
 
@@ -103,8 +104,8 @@ export const createStartupAttemptStore = (
     const entry = entries.get(id);
     if (!entry || disposed) return;
     const next = change(entry.attempt);
-    // A hidden toast shows its outcome when the start ends, also an outcome without confirmation.
-    if (next.toastHidden && (startupPhaseEnded(next) || next.presentation !== "notification")) {
+    // A hidden toast shows its outcome when the start ends.
+    if (next.toastHidden && (!startupIsPending(next) || next.presentation !== "notification")) {
       const { toastHidden: _shown, ...shown } = next;
       entry.attempt = shown;
     } else {
@@ -164,27 +165,32 @@ export const createStartupAttemptStore = (
     const operationIndex = entry.operationIds.indexOf(progress.context.operationId);
     const newerSaved =
       progress.ownership.state === "saved" && operationIndex >= entry.savedOperationIndex;
-    const ownership =
-      entry.attempt.ownership.state === "saved" && !newerSaved
-        ? entry.attempt.ownership
-        : progress.ownership;
+    const preserveOwnership =
+      (entry.attempt.ownership.state === "saved" || entry.attempt.recoveryBlocked) && !newerSaved;
+    const ownership = preserveOwnership ? entry.attempt.ownership : progress.ownership;
     if (newerSaved) {
       entry.savedOperationIndex = operationIndex;
       notifyWorkspaceOwnershipSaved(entry, ownership);
     }
     const latestOperation = progress.context.operationId === entry.operationIds.at(-1);
+    const ownsStatus =
+      latestOperation && !entry.instructionRetryOwned && !entry.attempt.recoveryBlocked;
     let phase: StartupAttemptStatus["phase"] = entry.attempt.status.phase;
-    // The explicit message retry owns its status across later launch-action results.
-    if (!entry.instructionRetryOwned && latestOperation) {
+    // The explicit message retry or a blocked failure keeps its status across late host updates.
+    if (ownsStatus) {
       if (progress.phase !== "completed") phase = progress.phase;
       else if (phase === "submitting") phase = "running";
     }
     const failure = progress.steps.find((step) => step.state === "failed")?.failure;
     const navigationTarget = startupNavigationTarget(entry.attempt, ownership);
-    const instruction =
-      entry.instructionRetryOwned || startupInstructionDelivered(entry.attempt.instruction)
-        ? entry.attempt.instruction
-        : (progress.instruction ?? entry.attempt.instruction);
+    let instruction = entry.attempt.instruction;
+    if (
+      !entry.instructionRetryOwned &&
+      !startupInstructionDelivered(instruction) &&
+      (!entry.attempt.recoveryBlocked || startupInstructionDelivered(progress.instruction))
+    ) {
+      instruction = progress.instruction ?? instruction;
+    }
     update(entry.attempt.id, (attempt) => ({
       ...attempt,
       operations,
@@ -192,17 +198,13 @@ export const createStartupAttemptStore = (
       status: {
         ...attempt.status,
         phase,
-        confirmation:
-          latestOperation && !entry.instructionRetryOwned ? "current" : attempt.status.confirmation,
       },
       ...(latestOperation && progress.prepared && { prepared: progress.prepared }),
       ...(navigationTarget && { navigationTarget }),
       ...(instruction && { instruction }),
-      ...(!entry.instructionRetryOwned &&
-        latestOperation &&
-        failure && { error: `${failure.message} ${failure.nextAction}` }),
+      ...(ownsStatus && failure && { error: `${failure.message} ${failure.nextAction}` }),
     }));
-    if (latestOperation && ownership.state === "saved" && progress.prepared) {
+    if (ownsStatus && ownership.state === "saved" && progress.prepared) {
       entry.adoption ??= preparation.adopt(progress).then(
         () => true,
         (cause: unknown) => {
@@ -210,11 +212,9 @@ export const createStartupAttemptStore = (
             entries.get(entry.attempt.id) === entry &&
             entry.operationIds.at(-1) === progress.context.operationId
           )
-            update(entry.attempt.id, (attempt) => ({
-              ...attempt,
-              error: cause instanceof Error ? cause.message : String(cause),
-              status: { ...attempt.status, confirmation: "unconfirmed" },
-            }));
+            update(entry.attempt.id, (attempt) =>
+              failedAttempt(attempt, errorMessage(cause), false),
+            );
           return false;
         },
       );
@@ -231,11 +231,13 @@ export const createStartupAttemptStore = (
         )
           return;
         if (!progress.prepared || !preparation.isCurrent(current.attempt.id, progress.prepared)) {
-          update(current.attempt.id, (attempt) => ({
-            ...attempt,
-            status: { ...attempt.status, confirmation: "unconfirmed" },
-            error: "The session start is not confirmed. Check the session before you try again.",
-          }));
+          update(current.attempt.id, (attempt) =>
+            failedAttempt(
+              attempt,
+              "The session start is not confirmed. Check the session before you try again.",
+              false,
+            ),
+          );
           return;
         }
         if (
@@ -256,15 +258,6 @@ export const createStartupAttemptStore = (
           if (event.hostChanged) {
             for (const id of entries.keys()) preparation.release(id);
             entries.clear();
-            publish();
-          } else if (event.missedEventNames.includes("startup")) {
-            for (const entry of entries.values()) {
-              if (startupPhaseEnded(entry.attempt)) continue;
-              entry.attempt = {
-                ...entry.attempt,
-                status: { ...entry.attempt.status, confirmation: "unconfirmed" },
-              };
-            }
             publish();
           }
           return;
@@ -292,7 +285,6 @@ export const createStartupAttemptStore = (
         entry !== undefined &&
         entry.completedOperationId !== null &&
         entry.attempt.status.phase === "ready" &&
-        entry.attempt.status.confirmation === "current" &&
         entry.attempt.prepared !== undefined &&
         preparation.isCurrent(id, entry.attempt.prepared)
       );
@@ -314,7 +306,7 @@ export const createStartupAttemptStore = (
         ...(input.roleLabel && { roleLabel: input.roleLabel }),
         ...(input.submittedComposer && { submittedComposer: input.submittedComposer }),
         presentation: input.presentation,
-        status: { phase: "submitting", confirmation: "current" },
+        status: { phase: "submitting" },
         operations: [],
         ownership: { state: "unknown" },
         instructionRequired: input.instructionRequired ?? false,
@@ -346,10 +338,15 @@ export const createStartupAttemptStore = (
       entry.instructionRetryOwned = false;
       entry.operationIds.push(context.operationId);
       update(id, (attempt) => {
-        const { error: _error, recoveryActions: _actions, ...rest } = attempt;
+        const {
+          error: _error,
+          recoveryActions: _actions,
+          recoveryBlocked: _blocked,
+          ...rest
+        } = attempt;
         return {
           ...rest,
-          status: { ...attempt.status, phase: "submitting", confirmation: "current" },
+          status: { ...attempt.status, phase: "submitting" },
         };
       });
       let dispatched = false;
@@ -372,28 +369,23 @@ export const createStartupAttemptStore = (
         if (progress) accept(progress);
         if (entries.get(id) !== entry || disposed) throw cause;
         update(id, (attempt) => {
-          if (
-            !progress &&
-            attempt.status.confirmation === "current" &&
-            startupPhaseEnded(attempt)
-          ) {
+          if (!progress && !startupIsPending(attempt)) {
             if (attempt.status.phase === "failed" && !attempt.error) {
-              return { ...attempt, error: cause instanceof Error ? cause.message : String(cause) };
+              return { ...attempt, error: errorMessage(cause) };
             }
             return attempt;
           }
+          const unconfirmed = !progress && dispatched;
+          const failed = failedAttempt(attempt, errorMessage(cause), !unconfirmed);
           return {
-            ...attempt,
+            ...failed,
             ...(!dispatched &&
               attempt.ownership.state !== "saved" && {
                 ownership: { state: "not_saved" as const },
               }),
-            error: cause instanceof Error ? cause.message : String(cause),
-            status: {
-              ...attempt.status,
-              phase: progress?.phase === "canceled" ? "canceled" : "failed",
-              confirmation: progress || !dispatched ? "current" : "unconfirmed",
-            },
+            ...(progress?.phase === "canceled" && {
+              status: { ...failed.status, phase: "canceled" as const },
+            }),
           };
         });
         throw cause;
@@ -426,19 +418,18 @@ export const createStartupAttemptStore = (
           !attempt.prepared ||
           !preparation.isCurrent(id, attempt.prepared)
         ) {
-          const { recoveryActions: _actions, ...retained } = attempt;
           let message = "The session start is not confirmed.";
           if (attempt.instruction?.state === "accepted")
             message = "The message was sent, but the session start is not confirmed.";
           else if (attempt.instruction?.state === "queued")
             message = "The message is queued, but the session start is not confirmed.";
-          return {
-            ...retained,
-            status: { ...attempt.status, phase: "running", confirmation: "unconfirmed" },
-            error: [`${message} Check the session before you start or send again.`, entry.warning]
+          return failedAttempt(
+            attempt,
+            [`${message} Check the session before you start or send again.`, entry.warning]
               .filter(Boolean)
               .join(" "),
-          };
+            false,
+          );
         }
         if (
           !options?.preparedOnly &&
@@ -459,7 +450,7 @@ export const createStartupAttemptStore = (
       const { attempt } = entry;
       if (
         attempt.status.phase !== "failed" ||
-        attempt.status.confirmation !== "current" ||
+        attempt.recoveryBlocked ||
         attempt.instruction?.state !== "not_sent"
       )
         return false;
@@ -474,39 +465,23 @@ export const createStartupAttemptStore = (
       });
       return true;
     },
-    fail(id: string, message: string, confirmed = true) {
-      update(id, (attempt) => ({
-        ...attempt,
-        error: message,
-        status: {
-          ...attempt.status,
-          phase: "failed",
-          confirmation: confirmed ? "current" : "unconfirmed",
-        },
-      }));
+    fail(id: string, message: string, allowRecovery = true) {
+      update(id, (attempt) => failedAttempt(attempt, message, allowRecovery));
     },
     /**
      * Records a failure on an unsettled attempt, or attaches the failure text when a settled failed
-     * snapshot carried no step failure (preserving its existing confirmation state). Leaves
+     * snapshot carried no step failure (preserving its existing recovery state). Leaves
      * ready/canceled attempts and already-explained failures untouched.
      */
-    recordFailure(id: string, message: string, confirmed = true) {
+    recordFailure(id: string, message: string, allowRecovery = true) {
       update(id, (attempt) => {
-        if (startupPhaseEnded(attempt)) {
+        if (!startupIsPending(attempt)) {
           if (attempt.status.phase === "failed" && !attempt.error) {
             return { ...attempt, error: message };
           }
           return attempt;
         }
-        return {
-          ...attempt,
-          error: message,
-          status: {
-            ...attempt.status,
-            phase: "failed",
-            confirmation: confirmed ? "current" : "unconfirmed",
-          },
-        };
+        return failedAttempt(attempt, message, allowRecovery);
       });
     },
     setWarning(id: string, error: string) {
@@ -516,14 +491,16 @@ export const createStartupAttemptStore = (
     },
     rejectBeforeDispatch(id: string, message: string) {
       update(id, (attempt) => ({
-        ...attempt,
+        ...failedAttempt(attempt, message),
         ownership: attempt.ownership.state === "saved" ? attempt.ownership : { state: "not_saved" },
-        error: message,
-        status: { ...attempt.status, phase: "failed", confirmation: "current" },
       }));
     },
     setRecoveryActions(id: string, recoveryActions: readonly StartupRecoveryAction[]) {
-      update(id, (attempt) => ({ ...attempt, recoveryActions }));
+      update(id, (attempt) =>
+        attempt.recoveryBlocked && recoveryActions.length > 0
+          ? attempt
+          : { ...attempt, recoveryActions },
+      );
     },
     continueInBackground,
     returnToInline,
@@ -560,16 +537,12 @@ export const createStartupAttemptStore = (
         });
       };
     },
-    /**
-     * Ends a settled start. A pending start keeps running, and its toast hides until it ends. A toast
-     * whose phase ended without confirmation closes for good, as its outcome may never arrive.
-     */
+    /** Ends a settled start. A pending start keeps running, and its toast hides until it ends. */
     dismiss(id: string) {
       const attempt = entries.get(id)?.attempt;
       if (!attempt) return;
-      const notification = attempt.presentation === "notification";
-      if (!startupIsPending(attempt) || (notification && startupPhaseEnded(attempt))) release(id);
-      else if (notification && !attempt.toastHidden)
+      if (!startupIsPending(attempt)) release(id);
+      else if (attempt.presentation === "notification" && !attempt.toastHidden)
         update(id, (current) => ({ ...current, toastHidden: true }));
     },
     handoff(id: string): boolean {
@@ -597,14 +570,44 @@ export const createStartupAttemptStore = (
   };
 };
 
+const failedAttempt = (
+  attempt: StartupAttempt,
+  error: string,
+  allowRecovery = true,
+): StartupAttempt => {
+  const canRecover = allowRecovery && !attempt.recoveryBlocked;
+  const { recoveryActions: _actions, recoveryBlocked: _blocked, ...retained } = attempt;
+  const ownership =
+    !canRecover && attempt.ownership.state === "not_saved"
+      ? { state: "unknown" as const }
+      : attempt.ownership;
+  const instruction =
+    !canRecover &&
+    attempt.instructionRequired &&
+    (attempt.instruction === undefined || attempt.instruction.state === "submitting")
+      ? { state: "unknown" as const }
+      : attempt.instruction;
+  return {
+    ...retained,
+    ownership,
+    ...(instruction && { instruction }),
+    error,
+    ...(canRecover && attempt.recoveryActions && { recoveryActions: attempt.recoveryActions }),
+    ...(!canRecover && { recoveryBlocked: true }),
+    status: {
+      ...attempt.status,
+      phase: "failed",
+    },
+  };
+};
+
 const readyAttempt = (attempt: StartupAttempt, warning?: string): StartupAttempt => {
-  const { error: _error, recoveryActions: _actions, ...rest } = attempt;
+  const { error: _error, recoveryActions: _actions, recoveryBlocked: _blocked, ...rest } = attempt;
   return {
     ...rest,
     ...(warning && { error: warning }),
     status: {
       phase: "ready",
-      confirmation: "current",
       successExpiresAt: attempt.status.successExpiresAt ?? Date.now() + 10_000,
     },
   };

@@ -30,7 +30,6 @@ import { useOpenStartupSession } from "./use-open-startup-session";
 import { StartupExpandChevron, StartupStepCounter } from "./startup-card-parts";
 import { retainStartupPresentations, startupPresentation } from "./startup-presentation";
 import {
-  STARTUP_UNCONFIRMED_MESSAGE,
   startupActivity,
   startupIssue,
   startupOrigin,
@@ -154,9 +153,6 @@ function StartupNotice({ attempt }: { attempt: StartupAttempt }): null {
             <div className={cn("flex min-w-0 flex-col gap-1", STARTUP_TEXT_INSET)}>
               <p className="break-words">{startupOrigin(attempt)}</p>
               {activity && (!expanded || !hasTrace) ? <p>{activity}</p> : null}
-              {!expanded && attempt.status.confirmation === "unconfirmed" ? (
-                <p className="text-warning-surface-foreground">{STARTUP_UNCONFIRMED_MESSAGE}</p>
-              ) : null}
               {!expanded && issue ? (
                 <p role="alert" className="break-words text-destructive">
                   {issue}

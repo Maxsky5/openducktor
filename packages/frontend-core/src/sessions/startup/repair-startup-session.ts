@@ -78,7 +78,7 @@ export function installStartupSessionRepair(
   if (
     attempt?.ownership.state !== "saved" ||
     attempt.status.phase !== "failed" ||
-    attempt.status.confirmation !== "current" ||
+    attempt.recoveryBlocked ||
     attempt.prepared
   )
     return;
@@ -91,7 +91,7 @@ export function installStartupSessionRepair(
         if (
           current?.ownership.state !== "saved" ||
           current.status.phase !== "failed" ||
-          current.status.confirmation !== "current"
+          current.recoveryBlocked
         )
           return;
         const target = current.ownership.target;

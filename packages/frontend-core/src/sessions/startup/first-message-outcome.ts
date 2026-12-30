@@ -8,6 +8,7 @@ export const firstMessageOutcome = (attempt: StartupAttempt | null): boolean | n
   const instruction = attempt.instruction?.state;
   if (instruction === "accepted" || instruction === "queued" || attempt.status.phase === "ready")
     return true;
+  if (attempt.recoveryBlocked || instruction === "unknown") return null;
   // A failure before the save offers Retry, which sends the same message again.
   return attempt.ownership.state === "saved" && !startupIsPending(attempt) ? false : null;
 };

@@ -1005,7 +1005,7 @@ describe("KanbanPage session start modal flow", () => {
     expect(renderer.getStartupAttempts()).toMatchObject([
       {
         presentation: "notification",
-        status: { phase: "ready", confirmation: "current", successExpiresAt: expect.any(Number) },
+        status: { phase: "ready", successExpiresAt: expect.any(Number) },
         navigationTarget: {
           kind: "task_session",
           workspaceId: "repo",
@@ -1099,7 +1099,7 @@ describe("KanbanPage session start modal flow", () => {
       expect(toastErrorMock).not.toHaveBeenCalled();
       expect(renderer.getStartupAttempts()).toMatchObject([
         {
-          status: { phase: "failed", confirmation: "current" },
+          status: { phase: "failed" },
           ownership: {
             state: "saved",
             target: { kind: "task", record: { externalSessionId: "session-1" } },
@@ -1140,7 +1140,7 @@ describe("KanbanPage session start modal flow", () => {
     );
     expect(renderer.getStartupAttempts()).toMatchObject([
       {
-        status: { phase: "failed", confirmation: "current" },
+        status: { phase: "failed" },
         ownership: { state: "not_saved" },
         error: expect.stringContaining("Worktree path already exists"),
       },

@@ -27,10 +27,7 @@ export function startupStepHasDetails(step: StartupStep): boolean {
 
 export function startupIsCleanReady(attempt: StartupAttempt | null | undefined): boolean {
   return Boolean(
-    attempt &&
-    !startupIsPending(attempt) &&
-    attempt.status.phase === "ready" &&
-    !startupHasWarningOrFailure(attempt),
+    attempt && attempt.status.phase === "ready" && !startupHasWarningOrFailure(attempt),
   );
 }
 
@@ -124,7 +121,6 @@ export function startupHasWarningOrFailure(attempt: StartupAttempt | null): bool
   if (
     attempt.status.phase === "failed" ||
     attempt.status.phase === "canceled" ||
-    attempt.status.confirmation === "unconfirmed" ||
     attempt.instruction?.state === "unknown" ||
     Boolean(attempt.error)
   ) {

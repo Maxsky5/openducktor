@@ -129,7 +129,7 @@ test("claims repair before observation and preserves its saved target when obser
     throw new Error("Reopen the workspace to observe session progress.");
   });
   const command = store.operation(id, perform, { beforeDispatch: observation });
-  expect(store.getAttempt(id)?.status).toEqual({ phase: "submitting", confirmation: "current" });
+  expect(store.getAttempt(id)?.status).toEqual({ phase: "submitting" });
   expect(store.getAttempt(id)?.recoveryActions).toBeUndefined();
   expect(observation).not.toHaveBeenCalled();
   admit();
@@ -137,7 +137,7 @@ test("claims repair before observation and preserves its saved target when obser
   expect(failure).toMatchObject({ message: "Reopen the workspace to observe session progress." });
   expect(perform).not.toHaveBeenCalled();
   expect(store.getAttempt(id)?.ownership).toEqual(ownership);
-  expect(store.getAttempt(id)?.status).toEqual({ phase: "failed", confirmation: "current" });
+  expect(store.getAttempt(id)?.status).toEqual({ phase: "failed" });
   store.dispose();
 });
 
@@ -170,7 +170,7 @@ test.each(["release", "dispose"] as const)(
   },
 );
 
-test("only startup coverage loss marks outstanding work unconfirmed and host replacement releases it", async () => {
+test("reconnect keeps outstanding work running on the same host and host replacement releases it", async () => {
   const { store, id, admit, event } = harness();
   let context!: StartupOperationContext;
   const command = store.operation(id, async (captured) => {
@@ -179,16 +179,12 @@ test("only startup coverage loss marks outstanding work unconfirmed and host rep
   });
   admit();
   await command;
-  await event(connectionReconnectedEvent(true, { missedEventNames: ["run"], hostChanged: false }));
-  expect(store.getAttempt(id)?.status.confirmation).toBe("current");
   await event(
     connectionReconnectedEvent(true, { missedEventNames: ["startup"], hostChanged: false }),
   );
-  expect(store.getAttempt(id)?.status.confirmation).toBe("unconfirmed");
-  await event({ channel: "openducktor://session-startup-progress", payload: progress(context, 1) });
-  expect(store.getAttempt(id)?.status.confirmation).toBe("unconfirmed");
+  expect(store.getAttempt(id)?.status).toEqual({ phase: "running" });
   await event({ channel: "openducktor://session-startup-progress", payload: progress(context, 3) });
-  expect(store.getAttempt(id)?.status.confirmation).toBe("current");
+  expect(store.getAttempt(id)?.status).toEqual({ phase: "running" });
   await event(connectionReconnectedEvent(false, { missedEventNames: [], hostChanged: true }));
   await event({ channel: "openducktor://session-startup-progress", payload: progress(context, 4) });
   expect(store.getSnapshot()).toEqual([]);
@@ -286,7 +282,7 @@ test("a closed toast of a pending start hides until the start ends or returns in
   store.dispose();
 });
 
-test("a hidden toast shows again when its start fails without confirmation, and then closes for good", async () => {
+test("a hidden toast shows again when its start fails without recovery, and then closes for good", async () => {
   const { store, id, admit } = harness(undefined, "notification");
   const command = store.operation(id, async (context) => ({
     startupProgress: progress(context, 1),
@@ -296,13 +292,94 @@ test("a hidden toast shows again when its start fails without confirmation, and 
   store.dismiss(id);
   expect(store.getAttempt(id)?.toastHidden).toBe(true);
   store.fail(id, "The reply was lost.", false);
-  expect(store.getAttempt(id)?.status).toMatchObject({
-    phase: "failed",
-    confirmation: "unconfirmed",
+  expect(store.getAttempt(id)).toMatchObject({
+    status: { phase: "failed" },
+    recoveryBlocked: true,
   });
   expect(store.getAttempt(id)?.toastHidden).toBeUndefined();
   store.dismiss(id);
   expect(store.getAttempt(id)).toBeNull();
+  store.dispose();
+});
+
+test("adoption failure ends the attempt so late running/completed events keep it failed, dismiss releases it, and leaving inline never resurrects a toast", async () => {
+  const { store, id, admit, event } = harness(
+    {
+      adopt: async () => {
+        throw new Error(
+          "The session start is not confirmed. Check the session before you start it again.",
+        );
+      },
+      isCurrent: () => false,
+      release: () => {},
+    },
+    "notification",
+  );
+  const command = store.operation(id, async (captured) => {
+    await event({
+      channel: "openducktor://session-startup-progress",
+      payload: { ...preparedProgress(captured, 1), phase: "running" },
+    });
+    await Promise.resolve();
+    await event({
+      channel: "openducktor://session-startup-progress",
+      payload: { ...preparedProgress(captured, 2), phase: "running" },
+    });
+    return { startupProgress: preparedProgress(captured, 3) };
+  });
+  admit();
+  await command;
+  await store.complete(id);
+  expect(store.getAttempt(id)).toMatchObject({
+    status: { phase: "failed" },
+    recoveryBlocked: true,
+    error: "The session start is not confirmed. Check the session before you start it again.",
+  });
+  expect(canOpenStartupSession(store.getAttempt(id))).toBe(true);
+  const releaseInline = store.attachInlineView(id, { returnFromNotification: true });
+  releaseInline();
+  await Promise.resolve();
+  expect(store.getAttempt(id)?.presentation).toBe("inline");
+  store.dismiss(id);
+  expect(store.getAttempt(id)).toBeNull();
+  store.dispose();
+});
+
+test("late pre-save snapshots cannot reopen or downgrade ownership/instruction on a recovery-blocked failure", async () => {
+  const { store, id, admit, event } = harness();
+  let context!: StartupOperationContext;
+  const failed = store.operation(id, async (captured) => {
+    context = captured;
+    await event({
+      channel: "openducktor://session-startup-progress",
+      payload: progress(captured, 1, {
+        ownership: { state: "not_saved" },
+        instruction: { state: "submitting" },
+      }),
+    });
+    throw new Error("Connection lost");
+  });
+  admit();
+  await failed.catch(() => {});
+  expect(store.getAttempt(id)).toMatchObject({
+    status: { phase: "failed" },
+    recoveryBlocked: true,
+    ownership: { state: "unknown" },
+  });
+  await event({
+    channel: "openducktor://session-startup-progress",
+    payload: progress(context, 2, {
+      phase: "running",
+      ownership: { state: "not_saved" },
+      instruction: { state: "not_sent" },
+    }),
+  });
+  expect(store.getAttempt(id)).toMatchObject({
+    status: { phase: "failed" },
+    recoveryBlocked: true,
+    ownership: { state: "unknown" },
+  });
+  expect(store.getAttempt(id)?.instruction?.state).not.toBe("not_sent");
   store.dispose();
 });
 
@@ -364,7 +441,6 @@ test("an older adoption failure cannot settle or invalidate a newer operation", 
     await oldCompletion;
     expect(store.getAttempt(id)?.status).toMatchObject({
       phase: "waiting",
-      confirmation: "current",
     });
     expect(store.getAttempt(id)?.error).toBeUndefined();
     expect(store.isReadyForHandoff(id)).toBe(false);
@@ -420,7 +496,7 @@ test("late action results stay in their old operation without changing a running
     ];
     await event({ channel: "openducktor://session-startup-progress", payload: old });
     const current = store.getAttempt(id);
-    expect(current?.status).toMatchObject({ phase: "running", confirmation: "current" });
+    expect(current?.status).toMatchObject({ phase: "running" });
     expect(current?.prepared?.liveStateSequence).toBe(2);
     expect(current?.error).toBeUndefined();
     expect(canOpenStartupSession(current)).toBe(false);
@@ -482,9 +558,43 @@ test("rejected operation preserves cause error when a settled failed snapshot ca
       "Target branch origin/ephemeral no longer exists on remote origin.",
     );
     expect(store.getAttempt(id)).toMatchObject({
-      status: { phase: "failed", confirmation: "current" },
+      status: { phase: "failed" },
       error: "Target branch origin/ephemeral no longer exists on remote origin.",
     });
+  } finally {
+    store.dispose();
+  }
+});
+
+test("subsequent fail() preserves recoveryBlocked after a failed adoption until a new operation runs", async () => {
+  const { store, id, admit } = harness({
+    adopt: () => Promise.reject(new Error("Replay gap.")),
+    isCurrent: () => false,
+    release: () => {},
+  });
+  try {
+    const running = store.operation(id, async (context) => ({
+      startupProgress: { ...preparedProgress(context, 1), phase: "failed" as const },
+    }));
+    admit();
+    await running;
+    await Promise.resolve();
+    expect(store.getAttempt(id)?.recoveryBlocked).toBe(true);
+
+    store.fail(id, "First message failed to send.");
+    store.setInstruction(id, { state: "not_sent" });
+    store.setRecoveryActions(id, [{ kind: "retry_message", label: "Send again", run: () => {} }]);
+
+    const blocked = store.getAttempt(id);
+    expect(blocked?.status).toMatchObject({ phase: "failed" });
+    expect(blocked?.recoveryBlocked).toBe(true);
+    expect(blocked?.recoveryActions).toBeUndefined();
+    expect(store.beginInstructionRetry(id)).toBe(false);
+
+    await store.operation(id, async (context) => ({
+      startupProgress: progress(context, 1, { phase: "running" }),
+    }));
+    expect(store.getAttempt(id)?.recoveryBlocked).toBeUndefined();
   } finally {
     store.dispose();
   }

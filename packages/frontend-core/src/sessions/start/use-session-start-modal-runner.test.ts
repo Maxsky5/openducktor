@@ -378,7 +378,7 @@ describe("useSessionStartModalRunner failures", () => {
         if (presentation === "notification")
           expect(connection.startupAttempts.getAttempt(id)).toMatchObject({
             presentation: "notification",
-            status: { phase: "failed", confirmation: "current" },
+            status: { phase: "failed" },
             error: "The host refused the start.",
           });
         else expect(connection.startupAttempts.getAttempt(id)).toBeNull();
@@ -484,24 +484,20 @@ test.each([
     expect(modal?.open).toBe(true);
     expect(modal?.requestId).toBe(requestId);
     expect(modal?.phase).toEqual({ kind: "progress", startupAttemptId: attempt.id });
-    expect(modal?.isStarting).toBe(outcome === "unconfirmed");
+    expect(modal?.isStarting).toBe(false);
     expect(attempt).toMatchObject({
       presentation: "dialog",
       ownership: { state: "saved", target: { record } },
-      status: {
-        phase: outcome === "unconfirmed" ? "running" : "failed",
-        confirmation: outcome === "unconfirmed" ? "unconfirmed" : "current",
-      },
+      status: { phase: "failed" },
+      ...(outcome === "unconfirmed" && { recoveryBlocked: true }),
     });
     expect(connection.startupAttempts.isReadyForHandoff(attempt.id)).toBe(false);
-    if (outcome === "unconfirmed") {
-      expect(callerSettled).toBe(true);
-      expect(callerResult).toBeUndefined();
-    }
     if (leave === "dialog") {
       await harness.run((runner) => runner.sessionStartModal?.onOpenChange(false));
-      expect(harness.getLatest().sessionStartModal?.open).toBe(true);
-      expect(connection.startupAttempts.getAttempt(attempt.id)?.presentation).toBe("dialog");
+      expect(harness.getLatest().sessionStartModal).toBeNull();
+      expect(connection.startupAttempts.getAttempt(attempt.id)).toBeNull();
+      expect(callerSettled).toBe(true);
+      expect(callerResult).toBeUndefined();
     } else {
       if (leave === "background") {
         await harness.run((runner) => runner.sessionStartModal?.onContinueInBackground());

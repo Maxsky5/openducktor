@@ -85,7 +85,7 @@ export function installWorkflowStartupRecovery({
   if (
     attempt?.ownership.state !== "saved" ||
     attempt.status.phase !== "failed" ||
-    attempt.status.confirmation !== "current"
+    attempt.recoveryBlocked
   )
     return;
   const reinstall = (): void =>
@@ -127,7 +127,7 @@ export function installWorkflowStartupRecovery({
           current?.ownership.state !== "saved" ||
           current.ownership.target.kind !== "task" ||
           current.status.phase !== "failed" ||
-          current.status.confirmation !== "current"
+          current.recoveryBlocked
         )
           return;
         const record = current.ownership.target.record;
@@ -173,7 +173,7 @@ export function installWorkflowStartupRecovery({
           if (!outcome.startupProgress?.prepared)
             throw new Error("The session start is not confirmed. Check the session.");
           await attempts.complete(id);
-          if (attempts.getAttempt(id)?.status.confirmation !== "current") return;
+          if (attempts.getAttempt(id)?.recoveryBlocked) return;
           if (current.instructionRequired && !startupInstructionDelivered(current.instruction)) {
             if (retryInstruction) {
               attempts.fail(id, "The session is ready, but the first message was not sent.");

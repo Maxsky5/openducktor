@@ -95,38 +95,6 @@ function StartupTraceHeader({
   );
 }
 
-function StartupTraceConfirmationBanner({
-  attempt,
-  showHeader,
-  hasRows,
-  progress,
-}: {
-  attempt: StartupAttempt;
-  showHeader: boolean;
-  hasRows: boolean;
-  progress: ReturnType<typeof startupStepCounts>;
-}): ReactElement | null {
-  if (attempt.status.confirmation === "unconfirmed") {
-    return (
-      <p
-        role="status"
-        className="rounded-md border border-warning-border bg-warning-surface px-3 py-2 text-xs text-warning-surface-foreground"
-      >
-        The session start is not confirmed. Check the session before you start or send again.
-      </p>
-    );
-  }
-  if (!showHeader && hasRows) {
-    return (
-      <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-        {phaseLabels[attempt.status.phase]}
-        {progress.total ? `. ${progress.completed} of ${progress.total} steps` : ""}
-      </p>
-    );
-  }
-  return null;
-}
-
 export function StartupTrace({
   attempt,
   className,
@@ -182,12 +150,12 @@ export function StartupTrace({
           isPanel && "flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]",
         )}
       >
-        <StartupTraceConfirmationBanner
-          attempt={attempt}
-          showHeader={showHeader}
-          hasRows={rows.length > 0}
-          progress={progress}
-        />
+        {!showHeader && rows.length > 0 ? (
+          <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+            {phaseLabels[attempt.status.phase]}
+            {progress.total ? `. ${progress.completed} of ${progress.total} steps` : ""}
+          </p>
+        ) : null}
         {rows.length > 0 ? (
           <Trace>
             <ul aria-label="Session startup steps" className="flex w-full min-w-0 flex-col gap-0.5">
@@ -283,7 +251,7 @@ function StartupInstructionStatus({
 
 function StartupStatus({ attempt }: { attempt: StartupAttempt }): ReactElement {
   const pending = startupIsPending(attempt);
-  const ready = !pending && attempt.status.phase === "ready";
+  const ready = attempt.status.phase === "ready";
   let Icon = OctagonAlert;
   if (pending) Icon = LoaderCircle;
   else if (ready) Icon = Check;
@@ -306,9 +274,7 @@ function StartupStatus({ attempt }: { attempt: StartupAttempt }): ReactElement {
           )}
         />
       </TraceIcon>
-      {pending && attempt.status.phase === "ready"
-        ? "Waiting for session confirmation"
-        : phaseLabels[attempt.status.phase]}
+      {phaseLabels[attempt.status.phase]}
     </p>
   );
 }
