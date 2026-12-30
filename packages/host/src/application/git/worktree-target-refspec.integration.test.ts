@@ -19,7 +19,7 @@ afterEach(async () => {
 });
 
 describe("worktree target refspec and @{upstream} integration (real Git)", () => {
-  test("restricted refspec preserves non-head mappings, updates and stops on deleted targets, and single-branch clone checks upstream before creation", async () => {
+  test("restricted refspec preserves non-head mappings and stops on deleted targets", async () => {
     const fixture = await createTwoCloneFixture(tempDirs);
     const runnerBId = "00000000-0000-4000-8000-0000000000b8";
 
@@ -110,8 +110,12 @@ describe("worktree target refspec and @{upstream} integration (real Git)", () =>
     expect(deletedError.message).toContain("origin/beta");
     expect(deletedError.message).toContain("no longer exists on remote origin");
     expect(runGit(fixture.cloneB, ["rev-parse", "refs/remotes/origin/pr/42"])).toBe(pr42Oid);
+  }, 15_000);
 
-    // 4. Pure single-branch clone of `main` (without `develop` or `odt/*` mapped) reports the exact
+  test("single-branch clone checks upstream refspec before creation and succeeds once odt/* is mapped", async () => {
+    const fixture = await createTwoCloneFixture(tempDirs);
+
+    // Pure single-branch clone of `main` (without `develop` or `odt/*` mapped) reports the exact
     // upstream refspec requirement BEFORE creating any branch or worktree, keeping config untouched.
     const singleClone = path.join(fixture.root, "single-branch-clone");
     const singleWorktreeBase = path.join(fixture.root, "single-branch-worktrees");
@@ -225,9 +229,9 @@ describe("worktree target refspec and @{upstream} integration (real Git)", () =>
         "@{upstream}",
       ]),
     ).toBe("origin/odt/single-ws");
-  });
+  }, 15_000);
 
-  test("@{upstream} fetches remote tracked upstream including renamed tracking refs, skips local upstream and existing worktree, and stops on unmapped upstream", async () => {
+  test("@{upstream} fetches remote tracked upstream, keeps existing worktrees offline-safe, and fails when unreachable", async () => {
     const fixture = await createTwoCloneFixture(tempDirs);
     const runnerBId = "00000000-0000-4000-8000-0000000000ba";
 
@@ -298,11 +302,20 @@ describe("worktree target refspec and @{upstream} integration (real Git)", () =>
     expect(unreachableError.message).toContain("Upstream Runner");
     expect(unreachableError.message).toContain("@{upstream}");
     expect(unreachableError.message).toContain("git fetch origin failed");
+  }, 15_000);
 
-    // 4. Renamed tracking ref: `remote.origin.fetch` maps `refs/heads/main` -> `refs/remotes/origin/stable`,
-    // while the remote ALSO has a distinct `refs/heads/stable` branch on a different commit.
-    // `@{upstream}` must fetch remote `refs/heads/main` into `refs/remotes/origin/stable` and NEVER `refs/heads/stable`.
-    runGit(fixture.cloneB, ["remote", "set-url", "origin", fixture.bareRemote]);
+  test("renamed fetch mappings resolve source refs for @{upstream}, explicit targets, and symbolic HEAD", async () => {
+    const fixture = await createTwoCloneFixture(tempDirs);
+    const runnerBId = "00000000-0000-4000-8000-0000000000bb";
+    const env = createRunnerEnvironment(
+      fixture.cloneB,
+      fixture.worktreeBaseB,
+      runnerBId,
+      "Renamed Mapping Runner",
+    );
+
+    // `remote.origin.fetch` maps `refs/heads/main` -> `refs/remotes/origin/stable`, while the
+    // remote ALSO has a distinct `refs/heads/stable` branch on a different commit.
     runGit(fixture.cloneA, ["checkout", "-b", "stable", "main"]);
     const stableBranchCommit = await commitFile(
       fixture.cloneA,
@@ -327,6 +340,18 @@ describe("worktree target refspec and @{upstream} integration (real Git)", () =>
       "remote.origin.fetch",
       "+refs/heads/main:refs/remotes/origin/stable",
     ]);
+    runGit(fixture.cloneB, [
+      "config",
+      "--add",
+      "remote.origin.fetch",
+      "+HEAD:refs/remotes/origin/default",
+    ]);
+    runGit(fixture.cloneB, [
+      "config",
+      "--add",
+      "remote.origin.fetch",
+      "+refs/heads/odt/*:refs/remotes/origin/odt/*",
+    ]);
     runGit(fixture.cloneB, ["config", "branch.develop.remote", "origin"]);
     runGit(fixture.cloneB, ["config", "branch.develop.merge", "refs/heads/main"]);
     const renamedPrep = createTaskPrep(env, fixture.cloneB, {
@@ -345,8 +370,8 @@ describe("worktree target refspec and @{upstream} integration (real Git)", () =>
       mainLatestForRenamed,
     );
 
-    // 4b. Explicit target `origin/stable` under a renamed fetch mapping resolves its mapped source
-    // (`refs/heads/main`) instead of fetching `refs/heads/stable`.
+    // Explicit target `origin/stable` resolves `refs/heads/main`, and symbolic `+HEAD:...`
+    // resolves `HEAD` instead of `refs/heads/HEAD`.
     runGit(fixture.cloneA, ["checkout", "main"]);
     const mainLatestForExplicitRenamed = await commitFile(
       fixture.cloneA,
@@ -355,12 +380,6 @@ describe("worktree target refspec and @{upstream} integration (real Git)", () =>
       "advance main for explicit renamed tracking ref",
     );
     runGit(fixture.cloneA, ["push", "origin", "main"]);
-    runGit(fixture.cloneB, [
-      "config",
-      "--add",
-      "remote.origin.fetch",
-      "+refs/heads/odt/*:refs/remotes/origin/odt/*",
-    ]);
     const explicitRenamedPrep = createTaskPrep(env, fixture.cloneB, {
       taskId: "task-explicit-renamed",
       taskTargetBranch: { remote: "origin", branch: "stable" },
@@ -377,7 +396,34 @@ describe("worktree target refspec and @{upstream} integration (real Git)", () =>
       mainLatestForExplicitRenamed,
     );
 
-    // 4c. With multiple `branch.develop.merge` entries, `@{upstream}` fetches the first entry
+    const symbolicHeadPrep = createTaskPrep(env, fixture.cloneB, {
+      taskId: "task-symbolic-head",
+      taskTargetBranch: { remote: "origin", branch: "default" },
+    });
+    const preparedSymbolicHead = await Effect.runPromise(
+      symbolicHeadPrep.prepare({
+        workspaceId: "repo",
+        taskId: "task-symbolic-head",
+        role: "build",
+        runtimeKind: "opencode",
+      }),
+    );
+    expect(runGit(preparedSymbolicHead.workingDirectory, ["rev-parse", "HEAD"])).toBe(
+      mainLatestForExplicitRenamed,
+    );
+  }, 15_000);
+
+  test("multi-merge @{upstream}, negative fetch exclusions, unmapped upstream, and local upstream behave as expected", async () => {
+    const fixture = await createTwoCloneFixture(tempDirs);
+    const runnerBId = "00000000-0000-4000-8000-0000000000bc";
+    const env = createRunnerEnvironment(
+      fixture.cloneB,
+      fixture.worktreeBaseB,
+      runnerBId,
+      "Upstream Runner",
+    );
+
+    // With multiple `branch.develop.merge` entries, `@{upstream}` fetches the first entry
     // (`refs/heads/main`), not the last (`refs/heads/beta`).
     runGit(fixture.cloneA, ["checkout", "main"]);
     const mainLatestForMultiMerge = await commitFile(
@@ -483,5 +529,5 @@ describe("worktree target refspec and @{upstream} integration (real Git)", () =>
       }),
     );
     expect(runGit(preparedLocal.workingDirectory, ["rev-parse", "HEAD"])).toBe(fixture.initialMain);
-  });
+  }, 15_000);
 });

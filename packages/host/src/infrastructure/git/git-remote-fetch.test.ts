@@ -286,5 +286,18 @@ describe("remote fetch without prompts", () => {
         "refs/remotes/origin/stable/v1",
       ),
     ).toBe("refs/heads/release/v1");
+    expect(
+      resolveRemoteFetchSourceRef(
+        ["+HEAD:refs/remotes/origin/default"],
+        "refs/remotes/origin/default",
+      ),
+    ).toBe("HEAD");
+    expect(
+      remoteFetchRefspecsCoverMapping(
+        ["+HEAD:refs/remotes/origin/default"],
+        "HEAD",
+        "refs/remotes/origin/default",
+      ),
+    ).toBe(true);
   });
 });

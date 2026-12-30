@@ -80,12 +80,11 @@ export const resolveRemoteFetchSourceRef = (
     const source = parsed.hasStar
       ? parsed.srcPattern.replace("*", () => matched)
       : parsed.srcPattern;
-    const normalized = source.startsWith("refs/") ? source : `refs/heads/${source}`;
     if (!parsed.hasStar) {
-      return normalized;
+      return source;
     }
     if (wildcardMatch === null) {
-      wildcardMatch = normalized;
+      wildcardMatch = source;
     }
   }
   return wildcardMatch;
