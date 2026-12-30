@@ -678,18 +678,14 @@ const taskEntries = (
         entries.push(entry);
         continue;
       }
-      if (attention.length > 0) {
-        needsInput = true;
-        entries.push(entry);
-        continue;
+      const needsAttention = attention.length > 0;
+      if (needsAttention) needsInput = true;
+      // A session can move to Needs you before the host ends its snooze.
+      if (entry.snooze && (snoozedAt === null || entry.snooze.snoozedAt > snoozedAt)) {
+        snoozedAt = entry.snooze.snoozedAt;
       }
-      if (entry.snooze) {
-        entries.push(entry);
-        if (snoozedAt === null || entry.snooze.snoozedAt > snoozedAt)
-          snoozedAt = entry.snooze.snoozedAt;
-        continue;
-      }
-      candidates.push(entry);
+      if (needsAttention || entry.snooze) entries.push(entry);
+      else candidates.push(entry);
     }
     const row = bestTaskRow(candidates, snoozedAt);
     // A task awaiting input has no idle row for its past sessions.

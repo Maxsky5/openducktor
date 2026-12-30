@@ -39,7 +39,7 @@ To archive a workspace session, you can also swipe its row to the left.
 
 ### Snooze a session [#snooze]
 
-Snooze a session to remove it from the main sections until later. The agent does not stop, and the session stays in the list. The session comes back at the time that you select, or before that time when it needs you.
+Snooze a session to move it to **Snoozed** without stopping the agent. The snooze ends at the time you select or earlier if the session needs you.
 
 <Screenshot id="phone-snooze-menu" alt="The Snooze session menu at 9:41 AM: 1 Hour until 10:41 AM, 3 Hours until 12:41 PM, This Evening at 6:00 PM, Tomorrow at Fri 9:00 AM, Next Week at Mon 9:00 AM, Indefinitely, and Custom.">
 
@@ -51,17 +51,19 @@ Select a snooze time. Each timed choice shows its wake time under its name.
 - **This Evening**: at 6:00 PM. It shows only before 6:00 PM.
 - **Tomorrow**: at 9:00 AM.
 - **Next Week**: next Monday at 9:00 AM. It does not show on a Sunday, because it is the same time as **Tomorrow**.
-- **Indefinitely**: the session comes back only when you wake it or when it needs you.
+- **Indefinitely**: the session has no scheduled wake time.
 - **Custom…**: set a date and a time, then tap <Action>Snooze</Action>. The fields start at tomorrow, 9:00 AM. The time must be in the future.
 
 </Screenshot>
 
 The **Snoozed** section shows after **Recent** when it has sessions. It starts folded, so tap its header to show its sessions. Each row shows an alarm clock and the time until the session wakes, such as `3h`. A session that you snoozed **Indefinitely** shows only the alarm clock. A running session continues to show that it runs.
 
-With **Group sessions by task** on, snoozing the task row hides all its current sessions from **Recent** and **Running**. A new session can show the task again. With grouping off, the snooze applies only to the session you selected.
+With **Group sessions by task** on, snoozing the task row hides all its current sessions from **Recent** and **Running**. A new session can show the task again. If snoozes overlap, the latest active snooze hides all sessions of that task that started before it.
+
+For example, you snooze a Builder session, then start and snooze a QA session. If you wake the Builder session first, it stays hidden while the QA session is snoozed. Tap **Show every session** to turn off grouping and see each session separately.
 
 - A snoozed session that needs you shows in **Needs you**.
-- To bring a session back before its time, long press it and tap **Wake Session**. When you open a snoozed session, it stays snoozed. When you send it a message, it comes back.
+- To end a snooze early, long press the session and tap **Wake Session**. Opening the session keeps it snoozed. Sending it a message ends the snooze.
 - **Snooze Session** is not available while the session needs you. Drafts, and blocked tasks without a session, do not have it.
 - If the host cannot snooze or wake the session, the session stays in its section and the app shows the reason. A custom snooze keeps the form open with your date and time.
 

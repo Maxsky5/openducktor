@@ -1567,6 +1567,33 @@ describe("Snoozed group", () => {
     expect(grouped().recent).toEqual([qaKey]);
   });
 
+  test("a snoozed session shows its question without revealing older work until the host wakes it", () => {
+    const qa = record("qa", { role: "qa", startedAt: "2026-09-30T09:00:00Z" });
+    const input = sources({
+      tasks: [createTaskCardFixture({ id: "task-1", status: "in_progress" })],
+      sessionsByTask: { "task-1": ready([record("build"), qa]) },
+      snoozes: [snooze(taskChatRef(qa), null, Date.parse("2026-09-30T10:00:00Z"))],
+      live: liveReady([
+        [key("build"), facts({ activityState: "running" })],
+        [key("qa"), facts({ activityState: "waiting_input", pendingQuestion: true })],
+      ]),
+    });
+    const needsInput = [`task_session:alpha:${key("qa")}`];
+
+    expect(groupsOf(buildSessionNavigationModel([input], "task"))).toEqual({
+      needs_you: needsInput,
+      running: [],
+      recent: [],
+    });
+
+    input.snoozes = ready([]);
+    expect(groupsOf(buildSessionNavigationModel([input], "task"))).toEqual({
+      needs_you: needsInput,
+      running: [`task_session:alpha:${key("build")}`],
+      recent: [],
+    });
+  });
+
   test("a grouped task stays snoozed when another session runs but shows its questions", () => {
     const build = record("build");
     const qa = record("qa", { role: "qa", startedAt: "2026-09-30T09:00:00.000Z" });
