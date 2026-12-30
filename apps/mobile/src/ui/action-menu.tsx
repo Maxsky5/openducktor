@@ -89,7 +89,7 @@ export function ActionMenu<Id extends string = string>({
   const gate = useOptionalCommandGate();
   const commandsBlocked = gate !== null && !gate.open;
   const triggerDisabled = disabled || items.length === 0;
-  const { trigger, show, cancel, view } = useAnchoredPopover(
+  const { trigger, show, active, cancel, view } = useAnchoredPopover(
     (screen, insets) => menuLayout(items, title, titleDetail, screen, insets).size,
     onOpenChange,
     ownerKey,
@@ -98,8 +98,7 @@ export function ActionMenu<Id extends string = string>({
   const submenuState = useActionSubmenu({
     items,
     commandsBlocked,
-    ownerKey,
-    mounted: view.mounted,
+    active,
     cancel,
   });
   const { openSubmenu, back } = submenuState;

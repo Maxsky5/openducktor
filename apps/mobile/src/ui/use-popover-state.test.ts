@@ -41,9 +41,9 @@ describe("popover in a recycled session row", () => {
     });
   }
 
-  test("a late measurement cannot reopen the menu after a cell is reused", () => {
+  test("a late measurement cannot reopen the menu after a cell is reused", async () => {
     const { result, rerender } = renderMenu(true);
-    const pending = result.current.begin();
+    const pending = await act(result.current.begin);
     rerender("chat13");
     rerender("chat0");
     act(() => pending.open("old choices"));
@@ -63,12 +63,11 @@ describe("live changes to a submenu", () => {
   const renderChoices = (nativeModal: boolean) => {
     const { result, rerender } = renderHook(
       ({ items, offline, ownerKey = "chat" }) => {
-        const { begin, cancel, view } = usePopoverState<string>({ ownerKey, nativeModal });
+        const { begin, active, cancel, view } = usePopoverState<string>({ ownerKey, nativeModal });
         const menu = useActionSubmenu({
           items,
           commandsBlocked: offline,
-          ownerKey,
-          mounted: view.mounted,
+          active,
           cancel,
         });
         return { begin, view, ...menu };
@@ -100,7 +99,10 @@ describe("live changes to a submenu", () => {
     const { result, rerender } = renderChoices(false);
     act(() => {
       result.current.openSubmenu("snooze");
+      result.current.begin();
     });
+    expect(result.current.submenu?.id).toBe("snooze");
+    expect(result.current.view.mounted).toBe(false);
     rerender({ ...initialProps, ownerKey: "another-chat" });
     expect(result.current.submenu).toBeNull();
   });
@@ -124,12 +126,12 @@ describe("live changes to a submenu", () => {
     expect(selections).toEqual([]);
   });
 
-  test("a connection loss cancels a swipe that is still measuring its row", () => {
+  test("a connection loss cancels a swipe that is still measuring its row", async () => {
     const { result, rerender } = renderChoices(false);
-    act(() => {
+    const pending = await act(() => {
       result.current.openSubmenu("snooze");
+      return result.current.begin();
     });
-    const pending = result.current.begin();
     rerender({ ...initialProps, offline: true });
     rerender(initialProps);
     act(() => pending.open("old choices"));

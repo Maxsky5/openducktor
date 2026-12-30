@@ -10,8 +10,7 @@ type Submenu<Id extends string> = {
 type SubmenuOptions<Id extends string> = {
   items: readonly ActionMenuItem<Id>[];
   commandsBlocked: boolean;
-  ownerKey: string | undefined;
-  mounted: boolean;
+  active: boolean;
   cancel: () => void;
 };
 
@@ -25,8 +24,7 @@ export type ActionSubmenuState<Id extends string> = {
 export function useActionSubmenu<Id extends string>({
   items,
   commandsBlocked,
-  ownerKey,
-  mounted,
+  active,
   cancel,
 }: SubmenuOptions<Id>): ActionSubmenuState<Id> {
   const [submenu, setSubmenu] = useState<Submenu<Id> | null>(null);
@@ -49,16 +47,11 @@ export function useActionSubmenu<Id extends string>({
   );
   const back = useCallback(() => setSubmenu(null), []);
 
-  // A swipe can select a submenu while the trigger is still being measured.
-  useLayoutEffect(() => {
-    if (!mounted) back();
-  }, [back, mounted, ownerKey]);
+  if (submenu && !active) setSubmenu(null);
 
   useLayoutEffect(() => {
-    if (!submenu || availableSubmenu(submenu.id)) return;
-    cancel();
-    back();
-  }, [availableSubmenu, back, cancel, submenu]);
+    if (submenu && !availableSubmenu(submenu.id)) cancel();
+  }, [availableSubmenu, cancel, submenu]);
 
   return { submenu, openSubmenu, back };
 }

@@ -4,7 +4,7 @@ type Card<Placement> = {
   token: number;
   ownerKey: string | undefined;
   placement: Placement | null;
-  closing: boolean;
+  phase: "measuring" | "open" | "closing" | "hidden";
 };
 
 type PopoverOptions = {
@@ -15,6 +15,8 @@ type PopoverOptions = {
 
 export type PopoverState<Placement> = {
   begin: () => { isCurrent: () => boolean; open: (placement: Placement) => void };
+  /** Includes the interval between a swipe and the native measurement. */
+  active: boolean;
   /** Discard a pending measurement, open card or queued selection. */
   cancel: () => void;
   view: {
@@ -55,30 +57,31 @@ export function usePopoverState<Placement>({
 
   const begin = useCallback(() => {
     const token = ++request.current;
+    setCard({ token, ownerKey, placement: null, phase: "measuring" });
     const isCurrent = () => token === request.current;
     return {
       isCurrent,
       open: (placement: Placement) => {
         if (!isCurrent()) return;
-        setCard({ token, ownerKey, placement, closing: false });
+        setCard({ token, ownerKey, placement, phase: "open" });
         notify.current?.(true);
       },
     };
   }, [ownerKey]);
 
   const cancel = useCallback(() => {
-    if (card?.token === request.current) notify.current?.(false);
+    if (card?.token === request.current && card.phase === "open") notify.current?.(false);
     invalidate();
     setCard(null);
   }, [card, invalidate]);
 
   const close = useCallback(
     (after?: () => void) => {
-      if (!card || card.token !== request.current) return;
+      if (card?.phase !== "open" || card.token !== request.current) return;
       request.current += 1;
       notify.current?.(false);
       if (nativeModal && after) afterClose.current = after;
-      setCard({ ...card, closing: true });
+      setCard({ ...card, phase: "closing" });
       if (!nativeModal) after?.();
     },
     [card, nativeModal],
@@ -86,13 +89,13 @@ export function usePopoverState<Placement>({
 
   const hide = useCallback(() => {
     setCard((shown) => {
-      if (!shown?.closing) return shown;
-      return nativeModal ? { ...shown, placement: null, closing: false } : null;
+      if (shown?.phase !== "closing") return shown;
+      return nativeModal ? { ...shown, placement: null, phase: "hidden" } : null;
     });
   }, [nativeModal]);
 
   const dismissed = useCallback(() => {
-    setCard((shown) => (shown?.placement === null ? null : shown));
+    setCard((shown) => (shown?.phase === "hidden" ? null : shown));
     const after = afterClose.current;
     afterClose.current = null;
     after?.();
@@ -101,13 +104,13 @@ export function usePopoverState<Placement>({
   const view = useMemo(
     () => ({
       placement: card?.placement ?? null,
-      closing: card?.closing ?? false,
-      mounted: card !== null,
+      closing: card?.phase === "closing",
+      mounted: card !== null && card.phase !== "measuring",
       close,
       hide,
       dismissed,
     }),
     [card, close, dismissed, hide],
   );
-  return { begin, cancel, view };
+  return { begin, active: card !== null, cancel, view };
 }

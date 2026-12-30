@@ -53,7 +53,10 @@ export type PopoverCardSize = (
 
 export type PopoverView = PopoverState<OpenPlacement>["view"];
 
-export type AnchoredPopoverState = Pick<PopoverState<OpenPlacement>, "cancel" | "view"> & {
+export type AnchoredPopoverState = Pick<
+  PopoverState<OpenPlacement>,
+  "active" | "cancel" | "view"
+> & {
   trigger: RefObject<ComponentRef<typeof View> | null>;
   show: () => void;
 };
@@ -67,7 +70,7 @@ export const useAnchoredPopover = (
   const insets = useSafeAreaInsets();
   const trigger = useRef<ComponentRef<typeof View>>(null);
   const androidWindow = useAndroidPopoverWindow();
-  const { begin, cancel, view } = usePopoverState<OpenPlacement>({
+  const { begin, active, cancel, view } = usePopoverState<OpenPlacement>({
     nativeModal: Platform.OS !== "android",
     ownerKey,
     onOpenChange,
@@ -123,7 +126,7 @@ export const useAnchoredPopover = (
     blurFocusedField();
     measureAndOpen(request);
   }, [begin, measureAndOpen]);
-  return { trigger, show, cancel, view };
+  return { trigger, show, active, cancel, view };
 };
 
 type CardProps = PropsWithChildren<{

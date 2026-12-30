@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import type { CodeViewFileItem, CodeViewItem } from "@pierre/diffs";
+import { clearRenderQueue, type CodeViewFileItem, type CodeViewItem } from "@pierre/diffs";
 import {
   Editor,
   type EditorChangeEvent,
@@ -92,6 +92,8 @@ function PierreSaveContinuityHarness({ onAttach }: PierreSaveContinuityHarnessPr
 describe("Pierre CodeView editor continuity", () => {
   // Mounting the real CodeView editor can exceed the default limit under CI load.
   test("keeps the attached editor document, selection, and undo history across Save state", async () => {
+    // A previous test can remove the animation frame that owns Pierre’s shared render queue.
+    clearRenderQueue();
     const originalGetContext = HTMLCanvasElement.prototype.getContext;
     const textMeasurementContext: Pick<CanvasRenderingContext2D, "font" | "measureText"> = {
       font: "",
@@ -111,6 +113,7 @@ describe("Pierre CodeView editor continuity", () => {
           value: originalGetContext,
         });
       } finally {
+        clearRenderQueue();
         rectSpy.mockRestore();
       }
     });
