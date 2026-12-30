@@ -82,6 +82,7 @@ export * from "./runner-operations/session-tool-operation-schemas";
 export * from "./runner-operations/task-cleanup-operation-schemas";
 export * from "./runner-operations/task-git-operation-schemas";
 export * from "./runner-operations/workspace-tool-operation-schemas";
+export * from "./runner-operations/transfer-schemas";
 export * from "./runner-operations/worktree-start-operation-schemas";
 
 /**
