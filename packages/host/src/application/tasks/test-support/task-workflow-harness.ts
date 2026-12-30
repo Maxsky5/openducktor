@@ -383,10 +383,16 @@ const createBuildStartGitPort = ({ calls }: { calls: unknown[] }): MachineGitPor
         return true;
       });
     },
+    fetchRemote(repoPath, remote) {
+      return Effect.sync(() => {
+        calls.push({ type: "fetchRemote", repoPath, remote });
+        return `Fetched ${remote}`;
+      });
+    },
     referenceExists(workingDir, reference) {
       return Effect.sync(() => {
         calls.push({ type: "referenceExists", workingDir, reference });
-        return reference === "origin/main";
+        return reference === "refs/remotes/origin/main";
       });
     },
     listRemoteNames() {

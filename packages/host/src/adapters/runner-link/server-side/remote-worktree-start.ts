@@ -1,17 +1,27 @@
-import type {
-  OperationFailureResponse,
-  RunnerOperationName,
+import {
+  RUNNER_WORKTREE_FETCH_CAPABILITY,
+  type OperationFailureResponse,
+  type RunnerOperationName,
 } from "@openducktor/contracts/runner-link";
 import { Effect, Exit, Result } from "effect";
 import {
   CurrentStartupSteps,
   type StartupSteps,
 } from "../../../application/agent-sessions/session-startup-progress";
-import { HOST_ERRORS, keepOrWrap, type HostError } from "../../../effect/host-errors";
+import {
+  HOST_ERRORS,
+  HostOperationError,
+  keepOrWrap,
+  type HostError,
+} from "../../../effect/host-errors";
 import type { CheckoutReadPort } from "../../../ports/checkout-read-port";
 import { GIT_PORT_ERRORS } from "../../../ports/git-port";
 import type { RunnerPort } from "../../../ports/runner-port";
-import type { ReadOutcome, WorktreeStartPort } from "../../../ports/worktree-start-port";
+import type {
+  ReadOutcome,
+  RestoredWorktreeSetup,
+  WorktreeStartPort,
+} from "../../../ports/worktree-start-port";
 import { holdOverLink } from "../link-hold";
 import { runnerCaller } from "../link-caller";
 
@@ -94,8 +104,59 @@ export const createRemoteCheckoutReads = (runner: RunnerPort): CheckoutReadPort 
 };
 
 /** The worktree starts of the runner for the server. Each method is one runner operation. */
-export const createRemoteWorktreeStart = (runner: RunnerPort): WorktreeStartPort => {
+export const createRemoteWorktreeStart = (
+  runner: RunnerPort,
+  capabilities: Effect.Effect<ReadonlySet<string>, HostOperationError> = Effect.succeed(
+    new Set([RUNNER_WORKTREE_FETCH_CAPABILITY]),
+  ),
+): WorktreeStartPort => {
   const host = runnerCaller(runner, HOST_ERRORS);
+  const git = runnerCaller(runner, GIT_PORT_ERRORS);
+  const supportsWorktreeFetch = Effect.map(capabilities, (current) =>
+    current.has(RUNNER_WORKTREE_FETCH_CAPABILITY),
+  );
+  const decodeTaskInspection = (
+    raw: Effect.Success<ReturnType<typeof host<"worktreeStart.inspectTask">>>,
+  ) => {
+    const operation = "worktreeStart.inspectTask";
+    const { worktree, ...inspection } = raw;
+    return {
+      ...inspection,
+      worktree:
+        worktree === null
+          ? null
+          : decodeOutcome(runner, operation, worktree, (read) =>
+              read.exists
+                ? {
+                    exists: true as const,
+                    checkout: decodeOutcome(runner, operation, read.checkout, () => undefined),
+                  }
+                : {
+                    exists: false as const,
+                    ...(read.fetch !== undefined && {
+                      fetch: decodeOutcome(runner, operation, read.fetch, () => undefined),
+                    }),
+                    references: read.references.map(({ reference, exists }) => ({
+                      reference,
+                      exists: decodeOutcome(runner, operation, exists, same),
+                    })),
+                    branchRefs: decodeOutcome(runner, operation, read.branchRefs, same),
+                  },
+            ),
+    };
+  };
+  const decodeWorkspaceInspection = ({
+    fetchFailure,
+    ...inspection
+  }: Effect.Success<ReturnType<typeof host<"worktreeStart.inspectWorkspaceRepository">>>) => ({
+    ...inspection,
+    fetchFailure: fetchFailure
+      ? asHostError(
+          "worktreeStart.inspectWorkspaceRepository",
+          runner.readError("worktreeStart.inspectWorkspaceRepository", fetchFailure),
+        )
+      : null,
+  });
   /** Calls a rollback and applies its startup steps to the startup of the caller. */
   const withSteps = (
     rollback: (onEvent: (event: StartupEvent) => void) => Effect.Effect<null, HostError>,
@@ -108,44 +169,125 @@ export const createRemoteWorktreeStart = (runner: RunnerPort): WorktreeStartPort
     resolveTaskWorktree: (input) => host("worktreeStart.resolveTaskWorktree", input),
     resolveTaskTarget: (input) => host("worktreeStart.resolveTaskTarget", input),
     inspectTask: (input) =>
-      host("worktreeStart.inspectTask", input).pipe(
-        Effect.map(({ worktree, ...inspection }) => {
-          const operation = "worktreeStart.inspectTask";
+      Effect.gen(function* () {
+        const remote = input.fetchRemote?.trim() || null;
+        if (!remote || (yield* supportsWorktreeFetch)) {
+          const { fetchRemote: _ignored, ...base } = input;
+          const payload = remote ? { ...base, fetchRemote: remote } : base;
+          return decodeTaskInspection(yield* host("worktreeStart.inspectTask", payload));
+        }
+        // An older runner lacks `worktree.fetch_target.v1`: inspect first, fetch only when a new
+        // worktree will be created, then re-read refs after the fetch finishes.
+        const { fetchRemote: _ignored, ...legacyInput } = input;
+        const first = decodeTaskInspection(yield* host("worktreeStart.inspectTask", legacyInput));
+        if (
+          !first.isGitRepository ||
+          first.worktree === null ||
+          !Result.isSuccess(first.worktree) ||
+          first.worktree.success.exists
+        ) {
+          return first;
+        }
+        const fetched = yield* Effect.result(
+          git("git.fetchRemoteShared", {
+            repoPath: first.canonicalRepoPath,
+            remote,
+            force: true,
+          }),
+        );
+        if (Result.isFailure(fetched)) {
           return {
-            ...inspection,
-            worktree:
-              worktree === null
-                ? null
-                : decodeOutcome(runner, operation, worktree, (read) =>
-                    read.exists
-                      ? {
-                          exists: true as const,
-                          checkout: decodeOutcome(
-                            runner,
-                            operation,
-                            read.checkout,
-                            () => undefined,
-                          ),
-                        }
-                      : {
-                          exists: false as const,
-                          references: read.references.map(({ reference, exists }) => ({
-                            reference,
-                            exists: decodeOutcome(runner, operation, exists, same),
-                          })),
-                          branchRefs: decodeOutcome(runner, operation, read.branchRefs, same),
-                        },
-                  ),
+            ...first,
+            worktree: Result.succeed({
+              exists: false as const,
+              fetch: Result.fail(fetched.failure),
+              references: [],
+              branchRefs: Result.succeed({ refs: [], remotes: [] }),
+            }),
           };
-        }),
-      ),
+        }
+        const refreshed = decodeTaskInspection(
+          yield* host("worktreeStart.inspectTask", legacyInput),
+        );
+        if (
+          refreshed.worktree !== null &&
+          Result.isSuccess(refreshed.worktree) &&
+          !refreshed.worktree.success.exists
+        ) {
+          return {
+            ...refreshed,
+            worktree: Result.succeed({
+              ...refreshed.worktree.success,
+              fetch: Result.succeed(undefined),
+            }),
+          };
+        }
+        return refreshed;
+      }),
     prepareTask: (input) =>
       runPreparation(runner, "worktreeStart.prepareTask", (onEvent) =>
         host("worktreeStart.prepareTask", input, onEvent),
       ),
     rollbackTask: (input) =>
       withSteps((onEvent) => host("worktreeStart.rollbackTask", input, onEvent)),
-    inspectWorkspaceRepository: (input) => host("worktreeStart.inspectWorkspaceRepository", input),
+    inspectWorkspaceRepository: (input) =>
+      Effect.gen(function* () {
+        const remote = input.newWorktree?.fetchRemote?.trim() || null;
+        if (!remote || (yield* supportsWorktreeFetch)) {
+          const newWorktree: {
+            startPoint: string | null;
+            dirName: string | null;
+            sessionId: string;
+            fetchRemote?: string | null;
+          } | null =
+            input.newWorktree === null
+              ? null
+              : {
+                  startPoint: input.newWorktree.startPoint,
+                  dirName: input.newWorktree.dirName,
+                  sessionId: input.newWorktree.sessionId,
+                };
+          if (newWorktree !== null && remote) newWorktree.fetchRemote = remote;
+          return decodeWorkspaceInspection(
+            yield* host("worktreeStart.inspectWorkspaceRepository", {
+              ...input,
+              newWorktree,
+            }),
+          );
+        }
+        const canonicalRepoPath = yield* runnerCaller(runner, [])("filesystem.canonicalize", {
+          path: input.repoPath,
+        });
+        if (!(yield* git("git.isGitRepository", { path: canonicalRepoPath }))) {
+          return {
+            repoPath: canonicalRepoPath,
+            isGitRepository: false,
+            startPointExists: null,
+            fetchFailure: null,
+            worktree: null,
+          };
+        }
+        const fetched = yield* Effect.result(
+          git("git.fetchRemoteShared", { repoPath: canonicalRepoPath, remote, force: true }),
+        );
+        if (Result.isFailure(fetched)) {
+          return {
+            repoPath: canonicalRepoPath,
+            isGitRepository: true,
+            startPointExists: null,
+            fetchFailure: fetched.failure,
+            worktree: null,
+          };
+        }
+        const { fetchRemote: _ignored, ...legacyWorktree } = input.newWorktree!;
+        return decodeWorkspaceInspection(
+          yield* host("worktreeStart.inspectWorkspaceRepository", {
+            ...input,
+            repoPath: canonicalRepoPath,
+            newWorktree: legacyWorktree,
+          }),
+        );
+      }),
     inspectWorkspaceWorktree: (input) =>
       host("worktreeStart.inspectWorkspaceWorktree", input).pipe(
         Effect.map(({ exists, branchRefs }) => ({
@@ -163,9 +305,39 @@ export const createRemoteWorktreeStart = (runner: RunnerPort): WorktreeStartPort
     rollbackWorkspace: (input) =>
       withSteps((onEvent) => host("worktreeStart.rollbackWorkspace", input, onEvent)),
     restoreWorkspace: (input) =>
-      runPreparation(runner, "worktreeStart.restoreWorkspace", (onEvent) =>
-        host("worktreeStart.restoreWorkspace", input, onEvent),
-      ),
+      Effect.gen(function* () {
+        const remote = input.fetchRemote?.trim() || null;
+        if (!remote || (yield* supportsWorktreeFetch)) {
+          const { fetchRemote: _ignored, ...base } = input;
+          const payload = remote ? { ...base, fetchRemote: remote } : base;
+          return yield* runPreparation<RestoredWorktreeSetup>(
+            runner,
+            "worktreeStart.restoreWorkspace",
+            (onEvent) => host("worktreeStart.restoreWorkspace", payload, onEvent),
+          );
+        }
+        yield* git("git.fetchRemoteShared", {
+          repoPath: input.repoPath,
+          remote,
+          force: true,
+        }).pipe(
+          Effect.mapError(
+            (cause) =>
+              new HostOperationError({
+                operation: "worktreeStart.fetchTarget",
+                message: cause.message,
+                cause,
+                details: { repoPath: input.repoPath, remote, targetBranch: input.targetBranchName },
+              }),
+          ),
+        );
+        const { fetchRemote: _ignored, ...legacyInput } = input;
+        return yield* runPreparation<RestoredWorktreeSetup>(
+          runner,
+          "worktreeStart.restoreWorkspace",
+          (onEvent) => host("worktreeStart.restoreWorkspace", legacyInput, onEvent),
+        );
+      }),
     rollbackRestoredWorkspace: (input) =>
       host("worktreeStart.rollbackRestoredWorkspace", input).pipe(Effect.asVoid),
   };

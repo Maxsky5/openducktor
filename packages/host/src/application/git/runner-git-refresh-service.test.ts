@@ -1,0 +1,305 @@
+import { describe, expect, test } from "bun:test";
+import { Deferred, Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
+import { HostOperationError } from "../../effect/host-errors";
+import { selectedRunnerId } from "../../ports/runner-registry-port";
+import type { ReportedCheckoutValues } from "../../ports/settings-config-port";
+import { createRunnerRegistry } from "../runners/runner-registry";
+import { unexpectedEffectCall } from "../../test-support/service-test-doubles";
+import { createTestRunnerConnection } from "../../test-support/test-runner";
+import { createRemoteFetchService } from "./remote-fetch-service";
+import { createRunnerGitRefreshService } from "./runner-git-refresh-service";
+
+const RUNNER_A = "00000000-0000-4000-8000-000000000011";
+const RUNNER_B = "00000000-0000-4000-8000-000000000022";
+
+const flushFibers = Effect.gen(function* () {
+  for (let i = 0; i < 12; i += 1) {
+    yield* Effect.yieldNow;
+  }
+});
+
+const checkoutValue = (workspaceId: string, repoPath: string): ReportedCheckoutValues => ({
+  repoPath,
+  worktreeBasePath: null,
+  defaultWorktreeBasePath: `/worktrees/${workspaceId}`,
+  effectiveWorktreeBasePath: `/worktrees/${workspaceId}`,
+});
+
+const createHarness = (options?: {
+  remotesByRepo?: Record<string, string[]>;
+  fetchRemote?: (repoPath: string, remote: string) => Effect.Effect<string, HostOperationError>;
+  checkoutsByRunner?: Record<string, Map<string, ReportedCheckoutValues>>;
+  bindings?: Array<{ runnerId: string; workspaceId: string }>;
+}) => {
+  const fetchCalls: Array<{ runnerId: string; repoPath: string; remote: string }> = [];
+  const failures: string[] = [];
+  const remotesByRepo = options?.remotesByRepo ?? {
+    "/repos/a": ["origin"],
+    "/repos/b": ["origin", "upstream"],
+    "/repos/local": [],
+  };
+  const checkoutsByRunner = options?.checkoutsByRunner ?? {
+    [RUNNER_A]: new Map([
+      ["ws-a", checkoutValue("ws-a", "/repos/a")],
+      ["ws-local", checkoutValue("ws-local", "/repos/local")],
+    ]),
+    [RUNNER_B]: new Map([["ws-b", checkoutValue("ws-b", "/repos/b")]]),
+  };
+  const bindings = options?.bindings ?? [
+    { runnerId: RUNNER_A, workspaceId: "ws-a" },
+    { runnerId: RUNNER_A, workspaceId: "ws-local" },
+    { runnerId: RUNNER_B, workspaceId: "ws-b" },
+  ];
+  const registrations = [
+    {
+      runnerId: RUNNER_A,
+      kind: "embedded" as const,
+      displayName: "Laptop",
+      appVersion: "1.6.0",
+      platform: "darwin",
+      revokedAtMs: null,
+    },
+    {
+      runnerId: RUNNER_B,
+      kind: "remote" as const,
+      displayName: "Build Box",
+      appVersion: "1.6.0",
+      platform: "linux",
+      revokedAtMs: null,
+    },
+  ];
+  const unused = unexpectedEffectCall("registry", "registration change");
+  const runners = createRunnerRegistry({
+    serverId: crypto.randomUUID(),
+    hostInstanceId: "test",
+    publish: () => {},
+    notify: () => Effect.void,
+    store: {
+      list: () => Effect.succeed(registrations),
+      listBindings: ({ workspaceId, runnerId } = {}) =>
+        Effect.succeed(
+          bindings.filter(
+            (row) =>
+              (workspaceId === undefined || row.workspaceId === workspaceId) &&
+              (runnerId === undefined || row.runnerId === runnerId),
+          ),
+        ),
+      describe: () => Effect.void,
+      authorize: () => Effect.void,
+      authenticate: unused,
+      redeem: unused,
+      rename: unused,
+      revoke: unused,
+      issueToken: unused,
+      listTokens: unused,
+      revokeToken: unused,
+    },
+  });
+  for (const row of registrations) {
+    const connection = createTestRunnerConnection(row.runnerId);
+    Effect.runSync(
+      runners.attach(connection, { appVersion: row.appVersion, platform: row.platform }),
+    );
+    Effect.runSync(runners.setStatus(connection, "online"));
+  }
+  const sharedByRunner = new Map<string, ReturnType<typeof createRemoteFetchService>>();
+  const fetchServiceFor = (runnerId: string) => {
+    let service = sharedByRunner.get(runnerId);
+    if (!service) {
+      service = createRemoteFetchService({
+        fetchRemote: (repoPath, remote) =>
+          Effect.suspend(() => {
+            fetchCalls.push({ runnerId, repoPath, remote });
+            return options?.fetchRemote
+              ? options.fetchRemote(repoPath, remote)
+              : Effect.succeed(`Fetched ${remote}`);
+          }),
+      });
+      sharedByRunner.set(runnerId, service);
+    }
+    return service;
+  };
+  const workspaces = [
+    { workspaceId: "ws-a", workspaceName: "Alpha" },
+    { workspaceId: "ws-local", workspaceName: "LocalOnly" },
+    { workspaceId: "ws-b", workspaceName: "Beta" },
+  ];
+  const service = createRunnerGitRefreshService({
+    runners,
+    runnerSettings: {
+      readValues: () =>
+        Effect.gen(function* () {
+          const runnerId = yield* selectedRunnerId;
+          return {
+            runnerId,
+            checkouts: checkoutsByRunner[runnerId] ?? new Map(),
+            runtimes: new Map(),
+          };
+        }),
+    },
+    git: {
+      canonicalizePath: (repoPath) => Effect.succeed(repoPath),
+      isGitRepository: () => Effect.succeed(true),
+      listRemotes: (repoPath) =>
+        Effect.succeed(
+          (remotesByRepo[repoPath] ?? []).map((name) => ({ name, url: `url:${name}` })),
+        ),
+    },
+    remoteFetch: {
+      fetch: (input) =>
+        Effect.gen(function* () {
+          const runnerId = yield* selectedRunnerId;
+          return yield* fetchServiceFor(runnerId).fetch(input);
+        }),
+    },
+    settingsConfig: {
+      readWorkspaceCatalogSnapshot: () =>
+        Effect.succeed({
+          catalogRevision: 1,
+          workspaceOrder: ["ws-a", "ws-local", "ws-b"],
+          activeWorkspace: "ws-a",
+          workspaces,
+        }),
+    },
+    logFailure: (message) =>
+      Effect.sync(() => {
+        failures.push(message);
+      }),
+  });
+  return { runners, service, fetchCalls, failures, fetchServiceFor };
+};
+
+const runWithClock = <A, E>(effect: Effect.Effect<A, E>) =>
+  Effect.runPromise(effect.pipe(Effect.provide(TestClock.layer())));
+
+describe("runner Git ref refresh service", () => {
+  test("refreshes linked repositories on connect, every five minutes online, and on reconnect", async () => {
+    const { runners, service, fetchCalls, failures } = createHarness();
+
+    await runWithClock(
+      Effect.gen(function* () {
+        yield* service.start();
+        yield* flushFibers;
+        // Both online runners refresh their linked repositories immediately; local-only repo is skipped.
+        expect(fetchCalls).toEqual([
+          { runnerId: RUNNER_A, repoPath: "/repos/a", remote: "origin" },
+          { runnerId: RUNNER_B, repoPath: "/repos/b", remote: "origin" },
+          { runnerId: RUNNER_B, repoPath: "/repos/b", remote: "upstream" },
+        ]);
+
+        // Before 5 minutes pass, no periodic refresh runs.
+        yield* TestClock.adjust("4 minutes");
+        yield* flushFibers;
+        expect(fetchCalls).toHaveLength(3);
+
+        // At 5 minutes, both online runners refresh again.
+        yield* TestClock.adjust("1 minute");
+        yield* flushFibers;
+        expect(fetchCalls).toHaveLength(6);
+
+        // Disconnect Runner B; advance 10 minutes: only Runner A refreshes.
+        const connB = yield* runners.registry.resolve({ runnerId: RUNNER_B });
+        yield* runners.detached(connB);
+        yield* flushFibers;
+        fetchCalls.length = 0;
+
+        yield* TestClock.adjust("5 minutes");
+        yield* flushFibers;
+        expect(fetchCalls).toEqual([
+          { runnerId: RUNNER_A, repoPath: "/repos/a", remote: "origin" },
+        ]);
+
+        // Reconnect Runner B within the 5-minute cache window -> forces an immediate refresh!
+        fetchCalls.length = 0;
+        const reconnectedB = createTestRunnerConnection(RUNNER_B);
+        yield* runners.attach(reconnectedB, { appVersion: "1.0.0", platform: "darwin" });
+        yield* runners.setStatus(reconnectedB, "online");
+        yield* flushFibers;
+        expect(fetchCalls).toEqual([
+          { runnerId: RUNNER_B, repoPath: "/repos/b", remote: "origin" },
+          { runnerId: RUNNER_B, repoPath: "/repos/b", remote: "upstream" },
+        ]);
+
+        yield* service.shutdown();
+      }),
+    );
+
+    expect(failures).toEqual([]);
+  });
+
+  test("combines concurrent fetches for the same repository and remote through the shared fetch service", async () => {
+    const release = Deferred.makeUnsafe<void>();
+    const { service, fetchCalls, fetchServiceFor } = createHarness({
+      bindings: [{ runnerId: RUNNER_A, workspaceId: "ws-a" }],
+      fetchRemote: (_repoPath, remote) =>
+        Deferred.await(release).pipe(Effect.as(`Fetched ${remote}`)),
+    });
+
+    await runWithClock(
+      Effect.gen(function* () {
+        yield* service.start();
+        yield* flushFibers;
+        expect(fetchCalls).toEqual([
+          { runnerId: RUNNER_A, repoPath: "/repos/a", remote: "origin" },
+        ]);
+
+        // A concurrent forced fetch (e.g. a worktree start) shares the in-flight background fetch.
+        const startFetch = yield* Effect.forkChild(
+          fetchServiceFor(RUNNER_A).fetch({
+            repoPath: "/repos/a",
+            remote: "origin",
+            force: true,
+          }),
+        );
+        yield* flushFibers;
+        expect(fetchCalls).toHaveLength(1);
+
+        yield* Deferred.succeed(release, undefined);
+        const result = yield* Fiber.await(startFetch);
+        expect(result._tag).toBe("Success");
+        expect(fetchCalls).toHaveLength(1);
+
+        yield* service.shutdown();
+      }),
+    );
+  });
+
+  test("reports fetch failures without blocking other remotes or repositories", async () => {
+    const { service, fetchCalls, failures } = createHarness({
+      fetchRemote: (repoPath, remote) =>
+        repoPath === "/repos/b" && remote === "origin"
+          ? Effect.fail(
+              new HostOperationError({
+                operation: "git.fetch",
+                message: "git fetch origin failed: fatal: Authentication failed",
+              }),
+            )
+          : Effect.succeed(`Fetched ${remote}`),
+    });
+
+    await runWithClock(
+      Effect.gen(function* () {
+        yield* service.start();
+        yield* flushFibers;
+        yield* service.shutdown();
+      }),
+    );
+
+    expect(fetchCalls).toContainEqual({
+      runnerId: RUNNER_A,
+      repoPath: "/repos/a",
+      remote: "origin",
+    });
+    expect(fetchCalls).toContainEqual({
+      runnerId: RUNNER_B,
+      repoPath: "/repos/b",
+      remote: "upstream",
+    });
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain("Build Box");
+    expect(failures[0]).toContain("Beta (/repos/b)");
+    expect(failures[0]).toContain("remote origin");
+    expect(failures[0]).toContain("Authentication failed");
+  });
+});

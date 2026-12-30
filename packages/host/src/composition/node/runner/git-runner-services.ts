@@ -3,7 +3,10 @@ import {
   createServerWorkspaceSettingsReads,
 } from "../../../adapters/runner-link/runner-side/server-reads";
 import { createGitService } from "../../../application/git/git-service";
-import { createRemoteFetchService } from "../../../application/git/remote-fetch-service";
+import {
+  createRemoteFetchService,
+  type RemoteFetchService,
+} from "../../../application/git/remote-fetch-service";
 import { createGitWorktreeCreationService } from "../../../application/git/workspace-worktree-creation";
 import {
   createGitCommandHandlers,
@@ -36,9 +39,8 @@ export const createGitRunnerServices = (
   },
   checkoutReads: MachineCheckoutReadPort,
   runnerId: string,
+  remoteFetch: RemoteFetchService = createRemoteFetchService(machine.git),
 ) => {
-  // The Git panel and merge detection share one fetch of each remote.
-  const remoteFetch = createRemoteFetchService(machine.git);
   const service = createGitService({
     gitPort: machine.git,
     checkoutReads,

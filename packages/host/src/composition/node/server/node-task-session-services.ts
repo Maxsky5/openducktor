@@ -52,7 +52,10 @@ type TaskServiceInput = Omit<
   CreateTaskServiceInput,
   "taskActivityGuard" | "reconcileForReset" | "taskBranchClaims" | "taskMergeGit"
 > &
-  Pick<TaskSessionStartPreparationDependencies, "runtimeDefinitionsService" | "runtimeRegistry">;
+  Pick<
+    TaskSessionStartPreparationDependencies,
+    "runtimeDefinitionsService" | "runtimeRegistry" | "runners"
+  >;
 
 export const createNodeTaskSessionServices = ({
   taskServiceInput,

@@ -92,6 +92,7 @@ import { createWorkspaceSessionDraftRelease } from "../../../application/workspa
 import { createServerWorkspaceSessionReads } from "../../../adapters/runner-link/runner-side/server-reads";
 import { createWorkspaceSessionDraftCommandHandlers } from "../../../interface/commands/workspace-session-draft-command-handlers";
 import { createWorkspaceFileRunnerServices } from "./workspace-file-runner-services";
+import { createRemoteFetchService } from "../../../application/git/remote-fetch-service";
 import { createGitRunnerServices } from "./git-runner-services";
 import { createSessionFactRunnerServices } from "./session-fact-runner-services";
 import {
@@ -234,8 +235,11 @@ export const createNodeRunnerCore = (
     git: releasingGit,
     worktreeFiles: releasingWorktreeFiles,
   };
+  // Worktree starts, the Git panel, merge detection, and background refreshes share one fetch.
+  const remoteFetch = createRemoteFetchService(machine.git);
   const worktreeStart = createWorktreeStart({
     git: releasingGit,
+    remoteFetch,
     filesystem: machine.filesystem,
     worktreeFiles: releasingWorktreeFiles,
     branchClaims,
@@ -250,7 +254,13 @@ export const createNodeRunnerCore = (
     live,
     reportFailure,
   );
-  const git = createGitRunnerServices(link.server, worktreeMachine, checkoutReads, runnerId);
+  const git = createGitRunnerServices(
+    link.server,
+    worktreeMachine,
+    checkoutReads,
+    runnerId,
+    remoteFetch,
+  );
   const runtimeQueryReads = createRuntimeQueryReads({
     readModelPreferences: readModelPreferences(runtimeSettings.runtimeInputs.runtimeProfiles),
     publishLive: createLiveSessionPublisher({ publish: link.publishHostEvent }),

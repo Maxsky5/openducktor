@@ -229,6 +229,7 @@ export const createWorkspaceSessionFork = (deps: WorkspaceSessionForkDependencie
                       repoConfig: config,
                       destination,
                       targetBranch,
+                      runnerId: source.runnerId,
                       startPoint: head.revision,
                       rollbackMode: "all_owned",
                     },

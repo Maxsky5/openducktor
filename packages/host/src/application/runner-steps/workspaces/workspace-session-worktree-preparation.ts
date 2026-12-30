@@ -16,6 +16,7 @@ import type {
 import type { WorktreeActionRun, WorktreeActionRunner } from "../../actions/worktree-action-runner";
 import { startupStep, updateStartupSteps } from "../../agent-sessions/session-startup-progress";
 import { copyWorktreeConfiguredFiles } from "../../agent-sessions/worktree-setup-plan";
+import type { RemoteFetchService } from "../../git/remote-fetch-service";
 import { validateWorkspaceSessionTarget } from "../../git/workspace-session-target-check";
 import {
   invalidTargetField,
@@ -33,6 +34,7 @@ import {
 /** The machine ports of a Workspace Session worktree preparation and its rollback. */
 type WorkspaceWorktreePreparationPorts = {
   git: MachineGitPort;
+  remoteFetch: RemoteFetchService;
   filesystem: Pick<FilesystemPort, "exists">;
   worktreeFiles: Pick<MachineWorktreeFilePort, "copyConfiguredPaths" | "ensureDirectory"> &
     SessionWorktreeRemovalMachinePorts["worktreeFiles"];
@@ -313,6 +315,7 @@ export const restoreWorkspaceWorktree = (
     workspaceId: string;
     sessionId: string;
     startPoint: string;
+    fetchRemote?: string | null | undefined;
     targetBranchName: string;
     copyPaths: readonly string[];
     actions: RepoActions;
@@ -321,7 +324,7 @@ export const restoreWorkspaceWorktree = (
 ): Effect.Effect<RestoredWorktreeSetup, HostError> =>
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      const { git, filesystem, worktreeFiles } = ports;
+      const { git, remoteFetch, filesystem, worktreeFiles } = ports;
       const { repoPath, workingDirectory, branch } = input;
       if (
         (yield* filesystem.exists(workingDirectory)) ||
@@ -338,10 +341,28 @@ export const restoreWorkspaceWorktree = (
           message: `Cannot restore because branch ${branch} already exists. Rename it before retrying.`,
         });
       }
+      const fetchRemote = input.fetchRemote?.trim() || null;
+      if (fetchRemote) {
+        yield* restore(
+          remoteFetch.fetch({ repoPath, remote: fetchRemote, force: true }).pipe(
+            Effect.mapError(
+              (cause) =>
+                new HostOperationError({
+                  operation: "worktreeStart.fetchTarget",
+                  message: cause.message,
+                  cause,
+                  details: { repoPath, remote: fetchRemote, targetBranch: input.targetBranchName },
+                }),
+            ),
+          ),
+        );
+      }
       if (!(yield* git.referenceExists(repoPath, input.startPoint))) {
         return yield* new HostValidationError({
           field: "targetBranch",
-          message: `Target branch ${input.targetBranchName} is unavailable. Fetch it, or choose another target branch for this session.`,
+          message: fetchRemote
+            ? `Target branch ${input.targetBranchName} no longer exists on remote ${fetchRemote} for repository ${repoPath}. Retry or select another target branch.`
+            : `Target branch ${input.targetBranchName} does not exist in repository ${repoPath}. Retry or select another target branch.`,
         });
       }
       yield* git.createWorktree(repoPath, workingDirectory, branch, true, input.startPoint).pipe(

@@ -14,6 +14,7 @@ import type {
   WorktreeStartPort,
 } from "../../../ports/worktree-start-port";
 import type { WorktreeActionRun, WorktreeActionRunner } from "../../actions/worktree-action-runner";
+import type { RemoteFetchService } from "../../git/remote-fetch-service";
 import { readBranchRefNames } from "../../naming/branch-naming";
 import { prepareTaskWorktree, rollbackTaskWorktree } from "../tasks/task-worktree-preparation";
 import { validateExistingGitTaskWorktree } from "../../tasks/support/task-worktree-start";
@@ -33,6 +34,8 @@ import type { WorktreeLocations } from "../worktrees/worktree-locations";
 /** The machine ports of the worktree starts. */
 export type WorktreeStartMachinePorts = {
   git: MachineGitPort;
+  /** Shared non-interactive remote fetch service of the runner. */
+  remoteFetch: RemoteFetchService;
   filesystem: Pick<FilesystemPort, "exists" | "join">;
   worktreeFiles: Pick<
     MachineWorktreeFilePort,
@@ -117,7 +120,7 @@ export type MachineWorktreeStart = Omit<
  * and unit tests run them over their test doubles.
  */
 export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWorktreeStart => {
-  const { git, filesystem, worktreeFiles, locations } = ports;
+  const { git, remoteFetch, filesystem, worktreeFiles, locations } = ports;
   const taskPreparations = createSerialGate();
   const placementKey = ({ workspaceId, taskId }: { workspaceId: string; taskId: string }) =>
     JSON.stringify([workspaceId, taskId]);
@@ -151,7 +154,7 @@ export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWo
         .taskWorktree(workspaceId, taskId)
         .pipe(Effect.map(({ worktreePath }) => worktreePath)),
     resolveTaskTarget: (input) => resolveTaskSessionTarget({ locations, git, filesystem }, input),
-    inspectTask: ({ repoPath, references, ...target }) =>
+    inspectTask: ({ repoPath, references, fetchRemote, ...target }) =>
       Effect.gen(function* () {
         const { worktreePath } = yield* locations.taskWorktree(target.workspaceId, target.taskId);
         const canonicalRepoPath = yield* git.canonicalizePath(repoPath);
@@ -171,6 +174,20 @@ export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWo
               );
               return { exists: true as const, checkout };
             }
+            const remote = fetchRemote?.trim() || null;
+            if (remote) {
+              const fetched = yield* Effect.result(
+                remoteFetch.fetch({ repoPath: canonicalRepoPath, remote, force: true }),
+              );
+              if (Result.isFailure(fetched)) {
+                return {
+                  exists: false as const,
+                  fetch: Result.fail(fetched.failure),
+                  references: [],
+                  branchRefs: Result.succeed({ refs: [], remotes: [] }),
+                };
+              }
+            }
             const [referenceReads, branchRefs] = yield* Effect.all(
               [
                 readReferences(git, canonicalRepoPath, references),
@@ -180,6 +197,7 @@ export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWo
             );
             return {
               exists: false as const,
+              fetch: Result.succeed(undefined),
               references: referenceReads,
               branchRefs,
             };
@@ -238,10 +256,20 @@ export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWo
           repoPath: canonicalRepoPath,
           isGitRepository,
           startPointExists: null,
+          fetchFailure: null,
           worktree: null,
         };
         if (!isGitRepository || newWorktree === null) return inspection;
         const { startPoint, sessionId } = newWorktree;
+        const remote = newWorktree.fetchRemote?.trim() || null;
+        if (remote) {
+          const fetched = yield* Effect.result(
+            remoteFetch.fetch({ repoPath: canonicalRepoPath, remote, force: true }),
+          );
+          if (Result.isFailure(fetched)) {
+            return { ...inspection, fetchFailure: fetched.failure };
+          }
+        }
         const startPointExists =
           startPoint === null ? null : yield* git.referenceExists(canonicalRepoPath, startPoint);
         if (startPointExists === false) return { ...inspection, startPointExists };

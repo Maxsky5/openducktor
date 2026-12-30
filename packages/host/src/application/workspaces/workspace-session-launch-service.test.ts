@@ -255,6 +255,7 @@ const worktreeMachine = ({
   git: createGitPortTestDouble({
     canonicalizePath: (path) => Effect.succeed(path),
     isGitRepository: () => Effect.succeed(true),
+    fetchRemote: (_repo, remote) => Effect.succeed(`Fetched ${remote}`),
     listRefNames: () => Effect.succeed([]),
     listRemoteNames: () => Effect.succeed(["origin"]),
     referenceExists: (_repo, ref) => Effect.succeed(ref === "refs/remotes/origin/main"),

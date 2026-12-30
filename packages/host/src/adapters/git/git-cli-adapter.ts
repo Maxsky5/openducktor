@@ -7,6 +7,7 @@ import {
 import { realpath } from "node:fs/promises";
 import { isAbsolute, relative, sep } from "node:path";
 import { Effect } from "effect";
+import { createSerialGate } from "../../effect/serial-gate";
 import {
   readRebasingBranch,
   resolveTrackedUpstreamReference,
@@ -145,6 +146,8 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
   const captureStatusOutput = createGitReadCapture<string>();
   const captureIdentityCache = createGitReadCapture<string>();
   const checkouts = createGitCliCheckoutMethods(runner);
+  // Concurrent branch upstream writes in the same repository contend on `.git/config.lock`.
+  const upstreamConfigWrites = createSerialGate();
   const captureIdentity = (dir: string, context: GitReadContext) =>
     captureIdentityCache(
       dir,
@@ -327,13 +330,16 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
       return createWorktree(runner, repoPath, worktreePath, branch, createBranch, startPoint);
     },
     configureBranchUpstream(repoPath, worktreePath, branch, upstreamRemote, requireNewTrackingRef) {
-      return configureBranchUpstream(
-        runner,
+      return upstreamConfigWrites.run(
         repoPath,
-        worktreePath,
-        branch,
-        upstreamRemote,
-        requireNewTrackingRef,
+        configureBranchUpstream(
+          runner,
+          repoPath,
+          worktreePath,
+          branch,
+          upstreamRemote,
+          requireNewTrackingRef,
+        ),
       );
     },
     deleteOwnedReference(repoPath, owned) {

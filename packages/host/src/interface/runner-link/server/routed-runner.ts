@@ -24,8 +24,10 @@ import {
   RUNNER_PLACEMENT,
   RUNNER_SIDE_CHAT_START_ID,
   RUNNER_USAGE_WINDOW,
+  RUNNER_WORKTREE_FETCH_CAPABILITY,
 } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
+import { z } from "zod";
 import { runnerFailure } from "../../../application/runners/runner-failure";
 import { HostOperationError } from "../../../effect/host-errors";
 import type { RunnerCallsPort } from "../../../ports/runner-port";
@@ -38,17 +40,29 @@ import {
 } from "../../../ports/runner-registry-port";
 import { decodeRunnerLinkError } from "../runner-link-error-codec";
 
+const workspaceFetchRemoteInput = z.object({
+  newWorktree: z.object({ fetchRemote: z.string() }),
+});
+
 const feature = (command: string, args: HostCommandInputRecord) => {
   switch (command) {
     case "git_get_file_patch":
       return GIT_FILE_PATCH_CAPABILITY;
     case "filesystem_read_text_file":
       return args.mediaPreview === true ? MEDIA_PREVIEW_CAPABILITY : undefined;
+    case "worktreeStart.inspectTask":
+      return args.fetchRemote !== undefined ? RUNNER_WORKTREE_FETCH_CAPABILITY : undefined;
+    case "worktreeStart.inspectWorkspaceRepository":
+      return workspaceFetchRemoteInput.safeParse(args).success
+        ? RUNNER_WORKTREE_FETCH_CAPABILITY
+        : undefined;
     case "worktreeStart.prepareTask":
     case "worktreeStart.prepareWorkspace":
-    case "worktreeStart.restoreWorkspace":
     case "taskCleanup.removeWorktrees":
     case "taskCleanup.removeMergedCloseState":
+      return args.environment !== undefined ? RUNNER_CHECKOUTS : undefined;
+    case "worktreeStart.restoreWorkspace":
+      if (args.fetchRemote !== undefined) return RUNNER_WORKTREE_FETCH_CAPABILITY;
       return args.environment !== undefined ? RUNNER_CHECKOUTS : undefined;
     case "filesystem.sessionEntry":
     case "checkouts.clone":

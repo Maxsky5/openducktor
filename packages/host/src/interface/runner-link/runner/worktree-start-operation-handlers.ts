@@ -116,6 +116,9 @@ export const createWorktreeStartOperationHandlers = ({
                   ? { exists: true, checkout: encodeOutcome(read.checkout, () => null) }
                   : {
                       exists: false,
+                      ...(read.fetch !== undefined && {
+                        fetch: encodeOutcome(read.fetch, () => null),
+                      }),
                       references: read.references.map(({ reference, exists }) => ({
                         reference,
                         exists: encodeOutcome(exists, same),
@@ -129,7 +132,13 @@ export const createWorktreeStartOperationHandlers = ({
     runPreparation(emit, starts.prepareTask(input)),
   "worktreeStart.rollbackTask": (input, _signal, emit) =>
     withStartupSteps(emit, starts.rollbackTask(input)),
-  "worktreeStart.inspectWorkspaceRepository": (input) => starts.inspectWorkspaceRepository(input),
+  "worktreeStart.inspectWorkspaceRepository": (input) =>
+    starts.inspectWorkspaceRepository(input).pipe(
+      Effect.map(({ fetchFailure, ...inspection }) => ({
+        ...inspection,
+        fetchFailure: fetchFailure ? encodeRunnerLinkError(fetchFailure) : null,
+      })),
+    ),
   "worktreeStart.inspectWorkspaceWorktree": (input) =>
     starts.inspectWorkspaceWorktree(input).pipe(
       Effect.map(({ exists, branchRefs }) => ({
