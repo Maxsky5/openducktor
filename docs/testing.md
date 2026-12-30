@@ -161,21 +161,37 @@ ODT_LIVE_CLAUDE="/path/to/claude" \
 
 ## Subagent tool evaluations
 
-The [scenarios](../packages/mcp-server/src/evals/scenarios.ts) exercise [subagent tools](external-mcp.md#subagent-tools) with synthetic prompts, models, and sessions. The evaluator loads the delegation instructions and the managed MCP tool definitions from this checkout. It runs the MCP server in memory and simulates the host. It cannot start a real child or change a checkout.
+The [12 scenarios](../packages/mcp-server/src/evals/scenarios.ts) test [subagent tools](external-mcp.md#subagent-tools) with the delegation instructions and MCP tool definitions from this checkout. A real parent model calls a local MCP server. The evaluator simulates the host, child models, and sessions. A delegation cannot start a real child. The provider can charge for parent model requests.
 
-Inspect the input for one scenario without a model request. Omit `--case` to inspect all scenarios.
+### Use a runner profile
 
-```sh
-bun run eval:subagents --dry-run --case SUB-02
-```
-
-For a live evaluation, set `ODT_EVAL_URL` to the full Chat Completions URL of your provider. Set `ODT_EVAL_API_KEY` if it requires a bearer token. Set `MODEL` to the model ID. The provider can charge for these requests. Each sample allows up to six model turns. The evaluator sends only the simulated conversation, delegation instructions, and tool definitions to the endpoint.
+Run these commands on the runner that has your profiles. The first command lists enabled profiles. The second lists the enabled models and efforts for one profile. Use a model ID from that list.
 
 ```sh
-bun run eval:subagents --model "$MODEL" --samples 3 > /tmp/subagents-before.json
-bun run eval:subagents --model "$MODEL" --samples 3 --baseline /tmp/subagents-before.json
+bun run eval:subagents --list
+bun run eval:subagents --runtime codex --list
+bun run eval:subagents --runtime codex --model gpt-6-luna --effort low --case SUB-02
 ```
 
-The report lists each attempt, its arguments, failures, and token counts when available. `firstTryRate` counts samples with the correct launches on the first attempt among samples that require a launch. A failed call fails the sample even if the agent corrects it. The evaluator checks the tool order, requested model, effort, extra catalog reads, and polling. It checks parallel assignments in one model response. It checks English unavailability reports with a text pattern. A regression means that a case passed every baseline sample and now fails at least one sample. A failed sample sets exit code 1.
+Use `--runtime` for the default profile or `--profile <id>` for a named profile. Specify `--model provider/model` if two providers have the same model ID. The optional `--effort` selects the effort of the parent. The parent must still set `model.effort` for each child.
 
-Run `bun run --filter @openducktor/mcp-server test src/evals` for deterministic checks with simulated model responses.
+The evaluator reads `runner.sqlite` in the [selected config directory](../CONTRIBUTING.md) in read-only mode. It uses the development directory unless the runner sets `OPENDUCKTOR_CONFIG_DIR`. To select the production root, follow the config directory instructions in that guide and use `--allow-production-config`. Use the existing runtime login. The evaluator starts a separate process in a temporary directory for each sample. Codex ignores the user configuration file. OpenCode archives its sessions. Antigravity can retain sessions in its own history.
+
+Omit `--case` to run the full suite. Use `--samples` to repeat each case. Progress goes to standard error. Redirect standard output to save the JSON report and use it as a baseline for the same profile, model, and effort.
+
+```sh
+bun run eval:subagents --profile claude --model claude-haiku-5-5 --samples 3 > /tmp/before.json
+bun run eval:subagents --profile claude --model claude-haiku-5-5 --samples 3 --baseline /tmp/before.json
+```
+
+### Read the report
+
+The report includes the final answer, each MCP call, its arguments, and failures. Compare `missingEfforts` with `launches`. An explicit `null` counts as a supplied effort. The evaluator checks the value against the child model. The `firstTryRate` metric counts samples with the correct launches on the first attempt among samples that require a launch. A failed call fails the sample even if the agent corrects it.
+
+The evaluator checks tool order, extra catalog reads, and polling. It checks English unavailability reports with a text pattern. Native MCP requests do not identify the model turn. Only Chat Completions can check that all parallel assignments occur in one response. Native reports use `null` for the turn and token count. A regression means that a case passed every baseline sample and now fails at least one sample. Exit code 1 indicates a failed sample. Exit code 2 indicates a setup or runtime error.
+
+### Other evaluation modes
+
+Use `bun run eval:subagents --dry-run --case SUB-02` to inspect the input without a model request. Run `bun test packages/mcp-server/src/evals packages/host/src/evals` for deterministic tests.
+
+To use Chat Completions directly, set `ODT_EVAL_URL` to the full endpoint URL and run `bun run eval:subagents --model "$MODEL"`. Set `ODT_EVAL_API_KEY` if the provider requires a bearer token. This mode permits up to six model turns and reports token usage when available.

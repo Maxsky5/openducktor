@@ -1,6 +1,5 @@
-import { parseArgs } from "node:util";
 import { z } from "zod";
-import { scenarios, type Scenario } from "./scenarios";
+import { type Scenario } from "./scenarios";
 import { createEvalSession } from "./session";
 
 const completionSchema = z.object({
@@ -64,87 +63,3 @@ export async function evaluate(scenario: Scenario, options: Options) {
     await session.close();
   }
 }
-
-const baselineSchema = z.object({
-  model: z.string(),
-  results: z.array(z.object({ id: z.string(), passed: z.boolean() })),
-});
-async function main() {
-  const { values } = parseArgs({
-    args: process.argv.slice(2),
-    options: {
-      "dry-run": { type: "boolean" },
-      model: { type: "string" },
-      case: { type: "string" },
-      samples: { type: "string", default: "1" },
-      baseline: { type: "string" },
-    },
-  });
-  const selected = scenarios.filter((s) => !values.case || s.id === values.case);
-  if (!selected.length) throw new Error("Unknown case. Select SUB-01 through SUB-12.");
-  const samples = z.coerce.number().int().positive().parse(values.samples);
-  if (values["dry-run"]) {
-    for (const scenario of selected) {
-      const session = await createEvalSession(scenario);
-      try {
-        console.log(JSON.stringify({ id: scenario.id, ...session.request }));
-      } finally {
-        await session.close();
-      }
-    }
-    return;
-  }
-  const endpoint = process.env.ODT_EVAL_URL;
-  const model = values.model;
-  if (!endpoint || !model)
-    throw new Error(
-      "Set ODT_EVAL_URL to a Chat Completions endpoint and pass --model, or use --dry-run.",
-    );
-  const baseline = values.baseline
-    ? baselineSchema.parse(await Bun.file(values.baseline).json())
-    : null;
-  if (baseline && baseline.model !== model) throw new Error("Use the same model as the baseline.");
-  const results: Awaited<ReturnType<typeof evaluate>>[] = [];
-  for (const scenario of selected) {
-    for (let i = 0; i < samples; i++) {
-      const result = await evaluate(scenario, {
-        model,
-        endpoint,
-        key: process.env.ODT_EVAL_API_KEY,
-      });
-      results.push(result);
-    }
-  }
-  const regressions = selected
-    .filter((s) => {
-      const before = baseline?.results.filter((r) => r.id === s.id);
-      return (
-        before?.length &&
-        before.every((r) => r.passed) &&
-        results.some((r) => r.id === s.id && !r.passed)
-      );
-    })
-    .map((s) => s.id);
-  const passed = results.filter((r) => r.passed).length;
-  const launches = results.filter((result) => result.firstTry !== null);
-  const metrics = {
-    firstTryRate: launches.length
-      ? launches.filter((result) => result.firstTry).length / launches.length
-      : null,
-    invalidCalls: results.reduce((sum, r) => sum + r.invalidCalls, 0),
-    extraLookups: results.reduce((sum, r) => sum + r.extraLookups, 0),
-    polls: results.reduce((sum, r) => sum + r.polls, 0),
-    tokens: results.some((r) => r.tokens === null)
-      ? null
-      : results.reduce((sum, r) => sum + r.tokens!, 0),
-  };
-  console.log(
-    JSON.stringify(
-      { model, passed, total: results.length, metrics, regressions, results },
-      null,
-      2,
-    ),
-  );
-  if (passed < results.length) process.exitCode = 1;
-}
-if (import.meta.main) await main();

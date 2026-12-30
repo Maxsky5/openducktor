@@ -59,12 +59,14 @@ export type SqliteDrizzleConnection<TSchema extends Record<string, AnySQLiteTabl
 export type OpenSqliteDrizzleConnectionInput<TSchema extends Record<string, AnySQLiteTable>> = {
   readonly config: DrizzleConfig<TSchema>;
   readonly configureHostDatabase?: boolean;
+  readonly readOnly?: boolean;
   readonly databasePath: string;
 };
 
 export const openSqliteDrizzleConnection = <TSchema extends Record<string, AnySQLiteTable>>({
   config,
   configureHostDatabase = false,
+  readOnly = false,
   databasePath,
 }: OpenSqliteDrizzleConnectionInput<TSchema>): Effect.Effect<
   SqliteDrizzleConnection<TSchema>,
@@ -72,7 +74,7 @@ export const openSqliteDrizzleConnection = <TSchema extends Record<string, AnySQ
   Scope.Scope
 > =>
   Effect.gen(function* () {
-    const sqlite = yield* openSqliteDatabase(databasePath);
+    const sqlite = yield* openSqliteDatabase(databasePath, undefined, { readonly: readOnly });
     const statementCache = createSqliteStatementCache(sqlite);
     const closeCompletion = yield* Deferred.make<void, HostOperationErrorAggregate>();
     let closeStarted = false;

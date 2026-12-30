@@ -49,7 +49,13 @@ test("records a missing effort even if a corrected call supplies null", async ()
     await session.call(start, JSON.stringify(input(model)));
     await session.call(start, JSON.stringify(input({ ...model, effort: null })));
     const report = session.grade("");
-    expect(report).toMatchObject({ passed: false, firstTry: false, invalidCalls: 1 });
+    expect(report).toMatchObject({
+      passed: false,
+      firstTry: false,
+      invalidCalls: 1,
+      launches: 2,
+      missingEfforts: 1,
+    });
     expect(report.calls[0]?.error).toContain("effort");
     expect(report.calls[1]?.error).toBeUndefined();
   } finally {
@@ -101,5 +107,15 @@ test("runs a simulated Chat Completions exchange and fails a poll after a timeou
     expect(result.passed).toBe(false);
   } finally {
     await server.stop(true);
+  }
+});
+
+test("recognizes an unavailability report with a typographic apostrophe", async () => {
+  const session = await createEvalSession(scenarios[5]!);
+  try {
+    await session.call("odt_list_subagent_models", JSON.stringify({ query: "missing-nebula" }));
+    expect(session.grade("The model isn’t available.").errors).toEqual([]);
+  } finally {
+    await session.close();
   }
 });

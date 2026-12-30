@@ -1,3 +1,6 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { CallToolResultSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { RuntimeKind } from "@openducktor/contracts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
@@ -21,6 +24,7 @@ const names = [
   "odt_read_session",
 ];
 const argsSchema = z.record(z.string(), z.json());
+const suppliedEffort = z.object({ model: z.object({ effort: z.json() }) });
 const lookup = "odt_list_subagent_models";
 const launch = "odt_start_subagent";
 const follow = "odt_send_session_message";
@@ -29,20 +33,26 @@ type Attempt = {
   name: string;
   args: z.infer<typeof argsSchema> | string;
   error?: string;
-  step: number;
+  step: number | null;
 };
 
-export async function createEvalSession(scenario: Scenario) {
+export async function createEvalSession(scenario: Scenario, runtime: RuntimeKind = "codex") {
+  const active = new AsyncLocalStorage<Attempt>();
   const calls: Attempt[] = [];
   const pending = new Set(scenario.targets);
   const ids = new Set<string>();
   const server = await createMcpServer(
     { hostUrl: "http://eval.invalid", workspaceId: "demo", forbidWorkspaceIdInput: true },
     {
-      env: { ODT_RUNTIME_KIND: "codex", ODT_ALLOWED_TOOLS: names.join(",") },
+      env: {
+        ODT_RUNTIME_KIND: runtime,
+        ODT_RUNTIME_SESSION_ID: "parent",
+        ODT_RUNTIME_CALLER_BINDING_ID: "parent",
+        ODT_ALLOWED_TOOLS: names.join(","),
+      },
       skipsHostChecks: true,
       fetchImpl: async (url) => {
-        const attempt = calls.at(-1);
+        const attempt = active.getStore();
         if (!attempt || !url.endsWith("/" + attempt.name))
           throw new Error("Unexpected bridge call.");
         if (attempt.name === lookup) {
@@ -109,12 +119,39 @@ export async function createEvalSession(scenario: Scenario) {
   await server.connect(right);
   await client.connect(left);
   const { tools } = await client.listTools();
+  async function invoke(name: string, raw: string, step: number | null): Promise<CallToolResult> {
+    const args = parseJsonWith(argsSchema, raw);
+    const attempt: Attempt = { name, args: args ?? raw, step };
+    calls.push(attempt);
+    if (!args) {
+      attempt.error = "Invalid JSON arguments.";
+      return { isError: true, content: [{ type: "text" as const, text: attempt.error }] };
+    }
+    if (
+      name === follow &&
+      SendSessionMessageInputSchema.safeParse(args).data?.session !== childLink
+    )
+      attempt.error = "Wrong session.";
+    const reply = await active.run(attempt, () =>
+      client.callTool({
+        name,
+        arguments: args,
+        _meta: { threadId: "parent", "ai.opencode/sessionID": "parent" },
+      }),
+    );
+    if (reply.isError) attempt.error = JSON.stringify(reply.structuredContent ?? reply.content);
+    return CallToolResultSchema.parse(reply);
+  }
+  const instructions = [MODEL_DELEGATION_GUIDANCE, SUBAGENT_QUESTION_GUIDANCE].join("\n");
   return {
+    tools,
+    invoke,
+    instructions,
     request: {
       messages: [
         {
           role: "system",
-          content: [MODEL_DELEGATION_GUIDANCE, SUBAGENT_QUESTION_GUIDANCE].join("\n"),
+          content: instructions,
         },
         { role: "user", content: scenario.prompt },
       ],
@@ -124,22 +161,8 @@ export async function createEvalSession(scenario: Scenario) {
       })),
     },
     async call(name: string, raw: string, step = 0) {
-      const args = parseJsonWith(argsSchema, raw);
-      const attempt: Attempt = { name, args: args ?? raw, step };
-      calls.push(attempt);
-      if (!args) {
-        attempt.error = "Invalid JSON arguments.";
-        return attempt.error;
-      }
-      if (
-        name === follow &&
-        SendSessionMessageInputSchema.safeParse(args).data?.session !== childLink
-      )
-        attempt.error = "Wrong session.";
-      const reply = await client.callTool({ name, arguments: args, _meta: { threadId: "parent" } });
-      const text = JSON.stringify(reply.structuredContent ?? reply.content);
-      if (reply.isError) attempt.error = text;
-      return text;
+      const reply = await invoke(name, raw, step);
+      return JSON.stringify(reply.structuredContent ?? reply.content);
     },
     grade(answer: string) {
       const expected = [
@@ -150,13 +173,14 @@ export async function createEvalSession(scenario: Scenario) {
       const errors = calls.flatMap((c) => (c.error ? [c.error] : []));
       if (pending.size) errors.push("Missing target.");
       const launches = calls.filter((c) => c.name === launch);
+      const firstAction = calls.findIndex((c) => c.name === launch || c.name === follow);
       if (scenario.targets.length > 1 && new Set(launches.map((c) => c.step)).size > 1)
         errors.push("Expected parallel launches.");
       if (expected.length !== calls.length || expected.some((name, i) => name !== calls[i]?.name))
         errors.push("Expected calls in order: " + expected.join(", "));
       if (
         scenario.unavailable &&
-        !/unavailable|not (?:available|supported|found|enabled)|cannot|can't|couldn't|does(?:n't| not) support|no (?:such|matching)/i.test(
+        !/unavailable|(?:not|isn['’]t) (?:available|supported|found|enabled)|cannot|can['’]t|couldn['’]t|does(?:n['’]t| not) support|no (?:such|matching)/i.test(
           answer,
         )
       )
@@ -164,6 +188,7 @@ export async function createEvalSession(scenario: Scenario) {
       if (scenario.id === "SUB-12" && !answer.trim()) errors.push("Missing answer.");
       return {
         id: scenario.id,
+        answer,
         calls,
         errors,
         passed: errors.length === 0,
@@ -176,12 +201,20 @@ export async function createEvalSession(scenario: Scenario) {
           0,
           calls.filter((c) => c.name === lookup).length - Number(!!scenario.lookup),
         ),
-        polls: calls.filter(
-          (c) =>
-            c.name === "odt_get_subagent" ||
-            c.name === "odt_wait_session_reply" ||
-            c.name === "odt_read_session",
-        ).length,
+        launches: launches.length,
+        missingEfforts: launches.filter(({ args }) => !suppliedEffort.safeParse(args).success)
+          .length,
+        polls:
+          firstAction < 0
+            ? 0
+            : calls
+                .slice(firstAction + 1)
+                .filter(
+                  (c) =>
+                    c.name === "odt_get_subagent" ||
+                    c.name === "odt_wait_session_reply" ||
+                    c.name === "odt_read_session",
+                ).length,
         invalidCalls: calls.filter((c) => c.error).length,
       };
     },
