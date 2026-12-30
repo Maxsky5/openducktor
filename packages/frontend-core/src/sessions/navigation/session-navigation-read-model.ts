@@ -539,28 +539,14 @@ const snoozesByChat = (sources: SessionNavigationWorkspaceSources): SnoozeOf => 
   return (chat) => snoozes.get(agentChatKey(chat)) ?? null;
 };
 
-/**
- * Pick the row of a task as if no session were snoozed. When the pick is snoozed, the task row
- * shows the best session that started after it and is not snoozed, or the task has no row outside
- * Snoozed. Each snoozed entry has its own row in Snoozed.
- */
-const taskRows = (candidates: readonly SessionNavigationEntry[]): SessionNavigationEntry[] => {
-  const pick = bestTaskRow(candidates);
-  if (!pick?.snooze) return pick ? [pick] : [];
-  const newer = bestTaskRow(
-    candidates.filter(
-      (entry) =>
-        !entry.snooze &&
-        (entry.startedAt ?? -Infinity) > (pick.startedAt ?? Number.POSITIVE_INFINITY),
-    ),
-  );
-  return newer ? [newer] : [];
-};
-
-/** A running session first, then the newest in its group. */
-const bestTaskRow = (entries: readonly SessionNavigationEntry[]): SessionNavigationEntry | null => {
+/** Only sessions started after the latest active snooze can bring the task back. */
+const bestTaskRow = (
+  entries: readonly SessionNavigationEntry[],
+  snoozedAt: number | null,
+): SessionNavigationEntry | null => {
   let best: SessionNavigationEntry | null = null;
   for (const entry of entries) {
+    if (snoozedAt !== null && (entry.startedAt === null || entry.startedAt <= snoozedAt)) continue;
     const running = entry.status.kind === "running";
     const bestRunning = best?.status.kind === "running";
     if (
@@ -637,6 +623,7 @@ const taskEntries = (
         })
       : null;
     const candidates: SessionNavigationEntry[] = [];
+    let snoozedAt: number | null = null;
     let needsInput = false;
     for (const record of activeRecords) {
       const identity = toAgentSessionIdentity(record);
@@ -696,22 +683,25 @@ const taskEntries = (
         entries.push(entry);
         continue;
       }
-      if (entry.snooze) entries.push(entry);
+      if (entry.snooze) {
+        entries.push(entry);
+        if (snoozedAt === null || entry.snooze.snoozedAt > snoozedAt)
+          snoozedAt = entry.snooze.snoozedAt;
+        continue;
+      }
       candidates.push(entry);
     }
+    const row = bestTaskRow(candidates, snoozedAt);
     // A task awaiting input has no idle row for its past sessions.
-    for (const row of taskRows(candidates)) {
-      if (needsInput && row.status.kind !== "running") continue;
-      // The row of a task keeps the key of the task when the task starts a new session, or when a
-      // blocked task without a session starts its first one, so the row moves to its new group.
-      row.listKey = sessionNavigationTargetKey({
-        kind: "task",
-        workspaceId: workspace.workspaceId,
-        taskId: task.id,
-        role: null,
-      });
-      entries.push(row);
-    }
+    if (!row || (needsInput && row.status.kind !== "running")) continue;
+    // Keep the task key when a new session takes the row.
+    row.listKey = sessionNavigationTargetKey({
+      kind: "task",
+      workspaceId: workspace.workspaceId,
+      taskId: task.id,
+      role: null,
+    });
+    entries.push(row);
   }
   return entries;
 };
@@ -828,7 +818,7 @@ const entryGroup = (entry: SessionNavigationEntry): SessionNavigationGroupId => 
   return entry.snooze && group !== "needs_you" ? "snoozed" : group;
 };
 
-/** Task rows pick by this time as if no session were snoozed. */
+/** Running sessions sort by start time. Other sessions sort by activity. */
 const entryOrderTime = (entry: SessionNavigationEntry): number | null => {
   if (liveGroup(entry) === "running") return entry.startedAt;
   return entry.time.kind === "none" ? null : entry.time.at;

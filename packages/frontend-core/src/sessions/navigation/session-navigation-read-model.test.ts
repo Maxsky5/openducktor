@@ -1516,36 +1516,56 @@ describe("Snoozed group", () => {
   });
 
   test.each([
-    {
-      name: "the snoozed task row has no replacement by an older session",
-      newerStartedAt: null,
-      recent: [],
-    },
-    {
-      name: "a session that started after the snoozed row shows the task",
-      newerStartedAt: "2026-09-30T10:00:00.000Z",
-      recent: ["newer"],
-    },
-  ])("grouped by task: $name", ({ newerStartedAt, recent }) => {
+    { name: "QA started before Build", startedAt: "08:00", visible: false },
+    { name: "QA started before the snooze", startedAt: "10:00", visible: false },
+    { name: "QA started after the snooze", startedAt: "12:00", visible: true },
+  ])("grouped by task: $name", ({ startedAt, visible }) => {
     const task = createTaskCardFixture({ id: "task-1", status: "in_progress" });
-    const snoozed = record("snoozed", { startedAt: "2026-09-30T09:00:00.000Z" });
-    const records = [record("older", { role: "planner" }), snoozed];
-    if (newerStartedAt) records.push(record("newer", { role: "qa", startedAt: newerStartedAt }));
+    const build = record("build", {
+      startedAt: "2026-09-30T09:00:00.000Z",
+      lastActivityAt: Date.parse("2026-09-30T10:30:00.000Z"),
+    });
+    const qa = record("qa", { role: "qa", startedAt: `2026-09-30T${startedAt}:00.000Z` });
     const input = sources({
       tasks: [task],
-      sessionsByTask: { "task-1": ready(records) },
-      snoozes: [snooze(taskChatRef(snoozed), 9_000)],
+      sessionsByTask: { "task-1": ready([build, qa]) },
+      snoozes: [snooze(taskChatRef(build), null, Date.parse("2026-09-30T11:00:00.000Z"))],
     });
 
     expect(groupsOf(buildSessionNavigationModel([input], "task"))).toMatchObject({
-      recent: recent.map((id) => `task_session:alpha:${key(id)}`),
-      snoozed: [`task_session:alpha:${key("snoozed")}`],
+      recent: visible ? [`task_session:alpha:${key("qa")}`] : [],
+      snoozed: [`task_session:alpha:${key("build")}`],
     });
     // Without grouping, each session row snoozes on its own.
     expect(groupsOf(buildSessionNavigationModel([input], "none"))).toMatchObject({
-      recent: [...recent, "older"].map((id) => `task_session:alpha:${key(id)}`),
-      snoozed: [`task_session:alpha:${key("snoozed")}`],
+      recent: [`task_session:alpha:${key("qa")}`],
+      snoozed: [`task_session:alpha:${key("build")}`],
     });
+  });
+
+  test("a grouped task stays snoozed when another session runs but shows its questions", () => {
+    const build = record("build");
+    const qa = record("qa", { role: "qa", startedAt: "2026-09-30T09:00:00.000Z" });
+    const input = sources({
+      tasks: [createTaskCardFixture({ id: "task-1", status: "in_progress" })],
+      sessionsByTask: { "task-1": ready([build, qa]) },
+      snoozes: [snooze(taskChatRef(qa), null, Date.parse("2026-09-30T10:00:00.000Z"))],
+      live: liveReady([[key("build"), facts({ activityState: "running" })]]),
+    });
+
+    expect(groupsOf(buildSessionNavigationModel([input], "task"))).toEqual({
+      needs_you: [],
+      running: [],
+      recent: [],
+      snoozed: [`task_session:alpha:${key("qa")}`],
+    });
+
+    input.live = ownLive(
+      liveReady([[key("build"), facts({ activityState: "waiting_input", pendingQuestion: true })]]),
+    );
+    expect(groupsOf(buildSessionNavigationModel([input], "task")).needs_you).toEqual([
+      `task_session:alpha:${key("build")}`,
+    ]);
   });
 });
 
@@ -1600,16 +1620,15 @@ describe("Row identity", () => {
 
   test("only the row of a task keeps its key, and a snoozed session keeps its own", () => {
     const task = createTaskCardFixture({ id: "task-1", status: "in_progress" });
-    // The snoozed session is the newest, and the running one is the row of the task.
-    const spec = record("spec", { role: "spec", startedAt: "2026-10-01T08:00:00.000Z" });
-    const build = record("build");
+    const spec = record("spec", { role: "spec" });
+    const build = record("build", { startedAt: "2026-10-01T08:00:00.000Z" });
     const model = buildSessionNavigationModel(
       [
         sources({
           tasks: [task],
           sessionsByTask: { "task-1": ready([spec, build]) },
           live: liveReady([[key("build"), facts({ activityState: "running" })]]),
-          snoozes: [snooze(taskChatRef(spec), null)],
+          snoozes: [snooze(taskChatRef(spec), null, Date.parse("2026-09-30T09:00:00.000Z"))],
         }),
       ],
       "task",
