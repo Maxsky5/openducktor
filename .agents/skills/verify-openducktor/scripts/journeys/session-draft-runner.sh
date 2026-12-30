@@ -4,13 +4,7 @@
 # runner, and that a stopped runner keeps the draft. It sends no message, so it bills no model usage.
 ensure_scratch_workspace
 connect_runner
-other_repo=$RUN_DIR/scratch/repo-$(date +%s)
-git clone -q "$REPO_DIR" "$other_repo" || fail "Could not copy the scratch repository."
-press "Link repository $WORKSPACE_NAME"
-fill_field "Open path" "$other_repo"
-press "Load path"
-press "Link folder"
-wait_for "the link dialog closes" --fn "document.querySelectorAll('[role=dialog]').length === 1"
+link_scratch_checkout
 
 JS_TERMINAL_TAB="[...document.querySelectorAll('main [role=tab]')].some((tab) => tab.closest('[data-panel]')?.id.includes('terminal'))"
 JS_RUNNER_OPTION="[...document.querySelectorAll('[role=option]')].find((option) => option.textContent.includes($(js_string "$RUNNER_NAME")))"

@@ -78,7 +78,7 @@ A journey is a script in `scripts/journeys/` that drives one feature like a user
 Each journey starts in a new browser, so no state of an earlier journey stays. After a failure, the browser stays open on the failed page until the next journey, so you can look at it with `$V browser <run> snapshot -i`.
 
 ```sh
-$V journey <run> all             # every journey except onboarding and session-start, about 2 minutes
+$V journey <run> all             # all seeded journeys, about 2 minutes
 $V journey <run> tasks-kanban    # one journey
 W=pocketfolio $V journey <run> tasks-kanban   # the same journey in another seeded workspace
 ```
@@ -97,6 +97,7 @@ $V cleanup <run>-empty
 agent-browser can print a warning that its Chrome is old. Ignore it. Do not run `agent-browser install`, because other agents use the same Chrome.
 
 - After a change, run `$V journey <run> all` to find regressions in the journeys that exist. The `Code` column of [features/README.md](features/README.md) tells which journeys cover a source folder.
+- `runner-transfer` needs an isolated OpenCode chat in `verify-scratch`. Run it by name with the [runner setup](features/runners.md#move-an-opencode-chat).
 - `onboarding` needs a run launched with `--empty`. `session-start` bills real model usage, so `all` skips it: run it only with the user's approval and with `MODEL` set (see [features/agent-sessions.md](features/agent-sessions.md)).
 - [features/README.md](features/README.md) maps each feature to its journeys. A feature file gives the user path, what the journey checks, and the gotchas. Prove every entry point that the file lists for the behavior that you change.
 - A flaky journey is a bug. Fix its wait or its data at the cause. Do not run it again in the hope that it passes. A `FAIL` line that names a data problem, such as a transcript that the runtime deleted or a Codex thread of another run, tells you what to change. Do that, then run it again.
