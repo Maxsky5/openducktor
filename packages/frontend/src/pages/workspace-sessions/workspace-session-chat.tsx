@@ -151,6 +151,7 @@ function useWorkspaceSessionChatSurface({
   const draftPersistence = useWorkspaceSessionChatDraftPersistence(
     workspace.workspaceId,
     record.id,
+    record.runnerId,
   );
   const operations = useAgentOperations();
   const runtime = useRuntimeAvailabilityContext(record.runnerId);

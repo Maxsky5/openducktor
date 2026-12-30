@@ -1689,11 +1689,18 @@ test("retains a force-push confirmation when the rejected push finishes with too
       fireEvent.click(screen.getByTestId("agent-studio-git-confirm-force-push-button")),
     );
     await waitFor(() => expect(push).toHaveBeenCalledTimes(2));
-    expect(push).toHaveBeenLastCalledWith(testWorkspaceCheckout(), "feature", {
-      setUpstream: true,
-      forceWithLease: true,
-      workingDir: "/repo",
-    });
+    expect(push).toHaveBeenLastCalledWith(
+      {
+        ...testWorkspaceCheckout(),
+        gitChatOwner: { workspaceId: "workspace-1", sessionId: "session-1" },
+      },
+      "feature",
+      {
+        setUpstream: true,
+        forceWithLease: true,
+        workingDir: "/repo",
+      },
+    );
   } finally {
     completed.resolve(pushed);
     view.unmount();

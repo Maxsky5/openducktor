@@ -130,7 +130,8 @@ export function useAgentStudioGitChangeActions({
     (intent: GitChangeIntent): GitChangeSelectionRequest | null => {
       const changes = latest.current;
       if (!checkout || !changes) return null;
-      const request: GitChangeSelectionRequest = {
+      const request: GitChangeSelectionRequest & Pick<WorkspaceCheckoutRef, "gitChatOwner"> = {
+        ...(checkout.gitChatOwner && { gitChatOwner: checkout.gitChatOwner }),
         runnerId: checkout.runnerId,
         workspaceId: checkout.workspaceId,
         expectedBranch: changes.currentBranch,

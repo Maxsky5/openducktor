@@ -1,3 +1,4 @@
+import { createTransferState } from "./transfer-state";
 import { unavailableRunnerId } from "../lib/command-outcome";
 import type { RunnersListResult } from "@openducktor/contracts";
 import { runnerCandidates } from "@openducktor/core";
@@ -25,12 +26,16 @@ const activeRunnerIds = (list: RunnersListResult) =>
 
 /** Subscribes once, before the baseline. The connection owns the subscription to its last read. */
 export const createRunnerChanges = (host: HostConnection, client: QueryClient) => {
+  const transfers = createTransferState(client);
   let subscribed: Promise<void> | undefined;
   let stop: (() => void) | undefined;
   let disposed = false;
   const subscribe = async () => {
     const release = await host.subscribeRunnerChanges((event) => {
-      if (disposed || isConnectionControlEvent(event)) return;
+      if (disposed) return;
+      if (isConnectionControlEvent(event)) return transfers.reset();
+      if (event.channel === "openducktor://runner-transfers-updated")
+        return transfers.apply(event.payload);
       if (event.channel === "openducktor://model-favorites-changed") {
         return event.payload.favorites
           ? writeAgentModelFavoritesToQueries(client, event.payload.favorites)
@@ -105,6 +110,7 @@ export const createRunnerChanges = (host: HostConnection, client: QueryClient) =
     else stop = release;
   };
   return {
+    transfers,
     list: async () => {
       subscribed ??= subscribe().catch((cause) => {
         subscribed = undefined;

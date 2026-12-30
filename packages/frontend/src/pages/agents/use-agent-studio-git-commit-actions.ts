@@ -63,7 +63,8 @@ export function useAgentStudioGitCommitActions({
       const expectedBranch = localChanges.currentBranch;
       setCommittingMode(mode);
       setActionError("commit", null);
-      const stagedRequest: GitCommitStagedRequest = {
+      const stagedRequest: GitCommitStagedRequest & Pick<WorkspaceCheckoutRef, "gitChatOwner"> = {
+        ...(checkout.gitChatOwner && { gitChatOwner: checkout.gitChatOwner }),
         runnerId: checkout.runnerId,
         workspaceId: checkout.workspaceId,
         message: trimmedMessage,

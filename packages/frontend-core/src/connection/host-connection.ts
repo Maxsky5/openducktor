@@ -40,7 +40,9 @@ export type WorkspaceSessionUpdateListener = (
 export type RunnerChangeListener = (
   payload:
     | HostEventEnvelopeFor<
-        "openducktor://runners-changed" | "openducktor://model-favorites-changed"
+        | "openducktor://runner-transfers-updated"
+        | "openducktor://runners-changed"
+        | "openducktor://model-favorites-changed"
       >
     | ConnectionControlEvent,
 ) => void | Promise<void>;

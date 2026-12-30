@@ -65,7 +65,9 @@ export function QueuedMessageEditor({
   const { editId } = entry;
   const editDrafts = useClientConnection().drafts.queuedMessageEdits;
   const [edit] = useState(() => readQueuedMessageEdit(entry.parts));
-  const [draft, setDraft] = useState(() => editDrafts.read(target, editId) ?? edit.draft);
+  const [draft, setDraft] = useState(
+    () => editDrafts.read(target, editId, edit.draft) ?? edit.draft,
+  );
   // The unsaved edit outlives this editor, so it comes back after navigation.
   const changeDraft = (next: AgentChatComposerDraft): void => {
     setDraft(next);

@@ -68,6 +68,25 @@ export const createShellConnection = (
       },
     }),
     forgetSessionDraftPanels,
+    readStaged: async (input, attachment) => {
+      const resource = await bridge.resolveLocalAttachmentPreview(
+        input,
+        new AbortController().signal,
+      );
+      let blob: Blob;
+      if (resource.kind === "blob") blob = resource.blob;
+      else {
+        const response = await fetch(resource.src);
+        if (!response.ok)
+          throw new Error(
+            "Cannot read staged file " +
+              attachment.name +
+              ". Reconnect the original runner and retry.",
+          );
+        blob = await response.blob();
+      }
+      return new File([blob], attachment.name, { type: attachment.mime ?? blob.type });
+    },
     stageAttachment: createBrowserAttachmentStager(bridge.client),
     releaseHost: async () => {
       stopRefetch();

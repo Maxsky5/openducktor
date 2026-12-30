@@ -68,6 +68,22 @@ afterEach(async () => {
 });
 
 describe("agent chat draft store", () => {
+  test("moves a task draft across runners and persists its file before removing the original", async () => {
+    const options = { storage: createMemoryClientStorage(), deviceFiles: testFiles() };
+    const original = createStore(options);
+    original.set(
+      identity,
+      "task",
+      pdfDraft(new File(["content"], "doc.pdf", { type: "application/pdf" })),
+    );
+    await original.saveAll();
+    const moved = { ...identity, runnerId: crypto.randomUUID(), workingDirectory: "/other" };
+    const owner = createStore(options);
+    expect(await restoredFileText(owner.hydrate(moved, "task"))).toBe("content");
+    await owner.saveAll();
+    expect(options.storage.getItem(toAgentChatDraftStorageKey(identity))).toBeNull();
+    expect(await restoredFileText(createStore(options).hydrate(moved, "task"))).toBe("content");
+  });
   test("restores workspace chat text from storage after memory is reset", async () => {
     const storage = createMemoryClientStorage();
     const workspaceIdentity = { workspaceId: "workspace", workspaceSessionId: "saved-chat" };
@@ -434,4 +450,51 @@ describe("agent chat draft store", () => {
       expect.objectContaining({ text: "new draft" }),
     );
   });
+});
+
+test("a saved chat keeps staged bytes on the device when its runner changes", async () => {
+  const options = { storage: createMemoryClientStorage(), deviceFiles: testFiles() };
+  const chat = {
+    workspaceId: "workspace",
+    workspaceSessionId: "chat",
+    sourceRunnerId: TEST_RUNNER_ID,
+  };
+  const readStaged = mock(
+    async () => new File(["content"], "doc.pdf", { type: "application/pdf" }),
+  );
+  const store = createStore({ ...options, readStaged });
+  store.set(chat, null, {
+    ...buildDraft("text"),
+    attachments: [{ id: "1", name: "doc.pdf", kind: "pdf", path: "/source/staged/doc.pdf" }],
+  });
+  await store.saveAll();
+  expect(readStaged).toHaveBeenCalledWith(
+    { runnerId: TEST_RUNNER_ID, path: "/source/staged/doc.pdf" },
+    expect.anything(),
+  );
+  const moved = createStore(options).hydrate(
+    { ...chat, sourceRunnerId: crypto.randomUUID() },
+    null,
+  );
+  expect(moved.attachments?.[0]?.path).toBeUndefined();
+  expect(await restoredFileText(moved)).toBe("content");
+});
+
+test("a legacy chat path with no runner cannot be used on a new owner", async () => {
+  const storage = createMemoryClientStorage();
+  const chat = { workspaceId: "workspace", workspaceSessionId: "chat" };
+  const original = createStore({ storage });
+  original.set(chat, null, {
+    ...buildDraft("text"),
+    attachments: [{ id: "1", name: "doc.pdf", kind: "pdf", path: "/source/staged/doc.pdf" }],
+  });
+  await original.saveAll();
+  const readStaged = mock(async () => new File(["wrong"], "doc.pdf"));
+  const moved = createStore({ storage, readStaged }).hydrate(
+    { ...chat, sourceRunnerId: crypto.randomUUID() },
+    null,
+  );
+  expect(moved.attachments?.[0]?.path).toBeUndefined();
+  await expect(restoredFileText(moved)).rejects.toThrow("original runner");
+  expect(readStaged).not.toHaveBeenCalled();
 });

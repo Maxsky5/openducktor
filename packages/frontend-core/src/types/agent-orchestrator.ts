@@ -293,6 +293,8 @@ export type SessionHistoryPaginationState = {
 export type AgentSessionState = {
   /** The runner that runs the session. */
   runnerId: RunnerId;
+  /** The workspace chat ID stays the same when its runner changes. */
+  workspaceSessionId?: string;
   sideChatId?: string;
   delegated?: true;
   externalSessionId: string;

@@ -42,6 +42,8 @@ export type AgentChatDraftIdentity =
   | {
       workspaceId: string;
       workspaceSessionId: string;
+      /** Used only when capturing a staged file. The storage key stays with the chat. */
+      sourceRunnerId?: string;
     }
   | {
       workspaceId: string;
@@ -469,7 +471,7 @@ const removeDraftStoragePayload = (
   }
 };
 
-const parseDraftStorageKeyIdentity = (key: string): AgentChatDraftIdentity | null => {
+export const parseDraftStorageKeyIdentity = (key: string): AgentChatDraftIdentity | null => {
   const newSession = decodeOwnerKeyParts(key, NEW_SESSION_CHAT_DRAFT_STORAGE_PREFIX, 2);
   if (newSession) return { workspaceId: newSession[0]!, newSessionDraftId: newSession[1]! };
   const workspaceChat = decodeOwnerKeyParts(key, WORKSPACE_CHAT_DRAFT_STORAGE_PREFIX, 2);

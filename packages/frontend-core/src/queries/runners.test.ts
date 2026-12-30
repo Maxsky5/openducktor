@@ -4,13 +4,15 @@ import { HostInvokeError } from "@openducktor/host-client";
 import { checksQueryKeys } from "./checks";
 import { gitQueryKeys } from "./git";
 import { runnerForgetWarning, runnerRegistration } from "./runner-management";
+import { connectionReconnectedEvent } from "../recovery/connection-control-events";
+import { useRunnerTransfer } from "./runner-transfer";
 import { agentSessionQueryKeys } from "./agent-sessions";
 import { sideChatQueryKeys } from "./side-chats";
 import { subagentQueryKeys } from "./subagents";
 import { workspaceSessionQueryKeys } from "./workspace-sessions";
 import { workspaceSessionRecord } from "../test-support/workspace-session-fixtures";
 import { expect, mock, test } from "bun:test";
-import type { AgentSessionRecord, RunnersListResult } from "@openducktor/contracts";
+import type { AgentSessionRecord, RunnersListResult, TransferReview } from "@openducktor/contracts";
 import {
   createTestClientConnection,
   createTestHostConnection,
@@ -107,6 +109,406 @@ test("a late list cannot replace the first subscribed event", async () => {
   });
   await c.dispose();
   expect(unsubscribe).toHaveBeenCalledTimes(1);
+});
+
+test("an offline owner blocks the move with a warning and keeps other problems distinct", async () => {
+  const { list } = setup();
+  const owner = { kind: "task", workspaceId: "repo", taskId: "parent" } as const;
+  const host = createTestHostConnection({
+    client: {
+      runnersList: async () => list,
+      runnerTransfersRead: async () => ({ workspaceId: owner.workspaceId, revision: 0, moves: [] }),
+      runnerTransferReview: async () => ({
+        owner,
+        title: "Checkout redesign",
+        sourceRunnerId: second,
+        worktree: null,
+        members: [],
+        models: [],
+        terminals: [],
+        choices: [],
+        blockers: [
+          { runnerId: second, subject: "Second", cause: "Disconnected.", action: "Reconnect." },
+          { subject: "Second", cause: "Unsupported runtime.", action: "Keep on source." },
+        ],
+        warnings: [],
+        reviewKey: null,
+        targets: [{ runnerId: TEST_RUNNER_ID, blockers: [] }],
+      }),
+    },
+  });
+  const connection = createTestClientConnection({ host });
+  const harness = createRuntimeHookHarness(
+    useRunnerTransfer,
+    { kind: "workspace_session", workspaceId: "repo", sessionId: "side-chat" },
+    { connection },
+  );
+  try {
+    await harness.mount();
+    await harness.waitFor(({ review }) => !!review);
+    expect(harness.getLatest().subject).toEqual(owner);
+    expect(harness.getLatest().targets[0]).toMatchObject({ disabled: true, status: "online" });
+    expect(harness.getLatest().summary.from).toMatchObject({
+      status: "offline",
+      statusLabel: "Offline",
+    });
+    expect(harness.getLatest().summary.notices.map((n) => n.tone)).toEqual([
+      "warning",
+      "destructive",
+    ]);
+    expect(harness.getLatest().actions).toHaveLength(0);
+  } finally {
+    await harness.unmount();
+    await connection.dispose();
+  }
+});
+
+test("a move names each model of its sessions, keeps profiles secondary, and lists none without sessions", async () => {
+  const { list } = setup();
+  list.runners[1]!.status = "online";
+  const owner = { kind: "task", workspaceId: "repo", taskId: "task" } as const;
+  const model = (modelId: string) => ({ providerId: "provider", modelId });
+  const row = (
+    memberId: string,
+    profileId: string,
+    modelId: string,
+    selectedModelName?: string,
+  ) => ({
+    memberId,
+    sourceProfileId: profileId,
+    targetProfileId: profileId === "client" ? "claude" : profileId,
+    current: model(modelId),
+    selected: model(modelId),
+    ...(selectedModelName && { selectedModelName }),
+    problem: null,
+  });
+  let review: Pick<TransferReview, "members" | "models" | "choices"> = {
+    members: ["spec", "build", "qa", "review", "fix"].map((id) => ({ id, title: id })),
+    models: [
+      row("spec", "claude", "claude-opus", "Claude Opus"),
+      row("build", "claude", "claude-sonnet", "Claude Sonnet"),
+      row("qa", "claude", "claude-opus", "Claude Opus"),
+      row("review", "client", "unlisted-model"),
+      {
+        ...row("fix", "codex", "gpt-old"),
+        selected: null,
+        problem: { subject: "fix", cause: "Incompatible model.", action: "Select a model." },
+      },
+    ],
+    choices: [
+      {
+        kind: "claude",
+        sourceProfileId: "claude",
+        sourceName: "Claude",
+        usable: [{ id: "claude", name: "Claude" }],
+        selectedId: "claude",
+      },
+      {
+        kind: "claude",
+        sourceProfileId: "client",
+        sourceName: "Client",
+        usable: [{ id: "claude", name: "Claude" }],
+        selectedId: "claude",
+      },
+      {
+        kind: "codex",
+        sourceProfileId: "codex",
+        sourceName: "Codex",
+        usable: [
+          { id: "codex", name: "Codex" },
+          { id: "work", name: "Work" },
+        ],
+        selectedId: "codex",
+      },
+    ],
+  };
+  const host = createTestHostConnection({
+    client: {
+      runnersList: async () => list,
+      runnerTransfersRead: async () => ({ workspaceId: owner.workspaceId, revision: 0, moves: [] }),
+      runnerTransferReview: async () => ({
+        owner,
+        title: "Checkout",
+        sourceRunnerId: TEST_RUNNER_ID,
+        targets: [{ runnerId: second, blockers: [] }],
+        worktree: null,
+        terminals: [],
+        warnings: [],
+        blockers: [],
+        reviewKey: null,
+        ...review,
+      }),
+    },
+  });
+  const connection = createTestClientConnection({ host });
+  const harness = createRuntimeHookHarness(useRunnerTransfer, owner, { connection });
+  try {
+    await harness.mount();
+    await harness.waitFor(({ runtimes }) => runtimes.length === 3);
+    const [claude, client, codex] = harness.getLatest().runtimes;
+    expect(claude).toMatchObject({
+      runtime: "Claude",
+      models: ["Claude Opus", "Claude Sonnet"],
+      profile: "Default profile",
+      choice: null,
+      editable: [],
+    });
+    expect(client).toMatchObject({
+      models: ["unlisted-model"],
+      profile: "Default profile · was Client",
+    });
+    expect(codex).toMatchObject({
+      models: [],
+      profile: "Profile on Second",
+      choice: { selectedId: "codex", options: [{ label: "Default profile" }, { label: "Work" }] },
+      editable: [{ memberId: "fix" }],
+    });
+    review = { members: [], models: [], choices: [] };
+    await harness.run(({ retry }) => retry());
+    await harness.waitFor(({ runtimes }) => runtimes.length === 0);
+  } finally {
+    await harness.unmount();
+    await connection.dispose();
+  }
+});
+
+test("a profile recheck keeps the folders visible and retry preserves the destination and profile", async () => {
+  const { list } = setup();
+  list.runners[1]!.status = "online";
+  const owner = { kind: "task", workspaceId: "repo", taskId: "task" } as const;
+  const recheck = Promise.withResolvers<void>();
+  const mapping = {
+    kind: "opencode",
+    sourceProfileId: "opencode",
+    targetProfileId: "work",
+  } as const;
+  let fail = true;
+  const host = createTestHostConnection({
+    client: {
+      runnersList: async () => list,
+      runnerTransfersRead: async () => ({ workspaceId: owner.workspaceId, revision: 0, moves: [] }),
+      runnerTransferReview: async ({ targetRunnerId, profiles }) => {
+        if (profiles?.length && fail) {
+          await recheck.promise;
+          throw new Error("Cannot read the profile");
+        }
+        return {
+          owner,
+          title: "Checkout",
+          sourceRunnerId: TEST_RUNNER_ID,
+          targets: [{ runnerId: second, blockers: [] }],
+          worktree: targetRunnerId
+            ? {
+                source: "task",
+                sourceDirectory: "/Users/me/projects/mac/worktrees/checkout/odt-42",
+                targetDirectory: String.raw`C:\work\studio\worktrees\checkout\odt-42`,
+                removeSourceWorktree: true,
+                sourceBranch: null,
+                destinationBranch: null,
+                comparison: null,
+              }
+            : null,
+          members: [],
+          models: [],
+          terminals: [],
+          warnings: [],
+          blockers: [],
+          choices: targetRunnerId
+            ? [
+                {
+                  kind: mapping.kind,
+                  sourceName: "OpenCode",
+                  sourceProfileId: mapping.sourceProfileId,
+                  usable: [
+                    { id: "opencode", name: "OpenCode" },
+                    { id: "work", name: "Work" },
+                  ],
+                  selectedId: profiles?.[0]?.targetProfileId ?? "opencode",
+                },
+              ]
+            : [],
+          reviewKey: targetRunnerId ? "ready" : null,
+        };
+      },
+    },
+  });
+  const connection = createTestClientConnection({ host });
+  const harness = createRuntimeHookHarness(useRunnerTransfer, owner, { connection });
+  try {
+    await harness.mount();
+    await harness.waitFor(({ actions }) => actions[0]?.disabled === false);
+    await harness.run(({ profile }) => profile(mapping));
+    await harness.waitFor(({ checking }) => checking);
+    expect(harness.getLatest().summary.folders).toEqual([
+      {
+        side: "source",
+        runner: "This computer",
+        path: "/Users/me/projects/mac/worktrees/checkout/odt-42",
+      },
+      {
+        side: "destination",
+        runner: "Second",
+        path: String.raw`C:\work\studio\worktrees\checkout\odt-42`,
+      },
+    ]);
+    // A profile without a readable model still gets its choice.
+    expect(harness.getLatest().runtimes).toMatchObject([
+      { runtime: "OpenCode", models: [], profile: "Profile on Second" },
+    ]);
+    expect(harness.getLatest().summary.notices[0]?.tone).toBe("warning");
+    expect(harness.getLatest().actions[0]?.disabled).toBe(true);
+    recheck.resolve();
+    await harness.waitFor(({ error }) => error === "Cannot read the profile");
+    fail = false;
+    await harness.run(({ retry }) => retry());
+    await harness.waitFor(({ actions }) => actions[0]?.disabled === false);
+    expect(harness.getLatest().choice.targetRunnerId).toBe(second);
+    expect(harness.getLatest().review?.choices[0]?.selectedId).toBe("work");
+  } finally {
+    await harness.unmount();
+    await connection.dispose();
+  }
+});
+
+test("the sole destination opens for review but the return trip needs a new choice", async () => {
+  const { list } = setup();
+  const owner = { kind: "task", workspaceId: "repo", taskId: "task" } as const;
+  const { workspaceId } = owner;
+  const subscription = Promise.withResolvers<RunnerChangeListener>();
+  let sourceRunnerId = TEST_RUNNER_ID;
+  let cleaning = false;
+  const reviews = mock(() => {});
+  const destinationReady = Promise.withResolvers<void>();
+  const host = createTestHostConnection({
+    subscribeRunnerChanges: async (listener) => {
+      subscription.resolve(listener);
+      return () => {};
+    },
+    client: {
+      runnersList: async () => list,
+      runnerTransfersRead: async () => ({ workspaceId, revision: 0, moves: [] }),
+      runnerTransferReview: async ({ targetRunnerId }) => {
+        reviews();
+        if (targetRunnerId === sourceRunnerId) throw new Error("Choose a different runner.");
+        if (targetRunnerId) await destinationReady.promise;
+        return {
+          owner,
+          title: "Task",
+          sourceRunnerId,
+          worktree: null,
+          members: [],
+          models: [],
+          terminals: [],
+          choices: [],
+          blockers: [],
+          warnings: [],
+          reviewKey: targetRunnerId ? "ready" : null,
+          targets: [
+            {
+              runnerId: sourceRunnerId === second ? TEST_RUNNER_ID : second,
+              blockers: cleaning
+                ? [{ subject: "Task", cause: "Cleanup pending", action: "Wait" }]
+                : [],
+            },
+          ],
+        };
+      },
+    },
+  });
+  const connection = createTestClientConnection({ host });
+  const harness = createRuntimeHookHarness(useRunnerTransfer, owner, { connection });
+  try {
+    await harness.mount();
+    await harness.waitFor(({ checking }) => checking);
+    expect(harness.getLatest().targets[0]?.value).toBe(second);
+    expect(harness.getLatest().actions[0]?.disabled).toBe(true);
+    expect(harness.getLatest().summary).toMatchObject({
+      from: { name: "This computer" },
+      to: { name: "Second" },
+    });
+    destinationReady.resolve();
+    await harness.waitFor(({ actions }) => actions[0]?.disabled === false);
+    await harness.run(({ target }) => target(second));
+    expect(reviews).toHaveBeenCalledTimes(2);
+    expect(harness.getLatest().actions[0]?.label).toBe("Move task");
+    await harness.run(({ changeDestination }) => changeDestination());
+    await harness.waitFor(({ review }) => review?.reviewKey === null);
+    expect(harness.getLatest().actions).toHaveLength(0);
+    expect(harness.getLatest().summary.to).toBeNull();
+    await harness.run(({ target }) => target(second));
+    await harness.waitFor(({ actions }) => actions[0]?.disabled === false);
+    const receive = await subscription.promise;
+    const channel = "openducktor://runner-transfers-updated";
+    sourceRunnerId = second;
+    cleaning = true;
+    const committed = {
+      ...owner,
+      moveId: crypto.randomUUID(),
+      sourceRunnerId: TEST_RUNNER_ID,
+      targetRunnerId: second,
+      phase: "moving",
+      decision: "committed",
+      problem: null,
+    } as const;
+    const publishCleanup = (
+      revision: number,
+      problem: { subject: string; cause: string; action: string } | null,
+    ) =>
+      receive({
+        channel,
+        payload: {
+          workspaceId,
+          revision,
+          moves: [
+            {
+              ...committed,
+              active: [],
+              held: [],
+              cleanup: [
+                { runnerId: TEST_RUNNER_ID, remaining: problem ? ["worktree"] : [], problem },
+              ],
+            },
+          ],
+        },
+      });
+    await harness.run(() => publishCleanup(1, null));
+    await harness.waitFor(({ review }) => review?.sourceRunnerId === second);
+    expect(harness.getLatest().choice.targetRunnerId).toBeUndefined();
+    expect(harness.getLatest().completed).toBe(false);
+    expect(harness.getLatest().summary).toMatchObject({
+      from: { name: "This computer" },
+      to: { name: "Second" },
+      notices: [{ title: "Cleaning up" }],
+    });
+    expect(harness.getLatest().actions).toHaveLength(0);
+    await harness.run(() =>
+      publishCleanup(2, { subject: TEST_RUNNER_ID, cause: "Runner offline", action: "Reconnect" }),
+    );
+    await harness.waitFor(({ actions }) => actions[0]?.action === "retry_cleanup");
+    expect(harness.getLatest().summary.notices[1]).toMatchObject({
+      title: "This computer",
+      message: "worktree · Runner offline · Reconnect",
+    });
+    cleaning = false;
+    await harness.run(() => receive({ channel, payload: { workspaceId, revision: 3, moves: [] } }));
+    await harness.waitFor(({ review }) => review?.targets[0]?.blockers.length === 0);
+    expect(harness.getLatest().review?.targets[0]?.runnerId).toBe(TEST_RUNNER_ID);
+    expect(harness.getLatest().completed).toBe(true);
+
+    sourceRunnerId = TEST_RUNNER_ID;
+    await harness.run(() =>
+      receive(
+        connectionReconnectedEvent(true, {
+          hostChanged: false,
+          missedEventNames: [channel],
+        }),
+      ),
+    );
+    await harness.waitFor(({ review }) => review?.sourceRunnerId === TEST_RUNNER_ID);
+  } finally {
+    await harness.unmount();
+    await connection.dispose();
+  }
 });
 
 test("returning online clears the offline failure of inactive reads and keeps their data and other failures", async () => {

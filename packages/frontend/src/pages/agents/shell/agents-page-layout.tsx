@@ -1,5 +1,6 @@
 import type { RunnerChoice } from "@openducktor/frontend-core/queries/runners";
 import type { AgentChatDraftIdentity } from "@openducktor/frontend-core/drafts/agent-chat-draft-storage";
+import { TransferButton } from "@/components/features/runners/runner-transfer-dialog";
 import { RunnerHistoryUnavailable } from "@/components/features/runners/runner-history-unavailable";
 import { isChildPanelKind } from "@/features/session-panels/panel-tab-kinds";
 import { nativeRows } from "@/features/session-panels/session-child-rows";
@@ -284,6 +285,45 @@ function useChatModelWithStartup(
   );
 }
 
+function useTaskRepoActions(
+  { activeWorkspace, chatFileLinkOwner, chatHeaderModel, panels }: AgentsPageLayoutModel,
+  isOwnerShown: boolean,
+) {
+  const { taskId, canMove } = chatHeaderModel;
+  const { runnerId } = chatFileLinkOwner;
+  return useMemo(
+    () =>
+      activeWorkspace && (
+        <>
+          {taskId && canMove && (
+            <TransferButton
+              owner={{ kind: "task", taskId, workspaceId: activeWorkspace.workspaceId }}
+            />
+          )}
+          {isOwnerShown && (
+            <SessionRepoActions
+              runnerId={runnerId}
+              workspace={activeWorkspace}
+              terminal={{
+                startBlockedReason: panels.startBlockedReason,
+                onRunAction: panels.runAction,
+              }}
+            />
+          )}
+        </>
+      ),
+    [
+      activeWorkspace,
+      taskId,
+      canMove,
+      isOwnerShown,
+      panels.runAction,
+      panels.startBlockedReason,
+      runnerId,
+    ],
+  );
+}
+
 export const AgentsPageLayout = memo(function AgentsPageLayout({
   model,
 }: AgentsPageLayoutProps): ReactElement {
@@ -384,20 +424,7 @@ export const AgentsPageLayout = memo(function AgentsPageLayout({
   const { runnerId } = chatFileLinkOwner;
   // The first start of the task keeps the chat that the user sent it from.
   const isOwnerShown = owner.ready || owner.isStarting;
-  const repoActions = useMemo(
-    () =>
-      activeWorkspace && isOwnerShown ? (
-        <SessionRepoActions
-          runnerId={runnerId}
-          workspace={activeWorkspace}
-          terminal={{
-            startBlockedReason: panels.startBlockedReason,
-            onRunAction: panels.runAction,
-          }}
-        />
-      ) : null,
-    [activeWorkspace, isOwnerShown, panels.runAction, panels.startBlockedReason, runnerId],
-  );
+  const repoActions = useTaskRepoActions(model, isOwnerShown);
   // Keep the header mounted directly under the session view so warm switches do not tear down or
   // remount its buttons, menus, and tooltips. Open overlays close via `useOnSessionViewHide`.
   const headerContent = useMemo(

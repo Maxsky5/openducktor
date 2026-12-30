@@ -1,4 +1,5 @@
 import type { RunnerChoice } from "@openducktor/frontend-core/queries/runners";
+import { TransferButton } from "@/components/features/runners/runner-transfer-dialog";
 import { CommandPaletteRegistryContext } from "@/features/command-palette/command-palette-registry-context";
 import {
   useOnSessionViewHide,
@@ -129,6 +130,15 @@ export const WorkspaceSessionHeader = memo(function WorkspaceSessionHeader({
         title={<HeaderTitle title={title} />}
         actions={
           <div className={chromeRevealClass(chromeReveal)}>
+            {record.archivedAt === null && (
+              <TransferButton
+                owner={{
+                  kind: "workspace_session",
+                  sessionId: record.id,
+                  workspaceId: workspace.workspaceId,
+                }}
+              />
+            )}
             {record.pullRequest ? (
               <PullRequestLink pullRequest={record.pullRequest} className="shrink-0" />
             ) : null}

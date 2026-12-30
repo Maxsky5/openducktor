@@ -48,7 +48,7 @@ export const retireStartedSessionDraft = async (
   if (saved?.workspaceId !== workspaceId) return;
   const chat = { workspaceId, workspaceSessionId: sessionId };
   if (draftHasMeaningfulContent(saved.composer))
-    preserveUnsentDraft({ drafts }, workspaceId, sessionId, saved.composer);
+    preserveUnsentDraft({ drafts }, workspaceId, sessionId, saved.composer, saved.options.runnerId);
   // An earlier load can have given the same content. Content that the user changed is not the
   // message.
   const sentVersion = sameContent(drafts.chat.hydrate(chat, null), saved.composer)

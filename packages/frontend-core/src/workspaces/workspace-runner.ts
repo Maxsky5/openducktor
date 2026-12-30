@@ -54,7 +54,10 @@ export const onlineWorkspaceRunners = (
       : [];
   });
 
-export type WorkspaceCheckoutRef = RunnerWorkspaceRef & { repoPath: string };
+export type WorkspaceCheckoutRef = RunnerWorkspaceRef & {
+  repoPath: string;
+  gitChatOwner?: import("@openducktor/contracts").GitChatOwner;
+};
 
 /**
  * The workspace on the runner of a view. The server knows no folder on an offline runner, so

@@ -188,7 +188,19 @@ export const createLocalHostConnection = ({
         if (isConnectionControlEvent(event) || event.channel === "openducktor://runners-changed")
           return listener(event);
       });
+      let releaseTransfers: (() => void) | undefined;
       try {
+        const transfers = await subscribeReady(
+          "openducktor://runner-transfers-updated",
+          (event) => {
+            if (
+              !isConnectionControlEvent(event) &&
+              event.channel === "openducktor://runner-transfers-updated"
+            )
+              return listener(event);
+          },
+        );
+        releaseTransfers = transfers;
         const favorites = await subscribeReady("openducktor://model-favorites-changed", (event) => {
           if (
             !isConnectionControlEvent(event) &&
@@ -198,9 +210,11 @@ export const createLocalHostConnection = ({
         });
         return () => {
           runners();
+          transfers();
           favorites();
         };
       } catch (cause) {
+        releaseTransfers?.();
         runners();
         throw cause;
       }

@@ -86,7 +86,12 @@ export type AgentChatComposerAttachment = {
   path?: string;
   /** A device file is loaded on demand after a restart. Only its ID goes in metadata. */
   deviceFileId?: string;
-  source?: { draftKey: string; read: () => Promise<DeviceFileReference> };
+  source?: {
+    draftKey: string;
+    /** Keep an old unqualified path for draft recovery only. Never submit it. */
+    unverifiedPath?: string;
+    read: () => Promise<DeviceFileReference>;
+  };
   /** An unqualified path from a draft made with the original embedded runner. */
   legacyPath?: boolean;
   file?: DeviceFileReference;

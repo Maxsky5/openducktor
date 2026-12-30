@@ -1,5 +1,21 @@
 import { formatSessionLink } from "@openducktor/contracts";
-import { Archive, Copy, Folder, Link, Mail, MailOpen, Pencil, Trash2 } from "lucide-react";
+import {
+  entryOwner,
+  transferLabel,
+  useTransferProgress,
+  phaseLabel,
+} from "@openducktor/frontend-core/queries/runner-transfer";
+import {
+  ArrowRightLeft,
+  Archive,
+  Copy,
+  Folder,
+  Link,
+  Mail,
+  MailOpen,
+  Pencil,
+  Trash2,
+} from "lucide-react";
 import { memo, useRef, type ReactElement } from "react";
 import { useCommandPaletteCommands } from "@/features/command-palette/command-palette-registry-context";
 import { paletteChatKey } from "@/features/command-palette/command-palette-row-keys";
@@ -57,6 +73,8 @@ function SessionMenuItems({
   onCloseAutoFocus: (event: Event) => void;
   onOpenDialog: () => void;
 }): ReactElement {
+  const owner = entryOwner(entry);
+  const { move, progress } = useTransferProgress(owner);
   const unread = useSessionUnread(entry);
   const setUnread = useSetSessionUnread();
   const { requestDialog, requestSnoozeCustom } = useSessionMenu();
@@ -106,6 +124,18 @@ function SessionMenuItems({
           >
             <Pencil aria-hidden="true" />
             {SESSION_MENU_LABELS.rename}
+          </ShortcutMenuItem>
+        )}
+        {move && owner && (
+          <ShortcutMenuItem
+            shortcutId={undefined}
+            onSelect={() => {
+              onOpenDialog();
+              move(owner);
+            }}
+          >
+            <ArrowRightLeft aria-hidden="true" />
+            {progress ? phaseLabel(progress) : transferLabel}
           </ShortcutMenuItem>
         )}
         <SessionSnoozeMenuItem

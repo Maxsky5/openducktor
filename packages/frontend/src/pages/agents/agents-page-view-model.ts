@@ -38,6 +38,7 @@ export const buildAgentStudioHeaderModel = (args: {
   onQuickAction: (option: AgentStudioQuickActionOption) => void;
   isStarting: boolean;
 }): AgentStudioWorkflowHeaderModel => ({
+  canMove: !!args.selectedTask?.runnerId && args.selectedTask.status !== "closed",
   taskTitle: args.selectedTask?.title ?? null,
   taskId: args.selectedTask?.id ?? null,
   taskWorkflowId: args.selectedTask?.taskWorkflow.definition.id,

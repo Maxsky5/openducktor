@@ -1,3 +1,7 @@
+import {
+  useTransferProgress,
+  phaseLabel,
+} from "@openducktor/frontend-core/queries/runner-transfer";
 import type { ResolvedTaskCard as TaskCard } from "@openducktor/workflows";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 import type { KanbanTaskSession } from "@openducktor/frontend-core/tasks/board/kanban-task-activity";
@@ -55,6 +59,9 @@ export function TaskDetailsSheetContent(
   const workflowActions = useRequiredTaskWorkflowActions();
   const { activeWorkspace = null, task, onOpenChange, onDelete = workflowActions.onDelete } = props;
   const taskId = task.id;
+  const { move, progress } = useTransferProgress(
+    activeWorkspace ? { kind: "task", workspaceId: activeWorkspace.workspaceId, taskId } : null,
+  );
   const open = useDialogOpen("TaskDetailsSheetContent", "TaskDetailsSheetFrame");
   const claimDialog = useTaskDetailsSheetClaimDialog();
   const taskSessions = workflowActions.taskSessionsByTaskId.get(taskId) ?? EMPTY_TASK_SESSIONS;
@@ -80,6 +87,11 @@ export function TaskDetailsSheetContent(
         Inspect task details and workflow actions.
       </SheetDescription>
       <SheetHeader className="border-b border-border bg-dialog px-5 py-4">
+        {progress && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {phaseLabel(progress)}
+          </p>
+        )}
         <TaskDetailsSheetHeader
           task={task}
           workspaceId={activeWorkspace?.workspaceId ?? null}
@@ -110,6 +122,13 @@ export function TaskDetailsSheetContent(
         </div>
       ) : null}
       <TaskDetailsSheetFooter
+        moveLabel={progress ? phaseLabel(progress) : undefined}
+        onMove={
+          move && activeWorkspace
+            ? () =>
+                move({ kind: "task", workspaceId: activeWorkspace.workspaceId, taskId: task.id })
+            : undefined
+        }
         task={task}
         onOpenChange={onOpenChange}
         includeActions={taskDetailsWorkflowActions(task)}

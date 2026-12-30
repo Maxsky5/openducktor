@@ -1,3 +1,4 @@
+import { RunnerTransferDialog } from "@/components/features/runners/runner-transfer-dialog";
 import type { ArchiveFileDraft } from "@openducktor/frontend-core/operations/background-operation-store";
 import { workspaceSessionTitle } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import type {
@@ -157,6 +158,7 @@ export function SessionMenuProvider({ children }: { children: ReactNode }): Reac
   const dialogKey = dialog ? sessionMenuDialogKey(dialog) : "";
   return (
     <SessionMenuContext value={actions}>
+      <RunnerTransferDialog />
       {children}
       {mounted && dialog && <SessionMenuDialogs key={dialogKey} dialog={dialog} onClose={close} />}
     </SessionMenuContext>

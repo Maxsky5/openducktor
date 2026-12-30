@@ -11,7 +11,8 @@ import {
   coreTaskActions,
   REMOVE_WORKTREE_ACTION,
 } from "@openducktor/frontend-core/tasks/workflow/core-task-actions";
-import { PencilLine, Trash2 } from "lucide-react";
+import { transferLabel } from "@openducktor/frontend-core/queries/runner-transfer";
+import { ArrowRightLeft, PencilLine, Trash2 } from "lucide-react";
 import type { ReactElement } from "react";
 import { coreTaskActionMenuItem } from "@/components/features/kanban/task-action-ui";
 import { TaskWorkflowActionGroup } from "@/components/features/kanban/task-workflow-action-group";
@@ -19,6 +20,8 @@ import { Button } from "@/components/ui/button";
 import { SheetFooter } from "@/components/ui/sheet";
 
 export type TaskDetailsSheetFooterProps = {
+  moveLabel?: string | undefined;
+  onMove?: (() => void) | undefined;
   task: TaskCard;
   onOpenChange: (open: boolean) => void;
   onEdit?: (taskId: string) => void;
@@ -65,7 +68,19 @@ export function TaskDetailsSheetFooter(props: TaskDetailsSheetFooterProps): Reac
   } = props;
   const root = useRef<HTMLDivElement>(null);
   const shortcutOwner = useTaskDetailsShortcuts(root, props);
+  const move = props.onMove;
   const extraMenuActions = [
+    ...(move && task.runnerId && task.status !== "closed"
+      ? [
+          {
+            id: "move-runner",
+            variant: "ghost" as const,
+            label: props.moveLabel ?? transferLabel,
+            icon: <ArrowRightLeft className="size-3.5" />,
+            onSelect: move,
+          },
+        ]
+      : []),
     ...(onCoreTaskAction
       ? coreTaskActions(task).map((action) =>
           coreTaskActionMenuItem(action, () => onCoreTaskAction(action)),
