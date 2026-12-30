@@ -1,21 +1,18 @@
 import type { WorkspaceRef } from "@openducktor/contracts";
 import { workspaceScopeKey } from "../queries/workspace-scope";
 import type { TaskEventCursor } from "@openducktor/contracts";
-import type { TaskStreamFrame, TaskStreamSubscription } from "../connection/host-connection";
+import type {
+  HostConnection,
+  TaskStreamFrame,
+  TaskStreamSubscription,
+} from "../connection/host-connection";
 import type {
   AdmittedSessionChange,
   AgentSessionViewSync,
 } from "../queries/agent-session-view-sync";
 import type { TaskViewSync } from "../queries/task-view-sync";
 
-type TaskStreamTransport = {
-  subscribeTaskStream: (
-    input: { cursor: TaskEventCursor | null },
-    onFrame: (frame: TaskStreamFrame) => void,
-    onTerminalFailure?: (cause: unknown) => void,
-    signal?: AbortSignal,
-  ) => Promise<TaskStreamSubscription>;
-};
+type TaskStreamTransport = Pick<HostConnection, "subscribeTaskStream">;
 
 type ChangeFrame = Extract<TaskStreamFrame, { type: "change" }>;
 
@@ -287,6 +284,18 @@ export const createTaskStreamController = ({
     awaitingReplayCursor = null;
   };
 
+  const replaceSnapshot = (
+    snapshot: Extract<TaskStreamFrame, { type: "snapshot_required" }> | null,
+  ) => {
+    operationGeneration += 1;
+    taskViewSync.cancelSnapshotReads();
+    agentSessionViewSync.cancelReads();
+    clearAdmittedChanges();
+    pendingChanges.clear();
+    pendingSnapshot = snapshot;
+    awaitingReplayCursor = null;
+  };
+
   const receive = (owner: OwnedSubscription, frame: TaskStreamFrame): void => {
     if (stopped) return;
     if (acquiring === owner) {
@@ -296,13 +305,7 @@ export const createTaskStreamController = ({
     if (current !== owner) return;
 
     if (frame.type === "snapshot_required") {
-      operationGeneration += 1;
-      // Reads of the replaced stream must not commit records or start live refreshes.
-      agentSessionViewSync.cancelReads();
-      clearAdmittedChanges();
-      pendingChanges.clear();
-      pendingSnapshot = frame;
-      awaitingReplayCursor = null;
+      replaceSnapshot(frame);
       paused = false;
       requestDrain();
       return;
@@ -366,6 +369,11 @@ export const createTaskStreamController = ({
             }, reportDegraded);
           },
           owner.abort.signal,
+          () => {
+            // End the old snapshot before workflow recovery can cancel one of its reads.
+            // Only the next subscription can acknowledge the replacement.
+            if (isCurrentOwner(owner) && pendingSnapshot) replaceSnapshot(null);
+          },
         ),
       );
     } finally {

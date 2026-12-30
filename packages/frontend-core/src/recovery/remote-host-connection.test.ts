@@ -21,7 +21,7 @@ import {
 } from "@openducktor/contracts";
 import { liveSessionStreamEventName } from "@openducktor/host-client";
 import type { RemoteTransport } from "@openducktor/host-client/remote";
-import { QueryObserver } from "@tanstack/react-query";
+import { isCancelledError, QueryObserver } from "@tanstack/react-query";
 import { createClientQueryClient } from "../connection/client-query-client";
 import {
   createChannelTestTransport,
@@ -30,6 +30,14 @@ import {
 import { waitForExpectation } from "../test-support/wait-for-expectation";
 import { usageReportQueryOptions } from "../queries/usage";
 import { createRemoteHostConnection } from "./remote-host-connection";
+import { getProductionTaskViewSync } from "../queries/task-view-sync";
+import { taskQueryKeys } from "../queries/tasks";
+import { createTaskStreamController } from "../tasks/task-stream-controller";
+import { createTestClientConnection } from "../test-support/test-client-connection";
+import {
+  builtinWorkflowCatalogFixture,
+  builtinWorkspaceWorkflowFixture,
+} from "../test-support/workflow-fixtures";
 
 /** A transport whose discovery waits until its read stops, or fails at once with `failure`. */
 const discoveryTransport = (failure: Error | null): RemoteTransport => ({
@@ -79,6 +87,69 @@ describe("createRemoteHostConnection", () => {
     );
     await connection.remote.disconnect();
   });
+});
+
+test.each([
+  ["snapshot", "tasks_list"],
+  ["snapshot", "workspace_workflow_get"],
+  ["workspace load", "tasks_list"],
+])("a task snapshot recovers after a %s loses the reply to %s", async (source, interrupted) => {
+  const workspace = { workspaceId: "workspace-1" };
+  let lists = 0;
+  let held = false;
+  const channel = createFakeHostChannel({
+    initialTaskFrames: (cursor) => [{ type: "snapshot_required", cursor, reason: "buffer_gap" }],
+    invoke(command) {
+      if (command === "tasks_list") lists++;
+      if (command === interrupted && !held) {
+        held = true;
+        return "none";
+      }
+      if (command === "workflow_catalog_get") return { result: builtinWorkflowCatalogFixture };
+      if (command === "workspace_workflow_get") return { result: builtinWorkspaceWorkflowFixture };
+      if (command === "tasks_list") return { result: [] };
+      throw new Error(`Unexpected command ${command}`);
+    },
+  });
+  const queryClient = createClientQueryClient();
+  const host = connectTo(createChannelTestTransport({ channel }).transport, queryClient);
+  const connection = createTestClientConnection({ host, queryClient });
+  const taskViewSync = getProductionTaskViewSync(queryClient);
+  const failures: unknown[] = [];
+  const controller = createTaskStreamController({
+    transport: host,
+    taskViewSync,
+    agentSessionViewSync: {
+      cancelReads: () => {},
+      releaseWorkspace: async () => {},
+      reconcileStreamSnapshot: async () => new Map(),
+      admitExternalEvent: async () => ({ workspace, changedTaskIds: [] }),
+      completeExternalEvents: async () => {},
+    },
+    getOpenWorkspaces: () => [workspace],
+    onDegraded: (cause) => failures.push(cause),
+    onWorkspaceFailures: (errors) => failures.push(errors),
+  });
+  try {
+    await host.remote.connect();
+    if (source === "snapshot") await controller.start();
+    else
+      void taskViewSync.loadWorkspace(workspace).catch((cause) => {
+        if (!isCancelledError(cause)) failures.push(cause);
+      });
+    await waitForExpectation(() => expect(held).toBe(true));
+    host.remote.setActive(false);
+    if (source === "workspace load") await controller.start();
+    host.remote.setActive(true);
+    await waitForExpectation(() => expect(host.remote.readState().status).toBe("connected"), 500);
+    expect(queryClient.getQueryData(taskQueryKeys.repoData(workspace))).toEqual({ tasks: [] });
+    expect(lists).toBe(2);
+    expect(failures).toEqual([]);
+  } finally {
+    await controller.stop();
+    await host.remote.disconnect();
+    await connection.dispose();
+  }
 });
 
 const reconnectAfterChannelClose = async (

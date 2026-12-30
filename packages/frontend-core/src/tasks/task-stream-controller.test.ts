@@ -122,6 +122,7 @@ const createHarness = ({
 } = {}) => {
   const records: SubscriptionRecord[] = [];
   const taskViewSync: TaskViewSync = {
+    cancelSnapshotReads: () => {},
     loadWorkspace: async () => {},
     refreshManually: async () => {},
     refreshAfterTaskRetentionChange: async () => {},

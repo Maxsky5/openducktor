@@ -1728,7 +1728,7 @@ test("a task read survives a long background pause", async () => {
   }
 });
 
-test("a paused read stops on cancellation and a resumed read has a deadline", async () => {
+test("a paused read stops when the caller cancels it", async () => {
   const f = fixture();
   const remote = f.client();
   try {
@@ -1738,16 +1738,71 @@ test("a paused read stops on cancellation and a resumed read has a deadline", as
     const cancelled = remote.client.tasksList({ workspaceId: "workspace-1" }, caller.signal);
     caller.abort(new Error("Board closed"));
     await expect(cancelled).rejects.toBe(caller.signal.reason);
-
-    const deadlines = captureTimers(30_000);
-    const tasks = remote.client.tasksList({ workspaceId: "workspace-1" });
-    remote.setActive(true);
-    deadlines.at(-1)!();
-    await expect(tasks).rejects.toMatchObject({ failure: { code: "connection_expired" } });
   } finally {
     await remote.disconnect();
   }
 });
+
+test("a read keeps its remaining reconnect time across a suspension", async () => {
+  const f = fixture();
+  f.transport.request = async () => {
+    throw new Error("Offline");
+  };
+  const remote = f.client();
+  jest.useFakeTimers();
+  try {
+    await remote.connect().catch(() => {});
+    const failures: unknown[] = [];
+    const tasks = remote.client
+      .tasksList({ workspaceId: "workspace-1" })
+      .catch((cause) => failures.push(cause));
+    await jest.advanceTimersByTimeAsync(20_000);
+    remote.setActive(false);
+    await jest.advanceTimersByTimeAsync(120_000);
+    remote.setActive(true);
+    await jest.advanceTimersByTimeAsync(9_999);
+    expect(failures).toEqual([]);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(failures).toMatchObject([
+      { failure: { code: "transport_failure", message: "Offline" } },
+    ]);
+    await tasks;
+  } finally {
+    await remote.disconnect();
+    jest.useRealTimers();
+  }
+});
+
+test.each(["retry", "reactivate"])(
+  "%s resets the delay after repeated connection failures",
+  async (action) => {
+    const f = fixture();
+    let attempts = 0;
+    f.transport.request = async () => {
+      attempts += 1;
+      throw new Error("Offline");
+    };
+    const remote = f.client();
+    jest.useFakeTimers();
+    try {
+      await remote.connect().catch(() => {});
+      await jest.advanceTimersByTimeAsync(1_500);
+      expect(attempts).toBe(3);
+      if (action === "retry") await remote.retry().catch(() => {});
+      else {
+        remote.setActive(false);
+        remote.setActive(true);
+      }
+      await jest.advanceTimersByTimeAsync(499);
+      expect(attempts).toBe(4);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(attempts).toBe(5);
+    } finally {
+      await remote.disconnect();
+      jest.useRealTimers();
+    }
+  },
+);
 
 test("a task read follows the replacement connection during the startup handshake", async () => {
   const f = fixture();

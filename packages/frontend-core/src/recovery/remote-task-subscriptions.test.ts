@@ -79,6 +79,7 @@ test("restores task delivery after disconnect during acknowledgement and after i
     if (state.status === "disconnected") lost.resolve();
   });
   const taskViewSync: TaskViewSync = {
+    cancelSnapshotReads: () => {},
     loadWorkspace: async () => {},
     refreshManually: async () => {},
     refreshAfterTaskRetentionChange: async () => {},

@@ -614,6 +614,7 @@ Subscribe to state, host events, and notifications before `connect()`.
 The connection reports `connected` after compatible admission, host replay completion, notification attachment, and application synchronization.
 The synchronizer receives the generation, AbortSignal, current descriptor, previous host instance ID, and host replay gap information.
 Restore selected task streams and live or terminal attachments before current-state reads.
+When the host sends `snapshot_required`, the task stream cancels the reads that the new snapshot replaces. An older read can wait for the same connection that needs the snapshot.
 Await owned task `ready` promises only after state application has acknowledged the captured replay boundary or its replacement snapshot boundary.
 Later live events do not extend that barrier.
 The remote host connection uses the task and live-session state owners, the notification replay relay, and the active TanStack Query reads of its own client connection.

@@ -180,6 +180,7 @@ for (const { readFails, firstFailure, stopDuringReplay } of [
   const controller = createTaskStreamController({
     transport: bridge,
     taskViewSync: {
+      cancelSnapshotReads: () => {},
       loadWorkspace: async () => {},
       refreshManually: async () => {},
       refreshAfterTaskRetentionChange: async () => {},

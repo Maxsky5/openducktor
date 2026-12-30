@@ -294,6 +294,32 @@ describe("TaskViewSync races", () => {
     }
   });
 
+  test("leaving the board keeps the task stream snapshot of the open workspace", async () => {
+    const workspace = workspaceRefFixture();
+    const started = Promise.withResolvers<void>();
+    const reply = Promise.withResolvers<TaskCard[]>();
+    const { queryClient, sync } = createSync(
+      createPorts({
+        listTasks: () => {
+          started.resolve();
+          return reply.promise;
+        },
+      }),
+    );
+    const stop = new QueryObserver(queryClient, {
+      queryKey: taskQueryKeys.repoData(workspace),
+      enabled: false,
+    }).subscribe(() => {});
+    const snapshot = sync.reconcileStreamSnapshot([workspace]);
+    await started.promise;
+    stop();
+    reply.resolve([createTaskCardFixture({ id: "latest" })]);
+    const result = await snapshot;
+    expect(result.failures.size).toBe(0);
+    expect(result.taskIdsByRepo).toEqual(new Map([[workspace, ["latest"]]]));
+    queryClient.clear();
+  });
+
   test("queues a task-retention refresh after a workspace load", async () => {
     const firstTaskList = Promise.withResolvers<TaskCard[]>();
     const firstTaskListStarted = Promise.withResolvers<void>();

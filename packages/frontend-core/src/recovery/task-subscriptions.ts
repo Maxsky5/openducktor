@@ -12,6 +12,7 @@ type TaskOwner = {
   active: boolean;
   opening: Promise<RemoteTaskSubscription> | null;
   onFrame(frame: TaskEventStreamFrame): void;
+  onDisconnect: (() => void) | undefined;
 };
 export type RemoteTaskSubscriptions = {
   subscribeTaskStream: HostConnection["subscribeTaskStream"];
@@ -54,13 +55,17 @@ export const createRemoteTaskSubscriptions = (
       await Promise.all([...tasks].map(restore));
     },
     invalidate: () => {
-      for (const owner of tasks) owner.handle = null;
+      for (const owner of tasks) {
+        owner.handle = null;
+        owner.onDisconnect?.();
+      }
     },
     subscribeTaskStream: async (
       input,
       onFrame,
       onFailure,
       signal,
+      onDisconnect,
     ): Promise<TaskStreamSubscription> => {
       signal?.throwIfAborted();
       const owner: TaskOwner = {
@@ -70,6 +75,7 @@ export const createRemoteTaskSubscriptions = (
         opening: null,
         handle: null,
         onFrame,
+        onDisconnect,
       };
       const cancel = () => {
         owner.active = false;
