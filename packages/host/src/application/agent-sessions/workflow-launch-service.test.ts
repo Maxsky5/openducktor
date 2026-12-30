@@ -1,3 +1,6 @@
+import { createAutopilotLaunch } from "../autopilot/autopilot-runner";
+import { createTestRunnerConnection } from "../../test-support/test-runner";
+import { RUNNER_DURABLE_JOURNAL, RUNNER_PLACEMENT } from "@openducktor/contracts/runner-link";
 import { createHostEventBus } from "../../events/host-event-bus";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { expect, test } from "bun:test";
@@ -997,15 +1000,21 @@ test("an automatic launch runs its start check at its turn, before any launch wo
           policy: {
             kind: "automatic",
             actionId: "startBuilder",
-            startCheck: Effect.sync(() => {
-              startsAtCheck.push(h.starts.length);
-              return { start: false as const, reason: "The task moved on." };
-            }),
+            startCheck: (ownerId) =>
+              Effect.sync(() => {
+                expect(ownerId).toBe(TEST_RUNNER_ID);
+                startsAtCheck.push(h.starts.length);
+                return { start: false as const, reason: "The task moved on." };
+              }),
           },
         }),
       );
       yield* yieldToFibers;
       expect(startsAtCheck).toEqual([]);
+      expect(h.service.activeLaunches().map((item) => item.request.policy.kind)).toEqual([
+        "manual",
+        "automatic",
+      ]);
       yield* send.open;
       expect((yield* Fiber.join(manual)).status).toBe("completed");
       expect(yield* Fiber.join(automatic)).toMatchObject({
@@ -1028,7 +1037,7 @@ test("a failed start check fails the automatic launch before any launch work", a
       policy: {
         kind: "automatic",
         actionId: "startBuilder",
-        startCheck: Effect.fail(failure("Task read failed")),
+        startCheck: () => Effect.fail(failure("Task read failed")),
       },
     }),
   );
@@ -1661,3 +1670,40 @@ test.each([
     expect(h.sends).toEqual([]);
   },
 );
+
+test("a held Autopilot action checks the confirmed runner at its turn", async () => {
+  const h = await createLaunchHarness();
+  const launch = createAutopilotLaunch(
+    {
+      resolve: ({ runnerId }) =>
+        Effect.succeed({
+          ...createTestRunnerConnection(runnerId),
+          capabilities: [RUNNER_DURABLE_JOURNAL, RUNNER_PLACEMENT],
+        }),
+    },
+    h.service,
+    () =>
+      Effect.succeed({
+        runnerId: TEST_RUNNER_ID,
+        position: { earlier: new Set<string>(), inserted: new Set<string>() },
+      }),
+  );
+  const result = await Effect.runPromise(
+    launch.launch({
+      ...requestFor("codex"),
+      runnerId: crypto.randomUUID(),
+      policy: {
+        kind: "automatic",
+        actionId: "startBuilder",
+        startCheck: (id) =>
+          Effect.succeed(
+            id === TEST_RUNNER_ID
+              ? { start: true as const }
+              : { start: false as const, reason: "Runner changed" },
+          ),
+      },
+    }),
+  );
+  expect(result.status).toBe("completed");
+  expect(h.starts).toHaveLength(1);
+});

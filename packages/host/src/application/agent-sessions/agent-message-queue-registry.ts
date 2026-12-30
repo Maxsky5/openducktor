@@ -1,3 +1,4 @@
+import { transferredAttachmentPath } from "../../domain/transfer-attachment";
 import type {
   AgentMessageQueueSnapshot,
   AgentMessageTarget,
@@ -43,6 +44,14 @@ export const createQueueRegistry = ({
     onForgotten(queue.key);
   };
 
+  const send = (queue: MessageQueue): AgentMessageQueueSnapshot => {
+    revisionSequence += 1;
+    queue.revision = revisionSequence;
+    const snapshot = snapshotOf(queue);
+    publishSnapshot(snapshot);
+    forgetIfUnused(queue);
+    return snapshot;
+  };
   return {
     all: () => [...queues.values()],
     hydrate: (target: AgentMessageTarget): MessageQueue => {
@@ -69,13 +78,38 @@ export const createQueueRegistry = ({
       return created;
     },
     /** Publishes the queue and returns its snapshot. An empty queue is then forgotten. */
-    publish: (queue: MessageQueue): AgentMessageQueueSnapshot => {
-      revisionSequence += 1;
-      queue.revision = revisionSequence;
-      const snapshot = snapshotOf(queue);
-      publishSnapshot(snapshot);
-      forgetIfUnused(queue);
-      return snapshot;
+    publish: send,
+    moveQueue: (
+      from: AgentSessionLiveRef,
+      to: AgentSessionLiveRef,
+      paths: Map<string, string>,
+      recover: (key: string) => void,
+    ) => {
+      const old = queues.get(agentSessionRefKey(from));
+      if (!old) return;
+      const next = createQueue(agentSessionRefKey(to), { ...old.target, ...to });
+      next.durable = old.durable ?? false;
+      queues.set(next.key, next);
+      next.pause = old.pause;
+      next.entries = old.entries.map((entry) => ({
+        ...entry,
+        content: {
+          ...entry.content,
+          ...to,
+          parts: entry.content.parts.map((part) => {
+            if (part.kind !== "attachment") return part;
+            const path = transferredAttachmentPath(paths, entry.submissionId, part.attachment.path);
+            if (!path) throw new Error("Missing transferred attachment for " + entry.submissionId);
+            return { ...part, attachment: { ...part.attachment, path } };
+          }),
+        },
+      }));
+      old.runnerGeneration++;
+      old.entries = [];
+      old.pause = null;
+      send(old);
+      recover(next.key);
+      send(next);
     },
     forgetIfUnused,
     enqueue: (

@@ -78,7 +78,7 @@ const applyStartupEvent = (steps: StartupSteps | undefined, event: StartupEvent)
  * steps of the actions that continue in their terminals still reach the startup. An interruption
  * before the outcome cancels the operation, and the runner then rolls back the preparation.
  */
-const runPreparation = <Prepared>(
+export const runPreparation = <Prepared>(
   runner: Pick<RunnerPort, "readError">,
   operation: RunnerOperationName,
   invoke: (

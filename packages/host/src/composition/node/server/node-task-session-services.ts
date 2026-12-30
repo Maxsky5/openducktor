@@ -162,18 +162,19 @@ export const createNodeTaskSessionServices = ({
       const keys = new Set(saved.map((root) => agentSessionRefKey(root)));
       return [...saved, ...started.filter((root) => !keys.has(agentSessionRefKey(root)))];
     });
+  const ownerReads = {
+    store,
+    taskOwnership,
+    checkoutSettings,
+    ownerPaths: taskServiceInput.taskCleanup,
+    claudeSessionMetadata,
+  };
   const baseTaskService = createTaskServiceWithMutationProgress({
     ...taskServiceInput,
     taskMergeGit: mergeGit,
     taskBranchClaims,
     reconcileForReset: (target) => taskPlacement.reconcileForReset(target),
-    worktreeOwners: createTaskWorktreeOwnerReader({
-      store,
-      taskOwnership,
-      checkoutSettings,
-      ownerPaths: taskServiceInput.taskCleanup,
-      claudeSessionMetadata,
-    }),
+    worktreeOwners: createTaskWorktreeOwnerReader(ownerReads),
     publishCompletion: (observation) =>
       selectedRunnerId.pipe(
         Effect.flatMap((id) =>
@@ -455,6 +456,7 @@ export const createNodeTaskSessionServices = ({
   return {
     ...eventServices,
     taskPlacement,
+    ownerReads,
     readVerificationHistory,
     readSessionMessage,
     mergeDetection,

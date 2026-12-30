@@ -29,6 +29,7 @@ export const REMOTE_SESSION_PULL_REQUESTS_CAPABILITY = "session.pull_requests.v1
  */
 export const REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY = "session.draft_tools.v1";
 
+export const RUNNER_TRANSFER_CAPABILITY = "runner.transfer.v1";
 export const REMOTE_PROTOCOL_VERSION = 25;
 export const REMOTE_RUNNERS_CAPABILITY = "runners.manage.v1";
 export const REMOTE_CHECKOUTS_CAPABILITY = "checkouts.manage.v1";
@@ -47,6 +48,7 @@ export const REMOTE_CLONE_REPOSITORIES_CAPABILITY = "workspace.cloneRepositories
 
 export const GIT_FILE_PATCH_CAPABILITY = "git.file_patch.v1";
 export const REMOTE_RUNNER_CAPABILITIES = [
+  RUNNER_TRANSFER_CAPABILITY,
   GIT_FILE_PATCH_CAPABILITY,
   REMOTE_RUNNERS_CAPABILITY,
   REMOTE_CHECKOUTS_CAPABILITY,
@@ -496,6 +498,13 @@ export const runnerCommandCapability = (
   args: Readonly<HostCommandInputRecord>,
 ): string | undefined => {
   switch (command) {
+    case "local_image_read":
+      return args.screenshot === undefined ? REMOTE_STREAMS_CAPABILITY : RUNNER_TRANSFER_CAPABILITY;
+    case "runner_transfer_review":
+    case "runner_transfer_start":
+    case "runner_transfer_control":
+    case "runner_transfers_read":
+      return RUNNER_TRANSFER_CAPABILITY;
     case "git_get_file_patch":
       return GIT_FILE_PATCH_CAPABILITY;
     case "get_theme":
@@ -544,7 +553,6 @@ export const runnerCommandCapability = (
     case "workspace_processes_list":
       return REMOTE_PROCESSES_CAPABILITY;
     case "workspace_stage_local_attachment":
-    case "local_image_read":
     case "session_html_preview_read":
       return REMOTE_STREAMS_CAPABILITY;
     case "usage_report_read":

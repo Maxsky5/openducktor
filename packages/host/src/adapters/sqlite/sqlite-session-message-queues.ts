@@ -249,7 +249,10 @@ const requireOpenQueueOwner = (session: HostDatabaseSession, target: AgentMessag
  * Saves `after` as the whole queue of the target. It fails when the saved queue differs from
  * `before`, so a host never overwrites a queue that another host changed.
  */
-export const saveQueue = (session: HostDatabaseSession, { target, before, after }: QueueWrite) =>
+export const saveQueue = (
+  session: HostDatabaseSession,
+  { target, before, after, verifiedRootId }: QueueWrite,
+) =>
   Effect.gen(function* () {
     const key = keyOf(target);
     const saved = yield* readSavedQueue(session, key);
@@ -283,7 +286,10 @@ export const saveQueue = (session: HostDatabaseSession, { target, before, after 
         operation,
       );
     else {
-      const owner = yield* requireOpenQueueOwner(session, target);
+      const owner = yield* requireOpenQueueOwner(
+        session,
+        verifiedRootId ? { ...target, externalSessionId: verifiedRootId } : target,
+      );
       yield* session.execute(
         (db) =>
           db.insert(queues).values({

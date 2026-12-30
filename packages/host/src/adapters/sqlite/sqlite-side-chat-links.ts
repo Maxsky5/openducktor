@@ -33,7 +33,7 @@ export const savedDelegationSchema = z.strictObject({
   binding: subagentBindingSchema,
 });
 
-const copySchema = z.strictObject({
+export const copySchema = z.strictObject({
   partialHistory: z.boolean(),
   context: z.union([
     z.strictObject({

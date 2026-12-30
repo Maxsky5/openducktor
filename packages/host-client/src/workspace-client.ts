@@ -1,4 +1,10 @@
 import {
+  type TransferReviewInput,
+  type TransferStartInput,
+  type TransferControlInput,
+  transferReviewInputSchema,
+  transferStartInputSchema,
+  transferControlInputSchema,
   type ShortcutPreferences,
   type RunnerId,
   type StagedLocalAttachment,
@@ -222,6 +228,18 @@ export class HostWorkspaceClient {
     return this.invokeFn("azure_organization_connection_discard", { connectionId });
   }
   /** The runners that the server knows, with their current status. */
+  runnerTransferReview(input: TransferReviewInput) {
+    return this.invokeFn("runner_transfer_review", transferReviewInputSchema.parse(input));
+  }
+  runnerTransferStart(input: TransferStartInput) {
+    return this.invokeFn("runner_transfer_start", transferStartInputSchema.parse(input));
+  }
+  runnerTransferControl(input: TransferControlInput) {
+    return this.invokeFn("runner_transfer_control", transferControlInputSchema.parse(input));
+  }
+  runnerTransfersRead(workspaceId: string) {
+    return this.invokeFn("runner_transfers_read", { workspaceId });
+  }
   async runnersList(): Promise<RunnersListResult> {
     return this.invokeFn("runners_list", undefined);
   }

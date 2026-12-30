@@ -12,11 +12,13 @@ import { serveTerminalStream } from "./runner-terminal-stream";
 
 export const createRunnerResourceStreams =
   ({
+    transfer,
     attachments,
     commands,
     openMediaFileStream,
     terminals,
   }: {
+    transfer: RunnerStreamHandler;
     attachments: RunnerAttachments;
     commands: RunnerCommandRunner;
     openMediaFileStream: OpenMediaFileStream;
@@ -25,6 +27,8 @@ export const createRunnerResourceStreams =
   async (resource, stream, signal) => {
     try {
       switch (resource.purpose) {
+        case "runner_transfer":
+          return await transfer(resource, stream, signal);
         case "terminal":
           await serveTerminalStream(terminals, stream, signal);
           return { result: null };

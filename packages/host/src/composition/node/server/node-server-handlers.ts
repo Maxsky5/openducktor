@@ -1,4 +1,5 @@
 import type { McpDelegationTools } from "../../../application/mcp/odt-mcp-bridge-tool-context";
+import { createRunnerTransfers } from "./runner-transfers";
 import { RUNNER_SUBAGENTS_CAPABILITY } from "@openducktor/contracts/runner-link";
 import { runnerFailure } from "../../../application/runners/runner-failure";
 import { createOutageRecovery } from "../../../application/runners/outage-recovery";
@@ -139,6 +140,7 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
     startChat: services.workspaceChats.workspaceSessionService.start,
   });
   const relayed = createRunnerCommandRelay(runner, RELAYED_RUNNER_COMMANDS);
+  const transfers = createRunnerTransfers(services);
   const commands = {
     ...sessionDirectory.handlers,
     ...ownedRunnerCommandHandlers<ServerRunRunnerCommandName>()({
@@ -195,7 +197,10 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
         }),
       ),
       ...createTaskStoreCheckCommandHandlers(createTaskStoreDiagnosticsService(assets.taskStore)),
-      ...createRunnerCommandHandlers({ ...ports.runners.api, ...services.runnerRemoval }),
+      ...createRunnerCommandHandlers(
+        { ...ports.runners.api, ...services.runnerRemoval },
+        transfers.port,
+      ),
       ...createUsageCommandHandlers(ports.runners.registry),
       ...createNodeWorkspaceSettingsCommandHandlers(
         workspaceSettingsService,
@@ -316,7 +321,10 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
               savedOwners,
               sessionTools: services.mcpDelegation?.sessionTools ?? sessionTools,
               ...(connection.capabilities.includes(RUNNER_SUBAGENTS_CAPABILITY) && {
-                subagents: services.mcpDelegation?.subagents ?? subagents.tools,
+                subagents: services.mcpDelegation?.subagents ?? {
+                  ...subagents.tools,
+                  odt_start_subagent: transfers.startSubagent,
+                },
               }),
               taskAssetReadService: assets.taskAssetReadService,
               taskService,
@@ -408,5 +416,5 @@ export const createNodeServerHandlers = (services: NodeServerServices) => {
       },
     };
   };
-  return { commands, createSide };
+  return { commands, createSide, transfers };
 };

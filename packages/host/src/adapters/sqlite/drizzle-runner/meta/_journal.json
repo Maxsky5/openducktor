@@ -22,6 +22,13 @@
       "when": 1797782400001,
       "tag": "0002_runner_recovery",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1798586719156,
+      "tag": "0003_transfer_cleanup",
+      "breakpoints": true
     }
   ]
 }

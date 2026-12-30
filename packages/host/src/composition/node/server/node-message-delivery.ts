@@ -85,7 +85,9 @@ export const createNodeMessageDelivery = ({
     );
   };
   const publish = createLiveSessionPublisher(eventBus);
+  const moving = new Set<string>();
   const service = createAgentMessageDeliveryService({
+    moving: (key) => moving.has(key),
     ...dependencies,
     runOperation: (target, work, submissionId) =>
       commands().runMessageOperation(target, work, submissionId),
@@ -115,6 +117,7 @@ export const createNodeMessageDelivery = ({
   });
   return {
     ...service,
+    moving,
     runBackground,
     submit: (...args: Parameters<typeof service.submit>) => supervise(service.submit(...args)),
     manage: (input: Parameters<typeof service.manage>[0]) => supervise(service.manage(input)),

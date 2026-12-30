@@ -750,7 +750,7 @@ export const createLaunchHarness = async (
     launchAutomatic: (request: AutomaticLaunchInput) =>
       service.launch({
         ...request,
-        policy: { ...request.policy, startCheck: Effect.succeed({ start: true as const }) },
+        policy: { ...request.policy, startCheck: () => Effect.succeed({ start: true as const }) },
       }),
     commands: serviceOnTestRunner(commands),
     messageDelivery,

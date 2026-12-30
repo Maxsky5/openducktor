@@ -40,7 +40,7 @@ export const createWorkflowLaunchService = (
       const request = attempt.request;
       yield* attempt.checkCanceled();
       if (request.policy.kind === "automatic") {
-        const check = yield* request.policy.startCheck;
+        const check = yield* request.policy.startCheck(request.runnerId);
         if (!check.start) {
           attempt.skip(check.reason);
           return;

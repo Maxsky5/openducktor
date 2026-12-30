@@ -183,7 +183,7 @@ A **Workspace Session** that a user manually archives while retaining its durabl
 _Avoid_: deleted session, stopped session, removed runtime session
 
 **Execution Target**:
-The immutable value that tells OpenDucktor where a **Workspace Session** executes. The first supported targets are the local **Repository** root and an OpenDucktor-created local Git worktree. Runtime adapters still receive the concrete working directory resolved from this value.
+The value that tells OpenDucktor where a **Workspace Session** executes. A confirmed move to another runner replaces this value with a new worktree. The first supported targets are the local **Repository** root and an OpenDucktor-created local Git worktree. Runtime adapters still receive the concrete working directory resolved from this value.
 _Avoid_: Runtime, Runtime Profile, working directory alone, deployment target
 
 **Transcript**:

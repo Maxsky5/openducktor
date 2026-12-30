@@ -1,3 +1,4 @@
+import { createTransferCleanupStore } from "../../sqlite/runner-store/sqlite-transfer-cleanup";
 import { afterEach, describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import type { RunnerCoreLink } from "../../../test-support/runner-core-link";
@@ -28,6 +29,7 @@ const openRemoteRunnerStore = async () => {
       resolveConfiguredPath: (path) => path,
     }),
     store: {
+      transfers: createTransferCleanupStore(fixture.store),
       checkouts: createSqliteWorkspaceCheckouts(fixture.store),
       runnerSettings: createSqliteRunnerSettings(fixture.store),
       taskBranchClaims: createSqliteTaskBranchClaims(fixture.store),

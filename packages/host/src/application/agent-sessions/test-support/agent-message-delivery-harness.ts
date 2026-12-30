@@ -185,6 +185,7 @@ const sendFailure = (
 export const createHarness = (
   steering: AgentDeliveryAvailability = { available: true },
   persistence: AgentMessageDeliveryDependencies["persistence"] = inMemoryQueuePersistence(),
+  moving?: AgentMessageDeliveryDependencies["moving"],
 ) => {
   const calls: { readonly input: AgentSessionControlSendInput }[] = [];
   const outcomes: SendResult[] = [];
@@ -194,6 +195,7 @@ export const createHarness = (
   let onSend: (() => void) | null = null;
   const service = createAgentMessageDeliveryService({
     persistence,
+    ...(moving && { moving }),
     submissionFingerprint: JSON.stringify,
     runOperation: (_target, effect) => effect,
     commitQueueResume: (commit) => Effect.sync(commit),

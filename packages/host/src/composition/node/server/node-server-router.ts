@@ -22,6 +22,10 @@ import {
   workflowShutdown,
 } from "./workflow-workspace-observation";
 
+type ServerRouter = {
+  server: NodeServerCore;
+  transfers: ReturnType<typeof createNodeServerHandlers>["transfers"];
+};
 export function createNodeServerRouter(
   services: NodeServerServices,
   {
@@ -43,7 +47,7 @@ export function createNodeServerRouter(
     drainSubagentWrites: () => Effect.Effect<void>;
     reconcileStarts: ReturnType<typeof createNodeRunnerRecovery>["reconcileStarts"];
   },
-): NodeServerCore {
+): ServerRouter {
   const {
     ports,
     settingsConfig,
@@ -125,7 +129,11 @@ export function createNodeServerRouter(
         Effect.suspend(() => (embeddedReady() ? embeddedLifecycle.start() : Effect.void)),
     },
     lifecycleLogger,
-    startupSweep: () => startupSweep().pipe(Effect.andThen(gitlab.connection.sweep())),
+    startupSweep: () =>
+      startupSweep().pipe(
+        Effect.andThen(handlers.transfers.recover()),
+        Effect.andThen(gitlab.connection.sweep()),
+      ),
     taskAssetStagingService,
     taskSyncService,
     mergeDetection: taskSessions.mergeDetection,
@@ -133,6 +141,7 @@ export function createNodeServerRouter(
   });
   const router = createEffectHostCommandRouter({
     admit: createRunnerCommandAdmission({
+      transferGuard: handlers.transfers.guard,
       registry: ports.runners.registry,
       owner: ports.owner,
       setupRunner: workspaceProviderSetup.setupRunner,
@@ -151,7 +160,7 @@ export function createNodeServerRouter(
     }),
   });
   const resources = createRunnerResources(ports.runners.registry);
-  return Object.assign(router, {
+  const server = Object.assign(router, {
     hostInstanceId,
     hostSettings: workspaceSettingsService,
     taskAssetReadService,
@@ -163,4 +172,5 @@ export function createNodeServerRouter(
     previewAttachment: resources.preview,
     streamMedia: resources.streamMedia,
   });
+  return { server, transfers: handlers.transfers };
 }

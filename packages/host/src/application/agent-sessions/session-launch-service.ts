@@ -25,6 +25,7 @@ import {
 } from "./session-startup-progress";
 
 type Attempt<Request, Result extends SessionLaunchResult> = {
+  id: string;
   request: Request;
   result: Result;
   target?: AgentSessionLiveRef;
@@ -293,6 +294,7 @@ export const createSessionLaunchService = <Request, Result extends SessionLaunch
             "The host is shutting down. It does not accept new session launches.",
           );
         const attempt: Attempt<Request, Result> = {
+          id: crypto.randomUUID(),
           request,
           result: yield* deps.initial(request),
           ownershipSaved: false,
@@ -357,6 +359,18 @@ export const createSessionLaunchService = <Request, Result extends SessionLaunch
       }),
     );
   return {
+    activeLaunches: () =>
+      [...active]
+        .filter((attempt) => !Deferred.isDoneUnsafe(attempt.done))
+        .map((attempt) => ({
+          id: attempt.id,
+          request: attempt.request,
+          session: attempt.session?.ref ?? attempt.target,
+          cancel: () => {
+            attempt.canceled = true;
+          },
+          settled: Deferred.await(attempt.done).pipe(Effect.asVoid),
+        })),
     admit,
     launch: (request) => admit(request).pipe(Effect.flatMap((handle) => handle.settled)),
     cancelSessionLaunches: (ref) => {

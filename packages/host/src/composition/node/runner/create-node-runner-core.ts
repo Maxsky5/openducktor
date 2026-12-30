@@ -1,3 +1,4 @@
+import { createRunnerTransfers } from "./runner-transfer-operations";
 import { createLiveSessionPublisher } from "../shared/runtime-lifecycle-publisher";
 import type { RelayedRunnerCommandName } from "@openducktor/contracts";
 import { RUNNER_OPERATIONS } from "@openducktor/contracts/runner-link";
@@ -283,7 +284,11 @@ export const createNodeRunnerCore = (
     live: live.live,
     resolveAdapter: live.adapterRegistry.resolveForScope,
   });
-  const imports = createSessionImportOperationHandlers(live.adapterRegistry, activations);
+  const imports = createSessionImportOperationHandlers(
+    live.adapterRegistry,
+    activations,
+    machine.store.transfers,
+  );
   /**
    * A stop phase of the runner. The server calls each phase at its place in the host shutdown. It
    * stops its parts in order, logs each part, goes on after a failed part, and reports each failed
@@ -350,7 +355,23 @@ export const createNodeRunnerCore = (
     { label: "remote Git fetches", run: remoteFetch.stop },
     { label: "Git read captures", run: () => machine.git.releaseReadCaptures() },
   ];
+  const transfer = createRunnerTransfers({
+    readSessionRootRefs: liveInputs.readSessionRootRefs,
+    filesystem: machine.filesystem,
+    store: machine.store,
+    locations: machine.locations,
+    terminals: workspaceTools.terminalService,
+    live,
+    journal: link.journal,
+    actions: createWorktreeActionRunner(workspaceTools.terminalService, runnerId),
+    worktreeFiles: machine.worktreeFiles,
+    hooks: createWorktreeHooks(machine.localTools.systemCommands, process.platform),
+    checkoutReads,
+    config: machine.browser.configRoot,
+    stage: () => machine.workspaceTools.localAttachments.stageDirectory(),
+  });
   const operations: OperationHandlers<typeof RUNNER_OPERATIONS> = {
+    ...transfer.operations,
     "runner.ping": () => Effect.succeed(null),
     ...git.operations,
     ...createTaskCleanupOperationHandlers(
@@ -431,6 +452,7 @@ export const createNodeRunnerCore = (
     responder: {
       ...operationResponder(RUNNER_OPERATIONS, operations, commands.invokeCommand),
       stream: createRunnerResourceStreams({
+        transfer: transfer.stream,
         commands,
         openMediaFileStream,
         attachments: workspaceTools.attachments,

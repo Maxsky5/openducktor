@@ -1,3 +1,8 @@
+import {
+  CurrentLaunchPosition,
+  type LaunchPosition,
+} from "../agent-sessions/agent-message-queue-admission";
+import type { Scope } from "effect";
 import type { RunnersListResult } from "@openducktor/contracts";
 import { RUNNER_DURABLE_JOURNAL, RUNNER_PLACEMENT } from "@openducktor/contracts/runner-link";
 import { runnerCandidates } from "@openducktor/core";
@@ -26,17 +31,38 @@ const manual = (message: string) => new HostValidationError({ field: "runnerId",
 export const createAutopilotLaunch = (
   registry: Pick<RunnerRegistry["registry"], "resolve">,
   launches: Pick<WorkflowLaunchService, "launch">,
+  hold?: (request: {
+    runnerId: string;
+    taskId: string;
+    workspaceId: string;
+  }) => Effect.Effect<
+    { runnerId: string; position: LaunchPosition | undefined },
+    HostError,
+    Scope.Scope
+  >,
 ): Pick<WorkflowLaunchService, "launch"> => ({
-  launch: (request) =>
-    registry
-      .resolve(request, RUNNER_DURABLE_JOURNAL)
-      .pipe(
-        Effect.flatMap((connection) =>
-          connection.capabilities.includes(RUNNER_PLACEMENT)
-            ? withRunner(connection, launches.launch(request))
-            : Effect.fail(runnerFailure(request.runnerId, "function_unavailable")),
-        ),
-      ),
+  launch: (original) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const reserved = hold ? yield* hold(original) : undefined;
+        const request = reserved ? { ...original, runnerId: reserved.runnerId } : original;
+        const work = launches.launch(request);
+        return yield* registry
+          .resolve(request, RUNNER_DURABLE_JOURNAL)
+          .pipe(
+            Effect.flatMap((connection) =>
+              connection.capabilities.includes(RUNNER_PLACEMENT)
+                ? withRunner(
+                    connection,
+                    reserved?.position
+                      ? Effect.provideService(work, CurrentLaunchPosition, reserved.position)
+                      : work,
+                  )
+                : Effect.fail(runnerFailure(request.runnerId, "function_unavailable")),
+            ),
+          );
+      }),
+    ),
 });
 
 export const createAutopilotRunner =

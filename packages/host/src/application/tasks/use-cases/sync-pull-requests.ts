@@ -14,6 +14,7 @@ import { createTaskPullRequestLinks } from "./link-task-pull-requests";
 import { readLinkedPullRequests } from "./read-linked-pull-requests";
 
 export const createTaskPullRequestSyncUseCases = ({
+  requireTaskNotMoving,
   gitPort,
   taskStore,
   taskCleanup,
@@ -55,30 +56,34 @@ export const createTaskPullRequestSyncUseCases = ({
                 if (updated.record.state === "merged") {
                   // A task that cannot close does not stop the sync of the other tasks.
                   const closure = yield* Effect.result(
-                    syncMergedPullRequest(
-                      {
-                        gitPort,
-                        settingsConfig,
-                        terminalService,
-                        taskCleanup,
-                        taskStore,
-                        taskWorkflows,
-                        taskActivityGuard,
-                        taskSessionLifecycleCoordinator,
-                        worktreeOwners,
-                      },
-                      {
-                        workspaceId,
-                        repoPath: repoConfig.repoPath,
-                        taskId: task.id,
-                        sourceBranch: updated.sourceBranch,
-                        targetBranch: updated.targetBranch,
-                        mergedHeadOid: updated.headOid ?? null,
-                        removeWorktreeOnClose: task.removeWorktreeOnClose,
-                        pullRequest: updated.record,
-                        repoSettings,
-                      },
-                      () => changedTaskIds.add(task.id),
+                    requireTaskNotMoving({ workspaceId, taskId: task.id }).pipe(
+                      Effect.andThen(
+                        syncMergedPullRequest(
+                          {
+                            gitPort,
+                            settingsConfig,
+                            terminalService,
+                            taskCleanup,
+                            taskStore,
+                            taskWorkflows,
+                            taskActivityGuard,
+                            taskSessionLifecycleCoordinator,
+                            worktreeOwners,
+                          },
+                          {
+                            workspaceId,
+                            repoPath: repoConfig.repoPath,
+                            taskId: task.id,
+                            sourceBranch: updated.sourceBranch,
+                            targetBranch: updated.targetBranch,
+                            mergedHeadOid: updated.headOid ?? null,
+                            removeWorktreeOnClose: task.removeWorktreeOnClose,
+                            pullRequest: updated.record,
+                            repoSettings,
+                          },
+                          () => changedTaskIds.add(task.id),
+                        ),
+                      ),
                     ),
                   );
                   if (closure._tag === "Failure")

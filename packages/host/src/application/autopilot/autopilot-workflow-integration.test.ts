@@ -485,7 +485,7 @@ const createWorkflowHarness = async ({
             role: taskWorkflows.forTask(BUILTIN_TASK_ASSIGNMENT).automation(policy.actionId)
               .roles[0]!,
           };
-          const check = yield* policy.startCheck;
+          const check = yield* policy.startCheck(request.runnerId);
           if (!check.start) return { ...result, status: "skipped", skipReason: check.reason };
           actions.push(policy.actionId);
           return { ...result, status: "completed" };

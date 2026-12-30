@@ -261,6 +261,11 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
               deps.store
                 .create({
                   workspaceId: request.workspaceId,
+                  ...(request.location === "local_worktree"
+                    ? { worktreeOrigin: "created_for_session" as const }
+                    : request.location === "existing_worktree"
+                      ? { worktreeOrigin: "reused" as const }
+                      : {}),
                   session,
                 })
                 .pipe(

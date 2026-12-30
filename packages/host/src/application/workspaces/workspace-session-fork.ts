@@ -170,6 +170,7 @@ export const createWorkspaceSessionFork = (deps: WorkspaceSessionForkDependencie
                     targetBranch = source.targetBranch,
                   ) =>
                     forkAndSave(deps, {
+                      created: input.destination.kind !== "same_folder",
                       workspaceId: input.workspaceId,
                       repoPath: ref.repoPath,
                       id,
@@ -248,6 +249,7 @@ const forkAndSave = (
   deps: WorkspaceSessionForkDependencies,
   input: {
     workspaceId: string;
+    created: boolean;
     /** The canonical checkout folder of the workspace. */
     repoPath: string;
     id: string;
@@ -343,6 +345,11 @@ const forkAndSave = (
                   workspaceId: input.workspaceId,
                   ownershipScope,
                   session: record,
+                  ...(input.target.kind === "local_worktree" && {
+                    worktreeOrigin: input.created
+                      ? ("created_for_session" as const)
+                      : ("reused" as const),
+                  }),
                 })
                 .pipe(
                   Effect.mapError((cause) =>

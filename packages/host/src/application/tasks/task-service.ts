@@ -287,6 +287,7 @@ export type {
 export const createTaskServiceWithMutationProgress = (
   input: CreateTaskServiceInput,
 ): TaskServiceWithMutationProgress => {
+  const { requireTaskNotMoving } = input;
   const useCaseInput: TaskServiceUseCaseInput = {
     ...input,
     completionState: createTaskCompletionState(input.publishCompletion),
@@ -326,18 +327,31 @@ export const createTaskServiceWithMutationProgress = (
       mapTaskServiceErrors(service.agentSessionsListForTasks(input)),
     agentSessionUpsert: (input) => mapTaskServiceErrors(service.agentSessionUpsert(input)),
     completeDirectMerge: (input) =>
-      mapTaskMutationProgressErrors(service.completeDirectMerge(input)),
+      mapTaskMutationProgressErrors(
+        requireTaskNotMoving(input).pipe(Effect.andThen(service.completeDirectMerge(input))),
+      ),
     createTask: (input) => mapTaskCreationProgressErrors(service.createTask(input)),
-    closeTask: (input) => mapTaskServiceErrors(service.closeTask(input)),
-    deleteTask: (input) => mapTaskMutationProgressErrors(service.deleteTask(input)),
+    closeTask: (input) =>
+      mapTaskServiceErrors(
+        requireTaskNotMoving(input).pipe(Effect.andThen(service.closeTask(input))),
+      ),
+    deleteTask: (input) =>
+      mapTaskMutationProgressErrors(
+        requireTaskNotMoving(input).pipe(Effect.andThen(service.deleteTask(input))),
+      ),
     detectPullRequest: (input) => mapTaskServiceErrors(service.detectPullRequest(input)),
-    directMerge: (input) => mapTaskMutationProgressErrors(service.directMerge(input)),
+    directMerge: (input) =>
+      mapTaskMutationProgressErrors(
+        requireTaskNotMoving(input).pipe(Effect.andThen(service.directMerge(input))),
+      ),
     getApprovalContext: (input) => mapTaskServiceErrors(service.getApprovalContext(input)),
     findTask: (input) => mapTaskServiceErrors(service.findTask(input)),
     listTaskReferences: (input) => mapTaskServiceErrors(service.listTaskReferences(input)),
     getTaskMetadata: (input) => mapTaskServiceErrors(service.getTaskMetadata(input)),
     linkMergedPullRequest: (input) =>
-      mapTaskMutationProgressErrors(service.linkMergedPullRequest(input)),
+      mapTaskMutationProgressErrors(
+        requireTaskNotMoving(input).pipe(Effect.andThen(service.linkMergedPullRequest(input))),
+      ),
     linkPullRequest: (input) => mapTaskServiceErrors(service.linkPullRequest(input)),
     listKanbanTasks: (input) => mapTaskServiceErrors(service.listKanbanTasks(input)),
     listTaskIds: (input) => mapTaskServiceErrors(service.listTaskIds(input)),
@@ -347,10 +361,16 @@ export const createTaskServiceWithMutationProgress = (
     getTaskWorktreeCleanupImpact: (input) =>
       mapTaskServiceErrors(service.getTaskWorktreeCleanupImpact(input)),
     getTaskWorktreeOwners: (input) => mapTaskServiceErrors(service.getTaskWorktreeOwners(input)),
-    removeTaskWorktree: (input) => mapTaskServiceErrors(service.removeTaskWorktree(input)),
+    removeTaskWorktree: (input) =>
+      mapTaskServiceErrors(
+        requireTaskNotMoving(input).pipe(Effect.andThen(service.removeTaskWorktree(input))),
+      ),
     repoPullRequestSyncDetailed: (pass) =>
       mapTaskMutationProgressErrors(service.repoPullRequestSyncDetailed(pass)),
-    resetTask: (input) => mapTaskMutationProgressErrors(service.resetTask(input)),
+    resetTask: (input) =>
+      mapTaskMutationProgressErrors(
+        requireTaskNotMoving(input).pipe(Effect.andThen(service.resetTask(input))),
+      ),
     workflowArtifactGet: (input) => mapTaskServiceErrors(service.workflowArtifactGet(input)),
     workflowArtifactSave: (input) =>
       mapTaskMutationProgressErrors(service.workflowArtifactSave(input)),
@@ -359,6 +379,9 @@ export const createTaskServiceWithMutationProgress = (
     applyAgentEvent: (input) => mapTaskServiceErrors(service.applyAgentEvent(input)),
     unlinkPullRequest: (input) => mapTaskServiceErrors(service.unlinkPullRequest(input)),
     updateTask: (input) => mapTaskMutationProgressErrors(service.updateTask(input)),
-    upsertPullRequest: (input) => mapTaskServiceErrors(service.upsertPullRequest(input)),
+    upsertPullRequest: (input) =>
+      mapTaskServiceErrors(
+        requireTaskNotMoving(input).pipe(Effect.andThen(service.upsertPullRequest(input))),
+      ),
   };
 };

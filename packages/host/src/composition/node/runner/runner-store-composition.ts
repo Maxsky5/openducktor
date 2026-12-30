@@ -1,3 +1,4 @@
+import { createTransferCleanupStore } from "../../../adapters/sqlite/runner-store/sqlite-transfer-cleanup";
 import { Effect } from "effect";
 import { createRuntimeConfigInitializer } from "../../../application/runtimes/runtime-config-initializer";
 import { guardRuntimeConfigInitializer } from "../shared/user-path-guards";
@@ -19,6 +20,7 @@ export const createNodeRunnerStore = (configRoot: string) => {
   return {
     manager,
     ports: {
+      transfers: createTransferCleanupStore(manager),
       runnerSettings: createSqliteRunnerSettings(manager),
       checkouts: createSqliteWorkspaceCheckouts(manager),
       taskBranchClaims: createSqliteTaskBranchClaims(manager),

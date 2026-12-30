@@ -1,3 +1,4 @@
+import { createTransferStore } from "../../../adapters/sqlite/sqlite-transfers";
 import type { HostEventBusPort } from "../../../events/host-event-bus";
 import { createLiveSessionPublisher } from "../shared/runtime-lifecycle-publisher";
 import { createSqliteSideChatStore } from "../../../adapters/sqlite/sqlite-side-chat-store";
@@ -52,6 +53,7 @@ import type { IssueImportStorePort } from "../../../ports/issue-import-store-por
 import type { HostShutdownStep } from "../../host-lifecycle";
 
 export type NodeTaskAssetServices = {
+  transfers: ReturnType<typeof createTransferStore>;
   sideChats: SideChatStorePort;
   sessionSnoozes: SessionSnoozeStorePort;
   runtimeHandoffs: ReturnType<typeof createSqliteRuntimeHandoffStore>;
@@ -181,6 +183,7 @@ export const createNodeTaskAssetServices = ({
   });
 
   return {
+    transfers: createTransferStore(contextManager.withHostDatabase),
     agentSessionTurnStore: createSqliteAgentSessionTurnStore(contextManager),
     runtimeHandoffs: createSqliteRuntimeHandoffStore(contextProvider),
     sideChats,

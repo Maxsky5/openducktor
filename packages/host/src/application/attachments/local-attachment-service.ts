@@ -1,3 +1,4 @@
+import { screenshotOfPath } from "@openducktor/contracts";
 import {
   LOCAL_ATTACHMENT_BYTE_LIMIT,
   LOCAL_ATTACHMENT_NOT_STAGED_MESSAGE,
@@ -241,6 +242,22 @@ export const createLocalAttachmentService = (
           return yield* new HostValidationError({ message: "The staged file exceeds 32 MiB." });
         return { bytes, name: canonicalPath.split(/[\\/]/).at(-1)! };
       }),
-    readImage: (input) => readLocalImage(localAttachmentPort, input),
+    readImage: (input) => {
+      if (!input.screenshot) return readLocalImage(localAttachmentPort, input);
+      const saved = screenshotOfPath(input.path);
+      if (
+        !localAttachmentPort.screenshotPath ||
+        !saved ||
+        saved.workspaceId !== input.screenshot.workspaceId ||
+        saved.fileName !== input.screenshot.fileName
+      )
+        return Effect.fail(
+          new HostValidationError({ message: "Invalid workspace screenshot path." }),
+        );
+      return readLocalImage(localAttachmentPort, {
+        ...input,
+        path: localAttachmentPort.screenshotPath(saved.workspaceId, saved.fileName),
+      });
+    },
   };
 };

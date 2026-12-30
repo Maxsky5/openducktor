@@ -12,7 +12,7 @@ import type { FilesystemPort } from "../../ports/filesystem-port";
 import type { SettingsConfigPort } from "../../ports/settings-config-port";
 import type { TaskBranchClaimsPort } from "../../ports/task-branch-claims-port";
 import type { TaskActivityGuardPort } from "../../ports/task-activity-guard-port";
-import type { TaskStorePort } from "../../ports/task-repository-ports";
+import type { TaskStoreError, TaskStorePort } from "../../ports/task-repository-ports";
 import type { TaskMergeGitPort } from "../../ports/task-merge-git-port";
 import type { TaskWorkflowResolver, WorkspaceWorkflowPort } from "../../ports/task-workflow-port";
 import type { TaskWorktreeOwnerReader } from "../../ports/task-worktree-owner-port";
@@ -49,6 +49,7 @@ export type CreateTaskServiceInput = TaskRunnerAccess & {
   /** The branch claims of the selected runner. Commands that create or delete task branches need it. */
   taskBranchClaims: TaskBranchClaimsPort;
   reconcileForReset: TaskPlacementCoordinator["reconcileForReset"];
+  requireTaskNotMoving(task: TaskIdInput): Effect.Effect<void, TaskStoreError>;
   isPlacementActive(task: TaskIdInput): Effect.Effect<boolean, HostOperationError>;
   taskWorkflows: TaskWorkflowResolver;
   /** The workflow choices of a workspace. */

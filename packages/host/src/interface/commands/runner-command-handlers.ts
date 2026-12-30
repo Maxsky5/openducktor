@@ -1,4 +1,8 @@
 import {
+  transferReviewInputSchema,
+  transferStartInputSchema,
+  transferControlInputSchema,
+  workspaceRefSchema,
   runnerTargetSchema,
   runnerRenameSchema,
   runnerTokenRefSchema,
@@ -8,7 +12,26 @@ import { Effect } from "effect";
 import type { RunnerManagementPort } from "../../ports/runner-registry-port";
 import { type HostCommandArgs, requireNoArgs, decodeCommandInput } from "./command-inputs";
 
-export const createRunnerCommandHandlers = (service: RunnerManagementPort) => ({
+export const createRunnerCommandHandlers = (
+  service: RunnerManagementPort,
+  transfer: import("../../ports/runner-transfer-port").RunnerTransferPort,
+) => ({
+  runner_transfer_review: (args: HostCommandArgs) =>
+    decodeCommandInput(transferReviewInputSchema, args, "runner_transfer_review").pipe(
+      Effect.flatMap(transfer.review),
+    ),
+  runner_transfer_start: (args: HostCommandArgs) =>
+    decodeCommandInput(transferStartInputSchema, args, "runner_transfer_start").pipe(
+      Effect.flatMap(transfer.start),
+    ),
+  runner_transfer_control: (args: HostCommandArgs) =>
+    decodeCommandInput(transferControlInputSchema, args, "runner_transfer_control").pipe(
+      Effect.flatMap(transfer.control),
+    ),
+  runner_transfers_read: (args: HostCommandArgs) =>
+    decodeCommandInput(workspaceRefSchema, args, "runner_transfers_read").pipe(
+      Effect.flatMap(transfer.read),
+    ),
   runners_list: (args: HostCommandArgs) => {
     requireNoArgs("runners_list", args);
     return service.list();

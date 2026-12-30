@@ -19,6 +19,14 @@ Runtime permission policies use `agent_runtime_settings.policy_json`. Known runt
 
 Workspace removal deletes only the target registration and owned rows. It keeps the database file and other workspaces.
 
+### Runner transfers
+
+The server records one undecided move per workspace and task or root chat in `runner_transfers`. The ownership transaction sets the decision, runner, session paths, profiles, models, links and queue keys together. A move without a decision after a server restart leaves the source in control. The server keeps outstanding cleanup acknowledgements and the last failure. It does not store the Git pack or the native export.
+
+The runner keeps a `transfer_cleanup_plans` row in `runner.sqlite` until it settles the move. An intent records a planned change. Only a verified item can enter removal. The plan includes the prior branch tip and claim so that a failed move can restore them. Cleanup clears an unconfirmed branch change only if the ref matches its previous state. It clears an unconfirmed worktree creation only if the folder and Git registration are both absent.
+
+The column `workspace_sessions.worktree_origin` distinguishes a worktree that OpenDucktor created for this chat from one that it reused. A null value gives no permission to delete the worktree. A move keeps shared worktrees and the main checkout.
+
 ### Runner registration and replay
 
 `runners` keeps each stable runner ID, kind, display name, platform, app version and revocation state. `workspace_runners` has one row per workspace and runner pair. The server stores no live connection state in these rows. The runner reports its checkout only while connected. The [runner protocol](remote-host-protocol.md#runner-protocol) uses the same ownership checks for embedded and remote execution.

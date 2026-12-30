@@ -1,3 +1,5 @@
+import { CurrentLaunchPosition } from "./agent-message-queue-admission";
+import { requireTransferredModel } from "./transferred-launch";
 import { requireLaunchModel } from "../runtimes/runtime-model-selection";
 import { checkTaskPlacement } from "../tasks/worktrees/task-placement";
 import { runtimeDescriptorForProfile } from "@openducktor/contracts";
@@ -297,7 +299,13 @@ export const prepareWorkflowLaunch = (
         `Runtime '${runtimeKind}' does not support '${decision.startMode}'. Select a supported launch mode.`,
       );
     yield* deps.registry.requireReady(runtimeProfileId);
-    if (
+    const transfer = (yield* CurrentLaunchPosition)?.transfer;
+    if (transfer && model && (request.policy.kind === "manual" || decision.startMode !== "fresh"))
+      yield* requireTransferredModel(deps.queries, request, transfer, {
+        ...model,
+        runtimeProfileId,
+      });
+    else if (
       decision.startMode === "fork" ||
       (request.policy.kind === "manual" && decision.startMode === "fresh")
     )

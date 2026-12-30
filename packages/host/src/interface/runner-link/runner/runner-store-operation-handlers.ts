@@ -14,6 +14,7 @@ import type { RunnerWorkspaceCheckoutsPort } from "../../../ports/workspace-chec
 
 /** The runner store adapters of the runner. The server reaches them only through these operations. */
 export type NodeRunnerStorePorts = {
+  transfers: import("../../../ports/transfer-cleanup").TransferCleanupStore;
   checkouts: RunnerWorkspaceCheckoutsPort;
   runnerSettings: Pick<RunnerSettingsPort, "readValues">;
   taskBranchClaims: RunnerTaskBranchClaimsPort;
@@ -27,7 +28,10 @@ export type NodeRunnerStorePorts = {
  * prefix also lists the branches in Git.
  */
 export const createRunnerStoreOperationHandlers = (
-  { checkouts, taskBranchClaims: branchClaims }: Omit<NodeRunnerStorePorts, "runnerSettings">,
+  {
+    checkouts,
+    taskBranchClaims: branchClaims,
+  }: Pick<NodeRunnerStorePorts, "checkouts" | "taskBranchClaims">,
   gitPort: Pick<MachineGitPort, "listBranches" | "clone">,
   files: RepositoryFilesPort,
   inspectPlacement: import("../../../application/runner-steps/git/worktree-start").MachineWorktreeStart["inspectPlacement"],

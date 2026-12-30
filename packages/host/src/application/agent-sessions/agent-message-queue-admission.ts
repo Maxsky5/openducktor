@@ -1,3 +1,4 @@
+import type { LaunchTransfer } from "./transferred-launch";
 import type { createQueueRegistry } from "./agent-message-queue-registry";
 import type { createQueuePersistence } from "./agent-message-queue-persistence";
 import {
@@ -5,7 +6,7 @@ import {
   type MessageQueue,
   type SubmittedContent,
 } from "./agent-message-queue-model";
-import { Effect } from "effect";
+import { Context, Effect } from "effect";
 import { toHostOperationError, type HostError } from "../../effect/host-errors";
 import type { AgentSessionSendOptions } from "../../ports/agent-session-live-adapter-port";
 import type { QueueWrite } from "../../ports/session-message-queue-store-port";
@@ -15,6 +16,17 @@ export type QueuedSubmissionCommit = (
   write: QueueWrite,
   onCommitted: () => void,
 ) => Effect.Effect<unknown, HostError>;
+
+/** A held launch precedes messages admitted while it waited for the owner. */
+export type LaunchPosition = {
+  earlier: Set<string>;
+  inserted: Set<string>;
+  transfer?: LaunchTransfer;
+};
+export const CurrentLaunchPosition = Context.Reference<LaunchPosition | undefined>(
+  "@openducktor/host/CurrentLaunchPosition",
+  { defaultValue: () => undefined },
+);
 
 export type SubmitOptions = AgentSessionSendOptions & {
   onQueued?: (state: "queued" | "acceptance_unknown") => void;
@@ -50,7 +62,19 @@ export const createMessageQueueAdmission = ({
               try: () => options?.assertCurrent?.(),
               catch: (cause) => toHostOperationError(cause, "agent-message-delivery.enqueue"),
             });
+            const reserved = yield* CurrentLaunchPosition;
             const entry = registry.enqueue(draft, content, position);
+            if (reserved && position === "last") {
+              const later = draft.entries.findIndex(
+                (e) =>
+                  !reserved.earlier.has(e.submissionId) && !reserved.inserted.has(e.submissionId),
+              );
+              if (later >= 0 && later < draft.entries.length - 1) {
+                draft.entries.pop();
+                draft.entries.splice(later, 0, entry);
+              }
+              reserved.inserted.add(entry.submissionId);
+            }
             if (unknown) {
               markAcceptanceUnknown(entry, unknown.messageId);
               draft.pause ??= { cause: "acceptance_unknown" };

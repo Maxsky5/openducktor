@@ -80,6 +80,7 @@ export const transferReviewSchema = z.strictObject({
       targetProfileId: runtimeProfileIdSchema,
       current: transferModelSchema.nullable(),
       selected: transferModelSchema.nullable(),
+      selectedModelName: id.optional(),
       problem: transferProblemSchema.nullable(),
     }),
   ),

@@ -397,7 +397,43 @@ export const taskAssets = sqliteTable(
   ],
 );
 
+export const runnerTransfers = sqliteTable(
+  "runner_transfers",
+  {
+    moveId: text("move_id").primaryKey().notNull(),
+    workspaceId: text("workspace_id").notNull(),
+    ownerKind: text("owner_kind", { enum: ["task", "workspace_session"] }).notNull(),
+    ownerId: text("owner_id").notNull(),
+    sourceRunnerId: text("source_runner_id").notNull(),
+    targetRunnerId: text("target_runner_id").notNull(),
+    phase: text("phase", { enum: ["waiting", "preparing", "moving"] }).notNull(),
+    decision: text("decision", { enum: ["committed", "failed", "cancelled"] }),
+    sourceCleanup: text("source_cleanup", { mode: "json" }),
+    targetCleanup: text("target_cleanup", { mode: "json" }),
+    failure: text("failure", { mode: "json" }),
+  },
+  (t) => [
+    check("chk_transfer_owner", sql`${column(t.ownerKind)} in ('task','workspace_session')`),
+    check("chk_transfer_target", sql`${column(t.targetRunnerId)} <> ${column(t.sourceRunnerId)}`),
+    check("chk_transfer_phase", sql`${column(t.phase)} in ('waiting','preparing','moving')`),
+    check(
+      "chk_transfer_decision",
+      sql`${column(t.decision)} in ('committed','failed','cancelled')`,
+    ),
+    ...[t.sourceCleanup, t.targetCleanup, t.failure].map((field) =>
+      check(
+        "chk_transfer_" + field.name,
+        sql`${column(field)} is null or json_valid(${column(field)})`,
+      ),
+    ),
+    uniqueIndex("one_active_transfer")
+      .on(t.workspaceId, t.ownerKind, t.ownerId)
+      .where(sql`${column(t.decision)} is null`),
+  ],
+);
+
 export const hostDatabaseSchema = {
+  runnerTransfers,
   ...hostSettingsSchema,
   ...workflowLibrarySchema,
   workspaceSharedSettingOverrides,

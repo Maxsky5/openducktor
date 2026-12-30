@@ -530,6 +530,30 @@ The server and each runner advertise `runtime.model_selection.v1` independently.
 
 The server calls `sessionImport.dispose` when an import ends only if `sessionImport.inspect` returned `canDispose: true`. The runner releases the inspected source if the server did not attach it. An attachment releases its own source.
 
+### Move a task or chat
+
+The optional capability `runner.transfer.v1` enables `runner_transfer_review`, `runner_transfer_start`, `runner_transfer_control` and `runner_transfers_read`. Subscribe to `openducktor://runner-transfers-updated` before the baseline read. Each snapshot replaces the moves of one workspace. Discard older revisions and get a new baseline after a reconnect.
+
+Each model in `runner_transfer_review` can include `selectedModelName` from the destination profile catalog. Use the name for display. Keep the provider and model IDs in the selection. If the server omits the name, use the model ID.
+
+Both runners need this capability, `streams.v1` and `journal.durable.v1`. The server compares the review key at confirmation. It relays the Git pack, native exports and referenced files through the two outbound links. Each stream has a move ID, owner, side, direction and item. The server compares both byte counts and digests before it accepts the item. The [database decision](host-database.md#runner-transfers) determines which runner must clean up.
+
+The target must have the Git LFS objects for the transferred commits, index and working files in its local LFS store. The runner checks each object's size and SHA-256 digest. The move keeps unchanged submodule references if the target has the submodule commits. Resolve submodule changes and index conflicts before you move the task.
+
+The runner checks tracked files marked `assume-unchanged` or `skip-worktree` for local edits before it copies or removes the worktree. It treats an absent `skip-worktree` file as unchanged. Clear these flags on submodules and on files inside initialized submodules before the move. If you used `git add -N`, stage or unstage the listed paths before you retry the move.
+
+A file can replace a directory, and a directory can replace a file. If unrelated files from target setup prevent the runner from removing a directory, the move stops. Check the target copy paths and setup actions before you retry.
+
+During a move, `odt_start_subagent` returns a `started` receipt with status `starting`, even in `wait` mode. This lets the parent finish its turn. The server holds the child launch until the move ends. A retry with the same `clientRequestId` and input returns the same run. The server starts the child on the confirmed runner and sends the result to the parent.
+
+The first question of a held side chat uses the target attachment paths only after the move succeeds. If the move fails, the question keeps its source paths.
+
+The optional `itemId` of `runner_transfer_control` selects one active item for `stop`. Without it, the command stops all active work. A snapshot can include `childSessionIds` so that side chats show the phase of the root move.
+
+When the server supports transfers, the client includes `gitChatOwner` on Git changes from a saved chat. The server verifies the workspace, session, runner and directory before it removes this field and forwards the command. This lets unrelated work continue in shared folders.
+
+A transcript can use the optional `screenshot` field of `local_image_read` to resolve the original generated name in the workspace screenshot folder of the current runner. The server sends only `runnerId` and `path` to a runner without `runner.transfer.v1`.
+
 ## Reply size and compact reads
 
 Git lists keep the file type and line counts for each changed file. When the patch exceeds 512 KiB or 5,000 lines, or the group has used its 8 MiB text budget, `diff` is empty and `deferredPatch` gives the byte count and hash of the complete patch. The client sends the file path, checkout, directory, scope and comparison reference to `git_get_file_patch`. For an untracked file or a rename it also sends `untracked` or `originalPath`. The command returns `diff`, `hash` and `truncated`. A preview stops at a complete line within 1 MiB and 20,000 patch lines. A hash mismatch makes the client refresh the list.

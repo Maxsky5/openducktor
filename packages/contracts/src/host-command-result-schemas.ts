@@ -1,3 +1,8 @@
+import {
+  transferReviewSchema,
+  transferMoveSchema,
+  transferSnapshotSchema,
+} from "./runner-transfer-schemas";
 import { subagentLinkSchema } from "./managed-subagent-schemas";
 import { sideChatSchema, sideChatStartResultSchema } from "./side-chat-schemas";
 import { sessionSnoozeSchema } from "./session-snooze-schemas";
@@ -358,6 +363,10 @@ export const HOST_COMMAND_RESULT_SCHEMAS = {
   runner_token_list: z.array(runnerTokenSummarySchema),
   runner_token_revoke: voidResultSchema,
   runners_list: runnersListResultSchema,
+  runner_transfer_review: transferReviewSchema,
+  runner_transfer_start: transferMoveSchema,
+  runner_transfer_control: transferMoveSchema,
+  runner_transfers_read: transferSnapshotSchema,
   runtime_definitions_list: z.array(runtimeDescriptorSchema),
   runtime_executables_check: runtimeExecutableCheckSchema,
   runtime_require: runtimeInstanceSummarySchema,

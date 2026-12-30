@@ -9,11 +9,13 @@ import type { BrowserScreenshotStorePort } from "../../../ports/browser-screensh
 /** The number of screenshots that each workspace keeps. A new one deletes the oldest. */
 export const BROWSER_SCREENSHOTS_KEPT = 200;
 
+export const browserScreenshotFolder = (configRoot: string, workspaceId: string) =>
+  path.join(configRoot, "browser", "screenshots", workspaceId);
+
 export const createBrowserScreenshotFileStore = (input: {
   configRoot: string;
 }): BrowserScreenshotStorePort => {
-  const folderFor = (workspaceId: string) =>
-    path.join(input.configRoot, "browser", "screenshots", workspaceId);
+  const folderFor = (workspaceId: string) => browserScreenshotFolder(input.configRoot, workspaceId);
   // Orders the screenshots of one millisecond.
   let sequence = 0;
 

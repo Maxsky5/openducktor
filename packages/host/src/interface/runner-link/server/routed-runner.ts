@@ -8,6 +8,7 @@ import {
 import { parseChannelJson, decodeChannelBody } from "@openducktor/contracts/channel";
 import { readStreamBytes } from "../stream-bytes";
 import {
+  RUNNER_TRANSFER_CAPABILITY,
   GIT_FILE_PATCH_CAPABILITY,
   MEDIA_PREVIEW_CAPABILITY,
   USAGE_SOURCES_CAPABILITY,
@@ -169,6 +170,13 @@ export const createRoutedRunnerCalls = (registry: RunnerRegistryPort): RunnerCal
   },
   relayCommand: (command, args) =>
     Effect.flatMap(checkedConnection(registry, command, args), (connection) => {
+      if (
+        command === "local_image_read" &&
+        args.screenshot &&
+        !connection.capabilities.includes(RUNNER_TRANSFER_CAPABILITY)
+      ) {
+        args = { runnerId: args.runnerId, path: args.path };
+      }
       if (
         command === "local_image_read" ||
         command === "session_html_preview_read" ||

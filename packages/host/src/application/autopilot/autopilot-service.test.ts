@@ -338,7 +338,7 @@ const createAutopilotHarness = async ({
               const { startCheck, ...policy } = request.policy;
               const automatic: AutomaticLaunchInput = { ...request, policy };
               yield* launchGate;
-              const check = yield* startCheck;
+              const check = yield* startCheck(request.runnerId);
               if (!check.start)
                 return launchResult(automatic, { status: "skipped", skipReason: check.reason });
               launched.push(automatic);

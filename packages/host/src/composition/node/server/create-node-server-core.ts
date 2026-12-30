@@ -88,7 +88,7 @@ const buildNodeServerCore = (
   embedded?: RunnerConnection,
 ) => {
   const { runner: runnerPorts, taskWorkflows, workspaceWorkflows, configDir } = ports;
-  const { rolePolicies, sessionFacts, git, filesystem, worktreeFiles } = runnerPorts;
+  const { rolePolicies, sessionFacts, git, filesystem, worktreeFiles, browserTabs } = runnerPorts;
   const { sessionMcp, checkoutReads, worktreeStart, sessionWorktrees, taskCleanup } = runnerPorts;
   const { azureDevOpsConnection, gitlab } = gitProviders;
   const live = withServerMessageQueues(
@@ -97,7 +97,6 @@ const buildNodeServerCore = (
     (scope) => subagents.listRuns(scope),
   );
   const { terminals, attachments, queueAttachments } = runnerPorts.workspaceTools;
-  const browserTabs = runnerPorts.browserTabs;
   const { eventBus, lifecycleLogger = defaultLifecycleLogger, onBackgroundFailure } = input;
   const logFailure = createFailureLog(lifecycleLogger, onBackgroundFailure);
   const removeUnusedConnections = createUnusedConnectionRemoval({
@@ -115,8 +114,7 @@ const buildNodeServerCore = (
     workspaceWorkflows
       .settingsOwners()
       .pipe(Effect.mapError((cause) => toHostOperationError(cause, "settings.workflow-owners")));
-  // Autopilot and the snoozes need the task services, so the settings and task hooks reach them
-  // late.
+  // Settings hooks reach autopilot and snoozes after task services start.
   let autopilot: AutopilotService | undefined;
   let sessionSnoozes: SessionSnoozeService | undefined;
   const { settingsConfig, ...notificationComposition } = createNodeNotificationServices(
@@ -239,6 +237,7 @@ const buildNodeServerCore = (
     runtimeAdmission,
     taskServiceInput: {
       ...taskRunners,
+      requireTaskNotMoving: assets.transfers.requireTaskNotMoving,
       isPlacementActive: (task) => ports.peers.isGuardHeld(placementGuardKey(task)),
       terminalService: terminals,
       browserTabs,
@@ -314,8 +313,7 @@ const buildNodeServerCore = (
     ports.runners.registry,
   );
   const { taskService, taskSyncService, agentSessionCommandService } = taskSessions;
-  // A recovery reports results, questions and turn ends before the runner is online. The work that
-  // they cause waits for its end, because nothing starts that work again.
+  // Work triggered by recovery must wait for the runner to come online. It runs only once.
   const afterRecovery: RunOnRunner = (runnerId, work) =>
     ports.runners.awaitRecovery(runnerId).pipe(Effect.andThen(onRunner(runnerId, work)));
   const { subagents, drainSubagentWrites } = createNodeSubagents({
@@ -392,6 +390,7 @@ const buildNodeServerCore = (
     workflowLaunch: createAutopilotLaunch(
       ports.runners.registry,
       taskSessions.workflowLaunchService,
+      (request) => transfers.holdAutomatic(request),
     ),
   });
   const workspaceChats = createNodeWorkspaceSessionServices({
@@ -456,7 +455,7 @@ const buildNodeServerCore = (
     live,
     observeWorkflowWorkspace,
   });
-  const server = createNodeServerRouter(
+  const { server, transfers } = createNodeServerRouter(
     {
       mcpDelegation: input.mcpDelegation,
       ports,
@@ -494,5 +493,5 @@ const buildNodeServerCore = (
       reconcileStarts,
     },
   );
-  return { server, change, recover };
+  return { server, change, recover: transfers.withRecovery(recover) };
 };

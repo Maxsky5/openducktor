@@ -1,4 +1,9 @@
 import {
+  CurrentLaunchPosition,
+  type LaunchPosition,
+} from "../../application/agent-sessions/agent-message-queue-admission";
+import type { Scope } from "effect";
+import {
   RUNNER_DURABLE_JOURNAL,
   RUNNER_PLACEMENT,
   RUNNER_SIDE_CHAT_START_ID,
@@ -40,6 +45,10 @@ type TargetOwner = {
   sideChatId?: string | undefined;
 };
 type AdmissionServices = {
+  transferGuard?: (
+    command: HostCommandName,
+    args: HostCommandInputRecord,
+  ) => Effect.Effect<LaunchPosition | undefined, HostError, Scope.Scope>;
   registry: RunnerRegistryPort;
   owner(target: TargetOwner): Effect.Effect<string | null, HostError>;
   setupRunner(setupId: string): string | undefined;
@@ -131,65 +140,73 @@ export const createRunnerCommandAdmission =
     registry,
     owner,
     setupRunner,
+    transferGuard,
   }: AdmissionServices): NonNullable<CreateHostCommandRouterInput["admit"]> =>
-  (command, input, work) =>
-    Effect.gen(function* () {
-      const scope = yield* readCommandScope(command, input ?? {}, setupRunner);
-      if (!scope) return yield* work;
+  (command, input, operation) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const position = transferGuard ? yield* transferGuard(command, input ?? {}) : undefined;
+        const work = position
+          ? Effect.provideService(operation, CurrentLaunchPosition, position)
+          : operation;
+        const scope = yield* readCommandScope(command, input ?? {}, setupRunner);
+        if (!scope) return yield* work;
 
-      const { route, target, runnerIds, workspaceIds, taskId, sessionId, sideChatId } = scope;
-      const workspaceId = workspaceIds.values().next().value;
-      const ownerId =
-        workspaceId && (taskId || sessionId || sideChatId)
-          ? yield* owner({ workspaceId, taskId, sessionId, sideChatId })
-          : null;
-      // An unassigned task has no worktree or saved sessions to clean up.
-      if (route === "owner" && !ownerId) return yield* work;
-      if (target && ownerId && ownerId !== target)
-        return yield* runnerFailure(ownerId, "runner_mismatch");
-      let runnerId = target ?? ownerId ?? runnerIds.values().next().value;
-      if (runnerId && referencesOtherRunner(runnerIds, runnerId))
-        return yield* runnerFailure(runnerId, "runner_mismatch");
-      if (!runnerId && route === "checkout" && workspaceId) {
-        const candidates = yield* checkoutCandidates(registry, workspaceId);
-        if (candidates.length === 1) runnerId = candidates[0]!.runnerId;
-      }
-      if (!runnerId && route === "embeddedCheckout" && workspaceId) {
-        // A board shows the workflow files of an only checkout on the disk of the server. It never
-        // waits on the link of a remote runner.
-        const [only, ...others] = yield* checkoutCandidates(registry, workspaceId);
-        if (!others.length && only?.kind === "embedded" && only.status === "online")
-          runnerId = only.runnerId;
-      }
-      if (!runnerId && route === "settings") {
-        const candidates = runnerCandidates((yield* registry.list()).runners);
-        if (candidates.length === 1 && candidates[0]?.status === "online")
-          runnerId = candidates[0].runnerId;
-      }
-      if (!runnerId) return yield* work;
-      const requiresBinding = route !== "attachCheckout" && route !== "setup";
-      const needsReplay =
-        route === "replay" ||
-        route === "ownerWithReplay" ||
-        route === "taskStart" ||
-        route === "sideChatStart";
-      const connection = yield* registry.resolve(
-        { runnerId, workspaceId: requiresBinding ? workspaceId : undefined },
-        needsReplay ? RUNNER_DURABLE_JOURNAL : undefined,
-      );
-      if (connection.authority.kind === "remote" && route === "localShell")
-        return yield* new HostValidationError({
-          field: "runnerId",
-          message:
-            "This action requires the local shell. Select a repository folder on the host computer.",
-        });
-      if (
-        (route === "taskStart" && !connection.capabilities.includes(RUNNER_PLACEMENT)) ||
-        (route === "sideChatStart" && !connection.capabilities.includes(RUNNER_SIDE_CHAT_START_ID))
-      )
-        return yield* runnerFailure(runnerId, "function_unavailable");
-      if (requiresBinding)
-        for (const id of workspaceIds)
-          if (id !== workspaceId) yield* registry.check(connection, id);
-      return yield* withRunner(connection, work);
-    });
+        const { route, target, runnerIds, workspaceIds, taskId, sessionId, sideChatId } = scope;
+        const workspaceId = workspaceIds.values().next().value;
+        const ownerId =
+          workspaceId && (taskId || sessionId || sideChatId)
+            ? yield* owner({ workspaceId, taskId, sessionId, sideChatId })
+            : null;
+        // An unassigned task has no worktree or saved sessions to clean up.
+        if (route === "owner" && !ownerId) return yield* work;
+        if (target && ownerId && ownerId !== target)
+          return yield* runnerFailure(ownerId, "runner_mismatch");
+        let runnerId = target ?? ownerId ?? runnerIds.values().next().value;
+        if (runnerId && referencesOtherRunner(runnerIds, runnerId))
+          return yield* runnerFailure(runnerId, "runner_mismatch");
+        if (!runnerId && route === "checkout" && workspaceId) {
+          const candidates = yield* checkoutCandidates(registry, workspaceId);
+          if (candidates.length === 1) runnerId = candidates[0]!.runnerId;
+        }
+        if (!runnerId && route === "embeddedCheckout" && workspaceId) {
+          // A board shows the workflow files of an only checkout on the disk of the server. It never
+          // waits on the link of a remote runner.
+          const [only, ...others] = yield* checkoutCandidates(registry, workspaceId);
+          if (!others.length && only?.kind === "embedded" && only.status === "online")
+            runnerId = only.runnerId;
+        }
+        if (!runnerId && route === "settings") {
+          const candidates = runnerCandidates((yield* registry.list()).runners);
+          if (candidates.length === 1 && candidates[0]?.status === "online")
+            runnerId = candidates[0].runnerId;
+        }
+        if (!runnerId) return yield* work;
+        const requiresBinding = route !== "attachCheckout" && route !== "setup";
+        const needsReplay =
+          route === "replay" ||
+          route === "ownerWithReplay" ||
+          route === "taskStart" ||
+          route === "sideChatStart";
+        const connection = yield* registry.resolve(
+          { runnerId, workspaceId: requiresBinding ? workspaceId : undefined },
+          needsReplay ? RUNNER_DURABLE_JOURNAL : undefined,
+        );
+        if (connection.authority.kind === "remote" && route === "localShell")
+          return yield* new HostValidationError({
+            field: "runnerId",
+            message:
+              "This action requires the local shell. Select a repository folder on the host computer.",
+          });
+        if (
+          (route === "taskStart" && !connection.capabilities.includes(RUNNER_PLACEMENT)) ||
+          (route === "sideChatStart" &&
+            !connection.capabilities.includes(RUNNER_SIDE_CHAT_START_ID))
+        )
+          return yield* runnerFailure(runnerId, "function_unavailable");
+        if (requiresBinding)
+          for (const id of workspaceIds)
+            if (id !== workspaceId) yield* registry.check(connection, id);
+        return yield* withRunner(connection, work);
+      }),
+    );

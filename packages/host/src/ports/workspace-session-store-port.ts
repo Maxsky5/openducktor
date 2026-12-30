@@ -52,6 +52,7 @@ export type LiveSessionRoot = {
   workingDirectory: string;
 };
 
+export type WorktreeOrigin = "created_for_session" | "reused";
 export type WorkspaceSessionStorePort = {
   /**
    * Reads the owners of the workspace. With an ownership scope, reads the owners of every
@@ -94,6 +95,7 @@ export type WorkspaceSessionStorePort = {
     input: WorkspaceSessionStoreScope & {
       session: WorkspaceSession;
       ownershipScope?: RuntimeOwnershipScope;
+      worktreeOrigin?: WorktreeOrigin;
     },
   ): Result;
   bindRuntimeSession(
@@ -119,6 +121,7 @@ export type WorkspaceSessionStorePort = {
   ): Result;
   restore(
     input: WorkspaceSessionStoreRef & {
+      worktreeOrigin?: WorktreeOrigin;
       executionTarget?: WorkspaceSessionExecutionTarget;
       /** Saves a new merge action in the same write. */
       pullRequestMergeAction?: SessionPullRequestMergeAction;

@@ -64,6 +64,7 @@ export type Run = {
   questions: Map<string, QuestionOccurrence>;
   waiter?: Deferred.Deferred<WaitOutcome>;
   outcome?: Outcome;
+  held?: boolean;
   /** A child started in this run. Its result has to be read before the parent turn can settle. */
   dependencies: Set<Run>;
   /** A read input of the latest native turn. */
@@ -253,7 +254,10 @@ export function createSubagentRuns(deps: {
     const parent = open(run.session.parent.target);
     if (parent?.dependencies.has(run)) publish(parent);
   };
+  const reservationKey = (chat: AgentChatRef, id: string) =>
+    JSON.stringify([handoffChatKey(chat), id]);
   const removeFromParent = (session: Delegation) => {
+    reservations.delete(reservationKey(session.parent.chat, session.clientRequestId));
     const key = agentSessionRefKey(session.parent.target);
     const related = children.get(key);
     related?.delete(session);
@@ -263,6 +267,7 @@ export function createSubagentRuns(deps: {
     const key = agentSessionRefKey(parent.target);
     if (session.parent !== parent && agentSessionRefKey(session.parent.target) !== key)
       removeFromParent(session);
+    reservations.set(reservationKey(parent.chat, session.clientRequestId), session);
     session.parent = parent;
     const related = children.get(key);
     if (related) related.add(session);
@@ -276,19 +281,12 @@ export function createSubagentRuns(deps: {
   const register = (session: Delegation) => {
     sessions.set(session.id, session);
     setParent(session, session.parent);
-    reservations.set(
-      JSON.stringify([handoffChatKey(session.parent.chat), session.clientRequestId]),
-      session,
-    );
     if (session.child) byTarget.set(agentSessionRefKey(session.child.target), session);
   };
   const remove = (session: Delegation) => {
     sessions.delete(session.id);
     if (session.child) byTarget.delete(agentSessionRefKey(session.child.target));
     removeFromParent(session);
-    reservations.delete(
-      JSON.stringify([handoffChatKey(session.parent.chat), session.clientRequestId]),
-    );
     const caller = byRef(session.parent.target);
     if (caller)
       for (const run of caller.runs) {
@@ -323,6 +321,7 @@ export function createSubagentRuns(deps: {
   const finish = (run: Run, outcome: Outcome) => {
     if (run.outcome) return;
     run.outcome = outcome;
+    delete run.held;
     delete run.pendingOutcome;
     run.order = ++order;
     run.questions.clear();
@@ -418,6 +417,7 @@ export function createSubagentRuns(deps: {
       if (first) deps.schedule(first.parent);
     },
     setParent,
+    setChild,
     rebind: (current: Conversation) => {
       const key = handoffChatKey(current.chat);
       for (const session of sessions.values()) {
@@ -448,8 +448,7 @@ export function createSubagentRuns(deps: {
       deps.schedule(run.session.parent);
     },
     interruptWait: (run: Run) => notify(run, "uncertain"),
-    receipt: (parent: AgentChatRef, id: string) =>
-      reservations.get(JSON.stringify([handoffChatKey(parent), id])),
+    receipt: (parent: AgentChatRef, id: string) => reservations.get(reservationKey(parent, id)),
     uncertain: (run: Run) => {
       if (run.view.status !== "starting") return;
       run.view = { ...run.view, status: "delivery_unknown" };
