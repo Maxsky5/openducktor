@@ -5,7 +5,9 @@ import { copyPathProblem } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
   errorMessage,
+  hasNestedNodeErrorCode,
   HostOperationError,
+  type HostOperationErrorAggregate,
   HostValidationError,
   type HostValidationErrorAggregate,
   toHostOperationError,
@@ -13,7 +15,7 @@ import {
 import type { MachineWorktreeFilePort, WorktreeFileError } from "../../ports/worktree-file-port";
 import { existingStat } from "./existing-stat";
 import { hasErrorCode } from "./filesystem-error-code";
-import { retryWhilePathIsHeld } from "./held-path-retry";
+import { isHeldPathError, retryWhilePathIsHeld } from "./held-path-retry";
 import { ensureCopiedLinkStaysInWorktree, validateSourceTree } from "./worktree-copy-checks";
 import { copyFolder } from "./worktree-folder-copy";
 import { countLeftoverFiles } from "./worktree-leftover-files";
@@ -208,6 +210,19 @@ const resolveWorktreePath: MachineWorktreeFilePort["resolveWorktreePath"] = (
   worktreePath,
 ) => (path.isAbsolute(worktreePath) ? worktreePath : path.join(repoPath, worktreePath));
 
+const formatHeldPathError = (
+  inputPath: string,
+  error: HostOperationErrorAggregate,
+): HostOperationErrorAggregate => {
+  const detail = error.message.trim();
+  return new HostOperationError({
+    operation: "worktreeFile.removePathIfPresent",
+    message: `another program is using files in this folder${detail ? ` (${detail})` : ""}. Close any program using this folder, then try again.`,
+    cause: error.cause ?? error,
+    details: { path: inputPath },
+  });
+};
+
 export const createWorktreeFileAdapter = (): MachineWorktreeFilePort => ({
   prepareWorktreeAliasRemoval,
   resolveWorktreeRemovalPath,
@@ -262,8 +277,15 @@ export const createWorktreeFileAdapter = (): MachineWorktreeFilePort => ({
       catch: (cause) =>
         toHostOperationError(cause, "worktreeFile.removePathIfPresent", { path: inputPath }),
     });
-    // On other platforms, the same error codes report a permanent permission failure.
-    return process.platform === "win32" ? retryWhilePathIsHeld(removal) : removal;
+    const isWindows = process.platform === "win32";
+    // On other platforms, EPERM and ENOTEMPTY report permanent permission or directory failures.
+    const settled = isWindows ? retryWhilePathIsHeld(removal) : removal;
+    return settled.pipe(
+      Effect.mapError((error) => {
+        const isBusy = isWindows ? isHeldPathError(error) : hasNestedNodeErrorCode(error, "EBUSY");
+        return isBusy ? formatHeldPathError(inputPath, error) : error;
+      }),
+    );
   },
   resolveWorktreePath,
   resolvePathWithinRoot(root, candidate) {

@@ -501,6 +501,7 @@ const createControllerHarness = ({
             (snapshot) => snapshot.ref.externalSessionId !== input.externalSessionId,
           );
         },
+        awaitDirectoryUnloads: async () => {},
       };
     },
     getOptions: () => {

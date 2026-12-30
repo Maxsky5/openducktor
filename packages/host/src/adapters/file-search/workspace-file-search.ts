@@ -12,6 +12,7 @@ import {
   normalizePathSeparators,
   trimTrailingPathSeparators,
 } from "@openducktor/path-support";
+import { directoryComparisonKey } from "../../domain/path-comparison";
 
 export const FILE_SEARCH_LIMIT = 30;
 const FILE_FINDER_CACHE_LIMIT = 3;
@@ -144,6 +145,8 @@ export const createWorkspaceFileSearch = ({
   cacheLimit?: number;
   idleTtlMs?: number;
 } = {}): WorkspaceFileSearch => {
+  const directoryKey = (workingDirectory: string): string =>
+    directoryComparisonKey(workingDirectory);
   const findersByDirectory = new Map<string, CachedFileFinder>();
 
   const clearIdleTimer = (cached: CachedFileFinder): void => {
@@ -189,11 +192,12 @@ export const createWorkspaceFileSearch = ({
   };
 
   const ensureFinder = (workingDirectory: string): CachedFileFinder => {
-    const existing = findersByDirectory.get(workingDirectory);
+    const key = directoryKey(workingDirectory);
+    const existing = findersByDirectory.get(key);
     if (existing) {
-      findersByDirectory.delete(workingDirectory);
-      findersByDirectory.set(workingDirectory, existing);
-      armIdleTimer(workingDirectory, existing);
+      findersByDirectory.delete(key);
+      findersByDirectory.set(key, existing);
+      armIdleTimer(key, existing);
       return existing;
     }
     const cached: CachedFileFinder = {
@@ -202,8 +206,8 @@ export const createWorkspaceFileSearch = ({
       searchesInFlight: 0,
       idleTimer: null,
     };
-    findersByDirectory.set(workingDirectory, cached);
-    armIdleTimer(workingDirectory, cached);
+    findersByDirectory.set(key, cached);
+    armIdleTimer(key, cached);
     destroyEvictedFinders();
     return cached;
   };
@@ -213,11 +217,12 @@ export const createWorkspaceFileSearch = ({
       ensureFinder(workingDirectory);
     },
     release: (workingDirectory) => {
-      const cached = findersByDirectory.get(workingDirectory);
+      const key = directoryKey(workingDirectory);
+      const cached = findersByDirectory.get(key);
       if (!cached) {
         return;
       }
-      findersByDirectory.delete(workingDirectory);
+      findersByDirectory.delete(key);
       destroyCachedFinder(cached);
     },
     dispose: () => {
@@ -227,6 +232,7 @@ export const createWorkspaceFileSearch = ({
       findersByDirectory.clear();
     },
     search: async (input) => {
+      const key = directoryKey(input.workingDirectory);
       const cached = ensureFinder(input.workingDirectory);
       cached.searchesInFlight += 1;
       try {
@@ -236,8 +242,8 @@ export const createWorkspaceFileSearch = ({
         if (cached.released && cached.searchesInFlight === 0) {
           clearIdleTimer(cached);
           cached.finder.destroy();
-        } else if (findersByDirectory.get(input.workingDirectory) === cached) {
-          armIdleTimer(input.workingDirectory, cached);
+        } else if (findersByDirectory.get(key) === cached) {
+          armIdleTimer(key, cached);
         }
       }
     },

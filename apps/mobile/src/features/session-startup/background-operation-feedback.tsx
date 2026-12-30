@@ -3,8 +3,8 @@ import { useClientConnection } from "@openducktor/frontend-core/connection/clien
 import {
   backgroundOperationTitle,
   backgroundStepStatus,
-  canFinishClosingTask,
 } from "@openducktor/frontend-core/operations/background-operation-presentation";
+import { useBackgroundFailureRecovery } from "@openducktor/frontend-core/operations/use-background-failure-recovery";
 import {
   backgroundAttemptOrigin,
   type BackgroundAttempt,
@@ -197,10 +197,13 @@ export function BackgroundOperationResults() {
   );
   const router = useRouter();
   const [showing, setShowing] = useState<BackgroundAttempt>();
-  const [closing, setClosing] = useState<"dismiss" | "finish">();
+  const [closing, setClosing] = useState<"dismiss" | "recover">();
   if (!showing && !covered && next) setShowing(next);
+  const recovery = useBackgroundFailureRecovery(showing, {
+    onFinishClose: (workspaceId, taskId) => router.push(routes.task(workspaceId, taskId, "close")),
+  });
   if (!showing) return null;
-  const { id, target, workspace, progress } = showing;
+  const { id, progress } = showing;
   const steps = progress?.steps ?? [];
   return (
     <InPlaceSheet
@@ -211,17 +214,17 @@ export function BackgroundOperationResults() {
         backgroundOperations.dismissFailure(id);
         setShowing(undefined);
         setClosing(undefined);
-        if (closing === "finish" && target.kind === "task")
-          router.push(routes.task(workspace.workspaceId, target.taskId, "close"));
+        if (closing === "recover") recovery?.run();
       }}
       footer={
-        target.kind === "task" && canFinishClosingTask(showing) ? (
+        recovery ? (
           <Button
-            label="Finish closing task"
+            label={recovery.label}
             variant="filled"
             size="lg"
             fill
-            onPress={() => setClosing("finish")}
+            disabled={recovery.disabled}
+            onPress={() => setClosing("recover")}
           />
         ) : undefined
       }

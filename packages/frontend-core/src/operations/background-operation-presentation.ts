@@ -76,7 +76,7 @@ export const backgroundStepCounts = (
   total: steps.length,
 });
 
-export const canFinishClosingTask = ({ target, progress }: BackgroundAttempt): boolean => {
+const canFinishClosingTask = ({ target, progress }: BackgroundAttempt): boolean => {
   if (target.kind !== "task" || progress?.phase !== "failed") return false;
 
   const { steps } = progress;
@@ -85,4 +85,44 @@ export const canFinishClosingTask = ({ target, progress }: BackgroundAttempt): b
       steps.some((step) => step.id === "pr-link" && step.state === "completed")) &&
     !steps.some((step) => step.id === "task-close" && step.state === "completed")
   );
+};
+
+export type BackgroundFailureRecoveryAction =
+  | { readonly kind: "finish_close"; readonly label: "Finish closing task" }
+  | {
+      readonly kind: "archive_keep_worktree";
+      readonly label: "Archive and keep worktree" | "Archive and keep branch";
+    };
+
+/** Returns the recovery action for a failed background operation dialog, if one applies. */
+export const backgroundFailureRecoveryAction = (
+  attempt: BackgroundAttempt,
+): BackgroundFailureRecoveryAction | null => {
+  if (canFinishClosingTask(attempt)) {
+    return { kind: "finish_close", label: "Finish closing task" };
+  }
+  const { action, target, progress } = attempt;
+  if (action !== "Archive session" || target.kind !== "chat" || progress?.phase !== "failed") {
+    return null;
+  }
+  const { steps } = progress;
+  if (steps.some((step) => step.id === "chat-archive" && step.state === "completed")) {
+    return null;
+  }
+  const failedWorktreeStep = steps.find(
+    (step) => step.id === "worktrees" && step.state === "failed",
+  );
+  if (failedWorktreeStep) {
+    const worktreeAlreadyRemoved = failedWorktreeStep.resources?.some(
+      (resource) => resource.kind === "worktree" && resource.state === "removed",
+    );
+    return {
+      kind: "archive_keep_worktree",
+      label: worktreeAlreadyRemoved ? "Archive and keep branch" : "Archive and keep worktree",
+    };
+  }
+  if (steps.some((step) => step.id === "branches" && step.state === "failed")) {
+    return { kind: "archive_keep_worktree", label: "Archive and keep branch" };
+  }
+  return null;
 };

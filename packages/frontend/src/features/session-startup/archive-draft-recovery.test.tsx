@@ -190,3 +190,115 @@ test.each(["success", "partial failure"] as const)(
     }
   },
 );
+
+test("offers Archive and keep worktree when worktree removal fails and archives with removeWorktree false", async () => {
+  const archiveInputs: Array<{ workspaceId: string; sessionId: string; removeWorktree: boolean }> =
+    [];
+  const firstReply = Promise.withResolvers<WorkspaceSession>();
+  const secondReply = Promise.withResolvers<WorkspaceSession>();
+  const firstStarted = Promise.withResolvers<string>();
+  const connection = createTestClientConnection({
+    client: {
+      workspaceSessionArchive: (input, tracking) => {
+        archiveInputs.push({
+          workspaceId: input.workspaceId,
+          sessionId: input.sessionId,
+          removeWorktree: input.removeWorktree,
+        });
+        if (!tracking) throw new Error("Archive did not request progress");
+        if (archiveInputs.length === 1) {
+          firstStarted.resolve(tracking.operationId);
+          return firstReply.promise;
+        }
+        return secondReply.promise;
+      },
+    },
+  });
+  const view = render(
+    <QueryProvider connection={connection}>
+      <BackgroundOperationNotifications />
+      <Toaster />
+      <ArchiveEditor />
+    </QueryProvider>,
+  );
+  try {
+    fireEvent.click(view.getByRole("button", { name: "Confirm archive" }));
+    const operationId = await firstStarted.promise;
+    await act(async () => {
+      const failure = {
+        stage: "worktrees",
+        code: "background_operation_failed",
+        message: "another program is using files in this folder (EBUSY)",
+        nextAction: "Check what changed before you try again.",
+      };
+      firstReply.reject(
+        hostChannelInvokeError(
+          new HostChannelRequestError({
+            kind: "host",
+            response: {
+              operationProgress: {
+                operationId,
+                workspace,
+                target,
+                hostInstanceId: "host",
+                revision: 2,
+                phase: "failed",
+                failure,
+                steps: [
+                  {
+                    id: "session",
+                    label: "Close agent session",
+                    state: "completed",
+                    details: [],
+                  },
+                  {
+                    id: "worktrees",
+                    label: "Remove worktree",
+                    state: "failed",
+                    details: [],
+                    failure,
+                  },
+                  {
+                    id: "branches",
+                    label: "Delete local branch",
+                    state: "not_run",
+                    details: [],
+                  },
+                  {
+                    id: "chat-archive",
+                    label: "Move to archived sessions",
+                    state: "not_run",
+                    details: [],
+                  },
+                ],
+              },
+            },
+          }),
+        ),
+      );
+    });
+
+    const dialog = await view.findByRole("dialog", { name: "Could not archive session" });
+    const keepButton = within(dialog).getByRole("button", { name: "Archive and keep worktree" });
+    const closed = waitForElementToBeRemoved(dialog);
+    fireEvent.click(keepButton);
+    await closed;
+
+    expect(archiveInputs).toEqual([
+      { workspaceId: workspace.workspaceId, sessionId: target.sessionId, removeWorktree: true },
+      { workspaceId: workspace.workspaceId, sessionId: target.sessionId, removeWorktree: false },
+    ]);
+
+    await act(async () => {
+      secondReply.resolve(
+        workspaceSessionRecord(target.sessionId, {
+          archivedAt: 2000,
+          executionTarget: worktreeExecutionTarget({ worktreeState: "present" }),
+        }),
+      );
+    });
+  } finally {
+    view.unmount();
+    connection.backgroundOperations.dispose();
+  }
+});

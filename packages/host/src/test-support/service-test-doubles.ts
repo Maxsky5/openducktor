@@ -58,6 +58,7 @@ export const createAgentSessionRuntimeAdapterTestDouble = (
   listSnapshots: unexpectedEffectCall("live session adapter", "listSnapshots"),
   loadContext: unexpectedEffectCall("live session adapter", "loadContext"),
   readSnapshot: unexpectedEffectCall("live session adapter", "readSnapshot"),
+  releaseDirectory: () => Effect.void,
   releaseRuntime: unexpectedEffectCall("live session adapter", "releaseRuntime"),
   releaseSession: unexpectedEffectCall("live session adapter", "releaseSession"),
   resolvePendingApproval: unexpectedEffectCall("live session adapter", "resolvePendingApproval"),

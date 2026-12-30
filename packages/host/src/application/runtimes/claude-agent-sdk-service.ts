@@ -151,5 +151,6 @@ export type ClaudeAgentSdkService = {
   /** Finds the session by runtime kind, external session ID, and working directory. */
   stopSession(input: RuntimeSessionTarget): Effect.Effect<void, ClaudeAgentSdkServiceError>;
   stopSessionsForRuntime(runtimeId: string): Effect.Effect<void, HostOperationErrorAggregate>;
+  releaseUnusedFileSearch(workingDirectory: string): void;
   dispose(): Effect.Effect<void>;
 };

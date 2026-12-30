@@ -49,7 +49,10 @@ import {
   type WorkspaceFileSearch,
   createWorkspaceFileSearch,
 } from "../file-search/workspace-file-search";
-import { trackClaudeFileSearchSessions } from "./claude-agent-sdk-file-search";
+import {
+  releaseClaudeFileSearchIfUnused,
+  trackClaudeFileSearchSessions,
+} from "./claude-agent-sdk-file-search";
 import {
   type ClaudeContextUsageDependencies,
   loadClaudeSessionContextUsage,
@@ -117,6 +120,14 @@ class ClaudeAgentSdkServiceImpl implements ClaudeAgentSdkService {
     this.untrackFileSearchSessions = trackClaudeFileSearchSessions({
       fileSearch: this.fileSearch,
       sessionStore: this.sessionStore,
+    });
+  }
+
+  releaseUnusedFileSearch(workingDirectory: string): void {
+    releaseClaudeFileSearchIfUnused({
+      fileSearch: this.fileSearch,
+      sessionStore: this.sessionStore,
+      workingDirectory,
     });
   }
 

@@ -416,4 +416,21 @@ describe("removeWorktreeAndFilesystemPath", () => {
     ).rejects.toThrow("worktree path cannot contain '.' or '..' segments");
     expect(harness.calls).toEqual([]);
   });
+  test("preserves the underlying cleanup error detail in the failure message", async () => {
+    const heldError = new HostOperationError({
+      operation: "worktreeFile.removePathIfPresent",
+      message:
+        "another program is using files in this folder (EBUSY: resource busy). Close any program using this folder, then try again.",
+    });
+    const harness = createCleanupHarness({
+      removePathError: heldError,
+      resolvedPaths: [cleanupResolution("/managed/worktrees/task-1", "descendant")],
+    });
+    const error = await getForcedRemovalError(harness, "/managed/worktrees/task-1");
+    expect(error).toMatchObject({
+      cause: heldError,
+      operation: "git.remove_worktree.cleanup_path",
+    });
+    expect(error.message).toContain(heldError.message);
+  });
 });

@@ -249,6 +249,7 @@ const createHarness = async (
     updateSessionTitle: () => Effect.die("updateSessionTitle was not configured"),
     stopSession: () => Effect.void,
     stopSessionsForRuntime: () => Effect.void,
+    releaseUnusedFileSearch: () => {},
     dispose: () => Effect.void,
     releaseSession: () => Effect.void,
   };

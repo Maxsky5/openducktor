@@ -78,7 +78,7 @@ describe("rollbackFailedTaskWorktree", () => {
       branch: "odt/task-1",
       message: [
         "Also failed to delete created upstream tracking ref refs/remotes/origin/odt/task-1: cannot delete tracking ref",
-        "Also failed to remove worktree /worktrees/repo/task-1: git worktree removal left filesystem path cleanup incomplete for /worktrees/repo/task-1 (canonical cleanup path: /worktrees/repo/task-1)",
+        "Also failed to remove worktree /worktrees/repo/task-1: git worktree removal left filesystem path cleanup incomplete for /worktrees/repo/task-1 (canonical cleanup path: /worktrees/repo/task-1): cannot remove /worktrees/repo/task-1",
         "Also failed to delete branch odt/task-1: cannot delete branch",
       ].join("\n"),
     });

@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { canonicalPathsEqual } from "@openducktor/path-support";
 import type {
   AgentGeneratedImageBatch,
   AgentGeneratedImageBatchInput,
@@ -283,6 +284,8 @@ export class CodexAppServerAdapter implements AgentCatalogPort, AgentSessionPort
   private readonly subagents = new CodexSubagentLinkState();
   /** The folders that reloaded their skills since the last skill change, by runtime. */
   private readonly skillReloads = new Map<string, Set<string>>();
+  /** Released threads whose `thread/unsubscribe` has not settled yet, mapped to their working directory. */
+  private readonly pendingUnloads = new Map<Promise<void>, string>();
 
   constructor(private readonly options: CodexAppServerAdapterOptions) {
     this.questionHistory = options.questionHistory ?? new CodexQuestionHistory();
@@ -2111,8 +2114,23 @@ export class CodexAppServerAdapter implements AgentCatalogPort, AgentSessionPort
       !terminals.canRunCommands(session.threadId) &&
       canUnloadCodexThread(session, this.options.readRuntimeVersion?.() ?? null);
     this.releaseSessionTree(session);
-    if (canUnload) void this.unloadThread(session);
-    else terminals.stayLoaded(session.threadId);
+    if (canUnload) {
+      const done = this.unloadThread(session).finally(() => {
+        this.pendingUnloads.delete(done);
+      });
+      this.pendingUnloads.set(done, session.workingDirectory);
+    } else {
+      terminals.stayLoaded(session.threadId);
+    }
+  }
+
+  /** Waits for pending thread unloads in `directory`, so their MCP processes can exit before cleanup. */
+  async awaitDirectoryUnloads(directory: string): Promise<void> {
+    const platform = process.platform === "win32" ? "windows" : "posix";
+    const matching = [...this.pendingUnloads]
+      .filter(([, workingDirectory]) => canonicalPathsEqual(workingDirectory, directory, platform))
+      .map(([done]) => done);
+    if (matching.length > 0) await Promise.all(matching);
   }
 
   resolvePendingApproval(

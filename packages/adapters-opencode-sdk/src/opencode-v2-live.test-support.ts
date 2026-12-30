@@ -80,6 +80,10 @@ export const prepareFixture = (
         directory,
         project: { ...location.project, directory },
       });
+    if (url.pathname === "/api/debug/location" && method === "DELETE") {
+      installed.delete(directory);
+      return noContent();
+    }
     if (url.pathname === "/api/session/active") return response({});
     if (url.pathname === "/api/session") return cursorPage([]);
     if (url.pathname.endsWith("/message")) return cursorPage([]);

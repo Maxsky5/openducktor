@@ -360,4 +360,26 @@ describe("unload of released Codex threads", () => {
       `Codex could not unload the released thread '${STARTED}'. Its processes can stay open until the Codex runtime restarts. Cause: transport closed`,
     ]);
   });
+
+  test("awaitDirectoryUnloads waits for in-flight unloads in that directory only", async () => {
+    const codex = setup();
+    await codex.start();
+    await codex.runTurn();
+    const answer = codex.holdUnsubscribe();
+    await codex.release();
+
+    // Unrelated directories do not wait on the pending unload.
+    await codex.adapter.awaitDirectoryUnloads("/other");
+
+    let settled = false;
+    const waiting = codex.adapter.awaitDirectoryUnloads(ref().workingDirectory).then(() => {
+      settled = true;
+    });
+    await flushCodexAdapterWork();
+    expect(settled).toBe(false);
+
+    answer();
+    await waiting;
+    expect(settled).toBe(true);
+  });
 });

@@ -223,17 +223,46 @@ describe("createWorkspaceFileSearch", () => {
     expect(destroyed).toEqual(["/repo/b"]);
   });
 
-  test("destroys a released finder", () => {
+  test("destroys a released finder across equivalent path spellings without collapsing distinct POSIX names", () => {
     const { createFinder, created, destroyed } = createFinderFactory();
     const fileSearch = createWorkspaceFileSearch({ createFinder });
 
-    fileSearch.prewarm("/repo/a");
+    fileSearch.prewarm("/repo/a/");
     fileSearch.release("/repo/a");
     fileSearch.release("/repo/a");
-    fileSearch.prewarm("/repo/a");
 
-    expect(created).toEqual(["/repo/a", "/repo/a"]);
-    expect(destroyed).toEqual(["/repo/a"]);
+    expect(created).toEqual(["/repo/a/"]);
+    expect(destroyed).toEqual(["/repo/a/"]);
+
+    if (process.platform !== "win32") {
+      fileSearch.prewarm("/repo/a\\b");
+      fileSearch.prewarm("/repo/a/b");
+      expect(created).toEqual(["/repo/a/", "/repo/a\\b", "/repo/a/b"]);
+    }
+  });
+
+  test("rearms the idle timer using the normalized directory key when a search finishes after the TTL", async () => {
+    const destroyed: string[] = [];
+    const pendingSearch = Promise.withResolvers<AgentFileSearchResult[]>();
+    const rawPath = process.platform === "win32" ? "C:\\Worktrees\\Chat-1\\" : "/repo/a/";
+    const fileSearch = createWorkspaceFileSearch({
+      idleTtlMs: 30,
+      createFinder: () => ({
+        search: () => pendingSearch.promise,
+        destroy: () => {
+          destroyed.push(rawPath);
+        },
+      }),
+    });
+
+    const pending = searchFiles(fileSearch, rawPath, "index");
+    await Bun.sleep(60);
+    expect(destroyed).toEqual([]);
+
+    pendingSearch.resolve([]);
+    await expect(pending).resolves.toEqual([]);
+    await Bun.sleep(60);
+    expect(destroyed).toEqual([rawPath]);
   });
 
   test("destroys a released finder after its in-flight search finishes", async () => {

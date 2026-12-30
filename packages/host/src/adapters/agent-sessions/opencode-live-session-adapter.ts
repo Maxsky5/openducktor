@@ -458,6 +458,15 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
             ),
           ),
         releaseRuntime: () => releaseAdapter,
+        releaseDirectory: (directory) =>
+          Effect.tryPromise({
+            try: () => prepared.connection.releaseDirectory(directory),
+            catch: (cause) =>
+              toHostOperationError(cause, "opencode-live-session.release-directory", {
+                runtimeId: runtime.runtimeId,
+                directory,
+              }),
+          }),
         ...controls,
       };
 
