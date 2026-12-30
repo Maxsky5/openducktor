@@ -4,11 +4,8 @@ import { TestClock } from "effect/testing";
 import { HostOperationError } from "../../effect/host-errors";
 import { selectedRunnerId } from "../../ports/runner-registry-port";
 import type { ReportedCheckoutValues } from "../../ports/settings-config-port";
-import { createRunnerRegistry } from "../runners/runner-registry";
-import {
-  createGitPortTestDouble,
-  unexpectedEffectCall,
-} from "../../test-support/service-test-doubles";
+import { createTestRunnerRegistry } from "../../test-support/runner-registry";
+import { createGitPortTestDouble } from "../../test-support/service-test-doubles";
 import { createTestRunnerConnection } from "../../test-support/test-runner";
 import { createRemoteFetchService } from "./remote-fetch-service";
 import { createRunnerGitRefreshService } from "./runner-git-refresh-service";
@@ -54,58 +51,12 @@ const createHarness = (options?: {
     { runnerId: RUNNER_A, workspaceId: "ws-local" },
     { runnerId: RUNNER_B, workspaceId: "ws-b" },
   ];
-  const registrations = [
-    {
-      runnerId: RUNNER_A,
-      kind: "embedded" as const,
-      displayName: "Laptop",
-      appVersion: "1.6.0",
-      platform: "darwin",
-      revokedAtMs: null,
-    },
-    {
-      runnerId: RUNNER_B,
-      kind: "remote" as const,
-      displayName: "Build Box",
-      appVersion: "1.6.0",
-      platform: "linux",
-      revokedAtMs: null,
-    },
-  ];
-  const unused = unexpectedEffectCall("registry", "registration change");
-  const runners = createRunnerRegistry({
-    serverId: crypto.randomUUID(),
-    hostInstanceId: "test",
-    publish: () => {},
-    notify: () => Effect.void,
-    store: {
-      list: () => Effect.succeed(registrations),
-      listBindings: ({ workspaceId, runnerId } = {}) =>
-        Effect.succeed(
-          bindings.filter(
-            (row) =>
-              (workspaceId === undefined || row.workspaceId === workspaceId) &&
-              (runnerId === undefined || row.runnerId === runnerId),
-          ),
-        ),
-      describe: () => Effect.void,
-      authorize: () => Effect.void,
-      authenticate: unused,
-      redeem: unused,
-      rename: unused,
-      revoke: unused,
-      issueToken: unused,
-      listTokens: unused,
-      revokeToken: unused,
-    },
-  });
-  for (const row of registrations) {
-    const connection = createTestRunnerConnection(row.runnerId);
-    Effect.runSync(
-      runners.attach(connection, { appVersion: row.appVersion, platform: row.platform }),
-    );
-    Effect.runSync(runners.setStatus(connection, "online"));
-  }
+  const runners = createTestRunnerRegistry(bindings, undefined, (runnerId) =>
+    runnerId === RUNNER_A
+      ? { displayName: "Laptop", kind: "embedded" }
+      : { displayName: "Build Box", kind: "remote" },
+  );
+  let catalogReads = 0;
   const sharedByRunner = new Map<string, ReturnType<typeof createRemoteFetchService>>();
   const fetchServiceFor = (runnerId: string) => {
     let service = sharedByRunner.get(runnerId);
@@ -160,11 +111,14 @@ const createHarness = (options?: {
     },
     settingsConfig: {
       readWorkspaceCatalogSnapshot: () =>
-        Effect.succeed({
-          catalogRevision: 1,
-          workspaceOrder: ["ws-a", "ws-local", "ws-b"],
-          activeWorkspace: "ws-a",
-          workspaces,
+        Effect.sync(() => {
+          catalogReads += 1;
+          return {
+            catalogRevision: 1,
+            workspaceOrder: ["ws-a", "ws-local", "ws-b"],
+            activeWorkspace: "ws-a",
+            workspaces,
+          };
         }),
     },
     logFailure: (message) =>
@@ -172,7 +126,14 @@ const createHarness = (options?: {
         failures.push(message);
       }),
   });
-  return { runners, service, fetchCalls, failures, fetchServiceFor };
+  return {
+    runners,
+    service,
+    fetchCalls,
+    failures,
+    fetchServiceFor,
+    catalogReads: () => catalogReads,
+  };
 };
 
 const runWithClock = <A, E>(effect: Effect.Effect<A, E>) =>
@@ -180,7 +141,7 @@ const runWithClock = <A, E>(effect: Effect.Effect<A, E>) =>
 
 describe("runner Git ref refresh service", () => {
   test("refreshes linked repositories on connect, every five minutes online, and on reconnect", async () => {
-    const { runners, service, fetchCalls, failures } = createHarness();
+    const { runners, service, fetchCalls, failures, catalogReads } = createHarness();
 
     await runWithClock(
       Effect.gen(function* () {
@@ -231,6 +192,8 @@ describe("runner Git ref refresh service", () => {
     );
 
     expect(failures).toEqual([]);
+    // Steady-state refreshes never read the workspace catalog snapshot.
+    expect(catalogReads()).toBe(0);
   });
 
   test("combines concurrent fetches for the same repository and remote through the shared fetch service", async () => {

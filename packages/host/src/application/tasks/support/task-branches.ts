@@ -1,4 +1,8 @@
-import type { GitTargetBranch, RepoConfig } from "@openducktor/contracts";
+import {
+  UPSTREAM_TARGET_BRANCH,
+  type GitTargetBranch,
+  type RepoConfig,
+} from "@openducktor/contracts";
 import { Effect, Result } from "effect";
 import { canonicalTargetBranch, checkoutBranch, targetBranchRef } from "../../../domain/task";
 import { errorMessage, HostInvariantError, HostValidationError } from "../../../effect/host-errors";
@@ -37,7 +41,9 @@ export const loadTaskTargetBranch = (
 
 const taskTargetStartReference = (targetBranch: GitTargetBranch): string => {
   const remote = targetBranch.remote?.trim();
-  if (!remote && checkoutBranch(targetBranch) === "@{upstream}") return "@{upstream}";
+  if (!remote && checkoutBranch(targetBranch) === UPSTREAM_TARGET_BRANCH) {
+    return UPSTREAM_TARGET_BRANCH;
+  }
   return targetBranchRef(targetBranch);
 };
 
@@ -80,7 +86,7 @@ export const pickStartPoint = (
   { configuredTargetBranch, remote, candidates }: TaskWorktreeStartPointPlan,
   reads: readonly ReferenceRead[],
   repoPath: string,
-  context?: { runner: string; repository: string },
+  resolveContext?: () => Effect.Effect<{ runner?: string; repository: string }>,
 ) =>
   Effect.gen(function* () {
     for (const candidate of candidates) {
@@ -94,23 +100,12 @@ export const pickStartPoint = (
         );
       if (yield* Effect.fromResult(read.exists)) return candidate;
     }
-    if (context) {
-      return yield* worktreeTargetMissingError({
-        runner: context.runner,
-        repository: context.repository,
-        repoPath,
-        target: configuredTargetBranch,
-        remote,
-      });
-    }
-    const baseDetails = { repoPath, targetBranch: configuredTargetBranch };
-    const details = remote ? { ...baseDetails, remote } : baseDetails;
-    return yield* new HostValidationError({
-      field: "targetBranch",
-      message: remote
-        ? `Target branch ${configuredTargetBranch} no longer exists on remote ${remote} for repository ${repoPath}. Retry or select another target branch.`
-        : `Target branch ${configuredTargetBranch} does not exist in repository ${repoPath}. Retry or select another target branch.`,
-      details,
+    const context = resolveContext ? yield* resolveContext() : { repository: repoPath };
+    return yield* worktreeTargetMissingError({
+      ...context,
+      repoPath,
+      target: configuredTargetBranch,
+      remote,
     });
   });
 

@@ -1,3 +1,4 @@
+import { UPSTREAM_TARGET_BRANCH } from "@openducktor/contracts";
 import {
   RUNNER_WORKTREE_FETCH_CAPABILITY,
   type OperationFailureResponse,
@@ -17,25 +18,33 @@ import {
 import type { CheckoutReadPort } from "../../../ports/checkout-read-port";
 import { GIT_PORT_ERRORS } from "../../../ports/git-port";
 import type { RunnerPort } from "../../../ports/runner-port";
-import type {
-  ReadOutcome,
-  RestoredWorktreeSetup,
-  WorktreeStartPort,
+import {
+  WORKTREE_TARGET_FETCH_OPERATION,
+  type ReadOutcome,
+  type RestoredWorktreeSetup,
+  type WorktreeStartPort,
 } from "../../../ports/worktree-start-port";
 import { holdOverLink } from "../link-hold";
 import { runnerCaller } from "../link-caller";
 
 const asHostError = keepOrWrap(HOST_ERRORS);
 const asGitPortError = keepOrWrap(GIT_PORT_ERRORS);
-const UPSTREAM_TARGET_REF = "@{upstream}";
 
 const unsupportedRunnerWorktreeFetchError = (repoPath: string) =>
   new HostOperationError({
-    operation: "worktreeStart.fetchTarget",
+    operation: WORKTREE_TARGET_FETCH_OPERATION,
     message:
       "This runner does not support target-verified remote fetches (worktree.fetch_target.v1). Update the runner to the latest version before creating a worktree from a remote target.",
     details: { repoPath, capability: RUNNER_WORKTREE_FETCH_CAPABILITY },
   });
+
+const withOptionalFetchRemote = <Value extends { fetchRemote?: string | null | undefined }>(
+  input: Value,
+  remote: string | null,
+): Omit<Value, "fetchRemote"> & { fetchRemote?: string } => {
+  const { fetchRemote: _ignored, ...base } = input;
+  return remote ? { ...base, fetchRemote: remote } : base;
+};
 
 /** Reads a read outcome of the runner: the value, or the typed error of its failure. */
 const decodeOutcome = <Encoded, Value>(
@@ -120,7 +129,6 @@ export const createRemoteWorktreeStart = (
   ),
 ): WorktreeStartPort => {
   const host = runnerCaller(runner, HOST_ERRORS);
-  const git = runnerCaller(runner, GIT_PORT_ERRORS);
   const supportsWorktreeFetch = Effect.map(capabilities, (current) =>
     current.has(RUNNER_WORKTREE_FETCH_CAPABILITY),
   );
@@ -180,17 +188,19 @@ export const createRemoteWorktreeStart = (
     inspectTask: (input) =>
       Effect.gen(function* () {
         const remote = input.fetchRemote?.trim() || null;
-        const needsTargetFetch = remote !== null || input.references.includes(UPSTREAM_TARGET_REF);
+        const needsTargetFetch =
+          remote !== null || input.references.includes(UPSTREAM_TARGET_BRANCH);
         if (!needsTargetFetch || (yield* supportsWorktreeFetch)) {
-          const { fetchRemote: _ignored, ...base } = input;
-          const payload = remote ? { ...base, fetchRemote: remote } : base;
-          return decodeTaskInspection(yield* host("worktreeStart.inspectTask", payload));
+          return decodeTaskInspection(
+            yield* host("worktreeStart.inspectTask", withOptionalFetchRemote(input, remote)),
+          );
         }
         // An older runner lacks `worktree.fetch_target.v1`, so it cannot guarantee a fetch that
         // covers the selected remote target or `@{upstream}`. Still inspect first so reusing an
         // existing task worktree continues to work without requiring a runner update.
-        const { fetchRemote: _ignored, ...legacyInput } = input;
-        const first = decodeTaskInspection(yield* host("worktreeStart.inspectTask", legacyInput));
+        const first = decodeTaskInspection(
+          yield* host("worktreeStart.inspectTask", withOptionalFetchRemote(input, null)),
+        );
         if (
           !first.isGitRepository ||
           first.worktree === null ||
@@ -219,20 +229,8 @@ export const createRemoteWorktreeStart = (
       Effect.gen(function* () {
         const remote = input.newWorktree?.fetchRemote?.trim() || null;
         if (!remote || (yield* supportsWorktreeFetch)) {
-          const newWorktree: {
-            startPoint: string | null;
-            dirName: string | null;
-            sessionId: string;
-            fetchRemote?: string | null;
-          } | null =
-            input.newWorktree === null
-              ? null
-              : {
-                  startPoint: input.newWorktree.startPoint,
-                  dirName: input.newWorktree.dirName,
-                  sessionId: input.newWorktree.sessionId,
-                };
-          if (newWorktree !== null && remote) newWorktree.fetchRemote = remote;
+          const newWorktree =
+            input.newWorktree === null ? null : withOptionalFetchRemote(input.newWorktree, remote);
           return decodeWorkspaceInspection(
             yield* host("worktreeStart.inspectWorkspaceRepository", {
               ...input,
@@ -240,24 +238,16 @@ export const createRemoteWorktreeStart = (
             }),
           );
         }
-        const canonicalRepoPath = yield* runnerCaller(runner, [])("filesystem.canonicalize", {
-          path: input.repoPath,
-        });
-        if (!(yield* git("git.isGitRepository", { path: canonicalRepoPath }))) {
-          return {
-            repoPath: canonicalRepoPath,
-            isGitRepository: false,
-            startPointExists: null,
-            fetchFailure: null,
-            worktree: null,
-          };
-        }
+        const first = decodeWorkspaceInspection(
+          yield* host("worktreeStart.inspectWorkspaceRepository", {
+            ...input,
+            newWorktree: null,
+          }),
+        );
+        if (!first.isGitRepository) return first;
         return {
-          repoPath: canonicalRepoPath,
-          isGitRepository: true,
-          startPointExists: null,
-          fetchFailure: unsupportedRunnerWorktreeFetchError(canonicalRepoPath),
-          worktree: null,
+          ...first,
+          fetchFailure: unsupportedRunnerWorktreeFetchError(first.repoPath),
         };
       }),
     inspectWorkspaceWorktree: (input) =>
@@ -280,8 +270,7 @@ export const createRemoteWorktreeStart = (
       Effect.gen(function* () {
         const remote = input.fetchRemote?.trim() || null;
         if (!remote || (yield* supportsWorktreeFetch)) {
-          const { fetchRemote: _ignored, ...base } = input;
-          const payload = remote ? { ...base, fetchRemote: remote } : base;
+          const payload = withOptionalFetchRemote(input, remote);
           return yield* runPreparation<RestoredWorktreeSetup>(
             runner,
             "worktreeStart.restoreWorkspace",

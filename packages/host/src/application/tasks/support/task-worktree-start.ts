@@ -61,14 +61,14 @@ export const planNewTaskWorktree = (
   canonicalRepoPath: string,
   worktreePath: string,
   namingStep: { id: string; label: string } | null,
-  targetContext?: { runner: string; repository: string },
+  resolveTargetContext?: () => Effect.Effect<{ runner?: string; repository: string }>,
 ) =>
   Effect.gen(function* () {
     const startPoint = yield* pickStartPoint(
       startPoints,
       references,
       canonicalRepoPath,
-      targetContext,
+      resolveTargetContext,
     );
     yield* planWorktreeSetup({
       label: "Create task worktree",

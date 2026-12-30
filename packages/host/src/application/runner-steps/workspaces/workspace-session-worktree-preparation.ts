@@ -8,19 +8,20 @@ import {
 import type { FilesystemPort } from "../../../ports/filesystem-port";
 import type { MachineGitPort, OwnedTrackingRef } from "../../../ports/git-port";
 import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
-import type {
-  WorkspaceWorktreeSetup,
-  RestoredWorktreeSetup,
-  WorkspaceWorktreeCleanup,
+import {
+  WORKTREE_TARGET_FETCH_OPERATION,
+  type WorkspaceWorktreeSetup,
+  type RestoredWorktreeSetup,
+  type WorkspaceWorktreeCleanup,
 } from "../../../ports/worktree-start-port";
 import type { WorktreeActionRun, WorktreeActionRunner } from "../../actions/worktree-action-runner";
 import { startupStep, updateStartupSteps } from "../../agent-sessions/session-startup-progress";
 import { copyWorktreeConfiguredFiles } from "../../agent-sessions/worktree-setup-plan";
 import type { RunnerRemoteFetchService } from "../../git/remote-fetch-service";
 import {
+  fetchTrackingTargetRef,
   requireRemoteUpstreamFetchMapping,
-  verifyRemoteFetchCoverage,
-} from "../../git/worktree-target-errors";
+} from "../git/worktree-target-fetch";
 import { validateWorkspaceSessionTarget } from "../../git/workspace-session-target-check";
 import {
   invalidTargetField,
@@ -349,21 +350,14 @@ export const restoreWorkspaceWorktree = (
         });
       }
       const fetchRemote = input.fetchRemote?.trim() || null;
+      let startPointMissing = false;
       if (fetchRemote) {
         const fetched = yield* restore(
-          verifyRemoteFetchCoverage(repoPath, fetchRemote, input.startPoint).pipe(
-            Effect.flatMap((remoteBranch) =>
-              remoteFetch.fetchTargetRef({
-                repoPath,
-                remote: fetchRemote,
-                sourceRef: `refs/heads/${remoteBranch}`,
-                trackingRef: input.startPoint,
-              }),
-            ),
+          fetchTrackingTargetRef(remoteFetch, repoPath, fetchRemote, input.startPoint).pipe(
             Effect.mapError(
               (cause) =>
                 new HostOperationError({
-                  operation: "worktreeStart.fetchTarget",
+                  operation: WORKTREE_TARGET_FETCH_OPERATION,
                   message: cause.message,
                   cause,
                   details: { repoPath, remote: fetchRemote, targetBranch: input.targetBranchName },
@@ -371,14 +365,9 @@ export const restoreWorkspaceWorktree = (
             ),
           ),
         );
-        if (fetched.outcome === "missing") {
-          return yield* new HostValidationError({
-            field: "targetBranch",
-            message: `Target branch ${input.targetBranchName} no longer exists on remote ${fetchRemote} for repository ${repoPath}. Retry or select another target branch.`,
-          });
-        }
+        startPointMissing = fetched.outcome === "missing";
       }
-      if (!(yield* git.referenceExists(repoPath, input.startPoint))) {
+      if (startPointMissing || !(yield* git.referenceExists(repoPath, input.startPoint))) {
         return yield* new HostValidationError({
           field: "targetBranch",
           message: fetchRemote

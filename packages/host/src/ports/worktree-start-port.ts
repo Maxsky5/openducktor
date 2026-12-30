@@ -3,6 +3,9 @@ import type { Effect, Result } from "effect";
 import type { HostError } from "../effect/host-errors";
 import type { GitPortError, OwnedTrackingRef } from "./git-port";
 
+/** Operation tag for target-branch fetch failures reported by worktree start operations. */
+export const WORKTREE_TARGET_FETCH_OPERATION = "worktreeStart.fetchTarget" as const;
+
 /** A read whose failure the server raises later, at the step that needs the value. */
 export type ReadOutcome<Value> = Result.Result<Value, GitPortError>;
 

@@ -8,6 +8,7 @@ import {
   type GitCommandRunner,
   runGitAllowFailure,
 } from "./git-command-runner";
+import { nonEmptyLines } from "./git-status";
 
 /** The fetch methods of the Git port. */
 export const createGitRemoteFetchMethods = (
@@ -71,10 +72,7 @@ export const readRemoteFetchRefspecs = (
         details: { repoPath, remote },
       });
     }
-    return result.stdout
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean);
+    return nonEmptyLines(result.stdout);
   });
 
 /**

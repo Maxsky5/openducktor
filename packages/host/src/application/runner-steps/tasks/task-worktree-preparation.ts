@@ -8,7 +8,7 @@ import type { TaskWorktreeSetup } from "../../../ports/worktree-start-port";
 import type { WorktreeActionRun, WorktreeActionRunner } from "../../actions/worktree-action-runner";
 import { startupStep, updateStartupSteps } from "../../agent-sessions/session-startup-progress";
 import { copyWorktreeConfiguredFiles } from "../../agent-sessions/worktree-setup-plan";
-import { requireRemoteUpstreamFetchMapping } from "../../git/worktree-target-errors";
+import { requireRemoteUpstreamFetchMapping } from "../git/worktree-target-fetch";
 import { createTaskBranch } from "./task-branch-claims";
 import { failOperationAfterRollback } from "../../tasks/support/start-rollback-failure";
 import { rollbackFailedTaskWorktree, type TaskStartRollbackError } from "./task-worktree-rollback";

@@ -62,17 +62,34 @@ export const createRunnerGitRefreshService = ({
   let forkWithContext: (<A, E>(effect: Effect.Effect<A, E>) => Fiber.Fiber<A, E>) | null = null;
   let stopped = false;
 
+  const isActive = (connection: RunnerConnection): boolean =>
+    !stopped && runners.registry.isCurrent(connection);
+
+  const reportFailure = (
+    connection: RunnerConnection,
+    failure: Error,
+    formatMessage: () => Effect.Effect<string>,
+  ) =>
+    Effect.gen(function* () {
+      if (!isActive(connection)) return;
+      if (isRunnerUnavailable(failure, connection.authority.runnerId)) return;
+      yield* logFailure(yield* formatMessage());
+    });
+
   const refreshRepository = (
     connection: RunnerConnection,
     runnerLabel: string,
-    workspaceName: string,
+    workspaceId: string,
+    resolveWorkspaceName: (workspaceId: string) => Effect.Effect<string>,
     repoPath: string,
   ) =>
     withRunner(
       connection,
       Effect.gen(function* () {
-        const { runnerId } = connection.authority;
-        const repoLabel = formatRepositoryLabel(repoPath, workspaceName);
+        const formatRepoLabel = (path: string) =>
+          resolveWorkspaceName(workspaceId).pipe(
+            Effect.map((workspaceName) => formatRepositoryLabel(path, workspaceName)),
+          );
         const inspected = yield* Effect.result(
           Effect.gen(function* () {
             const canonicalRepoPath = yield* git.canonicalizePath(repoPath);
@@ -86,17 +103,20 @@ export const createRunnerGitRefreshService = ({
             };
           }),
         );
-        if (stopped || !runners.registry.isCurrent(connection)) return;
+        if (!isActive(connection)) return;
         if (inspected._tag === "Failure") {
-          if (isRunnerUnavailable(inspected.failure, runnerId)) return;
-          yield* logFailure(
-            `Background Git fetch failed on runner ${runnerLabel} for repository ${repoLabel}: ${errorMessage(inspected.failure)}`,
+          yield* reportFailure(connection, inspected.failure, () =>
+            formatRepoLabel(repoPath).pipe(
+              Effect.map(
+                (repoLabel) =>
+                  `Background Git fetch failed on runner ${runnerLabel} for repository ${repoLabel}: ${errorMessage(inspected.failure)}`,
+              ),
+            ),
           );
           return;
         }
         if (inspected.success === null || inspected.success.remotes.length === 0) return;
         const { canonicalRepoPath, remotes } = inspected.success;
-        const canonicalLabel = formatRepositoryLabel(canonicalRepoPath, workspaceName);
         yield* Effect.forEach(
           remotes,
           (remote) =>
@@ -104,16 +124,14 @@ export const createRunnerGitRefreshService = ({
               const fetched = yield* Effect.result(
                 remoteFetch.fetch({ repoPath: canonicalRepoPath, remote, force: true }),
               );
-              if (
-                fetched._tag === "Success" ||
-                stopped ||
-                !runners.registry.isCurrent(connection)
-              ) {
-                return;
-              }
-              if (isRunnerUnavailable(fetched.failure, runnerId)) return;
-              yield* logFailure(
-                `Background Git fetch failed on runner ${runnerLabel} for repository ${canonicalLabel}, remote ${remote}: ${errorMessage(fetched.failure)}`,
+              if (fetched._tag === "Success") return;
+              yield* reportFailure(connection, fetched.failure, () =>
+                formatRepoLabel(canonicalRepoPath).pipe(
+                  Effect.map(
+                    (canonicalLabel) =>
+                      `Background Git fetch failed on runner ${runnerLabel} for repository ${canonicalLabel}, remote ${remote}: ${errorMessage(fetched.failure)}`,
+                  ),
+                ),
               );
             }),
           { concurrency: "unbounded", discard: true },
@@ -125,35 +143,48 @@ export const createRunnerGitRefreshService = ({
     Effect.gen(function* () {
       const { runnerId } = connection.authority;
       const runnerLabel = active.displayName || runnerId;
-      const [bindingsResult, valuesResult, catalogResult] = yield* Effect.all(
+      const [bindingsResult, valuesResult] = yield* Effect.all(
         [
           Effect.result(runners.registry.listBindings({ runnerId })),
           Effect.result(withRunner(connection, runnerSettings.readValues())),
-          Effect.result(settingsConfig.readWorkspaceCatalogSnapshot()),
         ],
-        { concurrency: 3 },
+        { concurrency: 2 },
       );
-      if (stopped || !runners.registry.isCurrent(connection)) return;
+      if (!isActive(connection)) return;
       if (bindingsResult._tag === "Failure") {
-        if (isRunnerUnavailable(bindingsResult.failure, runnerId)) return;
-        yield* logFailure(
-          `Background Git fetch failed on runner ${runnerLabel}: could not list linked repositories: ${errorMessage(bindingsResult.failure)}`,
+        yield* reportFailure(connection, bindingsResult.failure, () =>
+          Effect.succeed(
+            `Background Git fetch failed on runner ${runnerLabel}: could not list linked repositories: ${errorMessage(bindingsResult.failure)}`,
+          ),
         );
         return;
       }
       if (valuesResult._tag === "Failure") {
-        if (isRunnerUnavailable(valuesResult.failure, runnerId)) return;
-        yield* logFailure(
-          `Background Git fetch failed on runner ${runnerLabel}: could not read runner checkouts: ${errorMessage(valuesResult.failure)}`,
+        yield* reportFailure(connection, valuesResult.failure, () =>
+          Effect.succeed(
+            `Background Git fetch failed on runner ${runnerLabel}: could not read runner checkouts: ${errorMessage(valuesResult.failure)}`,
+          ),
         );
         return;
       }
-      const workspaceNames = new Map<string, string>();
-      if (catalogResult._tag === "Success") {
-        for (const workspace of catalogResult.success.workspaces) {
-          workspaceNames.set(workspace.workspaceId, workspace.workspaceName);
-        }
-      }
+      // Load workspace display names lazily only when formatting a failure log.
+      let cachedWorkspaceNames: Map<string, string> | null = null;
+      const resolveWorkspaceName = (workspaceId: string) =>
+        Effect.gen(function* () {
+          if (cachedWorkspaceNames === null) {
+            const names = new Map<string, string>();
+            const catalogResult = yield* Effect.result(
+              settingsConfig.readWorkspaceCatalogSnapshot(),
+            );
+            if (catalogResult._tag === "Success") {
+              for (const workspace of catalogResult.success.workspaces) {
+                names.set(workspace.workspaceId, workspace.workspaceName);
+              }
+            }
+            cachedWorkspaceNames = names;
+          }
+          return cachedWorkspaceNames.get(workspaceId) ?? workspaceId;
+        });
       const linked = bindingsResult.success.flatMap(({ workspaceId }) => {
         const checkout = valuesResult.success.checkouts.get(workspaceId);
         return checkout ? [{ workspaceId, repoPath: checkout.repoPath }] : [];
@@ -164,7 +195,8 @@ export const createRunnerGitRefreshService = ({
           refreshRepository(
             connection,
             active.displayName || runnerId,
-            workspaceNames.get(workspaceId) ?? workspaceId,
+            workspaceId,
+            resolveWorkspaceName,
             repoPath,
           ),
         { concurrency: REPOSITORY_REFRESH_CONCURRENCY, discard: true },
@@ -194,11 +226,10 @@ export const createRunnerGitRefreshService = ({
       entry.connection = connection;
       // Always force on connect/reconnect and on each five-minute tick so a recent foreground
       // fetch cannot skip the scheduled refresh; concurrent requests still join via `RemoteFetchService`.
-      yield* refreshRunner(connection, entry);
-      while (!stopped && runners.registry.isCurrent(connection)) {
-        yield* Effect.sleep(RUNNER_GIT_REFRESH_INTERVAL);
-        if (stopped || !runners.registry.isCurrent(connection)) break;
+      while (isActive(connection)) {
         yield* refreshRunner(connection, entry);
+        if (!isActive(connection)) break;
+        yield* Effect.sleep(RUNNER_GIT_REFRESH_INTERVAL);
       }
     }).pipe(
       Effect.ensuring(

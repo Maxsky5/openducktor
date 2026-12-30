@@ -105,19 +105,24 @@ export const resolveUpstreamTargetConfigForBranch = (
     if (!branchName) {
       return undefined;
     }
-    const remoteResult = yield* runGitAllowFailure(runner, workingDirectory, [
-      "config",
-      "--get",
-      `branch.${branchName}.remote`,
-    ]);
+    const [remoteResult, mergeResult] = yield* Effect.all(
+      [
+        runGitAllowFailure(runner, workingDirectory, [
+          "config",
+          "--get",
+          `branch.${branchName}.remote`,
+        ]),
+        runGitAllowFailure(runner, workingDirectory, [
+          "config",
+          "--get",
+          `branch.${branchName}.merge`,
+        ]),
+      ],
+      { concurrency: 2 },
+    );
     if (!remoteResult.ok || !remoteResult.stdout.trim()) {
       return undefined;
     }
-    const mergeResult = yield* runGitAllowFailure(runner, workingDirectory, [
-      "config",
-      "--get",
-      `branch.${branchName}.merge`,
-    ]);
     if (!mergeResult.ok || !mergeResult.stdout.trim()) {
       return undefined;
     }

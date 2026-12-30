@@ -186,15 +186,20 @@ export const withWorkspaceSessionTarget = <A, E>(
           use({ kind: "local_repo_root", workingDirectory: repoPath }, () => {}, null),
         );
       }
+      const resolveTargetErrorContext = () =>
+        resolveRunnerLabel(dependencies.runners, input.runnerId).pipe(
+          Effect.map((runner) => ({
+            runner,
+            repository: formatRepositoryLabel(repoPath, repoConfig.workspaceName),
+            repoPath,
+          })),
+        );
       if (inspection.fetchFailure) {
-        const runner = yield* resolveRunnerLabel(dependencies.runners, input.runnerId);
-        const repository = formatRepositoryLabel(repoPath, repoConfig.workspaceName);
+        const context = yield* resolveTargetErrorContext();
         return yield* Effect.fail(
           worktreeTargetFetchFailure(
             {
-              runner,
-              repository,
-              repoPath,
+              ...context,
               target: canonicalTargetBranch(input.targetBranch),
               remote: fetchRemote,
             },
@@ -208,19 +213,11 @@ export const withWorkspaceSessionTarget = <A, E>(
               startPoint: input.startPoint!,
               upstreamRemote: input.targetBranch.remote?.trim() || null,
             }
-          : yield* Effect.gen(function* () {
-              const runner = yield* resolveRunnerLabel(dependencies.runners, input.runnerId);
-              const repository = formatRepositoryLabel(repoPath, repoConfig.workspaceName);
-              return yield* planNewBranch(
-                inspection.startPointExists === true,
-                input.targetBranch,
-                {
-                  runner,
-                  repository,
-                  repoPath,
-                },
-              );
-            })
+          : yield* planNewBranch(
+              inspection.startPointExists === true,
+              input.targetBranch,
+              resolveTargetErrorContext,
+            )
         : null;
       if (inspection.worktree === null)
         return yield* Effect.die(

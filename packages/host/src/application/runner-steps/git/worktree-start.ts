@@ -1,3 +1,4 @@
+import { UPSTREAM_TARGET_BRANCH } from "@openducktor/contracts";
 import { missingCheckout } from "../../../domain/workspace-checkout";
 import { createSerialGate } from "../../../effect/serial-gate";
 import { Effect, Fiber, Result } from "effect";
@@ -10,16 +11,17 @@ import type { GitPortError, MachineGitPort } from "../../../ports/git-port";
 import type { FilesystemPort } from "../../../ports/filesystem-port";
 import type { RunnerTaskBranchClaimsPort } from "../../../ports/task-branch-claims-port";
 import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
-import type {
-  ReferenceRead,
-  RestoredWorktreeSetup,
-  TaskWorktreeSetup,
-  WorkspaceWorktreeSetup,
-  WorktreeStartPort,
+import {
+  WORKTREE_TARGET_FETCH_OPERATION,
+  type ReferenceRead,
+  type RestoredWorktreeSetup,
+  type TaskWorktreeSetup,
+  type WorkspaceWorktreeSetup,
+  type WorktreeStartPort,
 } from "../../../ports/worktree-start-port";
 import type { WorktreeActionRun, WorktreeActionRunner } from "../../actions/worktree-action-runner";
 import type { RunnerRemoteFetchService } from "../../git/remote-fetch-service";
-import { verifyRemoteFetchCoverage } from "../../git/worktree-target-errors";
+import { fetchTrackingTargetRef, verifyRemoteFetchCoverage } from "./worktree-target-fetch";
 import { readBranchRefNames } from "../../naming/branch-naming";
 import { prepareTaskWorktree, rollbackTaskWorktree } from "../tasks/task-worktree-preparation";
 import { validateExistingGitTaskWorktree } from "../../tasks/support/task-worktree-start";
@@ -82,8 +84,6 @@ const readReferences = (
     { concurrency: "unbounded" },
   );
 
-const UPSTREAM_TARGET_REF = "@{upstream}";
-
 /**
  * Resolves the remote, remote source ref, and local tracking ref to force-fetch before reading
  * `references` for a new task worktree. Local targets and local `@{upstream}` branches return null
@@ -100,7 +100,7 @@ const resolveTaskFetchTarget = (
       const [reference] = references;
       if (references.length !== 1 || reference === undefined) {
         return yield* new HostOperationError({
-          operation: "worktreeStart.fetchTarget",
+          operation: WORKTREE_TARGET_FETCH_OPERATION,
           message:
             references.length === 0
               ? `No target reference was supplied for remote ${explicitRemote}.`
@@ -111,7 +111,7 @@ const resolveTaskFetchTarget = (
       const branch = yield* verifyRemoteFetchCoverage(repoPath, explicitRemote, reference);
       return { remote: explicitRemote, sourceRef: `refs/heads/${branch}`, trackingRef: reference };
     }
-    if (!references.includes(UPSTREAM_TARGET_REF)) {
+    if (!references.includes(UPSTREAM_TARGET_BRANCH)) {
       return null;
     }
     const upstream = yield* git.getTrackedUpstreamTarget(repoPath);
@@ -120,7 +120,7 @@ const resolveTaskFetchTarget = (
     }
     if (!upstream.reference || !upstream.mergeRef) {
       return yield* new HostOperationError({
-        operation: "worktreeStart.fetchTarget",
+        operation: WORKTREE_TARGET_FETCH_OPERATION,
         message: `Tracked upstream on remote ${upstream.remote} is not mapped to a remote-tracking ref.`,
         details: { repoPath, remote: upstream.remote },
       });
@@ -343,26 +343,15 @@ export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWo
         const remote = newWorktree.fetchRemote?.trim() || null;
         if (remote) {
           const fetched = yield* Effect.result(
-            Effect.gen(function* () {
-              if (startPoint === null) {
-                return yield* new HostOperationError({
-                  operation: "worktreeStart.fetchTarget",
-                  message: `No start point reference was supplied for remote ${remote}.`,
-                  details: { repoPath: canonicalRepoPath, remote },
-                });
-              }
-              const branch = yield* verifyRemoteFetchCoverage(
-                canonicalRepoPath,
-                remote,
-                startPoint,
-              );
-              return yield* remoteFetch.fetchTargetRef({
-                repoPath: canonicalRepoPath,
-                remote,
-                sourceRef: `refs/heads/${branch}`,
-                trackingRef: startPoint,
-              });
-            }),
+            startPoint === null
+              ? Effect.fail(
+                  new HostOperationError({
+                    operation: WORKTREE_TARGET_FETCH_OPERATION,
+                    message: `No start point reference was supplied for remote ${remote}.`,
+                    details: { repoPath: canonicalRepoPath, remote },
+                  }),
+                )
+              : fetchTrackingTargetRef(remoteFetch, canonicalRepoPath, remote, startPoint),
           );
           if (Result.isFailure(fetched)) {
             return { ...inspection, fetchFailure: fetched.failure };

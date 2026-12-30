@@ -1,8 +1,6 @@
-import { execFileSync } from "node:child_process";
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { repoConfigSchema } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createFilesystemAdapter } from "../../../adapters/filesystem/filesystem-adapter";
 import { createMachinePaths } from "../../../adapters/filesystem/machine-paths-adapter";
@@ -10,16 +8,22 @@ import { createWorktreeFileAdapter } from "../../../adapters/filesystem/worktree
 import { createGitCliAdapter } from "../../../adapters/git/git-cli-adapter";
 import type { MachineGitPort } from "../../../ports/git-port";
 import type { WorktreeStartPort } from "../../../ports/worktree-start-port";
-import { gitFixtureCommand, gitFixtureEnv } from "../../../test-support/git-repository-fixture";
+import {
+  gitFixtureCommand,
+  gitFixtureEnv,
+  runFixtureGit,
+} from "../../../test-support/git-repository-fixture";
 import { disabledNamingService } from "../../../test-support/naming-test-doubles";
+import { repoConfigFixture } from "../../../test-support/repo-config-fixture";
+import { createTestRunnerRegistry } from "../../../test-support/runner-registry";
 import { createWorkspaceCheckoutsTestDouble } from "../../../test-support/runner-store-test-doubles";
-import { unexpectedEffectCall } from "../../../test-support/service-test-doubles";
 import { assignedTaskPlacement } from "../../../test-support/task-placement-test-double";
 import {
   createTaskBranchClaimsTestDouble,
   createTaskStoreTestDouble,
 } from "../../../test-support/task-store-test-double";
 import { builtinTaskWorkflows } from "../../../test-support/task-workflows";
+import { removeTestDirectory } from "../../../test-support/temp-directory";
 import { createTestRunnerConnection, serviceOnTestRunner } from "../../../test-support/test-runner";
 import type { WorktreeActionRun, WorktreeActionRunner } from "../../actions/worktree-action-runner";
 import { createWorktreeStart } from "../../runner-steps/git/worktree-start";
@@ -27,7 +31,6 @@ import {
   createWorktreeBases,
   createWorktreeLocations,
 } from "../../runner-steps/worktrees/worktree-locations";
-import { createRunnerRegistry } from "../../runners/runner-registry";
 import {
   createBuildStartRuntimeRegistry,
   createBuildWorkspaceSettingsService,
@@ -41,22 +44,8 @@ import {
 import { createTaskSessionStartPreparationService } from "../../tasks/worktrees/task-session-start-preparation-service";
 import { createRemoteFetchService } from "../remote-fetch-service";
 
-const commitIdentity = [
-  "-c",
-  "maintenance.auto=false",
-  "-c",
-  "user.name=OpenDucktor Test",
-  "-c",
-  "user.email=test@openducktor.local",
-];
-
 export const runGit = (cwd: string, args: string[]): string =>
-  execFileSync(gitFixtureCommand, [...commitIdentity, ...args], {
-    cwd,
-    env: gitFixtureEnv,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  }).trim();
+  runFixtureGit(cwd, "-c", "maintenance.auto=false", ...args);
 
 export const commitFile = async (
   cwd: string,
@@ -80,7 +69,7 @@ export const createTempDirectoryTracker = () => {
     },
     async cleanup() {
       for (const dir of dirs.splice(0)) {
-        await rm(dir, { recursive: true, force: true });
+        await removeTestDirectory(dir);
       }
     },
   };
@@ -192,45 +181,10 @@ export const createRunnerEnvironment = (
       locations,
     }),
   );
-  const registration = {
-    runnerId,
-    kind: "remote" as const,
+  const runners = createTestRunnerRegistry([{ runnerId, workspaceId: "repo" }], undefined, () => ({
     displayName,
-    appVersion: "1.6.0",
-    platform: "darwin",
-    revokedAtMs: null,
-  };
-  const bindings = [{ runnerId, workspaceId: "repo" }];
-  const unused = unexpectedEffectCall("registry", "registration change");
-  const runners = createRunnerRegistry({
-    serverId: crypto.randomUUID(),
-    hostInstanceId: "test",
-    publish: () => {},
-    notify: () => Effect.void,
-    store: {
-      list: () => Effect.succeed([registration]),
-      listBindings: ({ workspaceId, runnerId: targetRunnerId } = {}) =>
-        Effect.succeed(
-          bindings.filter(
-            (row) =>
-              (workspaceId === undefined || row.workspaceId === workspaceId) &&
-              (targetRunnerId === undefined || row.runnerId === targetRunnerId),
-          ),
-        ),
-      describe: () => Effect.void,
-      authorize: () => Effect.void,
-      authenticate: unused,
-      redeem: unused,
-      rename: unused,
-      revoke: unused,
-      issueToken: unused,
-      listTokens: unused,
-      revokeToken: unused,
-    },
-  });
-  const initialConn = createTestRunnerConnection(runnerId);
-  Effect.runSync(runners.attach(initialConn, { appVersion: "1.6.0", platform: "darwin" }));
-  Effect.runSync(runners.setStatus(initialConn, "online"));
+    kind: "remote",
+  }));
   const lifecycle = createTaskSessionLifecycleCoordinator(createWorktreeGates());
   return {
     git,
@@ -292,10 +246,8 @@ export const createTaskPrep = (
 };
 
 export const createWorkspaceRepoConfig = (repoPath: string, runnerId: string) =>
-  repoConfigSchema.parse({
-    workspaceId: "repo",
+  repoConfigFixture({
     workspaceName: "DemoRepo",
-    defaultTargetBranch: { remote: "origin", branch: "main" },
     branchPrefix: "odt",
     worktreeCopyPaths: [],
     checkouts: [{ runnerId, checkout: { repoPath, worktreeBasePath: null } }],

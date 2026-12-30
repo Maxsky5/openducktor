@@ -70,23 +70,18 @@ export const validateWorktreeBranch = (
 export const planNewBranch = (
   startPointExists: boolean,
   targetBranch: GitTargetBranch,
-  context?: { runner: string; repository: string; repoPath: string },
+  resolveContext: () => Effect.Effect<{ runner: string; repository: string; repoPath: string }>,
 ) =>
   Effect.gen(function* () {
     const startPoint = targetBranchRef(targetBranch);
     const remote = targetBranch.remote?.trim() || null;
     if (!startPointExists) {
-      if (context) {
-        return yield* worktreeTargetMissingError({
-          ...context,
-          target: canonicalTargetBranch(targetBranch),
-          remote,
-        });
-      }
-      return yield* invalidTargetField(
-        "targetBranch",
-        `Target branch ${canonicalTargetBranch(targetBranch)} is unavailable. Retry or select another target branch.`,
-      );
+      const context = yield* resolveContext();
+      return yield* worktreeTargetMissingError({
+        ...context,
+        target: canonicalTargetBranch(targetBranch),
+        remote,
+      });
     }
     return { startPoint, upstreamRemote: remote };
   });

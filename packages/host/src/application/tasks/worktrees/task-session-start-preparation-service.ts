@@ -223,16 +223,20 @@ export const createTaskSessionStartPreparationService = ({
                 } else {
                   const setupConfig = yield* requireNewWorktreeSettings(repoSettings, task);
                   const plan = yield* Effect.fromResult(startPointPlan);
-                  const runnerLabel = yield* resolveRunnerLabel(runners, selectedId);
                   const repositoryLabel = formatRepositoryLabel(
                     canonicalRepoPath,
                     repoConfig.workspaceName,
                   );
+                  const resolveTargetContext = () =>
+                    resolveRunnerLabel(runners, selectedId).pipe(
+                      Effect.map((runner) => ({ runner, repository: repositoryLabel })),
+                    );
                   if (worktree.fetch && Result.isFailure(worktree.fetch)) {
+                    const { runner } = yield* resolveTargetContext();
                     return yield* Effect.fail(
                       worktreeTargetFetchFailure(
                         {
-                          runner: runnerLabel,
+                          runner,
                           repository: repositoryLabel,
                           repoPath: canonicalRepoPath,
                           target: plan.configuredTargetBranch,
@@ -249,7 +253,7 @@ export const createTaskSessionStartPreparationService = ({
                     canonicalRepoPath,
                     worktreePath,
                     taskBranchNamingStep(setupConfig),
-                    { runner: runnerLabel, repository: repositoryLabel },
+                    resolveTargetContext,
                   );
                   const branch = yield* nameTaskBranch(
                     { naming, branchRefs: Effect.fromResult(worktree.branchRefs) },

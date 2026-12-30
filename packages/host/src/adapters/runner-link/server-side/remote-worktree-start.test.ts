@@ -1,35 +1,21 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { RepoAction } from "@openducktor/contracts";
-import { RUNNER_OPERATIONS, SERVER_REQUESTS } from "@openducktor/contracts/runner-link";
 import { Deferred, Effect, Fiber, Result } from "effect";
 import { withStartupProgress } from "../../../application/agent-sessions/session-startup-progress";
 import { recordStartupProgress } from "../../../application/agent-sessions/test-support/startup-progress-recording";
-import { openEmbeddedRunnerLink } from "../../../composition/node/shared/embedded-runner-link";
 import { HostOperationError, HostValidationError } from "../../../effect/host-errors";
-import { createRunnerSessionJournal } from "../../../infrastructure/runner-link/runner-session-journal";
-import {
-  operationResponder,
-  refuseUnknownCommand,
-} from "../../../interface/runner-link/runner-link-operations";
-import type { RunnerCoreLink } from "../../../test-support/runner-core-link";
 import type { MachineGitPort } from "../../../ports/git-port";
 import type { TaskBranchClaimsPort } from "../../../ports/task-branch-claims-port";
 import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
 import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
+import { openTestRunnerLink } from "../../../test-support/test-runner-link";
 import { waitFor } from "../../../test-support/wait-for";
-import {
-  admitProcessStarts,
-  ignoreSessionFacts,
-  unservedRunnerOperations,
-  unservedServerRequests,
-} from "../../../test-support/runner-link-stubs";
-import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
+import { admitProcessStarts } from "../../../test-support/runner-link-stubs";
 import { createRunnerStoreTestPorts } from "../../../test-support/runner-store-test-doubles";
 import {
   createFilesystemPortTestDouble,
   createGitPortTestDouble,
   createWorktreeFilePortTestDouble,
-  unexpectedEffectCall,
 } from "../../../test-support/service-test-doubles";
 import { createTaskBranchClaimsTestDouble } from "../../../test-support/task-store-test-double";
 import { createRemoteCheckoutReads, createRemoteWorktreeStart } from "./remote-worktree-start";
@@ -38,7 +24,7 @@ import type { TerminalPtyPort } from "../../../ports/terminal-pty-port";
 import { createRunnerWorkspaceToolsTestDouble } from "../../../test-support/runner-machine-test-ports";
 import { createMachinePathsTestDouble } from "../../../test-support/worktree-bases";
 
-const links: RunnerCoreLink[] = [];
+const links: Array<{ close(): void }> = [];
 
 afterEach(() => {
   for (const link of links.splice(0)) link.close();
@@ -572,116 +558,76 @@ describe("remote worktree starts", () => {
     // `git.fetchRemoteShared` must not be called as an unverified worktree fetch.
     const legacyOperations: string[] = [];
     let legacyWorktreeExists = false;
-    const legacyResponder = operationResponder(
-      RUNNER_OPERATIONS,
-      {
-        ...unservedRunnerOperations(),
-        "filesystem.canonicalize": ({ path }) =>
-          Effect.sync(() => {
-            legacyOperations.push("filesystem.canonicalize");
-            return path;
-          }),
-        "git.isGitRepository": () =>
-          Effect.sync(() => {
-            legacyOperations.push("git.isGitRepository");
-            return true;
-          }),
-        "git.fetchRemoteShared": () =>
-          Effect.die(
-            new Error("older runner fetch must not be used for unverified worktree starts"),
-          ),
-        "worktreeStart.inspectTask": (taskArgs) =>
-          Effect.sync(() => {
-            legacyOperations.push("worktreeStart.inspectTask");
-            if (taskArgs.fetchRemote !== undefined) {
-              throw new Error("older runner must not receive fetchRemote");
-            }
-            return {
-              canonicalRepoPath: "/repo",
-              isGitRepository: true,
-              worktree: {
-                ok: true,
-                value: legacyWorktreeExists
-                  ? { exists: true, checkout: { ok: true, value: null } }
-                  : {
-                      exists: false,
-                      references: taskArgs.references.map((reference) => ({
-                        reference,
-                        exists: { ok: true, value: true },
-                      })),
-                      branchRefs: { ok: true, value: { refs: [], remotes: ["origin"] } },
-                    },
-              },
-            };
-          }),
-        "worktreeStart.inspectWorkspaceRepository": (wsArgs) =>
-          Effect.sync(() => {
-            legacyOperations.push("worktreeStart.inspectWorkspaceRepository");
-            if (wsArgs.newWorktree?.fetchRemote !== undefined) {
-              throw new Error("older runner must not receive fetchRemote");
-            }
-            return {
-              repoPath: "/repo",
-              isGitRepository: true,
-              startPointExists: true,
-              worktree: {
-                dirName: "chat",
-                workingDirectory: "/worktrees/repo/workspace-sessions/chat",
-                gatePath: "/worktrees/repo/workspace-sessions/chat",
-              },
-            };
-          }),
-        "worktreeStart.restoreWorkspace": (restoreArgs, _signal, emit) =>
-          Effect.sync(() => {
-            legacyOperations.push("worktreeStart.restoreWorkspace");
-            if (restoreArgs.fetchRemote !== undefined) {
-              throw new Error("older runner must not receive fetchRemote");
-            }
-            emit?.({ type: "prepared", prepared: { terminalIds: [] } });
-            return null;
-          }),
-      },
-      refuseUnknownCommand,
-    );
-    const legacyLink = await openEmbeddedRunnerLink({
-      runnerId: TEST_RUNNER_ID,
-      appVersion: "1.6.0-beta.1",
-      recovery: {
-        admission: { runnerId: TEST_RUNNER_ID, serverId: crypto.randomUUID(), appliedCursor: 0 },
-        durable: createRunnerSessionJournal({
-          lastCursor: () => Effect.succeed(0),
-          readAfter: () => Effect.succeed({ lastCursor: 0, rows: [] }),
-          prune: () => Effect.void,
-          append: unexpectedEffectCall("runner", "appendSessionFact"),
-        }),
-        readCommitted: () => Effect.succeed(0),
-      },
-      runnerSide: () => legacyResponder,
-      serverSide: () => ({
-        responder: operationResponder(
-          SERVER_REQUESTS,
-          { ...unservedServerRequests(), ...admitProcessStarts },
-          refuseUnknownCommand,
-        ),
-        onHostEvent: () => {},
-        onHostEventBatch: () => {},
-        applySessionFact: ignoreSessionFacts,
+    const legacyLink = await openTestRunnerLink({
+      runnerSide: () => ({
+        operations: {
+          "git.fetchRemoteShared": () =>
+            Effect.die(
+              new Error("older runner fetch must not be used for unverified worktree starts"),
+            ),
+          "worktreeStart.inspectTask": (taskArgs) =>
+            Effect.sync(() => {
+              legacyOperations.push("worktreeStart.inspectTask");
+              if (taskArgs.fetchRemote !== undefined) {
+                throw new Error("older runner must not receive fetchRemote");
+              }
+              return {
+                canonicalRepoPath: "/repo",
+                isGitRepository: true,
+                worktree: {
+                  ok: true,
+                  value: legacyWorktreeExists
+                    ? { exists: true, checkout: { ok: true, value: null } }
+                    : {
+                        exists: false,
+                        references: taskArgs.references.map((reference) => ({
+                          reference,
+                          exists: { ok: true, value: true },
+                        })),
+                        branchRefs: { ok: true, value: { refs: [], remotes: ["origin"] } },
+                      },
+                },
+              };
+            }),
+          "worktreeStart.inspectWorkspaceRepository": (wsArgs) =>
+            Effect.sync(() => {
+              legacyOperations.push("worktreeStart.inspectWorkspaceRepository");
+              if (wsArgs.newWorktree?.fetchRemote !== undefined) {
+                throw new Error("older runner must not receive fetchRemote");
+              }
+              if (wsArgs.newWorktree === null) {
+                return {
+                  repoPath: "/repo",
+                  isGitRepository: true,
+                  startPointExists: null,
+                  worktree: null,
+                };
+              }
+              return {
+                repoPath: "/repo",
+                isGitRepository: true,
+                startPointExists: true,
+                worktree: {
+                  dirName: "chat",
+                  workingDirectory: "/worktrees/repo/workspace-sessions/chat",
+                  gatePath: "/worktrees/repo/workspace-sessions/chat",
+                },
+              };
+            }),
+          "worktreeStart.restoreWorkspace": (restoreArgs, _signal, emit) =>
+            Effect.sync(() => {
+              legacyOperations.push("worktreeStart.restoreWorkspace");
+              if (restoreArgs.fetchRemote !== undefined) {
+                throw new Error("older runner must not receive fetchRemote");
+              }
+              emit?.({ type: "prepared", prepared: { terminalIds: [] } });
+              return null;
+            }),
+        },
       }),
-      reportFailure: (cause) => {
-        throw cause;
-      },
+      serverSide: () => ({ requests: admitProcessStarts }),
     });
-    await legacyLink.startJournal();
-    links.push({
-      exchange: legacyLink.serverEnd.exchange,
-      capabilities: new Set(),
-      runner: legacyLink.serverEnd.runner,
-      relayCommand: legacyLink.serverEnd.relayCommand,
-      awaitJournalApplied: legacyLink.serverEnd.awaitJournalApplied,
-      server: legacyLink.runnerEnd.server,
-      publishHostEvent: legacyLink.runnerEnd.publishHostEvent,
-      close: legacyLink.close,
-    });
+    links.push(legacyLink);
 
     const legacyStarts = createRemoteWorktreeStart(
       legacyLink.serverEnd.runner,

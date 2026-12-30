@@ -12,6 +12,7 @@ import {
   targetBranchRef,
 } from "../../domain/task/task-branch-policy";
 import { type HostError, HostOperationError, HostValidationError } from "../../effect/host-errors";
+import { WORKTREE_TARGET_FETCH_OPERATION } from "../../ports/worktree-start-port";
 import {
   formatRepositoryLabel,
   resolveRunnerLabel,
@@ -182,7 +183,7 @@ export const withRestoredWorkspaceSessionWorktree = <A, E>(
               Effect.gen(function* () {
                 const isFetchFailure =
                   failure instanceof HostOperationError &&
-                  failure.operation === "worktreeStart.fetchTarget";
+                  failure.operation === WORKTREE_TARGET_FETCH_OPERATION;
                 const isMissingTarget =
                   failure instanceof HostValidationError && failure.field === "targetBranch";
                 if (!isFetchFailure && !isMissingTarget) return yield* Effect.fail(failure);
