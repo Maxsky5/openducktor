@@ -45,11 +45,6 @@ export function matchesStartupScope(attempt: StartupAttempt, scope: StartupScope
   return false;
 }
 
-/** Whether the start reached a final phase, also when the host has not confirmed it. */
-export function startupPhaseEnded(attempt: StartupAttempt): boolean {
-  return ["ready", "failed", "canceled"].includes(attempt.status.phase);
-}
-
 /** Whether the host accepted or queued the first message. */
 export const startupInstructionDelivered = (instruction: StartupInstruction | undefined): boolean =>
   instruction?.state === "accepted" || instruction?.state === "queued";
@@ -63,7 +58,7 @@ export const isExpiredNotification = (attempt: StartupAttempt, now: number): boo
 
 export function startupIsPending(attempt: StartupAttempt | null | undefined): boolean {
   if (!attempt) return false;
-  return attempt.status.confirmation === "unconfirmed" || !startupPhaseEnded(attempt);
+  return !["ready", "failed", "canceled"].includes(attempt.status.phase);
 }
 
 export function startupNavigationTarget(
@@ -160,8 +155,8 @@ export function findDraftStartupAttempt(
 
 /**
  * Finds the most recent tracked startup attempt associated with a saved workspace session.
- * Used when reopening a workspace session row so in-flight, failed, or unconfirmed startup
- * attempts resume their existing recovery view instead of starting a duplicate request.
+ * Used when reopening a workspace session row so in-flight or failed startup attempts resume
+ * their existing recovery view instead of starting a duplicate request.
  */
 export function findWorkspaceSessionStartupAttempt(
   attempts: readonly StartupAttempt[],

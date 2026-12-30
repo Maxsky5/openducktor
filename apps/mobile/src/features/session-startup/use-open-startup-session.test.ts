@@ -8,7 +8,6 @@ import { canOpenStartupAttempt } from "@openducktor/frontend-core/sessions/start
 
 const workspaceAttempt = (overrides: {
   phase?: StartupAttemptStatus["phase"];
-  confirmation?: StartupAttemptStatus["confirmation"];
   presentation?: StartupAttempt["presentation"];
   externalSessionId?: string | null;
   saved?: boolean;
@@ -25,7 +24,6 @@ const workspaceAttempt = (overrides: {
     presentation: overrides.presentation ?? "notification",
     status: {
       phase: overrides.phase ?? "failed",
-      confirmation: overrides.confirmation ?? "current",
     },
     instructionRequired: true,
     operations: [],
@@ -60,12 +58,9 @@ const workspaceAttempt = (overrides: {
 };
 
 describe("canOpenStartupAttempt", () => {
-  test("allows opening saved-unbound workspace notifications when failed, running, or unconfirmed", () => {
+  test("allows opening saved-unbound workspace notifications when failed or running", () => {
     expect(canOpenStartupAttempt(workspaceAttempt({ phase: "failed" }))).toBe(true);
     expect(canOpenStartupAttempt(workspaceAttempt({ phase: "running" }))).toBe(true);
-    expect(
-      canOpenStartupAttempt(workspaceAttempt({ phase: "failed", confirmation: "unconfirmed" })),
-    ).toBe(true);
   });
 
   test("allows opening unsaved workspace draft notifications", () => {
@@ -83,7 +78,7 @@ describe("canOpenStartupAttempt", () => {
       },
       label: "Start build session",
       presentation: "notification",
-      status: { phase: "running", confirmation: "current" },
+      status: { phase: "running" },
       instructionRequired: false,
       operations: [],
       ownership: { state: "unknown" },

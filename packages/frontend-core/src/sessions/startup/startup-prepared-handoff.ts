@@ -19,7 +19,7 @@ import type { HostStatusSnapshot } from "../../types/diagnostics";
 
 type RepositoryEvidence = {
   scope: RunnerWorkspaceRef;
-  epoch: number;
+  lastGapSequence: number;
   ready: Promise<void>;
   stop?: () => void;
   closed: boolean;
@@ -28,23 +28,28 @@ type RepositoryEvidence = {
   targets: Set<string>;
   removed: Map<string, number>;
 };
+type AttemptEvidence = {
+  scopeKey: string;
+  baselineGapSequence: number;
+};
 type Owner = {
   source: WorkspaceSessionLiveSource | null;
   /** The live evidence of each workspace checkout, by `runnerWorkspaceKey`. */
   repositories: Map<string, RepositoryEvidence>;
-  attempts: Map<
-    string,
-    { scopeKey: string; epoch: number; runtimes: Map<RuntimeProfileId, number> }
-  >;
-  runtimeEpochs: Map<RuntimeProfileId, number>;
+  attempts: Map<string, AttemptEvidence>;
+  /** Live runtime instances that have left `ready` or been replaced, keyed by `[runnerId, runtimeId]`. */
+  invalidatedRuntimes: Set<string>;
   runtimeStates: Map<RuntimeProfileId, { state: string; runtimeId: string | null }>;
-  /** Maps a live runtimeId to the profile that owns it so handoffs resolve their profile epoch. */
+  /** Maps a live runtimeId to the profile that owns it so handoffs resolve their profile status. */
   profileByRuntimeId: Map<string, RuntimeProfileId>;
   receipts: Map<string, StartupPreparedHandoff>;
   listeners: Set<() => void>;
   stopRuntime: () => void;
   released: boolean;
 };
+
+const runtimeInstanceKey = (runnerId: string, runtimeId: string): string =>
+  JSON.stringify([runnerId, runtimeId]);
 
 const handoffProfileId = (
   owner: Owner,
@@ -56,7 +61,7 @@ const handoffProfileId = (
   )?.id;
   if (fromStatus) return fromStatus;
   return (
-    owner.profileByRuntimeId.get(JSON.stringify([handoff.ref.runnerId, handoff.runtimeId])) ??
+    owner.profileByRuntimeId.get(runtimeInstanceKey(handoff.ref.runnerId, handoff.runtimeId)) ??
     defaultRuntimeProfileId(handoff.ref.runtimeKind)
   );
 };
@@ -89,7 +94,7 @@ export async function observeStartupPreparation(
   if (!evidence) {
     const entry: RepositoryEvidence = {
       scope: { runnerId: scope.runnerId, workspaceId: scope.workspaceId },
-      epoch: 0,
+      lastGapSequence: -1,
       ready: Promise.resolve(),
       closed: false,
       baseline: -1,
@@ -107,7 +112,10 @@ export async function observeStartupPreparation(
     evidence = entry;
   }
   const existing = owner.attempts.get(startupAttemptId);
-  const attempt = existing ?? { scopeKey, epoch: 0, runtimes: new Map<RuntimeProfileId, number>() };
+  const attempt: AttemptEvidence = existing ?? {
+    scopeKey,
+    baselineGapSequence: -1,
+  };
   if (!existing) owner.attempts.set(startupAttemptId, attempt);
   try {
     await evidence.ready;
@@ -122,8 +130,7 @@ export async function observeStartupPreparation(
       "The app lost track of the session start. Check the session before you start it again.",
     );
   if (!existing) {
-    attempt.epoch = evidence.epoch;
-    attempt.runtimes = new Map(owner.runtimeEpochs);
+    attempt.baselineGapSequence = evidence.lastGapSequence;
   }
 }
 
@@ -144,17 +151,14 @@ export async function adoptStartupPreparedHandoff(
   const key = agentSessionRefKey(handoff.ref);
   await new Promise<void>((resolve, reject) => {
     const check = () => {
-      const status = queryClient.getQueryData<HostStatusSnapshot>(
-        hostRuntimeStatusQueryKeys.snapshot(handoff.ref.runnerId),
-      );
-      const profileId = handoffProfileId(owner, status, handoff);
       if (
         owner.released ||
         evidence.closed ||
         owner.attempts.get(snapshot.context.startupAttemptId) !== attempt ||
-        attempt.epoch !== evidence.epoch ||
-        (attempt.runtimes.get(JSON.stringify([handoff.ref.runnerId, profileId])) ?? 0) !==
-          (owner.runtimeEpochs.get(JSON.stringify([handoff.ref.runnerId, profileId])) ?? 0) ||
+        hasReplayGap(attempt, evidence, handoff) ||
+        owner.invalidatedRuntimes.has(
+          runtimeInstanceKey(handoff.ref.runnerId, handoff.runtimeId),
+        ) ||
         (evidence.removed.get(key) ?? -1) >= handoff.liveStateSequence ||
         (evidence.baseline >= handoff.liveStateSequence && !evidence.targets.has(key))
       ) {
@@ -166,6 +170,10 @@ export async function adoptStartupPreparedHandoff(
         );
       } else if (isCovered(evidence, handoff)) {
         owner.listeners.delete(check);
+        const status = queryClient.getQueryData<HostStatusSnapshot>(
+          hostRuntimeStatusQueryKeys.snapshot(handoff.ref.runnerId),
+        );
+        const profileId = handoffProfileId(owner, status, handoff);
         const profileEntry = runtimeProfilesOfSnapshot(status).find(
           (item) => item.id === profileId,
         );
@@ -210,15 +218,10 @@ export function isStartupPreparedHandoffCurrent(
   const evidence = owner?.repositories.get(runnerWorkspaceKey(handoff.ref));
   const receipt = owner?.receipts.get(agentSessionRefKey(handoff.ref));
   if (!owner || !attempt || !evidence || !receipt) return false;
-  const status = queryClient.getQueryData<HostStatusSnapshot>(
-    hostRuntimeStatusQueryKeys.snapshot(handoff.ref.runnerId),
-  );
-  const profileId = handoffProfileId(owner, status, handoff);
-  const runtimeKey = JSON.stringify([handoff.ref.runnerId, profileId]);
   return (
     attempt.scopeKey === runnerWorkspaceKey(handoff.ref) &&
-    attempt.epoch === evidence.epoch &&
-    (attempt.runtimes.get(runtimeKey) ?? 0) === (owner.runtimeEpochs.get(runtimeKey) ?? 0) &&
+    !hasReplayGap(attempt, evidence, handoff) &&
+    !owner.invalidatedRuntimes.has(runtimeInstanceKey(handoff.ref.runnerId, handoff.runtimeId)) &&
     receipt.runtimeId === handoff.runtimeId &&
     isCovered(evidence, handoff)
   );
@@ -287,7 +290,7 @@ function ownerFor(queryClient: QueryClient): Owner {
     source: null,
     repositories: new Map(),
     attempts: new Map(),
-    runtimeEpochs: new Map(),
+    invalidatedRuntimes: new Set(),
     runtimeStates: new Map(),
     profileByRuntimeId: new Map(),
     receipts: new Map(),
@@ -311,7 +314,7 @@ function ownerFor(queryClient: QueryClient): Owner {
       const runtimeKey = JSON.stringify([runnerId, profile.id]);
       const runtime = profile.status;
       if (runtime?.runtimeId) {
-        entry.profileByRuntimeId.set(JSON.stringify([runnerId, runtime.runtimeId]), profile.id);
+        entry.profileByRuntimeId.set(runtimeInstanceKey(runnerId, runtime.runtimeId), profile.id);
       }
       const nextState = runtime
         ? { state: runtime.state, runtimeId: runtime.runtimeId }
@@ -319,10 +322,11 @@ function ownerFor(queryClient: QueryClient): Owner {
       const previous = entry.runtimeStates.get(runtimeKey);
       if (
         previous &&
+        previous.runtimeId !== null &&
         (previous.runtimeId !== nextState.runtimeId ||
           (previous.state === "ready" && nextState.state !== "ready"))
       ) {
-        entry.runtimeEpochs.set(runtimeKey, (entry.runtimeEpochs.get(runtimeKey) ?? 0) + 1);
+        entry.invalidatedRuntimes.add(runtimeInstanceKey(runnerId, previous.runtimeId));
         changed = true;
       }
       entry.runtimeStates.set(runtimeKey, nextState);
@@ -359,7 +363,9 @@ function accept(
   if (owner.released || evidence.closed) return;
   if (envelope.type === "snapshot") {
     if (envelope.historyReplayGap) {
-      evidence.epoch += 1;
+      if (envelope.sequence !== undefined) {
+        evidence.lastGapSequence = Math.max(evidence.lastGapSequence, envelope.sequence);
+      }
       for (const [key, receipt] of owner.receipts)
         if (runnerWorkspaceKey(receipt.ref) === scopeKey) owner.receipts.delete(key);
     }
@@ -401,6 +407,17 @@ function accept(
     if (runnerWorkspaceKey(receipt.ref) === scopeKey && !isCovered(evidence, receipt))
       owner.receipts.delete(key);
   notify(owner);
+}
+
+function hasReplayGap(
+  attempt: AttemptEvidence,
+  evidence: RepositoryEvidence,
+  handoff: StartupPreparedHandoff,
+): boolean {
+  return (
+    evidence.lastGapSequence > attempt.baselineGapSequence &&
+    evidence.lastGapSequence >= handoff.liveStateSequence
+  );
 }
 
 function isCovered(evidence: RepositoryEvidence, handoff: StartupPreparedHandoff): boolean {

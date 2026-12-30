@@ -540,7 +540,7 @@ describe("useAgentStudioSessionStartFlow", () => {
         expect(scheduleQueryUpdate).not.toHaveBeenCalled();
         expect(attempts.getSnapshot()).toMatchObject([
           {
-            status: { phase: "failed", confirmation: "current" },
+            status: { phase: "failed" },
             ownership: {
               state: "saved",
               target: { kind: "task", record: { externalSessionId: "session-new" } },
@@ -671,7 +671,7 @@ describe("useAgentStudioSessionStartFlow", () => {
       expect(toastErrorMock).not.toHaveBeenCalled();
       expect(harness.connection.startupAttempts.getSnapshot()).toMatchObject([
         {
-          status: { phase: "failed", confirmation: "current" },
+          status: { phase: "failed" },
           ownership: { state: "not_saved" },
           error: expect.stringContaining("start failed"),
         },

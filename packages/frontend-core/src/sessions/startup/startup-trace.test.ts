@@ -42,7 +42,7 @@ const attempt = (
   id: "attempt",
   origin: { workspaceId: "workspace", runnerId: TEST_RUNNER_ID, scope: { kind: "workspace" } },
   label: "Start chat",
-  status: { phase: "ready", confirmation: "current" },
+  status: { phase: "ready" },
   operations,
   ownership: { state: "unknown" },
   instructionRequired: false,
@@ -51,7 +51,7 @@ const attempt = (
 });
 
 test("shows Submitting request while pending before snapshot #1 arrives", () => {
-  const pending = attempt([], { status: { phase: "submitting", confirmation: "current" } });
+  const pending = attempt([], { status: { phase: "submitting" } });
   expect(startupTraceRows(pending)).toEqual([
     {
       id: "attempt:submitting",
@@ -64,7 +64,7 @@ test("shows Submitting request while pending before snapshot #1 arrives", () => 
 test("keeps Submitting request while pending when only internal bookkeeping steps arrived", () => {
   const pending = attempt(
     [operation("launch", [step("checks", { state: "running", label: "Check prerequisites" })])],
-    { status: { phase: "running", confirmation: "current" } },
+    { status: { phase: "running" } },
   );
   expect(startupTraceRows(pending)).toEqual([
     {
@@ -159,7 +159,7 @@ test("projects structured user-facing steps for non-worktree starts", () => {
     ],
     {
       instructionRequired: true,
-      status: { phase: "running", confirmation: "current" },
+      status: { phase: "running" },
     },
   );
 
@@ -188,7 +188,7 @@ test("includes internal steps when they fail or carry a warning", () => {
         }),
       ]),
     ],
-    { status: { phase: "failed", confirmation: "current" } },
+    { status: { phase: "failed" } },
   );
 
   expect(startupTraceRows(startup).map((row) => row.id)).toEqual(["launch:save"]);

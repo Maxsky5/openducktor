@@ -111,7 +111,7 @@ test("a local launch guard leaves confirmed unsaved feedback without dispatch", 
     expect(launch).not.toHaveBeenCalled();
     const attempt = connection.startupAttempts.getSnapshot()[0];
     expect(attempt?.ownership.state).toBe("not_saved");
-    expect(attempt?.status).toEqual({ phase: "failed", confirmation: "current" });
+    expect(attempt?.status).toEqual({ phase: "failed" });
     expect(attempt?.error).toBe("The task changed before submission.");
   } finally {
     view.unmount();
@@ -244,7 +244,7 @@ test.each([
         expect(requests).toHaveLength(1);
         const failed = connection.startupAttempts.getAttempt(id);
         expect(failed?.ownership).toEqual({ state: "saved", target: { kind: "task", record } });
-        expect(failed?.status).toEqual({ phase: "failed", confirmation: "current" });
+        expect(failed?.status).toEqual({ phase: "failed" });
         expect(failed?.error).toBe("Reopen the workspace to observe session progress.");
         expect(sendAgentMessage).not.toHaveBeenCalled();
         return;
@@ -262,7 +262,8 @@ test.each([
       expect(sendAgentMessage).not.toHaveBeenCalled();
       if (invalidatedAt === "repair") {
         const settled = connection.startupAttempts.getAttempt(id);
-        expect(settled?.status.confirmation).toBe("unconfirmed");
+        expect(settled?.status).toEqual({ phase: "failed" });
+        expect(settled?.recoveryBlocked).toBe(true);
         expect(settled?.recoveryActions ?? []).toEqual([]);
         expect(settled?.instruction?.state).toBe("not_sent");
         expect(settled?.error).toContain("Check the session");
@@ -281,8 +282,8 @@ test.each([
       expect(settled?.instruction?.state).toBe(outcome === "queued" ? "queued" : "accepted");
       expect(settled?.recoveryActions ?? []).toEqual([]);
       if (invalidatedAt === "retry") {
-        expect(settled?.status.confirmation).toBe("unconfirmed");
-        expect(settled?.status.phase).not.toBe("ready");
+        expect(settled?.status).toEqual({ phase: "failed" });
+        expect(settled?.recoveryBlocked).toBe(true);
         expect(settled?.error).toContain(
           outcome === "queued" ? "The message is queued" : "The message was sent",
         );
@@ -496,7 +497,7 @@ test.each(["acknowledged", "uncertain", "refused", "not_sent"] as const)(
         expect(started.postStartActionError?.message).toBe("Runtime rejected the message");
       });
       const attempt = connection.startupAttempts.getSnapshot()[0]!;
-      expect(attempt.status).toEqual({ phase: "failed", confirmation: "current" });
+      expect(attempt.status).toEqual({ phase: "failed" });
       expect(attempt.instruction?.state).toBe("not_sent");
       expect(attempt.recoveryActions?.[0]?.kind).toBe("retry_message");
       expect(sendAgentMessage).not.toHaveBeenCalled();
@@ -535,7 +536,7 @@ test.each(["acknowledged", "uncertain", "refused", "not_sent"] as const)(
       view.rerender({ ...workspace, checkouts: testWorkspaceRecordCheckouts() });
       const pending = connection.startupAttempts.getAttempt(attempt.id);
       expect(pending?.presentation).toBe("inline");
-      expect(pending?.status).toEqual({ phase: "submitting", confirmation: "current" });
+      expect(pending?.status).toEqual({ phase: "submitting" });
       expect(startupIsPending(pending)).toBe(true);
       expect(pending?.recoveryActions).toBeUndefined();
       expect(pending?.instruction?.state).toBe("submitting");
@@ -593,7 +594,7 @@ test.each(["acknowledged", "uncertain", "refused", "not_sent"] as const)(
       expect(settled?.status.successExpiresAt).toBe(beforeLateResult.status.successExpiresAt);
       expect(startupFailureRows(settled!).map(({ step }) => step.failure)).toEqual([failure]);
       if (outcome === "refused" || outcome === "not_sent") {
-        expect(settled?.status).toEqual({ phase: "failed", confirmation: "current" });
+        expect(settled?.status).toEqual({ phase: "failed" });
         expect(settled?.instruction?.state).toBe("not_sent");
         expect(settled?.recoveryActions?.map((action) => action.kind)).toEqual(["retry_message"]);
         expect(startupIsPending(settled)).toBe(false);
@@ -603,9 +604,10 @@ test.each(["acknowledged", "uncertain", "refused", "not_sent"] as const)(
         expect(sendAgentMessage).toHaveBeenCalledTimes(2);
         expect(agentSessionWorkflowLaunch).toHaveBeenCalledTimes(1);
       } else if (outcome === "uncertain") {
-        expect(settled?.status).toEqual({ phase: "failed", confirmation: "unconfirmed" });
+        expect(settled?.status).toEqual({ phase: "failed" });
+        expect(settled?.recoveryBlocked).toBe(true);
         expect(settled?.instruction?.state).toBe("unknown");
-        expect(settled?.recoveryActions).toEqual([]);
+        expect(settled?.recoveryActions ?? []).toEqual([]);
         expect(connection.startupAttempts.isReadyForHandoff(attempt.id)).toBe(false);
       } else expect(connection.startupAttempts.isReadyForHandoff(attempt.id)).toBe(true);
     } finally {
@@ -875,7 +877,7 @@ test("retains workflow launch failure message when startupProgress settled faile
     });
     expect(caught).toBeInstanceOf(Error);
     expect(connection.startupAttempts.getAttempt(startupAttemptId)).toMatchObject({
-      status: { phase: "failed", confirmation: "current" },
+      status: { phase: "failed" },
       error: failureMessage,
     });
   } finally {

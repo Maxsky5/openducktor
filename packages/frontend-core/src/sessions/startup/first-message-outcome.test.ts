@@ -73,3 +73,10 @@ test("a failure after the save did not send the message", async () => {
   start.startupAttempts.fail(start.id, "The runtime stopped.");
   expect(await start.outcome()).toBe(false);
 });
+
+test("a recovery-blocked failure after the save keeps the first-message outcome unknown", async () => {
+  const start = startSession();
+  start.save();
+  start.startupAttempts.fail(start.id, "Connection lost.", false);
+  expect(await start.outcome()).toBeNull();
+});

@@ -49,7 +49,7 @@ const attempt = (): StartupAttempt => ({
     scope: { kind: "task", taskId: "task", role: "build" },
   },
   label: "Start Builder session for task",
-  status: { phase: "running", confirmation: "current" },
+  status: { phase: "running" },
   operations: [progress()],
   ownership: { state: "not_saved" },
   presentation: "dialog",
@@ -92,7 +92,7 @@ test("keeps the same rows and expanded details as startup fails and dependent wo
           attempt={{
             ...current,
             operations: [snapshot],
-            status: { phase: "failed", confirmation: "current" },
+            status: { phase: "failed" },
           }}
         />
       </QueryProvider>,
@@ -150,7 +150,7 @@ test("keeps cleanup guidance and exact saved draft inspection without a worktree
   const current = attempt();
   const saved: StartupAttempt = {
     ...current,
-    status: { phase: "failed", confirmation: "current" },
+    status: { phase: "failed" },
     operations: [
       {
         ...progress(),

@@ -12,10 +12,7 @@ import {
   useStartupAttempt,
   type StartupAttempt,
 } from "@openducktor/frontend-core/sessions/startup/use-startup-attempts";
-import {
-  startupIsPending,
-  startupPhaseEnded,
-} from "@openducktor/frontend-core/sessions/startup/startup-navigation";
+import { startupIsPending } from "@openducktor/frontend-core/sessions/startup/startup-navigation";
 import { type ReactElement, useState } from "react";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -39,7 +36,6 @@ import { StartupInstructionNotice } from "./startup-instruction-notice";
 function startupTitle(attempt: StartupAttempt): string {
   const task = attempt.origin.scope.kind === "task";
   const subject = task ? `${attempt.roleLabel ?? "Task"} session` : "Session";
-  if (attempt.status.confirmation === "unconfirmed") return `${subject} start not confirmed`;
   switch (attempt.status.phase) {
     case "waiting":
       return "Waiting to start";
@@ -177,11 +173,8 @@ function StartupTraceHeader({
   const phase = attempt.status.phase;
   const hasWarningOrFailure = startupHasWarningOrFailure(attempt);
   const readyWithWarnings = phase === "ready" && hasWarningOrFailure;
-  // An outcome that the host has not confirmed is a warning, not a failure.
-  const unconfirmed = attempt.status.confirmation === "unconfirmed";
-  const warns = readyWithWarnings || unconfirmed;
-  const phaseIcon: IconName = warns ? "triangle-alert" : PHASE_ICONS[phase];
-  const phaseTone: ToastTone = warns ? "warning" : PHASE_TONES[phase];
+  const phaseIcon: IconName = readyWithWarnings ? "triangle-alert" : PHASE_ICONS[phase];
+  const phaseTone: ToastTone = readyWithWarnings ? "warning" : PHASE_TONES[phase];
   const phaseLabel = startupTitle(attempt);
   const workspace = attempt.origin.workspaceId.split(/[\\/]/).filter(Boolean).at(-1);
   const scope = attempt.origin.scope.kind === "task" ? ` · ${attempt.origin.scope.taskId}` : "";
@@ -238,26 +231,15 @@ function StartupHeaderControls({
       onToggle={onToggleProgress}
       toggleLabels={{ expand: "Show startup progress", collapse: "Hide startup progress" }}
       onClose={closes ? () => startupAttempts.dismiss(attempt.id) : undefined}
-      closeLabel={
-        settled || startupPhaseEnded(attempt)
-          ? "Dismiss startup progress"
-          : "Hide until the session starts"
-      }
+      closeLabel={settled ? "Dismiss startup progress" : "Hide until the session starts"}
     />
   );
 }
 
-/** The color of the reason line: a warning for an unknown outcome or a ready session. */
+/** The color of the reason line: a warning for a ready session, an error otherwise. */
 function startupErrorStyle(attempt: StartupAttempt) {
-  if (attempt.status.confirmation === "unconfirmed" || attempt.status.phase === "ready")
-    return toastStyles.warningText;
+  if (attempt.status.phase === "ready") return toastStyles.warningText;
   return toastStyles.errorText;
-}
-
-/** The reason line. An unknown outcome adds what to do before a new send. */
-function startupErrorText(attempt: StartupAttempt): string | undefined {
-  if (attempt.status.confirmation !== "unconfirmed") return attempt.error;
-  return [attempt.error, "Check the session before you send again."].filter(Boolean).join(" ");
 }
 
 function StartupTraceSummary({
@@ -275,14 +257,14 @@ function StartupTraceSummary({
   return (
     <>
       <ActiveStepLine rows={rows} />
-      {startupErrorText(attempt) ? (
+      {attempt.error ? (
         <Text
           variant="footnote"
           numberOfLines={2}
           selectable
           style={[toastStyles.textColumn, startupErrorStyle(attempt)]}
         >
-          {startupErrorText(attempt)}
+          {attempt.error}
         </Text>
       ) : null}
     </>
@@ -347,13 +329,13 @@ function StartupTraceDetails({
             toggle={() => traceState.toggle(attemptId, id)}
           />
         ))}
-        {startupErrorText(attempt) ? (
+        {attempt.error ? (
           <Text
             variant="footnote"
             selectable
             style={[toastStyles.textColumn, startupErrorStyle(attempt)]}
           >
-            {startupErrorText(attempt)}
+            {attempt.error}
           </Text>
         ) : null}
         <StartupSavedSession attempt={attempt} />
@@ -378,8 +360,7 @@ function StartupStatusDetails({
     y: traceState.scroll.get(attempt.id) ?? 0,
   }));
   const failures = startupFailureRows(attempt);
-  if (!startupErrorText(attempt) && failures.length === 0 && attempt.ownership.state !== "saved")
-    return null;
+  if (!attempt.error && failures.length === 0 && attempt.ownership.state !== "saved") return null;
   return (
     <ScrollView
       style={[
@@ -396,9 +377,9 @@ function StartupStatusDetails({
       onScroll={(event) => traceState.scroll.set(attempt.id, event.nativeEvent.contentOffset.y)}
       scrollEventThrottle={100}
     >
-      {startupErrorText(attempt) ? (
+      {attempt.error ? (
         <Text variant="footnote" selectable style={startupErrorStyle(attempt)}>
-          {startupErrorText(attempt)}
+          {attempt.error}
         </Text>
       ) : null}
       {/* Failure output keeps its terminal page and selection while saved-session details change. */}
@@ -419,12 +400,11 @@ function startupAnnouncement(
   expectedPresentation: StartupPresentation,
 ): string | null {
   if (!attempt || attempt.presentation !== expectedPresentation) return null;
-  const current = attempt.status.confirmation === "current";
   const activeStep = startupActiveStep(startupTraceRows(attempt));
   const state = activeStep ? startupStepDisplayState(activeStep).replace("_", " ") : undefined;
   const stepAnnouncement = activeStep ? ` ${activeStep.label}. ${state}.` : "";
   const failure = attempt.error ? ` ${attempt.error}` : "";
-  return `${startupTitle(attempt)}.${current ? stepAnnouncement : " Waiting for the host to confirm the result."}${failure}`;
+  return `${startupTitle(attempt)}.${stepAnnouncement}${failure}`;
 }
 
 const styles = StyleSheet.create((theme) => ({

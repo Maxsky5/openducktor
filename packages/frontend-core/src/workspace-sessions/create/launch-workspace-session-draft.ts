@@ -368,7 +368,7 @@ export async function launchWorkspaceSessionDraft(
       const confirmedNotSent =
         settled.instruction?.state === "not_sent" ||
         (settled.instruction === undefined &&
-          settled.status.confirmation === "current" &&
+          !settled.recoveryBlocked &&
           (settled.status.phase === "failed" || settled.status.phase === "canceled"));
       if (request.parts.length > 0 && confirmedNotSent) {
         preserveUnsentDraft(connection, request.workspaceId, saved.id, submittedComposer);

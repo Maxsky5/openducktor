@@ -14,7 +14,7 @@ const savedAttempt = (phase: StartupAttemptStatus["phase"]): StartupAttempt => (
   origin: { workspaceId: "workspace", runnerId: TEST_RUNNER_ID, scope: { kind: "workspace" } },
   label: "Start workspace session",
   presentation: "dialog",
-  status: { phase, confirmation: "current" },
+  status: { phase },
   instructionRequired: false,
   operations: [],
   ownership: {
@@ -53,15 +53,6 @@ test.each([
   expect(canOpenStartupSession(savedAttempt(phase))).toBe(expected);
 });
 
-test.each(["ready", "failed", "canceled"] as const)(
-  "an unconfirmed %s outcome cannot leave its startup dialog through Open",
-  (phase) => {
-    const attempt = savedAttempt(phase);
-    attempt.status.confirmation = "unconfirmed";
-    expect(canOpenStartupSession(attempt)).toBe(false);
-  },
-);
-
 test("Open needs saved native ownership and its navigation target", () => {
   const attempt = savedAttempt("failed");
   if (attempt.ownership.state !== "saved" || attempt.ownership.target.kind !== "workspace")
@@ -76,7 +67,7 @@ test("Open needs saved native ownership and its navigation target", () => {
   expect(canOpenStartupSession(null)).toBe(false);
 });
 
-test("canOpenWorkspaceStartupRecovery allows reopening saved-unbound, pending, and unconfirmed workspace attempts", () => {
+test("canOpenWorkspaceStartupRecovery allows reopening saved-unbound and pending workspace attempts", () => {
   const unboundFailed = savedAttempt("failed");
   if (
     unboundFailed.ownership.state !== "saved" ||
@@ -95,10 +86,6 @@ test("canOpenWorkspaceStartupRecovery allows reopening saved-unbound, pending, a
     unboundRunning.ownership.target.record.externalSessionId = null;
   }
   expect(canOpenWorkspaceStartupRecovery(unboundRunning)).toBe(true);
-
-  const unconfirmed = savedAttempt("failed");
-  unconfirmed.status.confirmation = "unconfirmed";
-  expect(canOpenWorkspaceStartupRecovery(unconfirmed)).toBe(true);
 
   expect(
     canOpenWorkspaceStartupRecovery({

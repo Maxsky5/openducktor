@@ -24,7 +24,6 @@ import { STARTUP_TEXT_INSET } from "./constants";
 import { StartupExpandChevron, StartupStepCounter } from "./startup-card-parts";
 import { startupPresentation } from "./startup-presentation";
 import {
-  STARTUP_UNCONFIRMED_MESSAGE,
   startupActivity,
   startupIssue,
   startupOrigin,
@@ -136,13 +135,6 @@ function buildInlineSummaryLines({
   }
   if (activity && (!expanded || !hasTrace)) {
     lines.push({ key: "activity", text: activity });
-  }
-  if (!expanded && attempt.status.confirmation === "unconfirmed") {
-    lines.push({
-      key: "unconfirmed",
-      text: STARTUP_UNCONFIRMED_MESSAGE,
-      className: "text-warning-surface-foreground",
-    });
   }
   if (!expanded && issue) {
     lines.push({

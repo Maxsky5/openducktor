@@ -336,3 +336,44 @@ test("an unavailable status read keeps an already confirmed preparation", async 
   });
   expect(hasStartupPreparedHandoff(h.client, ref)).toBe(true);
 });
+
+test("cold runtime start during preparation confirms the handoff", async () => {
+  const h = await setup();
+  h.client.setQueryData(hostRuntimeStatusQueryKeys.snapshot(TEST_RUNNER_ID), {
+    ...runtimeStatus("runtime", 1),
+    runtimes: [
+      {
+        ...runtimeStatus("runtime", 1).runtimes[0]!,
+        state: "starting",
+        runtimeId: null,
+      },
+    ],
+  });
+  await observeStartupPreparation(h.client, scope, "cold-start");
+  h.client.setQueryData(
+    hostRuntimeStatusQueryKeys.snapshot(TEST_RUNNER_ID),
+    runtimeStatus("runtime", 2),
+  );
+  h.send({ type: "session_upsert", sequence: 10, session: live });
+  const cold = {
+    ...progress(),
+    context: { startupAttemptId: "cold-start", operationId: "cold-op" },
+  };
+  await adoptStartupPreparedHandoff(h.client, cold);
+  expect(isStartupPreparedHandoffCurrent(h.client, "cold-start", cold.prepared!)).toBe(true);
+});
+
+test("a replay gap before the prepared handoff sequence still confirms once the session arrives", async () => {
+  const h = await setup();
+  h.send({
+    type: "snapshot",
+    ...scope,
+    sequence: 8,
+    sessions: [],
+    messageQueues: [],
+    historyReplayGap: true,
+  });
+  h.send({ type: "session_upsert", sequence: 10, session: live });
+  await adoptStartupPreparedHandoff(h.client, progress());
+  expect(isStartupPreparedHandoffCurrent(h.client, "attempt", progress().prepared!)).toBe(true);
+});

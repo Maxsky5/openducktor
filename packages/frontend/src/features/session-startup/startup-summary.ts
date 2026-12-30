@@ -77,9 +77,6 @@ export function startupOrigin(attempt: StartupAttempt): string {
     : `${workspace} · Workspace session`;
 }
 
-export const STARTUP_UNCONFIRMED_MESSAGE =
-  "The session start is not confirmed. Check the session before you try again.";
-
 export function startupProgressToggleLabel(
   expanded: boolean,
   hasTrace: boolean,
