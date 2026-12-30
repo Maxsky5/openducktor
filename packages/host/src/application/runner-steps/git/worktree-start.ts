@@ -18,7 +18,7 @@ import type {
   WorktreeStartPort,
 } from "../../../ports/worktree-start-port";
 import type { WorktreeActionRun, WorktreeActionRunner } from "../../actions/worktree-action-runner";
-import type { RemoteFetchService } from "../../git/remote-fetch-service";
+import type { RunnerRemoteFetchService } from "../../git/remote-fetch-service";
 import {
   remoteTrackingRefPrefix,
   verifyRemoteFetchCoverage,
@@ -43,7 +43,7 @@ import type { WorktreeLocations } from "../worktrees/worktree-locations";
 export type WorktreeStartMachinePorts = {
   git: MachineGitPort;
   /** Shared non-interactive remote fetch service of the runner. */
-  remoteFetch: RemoteFetchService;
+  remoteFetch: RunnerRemoteFetchService;
   filesystem: Pick<FilesystemPort, "exists" | "join">;
   worktreeFiles: Pick<
     MachineWorktreeFilePort,
@@ -88,22 +88,30 @@ const readReferences = (
 const UPSTREAM_TARGET_REF = "@{upstream}";
 
 /**
- * Resolves the remote to force-fetch before reading `references` for a new task worktree, and
- * verifies that fetching `+refs/heads/*:refs/remotes/<remote>/*` covers the target ref. Local
+ * Resolves the remote and branch to force-fetch before reading `references` for a new task
+ * worktree, verifying that the target ref is a tracking ref under `refs/remotes/<remote>/`. Local
  * targets and local `@{upstream}` branches return null without touching the network.
  */
-const resolveTaskFetchRemote = (
+const resolveTaskFetchTarget = (
   git: Pick<MachineGitPort, "getTrackedUpstreamTarget">,
   repoPath: string,
   explicitRemote: string | null,
   references: readonly string[],
-): Effect.Effect<string | null, GitPortError> =>
+): Effect.Effect<{ remote: string; branch: string } | null, GitPortError> =>
   Effect.gen(function* () {
     if (explicitRemote) {
+      let branch: string | null = null;
       for (const reference of references) {
-        yield* verifyRemoteFetchCoverage(repoPath, explicitRemote, reference);
+        branch = yield* verifyRemoteFetchCoverage(repoPath, explicitRemote, reference);
       }
-      return explicitRemote;
+      if (branch === null) {
+        return yield* new HostOperationError({
+          operation: "worktreeStart.fetchTarget",
+          message: `No target reference was supplied for remote ${explicitRemote}.`,
+          details: { repoPath, remote: explicitRemote },
+        });
+      }
+      return { remote: explicitRemote, branch };
     }
     if (!references.includes(UPSTREAM_TARGET_REF)) {
       return null;
@@ -119,8 +127,8 @@ const resolveTaskFetchRemote = (
         details: { repoPath, remote: upstream.remote },
       });
     }
-    yield* verifyRemoteFetchCoverage(repoPath, upstream.remote, upstream.reference);
-    return upstream.remote;
+    const branch = yield* verifyRemoteFetchCoverage(repoPath, upstream.remote, upstream.reference);
+    return { remote: upstream.remote, branch };
   });
 
 /**
@@ -222,15 +230,20 @@ export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWo
             }
             const fetched = yield* Effect.result(
               Effect.gen(function* () {
-                const remote = yield* resolveTaskFetchRemote(
+                const fetchTarget = yield* resolveTaskFetchTarget(
                   git,
                   canonicalRepoPath,
                   fetchRemote?.trim() || null,
                   references,
                 );
-                if (remote) {
-                  yield* remoteFetch.fetch({ repoPath: canonicalRepoPath, remote, force: true });
+                if (!fetchTarget) {
+                  return null;
                 }
+                return yield* remoteFetch.fetchTargetBranch({
+                  repoPath: canonicalRepoPath,
+                  remote: fetchTarget.remote,
+                  branch: fetchTarget.branch,
+                });
               }),
             );
             if (Result.isFailure(fetched)) {
@@ -238,6 +251,17 @@ export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWo
                 exists: false as const,
                 fetch: Result.fail(fetched.failure),
                 references: [],
+                branchRefs: Result.succeed({ refs: [], remotes: [] }),
+              };
+            }
+            if (fetched.success?.outcome === "missing") {
+              return {
+                exists: false as const,
+                fetch: Result.succeed(undefined),
+                references: references.map((reference) => ({
+                  reference,
+                  exists: Result.succeed(false),
+                })),
                 branchRefs: Result.succeed({ refs: [], remotes: [] }),
               };
             }
@@ -318,14 +342,30 @@ export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWo
         if (remote) {
           const fetched = yield* Effect.result(
             Effect.gen(function* () {
-              if (startPoint !== null) {
-                yield* verifyRemoteFetchCoverage(canonicalRepoPath, remote, startPoint);
+              if (startPoint === null) {
+                return yield* new HostOperationError({
+                  operation: "worktreeStart.fetchTarget",
+                  message: `No start point reference was supplied for remote ${remote}.`,
+                  details: { repoPath: canonicalRepoPath, remote },
+                });
               }
-              yield* remoteFetch.fetch({ repoPath: canonicalRepoPath, remote, force: true });
+              const branch = yield* verifyRemoteFetchCoverage(
+                canonicalRepoPath,
+                remote,
+                startPoint,
+              );
+              return yield* remoteFetch.fetchTargetBranch({
+                repoPath: canonicalRepoPath,
+                remote,
+                branch,
+              });
             }),
           );
           if (Result.isFailure(fetched)) {
             return { ...inspection, fetchFailure: fetched.failure };
+          }
+          if (fetched.success.outcome === "missing") {
+            return { ...inspection, startPointExists: false };
           }
         }
         const startPointExists =

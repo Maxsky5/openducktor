@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import type { GitCommandRunner } from "./git-command-runner";
-import { fetchRemote } from "./git-remote-fetch";
+import { remoteFetchRefspecsCoverBranch } from "../../domain/git/git-fetch-refspecs";
+import { fetchRemote, fetchRemoteTargetBranch, readRemoteFetchRefspecs } from "./git-remote-fetch";
 
 type RunnerCall = { args: string[]; env: Readonly<Record<string, string>> | undefined };
 
@@ -42,7 +43,6 @@ describe("remote fetch without prompts", () => {
       "--no-write-fetch-head",
       "--end-of-options",
       "origin",
-      "+refs/heads/*:refs/remotes/origin/*",
     ]);
     expect(output).toBe("Fetched origin");
     expect(fetchCall?.env).toEqual({
@@ -109,5 +109,101 @@ describe("remote fetch without prompts", () => {
     await expect(Effect.runPromise(fetchRemote(runner, {}, "/repo", "origin"))).rejects.toThrow(
       "git fetch origin failed: Permission denied (publickey).",
     );
+  });
+
+  test("target-branch fetch updates one branch without pruning and reports missing remote refs", async () => {
+    const calls: RunnerCall[] = [];
+    let failMessage: string | null = null;
+    const runner: GitCommandRunner = (_cwd, args, options) =>
+      Effect.sync(() => {
+        calls.push({ args, env: options?.env });
+        if (args[0] === "config") {
+          return { ok: false, stdout: "", stderr: "", exitCode: 1 };
+        }
+        if (failMessage !== null) {
+          return { ok: false, stdout: "", stderr: failMessage, exitCode: 128 };
+        }
+        return { ok: true, stdout: "", stderr: "", exitCode: 0 };
+      });
+
+    const fetched = await Effect.runPromise(
+      fetchRemoteTargetBranch(runner, {}, "/repo", "origin", "beta"),
+    );
+    expect(fetched).toEqual({ outcome: "fetched", output: "Fetched origin/beta" });
+    expect(calls.find((call) => call.args[0] === "fetch")?.args).toEqual([
+      "fetch",
+      "--no-write-fetch-head",
+      "--end-of-options",
+      "origin",
+      "+refs/heads/beta:refs/remotes/origin/beta",
+    ]);
+    expect(calls.find((call) => call.args[0] === "fetch")?.env?.LC_ALL).toBe("C");
+
+    failMessage = "fatal: couldn't find remote ref refs/heads/beta\n";
+    const missing = await Effect.runPromise(
+      fetchRemoteTargetBranch(runner, {}, "/repo", "origin", "beta"),
+    );
+    expect(missing).toEqual({ outcome: "missing" });
+
+    failMessage = "Permission denied (publickey).\n";
+    await expect(
+      Effect.runPromise(fetchRemoteTargetBranch(runner, {}, "/repo", "origin", "beta")),
+    ).rejects.toThrow("git fetch origin failed: Permission denied (publickey).");
+  });
+
+  test("reads configured fetch refspecs and evaluates branch coverage including negatives", async () => {
+    const runner: GitCommandRunner = (_cwd, args) =>
+      Effect.succeed(
+        args[2] === "remote.origin.fetch"
+          ? {
+              ok: true,
+              stdout:
+                "+refs/heads/main:refs/remotes/origin/main\n+refs/pull/*/head:refs/remotes/origin/pr/*\n",
+              stderr: "",
+              exitCode: 0,
+            }
+          : { ok: false, stdout: "", stderr: "", exitCode: 1 },
+      );
+
+    expect(await Effect.runPromise(readRemoteFetchRefspecs(runner, "/repo", "origin"))).toEqual([
+      "+refs/heads/main:refs/remotes/origin/main",
+      "+refs/pull/*/head:refs/remotes/origin/pr/*",
+    ]);
+    expect(await Effect.runPromise(readRemoteFetchRefspecs(runner, "/repo", "other"))).toEqual([]);
+
+    expect(
+      remoteFetchRefspecsCoverBranch(["+refs/heads/*:refs/remotes/origin/*"], "origin", "beta"),
+    ).toBe(true);
+    expect(
+      remoteFetchRefspecsCoverBranch(
+        ["+refs/heads/*:refs/remotes/origin/*", "+refs/pull/*/head:refs/remotes/origin/pr/*"],
+        "origin",
+        "beta",
+      ),
+    ).toBe(true);
+    expect(
+      remoteFetchRefspecsCoverBranch(
+        ["+refs/heads/*:refs/remotes/origin/*", "^refs/heads/beta"],
+        "origin",
+        "beta",
+      ),
+    ).toBe(false);
+    expect(
+      remoteFetchRefspecsCoverBranch(
+        ["+refs/heads/main:refs/remotes/origin/main", "+refs/pull/*/head:refs/remotes/origin/pr/*"],
+        "origin",
+        "beta",
+      ),
+    ).toBe(false);
+    expect(
+      remoteFetchRefspecsCoverBranch(
+        [
+          "+refs/heads/main:refs/remotes/origin/main",
+          "+refs/heads/odt/*:refs/remotes/origin/odt/*",
+        ],
+        "origin",
+        "odt/task-1",
+      ),
+    ).toBe(true);
   });
 });

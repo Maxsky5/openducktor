@@ -923,12 +923,16 @@ describe("worktree target fetch integration (real Git)", () => {
     expect(await Effect.runPromise(withRunner(conn, selectedRunnerId))).toBe(runnerBId);
   });
 
-  test("restricted refspec and single-branch clone still update and prune the selected remote target", async () => {
+  test("restricted refspec preserves non-head mappings, updates and stops on deleted targets, and single-branch clone checks upstream before creation", async () => {
     const fixture = await createTwoCloneFixture();
     const runnerBId = "00000000-0000-4000-8000-0000000000b8";
 
-    // Restrict cloneB's configured fetch refspecs to only `main` and `odt/*`, leaving an old
-    // `refs/remotes/origin/beta` tracking ref in place.
+    // Add a live non-head pull request ref on the remote (`refs/pull/42/head`) with no matching
+    // branch `refs/heads/pr/42`, and configure cloneB with restricted branch refspecs + PR mapping.
+    runGit(fixture.cloneA, ["checkout", "main"]);
+    runGit(fixture.cloneA, ["push", "origin", "HEAD:refs/pull/42/head"]);
+    const pr42Oid = runGit(fixture.cloneA, ["rev-parse", "HEAD"]);
+
     runGit(fixture.cloneB, [
       "config",
       "--replace-all",
@@ -941,8 +945,28 @@ describe("worktree target fetch integration (real Git)", () => {
       "remote.origin.fetch",
       "+refs/heads/odt/*:refs/remotes/origin/odt/*",
     ]);
+    runGit(fixture.cloneB, [
+      "config",
+      "--add",
+      "remote.origin.fetch",
+      "+refs/pull/*/head:refs/remotes/origin/pr/*",
+    ]);
 
-    // Advance `beta` on remote from cloneA.
+    const env = createRunnerEnvironment(
+      fixture.cloneB,
+      fixture.worktreeBaseB,
+      runnerBId,
+      "Restricted Runner",
+    );
+
+    // 1. Shared refresh preserves configured non-head PR mapping (never prunes origin/pr/42).
+    const sharedRefresh = await Effect.runPromise(
+      env.remoteFetch.fetch({ repoPath: fixture.cloneB, remote: "origin", force: true }),
+    );
+    expect(sharedRefresh.outcome).toBe("fetched");
+    expect(runGit(fixture.cloneB, ["rev-parse", "refs/remotes/origin/pr/42"])).toBe(pr42Oid);
+
+    // Advance `beta` on remote from cloneA while cloneB still has an old refs/remotes/origin/beta.
     runGit(fixture.cloneA, ["checkout", "beta"]);
     const latestBeta = await commitFile(
       fixture.cloneA,
@@ -952,14 +976,8 @@ describe("worktree target fetch integration (real Git)", () => {
     );
     runGit(fixture.cloneA, ["push", "origin", "beta"]);
 
-    const env = createRunnerEnvironment(
-      fixture.cloneB,
-      fixture.worktreeBaseB,
-      runnerBId,
-      "Restricted Runner",
-    );
-
-    // 1. Task targeting origin/beta updates refs/remotes/origin/beta despite restricted refspecs.
+    // 2. Task targeting origin/beta updates refs/remotes/origin/beta despite restricted refspecs
+    // and keeps refs/remotes/origin/pr/42 alive.
     const prep = createTaskPrep(env, fixture.cloneB, {
       taskId: "task-restricted",
       taskTargetBranch: { remote: "origin", branch: "beta" },
@@ -973,8 +991,10 @@ describe("worktree target fetch integration (real Git)", () => {
       }),
     );
     expect(runGit(prepared.workingDirectory, ["rev-parse", "HEAD"])).toBe(latestBeta);
+    expect(runGit(fixture.cloneB, ["rev-parse", "refs/remotes/origin/pr/42"])).toBe(pr42Oid);
 
-    // 2. Deleting `beta` on the remote prunes the stale tracking ref despite restricted refspecs.
+    // 3. Deleting `beta` on the remote stops creation even though a stale local tracking ref still
+    // exists under restricted refspecs, and still keeps refs/remotes/origin/pr/42 alive.
     runGit(fixture.cloneA, ["push", "origin", "--delete", "beta"]);
     const prepDeleted = createTaskPrep(env, fixture.cloneB, {
       taskId: "task-restricted-deleted",
@@ -993,9 +1013,10 @@ describe("worktree target fetch integration (real Git)", () => {
     expect(deletedError.message).toContain("Restricted Runner");
     expect(deletedError.message).toContain("origin/beta");
     expect(deletedError.message).toContain("no longer exists on remote origin");
+    expect(runGit(fixture.cloneB, ["rev-parse", "refs/remotes/origin/pr/42"])).toBe(pr42Oid);
 
-    // 3. A single-branch clone of `main` without a local copy of `develop` still fetches
-    // `refs/remotes/origin/develop` instead of falsely reporting it as deleted.
+    // 4. Pure single-branch clone of `main` (without `develop` or `odt/*` mapped) reports the exact
+    // upstream refspec requirement BEFORE creating any branch or worktree, keeping config untouched.
     const singleClone = path.join(fixture.root, "single-branch-clone");
     const singleWorktreeBase = path.join(fixture.root, "single-branch-worktrees");
     runGit(fixture.root, [
@@ -1006,32 +1027,108 @@ describe("worktree target fetch integration (real Git)", () => {
       fixture.bareRemote,
       singleClone,
     ]);
-    expect(
-      runGit(singleClone, ["for-each-ref", "--format=%(refname)", "refs/remotes"]),
-    ).not.toContain("refs/remotes/origin/develop");
+    const originalFetchConfig = runGit(singleClone, ["config", "--get-all", "remote.origin.fetch"]);
+    expect(originalFetchConfig).toBe("+refs/heads/main:refs/remotes/origin/main");
+    const singleRunnerId = "00000000-0000-4000-8000-0000000000b9";
     const singleEnv = createRunnerEnvironment(
       singleClone,
       singleWorktreeBase,
-      "00000000-0000-4000-8000-0000000000b9",
+      singleRunnerId,
       "Single Branch Runner",
     );
-    const singleInspection = await Effect.runPromise(
-      singleEnv.worktreeStart.inspectWorkspaceRepository({
+    const singleTaskPrep = createTaskPrep(singleEnv, singleClone, {
+      taskId: "task-single-branch",
+      taskTargetBranch: { remote: "origin", branch: "develop" },
+    });
+    const singleTaskError = await Effect.runPromise(
+      Effect.flip(
+        singleTaskPrep.prepare({
+          workspaceId: "repo",
+          taskId: "task-single-branch",
+          role: "build",
+          runtimeKind: "opencode",
+        }),
+      ),
+    );
+    expect(singleTaskError.message).toContain("remote.origin.fetch");
+    expect(singleTaskError.message).toContain("config --add remote.origin.fetch");
+    // No branch or worktree was created and user's fetch config stayed intact.
+    expect(runGit(singleClone, ["branch", "--list", "odt/*"])).toBe("");
+    expect(runGit(singleClone, ["worktree", "list", "--porcelain"])).not.toContain(
+      "task-single-branch",
+    );
+    expect(runGit(singleClone, ["config", "--get-all", "remote.origin.fetch"])).toBe(
+      originalFetchConfig,
+    );
+
+    // 5. Adding only `odt/*` mapping (still NOT mapping `develop`) lets full task AND Workspace
+    // Session preparation succeed against `origin/develop` with verified upstreams!
+    runGit(singleClone, [
+      "config",
+      "--add",
+      "remote.origin.fetch",
+      "+refs/heads/odt/*:refs/remotes/origin/odt/*",
+    ]);
+    const singlePreparedTask = await Effect.runPromise(
+      singleTaskPrep.prepare({
         workspaceId: "repo",
-        repoPath: singleClone,
-        newWorktree: {
-          startPoint: "refs/remotes/origin/develop",
-          fetchRemote: "origin",
-          dirName: "single-branch-wt",
-          sessionId: "session-single-branch",
-        },
+        taskId: "task-single-branch",
+        role: "build",
+        runtimeKind: "opencode",
       }),
     );
-    expect(singleInspection.fetchFailure).toBeNull();
-    expect(singleInspection.startPointExists).toBe(true);
-    expect(runGit(singleClone, ["rev-parse", "refs/remotes/origin/develop"])).toBe(
+    expect(runGit(singlePreparedTask.workingDirectory, ["rev-parse", "HEAD"])).toBe(
       fixture.initialDevelop,
     );
+    const taskBranchName = runGit(singlePreparedTask.workingDirectory, [
+      "rev-parse",
+      "--abbrev-ref",
+      "HEAD",
+    ]);
+    expect(
+      runGit(singlePreparedTask.workingDirectory, [
+        "rev-parse",
+        "--abbrev-ref",
+        "--symbolic-full-name",
+        "@{upstream}",
+      ]),
+    ).toBe(`origin/${taskBranchName}`);
+
+    const singleWs = await Effect.runPromise(
+      withWorkspaceSessionTarget(
+        {
+          git: singleEnv.git,
+          filesystem: singleEnv.filesystem,
+          worktreeFiles: singleEnv.worktreeFiles,
+          lifecycle: singleEnv.lifecycle,
+          worktreeStart: singleEnv.worktreeStart,
+          runners: singleEnv.runners.registry,
+        },
+        {
+          owner: { workspaceId: "repo", sessionId: "session-single-branch" },
+          destination: {
+            location: "local_worktree",
+            worktree: { mode: "from_name", name: "single-ws", branchName: "odt/single-ws" },
+          },
+          repoConfig: createWorkspaceRepoConfig(singleClone, singleRunnerId),
+          targetBranch: { remote: "origin", branch: "develop" },
+          runnerId: singleRunnerId,
+        },
+        (target, retain) => {
+          retain();
+          return Effect.succeed(target);
+        },
+      ),
+    );
+    expect(runGit(singleWs.workingDirectory, ["rev-parse", "HEAD"])).toBe(fixture.initialDevelop);
+    expect(
+      runGit(singleWs.workingDirectory, [
+        "rev-parse",
+        "--abbrev-ref",
+        "--symbolic-full-name",
+        "@{upstream}",
+      ]),
+    ).toBe("origin/odt/single-ws");
   });
 
   test("@{upstream} fetches remote tracked upstream, skips fetch for local upstream and existing worktree, and stops on uncovered mapping", async () => {

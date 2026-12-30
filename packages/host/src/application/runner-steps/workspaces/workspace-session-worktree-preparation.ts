@@ -16,8 +16,11 @@ import type {
 import type { WorktreeActionRun, WorktreeActionRunner } from "../../actions/worktree-action-runner";
 import { startupStep, updateStartupSteps } from "../../agent-sessions/session-startup-progress";
 import { copyWorktreeConfiguredFiles } from "../../agent-sessions/worktree-setup-plan";
-import type { RemoteFetchService } from "../../git/remote-fetch-service";
-import { verifyRemoteFetchCoverage } from "../../git/worktree-target-errors";
+import type { RunnerRemoteFetchService } from "../../git/remote-fetch-service";
+import {
+  requireRemoteUpstreamFetchMapping,
+  verifyRemoteFetchCoverage,
+} from "../../git/worktree-target-errors";
 import { validateWorkspaceSessionTarget } from "../../git/workspace-session-target-check";
 import {
   invalidTargetField,
@@ -35,7 +38,7 @@ import {
 /** The machine ports of a Workspace Session worktree preparation and its rollback. */
 type WorkspaceWorktreePreparationPorts = {
   git: MachineGitPort;
-  remoteFetch: RemoteFetchService;
+  remoteFetch: RunnerRemoteFetchService;
   filesystem: Pick<FilesystemPort, "exists">;
   worktreeFiles: Pick<MachineWorktreeFilePort, "copyConfiguredPaths" | "ensureDirectory"> &
     SessionWorktreeRemovalMachinePorts["worktreeFiles"];
@@ -182,6 +185,9 @@ export const prepareWorkspaceWorktree = (
       const { git, worktreeFiles } = ports;
       const { repoPath, workingDirectory, branch, createBranch, upstreamRemote } = input;
       if (input.checkBranch) yield* validateWorktreeBranch(git, repoPath, branch, true);
+      if (createBranch && upstreamRemote) {
+        yield* requireRemoteUpstreamFetchMapping(git, repoPath, upstreamRemote, branch);
+      }
       yield* worktreeFiles.ensureDirectory(input.namespace);
       yield* restore(Effect.void);
       yield* startupStep(
@@ -344,9 +350,15 @@ export const restoreWorkspaceWorktree = (
       }
       const fetchRemote = input.fetchRemote?.trim() || null;
       if (fetchRemote) {
-        yield* restore(
+        const fetched = yield* restore(
           verifyRemoteFetchCoverage(repoPath, fetchRemote, input.startPoint).pipe(
-            Effect.andThen(remoteFetch.fetch({ repoPath, remote: fetchRemote, force: true })),
+            Effect.flatMap((remoteBranch) =>
+              remoteFetch.fetchTargetBranch({
+                repoPath,
+                remote: fetchRemote,
+                branch: remoteBranch,
+              }),
+            ),
             Effect.mapError(
               (cause) =>
                 new HostOperationError({
@@ -358,6 +370,12 @@ export const restoreWorkspaceWorktree = (
             ),
           ),
         );
+        if (fetched.outcome === "missing") {
+          return yield* new HostValidationError({
+            field: "targetBranch",
+            message: `Target branch ${input.targetBranchName} no longer exists on remote ${fetchRemote} for repository ${repoPath}. Retry or select another target branch.`,
+          });
+        }
       }
       if (!(yield* git.referenceExists(repoPath, input.startPoint))) {
         return yield* new HostValidationError({

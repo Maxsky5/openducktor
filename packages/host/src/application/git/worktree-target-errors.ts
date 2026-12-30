@@ -5,6 +5,11 @@ import {
   HostOperationError,
   HostValidationError,
 } from "../../effect/host-errors";
+import {
+  extractRemoteTrackingBranchName,
+  remoteFetchRefspecsCoverBranch,
+} from "../../domain/git/git-fetch-refspecs";
+import type { MachineGitPort } from "../../ports/git-port";
 import { CurrentRunner, type RunnerRegistryPort } from "../../ports/runner-registry-port";
 
 export type WorktreeTargetErrorContext = {
@@ -59,22 +64,47 @@ const targetErrorDetails = (context: WorktreeTargetErrorContext) => {
 export const remoteTrackingRefPrefix = (remote: string): string => `refs/remotes/${remote}/`;
 
 /**
- * Ensures `reference` is covered by `fetchRemote(repoPath, remote)`, which fetches
- * `+refs/heads/*:refs/remotes/${remote}/*` with `--prune`.
+ * Ensures `reference` is a tracking ref under `refs/remotes/<remote>/` and returns its branch name.
  */
-export const verifyRemoteFetchCoverage = (repoPath: string, remote: string, reference: string) => {
-  const prefix = remoteTrackingRefPrefix(remote);
-  if (reference.startsWith(prefix) && reference.length > prefix.length) {
-    return Effect.void;
-  }
-  return Effect.fail(
-    new HostOperationError({
-      operation: "worktreeStart.fetchTarget",
-      message: `Remote fetch for ${remote} updates ${prefix}* and does not cover target reference ${reference}.`,
-      details: { repoPath, remote, reference },
-    }),
-  );
-};
+export const verifyRemoteFetchCoverage = (repoPath: string, remote: string, reference: string) =>
+  Effect.suspend(() => {
+    const branch = extractRemoteTrackingBranchName(remote, reference);
+    if (branch !== null) {
+      return Effect.succeed(branch);
+    }
+    const prefix = remoteTrackingRefPrefix(remote);
+    return Effect.fail(
+      new HostOperationError({
+        operation: "worktreeStart.fetchTarget",
+        message: `Remote fetch for ${remote} updates ${prefix}* and does not cover target reference ${reference}.`,
+        details: { repoPath, remote, reference },
+      }),
+    );
+  });
+
+/**
+ * Ensures `remote.<upstreamRemote>.fetch` maps `refs/heads/<branch>` to
+ * `refs/remotes/<upstreamRemote>/<branch>` before creating a new branch whose upstream will point
+ * at `upstreamRemote`. Preserves the user's existing fetch settings and stops before creation when
+ * Git would refuse to resolve `@{upstream}` for the new branch.
+ */
+export const requireRemoteUpstreamFetchMapping = (
+  git: Pick<MachineGitPort, "readRemoteFetchRefspecs">,
+  repoPath: string,
+  upstreamRemote: string,
+  branch: string,
+) =>
+  Effect.gen(function* () {
+    const refspecs = yield* git.readRemoteFetchRefspecs(repoPath, upstreamRemote);
+    if (remoteFetchRefspecsCoverBranch(refspecs, upstreamRemote, branch)) {
+      return;
+    }
+    return yield* new HostValidationError({
+      field: "upstream",
+      message: `Cannot configure upstream ${upstreamRemote}/${branch} in repository ${repoPath}: remote.${upstreamRemote}.fetch does not map refs/heads/${branch} to refs/remotes/${upstreamRemote}/${branch}. Add a matching fetch refspec (for example, git -C "${repoPath}" config --add remote.${upstreamRemote}.fetch "+refs/heads/*:refs/remotes/${upstreamRemote}/*") or select a local target branch.`,
+      details: { repoPath, branch, upstreamRemote },
+    });
+  });
 
 /** Builds an actionable error when fetching a remote target fails before worktree creation. */
 export const worktreeTargetFetchFailure = (context: WorktreeTargetErrorContext, cause: HostError) =>

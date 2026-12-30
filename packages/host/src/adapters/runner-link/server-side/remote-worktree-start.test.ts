@@ -1,21 +1,35 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { RepoAction } from "@openducktor/contracts";
+import { RUNNER_OPERATIONS, SERVER_REQUESTS } from "@openducktor/contracts/runner-link";
 import { Deferred, Effect, Fiber, Result } from "effect";
 import { withStartupProgress } from "../../../application/agent-sessions/session-startup-progress";
 import { recordStartupProgress } from "../../../application/agent-sessions/test-support/startup-progress-recording";
+import { openEmbeddedRunnerLink } from "../../../composition/node/shared/embedded-runner-link";
 import { HostOperationError, HostValidationError } from "../../../effect/host-errors";
+import { createRunnerSessionJournal } from "../../../infrastructure/runner-link/runner-session-journal";
+import {
+  operationResponder,
+  refuseUnknownCommand,
+} from "../../../interface/runner-link/runner-link-operations";
 import type { RunnerCoreLink } from "../../../test-support/runner-core-link";
 import type { MachineGitPort } from "../../../ports/git-port";
 import type { TaskBranchClaimsPort } from "../../../ports/task-branch-claims-port";
 import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
 import { openRunnerCoreLink } from "../../../test-support/runner-core-link";
 import { waitFor } from "../../../test-support/wait-for";
-import { admitProcessStarts } from "../../../test-support/runner-link-stubs";
+import {
+  admitProcessStarts,
+  ignoreSessionFacts,
+  unservedRunnerOperations,
+  unservedServerRequests,
+} from "../../../test-support/runner-link-stubs";
+import { TEST_RUNNER_ID } from "../../../test-support/runner-id";
 import { createRunnerStoreTestPorts } from "../../../test-support/runner-store-test-doubles";
 import {
   createFilesystemPortTestDouble,
   createGitPortTestDouble,
   createWorktreeFilePortTestDouble,
+  unexpectedEffectCall,
 } from "../../../test-support/service-test-doubles";
 import { createTaskBranchClaimsTestDouble } from "../../../test-support/task-store-test-double";
 import { createRemoteCheckoutReads, createRemoteWorktreeStart } from "./remote-worktree-start";
@@ -472,7 +486,7 @@ describe("remote worktree starts", () => {
     expect(pty.operations).toContain("terminate");
   });
 
-  test("fetches the remote before reading refs for both capable and legacy runners", async () => {
+  test("fetches target refs on capable runners and blocks unverified remote starts on older runners", async () => {
     const fetchCalls: string[] = [];
     let refUpdated = false;
     const link = await openRunnerCoreLink(
@@ -531,9 +545,221 @@ describe("remote worktree starts", () => {
         capableInspection.worktree.success.references[0]?.exists,
     ).toEqual(Result.succeed(true));
 
-    refUpdated = false;
-    const legacyStarts = createRemoteWorktreeStart(link.runner, Effect.succeed(new Set()));
-    const legacyWs = await Effect.runPromise(
+    // Simulate an older runner lacking `worktree.fetch_target.v1` over a real embedded runner link:
+    // its wire handlers return pre-capability responses without `fetch`/`fetchFailure`, and
+    // `git.fetchRemoteShared` must not be called as an unverified worktree fetch.
+    const legacyOperations: string[] = [];
+    let legacyWorktreeExists = false;
+    const legacyResponder = operationResponder(
+      RUNNER_OPERATIONS,
+      {
+        ...unservedRunnerOperations(),
+        "filesystem.canonicalize": ({ path }) =>
+          Effect.sync(() => {
+            legacyOperations.push("filesystem.canonicalize");
+            return path;
+          }),
+        "git.isGitRepository": () =>
+          Effect.sync(() => {
+            legacyOperations.push("git.isGitRepository");
+            return true;
+          }),
+        "git.fetchRemoteShared": () =>
+          Effect.die(
+            new Error("older runner fetch must not be used for unverified worktree starts"),
+          ),
+        "worktreeStart.inspectTask": (taskArgs) =>
+          Effect.sync(() => {
+            legacyOperations.push("worktreeStart.inspectTask");
+            if (taskArgs.fetchRemote !== undefined) {
+              throw new Error("older runner must not receive fetchRemote");
+            }
+            return {
+              canonicalRepoPath: "/repo",
+              isGitRepository: true,
+              worktree: {
+                ok: true,
+                value: legacyWorktreeExists
+                  ? { exists: true, checkout: { ok: true, value: null } }
+                  : {
+                      exists: false,
+                      references: taskArgs.references.map((reference) => ({
+                        reference,
+                        exists: { ok: true, value: true },
+                      })),
+                      branchRefs: { ok: true, value: { refs: [], remotes: ["origin"] } },
+                    },
+              },
+            };
+          }),
+        "worktreeStart.inspectWorkspaceRepository": (wsArgs) =>
+          Effect.sync(() => {
+            legacyOperations.push("worktreeStart.inspectWorkspaceRepository");
+            if (wsArgs.newWorktree?.fetchRemote !== undefined) {
+              throw new Error("older runner must not receive fetchRemote");
+            }
+            return {
+              repoPath: "/repo",
+              isGitRepository: true,
+              startPointExists: true,
+              worktree: {
+                dirName: "chat",
+                workingDirectory: "/worktrees/repo/workspace-sessions/chat",
+                gatePath: "/worktrees/repo/workspace-sessions/chat",
+              },
+            };
+          }),
+        "worktreeStart.restoreWorkspace": (restoreArgs, _signal, emit) =>
+          Effect.sync(() => {
+            legacyOperations.push("worktreeStart.restoreWorkspace");
+            if (restoreArgs.fetchRemote !== undefined) {
+              throw new Error("older runner must not receive fetchRemote");
+            }
+            emit?.({ type: "prepared", prepared: { terminalIds: [] } });
+            return null;
+          }),
+      },
+      refuseUnknownCommand,
+    );
+    const legacyLink = await openEmbeddedRunnerLink({
+      runnerId: TEST_RUNNER_ID,
+      appVersion: "1.6.0-beta.1",
+      recovery: {
+        admission: { runnerId: TEST_RUNNER_ID, serverId: crypto.randomUUID(), appliedCursor: 0 },
+        durable: createRunnerSessionJournal({
+          lastCursor: () => Effect.succeed(0),
+          readAfter: () => Effect.succeed({ lastCursor: 0, rows: [] }),
+          prune: () => Effect.void,
+          append: unexpectedEffectCall("runner", "appendSessionFact"),
+        }),
+        readCommitted: () => Effect.succeed(0),
+      },
+      runnerSide: () => legacyResponder,
+      serverSide: () => ({
+        responder: operationResponder(
+          SERVER_REQUESTS,
+          { ...unservedServerRequests(), ...admitProcessStarts },
+          refuseUnknownCommand,
+        ),
+        onHostEvent: () => {},
+        onHostEventBatch: () => {},
+        applySessionFact: ignoreSessionFacts,
+      }),
+      reportFailure: (cause) => {
+        throw cause;
+      },
+    });
+    await legacyLink.startJournal();
+    links.push({
+      exchange: legacyLink.serverEnd.exchange,
+      capabilities: new Set(),
+      runner: legacyLink.serverEnd.runner,
+      relayCommand: legacyLink.serverEnd.relayCommand,
+      awaitJournalApplied: legacyLink.serverEnd.awaitJournalApplied,
+      server: legacyLink.runnerEnd.server,
+      publishHostEvent: legacyLink.runnerEnd.publishHostEvent,
+      close: legacyLink.close,
+    });
+
+    const legacyStarts = createRemoteWorktreeStart(
+      legacyLink.serverEnd.runner,
+      Effect.succeed(new Set()),
+    );
+
+    // 1. New task with explicit remote target stops before creation and requires runner update.
+    const legacyRemoteTask = await Effect.runPromise(
+      legacyStarts.inspectTask({
+        repoPath: "/repo",
+        workspaceId: "repo",
+        taskId: "task-remote",
+        role: "build",
+        targetWorkingDirectory: null,
+        references: ["refs/remotes/origin/main"],
+        fetchRemote: "origin",
+      }),
+    );
+    expect(legacyRemoteTask.worktree !== null && Result.isSuccess(legacyRemoteTask.worktree)).toBe(
+      true,
+    );
+    if (
+      legacyRemoteTask.worktree === null ||
+      !Result.isSuccess(legacyRemoteTask.worktree) ||
+      legacyRemoteTask.worktree.success.exists
+    ) {
+      throw new Error("expected missing worktree fetch failure");
+    }
+    expect(
+      legacyRemoteTask.worktree.success.fetch &&
+        Result.isFailure(legacyRemoteTask.worktree.success.fetch) &&
+        legacyRemoteTask.worktree.success.fetch.failure.message,
+    ).toContain("worktree.fetch_target.v1");
+
+    // 2. New task with @{upstream} also stops before creation on older runners.
+    const legacyUpstreamTask = await Effect.runPromise(
+      legacyStarts.inspectTask({
+        repoPath: "/repo",
+        workspaceId: "repo",
+        taskId: "task-upstream",
+        role: "build",
+        targetWorkingDirectory: null,
+        references: ["@{upstream}"],
+        fetchRemote: null,
+      }),
+    );
+    if (
+      legacyUpstreamTask.worktree === null ||
+      !Result.isSuccess(legacyUpstreamTask.worktree) ||
+      legacyUpstreamTask.worktree.success.exists
+    ) {
+      throw new Error("expected missing worktree upstream failure");
+    }
+    expect(
+      legacyUpstreamTask.worktree.success.fetch &&
+        Result.isFailure(legacyUpstreamTask.worktree.success.fetch) &&
+        legacyUpstreamTask.worktree.success.fetch.failure.message,
+    ).toContain("Update the runner");
+
+    // 3. Reusing an existing task worktree still succeeds on older runners (even with @{upstream}).
+    legacyWorktreeExists = true;
+    const legacyExistingTask = await Effect.runPromise(
+      legacyStarts.inspectTask({
+        repoPath: "/repo",
+        workspaceId: "repo",
+        taskId: "task-existing",
+        role: "build",
+        targetWorkingDirectory: null,
+        references: ["@{upstream}"],
+        fetchRemote: null,
+      }),
+    );
+    expect(
+      legacyExistingTask.worktree !== null &&
+        Result.isSuccess(legacyExistingTask.worktree) &&
+        legacyExistingTask.worktree.success.exists,
+    ).toBe(true);
+
+    // 4. Local-only targets still succeed on older runners.
+    legacyWorktreeExists = false;
+    const legacyLocalTask = await Effect.runPromise(
+      legacyStarts.inspectTask({
+        repoPath: "/repo",
+        workspaceId: "repo",
+        taskId: "task-local",
+        role: "build",
+        targetWorkingDirectory: null,
+        references: ["refs/heads/local-only"],
+        fetchRemote: null,
+      }),
+    );
+    expect(
+      legacyLocalTask.worktree !== null &&
+        Result.isSuccess(legacyLocalTask.worktree) &&
+        !legacyLocalTask.worktree.success.exists &&
+        legacyLocalTask.worktree.success.references[0]?.exists,
+    ).toEqual(Result.succeed(true));
+
+    // 5. Workspace Session creation with remote target stops before creation; local/pinned succeed.
+    const legacyWsRemote = await Effect.runPromise(
       legacyStarts.inspectWorkspaceRepository({
         workspaceId: "repo",
         repoPath: "/repo",
@@ -545,8 +771,60 @@ describe("remote worktree starts", () => {
         },
       }),
     );
-    expect(fetchCalls).toEqual(["origin", "origin"]);
-    expect(legacyWs.startPointExists).toBe(true);
-    expect(legacyWs.fetchFailure).toBeNull();
+    expect(legacyWsRemote.fetchFailure?.message).toContain("worktree.fetch_target.v1");
+    expect(legacyWsRemote.worktree).toBeNull();
+
+    const legacyWsLocal = await Effect.runPromise(
+      legacyStarts.inspectWorkspaceRepository({
+        workspaceId: "repo",
+        repoPath: "/repo",
+        newWorktree: {
+          startPoint: "refs/heads/local-only",
+          fetchRemote: null,
+          dirName: "chat",
+          sessionId: "s2",
+        },
+      }),
+    );
+    expect(legacyWsLocal.fetchFailure).toBeNull();
+    expect(legacyWsLocal.startPointExists).toBe(true);
+
+    // 6. Workspace Session restore with remote target stops before creation; local target succeeds.
+    const legacyRestoreRemoteError = await Effect.runPromise(
+      Effect.flip(
+        legacyStarts.restoreWorkspace({
+          workspaceId: "repo",
+          sessionId: "s1",
+          repoPath: "/repo",
+          protectedBranch: "main",
+          workingDirectory: "/worktrees/repo/workspace-sessions/chat",
+          branch: "odt/chat",
+          startPoint: "refs/remotes/origin/main",
+          fetchRemote: "origin",
+          targetBranchName: "origin/main",
+          copyPaths: [],
+          actions: noActions,
+        }),
+      ),
+    );
+    expect(legacyRestoreRemoteError.message).toContain("worktree.fetch_target.v1");
+
+    const legacyRestoreLocal = await Effect.runPromise(
+      legacyStarts.restoreWorkspace({
+        workspaceId: "repo",
+        sessionId: "s2",
+        repoPath: "/repo",
+        protectedBranch: "main",
+        workingDirectory: "/worktrees/repo/workspace-sessions/chat",
+        branch: "odt/chat",
+        startPoint: "refs/heads/local-only",
+        fetchRemote: null,
+        targetBranchName: "local-only",
+        copyPaths: [],
+        actions: noActions,
+      }),
+    );
+    expect(legacyRestoreLocal.terminalIds).toEqual([]);
+    expect(legacyOperations).not.toContain("git.fetchRemoteShared");
   });
 });

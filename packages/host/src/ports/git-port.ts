@@ -381,10 +381,22 @@ export type MachineGitPort = {
     targetBranch: string,
   ): Effect.Effect<string[], GitPortError>;
   /**
-   * Fetches every branch of one remote and prunes deleted branches. Git and SSH never ask for
-   * input, so a fetch that needs credentials fails. FETCH_HEAD does not change. Returns the output.
+   * Fetches the configured refspecs of one remote and prunes deleted branches. Git and SSH never
+   * ask for input, so a fetch that needs credentials fails. FETCH_HEAD does not change. Returns
+   * the output.
    */
   fetchRemote(repoPath: string, remote: string): Effect.Effect<string, GitPortError>;
+  /**
+   * Fetches one branch of `remote` into `refs/remotes/<remote>/<branch>` without pruning other
+   * tracking refs. Returns `missing` when the remote branch no longer exists.
+   */
+  fetchRemoteTargetBranch(
+    repoPath: string,
+    remote: string,
+    branch: string,
+  ): Effect.Effect<{ outcome: "fetched"; output: string } | { outcome: "missing" }, GitPortError>;
+  /** Reads the configured `remote.<remote>.fetch` refspecs of a repository. */
+  readRemoteFetchRefspecs(repoPath: string, remote: string): Effect.Effect<string[], GitPortError>;
   /** Lists the references that match `for-each-ref` patterns, with their commit and tree. */
   listRefTips(repoPath: string, patterns: string[]): Effect.Effect<GitRefTip[], GitPortError>;
   /** Lists the full names of the references that match `for-each-ref` patterns, and nothing else. */

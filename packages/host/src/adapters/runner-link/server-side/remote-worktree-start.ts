@@ -27,6 +27,15 @@ import { runnerCaller } from "../link-caller";
 
 const asHostError = keepOrWrap(HOST_ERRORS);
 const asGitPortError = keepOrWrap(GIT_PORT_ERRORS);
+const UPSTREAM_TARGET_REF = "@{upstream}";
+
+const unsupportedRunnerWorktreeFetchError = (repoPath: string) =>
+  new HostOperationError({
+    operation: "worktreeStart.fetchTarget",
+    message:
+      "This runner does not support target-verified remote fetches (worktree.fetch_target.v1). Update the runner to the latest version before creating a worktree from a remote target.",
+    details: { repoPath, capability: RUNNER_WORKTREE_FETCH_CAPABILITY },
+  });
 
 /** Reads a read outcome of the runner: the value, or the typed error of its failure. */
 const decodeOutcome = <Encoded, Value>(
@@ -171,13 +180,15 @@ export const createRemoteWorktreeStart = (
     inspectTask: (input) =>
       Effect.gen(function* () {
         const remote = input.fetchRemote?.trim() || null;
-        if (!remote || (yield* supportsWorktreeFetch)) {
+        const needsTargetFetch = remote !== null || input.references.includes(UPSTREAM_TARGET_REF);
+        if (!needsTargetFetch || (yield* supportsWorktreeFetch)) {
           const { fetchRemote: _ignored, ...base } = input;
           const payload = remote ? { ...base, fetchRemote: remote } : base;
           return decodeTaskInspection(yield* host("worktreeStart.inspectTask", payload));
         }
-        // An older runner lacks `worktree.fetch_target.v1`: inspect first, fetch only when a new
-        // worktree will be created, then re-read refs after the fetch finishes.
+        // An older runner lacks `worktree.fetch_target.v1`, so it cannot guarantee a fetch that
+        // covers the selected remote target or `@{upstream}`. Still inspect first so reusing an
+        // existing task worktree continues to work without requiring a runner update.
         const { fetchRemote: _ignored, ...legacyInput } = input;
         const first = decodeTaskInspection(yield* host("worktreeStart.inspectTask", legacyInput));
         if (
@@ -188,41 +199,15 @@ export const createRemoteWorktreeStart = (
         ) {
           return first;
         }
-        const fetched = yield* Effect.result(
-          git("git.fetchRemoteShared", {
-            repoPath: first.canonicalRepoPath,
-            remote,
-            force: true,
+        return {
+          ...first,
+          worktree: Result.succeed({
+            exists: false as const,
+            fetch: Result.fail(unsupportedRunnerWorktreeFetchError(first.canonicalRepoPath)),
+            references: [],
+            branchRefs: Result.succeed({ refs: [], remotes: [] }),
           }),
-        );
-        if (Result.isFailure(fetched)) {
-          return {
-            ...first,
-            worktree: Result.succeed({
-              exists: false as const,
-              fetch: Result.fail(fetched.failure),
-              references: [],
-              branchRefs: Result.succeed({ refs: [], remotes: [] }),
-            }),
-          };
-        }
-        const refreshed = decodeTaskInspection(
-          yield* host("worktreeStart.inspectTask", legacyInput),
-        );
-        if (
-          refreshed.worktree !== null &&
-          Result.isSuccess(refreshed.worktree) &&
-          !refreshed.worktree.success.exists
-        ) {
-          return {
-            ...refreshed,
-            worktree: Result.succeed({
-              ...refreshed.worktree.success,
-              fetch: Result.succeed(undefined),
-            }),
-          };
-        }
-        return refreshed;
+        };
       }),
     prepareTask: (input) =>
       runPreparation(runner, "worktreeStart.prepareTask", (onEvent) =>
@@ -267,26 +252,13 @@ export const createRemoteWorktreeStart = (
             worktree: null,
           };
         }
-        const fetched = yield* Effect.result(
-          git("git.fetchRemoteShared", { repoPath: canonicalRepoPath, remote, force: true }),
-        );
-        if (Result.isFailure(fetched)) {
-          return {
-            repoPath: canonicalRepoPath,
-            isGitRepository: true,
-            startPointExists: null,
-            fetchFailure: fetched.failure,
-            worktree: null,
-          };
-        }
-        const { fetchRemote: _ignored, ...legacyWorktree } = input.newWorktree!;
-        return decodeWorkspaceInspection(
-          yield* host("worktreeStart.inspectWorkspaceRepository", {
-            ...input,
-            repoPath: canonicalRepoPath,
-            newWorktree: legacyWorktree,
-          }),
-        );
+        return {
+          repoPath: canonicalRepoPath,
+          isGitRepository: true,
+          startPointExists: null,
+          fetchFailure: unsupportedRunnerWorktreeFetchError(canonicalRepoPath),
+          worktree: null,
+        };
       }),
     inspectWorkspaceWorktree: (input) =>
       host("worktreeStart.inspectWorkspaceWorktree", input).pipe(
@@ -316,27 +288,7 @@ export const createRemoteWorktreeStart = (
             (onEvent) => host("worktreeStart.restoreWorkspace", payload, onEvent),
           );
         }
-        yield* git("git.fetchRemoteShared", {
-          repoPath: input.repoPath,
-          remote,
-          force: true,
-        }).pipe(
-          Effect.mapError(
-            (cause) =>
-              new HostOperationError({
-                operation: "worktreeStart.fetchTarget",
-                message: cause.message,
-                cause,
-                details: { repoPath: input.repoPath, remote, targetBranch: input.targetBranchName },
-              }),
-          ),
-        );
-        const { fetchRemote: _ignored, ...legacyInput } = input;
-        return yield* runPreparation<RestoredWorktreeSetup>(
-          runner,
-          "worktreeStart.restoreWorkspace",
-          (onEvent) => host("worktreeStart.restoreWorkspace", legacyInput, onEvent),
-        );
+        return yield* Effect.fail(unsupportedRunnerWorktreeFetchError(input.repoPath));
       }),
     rollbackRestoredWorkspace: (input) =>
       host("worktreeStart.rollbackRestoredWorkspace", input).pipe(Effect.asVoid),
