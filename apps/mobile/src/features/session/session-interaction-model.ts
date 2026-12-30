@@ -11,6 +11,7 @@ export type SessionInteractionInput = {
   /** The failure of the session read model of the workspace, or null. */
   readModelFailure: string | null;
   sessionPresent: boolean;
+  historyNeedsRefresh: boolean;
   /** A fault that the session read model reports for this session, or null. */
   faultMessage: string | null;
   preparation: { ready: boolean; error: string | null };
@@ -72,6 +73,9 @@ export const resolveSessionInteraction = (
   // The host writes a session fault and a failed preparation into the transcript as an error.
   if (input.faultMessage) return blocked(input.faultMessage, { reasonShown: true });
   if (input.preparation.error) return blocked(input.preparation.error, { reasonShown: true });
+  if (input.historyNeedsRefresh) {
+    return blocked("Refresh the conversation before sending messages.", { reasonShown: true });
+  }
   // The Send button stays dimmed until the session is ready. It turns only for a send.
   if (!input.preparation.ready) {
     return blocked("Getting the session ready.", { reasonShown: true, settling: true });

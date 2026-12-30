@@ -290,7 +290,10 @@ export type OpenHostChannelOptions = {
   open(
     onFrame: (frame: Uint8Array) => void,
     onClose: (cause?: unknown) => void,
+    events?: Uint8Array,
   ): Promise<RemoteSocketConnection>;
+  /** Carry events.open on the socket upgrade when the host agreed to process it there. */
+  openWithEvents?: boolean;
   /** The lifetime of this channel. Its abort closes the session. */
   signal: AbortSignal;
   cursors: HostChannelCursors;
@@ -325,6 +328,7 @@ const scheduleTimeout = (callback: () => void, delayMs: number): (() => void) =>
  */
 export const openHostChannel = async ({
   open,
+  openWithEvents,
   signal,
   cursors,
   handlers,
@@ -340,9 +344,11 @@ export const openHostChannel = async ({
     cancelSilence?.();
     cancelSilence = schedule(() => onLost({ reason: "silent" }), HOST_CHANNEL_SILENCE_LIMIT_MS);
   };
+  const initial = openWithEvents ? Promise.withResolvers<Uint8Array>() : null;
   const session = createHostChannelSession({
     onRequest,
     send: (frame) => {
+      if (!socket && initial) return initial.resolve(frame);
       if (!socket) throw new Error("The host channel is not open.");
       void socket.send(frame).catch((cause: unknown) => onLost({ reason: "send_failed", cause }));
     },
@@ -368,31 +374,40 @@ export const openHostChannel = async ({
     },
     { once: true },
   );
-  socket = await open(
-    (frame) => {
-      if (signal.aborted) return;
-      onFrame?.();
-      watchSilence();
-      try {
-        session.receive(frame);
-      } catch (cause) {
-        onLost({ reason: "unreadable", cause });
-      }
+  const connect = async (events?: Uint8Array) => {
+    socket = await open(
+      (frame) => {
+        if (signal.aborted) return;
+        onFrame?.();
+        watchSilence();
+        try {
+          session.receive(frame);
+        } catch (cause) {
+          onLost({ reason: "unreadable", cause });
+        }
+      },
+      (cause) => onLost({ reason: "closed", cause }),
+      events,
+    );
+    signal.throwIfAborted();
+    watchSilence();
+  };
+  if (!initial) await connect();
+  // Register the request before the upgrade. The first reply can arrive in the same packet.
+  const replay = session.request(
+    {
+      method: "events.open",
+      cursor: cursors.hostEvents,
+      notificationCursor: cursors.notifications,
     },
-    (cause) => onLost({ reason: "closed", cause }),
+    signal,
   );
-  signal.throwIfAborted();
-  watchSilence();
+  const reply = initial
+    ? (await Promise.all([replay, initial.promise.then(connect)]))[0]
+    : await replay;
   const opened = (handlers.newerHostData === null ? readExact : readWire)(
     hostEventsOpenedSchema,
-    await session.request(
-      {
-        method: "events.open",
-        cursor: cursors.hostEvents,
-        notificationCursor: cursors.notifications,
-      },
-      signal,
-    ),
+    reply,
   );
   if (opened.status !== "read")
     throw new HostChannelProtocolError(

@@ -25,7 +25,11 @@ import {
 } from "./session-owner-model";
 import { readSessionRoute, readSessionRouteTitle } from "./session-route";
 import type { SessionTarget } from "./session-target";
-import { deriveLiveTranscriptState, mergePendingCounts } from "./session-transcript-state";
+import {
+  deriveLiveTranscriptState,
+  historyNeedsRefresh,
+  mergePendingCounts,
+} from "./session-transcript-state";
 import { visibleSessionTargetFor } from "./session-visible-target";
 import { workspaceSessionRecord } from "@openducktor/frontend-core/test-support/workspace-session-fixtures";
 
@@ -306,6 +310,7 @@ describe("resolveSessionInteraction", () => {
     readModelReady: true,
     readModelFailure: null,
     sessionPresent: true,
+    historyNeedsRefresh: false,
     faultMessage: null,
     preparation: { ready: true, error: null },
   };
@@ -353,6 +358,19 @@ describe("resolveSessionInteraction", () => {
       settling: true,
     });
   });
+
+  test.each(["unverified", "stale", "refreshing"] as const)(
+    "keeps commands paused with %s history after the connection opens",
+    (historyLoadState) => {
+      const session = createAgentSessionFixture({ historyLoadState });
+      expect(
+        resolveSessionInteraction({ ...ready, historyNeedsRefresh: historyNeedsRefresh(session) }),
+      ).toMatchObject({
+        canInteract: false,
+        reasonShown: true,
+      });
+    },
+  );
 
   test("leaves to the error row only a reason that no other part of the screen shows", () => {
     const shown = (input: Partial<SessionInteractionInput>) =>
@@ -424,13 +442,95 @@ describe("deriveLiveTranscriptState", () => {
     );
   });
 
-  test("hides the transcript of a working session while the app resumes", () => {
+  test("waits for replay when a working session has no previous messages", () => {
     const kind = (status: "idle" | "running", resuming: boolean) =>
       deriveLiveTranscriptState({ ...live("loaded", status, resuming), readModelLoadState: READY })
         .kind;
     expect(kind("running", true)).toBe("session_loading");
     expect(kind("idle", true)).toBe("visible");
     expect(kind("running", false)).toBe("visible");
+  });
+
+  const message = {
+    id: "assistant-1",
+    role: "assistant" as const,
+    content: "Last known response",
+    timestamp: "2026-02-22T08:00:03.000Z",
+  };
+  const warm = {
+    ...live("loaded", "running", true),
+    session: createAgentSessionFixture({
+      ...identity,
+      status: "running",
+      historyLoadState: "loaded",
+      messages: [message],
+    }),
+    readModelLoadState: READY,
+  };
+
+  test("keeps a working transcript visible until replay finishes", () => {
+    expect(deriveLiveTranscriptState(warm)).toEqual({ kind: "visible", refreshing: true });
+    expect(deriveLiveTranscriptState({ ...warm, resuming: false })).toEqual({ kind: "visible" });
+    expect(historyNeedsRefresh(warm.session)).toBe(false);
+  });
+
+  test.each(["unverified", "stale", "refreshing"] as const)(
+    "shows the cached transcript while %s history catches up after replay",
+    (historyLoadState) => {
+      const session = { ...warm.session, historyLoadState };
+      expect(deriveLiveTranscriptState({ ...warm, session, resuming: false })).toEqual({
+        kind: "visible",
+        refreshing: true,
+      });
+    },
+  );
+
+  test.each(["not_requested", "loading"] as const)(
+    "does not show a live tail with %s history as a cached conversation",
+    (historyLoadState) => {
+      const session = { ...warm.session, historyLoadState };
+      expect(deriveLiveTranscriptState({ ...warm, session })).toEqual({
+        kind: "session_loading",
+        reason: "history",
+      });
+    },
+  );
+
+  test.each(["stale", "refreshing"] as const)(
+    "keeps the loader when %s history has no cached messages",
+    (historyLoadState) => {
+      const session = createAgentSessionFixture({ historyLoadState, messages: [] });
+      expect(deriveLiveTranscriptState({ ...warm, session, resuming: false })).toEqual({
+        kind: "session_loading",
+        reason: "history",
+      });
+    },
+  );
+
+  test("preserves a history warning during resume and stops reporting a refresh after a read model failure", () => {
+    const historyFailure = {
+      code: "request_failed" as const,
+      summary: "History unavailable.",
+      detail: "Offline.",
+    };
+    const session = { ...warm.session, historyLoadState: "stale" as const };
+    expect(
+      deriveLiveTranscriptState({
+        ...warm,
+        session: { ...session, historyLoadFailure: historyFailure },
+      }),
+    ).toEqual({
+      kind: "visible",
+      historyFailure,
+    });
+    expect(deriveLiveTranscriptState({ ...warm, session, readModelLoadState: failed })).toEqual({
+      kind: "visible",
+    });
+  });
+
+  test("rejects cached messages from another session", () => {
+    const session = { ...warm.session, externalSessionId: "another-session" };
+    expect(() => deriveLiveTranscriptState({ ...warm, session })).toThrow("belong to");
   });
 });
 

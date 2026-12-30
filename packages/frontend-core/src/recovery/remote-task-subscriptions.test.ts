@@ -62,6 +62,7 @@ test("restores task delivery after disconnect during acknowledgement and after i
       }),
   });
   let subscriptions!: RemoteTaskSubscriptions;
+  const replays: boolean[] = [];
   const remote = createRemoteHostClient(
     "https://host.example/remote",
     {
@@ -71,7 +72,9 @@ test("restores task delivery after disconnect during acknowledgement and after i
       optionalCapabilities: [],
     },
     transport,
-    () => subscriptions.synchronize(),
+    async () => {
+      replays.push(await subscriptions.synchronize());
+    },
   );
   subscriptions = createRemoteTaskSubscriptions(remote);
   remote.subscribeState((state) => {
@@ -127,6 +130,7 @@ test("restores task delivery after disconnect during acknowledgement and after i
     remote.setActive(true);
     await remote.connect();
     expect(creates).toBe(3);
+    expect(replays).toEqual([false, false, true]);
     const event: ExternalTaskSyncEvent = {
       kind: "external_task_created",
       workspaceId: "workspace-1",

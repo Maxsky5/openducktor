@@ -1,4 +1,4 @@
-import type { Query, QueryClient } from "@tanstack/react-query";
+import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 import { isConnectionFailure } from "../lib/command-outcome";
 import "../queries/query-meta";
 import { connectionReconnectedEvent, type ReconnectionCoverage } from "./connection-control-events";
@@ -16,10 +16,12 @@ export const synchronizeConnectionState = async (
   listeners: Iterable<ConnectionControlListener>,
   missedEvents: boolean,
   coverage: ReconnectionCoverage,
-  restoreOwners?: () => Promise<void>,
+  restoreOwners?: (replayed: Set<Query>) => Promise<void>,
+  backgroundKey?: QueryKey,
 ): Promise<void> => {
   // A full read from this admission already covers the query. A local patch, a read
   // from the previous connection or a later invalidation cannot give that guarantee.
+  const replayed = new Set<Query>();
   const startedHere = new Set<Query>();
   const refreshed = new Set<Query>();
   const stop = queryClient.getQueryCache().subscribe((event) => {
@@ -27,12 +29,14 @@ export const synchronizeConnectionState = async (
     const { query, action } = event;
     if (action.type === "fetch") {
       refreshed.delete(query);
+      replayed.delete(query);
       startedHere.add(query);
     } else if (action.type === "success" && !action.manual && startedHere.delete(query)) {
       refreshed.add(query);
     } else if (action.type === "invalidate" || action.type === "error") {
       startedHere.delete(query);
       refreshed.delete(query);
+      replayed.delete(query);
     }
   });
   try {
@@ -44,7 +48,7 @@ export const synchronizeConnectionState = async (
         query.state.data === undefined &&
         query.state.fetchStatus === "fetching",
     });
-    if (restoreOwners) await restoreOwners();
+    if (restoreOwners) await restoreOwners(replayed);
     const event = connectionReconnectedEvent(missedEvents, coverage);
     await Promise.all(Array.from(listeners, async (listener) => listener(event)));
   } finally {
@@ -53,11 +57,35 @@ export const synchronizeConnectionState = async (
   const remaining = {
     predicate: (query: Query) =>
       hostQueries.predicate(query) &&
-      (!refreshed.has(query) || query.state.isInvalidated || query.state.status !== "success"),
+      ((!refreshed.has(query) && !replayed.has(query)) ||
+        query.state.isInvalidated ||
+        query.state.status !== "success"),
   };
+  // Only an existing value can serve its view during a background refresh. A reset
+  // or invalidation during replay still requires a new baseline before admission.
+  const background = new Set(
+    backgroundKey
+      ? queryClient.getQueryCache().findAll({
+          queryKey: backgroundKey,
+          type: "active",
+          predicate: (query) =>
+            remaining.predicate(query) &&
+            query.state.status === "success" &&
+            !query.state.isInvalidated,
+        })
+      : [],
+  );
   await queryClient.invalidateQueries({ ...remaining, refetchType: "none" });
   const started = Date.now();
-  await queryClient.refetchQueries({ ...remaining, type: "active" });
+  if (background.size)
+    void queryClient.refetchQueries({
+      type: "active",
+      predicate: (query) => background.has(query),
+    });
+  await queryClient.refetchQueries({
+    type: "active",
+    predicate: (query) => !background.has(query) && remaining.predicate(query),
+  });
   // A read that the host answers with an error shows that error in its own view. Only a lost
   // connection fails the barrier, so the next attempt reads again.
   const lost = queryClient

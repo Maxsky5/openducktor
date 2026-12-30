@@ -11,6 +11,7 @@ import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { Button } from "@/ui/button";
 import { SessionNoticeRow } from "./session-notice-row";
+import { hasCachedTranscript } from "./session-transcript-state";
 import { useSessionScreen } from "./session-target";
 import { useSessionSelector } from "@openducktor/frontend-core/sessions/use-session-selector";
 
@@ -46,8 +47,11 @@ const sameLoadFacts = (left: AgentSessionState | null, right: AgentSessionState 
 export function SessionLoaders(): ReactElement | null {
   const { target, interaction } = useSessionScreen();
   const session = useSessionSelector(target.identity, wholeSession, sameLoadFacts);
-  const { sessionReadModelLoadState: readModel, reloadSessionReadModel } =
-    useAgentSessionReadModelStateContext(target.identity.runnerId);
+  const {
+    sessionReadModelLoadState: readModel,
+    reloadSessionReadModel,
+    getSessionFault,
+  } = useAgentSessionReadModelStateContext(target.identity.runnerId);
   const load = { session, runtimeReadinessState: interaction.runtimeReadiness.state };
   useSelectedSessionHistoryLoad(load);
   const contextError = useSelectedSessionContextLoad(
@@ -56,13 +60,16 @@ export function SessionLoaders(): ReactElement | null {
   // Until the history shows, the transcript names this failure with its own Retry.
   const historyShown =
     session !== null &&
-    !isAgentSessionTranscriptLoading(
-      deriveLoadedAgentSessionTranscriptState({
-        session,
-        runtimeReadinessState: load.runtimeReadinessState,
-      }),
-    );
-  if (historyShown && readModel.kind === "failed") {
+    (hasCachedTranscript(session) ||
+      !isAgentSessionTranscriptLoading(
+        deriveLoadedAgentSessionTranscriptState({
+          session,
+          runtimeReadinessState: load.runtimeReadinessState,
+        }),
+      ));
+  const failure =
+    readModel.kind === "failed" ? readModel.message : getSessionFault(target.identity)?.message;
+  if (historyShown && failure) {
     return (
       <View style={styles.wrap}>
         <SessionNoticeRow
@@ -74,11 +81,12 @@ export function SessionLoaders(): ReactElement | null {
               icon="refresh-ccw"
               variant="outline"
               size="sm"
+              command
               onPress={reloadSessionReadModel}
             />
           }
         >
-          {readModel.message}
+          {failure}
         </SessionNoticeRow>
       </View>
     );

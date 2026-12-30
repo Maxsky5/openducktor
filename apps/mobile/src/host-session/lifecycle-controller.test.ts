@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { afterEach, describe, expect, jest, setSystemTime, test } from "bun:test";
 import { REMOTE_HOST_CHANNEL_PROBE_CAPABILITY, type RemoteFailure } from "@openducktor/contracts";
 import type { RemoteConnectionState } from "@openducktor/host-client/remote";
 import { manualSource } from "../test-support/manual-source";
@@ -369,6 +369,29 @@ describe("lifecycle controller", () => {
     connection.emit({ status: "connected", generation: 3 });
     expect(controller.resuming()).toBe(false);
     controller.stop();
+  });
+
+  test("a slow link change never reports the old probe as the current attempt's failure", () => {
+    jest.useFakeTimers();
+    const f = setup();
+    try {
+      f.connection.emit({
+        status: "connected",
+        generation: 1,
+        capabilities: [REMOTE_HOST_CHANNEL_PROBE_CAPABILITY],
+      });
+      f.holdCheck();
+      f.networkSource.emit({ isConnected: true, type: "CELLULAR" });
+      f.connection.emit({ status: "disconnected", generation: 1, failure: unreachable });
+      f.connection.emit({ status: "connecting", generation: 2 });
+      jest.advanceTimersByTime(RESUME_GRACE_MS + 1);
+      expect(f.controller.resuming()).toBe(true);
+      f.connection.emit({ status: "disconnected", generation: 2, failure: unreachable });
+      expect(f.controller.resuming()).toBe(false);
+    } finally {
+      f.controller.stop();
+      jest.useRealTimers();
+    }
   });
 
   test("ends resuming with a failure after the grace, so the phase shows it", () => {

@@ -11,6 +11,7 @@ import { openRemoteSocket } from "@openducktor/host-client/remote/socket";
 import {
   HOST_CHANNEL_SUBPROTOCOL,
   REMOTE_HOST_CHANNEL_PROBE_CAPABILITY,
+  REMOTE_HOST_CHANNEL_OPEN_CAPABILITY,
 } from "@openducktor/contracts";
 import {
   startLifecycleController,
@@ -249,6 +250,7 @@ test(
           await remote.remote.retry();
           const reconnected = remote.remote.readState();
           assert.equal(reconnected.status, "connected");
+          assert.ok(reconnected.capabilities?.includes(REMOTE_HOST_CHANNEL_OPEN_CAPABILITY));
           assert.ok(reconnected.generation > generation);
           await waitForConnectedClients(1);
           assert.equal(

@@ -8,6 +8,7 @@ import type { HostConnection, TaskStreamSubscription } from "../connection/host-
 type TaskOwner = {
   abort: AbortController;
   cursor: TaskEventCursor | null;
+  replay: boolean;
   handle: RemoteTaskSubscription | null;
   active: boolean;
   opening: Promise<RemoteTaskSubscription> | null;
@@ -16,7 +17,8 @@ type TaskOwner = {
 };
 export type RemoteTaskSubscriptions = {
   subscribeTaskStream: HostConnection["subscribeTaskStream"];
-  synchronize(): Promise<void>;
+  /** True only when the same owners applied a contiguous replay from acknowledged cursors. */
+  synchronize(): Promise<boolean>;
   invalidate(): void;
 };
 export const createRemoteTaskSubscriptions = (
@@ -26,8 +28,16 @@ export const createRemoteTaskSubscriptions = (
   const open = (owner: TaskOwner): Promise<RemoteTaskSubscription> => {
     if (owner.handle) return Promise.resolve(owner.handle);
     if (owner.opening) return owner.opening;
+    owner.replay = owner.cursor !== null;
     owner.opening = remote
-      .subscribeTaskStream({ cursor: owner.cursor }, owner.onFrame, owner.abort.signal)
+      .subscribeTaskStream(
+        { cursor: owner.cursor },
+        (frame) => {
+          if (frame.type === "snapshot_required") owner.replay = false;
+          owner.onFrame(frame);
+        },
+        owner.abort.signal,
+      )
       .then(async (handle) => {
         if (!owner.active) {
           await handle.unsubscribe();
@@ -52,7 +62,13 @@ export const createRemoteTaskSubscriptions = (
   };
   return {
     synchronize: async () => {
-      await Promise.all([...tasks].map(restore));
+      const owners = [...tasks];
+      await Promise.all(owners.map(restore));
+      return (
+        owners.length > 0 &&
+        owners.length === tasks.size &&
+        owners.every((owner) => owner.active && owner.replay && owner.handle !== null)
+      );
     },
     invalidate: () => {
       for (const owner of tasks) {
@@ -71,6 +87,7 @@ export const createRemoteTaskSubscriptions = (
       const owner: TaskOwner = {
         abort: new AbortController(),
         cursor: input.cursor,
+        replay: false,
         active: true,
         opening: null,
         handle: null,

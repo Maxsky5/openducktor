@@ -9,6 +9,7 @@ import {
   type IssueImportState,
   toIssueImportState,
 } from "@openducktor/frontend-core/tasks/issue-import/issue-import-provider";
+import { useIsFocused } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 
 /** Whether the workspace can create tasks now, and whether it can import issues. */
@@ -19,8 +20,10 @@ export type BoardAvailability = {
 };
 
 export function useBoardAvailability(workspace: WorkspaceRecord): BoardAvailability {
-  const taskStore = useQuery(taskStoreCheckQueryOptionsOrSkip(workspace));
-  const provider = useQuery(repositoryGitProviderContextQueryOptions(workspace));
+  // A preloaded Tasks tab must not hold up the visible screen on reconnect.
+  const enabled = useIsFocused();
+  const taskStore = useQuery({ ...taskStoreCheckQueryOptionsOrSkip(workspace), enabled });
+  const provider = useQuery({ ...repositoryGitProviderContextQueryOptions(workspace), enabled });
   return {
     creationBlockedReason: taskCreationBlockedReason({
       data: taskStore.data ?? null,

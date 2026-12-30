@@ -27,6 +27,7 @@ import {
   workspaceFileDownloadInputSchema,
   workspaceTextFileReadInputSchema,
   REMOTE_BASELINE_CAPABILITIES,
+  REMOTE_HOST_CHANNEL_OPEN_CAPABILITY,
   REMOTE_HOST_CHANNEL_PROBE_CAPABILITY,
   REMOTE_CLONE_REPOSITORIES_CAPABILITY,
   REMOTE_COMPACT_TASK_LIST_CAPABILITY,
@@ -679,6 +680,125 @@ test("negotiates across app releases and refuses bypass, origins, missing capabi
     expect(shutdown.status).toBe(409);
     expect(await shutdown.json()).toMatchObject({ failure: { code: "function_unavailable" } });
   } finally {
+    await f.close();
+  }
+});
+
+test("a negotiated channel upgrade replays missed events before its result, then streams live events", async () => {
+  const f = await fixture();
+  try {
+    const { result } = await f.negotiate({
+      ...hello,
+      optionalCapabilities: [REMOTE_HOST_CHANNEL_OPEN_CAPABILITY],
+    });
+    expect(result.host.protocols[0].capabilities).toContain(REMOTE_HOST_CHANNEL_OPEN_CAPABILITY);
+    expect(result.missingOptionalCapabilities).toEqual([]);
+    const { eventBus } = f.services;
+    const { hostEpoch } = eventBus.stream();
+    const publish = (failure: string) =>
+      eventBus.publish({
+        channel: "openducktor://run-event",
+        payload: { type: "autopilot_failure", failure },
+      });
+    publish("seen");
+    publish("missed");
+    const channel = await openRemoteChannelClient(
+      f.base,
+      result,
+      {},
+      {
+        type: "request",
+        id: 17,
+        method: "events.open",
+        cursor: { hostEpoch, hostEventId: 1 },
+        notificationCursor: { epoch: crypto.randomUUID(), sequence: 1 },
+      },
+    );
+    try {
+      const reply = await channel.next("result");
+      expect(channel.messages.slice(0, 2)).toMatchObject([
+        { header: { type: "host_event", id: 2 } },
+        { header: { type: "result", id: 17 } },
+      ]);
+      expect(JSON.parse(reply.body ?? "")).toEqual({
+        hostEpoch,
+        hostEventId: 2,
+        hostChanged: false,
+        gaps: [],
+      });
+      expect((await channel.next("notification")).header).toMatchObject({
+        frame: { type: "attached", reason: "epoch_changed" },
+      });
+      publish("live");
+      expect((await channel.next("host_event", 1)).header).toMatchObject({ id: 3 });
+      expect(
+        (await channel.request({ method: "events.open", cursor: null, notificationCursor: null }))
+          .header,
+      ).toMatchObject({
+        type: "error",
+        error: { kind: "refused", failure: { code: "invalid_protocol" } },
+      });
+    } finally {
+      await channel.close();
+    }
+  } finally {
+    await f.close();
+  }
+});
+
+test("refuses unnegotiated, malformed, duplicate and command requests before channel upgrade", async () => {
+  const f = await fixture();
+  const dispatch = spyOn(f.services, "dispatch");
+  const upgrade = spyOn(f.server, "upgrade");
+  try {
+    const { result } = await f.negotiate({
+      ...hello,
+      optionalCapabilities: [REMOTE_HOST_CHANNEL_OPEN_CAPABILITY],
+    });
+    const legacy = (await f.negotiate()).result;
+    const open = {
+      type: "request",
+      id: 1,
+      method: "events.open",
+      cursor: null,
+      notificationCursor: null,
+    };
+    const events = `events=${encodeURIComponent(JSON.stringify(open))}`;
+    const command = {
+      type: "request",
+      id: 1,
+      method: "invoke",
+      command: "set_theme",
+      args: { theme: "dark" },
+    };
+    for (const [admission, query, code] of [
+      [legacy, events, "function_unavailable"],
+      [{ ...result, connectionToken: "invalid" }, events, "authorization_rejected"],
+      [result, "events=bad-json", "invalid_protocol"],
+      [result, `${events}&${events}`, "invalid_protocol"],
+      [result, `${events}&command=set_theme`, "invalid_protocol"],
+      [result, `events=${encodeURIComponent(JSON.stringify(command))}`, "invalid_protocol"],
+    ] as const) {
+      const protocols = [
+        HOST_CHANNEL_SUBPROTOCOL,
+        `${REMOTE_SOCKET_CONNECTION_PREFIX}${admission.connectionId}`,
+        `${REMOTE_SOCKET_AUTHORIZATION_PREFIX}${admission.connectionToken}`,
+      ];
+      const request = new Request(`${f.base}/channel?${query}`, {
+        headers: {
+          host: new URL(f.base).host,
+          upgrade: "websocket",
+          "sec-websocket-protocol": protocols.join(", "),
+        },
+      });
+      const response = await f.work.handle(request, f.server);
+      expect(await response?.json()).toMatchObject({ status: "rejected", failure: { code } });
+    }
+    expect(upgrade).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  } finally {
+    upgrade.mockRestore();
+    dispatch.mockRestore();
     await f.close();
   }
 });

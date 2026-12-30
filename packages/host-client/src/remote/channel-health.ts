@@ -5,7 +5,8 @@ import {
 import { remoteError } from "./transport";
 
 const UNANSWERED_MS = 1_000;
-const RESUME_TIMEOUT_MS = 1_500;
+const IDLE_RESUME_MS = 700;
+const ACTIVE_RESUME_MS = 1_500;
 const BUSY_TIMEOUT_MS = 5_000;
 const HEARTBEAT_GRACE_MS = 2_000;
 // A probe queues behind an inline upload. Give large requests the normal silence budget.
@@ -20,6 +21,7 @@ export const createChannelHealth = (
   let lastFrame = Date.now();
   let unanswered: ReturnType<typeof setTimeout> | undefined;
   let bulk = 0;
+  let inFlight = 0;
   let pending: { signal: AbortSignal; result: Promise<boolean> } | undefined;
   let automatic: AbortController | undefined;
   let heartbeat: (() => void) | undefined;
@@ -54,7 +56,9 @@ export const createChannelHealth = (
     const run = async () => {
       if (!probe) return waitForHeartbeat(signal);
       const resuming = reason === "resume";
-      const timeout = resuming ? RESUME_TIMEOUT_MS : BUSY_TIMEOUT_MS;
+      // Do not shorten the deadline of a command that the host may already be executing.
+      const resumeTimeout = inFlight ? ACTIVE_RESUME_MS : IDLE_RESUME_MS;
+      const timeout = resuming ? resumeTimeout : BUSY_TIMEOUT_MS;
       const timer = setTimeout(
         () => {
           if (!signal.aborted)
@@ -90,10 +94,12 @@ export const createChannelHealth = (
   return {
     sent(bytes: number) {
       if (!probe) return undefined;
+      inFlight++;
       if (bytes >= BULK_BYTES) {
         bulk++;
         clearWatch();
         return () => {
+          inFlight--;
           bulk--;
         };
       }
@@ -103,7 +109,9 @@ export const createChannelHealth = (
           void check(automatic.signal, "unanswered");
         }, UNANSWERED_MS);
       }
-      return undefined;
+      return () => {
+        inFlight--;
+      };
     },
     received() {
       lastFrame = Date.now();

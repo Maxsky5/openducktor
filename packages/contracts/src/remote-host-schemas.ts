@@ -68,6 +68,8 @@ export const REMOTE_BASELINE_CAPABILITIES = [
 ] as const;
 /** The host answers a channel `probe` with a null result without running a command. */
 export const REMOTE_HOST_CHANNEL_PROBE_CAPABILITY = "host.channel_probe.v1";
+/** The channel upgrade can carry the initial events.open request. */
+export const REMOTE_HOST_CHANNEL_OPEN_CAPABILITY = "host.channel_open.v1";
 export const REMOTE_MESSAGE_QUEUE_DISMISS_CAPABILITY = "agent.queue_dismiss.v1";
 
 /**

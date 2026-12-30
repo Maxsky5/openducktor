@@ -1942,7 +1942,7 @@ test("a resume shares one probe and ignores frames queued before the pause", asy
   const { remote, channel } = probingClient({
     answer: (request) => (request.method === "probe" ? "none" : undefined),
   });
-  const deadlines = captureTimers(1_500);
+  const deadlines = captureTimers(700);
   try {
     await remote.connect();
     const first = remote.confirmEventStream();
@@ -2022,11 +2022,30 @@ test("returning on another link cancels the previous check and requires a fresh 
   }
 });
 
+test("a resume keeps the longer deadline until the last command completes", async () => {
+  const f = probingClient({});
+  const idle = captureTimers(700);
+  try {
+    await f.remote.connect();
+    f.setInvoke(() => "none");
+    const result = f.remote.client.setTheme("dark");
+    const command = f.channel.requests.at(-1)!;
+    expect(await f.remote.confirmEventStream()).toBe(true);
+    expect(idle).toHaveLength(0);
+    f.channel.sockets[0]!.send({ type: "result", id: command.id }, "null");
+    await result;
+    expect(await f.remote.confirmEventStream()).toBe(true);
+    expect(idle).toHaveLength(1);
+  } finally {
+    await f.remote.disconnect();
+  }
+});
+
 test("a probe queued behind a large upload gets the channel silence budget", async () => {
   const f = probingClient({
     answer: (request) => (request.method === "probe" ? "none" : undefined),
   });
-  const shortTimers = captureTimers(1_000, 1_500, 5_000);
+  const shortTimers = captureTimers(700, 1_000, 1_500, 5_000);
   try {
     await f.remote.connect();
     f.setInvoke(() => "none");

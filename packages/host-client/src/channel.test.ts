@@ -371,6 +371,57 @@ describe("openHostChannel", () => {
     return { opening, hostEvents, lifetime };
   };
 
+  test("handles replay in the upgrade response before the socket promise resolves", async () => {
+    const lifetime = new AbortController();
+    const cursors = {
+      hostEvents: { hostEpoch: "old", hostEventId: 7 },
+      notifications: notificationCursor,
+    };
+    const sent: Uint8Array[] = [];
+    try {
+      const channel = await openHostChannel({
+        openWithEvents: true,
+        open: async (receive, _closed, events) => {
+          const request = hostChannelClientMessageSchema.parse(
+            JSON.parse(new TextDecoder().decode(events)),
+          );
+          expect(request).toMatchObject({
+            method: "events.open",
+            cursor: cursors.hostEvents,
+            notificationCursor,
+          });
+          receive(
+            encodeHostChannelFrame(
+              { type: "result", id: request.id },
+              JSON.stringify({
+                hostEpoch: "old",
+                hostEventId: 9,
+                hostChanged: false,
+                gaps: ["message"],
+              }),
+            ),
+          );
+          return {
+            send: async (frame) => {
+              sent.push(frame);
+            },
+            close: () => {},
+          };
+        },
+        cursors,
+        signal: lifetime.signal,
+        handlers: { hostEvent: () => {}, notification: () => {}, newerHostData: () => {} },
+        onHandlerError: () => {},
+        onLost: () => {},
+      });
+      expect(sent).toHaveLength(0);
+      expect(channel.replay.gaps).toEqual(["message"]);
+      expect(cursors.hostEvents.hostEventId).toBe(9);
+    } finally {
+      lifetime.abort();
+    }
+  });
+
   test("replays from the cursors, moves them with each frame, and returns the replay", async () => {
     const cursors: HostChannelCursors = {
       hostEvents: { hostEpoch: "epoch-1", hostEventId: 2 },

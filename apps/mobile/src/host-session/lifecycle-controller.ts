@@ -231,6 +231,13 @@ export const startLifecycleController = (
       setResuming(false);
       return;
     }
+    // A previous probe failed on the old link. Let the active attempt report its own
+    // outcome, even if the device needs more than the grace period to route traffic.
+    if (state.status === "connecting" || state.status === "synchronizing") {
+      if (resumeTimer) clearTimeout(resumeTimer);
+      resumeTimer = null;
+      return;
+    }
     if (state.failure === undefined || resumeTimer) return;
     // A failure within the grace shows as Reconnecting while the next attempts run.
     const left = RESUME_GRACE_MS - (Date.now() - resumedAt);

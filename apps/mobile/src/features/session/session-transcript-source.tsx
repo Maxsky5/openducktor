@@ -24,7 +24,12 @@ import type {
 import { type ReactElement, useCallback, useDeferredValue, useMemo } from "react";
 import { useCommandGate, useResuming } from "@/host-session/active-session-context";
 import { useRetryOnReconnect } from "@/host-session/use-retry-on-reconnect";
-import { mergePendingCounts, deriveLiveTranscriptState } from "./session-transcript-state";
+import { SessionNoticeRow } from "./session-notice-row";
+import {
+  historyNeedsRefresh,
+  mergePendingCounts,
+  deriveLiveTranscriptState,
+} from "./session-transcript-state";
 import { useSessionRuntimeReadiness, useSessionTarget } from "./session-target";
 import type { JumpToLatestSignal } from "./transcript/jump-to-latest-signal";
 import { SessionTranscript } from "./transcript/session-transcript";
@@ -75,17 +80,20 @@ export function LiveSessionTranscript({
   const { workspaceId } = target.workspace;
   const liveSession = useAgentSession(identity);
   // The transcript renders after more urgent work, so a burst of streamed changes renders once. The
-  // first render and another session show at once.
+  // first render, a change of session and a change of history coverage show at once.
   const deferredSession = useDeferredValue(liveSession);
-  const session = matchesAgentSessionIdentity(deferredSession, identity)
-    ? deferredSession
-    : liveSession;
+  const session =
+    matchesAgentSessionIdentity(deferredSession, identity) &&
+    liveSession?.historyLoadState === deferredSession.historyLoadState
+      ? deferredSession
+      : liveSession;
   const readModel = useAgentSessionReadModelStateContext(identity.runnerId);
   const { loadAgentSessionHistory, loadEarlierAgentSessionHistory } = useAgentOperationsContext();
+  const canLoadEarlier = gateOpen && session !== null && !historyNeedsRefresh(session);
   const onLoadEarlier = useCallback(() => {
-    if (!gateOpen) return;
+    if (!canLoadEarlier) return;
     void loadEarlierAgentSessionHistory(identity);
-  }, [gateOpen, identity, loadEarlierAgentSessionHistory]);
+  }, [canLoadEarlier, identity, loadEarlierAgentSessionHistory]);
   const fault = readModel.getSessionFault(identity);
   const resuming = useResuming();
   const transcriptState = deriveLiveTranscriptState({
@@ -119,7 +127,7 @@ export function LiveSessionTranscript({
   const readiness = deriveAgentChatReadiness({
     transcriptState,
     runtimeReadiness,
-    runtimeBlockedAction: presentation.runtimeBlockedAction,
+    runtimeBlockedAction: gatedAction(presentation.runtimeBlockedAction, gateOpen),
     failedTranscriptAction: gatedAction(recovery.action, gateOpen),
   });
   const transcriptTarget = useMemo(() => ({ ...identity, sessionScope }), [identity, sessionScope]);
@@ -144,17 +152,24 @@ export function LiveSessionTranscript({
     ],
   );
   return (
-    <SessionTranscript
-      transcriptSession={transcript.session}
-      notice={transcript.notice}
-      startupAttemptId={startupAttemptId}
-      isLoading={isAgentSessionTranscriptLoading(transcriptState)}
-      runtimePresentation={runtimePresentation}
-      subagentPendingCountBySessionKey={pendingCounts}
-      onOpenSubagent={onOpenSubagent}
-      onLoadEarlier={gateOpen ? onLoadEarlier : null}
-      latestSignal={latestSignal}
-    />
+    <>
+      {transcriptState.refreshing ? (
+        <SessionNoticeRow tone="info">
+          Refreshing conversation… Showing cached messages.
+        </SessionNoticeRow>
+      ) : null}
+      <SessionTranscript
+        transcriptSession={transcript.session}
+        notice={transcript.notice}
+        startupAttemptId={startupAttemptId}
+        isLoading={isAgentSessionTranscriptLoading(transcriptState)}
+        runtimePresentation={runtimePresentation}
+        subagentPendingCountBySessionKey={pendingCounts}
+        onOpenSubagent={onOpenSubagent}
+        onLoadEarlier={canLoadEarlier ? onLoadEarlier : null}
+        latestSignal={latestSignal}
+      />
+    </>
   );
 }
 

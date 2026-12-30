@@ -144,7 +144,7 @@ Forward `/api` and its child routes to the remote listener at `127.0.0.1:14327`.
 The proxy can retain the complete configured endpoint prefix or strip it to `/`.
 Forward the frontend origin to its frontend port.
 Do not forward the private local backend or its `/remote-access` and launcher routes.
-Forward WebSocket upgrades for `/channel`, `/terminal` and `/runner/link`. Preserve client subprotocols and runner `Authorization` headers. Allow streaming file responses. Exclude credentials from proxy logs. The server checks the request host and path. Forwarded addresses grant no authority.
+Preserve the query string of the channel upgrade. Forward WebSocket upgrades for `/channel`, `/terminal` and `/runner/link`. Preserve client subprotocols and runner `Authorization` headers. Allow streaming file responses. Exclude credentials from proxy logs. The server checks the request host and path. Forwarded addresses grant no authority.
 Do not redirect work requests; configure clients with the final endpoint.
 Keep the configured browser origin and Host header in the allowlists.
 Native HTTP requests can omit Origin; browser headers do not identify a device.
@@ -184,6 +184,7 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 | `processes.v1` | List and stop workspace processes on the authorized runner. |
 | `usage.aggregate.v1` | Read one usage window across runners with named gaps. |
 | `usage.sources.v1` | List enabled usage sources on one runner. |
+| `host.channel_open.v1` | Start [event replay during the channel upgrade](#portable-client-and-recovery). |
 | `host.channel_probe.v1` | The host answers a `probe` request on the current channel with a `null` result and the same request ID. The request runs no command. |
 | `model.runner_favorites.v1` | Set or clear one runner and profile favorite. |
 | `session.side_chat_start_id.v1` | Supply a side chat ID before a start. |
@@ -612,6 +613,8 @@ A standard JavaScript socket factory alone does not prove native redirect reject
 The mobile app in `apps/mobile` supplies these guarantees through its own native HTTP module and the platform WebSocket. [ADR 0012](adr/0012-build-the-mobile-client-as-an-expo-shell-over-frontend-core.md) records the decision.
 
 Subscribe to state, host events, and notifications before `connect()`.
+On a mobile reconnect, the device can read saved access while it discovers the host. It checks the current host identity and protocol before it sends the credential.
+With `host.channel_open.v1`, a returning client can send one URL-encoded `events.open` request in the `events` query parameter of the channel upgrade. The request contains only the frame type, request ID, method and replay cursors. The host checks admission and the negotiated capability before it starts replay. It sends the same result and notifications as for a separate frame. The client sends the frame separately on a first connection or without this capability.
 The connection reports `connected` after compatible admission, host replay completion, notification attachment, and application synchronization.
 The synchronizer receives the generation, AbortSignal, current descriptor, previous host instance ID, and host replay gap information.
 Restore selected task streams and live or terminal attachments before current-state reads.
@@ -622,7 +625,8 @@ The remote host connection uses the task and live-session state owners, the noti
 Recovery does not refetch reads that set `meta: { skipHostRecovery: true }`, such as resource reads and the remote access state of this device.
 After a failed first attempt, the first successful admission also recovers mounted state owners, even when no previous host instance ID exists. Fresh bootstrap reads keep their initial path so they do not wait on their own connection barrier.
 Reconnect listeners return the recovery promises that must finish before remote work unlocks.
-The runtime status owner returns its baseline recovery because its Query observer does not fetch on its own.
+On a warm mobile return with complete host replay and no terminal recovery, the runtime status owner reads its baseline in parallel with task recovery. Other connections restore the task and terminal owners first. Its Query observer does not fetch on its own.
+The [runtime catalog refresh](tanstack-query-cache-strategy.md) can continue after mobile admission. It does not replace the runtime status check.
 Recovery waits for the latest baseline if a host event replaces the read. An offline runner loses its live state and waits for recovery. Other baseline errors fail the connection.
 Autopilot returns its held-outcome read and application.
 Selected terminal owners join synchronization through `subscribeRecovery` before current-state reads.
@@ -642,6 +646,7 @@ Changing browser tabs keeps the live host connection and work state. One page ow
 A cached page reloads if the selected host changed or its previous client was released. Local clients release their owners on cache entry and rebuild on history restore. Leaving the page closes the client and its notification owners.
 Transport loss cancels old-generation handles and permits active reconnect with exponential backoff capped at 15 seconds, or manual `retry()`.
 The first loss of a live connection waits 125 to 250 ms. A failed initial connection waits 500 ms. Later failures use a random delay between 75% and 100% of the current limit.
+On mobile the limit stays at 2 seconds for four extra attempts. A VPN can restore the route without a network change event. The limit then increases to 4, 8 and 15 seconds.
 A manual retry, reactivation or 30 seconds of stable operation resets the delay.
 `setActive(false)` and `disconnect()` cancel attempts.
 Permanent endpoint, protocol, capability, TLS, and local network failures require correction and explicit retry.
@@ -659,7 +664,7 @@ Never resend a mutation or terminal input automatically.
 A command in `HOST_READ_COMMAND_NAMES` only reads host state. After a lost reply, the client waits up to 30 seconds for the reconnect and sends the read again. Only time spent waiting for an active reconnect counts toward this limit. A host that ends an admission closes its channel, so a refused read also follows the reconnect.
 A read sent while the client reconnects by itself waits until it connects, after the recovery barrier. A read of the barrier runs at once.
 A result that does not match the command schema reports `invalid_protocol` and keeps the connection.
-The mobile client requests `host.channel_probe.v1`. On return, `confirmEventStream()` waits up to 1.5 seconds for the reply to its own probe. A timeout starts a new attempt immediately. An unrelated frame cannot confirm a return.
+The mobile client requests `host.channel_probe.v1`. On return, `confirmEventStream()` waits up to 700 ms for the reply to its own probe on an idle channel. A pending request extends the limit to 1.5 seconds. A timeout starts a new attempt immediately. An unrelated frame cannot confirm a return.
 If the channel receives no frame for 1 second after a request, the client checks the channel once. The probe allows 5 seconds for a reply. A successful probe leaves the original request in progress.
 A probe can queue behind a large upload. While a request of at least 256 KiB is in progress, the client uses the normal channel silence limit and gives a return probe the same time.
 Without the capability, the client checks for a frame by the next heartbeat after a pause.

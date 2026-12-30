@@ -1,6 +1,7 @@
 import { type JSONType } from "zod";
 import {
   REMOTE_HOST_CHANNEL_PROBE_CAPABILITY,
+  REMOTE_HOST_CHANNEL_OPEN_CAPABILITY,
   HOST_CHANNEL_SUBPROTOCOL,
   hostErrorResponseSchema,
   isHostReadCommand,
@@ -172,7 +173,7 @@ export const createRemoteHostClient = (
   let active = true;
   let pending: Promise<void> | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  const reconnectDelay = createReconnectDelay();
+  const reconnectDelay = createReconnectDelay(authorization.clientKind);
   let pendingHostChanged = false;
   const pendingReplayGaps = new Set<string>();
   const cursors: HostChannelCursors = { hostEvents: null, notifications: null };
@@ -431,15 +432,22 @@ export const createRemoteHostClient = (
       const hostChannel = await waitWithAbort(
         openHostChannel({
           cursors,
-          open: (onFrame, onClose) =>
-            transport.openSocket(
-              socketUrl("/channel"),
+          openWithEvents:
+            cursors.hostEvents !== null &&
+            state.capabilities?.includes(REMOTE_HOST_CHANNEL_OPEN_CAPABILITY) === true,
+          open: (onFrame, onClose, events) => {
+            const url = socketUrl("/channel");
+            return transport.openSocket(
+              events
+                ? `${url}?events=${encodeURIComponent(new TextDecoder().decode(events))}`
+                : url,
               HOST_CHANNEL_SUBPROTOCOL,
               headers(),
               signal,
               onFrame,
               onClose,
-            ),
+            );
+          },
           signal,
           handlers: {
             hostEvent: (event) => {
@@ -507,6 +515,13 @@ export const createRemoteHostClient = (
     const operation = (async () => {
       let pendingAdmission: RemoteAdmission | null = null;
       try {
+        // On mobile reconnects the device keychain can read while we verify the current host.
+        const pendingRead =
+          authorization.clientKind === "mobile" &&
+          previousHostInstanceId !== null &&
+          input.pairingCode === undefined
+            ? clientAdmission.readSaved()
+            : undefined;
         const discoveredResult = readWire(
           remoteHostDescriptorSchema,
           await json("GET", "", abort.signal, undefined, { auth: "none" }),
@@ -525,12 +540,13 @@ export const createRemoteHostClient = (
         const admitted = await clientAdmission.negotiate({
           hostId,
           pairingCode: input.pairingCode,
+          pendingRead,
+          signal: abort.signal,
           // Read a late admission after local cancellation so cleanup can release it.
           post: (payload, proof) =>
             json("POST", "/connections", AbortSignal.timeout(SETUP_TIMEOUT_MS), payload, {
               auth: proof === null ? "none" : { proof },
             }),
-          aborted: () => abort.signal.aborted,
         });
         const { accepted } = admitted;
         pendingAdmission = accepted;

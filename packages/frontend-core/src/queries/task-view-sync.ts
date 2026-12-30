@@ -5,6 +5,7 @@ import {
   queryMatchesWorkspace,
 } from "./workspace-scope";
 import {
+  TASK_CLOSED_STATE,
   type ExternalTaskSyncEvent,
   type TaskArtifactChange,
   workflowArtifactId,
@@ -90,6 +91,23 @@ type PendingPatch =
   | { kind: "board"; changes: TaskQueryChanges<TaskCard[]> }
   | { kind: "ids"; changes: TaskQueryChanges<string[]> };
 
+// A list that misses changes outside the task stream waits for a full read.
+const incompleteLists = new WeakSet<Query>();
+
+/** Closed cards can expire during a pause even if the host sends no task event. */
+export const canReplayTaskBoard = (client: QueryClient, query: Query): boolean => {
+  const scope = queryWorkspaceScope(query);
+  if (
+    !scope ||
+    query.queryKey.length !== 3 ||
+    query.queryKey[1] !== "repo-data" ||
+    incompleteLists.has(query)
+  )
+    return false;
+  const data = client.getQueryData<RepoTaskData>(taskQueryKeys.repoData(scope));
+  return data !== undefined && data.tasks.every((card) => card.status !== TASK_CLOSED_STATE);
+};
+
 export const createTaskViewSync = ({
   queryClient,
   ports,
@@ -137,8 +155,6 @@ export const createTaskViewSync = ({
 
   // Wait for the first full board read before applying events to it.
   const waitingPatches = new Map<Query, PendingPatch>();
-  // A list that misses changes made outside the task stream also waits for a full read.
-  const incompleteLists = new WeakSet<Query>();
   const applyPatch = (query: Query, patch: PendingPatch): void => {
     if (queryClient.getQueryCache().find({ queryKey: query.queryKey, exact: true }) !== query)
       return;
