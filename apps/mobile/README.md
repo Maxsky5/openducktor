@@ -449,6 +449,8 @@ The test checks that the button fills the height of the session. For **Snooze**,
 
 On a session with both actions, reveal **Snooze**. Swipe left quickly past the closed position. The row must stop at its original position without showing **Archive**. Repeat in the other direction with **Archive** open.
 
+Start with the row closed. Drag it slowly in both directions without lifting your finger. Only the exposed side must show a color. Release near the center and check that no color shows around the closed row.
+
 ### Snooze during a live list update
 
 The Sessions list passes `entry.key` to `ActionMenu` as `ownerKey`. When FlashList reuses a row, `usePopoverState` discards the old menu and cancels pending measurements. The row keeps its native views.

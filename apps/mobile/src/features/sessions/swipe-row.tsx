@@ -11,9 +11,9 @@ import {
 import { Pressable, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
-  clamp,
-  type SharedValue,
+  type DerivedValue,
   useAnimatedStyle,
+  useDerivedValue,
   useSharedValue,
   withSpring,
 } from "react-native-reanimated";
@@ -59,18 +59,20 @@ export const useSwipeRowGroup = (): SwipeRowGroup => {
 type SwipeButtonProps = {
   action: SessionSwipeAction;
   side: "left" | "right";
-  offset: SharedValue<number>;
+  revealedSide: DerivedValue<"left" | "right" | null>;
   open: boolean;
   onPress: (id: SessionSwipeAction["id"], anchor: PopoverTrigger) => void;
 };
 
-function SwipeButton({ action, side, offset, open, onPress }: SwipeButtonProps): ReactElement {
+function SwipeButton({
+  action,
+  side,
+  revealedSide,
+  open,
+  onPress,
+}: SwipeButtonProps): ReactElement {
   const anchor = useRef<ComponentRef<typeof View>>(null);
-  const foreground = action.id === "archive" ? styles.archiveForeground : styles.actionForeground;
-  const reveal = useAnimatedStyle(() => {
-    const distance = side === "left" ? offset.get() : -offset.get();
-    return { opacity: clamp(distance / (ACTION_WIDTH / 2), 0, 1) };
-  });
+  const reveal = useAnimatedStyle(() => ({ opacity: revealedSide.get() === side ? 1 : 0 }));
   return (
     <Animated.View
       style={[styles.action, styles[side], styles[action.id], reveal]}
@@ -87,11 +89,11 @@ function SwipeButton({ action, side, offset, open, onPress }: SwipeButtonProps):
           containerStyle={styles.actionTouch}
           style={styles.actionButton}
         >
-          <Icon name={action.icon} size={22} colorStyle={foreground} />
+          <Icon name={action.icon} size={22} color="onTint" />
           <Text
             variant="caption1"
             weight="semibold"
-            style={foreground}
+            tone="onTint"
             numberOfLines={1}
             maxFontSizeMultiplier={1.5}
           >
@@ -193,13 +195,18 @@ export function SwipeRow({
     },
   });
   const frontStyle = useAnimatedStyle(() => ({ transform: [{ translateX: offset.get() }] }));
+  // Only the card moves each frame. Hide both colors under its rounded corners at rest.
+  const revealedSide = useDerivedValue(() => {
+    const x = offset.get();
+    return x === 0 ? null : x > 0 ? "left" : "right";
+  });
   return (
     <View>
       {swipeRight ? (
         <SwipeButton
           action={swipeRight}
           side="left"
-          offset={offset}
+          revealedSide={revealedSide}
           open={target > 0}
           onPress={pressAction}
         />
@@ -208,7 +215,7 @@ export function SwipeRow({
         <SwipeButton
           action={swipeLeft}
           side="right"
-          offset={offset}
+          revealedSide={revealedSide}
           open={target < 0}
           onPress={pressAction}
         />
@@ -255,9 +262,7 @@ const styles = StyleSheet.create((theme) => ({
   left: { left: 0, alignItems: "flex-start" },
   right: { right: 0, alignItems: "flex-end" },
   snooze: { backgroundColor: theme.palette.indigo600 },
-  archive: { backgroundColor: theme.palette.orange400 },
-  archiveForeground: { color: theme.palette.orange950 },
-  actionForeground: { color: theme.colors.onTint },
+  archive: { backgroundColor: theme.palette.orange700 },
   discard_draft: { backgroundColor: theme.desktop.destructiveFill },
   actionFrame: { flex: 1, width: ACTION_WIDTH },
   actionTouch: { flex: 1 },
