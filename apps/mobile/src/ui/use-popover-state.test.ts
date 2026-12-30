@@ -1,6 +1,8 @@
 import "@openducktor/frontend-core/test-support/dom-environment";
 import { describe, expect, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
+import type { ActionMenuItem } from "./action-menu";
+import { useActionSubmenu } from "./use-action-submenu";
 import { usePopoverState } from "./use-popover-state";
 
 const renderMenu = (nativeModal: boolean) =>
@@ -46,5 +48,89 @@ describe("popover in a recycled session row", () => {
     rerender("chat0");
     act(() => pending.open("old choices"));
     expect(result.current.view.placement).toBeNull();
+  });
+});
+
+describe("live changes to a submenu", () => {
+  const snooze = {
+    id: "snooze",
+    title: "Snooze",
+    command: true,
+    submenu: { title: "Snooze", items: () => [{ id: "custom", title: "Custom" }] },
+  };
+  type MenuProps = { items: readonly ActionMenuItem[]; offline: boolean };
+  const initialProps: MenuProps = { items: [snooze], offline: false };
+  const renderChoices = (nativeModal: boolean) =>
+    renderHook(
+      ({ items, offline }) => {
+        const { begin, cancel, view } = usePopoverState<string>({ ownerKey: "chat", nativeModal });
+        return { begin, view, ...useActionSubmenu(items, offline, cancel) };
+      },
+      { initialProps },
+    );
+
+  test.each([
+    { reason: "needs input", items: [{ ...snooze, disabled: true }], offline: false },
+    { reason: "already snoozed", items: [{ id: "wake", title: "Wake" }], offline: false },
+    { reason: "offline", items: [snooze], offline: true },
+  ])("closes stale choices on the same row when $reason", ({ items, offline }) => {
+    const { result, rerender } = renderChoices(false);
+    act(() => result.current.begin().open("menu"));
+    act(() => {
+      result.current.openSubmenu("snooze");
+    });
+    expect(result.current.submenu?.items).toEqual([{ id: "custom", title: "Custom" }]);
+    const previous = result.current.view;
+    rerender({ items, offline });
+    expect(result.current.view.placement).toBeNull();
+    const selections: string[] = [];
+    act(() => previous.close(() => selections.push("custom")));
+    expect(selections).toEqual([]);
+  });
+
+  test("a connection loss cancels a swipe that is still measuring its row", () => {
+    const { result, rerender } = renderChoices(false);
+    act(() => {
+      result.current.openSubmenu("snooze");
+    });
+    const pending = result.current.begin();
+    rerender({ ...initialProps, offline: true });
+    rerender(initialProps);
+    act(() => pending.open("old choices"));
+    expect(result.current.view.placement).toBeNull();
+  });
+
+  test("keeps the offered wake time across a refresh and updates the main menu after Back", () => {
+    const { result, rerender } = renderChoices(false);
+    const timed = (wakeAt: number) => ({
+      ...snooze,
+      submenu: { title: "Snooze", items: () => [{ id: `snooze:${wakeAt}`, title: "1 Hour" }] },
+    });
+    rerender({ items: [timed(3600000)], offline: false });
+    act(() => {
+      result.current.openSubmenu("snooze");
+      result.current.begin().open("menu");
+    });
+    rerender({ items: [timed(3660000)], offline: false });
+    expect(result.current.submenu?.items[0]?.id).toBe("snooze:3600000");
+    act(result.current.back);
+    rerender({ items: [{ id: "wake", title: "Wake" }], offline: false });
+    expect(result.current.view.placement).toBe("menu");
+  });
+
+  test("cancels a custom time sheet waiting for iOS dismissal", () => {
+    const { result, rerender } = renderChoices(true);
+    const selections: string[] = [];
+    act(() => {
+      result.current.openSubmenu("snooze");
+      result.current.begin().open("choices");
+    });
+    act(() => result.current.view.close(() => selections.push("custom")));
+    act(() => result.current.view.hide());
+    const { dismissed } = result.current.view;
+    rerender({ items: [], offline: false });
+    act(dismissed);
+    expect(selections).toEqual([]);
+    expect(result.current.view.modalMounted).toBe(false);
   });
 });

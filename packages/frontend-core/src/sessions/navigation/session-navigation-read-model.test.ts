@@ -1543,6 +1543,30 @@ describe("Snoozed group", () => {
     });
   });
 
+  test("overlapping snoozes hide sessions that started before the latest active snooze", () => {
+    const build = record("build");
+    const qa = record("qa", { role: "qa", startedAt: "2026-09-30T10:00:00.000Z" });
+    const buildSnooze = snooze(taskChatRef(build), null, Date.parse("2026-09-30T09:00:00Z"));
+    const qaSnooze = snooze(taskChatRef(qa), null, Date.parse("2026-09-30T11:00:00Z"));
+    const plan = record("plan", { role: "planner", startedAt: "2026-09-30T09:30:00Z" });
+    const input = sources({
+      tasks: [createTaskCardFixture({ id: "task-1", status: "in_progress" })],
+      sessionsByTask: { "task-1": ready([qa, plan, build]) },
+    });
+    const grouped = (...snoozes: SessionSnooze[]) =>
+      groupsOf(buildSessionNavigationModel([{ ...input, snoozes: ready(snoozes) }], "task"));
+    const buildKey = `task_session:alpha:${key("build")}`;
+    const qaKey = `task_session:alpha:${key("qa")}`;
+
+    expect(grouped(qaSnooze, buildSnooze)).toMatchObject({
+      recent: [],
+      snoozed: [qaKey, buildKey],
+    });
+    expect(grouped(qaSnooze)).toMatchObject({ recent: [], snoozed: [qaKey] });
+    expect(grouped(buildSnooze)).toMatchObject({ recent: [qaKey], snoozed: [buildKey] });
+    expect(grouped().recent).toEqual([qaKey]);
+  });
+
   test("a grouped task stays snoozed when another session runs but shows its questions", () => {
     const build = record("build");
     const qa = record("qa", { role: "qa", startedAt: "2026-09-30T09:00:00.000Z" });

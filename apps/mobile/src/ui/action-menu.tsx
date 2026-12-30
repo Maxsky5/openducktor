@@ -8,7 +8,6 @@ import {
   useImperativeHandle,
   useMemo,
   useRef,
-  useState,
 } from "react";
 import { Platform, type ScaledSize, View } from "react-native";
 import { ScrollView } from "react-native-gesture-handler";
@@ -32,6 +31,7 @@ import { Text } from "./text";
 import { Touchable } from "./touchable";
 import { POPOVER_EDGE } from "./popover-placement";
 import { useAnnounce } from "./use-announce";
+import { type Submenu, useActionSubmenu } from "./use-action-submenu";
 
 export type ActionMenuItem<Id extends string = string> = {
   id: Id;
@@ -114,30 +114,27 @@ export function ActionMenu<Id extends string = string>({
   const gate = useOptionalCommandGate();
   const commandsBlocked = gate !== null && !gate.open;
   const triggerDisabled = disabled || items.length === 0;
-  const { trigger, show, view } = useAnchoredPopover(
+  const { trigger, show, cancel, view } = useAnchoredPopover(
     (screen, insets) => menuLayout(items, title, titleDetail, screen, insets).size,
     onOpenChange,
     ownerKey,
   );
   const { close } = view;
-  const [initialSubmenu, setInitialSubmenu] = useState<ActionMenuItem<Id>["submenu"]>();
+  const { submenu, openSubmenu, back } = useActionSubmenu(items, commandsBlocked, cancel);
   const open = useCallback(() => {
-    setInitialSubmenu(undefined);
+    back();
     show();
-  }, [show]);
+  }, [back, show]);
   useImperativeHandle(
     menuRef,
     () => ({
       show: (submenuId) => {
         if (triggerDisabled) return;
         if (submenuId === undefined) return open();
-        const item = items.find((candidate) => candidate.id === submenuId);
-        if (!item?.submenu || item.disabled || (item.command && commandsBlocked)) return;
-        setInitialSubmenu(item.submenu);
-        show();
+        if (openSubmenu(submenuId)) show();
       },
     }),
-    [commandsBlocked, items, open, show, triggerDisabled],
+    [open, openSubmenu, show, triggerDisabled],
   );
 
   // On iOS, default choices run after the menu closes so they can open a dialog or native picker.
@@ -162,7 +159,9 @@ export function ActionMenu<Id extends string = string>({
         {({ screen, insets }) => (
           <MenuTriggerContext value={null}>
             <MenuCard
-              initialSubmenu={initialSubmenu}
+              submenu={submenu}
+              onSubmenu={openSubmenu}
+              onBack={back}
               title={title}
               titleDetail={titleDetail}
               items={items}
@@ -223,7 +222,9 @@ const menuLayout = <Id extends string>(
 
 /** The card of an open menu. It mounts only while the menu is open. */
 function MenuCard<Id extends string>({
-  initialSubmenu,
+  submenu,
+  onSubmenu,
+  onBack,
   title,
   titleDetail,
   items,
@@ -232,7 +233,9 @@ function MenuCard<Id extends string>({
   commandsBlocked,
   onChoose,
 }: {
-  initialSubmenu: ActionMenuItem<Id>["submenu"];
+  submenu: Submenu<Id> | null;
+  onSubmenu: (id: Id) => void;
+  onBack: () => void;
   title: string | undefined;
   titleDetail: ReactElement | undefined;
   items: readonly ActionMenuItem<Id>[];
@@ -243,12 +246,6 @@ function MenuCard<Id extends string>({
 }): ReactElement {
   const { columns: menuColumns } = menuLayout(items, title, titleDetail, screen, insets);
   // The card keeps its place and width when it shows a submenu, so the submenu uses its columns.
-  const [submenu, setSubmenu] = useState<{
-    title: string;
-    items: readonly ActionMenuItem<Id>[];
-  } | null>(() =>
-    initialSubmenu ? { title: initialSubmenu.title, items: initialSubmenu.items() } : null,
-  );
   const columns = submenu
     ? splitMenuColumns(orderMenuItems(submenu.items), menuColumns.length)
     : menuColumns;
@@ -258,7 +255,7 @@ function MenuCard<Id extends string>({
   const chooseOnce = (item: ActionMenuItem<Id>): void => {
     if (chosenRef.current) return;
     if (item.submenu) {
-      setSubmenu({ title: item.submenu.title, items: item.submenu.items() });
+      onSubmenu(item.id);
       return;
     }
     chosenRef.current = true;
@@ -271,7 +268,7 @@ function MenuCard<Id extends string>({
         // The submenu title goes back to the items, as the back control of a native submenu.
         <Touchable
           feedback="highlight"
-          onPress={() => setSubmenu(null)}
+          onPress={onBack}
           radius={theme.radius.md}
           accessibilityRole="button"
           accessibilityLabel={`Back, ${submenu.title}`}

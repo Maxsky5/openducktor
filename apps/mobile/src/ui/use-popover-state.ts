@@ -24,13 +24,11 @@ export function usePopoverState<Placement>({
   useLayoutEffect(() => {
     notify.current = onOpenChange;
   }, [onOpenChange]);
-  useLayoutEffect(
-    () => () => {
-      request.current += 1;
-      afterClose.current = null;
-    },
-    [ownerKey],
-  );
+  const invalidate = useCallback(() => {
+    request.current += 1;
+    afterClose.current = null;
+  }, []);
+  useLayoutEffect(() => invalidate, [invalidate, ownerKey]);
   if (card && card.ownerKey !== ownerKey) {
     // Drop the old choices before React commits the replacement row and its action handler.
     setCard(null);
@@ -48,6 +46,12 @@ export function usePopoverState<Placement>({
       },
     };
   }, [ownerKey]);
+
+  const cancel = useCallback(() => {
+    if (card?.token === request.current) notify.current?.(false);
+    invalidate();
+    setCard(null);
+  }, [card, invalidate]);
 
   const close = useCallback(
     (after?: () => void) => {
@@ -85,5 +89,5 @@ export function usePopoverState<Placement>({
     }),
     [card, close, dismissed, hide, nativeModal],
   );
-  return { begin, view };
+  return { begin, cancel, view };
 }

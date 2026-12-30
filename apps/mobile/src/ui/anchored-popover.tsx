@@ -74,6 +74,8 @@ export type AnchoredPopoverState = {
   /** The view that the card anchors to. */
   trigger: RefObject<ComponentRef<typeof View> | null>;
   show: () => void;
+  /** Discard an unavailable action, including a pending measurement or iOS selection. */
+  cancel: () => void;
   view: PopoverView;
 };
 
@@ -91,7 +93,7 @@ export const useAnchoredPopover = (
   const insets = useSafeAreaInsets();
   const trigger = useRef<ComponentRef<typeof View>>(null);
   const window = useAndroidPopoverWindow();
-  const { begin, view } = usePopoverState<OpenPlacement>({
+  const { begin, cancel, view } = usePopoverState<OpenPlacement>({
     nativeModal: Platform.OS !== "android",
     ownerKey,
     onOpenChange,
@@ -147,7 +149,7 @@ export const useAnchoredPopover = (
     blurFocusedField();
     measureAndOpen(request);
   }, [begin, measureAndOpen]);
-  return { trigger, show, view };
+  return { trigger, show, cancel, view };
 };
 
 type CardProps = PropsWithChildren<{
