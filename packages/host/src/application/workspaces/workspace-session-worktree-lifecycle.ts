@@ -11,7 +11,9 @@ import {
   checkoutBranch,
   targetBranchRef,
 } from "../../domain/task/task-branch-policy";
-import { type HostError, HostValidationError } from "../../effect/host-errors";
+import { type HostError, HostOperationError, HostValidationError } from "../../effect/host-errors";
+import { WORKTREE_TARGET_FETCH_OPERATION } from "../../ports/worktree-start-port";
+import { createWorktreeTargetErrors } from "../git/worktree-target-errors";
 import { type WorkspaceSessionTargetDependencies } from "./workspace-session-target";
 import { validateRemovableBranch } from "./workspace-session-branch-protection";
 
@@ -23,6 +25,7 @@ type WorktreeTarget = Extract<WorkspaceSessionExecutionTarget, { kind: "local_wo
  */
 type ArchiveConfig = Pick<RepoConfig, "workspaceId" | "defaultTargetBranch"> & {
   repoPath: string;
+  workspaceName?: string | undefined;
 };
 /** The settings of a worktree that a restore creates again. A failed restore removes it again. */
 type RestoreConfig = ArchiveConfig &
@@ -140,6 +143,7 @@ export const withRestoredWorkspaceSessionWorktree = <A, E>(
   target: WorktreeTarget,
   targetBranch: GitTargetBranch,
   use: (target: WorktreeTarget) => Effect.Effect<A, E>,
+  runnerId?: string,
 ): Effect.Effect<A, E | HostError> =>
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
@@ -154,17 +158,43 @@ export const withRestoredWorkspaceSessionWorktree = <A, E>(
         workingDirectory: target.workingDirectory,
         branch: branchName,
       };
+      const fetchRemote = targetBranch.remote?.trim() || null;
+      const targetName = canonicalTargetBranch(targetBranch);
+      const targetErrors = createWorktreeTargetErrors({
+        runners: dependencies.runners,
+        runnerId,
+        repoPath: config.repoPath,
+        workspaceName: config.workspaceName,
+        target: targetName,
+        remote: fetchRemote,
+      });
       const restored = yield* restore(
-        dependencies.worktreeStart.restoreWorkspace({
-          ...worktree,
-          workspaceId: owner.workspaceId,
-          sessionId: owner.sessionId,
-          startPoint: targetBranchRef(targetBranch),
-          targetBranchName: canonicalTargetBranch(targetBranch),
-          copyPaths: config.worktreeCopyPaths,
-          actions: config.actions,
-          ...(Object.keys(config.environment).length && { environment: config.environment }),
-        }),
+        dependencies.worktreeStart
+          .restoreWorkspace({
+            ...worktree,
+            workspaceId: owner.workspaceId,
+            sessionId: owner.sessionId,
+            startPoint: targetBranchRef(targetBranch),
+            fetchRemote,
+            targetBranchName: targetName,
+            copyPaths: config.worktreeCopyPaths,
+            actions: config.actions,
+            ...(Object.keys(config.environment).length && { environment: config.environment }),
+          })
+          .pipe(
+            Effect.catch((failure) => {
+              if (
+                failure instanceof HostOperationError &&
+                failure.operation === WORKTREE_TARGET_FETCH_OPERATION
+              ) {
+                return targetErrors.failFetch(failure);
+              }
+              if (failure instanceof HostValidationError && failure.field === "targetBranch") {
+                return targetErrors.failMissing();
+              }
+              return Effect.fail(failure);
+            }),
+          ),
       );
       const result = yield* Effect.exit(use({ ...target, worktreeState: "present" }));
       if (Exit.isSuccess(result)) return result.value;

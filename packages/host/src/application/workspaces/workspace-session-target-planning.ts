@@ -4,8 +4,9 @@ import {
   workspaceSessionBranchNameSchema,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
-import { canonicalTargetBranch, targetBranchRef } from "../../domain/task/task-branch-policy";
+import { targetBranchRef } from "../../domain/task/task-branch-policy";
 import { HostValidationError } from "../../effect/host-errors";
+import type { WorktreeTargetErrors } from "../git/worktree-target-errors";
 import type { GitPort } from "../../ports/git-port";
 import type { FilesystemPort } from "../../ports/filesystem-port";
 
@@ -66,14 +67,16 @@ export const validateWorktreeBranch = (
  * Validate the selected target before Git writes, with the existence of its reference that the
  * runner read. A remote target gives the new branch its upstream.
  */
-export const planNewBranch = (startPointExists: boolean, targetBranch: GitTargetBranch) =>
+export const planNewBranch = (
+  startPointExists: boolean,
+  targetBranch: GitTargetBranch,
+  targetErrors: Pick<WorktreeTargetErrors, "failMissing">,
+) =>
   Effect.gen(function* () {
     const startPoint = targetBranchRef(targetBranch);
+    const remote = targetBranch.remote?.trim() || null;
     if (!startPointExists) {
-      return yield* invalidTargetField(
-        "targetBranch",
-        `Target branch ${canonicalTargetBranch(targetBranch)} is unavailable. Fetch it or select another target branch.`,
-      );
+      return yield* targetErrors.failMissing();
     }
-    return { startPoint, upstreamRemote: targetBranch.remote?.trim() || null };
+    return { startPoint, upstreamRemote: remote };
   });

@@ -130,6 +130,7 @@ const createLifecycle = async (
       startTaskSyncLoop: () => Effect.die(new Error("The test starts no task sync loop.")),
     },
     mergeDetection: { shutdown: () => Effect.void },
+    runnerGitRefresh: { start: () => Effect.void, shutdown: () => Effect.void },
   });
 };
 

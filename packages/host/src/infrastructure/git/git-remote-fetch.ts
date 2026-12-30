@@ -8,19 +8,24 @@ import {
   type GitCommandRunner,
   runGitAllowFailure,
 } from "./git-command-runner";
+import { nonEmptyLines } from "./git-status";
 
-/** The fetch method of the Git port. */
+/** The fetch methods of the Git port. */
 export const createGitRemoteFetchMethods = (
   runner: GitCommandRunner,
   readEnv: () => NodeJS.ProcessEnv,
-): Pick<MachineGitPort, "fetchRemote"> => ({
+): Pick<MachineGitPort, "fetchRemote" | "fetchRemoteTargetRef" | "readRemoteFetchRefspecs"> => ({
   fetchRemote: (repoPath, remote) => fetchRemote(runner, readEnv(), repoPath, remote),
+  fetchRemoteTargetRef: (repoPath, remote, sourceRef, trackingRef) =>
+    fetchRemoteTargetRef(runner, readEnv(), repoPath, remote, sourceRef, trackingRef),
+  readRemoteFetchRefspecs: (repoPath, remote) => readRemoteFetchRefspecs(runner, repoPath, remote),
 });
 
 /**
- * Fetches every branch of one remote and prunes the branches that the remote deleted. Git and SSH
- * never ask for input, so a fetch that needs credentials or a host key confirmation fails. The
- * fetch keeps FETCH_HEAD, which belongs to the user of the checkout. Returns the Git output.
+ * Fetches the configured refspecs of one remote and prunes the branches that the remote deleted.
+ * Git and SSH never ask for input, so a fetch that needs credentials or a host key confirmation
+ * fails. The fetch keeps FETCH_HEAD, which belongs to the user of the checkout. Returns the Git
+ * output.
  */
 export const fetchRemote = (
   runner: GitCommandRunner,
@@ -42,6 +47,79 @@ export const fetchRemote = (
       });
     }
     return combineOptionalOutput(result.stdout, result.stderr) || `Fetched ${remote}`;
+  });
+
+/** Reads the configured `remote.<remote>.fetch` refspecs of a repository. */
+export const readRemoteFetchRefspecs = (
+  runner: GitCommandRunner,
+  repoPath: string,
+  remote: string,
+): Effect.Effect<string[], GitCommandError> =>
+  Effect.gen(function* () {
+    const result = yield* runGitAllowFailure(runner, repoPath, [
+      "config",
+      "--get-all",
+      `remote.${remote}.fetch`,
+    ]);
+    if (!result.ok) {
+      // `git config --get-all` exits with 1 when the key is unset.
+      if (result.exitCode === 1) {
+        return [];
+      }
+      return yield* new HostOperationError({
+        operation: "git.config.read_fetch_refspecs",
+        message: `Could not read fetch refspecs for remote ${remote}: ${combineOutput(result.stdout, result.stderr)}`,
+        details: { repoPath, remote },
+      });
+    }
+    return nonEmptyLines(result.stdout);
+  });
+
+/**
+ * Fetches one specific remote ref (`sourceRef`) into `trackingRef` without pruning unrelated
+ * tracking refs. Returns `missing` when the remote no longer has `sourceRef`.
+ */
+export const fetchRemoteTargetRef = (
+  runner: GitCommandRunner,
+  env: NodeJS.ProcessEnv,
+  repoPath: string,
+  remote: string,
+  sourceRef: string,
+  trackingRef: string,
+): Effect.Effect<
+  { outcome: "fetched"; output: string } | { outcome: "missing" },
+  GitCommandError
+> =>
+  Effect.gen(function* () {
+    const noPromptEnv = yield* readNoPromptEnvironment(runner, env, repoPath);
+    const result = yield* runner(
+      repoPath,
+      [
+        "fetch",
+        "--no-write-fetch-head",
+        "--end-of-options",
+        remote,
+        `+${sourceRef}:${trackingRef}`,
+      ],
+      // Force English diagnostics so missing remote ref detection is locale-independent.
+      { allowFailure: true, env: { ...noPromptEnv, LC_ALL: "C" } },
+    );
+    if (!result.ok) {
+      const output = combineOutput(result.stdout, result.stderr);
+      if (/couldn't find remote ref\b/i.test(output)) {
+        return { outcome: "missing" as const };
+      }
+      return yield* new HostOperationError({
+        operation: "git.fetch",
+        message: `git fetch ${remote} failed: ${output}`,
+        details: { repoPath, remote, sourceRef, trackingRef },
+      });
+    }
+    return {
+      outcome: "fetched" as const,
+      output:
+        combineOptionalOutput(result.stdout, result.stderr) || `Fetched ${remote} ${sourceRef}`,
+    };
   });
 
 /** The variables that stop every question of Git, its credential helpers, and SSH. */

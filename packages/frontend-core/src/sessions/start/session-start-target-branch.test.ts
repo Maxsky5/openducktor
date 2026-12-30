@@ -12,17 +12,41 @@ const values = (branches: GitBranch[], target: Parameters<typeof resolve>[1]) =>
   resolve(branches, target).options.map((option) => option.value);
 
 describe("resolveSessionStartTargetBranchChoices", () => {
-  test("offers only existing branches when the configured target is missing", () => {
-    const choices = resolve(localOnly, { remote: "origin", branch: "main" });
+  test("offers only existing branches when a configured local target is missing", () => {
+    const choices = resolve(localOnly, { branch: "release" });
 
     expect(choices.options.map((option) => option.value)).toEqual([
       "refs/heads/main",
       "refs/heads/feature/login",
     ]);
-    expect(choices.missingValue).toBe("refs/remotes/origin/main");
+    expect(choices.missingValue).toBe("refs/heads/release");
     expect(choices.missingMessage).toBe(
-      "Target branch origin/main does not exist in this repository. Choose another target branch.",
+      "Target branch release does not exist in this repository. Choose another target branch.",
     );
+  });
+
+  test("keeps a configured remote target selectable before the runner fetches it locally", () => {
+    const branches: GitBranch[] = [
+      ...localOnly,
+      { name: "origin/main", isCurrent: false, isRemote: true },
+    ];
+
+    const choices = resolve(branches, { remote: "origin", branch: "beta" });
+
+    expect(choices.missingValue).toBeNull();
+    expect(choices.missingMessage).toBeNull();
+    expect(choices.options.map((option) => option.value)).toEqual([
+      "refs/heads/main",
+      "refs/heads/feature/login",
+      "refs/remotes/origin/main",
+      "refs/remotes/origin/beta",
+    ]);
+    expect(choices.options.at(-1)).toEqual({
+      value: "refs/remotes/origin/beta",
+      label: "origin/beta",
+      secondaryLabel: "configured",
+      searchKeywords: ["origin", "beta"],
+    });
   });
 
   test("keeps a configured target that the repository has", () => {

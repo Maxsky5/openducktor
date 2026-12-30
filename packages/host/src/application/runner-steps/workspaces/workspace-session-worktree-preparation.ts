@@ -8,14 +8,20 @@ import {
 import type { FilesystemPort } from "../../../ports/filesystem-port";
 import type { MachineGitPort, OwnedTrackingRef } from "../../../ports/git-port";
 import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
-import type {
-  WorkspaceWorktreeSetup,
-  RestoredWorktreeSetup,
-  WorkspaceWorktreeCleanup,
+import {
+  WORKTREE_TARGET_FETCH_OPERATION,
+  type WorkspaceWorktreeSetup,
+  type RestoredWorktreeSetup,
+  type WorkspaceWorktreeCleanup,
 } from "../../../ports/worktree-start-port";
 import type { WorktreeActionRun, WorktreeActionRunner } from "../../actions/worktree-action-runner";
 import { startupStep, updateStartupSteps } from "../../agent-sessions/session-startup-progress";
 import { copyWorktreeConfiguredFiles } from "../../agent-sessions/worktree-setup-plan";
+import type { RunnerRemoteFetchService } from "../../git/remote-fetch-service";
+import {
+  fetchTrackingTargetRef,
+  requireRemoteUpstreamFetchMapping,
+} from "../git/worktree-target-fetch";
 import { validateWorkspaceSessionTarget } from "../../git/workspace-session-target-check";
 import {
   invalidTargetField,
@@ -33,6 +39,7 @@ import {
 /** The machine ports of a Workspace Session worktree preparation and its rollback. */
 type WorkspaceWorktreePreparationPorts = {
   git: MachineGitPort;
+  remoteFetch: RunnerRemoteFetchService;
   filesystem: Pick<FilesystemPort, "exists">;
   worktreeFiles: Pick<MachineWorktreeFilePort, "copyConfiguredPaths" | "ensureDirectory"> &
     SessionWorktreeRemovalMachinePorts["worktreeFiles"];
@@ -179,6 +186,9 @@ export const prepareWorkspaceWorktree = (
       const { git, worktreeFiles } = ports;
       const { repoPath, workingDirectory, branch, createBranch, upstreamRemote } = input;
       if (input.checkBranch) yield* validateWorktreeBranch(git, repoPath, branch, true);
+      if (createBranch && upstreamRemote) {
+        yield* requireRemoteUpstreamFetchMapping(git, repoPath, upstreamRemote, branch);
+      }
       yield* worktreeFiles.ensureDirectory(input.namespace);
       yield* restore(Effect.void);
       yield* startupStep(
@@ -313,6 +323,7 @@ export const restoreWorkspaceWorktree = (
     workspaceId: string;
     sessionId: string;
     startPoint: string;
+    fetchRemote?: string | null | undefined;
     targetBranchName: string;
     copyPaths: readonly string[];
     actions: RepoActions;
@@ -321,7 +332,7 @@ export const restoreWorkspaceWorktree = (
 ): Effect.Effect<RestoredWorktreeSetup, HostError> =>
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
-      const { git, filesystem, worktreeFiles } = ports;
+      const { git, remoteFetch, filesystem, worktreeFiles } = ports;
       const { repoPath, workingDirectory, branch } = input;
       if (
         (yield* filesystem.exists(workingDirectory)) ||
@@ -338,10 +349,30 @@ export const restoreWorkspaceWorktree = (
           message: `Cannot restore because branch ${branch} already exists. Rename it before retrying.`,
         });
       }
-      if (!(yield* git.referenceExists(repoPath, input.startPoint))) {
+      const fetchRemote = input.fetchRemote?.trim() || null;
+      let startPointMissing = false;
+      if (fetchRemote) {
+        const fetched = yield* restore(
+          fetchTrackingTargetRef(remoteFetch, repoPath, fetchRemote, input.startPoint).pipe(
+            Effect.mapError(
+              (cause) =>
+                new HostOperationError({
+                  operation: WORKTREE_TARGET_FETCH_OPERATION,
+                  message: cause.message,
+                  cause,
+                  details: { repoPath, remote: fetchRemote, targetBranch: input.targetBranchName },
+                }),
+            ),
+          ),
+        );
+        startPointMissing = fetched.outcome === "missing";
+      }
+      if (startPointMissing || !(yield* git.referenceExists(repoPath, input.startPoint))) {
         return yield* new HostValidationError({
           field: "targetBranch",
-          message: `Target branch ${input.targetBranchName} is unavailable. Fetch it, or choose another target branch for this session.`,
+          message: fetchRemote
+            ? `Target branch ${input.targetBranchName} no longer exists on remote ${fetchRemote} for repository ${repoPath}. Retry or select another target branch.`
+            : `Target branch ${input.targetBranchName} does not exist in repository ${repoPath}. Retry or select another target branch.`,
         });
       }
       yield* git.createWorktree(repoPath, workingDirectory, branch, true, input.startPoint).pipe(

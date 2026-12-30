@@ -276,6 +276,7 @@ export const createWorkspaceSessionLaunchService = (deps: WorkspaceSessionLaunch
           destination: request,
           repoConfig: config,
           targetBranch: request.targetBranch,
+          runnerId: request.runnerId,
           tailSteps: SESSION_TAIL_STEPS,
         };
         if (branchNaming) {

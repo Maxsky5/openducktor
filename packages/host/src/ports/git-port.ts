@@ -180,6 +180,19 @@ export type GitBranchRefs = {
   head: { kind: "branch"; name: string } | { kind: "unborn"; name: string } | { kind: "detached" };
 };
 /**
+ * The tracked upstream of the current checkout branch (or rebasing branch): its Git tracking ref
+ * (`%(upstream)`), configured `branch.<name>.remote` (`"."` for a local upstream), and normalized
+ * remote source ref (`branch.<name>.merge`).
+ */
+type GitTrackedUpstreamTarget = {
+  /** The full ref Git resolves `@{upstream}` to, or null when unmapped or untracked. */
+  reference: string | null;
+  /** The configured `branch.<name>.remote` (`"."` for local), or null when unset. */
+  remote: string | null;
+  /** The normalized `branch.<name>.merge` source ref (e.g. `refs/heads/main`), or null. */
+  mergeRef: string | null;
+};
+/**
  * The Git port of the machine of a checkout. The runner has all of it. The Git port of the server
  * (`GitPort`) has only the methods that server code calls.
  */
@@ -226,6 +239,9 @@ export type MachineGitPort = {
   /** True when the folder holds a `.git` entry, which starts a checkout for Git. */
   hasGitEntry(directory: string): Effect.Effect<boolean, GitPortError>;
   getTrackedUpstreamReference(workingDir: string): Effect.Effect<string | null, GitPortError>;
+  getTrackedUpstreamTarget(
+    workingDir: string,
+  ): Effect.Effect<GitTrackedUpstreamTarget, GitPortError>;
   referenceExists(workingDir: string, reference: string): Effect.Effect<boolean, GitPortError>;
   /**
    * True when the commit has every commit of the local branch, so a delete of the branch loses
@@ -368,10 +384,23 @@ export type MachineGitPort = {
     targetBranch: string,
   ): Effect.Effect<string[], GitPortError>;
   /**
-   * Fetches every branch of one remote and prunes deleted branches. Git and SSH never ask for
-   * input, so a fetch that needs credentials fails. FETCH_HEAD does not change. Returns the output.
+   * Fetches the configured refspecs of one remote and prunes deleted branches. Git and SSH never
+   * ask for input, so a fetch that needs credentials fails. FETCH_HEAD does not change. Returns
+   * the output.
    */
   fetchRemote(repoPath: string, remote: string): Effect.Effect<string, GitPortError>;
+  /**
+   * Fetches one remote ref (`sourceRef`) into `trackingRef` without pruning unrelated tracking
+   * refs. Returns `missing` when the remote ref no longer exists.
+   */
+  fetchRemoteTargetRef(
+    repoPath: string,
+    remote: string,
+    sourceRef: string,
+    trackingRef: string,
+  ): Effect.Effect<{ outcome: "fetched"; output: string } | { outcome: "missing" }, GitPortError>;
+  /** Reads the configured `remote.<remote>.fetch` refspecs of a repository. */
+  readRemoteFetchRefspecs(repoPath: string, remote: string): Effect.Effect<string[], GitPortError>;
   /** Lists the references that match `for-each-ref` patterns, with their commit and tree. */
   listRefTips(repoPath: string, patterns: string[]): Effect.Effect<GitRefTip[], GitPortError>;
   /** Lists the full names of the references that match `for-each-ref` patterns, and nothing else. */

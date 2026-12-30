@@ -30,9 +30,13 @@ export const createTestRunnerPorts = (
     awaitJournalApplied: (cursor) =>
       link.pipe(Effect.flatMap(({ awaitJournalApplied }) => awaitJournalApplied(cursor))),
   });
-  // This port reads the capabilities of the selected runner. The test runner core serves them all.
+  // These ports read the capabilities of the selected runner. The test runner core serves them all.
   const connection = { ...createTestRunnerConnection(), capabilities: RUNNER_CAPABILITIES };
-  return { ...ports, sessionWorktrees: serviceOnTestRunner(ports.sessionWorktrees, connection) };
+  return {
+    ...ports,
+    worktreeStart: serviceOnTestRunner(ports.worktreeStart, connection),
+    sessionWorktrees: serviceOnTestRunner(ports.sessionWorktrees, connection),
+  };
 };
 
 /** Closes the links of `createTestRunnerPorts`. */

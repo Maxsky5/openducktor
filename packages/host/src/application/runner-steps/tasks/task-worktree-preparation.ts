@@ -8,6 +8,7 @@ import type { TaskWorktreeSetup } from "../../../ports/worktree-start-port";
 import type { WorktreeActionRun, WorktreeActionRunner } from "../../actions/worktree-action-runner";
 import { startupStep, updateStartupSteps } from "../../agent-sessions/session-startup-progress";
 import { copyWorktreeConfiguredFiles } from "../../agent-sessions/worktree-setup-plan";
+import { requireRemoteUpstreamFetchMapping } from "../git/worktree-target-fetch";
 import { createTaskBranch } from "./task-branch-claims";
 import { failOperationAfterRollback } from "../../tasks/support/start-rollback-failure";
 import { rollbackFailedTaskWorktree, type TaskStartRollbackError } from "./task-worktree-rollback";
@@ -21,6 +22,7 @@ type TaskWorktreePreparationPorts = {
     | "deleteLocalBranch"
     | "deleteOwnedReference"
     | "isRegisteredWorktree"
+    | "readRemoteFetchRefspecs"
     | "removeWorktree"
   >;
   filesystem: Pick<FilesystemPort, "exists">;
@@ -114,6 +116,9 @@ export const prepareTaskWorktree = (
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
       const { workspaceId, taskId, repoPath, worktreePath, branch, upstreamRemote } = input;
+      if (upstreamRemote) {
+        yield* requireRemoteUpstreamFetchMapping(ports.git, repoPath, upstreamRemote, branch);
+      }
       // A failure of the folder setup created nothing, so it fails without a rollback.
       yield* ports.worktreeFiles.ensureDirectory(input.worktreeBase);
       let created = false;

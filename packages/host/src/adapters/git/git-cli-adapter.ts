@@ -7,9 +7,11 @@ import {
 import { realpath } from "node:fs/promises";
 import { isAbsolute, relative, sep } from "node:path";
 import { Effect } from "effect";
+import { createSerialGate } from "../../effect/serial-gate";
 import {
   readRebasingBranch,
   resolveTrackedUpstreamReference,
+  resolveUpstreamTargetConfigForBranch,
 } from "../../infrastructure/git/git-upstream";
 import { HostOperationError, toHostOperationError } from "../../effect/host-errors";
 import { readFileTreeContext } from "../../infrastructure/git/git-file-tree-context";
@@ -145,6 +147,10 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
   const captureStatusOutput = createGitReadCapture<string>();
   const captureIdentityCache = createGitReadCapture<string>();
   const checkouts = createGitCliCheckoutMethods(runner);
+  // Concurrent branch upstream writes in the same repository contend on `.git/config.lock`.
+  const upstreamConfigWrites = createSerialGate();
+  // Concurrent `git worktree add`/`remove` in the same repository race on `.git/worktrees/*`.
+  const worktreeMutations = createSerialGate();
   const captureIdentity = (dir: string, context: GitReadContext) =>
     captureIdentityCache(
       dir,
@@ -232,6 +238,25 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
         const name = branch.detached ? yield* readRebasingBranch(runner, workingDir) : branch.name;
         const reference = yield* resolveTrackedUpstreamReference(runner, workingDir, name);
         return reference ?? null;
+      });
+    },
+    getTrackedUpstreamTarget(workingDir) {
+      return Effect.gen(function* () {
+        const branch = yield* getCurrentBranchUnchecked(runner, workingDir);
+        // A rebase detaches HEAD. The upstream of the branch that it rewrites still applies.
+        const name = branch.detached ? yield* readRebasingBranch(runner, workingDir) : branch.name;
+        const [reference, config] = yield* Effect.all(
+          [
+            resolveTrackedUpstreamReference(runner, workingDir, name),
+            resolveUpstreamTargetConfigForBranch(runner, workingDir, name),
+          ],
+          { concurrency: 2 },
+        );
+        return {
+          reference: reference ?? null,
+          remote: config?.remote ?? null,
+          mergeRef: config?.mergeRef ?? null,
+        };
       });
     },
     referenceExists(workingDir, reference) {
@@ -324,23 +349,29 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
     },
     ...createGitCliLocalChangeMethods(runner, { branch, statusOutput }),
     createWorktree(repoPath, worktreePath, branch, createBranch, startPoint) {
-      return createWorktree(runner, repoPath, worktreePath, branch, createBranch, startPoint);
+      return worktreeMutations.run(
+        repoPath,
+        createWorktree(runner, repoPath, worktreePath, branch, createBranch, startPoint),
+      );
     },
     configureBranchUpstream(repoPath, worktreePath, branch, upstreamRemote, requireNewTrackingRef) {
-      return configureBranchUpstream(
-        runner,
+      return upstreamConfigWrites.run(
         repoPath,
-        worktreePath,
-        branch,
-        upstreamRemote,
-        requireNewTrackingRef,
+        configureBranchUpstream(
+          runner,
+          repoPath,
+          worktreePath,
+          branch,
+          upstreamRemote,
+          requireNewTrackingRef,
+        ),
       );
     },
     deleteOwnedReference(repoPath, owned) {
       return deleteOwnedReference(runner, repoPath, owned);
     },
     removeWorktree(repoPath, worktreePath, force) {
-      return removeWorktree(runner, repoPath, worktreePath, force);
+      return worktreeMutations.run(repoPath, removeWorktree(runner, repoPath, worktreePath, force));
     },
     deleteLocalBranch(repoPath, branch, force, onDeleting) {
       return deleteLocalBranch(runner, repoPath, branch, force, onDeleting);

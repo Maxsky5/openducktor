@@ -960,7 +960,7 @@ describe("useSessionStartModalState", () => {
     await harness.unmount();
   });
 
-  test("asks for a target branch when the configured one does not exist", async () => {
+  test("asks for a target branch when a configured local target does not exist", async () => {
     const harness = createHookHarness(
       createBaseProps({
         branches: [
@@ -972,11 +972,13 @@ describe("useSessionStartModalState", () => {
 
     await harness.mount();
 
-    await openModal(harness, "build", "build_implementation_start");
+    await openModal(harness, "build", "build_implementation_start", {
+      initialTargetBranch: { branch: "missing-local" },
+    });
 
     expect(harness.getLatest().selectedTargetBranch).toBe("");
     expect(harness.getLatest().targetBranchError).toBe(
-      "Target branch origin/main does not exist in this repository. Choose another target branch.",
+      "Target branch missing-local does not exist in this repository. Choose another target branch.",
     );
     expect(harness.getLatest().targetBranchOptions.map((option) => option.value)).toEqual([
       "refs/heads/main",
@@ -989,6 +991,33 @@ describe("useSessionStartModalState", () => {
 
     expect(harness.getLatest().selectedTargetBranch).toBe("refs/heads/main");
     expect(harness.getLatest().targetBranchError).toBeNull();
+
+    await harness.unmount();
+  });
+
+  test("keeps a configured remote target selected without error when not yet fetched locally", async () => {
+    const harness = createHookHarness(
+      createBaseProps({
+        branches: [
+          { name: "main", isCurrent: true, isRemote: false },
+          { name: "release", isCurrent: false, isRemote: false },
+        ],
+      }),
+    );
+
+    await harness.mount();
+
+    await openModal(harness, "build", "build_implementation_start", {
+      initialTargetBranch: { remote: "origin", branch: "main" },
+    });
+
+    expect(harness.getLatest().selectedTargetBranch).toBe("refs/remotes/origin/main");
+    expect(harness.getLatest().targetBranchError).toBeNull();
+    expect(harness.getLatest().targetBranchOptions.map((option) => option.value)).toEqual([
+      "refs/heads/main",
+      "refs/heads/release",
+      "refs/remotes/origin/main",
+    ]);
 
     await harness.unmount();
   });

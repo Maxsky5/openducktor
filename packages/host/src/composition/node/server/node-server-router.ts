@@ -12,6 +12,7 @@ import { Effect } from "effect";
 import { toHostOperationError } from "../../../effect/host-errors";
 import { withRunner, type RunnerConnection } from "../../../ports/runner-registry-port";
 import type { HostLifecycleLogger } from "../../host-lifecycle";
+import { createRunnerGitRefreshService } from "../../../application/git/runner-git-refresh-service";
 import type { AgentSessionLiveControlPort } from "../../../application/agent-sessions/agent-session-live-state-service";
 import type { NodeServerCore } from "./node-server-core-types";
 import type { createNodeRunnerRecovery } from "./node-runner-recovery";
@@ -45,6 +46,8 @@ export function createNodeServerRouter(
 ): NodeServerCore {
   const {
     ports,
+    settingsConfig,
+    logFailure,
     assets,
     gitProviders,
     taskSessions,
@@ -69,6 +72,14 @@ export function createNodeServerRouter(
   const embeddedReady = () =>
     embedded && ports.runners.registry.isCurrent(embedded) ? embedded : undefined;
   const embeddedLifecycle = embedded ? createRemoteRunnerLifecycle(embedded.link.runner) : null;
+  const runnerGitRefresh = createRunnerGitRefreshService({
+    runners: ports.runners,
+    runnerSettings: runnerPorts.runnerSettings,
+    git: runnerPorts.git,
+    remoteFetch: runnerPorts.remoteFetch,
+    settingsConfig,
+    logFailure,
+  });
   const hostRouterLifecycle = createNodeHostRouterLifecycle({
     initializeAdmission: createWorkflowObservationInitializer(workspaceAdmissionService, live),
     shutdownWorkspaceImports: workspaceChats.workspaceSessionImports.shutdown,
@@ -118,6 +129,7 @@ export function createNodeServerRouter(
     taskAssetStagingService,
     taskSyncService,
     mergeDetection: taskSessions.mergeDetection,
+    runnerGitRefresh,
   });
   const router = createEffectHostCommandRouter({
     admit: createRunnerCommandAdmission({

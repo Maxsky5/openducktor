@@ -1,22 +1,50 @@
-import type {
-  OperationFailureResponse,
-  RunnerOperationName,
+import { UPSTREAM_TARGET_BRANCH } from "@openducktor/contracts";
+import {
+  RUNNER_WORKTREE_FETCH_CAPABILITY,
+  type OperationFailureResponse,
+  type RunnerOperationName,
 } from "@openducktor/contracts/runner-link";
 import { Effect, Exit, Result } from "effect";
 import {
   CurrentStartupSteps,
   type StartupSteps,
 } from "../../../application/agent-sessions/session-startup-progress";
-import { HOST_ERRORS, keepOrWrap, type HostError } from "../../../effect/host-errors";
+import {
+  HOST_ERRORS,
+  HostOperationError,
+  keepOrWrap,
+  type HostError,
+} from "../../../effect/host-errors";
 import type { CheckoutReadPort } from "../../../ports/checkout-read-port";
 import { GIT_PORT_ERRORS } from "../../../ports/git-port";
 import type { RunnerPort } from "../../../ports/runner-port";
-import type { ReadOutcome, WorktreeStartPort } from "../../../ports/worktree-start-port";
+import {
+  WORKTREE_TARGET_FETCH_OPERATION,
+  type ReadOutcome,
+  type RestoredWorktreeSetup,
+  type WorktreeStartPort,
+} from "../../../ports/worktree-start-port";
 import { holdOverLink } from "../link-hold";
 import { runnerCaller } from "../link-caller";
 
 const asHostError = keepOrWrap(HOST_ERRORS);
 const asGitPortError = keepOrWrap(GIT_PORT_ERRORS);
+
+const unsupportedRunnerWorktreeFetchError = (repoPath: string) =>
+  new HostOperationError({
+    operation: WORKTREE_TARGET_FETCH_OPERATION,
+    message:
+      "This runner does not support target-verified remote fetches (worktree.fetch_target.v1). Update the runner to the latest version before creating a worktree from a remote target.",
+    details: { repoPath, capability: RUNNER_WORKTREE_FETCH_CAPABILITY },
+  });
+
+const withOptionalFetchRemote = <Value extends { fetchRemote?: string | null | undefined }>(
+  input: Value,
+  remote: string | null,
+): Omit<Value, "fetchRemote"> & { fetchRemote?: string } => {
+  const { fetchRemote: _ignored, ...base } = input;
+  return remote ? { ...base, fetchRemote: remote } : base;
+};
 
 /** Reads a read outcome of the runner: the value, or the typed error of its failure. */
 const decodeOutcome = <Encoded, Value>(
@@ -94,8 +122,57 @@ export const createRemoteCheckoutReads = (runner: RunnerPort): CheckoutReadPort 
 };
 
 /** The worktree starts of the runner for the server. Each method is one runner operation. */
-export const createRemoteWorktreeStart = (runner: RunnerPort): WorktreeStartPort => {
+export const createRemoteWorktreeStart = (
+  runner: RunnerPort,
+  capabilities: Effect.Effect<ReadonlySet<string>, HostOperationError>,
+): WorktreeStartPort => {
   const host = runnerCaller(runner, HOST_ERRORS);
+  const supportsWorktreeFetch = Effect.map(capabilities, (current) =>
+    current.has(RUNNER_WORKTREE_FETCH_CAPABILITY),
+  );
+  const decodeTaskInspection = (
+    raw: Effect.Success<ReturnType<typeof host<"worktreeStart.inspectTask">>>,
+  ) => {
+    const operation = "worktreeStart.inspectTask";
+    const { worktree, ...inspection } = raw;
+    return {
+      ...inspection,
+      worktree:
+        worktree === null
+          ? null
+          : decodeOutcome(runner, operation, worktree, (read) => {
+              if (read.exists) {
+                return {
+                  exists: true as const,
+                  checkout: decodeOutcome(runner, operation, read.checkout, () => undefined),
+                };
+              }
+              return {
+                exists: false as const,
+                ...(read.fetch !== undefined && {
+                  fetch: decodeOutcome(runner, operation, read.fetch, () => undefined),
+                }),
+                references: read.references.map(({ reference, exists }) => ({
+                  reference,
+                  exists: decodeOutcome(runner, operation, exists, same),
+                })),
+                branchRefs: decodeOutcome(runner, operation, read.branchRefs, same),
+              };
+            }),
+    };
+  };
+  const decodeWorkspaceInspection = ({
+    fetchFailure,
+    ...inspection
+  }: Effect.Success<ReturnType<typeof host<"worktreeStart.inspectWorkspaceRepository">>>) => ({
+    ...inspection,
+    fetchFailure: fetchFailure
+      ? asHostError(
+          "worktreeStart.inspectWorkspaceRepository",
+          runner.readError("worktreeStart.inspectWorkspaceRepository", fetchFailure),
+        )
+      : null,
+  });
   /** Calls a rollback and applies its startup steps to the startup of the caller. */
   const withSteps = (
     rollback: (onEvent: (event: StartupEvent) => void) => Effect.Effect<null, HostError>,
@@ -108,44 +185,70 @@ export const createRemoteWorktreeStart = (runner: RunnerPort): WorktreeStartPort
     resolveTaskWorktree: (input) => host("worktreeStart.resolveTaskWorktree", input),
     resolveTaskTarget: (input) => host("worktreeStart.resolveTaskTarget", input),
     inspectTask: (input) =>
-      host("worktreeStart.inspectTask", input).pipe(
-        Effect.map(({ worktree, ...inspection }) => {
-          const operation = "worktreeStart.inspectTask";
-          return {
-            ...inspection,
-            worktree:
-              worktree === null
-                ? null
-                : decodeOutcome(runner, operation, worktree, (read) =>
-                    read.exists
-                      ? {
-                          exists: true as const,
-                          checkout: decodeOutcome(
-                            runner,
-                            operation,
-                            read.checkout,
-                            () => undefined,
-                          ),
-                        }
-                      : {
-                          exists: false as const,
-                          references: read.references.map(({ reference, exists }) => ({
-                            reference,
-                            exists: decodeOutcome(runner, operation, exists, same),
-                          })),
-                          branchRefs: decodeOutcome(runner, operation, read.branchRefs, same),
-                        },
-                  ),
-          };
-        }),
-      ),
+      Effect.gen(function* () {
+        const remote = input.fetchRemote?.trim() || null;
+        const needsTargetFetch =
+          remote !== null || input.references.includes(UPSTREAM_TARGET_BRANCH);
+        if (!needsTargetFetch || (yield* supportsWorktreeFetch)) {
+          return decodeTaskInspection(
+            yield* host("worktreeStart.inspectTask", withOptionalFetchRemote(input, remote)),
+          );
+        }
+        // An older runner lacks `worktree.fetch_target.v1`, so it cannot guarantee a fetch that
+        // covers the selected remote target or `@{upstream}`. Still inspect first so reusing an
+        // existing task worktree continues to work without requiring a runner update.
+        const first = decodeTaskInspection(
+          yield* host("worktreeStart.inspectTask", withOptionalFetchRemote(input, null)),
+        );
+        if (
+          !first.isGitRepository ||
+          first.worktree === null ||
+          !Result.isSuccess(first.worktree) ||
+          first.worktree.success.exists
+        ) {
+          return first;
+        }
+        return {
+          ...first,
+          worktree: Result.succeed({
+            exists: false as const,
+            fetch: Result.fail(unsupportedRunnerWorktreeFetchError(first.canonicalRepoPath)),
+            references: [],
+            branchRefs: Result.succeed({ refs: [], remotes: [] }),
+          }),
+        };
+      }),
     prepareTask: (input) =>
       runPreparation(runner, "worktreeStart.prepareTask", (onEvent) =>
         host("worktreeStart.prepareTask", input, onEvent),
       ),
     rollbackTask: (input) =>
       withSteps((onEvent) => host("worktreeStart.rollbackTask", input, onEvent)),
-    inspectWorkspaceRepository: (input) => host("worktreeStart.inspectWorkspaceRepository", input),
+    inspectWorkspaceRepository: (input) =>
+      Effect.gen(function* () {
+        const remote = input.newWorktree?.fetchRemote?.trim() || null;
+        if (!remote || (yield* supportsWorktreeFetch)) {
+          const newWorktree =
+            input.newWorktree === null ? null : withOptionalFetchRemote(input.newWorktree, remote);
+          return decodeWorkspaceInspection(
+            yield* host("worktreeStart.inspectWorkspaceRepository", {
+              ...input,
+              newWorktree,
+            }),
+          );
+        }
+        const first = decodeWorkspaceInspection(
+          yield* host("worktreeStart.inspectWorkspaceRepository", {
+            ...input,
+            newWorktree: null,
+          }),
+        );
+        if (!first.isGitRepository) return first;
+        return {
+          ...first,
+          fetchFailure: unsupportedRunnerWorktreeFetchError(first.repoPath),
+        };
+      }),
     inspectWorkspaceWorktree: (input) =>
       host("worktreeStart.inspectWorkspaceWorktree", input).pipe(
         Effect.map(({ exists, branchRefs }) => ({
@@ -163,9 +266,18 @@ export const createRemoteWorktreeStart = (runner: RunnerPort): WorktreeStartPort
     rollbackWorkspace: (input) =>
       withSteps((onEvent) => host("worktreeStart.rollbackWorkspace", input, onEvent)),
     restoreWorkspace: (input) =>
-      runPreparation(runner, "worktreeStart.restoreWorkspace", (onEvent) =>
-        host("worktreeStart.restoreWorkspace", input, onEvent),
-      ),
+      Effect.gen(function* () {
+        const remote = input.fetchRemote?.trim() || null;
+        if (!remote || (yield* supportsWorktreeFetch)) {
+          const payload = withOptionalFetchRemote(input, remote);
+          return yield* runPreparation<RestoredWorktreeSetup>(
+            runner,
+            "worktreeStart.restoreWorkspace",
+            (onEvent) => host("worktreeStart.restoreWorkspace", payload, onEvent),
+          );
+        }
+        return yield* Effect.fail(unsupportedRunnerWorktreeFetchError(input.repoPath));
+      }),
     rollbackRestoredWorkspace: (input) =>
       host("worktreeStart.rollbackRestoredWorkspace", input).pipe(Effect.asVoid),
   };

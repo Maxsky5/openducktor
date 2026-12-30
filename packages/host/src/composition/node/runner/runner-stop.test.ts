@@ -88,6 +88,7 @@ describe("runner stop phases", () => {
       "Stopping browser tabs...",
       "Stopping active agent runtimes...",
       "Stopping MCP host bridge...",
+      "Stopping remote Git fetches...",
       "Stopping Git read captures...",
       "Stopping runner store...",
     ]);
@@ -124,7 +125,7 @@ describe("runner stop phases", () => {
       admitProcessStarts,
     );
     const preparation = Effect.runPromiseExit(
-      createRemoteWorktreeStart(link.runner).prepareWorkspace({
+      createRemoteWorktreeStart(link.runner, Effect.succeed(new Set())).prepareWorkspace({
         workspaceId: "repo",
         sessionId: "session-1",
         actions: {

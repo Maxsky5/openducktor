@@ -514,6 +514,8 @@ The runner advertises `session.worktree_leftover.v1` for `sessionWorktree.readLe
 
 The runner advertises `git.branch_included.v1` for `git.isBranchIncluded`. Without it, the pull request sync keeps the worktree and branch of each session and task that it closes after a merge.
 
+The runner advertises `worktree.fetch_target.v1` for target-verified remote fetches on `worktreeStart.inspectTask`, `worktreeStart.inspectWorkspaceRepository`, and `worktreeStart.restoreWorkspace`. Without it, the server refuses new worktrees and restores that target a remote branch or `@{upstream}`, and asks the user to update the runner. Local targets, existing worktrees, existing branches, and pinned commits stay usable.
+
 The runner advertises `live.side_chats.v1` for `live.sideChatFork` and active fork targets. The server sends these requests only after it accepts the capability.
 
 The server advertises its subagent API with `session.subagents.v1`. The client and server also check `live.subagents.v1` on the selected runner. With this capability, the runner can verify a parent or handoff source, enforce a delegated activation, and return its permission binding. Only the server can identify an automatic notice. Without this capability, the server omits the subagent tools from workflow prompts, launch policies, and `session.policyRead` replies.

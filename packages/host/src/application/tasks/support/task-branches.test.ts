@@ -84,37 +84,41 @@ describe("resolveTaskWorktreeStartPoint", () => {
       referenceExists: (_repoPath, reference) => Effect.succeed(references.includes(reference)),
     });
 
-  test("uses a target branch that exists", async () => {
+  test("uses a remote target branch ref that exists", async () => {
     const start = await Effect.runPromise(
-      resolveTaskWorktreeStartPoint(gitPortWith(["origin/main"]), config, {
+      resolveTaskWorktreeStartPoint(gitPortWith(["refs/remotes/origin/main"]), config, {
         ...scope,
         task: task({ targetBranch: target }),
       }),
     );
 
-    expect(start).toEqual({ reference: "origin/main", upstreamRemote: "origin" });
+    expect(start).toEqual({ reference: "refs/remotes/origin/main", upstreamRemote: "origin" });
   });
 
-  test("uses the local counterpart of a missing workspace default on origin", async () => {
+  test("uses a local-only target branch ref without requiring a remote", async () => {
     const start = await Effect.runPromise(
-      resolveTaskWorktreeStartPoint(gitPortWith(["main"]), config, { ...scope, task: task() }),
+      resolveTaskWorktreeStartPoint(
+        gitPortWith(["refs/heads/main"]),
+        { defaultTargetBranch: { branch: "main" } },
+        { ...scope, task: task() },
+      ),
     );
 
-    expect(start).toEqual({ reference: "main", upstreamRemote: null });
+    expect(start).toEqual({ reference: "refs/heads/main", upstreamRemote: null });
   });
 
-  test("tells the user to choose an existing branch when the explicit target is missing", async () => {
+  test("does not silently fall back to a local branch when a remote workspace default is missing", async () => {
     const failure = await Effect.runPromise(
       Effect.flip(
-        resolveTaskWorktreeStartPoint(gitPortWith(["main"]), config, {
+        resolveTaskWorktreeStartPoint(gitPortWith(["refs/heads/main", "main"]), config, {
           ...scope,
-          task: task({ targetBranch: target }),
+          task: task(),
         }),
       ),
     );
 
     expect(failure.message).toBe(
-      "Target branch origin/main does not exist in this repository. Choose an existing target branch, or fetch this branch first.",
+      "Target branch origin/main no longer exists on remote origin for repository /repo. Retry or select another target branch.",
     );
   });
 });

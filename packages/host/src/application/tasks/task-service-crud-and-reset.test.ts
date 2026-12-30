@@ -968,7 +968,7 @@ describe("createTaskService task mutations and reset", () => {
       {
         type: "restoreWorktree",
         workingDirectory: "/worktrees/repo/task-1",
-        reference: "origin/main",
+        reference: "refs/remotes/origin/main",
       },
       {
         type: "clearAgentSessions",

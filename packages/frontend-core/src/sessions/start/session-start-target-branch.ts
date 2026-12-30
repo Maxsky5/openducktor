@@ -17,9 +17,10 @@ export type SessionStartTargetBranchChoices = {
 };
 
 /**
- * The choices are the branches of the repository. The configured target of the task, or the
- * repository default, is a choice only when the repository has it, because the host refuses a
- * missing target when it creates the task worktree. An empty list is not loaded yet, so the
+ * The choices are the branches of the repository. A configured local target is a choice only when
+ * the repository has it, because the host refuses a missing local target without fetching. A
+ * configured remote target stays selectable even before the runner has fetched it locally, so the
+ * runner can fetch and verify it on start or retry. An empty list is not loaded yet, so the
  * configured target is then the only choice. Without a configured target, only the branches are
  * choices. `@{upstream}` names no branch, so it stays a choice.
  */
@@ -31,8 +32,10 @@ export const resolveSessionStartTargetBranchChoices = (
   if (!configured) return { options: branchOptions, missingValue: null, missingMessage: null };
   const value = targetBranchSelectionValue(configured);
   const label = canonicalTargetBranch(configured);
+  const isRemoteTarget = Boolean(configured.remote?.trim());
   const missing =
     branches.length > 0 &&
+    !isRemoteTarget &&
     value !== UPSTREAM_TARGET_BRANCH &&
     !branchOptions.some((option) => option.value === value);
   if (missing) {

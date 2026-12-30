@@ -120,6 +120,7 @@ const createHost = (
       startTaskSyncLoop: () => Effect.die(new Error("The test starts no task sync loop.")),
     },
     mergeDetection: { shutdown: nothing },
+    runnerGitRefresh: { start: nothing, shutdown: nothing },
   });
 };
 

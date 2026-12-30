@@ -1,5 +1,6 @@
 import { checkTaskPlacement } from "./task-placement";
-import { selectedRunnerId } from "../../../ports/runner-registry-port";
+import { selectedRunnerId, type RunnerRegistryPort } from "../../../ports/runner-registry-port";
+import { createWorktreeTargetErrors } from "../../git/worktree-target-errors";
 import { taskWorktreeSetupSettings } from "../../workspaces/shared-setting-needs";
 import { requireShared, type RepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
 import { startupStep } from "../../agent-sessions/session-startup-progress";
@@ -72,6 +73,8 @@ export type TaskSessionStartPreparationDependencies = {
   taskSessionLifecycleCoordinator: TaskSessionLifecycleCoordinator;
   /** Names the branch of a new task worktree when the workspace has a naming model. */
   naming: NamingService;
+  /** Resolves the runner display name for target fetch and branch errors. */
+  runners?: Pick<RunnerRegistryPort, "list"> | undefined;
 };
 
 export const createTaskSessionStartPreparationService = ({
@@ -84,6 +87,7 @@ export const createTaskSessionStartPreparationService = ({
   worktreeStart,
   taskSessionLifecycleCoordinator,
   naming,
+  runners,
 }: TaskSessionStartPreparationDependencies) => {
   /** The settings of a new task worktree. A reused worktree needs no shared setting. */
   const requireNewWorktreeSettings = (repoSettings: RepoSettingsRead, task: TaskRecord) =>
@@ -156,6 +160,7 @@ export const createTaskSessionStartPreparationService = ({
         const references = Result.isSuccess(startPointPlan)
           ? startPointPlan.success.candidates.map(({ reference }) => reference)
           : [];
+        const fetchRemote = Result.isSuccess(startPointPlan) ? startPointPlan.success.remote : null;
 
         let rollback: PreparedTaskWorktree["rollback"] = () => Effect.void;
         const prepared = yield* Effect.scoped(
@@ -169,6 +174,7 @@ export const createTaskSessionStartPreparationService = ({
               role,
               targetWorkingDirectory: input.targetWorkingDirectory || null,
               references,
+              fetchRemote,
             });
             const { canonicalRepoPath } = inspection;
             if (inspection.worktree === null) {
@@ -212,13 +218,26 @@ export const createTaskSessionStartPreparationService = ({
                   );
                 } else {
                   const setupConfig = yield* requireNewWorktreeSettings(repoSettings, task);
+                  const plan = yield* Effect.fromResult(startPointPlan);
+                  const targetErrors = createWorktreeTargetErrors({
+                    runners,
+                    runnerId: selectedId,
+                    repoPath: canonicalRepoPath,
+                    workspaceName: repoConfig.workspaceName,
+                    target: plan.configuredTargetBranch,
+                    remote: plan.remote,
+                  });
+                  if (worktree.fetch && Result.isFailure(worktree.fetch)) {
+                    return yield* targetErrors.failFetch(worktree.fetch.failure);
+                  }
                   const startPoint = yield* planNewTaskWorktree(
-                    yield* Effect.fromResult(startPointPlan),
+                    plan,
                     worktree.references,
                     setupConfig,
                     canonicalRepoPath,
                     worktreePath,
                     taskBranchNamingStep(setupConfig),
+                    targetErrors,
                   );
                   const branch = yield* nameTaskBranch(
                     { naming, branchRefs: Effect.fromResult(worktree.branchRefs) },

@@ -484,6 +484,7 @@ export const createLaunchHarness = async (
     isRegisteredWorktree: () => Effect.succeed(true),
     readCheckout: (path: string) => Effect.succeed({ root: path, commonDirectory: "/shared/.git" }),
     getCurrentBranch: () => Effect.succeed({ name: "odt/task-task", detached: false }),
+    fetchRemote: (_repo, remote) => Effect.succeed(`Fetched ${remote}`),
     referenceExists: () => Effect.succeed(true),
     listRefNames: () => Effect.succeed([]),
     listRemoteNames: () => Effect.succeed([]),

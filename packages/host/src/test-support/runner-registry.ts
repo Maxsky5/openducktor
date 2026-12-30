@@ -10,15 +10,24 @@ import { createTestRunnerConnection } from "./test-runner";
 export const createTestRunnerRegistry = (
   bindings: RunnerWorkspaceRef[],
   authorize: RunnerRegistrationPort["authorize"] = () => Effect.void,
+  describeRunner?: (runnerId: string) => {
+    displayName?: string;
+    kind?: "embedded" | "remote";
+  },
 ) => {
-  const registrations = [...new Set(bindings.map(({ runnerId }) => runnerId))].map((runnerId) => ({
-    runnerId,
-    kind: runnerId === TEST_RUNNER_ID ? ("embedded" as const) : ("remote" as const),
-    displayName: runnerId,
-    appVersion: "1.0.0",
-    platform: "linux",
-    revokedAtMs: null,
-  }));
+  const registrations = [...new Set(bindings.map(({ runnerId }) => runnerId))].map((runnerId) => {
+    const details = describeRunner?.(runnerId);
+    return {
+      runnerId,
+      kind:
+        details?.kind ??
+        (runnerId === TEST_RUNNER_ID ? ("embedded" as const) : ("remote" as const)),
+      displayName: details?.displayName ?? runnerId,
+      appVersion: "1.0.0",
+      platform: "linux",
+      revokedAtMs: null,
+    };
+  });
   const unused = unexpectedEffectCall("registry", "registration change");
   const runners = createRunnerRegistry({
     serverId: crypto.randomUUID(),

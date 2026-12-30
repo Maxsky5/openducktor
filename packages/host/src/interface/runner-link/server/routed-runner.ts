@@ -24,8 +24,10 @@ import {
   RUNNER_PLACEMENT,
   RUNNER_SIDE_CHAT_START_ID,
   RUNNER_USAGE_WINDOW,
+  RUNNER_WORKTREE_FETCH_CAPABILITY,
 } from "@openducktor/contracts/runner-link";
 import { Effect } from "effect";
+import { z } from "zod";
 import { runnerFailure } from "../../../application/runners/runner-failure";
 import { HostOperationError } from "../../../effect/host-errors";
 import type { RunnerCallsPort } from "../../../ports/runner-port";
@@ -38,36 +40,51 @@ import {
 } from "../../../ports/runner-registry-port";
 import { decodeRunnerLinkError } from "../runner-link-error-codec";
 
-const feature = (command: string, args: HostCommandInputRecord) => {
+const workspaceFetchRemoteInput = z.object({
+  newWorktree: z.object({ fetchRemote: z.string() }),
+});
+
+const requiredCapabilities = (command: string, args: HostCommandInputRecord): readonly string[] => {
   switch (command) {
     case "git_get_file_patch":
-      return GIT_FILE_PATCH_CAPABILITY;
+      return [GIT_FILE_PATCH_CAPABILITY];
     case "filesystem_read_text_file":
-      return args.mediaPreview === true ? MEDIA_PREVIEW_CAPABILITY : undefined;
+      return args.mediaPreview === true ? [MEDIA_PREVIEW_CAPABILITY] : [];
+    case "worktreeStart.inspectTask":
+      return args.fetchRemote !== undefined ? [RUNNER_WORKTREE_FETCH_CAPABILITY] : [];
+    case "worktreeStart.inspectWorkspaceRepository":
+      return workspaceFetchRemoteInput.safeParse(args).success
+        ? [RUNNER_WORKTREE_FETCH_CAPABILITY]
+        : [];
     case "worktreeStart.prepareTask":
     case "worktreeStart.prepareWorkspace":
-    case "worktreeStart.restoreWorkspace":
     case "taskCleanup.removeWorktrees":
     case "taskCleanup.removeMergedCloseState":
-      return args.environment !== undefined ? RUNNER_CHECKOUTS : undefined;
+      return args.environment !== undefined ? [RUNNER_CHECKOUTS] : [];
+    case "worktreeStart.restoreWorkspace": {
+      const capabilities: string[] = [];
+      if (args.fetchRemote !== undefined) capabilities.push(RUNNER_WORKTREE_FETCH_CAPABILITY);
+      if (args.environment !== undefined) capabilities.push(RUNNER_CHECKOUTS);
+      return capabilities;
+    }
     case "filesystem.sessionEntry":
     case "checkouts.clone":
     case "git_cancel_clone":
     case "checkouts.updateTrust":
-      return RUNNER_CHECKOUTS;
+      return [RUNNER_CHECKOUTS];
     case "runnerSettings.commitReviewed":
-      return Array.isArray(args.checkouts) && args.checkouts.length ? RUNNER_CHECKOUTS : undefined;
+      return Array.isArray(args.checkouts) && args.checkouts.length ? [RUNNER_CHECKOUTS] : [];
     case "placement.inspect":
-      return RUNNER_PLACEMENT;
+      return [RUNNER_PLACEMENT];
     case "usage.read":
-      return RUNNER_USAGE_WINDOW;
+      return [RUNNER_USAGE_WINDOW];
     case "usage_sources_list":
-      return USAGE_SOURCES_CAPABILITY;
+      return [USAGE_SOURCES_CAPABILITY];
     case "live.startSession":
     case "live.forkSession":
-      return args.sideChat ? RUNNER_SIDE_CHAT_START_ID : undefined;
+      return args.sideChat ? [RUNNER_SIDE_CHAT_START_ID] : [];
     default:
-      return undefined;
+      return [];
   }
 };
 
@@ -97,10 +114,10 @@ const checkedConnection = (
     if (!runnerId) return yield* runnerRequired(command);
     if (referencesOtherRunner(scope.runnerIds, runnerId))
       return yield* runnerFailure(runnerId, "runner_mismatch");
-    const capability = feature(command, args);
-    const connection = pinned ?? (yield* registry.resolve({ runnerId }, capability));
+    const capabilities = requiredCapabilities(command, args);
+    const connection = pinned ?? (yield* registry.resolve({ runnerId }, capabilities[0]));
     if (
-      (capability && !connection.capabilities.includes(capability)) ||
+      capabilities.some((capability) => !connection.capabilities.includes(capability)) ||
       (RUNNER_REPLAY_OPERATIONS.has(command) &&
         !connection.capabilities.includes(RUNNER_DURABLE_JOURNAL))
     )

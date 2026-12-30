@@ -261,6 +261,7 @@ const buildNodeServerCore = (
       runtimeDefinitionsService,
       runtimeRegistry,
       taskSessionLifecycleCoordinator,
+      runners: ports.runners.registry,
     },
     eventServiceInput: {
       acceptNotificationInput: (event) => {
@@ -415,6 +416,7 @@ const buildNodeServerCore = (
     git,
     checkoutReads,
     worktreeStart,
+    runners: ports.runners.registry,
     sessionWorktrees,
     filesystem,
     checkoutSettings,

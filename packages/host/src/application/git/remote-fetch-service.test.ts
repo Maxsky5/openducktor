@@ -1,18 +1,41 @@
 import { describe, expect, test } from "bun:test";
 import { Deferred, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
+import { createGitPortTestDouble } from "../../test-support/service-test-doubles";
 import { createRemoteFetchService } from "./remote-fetch-service";
 
-const createHarness = (fetchRemote: (remote: string) => Effect.Effect<string> = Effect.succeed) => {
+const createHarness = (
+  fetchRemote: (remote: string) => Effect.Effect<string> = Effect.succeed,
+  options?: {
+    refspecs?: string[];
+    fetchRemoteTargetRef?: (
+      remote: string,
+      sourceRef: string,
+      trackingRef: string,
+    ) => Effect.Effect<{ outcome: "fetched"; output: string } | { outcome: "missing" }>;
+  },
+) => {
   const calls: string[] = [];
-  const service = createRemoteFetchService({
-    fetchRemote: (repoPath, remote) =>
-      Effect.suspend(() => {
-        calls.push(`${repoPath}:${remote}`);
-        return fetchRemote(remote);
-      }),
-  });
-  return { service, calls };
+  const targetCalls: string[] = [];
+  const service = createRemoteFetchService(
+    createGitPortTestDouble({
+      fetchRemote: (repoPath, remote) =>
+        Effect.suspend(() => {
+          calls.push(`${repoPath}:${remote}`);
+          return fetchRemote(remote);
+        }),
+      readRemoteFetchRefspecs: (_repoPath, remote) =>
+        Effect.succeed(options?.refspecs ?? [`+refs/heads/*:refs/remotes/${remote}/*`]),
+      fetchRemoteTargetRef: (repoPath, remote, sourceRef, trackingRef) =>
+        Effect.suspend(() => {
+          targetCalls.push(`${repoPath}:${remote}:${sourceRef}:${trackingRef}`);
+          return options?.fetchRemoteTargetRef
+            ? options.fetchRemoteTargetRef(remote, sourceRef, trackingRef)
+            : Effect.succeed({ outcome: "fetched" as const, output: `Fetched ${sourceRef}` });
+        }),
+    }),
+  );
+  return { service, calls, targetCalls };
 };
 
 const runWithClock = <A, E>(effect: Effect.Effect<A, E>) =>
@@ -89,5 +112,55 @@ describe("remote fetch service", () => {
     expect(failure.message).toBe("git fetch origin did not finish in time.");
     expect(retry).toEqual({ outcome: "fetched", output: "Fetched origin" });
     expect(calls).toEqual(["/repo:origin", "/repo:origin"]);
+  });
+
+  test("fetchTargetRef shares configured remote fetch when covered and uses targeted fetch when uncovered", async () => {
+    const { service, calls, targetCalls } = createHarness(
+      (remote) => Effect.succeed(`Fetched ${remote}`),
+      {
+        refspecs: ["+refs/heads/main:refs/remotes/origin/stable"],
+        fetchRemoteTargetRef: (_remote, sourceRef) =>
+          sourceRef === "refs/heads/deleted"
+            ? Effect.succeed({ outcome: "missing" as const })
+            : Effect.succeed({ outcome: "fetched" as const, output: `Fetched ${sourceRef}` }),
+      },
+    );
+
+    const results = await runWithClock(
+      Effect.gen(function* () {
+        // Covered renamed mapping uses the shared configured remote fetch.
+        const covered = yield* service.fetchTargetRef({
+          repoPath: "/repo",
+          remote: "origin",
+          sourceRef: "refs/heads/main",
+          trackingRef: "refs/remotes/origin/stable",
+        });
+        // Uncovered branch uses targeted single-ref fetch with the exact source/destination pair.
+        const uncovered = yield* service.fetchTargetRef({
+          repoPath: "/repo",
+          remote: "origin",
+          sourceRef: "refs/heads/beta",
+          trackingRef: "refs/remotes/origin/beta",
+        });
+        const missing = yield* service.fetchTargetRef({
+          repoPath: "/repo",
+          remote: "origin",
+          sourceRef: "refs/heads/deleted",
+          trackingRef: "refs/remotes/origin/deleted",
+        });
+        return { covered, uncovered, missing };
+      }),
+    );
+
+    expect(results).toEqual({
+      covered: { outcome: "fetched", output: "Fetched origin" },
+      uncovered: { outcome: "fetched", output: "Fetched refs/heads/beta" },
+      missing: { outcome: "missing" },
+    });
+    expect(calls).toEqual(["/repo:origin"]);
+    expect(targetCalls).toEqual([
+      "/repo:origin:refs/heads/beta:refs/remotes/origin/beta",
+      "/repo:origin:refs/heads/deleted:refs/remotes/origin/deleted",
+    ]);
   });
 });

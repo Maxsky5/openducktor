@@ -3,6 +3,9 @@ import type { Effect, Result } from "effect";
 import type { HostError } from "../effect/host-errors";
 import type { GitPortError, OwnedTrackingRef } from "./git-port";
 
+/** Operation tag for target-branch fetch failures reported by worktree start operations. */
+export const WORKTREE_TARGET_FETCH_OPERATION = "worktreeStart.fetchTarget" as const;
+
 /** A read whose failure the server raises later, at the step that needs the value. */
 export type ReadOutcome<Value> = Result.Result<Value, GitPortError>;
 
@@ -23,7 +26,13 @@ type TaskWorktreeInspection = {
         /** The check that the existing folder is a registered worktree of the repository. */
         checkout: ReadOutcome<void>;
       }
-    | { exists: false; references: ReferenceRead[]; branchRefs: ReadOutcome<BranchRefNames> }
+    | {
+        exists: false;
+        /** The outcome of the remote fetch that preceded the ref reads. */
+        fetch?: ReadOutcome<void> | undefined;
+        references: ReferenceRead[];
+        branchRefs: ReadOutcome<BranchRefNames>;
+      }
   > | null;
 };
 
@@ -54,6 +63,8 @@ type WorkspaceRepositoryInspection = {
   isGitRepository: boolean;
   /** Null without a start point to check, or when the repository is no Git repository. */
   startPointExists: boolean | null;
+  /** The failure of the remote fetch that preceded the start point check, if any. */
+  fetchFailure?: HostError | null | undefined;
   /** The folder of the new worktree. Null for another location or after a failed check. */
   worktree: { dirName: string; workingDirectory: string; gatePath: string } | null;
 };
@@ -147,6 +158,8 @@ export type WorktreeStartPort = {
     targetWorkingDirectory: string | null;
     /** The start point references of a new worktree, in the order that the start checks them. */
     references: readonly string[];
+    /** The remote to fetch before checking `references` for a missing worktree. */
+    fetchRemote?: string | null | undefined;
   }): Effect.Effect<TaskWorktreeInspection, HostError>;
   /**
    * Creates the worktree folder, the worktree on a new branch, its claim, its upstream, and its
@@ -171,6 +184,8 @@ export type WorktreeStartPort = {
     repoPath: string;
     newWorktree: {
       startPoint: string | null;
+      /** The remote to fetch before checking `startPoint`. */
+      fetchRemote?: string | null | undefined;
       /** Null to choose a free folder name from the session ID. */
       dirName: string | null;
       sessionId: string;
@@ -215,6 +230,8 @@ export type WorktreeStartPort = {
       workspaceId: string;
       sessionId: string;
       startPoint: string;
+      /** The remote to fetch before checking `startPoint`. */
+      fetchRemote?: string | null | undefined;
       /** The target branch as the user names it, for the error of a missing target branch. */
       targetBranchName: string;
       copyPaths: readonly string[];

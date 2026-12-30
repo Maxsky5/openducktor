@@ -445,10 +445,10 @@ export function useSessionStartModalRunner({
       } catch (error) {
         if (pendingRun.startupAttemptId) {
           const attempt = startupAttempts.getAttempt(pendingRun.startupAttemptId);
-          if (attempt && !startupPhaseEnded(attempt)) {
-            if (attempt.operations.length === 0)
-              startupAttempts.rejectBeforeDispatch(attempt.id, errorMessage(error));
-            else startupAttempts.fail(attempt.id, errorMessage(error), false);
+          if (attempt && attempt.operations.length === 0 && !startupPhaseEnded(attempt)) {
+            startupAttempts.rejectBeforeDispatch(attempt.id, errorMessage(error));
+          } else {
+            startupAttempts.recordFailure(pendingRun.startupAttemptId, errorMessage(error), false);
           }
         } else if (!isSessionStartFailureFeedbackHandled(error)) {
           feedback.show("error", "Could not start session", {

@@ -462,3 +462,30 @@ test("attachInlineView shares inline ownership across handoffs, backgrounds pend
     store.dispose();
   }
 });
+
+test("rejected operation preserves cause error when a settled failed snapshot carried no step failure", async () => {
+  const { store, id, admit, event } = harness();
+  try {
+    const command = store.operation(id, async (context) => {
+      await event({
+        channel: "openducktor://session-startup-progress",
+        payload: {
+          ...progress(context, 1),
+          phase: "failed",
+          steps: [{ id: "prepare", label: "Start session", state: "not_run", details: [] }],
+        },
+      });
+      throw new Error("Target branch origin/ephemeral no longer exists on remote origin.");
+    });
+    admit();
+    await expect(command).rejects.toThrow(
+      "Target branch origin/ephemeral no longer exists on remote origin.",
+    );
+    expect(store.getAttempt(id)).toMatchObject({
+      status: { phase: "failed", confirmation: "current" },
+      error: "Target branch origin/ephemeral no longer exists on remote origin.",
+    });
+  } finally {
+    store.dispose();
+  }
+});

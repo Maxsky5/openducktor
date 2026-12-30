@@ -34,6 +34,7 @@ export const createWorktree = (
       ? [
           "worktree",
           "add",
+          ...(normalizedStartPoint ? ["--no-track"] : []),
           "-b",
           targetBranch,
           "--end-of-options",

@@ -91,6 +91,10 @@ export const createGitPortTestDouble = (overrides: Partial<MachineGitPort>): Mac
   restoreDeletedBranch: unexpectedEffectCall("Git port", "restoreDeletedBranch"),
   deleteOwnedReference: unexpectedEffectCall("Git port", "deleteOwnedReference"),
   fetchRemote: unexpectedEffectCall("Git port", "fetchRemote"),
+  fetchRemoteTargetRef: unexpectedEffectCall("Git port", "fetchRemoteTargetRef"),
+  // Standard clones map all remote branches into refs/remotes/<remote>/*.
+  readRemoteFetchRefspecs: (_repoPath, remote) =>
+    Effect.succeed([`+refs/heads/*:refs/remotes/${remote}/*`]),
   listRefTips: unexpectedEffectCall("Git port", "listRefTips"),
   listRefNames: unexpectedEffectCall("Git port", "listRefNames"),
   resolveFetchRemotes: unexpectedEffectCall("Git port", "resolveFetchRemotes"),
@@ -98,6 +102,7 @@ export const createGitPortTestDouble = (overrides: Partial<MachineGitPort>): Mac
   mergeTreeOids: unexpectedEffectCall("Git port", "mergeTreeOids"),
   readReflogs: unexpectedEffectCall("Git port", "readReflogs"),
   getTrackedUpstreamReference: unexpectedEffectCall("Git port", "getTrackedUpstreamReference"),
+  getTrackedUpstreamTarget: unexpectedEffectCall("Git port", "getTrackedUpstreamTarget"),
   getCurrentBranch: unexpectedEffectCall("Git port", "getCurrentBranch"),
   getFilePatch: unexpectedEffectCall("Git port", "getFilePatch"),
   getHistoryPage: unexpectedEffectCall("Git port", "getHistoryPage"),

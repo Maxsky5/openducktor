@@ -1,7 +1,15 @@
-import type { RepoConfig } from "@openducktor/contracts";
+import {
+  UPSTREAM_TARGET_BRANCH,
+  type GitTargetBranch,
+  type RepoConfig,
+} from "@openducktor/contracts";
 import { Effect, Result } from "effect";
-import { canonicalTargetBranch, checkoutBranch } from "../../../domain/task";
+import { canonicalTargetBranch, checkoutBranch, targetBranchRef } from "../../../domain/task";
 import { errorMessage, HostInvariantError, HostValidationError } from "../../../effect/host-errors";
+import {
+  type WorktreeTargetErrors,
+  worktreeTargetMissingError,
+} from "../../git/worktree-target-errors";
 import type { GitPort } from "../../../ports/git-port";
 import type { ReferenceRead } from "../../../ports/worktree-start-port";
 import type { TaskRecord } from "../../../ports/task-repository-ports";
@@ -34,26 +42,35 @@ export const loadTaskTargetBranch = (
     return { source: "workspace" as const, branch: config.defaultTargetBranch };
   });
 
+const taskTargetStartReference = (targetBranch: GitTargetBranch): string => {
+  const remote = targetBranch.remote?.trim();
+  if (!remote && checkoutBranch(targetBranch) === UPSTREAM_TARGET_BRANCH) {
+    return UPSTREAM_TARGET_BRANCH;
+  }
+  return targetBranchRef(targetBranch);
+};
+
 /**
- * The references that can start a new task worktree, in the order that the start checks them: the
- * target branch, then the local branch of a workspace target on `origin`.
+ * The exact start point reference of a new task worktree. A remote target uses its remote-tracking
+ * ref and never falls back to a local branch of the same name.
  */
 export const taskWorktreeStartPointCandidates = (
   config: TaskTargetSettings,
   input: TaskTargetBranchInput,
 ) =>
   Effect.gen(function* () {
-    const { branch: targetBranch, source } = yield* loadTaskTargetBranch(config, input);
+    const { branch: targetBranch } = yield* loadTaskTargetBranch(config, input);
     const configuredTargetBranch = yield* Effect.try({
       try: () => canonicalTargetBranch(targetBranch),
       catch: (cause) => new HostValidationError({ message: errorMessage(cause), cause }),
     });
-    const candidates = [
-      { reference: configuredTargetBranch, upstreamRemote: targetBranch.remote?.trim() || null },
-    ];
-    if (source === "workspace" && targetBranch.remote?.trim() === "origin")
-      candidates.push({ reference: checkoutBranch(targetBranch), upstreamRemote: null });
-    return { configuredTargetBranch, candidates };
+    const remote = targetBranch.remote?.trim() || null;
+    const reference = yield* Effect.try({
+      try: () => taskTargetStartReference(targetBranch),
+      catch: (cause) => new HostValidationError({ message: errorMessage(cause), cause }),
+    });
+    const candidates = [{ reference, upstreamRemote: remote }];
+    return { configuredTargetBranch, remote, candidates };
   });
 
 /** The start point candidates of a new task worktree. */
@@ -69,9 +86,10 @@ export type TaskWorktreeStartPoint = TaskWorktreeStartPointPlan["candidates"][nu
  * the pick.
  */
 export const pickStartPoint = (
-  { configuredTargetBranch, candidates }: TaskWorktreeStartPointPlan,
+  { configuredTargetBranch, remote, candidates }: TaskWorktreeStartPointPlan,
   reads: readonly ReferenceRead[],
   repoPath: string,
+  targetErrors?: Pick<WorktreeTargetErrors, "failMissing">,
 ) =>
   Effect.gen(function* () {
     for (const candidate of candidates) {
@@ -85,10 +103,12 @@ export const pickStartPoint = (
         );
       if (yield* Effect.fromResult(read.exists)) return candidate;
     }
-    return yield* new HostValidationError({
-      field: "targetBranch",
-      message: `Target branch ${configuredTargetBranch} does not exist in this repository. Choose an existing target branch, or fetch this branch first.`,
-      details: { repoPath, targetBranch: configuredTargetBranch },
+    if (targetErrors) return yield* targetErrors.failMissing();
+    return yield* worktreeTargetMissingError({
+      repository: repoPath,
+      repoPath,
+      target: configuredTargetBranch,
+      remote,
     });
   });
 

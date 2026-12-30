@@ -119,6 +119,7 @@ export const createWorkspaceSessionRestore = (
               target,
               targetBranch,
               (executionTarget) => store.restore({ ...restored, executionTarget }),
+              session.runnerId,
             );
           }
           yield* dependencies.checkoutReads.validateSessionTarget(ref.repoPath, target);

@@ -9,7 +9,7 @@ import { Cause, Effect, Exit } from "effect";
 import { updateStartup, type StartupStepUpdate } from "../agent-sessions/session-startup-progress";
 import { buildWorktreeSetupPlanSteps } from "../agent-sessions/worktree-setup-plan";
 import { requireCheckout } from "../../domain/workspace-checkout";
-import { targetBranchRef } from "../../domain/task/task-branch-policy";
+import { canonicalTargetBranch, targetBranchRef } from "../../domain/task/task-branch-policy";
 import { type HostError, HostInvariantError } from "../../effect/host-errors";
 import type { CheckoutReadPort } from "../../ports/checkout-read-port";
 import type { SessionWorktreeRemovalPort } from "../../ports/session-worktree-removal-port";
@@ -18,6 +18,8 @@ import type { BranchRefNames, WorktreeStartPort } from "../../ports/worktree-sta
 import type { FilesystemPort } from "../../ports/filesystem-port";
 import type { WorktreeFilePort } from "../../ports/worktree-file-port";
 import type { TaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
+import { createWorktreeTargetErrors } from "../git/worktree-target-errors";
+import type { RunnerRegistryPort } from "../../ports/runner-registry-port";
 import {
   type ExistingWorktreeDependencies,
   readExistingWorktreeTarget,
@@ -33,6 +35,8 @@ export type WorkspaceSessionTargetDependencies = WorkspaceSessionTargetValidatio
   worktreeFiles: WorktreeFilePort;
   /** Restores a removed worktree and rolls it back, each in one runner operation. */
   worktreeStart: Pick<WorktreeStartPort, "restoreWorkspace" | "rollbackRestoredWorkspace">;
+  /** Resolves the runner display name for target fetch and branch errors. */
+  runners?: Pick<RunnerRegistryPort, "list"> | undefined;
 };
 
 /** The check of a saved target, which the runner of the checkout runs in one operation. */
@@ -54,6 +58,8 @@ export type WorkspaceSessionTargetCreationDependencies = ExistingWorktreeDepende
     | "prepareWorkspace"
     | "rollbackWorkspace"
   >;
+  /** Resolves the runner display name for target fetch and branch errors. */
+  runners?: Pick<RunnerRegistryPort, "list"> | undefined;
 };
 
 /** Where a new chat works: the repository checkout, a new worktree, or an existing worktree. */
@@ -92,8 +98,9 @@ export const withWorkspaceSessionTarget = <A, E>(
     repoConfig: Pick<
       RepoConfig,
       "workspaceId" | "checkouts" | "branchPrefix" | "worktreeCopyPaths" | "actions" | "environment"
-    >;
+    > & { workspaceName?: string | undefined };
     targetBranch: GitTargetBranch;
+    runnerId?: string | undefined;
     startPoint?: string;
     rollbackMode?: "all_owned";
     branchNaming?: WorkspaceSessionTargetBranchNaming;
@@ -133,22 +140,29 @@ export const withWorkspaceSessionTarget = <A, E>(
       }
       const worktree = destination.location === "local_worktree" ? destination.worktree : null;
       const createBranch = worktree?.mode === "from_name";
-      const startPoint = createBranch ? targetBranchRef(input.targetBranch) : null;
+      const hasPinnedStartPoint = input.startPoint !== undefined;
+      const targetRemote = input.targetBranch.remote?.trim() || null;
+      const startPoint =
+        createBranch && !hasPinnedStartPoint ? targetBranchRef(input.targetBranch) : null;
+      const fetchRemote = createBranch && !hasPinnedStartPoint ? targetRemote : null;
       const newWorktree =
         worktree === null
           ? null
           : {
               startPoint,
+              fetchRemote,
               dirName: createBranch && worktree.name === "" ? null : worktree.name,
               sessionId: input.owner.sessionId,
             };
       // The runner reads the repository, the start point, and the folder of a new worktree in one
       // operation. It resolves the folder in the managed worktree base of the workspace.
-      const inspection = yield* worktreeStart.inspectWorkspaceRepository({
-        workspaceId: repoConfig.workspaceId,
-        repoPath: checkout.repoPath,
-        newWorktree,
-      });
+      const inspection = yield* restore(
+        worktreeStart.inspectWorkspaceRepository({
+          workspaceId: repoConfig.workspaceId,
+          repoPath: checkout.repoPath,
+          newWorktree,
+        }),
+      );
       const { repoPath } = inspection;
       if (!inspection.isGitRepository) {
         return yield* invalidTargetField(
@@ -170,9 +184,32 @@ export const withWorkspaceSessionTarget = <A, E>(
           use({ kind: "local_repo_root", workingDirectory: repoPath }, () => {}, null),
         );
       }
-      const newBranch = createBranch
-        ? yield* planNewBranch(inspection.startPointExists === true, input.targetBranch)
-        : null;
+      const targetErrors = createWorktreeTargetErrors({
+        runners: dependencies.runners,
+        runnerId: input.runnerId,
+        repoPath,
+        workspaceName: repoConfig.workspaceName,
+        target: canonicalTargetBranch(input.targetBranch),
+        remote: fetchRemote,
+      });
+      if (inspection.fetchFailure) {
+        return yield* targetErrors.failFetch(inspection.fetchFailure);
+      }
+      let newBranch: { startPoint: string; upstreamRemote: string | null } | null = null;
+      if (createBranch) {
+        if (input.startPoint !== undefined) {
+          newBranch = {
+            startPoint: input.startPoint,
+            upstreamRemote: targetRemote,
+          };
+        } else {
+          newBranch = yield* planNewBranch(
+            inspection.startPointExists === true,
+            input.targetBranch,
+            targetErrors,
+          );
+        }
+      }
       if (inspection.worktree === null)
         return yield* Effect.die(
           new HostInvariantError({

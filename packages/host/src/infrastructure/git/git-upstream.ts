@@ -105,24 +105,28 @@ export const resolveUpstreamTargetConfigForBranch = (
     if (!branchName) {
       return undefined;
     }
-    const remoteResult = yield* runGitAllowFailure(runner, workingDirectory, [
-      "config",
-      "--get",
-      `branch.${branchName}.remote`,
-    ]);
-    if (!remoteResult.ok || !remoteResult.stdout.trim()) {
+    const [remoteResult, mergeResult] = yield* Effect.all(
+      [
+        runGitAllowFailure(runner, workingDirectory, [
+          "config",
+          "--get",
+          `branch.${branchName}.remote`,
+        ]),
+        runGitAllowFailure(runner, workingDirectory, [
+          "config",
+          "--get-all",
+          `branch.${branchName}.merge`,
+        ]),
+      ],
+      { concurrency: 2 },
+    );
+    const remote = remoteResult.ok ? remoteResult.stdout.trim() : "";
+    // Git resolves `%(upstream)` and `@{upstream}` from the first `branch.<name>.merge` entry.
+    const merge = mergeResult.ok ? (nonEmptyLines(mergeResult.stdout)[0] ?? "").trim() : "";
+    if (!remote || !merge) {
       return undefined;
     }
-    const mergeResult = yield* runGitAllowFailure(runner, workingDirectory, [
-      "config",
-      "--get",
-      `branch.${branchName}.merge`,
-    ]);
-    if (!mergeResult.ok || !mergeResult.stdout.trim()) {
-      return undefined;
-    }
-    const remote = remoteResult.stdout.trim();
-    const mergeRef = normalizeMergeRef(mergeResult.stdout.trim());
+    const mergeRef = normalizeMergeRef(merge);
     return {
       remote,
       mergeRef,

@@ -141,6 +141,8 @@ export const WORKTREE_START_OPERATIONS = {
       ...taskTargetFields,
       repoPath: z.string(),
       references: z.array(z.string()),
+      /** The remote to fetch before reading the start point refs of a missing worktree. */
+      fetchRemote: z.string().nullable().optional(),
     }),
     result: z.strictObject({
       canonicalRepoPath: z.string(),
@@ -153,6 +155,7 @@ export const WORKTREE_START_OPERATIONS = {
           }),
           z.strictObject({
             exists: z.literal(false),
+            fetch: readOutcomeSchema(voidOperationResultSchema).optional(),
             references: referenceReadsSchema,
             branchRefs: readOutcomeSchema(branchRefNamesSchema),
           }),
@@ -206,6 +209,8 @@ export const WORKTREE_START_OPERATIONS = {
       newWorktree: z
         .strictObject({
           startPoint: z.string().nullable(),
+          /** The remote to fetch before checking `startPoint`. */
+          fetchRemote: z.string().nullable().optional(),
           /** The folder name that the user chose, or null to choose one from the session ID. */
           dirName: z.string().nullable(),
           sessionId: z.string(),
@@ -216,6 +221,7 @@ export const WORKTREE_START_OPERATIONS = {
       repoPath: z.string(),
       isGitRepository: z.boolean(),
       startPointExists: z.boolean().nullable(),
+      fetchFailure: operationFailureResponseSchema.nullable().optional(),
       worktree: z
         .strictObject({ dirName: z.string(), workingDirectory: z.string(), gatePath: z.string() })
         .nullable(),
@@ -297,6 +303,8 @@ export const WORKTREE_START_OPERATIONS = {
       workspaceId: z.string(),
       sessionId: z.string(),
       startPoint: z.string(),
+      /** The remote to fetch before checking `startPoint`. */
+      fetchRemote: z.string().nullable().optional(),
       targetBranchName: z.string(),
       copyPaths: z.array(z.string()),
       actions: repoActionsSchema,

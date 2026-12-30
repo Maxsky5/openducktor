@@ -466,6 +466,7 @@ describe("host-owned Workspace Session lifecycle", () => {
           Effect.succeed(
             state.changed ? [{ path: "changed.ts", status: "modified", staged: false }] : [],
           ),
+        fetchRemote: (_repo, remote) => Effect.succeed(`Fetched ${remote}`),
         referenceExists: (_repo, reference) =>
           Effect.succeed(reference === "refs/remotes/origin/main" || branches.has(reference)),
         listBranches: () =>
@@ -1486,9 +1487,11 @@ describe("host-owned Workspace Session lifecycle", () => {
     );
     expect(error).toMatchObject({
       field: "targetBranch",
-      message:
-        "Target branch origin/release is unavailable. Fetch it or select another target branch.",
+      message: expect.stringContaining(
+        "Target branch origin/release no longer exists on remote origin for repository",
+      ),
     });
+    expect(error.message).toContain("Retry or select another target branch.");
     expect(h.calls).toEqual([]);
     expect(h.paths.size).toBe(0);
   });
@@ -2547,7 +2550,7 @@ describe("host-owned Workspace Session lifecycle", () => {
           ? "not a registered worktree"
           : conflict === "branch"
             ? "Cannot restore because branch odt/my-feature already exists"
-            : "Target branch origin/main is unavailable. Fetch it, or choose another target branch for this session.",
+            : "Target branch origin/main no longer exists on remote origin for repository",
       );
       expect(await Effect.runPromise(h.service.get(ref))).toEqual(archived);
       expect(h.calls).toEqual([]);
@@ -3347,5 +3350,41 @@ describe("host-owned Workspace Session lifecycle", () => {
     expect(h.forks[0]?.preLaunchMcpNotices).toEqual([
       expect.objectContaining({ serverName: "removedServer" }),
     ]);
+  });
+
+  test("interrupts promptly while inspectWorkspaceRepository waits on a remote fetch", async () => {
+    const h = setup();
+    const inspectionStarted = Deferred.makeUnsafe<void>();
+    let inspectionInterrupted = false;
+    const baseInspect = h.dependencies.worktreeStart.inspectWorkspaceRepository;
+    const service = createService({
+      ...h.dependencies,
+      worktreeStart: {
+        ...h.dependencies.worktreeStart,
+        inspectWorkspaceRepository: (inspectInput) =>
+          inspectInput.newWorktree?.fetchRemote
+            ? Deferred.succeed(inspectionStarted, undefined).pipe(
+                Effect.andThen(Effect.never),
+                Effect.onInterrupt(() =>
+                  Effect.sync(() => {
+                    inspectionInterrupted = true;
+                  }),
+                ),
+              )
+            : baseInspect(inspectInput),
+      },
+    });
+
+    const exit = await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(service.create(worktreeInput()));
+        yield* Deferred.await(inspectionStarted);
+        yield* Fiber.interrupt(fiber);
+        return yield* Fiber.await(fiber);
+      }),
+    );
+
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(inspectionInterrupted).toBe(true);
   });
 });

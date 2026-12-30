@@ -152,6 +152,20 @@ describe("launchWorkspaceSessionDraft", () => {
               workspaceId: WORKSPACE_ID,
               status: "failed",
               failure: { message: "Branch already exists.", cleanupErrors: [] },
+              startupProgress: request.startup
+                ? {
+                    hostInstanceId: "host-1",
+                    revision: 1,
+                    workspaceId: WORKSPACE_ID,
+                    context: request.startup,
+                    scope: { kind: "workspace", draftId: request.draftId },
+                    ownership: { state: "not_saved" },
+                    phase: "failed",
+                    steps: [
+                      { id: "prepare", label: "Start session", state: "not_run", details: [] },
+                    ],
+                  }
+                : undefined,
             };
           }
           return {
@@ -194,6 +208,9 @@ describe("launchWorkspaceSessionDraft", () => {
 
     expect(first.error?.message).toBe("Branch already exists.");
     expect(preSaveErrors).toEqual(["Branch already exists."]);
+    expect(connection.startupAttempts.getAttempt(first.startupAttemptId)?.error).toBe(
+      "Branch already exists.",
+    );
     expect(connection.drafts.newWorkspaceSessions.getDraft(draft.id)?.lifecycle).toBe("retained");
     expect(connection.drafts.newWorkspaceSessions.isStarting(draft.id)).toBe(false);
     expect(findDraftStartupAttempt(connection.startupAttempts.getSnapshot(), draft.id)?.id).toBe(

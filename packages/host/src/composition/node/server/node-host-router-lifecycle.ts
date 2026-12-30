@@ -8,6 +8,7 @@ import type {
   TaskSyncLoopHandle,
   TaskSyncService,
 } from "../../../application/tasks/sync/task-sync-service";
+import type { RunnerGitRefreshService } from "../../../application/git/runner-git-refresh-service";
 import type { TaskMergeDetectionService } from "../../../application/tasks/merge-detection/task-merge-detection-service";
 import {
   type HostError,
@@ -53,6 +54,7 @@ export const createNodeHostRouterLifecycle = ({
   taskAssetStagingService,
   taskSyncService,
   mergeDetection,
+  runnerGitRefresh,
 }: {
   initializeMessageQueues: () => Effect.Effect<void, HostOperationErrorAggregate>;
   initializeAdmission: () => Effect.Effect<void, WorkspaceSettingsError>;
@@ -83,6 +85,7 @@ export const createNodeHostRouterLifecycle = ({
   taskAssetStagingService: Pick<TaskAssetStagingService, "shutdownCleanup">;
   taskSyncService: Pick<TaskSyncService, "startTaskSyncLoop">;
   mergeDetection: Pick<TaskMergeDetectionService, "shutdown">;
+  runnerGitRefresh: Pick<RunnerGitRefreshService, "start" | "shutdown">;
 }): NodeHostRouterLifecycle => {
   let taskSyncLoop: TaskSyncLoopHandle | null = null;
   const stopTaskSyncLoop = () =>
@@ -109,6 +112,7 @@ export const createNodeHostRouterLifecycle = ({
         yield* notifications.initialize();
         yield* sessionSnoozes.initialize();
         taskSyncLoop = yield* taskSyncService.startTaskSyncLoop();
+        yield* runnerGitRefresh.start();
       }),
     dispose: () =>
       Effect.gen(function* () {
@@ -139,6 +143,7 @@ export const createNodeHostRouterLifecycle = ({
               { label: "queued message deliveries", run: shutdownMessageDeliveries },
               { label: "workspace session renames", run: shutdownWorkspaceSessionPersistence },
               { label: "task sync loop", run: stopTaskSyncLoop },
+              { label: "runner Git refresh", run: () => runnerGitRefresh.shutdown() },
               // Detection passes read the task store, so they stop before it closes.
               { label: "merge detection", run: () => mergeDetection.shutdown() },
               { label: "Azure DevOps sign-in", run: () => azureDevOpsConnection.shutdown() },
