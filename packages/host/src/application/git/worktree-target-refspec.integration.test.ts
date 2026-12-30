@@ -345,9 +345,104 @@ describe("worktree target refspec and @{upstream} integration (real Git)", () =>
       mainLatestForRenamed,
     );
 
+    // 4b. Explicit target `origin/stable` under a renamed fetch mapping resolves its mapped source
+    // (`refs/heads/main`) instead of fetching `refs/heads/stable`.
+    runGit(fixture.cloneA, ["checkout", "main"]);
+    const mainLatestForExplicitRenamed = await commitFile(
+      fixture.cloneA,
+      "README.md",
+      "main explicit renamed tracking\n",
+      "advance main for explicit renamed tracking ref",
+    );
+    runGit(fixture.cloneA, ["push", "origin", "main"]);
+    runGit(fixture.cloneB, [
+      "config",
+      "--add",
+      "remote.origin.fetch",
+      "+refs/heads/odt/*:refs/remotes/origin/odt/*",
+    ]);
+    const explicitRenamedPrep = createTaskPrep(env, fixture.cloneB, {
+      taskId: "task-explicit-renamed",
+      taskTargetBranch: { remote: "origin", branch: "stable" },
+    });
+    const preparedExplicitRenamed = await Effect.runPromise(
+      explicitRenamedPrep.prepare({
+        workspaceId: "repo",
+        taskId: "task-explicit-renamed",
+        role: "build",
+        runtimeKind: "opencode",
+      }),
+    );
+    expect(runGit(preparedExplicitRenamed.workingDirectory, ["rev-parse", "HEAD"])).toBe(
+      mainLatestForExplicitRenamed,
+    );
+
+    // 4c. With multiple `branch.develop.merge` entries, `@{upstream}` fetches the first entry
+    // (`refs/heads/main`), not the last (`refs/heads/beta`).
+    runGit(fixture.cloneA, ["checkout", "main"]);
+    const mainLatestForMultiMerge = await commitFile(
+      fixture.cloneA,
+      "README.md",
+      "main multi merge\n",
+      "advance main for multi merge test",
+    );
+    runGit(fixture.cloneA, ["push", "origin", "main"]);
+    runGit(fixture.cloneB, [
+      "config",
+      "--replace-all",
+      "remote.origin.fetch",
+      "+refs/heads/*:refs/remotes/origin/*",
+    ]);
+    runGit(fixture.cloneB, ["config", "--add", "remote.origin.fetch", "^refs/heads/odt/*"]);
+    runGit(fixture.cloneB, ["config", "--replace-all", "branch.develop.merge", "refs/heads/main"]);
+    runGit(fixture.cloneB, ["config", "--add", "branch.develop.merge", "refs/heads/beta"]);
+    const multiMergePrep = createTaskPrep(env, fixture.cloneB, {
+      taskId: "task-upstream-multi-merge",
+      taskTargetBranch: { branch: "@{upstream}" },
+    });
+    const preparedMultiMerge = await Effect.runPromise(
+      multiMergePrep.prepare({
+        workspaceId: "repo",
+        taskId: "task-upstream-multi-merge",
+        role: "build",
+        runtimeKind: "opencode",
+      }),
+    );
+    expect(runGit(preparedMultiMerge.workingDirectory, ["rev-parse", "HEAD"])).toBe(
+      mainLatestForMultiMerge,
+    );
+    // Negative fetch exclusions (`^refs/heads/odt/*`) do not block creating an `odt/*` branch
+    // when a positive wildcard refspec maps its upstream.
+    const excludedPrefixPrep = createTaskPrep(env, fixture.cloneB, {
+      taskId: "task-negative-exclusion",
+      taskTargetBranch: { remote: "origin", branch: "main" },
+    });
+    const preparedExcludedPrefix = await Effect.runPromise(
+      excludedPrefixPrep.prepare({
+        workspaceId: "repo",
+        taskId: "task-negative-exclusion",
+        role: "build",
+        runtimeKind: "opencode",
+      }),
+    );
+    expect(runGit(preparedExcludedPrefix.workingDirectory, ["rev-parse", "HEAD"])).toBe(
+      mainLatestForMultiMerge,
+    );
+
     // 5. Unmapped remote upstream (`branch.develop.merge = refs/heads/develop` not mapped by remote.origin.fetch)
     // stops before creation and explains why.
-    runGit(fixture.cloneB, ["config", "branch.develop.merge", "refs/heads/develop"]);
+    runGit(fixture.cloneB, [
+      "config",
+      "--replace-all",
+      "remote.origin.fetch",
+      "+refs/heads/main:refs/remotes/origin/stable",
+    ]);
+    runGit(fixture.cloneB, [
+      "config",
+      "--replace-all",
+      "branch.develop.merge",
+      "refs/heads/develop",
+    ]);
     const unmappedPrep = createTaskPrep(env, fixture.cloneB, {
       taskId: "task-upstream-unmapped",
       taskTargetBranch: { branch: "@{upstream}" },

@@ -995,6 +995,33 @@ describe("useSessionStartModalState", () => {
     await harness.unmount();
   });
 
+  test("keeps a configured remote target selected without error when not yet fetched locally", async () => {
+    const harness = createHookHarness(
+      createBaseProps({
+        branches: [
+          { name: "main", isCurrent: true, isRemote: false },
+          { name: "release", isCurrent: false, isRemote: false },
+        ],
+      }),
+    );
+
+    await harness.mount();
+
+    await openModal(harness, "build", "build_implementation_start", {
+      initialTargetBranch: { remote: "origin", branch: "main" },
+    });
+
+    expect(harness.getLatest().selectedTargetBranch).toBe("refs/remotes/origin/main");
+    expect(harness.getLatest().targetBranchError).toBeNull();
+    expect(harness.getLatest().targetBranchOptions.map((option) => option.value)).toEqual([
+      "refs/heads/main",
+      "refs/heads/release",
+      "refs/remotes/origin/main",
+    ]);
+
+    await harness.unmount();
+  });
+
   test("injects an upstream target branch option that matches the initialized selector value", async () => {
     const harness = createHookHarness(createBaseProps());
 

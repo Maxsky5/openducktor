@@ -88,6 +88,7 @@ describe("runner stop phases", () => {
       "Stopping browser tabs...",
       "Stopping active agent runtimes...",
       "Stopping MCP host bridge...",
+      "Stopping remote Git fetches...",
       "Stopping Git read captures...",
       "Stopping runner store...",
     ]);

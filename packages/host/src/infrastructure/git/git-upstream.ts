@@ -114,14 +114,15 @@ export const resolveUpstreamTargetConfigForBranch = (
         ]),
         runGitAllowFailure(runner, workingDirectory, [
           "config",
-          "--get",
+          "--get-all",
           `branch.${branchName}.merge`,
         ]),
       ],
       { concurrency: 2 },
     );
     const remote = remoteResult.ok ? remoteResult.stdout.trim() : "";
-    const merge = mergeResult.ok ? mergeResult.stdout.trim() : "";
+    // Git resolves `%(upstream)` and `@{upstream}` from the first `branch.<name>.merge` entry.
+    const merge = mergeResult.ok ? (nonEmptyLines(mergeResult.stdout)[0] ?? "").trim() : "";
     if (!remote || !merge) {
       return undefined;
     }

@@ -1,7 +1,11 @@
-import { Clock, type Duration, Effect } from "effect";
+import { Clock, type Duration, Effect, Exit, Scope } from "effect";
 import { HostOperationError } from "../../effect/host-errors";
 import { createKeyedSharedFlight } from "../../effect/shared-flight";
-import { remoteFetchRefspecsCoverMapping } from "../../domain/git/git-fetch-refspecs";
+import {
+  extractRemoteTrackingBranchName,
+  remoteFetchRefspecsCoverMapping,
+  resolveRemoteFetchSourceRef,
+} from "../../domain/git/git-fetch-refspecs";
 import type { GitPortError, MachineGitPort } from "../../ports/git-port";
 
 /** A fetch of the last 5 minutes is current enough for a fetch that nobody asked for. */
@@ -14,9 +18,7 @@ type RemoteFetchError = GitPortError | HostOperationError;
 
 type RemoteFetchResult = { outcome: "fetched"; output: string } | { outcome: "fresh" };
 
-export type RemoteTargetFetchResult =
-  | { outcome: "fetched"; output: string }
-  | { outcome: "missing" };
+type RemoteTargetFetchResult = { outcome: "fetched"; output: string } | { outcome: "missing" };
 
 /**
  * The one way the host fetches a remote. The Git panel, merge detection, background refreshes, and
@@ -38,16 +40,19 @@ export type RemoteFetchService = {
 /** Runner-local fetch service that also guarantees target-ref coverage for worktree starts. */
 export type RunnerRemoteFetchService = RemoteFetchService & {
   /**
-   * Forces a fetch covering `sourceRef` -> `trackingRef` on `remote`. Shares the standard remote
-   * fetch flight when `remote.<remote>.fetch` already maps that pair without excluding it;
+   * Forces a fetch covering `trackingRef` on `remote`. When `sourceRef` is omitted, resolves it
+   * from `remote.<remote>.fetch` (falling back to `refs/heads/<branch>`). Shares the standard
+   * remote fetch flight when `remote.<remote>.fetch` already maps that pair without excluding it;
    * otherwise runs a shared single-ref fetch without pruning unrelated tracking refs.
    */
   fetchTargetRef(input: {
     repoPath: string;
     remote: string;
-    sourceRef: string;
+    sourceRef?: string | undefined;
     trackingRef: string;
   }): Effect.Effect<RemoteTargetFetchResult, RemoteFetchError>;
+  /** Stops active background and shared fetches during runner shutdown. */
+  stop(): Effect.Effect<void>;
 };
 
 export const createRemoteFetchService = (
@@ -55,12 +60,11 @@ export const createRemoteFetchService = (
 ): RunnerRemoteFetchService => {
   // The remote branches of a repository are the same for each of its worktrees.
   const fetchedAt = new Map<string, number>();
-  const flights = createKeyedSharedFlight<string, string, RemoteFetchError>();
-  const targetFlights = createKeyedSharedFlight<
-    string,
-    RemoteTargetFetchResult,
-    RemoteFetchError
-  >();
+  const scope = Scope.makeUnsafe();
+  const flights = createKeyedSharedFlight<string, string, RemoteFetchError>({ scope });
+  const targetFlights = createKeyedSharedFlight<string, RemoteTargetFetchResult, RemoteFetchError>({
+    scope,
+  });
 
   const remoteFlightKey = (repoPath: string, remote: string): string =>
     `${repoPath}\u0000${remote}`;
@@ -116,16 +120,31 @@ export const createRemoteFetchService = (
     fetchTargetRef: ({ repoPath, remote, sourceRef, trackingRef }) =>
       Effect.gen(function* () {
         const refspecs = yield* gitPort.readRemoteFetchRefspecs(repoPath, remote);
-        if (remoteFetchRefspecsCoverMapping(refspecs, sourceRef, trackingRef)) {
+        const resolvedSourceRef =
+          sourceRef ??
+          resolveRemoteFetchSourceRef(refspecs, trackingRef) ??
+          (() => {
+            const branch = extractRemoteTrackingBranchName(remote, trackingRef);
+            return branch === null ? null : `refs/heads/${branch}`;
+          })();
+        if (resolvedSourceRef === null) {
+          return yield* new HostOperationError({
+            operation: "git.fetch",
+            message: `Remote fetch for ${remote} updates refs/remotes/${remote}/* and does not cover target reference ${trackingRef}.`,
+            details: { repoPath, remote, trackingRef },
+          });
+        }
+        if (remoteFetchRefspecsCoverMapping(refspecs, resolvedSourceRef, trackingRef)) {
           const remoteKey = remoteFlightKey(repoPath, remote);
           const output = yield* flights.run(remoteKey, runFetch(remoteKey, repoPath, remote));
           return { outcome: "fetched", output } as const;
         }
-        const targetKey = `${remoteFlightKey(repoPath, remote)}\u0000${sourceRef}\u0000${trackingRef}`;
+        const targetKey = `${remoteFlightKey(repoPath, remote)}\u0000${resolvedSourceRef}\u0000${trackingRef}`;
         return yield* targetFlights.run(
           targetKey,
-          runTargetRefFetch(repoPath, remote, sourceRef, trackingRef),
+          runTargetRefFetch(repoPath, remote, resolvedSourceRef, trackingRef),
         );
       }),
+    stop: () => Scope.close(scope, Exit.void),
   };
 };

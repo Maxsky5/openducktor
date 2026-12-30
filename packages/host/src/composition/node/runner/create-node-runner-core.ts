@@ -347,6 +347,7 @@ export const createNodeRunnerCore = (
           .pipe(Effect.andThen(sessionTools.shutdown()), Effect.andThen(live.stopRuntimes())),
     },
     { label: "MCP host bridge", run: mcpBridge.shutdown },
+    { label: "remote Git fetches", run: remoteFetch.stop },
     { label: "Git read captures", run: () => machine.git.releaseReadCaptures() },
   ];
   const operations: OperationHandlers<typeof RUNNER_OPERATIONS> = {

@@ -3351,4 +3351,40 @@ describe("host-owned Workspace Session lifecycle", () => {
       expect.objectContaining({ serverName: "removedServer" }),
     ]);
   });
+
+  test("interrupts promptly while inspectWorkspaceRepository waits on a remote fetch", async () => {
+    const h = setup();
+    const inspectionStarted = Deferred.makeUnsafe<void>();
+    let inspectionInterrupted = false;
+    const baseInspect = h.dependencies.worktreeStart.inspectWorkspaceRepository;
+    const service = createService({
+      ...h.dependencies,
+      worktreeStart: {
+        ...h.dependencies.worktreeStart,
+        inspectWorkspaceRepository: (inspectInput) =>
+          inspectInput.newWorktree?.fetchRemote
+            ? Deferred.succeed(inspectionStarted, undefined).pipe(
+                Effect.andThen(Effect.never),
+                Effect.onInterrupt(() =>
+                  Effect.sync(() => {
+                    inspectionInterrupted = true;
+                  }),
+                ),
+              )
+            : baseInspect(inspectInput),
+      },
+    });
+
+    const exit = await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(service.create(worktreeInput()));
+        yield* Deferred.await(inspectionStarted);
+        yield* Fiber.interrupt(fiber);
+        return yield* Fiber.await(fiber);
+      }),
+    );
+
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(inspectionInterrupted).toBe(true);
+  });
 });

@@ -2,7 +2,7 @@ import { UPSTREAM_TARGET_BRANCH } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
   extractRemoteTrackingBranchName,
-  remoteFetchRefspecsCoverBranch,
+  remoteFetchRefspecsMapBranch,
 } from "../../../domain/git/git-fetch-refspecs";
 import { HostOperationError, HostValidationError } from "../../../effect/host-errors";
 import type { GitPortError, MachineGitPort } from "../../../ports/git-port";
@@ -43,7 +43,10 @@ const resolveTaskFetchTarget = (
   repoPath: string,
   explicitRemote: string | null,
   references: readonly string[],
-): Effect.Effect<{ remote: string; sourceRef: string; trackingRef: string } | null, GitPortError> =>
+): Effect.Effect<
+  { remote: string; sourceRef?: string; trackingRef: string } | null,
+  GitPortError
+> =>
   Effect.gen(function* () {
     if (explicitRemote) {
       const [reference] = references;
@@ -57,8 +60,8 @@ const resolveTaskFetchTarget = (
           details: { repoPath, remote: explicitRemote, references: [...references] },
         });
       }
-      const branch = yield* verifyRemoteFetchCoverage(repoPath, explicitRemote, reference);
-      return { remote: explicitRemote, sourceRef: `refs/heads/${branch}`, trackingRef: reference };
+      yield* verifyRemoteFetchCoverage(repoPath, explicitRemote, reference);
+      return { remote: explicitRemote, trackingRef: reference };
     }
     if (!references.includes(UPSTREAM_TARGET_BRANCH)) {
       return null;
@@ -106,8 +109,8 @@ export const fetchTaskTargetRef = (
   });
 
 /**
- * Verifies that `trackingRef` is under `refs/remotes/<remote>/` and force-fetches the matching
- * remote branch `refs/heads/<branch>` into `trackingRef` through the shared runner fetch service.
+ * Verifies that `trackingRef` is under `refs/remotes/<remote>/` and force-fetches the mapped
+ * remote source ref into `trackingRef` through the shared runner fetch service.
  */
 export const fetchTrackingTargetRef = (
   remoteFetch: Pick<RunnerRemoteFetchService, "fetchTargetRef">,
@@ -116,11 +119,10 @@ export const fetchTrackingTargetRef = (
   trackingRef: string,
 ) =>
   Effect.gen(function* () {
-    const branch = yield* verifyRemoteFetchCoverage(repoPath, remote, trackingRef);
+    yield* verifyRemoteFetchCoverage(repoPath, remote, trackingRef);
     return yield* remoteFetch.fetchTargetRef({
       repoPath,
       remote,
-      sourceRef: `refs/heads/${branch}`,
       trackingRef,
     });
   });
@@ -139,7 +141,7 @@ export const requireRemoteUpstreamFetchMapping = (
 ) =>
   Effect.gen(function* () {
     const refspecs = yield* git.readRemoteFetchRefspecs(repoPath, upstreamRemote);
-    if (remoteFetchRefspecsCoverBranch(refspecs, upstreamRemote, branch)) {
+    if (remoteFetchRefspecsMapBranch(refspecs, upstreamRemote, branch)) {
       return;
     }
     return yield* new HostValidationError({

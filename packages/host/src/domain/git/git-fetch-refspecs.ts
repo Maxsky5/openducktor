@@ -23,8 +23,14 @@ const matchRefspecPattern = (pattern: string, value: string): string | null => {
   return value.slice(prefix.length, value.length - suffix.length);
 };
 
-/** Maps `sourceRef` through one positive `<src>:<dst>` fetch refspec, or returns null. */
-const mapPositiveFetchRefspec = (spec: string, sourceRef: string): string | null => {
+/** Parses a positive `<src>:<dst>` fetch refspec, or returns null when invalid or excluded. */
+const parsePositiveFetchRefspec = (
+  raw: string,
+): { srcPattern: string; dstPattern: string; hasStar: boolean } | null => {
+  const spec = raw.trim();
+  if (!spec || spec.startsWith("^")) {
+    return null;
+  }
   const body = spec.startsWith("+") ? spec.slice(1) : spec;
   const colon = body.indexOf(":");
   if (colon <= 0 || body.indexOf(":", colon + 1) >= 0) {
@@ -40,11 +46,49 @@ const mapPositiveFetchRefspec = (spec: string, sourceRef: string): string | null
   if (srcHasStar !== dstHasStar) {
     return null;
   }
-  const matched = matchRefspecPattern(srcPattern, sourceRef);
+  return { srcPattern, dstPattern, hasStar: srcHasStar };
+};
+
+/** Maps `sourceRef` through one positive `<src>:<dst>` fetch refspec, or returns null. */
+const mapPositiveFetchRefspec = (spec: string, sourceRef: string): string | null => {
+  const parsed = parsePositiveFetchRefspec(spec);
+  if (!parsed) {
+    return null;
+  }
+  const matched = matchRefspecPattern(parsed.srcPattern, sourceRef);
   if (matched === null) {
     return null;
   }
-  return dstHasStar ? dstPattern.replace("*", () => matched) : dstPattern;
+  return parsed.hasStar ? parsed.dstPattern.replace("*", () => matched) : parsed.dstPattern;
+};
+
+/**
+ * Resolves the remote source ref that `remote.<remote>.fetch` maps into `trackingRef`, or null
+ * when no positive refspec writes to `trackingRef`. Prefers an exact literal destination match over
+ * a wildcard mapping.
+ */
+export const resolveRemoteFetchSourceRef = (
+  refspecs: readonly string[],
+  trackingRef: string,
+): string | null => {
+  let wildcardMatch: string | null = null;
+  for (const raw of refspecs) {
+    const parsed = parsePositiveFetchRefspec(raw);
+    if (!parsed) continue;
+    const matched = matchRefspecPattern(parsed.dstPattern, trackingRef);
+    if (matched === null) continue;
+    const source = parsed.hasStar
+      ? parsed.srcPattern.replace("*", () => matched)
+      : parsed.srcPattern;
+    const normalized = source.startsWith("refs/") ? source : `refs/heads/${source}`;
+    if (!parsed.hasStar) {
+      return normalized;
+    }
+    if (wildcardMatch === null) {
+      wildcardMatch = normalized;
+    }
+  }
+  return wildcardMatch;
 };
 
 /**
@@ -69,9 +113,7 @@ export const remoteFetchRefspecsCoverMapping = (
   }
 
   for (const raw of refspecs) {
-    const spec = raw.trim();
-    if (!spec || spec.startsWith("^")) continue;
-    if (mapPositiveFetchRefspec(spec, sourceRef) === trackingRef) {
+    if (mapPositiveFetchRefspec(raw, sourceRef) === trackingRef) {
       return true;
     }
   }
@@ -80,19 +122,19 @@ export const remoteFetchRefspecsCoverMapping = (
 };
 
 /**
- * True when `remote.<remote>.fetch` refspecs map `refs/heads/<branch>` to
- * `refs/remotes/<remote>/<branch>` and no negative refspec (`^...`) excludes that ref.
+ * True when a positive `remote.<remote>.fetch` refspec maps `refs/heads/<branch>` to
+ * `refs/remotes/<remote>/<branch>`. Ignores negative (`^...`) fetch exclusions because Git still
+ * resolves `@{upstream}` through the positive mapping.
  */
-export const remoteFetchRefspecsCoverBranch = (
+export const remoteFetchRefspecsMapBranch = (
   refspecs: readonly string[],
   remote: string,
   branch: string,
-): boolean =>
-  remoteFetchRefspecsCoverMapping(
-    refspecs,
-    `refs/heads/${branch}`,
-    `refs/remotes/${remote}/${branch}`,
-  );
+): boolean => {
+  const sourceRef = `refs/heads/${branch}`;
+  const trackingRef = `refs/remotes/${remote}/${branch}`;
+  return refspecs.some((raw) => mapPositiveFetchRefspec(raw, sourceRef) === trackingRef);
+};
 
 /** Returns the branch name under `refs/remotes/<remote>/`, or null when outside that prefix. */
 export const extractRemoteTrackingBranchName = (

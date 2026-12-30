@@ -70,6 +70,7 @@ export const GIT_OPERATIONS = {
       z.object({ outcome: z.literal("fetched"), output: z.string() }),
       z.object({ outcome: z.literal("fresh") }),
     ]),
+    cancellable: true,
   },
   "git.readPublicationTarget": {
     input: z.strictObject({
@@ -85,6 +86,7 @@ export const GIT_OPERATIONS = {
     input: z.strictObject({ path: z.string() }),
     result: z.boolean(),
     access: "read",
+    cancellable: true,
   },
   "git.readCheckout": {
     input: z.strictObject({ directory: z.string(), readContext }),
@@ -121,6 +123,7 @@ export const GIT_OPERATIONS = {
     input: z.strictObject(workingDir),
     result: z.array(z.object({ name: z.string(), url: z.string() })),
     access: "read",
+    cancellable: true,
   },
   "git.listRemoteEndpoints": {
     input: z.strictObject(workingDir),

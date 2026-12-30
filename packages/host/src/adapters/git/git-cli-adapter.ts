@@ -149,6 +149,8 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
   const checkouts = createGitCliCheckoutMethods(runner);
   // Concurrent branch upstream writes in the same repository contend on `.git/config.lock`.
   const upstreamConfigWrites = createSerialGate();
+  // Concurrent `git worktree add`/`remove` in the same repository race on `.git/worktrees/*`.
+  const worktreeMutations = createSerialGate();
   const captureIdentity = (dir: string, context: GitReadContext) =>
     captureIdentityCache(
       dir,
@@ -347,7 +349,10 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
     },
     ...createGitCliLocalChangeMethods(runner, { branch, statusOutput }),
     createWorktree(repoPath, worktreePath, branch, createBranch, startPoint) {
-      return createWorktree(runner, repoPath, worktreePath, branch, createBranch, startPoint);
+      return worktreeMutations.run(
+        repoPath,
+        createWorktree(runner, repoPath, worktreePath, branch, createBranch, startPoint),
+      );
     },
     configureBranchUpstream(repoPath, worktreePath, branch, upstreamRemote, requireNewTrackingRef) {
       return upstreamConfigWrites.run(
@@ -366,7 +371,7 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
       return deleteOwnedReference(runner, repoPath, owned);
     },
     removeWorktree(repoPath, worktreePath, force) {
-      return removeWorktree(runner, repoPath, worktreePath, force);
+      return worktreeMutations.run(repoPath, removeWorktree(runner, repoPath, worktreePath, force));
     },
     deleteLocalBranch(repoPath, branch, force, onDeleting) {
       return deleteLocalBranch(runner, repoPath, branch, force, onDeleting);

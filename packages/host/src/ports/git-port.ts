@@ -184,7 +184,7 @@ export type GitBranchRefs = {
  * (`%(upstream)`), configured `branch.<name>.remote` (`"."` for a local upstream), and normalized
  * remote source ref (`branch.<name>.merge`).
  */
-export type GitTrackedUpstreamTarget = {
+type GitTrackedUpstreamTarget = {
   /** The full ref Git resolves `@{upstream}` to, or null when unmapped or untracked. */
   reference: string | null;
   /** The configured `branch.<name>.remote` (`"."` for local), or null when unset. */

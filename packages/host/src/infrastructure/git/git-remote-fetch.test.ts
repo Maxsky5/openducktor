@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import type { GitCommandRunner } from "./git-command-runner";
 import {
-  remoteFetchRefspecsCoverBranch,
   remoteFetchRefspecsCoverMapping,
+  remoteFetchRefspecsMapBranch,
+  resolveRemoteFetchSourceRef,
 } from "../../domain/git/git-fetch-refspecs";
 import { fetchRemote, fetchRemoteTargetRef, readRemoteFetchRefspecs } from "./git-remote-fetch";
 
@@ -198,45 +199,53 @@ describe("remote fetch without prompts", () => {
     expect(await Effect.runPromise(readRemoteFetchRefspecs(runner, "/repo", "other"))).toEqual([]);
 
     expect(
-      remoteFetchRefspecsCoverBranch(["+refs/heads/*:refs/remotes/origin/*"], "origin", "beta"),
+      remoteFetchRefspecsMapBranch(["+refs/heads/*:refs/remotes/origin/*"], "origin", "beta"),
     ).toBe(true);
     expect(
-      remoteFetchRefspecsCoverBranch(
+      remoteFetchRefspecsMapBranch(
         ["+refs/heads/*:refs/remotes/origin/*"],
         "origin",
         "fix/$$-price",
       ),
     ).toBe(true);
     expect(
-      remoteFetchRefspecsCoverBranch(
+      remoteFetchRefspecsMapBranch(
         ["+refs/heads/*:refs/remotes/origin/*"],
         "origin",
         "fix/$&-escape",
       ),
     ).toBe(true);
     expect(
-      remoteFetchRefspecsCoverBranch(
+      remoteFetchRefspecsMapBranch(
         ["+refs/heads/*:refs/remotes/origin/*", "+refs/pull/*/head:refs/remotes/origin/pr/*"],
         "origin",
         "beta",
       ),
     ).toBe(true);
+    // Upstream mapping ignores negative fetch exclusions, while fetch coverage still respects them.
     expect(
-      remoteFetchRefspecsCoverBranch(
-        ["+refs/heads/*:refs/remotes/origin/*", "^refs/heads/beta"],
+      remoteFetchRefspecsMapBranch(
+        ["+refs/heads/*:refs/remotes/origin/*", "^refs/heads/odt/*"],
         "origin",
-        "beta",
+        "odt/task-1",
+      ),
+    ).toBe(true);
+    expect(
+      remoteFetchRefspecsCoverMapping(
+        ["+refs/heads/*:refs/remotes/origin/*", "^refs/heads/beta"],
+        "refs/heads/beta",
+        "refs/remotes/origin/beta",
       ),
     ).toBe(false);
     expect(
-      remoteFetchRefspecsCoverBranch(
+      remoteFetchRefspecsMapBranch(
         ["+refs/heads/main:refs/remotes/origin/main", "+refs/pull/*/head:refs/remotes/origin/pr/*"],
         "origin",
         "beta",
       ),
     ).toBe(false);
     expect(
-      remoteFetchRefspecsCoverBranch(
+      remoteFetchRefspecsMapBranch(
         [
           "+refs/heads/main:refs/remotes/origin/main",
           "+refs/heads/odt/*:refs/remotes/origin/odt/*",
@@ -259,5 +268,23 @@ describe("remote fetch without prompts", () => {
         "refs/remotes/origin/stable",
       ),
     ).toBe(false);
+    expect(
+      resolveRemoteFetchSourceRef(
+        ["+refs/heads/main:refs/remotes/origin/stable"],
+        "refs/remotes/origin/stable",
+      ),
+    ).toBe("refs/heads/main");
+    expect(
+      resolveRemoteFetchSourceRef(
+        ["+refs/heads/*:refs/remotes/origin/*", "+refs/heads/main:refs/remotes/origin/stable"],
+        "refs/remotes/origin/stable",
+      ),
+    ).toBe("refs/heads/main");
+    expect(
+      resolveRemoteFetchSourceRef(
+        ["+refs/heads/release/*:refs/remotes/origin/stable/*"],
+        "refs/remotes/origin/stable/v1",
+      ),
+    ).toBe("refs/heads/release/v1");
   });
 });

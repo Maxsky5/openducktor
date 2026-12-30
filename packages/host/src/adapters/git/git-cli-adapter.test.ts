@@ -575,7 +575,7 @@ describe("createGitCliAdapter", () => {
         "rev-parse HEAD": "abc123\n",
         remote: "origin\nbackup\n",
         "config --get branch.feature/electron.remote": "origin\n",
-        "config --get branch.feature/electron.merge": "refs/heads/feature/electron\n",
+        "config --get-all branch.feature/electron.merge": "refs/heads/feature/electron\n",
         "for-each-ref --format=%(upstream) refs/heads/feature/electron":
           "refs/remotes/origin/feature/electron\n",
       }),
@@ -616,7 +616,7 @@ describe("createGitCliAdapter", () => {
               "branch --show-current": "feature/electron\n",
               "rev-parse HEAD": head,
               "config --get branch.feature/electron.remote": "origin\n",
-              "config --get branch.feature/electron.merge": "refs/heads/feature/electron\n",
+              "config --get-all branch.feature/electron.merge": "refs/heads/feature/electron\n",
               "for-each-ref --format=%(upstream) refs/heads/feature/electron":
                 "refs/remotes/origin/feature/electron\n",
               "status --porcelain=v1 -z --untracked-files=all --find-renames": "",
@@ -659,7 +659,7 @@ describe("createGitCliAdapter", () => {
               "branch --show-current": "feature/electron\n",
               "rev-parse HEAD": "before\n",
               "config --get branch.feature/electron.remote": "origin\n",
-              "config --get branch.feature/electron.merge": "refs/heads/main\n",
+              "config --get-all branch.feature/electron.merge": "refs/heads/main\n",
               "for-each-ref --format=%(upstream) refs/heads/feature/electron":
                 "refs/remotes/origin/main\n",
               "status --porcelain=v1 -z --untracked-files=all --find-renames": rebaseFailed

@@ -156,11 +156,13 @@ export const withWorkspaceSessionTarget = <A, E>(
             };
       // The runner reads the repository, the start point, and the folder of a new worktree in one
       // operation. It resolves the folder in the managed worktree base of the workspace.
-      const inspection = yield* worktreeStart.inspectWorkspaceRepository({
-        workspaceId: repoConfig.workspaceId,
-        repoPath: checkout.repoPath,
-        newWorktree,
-      });
+      const inspection = yield* restore(
+        worktreeStart.inspectWorkspaceRepository({
+          workspaceId: repoConfig.workspaceId,
+          repoPath: checkout.repoPath,
+          newWorktree,
+        }),
+      );
       const { repoPath } = inspection;
       if (!inspection.isGitRepository) {
         return yield* invalidTargetField(

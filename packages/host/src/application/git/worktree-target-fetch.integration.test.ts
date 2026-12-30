@@ -251,7 +251,9 @@ describe("worktree target fetch integration (real Git)", () => {
     const fixture = await createTwoCloneFixture(tempDirs);
     const runnerBId = "00000000-0000-4000-8000-0000000000b3";
     let fetchCount = 0;
+    let refspecReads = 0;
     const firstFetchEntered = Deferred.makeUnsafe<void>();
+    const secondRefspecDone = Deferred.makeUnsafe<void>();
     const releaseFetch = Deferred.makeUnsafe<void>();
 
     const env = createRunnerEnvironment(
@@ -262,6 +264,17 @@ describe("worktree target fetch integration (real Git)", () => {
       {
         gitWrap: (git) => ({
           ...git,
+          readRemoteFetchRefspecs: (repoPath, remote) =>
+            git.readRemoteFetchRefspecs(repoPath, remote).pipe(
+              Effect.tap(() =>
+                Effect.gen(function* () {
+                  refspecReads += 1;
+                  if (refspecReads === 2) {
+                    yield* Deferred.succeed(secondRefspecDone, undefined);
+                  }
+                }),
+              ),
+            ),
           fetchRemote: (repoPath, remote) =>
             Effect.gen(function* () {
               fetchCount += 1;
@@ -304,8 +317,10 @@ describe("worktree target fetch integration (real Git)", () => {
             runtimeKind: "opencode",
           }),
         );
-        // Yield so fiber2 joins the in-flight fetch before releasing it.
-        for (let i = 0; i < 8; i += 1) yield* Effect.yieldNow;
+        // Wait until fiber2 finishes reading refspecs and joins the shared flight.
+        yield* Deferred.await(secondRefspecDone);
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
         yield* Deferred.succeed(releaseFetch, undefined);
         return [yield* Fiber.join(fiber1), yield* Fiber.join(fiber2)] as const;
       }),
