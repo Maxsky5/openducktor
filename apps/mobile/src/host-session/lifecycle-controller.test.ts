@@ -193,6 +193,21 @@ describe("lifecycle controller", () => {
     controller.stop();
   });
 
+  test("a stream check from the old link leaves the new attempt running", async () => {
+    const { activitySource, networkSource, connection, calls, silenceStream, controller } = setup({
+      backgroundGraceMs: 60_000,
+    });
+    silenceStream();
+    activitySource.emit("background");
+    setSystemTime(new Date(Date.now() + 20_000));
+    activitySource.emit("foreground");
+    networkSource.emit({ isConnected: true, type: "CELLULAR" });
+    connection.emit({ status: "connected", generation: 2 });
+    await flush();
+    expect(calls).toEqual(["setActive:true", "saveDrafts", "retry"]);
+    controller.stop();
+  });
+
   test("checks no stream after a short absence", async () => {
     const { activitySource, calls, streamCheckCount, resolveSave, controller } = setup({
       backgroundGraceMs: 60_000,
@@ -239,16 +254,17 @@ describe("lifecycle controller", () => {
     expect(calls).toEqual(["setActive:true", "saveDrafts"]);
   });
 
-  test("restarts a connection that failed in the background and resumes until an outcome", () => {
+  test("pauses reconnects when the host drops in the background and resumes on return", async () => {
     const { activitySource, connection, calls, controller } = setup({ backgroundGraceMs: 60_000 });
     const resuming: boolean[] = [];
     controller.subscribeResuming((value) => resuming.push(value));
     activitySource.emit("background");
     // Android blocks the network of the app in the background, so the stream fails.
     connection.emit({ status: "disconnected", generation: 1, failure: unreachable });
-    expect(controller.resuming()).toBe(false);
+    await flush();
+    expect(calls).toEqual(["setActive:true", "saveDrafts", "setActive:false"]);
     activitySource.emit("foreground");
-    expect(calls).toEqual(["setActive:true", "saveDrafts", "retry"]);
+    expect(calls.at(-1)).toBe("setActive:true");
     expect(controller.resuming()).toBe(true);
     // The restart publishes states without a failure first.
     connection.emit({ status: "idle", generation: 2 });

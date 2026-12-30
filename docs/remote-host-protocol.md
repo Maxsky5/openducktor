@@ -639,6 +639,7 @@ Changing browser tabs keeps the live host connection and work state. One page ow
 
 A cached page reloads if the selected host changed or its previous client was released. Local clients release their owners on cache entry and rebuild on history restore. Leaving the page closes the client and its notification owners.
 Transport loss cancels old-generation handles and permits active reconnect with exponential backoff capped at 15 seconds, or manual `retry()`.
+A manual retry or reactivation resets the first delay after a failure to 500 ms.
 `setActive(false)` and `disconnect()` cancel attempts.
 Permanent endpoint, protocol, capability, TLS, and local network failures require correction and explicit retry.
 A synchronization failure retries with the same backoff, and the connection state keeps its failure, so the user can see it.
@@ -652,7 +653,7 @@ After host restart, old terminal IDs report loss; clients must not recreate the 
 A lost command result or terminal input delivery reports `outcome_unknown`.
 Read current host state to establish its outcome when possible.
 Never resend a mutation or terminal input automatically.
-A command in `HOST_READ_COMMAND_NAMES` only reads host state. After a lost reply, the client waits up to 30 seconds for the reconnect and sends the read again. A host that ends an admission closes its channel, so a refused read also follows the reconnect.
+A command in `HOST_READ_COMMAND_NAMES` only reads host state. After a lost reply, the client waits up to 30 seconds for the reconnect and sends the read again. Only time spent waiting for an active reconnect counts toward this limit. A host that ends an admission closes its channel, so a refused read also follows the reconnect.
 A read sent while the client reconnects by itself waits until it connects, after the recovery barrier. A read of the barrier runs at once.
 A result that does not match the command schema reports `invalid_protocol` and keeps the connection.
 `confirmEventStream()` resolves true when the host channel delivers a frame by its next heartbeat, and false when it stays silent. A client calls it after a device pause, such as a locked screen, and reconnects on false.

@@ -9,7 +9,7 @@ import {
   type FakeHostChannelOptions,
   type FakeHostChannelReply,
 } from "./test-support/host-channel";
-import { expect, onTestFinished, spyOn, test } from "bun:test";
+import { expect, jest, onTestFinished, spyOn, test } from "bun:test";
 import {
   HOST_CHANNEL_SILENCE_LIMIT_MS,
   HOST_CHANNEL_SUBPROTOCOL,
@@ -1278,6 +1278,35 @@ test("retry connects again without waiting for the release of the old admission"
   }
 });
 
+test("a failed handshake schedules recovery while the old admission is still closing", async () => {
+  const f = fixture();
+  const releasing = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  const request = f.transport.request;
+  f.transport.request = async (...args) => {
+    if (args[0] === "DELETE") {
+      releasing.resolve();
+      await released.promise;
+    }
+    return request(...args);
+  };
+  f.transport.openSocket = async () => {
+    throw new Error("The network changed.");
+  };
+  const remote = f.client();
+  const retries = captureTimers(500);
+  const attempt = remote.connect().catch((cause: unknown) => cause);
+  try {
+    await releasing.promise;
+    expect(remote.readState().status).toBe("disconnected");
+    expect(retries).toHaveLength(1);
+  } finally {
+    released.resolve();
+    await attempt;
+    await remote.disconnect();
+  }
+});
+
 test("ends the empty body of the connection release", async () => {
   const f = fixture();
   let open = 0;
@@ -1669,6 +1698,73 @@ test("a startup failure keeps progress and its existing typed validation detail"
     });
     expect(remote.readState().status).toBe("connected");
     expect(sends).toBe(1);
+  } finally {
+    await remote.disconnect();
+  }
+});
+
+test("a task read survives a long background pause", async () => {
+  const f = fixture();
+  const sent = Promise.withResolvers<void>();
+  f.setInvoke(() => {
+    sent.resolve();
+    return "none";
+  });
+  const remote = f.client();
+  try {
+    await remote.connect();
+    const tasks = remote.client.tasksList({ workspaceId: "workspace-1" });
+    await sent.promise;
+    jest.useFakeTimers();
+    remote.setActive(false);
+    await jest.advanceTimersByTimeAsync(120_000);
+    jest.useRealTimers();
+    f.setInvoke(() => ({ result: [] }));
+    remote.setActive(true);
+    expect(await tasks).toEqual([]);
+  } finally {
+    jest.useRealTimers();
+    await remote.disconnect();
+  }
+});
+
+test("a paused read stops on cancellation and a resumed read has a deadline", async () => {
+  const f = fixture();
+  const remote = f.client();
+  try {
+    await remote.connect();
+    remote.setActive(false);
+    const caller = new AbortController();
+    const cancelled = remote.client.tasksList({ workspaceId: "workspace-1" }, caller.signal);
+    caller.abort(new Error("Board closed"));
+    await expect(cancelled).rejects.toBe(caller.signal.reason);
+
+    const deadlines = captureTimers(30_000);
+    const tasks = remote.client.tasksList({ workspaceId: "workspace-1" });
+    remote.setActive(true);
+    deadlines.at(-1)!();
+    await expect(tasks).rejects.toMatchObject({ failure: { code: "connection_expired" } });
+  } finally {
+    await remote.disconnect();
+  }
+});
+
+test("a task read follows the replacement connection during the startup handshake", async () => {
+  const f = fixture();
+  f.setInvoke(() => ({ result: [] }));
+  const opening = Promise.withResolvers<void>();
+  const openSocket = f.transport.openSocket;
+  f.transport.openSocket = (...args) => {
+    opening.resolve();
+    return openSocket(...args);
+  };
+  const remote = f.client();
+  try {
+    const startup = remote.connect().catch(() => {});
+    await opening.promise;
+    const tasks = remote.client.tasksList({ workspaceId: "workspace-1" });
+    const [result] = await Promise.all([tasks, remote.retry(), startup]);
+    expect(result).toEqual([]);
   } finally {
     await remote.disconnect();
   }

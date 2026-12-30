@@ -576,7 +576,9 @@ export const createRemoteHostClient = (
         publish("connected");
       } catch (cause) {
         if (pendingAdmission) await release(pendingAdmission);
-        if (admission && owner === abort) {
+        // A cancelled negotiation still owns its admission. For a live attempt, lost() releases
+        // it in parallel with recovery so a broken link cannot delay the next attempt.
+        if (abort.signal.aborted && admission && owner === abort) {
           const previousAdmission = admission;
           admission = null;
           await release(previousAdmission);
@@ -614,27 +616,44 @@ export const createRemoteHostClient = (
    * Waits until the client connects again by itself. A read sent by the recovery barrier runs at
    * once, as its attempt holds an admission. A waiting read runs only after the barrier, so stream
    * snapshots come before current-state reads. Rejects when reconnects stop, after a disconnect
-   * or a permanent failure, or when `deadline` passes.
+   * or a permanent failure. Only active reconnect time counts against the limit of one read.
    */
-  const connected = (deadline: number): Promise<void> =>
+  const waitForReconnect = (remaining: number, signal?: AbortSignal): Promise<number> =>
     new Promise((resolve, reject) => {
-      let settled = false;
-      const settle = (failure?: RemoteConnectionError) => {
-        if (settled) return;
-        settled = true;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let started = 0;
+      const pause = () => {
+        if (timer === undefined) return;
         clearTimeout(timer);
+        timer = undefined;
+        remaining -= Date.now() - started;
+      };
+      const cleanup = () => {
+        pause();
         stateListeners.delete(check);
-        if (failure) reject(failure);
-        else resolve();
+        signal?.removeEventListener("abort", cancel);
+      };
+      const cancel = () => {
+        cleanup();
+        reject(signal?.reason);
+      };
+      const fail = () => {
+        cleanup();
+        reject(disconnectedError());
       };
       const check = () => {
-        if (state.status === "connected" && admission && owner && !owner.signal.aborted) settle();
-        else if (!selected || state.status === "failed") settle(disconnectedError());
+        if (!selected || state.status === "failed" || remaining <= 0) return fail();
+        if (state.status === "connected") {
+          cleanup();
+          resolve(remaining);
+        } else if (!active) {
+          pause();
+        } else if (timer === undefined) {
+          started = Date.now();
+          timer = setTimeout(fail, remaining);
+        }
       };
-      const timer = setTimeout(
-        () => settle(disconnectedError()),
-        Math.max(0, deadline - Date.now()),
-      );
+      signal?.addEventListener("abort", cancel, { once: true });
       stateListeners.add(check);
       check();
     });
@@ -642,14 +661,17 @@ export const createRemoteHostClient = (
     // A read changes no host state, so it waits for the reconnect and runs again. A mutation is
     // never resent: a lost reply leaves its outcome unknown.
     const read = isHostReadCommand(command);
-    const deadline = Date.now() + READ_RECONNECT_WAIT_MS;
     const callerSignal = options?.signal;
+    let remaining = READ_RECONNECT_WAIT_MS;
     while (true) {
       callerSignal?.throwIfAborted();
-      const admitted = admission !== null && owner !== null && !owner.signal.aborted;
-      if (read && !admitted) await waitForCaller(connected(deadline), callerSignal);
-      // An admitted attempt still opens its channel. The recovery barrier runs after it opened.
-      else if ((!admission || channel?.generation !== generation) && pending)
+      // The socket handshake can be replaced while it runs. Reads follow the connection,
+      // not the promise of that one attempt. Recovery itself needs the open channel.
+      if (read && state.status !== "connected" && state.status !== "synchronizing") {
+        remaining = await waitForReconnect(remaining, callerSignal);
+        continue;
+      }
+      if (!read && (!admission || channel?.generation !== generation) && pending)
         await waitForCaller(pending, callerSignal);
       const { generation: current } = currentConnection();
       requireHostInvocationEpoch(options?.expectedHostEpoch, state.host?.hostInstanceId);
@@ -690,10 +712,7 @@ export const createRemoteHostClient = (
           throw new RemoteRefusalError(error.failure);
         }
         lost(current, cause);
-        if (read) {
-          if (Date.now() < deadline) continue;
-          throw connectionError(cause);
-        }
+        if (read) continue;
         throw outcomeUnknown(command, "was lost");
       }
       // A result of another shape is a version mismatch, not a lost connection.
@@ -733,6 +752,7 @@ export const createRemoteHostClient = (
   const stop = async () => {
     if (reconnectTimer) clearTimeout(reconnectTimer);
     reconnectTimer = null;
+    attempts = 0;
     const previousAdmission = admission;
     const attempt = pending;
     const oldOwner = owner;

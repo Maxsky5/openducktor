@@ -72,7 +72,7 @@ type BackgroundPeriod = {
   since: number;
   /** True when the device lost its link or changed link type during the period. */
   linkChanged: boolean;
-  /** True after the grace period ended and the draft save settled. */
+  /** True after the connection dropped or the grace period and draft save ended. */
   expired: boolean;
   timer: ReturnType<typeof setTimeout> | null;
 };
@@ -126,8 +126,11 @@ export const startLifecycleController = (
   let streamChecks = 0;
   const checkStream = () => {
     const check = ++streamChecks;
+    const { generation } = target.remote.readState();
     void target.remote.confirmEventStream().then((alive) => {
-      if (alive || stopped || background !== null || check !== streamChecks || !active) return;
+      if (alive || stopped || background || !active || check !== streamChecks) return;
+      const current = target.remote.readState();
+      if (current.generation !== generation || current.status !== "connected") return;
       setResuming(true);
       restart();
     });
@@ -138,6 +141,20 @@ export const startLifecycleController = (
     if (next === active) return;
     active = next;
     target.remote.setActive(next);
+  };
+
+  const expireBackground = () => {
+    if (stopped || !background || background.expired) return;
+    if (background.timer) clearTimeout(background.timer);
+    background.expired = true;
+    apply();
+    setResuming(true);
+  };
+
+  // A dropped connection has already aborted its work. Save the reconnect attempts and the
+  // read timeout for the foreground, when Android lets the app use the network again.
+  const pauseDisconnected = () => {
+    if (target.remote.readState().status === "disconnected") expireBackground();
   };
 
   const enterBackground = () => {
@@ -154,13 +171,10 @@ export const startLifecycleController = (
       period.timer = null;
       // Deactivation aborts requests in flight, such as the attachment uploads of the draft save.
       void save.finally(() => {
-        if (stopped || background !== period) return;
-        period.expired = true;
-        apply();
-        // The views that wait for live changes show it before the app returns.
-        if (!active) setResuming(true);
+        if (background === period) expireBackground();
       });
     }, backgroundGraceMs);
+    pauseDisconnected();
   };
 
   const enterForeground = () => {
@@ -187,6 +201,10 @@ export const startLifecycleController = (
   };
 
   const stopState = target.remote.subscribeState((state) => {
+    if (background && state.status === "disconnected") {
+      // Finish delivering this state before setActive(false) publishes idle.
+      queueMicrotask(pauseDisconnected);
+    }
     if (stopped || !resuming) return;
     if (state.status === "connected" || state.status === "failed") {
       setResuming(false);
