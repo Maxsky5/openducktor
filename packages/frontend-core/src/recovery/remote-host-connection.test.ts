@@ -190,33 +190,38 @@ test.each(["cached", "invalidated", "new host"])(
       runtimeKind: "opencode",
     });
     const refresh = Promise.withResolvers<string>();
+    const replacement = Promise.withResolvers<string>();
     let reads = 0;
     const stop = new QueryObserver(client, {
       queryKey: key,
       initialData: "cached",
       staleTime: Infinity,
-      queryFn: () => {
-        reads++;
-        return refresh.promise;
-      },
+      queryFn: () => (++reads === 1 ? refresh.promise : replacement.promise),
     }).subscribe(() => {});
     try {
+      await host.remote.retry();
+      expect(reads).toBe(1);
+      // The first refresh still runs when the phone loses the link again.
       host.remote.setActive(false);
       if (scenario === "invalidated")
         await client.invalidateQueries({ queryKey: key, refetchType: "none" });
       if (scenario === "new host") instance = "two";
       host.remote.setActive(true);
-      await waitForExpectation(() => expect(reads).toBe(1));
-      if (scenario === "cached")
+      if (scenario === "cached") {
         await waitForExpectation(() => expect(host.remote.readState().status).toBe("connected"));
-      else expect(host.remote.readState().status).toBe("synchronizing");
+        expect(reads).toBe(1);
+      } else {
+        await waitForExpectation(() => expect(reads).toBe(2));
+        expect(host.remote.readState().status).toBe("synchronizing");
+      }
       expect(client.getQueryData(key)).toBe("cached");
-      refresh.resolve("current");
+      refresh.resolve(scenario === "cached" ? "current" : "obsolete");
+      replacement.resolve("current");
       await host.remote.connect();
       await waitForExpectation(() => expect(client.getQueryData(key)).toBe("current"));
-      expect(reads).toBe(1);
     } finally {
       refresh.resolve("current");
+      replacement.resolve("current");
       stop();
       stopRecovery();
       await host.remote.disconnect();

@@ -1942,7 +1942,8 @@ test("a resume shares one probe and ignores frames queued before the pause", asy
   const { remote, channel } = probingClient({
     answer: (request) => (request.method === "probe" ? "none" : undefined),
   });
-  const deadlines = captureTimers(700);
+  const now = spyOn(Date, "now").mockReturnValue(0);
+  const deadlines = captureTimers(350);
   try {
     await remote.connect();
     const first = remote.confirmEventStream();
@@ -1959,6 +1960,7 @@ test("a resume shares one probe and ignores frames queued before the pause", asy
     expect(remote.readState().status).toBe("disconnected");
     expect(socket.closed).toBe(true);
   } finally {
+    now.mockRestore();
     await remote.disconnect();
   }
 });
@@ -2022,9 +2024,32 @@ test("returning on another link cancels the previous check and requires a fresh 
   }
 });
 
+test("a slow probe gives the next idle resume more time on the same channel", async () => {
+  const f = probingClient({
+    answer: (request) => (request.method === "probe" ? "none" : undefined),
+  });
+  const now = spyOn(Date, "now").mockReturnValue(0);
+  const deadlines = captureTimers(700);
+  try {
+    await f.remote.connect();
+    const first = f.remote.confirmEventStream();
+    expect(deadlines).toHaveLength(0);
+    now.mockReturnValue(300);
+    f.channel.sockets[0]!.send({ type: "result", id: f.channel.requests.at(-1)!.id }, "null");
+    expect(await first).toBe(true);
+    const next = f.remote.confirmEventStream();
+    expect(deadlines).toHaveLength(1);
+    deadlines[0]!();
+    expect(await next).toBe(false);
+  } finally {
+    now.mockRestore();
+    await f.remote.disconnect();
+  }
+});
+
 test("a resume keeps the longer deadline until the last command completes", async () => {
   const f = probingClient({});
-  const idle = captureTimers(700);
+  const idle = captureTimers(350, 700);
   try {
     await f.remote.connect();
     f.setInvoke(() => "none");
@@ -2045,7 +2070,7 @@ test("a probe queued behind a large upload gets the channel silence budget", asy
   const f = probingClient({
     answer: (request) => (request.method === "probe" ? "none" : undefined),
   });
-  const shortTimers = captureTimers(700, 1_000, 1_500, 5_000);
+  const shortTimers = captureTimers(350, 700, 1_000, 1_500, 5_000);
   try {
     await f.remote.connect();
     f.setInvoke(() => "none");

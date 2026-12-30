@@ -5,7 +5,8 @@ import {
 import { remoteError } from "./transport";
 
 const UNANSWERED_MS = 1_000;
-const IDLE_RESUME_MS = 700;
+const MIN_IDLE_RESUME_MS = 350;
+const MAX_IDLE_RESUME_MS = 700;
 const ACTIVE_RESUME_MS = 1_500;
 const BUSY_TIMEOUT_MS = 5_000;
 const HEARTBEAT_GRACE_MS = 2_000;
@@ -18,7 +19,9 @@ export const createChannelHealth = (
   probe: ((signal: AbortSignal) => Promise<void>) | null,
   onFailure: (cause: unknown, resuming: boolean) => void,
 ) => {
-  let lastFrame = Date.now();
+  const openedAt = Date.now();
+  let lastFrame = openedAt;
+  let roundTripMs: number | undefined;
   let unanswered: ReturnType<typeof setTimeout> | undefined;
   let bulk = 0;
   let inFlight = 0;
@@ -56,8 +59,13 @@ export const createChannelHealth = (
     const run = async () => {
       if (!probe) return waitForHeartbeat(signal);
       const resuming = reason === "resume";
-      // Do not shorten the deadline of a command that the host may already be executing.
-      const resumeTimeout = inFlight ? ACTIVE_RESUME_MS : IDLE_RESUME_MS;
+      // The first frame includes the socket upgrade. A later successful probe
+      // gives a better estimate. Leave room for jitter when the radio wakes.
+      const idleTimeout = Math.min(
+        MAX_IDLE_RESUME_MS,
+        Math.max(MIN_IDLE_RESUME_MS, 3 * (roundTripMs ?? MAX_IDLE_RESUME_MS)),
+      );
+      const resumeTimeout = inFlight ? ACTIVE_RESUME_MS : idleTimeout;
       const timeout = resuming ? resumeTimeout : BUSY_TIMEOUT_MS;
       const timer = setTimeout(
         () => {
@@ -74,8 +82,11 @@ export const createChannelHealth = (
         bulk ? HOST_CHANNEL_SILENCE_LIMIT_MS : timeout,
       );
       try {
+        const sentAt = Date.now();
         await probe(signal);
-        return !signal.aborted && !lifetime.aborted;
+        if (signal.aborted || lifetime.aborted) return false;
+        roundTripMs = Date.now() - sentAt;
+        return true;
       } catch (cause) {
         if (!signal.aborted && !lifetime.aborted) onFailure(cause, resuming);
         return false;
@@ -115,6 +126,7 @@ export const createChannelHealth = (
     },
     received() {
       lastFrame = Date.now();
+      roundTripMs ??= lastFrame - openedAt;
       clearWatch();
       heartbeat?.();
     },

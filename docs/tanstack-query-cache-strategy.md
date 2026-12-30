@@ -83,7 +83,7 @@ Runtime catalog reads follow these rules:
 - The server knows no folder on an offline runner. A new session draft for it reads nothing from the runner. Its controls keep their place, disabled, with the last known branches, models, and settings, or with the settings that the server has.
 - A model catalog preview does not use the shared runtime. It does not wait for readiness.
 - Keep cached models visible and selectable during a background refresh.
-- After a complete mobile replay on the same host, refresh active runtime catalogs with valid cached data in the background. Wait for the runtime status and for missing or invalidated catalogs before accepting commands.
+- After a complete mobile replay on the same host, refresh active runtime catalogs with valid cached data in the background. If another reconnect occurs during the refresh, keep the same read. Wait for the runtime status and for missing or invalidated catalogs before accepting commands.
 - A new worktree can show cached models from the same runner, workspace, and profile while it reads its own catalog.
 - A view that only describes one model, such as the session preview, passes `describedModel` to `useRuntimeModelCatalogQuery`. It starts no read when a fresh catalog of the same profile on the same runner lists that model.
 - A model picker never shows a loading indicator. Show each catalog as soon as it is available. Wait for the first read to finish before showing an empty result.

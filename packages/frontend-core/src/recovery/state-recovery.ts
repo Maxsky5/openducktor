@@ -75,17 +75,17 @@ export const synchronizeConnectionState = async (
         })
       : [],
   );
-  await queryClient.invalidateQueries({ ...remaining, refetchType: "none" });
+  // Invalidating a background refresh would turn it into a required baseline
+  // if another disconnect occurs before the response arrives.
+  const blocking = (query: Query) => !background.has(query) && remaining.predicate(query);
+  await queryClient.invalidateQueries({ predicate: blocking, refetchType: "none" });
   const started = Date.now();
   if (background.size)
-    void queryClient.refetchQueries({
-      type: "active",
-      predicate: (query) => background.has(query),
-    });
-  await queryClient.refetchQueries({
-    type: "active",
-    predicate: (query) => !background.has(query) && remaining.predicate(query),
-  });
+    void queryClient.refetchQueries(
+      { type: "active", predicate: (query) => background.has(query) },
+      { cancelRefetch: false },
+    );
+  await queryClient.refetchQueries({ type: "active", predicate: blocking });
   // A read that the host answers with an error shows that error in its own view. Only a lost
   // connection fails the barrier, so the next attempt reads again.
   const lost = queryClient
