@@ -81,6 +81,7 @@ export function ActionMenu<Id extends string = string>({
   runImmediately = false,
   fill = false,
   menuRef,
+  ownerKey,
   onOpenChange,
   children,
 }: PropsWithChildren<{
@@ -105,6 +106,8 @@ export function ActionMenu<Id extends string = string>({
   fill?: boolean | undefined;
   /** Opens the menu from code, such as from the long press of a row that has its own press. */
   menuRef?: RefObject<ActionMenuHandle | null> | undefined;
+  /** A recycled row changes this key to discard the previous entry's menu. */
+  ownerKey?: string;
   /** Tells when the menu opens and closes, so the owner loads the data of an item only then. */
   onOpenChange?: ((open: boolean) => void) | undefined;
 }>): ReactElement {
@@ -114,6 +117,7 @@ export function ActionMenu<Id extends string = string>({
   const { trigger, show, view } = useAnchoredPopover(
     (screen, insets) => menuLayout(items, title, titleDetail, screen, insets).size,
     onOpenChange,
+    ownerKey,
   );
   const { close } = view;
   const [initialSubmenu, setInitialSubmenu] = useState<ActionMenuItem<Id>["submenu"]>();

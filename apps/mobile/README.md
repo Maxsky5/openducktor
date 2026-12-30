@@ -438,6 +438,10 @@ The ordinary Bun suites exclude `native-tests`, since they do not load React Nat
 
 ### Snooze during a live list update
 
+The Sessions list passes `entry.key` to `ActionMenu` as `ownerKey`. When FlashList reuses a row, `usePopoverState` discards the old menu and cancels pending measurements. The row keeps its native views.
+
+`src/ui/use-popover-state.test.ts` checks the menu state for both platforms. Use the following steps to check the native gesture and the live update together.
+
 Use a test host with snooze support and at least 40 sessions so FlashList can reuse a row.
 
 1. In **Sessions**, fold **Needs you** and leave **Recent** open.
