@@ -31,7 +31,14 @@ export const fetchRemote = (
   Effect.gen(function* () {
     const result = yield* runner(
       repoPath,
-      ["fetch", "--prune", "--no-write-fetch-head", "--end-of-options", remote],
+      [
+        "fetch",
+        "--prune",
+        "--no-write-fetch-head",
+        "--end-of-options",
+        remote,
+        `+refs/heads/*:refs/remotes/${remote}/*`,
+      ],
       { allowFailure: true, env: yield* readNoPromptEnvironment(runner, env, repoPath) },
     );
     if (!result.ok) {

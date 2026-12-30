@@ -98,6 +98,7 @@ export const createGitPortTestDouble = (overrides: Partial<MachineGitPort>): Mac
   mergeTreeOids: unexpectedEffectCall("Git port", "mergeTreeOids"),
   readReflogs: unexpectedEffectCall("Git port", "readReflogs"),
   getTrackedUpstreamReference: unexpectedEffectCall("Git port", "getTrackedUpstreamReference"),
+  getTrackedUpstreamTarget: unexpectedEffectCall("Git port", "getTrackedUpstreamTarget"),
   getCurrentBranch: unexpectedEffectCall("Git port", "getCurrentBranch"),
   getFilePatch: unexpectedEffectCall("Git port", "getFilePatch"),
   getHistoryPage: unexpectedEffectCall("Git port", "getHistoryPage"),

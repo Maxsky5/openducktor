@@ -180,6 +180,16 @@ export type GitBranchRefs = {
   head: { kind: "branch"; name: string } | { kind: "unborn"; name: string } | { kind: "detached" };
 };
 /**
+ * The tracked upstream of the current checkout branch (or rebasing branch): its Git tracking ref
+ * (`%(upstream)`) and configured `branch.<name>.remote` (`"."` for a local upstream).
+ */
+export type GitTrackedUpstreamTarget = {
+  /** The full ref Git resolves `@{upstream}` to, or null when unmapped or untracked. */
+  reference: string | null;
+  /** The configured `branch.<name>.remote` (`"."` for local), or null when unset. */
+  remote: string | null;
+};
+/**
  * The Git port of the machine of a checkout. The runner has all of it. The Git port of the server
  * (`GitPort`) has only the methods that server code calls.
  */
@@ -226,6 +236,9 @@ export type MachineGitPort = {
   /** True when the folder holds a `.git` entry, which starts a checkout for Git. */
   hasGitEntry(directory: string): Effect.Effect<boolean, GitPortError>;
   getTrackedUpstreamReference(workingDir: string): Effect.Effect<string | null, GitPortError>;
+  getTrackedUpstreamTarget(
+    workingDir: string,
+  ): Effect.Effect<GitTrackedUpstreamTarget, GitPortError>;
   referenceExists(workingDir: string, reference: string): Effect.Effect<boolean, GitPortError>;
   /**
    * True when the commit has every commit of the local branch, so a delete of the branch loses

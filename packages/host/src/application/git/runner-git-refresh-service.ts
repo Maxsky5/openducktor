@@ -67,7 +67,6 @@ export const createRunnerGitRefreshService = ({
     runnerLabel: string,
     workspaceName: string,
     repoPath: string,
-    force: boolean,
   ) =>
     withRunner(
       connection,
@@ -103,7 +102,7 @@ export const createRunnerGitRefreshService = ({
           (remote) =>
             Effect.gen(function* () {
               const fetched = yield* Effect.result(
-                remoteFetch.fetch({ repoPath: canonicalRepoPath, remote, force }),
+                remoteFetch.fetch({ repoPath: canonicalRepoPath, remote, force: true }),
               );
               if (
                 fetched._tag === "Success" ||
@@ -122,7 +121,7 @@ export const createRunnerGitRefreshService = ({
       }),
     );
 
-  const refreshRunner = (connection: RunnerConnection, active: ActiveRunnerLoop, force: boolean) =>
+  const refreshRunner = (connection: RunnerConnection, active: ActiveRunnerLoop) =>
     Effect.gen(function* () {
       const { runnerId } = connection.authority;
       const runnerLabel = active.displayName || runnerId;
@@ -167,7 +166,6 @@ export const createRunnerGitRefreshService = ({
             active.displayName || runnerId,
             workspaceNames.get(workspaceId) ?? workspaceId,
             repoPath,
-            force,
           ),
         { concurrency: REPOSITORY_REFRESH_CONCURRENCY, discard: true },
       );
@@ -194,12 +192,13 @@ export const createRunnerGitRefreshService = ({
       }
       const connection = resolved.success;
       entry.connection = connection;
-      // Always force on connect/reconnect so refs update even within the five-minute cache window.
-      yield* refreshRunner(connection, entry, true);
+      // Always force on connect/reconnect and on each five-minute tick so a recent foreground
+      // fetch cannot skip the scheduled refresh; concurrent requests still join via `RemoteFetchService`.
+      yield* refreshRunner(connection, entry);
       while (!stopped && runners.registry.isCurrent(connection)) {
         yield* Effect.sleep(RUNNER_GIT_REFRESH_INTERVAL);
         if (stopped || !runners.registry.isCurrent(connection)) break;
-        yield* refreshRunner(connection, entry, false);
+        yield* refreshRunner(connection, entry);
       }
     }).pipe(
       Effect.ensuring(

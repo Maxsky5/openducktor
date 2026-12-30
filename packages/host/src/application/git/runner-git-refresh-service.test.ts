@@ -265,6 +265,37 @@ describe("runner Git ref refresh service", () => {
     );
   });
 
+  test("does not skip the five-minute tick after a recent foreground fetch", async () => {
+    const { service, fetchCalls, fetchServiceFor } = createHarness({
+      bindings: [{ runnerId: RUNNER_A, workspaceId: "ws-a" }],
+    });
+
+    await runWithClock(
+      Effect.gen(function* () {
+        yield* service.start();
+        yield* flushFibers;
+        expect(fetchCalls).toHaveLength(1);
+
+        // A foreground worktree fetch runs at minute 1 and updates the 5-minute freshness cache.
+        yield* TestClock.adjust("1 minute");
+        yield* flushFibers;
+        yield* fetchServiceFor(RUNNER_A).fetch({
+          repoPath: "/repos/a",
+          remote: "origin",
+          force: true,
+        });
+        expect(fetchCalls).toHaveLength(2);
+
+        // At minute 5 (4 minutes after the foreground fetch), the scheduled refresh still runs.
+        yield* TestClock.adjust("4 minutes");
+        yield* flushFibers;
+        expect(fetchCalls).toHaveLength(3);
+
+        yield* service.shutdown();
+      }),
+    );
+  });
+
   test("reports fetch failures without blocking other remotes or repositories", async () => {
     const { service, fetchCalls, failures } = createHarness({
       fetchRemote: (repoPath, remote) =>

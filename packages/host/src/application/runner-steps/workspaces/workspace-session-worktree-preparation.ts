@@ -17,6 +17,7 @@ import type { WorktreeActionRun, WorktreeActionRunner } from "../../actions/work
 import { startupStep, updateStartupSteps } from "../../agent-sessions/session-startup-progress";
 import { copyWorktreeConfiguredFiles } from "../../agent-sessions/worktree-setup-plan";
 import type { RemoteFetchService } from "../../git/remote-fetch-service";
+import { verifyRemoteFetchCoverage } from "../../git/worktree-target-errors";
 import { validateWorkspaceSessionTarget } from "../../git/workspace-session-target-check";
 import {
   invalidTargetField,
@@ -344,7 +345,8 @@ export const restoreWorkspaceWorktree = (
       const fetchRemote = input.fetchRemote?.trim() || null;
       if (fetchRemote) {
         yield* restore(
-          remoteFetch.fetch({ repoPath, remote: fetchRemote, force: true }).pipe(
+          verifyRemoteFetchCoverage(repoPath, fetchRemote, input.startPoint).pipe(
+            Effect.andThen(remoteFetch.fetch({ repoPath, remote: fetchRemote, force: true })),
             Effect.mapError(
               (cause) =>
                 new HostOperationError({

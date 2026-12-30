@@ -1,8 +1,12 @@
 import { missingCheckout } from "../../../domain/workspace-checkout";
 import { createSerialGate } from "../../../effect/serial-gate";
 import { Effect, Fiber, Result } from "effect";
-import { type HostError, toHostOperationError } from "../../../effect/host-errors";
-import type { MachineGitPort } from "../../../ports/git-port";
+import {
+  type HostError,
+  HostOperationError,
+  toHostOperationError,
+} from "../../../effect/host-errors";
+import type { GitPortError, MachineGitPort } from "../../../ports/git-port";
 import type { FilesystemPort } from "../../../ports/filesystem-port";
 import type { RunnerTaskBranchClaimsPort } from "../../../ports/task-branch-claims-port";
 import type { MachineWorktreeFilePort } from "../../../ports/worktree-file-port";
@@ -15,6 +19,10 @@ import type {
 } from "../../../ports/worktree-start-port";
 import type { WorktreeActionRun, WorktreeActionRunner } from "../../actions/worktree-action-runner";
 import type { RemoteFetchService } from "../../git/remote-fetch-service";
+import {
+  remoteTrackingRefPrefix,
+  verifyRemoteFetchCoverage,
+} from "../../git/worktree-target-errors";
 import { readBranchRefNames } from "../../naming/branch-naming";
 import { prepareTaskWorktree, rollbackTaskWorktree } from "../tasks/task-worktree-preparation";
 import { validateExistingGitTaskWorktree } from "../../tasks/support/task-worktree-start";
@@ -76,6 +84,44 @@ const readReferences = (
       ),
     { concurrency: "unbounded" },
   );
+
+const UPSTREAM_TARGET_REF = "@{upstream}";
+
+/**
+ * Resolves the remote to force-fetch before reading `references` for a new task worktree, and
+ * verifies that fetching `+refs/heads/*:refs/remotes/<remote>/*` covers the target ref. Local
+ * targets and local `@{upstream}` branches return null without touching the network.
+ */
+const resolveTaskFetchRemote = (
+  git: Pick<MachineGitPort, "getTrackedUpstreamTarget">,
+  repoPath: string,
+  explicitRemote: string | null,
+  references: readonly string[],
+): Effect.Effect<string | null, GitPortError> =>
+  Effect.gen(function* () {
+    if (explicitRemote) {
+      for (const reference of references) {
+        yield* verifyRemoteFetchCoverage(repoPath, explicitRemote, reference);
+      }
+      return explicitRemote;
+    }
+    if (!references.includes(UPSTREAM_TARGET_REF)) {
+      return null;
+    }
+    const upstream = yield* git.getTrackedUpstreamTarget(repoPath);
+    if (!upstream.remote || upstream.remote === ".") {
+      return null;
+    }
+    if (!upstream.reference) {
+      return yield* new HostOperationError({
+        operation: "worktreeStart.fetchTarget",
+        message: `Tracked upstream on remote ${upstream.remote} is not mapped to a remote-tracking ref under ${remoteTrackingRefPrefix(upstream.remote)}*.`,
+        details: { repoPath, remote: upstream.remote },
+      });
+    }
+    yield* verifyRemoteFetchCoverage(repoPath, upstream.remote, upstream.reference);
+    return upstream.remote;
+  });
 
 /**
  * The outcome of a worktree preparation: the prepared worktree or the failure of the preparation,
@@ -174,19 +220,26 @@ export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWo
               );
               return { exists: true as const, checkout };
             }
-            const remote = fetchRemote?.trim() || null;
-            if (remote) {
-              const fetched = yield* Effect.result(
-                remoteFetch.fetch({ repoPath: canonicalRepoPath, remote, force: true }),
-              );
-              if (Result.isFailure(fetched)) {
-                return {
-                  exists: false as const,
-                  fetch: Result.fail(fetched.failure),
-                  references: [],
-                  branchRefs: Result.succeed({ refs: [], remotes: [] }),
-                };
-              }
+            const fetched = yield* Effect.result(
+              Effect.gen(function* () {
+                const remote = yield* resolveTaskFetchRemote(
+                  git,
+                  canonicalRepoPath,
+                  fetchRemote?.trim() || null,
+                  references,
+                );
+                if (remote) {
+                  yield* remoteFetch.fetch({ repoPath: canonicalRepoPath, remote, force: true });
+                }
+              }),
+            );
+            if (Result.isFailure(fetched)) {
+              return {
+                exists: false as const,
+                fetch: Result.fail(fetched.failure),
+                references: [],
+                branchRefs: Result.succeed({ refs: [], remotes: [] }),
+              };
             }
             const [referenceReads, branchRefs] = yield* Effect.all(
               [
@@ -264,7 +317,12 @@ export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWo
         const remote = newWorktree.fetchRemote?.trim() || null;
         if (remote) {
           const fetched = yield* Effect.result(
-            remoteFetch.fetch({ repoPath: canonicalRepoPath, remote, force: true }),
+            Effect.gen(function* () {
+              if (startPoint !== null) {
+                yield* verifyRemoteFetchCoverage(canonicalRepoPath, remote, startPoint);
+              }
+              yield* remoteFetch.fetch({ repoPath: canonicalRepoPath, remote, force: true });
+            }),
           );
           if (Result.isFailure(fetched)) {
             return { ...inspection, fetchFailure: fetched.failure };

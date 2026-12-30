@@ -11,6 +11,7 @@ import { createSerialGate } from "../../effect/serial-gate";
 import {
   readRebasingBranch,
   resolveTrackedUpstreamReference,
+  resolveUpstreamTargetConfigForBranch,
 } from "../../infrastructure/git/git-upstream";
 import { HostOperationError, toHostOperationError } from "../../effect/host-errors";
 import { readFileTreeContext } from "../../infrastructure/git/git-file-tree-context";
@@ -235,6 +236,24 @@ export const createGitCliAdapter = (input: CreateGitCliAdapterInput): Git.Machin
         const name = branch.detached ? yield* readRebasingBranch(runner, workingDir) : branch.name;
         const reference = yield* resolveTrackedUpstreamReference(runner, workingDir, name);
         return reference ?? null;
+      });
+    },
+    getTrackedUpstreamTarget(workingDir) {
+      return Effect.gen(function* () {
+        const branch = yield* getCurrentBranchUnchecked(runner, workingDir);
+        // A rebase detaches HEAD. The upstream of the branch that it rewrites still applies.
+        const name = branch.detached ? yield* readRebasingBranch(runner, workingDir) : branch.name;
+        const [reference, config] = yield* Effect.all(
+          [
+            resolveTrackedUpstreamReference(runner, workingDir, name),
+            resolveUpstreamTargetConfigForBranch(runner, workingDir, name),
+          ],
+          { concurrency: 2 },
+        );
+        return {
+          reference: reference ?? null,
+          remote: config?.remote ?? null,
+        };
       });
     },
     referenceExists(workingDir, reference) {

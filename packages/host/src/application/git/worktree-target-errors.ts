@@ -55,6 +55,27 @@ const targetErrorDetails = (context: WorktreeTargetErrorContext) => {
   return context.remote ? { ...base, remote: context.remote } : base;
 };
 
+/** The remote-tracking ref prefix updated and pruned by `fetchRemote(repoPath, remote)`. */
+export const remoteTrackingRefPrefix = (remote: string): string => `refs/remotes/${remote}/`;
+
+/**
+ * Ensures `reference` is covered by `fetchRemote(repoPath, remote)`, which fetches
+ * `+refs/heads/*:refs/remotes/${remote}/*` with `--prune`.
+ */
+export const verifyRemoteFetchCoverage = (repoPath: string, remote: string, reference: string) => {
+  const prefix = remoteTrackingRefPrefix(remote);
+  if (reference.startsWith(prefix) && reference.length > prefix.length) {
+    return Effect.void;
+  }
+  return Effect.fail(
+    new HostOperationError({
+      operation: "worktreeStart.fetchTarget",
+      message: `Remote fetch for ${remote} updates ${prefix}* and does not cover target reference ${reference}.`,
+      details: { repoPath, remote, reference },
+    }),
+  );
+};
+
 /** Builds an actionable error when fetching a remote target fails before worktree creation. */
 export const worktreeTargetFetchFailure = (context: WorktreeTargetErrorContext, cause: HostError) =>
   new HostOperationError({

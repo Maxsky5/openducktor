@@ -42,6 +42,7 @@ describe("remote fetch without prompts", () => {
       "--no-write-fetch-head",
       "--end-of-options",
       "origin",
+      "+refs/heads/*:refs/remotes/origin/*",
     ]);
     expect(output).toBe("Fetched origin");
     expect(fetchCall?.env).toEqual({

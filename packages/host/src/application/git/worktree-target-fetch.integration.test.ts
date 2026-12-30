@@ -922,4 +922,253 @@ describe("worktree target fetch integration (real Git)", () => {
     const conn = await Effect.runPromise(env.runners.registry.resolve({ runnerId: runnerBId }));
     expect(await Effect.runPromise(withRunner(conn, selectedRunnerId))).toBe(runnerBId);
   });
+
+  test("restricted refspec and single-branch clone still update and prune the selected remote target", async () => {
+    const fixture = await createTwoCloneFixture();
+    const runnerBId = "00000000-0000-4000-8000-0000000000b8";
+
+    // Restrict cloneB's configured fetch refspecs to only `main` and `odt/*`, leaving an old
+    // `refs/remotes/origin/beta` tracking ref in place.
+    runGit(fixture.cloneB, [
+      "config",
+      "--replace-all",
+      "remote.origin.fetch",
+      "+refs/heads/main:refs/remotes/origin/main",
+    ]);
+    runGit(fixture.cloneB, [
+      "config",
+      "--add",
+      "remote.origin.fetch",
+      "+refs/heads/odt/*:refs/remotes/origin/odt/*",
+    ]);
+
+    // Advance `beta` on remote from cloneA.
+    runGit(fixture.cloneA, ["checkout", "beta"]);
+    const latestBeta = await commitFile(
+      fixture.cloneA,
+      "beta.txt",
+      "restricted beta v2\n",
+      "advance beta under restricted refspec",
+    );
+    runGit(fixture.cloneA, ["push", "origin", "beta"]);
+
+    const env = createRunnerEnvironment(
+      fixture.cloneB,
+      fixture.worktreeBaseB,
+      runnerBId,
+      "Restricted Runner",
+    );
+
+    // 1. Task targeting origin/beta updates refs/remotes/origin/beta despite restricted refspecs.
+    const prep = createTaskPrep(env, fixture.cloneB, {
+      taskId: "task-restricted",
+      taskTargetBranch: { remote: "origin", branch: "beta" },
+    });
+    const prepared = await Effect.runPromise(
+      prep.prepare({
+        workspaceId: "repo",
+        taskId: "task-restricted",
+        role: "build",
+        runtimeKind: "opencode",
+      }),
+    );
+    expect(runGit(prepared.workingDirectory, ["rev-parse", "HEAD"])).toBe(latestBeta);
+
+    // 2. Deleting `beta` on the remote prunes the stale tracking ref despite restricted refspecs.
+    runGit(fixture.cloneA, ["push", "origin", "--delete", "beta"]);
+    const prepDeleted = createTaskPrep(env, fixture.cloneB, {
+      taskId: "task-restricted-deleted",
+      taskTargetBranch: { remote: "origin", branch: "beta" },
+    });
+    const deletedError = await Effect.runPromise(
+      Effect.flip(
+        prepDeleted.prepare({
+          workspaceId: "repo",
+          taskId: "task-restricted-deleted",
+          role: "build",
+          runtimeKind: "opencode",
+        }),
+      ),
+    );
+    expect(deletedError.message).toContain("Restricted Runner");
+    expect(deletedError.message).toContain("origin/beta");
+    expect(deletedError.message).toContain("no longer exists on remote origin");
+
+    // 3. A single-branch clone of `main` without a local copy of `develop` still fetches
+    // `refs/remotes/origin/develop` instead of falsely reporting it as deleted.
+    const singleClone = path.join(fixture.root, "single-branch-clone");
+    const singleWorktreeBase = path.join(fixture.root, "single-branch-worktrees");
+    runGit(fixture.root, [
+      "clone",
+      "--single-branch",
+      "--branch",
+      "main",
+      fixture.bareRemote,
+      singleClone,
+    ]);
+    expect(
+      runGit(singleClone, ["for-each-ref", "--format=%(refname)", "refs/remotes"]),
+    ).not.toContain("refs/remotes/origin/develop");
+    const singleEnv = createRunnerEnvironment(
+      singleClone,
+      singleWorktreeBase,
+      "00000000-0000-4000-8000-0000000000b9",
+      "Single Branch Runner",
+    );
+    const singleInspection = await Effect.runPromise(
+      singleEnv.worktreeStart.inspectWorkspaceRepository({
+        workspaceId: "repo",
+        repoPath: singleClone,
+        newWorktree: {
+          startPoint: "refs/remotes/origin/develop",
+          fetchRemote: "origin",
+          dirName: "single-branch-wt",
+          sessionId: "session-single-branch",
+        },
+      }),
+    );
+    expect(singleInspection.fetchFailure).toBeNull();
+    expect(singleInspection.startPointExists).toBe(true);
+    expect(runGit(singleClone, ["rev-parse", "refs/remotes/origin/develop"])).toBe(
+      fixture.initialDevelop,
+    );
+  });
+
+  test("@{upstream} fetches remote tracked upstream, skips fetch for local upstream and existing worktree, and stops on uncovered mapping", async () => {
+    const fixture = await createTwoCloneFixture();
+    const runnerBId = "00000000-0000-4000-8000-0000000000ba";
+    let fetchAttempts = 0;
+
+    const env = createRunnerEnvironment(
+      fixture.cloneB,
+      fixture.worktreeBaseB,
+      runnerBId,
+      "Upstream Runner",
+      {
+        gitWrap: (git) => ({
+          ...git,
+          fetchRemote: (repoPath, remote) =>
+            Effect.suspend(() => {
+              fetchAttempts += 1;
+              return git.fetchRemote(repoPath, remote);
+            }),
+        }),
+      },
+    );
+
+    // Clone B currently has `develop` checked out tracking `origin/develop`. Advance `develop` on remote.
+    runGit(fixture.cloneA, ["checkout", "develop"]);
+    const latestDevelop = await commitFile(
+      fixture.cloneA,
+      "develop.txt",
+      "develop v2\n",
+      "advance develop for upstream",
+    );
+    runGit(fixture.cloneA, ["push", "origin", "develop"]);
+
+    // 1. Task with @{upstream} fetches origin and starts at the latest origin/develop commit.
+    const upstreamPrep = createTaskPrep(env, fixture.cloneB, {
+      taskId: "task-upstream-remote",
+      taskTargetBranch: { branch: "@{upstream}" },
+    });
+    const preparedRemote = await Effect.runPromise(
+      upstreamPrep.prepare({
+        workspaceId: "repo",
+        taskId: "task-upstream-remote",
+        role: "build",
+        runtimeKind: "opencode",
+      }),
+    );
+    expect(fetchAttempts).toBe(1);
+    expect(runGit(preparedRemote.workingDirectory, ["rev-parse", "HEAD"])).toBe(latestDevelop);
+
+    // 2. Existing task worktree with @{upstream} stays offline-safe (no fetch even if remote is broken).
+    runGit(fixture.cloneB, [
+      "remote",
+      "set-url",
+      "origin",
+      path.join(fixture.root, "unreachable-upstream.git"),
+    ]);
+    const reused = await Effect.runPromise(
+      upstreamPrep.prepare({
+        workspaceId: "repo",
+        taskId: "task-upstream-remote",
+        role: "build",
+        runtimeKind: "opencode",
+      }),
+    );
+    expect(reused.workingDirectory).toBe(preparedRemote.workingDirectory);
+    expect(fetchAttempts).toBe(1);
+
+    // 3. New task with @{upstream} fails clearly when the tracked remote is unreachable.
+    const unreachablePrep = createTaskPrep(env, fixture.cloneB, {
+      taskId: "task-upstream-unreachable",
+      taskTargetBranch: { branch: "@{upstream}" },
+    });
+    const unreachableError = await Effect.runPromise(
+      Effect.flip(
+        unreachablePrep.prepare({
+          workspaceId: "repo",
+          taskId: "task-upstream-unreachable",
+          role: "build",
+          runtimeKind: "opencode",
+        }),
+      ),
+    );
+    expect(unreachableError.message).toContain("Upstream Runner");
+    expect(unreachableError.message).toContain("@{upstream}");
+    expect(unreachableError.message).toContain("git fetch origin failed");
+    expect(fetchAttempts).toBe(2);
+
+    // 4. Custom non-standard refspec mapping outside refs/remotes/origin/* stops before creation.
+    runGit(fixture.cloneB, ["remote", "set-url", "origin", fixture.bareRemote]);
+    runGit(fixture.cloneB, [
+      "config",
+      "--replace-all",
+      "remote.origin.fetch",
+      "+refs/heads/develop:refs/remotes/custom/develop",
+    ]);
+    const customPrep = createTaskPrep(env, fixture.cloneB, {
+      taskId: "task-upstream-custom",
+      taskTargetBranch: { branch: "@{upstream}" },
+    });
+    const customError = await Effect.runPromise(
+      Effect.flip(
+        customPrep.prepare({
+          workspaceId: "repo",
+          taskId: "task-upstream-custom",
+          role: "build",
+          runtimeKind: "opencode",
+        }),
+      ),
+    );
+    expect(customError.message).toContain("Upstream Runner");
+    expect(customError.message).toContain("@{upstream}");
+    expect(customError.message).toContain("refs/remotes/custom/develop");
+    expect(fetchAttempts).toBe(2);
+
+    // 5. Local tracked upstream (`remote = "."`) does not fetch even when origin is unreachable.
+    runGit(fixture.cloneB, [
+      "remote",
+      "set-url",
+      "origin",
+      path.join(fixture.root, "still-unreachable.git"),
+    ]);
+    runGit(fixture.cloneB, ["branch", "local-base", fixture.initialMain]);
+    runGit(fixture.cloneB, ["branch", "--set-upstream-to=local-base", "develop"]);
+    const localUpstreamPrep = createTaskPrep(env, fixture.cloneB, {
+      taskId: "task-upstream-local",
+      taskTargetBranch: { branch: "@{upstream}" },
+    });
+    const preparedLocal = await Effect.runPromise(
+      localUpstreamPrep.prepare({
+        workspaceId: "repo",
+        taskId: "task-upstream-local",
+        role: "build",
+        runtimeKind: "opencode",
+      }),
+    );
+    expect(fetchAttempts).toBe(2);
+    expect(runGit(preparedLocal.workingDirectory, ["rev-parse", "HEAD"])).toBe(fixture.initialMain);
+  });
 });
