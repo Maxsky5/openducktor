@@ -26,19 +26,21 @@ import webPackage from "../package.json";
 import { parseServiceOptions } from "./service-options";
 import { gitProviderFetch, trustSystemCertificates } from "./system-trust-store";
 
-const waitForStop = Effect.callback<void>((resume) => {
-  const stop = () => resume(Effect.void);
-  process.once("SIGINT", stop);
-  process.once("SIGTERM", stop);
-  // The shell and the system can each send SIGHUP when a terminal closes. Keep this handler, so the
-  // second signal cannot end the process before it stops its runtimes.
-  process.on("SIGHUP", stop);
-  return Effect.sync(() => {
-    process.off("SIGINT", stop);
-    process.off("SIGTERM", stop);
-    process.off("SIGHUP", stop);
+const waitForStop = (readyMessage?: string) =>
+  Effect.callback<void>((resume) => {
+    const stop = () => resume(Effect.void);
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+    // The shell and the system can each send SIGHUP when a terminal closes. Keep this handler, so the
+    // second signal cannot end the process before it stops its runtimes.
+    process.on("SIGHUP", stop);
+    if (readyMessage) console.log(readyMessage);
+    return Effect.sync(() => {
+      process.off("SIGINT", stop);
+      process.off("SIGTERM", stop);
+      process.off("SIGHUP", stop);
+    });
   });
-});
 
 const reportFailure = (cause: unknown) => console.error(errorMessage(cause));
 const logger = {
@@ -157,7 +159,7 @@ export const runServiceCli = async (args: string[], packageRoot: string) => {
             }),
             (runner) => runner.dispose().pipe(Effect.orDie),
           );
-          yield* Effect.raceFirst(waitForStop, runner.stopped);
+          yield* Effect.raceFirst(waitForStop(), runner.stopped);
           return;
         }
         const eventBus = new BufferedHostEventBus({ report: ({ cause }) => reportFailure(cause) });
@@ -199,10 +201,9 @@ export const runServiceCli = async (args: string[], packageRoot: string) => {
           );
         const bound = state.configuration;
         if (!bound) throw new Error("The server did not report its listening address.");
-        console.log(
+        yield* waitForStop(
           `Listening on http://${formatHost(bound.listenHost)}:${bound.listenPort}\nPublic endpoint ${bound.publicEndpoint}\nInstance ${server.hostInstanceId}`,
         );
-        yield* waitForStop;
       }),
     ),
   );
