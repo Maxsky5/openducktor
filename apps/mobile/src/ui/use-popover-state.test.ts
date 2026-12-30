@@ -1,7 +1,7 @@
 import "@openducktor/frontend-core/test-support/dom-environment";
 import { describe, expect, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
-import type { ActionMenuItem } from "./action-menu";
+import type { ActionMenuItem } from "./action-menu-item";
 import { useActionSubmenu } from "./use-action-submenu";
 import { usePopoverState } from "./use-popover-state";
 
@@ -23,7 +23,7 @@ describe("popover in a recycled session row", () => {
 
       rerender("chat13");
       expect(result.current.view.placement).toBeNull();
-      expect(result.current.view.modalMounted).toBe(false);
+      expect(result.current.view.mounted).toBe(false);
 
       act(() => result.current.begin().open("new choices"));
       act(() => previous.close(() => selections.push("stale choice")));
@@ -34,7 +34,7 @@ describe("popover in a recycled session row", () => {
       if (nativeModal) {
         expect(selections).toEqual([]);
         act(() => result.current.view.hide());
-        expect(result.current.view.modalMounted).toBe(true);
+        expect(result.current.view.mounted).toBe(true);
         act(() => result.current.view.dismissed());
       }
       expect(selections).toEqual(["chat13"]);
@@ -58,16 +58,45 @@ describe("live changes to a submenu", () => {
     command: true,
     submenu: { title: "Snooze", items: () => [{ id: "custom", title: "Custom" }] },
   };
-  type MenuProps = { items: readonly ActionMenuItem[]; offline: boolean };
+  type MenuProps = { items: readonly ActionMenuItem[]; offline: boolean; ownerKey?: string };
   const initialProps: MenuProps = { items: [snooze], offline: false };
   const renderChoices = (nativeModal: boolean) =>
     renderHook(
-      ({ items, offline }) => {
-        const { begin, cancel, view } = usePopoverState<string>({ ownerKey: "chat", nativeModal });
-        return { begin, view, ...useActionSubmenu(items, offline, cancel) };
+      ({ items, offline, ownerKey = "chat" }) => {
+        const { begin, cancel, view } = usePopoverState<string>({ ownerKey, nativeModal });
+        const menu = useActionSubmenu(items, offline, {
+          ownerKey,
+          mounted: view.mounted,
+          cancel,
+        });
+        return { begin, view, ...menu };
       },
       { initialProps },
     );
+
+  test.each([false, true])("releases choices after dismissal (native modal: %s)", (nativeModal) => {
+    const { result } = renderChoices(nativeModal);
+    act(() => {
+      result.current.openSubmenu("snooze");
+      result.current.begin().open("choices");
+    });
+    act(() => result.current.view.close());
+    act(() => result.current.view.hide());
+    if (nativeModal) {
+      expect(result.current.submenu?.id).toBe("snooze");
+      act(result.current.view.dismissed);
+    }
+    expect(result.current.submenu).toBeNull();
+  });
+
+  test("a recycled row drops choices even if the next session can snooze", () => {
+    const { result, rerender } = renderChoices(false);
+    act(() => {
+      result.current.openSubmenu("snooze");
+    });
+    rerender({ ...initialProps, ownerKey: "another-chat" });
+    expect(result.current.submenu).toBeNull();
+  });
 
   test.each([
     { reason: "needs input", items: [{ ...snooze, disabled: true }], offline: false },
@@ -131,6 +160,6 @@ describe("live changes to a submenu", () => {
     rerender({ items: [], offline: false });
     act(dismissed);
     expect(selections).toEqual([]);
-    expect(result.current.view.modalMounted).toBe(false);
+    expect(result.current.view.mounted).toBe(false);
   });
 });

@@ -58,6 +58,8 @@ export const useSwipeRowGroup = (): SwipeRowGroup => {
 
 type RowAction = { id: string; label: string; icon: IconName };
 
+const HIDDEN_ACTION = { opacity: 0 };
+
 function SwipeAction({
   action,
   side,
@@ -75,6 +77,7 @@ function SwipeAction({
   // The action grows into place as the row opens. Reduced motion keeps the fade only.
   const actionStyle = useAnimatedStyle(() => {
     const shown = offset.get() / (side === "left" ? ACTION_WIDTH : -ACTION_WIDTH);
+    if (shown <= 0) return HIDDEN_ACTION;
     return {
       opacity: interpolate(shown, [0, 0.6], [0, 1], Extrapolation.CLAMP),
       transform: [

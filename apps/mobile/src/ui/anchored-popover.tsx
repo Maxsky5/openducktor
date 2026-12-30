@@ -55,8 +55,8 @@ export type PopoverCardSize = (
 export type PopoverView = {
   placement: OpenPlacement | null;
   closing: boolean;
-  /** Keeps the iOS Modal mounted while open and through its dismissal callback, avoiding idle Modals on closed rows. */
-  modalMounted: boolean;
+  /** True until the card finishes closing, including native modal dismissal on iOS. */
+  mounted: boolean;
   /**
    * Closes the card. `after` runs at once on Android, so a chosen action opens its screen while
    * the card fades. On iOS it runs when the card has
@@ -178,7 +178,7 @@ export function AnchoredPopover({
   if (Platform.OS === "android") {
     return content ? <AndroidPopoverSlot close={close} card={content} /> : null;
   }
-  if (!popover.modalMounted && placement === null) return null;
+  if (!popover.mounted) return null;
   return (
     <Modal
       visible={placement !== null}

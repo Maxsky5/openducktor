@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useState } from "react";
-import type { ActionMenuItem } from "./action-menu";
+import { type ActionMenuItem, isActionMenuItemDisabled } from "./action-menu-item";
 
 export type Submenu<Id extends string> = {
   id: string;
@@ -11,13 +11,21 @@ export type Submenu<Id extends string> = {
 export function useActionSubmenu<Id extends string>(
   items: readonly ActionMenuItem<Id>[],
   commandsBlocked: boolean,
-  cancel: () => void,
+  {
+    ownerKey,
+    mounted,
+    cancel,
+  }: {
+    ownerKey: string | undefined;
+    mounted: boolean;
+    cancel: () => void;
+  },
 ) {
   const [submenu, setSubmenu] = useState<Submenu<Id> | null>(null);
   const available = useCallback(
     (id: string) => {
       const item = items.find((candidate) => candidate.id === id);
-      if (!item?.submenu || item.disabled || (item.command && commandsBlocked)) return null;
+      if (!item?.submenu || isActionMenuItemDisabled(item, commandsBlocked)) return null;
       return item.submenu;
     },
     [commandsBlocked, items],
@@ -32,6 +40,10 @@ export function useActionSubmenu<Id extends string>(
     [available],
   );
   const back = useCallback(() => setSubmenu(null), []);
+  // A swipe selects its submenu before measurement mounts the card.
+  useLayoutEffect(() => {
+    if (!mounted) back();
+  }, [back, mounted, ownerKey]);
   useLayoutEffect(() => {
     if (submenu && !available(submenu.id)) {
       cancel();

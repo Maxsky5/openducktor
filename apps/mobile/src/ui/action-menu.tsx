@@ -1,4 +1,3 @@
-import type { WorkflowIcon } from "@openducktor/contracts";
 import {
   Fragment,
   type PropsWithChildren,
@@ -18,7 +17,7 @@ import { useAppTheme } from "@/theme/app-theme-context";
 import { AnchoredPopover, useAnchoredPopover } from "./anchored-popover";
 import { RoleIcon } from "./brand-icons";
 import { Icon } from "./icon";
-import type { IconName } from "./icon-names";
+import { type ActionMenuItem, isActionMenuItemDisabled } from "./action-menu-item";
 import { MenuTriggerContext } from "./menu-trigger-context";
 import {
   MENU_CARD_PADDING,
@@ -33,30 +32,7 @@ import { POPOVER_EDGE } from "./popover-placement";
 import { useAnnounce } from "./use-announce";
 import { type Submenu, useActionSubmenu } from "./use-action-submenu";
 
-export type ActionMenuItem<Id extends string = string> = {
-  id: Id;
-  title: string;
-  leading?: ReactElement | undefined;
-  accessibilityLabel?: string | undefined;
-  icon?: IconName | undefined;
-  /** A Workflow Role whose icon replaces `icon`, as on the desktop role actions. */
-  role?: WorkflowIcon | undefined;
-  destructive?: boolean | undefined;
-  disabled?: boolean | undefined;
-  /** A second line under the title, such as the date of a document. */
-  detail?: string | undefined;
-  /** True when `detail` is a path. A long path keeps both ends, so two paths stay apart. */
-  detailIsPath?: boolean | undefined;
-  /** Shows a check mark, for a choice menu. */
-  checked?: boolean | undefined;
-  /** True when the action sends a host command; it then follows the command gate. */
-  command?: boolean | undefined;
-  /**
-   * The choices of a desktop submenu. A tap shows them in place of the items, in the same card.
-   * `items` runs at that moment, so choices that name a time are current.
-   */
-  submenu?: { title: string; items: () => readonly ActionMenuItem<Id>[] } | undefined;
-};
+export type { ActionMenuItem } from "./action-menu-item";
 
 /** Opens a menu from code, such as from the long press of a row. */
 export type ActionMenuHandle = { show: (submenuId?: string) => void };
@@ -120,7 +96,11 @@ export function ActionMenu<Id extends string = string>({
     ownerKey,
   );
   const { close } = view;
-  const { submenu, openSubmenu, back } = useActionSubmenu(items, commandsBlocked, cancel);
+  const { submenu, openSubmenu, back } = useActionSubmenu(items, commandsBlocked, {
+    ownerKey,
+    mounted: view.mounted,
+    cancel,
+  });
   const open = useCallback(() => {
     back();
     show();
@@ -332,7 +312,7 @@ function MenuItems<Id extends string>({
   return (
     <>
       {items.map((item, index) => {
-        const disabled = (item.disabled ?? false) || ((item.command ?? false) && commandsBlocked);
+        const disabled = isActionMenuItemDisabled(item, commandsBlocked);
         const previous = items[index - 1];
         // Destructive actions sit in their own group at the end.
         const divides =

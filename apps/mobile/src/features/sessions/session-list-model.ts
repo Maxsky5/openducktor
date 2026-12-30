@@ -34,7 +34,7 @@ import type { SidebarSessionGrouping } from "@openducktor/contracts";
 import type { SessionGrouping } from "@openducktor/frontend-core/sessions/navigation/use-session-grouping";
 import { type SessionRouteParams, sessionParams, workspaceSessionRoute } from "@/navigation/routes";
 import type { desktopColors } from "@/theme/desktop-colors";
-import type { ActionMenuItem } from "@/ui/action-menu";
+import { type ActionMenuItem, isActionMenuItemDisabled } from "@/ui/action-menu-item";
 
 /** The name of a desktop theme color, as `theme.desktop` holds it. */
 export type DesktopColorName = keyof (typeof desktopColors)["light"];
@@ -470,8 +470,9 @@ export function sessionSwipeActions(
   let swipeLeft = null;
   let swipeRight = null;
   if (starting) return { swipeLeft, swipeRight };
-  for (const { id, icon, disabled, command, submenu } of items) {
-    if (!icon || disabled || (command && !connected)) continue;
+  for (const item of items) {
+    const { id, icon, submenu } = item;
+    if (!icon || isActionMenuItemDisabled(item, !connected)) continue;
     if (id === "archive" || id === "discard_draft") {
       swipeLeft = { id, icon, label: id === "archive" ? "Archive" : "Discard" };
     } else if (id === "snooze" && submenu) {

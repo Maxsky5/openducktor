@@ -82,12 +82,12 @@ export function usePopoverState<Placement>({
     () => ({
       placement: card?.placement ?? null,
       closing: card?.closing ?? false,
-      modalMounted: nativeModal && card !== null,
+      mounted: card !== null,
       close,
       hide,
       dismissed,
     }),
-    [card, close, dismissed, hide, nativeModal],
+    [card, close, dismissed, hide],
   );
   return { begin, cancel, view };
 }
