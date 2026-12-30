@@ -1,10 +1,6 @@
 import { checkTaskPlacement } from "./task-placement";
 import { selectedRunnerId, type RunnerRegistryPort } from "../../../ports/runner-registry-port";
-import {
-  formatRepositoryLabel,
-  resolveRunnerLabel,
-  worktreeTargetFetchFailure,
-} from "../../git/worktree-target-errors";
+import { createWorktreeTargetErrors } from "../../git/worktree-target-errors";
 import { taskWorktreeSetupSettings } from "../../workspaces/shared-setting-needs";
 import { requireShared, type RepoSettingsRead } from "../../workspaces/shared-repo-settings-reads";
 import { startupStep } from "../../agent-sessions/session-startup-progress";
@@ -223,28 +219,16 @@ export const createTaskSessionStartPreparationService = ({
                 } else {
                   const setupConfig = yield* requireNewWorktreeSettings(repoSettings, task);
                   const plan = yield* Effect.fromResult(startPointPlan);
-                  const repositoryLabel = formatRepositoryLabel(
-                    canonicalRepoPath,
-                    repoConfig.workspaceName,
-                  );
-                  const resolveTargetContext = () =>
-                    resolveRunnerLabel(runners, selectedId).pipe(
-                      Effect.map((runner) => ({ runner, repository: repositoryLabel })),
-                    );
+                  const targetErrors = createWorktreeTargetErrors({
+                    runners,
+                    runnerId: selectedId,
+                    repoPath: canonicalRepoPath,
+                    workspaceName: repoConfig.workspaceName,
+                    target: plan.configuredTargetBranch,
+                    remote: plan.remote,
+                  });
                   if (worktree.fetch && Result.isFailure(worktree.fetch)) {
-                    const { runner } = yield* resolveTargetContext();
-                    return yield* Effect.fail(
-                      worktreeTargetFetchFailure(
-                        {
-                          runner,
-                          repository: repositoryLabel,
-                          repoPath: canonicalRepoPath,
-                          target: plan.configuredTargetBranch,
-                          remote: plan.remote,
-                        },
-                        worktree.fetch.failure,
-                      ),
-                    );
+                    return yield* targetErrors.failFetch(worktree.fetch.failure);
                   }
                   const startPoint = yield* planNewTaskWorktree(
                     plan,
@@ -253,7 +237,7 @@ export const createTaskSessionStartPreparationService = ({
                     canonicalRepoPath,
                     worktreePath,
                     taskBranchNamingStep(setupConfig),
-                    resolveTargetContext,
+                    targetErrors,
                   );
                   const branch = yield* nameTaskBranch(
                     { naming, branchRefs: Effect.fromResult(worktree.branchRefs) },

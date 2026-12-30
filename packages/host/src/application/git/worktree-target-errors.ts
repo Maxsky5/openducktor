@@ -22,7 +22,7 @@ export const formatRepositoryLabel = (repoPath: string, workspaceName?: string |
 };
 
 /** Reads the display name of a runner when registered, else its runner ID. */
-export const resolveRunnerLabel = (
+const resolveRunnerLabel = (
   runners: Pick<RunnerRegistryPort, "list"> | undefined,
   runnerId?: string | null,
 ): Effect.Effect<string> =>
@@ -54,7 +54,7 @@ const targetErrorDetails = (context: WorktreeTargetErrorContext) => ({
 });
 
 /** Builds an actionable error when fetching a remote target fails before worktree creation. */
-export const worktreeTargetFetchFailure = (
+const worktreeTargetFetchFailure = (
   context: WorktreeTargetErrorContext & { runner: string },
   cause: HostError,
 ) =>
@@ -78,3 +78,40 @@ export const worktreeTargetMissingError = (context: WorktreeTargetErrorContext) 
     details: targetErrorDetails(context),
   });
 };
+
+/**
+ * Formats user-facing target fetch and missing-target errors for one worktree start or restore.
+ * Resolves the runner display name lazily only when an error is actually produced.
+ */
+export const createWorktreeTargetErrors = (input: {
+  runners?: Pick<RunnerRegistryPort, "list"> | undefined;
+  runnerId?: string | null | undefined;
+  repoPath: string;
+  workspaceName?: string | null | undefined;
+  target: string;
+  remote: string | null;
+}) => {
+  const repository = formatRepositoryLabel(input.repoPath, input.workspaceName);
+  const resolveContext = () =>
+    resolveRunnerLabel(input.runners, input.runnerId).pipe(
+      Effect.map((runner) => ({
+        runner,
+        repository,
+        repoPath: input.repoPath,
+        target: input.target,
+        remote: input.remote,
+      })),
+    );
+  return {
+    failFetch: (cause: HostError) =>
+      resolveContext().pipe(
+        Effect.flatMap((context) => Effect.fail(worktreeTargetFetchFailure(context, cause))),
+      ),
+    failMissing: () =>
+      resolveContext().pipe(
+        Effect.flatMap((context) => Effect.fail(worktreeTargetMissingError(context))),
+      ),
+  };
+};
+
+export type WorktreeTargetErrors = ReturnType<typeof createWorktreeTargetErrors>;

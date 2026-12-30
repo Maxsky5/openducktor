@@ -485,6 +485,30 @@ export const createStartupAttemptStore = (
         },
       }));
     },
+    /**
+     * Records a failure on an unsettled attempt, or attaches the failure text when a settled failed
+     * snapshot carried no step failure (preserving its existing confirmation state). Leaves
+     * ready/canceled attempts and already-explained failures untouched.
+     */
+    recordFailure(id: string, message: string, confirmed = true) {
+      update(id, (attempt) => {
+        if (startupPhaseEnded(attempt)) {
+          if (attempt.status.phase === "failed" && !attempt.error) {
+            return { ...attempt, error: message };
+          }
+          return attempt;
+        }
+        return {
+          ...attempt,
+          error: message,
+          status: {
+            ...attempt.status,
+            phase: "failed",
+            confirmation: confirmed ? "current" : "unconfirmed",
+          },
+        };
+      });
+    },
     setWarning(id: string, error: string) {
       const entry = entries.get(id);
       if (entry) entry.warning = error;

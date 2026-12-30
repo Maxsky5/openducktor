@@ -13,12 +13,7 @@ import {
 } from "../../domain/task/task-branch-policy";
 import { type HostError, HostOperationError, HostValidationError } from "../../effect/host-errors";
 import { WORKTREE_TARGET_FETCH_OPERATION } from "../../ports/worktree-start-port";
-import {
-  formatRepositoryLabel,
-  resolveRunnerLabel,
-  worktreeTargetFetchFailure,
-  worktreeTargetMissingError,
-} from "../git/worktree-target-errors";
+import { createWorktreeTargetErrors } from "../git/worktree-target-errors";
 import { type WorkspaceSessionTargetDependencies } from "./workspace-session-target";
 import { validateRemovableBranch } from "./workspace-session-branch-protection";
 
@@ -165,6 +160,14 @@ export const withRestoredWorkspaceSessionWorktree = <A, E>(
       };
       const fetchRemote = targetBranch.remote?.trim() || null;
       const targetName = canonicalTargetBranch(targetBranch);
+      const targetErrors = createWorktreeTargetErrors({
+        runners: dependencies.runners,
+        runnerId,
+        repoPath: config.repoPath,
+        workspaceName: config.workspaceName,
+        target: targetName,
+        remote: fetchRemote,
+      });
       const restored = yield* restore(
         dependencies.worktreeStart
           .restoreWorkspace({
@@ -179,30 +182,18 @@ export const withRestoredWorkspaceSessionWorktree = <A, E>(
             ...(Object.keys(config.environment).length && { environment: config.environment }),
           })
           .pipe(
-            Effect.catch((failure) =>
-              Effect.gen(function* () {
-                const isFetchFailure =
-                  failure instanceof HostOperationError &&
-                  failure.operation === WORKTREE_TARGET_FETCH_OPERATION;
-                const isMissingTarget =
-                  failure instanceof HostValidationError && failure.field === "targetBranch";
-                if (!isFetchFailure && !isMissingTarget) return yield* Effect.fail(failure);
-                const runner = yield* resolveRunnerLabel(dependencies.runners, runnerId);
-                const repository = formatRepositoryLabel(config.repoPath, config.workspaceName);
-                const context = {
-                  runner,
-                  repository,
-                  repoPath: config.repoPath,
-                  target: targetName,
-                  remote: fetchRemote,
-                };
-                return yield* Effect.fail(
-                  isFetchFailure
-                    ? worktreeTargetFetchFailure(context, failure)
-                    : worktreeTargetMissingError(context),
-                );
-              }),
-            ),
+            Effect.catch((failure) => {
+              if (
+                failure instanceof HostOperationError &&
+                failure.operation === WORKTREE_TARGET_FETCH_OPERATION
+              ) {
+                return targetErrors.failFetch(failure);
+              }
+              if (failure instanceof HostValidationError && failure.field === "targetBranch") {
+                return targetErrors.failMissing();
+              }
+              return Effect.fail(failure);
+            }),
           ),
       );
       const result = yield* Effect.exit(use({ ...target, worktreeState: "present" }));

@@ -6,7 +6,10 @@ import {
 import { Effect, Result } from "effect";
 import { canonicalTargetBranch, checkoutBranch, targetBranchRef } from "../../../domain/task";
 import { errorMessage, HostInvariantError, HostValidationError } from "../../../effect/host-errors";
-import { worktreeTargetMissingError } from "../../git/worktree-target-errors";
+import {
+  type WorktreeTargetErrors,
+  worktreeTargetMissingError,
+} from "../../git/worktree-target-errors";
 import type { GitPort } from "../../../ports/git-port";
 import type { ReferenceRead } from "../../../ports/worktree-start-port";
 import type { TaskRecord } from "../../../ports/task-repository-ports";
@@ -86,7 +89,7 @@ export const pickStartPoint = (
   { configuredTargetBranch, remote, candidates }: TaskWorktreeStartPointPlan,
   reads: readonly ReferenceRead[],
   repoPath: string,
-  resolveContext?: () => Effect.Effect<{ runner?: string; repository: string }>,
+  targetErrors?: Pick<WorktreeTargetErrors, "failMissing">,
 ) =>
   Effect.gen(function* () {
     for (const candidate of candidates) {
@@ -100,9 +103,9 @@ export const pickStartPoint = (
         );
       if (yield* Effect.fromResult(read.exists)) return candidate;
     }
-    const context = resolveContext ? yield* resolveContext() : { repository: repoPath };
+    if (targetErrors) return yield* targetErrors.failMissing();
     return yield* worktreeTargetMissingError({
-      ...context,
+      repository: repoPath,
       repoPath,
       target: configuredTargetBranch,
       remote,

@@ -32,7 +32,6 @@ import { installStartupSessionRepair } from "../../sessions/startup/repair-start
 import {
   findDraftStartupAttempt,
   startupIsPending,
-  startupPhaseEnded,
 } from "../../sessions/startup/startup-navigation";
 import {
   observeStartupPreparation,
@@ -333,14 +332,7 @@ export async function launchWorkspaceSessionDraft(
     const failureMessage =
       result.failure?.message ??
       (result.status === "canceled" ? "Session start canceled." : "Could not start the session.");
-    const latest = startupAttempts.getAttempt(startupAttemptId);
-    if (
-      latest &&
-      (!["failed", "canceled"].includes(latest.status.phase) ||
-        (latest.status.phase === "failed" && !latest.error))
-    ) {
-      startupAttempts.fail(startupAttemptId, failureMessage, true);
-    }
+    startupAttempts.recordFailure(startupAttemptId, failureMessage, true);
 
     if (!result.record) {
       const err = new Error(failureMessage);
@@ -369,13 +361,7 @@ export async function launchWorkspaceSessionDraft(
         queryKey: workspaceSessionWorktreesQueryOptions(request).queryKey,
       });
     }
-    const latest = startupAttempts.getAttempt(startupAttemptId);
-    if (
-      latest &&
-      (!startupPhaseEnded(latest) || (latest.status.phase === "failed" && !latest.error))
-    ) {
-      startupAttempts.fail(startupAttemptId, err.message, true);
-    }
+    startupAttempts.recordFailure(startupAttemptId, err.message, true);
     const settled = startupAttempts.getAttempt(startupAttemptId);
     if (settled?.ownership.state === "saved" && settled.ownership.target.kind === "workspace") {
       const saved = settled.ownership.target.record;

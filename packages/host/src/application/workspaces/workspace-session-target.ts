@@ -18,11 +18,7 @@ import type { BranchRefNames, WorktreeStartPort } from "../../ports/worktree-sta
 import type { FilesystemPort } from "../../ports/filesystem-port";
 import type { WorktreeFilePort } from "../../ports/worktree-file-port";
 import type { TaskSessionLifecycleCoordinator } from "../tasks/worktrees/task-session-lifecycle-coordinator";
-import {
-  formatRepositoryLabel,
-  resolveRunnerLabel,
-  worktreeTargetFetchFailure,
-} from "../git/worktree-target-errors";
+import { createWorktreeTargetErrors } from "../git/worktree-target-errors";
 import type { RunnerRegistryPort } from "../../ports/runner-registry-port";
 import {
   type ExistingWorktreeDependencies,
@@ -186,26 +182,16 @@ export const withWorkspaceSessionTarget = <A, E>(
           use({ kind: "local_repo_root", workingDirectory: repoPath }, () => {}, null),
         );
       }
-      const resolveTargetErrorContext = () =>
-        resolveRunnerLabel(dependencies.runners, input.runnerId).pipe(
-          Effect.map((runner) => ({
-            runner,
-            repository: formatRepositoryLabel(repoPath, repoConfig.workspaceName),
-            repoPath,
-          })),
-        );
+      const targetErrors = createWorktreeTargetErrors({
+        runners: dependencies.runners,
+        runnerId: input.runnerId,
+        repoPath,
+        workspaceName: repoConfig.workspaceName,
+        target: canonicalTargetBranch(input.targetBranch),
+        remote: fetchRemote,
+      });
       if (inspection.fetchFailure) {
-        const context = yield* resolveTargetErrorContext();
-        return yield* Effect.fail(
-          worktreeTargetFetchFailure(
-            {
-              ...context,
-              target: canonicalTargetBranch(input.targetBranch),
-              remote: fetchRemote,
-            },
-            inspection.fetchFailure,
-          ),
-        );
+        return yield* targetErrors.failFetch(inspection.fetchFailure);
       }
       let newBranch: { startPoint: string; upstreamRemote: string | null } | null = null;
       if (createBranch) {
@@ -218,7 +204,7 @@ export const withWorkspaceSessionTarget = <A, E>(
           newBranch = yield* planNewBranch(
             inspection.startPointExists === true,
             input.targetBranch,
-            resolveTargetErrorContext,
+            targetErrors,
           );
         }
       }

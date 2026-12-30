@@ -1,17 +1,18 @@
+import { UPSTREAM_TARGET_BRANCH } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
   extractRemoteTrackingBranchName,
   remoteFetchRefspecsCoverBranch,
 } from "../../../domain/git/git-fetch-refspecs";
 import { HostOperationError, HostValidationError } from "../../../effect/host-errors";
-import type { MachineGitPort } from "../../../ports/git-port";
+import type { GitPortError, MachineGitPort } from "../../../ports/git-port";
 import { WORKTREE_TARGET_FETCH_OPERATION } from "../../../ports/worktree-start-port";
 import type { RunnerRemoteFetchService } from "../../git/remote-fetch-service";
 
 /**
  * Ensures `reference` is a tracking ref under `refs/remotes/<remote>/` and returns its branch name.
  */
-export const verifyRemoteFetchCoverage = (
+const verifyRemoteFetchCoverage = (
   repoPath: string,
   remote: string,
   reference: string,
@@ -31,6 +32,78 @@ export const verifyRemoteFetchCoverage = (
     }),
   );
 };
+
+/**
+ * Resolves the remote, remote source ref, and local tracking ref to force-fetch before reading
+ * `references` for a new task worktree. Local targets and local `@{upstream}` branches return null
+ * without touching the network.
+ */
+const resolveTaskFetchTarget = (
+  git: Pick<MachineGitPort, "getTrackedUpstreamTarget">,
+  repoPath: string,
+  explicitRemote: string | null,
+  references: readonly string[],
+): Effect.Effect<{ remote: string; sourceRef: string; trackingRef: string } | null, GitPortError> =>
+  Effect.gen(function* () {
+    if (explicitRemote) {
+      const [reference] = references;
+      if (references.length !== 1 || reference === undefined) {
+        return yield* new HostOperationError({
+          operation: WORKTREE_TARGET_FETCH_OPERATION,
+          message:
+            references.length === 0
+              ? `No target reference was supplied for remote ${explicitRemote}.`
+              : `Expected a single target reference for remote ${explicitRemote}, received ${references.length}.`,
+          details: { repoPath, remote: explicitRemote, references: [...references] },
+        });
+      }
+      const branch = yield* verifyRemoteFetchCoverage(repoPath, explicitRemote, reference);
+      return { remote: explicitRemote, sourceRef: `refs/heads/${branch}`, trackingRef: reference };
+    }
+    if (!references.includes(UPSTREAM_TARGET_BRANCH)) {
+      return null;
+    }
+    const upstream = yield* git.getTrackedUpstreamTarget(repoPath);
+    if (!upstream.remote || upstream.remote === ".") {
+      return null;
+    }
+    if (!upstream.reference || !upstream.mergeRef) {
+      return yield* new HostOperationError({
+        operation: WORKTREE_TARGET_FETCH_OPERATION,
+        message: `Tracked upstream on remote ${upstream.remote} is not mapped to a remote-tracking ref.`,
+        details: { repoPath, remote: upstream.remote },
+      });
+    }
+    return {
+      remote: upstream.remote,
+      sourceRef: upstream.mergeRef,
+      trackingRef: upstream.reference,
+    };
+  });
+
+/**
+ * Resolves and force-fetches the remote target ref (explicit remote or tracked `@{upstream}`)
+ * before reading start-point refs for a new task worktree. Returns null when no remote fetch applies.
+ */
+export const fetchTaskTargetRef = (
+  git: Pick<MachineGitPort, "getTrackedUpstreamTarget">,
+  remoteFetch: Pick<RunnerRemoteFetchService, "fetchTargetRef">,
+  repoPath: string,
+  fetchRemote: string | null | undefined,
+  references: readonly string[],
+) =>
+  Effect.gen(function* () {
+    const fetchTarget = yield* resolveTaskFetchTarget(
+      git,
+      repoPath,
+      fetchRemote?.trim() || null,
+      references,
+    );
+    if (!fetchTarget) {
+      return null;
+    }
+    return yield* remoteFetch.fetchTargetRef({ repoPath, ...fetchTarget });
+  });
 
 /**
  * Verifies that `trackingRef` is under `refs/remotes/<remote>/` and force-fetches the matching

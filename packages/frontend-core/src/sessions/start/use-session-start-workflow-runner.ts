@@ -11,7 +11,6 @@ import {
   type SessionStartNotificationPublisher,
 } from "./session-start-orchestration";
 import { withWorktreeRefresh } from "./with-worktree-refresh";
-import { startupPhaseEnded } from "../startup/startup-navigation";
 import { observeStartupPreparation } from "../startup/startup-prepared-handoff";
 import { errorMessage } from "../../lib/errors";
 import type { WorkflowLaunchRequest, WorkspaceRecord } from "@openducktor/contracts";
@@ -148,17 +147,8 @@ export function useSessionStartWorkflowRunner({
           });
         return result;
       } catch (cause) {
-        const attempt = startupAttempts.getAttempt(id);
         if (!launchRequest) startupAttempts.rejectBeforeDispatch(id, errorMessage(cause));
-        else if (
-          attempt &&
-          (!startupPhaseEnded(attempt) || (attempt.status.phase === "failed" && !attempt.error))
-        )
-          startupAttempts.fail(
-            id,
-            errorMessage(cause),
-            attempt.status.phase === "failed" && attempt.status.confirmation === "current",
-          );
+        else startupAttempts.recordFailure(id, errorMessage(cause), false);
         if (launchRequest)
           installWorkflowStartupRecovery({
             queryClient,

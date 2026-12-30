@@ -2,6 +2,7 @@ import type { RepoConfig } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { HostValidationError } from "../../../effect/host-errors";
 import { classifyWorkspaceCheckout } from "../../git/workspace-checkout";
+import type { WorktreeTargetErrors } from "../../git/worktree-target-errors";
 import { planWorktreeSetup } from "../../agent-sessions/worktree-setup-plan";
 import {
   pickStartPoint,
@@ -61,14 +62,14 @@ export const planNewTaskWorktree = (
   canonicalRepoPath: string,
   worktreePath: string,
   namingStep: { id: string; label: string } | null,
-  resolveTargetContext?: () => Effect.Effect<{ runner?: string; repository: string }>,
+  targetErrors?: Pick<WorktreeTargetErrors, "failMissing">,
 ) =>
   Effect.gen(function* () {
     const startPoint = yield* pickStartPoint(
       startPoints,
       references,
       canonicalRepoPath,
-      resolveTargetContext,
+      targetErrors,
     );
     yield* planWorktreeSetup({
       label: "Create task worktree",
