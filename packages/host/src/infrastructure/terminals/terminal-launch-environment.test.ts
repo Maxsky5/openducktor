@@ -327,6 +327,7 @@ testIfPosixShellIsAvailable(
   async () => {
     const home = await mkdtemp(join(tmpdir(), "odt-terminal-command-home-"));
     try {
+      await writeFile(join(home, ".hushlogin"), "");
       const target = await mkdtemp(join(home, "target-"));
       await writeFile(join(target, "marker.txt"), "in-target\n");
       for (const shellCase of shellCases) {
