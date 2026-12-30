@@ -85,7 +85,7 @@ export const createNodeHostRouterLifecycle = ({
   taskAssetStagingService: Pick<TaskAssetStagingService, "shutdownCleanup">;
   taskSyncService: Pick<TaskSyncService, "startTaskSyncLoop">;
   mergeDetection: Pick<TaskMergeDetectionService, "shutdown">;
-  runnerGitRefresh?: Pick<RunnerGitRefreshService, "start" | "shutdown"> | undefined;
+  runnerGitRefresh: Pick<RunnerGitRefreshService, "start" | "shutdown">;
 }): NodeHostRouterLifecycle => {
   let taskSyncLoop: TaskSyncLoopHandle | null = null;
   const stopTaskSyncLoop = () =>
@@ -112,7 +112,7 @@ export const createNodeHostRouterLifecycle = ({
         yield* notifications.initialize();
         yield* sessionSnoozes.initialize();
         taskSyncLoop = yield* taskSyncService.startTaskSyncLoop();
-        if (runnerGitRefresh) yield* runnerGitRefresh.start();
+        yield* runnerGitRefresh.start();
       }),
     dispose: () =>
       Effect.gen(function* () {
@@ -143,9 +143,7 @@ export const createNodeHostRouterLifecycle = ({
               { label: "queued message deliveries", run: shutdownMessageDeliveries },
               { label: "workspace session renames", run: shutdownWorkspaceSessionPersistence },
               { label: "task sync loop", run: stopTaskSyncLoop },
-              ...(runnerGitRefresh
-                ? [{ label: "runner Git refresh", run: () => runnerGitRefresh.shutdown() }]
-                : []),
+              { label: "runner Git refresh", run: () => runnerGitRefresh.shutdown() },
               // Detection passes read the task store, so they stop before it closes.
               { label: "merge detection", run: () => mergeDetection.shutdown() },
               { label: "Azure DevOps sign-in", run: () => azureDevOpsConnection.shutdown() },

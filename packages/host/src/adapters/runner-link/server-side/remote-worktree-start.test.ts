@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { RepoAction } from "@openducktor/contracts";
+import { RUNNER_WORKTREE_FETCH_CAPABILITY } from "@openducktor/contracts/runner-link";
 import { Deferred, Effect, Fiber, Result } from "effect";
 import { withStartupProgress } from "../../../application/agent-sessions/session-startup-progress";
 import { recordStartupProgress } from "../../../application/agent-sessions/test-support/startup-progress-recording";
@@ -66,7 +67,10 @@ const openLink = async (machine: {
   links.push(link);
   return {
     reads: createRemoteCheckoutReads(link.runner),
-    starts: createRemoteWorktreeStart(link.runner),
+    starts: createRemoteWorktreeStart(
+      link.runner,
+      Effect.succeed(new Set([RUNNER_WORKTREE_FETCH_CAPABILITY])),
+    ),
   };
 };
 
@@ -511,7 +515,10 @@ describe("remote worktree starts", () => {
     );
     links.push(link);
 
-    const capableStarts = createRemoteWorktreeStart(link.runner);
+    const capableStarts = createRemoteWorktreeStart(
+      link.runner,
+      Effect.succeed(new Set([RUNNER_WORKTREE_FETCH_CAPABILITY])),
+    );
     const capableInspection = await Effect.runPromise(
       capableStarts.inspectTask({
         repoPath: "/repo",

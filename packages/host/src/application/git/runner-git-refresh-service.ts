@@ -1,5 +1,5 @@
 import type { RunnersListResult, RunnerSummary } from "@openducktor/contracts";
-import { type Duration, Effect, Fiber } from "effect";
+import { type Duration, Effect, Exit, type Fiber, FiberSet, Scope } from "effect";
 import { errorMessage } from "../../effect/host-errors";
 import type { GitPort } from "../../ports/git-port";
 import {
@@ -59,7 +59,8 @@ export const createRunnerGitRefreshService = ({
 }: RunnerGitRefreshDependencies): RunnerGitRefreshService => {
   const activeLoops = new Map<string, ActiveRunnerLoop>();
   let unsubscribe: (() => void) | null = null;
-  let forkWithContext: (<A, E>(effect: Effect.Effect<A, E>) => Fiber.Fiber<A, E>) | null = null;
+  let scope: Scope.Closeable | null = null;
+  let forkLoop: ((effect: Effect.Effect<void, never>) => Fiber.Fiber<void, never>) | null = null;
   let stopped = false;
 
   const isActive = (connection: RunnerConnection): boolean =>
@@ -198,7 +199,7 @@ export const createRunnerGitRefreshService = ({
     });
 
   const startRunnerLoop = (summary: RunnerSummary) => {
-    if (!forkWithContext || stopped) return;
+    if (!forkLoop || stopped) return;
     const { runnerId } = summary;
     const entry: ActiveRunnerLoop = {
       instanceId: summary.instanceId,
@@ -234,8 +235,8 @@ export const createRunnerGitRefreshService = ({
         }),
       ),
     );
-    entry.fiber = forkWithContext(program);
     activeLoops.set(runnerId, entry);
+    entry.fiber = forkLoop(program);
   };
 
   const syncSnapshot = (snapshot: RunnersListResult) => {
@@ -271,8 +272,10 @@ export const createRunnerGitRefreshService = ({
       Effect.gen(function* () {
         if (unsubscribe !== null) return;
         stopped = false;
-        const context = yield* Effect.context<never>();
-        forkWithContext = Effect.runForkWith(context);
+        const activeScope = Scope.makeUnsafe();
+        scope = activeScope;
+        const fibers = yield* Scope.provide(FiberSet.make<void, never>(), activeScope);
+        forkLoop = yield* FiberSet.runtime(fibers)();
         unsubscribe = runners.subscribe(syncSnapshot);
         const initial = yield* Effect.result(runners.registry.list());
         if (initial._tag === "Success") {
@@ -288,16 +291,13 @@ export const createRunnerGitRefreshService = ({
         stopped = true;
         unsubscribe?.();
         unsubscribe = null;
-        const running = [...activeLoops.values()];
+        forkLoop = null;
         activeLoops.clear();
-        yield* Effect.forEach(
-          running,
-          ({ fiber }) => (fiber ? Fiber.interrupt(fiber) : Effect.void),
-          {
-            concurrency: "unbounded",
-            discard: true,
-          },
-        );
+        const activeScope = scope;
+        scope = null;
+        if (activeScope !== null) {
+          yield* Scope.close(activeScope, Exit.void);
+        }
       }),
   };
 };

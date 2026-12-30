@@ -44,7 +44,7 @@ const mapPositiveFetchRefspec = (spec: string, sourceRef: string): string | null
   if (matched === null) {
     return null;
   }
-  return dstHasStar ? dstPattern.replace("*", matched) : dstPattern;
+  return dstHasStar ? dstPattern.replace("*", () => matched) : dstPattern;
 };
 
 /**

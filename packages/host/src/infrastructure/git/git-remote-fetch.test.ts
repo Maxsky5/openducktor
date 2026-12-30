@@ -202,6 +202,20 @@ describe("remote fetch without prompts", () => {
     ).toBe(true);
     expect(
       remoteFetchRefspecsCoverBranch(
+        ["+refs/heads/*:refs/remotes/origin/*"],
+        "origin",
+        "fix/$$-price",
+      ),
+    ).toBe(true);
+    expect(
+      remoteFetchRefspecsCoverBranch(
+        ["+refs/heads/*:refs/remotes/origin/*"],
+        "origin",
+        "fix/$&-escape",
+      ),
+    ).toBe(true);
+    expect(
+      remoteFetchRefspecsCoverBranch(
         ["+refs/heads/*:refs/remotes/origin/*", "+refs/pull/*/head:refs/remotes/origin/pr/*"],
         "origin",
         "beta",

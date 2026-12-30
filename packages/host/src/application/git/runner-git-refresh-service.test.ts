@@ -28,6 +28,9 @@ const checkoutValue = (workspaceId: string, repoPath: string): ReportedCheckoutV
 
 const createHarness = (options?: {
   remotesByRepo?: Record<string, string[]>;
+  listRemotes?: (
+    repoPath: string,
+  ) => Effect.Effect<Array<{ name: string; url: string }>, HostOperationError>;
   fetchRemote?: (repoPath: string, remote: string) => Effect.Effect<string, HostOperationError>;
   checkoutsByRunner?: Record<string, Map<string, ReportedCheckoutValues>>;
   bindings?: Array<{ runnerId: string; workspaceId: string }>;
@@ -98,9 +101,11 @@ const createHarness = (options?: {
       canonicalizePath: (repoPath) => Effect.succeed(repoPath),
       isGitRepository: () => Effect.succeed(true),
       listRemotes: (repoPath) =>
-        Effect.succeed(
-          (remotesByRepo[repoPath] ?? []).map((name) => ({ name, url: `url:${name}` })),
-        ),
+        options?.listRemotes
+          ? options.listRemotes(repoPath)
+          : Effect.succeed(
+              (remotesByRepo[repoPath] ?? []).map((name) => ({ name, url: `url:${name}` })),
+            ),
     },
     remoteFetch: {
       fetch: (input) =>
@@ -300,5 +305,56 @@ describe("runner Git ref refresh service", () => {
     expect(failures[0]).toContain("Beta (/repos/b)");
     expect(failures[0]).toContain("remote origin");
     expect(failures[0]).toContain("Authentication failed");
+  });
+
+  test("waits for fibers interrupted on disconnect to settle during shutdown", async () => {
+    const releaseCleanup = Deferred.makeUnsafe<void>();
+    let cleanupFinished = false;
+    const { runners, service } = createHarness({
+      bindings: [{ runnerId: RUNNER_A, workspaceId: "ws-a" }],
+      listRemotes: () =>
+        Effect.never.pipe(
+          Effect.onInterrupt(() =>
+            Deferred.await(releaseCleanup).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  cleanupFinished = true;
+                }),
+              ),
+            ),
+          ),
+        ),
+    });
+
+    await runWithClock(
+      Effect.gen(function* () {
+        yield* service.start();
+        yield* flushFibers;
+
+        // Disconnect removes the loop from activeLoops and interrupts its fiber.
+        const connA = yield* runners.registry.resolve({ runnerId: RUNNER_A });
+        yield* runners.detached(connA);
+        yield* flushFibers;
+
+        let shutdownDone = false;
+        const shuttingDown = yield* Effect.forkChild(
+          service.shutdown().pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                shutdownDone = true;
+              }),
+            ),
+          ),
+        );
+        yield* flushFibers;
+        expect(cleanupFinished).toBe(false);
+        expect(shutdownDone).toBe(false);
+
+        yield* Deferred.succeed(releaseCleanup, undefined);
+        yield* Fiber.await(shuttingDown);
+        expect(cleanupFinished).toBe(true);
+        expect(shutdownDone).toBe(true);
+      }),
+    );
   });
 });

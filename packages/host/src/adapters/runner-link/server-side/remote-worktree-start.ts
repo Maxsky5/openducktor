@@ -124,9 +124,7 @@ export const createRemoteCheckoutReads = (runner: RunnerPort): CheckoutReadPort 
 /** The worktree starts of the runner for the server. Each method is one runner operation. */
 export const createRemoteWorktreeStart = (
   runner: RunnerPort,
-  capabilities: Effect.Effect<ReadonlySet<string>, HostOperationError> = Effect.succeed(
-    new Set([RUNNER_WORKTREE_FETCH_CAPABILITY]),
-  ),
+  capabilities: Effect.Effect<ReadonlySet<string>, HostOperationError>,
 ): WorktreeStartPort => {
   const host = runnerCaller(runner, HOST_ERRORS);
   const supportsWorktreeFetch = Effect.map(capabilities, (current) =>

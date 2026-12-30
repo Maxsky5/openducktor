@@ -124,7 +124,7 @@ describe("runner stop phases", () => {
       admitProcessStarts,
     );
     const preparation = Effect.runPromiseExit(
-      createRemoteWorktreeStart(link.runner).prepareWorkspace({
+      createRemoteWorktreeStart(link.runner, Effect.succeed(new Set())).prepareWorkspace({
         workspaceId: "repo",
         sessionId: "session-1",
         actions: {
