@@ -7,16 +7,33 @@ type Card<Placement> = {
   closing: boolean;
 };
 
-/** A recycled trigger keeps its native views, but its next owner cannot inherit an open card. */
+type PopoverOptions = {
+  ownerKey?: string | undefined;
+  nativeModal: boolean;
+  onOpenChange?: ((open: boolean) => void) | undefined;
+};
+
+export type PopoverState<Placement> = {
+  begin: () => { isCurrent: () => boolean; open: (placement: Placement) => void };
+  /** Discard a pending measurement, open card or queued selection. */
+  cancel: () => void;
+  view: {
+    placement: Placement | null;
+    closing: boolean;
+    /** On iOS the modal stays mounted after the fade until UIKit confirms dismissal. */
+    mounted: boolean;
+    /** Android runs the selection when the fade starts. iOS waits for dismissal. */
+    close: (after?: () => void) => void;
+    hide: () => void;
+    dismissed: () => void;
+  };
+};
+
 export function usePopoverState<Placement>({
   ownerKey,
   nativeModal,
   onOpenChange,
-}: {
-  ownerKey?: string | undefined;
-  nativeModal: boolean;
-  onOpenChange?: ((open: boolean) => void) | undefined;
-}) {
+}: PopoverOptions): PopoverState<Placement> {
   const [card, setCard] = useState<Card<Placement> | null>(null);
   const request = useRef(0);
   const afterClose = useRef<(() => void) | null>(null);
@@ -24,11 +41,13 @@ export function usePopoverState<Placement>({
   useLayoutEffect(() => {
     notify.current = onOpenChange;
   }, [onOpenChange]);
+
   const invalidate = useCallback(() => {
     request.current += 1;
     afterClose.current = null;
   }, []);
   useLayoutEffect(() => invalidate, [invalidate, ownerKey]);
+
   if (card && card.ownerKey !== ownerKey) {
     // Drop the old choices before React commits the replacement row and its action handler.
     setCard(null);
@@ -66,18 +85,19 @@ export function usePopoverState<Placement>({
   );
 
   const hide = useCallback(() => {
-    // Keep the iOS modal until UIKit reports dismissal. Only then can a choice open another sheet.
     setCard((shown) => {
       if (!shown?.closing) return shown;
       return nativeModal ? { ...shown, placement: null, closing: false } : null;
     });
   }, [nativeModal]);
+
   const dismissed = useCallback(() => {
     setCard((shown) => (shown?.placement === null ? null : shown));
     const after = afterClose.current;
     afterClose.current = null;
     after?.();
   }, []);
+
   const view = useMemo(
     () => ({
       placement: card?.placement ?? null,

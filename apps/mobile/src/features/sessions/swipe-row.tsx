@@ -21,12 +21,12 @@ import Animated, {
 import { StyleSheet } from "react-native-unistyles";
 import { scheduleOnRN } from "react-native-worklets";
 import { haptics } from "@/ui/haptics";
-import { Icon, type IconName } from "@/ui/icon";
+import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
 import { Touchable } from "@/ui/touchable";
+import type { SessionSwipeAction, SessionSwipeActions } from "./session-list-model";
 import { ACTION_WIDTH, swipeTarget } from "./swipe-row-motion";
 
-/** Closes an open row. */
 type SwipeRowHandle = { close: () => void };
 
 /** Keeps one swiped row open at a time, and closes it when the list scrolls. */
@@ -56,23 +56,17 @@ export const useSwipeRowGroup = (): SwipeRowGroup => {
   );
 };
 
-type RowAction = { id: string; label: string; icon: IconName };
-
-const HIDDEN_ACTION = { opacity: 0 };
-
-function SwipeAction({
-  action,
-  side,
-  offset,
-  open,
-  onPress,
-}: {
-  action: RowAction;
+type SwipeButtonProps = {
+  action: SessionSwipeAction;
   side: "left" | "right";
   offset: SharedValue<number>;
   open: boolean;
-  onPress: (id: string) => void;
-}): ReactElement {
+  onPress: (id: SessionSwipeAction["id"]) => void;
+};
+
+const HIDDEN_ACTION = { opacity: 0 };
+
+function SwipeButton({ action, side, offset, open, onPress }: SwipeButtonProps): ReactElement {
   const reducedMotion = useReducedMotion();
   // The action grows into place as the row opens. Reduced motion keeps the fade only.
   const actionStyle = useAnimatedStyle(() => {
@@ -113,16 +107,15 @@ function SwipeAction({
 
 const SETTLE = { duration: 300, dampingRatio: 0.85 } as const;
 
-/**
- * A horizontal swipe reveals one action. A tap on the action runs it. A tap on the row closes it.
- * The row menu also has each action.
- *
- * The swipe starts only on a sideways drag: a drag that moves up or down first fails it, so the
- * list scrolls even when the finger drifts sideways.
- *
- * A list cell can show another entry after a search, a fold, or a live update. A new `resetKey`
- * then closes the row, so the next entry does not show the action of the last one.
- */
+type SwipeRowProps = SessionSwipeActions & {
+  /** FlashList changes this key when the cell starts showing a different session. */
+  resetKey: string;
+  onAction: (id: SessionSwipeAction["id"]) => void;
+  group: SwipeRowGroup;
+  children: ReactNode;
+};
+
+/** A horizontal swipe reveals an action. Tap the button to run it or the row to close it. */
 export function SwipeRow({
   resetKey,
   swipeLeft,
@@ -130,15 +123,7 @@ export function SwipeRow({
   onAction,
   group,
   children,
-}: {
-  /** The identity of the entry that the row shows. */
-  resetKey: string;
-  swipeLeft: RowAction | null;
-  swipeRight: RowAction | null;
-  onAction: (id: string) => void;
-  group: SwipeRowGroup;
-  children: ReactNode;
-}): ReactElement {
+}: SwipeRowProps): ReactElement {
   const offset = useSharedValue(0);
   const dragStart = useSharedValue(0);
   const canSwipeLeft = swipeLeft !== null;
@@ -169,17 +154,16 @@ export function SwipeRow({
   const settle = useCallback(
     (next: number) => {
       setTarget(next);
-      if (next !== 0) {
-        // The swipe commits here: the row snaps open in this frame.
-        if (next !== target) haptics.light();
-        group.willOpen(handle);
-      } else {
+      if (next === 0) {
         group.closed(handle);
+        return;
       }
+      if (next !== target) haptics.light();
+      group.willOpen(handle);
     },
     [group, handle, setTarget, target],
   );
-  const pressAction = (id: string) => {
+  const pressAction = (id: SessionSwipeAction["id"]): void => {
     handle.close();
     onAction(id);
   };
@@ -214,7 +198,7 @@ export function SwipeRow({
   return (
     <View>
       {swipeRight ? (
-        <SwipeAction
+        <SwipeButton
           action={swipeRight}
           side="left"
           offset={offset}
@@ -223,7 +207,7 @@ export function SwipeRow({
         />
       ) : null}
       {swipeLeft ? (
-        <SwipeAction
+        <SwipeButton
           action={swipeLeft}
           side="right"
           offset={offset}
@@ -233,7 +217,6 @@ export function SwipeRow({
       ) : null}
       <GestureDetector gesture={pan}>
         <Animated.View style={frontStyle}>
-          {/* While the row is open, a tap on it closes it instead of opening the row. */}
           <View
             pointerEvents={open ? "none" : "auto"}
             accessibilityElementsHidden={open}

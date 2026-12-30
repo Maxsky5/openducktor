@@ -60,11 +60,13 @@ describe("live changes to a submenu", () => {
   };
   type MenuProps = { items: readonly ActionMenuItem[]; offline: boolean; ownerKey?: string };
   const initialProps: MenuProps = { items: [snooze], offline: false };
-  const renderChoices = (nativeModal: boolean) =>
-    renderHook(
+  const renderChoices = (nativeModal: boolean) => {
+    const { result, rerender } = renderHook(
       ({ items, offline, ownerKey = "chat" }) => {
         const { begin, cancel, view } = usePopoverState<string>({ ownerKey, nativeModal });
-        const menu = useActionSubmenu(items, offline, {
+        const menu = useActionSubmenu({
+          items,
+          commandsBlocked: offline,
           ownerKey,
           mounted: view.mounted,
           cancel,
@@ -73,13 +75,18 @@ describe("live changes to a submenu", () => {
       },
       { initialProps },
     );
+    const openChoices = (placement: string): void => {
+      act(() => {
+        result.current.openSubmenu("snooze");
+        result.current.begin().open(placement);
+      });
+    };
+    return { result, rerender, openChoices };
+  };
 
   test.each([false, true])("releases choices after dismissal (native modal: %s)", (nativeModal) => {
-    const { result } = renderChoices(nativeModal);
-    act(() => {
-      result.current.openSubmenu("snooze");
-      result.current.begin().open("choices");
-    });
+    const { result, openChoices } = renderChoices(nativeModal);
+    openChoices("choices");
     act(() => result.current.view.close());
     act(() => result.current.view.hide());
     if (nativeModal) {
@@ -130,16 +137,13 @@ describe("live changes to a submenu", () => {
   });
 
   test("keeps the offered wake time across a refresh and updates the main menu after Back", () => {
-    const { result, rerender } = renderChoices(false);
+    const { result, rerender, openChoices } = renderChoices(false);
     const timed = (wakeAt: number) => ({
       ...snooze,
       submenu: { title: "Snooze", items: () => [{ id: `snooze:${wakeAt}`, title: "1 Hour" }] },
     });
     rerender({ items: [timed(3600000)], offline: false });
-    act(() => {
-      result.current.openSubmenu("snooze");
-      result.current.begin().open("menu");
-    });
+    openChoices("menu");
     rerender({ items: [timed(3660000)], offline: false });
     expect(result.current.submenu?.items[0]?.id).toBe("snooze:3600000");
     act(result.current.back);
@@ -148,12 +152,9 @@ describe("live changes to a submenu", () => {
   });
 
   test("cancels a custom time sheet waiting for iOS dismissal", () => {
-    const { result, rerender } = renderChoices(true);
+    const { result, rerender, openChoices } = renderChoices(true);
     const selections: string[] = [];
-    act(() => {
-      result.current.openSubmenu("snooze");
-      result.current.begin().open("choices");
-    });
+    openChoices("choices");
     act(() => result.current.view.close(() => selections.push("custom")));
     act(() => result.current.view.hide());
     const { dismissed } = result.current.view;

@@ -14,10 +14,10 @@ import type { EdgeInsets } from "react-native-safe-area-context";
 import { StyleSheet } from "react-native-unistyles";
 import { useOptionalCommandGate } from "@/host-session/active-session-context";
 import { useAppTheme } from "@/theme/app-theme-context";
+import { type ActionMenuItem, isActionMenuItemDisabled } from "./action-menu-item";
 import { AnchoredPopover, useAnchoredPopover } from "./anchored-popover";
 import { RoleIcon } from "./brand-icons";
 import { Icon } from "./icon";
-import { type ActionMenuItem, isActionMenuItemDisabled } from "./action-menu-item";
 import { MenuTriggerContext } from "./menu-trigger-context";
 import {
   MENU_CARD_PADDING,
@@ -26,15 +26,15 @@ import {
   menuColumnCount,
   splitMenuColumns,
 } from "./menu-columns";
+import { POPOVER_EDGE } from "./popover-placement";
 import { Text } from "./text";
 import { Touchable } from "./touchable";
-import { POPOVER_EDGE } from "./popover-placement";
+import { type ActionSubmenuState, useActionSubmenu } from "./use-action-submenu";
 import { useAnnounce } from "./use-announce";
-import { type Submenu, useActionSubmenu } from "./use-action-submenu";
 
 export type { ActionMenuItem } from "./action-menu-item";
 
-/** Opens a menu from code, such as from the long press of a row. */
+/** Open the main menu or go directly to a submenu. */
 export type ActionMenuHandle = { show: (submenuId?: string) => void };
 
 /** The line heights of an item title, a detail line, and the menu title at the default text size. */
@@ -80,7 +80,6 @@ export function ActionMenu<Id extends string = string>({
   runImmediately?: boolean | undefined;
   /** Stretches the trigger to the width of its container, such as a full-width form row. */
   fill?: boolean | undefined;
-  /** Opens the menu from code, such as from the long press of a row that has its own press. */
   menuRef?: RefObject<ActionMenuHandle | null> | undefined;
   /** A recycled row changes this key to discard the previous entry's menu. */
   ownerKey?: string;
@@ -96,11 +95,14 @@ export function ActionMenu<Id extends string = string>({
     ownerKey,
   );
   const { close } = view;
-  const { submenu, openSubmenu, back } = useActionSubmenu(items, commandsBlocked, {
+  const submenuState = useActionSubmenu({
+    items,
+    commandsBlocked,
     ownerKey,
     mounted: view.mounted,
     cancel,
   });
+  const { openSubmenu, back } = submenuState;
   const open = useCallback(() => {
     back();
     show();
@@ -117,9 +119,7 @@ export function ActionMenu<Id extends string = string>({
     [open, openSubmenu, show, triggerDisabled],
   );
 
-  // On iOS, default choices run after the menu closes so they can open a dialog or native picker.
-  // On Android, `useAnchoredPopover`'s `close(after)` runs the action right after starting the fade.
-  const choose = (id: Id) => {
+  const choose = (id: Id): void => {
     if (runImmediately) {
       close();
       onSelect(id);
@@ -139,9 +139,7 @@ export function ActionMenu<Id extends string = string>({
         {({ screen, insets }) => (
           <MenuTriggerContext value={null}>
             <MenuCard
-              submenu={submenu}
-              onSubmenu={openSubmenu}
-              onBack={back}
+              {...submenuState}
               title={title}
               titleDetail={titleDetail}
               items={items}
@@ -200,22 +198,7 @@ const menuLayout = <Id extends string>(
   };
 };
 
-/** The card of an open menu. It mounts only while the menu is open. */
-function MenuCard<Id extends string>({
-  submenu,
-  onSubmenu,
-  onBack,
-  title,
-  titleDetail,
-  items,
-  screen,
-  insets,
-  commandsBlocked,
-  onChoose,
-}: {
-  submenu: Submenu<Id> | null;
-  onSubmenu: (id: Id) => void;
-  onBack: () => void;
+type MenuCardProps<Id extends string> = ActionSubmenuState<Id> & {
   title: string | undefined;
   titleDetail: ReactElement | undefined;
   items: readonly ActionMenuItem<Id>[];
@@ -223,7 +206,20 @@ function MenuCard<Id extends string>({
   insets: EdgeInsets;
   commandsBlocked: boolean;
   onChoose: (id: Id) => void;
-}): ReactElement {
+};
+
+function MenuCard<Id extends string>({
+  submenu,
+  openSubmenu,
+  back,
+  title,
+  titleDetail,
+  items,
+  screen,
+  insets,
+  commandsBlocked,
+  onChoose,
+}: MenuCardProps<Id>): ReactElement {
   const { columns: menuColumns } = menuLayout(items, title, titleDetail, screen, insets);
   // The card keeps its place and width when it shows a submenu, so the submenu uses its columns.
   const columns = submenu
@@ -235,7 +231,7 @@ function MenuCard<Id extends string>({
   const chooseOnce = (item: ActionMenuItem<Id>): void => {
     if (chosenRef.current) return;
     if (item.submenu) {
-      onSubmenu(item.id);
+      openSubmenu(item.id);
       return;
     }
     chosenRef.current = true;
@@ -245,10 +241,9 @@ function MenuCard<Id extends string>({
   return (
     <View style={styles.content}>
       {submenu ? (
-        // The submenu title goes back to the items, as the back control of a native submenu.
         <Touchable
           feedback="highlight"
-          onPress={onBack}
+          onPress={back}
           radius={theme.radius.md}
           accessibilityRole="button"
           accessibilityLabel={`Back, ${submenu.title}`}
@@ -259,7 +254,8 @@ function MenuCard<Id extends string>({
             {submenu.title}
           </Text>
         </Touchable>
-      ) : title ? (
+      ) : null}
+      {!submenu && title ? (
         <View style={styles.title}>
           <Text variant="caption2" tone="tertiary" overline numberOfLines={1}>
             {title}

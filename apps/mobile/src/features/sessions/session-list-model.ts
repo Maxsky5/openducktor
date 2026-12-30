@@ -35,6 +35,7 @@ import type { SessionGrouping } from "@openducktor/frontend-core/sessions/naviga
 import { type SessionRouteParams, sessionParams, workspaceSessionRoute } from "@/navigation/routes";
 import type { desktopColors } from "@/theme/desktop-colors";
 import { type ActionMenuItem, isActionMenuItemDisabled } from "@/ui/action-menu-item";
+import type { IconName } from "@/ui/icon-names";
 
 /** The name of a desktop theme color, as `theme.desktop` holds it. */
 export type DesktopColorName = keyof (typeof desktopColors)["light"];
@@ -462,24 +463,35 @@ export const sessionMenuItems = (
   return items;
 };
 
+export type SessionSwipeAction = {
+  id: "archive" | "discard_draft" | "snooze";
+  icon: IconName;
+  label: string;
+};
+
+export type SessionSwipeActions = {
+  swipeLeft: SessionSwipeAction | null;
+  swipeRight: SessionSwipeAction | null;
+};
+
 /** Swipe shortcuts use the same available actions as the long-press menu. */
 export function sessionSwipeActions(
   items: readonly ActionMenuItem[],
   { starting, connected }: { starting: boolean; connected: boolean },
-) {
-  let swipeLeft = null;
-  let swipeRight = null;
-  if (starting) return { swipeLeft, swipeRight };
+): SessionSwipeActions {
+  const actions: SessionSwipeActions = { swipeLeft: null, swipeRight: null };
+  if (starting) return actions;
+
   for (const item of items) {
     const { id, icon, submenu } = item;
     if (!icon || isActionMenuItemDisabled(item, !connected)) continue;
     if (id === "archive" || id === "discard_draft") {
-      swipeLeft = { id, icon, label: id === "archive" ? "Archive" : "Discard" };
+      actions.swipeLeft = { id, icon, label: id === "archive" ? "Archive" : "Discard" };
     } else if (id === "snooze" && submenu) {
-      swipeRight = { id, icon, label: "Snooze" };
+      actions.swipeRight = { id, icon, label: "Snooze" };
     }
   }
-  return { swipeLeft, swipeRight };
+  return actions;
 }
 
 /** The menu reports the item ID as a string. */
