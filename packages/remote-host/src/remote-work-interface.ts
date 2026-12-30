@@ -9,6 +9,7 @@ import {
   type HostCommandInputRecord,
   isDefaultRuntimeProfileId,
   REMOTE_BASELINE_CAPABILITIES,
+  REMOTE_HOST_CHANNEL_PROBE_CAPABILITY,
   REMOTE_RUNNER_CAPABILITIES,
   runnerSecretSchema,
   runnerRegistrationSchema,
@@ -130,6 +131,7 @@ const readNegotiationBody = async (request: Request): Promise<RemoteConnectionRe
 
 const HOST_CAPABILITIES: readonly string[] = [
   ...REMOTE_BASELINE_CAPABILITIES,
+  REMOTE_HOST_CHANNEL_PROBE_CAPABILITY,
   ...REMOTE_RUNNER_CAPABILITIES,
   REMOTE_SUBAGENTS_CAPABILITY,
   REMOTE_MODEL_SELECTION_CAPABILITY,
@@ -623,6 +625,7 @@ export const createRemoteWorkInterface = (
                   notifications: services.notificationStream,
                   leases: connection.leases,
                   maxLeases: MAX_LEASES_PER_CONNECTION,
+                  probeEnabled: connection.capabilities.has(REMOTE_HOST_CHANNEL_PROBE_CAPABILITY),
                   invoke: (command, args, signal) =>
                     invoke(command, args, signal, connection.capabilities),
                   maxReplyBytes: REMOTE_MAX_REPLY_BYTES,

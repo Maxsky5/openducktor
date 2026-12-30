@@ -115,9 +115,12 @@ type Pending = {
 
 export const createChannelRequester = <Request extends { readonly method: string }>({
   send,
+  onRequest,
 }: {
   /** Sends one frame. A throw fails the request of the frame. */
   send(frame: Uint8Array): void;
+  /** Tracks the encoded frame until the request ends, including cancellation and close. */
+  onRequest?: ((request: Request, bytes: number) => (() => void) | undefined) | undefined;
 }): ChannelRequester<Request> => {
   let nextId = 0;
   let closedBy: { cause: unknown } | null = null;
@@ -152,12 +155,17 @@ export const createChannelRequester = <Request extends { readonly method: string
           return;
         }
         const id = nextId++;
+        let finish: (() => void) | undefined;
         const abort = () => {
           if (!pending.delete(id)) return;
+          finish?.();
           reject(signal?.reason);
           cancel(id);
         };
-        const settle = () => signal?.removeEventListener("abort", abort);
+        const settle = () => {
+          signal?.removeEventListener("abort", abort);
+          finish?.();
+        };
         const entry: Pending = {
           resolve: (value) => {
             settle();
@@ -175,7 +183,9 @@ export const createChannelRequester = <Request extends { readonly method: string
         signal?.addEventListener("abort", abort, { once: true });
         try {
           options.onRequestId?.(id);
-          send(encodeHostChannelFrame({ type: "request", id, ...request }));
+          const frame = encodeHostChannelFrame({ type: "request", id, ...request });
+          finish = onRequest?.(request, frame.byteLength);
+          send(frame);
         } catch (cause) {
           pending.delete(id);
           entry.reject(cause);

@@ -1,6 +1,6 @@
 import { type JSONType } from "zod";
 import {
-  HOST_CHANNEL_HEARTBEAT_INTERVAL_MS,
+  REMOTE_HOST_CHANNEL_PROBE_CAPABILITY,
   HOST_CHANNEL_SUBPROTOCOL,
   hostErrorResponseSchema,
   isHostReadCommand,
@@ -56,6 +56,8 @@ import {
 } from "./transport";
 import { acceptedProtocol, createClientAdmission, securePairingHostId } from "./client-admission";
 import { readCompactTaskReply } from "./compact-task-reply";
+import { createChannelHealth } from "./channel-health";
+import { createReconnectDelay } from "./reconnect-delay";
 import { linkSignals } from "./linked-signal";
 export * from "./transport";
 export * from "./authorization";
@@ -101,13 +103,8 @@ export interface RemoteHostClient {
   retry(): Promise<void>;
   disconnect(): Promise<void>;
   setActive(active: boolean): void;
-  /**
-   * Resolves true when the host channel delivers a message within the time that its heartbeat
-   * allows, counted from now. Resolves false when the channel stays silent or the connection is not
-   * connected. After a device pause, such as a locked screen, a dead channel shows no error until a
-   * read fails, so the app checks it on return.
-   */
-  confirmEventStream(): Promise<boolean>;
+  /** Checks a round trip on the current channel. Older hosts prove liveness by heartbeat. */
+  confirmEventStream(signal?: AbortSignal): Promise<boolean>;
   subscribeState(listener: (state: RemoteConnectionState) => void): () => void;
   subscribeHostEvents(listener: (event: HostEventEnvelope) => void): () => void;
   subscribeNotifications(listener: (frame: NotificationStreamFrame) => void): () => void;
@@ -131,7 +128,11 @@ export interface RemoteHostClient {
 type RequestAuth = "connection" | "none" | { proof: string };
 type RequestOptions = { auth?: RequestAuth; streaming?: boolean };
 /** The host channel of one connection attempt. */
-type Channel = { generation: number; opened: OpenedHostChannel };
+type Channel = {
+  generation: number;
+  opened: OpenedHostChannel;
+  health: ReturnType<typeof createChannelHealth>;
+};
 /** The headers that carry an admitted connection. */
 const admissionHeaders = (admission: RemoteAdmission) => ({
   [REMOTE_CONNECTION_HEADER]: admission.connectionId,
@@ -171,14 +172,11 @@ export const createRemoteHostClient = (
   let active = true;
   let pending: Promise<void> | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  let attempts = 0;
+  const reconnectDelay = createReconnectDelay();
   let pendingHostChanged = false;
   const pendingReplayGaps = new Set<string>();
   const cursors: HostChannelCursors = { hostEvents: null, notifications: null };
   let channel: Channel | null = null;
-  /** When the host channel last delivered a message, heartbeats included. */
-  let eventStreamBytesAt = 0;
-  const eventStreamListeners = new Set<() => void>();
   const stateListeners = new Set<(state: RemoteConnectionState) => void>();
   const eventListeners = new Set<(event: HostEventEnvelope) => void>();
   const notificationListeners = new Set<(frame: NotificationStreamFrame) => void>();
@@ -334,17 +332,17 @@ export const createRemoteHostClient = (
       );
     }
   };
-  const schedule = () => {
+  const schedule = (resuming: boolean) => {
     if (!selected || !active || reconnectTimer) return;
     reconnectTimer = setTimeout(
       () => {
         reconnectTimer = null;
         void connect().catch(() => {});
       },
-      Math.min(500 * 2 ** attempts++, 15_000),
+      resuming ? 0 : reconnectDelay.next(),
     );
   };
-  const lost = (current: number, cause: unknown) => {
+  const lost = (current: number, cause: unknown, resuming = false) => {
     if (generation !== current || owner?.signal.aborted) return;
     const error = connectionError(cause);
     const previousAdmission = admission;
@@ -353,7 +351,7 @@ export const createRemoteHostClient = (
     admission = null;
     if (previousAdmission) void release(previousAdmission);
     publish(canRetry(error) ? "disconnected" : "failed", error.failure);
-    if (canRetry(error)) schedule();
+    if (canRetry(error)) schedule(resuming);
   };
   /** The remote error of a lost host channel. */
   const channelLossError = (loss: HostChannelLoss): RemoteConnectionError => {
@@ -411,6 +409,17 @@ export const createRemoteHostClient = (
     );
     const { signal: setupSignal, unlink } = linkSignals([signal, setup.signal]);
     const attached = deferred<void>();
+    const probe = async (check: AbortSignal) => {
+      const reply = await channelOf(current)
+        .session.request({ method: "probe" }, check)
+        .catch(throwChannelRequestError);
+      if (reply !== null) throw invalidFrame();
+    };
+    const health = createChannelHealth(
+      signal,
+      state.capabilities?.includes(REMOTE_HOST_CHANNEL_PROBE_CAPABILITY) ? probe : null,
+      (cause, resuming) => lost(current, cause, resuming),
+    );
     signal.addEventListener(
       "abort",
       () => {
@@ -457,15 +466,16 @@ export const createRemoteHostClient = (
             newerHostData: markNewerHostData,
           },
           onHandlerError: (cause) => console.error("Remote listener failed", cause),
-          onFrame: () => {
-            eventStreamBytesAt = Date.now();
-            for (const listener of eventStreamListeners) listener();
-          },
+          onFrame: health.received,
+          onRequest: (request, bytes) =>
+            channel?.generation === current && request.method !== "probe"
+              ? health.sent(bytes)
+              : undefined,
           onLost: (loss) => lost(current, channelLossError(loss)),
         }),
         setupSignal,
       ).catch(throwChannelRequestError);
-      channel = { generation: current, opened: hostChannel };
+      channel = { generation: current, opened: hostChannel, health };
       await waitWithAbort(attached.promise, setupSignal);
       return hostChannel.replay;
     } finally {
@@ -572,7 +582,7 @@ export const createRemoteHostClient = (
         abort.signal.throwIfAborted();
         pendingReplayGaps.clear();
         pendingHostChanged = false;
-        attempts = 0;
+        reconnectDelay.connected();
         publish("connected");
       } catch (cause) {
         if (pendingAdmission) await release(pendingAdmission);
@@ -752,7 +762,7 @@ export const createRemoteHostClient = (
   const stop = async () => {
     if (reconnectTimer) clearTimeout(reconnectTimer);
     reconnectTimer = null;
-    attempts = 0;
+    reconnectDelay.reset();
     const previousAdmission = admission;
     const attempt = pending;
     const oldOwner = owner;
@@ -803,35 +813,14 @@ export const createRemoteHostClient = (
     disconnect,
     setActive(value) {
       active = value;
+      if (state.status === "failed") return;
       if (!value) void stop();
       else if (selected) void connect().catch(() => {});
     },
-    confirmEventStream() {
-      const connection = owner;
-      if (state.status !== "connected" || !connection || connection.signal.aborted)
-        return Promise.resolve(false);
-      // The host sends a heartbeat at each interval, and a live channel also delivers the messages
-      // that arrived during the pause. So the next message is due by the next heartbeat.
-      const window = Math.max(
-        STREAM_PROOF_GRACE_MS,
-        eventStreamBytesAt +
-          HOST_CHANNEL_HEARTBEAT_INTERVAL_MS +
-          STREAM_PROOF_GRACE_MS -
-          Date.now(),
-      );
-      return new Promise((resolve) => {
-        const finish = (alive: boolean) => {
-          clearTimeout(timer);
-          eventStreamListeners.delete(delivered);
-          connection.signal.removeEventListener("abort", ended);
-          resolve(alive);
-        };
-        const delivered = () => finish(true);
-        const ended = () => finish(false);
-        const timer = setTimeout(() => finish(false), window);
-        eventStreamListeners.add(delivered);
-        connection.signal.addEventListener("abort", ended, { once: true });
-      });
+    confirmEventStream(signal) {
+      return state.status === "connected" && channel
+        ? channel.health.confirm(signal)
+        : Promise.resolve(false);
     },
     subscribeState(listener) {
       stateListeners.add(listener);
@@ -1044,8 +1033,6 @@ const outcomeUnknown = (command: string, reason: string): RemoteConnectionError 
 const SETUP_TIMEOUT_MS = 10_000;
 /** How long a read waits for a reconnect before it fails with the connection failure. */
 const READ_RECONNECT_WAIT_MS = 30_000;
-/** How long a stream check waits at least for bytes that the stream delivers after a pause. */
-const STREAM_PROOF_GRACE_MS = 2_000;
 /**
  * A synchronization failure also retries: one failed read or recovery, as during a host restart,
  * must not stop the reconnects. The state keeps the failure, so the user can see it.

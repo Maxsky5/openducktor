@@ -72,11 +72,73 @@ test.each([false, true])("recovery replaces a waiting read (listener: %s)", asyn
     ]);
 
     expect(queryClient.getQueryData(queryKey)).toBe("recovered");
+    expect(calls).toBe(2);
   } finally {
     clearTimeout(timeout);
     releaseWaitingRead();
     stop();
     queryClient.clear();
+  }
+});
+
+test("recovery still reads a locally patched query and a query invalidated after a full read", async () => {
+  const client = new QueryClient();
+  const reads = { host: 0, device: 0 };
+  const stops = observeReads(client, reads);
+  try {
+    await client.refetchQueries();
+    await synchronizeConnectionState(
+      client,
+      [],
+      true,
+      { hostChanged: false, missedEventNames: [] },
+      async () => {
+        client.setQueryData(["host"], 999);
+      },
+    );
+    expect(client.getQueryData(["host"])).toBe(2);
+    await synchronizeConnectionState(
+      client,
+      [() => client.invalidateQueries({ queryKey: ["host"], refetchType: "none" })],
+      true,
+      { hostChanged: false, missedEventNames: [] },
+      () => client.refetchQueries({ queryKey: ["host"] }),
+    );
+    expect(client.getQueryData(["host"])).toBe(4);
+  } finally {
+    for (const stop of stops) stop();
+    client.clear();
+  }
+});
+
+test("invalidation during a snapshot makes its pending response insufficient for recovery", async () => {
+  const client = new QueryClient();
+  const key = ["board"];
+  const before = Promise.withResolvers<string>();
+  let reads = 0;
+  const stop = new QueryObserver(client, {
+    queryKey: key,
+    initialData: "cached",
+    staleTime: Infinity,
+    queryFn: async () => (++reads === 1 ? before.promise : "current"),
+  }).subscribe(() => {});
+  try {
+    await synchronizeConnectionState(
+      client,
+      [],
+      true,
+      { hostChanged: false, missedEventNames: [] },
+      async () => {
+        const reading = client.refetchQueries({ queryKey: key });
+        await client.invalidateQueries({ queryKey: key, refetchType: "none" });
+        before.resolve("before the change");
+        await reading;
+      },
+    );
+    expect(client.getQueryData(key)).toBe("current");
+  } finally {
+    stop();
+    client.clear();
   }
 });
 

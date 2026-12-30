@@ -44,6 +44,11 @@ export const hostChannelRequestSchema = z.discriminatedUnion("method", [
   z.strictObject({
     type: z.literal("request"),
     id: hostChannelRequestIdSchema,
+    method: z.literal("probe"),
+  }),
+  z.strictObject({
+    type: z.literal("request"),
+    id: hostChannelRequestIdSchema,
     method: z.literal("events.open"),
     cursor: hostEventCursorSchema.nullable(),
     notificationCursor: notificationCursorSchema.nullable(),

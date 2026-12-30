@@ -17,6 +17,7 @@ import {
   type FetchQueryOptions,
   type QueryClient,
   type QueryKey,
+  type QueryState,
 } from "@tanstack/react-query";
 import { skippedQueryOptions } from "./skipped-query";
 import { workspaceScopeValue } from "./workspace-scope";
@@ -193,10 +194,35 @@ export const staleBoardForHiddenVersions = async (
   });
 };
 
-/** The existing connection recovery barrier calls this before task views reopen. */
+// A task snapshot normally reloads the catalog. During admission it can use the catalog
+// just read for that replay, until a library change invalidates or replaces it.
+const replayCatalogs = new WeakSet<QueryState>();
+
+export const withWorkflowRecovery = async (
+  client: QueryClient,
+  restore: () => Promise<void>,
+): Promise<void> => {
+  if (!client.getQueryState(workflowQueryKeys.catalog)) return restore();
+  await loadWorkflowMetadata(client);
+  const catalog = client.getQueryState(workflowQueryKeys.catalog);
+  if (!catalog) return restore();
+  replayCatalogs.add(catalog);
+  try {
+    await restore();
+  } finally {
+    replayCatalogs.delete(catalog);
+  }
+};
+
 export const refreshWorkflowMetadata = async (queryClient: QueryClient): Promise<void> => {
+  const state = queryClient.getQueryState(workflowQueryKeys.catalog);
+  if (state && replayCatalogs.has(state)) return;
+  await loadWorkflowMetadata(queryClient);
+};
+
+const loadWorkflowMetadata = async (queryClient: QueryClient) => {
   await queryClient.cancelQueries({ queryKey: workflowQueryKeys.all });
   await queryClient.invalidateQueries({ queryKey: workflowQueryKeys.all, refetchType: "none" });
-  await queryClient.fetchQuery({ ...workflowCatalogQueryOptions(), staleTime: 0 });
   // Workspace reads belong to their task recovery, so one failed board cannot block others.
+  await queryClient.fetchQuery({ ...workflowCatalogQueryOptions(), staleTime: 0 });
 };

@@ -49,6 +49,7 @@ describe("host channel schemas", () => {
     const cursor = { epoch: crypto.randomUUID(), sequence: 1 };
     const subscriptionId = crypto.randomUUID();
     const requests = [
+      { method: "probe" },
       { method: "events.open", cursor: null, notificationCursor: null },
       { method: "invoke", command: "git_check", args: {} },
       { method: "task_events.subscribe", input: { cursor: null } },

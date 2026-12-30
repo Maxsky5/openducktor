@@ -31,7 +31,7 @@ import { waitForExpectation } from "../test-support/wait-for-expectation";
 import { usageReportQueryOptions } from "../queries/usage";
 import { createRemoteHostConnection } from "./remote-host-connection";
 import { getProductionTaskViewSync } from "../queries/task-view-sync";
-import { taskQueryKeys } from "../queries/tasks";
+import { repoTaskDataQueryOptions, taskQueryKeys } from "../queries/tasks";
 import { createTaskStreamController } from "../tasks/task-stream-controller";
 import { createTestClientConnection } from "../test-support/test-client-connection";
 import {
@@ -96,6 +96,7 @@ test.each([
 ])("a task snapshot recovers after a %s loses the reply to %s", async (source, interrupted) => {
   const workspace = { workspaceId: "workspace-1" };
   let lists = 0;
+  let catalogs = 0;
   let held = false;
   const channel = createFakeHostChannel({
     initialTaskFrames: (cursor) => [{ type: "snapshot_required", cursor, reason: "buffer_gap" }],
@@ -105,7 +106,10 @@ test.each([
         held = true;
         return "none";
       }
-      if (command === "workflow_catalog_get") return { result: builtinWorkflowCatalogFixture };
+      if (command === "workflow_catalog_get") {
+        catalogs++;
+        return { result: builtinWorkflowCatalogFixture };
+      }
       if (command === "workspace_workflow_get") return { result: builtinWorkspaceWorkflowFixture };
       if (command === "tasks_list") return { result: [] };
       throw new Error(`Unexpected command ${command}`);
@@ -115,6 +119,7 @@ test.each([
   const host = connectTo(createChannelTestTransport({ channel }).transport, queryClient);
   const connection = createTestClientConnection({ host, queryClient });
   const taskViewSync = getProductionTaskViewSync(queryClient);
+  let stopWatching: (() => void) | undefined;
   const failures: unknown[] = [];
   const controller = createTaskStreamController({
     transport: host,
@@ -140,12 +145,19 @@ test.each([
     await waitForExpectation(() => expect(held).toBe(true));
     host.remote.setActive(false);
     if (source === "workspace load") await controller.start();
+    // An open board keeps an active observer throughout recovery.
+    stopWatching = new QueryObserver(queryClient, repoTaskDataQueryOptions(workspace)).subscribe(
+      () => {},
+    );
+    const before = catalogs;
     host.remote.setActive(true);
     await waitForExpectation(() => expect(host.remote.readState().status).toBe("connected"), 500);
     expect(queryClient.getQueryData(taskQueryKeys.repoData(workspace))).toEqual({ tasks: [] });
     expect(lists).toBe(2);
+    expect(catalogs - before).toBe(1);
     expect(failures).toEqual([]);
   } finally {
+    stopWatching?.();
     await controller.stop();
     await host.remote.disconnect();
     await connection.dispose();
@@ -162,10 +174,10 @@ const reconnectAfterChannelClose = async (
     channel.closeAll();
     // Deliver the fake socket's close event before advancing its reconnect deadline.
     jest.advanceTimersToNextTimer();
-    jest.advanceTimersByTime(499);
+    jest.advanceTimersByTime(124);
     expect(connection.remote.readState().status).toBe("disconnected");
     expect(channel.sockets).toHaveLength(1);
-    jest.advanceTimersByTime(1);
+    jest.advanceTimersByTime(126);
     expect(connection.remote.readState().status).toBe("connecting");
   } finally {
     jest.useRealTimers();

@@ -378,6 +378,22 @@ const createBlockingHost = () => {
 const readCommand = "workspace_get_git_provider_context";
 const writeCommand = "workspace_update_sidebar_session_grouping";
 
+test("answers a channel probe while a host read is still pending", async () => {
+  const { host, commands } = createBlockingHost();
+  const socket = host.connect();
+  const read = socket.request({ method: "invoke", command: readCommand, args: {} });
+  const probe = socket.request({ method: "probe" });
+
+  expect(socket.reply(probe)).toMatchObject({
+    header: { type: "result", id: probe },
+    body: "null",
+  });
+  expect(socket.reply(read)).toBeUndefined();
+  commands.get(readCommand)!.finish();
+  await Promise.resolve();
+  expect(socket.result(read)).toBe("done");
+});
+
 test("interrupts a cancelled host read and ignores its late result", async () => {
   const { host, commands } = createBlockingHost();
   const socket = host.connect();

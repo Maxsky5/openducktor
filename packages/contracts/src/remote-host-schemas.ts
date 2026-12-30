@@ -66,6 +66,8 @@ export const REMOTE_BASELINE_CAPABILITIES = [
   "terminal.v3",
   "work.resources.v1",
 ] as const;
+/** The host answers a channel `probe` with a null result without running a command. */
+export const REMOTE_HOST_CHANNEL_PROBE_CAPABILITY = "host.channel_probe.v1";
 export const REMOTE_MESSAGE_QUEUE_DISMISS_CAPABILITY = "agent.queue_dismiss.v1";
 
 /**

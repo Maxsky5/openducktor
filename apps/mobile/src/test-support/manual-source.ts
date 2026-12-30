@@ -11,6 +11,7 @@ export const manualSource = <Value>(initial: Value) => {
       };
     },
     refresh: () => {},
+    invalidate: () => {},
     emit(next: Value) {
       value = next;
       for (const listener of listeners) listener(next);

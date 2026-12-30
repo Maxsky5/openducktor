@@ -27,6 +27,7 @@ import {
   workspaceFileDownloadInputSchema,
   workspaceTextFileReadInputSchema,
   REMOTE_BASELINE_CAPABILITIES,
+  REMOTE_HOST_CHANNEL_PROBE_CAPABILITY,
   REMOTE_CLONE_REPOSITORIES_CAPABILITY,
   REMOTE_COMPACT_TASK_LIST_CAPABILITY,
   REMOTE_CONNECTION_HEADER,
@@ -678,6 +679,36 @@ test("negotiates across app releases and refuses bypass, origins, missing capabi
     expect(shutdown.status).toBe(409);
     expect(await shutdown.json()).toMatchObject({ failure: { code: "function_unavailable" } });
   } finally {
+    await f.close();
+  }
+});
+
+test("answers only negotiated channel probes with a correlated null result and runs no host command", async () => {
+  const f = await fixture();
+  const dispatch = spyOn(f.services, "dispatch");
+  try {
+    for (const optionalCapabilities of [[], [REMOTE_HOST_CHANNEL_PROBE_CAPABILITY]]) {
+      const { result } = await f.negotiate({ ...hello, optionalCapabilities });
+      expect(result.host.protocols[0].capabilities).toContain(REMOTE_HOST_CHANNEL_PROBE_CAPABILITY);
+      expect(result.missingOptionalCapabilities).toEqual([]);
+      const channel = await f.channel(result.connectionId);
+      try {
+        const reply = await channel.request({ method: "probe" });
+        if (optionalCapabilities.length === 0) {
+          expect(reply.header).toMatchObject({
+            type: "error",
+            error: { kind: "refused", failure: { code: "function_unavailable" } },
+          });
+        } else {
+          expect(reply).toMatchObject({ header: { type: "result" }, body: "null" });
+        }
+      } finally {
+        await channel.close();
+      }
+    }
+    expect(dispatch).not.toHaveBeenCalled();
+  } finally {
+    dispatch.mockRestore();
     await f.close();
   }
 });

@@ -184,6 +184,7 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 | `processes.v1` | List and stop workspace processes on the authorized runner. |
 | `usage.aggregate.v1` | Read one usage window across runners with named gaps. |
 | `usage.sources.v1` | List enabled usage sources on one runner. |
+| `host.channel_probe.v1` | The host answers a `probe` request on the current channel with a `null` result and the same request ID. The request runs no command. |
 | `model.runner_favorites.v1` | Set or clear one runner and profile favorite. |
 | `session.side_chat_start_id.v1` | Supply a side chat ID before a start. |
 | `agent.queue_dismiss.v1` | The host accepts the `dismiss` action in `agent_session_message_queue_manage` for messages with unknown delivery. The client offers Dismiss when the host supports it and asks for confirmation before sending the action. |
@@ -640,7 +641,8 @@ Changing browser tabs keeps the live host connection and work state. One page ow
 
 A cached page reloads if the selected host changed or its previous client was released. Local clients release their owners on cache entry and rebuild on history restore. Leaving the page closes the client and its notification owners.
 Transport loss cancels old-generation handles and permits active reconnect with exponential backoff capped at 15 seconds, or manual `retry()`.
-A manual retry or reactivation resets the first delay after a failure to 500 ms.
+The first loss of a live connection waits 125 to 250 ms. A failed initial connection waits 500 ms. Later failures use a random delay between 75% and 100% of the current limit.
+A manual retry, reactivation or 30 seconds of stable operation resets the delay.
 `setActive(false)` and `disconnect()` cancel attempts.
 Permanent endpoint, protocol, capability, TLS, and local network failures require correction and explicit retry.
 A synchronization failure retries with the same backoff, and the connection state keeps its failure, so the user can see it.
@@ -657,4 +659,7 @@ Never resend a mutation or terminal input automatically.
 A command in `HOST_READ_COMMAND_NAMES` only reads host state. After a lost reply, the client waits up to 30 seconds for the reconnect and sends the read again. Only time spent waiting for an active reconnect counts toward this limit. A host that ends an admission closes its channel, so a refused read also follows the reconnect.
 A read sent while the client reconnects by itself waits until it connects, after the recovery barrier. A read of the barrier runs at once.
 A result that does not match the command schema reports `invalid_protocol` and keeps the connection.
-`confirmEventStream()` resolves true when the host channel delivers a frame by its next heartbeat, and false when it stays silent. A client calls it after a device pause, such as a locked screen, and reconnects on false.
+The mobile client requests `host.channel_probe.v1`. On return, `confirmEventStream()` waits up to 1.5 seconds for the reply to its own probe. A timeout starts a new attempt immediately. An unrelated frame cannot confirm a return.
+If the channel receives no frame for 1 second after a request, the client checks the channel once. The probe allows 5 seconds for a reply. A successful probe leaves the original request in progress.
+A probe can queue behind a large upload. While a request of at least 256 KiB is in progress, the client uses the normal channel silence limit and gives a return probe the same time.
+Without the capability, the client checks for a frame by the next heartbeat after a pause.

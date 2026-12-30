@@ -98,6 +98,9 @@ export type HostChannelHandlers = {
 
 export type HostChannelSessionOptions = {
   send(frame: Uint8Array): void;
+  onRequest?:
+    | ((request: HostChannelRequest, bytes: number) => (() => void) | undefined)
+    | undefined;
   handlers: HostChannelHandlers;
   /** Reports a handler failure. Handler failures do not end the channel. */
   onHandlerError(cause: unknown): void;
@@ -134,10 +137,11 @@ export type HostChannelSession = {
 
 export const createHostChannelSession = ({
   send,
+  onRequest,
   handlers,
   onHandlerError,
 }: HostChannelSessionOptions): HostChannelSession => {
-  const requester = createChannelRequester<HostChannelRequest>({ send });
+  const requester = createChannelRequester<HostChannelRequest>({ send, onRequest });
   const taskHandlers = new Map<string, (frame: TaskEventStreamFrame) => void>();
 
   // A host of the same build gets the exact contract schemas, so data that it does not know fails.
@@ -294,6 +298,7 @@ export type OpenHostChannelOptions = {
   onHandlerError(cause: unknown): void;
   /** Runs once a received frame arrives, before the session reads it. */
   onFrame?(): void;
+  onRequest?: HostChannelSessionOptions["onRequest"];
   /** Runs for each loss. The owner ends the channel and decides how to reconnect. */
   onLost(loss: HostChannelLoss): void;
   schedule?(callback: () => void, delayMs: number): () => void;
@@ -325,6 +330,7 @@ export const openHostChannel = async ({
   handlers,
   onHandlerError,
   onFrame,
+  onRequest,
   onLost,
   schedule = scheduleTimeout,
 }: OpenHostChannelOptions): Promise<OpenedHostChannel> => {
@@ -335,6 +341,7 @@ export const openHostChannel = async ({
     cancelSilence = schedule(() => onLost({ reason: "silent" }), HOST_CHANNEL_SILENCE_LIMIT_MS);
   };
   const session = createHostChannelSession({
+    onRequest,
     send: (frame) => {
       if (!socket) throw new Error("The host channel is not open.");
       void socket.send(frame).catch((cause: unknown) => onLost({ reason: "send_failed", cause }));
@@ -363,6 +370,7 @@ export const openHostChannel = async ({
   );
   socket = await open(
     (frame) => {
+      if (signal.aborted) return;
       onFrame?.();
       watchSilence();
       try {
@@ -373,6 +381,7 @@ export const openHostChannel = async ({
     },
     (cause) => onLost({ reason: "closed", cause }),
   );
+  signal.throwIfAborted();
   watchSilence();
   const opened = (handlers.newerHostData === null ? readExact : readWire)(
     hostEventsOpenedSchema,
@@ -390,6 +399,7 @@ export const openHostChannel = async ({
       "The host sent an invalid events.open result.",
       opened.status === "invalid" ? { cause: opened.error } : undefined,
     );
+  signal.throwIfAborted();
   cursors.hostEvents = { hostEpoch: opened.data.hostEpoch, hostEventId: opened.data.hostEventId };
   return {
     session,

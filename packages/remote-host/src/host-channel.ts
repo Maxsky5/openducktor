@@ -63,6 +63,8 @@ export type HostChannelOptions = {
   /** Task leases of this admission or local operator. */
   leases: TaskEventLeaseManager;
   maxLeases?: number;
+  /** Remote clients negotiate probes. Local channels use the same build and always support them. */
+  probeEnabled?: boolean;
   /**
    * Runs a command under the policy of this listener. `signal` aborts when the client cancels a
    * host read or the socket closes during one. It never aborts for a command that can change state.
@@ -346,6 +348,20 @@ const observeRemoteAccess = (socket: HostChannelSocket, id: number): void => {
 const handleRequest = (socket: HostChannelSocket, request: HostChannelRequestMessage): void => {
   const { leases } = socket.data.options;
   switch (request.method) {
+    case "probe":
+      if (socket.data.options.probeEnabled === false) {
+        responderOf(socket).refuse(
+          request.id,
+          remoteFailure(
+            "function_unavailable",
+            "This connection did not request channel probes.",
+            "Reconnect with channel probe support.",
+          ),
+        );
+        return;
+      }
+      sendResult(socket, request.id, null);
+      return;
     case "events.open":
       openEvents(socket, request);
       return;

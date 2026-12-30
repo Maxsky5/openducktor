@@ -1,7 +1,7 @@
 import { isConnectionFailure, runnerUnavailableFor } from "../lib/command-outcome";
 import { errorMessage } from "../lib/errors";
 import { clearUsageReports, refreshUsageReports } from "../queries/usage";
-import { refreshWorkflowMetadata, workflowQueryKeys } from "../queries/workflows";
+import { withWorkflowRecovery } from "../queries/workflows";
 import type {
   AgentSessionLiveAttachInput,
   HostEventEnvelope,
@@ -9,6 +9,7 @@ import type {
 } from "@openducktor/contracts";
 import {
   REMOTE_BASELINE_CAPABILITIES,
+  REMOTE_HOST_CHANNEL_PROBE_CAPABILITY,
   REMOTE_RUNNER_CAPABILITIES,
   REMOTE_PROTOCOL_VERSION,
   REMOTE_HISTORY_SUBAGENTS_CAPABILITY,
@@ -97,12 +98,13 @@ export type RemoteHostConnectionOptions = {
   initialConnect?: RemoteConnectInput | undefined;
 };
 
-const remoteClientHello = (version: string) => ({
+const remoteClientHello = (version: string, clientKind: RemoteClientKind) => ({
   appVersion: version,
   supportedProtocolVersions: [REMOTE_PROTOCOL_VERSION],
   requiredCapabilities: [...REMOTE_BASELINE_CAPABILITIES],
   // Without composer predictions, the client hides their setting.
   optionalCapabilities: [
+    ...(clientKind === "mobile" ? [REMOTE_HOST_CHANNEL_PROBE_CAPABILITY] : []),
     ...REMOTE_RUNNER_CAPABILITIES,
     REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
     REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY,
@@ -152,7 +154,7 @@ export const confirmRemoteAccess = async ({
 }): Promise<void> => {
   const remote = createRemoteHostClient(
     endpoint,
-    remoteClientHello(version),
+    remoteClientHello(version, clientKind),
     transport,
     // The check restores no work, so the admission needs no state recovery.
     async () => {},
@@ -227,33 +229,36 @@ export const createRemoteHostConnection = ({
     // before any recovery step that can fail. `context.hostChanged` covers a new instance ID, and
     // it stays set until a synchronization succeeds, so a retry clears them too.
     if (hostChanged) void clearUsageReports(queryClient);
-    if (queryClient.getQueryData(workflowQueryKeys.catalog))
-      await refreshWorkflowMetadata(queryClient);
-    // State owners must apply stream snapshots before current-state reads.
-    await taskOwners.synchronize();
-    const gaps = new Set(context.hostReplay.gaps);
-    await Promise.all(
-      [...live].map(async (owner) => {
-        const id = owner.input.runnerId;
-        try {
-          if (
-            hostChanged ||
-            gaps.has(liveSessionStreamEventName(owner.input)) ||
-            (!owner.attached && !owner.restoring)
-          )
-            await restoreLive(owner, true);
-          else {
-            owner.attachment.resume();
-            await owner.restoring;
+    const restoreOwners = async () => {
+      await withWorkflowRecovery(queryClient, () => {
+        context.signal.throwIfAborted();
+        return taskOwners.synchronize();
+      });
+      context.signal.throwIfAborted();
+      const gaps = new Set(context.hostReplay.gaps);
+      await Promise.all(
+        [...live].map(async (owner) => {
+          const id = owner.input.runnerId;
+          try {
+            if (
+              hostChanged ||
+              gaps.has(liveSessionStreamEventName(owner.input)) ||
+              (!owner.attached && !owner.restoring)
+            )
+              await restoreLive(owner, true);
+            else {
+              owner.attachment.resume();
+              await owner.restoring;
+            }
+          } catch (error) {
+            if (!runnerUnavailableFor(error, id)) throw error;
+            // The refreshed checkout inventory releases this owner, or its runner returns first.
           }
-        } catch (error) {
-          if (!runnerUnavailableFor(error, id)) throw error;
-          // The refreshed checkout inventory releases this owner, or its runner returns first.
-        }
-      }),
-    );
-    await Promise.all([...recoveryOwners].map((recover) => recover(context.signal)));
-    context.signal.throwIfAborted();
+        }),
+      );
+      await Promise.all([...recoveryOwners].map((recover) => recover(context.signal)));
+      context.signal.throwIfAborted();
+    };
     // Fresh bootstrap reads can await connect; later attempts must recover owners that failed.
     if (context.generation > 1 || context.previousHostInstanceId !== null) {
       const missed =
@@ -261,18 +266,24 @@ export const createRemoteHostConnection = ({
         context.previousHostInstanceId !== context.host.hostInstanceId ||
         context.hostReplay.hostChanged ||
         context.hostReplay.gaps.length > 0;
-      await synchronizeConnectionState(queryClient, controls, missed, {
-        hostChanged,
-        missedEventNames: context.hostReplay.gaps,
-      });
+      await synchronizeConnectionState(
+        queryClient,
+        controls,
+        missed,
+        {
+          hostChanged,
+          missedEventNames: context.hostReplay.gaps,
+        },
+        restoreOwners,
+      );
       context.signal.throwIfAborted();
       // A reset report reads again by itself; a kept one reads again after admission.
       if (!hostChanged) refreshUsageReports(queryClient);
-    }
+    } else await restoreOwners();
   };
   const remote = createRemoteHostClient(
     endpoint,
-    remoteClientHello(version),
+    remoteClientHello(version, clientKind),
     transport,
     synchronize,
     { store: authorizationStore, clientKind },
