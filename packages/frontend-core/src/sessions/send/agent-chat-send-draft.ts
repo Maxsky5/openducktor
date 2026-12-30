@@ -115,25 +115,32 @@ export const resolveAgentChatSendDraftParts = ({
   return reusablePromptMessageParts ?? resolveDraftToUserMessageParts(draft, stageAttachment);
 };
 
-export function modelMentionScope(scope: SessionMentionScope | null | undefined) {
-  const checkout = scope?.modelCheckout;
-  return (
-    checkout && {
-      runnerId: checkout.runnerId,
-      workspaceId: checkout.workspaceId,
-      workingDirectory: scope.workingDirectory ?? checkout.repoPath,
-    }
-  );
+type SubmissionScope =
+  | (RunnerWorkspaceRef & { workingDirectory: string })
+  | { runnerId: string | null };
+
+export function submissionScope(
+  runnerId: string | null,
+  mentions: SessionMentionScope | null | undefined,
+): SubmissionScope {
+  const checkout = mentions?.modelCheckout;
+  if (!checkout || checkout.runnerId !== runnerId) return { runnerId };
+  return {
+    runnerId,
+    workspaceId: checkout.workspaceId,
+    workingDirectory: mentions.workingDirectory ?? checkout.repoPath,
+  };
 }
 
 /** Restored drafts keep only the model identity. Resolve efforts in the sending checkout. */
 async function resolveDraftModelEfforts(
   connection: ClientConnection,
-  scope: (RunnerWorkspaceRef & { workingDirectory: string }) | undefined,
+  scope: SubmissionScope,
   draft: OutgoingComposerDraft,
 ): Promise<OutgoingComposerDraft> {
   if (!draft.segments.some((segment) => segment.kind === "model_mention")) return draft;
-  if (!scope) throw new Error("Select an online checkout before sending model mentions.");
+  if (!("workspaceId" in scope))
+    throw new Error("Select an online checkout before sending model mentions.");
   const segments = await Promise.all(
     draft.segments.map(async (segment) => {
       if (segment.kind !== "model_mention") return segment;
@@ -163,10 +170,10 @@ async function resolveDraftModelEfforts(
 /** Resolve every device reference before starting the first upload. */
 export async function prepareSubmissionDraft(
   connection: ClientConnection,
-  runnerId: string | null,
+  scope: SubmissionScope,
   input: OutgoingComposerDraft,
-  scope: (RunnerWorkspaceRef & { workingDirectory: string }) | undefined,
 ): Promise<OutgoingComposerDraft> {
+  const { runnerId } = scope;
   const draft = await resolveDraftModelEfforts(connection, scope, input);
   if (!draft.attachments?.length) return draft;
   const attachments = await Promise.all(

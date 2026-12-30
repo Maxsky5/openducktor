@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { MODEL_DELEGATION_GUIDANCE } from "@openducktor/contracts";
+import {
+  deferredDelegationReminder,
+  formatPromptModelMention,
+  MODEL_DELEGATION_GUIDANCE,
+} from "@openducktor/contracts";
 import { codexWorkflowContext, codexTurnContext } from "./codex-workflow-context";
 
 test("preserves a full Unicode workflow prompt within native fragment limits across revisions", () => {
@@ -23,9 +27,20 @@ test("preserves a full Unicode workflow prompt within native fragment limits acr
 
 test("repository turns name deferred tools only when the shared instructions do not already cover them", () => {
   const scope = { kind: "repository", workspaceId: "demo" } as const;
-  const plain = codexTurnContext(scope, undefined, false);
+  const plain = codexTurnContext(deferredDelegationReminder(scope, "Review"), undefined, false);
   expect(plain?.["openducktor-delegation"]?.value).toContain("odt_list_subagent_models");
-  const guided = codexTurnContext(scope, "Repo rules.\n" + MODEL_DELEGATION_GUIDANCE, false);
+  const mention = formatPromptModelMention({
+    runtimeKind: "codex",
+    runtimeProfileId: "codex",
+    providerId: "p",
+    modelId: "a",
+    efforts: [],
+  });
+  const guided = codexTurnContext(
+    deferredDelegationReminder(scope, mention),
+    "Repo rules.\n" + MODEL_DELEGATION_GUIDANCE,
+    false,
+  );
   expect(guided).not.toHaveProperty("openducktor-delegation");
   expect(Object.values(guided ?? {})[0]?.value).toContain(MODEL_DELEGATION_GUIDANCE);
 });

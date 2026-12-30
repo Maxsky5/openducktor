@@ -2,9 +2,9 @@ import { Effect } from "effect";
 import { join } from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
 import type { WorkspaceSessionLaunchRequest } from "@openducktor/contracts";
-import type { Scenario } from "@openducktor/mcp-server/src/evals/scenarios";
+import type { McpRequestObserver } from "@openducktor/mcp-server";
 import type { readEvaluationProfile } from "./profiles";
-import { createEvaluationBridge } from "./bridge";
+import { createEvaluationBridge, type DelegationSimulation } from "./bridge";
 import { createNodeEffectHostCommandRouter } from "../composition/node/create-node-effect-host-command-router";
 import { observeTurn } from "./turn";
 import { createSharedSettingsFixture } from "../test-support/shared-settings-fixture";
@@ -14,7 +14,10 @@ import { initGitRepository } from "../test-support/git-repository-fixture";
 import { TEST_RUNNER_ID } from "../test-support/runner-id";
 import { createBrowserEngineTestDouble } from "../test-support/browser-engine-test-double";
 
-type Target = Exclude<Effect.Success<ReturnType<typeof readEvaluationProfile>>, { list: unknown }>;
+export type EvaluationTarget = Exclude<
+  Effect.Success<ReturnType<typeof readEvaluationProfile>>,
+  { list: unknown }
+>;
 
 async function prepareWorkspace(cwd: string) {
   const root = join(cwd, crypto.randomUUID());
@@ -41,7 +44,7 @@ async function prepareWorkspace(cwd: string) {
 }
 
 function workspaceRequest(
-  { model, effort, profile }: Target,
+  { model, effort, profile }: EvaluationTarget,
   prompt: string,
 ): WorkspaceSessionLaunchRequest {
   const { runtimeKind, id: runtimeProfileId } = profile;
@@ -65,10 +68,22 @@ function workspaceRequest(
   };
 }
 
-export async function evaluateWorkspace(scenario: Scenario, cwd: string, target: Target) {
+export async function runWorkspaceTurn({
+  prompt,
+  cwd,
+  target,
+  tools,
+  observe,
+}: {
+  prompt: string;
+  cwd: string;
+  target: EvaluationTarget;
+  tools: DelegationSimulation;
+  observe: McpRequestObserver;
+}) {
   const { root, configRoot } = await prepareWorkspace(cwd);
   const { runtimeProfileSource, processEnv, redact } = target;
-  const bridge = createEvaluationBridge(scenario);
+  const bridge = createEvaluationBridge(tools, observe);
   const turn = observeTurn(target.profile.id, redact);
   const router = await Effect.runPromise(
     createNodeEffectHostCommandRouter({
@@ -81,7 +96,7 @@ export async function evaluateWorkspace(scenario: Scenario, cwd: string, target:
       processEnv: { ...processEnv, OPENDUCKTOR_CONFIG_DIR: configRoot },
       mcpBridgeDiscoveryMode: "production",
       runtimeProfileSource,
-      mcpHostBridge: bridge.create,
+      ...bridge,
       onBackgroundFailure: (err) => Effect.sync(() => turn.fail(err.message)),
       taskEventPublicationReporter: { report: () => Effect.void },
       terminalPty: { start: () => Effect.die("No terminal in evals") },
@@ -93,12 +108,12 @@ export async function evaluateWorkspace(scenario: Scenario, cwd: string, target:
     await Effect.runPromise(router.initialize());
     await turn.waitForRuntime();
     const result = await Effect.runPromise(
-      router.dispatch("workspace_session_launch", workspaceRequest(target, scenario.prompt)),
+      router.dispatch("workspace_session_launch", workspaceRequest(target, prompt)),
     );
 
     if (result.status !== "completed")
       throw new Error(redact(result.failure?.message ?? "Workspace launch did not complete."));
-    return bridge.grade(await turn.waitForAnswer());
+    return await turn.waitForAnswer();
   } finally {
     await Effect.runPromise(router.dispose());
   }

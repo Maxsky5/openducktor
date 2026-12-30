@@ -4,13 +4,6 @@ import { RUNTIME_DESCRIPTORS_BY_KIND } from "./runtime-descriptors";
 import { agentModelSelectionSchema } from "./agent-session-schemas";
 import { parseJsonWith } from "./json-text";
 
-export const MODEL_DELEGATION_GUIDANCE = [
-  "Use odt_start_subagent once per requested model. No substitutes, native agents or CLI.",
-  "A mention with efforts is resolved. Skip lookup. Only for missing IDs or efforts use odt_list_subagent_models once by name.",
-  "Choose ONE effort per model ([] means null). If the requested effort isn't listed, report it as unavailable without launching.",
-  "Launch independent tasks in parallel. Split edits by file. Follow next. Never poll.",
-].join(" ");
-
 export const modelTargetSchema = agentModelSelectionSchema
   .pick({ runtimeKind: true, runtimeProfileId: true, providerId: true, modelId: true })
   .required()

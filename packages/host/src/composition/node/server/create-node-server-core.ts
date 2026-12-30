@@ -66,10 +66,7 @@ import { createNodeWorkspaceSessionPersistence } from "./node-workspace-session-
 import { createNodeWorkspaceSessionServices } from "./node-workspace-session-services";
 import { createWorkflowWorkspaceObservation } from "./workflow-workspace-observation";
 
-/**
- * The composition root of the server. It owns the task store, the workflows, and the clients, and
- * reaches the runner only through the server end of the runner link.
- */
+/** The server owns the task store, workflows, and clients. It reaches the runner through the link. */
 export const createNodeServerCore = (
   input: NodeServerCoreInput,
   storage: NodeServerStorage,
@@ -461,6 +458,7 @@ const buildNodeServerCore = (
   });
   const server = createNodeServerRouter(
     {
+      mcpDelegation: input.mcpDelegation,
       ports,
       settingsConfig,
       gitProviders,

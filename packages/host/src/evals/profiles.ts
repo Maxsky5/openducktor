@@ -9,7 +9,7 @@ import {
   createNodeRuntimeProfileService,
   type NodeRuntimeProfileSource,
 } from "../composition/node/runner/node-runtime-profile-composition";
-import { resolveOpenDucktorBaseDir } from "../config/openducktor-config-dir";
+import { admitConfigDirScope, resolveOpenDucktorBaseDir } from "../config/openducktor-config-dir";
 import {
   runnerStoreSchema,
   runnerIdentity,
@@ -61,6 +61,7 @@ export function selectModel<
 export const readEvaluationProfile = (options: NativeOptions, cwd: string) =>
   Effect.scoped(
     Effect.gen(function* () {
+      if (options["allow-production-config"]) admitConfigDirScope("dev", true);
       const configRoot = resolveOpenDucktorBaseDir(
         options["allow-production-config"] ? "production" : "dev",
       );

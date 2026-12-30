@@ -1,42 +1,65 @@
-import { z } from "zod";
-import type { Scenario } from "@openducktor/mcp-server/src/evals/scenarios";
-import { createScenarioRecorder } from "@openducktor/mcp-server/src/evals/recorder";
+import type {
+  SubagentModelPage,
+  SubagentModelSearch,
+  SubagentStartInput,
+  SubagentStartReply,
+  SendSessionMessageInput,
+  SendSessionMessageResult,
+} from "@openducktor/contracts";
+import type { McpRequestObserver } from "@openducktor/mcp-server";
+import { Effect } from "effect";
 import { createMcpHostBridgeServer } from "../adapters/mcp/mcp-host-bridge-server";
+import type { CreateNodeHostCommandRouterInput } from "../composition/node/node-host-command-router-types";
+import { HostValidationError } from "../effect/host-errors";
 
-const messageSchema = z.discriminatedUnion("method", [
-  z.object({ method: z.literal("tools/list") }),
-  z.object({
-    method: z.literal("tools/call"),
-    params: z.object({ name: z.string(), arguments: z.json().optional() }),
-  }),
-]);
+export type DelegationSimulation = {
+  search(input: SubagentModelSearch): SubagentModelPage;
+  launch(input: SubagentStartInput): SubagentStartReply;
+  send(input: SendSessionMessageInput): SendSessionMessageResult;
+};
 
-export function createEvaluationBridge(scenario: Scenario) {
-  const recorder = createScenarioRecorder(scenario);
-  let listed = false;
-  const create: typeof createMcpHostBridgeServer = (input) =>
-    createMcpHostBridgeServer({
-      ...input,
-      requestBridge(message, bridge) {
-        const parsed = messageSchema.safeParse(message);
-        if (!parsed.success) return bridge;
-        if (parsed.data.method === "tools/list") {
-          listed = true;
-          return bridge;
-        }
-        const { name, arguments: args } = parsed.data.params;
-        const { attempt } = recorder.record(name, JSON.stringify(args ?? {}), null);
-        return async (url) => recorder.respond(attempt, url);
-      },
-    });
+const reject = () =>
+  Effect.fail(
+    new HostValidationError({
+      field: "tool",
+      message: "This tool is unavailable during evaluation.",
+    }),
+  );
+const simulate = <T>(call: () => T) =>
+  Effect.try({
+    try: call,
+    catch: (cause) =>
+      new HostValidationError({
+        field: "tool",
+        message: cause instanceof Error ? cause.message : String(cause),
+      }),
+  });
+
+export function createEvaluationBridge(
+  tools: DelegationSimulation,
+  observe: McpRequestObserver,
+): Required<Pick<CreateNodeHostCommandRouterInput, "mcpHostBridge" | "mcpDelegation">> {
   return {
-    create,
-    grade(answer: string) {
-      if (!listed)
-        throw new Error(
-          "The runtime did not load the evaluation MCP tools. Check the runtime configuration.",
-        );
-      return { ...recorder.grade(answer), tokens: null };
+    mcpHostBridge: (input) =>
+      createMcpHostBridgeServer({
+        ...input,
+        observe,
+        bridgeService: { ...input.bridgeService, invoke: reject, invokeBrowserTool: reject },
+      }),
+    mcpDelegation: {
+      subagents: {
+        odt_list_subagent_models: (_, input) => simulate(() => tools.search(input)),
+        odt_start_subagent: (_, input) => simulate(() => tools.launch(input)),
+        odt_answer_subagent_question: reject,
+        odt_get_subagent: reject,
+        odt_stop_subagent: reject,
+      },
+      sessionTools: {
+        send: (_, caller, input) => (caller?.direct ? simulate(() => tools.send(input)) : reject()),
+        read: reject,
+        list: reject,
+        wait: reject,
+      },
     },
   };
 }

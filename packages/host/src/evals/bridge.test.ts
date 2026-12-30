@@ -4,86 +4,106 @@ import {
   ODT_MCP_TOOL_NAMES,
   RUNTIME_HOST_TRAITS_BY_KIND,
 } from "@openducktor/contracts";
-import { scenarios } from "@openducktor/mcp-server/src/evals/scenarios";
+import { Effect } from "effect";
+import { createMcpHostBridgeServer } from "../adapters/mcp/mcp-host-bridge-server";
+import { callMcp, sendMcpRequest } from "../adapters/mcp/test-support/mcp-http-client";
+import { z } from "zod";
 import { withMcpBridge, claudeEnv } from "../adapters/mcp/test-support/mcp-bridge";
-import { callMcp } from "../adapters/mcp/test-support/mcp-http-client";
-import { createEvaluationBridge } from "./bridge";
+
+const launchArgs = z.object({ clientRequestId: z.string() });
+const requestSchema = z.discriminatedUnion("method", [
+  z.object({ method: z.literal("tools/list") }),
+  z.object({ method: z.literal("tools/call"), params: z.object({ arguments: launchArgs }) }),
+]);
+const launchResponse = z.object({
+  result: z.object({ structuredContent: z.object({ runId: z.string() }) }),
+});
+const responseSchema = z.object({
+  result: z.object({ tools: z.array(z.object({ name: z.string() })) }),
+});
 
 test.each([...knownRuntimeKindSchema.options])(
-  "%s gets the repository tools and concurrent calls keep their own arguments",
+  "observes the actual tool list and concurrent %s responses",
   async (runtime) => {
-    const scenario = scenarios[1]!;
-    const evaluation = createEvaluationBridge(scenario);
+    const caller = RUNTIME_HOST_TRAITS_BY_KIND[runtime].mcpCaller;
+    const meta = caller.source === "call_meta" ? { [caller.metaKey]: "parent" } : {};
     const env = {
       ...claudeEnv("parent"),
       ODT_RUNTIME_KIND: runtime,
       ODT_RUNTIME_CALLER_BINDING_ID: "parent",
     };
-    const caller = RUNTIME_HOST_TRAITS_BY_KIND[runtime].mcpCaller;
-    const meta = caller.source === "call_meta" ? { [caller.metaKey]: "parent" } : {};
+    const calls: string[] = [];
+    let tools: string[] = [];
     await withMcpBridge(
       async (url) => {
-        const list = await callMcp(url, env, "tools/list");
-        expect(Object(list).tools.map((tool: { name: string }) => tool.name)).toEqual([
-          ...ODT_MCP_TOOL_NAMES,
-        ]);
+        await callMcp(url, env, "tools/list");
         await Promise.all(
-          scenario.targets.map(
-            ({ efforts, runtimeKind, runtimeProfileId, modelId, providerId }, i) =>
-              callMcp(url, env, "tools/call", {
-                name: "odt_start_subagent",
-                _meta: meta,
-                arguments: {
-                  title: "Review",
-                  clientRequestId: String(i),
-                  prompt: "Review client.ts",
-                  model: {
-                    runtimeKind,
-                    runtimeProfileId,
-                    modelId,
-                    providerId,
-                    effort: efforts[0] ?? null,
-                  },
-                },
-              }),
+          ["a", "b"].map((id) =>
+            callMcp(url, env, "tools/call", {
+              name: "odt_start_subagent",
+              _meta: meta,
+              arguments: {
+                title: "Review",
+                clientRequestId: id,
+                prompt: "Review client.ts",
+                model: { modelId: "atlas", providerId: "p", effort: "high" },
+              },
+            }),
           ),
         );
       },
-      { createBridge: evaluation.create },
+      {
+        createBridge: (input) =>
+          createMcpHostBridgeServer({
+            ...input,
+            observe: (request) => {
+              const message = requestSchema.parse(request);
+              if (message.method === "tools/list")
+                return (response) => {
+                  tools = responseSchema.parse(response).result.tools.map((tool) => tool.name);
+                };
+              const id = message.params.arguments.clientRequestId;
+              return (response) => {
+                calls.push(
+                  id + "-" + launchResponse.parse(response).result.structuredContent.runId,
+                );
+              };
+            },
+          }),
+        invokeSessionTool: (_, body) =>
+          Effect.succeed({
+            returned: "started",
+            status: "starting",
+            next: "Wait",
+            runId: launchArgs.parse(body).clientRequestId,
+            subagentId: "worker",
+          }),
+      },
     );
-    expect(evaluation.grade("Started.")).toMatchObject({
-      passed: true,
-      firstTry: true,
-      launches: 3,
-    });
+    expect(tools).toEqual([...ODT_MCP_TOOL_NAMES]);
+    expect(calls.sort()).toEqual(["a-a", "b-b"]);
   },
 );
-test("the session tool filter is authoritative and rejected calls still count", async () => {
-  const evaluation = createEvaluationBridge(scenarios[0]!);
-  const env = { ...claudeEnv("parent"), ODT_ALLOWED_TOOLS: "odt_start_subagent" };
+
+test("no successful listing is observed when workspace validation fails", async () => {
+  const responses: unknown[] = [];
   await withMcpBridge(
     async (url) => {
-      const list = await callMcp(url, env, "tools/list");
-      expect(Object(list).tools.map((tool: { name: string }) => tool.name)).toEqual([
-        "odt_start_subagent",
-      ]);
-      const { efforts: _, modelName: __, profileName: ___, ...model } = scenarios[0]!.targets[0]!;
-      expect(
-        await callMcp(url, env, "tools/call", {
-          name: "odt_start_subagent",
-          arguments: {
-            title: "Review",
-            clientRequestId: "once",
-            prompt: "Review client.ts",
-            model,
+      const answer = await sendMcpRequest(url, {
+        env: { ...claudeEnv("parent"), ODT_WORKSPACE_ID: "unknown" },
+        message: { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+      });
+      expect(answer.status).toBe(503);
+    },
+    {
+      createBridge: (input) =>
+        createMcpHostBridgeServer({
+          ...input,
+          observe: () => (reply) => {
+            responses.push(reply);
           },
         }),
-      ).toMatchObject({ isError: true });
     },
-    { createBridge: evaluation.create },
   );
-  expect(evaluation.grade("")).toMatchObject({ passed: false, missingEfforts: 1, invalidCalls: 1 });
-});
-test("a missing MCP connection cannot pass the no-delegation control", () => {
-  expect(() => createEvaluationBridge(scenarios[11]!).grade("An answer.")).toThrow("did not load");
+  expect(responses).toEqual([]);
 });

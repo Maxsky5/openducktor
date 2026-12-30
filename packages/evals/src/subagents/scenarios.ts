@@ -1,8 +1,16 @@
 import {
+  ODT_SUBAGENT_TOOL_NAMES,
   formatPromptModelMention,
   formatSessionLink,
   type SubagentModelPage,
 } from "@openducktor/contracts";
+
+export const evaluationToolNames = [
+  ...ODT_SUBAGENT_TOOL_NAMES,
+  "odt_send_session_message",
+  "odt_wait_session_reply",
+  "odt_read_session",
+];
 
 type Model = SubagentModelPage["models"][number];
 const model = (

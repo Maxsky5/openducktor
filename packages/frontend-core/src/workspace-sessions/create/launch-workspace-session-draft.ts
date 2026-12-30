@@ -26,7 +26,7 @@ import {
   type AgentChatSendDraftInput,
   createAgentChatSendAttachmentStager,
   prepareSubmissionDraft,
-  modelMentionScope,
+  submissionScope,
   resolveAgentChatSendDraftParts,
 } from "../../sessions/send/agent-chat-send-draft";
 import { installStartupSessionRepair } from "../../sessions/startup/repair-startup-session";
@@ -156,9 +156,8 @@ export async function submitWorkspaceSessionDraft({
     throw new Error("The checkout changed. Review the draft before sending it.");
   const captured = await prepareSubmissionDraft(
     connection,
-    checkout.runnerId,
+    submissionScope(checkout.runnerId, sessionMentionScope),
     messageComposer ?? submittedComposer,
-    modelMentionScope(sessionMentionScope),
   );
   const draft = !sessionMentionScope?.directory
     ? captured

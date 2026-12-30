@@ -1,3 +1,4 @@
+import type { McpDelegationTools } from "../../../application/mcp/odt-mcp-bridge-tool-context";
 import type { Effect } from "effect";
 import type { HostOperationErrorAggregate } from "../../../effect/host-errors";
 import type { EffectHostCommandRouter } from "../../../interface/router/host-command-router";
@@ -17,6 +18,7 @@ import type { HostLifecycleLogger } from "../../host-lifecycle";
 
 /** The inputs of the host process that the server core reads. */
 export type NodeServerCoreInput = {
+  mcpDelegation?: McpDelegationTools | undefined;
   /** The fetch of the Azure DevOps and GitLab REST adapters. */
   gitProviderFetch?: GitProviderFetch | undefined;
   eventBus: HostEventBusPort;

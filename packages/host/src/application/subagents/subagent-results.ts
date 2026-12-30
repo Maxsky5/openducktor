@@ -5,8 +5,8 @@ import {
   isJsonObject,
   jsonValuesEqual,
   type SubagentStartReply,
-  SUBAGENT_RUNNING_NEXT,
-  SUBAGENT_TIMEOUT_NEXT,
+  launchGuidance,
+  SUBAGENT_INSPECT_NEXT as inspectRun,
   subagentToolRun,
   fitsModelToolResponse,
   odtStructuredToolResult,
@@ -79,7 +79,6 @@ export function resultNotice(
   };
 }
 
-const inspectRun = "Use odt_get_subagent with this subagentId and runId for details.";
 const compactProblem = {
   reason: "The problem details exceed the 4096-byte response limit.",
   correction: inspectRun,
@@ -107,39 +106,12 @@ export function fitsLaunchFailure(view: SubagentRun) {
   });
 }
 
-function withNext(input: SubagentStartReply): SubagentStartReply {
-  if (input.returned === "started" || input.returned === "completed") return input;
-  const { run } = input;
-  if (
-    input.returned === "uncertain" ||
-    run.status === "unconfirmed" ||
-    run.status === "delivery_unknown"
-  )
-    return { ...input, next: "Report the uncertain status to the user. Do not repeat the launch." };
-  if (run.pendingInput.length) {
-    const canAnswer = run.pendingInput.some((item) => item.parentCanAnswer);
-    return {
-      ...input,
-      next: canAnswer
-        ? run.questions.length
-          ? "Use odt_answer_subagent_question if the instructions give the answer. Otherwise let the user decide."
-          : inspectRun
-        : "Let the user handle the pending request. Do not poll.",
-    };
-  }
-  if (run.status === "succeeded" || run.status === "failed" || run.status === "cancelled")
-    return input;
-  return {
-    ...input,
-    next: input.returned === "timeout" ? SUBAGENT_TIMEOUT_NEXT : SUBAGENT_RUNNING_NEXT,
-  };
-}
-
 /** Inline answers have their own text budget. Keep the full status available for inspection. */
 export function launchReply(
   launch: SubagentStartReply,
 ): Effect.Effect<SubagentStartReply, HostValidationError> {
-  const input = withNext(launch);
+  const next = launchGuidance(launch);
+  const input = next ? { ...launch, next } : launch;
   if (input.returned === "started") return Effect.succeed(input);
   const inlineAnswer = input.returned === "completed" && input.result.outcome === "succeeded";
   if (!inlineAnswer && fits(input)) return Effect.succeed(input);

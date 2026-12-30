@@ -2,7 +2,7 @@ import {
   type AgentSessionUserMessagePart,
   SUBAGENT_QUESTION_GUIDANCE,
   MODEL_DELEGATION_GUIDANCE,
-  modelMentions,
+  repositoryDelegationGuidance,
 } from "@openducktor/contracts";
 import { serializeAgentUserMessagePartsToText } from "@openducktor/core";
 import { Effect } from "effect";
@@ -20,9 +20,12 @@ export function withModelMentionGuidance(
   prompt: string | undefined,
   parts: readonly AgentSessionUserMessagePart[],
 ) {
-  if (!parts.some((part) => part.kind === "text" && modelMentions(part.text).length > 0))
-    return prompt;
-  return prompt ? `${prompt}\n\n${MODEL_DELEGATION_GUIDANCE}` : MODEL_DELEGATION_GUIDANCE;
+  for (const part of parts) {
+    if (part.kind !== "text") continue;
+    const guidance = repositoryDelegationGuidance(part.text);
+    if (guidance) return prompt ? `${prompt}\n\n${guidance}` : guidance;
+  }
+  return prompt;
 }
 
 export function literalSubagentParts(

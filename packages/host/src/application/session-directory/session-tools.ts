@@ -25,7 +25,7 @@ import {
   type SendSessionMessageResult,
   type SessionDirectoryEntry,
   SESSION_WAIT_TIMEOUT_MS,
-  SUBAGENT_RUNNING_NEXT,
+  followUpGuidance,
   TASK_CLOSED_STATE,
   type WaitSessionReplyInput,
   type WaitSessionReplyResult,
@@ -411,7 +411,10 @@ export const createSessionTools = (
           const sent: SendSessionMessageResult = { sendId, delivery };
           const pause = queueOf(messageTargetRef)?.pause;
           if (pause) sent.queuePaused = pause.message;
-          else if (delegated && delivery !== "uncertain") sent.note = SUBAGENT_RUNNING_NEXT;
+          else if (delegated) {
+            const note = followUpGuidance(delivery);
+            if (note) sent.note = note;
+          }
           return sent;
         }),
       );

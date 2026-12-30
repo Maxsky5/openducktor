@@ -31,7 +31,7 @@ import {
   type AgentChatSendDraftInput,
   createAgentChatSendAttachmentStager,
   prepareSubmissionDraft,
-  modelMentionScope,
+  submissionScope,
   resolveAgentChatSendDraftParts,
 } from "./agent-chat-send-draft";
 import { readRuntimeProfileStatus } from "../../lib/runtime-readiness";
@@ -157,9 +157,8 @@ export function useAgentChatSend({
             });
       return prepareSubmissionDraft(
         connection,
-        runnerId,
+        submissionScope(runnerId, sessionMentionScope),
         resolved,
-        modelMentionScope(sessionMentionScope),
       );
     },
     [queryClient, sessionMentionScope, connection, runnerId, literal],

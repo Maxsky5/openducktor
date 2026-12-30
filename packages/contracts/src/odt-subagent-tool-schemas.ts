@@ -11,9 +11,6 @@ import {
   subagentProblemSchema,
 } from "./managed-subagent-schemas";
 
-export const SUBAGENT_RUNNING_NEXT =
-  "Result arrives automatically. Do not poll or resend. Continue other work or end your turn.";
-export const SUBAGENT_TIMEOUT_NEXT = "The wait expired. Still running. " + SUBAGENT_RUNNING_NEXT;
 export const SUBAGENT_MODEL_PAGE_LIMIT = 8;
 export const SUBAGENT_MODEL_PAGE_BYTES = 4096;
 const encoder = new TextEncoder();

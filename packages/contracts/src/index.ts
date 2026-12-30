@@ -147,6 +147,7 @@ export * from "./session-snooze-schemas";
 export * from "./managed-subagent-schemas";
 export * from "./subagent-policy-schemas";
 export * from "./model-mention";
+export * from "./delegation-guidance";
 export * from "./model-availability";
 export * from "./odt-subagent-tool-schemas";
 export * from "./subagent-notice";

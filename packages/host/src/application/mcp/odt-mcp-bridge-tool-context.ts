@@ -103,6 +103,11 @@ export type CreateOdtMcpToolContextInput = {
   workspaceSettingsService: OdtMcpWorkspaceSettingsService;
 };
 
+export type McpDelegationTools = {
+  sessionTools: SessionTools;
+  subagents: NonNullable<CreateOdtMcpToolContextInput["subagents"]>;
+};
+
 export const createOdtMcpToolContext = ({
   taskWorkflows,
   workspaceWorkflows,

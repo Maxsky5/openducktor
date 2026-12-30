@@ -3,19 +3,12 @@ import { z } from "zod";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Effect } from "effect";
-import { evaluate } from "@openducktor/mcp-server/src/evals/run";
-import { scenarios, type Scenario } from "@openducktor/mcp-server/src/evals/scenarios";
-import { createEvalSession } from "@openducktor/mcp-server/src/evals/session";
-import { evaluateWorkspace } from "./workspace";
-import { readEvaluationProfile } from "./profiles";
-import { admitConfigDirScope } from "../config/openducktor-config-dir";
-
-const baselineSchema = z.object({
-  mode: z.enum(["workspace", "chat-completions"]),
-  model: z.string(),
-  results: z.array(z.object({ id: z.string(), passed: z.boolean() })),
-});
+import { evaluate } from "./adapters/chat-completions";
+import { scenarios } from "./subagents/scenarios";
+import { createEvalSession } from "./adapters/session";
+import { evaluateWorkspace } from "./adapters/workspace";
+import { resolveEvaluationRuntime } from "@openducktor/host/evaluation";
+import { type Evaluate, type Sample, report, baselineSchema } from "./report";
 
 async function main() {
   const { values } = parseArgs({
@@ -65,18 +58,15 @@ Use --dry-run to inspect the Chat Completions input or set ODT_EVAL_URL and pass
   const cwd = await mkdtemp(join(tmpdir(), "odt-eval-"));
   try {
     let model: string;
-    let run: (scenario: Scenario) => ReturnType<typeof evaluate>;
+    let run: Evaluate;
     if (native || values.list || !values.model) {
-      if (values["allow-production-config"]) admitConfigDirScope("dev", true);
-      const resolved = await Effect.runPromise(readEvaluationProfile(values, cwd));
+      const resolved = await resolveEvaluationRuntime(values, cwd);
       if ("list" in resolved) {
         console.log(JSON.stringify(resolved.list, null, 2));
         return;
       }
-      const { profile, model: target, effort } = resolved;
-      model =
-        [profile.id, target.providerId, target.modelId].join("/") + (effort ? "#" + effort : "");
-      run = (scenario) => evaluateWorkspace(scenario, cwd, resolved);
+      model = resolved.model;
+      run = (scenario) => evaluateWorkspace(scenario, resolved);
     } else {
       const endpoint = process.env.ODT_EVAL_URL;
       if (!endpoint || values.effort)
@@ -92,7 +82,7 @@ Use --dry-run to inspect the Chat Completions input or set ODT_EVAL_URL and pass
       : null;
     if (baseline && (baseline.model !== model || baseline.mode !== mode))
       throw new Error("Use the same mode and model as the baseline.");
-    const results: Awaited<ReturnType<typeof evaluate>>[] = [];
+    const results: Sample[] = [];
     for (const scenario of selected) {
       for (let i = 0; i < samples; i++) {
         console.error(model, scenario.id, i + 1, "/", samples);
@@ -101,42 +91,9 @@ Use --dry-run to inspect the Chat Completions input or set ODT_EVAL_URL and pass
         results.push(result);
       }
     }
-    const regressions = selected
-      .filter((s) => {
-        const before = baseline?.results.filter((r) => r.id === s.id);
-        return (
-          before?.length &&
-          before.every((r) => r.passed) &&
-          results.some((r) => r.id === s.id && !r.passed)
-        );
-      })
-      .map((s) => s.id);
-    const passed = results.filter((r) => r.passed).length;
-    const launches = results.filter((result) => result.firstTry !== null);
-    const metrics = {
-      firstTryRate: launches.length
-        ? launches.filter((result) => result.firstTry).length / launches.length
-        : null,
-      launches: results.reduce((sum, r) => sum + r.launches, 0),
-      missingEfforts: results.reduce((sum, r) => sum + r.missingEfforts, 0),
-      invalidCalls: results.reduce((sum, r) => sum + r.invalidCalls, 0),
-      extraLookups: results.reduce((sum, r) => sum + r.extraLookups, 0),
-      redundantLookups: results.reduce((sum, r) => sum + r.redundantLookups, 0),
-      repeatedLookups: results.reduce((sum, r) => sum + r.repeatedLookups, 0),
-      invalidLookups: results.reduce((sum, r) => sum + r.invalidLookups, 0),
-      polls: results.reduce((sum, r) => sum + r.polls, 0),
-      tokens: results.some((r) => r.tokens === null)
-        ? null
-        : results.reduce((sum, r) => sum + r.tokens!, 0),
-    };
-    console.log(
-      JSON.stringify(
-        { mode, model, passed, total: results.length, metrics, regressions, results },
-        null,
-        2,
-      ),
-    );
-    if (passed < results.length) process.exitCode = 1;
+    const summary = report(mode, model, selected, results, baseline);
+    console.log(JSON.stringify(summary, null, 2));
+    if (summary.passed < results.length) process.exitCode = 1;
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }

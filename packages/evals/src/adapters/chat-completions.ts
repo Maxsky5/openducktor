@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type Scenario } from "./scenarios";
+import { type Scenario } from "../subagents/scenarios";
 import { createEvalSession } from "./session";
 
 const completionSchema = z.object({

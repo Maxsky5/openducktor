@@ -10,6 +10,7 @@ import type {
   SubagentModelSearch,
 } from "@openducktor/contracts";
 import {
+  modelSearchGuidance,
   fitsModelToolResponse,
   isSubagentModelTool,
   odtStructuredToolResult,
@@ -28,15 +29,8 @@ export function withModelSearchNext(
   { query, cursor }: SubagentModelSearch,
   page: SubagentModelPage,
 ): SubagentModelPage {
-  if (!query || cursor || page.problem || page.remaining || page.nextCursor) return page;
-  const term = query.toLowerCase();
-  const exact = page.models.filter(
-    (model) => model.modelId.toLowerCase() === term || model.modelName.toLowerCase() === term,
-  );
-  if (page.models.length && exact.length !== 1) return page;
-  const next = exact.length
-    ? "Use the exact match with odt_start_subagent. Choose one effort or null for []. Skip further searches."
-    : "No match in this scope. Report the model as unavailable. Do not retry or launch.";
+  const next = modelSearchGuidance({ query, cursor }, page);
+  if (!next) return page;
   const guided = { ...page, next };
   return fitsModelToolResponse(odtStructuredToolResult(guided)) ? guided : page;
 }

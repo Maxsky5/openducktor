@@ -4,8 +4,7 @@ import type { HookCallback, McpServerConfig, Options } from "@anthropic-ai/claud
 import {
   type ClaudePolicyFields,
   CLAUDE_RUNTIME_DESCRIPTOR,
-  MODEL_DELEGATION_GUIDANCE,
-  modelMentions,
+  repositoryDelegationGuidance,
   ODT_WORKFLOW_DESIGNER_APPROVAL_TOOL_NAMES,
   ODT_WORKFLOWS_MCP_SERVER_NAME,
   type SessionMcpNotice,
@@ -89,12 +88,13 @@ const buildClaudeOpenDucktorRuntimePrompt = (workingDirectory: string): string =
 
 // Claude reads the system prompt at launch. Repository chats can select models on later turns.
 const guideModelMentions: HookCallback = async (input) => {
-  if (input.hook_event_name !== "UserPromptSubmit" || !modelMentions(input.prompt).length)
-    return {};
+  if (input.hook_event_name !== "UserPromptSubmit") return {};
+  const additionalContext = repositoryDelegationGuidance(input.prompt);
+  if (!additionalContext) return {};
   return {
     hookSpecificOutput: {
       hookEventName: "UserPromptSubmit",
-      additionalContext: MODEL_DELEGATION_GUIDANCE,
+      additionalContext,
     },
   };
 };

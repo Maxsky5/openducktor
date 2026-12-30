@@ -161,7 +161,7 @@ ODT_LIVE_CLAUDE="/path/to/claude" \
 
 ## Subagent tool evaluations
 
-The [12 scenarios](../packages/mcp-server/src/evals/scenarios.ts) test [subagent tools](external-mcp.md#subagent-tools) with the delegation instructions and MCP tool definitions from this checkout. A real parent model calls the local MCP server. The evaluator records each tool call before MCP input validation. It simulates the catalog, child launches, and follow-up replies. Other OpenDucktor tool calls fail the sample. The provider can charge for parent model requests.
+The [12 scenarios](../packages/evals/src/subagents/scenarios.ts) test [subagent tools](external-mcp.md#subagent-tools) with the delegation instructions and MCP tool definitions from this checkout. A real parent model calls the local MCP server. The evaluator records each tool call before MCP input validation. It simulates the catalog, child launches, and follow-up replies. Other OpenDucktor tool calls fail the sample. The provider can charge for parent model requests.
 
 ### Use a runner profile
 
@@ -177,7 +177,7 @@ Use `--runtime` for the default profile or `--profile <id>` for a named profile.
 
 The evaluator reads `runner.sqlite` in the [selected config directory](../CONTRIBUTING.md) in read-only mode. It uses the development directory unless the runner sets `OPENDUCKTOR_CONFIG_DIR`. To select the production root, follow the config directory instructions in that guide and use `--allow-production-config`. Use the existing runtime login.
 
-Each sample starts an isolated host and runner with the selected profile. The evaluator launches a repository chat with `workspace_session_launch` in a temporary Git repository that contains `client.ts`. The host and the runtime adapter supply the instructions, MCP connection, session tools, and permissions. The MCP server uses the session headers and the normal tool definitions. Only the tool results come from the scenario.
+Each sample starts an isolated host and runner with the selected profile. The evaluator launches a repository chat with `workspace_session_launch` in a temporary Git repository that contains `client.ts`. The host and the runtime adapter supply the instructions, MCP connection, session tools, and permissions. The MCP server uses the session headers and the normal tool definitions. The host resolves the calling session and checks access before it dispatches a delegation to the simulation. The simulation uses the same model ranking and effort checks as the host. A missing, failed, or incomplete MCP tool list is a setup error.
 
 This setup uses the default workspace settings. It excludes the original repository, previous turns, and workflow roles. The runtime can use its own configuration, tools, and history. The evaluator stops if the session requires user input or approval. It removes the temporary checkout and host data after the run.
 
@@ -192,6 +192,8 @@ bun run eval:subagents --profile claude --model claude-haiku-5-5 --samples 3 --b
 
 The report includes the final answer, each MCP call, its arguments, and failures. Compare `missingEfforts` with `launches`. An explicit `null` counts as a supplied effort. The evaluator checks the value against the child model. The `firstTryRate` metric counts samples with the correct launches on the first attempt among samples that require a launch. A failed call fails the sample even if the agent corrects it.
 
+For `SUB-05`, a search must return the requested target before the launch. For `SUB-06`, a search must cover the missing model across profiles and providers. A filtered or incomplete result cannot prove that the model is unavailable. Older reports checked only the call order for these cases.
+
 The report counts catalog calls for each sample and for the full run. Each call can have one of three labels.
 
 | Metric | What the evaluator counts |
@@ -204,10 +206,14 @@ The original `extraLookups` metric counts calls beyond the number that the scena
 
 The evaluator uses the same catalog guidance as the MCP server. The simulated host also returns the automatic delivery note for a message to an existing subagent. When comparing with older reports that omitted this note, check the follow-up case `SUB-11` separately.
 
-The evaluator checks tool order and polling. It checks English unavailability reports with a text pattern. Native MCP requests do not identify the model turn. Only Chat Completions can check that all parallel assignments occur in one response. Native reports use `null` for the turn and token count. A regression means that a case passed every baseline sample and now fails at least one sample. Exit code 1 indicates a failed sample. Exit code 2 indicates a setup or runtime error.
+The evaluator checks tool order and polling. It checks English unavailability reports with a text pattern.
+
+For a request with multiple targets, `parallelism` is `same-turn` or `separate-turns` if Chat Completions supplies all launch turns. Separate turns fail the sample. Native MCP requests do not identify the model turn. Workspace reports set `parallelism` to `unmeasured` for this case and use `null` for the turn and token count. The metric `parallelismUnmeasured` counts these samples. A pass in this mode confirms the calls and their arguments. It cannot confirm simultaneous execution.
+
+A regression means that a case passed every baseline sample and now fails at least one sample. Exit code 1 indicates a failed sample. Exit code 2 indicates a setup or runtime error.
 
 ### Other evaluation modes
 
-Use `bun run eval:subagents --dry-run --case SUB-02` to inspect the isolated Chat Completions input without a model request. This mode uses a fixed prompt and a subset of the tools. Use a runner profile to evaluate runtime behavior. Run `bun test packages/mcp-server/src/evals packages/host/src/evals` for deterministic tests.
+Use `bun run eval:subagents --dry-run --case SUB-02` to inspect the isolated Chat Completions input without a model request. This mode uses a fixed prompt and a subset of the tools. Use a runner profile to evaluate runtime behavior. Run `bun test packages/evals/src packages/host/src/evals` for deterministic tests.
 
 To use Chat Completions directly, set `ODT_EVAL_URL` to the full endpoint URL and run `bun run eval:subagents --model "$MODEL"`. Set `ODT_EVAL_API_KEY` if the provider requires a bearer token. This mode permits up to six model turns and reports token usage when available.

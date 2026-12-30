@@ -236,11 +236,15 @@ async function prepareQuestion(
       ? findCatalogModel(cached.models.catalog, model ?? null)
       : null;
   const parts = await resolveAgentChatSendDraftParts({
-    draft: await prepareSubmissionDraft(connection, runnerId, question, {
-      runnerId,
-      workspaceId: parent.workspaceId,
-      workingDirectory,
-    }),
+    draft: await prepareSubmissionDraft(
+      connection,
+      {
+        runnerId,
+        workspaceId: parent.workspaceId,
+        workingDirectory,
+      },
+      question,
+    ),
     reusablePrompts: [],
     modelDescriptor: descriptor,
     supportsAttachments: !!descriptor?.attachmentSupport,

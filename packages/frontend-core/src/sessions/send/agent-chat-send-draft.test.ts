@@ -23,6 +23,7 @@ import {
   createAgentChatSendAttachmentStager,
   resolveAgentChatSendDraftParts,
   prepareSubmissionDraft,
+  submissionScope,
 } from "./agent-chat-send-draft";
 
 const modelDescriptor: AgentModelCatalog["models"][number] = catalogModel(
@@ -361,7 +362,7 @@ test("resolves restored mentions per profile and uses the cached effort list at 
     ),
   };
   try {
-    const resolved = await prepareSubmissionDraft(connection, scope.runnerId, draft, scope);
+    const resolved = await prepareSubmissionDraft(connection, scope, draft);
     const parts = await resolveParts({ draft: resolved, modelDescriptor, reusablePrompts: [] });
     const text = parts?.[0];
     if (text?.kind !== "text") throw new Error("Missing message");
@@ -370,9 +371,34 @@ test("resolves restored mentions per profile and uses the cached effort list at 
       [],
       ["low", "high"],
     ]);
-    await prepareSubmissionDraft(connection, scope.runnerId, draft, scope);
+    await prepareSubmissionDraft(connection, scope, draft);
     expect(load).toHaveBeenCalledTimes(2);
     expect(draft.segments[0]?.target).not.toHaveProperty("efforts");
+  } finally {
+    await connection.dispose();
+  }
+});
+
+test("a draft cannot resolve mentions against another runner's catalog", async () => {
+  const connection = createTestClientConnection();
+  try {
+    const scope = submissionScope(TEST_RUNNER_ID, {
+      directory: null,
+      modelCheckout: { runnerId: "other", workspaceId: "demo", repoPath: "/repo" },
+    });
+    const draft = {
+      segments: [
+        createModelMentionSegment({
+          runtimeKind: "codex",
+          runtimeProfileId: "codex",
+          providerId: "p",
+          modelId: "atlas",
+        }),
+      ],
+    };
+    await expect(prepareSubmissionDraft(connection, scope, draft)).rejects.toThrow(
+      "online checkout",
+    );
   } finally {
     await connection.dispose();
   }
