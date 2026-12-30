@@ -53,12 +53,14 @@ export type PopoverCardSize = (
 
 export type PopoverView = PopoverState<OpenPlacement>["view"];
 
+export type PopoverTrigger = RefObject<ComponentRef<typeof View> | null>;
+
 export type AnchoredPopoverState = Pick<
   PopoverState<OpenPlacement>,
   "active" | "cancel" | "view"
 > & {
-  trigger: RefObject<ComponentRef<typeof View> | null>;
-  show: () => void;
+  trigger: PopoverTrigger;
+  show: (anchor?: PopoverTrigger) => void;
 };
 
 /** Measure only on open so closed menus in a list do no layout work. */
@@ -80,9 +82,9 @@ export const useAnchoredPopover = (
     latestSize.current = cardSize;
   }, [cardSize]);
   const measureAndOpen = useCallback(
-    (request: ReturnType<typeof begin>) => {
+    (request: ReturnType<typeof begin>, source: PopoverTrigger) => {
       if (!request.isCurrent()) return;
-      const triggerView = trigger.current;
+      const triggerView = source.current;
       if (!triggerView) return;
       const sizeOf = latestSize.current;
       // Read at the press, so a closed popover of a list row needs no window subscription.
@@ -113,19 +115,22 @@ export const useAnchoredPopover = (
     },
     [androidWindow, insets],
   );
-  const show = useCallback(() => {
-    const request = begin();
-    if (KeyboardController.isVisible()) {
-      // Let the trigger reach its resting position before measuring it.
-      void KeyboardController.dismiss().then(() => {
-        if (!request.isCurrent()) return;
-        requestAnimationFrame(() => measureAndOpen(request));
-      });
-      return;
-    }
-    blurFocusedField();
-    measureAndOpen(request);
-  }, [begin, measureAndOpen]);
+  const show = useCallback(
+    (source: PopoverTrigger = trigger) => {
+      const request = begin();
+      if (KeyboardController.isVisible()) {
+        // Let the trigger reach its resting position before measuring it.
+        void KeyboardController.dismiss().then(() => {
+          if (!request.isCurrent()) return;
+          requestAnimationFrame(() => measureAndOpen(request, source));
+        });
+        return;
+      }
+      blurFocusedField();
+      measureAndOpen(request, source);
+    },
+    [begin, measureAndOpen],
+  );
   return { trigger, show, active, cancel, view };
 };
 

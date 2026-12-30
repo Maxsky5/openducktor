@@ -15,7 +15,7 @@ import { StyleSheet } from "react-native-unistyles";
 import { useOptionalCommandGate } from "@/host-session/active-session-context";
 import { useAppTheme } from "@/theme/app-theme-context";
 import { type ActionMenuItem, isActionMenuItemDisabled } from "./action-menu-item";
-import { AnchoredPopover, useAnchoredPopover } from "./anchored-popover";
+import { AnchoredPopover, type PopoverTrigger, useAnchoredPopover } from "./anchored-popover";
 import { RoleIcon } from "./brand-icons";
 import { Icon } from "./icon";
 import { MenuTriggerContext } from "./menu-trigger-context";
@@ -35,7 +35,7 @@ import { useAnnounce } from "./use-announce";
 export type { ActionMenuItem } from "./action-menu-item";
 
 /** Open the main menu or go directly to a submenu. */
-export type ActionMenuHandle = { show: (submenuId?: string) => void };
+export type ActionMenuHandle = { show: (submenuId?: string, anchor?: PopoverTrigger) => void };
 
 /** The line heights of an item title, a detail line, and the menu title at the default text size. */
 const TITLE_LINE = 22;
@@ -109,10 +109,10 @@ export function ActionMenu<Id extends string = string>({
   useImperativeHandle(
     menuRef,
     () => ({
-      show: (submenuId) => {
+      show: (submenuId, anchor) => {
         if (triggerDisabled) return;
         if (submenuId === undefined) return open();
-        if (openSubmenu(submenuId)) show();
+        if (openSubmenu(submenuId)) show(anchor);
       },
     }),
     [open, openSubmenu, show, triggerDisabled],

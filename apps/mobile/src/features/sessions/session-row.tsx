@@ -30,6 +30,7 @@ import { useAppTheme } from "@/theme/app-theme-context";
 import { themeStyleCache } from "@/theme/theme-style-cache";
 import { Badge, BadgePlaceholder } from "@/ui/badge";
 import { ActionMenu, type ActionMenuHandle } from "@/ui/action-menu";
+import type { PopoverTrigger } from "@/ui/anchored-popover";
 import { RoleIcon, RuntimeIcon } from "@/ui/brand-icons";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
@@ -271,8 +272,8 @@ export const SessionRow = memo(function SessionRow({
     [items],
   );
   const select = useCallback(
-    (id: string) => {
-      if (id === "snooze") return menu.current?.show(id);
+    (id: string, anchor?: PopoverTrigger) => {
+      if (id === "snooze") return menu.current?.show(id, anchor);
       const action = parseSessionMenuAction(id);
       if (action) onAction(entry, action, unread);
     },

@@ -1,5 +1,6 @@
 import { useRecyclingState } from "@shopify/flash-list";
 import {
+  type ComponentRef,
   type ReactElement,
   type ReactNode,
   useCallback,
@@ -20,6 +21,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { StyleSheet } from "react-native-unistyles";
 import { scheduleOnRN } from "react-native-worklets";
+import type { PopoverTrigger } from "@/ui/anchored-popover";
 import { haptics } from "@/ui/haptics";
 import { Icon } from "@/ui/icon";
 import { Text } from "@/ui/text";
@@ -61,12 +63,13 @@ type SwipeButtonProps = {
   side: "left" | "right";
   offset: SharedValue<number>;
   open: boolean;
-  onPress: (id: SessionSwipeAction["id"]) => void;
+  onPress: (id: SessionSwipeAction["id"], anchor: PopoverTrigger) => void;
 };
 
 const HIDDEN_ACTION = { opacity: 0 };
 
 function SwipeButton({ action, side, offset, open, onPress }: SwipeButtonProps): ReactElement {
+  const anchor = useRef<ComponentRef<typeof View>>(null);
   const reducedMotion = useReducedMotion();
   // The action grows into place as the row opens. Reduced motion keeps the fade only.
   const actionStyle = useAnimatedStyle(() => {
@@ -81,6 +84,8 @@ function SwipeButton({ action, side, offset, open, onPress }: SwipeButtonProps):
   });
   return (
     <View
+      ref={anchor}
+      collapsable={false}
       style={[styles.action, styles[side]]}
       pointerEvents={open ? "auto" : "none"}
       accessibilityElementsHidden={!open}
@@ -89,7 +94,7 @@ function SwipeButton({ action, side, offset, open, onPress }: SwipeButtonProps):
       <Animated.View style={[styles.actionFrame, actionStyle]}>
         <Touchable
           feedback="scale"
-          onPress={() => onPress(action.id)}
+          onPress={() => onPress(action.id, anchor)}
           accessibilityRole="button"
           accessibilityLabel={action.label}
           containerStyle={styles.actionTouch}
@@ -110,7 +115,7 @@ const SETTLE = { duration: 300, dampingRatio: 0.85 } as const;
 type SwipeRowProps = SessionSwipeActions & {
   /** FlashList changes this key when the cell starts showing a different session. */
   resetKey: string;
-  onAction: (id: SessionSwipeAction["id"]) => void;
+  onAction: SwipeButtonProps["onPress"];
   group: SwipeRowGroup;
   children: ReactNode;
 };
@@ -163,9 +168,9 @@ export function SwipeRow({
     },
     [group, handle, setTarget, target],
   );
-  const pressAction = (id: SessionSwipeAction["id"]): void => {
+  const pressAction: SwipeButtonProps["onPress"] = (id, anchor) => {
     handle.close();
-    onAction(id);
+    onAction(id, anchor);
   };
   const pan = usePanGesture({
     enabled: canSwipeLeft || canSwipeRight,
