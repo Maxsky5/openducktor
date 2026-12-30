@@ -34,7 +34,7 @@ export type Scenario = {
   id: string;
   prompt: string;
   targets: Model[];
-  lookup?: boolean;
+  lookupModelId?: string;
   effort?: string;
   mode?: "wait" | "async";
   followUp?: boolean;
@@ -55,12 +55,17 @@ export const scenarios: Scenario[] = [
     effort: "max",
   },
   { id: "SUB-04", prompt: review + mention(plain), targets: [plain] },
-  { id: "SUB-05", prompt: review + "the flash model in OpenCode.", targets: [flash], lookup: true },
+  {
+    id: "SUB-05",
+    prompt: review + "the flash model in OpenCode.",
+    targets: [flash],
+    lookupModelId: flash.modelId,
+  },
   {
     id: "SUB-06",
     prompt: review + "the missing-nebula model. Tell me if unavailable.",
     targets: [],
-    lookup: true,
+    lookupModelId: "missing-nebula",
     unavailable: true,
   },
   {

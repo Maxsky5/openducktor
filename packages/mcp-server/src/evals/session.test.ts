@@ -14,10 +14,10 @@ const input = (model: { modelId: string; providerId: string; effort?: string | n
 test.each(scenarios)("accepts the expected call sequence for $id", async (scenario) => {
   const session = await createEvalSession(scenario);
   try {
-    if (scenario.lookup) {
+    if (scenario.lookupModelId) {
       const reply = await session.call(
         "odt_list_subagent_models",
-        JSON.stringify({ query: scenario.targets[0]?.modelId ?? "missing-nebula" }),
+        JSON.stringify({ query: scenario.lookupModelId }),
       );
       expect(JSON.parse(reply).models).toEqual(scenario.targets);
     }
@@ -36,11 +36,55 @@ test.each(scenarios)("accepts the expected call sequence for $id", async (scenar
         "odt_send_session_message",
         JSON.stringify({ session: childLink, message: "Check again." }),
       );
-    expect(session.grade("Unavailable").errors).toEqual([]);
+    expect(session.grade("Unavailable")).toMatchObject({
+      errors: [],
+      redundantLookups: 0,
+      repeatedLookups: 0,
+      invalidLookups: 0,
+    });
   } finally {
     await session.close();
   }
 });
+
+test("counts invalid searches separately from checks of a mention with empty efforts", async () => {
+  const session = await createEvalSession(scenarios[3]!);
+  try {
+    await session.call("odt_list_subagent_models", '{"modelId":"plain"}');
+    await session.call("odt_list_subagent_models", '{"query":"plain"}');
+    expect(session.grade("")).toMatchObject({
+      extraLookups: 2,
+      invalidLookups: 1,
+      redundantLookups: 1,
+      repeatedLookups: 0,
+    });
+  } finally {
+    await session.close();
+  }
+});
+
+test.each([scenarios[4]!, scenarios[5]!])(
+  "counts repeat searches only after a conclusive answer for $id",
+  async (scenario) => {
+    const session = await createEvalSession(scenario);
+    try {
+      await session.call("odt_list_subagent_models", '{"runtimeKind":"claude"}');
+      await session.call(
+        "odt_list_subagent_models",
+        JSON.stringify({ query: scenario.lookupModelId }),
+      );
+      await session.call("odt_list_subagent_models", "{}");
+      expect(session.grade("Unavailable")).toMatchObject({
+        extraLookups: 2,
+        repeatedLookups: 1,
+        invalidLookups: 0,
+        redundantLookups: 0,
+      });
+    } finally {
+      await session.close();
+    }
+  },
+);
 
 test("records a missing effort even if a corrected call supplies null", async () => {
   const session = await createEvalSession(scenarios[3]!);

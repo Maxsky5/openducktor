@@ -439,7 +439,8 @@ const ODT_TOOL_DEFINITIONS = [
   }),
   ...ODT_SESSION_TOOL_NAMES.map(defineSessionTool),
   defineCallerTool("odt_list_subagent_models", {
-    description: "Find enabled models by name or ID. Keep the same filters when paging.",
+    description:
+      "Resolve missing model identifiers or available efforts by name or ID. Never verify a complete model mention here. A mention with identifiers and an empty efforts list is complete. Keep the same filters when paging.",
   }),
   defineCallerTool("odt_start_subagent", {
     description:

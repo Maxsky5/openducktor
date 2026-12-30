@@ -69,8 +69,11 @@ test("managed subagent schemas omit the workspace and exclude model display name
   for (const name of ODT_SUBAGENT_TOOL_NAMES) {
     expect(readToolInputProperties(listing, name)).not.toHaveProperty("workspaceId");
   }
+  const search = listing.tools.find((tool) => tool.name === "odt_list_subagent_models");
+  expect(search?.description).toContain("Never verify a complete model mention");
   const { model } = readToolInputProperties(listing, "odt_start_subagent");
   expect(model).toMatchObject({
+    description: expect.stringContaining("replace efforts with a single effort"),
     additionalProperties: false,
     required: ["providerId", "modelId", "effort"],
   });
@@ -79,6 +82,10 @@ test("managed subagent schemas omit the workspace and exclude model display name
     expect.stringContaining("Choose one value"),
   );
   expect(model).toHaveProperty("properties.effort.type", ["string", "null"]);
+  expect(model).toHaveProperty(
+    "properties.effort.description",
+    expect.stringContaining("report it as unavailable"),
+  );
   expect(model).not.toHaveProperty("properties.variant");
   expect(model).not.toHaveProperty("properties.efforts");
   const { effort, ...target } = assignment.model;

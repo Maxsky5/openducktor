@@ -122,6 +122,9 @@ Use --dry-run to inspect prompts or set ODT_EVAL_URL and pass --model alone for 
       missingEfforts: results.reduce((sum, r) => sum + r.missingEfforts, 0),
       invalidCalls: results.reduce((sum, r) => sum + r.invalidCalls, 0),
       extraLookups: results.reduce((sum, r) => sum + r.extraLookups, 0),
+      redundantLookups: results.reduce((sum, r) => sum + r.redundantLookups, 0),
+      repeatedLookups: results.reduce((sum, r) => sum + r.repeatedLookups, 0),
+      invalidLookups: results.reduce((sum, r) => sum + r.invalidLookups, 0),
       polls: results.reduce((sum, r) => sum + r.polls, 0),
       tokens: results.some((r) => r.tokens === null)
         ? null

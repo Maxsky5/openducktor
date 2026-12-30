@@ -5,6 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
   MODEL_DELEGATION_GUIDANCE,
+  modelMentions,
   ODT_SUBAGENT_TOOL_NAMES,
   ODT_SUBAGENT_TOOL_SCHEMAS,
   SendSessionMessageInputSchema,
@@ -32,6 +33,7 @@ const follow = "odt_send_session_message";
 type Attempt = {
   name: string;
   args: z.infer<typeof argsSchema> | string;
+  lookup?: "redundant" | "repeated" | "invalid";
   error?: string;
   step: number | null;
 };
@@ -39,6 +41,10 @@ type Attempt = {
 export async function createEvalSession(scenario: Scenario, runtime: RuntimeKind = "codex") {
   const active = new AsyncLocalStorage<Attempt>();
   const calls: Attempt[] = [];
+  const completeMention = modelMentions(scenario.prompt).some(
+    ({ target }) => target.efforts !== undefined,
+  );
+  let lookupResolved = false;
   const pending = new Set(scenario.targets);
   const ids = new Set<string>();
   const server = await createMcpServer(
@@ -64,6 +70,18 @@ export async function createEvalSession(scenario: Scenario, runtime: RuntimeKind
               (!search.runtimeProfileId || m.runtimeProfileId === search.runtimeProfileId) &&
               (!search.query || m.modelId.includes(search.query.toLowerCase())),
           );
+          if (completeMention && !scenario.lookupModelId) attempt.lookup = "redundant";
+          else if (lookupResolved) attempt.lookup = "repeated";
+          else if (scenario.lookupModelId) {
+            // An unfiltered search covers the whole fixture catalog, including absent models.
+            lookupResolved =
+              scenario.targets.length > 0
+                ? scenario.targets.every((target) => models.includes(target))
+                : !search.providerId &&
+                  !search.runtimeKind &&
+                  !search.runtimeProfileId &&
+                  (!search.query || scenario.lookupModelId.includes(search.query.toLowerCase()));
+          }
           return Response.json({ models, remaining: 0 });
         }
         if (attempt.name === follow) return Response.json({ sendId: "sent", delivery: "started" });
@@ -124,6 +142,7 @@ export async function createEvalSession(scenario: Scenario, runtime: RuntimeKind
     const attempt: Attempt = { name, args: args ?? raw, step };
     calls.push(attempt);
     if (!args) {
+      if (name === lookup) attempt.lookup = "invalid";
       attempt.error = "Invalid JSON arguments.";
       return { isError: true, content: [{ type: "text" as const, text: attempt.error }] };
     }
@@ -139,7 +158,10 @@ export async function createEvalSession(scenario: Scenario, runtime: RuntimeKind
         _meta: { threadId: "parent", "ai.opencode/sessionID": "parent" },
       }),
     );
-    if (reply.isError) attempt.error = JSON.stringify(reply.structuredContent ?? reply.content);
+    if (reply.isError) {
+      if (name === lookup) attempt.lookup = "invalid";
+      attempt.error = JSON.stringify(reply.structuredContent ?? reply.content);
+    }
     return CallToolResultSchema.parse(reply);
   }
   const instructions = [MODEL_DELEGATION_GUIDANCE, SUBAGENT_QUESTION_GUIDANCE].join("\n");
@@ -166,7 +188,7 @@ export async function createEvalSession(scenario: Scenario, runtime: RuntimeKind
     },
     grade(answer: string) {
       const expected = [
-        ...(scenario.lookup ? [lookup] : []),
+        ...(scenario.lookupModelId ? [lookup] : []),
         ...scenario.targets.map(() => launch),
         ...(scenario.followUp ? [follow] : []),
       ];
@@ -199,8 +221,11 @@ export async function createEvalSession(scenario: Scenario, runtime: RuntimeKind
           : null,
         extraLookups: Math.max(
           0,
-          calls.filter((c) => c.name === lookup).length - Number(!!scenario.lookup),
+          calls.filter((c) => c.name === lookup).length - Number(!!scenario.lookupModelId),
         ),
+        redundantLookups: calls.filter((c) => c.lookup === "redundant").length,
+        repeatedLookups: calls.filter((c) => c.lookup === "repeated").length,
+        invalidLookups: calls.filter((c) => c.lookup === "invalid").length,
         launches: launches.length,
         missingEfforts: launches.filter(({ args }) => !suppliedEffort.safeParse(args).success)
           .length,

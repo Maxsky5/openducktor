@@ -188,7 +188,17 @@ bun run eval:subagents --profile claude --model claude-haiku-5-5 --samples 3 --b
 
 The report includes the final answer, each MCP call, its arguments, and failures. Compare `missingEfforts` with `launches`. An explicit `null` counts as a supplied effort. The evaluator checks the value against the child model. The `firstTryRate` metric counts samples with the correct launches on the first attempt among samples that require a launch. A failed call fails the sample even if the agent corrects it.
 
-The evaluator checks tool order, extra catalog reads, and polling. It checks English unavailability reports with a text pattern. Native MCP requests do not identify the model turn. Only Chat Completions can check that all parallel assignments occur in one response. Native reports use `null` for the turn and token count. A regression means that a case passed every baseline sample and now fails at least one sample. Exit code 1 indicates a failed sample. Exit code 2 indicates a setup or runtime error.
+The report counts catalog calls for each sample and for the full run. Each call can have one of three labels.
+
+| Metric | What the evaluator counts |
+|---|---|
+| `redundantLookups` | Valid searches when the prompt already supplies the model identifiers and efforts. An empty list of efforts is complete. |
+| `repeatedLookups` | Valid searches after the catalog already returned the requested model or established that it was unavailable. |
+| `invalidLookups` | Searches that the evaluator rejects because the arguments are invalid. |
+
+The original `extraLookups` metric counts calls beyond the number that the scenario expects. It can differ from the sum of the three metrics. For example, a search with the wrong filter can require a second search to find the target. Neither search repeats a conclusive result.
+
+The evaluator checks tool order and polling. It checks English unavailability reports with a text pattern. Native MCP requests do not identify the model turn. Only Chat Completions can check that all parallel assignments occur in one response. Native reports use `null` for the turn and token count. A regression means that a case passed every baseline sample and now fails at least one sample. Exit code 1 indicates a failed sample. Exit code 2 indicates a setup or runtime error.
 
 ### Other evaluation modes
 

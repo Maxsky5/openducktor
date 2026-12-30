@@ -41,14 +41,18 @@ const model = z
       modelId: id,
       effort: id
         .nullable()
-        .describe("Choose one value from this model's efforts. Use null only for an empty list."),
+        .describe(
+          "Choose one value from this model's efforts. Use null only for an empty list. If the requested effort is missing from the list, report it as unavailable instead of launching.",
+        ),
       speed: launchFields.shape.speed.describe(
         "Only set this when the user requests a specific speed.",
       ),
     },
     "Pass the model identifiers and one effort. Omit display names, efforts and native presets.",
   )
-  .describe("Use identifiers from the model mention or odt_list_subagent_models.");
+  .describe(
+    "Use the model mention directly. Copy its identifiers and replace efforts with a single effort. Resolve missing identifiers or a missing efforts list with odt_list_subagent_models.",
+  );
 const toolRunSchema = subagentRunSchema.extend({
   model: subagentRunSchema.shape.model.omit({ variant: true }).extend({ effort: id.nullable() }),
 });
