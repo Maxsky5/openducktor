@@ -22,18 +22,16 @@ export const withWorktreeDirectoryRelease = ({
   filesystem,
   worktreeFiles,
   adapterRegistry,
-  reportFailure,
 }: {
   git: MachineGitPort;
   filesystem: Pick<FilesystemPort, "canonicalize" | "exists">;
   worktreeFiles: MachineWorktreeFilePort;
   adapterRegistry: Pick<AgentSessionLiveAdapterRegistryPort, "list">;
-  reportFailure: (failure: HostOperationErrorAggregate) => Effect.Effect<void>;
 }) => {
   const releasePaths = (
     adapters: ReadonlyArray<AgentSessionLiveAdapterPort>,
     directories: readonly string[],
-  ): Effect.Effect<void> => {
+  ): Effect.Effect<void, HostOperationErrorAggregate> => {
     const unique = [...new Set(directories.filter((directory) => directory.length > 0))];
     if (adapters.length === 0 || unique.length === 0) return Effect.void;
     return Effect.forEach(
@@ -43,14 +41,12 @@ export const withWorktreeDirectoryRelease = ({
           adapters,
           (adapter) =>
             adapter.releaseDirectory(directory).pipe(
-              Effect.catch((failure) =>
-                reportFailure(
-                  toHostOperationError(failure, "runner.releaseWorktreeDirectory", {
-                    directory,
-                    runtimeId: adapter.binding.runtimeId,
-                    runtimeKind: adapter.binding.runtimeKind,
-                  }),
-                ),
+              Effect.mapError((failure) =>
+                toHostOperationError(failure, "runner.releaseWorktreeDirectory", {
+                  directory,
+                  runtimeId: adapter.binding.runtimeId,
+                  runtimeKind: adapter.binding.runtimeKind,
+                }),
               ),
             ),
           { concurrency: "unbounded", discard: true },
@@ -63,7 +59,7 @@ export const withWorktreeDirectoryRelease = ({
     adapters: ReadonlyArray<AgentSessionLiveAdapterPort>,
     targetPath: string,
     repoPath?: string,
-  ): Effect.Effect<void> =>
+  ): Effect.Effect<void, HostOperationErrorAggregate> =>
     Effect.gen(function* () {
       const effective =
         repoPath === undefined || path.isAbsolute(targetPath)

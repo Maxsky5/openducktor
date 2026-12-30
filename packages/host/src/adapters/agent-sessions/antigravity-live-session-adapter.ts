@@ -16,7 +16,7 @@ import {
 } from "@openducktor/core";
 import { Effect } from "effect";
 import { toAgentSessionControlSummary } from "../../application/agent-sessions/agent-session-control-summary";
-import { normalizePathForComparison } from "../../domain/path-comparison";
+import { directoryComparisonKey } from "../../domain/path-comparison";
 import { redactError } from "../../domain/runtimes/secret-redaction";
 import {
   type HostError,
@@ -193,11 +193,11 @@ export const createAntigravityLiveSessionAdapterPreparer =
       // Each live session in a directory uses its file search index.
       const releaseUnusedFileSearch = (workingDirectory: string) =>
         Effect.sync(() => {
-          const targetKey = normalizePathForComparison(workingDirectory);
+          const targetKey = directoryComparisonKey(workingDirectory);
           const inUse = sessions
             .snapshots()
             .some(
-              (snapshot) => normalizePathForComparison(snapshot.ref.workingDirectory) === targetKey,
+              (snapshot) => directoryComparisonKey(snapshot.ref.workingDirectory) === targetKey,
             );
           if (!inUse) fileSearch.release(workingDirectory);
         });

@@ -109,8 +109,17 @@ export const backgroundFailureRecoveryAction = (
   if (steps.some((step) => step.id === "chat-archive" && step.state === "completed")) {
     return null;
   }
-  if (steps.some((step) => step.id === "worktrees" && step.state === "failed")) {
-    return { kind: "archive_keep_worktree", label: "Archive and keep worktree" };
+  const failedWorktreeStep = steps.find(
+    (step) => step.id === "worktrees" && step.state === "failed",
+  );
+  if (failedWorktreeStep) {
+    const worktreeAlreadyRemoved = failedWorktreeStep.resources?.some(
+      (resource) => resource.kind === "worktree" && resource.state === "removed",
+    );
+    return {
+      kind: "archive_keep_worktree",
+      label: worktreeAlreadyRemoved ? "Archive and keep branch" : "Archive and keep worktree",
+    };
   }
   if (steps.some((step) => step.id === "branches" && step.state === "failed")) {
     return { kind: "archive_keep_worktree", label: "Archive and keep branch" };

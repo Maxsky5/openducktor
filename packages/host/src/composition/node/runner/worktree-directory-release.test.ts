@@ -1,3 +1,4 @@
+import path from "node:path";
 import { describe, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { HostOperationError } from "../../../effect/host-errors";
@@ -8,6 +9,11 @@ import {
   createWorktreeFilePortTestDouble,
 } from "../../../test-support/service-test-doubles";
 import { withWorktreeDirectoryRelease } from "./worktree-directory-release";
+
+const managedRoot = path.resolve(path.sep, "managed");
+const managedWorktrees = path.join(managedRoot, "worktrees");
+const realWorktrees = path.resolve(path.sep, "real", "worktrees");
+const repoRoot = path.resolve(path.sep, "repo");
 
 const fakeAdapter = (
   runtimeId: string,
@@ -26,9 +32,9 @@ const basePorts = (calls: string[], existing = new Set<string>()) => ({
       }),
   }),
   filesystem: createFilesystemPortTestDouble({
-    exists: (path: string) => Effect.sync(() => existing.has(path)),
-    canonicalize: (path: string) =>
-      Effect.succeed(path.replace("/managed/worktrees/", "/real/worktrees/")),
+    exists: (targetPath: string) => Effect.sync(() => existing.has(targetPath)),
+    canonicalize: (targetPath: string) =>
+      Effect.succeed(targetPath.replace(managedWorktrees, realWorktrees)),
   }),
   worktreeFiles: createWorktreeFilePortTestDouble({
     removePathIfPresent: (inputPath: string) =>
@@ -45,19 +51,49 @@ const basePorts = (calls: string[], existing = new Set<string>()) => ({
 });
 
 describe("withWorktreeDirectoryRelease", () => {
-  test("releases deduplicated path candidates across all adapters before git.removeWorktree and logs adapter failures without blocking", async () => {
+  test("releases deduplicated path candidates across all adapters before git.removeWorktree", async () => {
     const calls: string[] = [];
-    const reported: string[] = [];
-    const ports = basePorts(calls);
+    const worktreePath = path.join(managedWorktrees, "chat-1");
+    const canonicalPath = path.join(realWorktrees, "chat-1");
     const wrapped = withWorktreeDirectoryRelease({
-      ...ports,
+      ...basePorts(calls),
       adapterRegistry: {
         list: () => [
-          fakeAdapter("rt-ok", (directory) =>
+          fakeAdapter("rt-1", (directory) =>
             Effect.sync(() => {
-              calls.push(`release:rt-ok:${directory}`);
+              calls.push(`release:rt-1:${directory}`);
             }),
           ),
+          fakeAdapter("rt-2", (directory) =>
+            Effect.sync(() => {
+              calls.push(`release:rt-2:${directory}`);
+            }),
+          ),
+        ],
+      },
+    });
+
+    await Effect.runPromise(wrapped.git.removeWorktree(repoRoot, worktreePath, true));
+
+    const gitIndex = calls.indexOf(`git.removeWorktree:${repoRoot}|${worktreePath}|true`);
+    expect(gitIndex).toBeGreaterThan(0);
+    expect(calls.slice(0, gitIndex).sort()).toEqual(
+      [
+        `release:rt-1:${worktreePath}`,
+        `release:rt-1:${canonicalPath}`,
+        `release:rt-2:${worktreePath}`,
+        `release:rt-2:${canonicalPath}`,
+      ].sort(),
+    );
+  });
+
+  test("propagates adapter directory-release errors in the Effect error channel instead of proceeding", async () => {
+    const calls: string[] = [];
+    const worktreePath = path.join(managedWorktrees, "chat-fail");
+    const wrapped = withWorktreeDirectoryRelease({
+      ...basePorts(calls),
+      adapterRegistry: {
+        list: () => [
           fakeAdapter("rt-fail", (directory) =>
             Effect.fail(
               new HostOperationError({
@@ -68,25 +104,20 @@ describe("withWorktreeDirectoryRelease", () => {
           ),
         ],
       },
-      reportFailure: (failure) =>
-        Effect.sync(() => {
-          reported.push(failure.message);
-        }),
     });
 
-    await Effect.runPromise(wrapped.git.removeWorktree("/repo", "/managed/worktrees/chat-1", true));
-
-    const gitIndex = calls.indexOf("git.removeWorktree:/repo|/managed/worktrees/chat-1|true");
-    expect(gitIndex).toBeGreaterThan(0);
-    expect(calls.slice(0, gitIndex).sort()).toEqual([
-      "release:rt-ok:/managed/worktrees/chat-1",
-      "release:rt-ok:/real/worktrees/chat-1",
-    ]);
-    expect(reported).toHaveLength(2);
+    const failure = await Effect.runPromise(
+      Effect.flip(wrapped.git.removeWorktree(repoRoot, worktreePath, true)),
+    );
+    expect(failure.message).toContain("cannot evict");
+    expect(calls).toEqual([]);
   });
 
   test("resolves relative worktree paths against repoPath without forwarding the raw relative path", async () => {
     const calls: string[] = [];
+    const relativeWorktree = path.join("worktrees", "chat-rel");
+    const effectivePath = path.join(managedRoot, relativeWorktree);
+    const canonicalPath = path.join(realWorktrees, "chat-rel");
     const wrapped = withWorktreeDirectoryRelease({
       ...basePorts(calls),
       adapterRegistry: {
@@ -98,22 +129,23 @@ describe("withWorktreeDirectoryRelease", () => {
           ),
         ],
       },
-      reportFailure: () => Effect.void,
     });
 
-    await Effect.runPromise(wrapped.git.removeWorktree("/managed", "worktrees/chat-rel", true));
+    await Effect.runPromise(wrapped.git.removeWorktree(managedRoot, relativeWorktree, true));
 
-    const gitIndex = calls.indexOf("git.removeWorktree:/managed|worktrees/chat-rel|true");
+    const gitIndex = calls.indexOf(`git.removeWorktree:${managedRoot}|${relativeWorktree}|true`);
     expect(gitIndex).toBeGreaterThan(0);
-    expect(calls.slice(0, gitIndex).sort()).toEqual([
-      "release:/managed/worktrees/chat-rel",
-      "release:/real/worktrees/chat-rel",
-    ]);
+    expect(calls.slice(0, gitIndex).sort()).toEqual(
+      [`release:${effectivePath}`, `release:${canonicalPath}`].sort(),
+    );
   });
 
   test("skips releasing in removePathIfPresent when the folder is already gone and releases when it still exists", async () => {
     const calls: string[] = [];
-    const existing = new Set<string>(["/managed/worktrees/leftover"]);
+    const gonePath = path.join(managedWorktrees, "gone");
+    const leftoverPath = path.join(managedWorktrees, "leftover");
+    const canonicalLeftover = path.join(realWorktrees, "leftover");
+    const existing = new Set<string>([leftoverPath]);
     const wrapped = withWorktreeDirectoryRelease({
       ...basePorts(calls, existing),
       adapterRegistry: {
@@ -125,27 +157,23 @@ describe("withWorktreeDirectoryRelease", () => {
           ),
         ],
       },
-      reportFailure: () => Effect.void,
     });
 
-    await Effect.runPromise(wrapped.worktreeFiles.removePathIfPresent("/managed/worktrees/gone"));
-    expect(calls).toEqual(["worktreeFiles.removePathIfPresent:/managed/worktrees/gone"]);
+    await Effect.runPromise(wrapped.worktreeFiles.removePathIfPresent(gonePath));
+    expect(calls).toEqual([`worktreeFiles.removePathIfPresent:${gonePath}`]);
 
     calls.length = 0;
-    await Effect.runPromise(
-      wrapped.worktreeFiles.removePathIfPresent("/managed/worktrees/leftover"),
+    await Effect.runPromise(wrapped.worktreeFiles.removePathIfPresent(leftoverPath));
+    expect(calls[calls.length - 1]).toBe(`worktreeFiles.removePathIfPresent:${leftoverPath}`);
+    expect(calls.slice(0, -1).sort()).toEqual(
+      [`release:${leftoverPath}`, `release:${canonicalLeftover}`].sort(),
     );
-    expect(calls[calls.length - 1]).toBe(
-      "worktreeFiles.removePathIfPresent:/managed/worktrees/leftover",
-    );
-    expect(calls.slice(0, -1).sort()).toEqual([
-      "release:/managed/worktrees/leftover",
-      "release:/real/worktrees/leftover",
-    ]);
   });
 
   test("releases the alias working directory during preparation before git removal runs", async () => {
     const calls: string[] = [];
+    const aliasPath = path.resolve(path.sep, "alias", "chat");
+    const realChatPath = path.join(realWorktrees, "chat");
     const wrapped = withWorktreeDirectoryRelease({
       ...basePorts(calls),
       adapterRegistry: {
@@ -157,19 +185,18 @@ describe("withWorktreeDirectoryRelease", () => {
           ),
         ],
       },
-      reportFailure: () => Effect.void,
     });
 
     const alias = await Effect.runPromise(
-      wrapped.worktreeFiles.prepareWorktreeAliasRemoval("/alias/chat", "/real/worktrees/chat"),
+      wrapped.worktreeFiles.prepareWorktreeAliasRemoval(aliasPath, realChatPath),
     );
-    await Effect.runPromise(wrapped.git.removeWorktree("/repo", "/real/worktrees/chat", true));
+    await Effect.runPromise(wrapped.git.removeWorktree(repoRoot, realChatPath, true));
     await Effect.runPromise(alias.remove);
     expect(calls).toEqual([
-      "release:/alias/chat",
-      "release:/real/worktrees/chat",
-      "git.removeWorktree:/repo|/real/worktrees/chat|true",
-      "alias.remove:/alias/chat",
+      `release:${aliasPath}`,
+      `release:${realChatPath}`,
+      `git.removeWorktree:${repoRoot}|${realChatPath}|true`,
+      `alias.remove:${aliasPath}`,
     ]);
   });
 });

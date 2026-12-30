@@ -9,10 +9,10 @@ import {
 } from "@openducktor/core";
 import {
   basenameForPath,
-  normalizePathForComparison,
   normalizePathSeparators,
   trimTrailingPathSeparators,
 } from "@openducktor/path-support";
+import { directoryComparisonKey } from "../../domain/path-comparison";
 
 export const FILE_SEARCH_LIMIT = 30;
 const FILE_FINDER_CACHE_LIMIT = 3;
@@ -146,7 +146,7 @@ export const createWorkspaceFileSearch = ({
   idleTtlMs?: number;
 } = {}): WorkspaceFileSearch => {
   const directoryKey = (workingDirectory: string): string =>
-    normalizePathForComparison(workingDirectory);
+    directoryComparisonKey(workingDirectory);
   const findersByDirectory = new Map<string, CachedFileFinder>();
 
   const clearIdleTimer = (cached: CachedFileFinder): void => {
@@ -232,6 +232,7 @@ export const createWorkspaceFileSearch = ({
       findersByDirectory.clear();
     },
     search: async (input) => {
+      const key = directoryKey(input.workingDirectory);
       const cached = ensureFinder(input.workingDirectory);
       cached.searchesInFlight += 1;
       try {
@@ -241,8 +242,8 @@ export const createWorkspaceFileSearch = ({
         if (cached.released && cached.searchesInFlight === 0) {
           clearIdleTimer(cached);
           cached.finder.destroy();
-        } else if (findersByDirectory.get(input.workingDirectory) === cached) {
-          armIdleTimer(input.workingDirectory, cached);
+        } else if (findersByDirectory.get(key) === cached) {
+          armIdleTimer(key, cached);
         }
       }
     },

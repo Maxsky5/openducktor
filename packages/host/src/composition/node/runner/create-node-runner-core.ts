@@ -227,7 +227,6 @@ export const createNodeRunnerCore = (
       filesystem: machine.filesystem,
       worktreeFiles: machine.worktreeFiles,
       adapterRegistry: live.adapterRegistry,
-      reportFailure,
     },
   );
   const worktreeMachine = {

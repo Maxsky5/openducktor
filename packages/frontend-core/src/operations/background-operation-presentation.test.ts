@@ -62,6 +62,21 @@ describe("backgroundFailureRecoveryAction", () => {
     expect(
       backgroundFailureRecoveryAction(
         failedAttempt([
+          {
+            id: "worktrees",
+            label: "Remove worktree",
+            state: "failed",
+            details: [],
+            resources: [{ kind: "worktree", value: "/worktrees/chat-1", state: "removed" }],
+          },
+          { id: "branches", label: "Delete local branch", state: "not_run", details: [] },
+          { id: "chat-archive", label: "Move to archived sessions", state: "not_run", details: [] },
+        ]),
+      ),
+    ).toEqual({ kind: "archive_keep_worktree", label: "Archive and keep branch" });
+    expect(
+      backgroundFailureRecoveryAction(
+        failedAttempt([
           { id: "worktrees", label: "Remove worktree", state: "completed", details: [] },
           { id: "branches", label: "Delete local branch", state: "failed", details: [] },
           { id: "chat-archive", label: "Move to archived sessions", state: "not_run", details: [] },
