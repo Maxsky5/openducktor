@@ -81,7 +81,9 @@ test("a failed cursor write rolls back acceptance and queue removal until the sa
     ).toContain("recovering");
     db.run("DROP TRIGGER stop_cursor");
     const secondRestart = await restartServer();
-    await wait(runnerId, "online");
+    // The runner reconnects after backoff, then replays the journal before it goes online.
+    const reconnected = await wait(runnerId, "recovering");
+    expect((await wait(runnerId, "online")).instanceId).toBe(reconnected.instanceId);
     expect(db.query("SELECT user_message_id FROM agent_session_turns").values()).toEqual([
       ["input"],
     ]);
