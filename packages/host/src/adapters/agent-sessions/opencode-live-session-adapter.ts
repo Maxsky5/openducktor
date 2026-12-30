@@ -301,6 +301,7 @@ export const createOpenCodeLiveSessionAdapterPreparer = ({
         : undefined;
       const adapter: AgentSessionRuntimeAdapterPort = {
         agentAssets: createAgentAssets(prepared.connection.agentAssets, agentAssetsOptions),
+        sessionTransfer: prepared.sessionTransfer,
         sessionImport: createRuntimeSessionImportAdapter({
           ...prepared.sessionImport,
           inspectSession: async (ref) => {

@@ -781,6 +781,12 @@ After a completed turn, an empty composer can show the predicted next prompt of 
 - Claude keeps its own suppressions: the first turn, API errors, plan mode, usage limits, and user opt-outs.
 - The Antigravity adapter ignores `prompt_suggestions_update` during history replay. While a prompt is open, it keeps the latest selection and reports it after the turn ends. It selects the first suggestion that has only text blocks.
 
+## Move native sessions
+
+Only enable `sessionLifecycle.sessionTransfer` when the runtime can export a complete conversation and import it in another directory with the same identity. Test the actual version on both runners. One unsupported native session blocks the whole task or chat.
+
+OpenCode supports this operation from `2.6.7` through its [experimental session API](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/session/transfer.ts). The adapter checks the unsanitized export against native history, imports parents before children and reads back the new directory, history and current model. A replacement model applies only to future turns. OpenCode stores goals outside the session export. Finish or clear a paused goal before you move the session. Claude, Codex and Antigravity do not advertise this capability.
+
 ## Import existing runtime sessions
 
 Implement `RuntimeSessionImportPort` to scan existing root conversations in bounded batches. Keep native cursors inside the adapter. Scanning must not read a transcript, send a prompt, or add a session to live state.

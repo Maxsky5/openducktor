@@ -252,6 +252,23 @@ export const createRuntimeHarness = (
   return {
     prepareRuntime: async (input) => ({
       queries: unexpectedNativeRuntimeQueries,
+      sessionTransfer: {
+        sessionDirectory: async () => {
+          throw new Error("Unexpected session check");
+        },
+        tree: async () => {
+          throw new Error("Unexpected tree");
+        },
+        exportSession: async () => {
+          throw new Error("Unexpected export");
+        },
+        importSession: async () => {
+          throw new Error("Unexpected import");
+        },
+        removeSession: async () => {
+          throw new Error("Unexpected removal");
+        },
+      },
       sessionImport: unexpectedNativeSessionImport,
       connection,
       startForwarding: async (nextListener) => {

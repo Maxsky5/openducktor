@@ -155,6 +155,7 @@ export const runtimeWorkflowCapabilitiesSchema = z
 
 export const runtimeSessionLifecycleCapabilitiesSchema = z
   .object({
+    sessionTransfer: z.strictObject({ minimumRuntimeVersion: z.string().min(1) }).optional(),
     supportedStartModes: runtimeSupportedStartModesSchema,
     supportsSessionFork: z.boolean(),
     forkTargets: runtimeForkTargetsSchema,
