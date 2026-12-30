@@ -565,3 +565,37 @@ test("rejected operation preserves cause error when a settled failed snapshot ca
     store.dispose();
   }
 });
+
+test("subsequent fail() preserves recoveryBlocked after a failed adoption until a new operation runs", async () => {
+  const { store, id, admit } = harness({
+    adopt: () => Promise.reject(new Error("Replay gap.")),
+    isCurrent: () => false,
+    release: () => {},
+  });
+  try {
+    const running = store.operation(id, async (context) => ({
+      startupProgress: { ...preparedProgress(context, 1), phase: "failed" as const },
+    }));
+    admit();
+    await running;
+    await Promise.resolve();
+    expect(store.getAttempt(id)?.recoveryBlocked).toBe(true);
+
+    store.fail(id, "First message failed to send.");
+    store.setInstruction(id, { state: "not_sent" });
+    store.setRecoveryActions(id, [{ kind: "retry_message", label: "Send again", run: () => {} }]);
+
+    const blocked = store.getAttempt(id);
+    expect(blocked?.status).toMatchObject({ phase: "failed" });
+    expect(blocked?.recoveryBlocked).toBe(true);
+    expect(blocked?.recoveryActions).toBeUndefined();
+    expect(store.beginInstructionRetry(id)).toBe(false);
+
+    await store.operation(id, async (context) => ({
+      startupProgress: progress(context, 1, { phase: "running" }),
+    }));
+    expect(store.getAttempt(id)?.recoveryBlocked).toBeUndefined();
+  } finally {
+    store.dispose();
+  }
+});

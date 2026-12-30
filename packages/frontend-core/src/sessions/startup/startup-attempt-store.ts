@@ -575,13 +575,14 @@ const failedAttempt = (
   error: string,
   allowRecovery = true,
 ): StartupAttempt => {
+  const canRecover = allowRecovery && !attempt.recoveryBlocked;
   const { recoveryActions: _actions, recoveryBlocked: _blocked, ...retained } = attempt;
   const ownership =
-    !allowRecovery && attempt.ownership.state === "not_saved"
+    !canRecover && attempt.ownership.state === "not_saved"
       ? { state: "unknown" as const }
       : attempt.ownership;
   const instruction =
-    !allowRecovery &&
+    !canRecover &&
     attempt.instructionRequired &&
     (attempt.instruction === undefined || attempt.instruction.state === "submitting")
       ? { state: "unknown" as const }
@@ -591,8 +592,8 @@ const failedAttempt = (
     ownership,
     ...(instruction && { instruction }),
     error,
-    ...(allowRecovery && attempt.recoveryActions && { recoveryActions: attempt.recoveryActions }),
-    ...(!allowRecovery && { recoveryBlocked: true }),
+    ...(canRecover && attempt.recoveryActions && { recoveryActions: attempt.recoveryActions }),
+    ...(!canRecover && { recoveryBlocked: true }),
     status: {
       ...attempt.status,
       phase: "failed",
