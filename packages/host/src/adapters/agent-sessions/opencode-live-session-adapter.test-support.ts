@@ -246,6 +246,7 @@ export const createRuntimeHarness = (
     releaseSession: async (input) => {
       controlCalls.push({ operation: "release", input });
     },
+    releaseDirectory: async () => {},
   };
 
   return {

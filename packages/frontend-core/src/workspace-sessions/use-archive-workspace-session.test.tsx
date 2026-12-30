@@ -24,6 +24,7 @@ import {
 } from "../test-support/workspace-session-fixtures";
 import {
   useArchiveWorkspaceSession,
+  useArchiveWorkspaceSessionKeepingWorktree,
   useWorkspaceSessionClosing,
 } from "./use-archive-workspace-session";
 import { TEST_RUNNER_ID, testWorkspaceCheckout } from "../test-support/runner-fixture";
@@ -398,3 +399,138 @@ test.each(["failure reply", "event after a lost reply"] as const)(
     }
   },
 );
+
+test("useArchiveWorkspaceSessionKeepingWorktree archives with removeWorktree false and preserves drafts", async () => {
+  const workspace = { workspaceId: "workspace-1" };
+  const sessionId = "chat-keep";
+  const record = workspaceSessionRecord(sessionId, {
+    executionTarget: worktreeExecutionTarget({ worktreeState: "present" }),
+  });
+  const draft: ArchiveFileDraft = {
+    fileId: "notes.md",
+    contents: "unsaved text",
+    branch: "odt/chat",
+    baseline: {
+      kind: "text",
+      rootPath: "/worktrees/chat-keep",
+      relativePath: "notes.md",
+      contents: "saved",
+      size: 5,
+      mtimeMs: null,
+      revision: "rev-1",
+    },
+  };
+  const editedDraft: ArchiveFileDraft = {
+    ...draft,
+    fileId: "edited-during-archive.md",
+    contents: "typed while archiving",
+    baseline: {
+      ...draft.baseline,
+      relativePath: "edited-during-archive.md",
+    },
+  };
+  const archiveInputs: Array<{ workspaceId: string; sessionId: string; removeWorktree: boolean }> =
+    [];
+  let connection: ReturnType<typeof createTestClientConnection>;
+  connection = createTestClientConnection({
+    client: {
+      workspaceSessionArchive: async (input) => {
+        archiveInputs.push({
+          workspaceId: input.workspaceId,
+          sessionId: input.sessionId,
+          removeWorktree: input.removeWorktree,
+        });
+        if (input.removeWorktree) {
+          connection.backgroundOperations.replaceArchiveDraft(
+            workspace.workspaceId,
+            sessionId,
+            null,
+            editedDraft,
+          );
+          throw hostChannelInvokeError(
+            new HostChannelRequestError({
+              kind: "host",
+              response: { message: "EBUSY" },
+            }),
+          );
+        }
+        return { ...record, archivedAt: 3000 };
+      },
+    },
+  });
+  const { queryClient } = connection;
+  const activeKey = workspaceSessionQueryKeys.list(workspace.workspaceId, false);
+  const archivedKey = workspaceSessionQueryKeys.list(workspace.workspaceId, true);
+  queryClient.setQueryData(activeKey, [record]);
+  queryClient.setQueryData(archivedKey, []);
+  const harness = createHookHarness(
+    () => ({
+      archive: useArchiveWorkspaceSession(workspace.workspaceId, sessionId),
+      keepWorktree: useArchiveWorkspaceSessionKeepingWorktree(),
+    }),
+    undefined,
+    {
+      wrapper: ({ children }) => (
+        <ClientConnectionProvider connection={connection}>{children}</ClientConnectionProvider>
+      ),
+    },
+  );
+  try {
+    await harness.mount();
+    let first: boolean | undefined;
+    await harness.run(async () => {
+      first = await harness.getLatest().archive.submit(
+        {
+          workspaceId: workspace.workspaceId,
+          runnerId: TEST_RUNNER_ID,
+          sessionId,
+          confirmStop: true,
+          removeWorktree: true,
+          worktreeConfirmation: {
+            workingDirectory: record.executionTarget.workingDirectory,
+            branchName: "odt/chat",
+          },
+        },
+        { workspaceLabel: "Workspace", targetLabel: "Chat" },
+        [draft],
+      );
+    });
+    expect(first).toBe(false);
+    const failed = connection.backgroundOperations.getSnapshot()[0];
+    if (!failed) throw new Error("Expected failed background attempt");
+    expect(failed.archiveDraftFileIds).toEqual([draft.fileId, editedDraft.fileId]);
+
+    let second: boolean | undefined;
+    await harness.run(async () => {
+      second = await harness.getLatest().keepWorktree(failed);
+    });
+    expect(second).toBe(true);
+    expect(archiveInputs).toEqual([
+      { workspaceId: workspace.workspaceId, sessionId, removeWorktree: true },
+      { workspaceId: workspace.workspaceId, sessionId, removeWorktree: false },
+    ]);
+    const recovery = connection.backgroundOperations.getSnapshot()[1];
+    expect(recovery?.phase).toBe("succeeded");
+    expect(recovery?.archiveDraftFileIds).toEqual([draft.fileId, editedDraft.fileId]);
+    expect(
+      connection.backgroundOperations.getArchiveDraft(
+        workspace.workspaceId,
+        sessionId,
+        draft.fileId,
+      ),
+    ).toEqual(draft);
+    expect(
+      connection.backgroundOperations.getArchiveDraft(
+        workspace.workspaceId,
+        sessionId,
+        editedDraft.fileId,
+      ),
+    ).toEqual(editedDraft);
+    expect(queryClient.getQueryData(activeKey)).toEqual([]);
+    expect(queryClient.getQueryData(archivedKey)).toEqual([{ ...record, archivedAt: 3000 }]);
+  } finally {
+    await harness.unmount();
+    connection.backgroundOperations.dispose();
+    queryClient.clear();
+  }
+});

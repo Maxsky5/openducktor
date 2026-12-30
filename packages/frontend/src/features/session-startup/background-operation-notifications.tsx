@@ -4,8 +4,8 @@ import {
   backgroundOperationTitle,
   backgroundStepCounts,
   backgroundStepStatus,
-  canFinishClosingTask,
 } from "@openducktor/frontend-core/operations/background-operation-presentation";
+import { useBackgroundFailureRecovery } from "@openducktor/frontend-core/operations/use-background-failure-recovery";
 import {
   backgroundAttemptOrigin,
   type BackgroundAttempt,
@@ -231,7 +231,8 @@ function BackgroundResults({
   const returnTarget = useRef<HTMLElement | null>(null);
   const [showing, setShowing] = useState<BackgroundAttempt>();
   const [closing, setClosing] = useState(false);
-  const finishClose = useRef(false);
+  const pendingRecovery = useRef<(() => void) | null>(null);
+  const recovery = useBackgroundFailureRecovery(showing, { onFinishClose: finishClosingTask });
   useEffect(() => {
     if (!next || showing) return;
     return afterModalDialogs(() => {
@@ -243,9 +244,8 @@ function BackgroundResults({
   }, [next, showing]);
 
   if (!showing) return null;
-  const { id, target, workspace, progress } = showing;
+  const { id, progress } = showing;
   const steps = progress?.steps ?? [];
-  const canFinish = finishClosingTask && target.kind === "task" && canFinishClosingTask(showing);
   return (
     <Dialog
       open={!closing}
@@ -258,12 +258,12 @@ function BackgroundResults({
         positionerClassName="z-[76]"
         onCloseAutoFocus={(event) => {
           returnFocusOnClose(() => returnTarget.current)(event);
+          const runRecovery = pendingRecovery.current;
+          pendingRecovery.current = null;
           backgroundOperations.dismissFailure(id);
           setShowing(undefined);
           setClosing(false);
-          if (finishClose.current && target.kind === "task")
-            finishClosingTask?.(workspace.workspaceId, target.taskId);
-          finishClose.current = false;
+          runRecovery?.();
         }}
       >
         <DialogHeader>
@@ -278,16 +278,17 @@ function BackgroundResults({
           {progress?.phase === "failed" ? <p>{progress.failure.nextAction}</p> : null}
           <CopyDrafts attempt={showing} getArchiveDraft={backgroundOperations.getArchiveDraft} />
         </DialogBody>
-        <DialogFooter className={canFinish ? undefined : "justify-end"}>
-          {canFinish ? (
+        <DialogFooter className={recovery ? undefined : "justify-end"}>
+          {recovery ? (
             <Button
               variant="outline"
+              disabled={recovery.disabled}
               onClick={() => {
-                finishClose.current = true;
+                pendingRecovery.current = recovery.run;
                 setClosing(true);
               }}
             >
-              Finish closing task
+              {recovery.label}
             </Button>
           ) : null}
           <Button onClick={() => setClosing(true)}>Done</Button>

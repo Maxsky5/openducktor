@@ -223,17 +223,18 @@ describe("createWorkspaceFileSearch", () => {
     expect(destroyed).toEqual(["/repo/b"]);
   });
 
-  test("destroys a released finder", () => {
+  test("destroys a released finder across equivalent path spellings", () => {
     const { createFinder, created, destroyed } = createFinderFactory();
     const fileSearch = createWorkspaceFileSearch({ createFinder });
 
-    fileSearch.prewarm("/repo/a");
+    fileSearch.prewarm("/repo/a/");
     fileSearch.release("/repo/a");
     fileSearch.release("/repo/a");
-    fileSearch.prewarm("/repo/a");
+    fileSearch.prewarm("C:\\Worktrees\\Chat-1\\");
+    fileSearch.release("c:/worktrees/chat-1");
 
-    expect(created).toEqual(["/repo/a", "/repo/a"]);
-    expect(destroyed).toEqual(["/repo/a"]);
+    expect(created).toEqual(["/repo/a/", "C:\\Worktrees\\Chat-1\\"]);
+    expect(destroyed).toEqual(["/repo/a/", "C:\\Worktrees\\Chat-1\\"]);
   });
 
   test("destroys a released finder after its in-flight search finishes", async () => {

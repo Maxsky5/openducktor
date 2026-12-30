@@ -49,6 +49,7 @@ export type CreateClaudeLiveSessionAdapterPreparerInput = {
     | "resolvePendingApproval"
     | "prepareQuestionReply"
     | "releaseSession"
+    | "releaseUnusedFileSearch"
     | "resumeSession"
     | "sendUserMessage"
     | "startSession"

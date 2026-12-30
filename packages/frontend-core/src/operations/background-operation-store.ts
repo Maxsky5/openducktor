@@ -27,11 +27,13 @@ type Origin = {
   targetLabel?: string;
   /** The unsaved file drafts that the user gave up for a chat archive. */
   archiveDrafts?: readonly ArchiveFileDraft[];
+  /** Retained draft IDs carried over from a failed archive without discarding them on success. */
+  retainedArchiveDraftFileIds?: readonly string[];
 };
 
 type Phase = "running" | "succeeded" | "failed" | "unconfirmed";
 
-export type BackgroundAttempt = Omit<Origin, "archiveDrafts"> & {
+export type BackgroundAttempt = Omit<Origin, "archiveDrafts" | "retainedArchiveDraftFileIds"> & {
   id: string;
   phase: Phase;
   progress?: BackgroundOperationSnapshot;
@@ -309,20 +311,37 @@ export const createBackgroundOperationStore = (
       if (origin.target.kind === "chat") completedArchives.delete(key);
       const id = crypto.randomUUID();
       const expectedHostEpoch = host.backgroundOperationHostEpoch?.();
-      const { archiveDrafts: consented, ...displayOrigin } = origin;
+      const { archiveDrafts: consented, retainedArchiveDraftFileIds, ...displayOrigin } = origin;
       const entry: Entry = {
         attempt: { ...displayOrigin, id, phase: "running" },
         ...(expectedHostEpoch && { hostInstanceId: expectedHostEpoch }),
         ...handlers,
       };
-      if (consented && consented.length > 0 && origin.target.kind === "chat") {
-        entry.consentedArchiveDrafts = consented;
-        entry.attempt.archiveDraftFileIds = consented.map((draft) => draft.fileId);
-        for (const draft of consented) {
-          archiveDrafts.set(
-            draftKey(origin.workspace.workspaceId, origin.target.sessionId, draft.fileId),
-            draft,
-          );
+      if (origin.target.kind === "chat") {
+        const fileIds = new Set<string>();
+        if (consented && consented.length > 0) {
+          entry.consentedArchiveDrafts = consented;
+          for (const draft of consented) {
+            fileIds.add(draft.fileId);
+            archiveDrafts.set(
+              draftKey(origin.workspace.workspaceId, origin.target.sessionId, draft.fileId),
+              draft,
+            );
+          }
+        }
+        if (retainedArchiveDraftFileIds && retainedArchiveDraftFileIds.length > 0) {
+          for (const fileId of retainedArchiveDraftFileIds) {
+            if (
+              archiveDrafts.has(
+                draftKey(origin.workspace.workspaceId, origin.target.sessionId, fileId),
+              )
+            ) {
+              fileIds.add(fileId);
+            }
+          }
+        }
+        if (fileIds.size > 0) {
+          entry.attempt.archiveDraftFileIds = [...fileIds];
         }
       }
       entries.set(id, entry);

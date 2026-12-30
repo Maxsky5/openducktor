@@ -480,6 +480,10 @@ export const createClaudeLiveSessionAdapterPreparer =
                 ),
               ),
           ),
+        releaseDirectory: (directory) =>
+          Effect.sync(() => {
+            service.releaseUnusedFileSearch(directory);
+          }),
       };
 
       return {

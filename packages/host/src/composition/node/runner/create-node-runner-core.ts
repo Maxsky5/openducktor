@@ -105,6 +105,7 @@ import {
 import { lateBound } from "../shared/late-bound";
 import { createRunnerSessionRolePolicies } from "../../../application/agent-sessions/session-role-policies";
 import type { HostError, HostOperationErrorAggregate } from "../../../effect/host-errors";
+import { withWorktreeDirectoryRelease } from "./worktree-directory-release";
 
 /** The machine ports that the runner owns. The server reaches them only through runner operations. */
 export type NodeRunnerMachinePorts = {
@@ -220,10 +221,24 @@ export const createNodeRunnerCore = (
     worktreeBases,
     checkouts: machine.store.checkouts,
   });
+  const { git: releasingGit, worktreeFiles: releasingWorktreeFiles } = withWorktreeDirectoryRelease(
+    {
+      git: machine.git,
+      filesystem: machine.filesystem,
+      worktreeFiles: machine.worktreeFiles,
+      adapterRegistry: live.adapterRegistry,
+      reportFailure,
+    },
+  );
+  const worktreeMachine = {
+    ...machine,
+    git: releasingGit,
+    worktreeFiles: releasingWorktreeFiles,
+  };
   const worktreeStart = createWorktreeStart({
-    git: machine.git,
+    git: releasingGit,
     filesystem: machine.filesystem,
-    worktreeFiles: machine.worktreeFiles,
+    worktreeFiles: releasingWorktreeFiles,
     branchClaims,
     worktreeActions: createWorktreeActionRunner(workspaceTools.terminalService, runnerId),
     locations: machine.locations,
@@ -236,7 +251,7 @@ export const createNodeRunnerCore = (
     live,
     reportFailure,
   );
-  const git = createGitRunnerServices(link.server, machine, checkoutReads, runnerId);
+  const git = createGitRunnerServices(link.server, worktreeMachine, checkoutReads, runnerId);
   const runtimeQueryReads = createRuntimeQueryReads({
     readModelPreferences: readModelPreferences(runtimeSettings.runtimeInputs.runtimeProfiles),
     publishLive: createLiveSessionPublisher({ publish: link.publishHostEvent }),
@@ -330,9 +345,9 @@ export const createNodeRunnerCore = (
     ...git.operations,
     ...createTaskCleanupOperationHandlers(
       createLocalTaskCleanup({
-        gitPort: machine.git,
+        gitPort: releasingGit,
         filesystem: machine.filesystem,
-        worktreeFiles: machine.worktreeFiles,
+        worktreeFiles: releasingWorktreeFiles,
         worktreeHooks: createWorktreeHooks(machine.localTools.systemCommands, process.platform),
         branchClaims,
         locations: machine.locations,
@@ -345,7 +360,7 @@ export const createNodeRunnerCore = (
     ...createWorktreeStartOperationHandlers({
       checkoutReads,
       worktreeStart,
-      sessionWorktrees: createLocalSessionWorktreeRemoval(machine),
+      sessionWorktrees: createLocalSessionWorktreeRemoval(worktreeMachine),
     }),
     ...createWorktreeFileOperationHandlers(machine.worktreeFiles),
     ...createRepositoryFileOperationHandlers(machine.repositoryFiles),

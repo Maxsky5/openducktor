@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { HostOperationError } from "../../effect/host-errors";
-import { retryWhilePathIsHeld } from "./held-path-retry";
+import { isHeldPathError, retryWhilePathIsHeld } from "./held-path-retry";
 
 /** A removal that fails with `code` for its first `failures` calls. */
 const removalThatFails = (code: string, failures: number) => {
@@ -56,4 +56,19 @@ test("does not retry another failure", async () => {
 
   expect(await runRemoval(removal)).toBe("EACCES");
   expect(calls()).toBe(1);
+});
+
+test("identifies held-path error codes inside nested causes", () => {
+  const held = new HostOperationError({
+    operation: "rm",
+    message: "busy",
+    cause: Object.assign(new Error("EBUSY"), { code: "EBUSY" }),
+  });
+  const other = new HostOperationError({
+    operation: "rm",
+    message: "missing",
+    cause: Object.assign(new Error("ENOENT"), { code: "ENOENT" }),
+  });
+  expect(isHeldPathError(held)).toBe(true);
+  expect(isHeldPathError(other)).toBe(false);
 });

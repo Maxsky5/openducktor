@@ -250,6 +250,11 @@ type AgentSessionLiveAdapterBase = {
   /** Clears only this runtime and returns the public sessions that disappeared. */
   readonly releaseRuntime: () => Effect.Effect<ReadonlyArray<AgentSessionLiveRef>, HostError>;
   /**
+   * Releases cached watchers, indexes, or pending session unloads held on `directory` when no live
+   * session of this runtime still uses `directory`, so worktree removal can delete the folder.
+   */
+  readonly releaseDirectory: (directory: string) => Effect.Effect<void, HostError>;
+  /**
    * Asks the runtime for the next prompt of the user after the last completed turn of an idle root
    * session. It changes no history and runs no tools. `null` means no prediction. Only a runtime
    * that predicts on request has it; a push runtime sends `composer_prediction` changes instead.

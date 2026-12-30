@@ -13,6 +13,7 @@ import {
   resolveRuntimeGoalAvailability,
   runnerWorkspaceKey,
 } from "@openducktor/core";
+import { canonicalPathsEqual } from "@openducktor/path-support";
 import type { SessionInfo, SessionMessageInfo, V2Event, OpenCodeClient } from "@opencode/client";
 import {
   isManualSessionCompactionSlashCommand,
@@ -129,6 +130,11 @@ export type OpencodeSessionRuntimeConnection = Pick<
   /** Interrupts the conversation and stops the background work of its session tree. */
   stopSession: (ref: SessionRef) => Promise<void>;
   releaseSession: (ref: SessionRef) => Promise<void>;
+  /**
+   * Evicts cached OpenCode location services for `directory` when no bound session uses it, so
+   * file watchers and local MCP processes release the folder before worktree removal.
+   */
+  releaseDirectory: (directory: string) => Promise<void>;
   /** Runs one native goal action. */
   controlGoal: (
     input: OpenCodeGoalControlInput,
@@ -356,6 +362,23 @@ export const createPrepareOpencodeSessionRuntime =
     });
     const { requester } = controller;
     const { client } = requester;
+    const pathPlatform = process.platform === "win32" ? "windows" : "posix";
+    const hasBoundSessionInDirectory = (directory: string): boolean => {
+      for (const binding of controller.bindings.values()) {
+        if (canonicalPathsEqual(binding.ref.workingDirectory, directory, pathPlatform)) {
+          return true;
+        }
+      }
+      return false;
+    };
+    const evictLocationIfUnused = async (directory: string): Promise<void> => {
+      if (released || hasBoundSessionInDirectory(directory)) return;
+      await requester.request({ workingDirectory: directory }, "evict location", () =>
+        client.debug.location.evict({ location: { directory } }),
+      );
+      mcpBridge.locationShutdown(directory);
+      mcpActivations.locationShutdown(directory);
+    };
     const background = createOpenCodeBackgroundSession({
       requester,
       parentOf: (sessionID) => controller.bindings.get(sessionID)?.detail.parentID,
@@ -1475,6 +1498,7 @@ export const createPrepareOpencodeSessionRuntime =
           releasedRefs.map((releasedRef) => releasedRef.externalSessionId),
         );
       },
+      releaseDirectory: evictLocationIfUnused,
       readSessionSources,
       loadContextUsage: (ref) =>
         requester.request(ref, "read context usage", async () => {

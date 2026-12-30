@@ -106,6 +106,7 @@ const remoteLive = async ({
     resolvePendingApproval: unexpected("resolvePendingApproval"),
     replyApproval: unexpected("replyApproval"),
     replyQuestion: unexpected("replyQuestion"),
+    releaseDirectory: () => Effect.void,
     releaseRuntime: () => Effect.succeed([]),
     startSession: unexpected("startSession"),
     resumeSession: resume,

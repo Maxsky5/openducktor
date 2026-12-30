@@ -82,6 +82,16 @@ export const readWorktreeLeftover = (
     return (yield* gitPort.isRegisteredWorktree(repoPath, canonicalPath)) ? null : { fileCount };
   });
 
+const cleanupIncompleteMessage = (
+  worktreePath: string,
+  cleanupPath: string,
+  error: { message: string },
+): string => {
+  const base = `git worktree removal left filesystem path cleanup incomplete for ${worktreePath} (canonical cleanup path: ${cleanupPath})`;
+  const detail = error.message.trim();
+  return detail ? `${base}: ${detail}` : base;
+};
+
 export const removeWorktreeAndFilesystemPath = (
   dependencies: RemoveWorktreeAndFilesystemPathDependencies,
   input: RemoveWorktreeAndFilesystemPathInput,
@@ -182,7 +192,7 @@ export const removeWorktreeAndFilesystemPath = (
         (error) =>
           new HostOperationError({
             operation: "git.remove_worktree.cleanup_path",
-            message: `git worktree removal left filesystem path cleanup incomplete for ${worktreePath} (canonical cleanup path: ${currentCleanup.cleanupPath})`,
+            message: cleanupIncompleteMessage(worktreePath, currentCleanup.cleanupPath, error),
             cause: error,
             details: {
               canonicalPath: currentCleanup.canonicalPath,

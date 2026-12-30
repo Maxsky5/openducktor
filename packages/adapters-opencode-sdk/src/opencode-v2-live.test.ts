@@ -2731,6 +2731,44 @@ describe("OpenCode V2 live observation", () => {
     }
   });
 
+  test("releaseDirectory evicts OpenCode location only when no bound session uses it", async () => {
+    const sharedDir = "/worktrees/shared";
+    const idleDir = "/worktrees/idle";
+    const firstRef = { ...ref, externalSessionId: "ses_first", workingDirectory: sharedDir };
+    const secondRef = { ...ref, externalSessionId: "ses_second", workingDirectory: sharedDir };
+    const first = session({ id: firstRef.externalSessionId, location: { directory: sharedDir } });
+    const second = session({ id: secondRef.externalSessionId, location: { directory: sharedDir } });
+    const fixture = prepareFixture(({ url, method }) => {
+      if (method !== "GET") return undefined;
+      if (url.pathname === `/api/session/${first.id}`) return response(first);
+      if (url.pathname === `/api/session/${second.id}`) return response(second);
+      return undefined;
+    });
+    const runtime = await fixture.prepare();
+    const evictedDirectories = () =>
+      fixture.requests
+        .filter(({ url, method }) => method === "DELETE" && url.pathname === "/api/debug/location")
+        .map(({ url }) => url.searchParams.get("location[directory]"));
+    try {
+      await runtime.connection.readSessionSources(firstRef, [
+        { ...firstRef, sessionScope: { kind: "repository", workspaceId: firstRef.workspaceId } },
+        { ...secondRef, sessionScope: { kind: "repository", workspaceId: secondRef.workspaceId } },
+      ]);
+      await runtime.connection.releaseSession(firstRef);
+      await runtime.connection.releaseDirectory(sharedDir);
+      expect(evictedDirectories()).toEqual([]);
+
+      await runtime.connection.releaseSession(secondRef);
+      expect(evictedDirectories()).toEqual([]);
+
+      await runtime.connection.releaseDirectory(sharedDir);
+      await runtime.connection.releaseDirectory(idleDir);
+      expect(evictedDirectories()).toEqual([sharedDir, idleDir]);
+    } finally {
+      await runtime.release();
+    }
+  });
+
   test.each(["metadata", "snapshot"] as const)(
     "ignores a child %s read that completes after root release",
     async (phase) => {

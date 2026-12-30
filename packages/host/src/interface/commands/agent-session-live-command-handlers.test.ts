@@ -111,6 +111,7 @@ const createHarness = async (
     resolvePendingApproval: () => Effect.die(new Error("unexpected pending approval resolution")),
     replyApproval: () => Effect.void,
     replyQuestion: () => Effect.void,
+    releaseDirectory: () => Effect.void,
     releaseRuntime: () => Effect.succeed(snapshots.map(({ ref }) => ref)),
     startSession: (input) =>
       Effect.sync(() => {

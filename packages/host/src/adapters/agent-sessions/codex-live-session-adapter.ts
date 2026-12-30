@@ -296,6 +296,15 @@ export const createCodexLiveSessionAdapterPreparer = ({
         }),
         settleRuntimeTranscript: images.settleRuntimeTranscript,
         releaseRuntime,
+        releaseDirectory: (directory) =>
+          Effect.tryPromise({
+            try: () => controller.awaitDirectoryUnloads(directory),
+            catch: (cause) =>
+              toHostOperationError(cause, "codex-live-session.release-directory", {
+                runtimeId: runtime.runtimeId,
+                directory,
+              }),
+          }),
         startSession: (input) =>
           bindControlPolicy(input, "start-session", null).pipe(
             Effect.flatMap((boundInput) => {
