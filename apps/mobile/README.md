@@ -436,6 +436,16 @@ It leaves the automation session open for inspection and restores light appearan
 After review, run `agent-device close --session <name>`.
 The ordinary Bun suites exclude `native-tests`, since they do not load React Native components.
 
+### Snooze during a live list update
+
+Use a test host with snooze support and at least 40 sessions so FlashList can reuse a row.
+
+1. In **Sessions**, fold **Needs you** and leave **Recent** open.
+2. Swipe a running session to the right and tap **Snooze**.
+3. Keep the choices open until the agent asks a question or requests permission.
+4. Check that the session moves into **Needs you** and the menu closes. Check that no other session moves to **Snoozed** and no custom time form opens.
+5. Swipe a session in **Recent** to the right. Tap **Snooze**, then **Custom…**. Check that the form shows the title of that session.
+
 ### Child session navigation on Android and iOS
 
 Open a QA session in portrait on a phone with `agent-device`.

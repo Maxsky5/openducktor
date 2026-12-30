@@ -300,7 +300,9 @@ export const SessionRow = memo(function SessionRow({
   return (
     <View style={styles.cell}>
       <SwipeRow resetKey={entry.key} group={swipeGroup} onAction={select} {...swipes}>
+        {/* Close the menu before a recycled cell can route its choices to another session. */}
         <ActionMenu
+          key={entry.key}
           menuRef={menu}
           title={entry.title}
           items={items}
