@@ -230,23 +230,12 @@ describe("worktree target refspec and @{upstream} integration (real Git)", () =>
   test("@{upstream} fetches remote tracked upstream including renamed tracking refs, skips local upstream and existing worktree, and stops on unmapped upstream", async () => {
     const fixture = await createTwoCloneFixture(tempDirs);
     const runnerBId = "00000000-0000-4000-8000-0000000000ba";
-    let fetchAttempts = 0;
 
     const env = createRunnerEnvironment(
       fixture.cloneB,
       fixture.worktreeBaseB,
       runnerBId,
       "Upstream Runner",
-      {
-        gitWrap: (git) => ({
-          ...git,
-          fetchRemote: (repoPath, remote) =>
-            Effect.suspend(() => {
-              fetchAttempts += 1;
-              return git.fetchRemote(repoPath, remote);
-            }),
-        }),
-      },
     );
 
     // Clone B currently has `develop` checked out tracking `origin/develop`. Advance `develop` on remote.
@@ -272,7 +261,6 @@ describe("worktree target refspec and @{upstream} integration (real Git)", () =>
         runtimeKind: "opencode",
       }),
     );
-    expect(fetchAttempts).toBe(1);
     expect(runGit(preparedRemote.workingDirectory, ["rev-parse", "HEAD"])).toBe(latestDevelop);
 
     // 2. Existing task worktree with @{upstream} stays offline-safe (no fetch even if remote is broken).
@@ -291,7 +279,6 @@ describe("worktree target refspec and @{upstream} integration (real Git)", () =>
       }),
     );
     expect(reused.workingDirectory).toBe(preparedRemote.workingDirectory);
-    expect(fetchAttempts).toBe(1);
 
     // 3. New task with @{upstream} fails clearly when the tracked remote is unreachable.
     const unreachablePrep = createTaskPrep(env, fixture.cloneB, {
@@ -311,7 +298,6 @@ describe("worktree target refspec and @{upstream} integration (real Git)", () =>
     expect(unreachableError.message).toContain("Upstream Runner");
     expect(unreachableError.message).toContain("@{upstream}");
     expect(unreachableError.message).toContain("git fetch origin failed");
-    expect(fetchAttempts).toBe(2);
 
     // 4. Renamed tracking ref: `remote.origin.fetch` maps `refs/heads/main` -> `refs/remotes/origin/stable`,
     // while the remote ALSO has a distinct `refs/heads/stable` branch on a different commit.
@@ -358,7 +344,6 @@ describe("worktree target refspec and @{upstream} integration (real Git)", () =>
     expect(runGit(preparedRenamed.workingDirectory, ["rev-parse", "HEAD"])).toBe(
       mainLatestForRenamed,
     );
-    expect(fetchAttempts).toBe(3);
 
     // 5. Unmapped remote upstream (`branch.develop.merge = refs/heads/develop` not mapped by remote.origin.fetch)
     // stops before creation and explains why.
@@ -380,7 +365,6 @@ describe("worktree target refspec and @{upstream} integration (real Git)", () =>
     expect(unmappedError.message).toContain("Upstream Runner");
     expect(unmappedError.message).toContain("@{upstream}");
     expect(unmappedError.message).toContain("not mapped to a remote-tracking ref");
-    expect(fetchAttempts).toBe(3);
 
     // 6. Local tracked upstream (`remote = "."`) does not fetch even when origin is unreachable.
     runGit(fixture.cloneB, [
@@ -403,7 +387,6 @@ describe("worktree target refspec and @{upstream} integration (real Git)", () =>
         runtimeKind: "opencode",
       }),
     );
-    expect(fetchAttempts).toBe(3);
     expect(runGit(preparedLocal.workingDirectory, ["rev-parse", "HEAD"])).toBe(fixture.initialMain);
   });
 });

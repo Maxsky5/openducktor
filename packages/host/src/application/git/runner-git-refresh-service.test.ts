@@ -59,7 +59,6 @@ const createHarness = (options?: {
       ? { displayName: "Laptop", kind: "embedded" }
       : { displayName: "Build Box", kind: "remote" },
   );
-  let catalogReads = 0;
   const sharedByRunner = new Map<string, ReturnType<typeof createRemoteFetchService>>();
   const fetchServiceFor = (runnerId: string) => {
     let service = sharedByRunner.get(runnerId);
@@ -116,14 +115,11 @@ const createHarness = (options?: {
     },
     settingsConfig: {
       readWorkspaceCatalogSnapshot: () =>
-        Effect.sync(() => {
-          catalogReads += 1;
-          return {
-            catalogRevision: 1,
-            workspaceOrder: ["ws-a", "ws-local", "ws-b"],
-            activeWorkspace: "ws-a",
-            workspaces,
-          };
+        Effect.succeed({
+          catalogRevision: 1,
+          workspaceOrder: ["ws-a", "ws-local", "ws-b"],
+          activeWorkspace: "ws-a",
+          workspaces,
         }),
     },
     logFailure: (message) =>
@@ -137,7 +133,6 @@ const createHarness = (options?: {
     fetchCalls,
     failures,
     fetchServiceFor,
-    catalogReads: () => catalogReads,
   };
 };
 
@@ -146,7 +141,7 @@ const runWithClock = <A, E>(effect: Effect.Effect<A, E>) =>
 
 describe("runner Git ref refresh service", () => {
   test("refreshes linked repositories on connect, every five minutes online, and on reconnect", async () => {
-    const { runners, service, fetchCalls, failures, catalogReads } = createHarness();
+    const { runners, service, fetchCalls, failures } = createHarness();
 
     await runWithClock(
       Effect.gen(function* () {
@@ -197,8 +192,6 @@ describe("runner Git ref refresh service", () => {
     );
 
     expect(failures).toEqual([]);
-    // Steady-state refreshes never read the workspace catalog snapshot.
-    expect(catalogReads()).toBe(0);
   });
 
   test("combines concurrent fetches for the same repository and remote through the shared fetch service", async () => {

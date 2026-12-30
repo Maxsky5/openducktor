@@ -121,19 +121,4 @@ describe("resolveTaskWorktreeStartPoint", () => {
       "Target branch origin/main no longer exists on remote origin for repository /repo. Retry or select another target branch.",
     );
   });
-
-  test("tells the user to retry or select another target when the explicit target is missing", async () => {
-    const failure = await Effect.runPromise(
-      Effect.flip(
-        resolveTaskWorktreeStartPoint(gitPortWith(["refs/heads/main"]), config, {
-          ...scope,
-          task: task({ targetBranch: target }),
-        }),
-      ),
-    );
-
-    expect(failure.message).toBe(
-      "Target branch origin/main no longer exists on remote origin for repository /repo. Retry or select another target branch.",
-    );
-  });
 });

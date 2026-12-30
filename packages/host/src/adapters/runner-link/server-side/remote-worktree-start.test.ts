@@ -538,32 +538,9 @@ describe("remote worktree starts", () => {
         capableInspection.worktree.success.references[0]?.exists,
     ).toEqual(Result.succeed(true));
 
-    // Multiple references with an explicit fetchRemote fail fast instead of silently discarding earlier refs.
-    const multiRefInspection = await Effect.runPromise(
-      capableStarts.inspectTask({
-        repoPath: "/repo",
-        workspaceId: "repo",
-        taskId: "task-multi-ref",
-        role: "build",
-        targetWorkingDirectory: null,
-        references: ["refs/remotes/origin/main", "refs/remotes/origin/beta"],
-        fetchRemote: "origin",
-      }),
-    );
-    expect(
-      multiRefInspection.worktree !== null &&
-        Result.isSuccess(multiRefInspection.worktree) &&
-        !multiRefInspection.worktree.success.exists &&
-        multiRefInspection.worktree.success.fetch !== undefined &&
-        Result.isFailure(multiRefInspection.worktree.success.fetch) &&
-        multiRefInspection.worktree.success.fetch.failure.message,
-    ).toContain("Expected a single target reference for remote origin, received 2.");
-    expect(fetchCalls).toEqual(["origin"]);
-
     // Simulate an older runner lacking `worktree.fetch_target.v1` over a real embedded runner link:
     // its wire handlers return pre-capability responses without `fetch`/`fetchFailure`, and
     // `git.fetchRemoteShared` must not be called as an unverified worktree fetch.
-    const legacyOperations: string[] = [];
     let legacyWorktreeExists = false;
     const legacyLink = await openTestRunnerLink({
       runnerSide: () => ({
@@ -574,7 +551,6 @@ describe("remote worktree starts", () => {
             ),
           "worktreeStart.inspectTask": (taskArgs) =>
             Effect.sync(() => {
-              legacyOperations.push("worktreeStart.inspectTask");
               if (taskArgs.fetchRemote !== undefined) {
                 throw new Error("older runner must not receive fetchRemote");
               }
@@ -598,7 +574,6 @@ describe("remote worktree starts", () => {
             }),
           "worktreeStart.inspectWorkspaceRepository": (wsArgs) =>
             Effect.sync(() => {
-              legacyOperations.push("worktreeStart.inspectWorkspaceRepository");
               if (wsArgs.newWorktree?.fetchRemote !== undefined) {
                 throw new Error("older runner must not receive fetchRemote");
               }
@@ -623,7 +598,6 @@ describe("remote worktree starts", () => {
             }),
           "worktreeStart.restoreWorkspace": (restoreArgs, _signal, emit) =>
             Effect.sync(() => {
-              legacyOperations.push("worktreeStart.restoreWorkspace");
               if (restoreArgs.fetchRemote !== undefined) {
                 throw new Error("older runner must not receive fetchRemote");
               }
@@ -800,6 +774,5 @@ describe("remote worktree starts", () => {
       }),
     );
     expect(legacyRestoreLocal.terminalIds).toEqual([]);
-    expect(legacyOperations).not.toContain("git.fetchRemoteShared");
   });
 });

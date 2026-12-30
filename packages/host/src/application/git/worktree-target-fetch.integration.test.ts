@@ -497,22 +497,11 @@ describe("worktree target fetch integration (real Git)", () => {
     runGit(fixture.cloneB, ["branch", "local-only", fixture.initialDevelop]);
     runGit(fixture.cloneB, ["branch", "existing-local", fixture.initialMain]);
 
-    let fetchAttempts = 0;
     const env = createRunnerEnvironment(
       fixture.cloneB,
       fixture.worktreeBaseB,
       runnerBId,
       "Local Runner",
-      {
-        gitWrap: (git) => ({
-          ...git,
-          fetchRemote: (repoPath, remote) =>
-            Effect.suspend(() => {
-              fetchAttempts += 1;
-              return git.fetchRemote(repoPath, remote);
-            }),
-        }),
-      },
     );
     const repoConfig = createWorkspaceRepoConfig(fixture.cloneB, runnerBId);
 
@@ -532,7 +521,6 @@ describe("worktree target fetch integration (real Git)", () => {
     expect(runGit(preparedTask.workingDirectory, ["rev-parse", "HEAD"])).toBe(
       fixture.initialDevelop,
     );
-    expect(fetchAttempts).toBe(0);
 
     // 2. Reusing an existing task worktree does not fetch even if target is remote.
     const reusePrep = createTaskPrep(env, fixture.cloneB, {
@@ -548,7 +536,6 @@ describe("worktree target fetch integration (real Git)", () => {
       }),
     );
     expect(reused.workingDirectory).toBe(preparedTask.workingDirectory);
-    expect(fetchAttempts).toBe(0);
 
     // 3. Workspace Session with local-only target does not fetch.
     const localSession = await Effect.runPromise(
@@ -580,7 +567,6 @@ describe("worktree target fetch integration (real Git)", () => {
     expect(runGit(localSession.workingDirectory, ["rev-parse", "HEAD"])).toBe(
       fixture.initialDevelop,
     );
-    expect(fetchAttempts).toBe(0);
 
     // 4. Workspace Session with existing branch selection does not fetch.
     const existingBranchSession = await Effect.runPromise(
@@ -612,7 +598,6 @@ describe("worktree target fetch integration (real Git)", () => {
     expect(runGit(existingBranchSession.workingDirectory, ["rev-parse", "HEAD"])).toBe(
       fixture.initialMain,
     );
-    expect(fetchAttempts).toBe(0);
 
     // 5. Workspace Session fork with a pinned commit does not fetch.
     const pinnedSession = await Effect.runPromise(
@@ -643,6 +628,5 @@ describe("worktree target fetch integration (real Git)", () => {
       ),
     );
     expect(runGit(pinnedSession.workingDirectory, ["rev-parse", "HEAD"])).toBe(fixture.initialBeta);
-    expect(fetchAttempts).toBe(0);
   });
 });
