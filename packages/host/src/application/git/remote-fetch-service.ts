@@ -62,6 +62,9 @@ export const createRemoteFetchService = (
     RemoteFetchError
   >();
 
+  const remoteFlightKey = (repoPath: string, remote: string): string =>
+    `${repoPath}\u0000${remote}`;
+
   const withFetchTimeout = <A>(
     effect: Effect.Effect<A, RemoteFetchError>,
     remote: string,
@@ -101,7 +104,7 @@ export const createRemoteFetchService = (
   return {
     fetch: ({ repoPath, remote, force }) =>
       Effect.gen(function* () {
-        const key = `${repoPath}\u0000${remote}`;
+        const key = remoteFlightKey(repoPath, remote);
         const lastFetch = fetchedAt.get(key);
         const now = yield* Clock.currentTimeMillis;
         if (!force && lastFetch !== undefined && now - lastFetch < FRESH_FOR_MS) {
@@ -114,11 +117,11 @@ export const createRemoteFetchService = (
       Effect.gen(function* () {
         const refspecs = yield* gitPort.readRemoteFetchRefspecs(repoPath, remote);
         if (remoteFetchRefspecsCoverMapping(refspecs, sourceRef, trackingRef)) {
-          const remoteKey = `${repoPath}\u0000${remote}`;
+          const remoteKey = remoteFlightKey(repoPath, remote);
           const output = yield* flights.run(remoteKey, runFetch(remoteKey, repoPath, remote));
           return { outcome: "fetched", output } as const;
         }
-        const targetKey = `${repoPath}\u0000${remote}\u0000${sourceRef}\u0000${trackingRef}`;
+        const targetKey = `${remoteFlightKey(repoPath, remote)}\u0000${sourceRef}\u0000${trackingRef}`;
         return yield* targetFlights.run(
           targetKey,
           runTargetRefFetch(repoPath, remote, sourceRef, trackingRef),

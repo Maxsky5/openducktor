@@ -142,24 +142,25 @@ export const createRemoteWorktreeStart = (
       worktree:
         worktree === null
           ? null
-          : decodeOutcome(runner, operation, worktree, (read) =>
-              read.exists
-                ? {
-                    exists: true as const,
-                    checkout: decodeOutcome(runner, operation, read.checkout, () => undefined),
-                  }
-                : {
-                    exists: false as const,
-                    ...(read.fetch !== undefined && {
-                      fetch: decodeOutcome(runner, operation, read.fetch, () => undefined),
-                    }),
-                    references: read.references.map(({ reference, exists }) => ({
-                      reference,
-                      exists: decodeOutcome(runner, operation, exists, same),
-                    })),
-                    branchRefs: decodeOutcome(runner, operation, read.branchRefs, same),
-                  },
-            ),
+          : decodeOutcome(runner, operation, worktree, (read) => {
+              if (read.exists) {
+                return {
+                  exists: true as const,
+                  checkout: decodeOutcome(runner, operation, read.checkout, () => undefined),
+                };
+              }
+              return {
+                exists: false as const,
+                ...(read.fetch !== undefined && {
+                  fetch: decodeOutcome(runner, operation, read.fetch, () => undefined),
+                }),
+                references: read.references.map(({ reference, exists }) => ({
+                  reference,
+                  exists: decodeOutcome(runner, operation, exists, same),
+                })),
+                branchRefs: decodeOutcome(runner, operation, read.branchRefs, same),
+              };
+            }),
     };
   };
   const decodeWorkspaceInspection = ({

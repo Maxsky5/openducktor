@@ -132,6 +132,26 @@ const resolveTaskFetchTarget = (
     };
   });
 
+const fetchTaskTargetRef = (
+  git: Pick<MachineGitPort, "getTrackedUpstreamTarget">,
+  remoteFetch: Pick<RunnerRemoteFetchService, "fetchTargetRef">,
+  repoPath: string,
+  fetchRemote: string | null | undefined,
+  references: readonly string[],
+) =>
+  Effect.gen(function* () {
+    const fetchTarget = yield* resolveTaskFetchTarget(
+      git,
+      repoPath,
+      fetchRemote?.trim() || null,
+      references,
+    );
+    if (!fetchTarget) {
+      return null;
+    }
+    return yield* remoteFetch.fetchTargetRef({ repoPath, ...fetchTarget });
+  });
+
 /**
  * The outcome of a worktree preparation: the prepared worktree or the failure of the preparation,
  * and the results of the worktree-creation actions that continue in their terminals after it.
@@ -230,23 +250,7 @@ export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWo
               return { exists: true as const, checkout };
             }
             const fetched = yield* Effect.result(
-              Effect.gen(function* () {
-                const fetchTarget = yield* resolveTaskFetchTarget(
-                  git,
-                  canonicalRepoPath,
-                  fetchRemote?.trim() || null,
-                  references,
-                );
-                if (!fetchTarget) {
-                  return null;
-                }
-                return yield* remoteFetch.fetchTargetRef({
-                  repoPath: canonicalRepoPath,
-                  remote: fetchTarget.remote,
-                  sourceRef: fetchTarget.sourceRef,
-                  trackingRef: fetchTarget.trackingRef,
-                });
-              }),
+              fetchTaskTargetRef(git, remoteFetch, canonicalRepoPath, fetchRemote, references),
             );
             if (Result.isFailure(fetched)) {
               return {
@@ -342,16 +346,18 @@ export const createWorktreeStart = (ports: WorktreeStartMachinePorts): MachineWo
         const { startPoint, sessionId } = newWorktree;
         const remote = newWorktree.fetchRemote?.trim() || null;
         if (remote) {
+          if (startPoint === null) {
+            return {
+              ...inspection,
+              fetchFailure: new HostOperationError({
+                operation: WORKTREE_TARGET_FETCH_OPERATION,
+                message: `No start point reference was supplied for remote ${remote}.`,
+                details: { repoPath: canonicalRepoPath, remote },
+              }),
+            };
+          }
           const fetched = yield* Effect.result(
-            startPoint === null
-              ? Effect.fail(
-                  new HostOperationError({
-                    operation: WORKTREE_TARGET_FETCH_OPERATION,
-                    message: `No start point reference was supplied for remote ${remote}.`,
-                    details: { repoPath: canonicalRepoPath, remote },
-                  }),
-                )
-              : fetchTrackingTargetRef(remoteFetch, canonicalRepoPath, remote, startPoint),
+            fetchTrackingTargetRef(remoteFetch, canonicalRepoPath, remote, startPoint),
           );
           if (Result.isFailure(fetched)) {
             return { ...inspection, fetchFailure: fetched.failure };

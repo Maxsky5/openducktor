@@ -45,15 +45,13 @@ const ensureSentence = (text: string): string => {
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 };
 
-const targetErrorDetails = (context: WorktreeTargetErrorContext) => {
-  const base = {
-    repository: context.repository,
-    repoPath: context.repoPath,
-    targetBranch: context.target,
-  };
-  const withRunner = context.runner ? { ...base, runner: context.runner } : base;
-  return context.remote ? { ...withRunner, remote: context.remote } : withRunner;
-};
+const targetErrorDetails = (context: WorktreeTargetErrorContext) => ({
+  repository: context.repository,
+  repoPath: context.repoPath,
+  targetBranch: context.target,
+  ...(context.runner && { runner: context.runner }),
+  ...(context.remote && { remote: context.remote }),
+});
 
 /** Builds an actionable error when fetching a remote target fails before worktree creation. */
 export const worktreeTargetFetchFailure = (

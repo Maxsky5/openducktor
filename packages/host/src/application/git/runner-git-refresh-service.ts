@@ -192,13 +192,7 @@ export const createRunnerGitRefreshService = ({
       yield* Effect.forEach(
         linked,
         ({ workspaceId, repoPath }) =>
-          refreshRepository(
-            connection,
-            active.displayName || runnerId,
-            workspaceId,
-            resolveWorkspaceName,
-            repoPath,
-          ),
+          refreshRepository(connection, runnerLabel, workspaceId, resolveWorkspaceName, repoPath),
         { concurrency: REPOSITORY_REFRESH_CONCURRENCY, discard: true },
       );
     });
@@ -215,7 +209,7 @@ export const createRunnerGitRefreshService = ({
     const program = Effect.gen(function* () {
       const resolved = yield* Effect.result(runners.registry.resolve({ runnerId }));
       if (resolved._tag === "Failure") {
-        if (!isRunnerUnavailable(resolved.failure, runnerId)) {
+        if (!stopped && !isRunnerUnavailable(resolved.failure, runnerId)) {
           yield* logFailure(
             `Background Git fetch failed on runner ${entry.displayName || runnerId}: ${errorMessage(resolved.failure)}`,
           );

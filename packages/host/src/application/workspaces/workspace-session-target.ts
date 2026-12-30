@@ -145,10 +145,10 @@ export const withWorkspaceSessionTarget = <A, E>(
       const worktree = destination.location === "local_worktree" ? destination.worktree : null;
       const createBranch = worktree?.mode === "from_name";
       const hasPinnedStartPoint = input.startPoint !== undefined;
+      const targetRemote = input.targetBranch.remote?.trim() || null;
       const startPoint =
         createBranch && !hasPinnedStartPoint ? targetBranchRef(input.targetBranch) : null;
-      const fetchRemote =
-        createBranch && !hasPinnedStartPoint ? input.targetBranch.remote?.trim() || null : null;
+      const fetchRemote = createBranch && !hasPinnedStartPoint ? targetRemote : null;
       const newWorktree =
         worktree === null
           ? null
@@ -207,18 +207,21 @@ export const withWorkspaceSessionTarget = <A, E>(
           ),
         );
       }
-      const newBranch = createBranch
-        ? hasPinnedStartPoint
-          ? {
-              startPoint: input.startPoint!,
-              upstreamRemote: input.targetBranch.remote?.trim() || null,
-            }
-          : yield* planNewBranch(
-              inspection.startPointExists === true,
-              input.targetBranch,
-              resolveTargetErrorContext,
-            )
-        : null;
+      let newBranch: { startPoint: string; upstreamRemote: string | null } | null = null;
+      if (createBranch) {
+        if (input.startPoint !== undefined) {
+          newBranch = {
+            startPoint: input.startPoint,
+            upstreamRemote: targetRemote,
+          };
+        } else {
+          newBranch = yield* planNewBranch(
+            inspection.startPointExists === true,
+            input.targetBranch,
+            resolveTargetErrorContext,
+          );
+        }
+      }
       if (inspection.worktree === null)
         return yield* Effect.die(
           new HostInvariantError({

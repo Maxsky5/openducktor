@@ -120,14 +120,12 @@ export const resolveUpstreamTargetConfigForBranch = (
       ],
       { concurrency: 2 },
     );
-    if (!remoteResult.ok || !remoteResult.stdout.trim()) {
+    const remote = remoteResult.ok ? remoteResult.stdout.trim() : "";
+    const merge = mergeResult.ok ? mergeResult.stdout.trim() : "";
+    if (!remote || !merge) {
       return undefined;
     }
-    if (!mergeResult.ok || !mergeResult.stdout.trim()) {
-      return undefined;
-    }
-    const remote = remoteResult.stdout.trim();
-    const mergeRef = normalizeMergeRef(mergeResult.stdout.trim());
+    const mergeRef = normalizeMergeRef(merge);
     return {
       remote,
       mergeRef,
