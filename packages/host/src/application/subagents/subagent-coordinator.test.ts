@@ -10,6 +10,7 @@ import {
   timestamp,
   transcript,
   request,
+  runtimeModel,
 } from "./test-support/coordinator";
 import { runOnTestRunner } from "../../test-support/test-runner";
 
@@ -25,6 +26,8 @@ test("one receipt starts a separate Claude session before sending a literal prom
   const h = await fixture();
   const [a, b] = await Promise.all([h.start(), h.start({ ...request, mode: "wait" })]);
   if (a.returned !== "started" || b.returned !== "replayed") throw new Error("Missing admission");
+  expect(a.next).toContain("Do not poll");
+  expect(b.next).toBe(a.next);
   expect(b.run.runId).toBe(a.runId);
   expect(h.host.listRuns(h.scope)[0]?.run.clientRequestId).toBe(request.clientRequestId);
   expect(h.published.find((e) => e.type === "subagent_run_changed")?.run.clientRequestId).toBe(
@@ -47,7 +50,7 @@ test("one receipt starts a separate Claude session before sending a literal prom
         roleSnapshot: null,
         manualTitle: request.title,
         generatedTitle: null,
-        selectedModel: request.model,
+        selectedModel: runtimeModel,
         runtimeProfileId: "team",
       },
     },
@@ -264,11 +267,11 @@ test("reopening just the child attaches run facts only to its verified prompt", 
   expect(h.notices).toHaveLength(1);
 });
 
-test("deduplicates equivalent target spelling and rejects a different provider or variant", async () => {
+test("deduplicates equivalent target spelling and rejects a different provider or effort", async () => {
   const h = await fixture();
   const first = await h.startAndFlush({
     ...request,
-    model: { modelId: "opus", providerId: "claude", runtimeKind: "claude" },
+    model: { modelId: "opus", providerId: "claude", runtimeKind: "claude", effort: null },
   });
   const exact = { ...request.model, runtimeProfileId: "claude" };
   expect(await h.start({ ...request, model: exact })).toMatchObject({
@@ -276,7 +279,7 @@ test("deduplicates equivalent target spelling and rejects a different provider o
     run: { runId: first.runId, subagentId: first.subagentId },
   });
   for (const change of [
-    { variant: "high" },
+    { effort: "high" },
     { runtimeProfileId: "other" },
     { providerId: "gateway" },
   ]) {
@@ -462,7 +465,7 @@ test("a child handoff uses the destination profile even when live references omi
   await h.flush();
   const latest = await h.get(first.subagentId);
   expect(latest.runId).not.toBe(first.runId);
-  expect(latest.model).toEqual(model);
+  expect(latest.model).toEqual({ ...model, effort: null });
   expect(h.host.listRuns(h.scope).map(({ run }) => run.model.runtimeProfileId)).toEqual([
     "team",
     "codex",
@@ -521,6 +524,7 @@ test("a lost prompt receipt holds follow-ups and a late acceptance settles the o
   await h.flush();
   const reply = await wait;
   if (reply.returned !== "uncertain") throw new Error("Missing uncertainty");
+  expect(reply.next).toContain("Do not repeat");
   expect(reply.run.status).toBe("delivery_unknown");
   expect((await h.start()).returned).toBe("replayed");
   expect(h.sent).toHaveLength(1);
@@ -872,7 +876,7 @@ test("a launch failure is visible without a saved session, and a retry is a read
   expect(projected.flatMap((entry) => entry.subagentRuns ?? [])).toMatchObject([
     {
       title: request.title,
-      model: request.model,
+      model: runtimeModel,
       runId: reply.runId,
       promptPreview: request.prompt,
       problem: { reason: "Profile disabled." },

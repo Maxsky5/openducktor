@@ -1,6 +1,6 @@
 import type {
   AgentMessageSender,
-  ModelTarget,
+  MentionedModel,
   PullRequestReference,
   SessionAddress,
 } from "@openducktor/contracts";
@@ -65,7 +65,7 @@ export type AgentChatComposerSessionMentionSegment = {
   label: string;
 };
 
-export type ModelMentionSegment = { kind: "model_mention"; id: string; target: ModelTarget };
+export type ModelMentionSegment = { kind: "model_mention"; id: string; target: MentionedModel };
 
 export type AgentChatComposerSegment =
   | ModelMentionSegment
@@ -177,7 +177,7 @@ export type AgentChatComposerDraftEdit =
       textSegmentId: string;
       rangeStart: number;
       rangeEnd: number;
-      target: ModelTarget;
+      target: MentionedModel;
     }
   | {
       type: "insert_pull_request_reference";
@@ -270,7 +270,7 @@ export const createTerminalExcerptSegment = (
 });
 
 export const createModelMentionSegment = (
-  target: ModelTarget,
+  target: MentionedModel,
   id = createSegmentId(),
 ): ModelMentionSegment => ({ id, kind: "model_mention", target });
 

@@ -4,6 +4,7 @@ import {
   type SubagentStartInput,
   type SubagentStartReply,
   SESSION_WAIT_TIMEOUT_MS,
+  SUBAGENT_RUNNING_NEXT,
 } from "@openducktor/contracts";
 import { agentSessionRefsEqual, subagentModelSelection } from "@openducktor/core";
 import { Clock, Deferred, Effect } from "effect";
@@ -345,6 +346,7 @@ export function createSubagentLauncher(deps: SubagentLaunchDependencies) {
             );
           return {
             returned: "started",
+            next: SUBAGENT_RUNNING_NEXT,
             subagentId: run.session.id,
             runId: run.view.runId,
             status: "starting",

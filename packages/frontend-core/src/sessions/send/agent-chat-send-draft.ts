@@ -1,10 +1,13 @@
+import { runtimeCatalogQueryOptions } from "../../queries/runtime-catalog";
+import type { SessionMentionScope } from "../composer/session-mentions";
 import { loadDraftFile } from "../../drafts/draft-files";
 import { errorMessage } from "../../lib/errors";
 import type { ClientConnection } from "../../connection/client-connection";
 import { embeddedRunner } from "../../connection/runner-selection";
 import { runnersListQueryOptions } from "../../queries/runners";
-import type { ReusablePrompt } from "@openducktor/contracts";
+import type { ReusablePrompt, RunnerWorkspaceRef } from "@openducktor/contracts";
 import {
+  findCatalogModel,
   serializeAgentUserMessagePartsToText,
   type AgentModelCatalog,
   type AgentUserMessagePart,
@@ -112,12 +115,59 @@ export const resolveAgentChatSendDraftParts = ({
   return reusablePromptMessageParts ?? resolveDraftToUserMessageParts(draft, stageAttachment);
 };
 
+export function modelMentionScope(scope: SessionMentionScope | null | undefined) {
+  const checkout = scope?.modelCheckout;
+  return (
+    checkout && {
+      runnerId: checkout.runnerId,
+      workspaceId: checkout.workspaceId,
+      workingDirectory: scope.workingDirectory ?? checkout.repoPath,
+    }
+  );
+}
+
+/** Restored drafts keep only the model identity. Resolve efforts in the sending checkout. */
+async function resolveDraftModelEfforts(
+  connection: ClientConnection,
+  scope: (RunnerWorkspaceRef & { workingDirectory: string }) | undefined,
+  draft: OutgoingComposerDraft,
+): Promise<OutgoingComposerDraft> {
+  if (!draft.segments.some((segment) => segment.kind === "model_mention")) return draft;
+  if (!scope) throw new Error("Select an online checkout before sending model mentions.");
+  const segments = await Promise.all(
+    draft.segments.map(async (segment) => {
+      if (segment.kind !== "model_mention") return segment;
+      const { runtimeKind, runtimeProfileId } = segment.target;
+      const { models } = await connection.queryClient.ensureQueryData(
+        runtimeCatalogQueryOptions(
+          {
+            ...scope,
+            runtimeKind,
+            runtimeProfileId,
+          },
+          (ref) => connection.host.client.agentRuntimeLoadCatalog(ref),
+        ),
+      );
+      if (models?.status === "failed") throw new Error(models.message);
+      const model = findCatalogModel(models?.catalog, segment.target);
+      if (!model)
+        throw new Error(
+          `Model “${segment.target.modelId}” is unavailable. Type @ to choose an enabled model.`,
+        );
+      return { ...segment, target: { ...segment.target, efforts: model.variants } };
+    }),
+  );
+  return { ...draft, segments };
+}
+
 /** Resolve every device reference before starting the first upload. */
-export async function readSubmissionFiles<T extends OutgoingComposerDraft>(
+export async function prepareSubmissionDraft(
   connection: ClientConnection,
   runnerId: string | null,
-  draft: T,
-): Promise<T> {
+  input: OutgoingComposerDraft,
+  scope: (RunnerWorkspaceRef & { workingDirectory: string }) | undefined,
+): Promise<OutgoingComposerDraft> {
+  const draft = await resolveDraftModelEfforts(connection, scope, input);
   if (!draft.attachments?.length) return draft;
   const attachments = await Promise.all(
     draft.attachments.map(async (attachment) => {

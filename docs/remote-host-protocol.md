@@ -518,7 +518,7 @@ The runner advertises `worktree.fetch_target.v1` for target-verified remote fetc
 
 The runner advertises `live.side_chats.v1` for `live.sideChatFork` and active fork targets. The server sends these requests only after it accepts the capability.
 
-The server advertises its subagent API with `session.subagents.v1`. The client and server also check `live.subagents.v1` on the selected runner. With this capability, the runner can verify a parent or handoff source, enforce a delegated activation, and return its permission binding. Only the server can identify an automatic notice. Without this capability, the server omits the subagent tools from workflow prompts, launch policies, and `session.policyRead` replies.
+The server advertises its subagent API with `session.subagents.v1`. The client and server also check `live.subagents.v2` on the selected runner. Version 2 requires [explicit effort selection](external-mcp.md#subagent-tools) in the managed MCP tools. With this capability, the runner can verify a parent or handoff source, enforce a delegated activation, and return its permission binding. Only the server can identify an automatic notice. Without this capability, the server omits the subagent tools from workflow prompts, launch policies, and `session.policyRead` replies.
 
 The server and each runner advertise `session.draft_tools.v1` independently. The client shows the session panels of a draft only when both support it. The runner sends `draft: true` in `owner.read` when it checks the owner of a browser tab of a draft.
 

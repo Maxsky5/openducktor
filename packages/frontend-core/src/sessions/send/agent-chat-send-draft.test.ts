@@ -1,8 +1,10 @@
+import { createTestClientConnection } from "../../test-support/test-client-connection";
 import { catalogModel } from "../../test-support/shared-test-fixtures";
 import { TEST_RUNNER_ID } from "../../test-support/runner-fixture";
 import { describe, expect, mock, test } from "bun:test";
 import {
   formatModelMention,
+  modelMentions,
   LOCAL_ATTACHMENT_BYTE_LIMIT,
   type ReusablePrompt,
 } from "@openducktor/contracts";
@@ -20,6 +22,7 @@ import { toReusablePromptSlashCommand } from "./agent-chat-reusable-prompts";
 import {
   createAgentChatSendAttachmentStager,
   resolveAgentChatSendDraftParts,
+  prepareSubmissionDraft,
 } from "./agent-chat-send-draft";
 
 const modelDescriptor: AgentModelCatalog["models"][number] = catalogModel(
@@ -331,4 +334,46 @@ describe("resolveAgentChatSendDraftParts", () => {
     ]);
     expect(stageAttachment).toHaveBeenCalledTimes(1);
   });
+});
+
+test("resolves restored mentions per profile and uses the cached effort list at send", async () => {
+  const load = mock(async ({ runtimeProfileId }: { runtimeProfileId?: string | undefined }) => ({
+    models: {
+      status: "available" as const,
+      catalog: {
+        models: [
+          { ...modelDescriptor, variants: runtimeProfileId === "team" ? ["low", "high"] : [] },
+        ],
+        defaultModelsByProvider: {},
+      },
+    },
+  }));
+  const connection = createTestClientConnection({ client: { agentRuntimeLoadCatalog: load } });
+  const scope = { runnerId: TEST_RUNNER_ID, workspaceId: "repo", workingDirectory: "/repo" };
+  const draft = {
+    segments: ["team", "personal", "team"].map((runtimeProfileId) =>
+      createModelMentionSegment({
+        runtimeKind: "codex",
+        runtimeProfileId,
+        providerId: "openai",
+        modelId: "gpt-5",
+      }),
+    ),
+  };
+  try {
+    const resolved = await prepareSubmissionDraft(connection, scope.runnerId, draft, scope);
+    const parts = await resolveParts({ draft: resolved, modelDescriptor, reusablePrompts: [] });
+    const text = parts?.[0];
+    if (text?.kind !== "text") throw new Error("Missing message");
+    expect(modelMentions(text.text).map((m) => m.target.efforts)).toEqual([
+      ["low", "high"],
+      [],
+      ["low", "high"],
+    ]);
+    await prepareSubmissionDraft(connection, scope.runnerId, draft, scope);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(draft.segments[0]?.target).not.toHaveProperty("efforts");
+  } finally {
+    await connection.dispose();
+  }
 });

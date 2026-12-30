@@ -173,7 +173,7 @@ function rankModels(
         providerId,
         modelId,
         modelName,
-        ...(variants.length > 0 && { variants }),
+        efforts: variants,
       };
       if (!query) {
         const key = agentModelFavoriteKey({ ...entry, runnerId });

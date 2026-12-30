@@ -6,7 +6,7 @@ import type {
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import { createSubagentEffortCheck } from "./subagent-effort";
-import { request, setupSubagentTests } from "./test-support/coordinator";
+import { request, runtimeModel, setupSubagentTests } from "./test-support/coordinator";
 import { createSubagentCoordinator } from "./subagent-coordinator";
 import { runOnTestRunner } from "../../test-support/test-runner";
 
@@ -39,7 +39,7 @@ const checkOf = (catalog: AgentRuntimeCatalog) => {
   const loadRuntimeCatalog = mock(() => Effect.succeed(catalog));
   return { loadRuntimeCatalog, check: createSubagentEffortCheck({ loadRuntimeCatalog }) };
 };
-const withoutEffort = request.model;
+const withoutEffort = runtimeModel;
 const fixture = setupSubagentTests();
 
 test("reads the catalog of the target only when the launch names no effort", async () => {
@@ -68,8 +68,15 @@ test("a launch without an effort creates no run, and the same request ID then st
   });
   const start = (model: SubagentStartInput["model"]) =>
     runOnTestRunner(host.tools.odt_start_subagent(h.caller, { ...request, model }));
-  await expect(start(withoutEffort)).rejects.toThrow("Set variant to one of: low, high.");
+  await expect(start(request.model)).rejects.toThrow("Set model.effort to one of: low, high.");
   expect(host.listRuns(h.scope)).toEqual([]);
-  expect(await start({ ...withoutEffort, variant: "high" })).toMatchObject({ returned: "started" });
-  expect(host.listRuns(h.scope)[0]?.run.model.variant).toBe("high");
+  expect(await start({ ...withoutEffort, effort: "high" })).toMatchObject({ returned: "started" });
+  const run = host.listRuns(h.scope)[0]!.run;
+  expect(run.model.variant).toBe("high");
+  expect(run.model).not.toHaveProperty("effort");
+  const status = await runOnTestRunner(
+    host.tools.odt_get_subagent(h.caller, { subagentId: run.subagentId }),
+  );
+  expect(status.model.effort).toBe("high");
+  expect(status.model).not.toHaveProperty("variant");
 });

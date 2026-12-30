@@ -4,6 +4,7 @@ import {
   SESSION_WAIT_REPLY_MAX_CHARS,
   formatModelMention,
   type SubagentRun,
+  subagentToolRun,
 } from "@openducktor/contracts";
 import { Effect } from "effect";
 import {
@@ -79,7 +80,7 @@ test("a long failure leaves a short delivery problem intact", async () => {
   const reply = await Effect.runPromise(
     launchReply({
       returned: "replayed",
-      run: { ...view, status: "failed", deliveryProblem, problem, questions: [] },
+      run: { ...subagentToolRun(view), status: "failed", deliveryProblem, problem, questions: [] },
     }),
   );
   if (reply.returned !== "replayed") throw new Error("Missing replay");

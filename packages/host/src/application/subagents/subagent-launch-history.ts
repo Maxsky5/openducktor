@@ -1,7 +1,7 @@
 import {
   type AgentSessionHistoryMessage,
   type ModelTarget,
-  ODT_SUBAGENT_TOOL_SCHEMAS,
+  historicalSubagentStartSchema,
   readSubagentDelivery,
   type SubagentRun,
   type SubagentStartInput,
@@ -34,11 +34,18 @@ export function unlinkedLaunchCards(
         const { runId, subagentId } = reply.returned === "started" ? reply : reply.run;
         if (linked.has(subagentId) || cards.has(runId)) continue;
         if (reply.returned === "completed" && !reply.run.session) {
-          cards.set(runId, { index, run: { ...reply.run, delivery: "delivered" } });
+          cards.set(runId, {
+            index,
+            run: {
+              ...reply.run,
+              model: subagentModelSelection(parent, reply.run.model),
+              delivery: "delivered",
+            },
+          });
           continue;
         }
         if (launches.has(runId)) continue;
-        const input = ODT_SUBAGENT_TOOL_SCHEMAS.odt_start_subagent.safeParse(part.input);
+        const input = historicalSubagentStartSchema.safeParse(part.input);
         if (input.success)
           launches.set(runId, { index, subagentId, input: input.data, startedAt: entry.timestamp });
       }

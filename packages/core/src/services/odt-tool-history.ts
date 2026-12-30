@@ -1,7 +1,7 @@
 import {
   type AgentToolPart,
   ODT_SUBAGENT_TOOL_SCHEMAS,
-  subagentStartReplySchema,
+  historicalSubagentReplySchema,
   toClaudeOdtToolAliases,
   toOpencodeExposedOdtToolIds,
   parseJsonWith,
@@ -47,7 +47,7 @@ export function readSubagentStartReply(
     ...(part.resultContent ?? []).flatMap((item) => (item.kind === "text" ? [item.text] : [])),
   ];
   for (const value of values) {
-    const reply = parseJsonWith(subagentStartReplySchema, value);
+    const reply = parseJsonWith(historicalSubagentReplySchema, value);
     if (reply) return reply;
   }
   return null;

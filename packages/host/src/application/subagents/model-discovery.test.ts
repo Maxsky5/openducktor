@@ -88,7 +88,7 @@ test("limits the entire page, ranks exact matches, current and favorite, and omi
   const first = await search({});
   expect(first.models).toHaveLength(8);
   expect(first.models.slice(0, 2).map((row) => row.modelId)).toEqual(["model9", "opus"]);
-  expect(first.models[0]?.variants).toEqual(["low", "high"]);
+  expect(first.models[0]?.efforts).toEqual(["low", "high"]);
   expect(first.remaining).toBe(4);
   expect(first.problem?.reason).toContain("offline");
   expect(JSON.stringify(first)).not.toContain("secret");
@@ -97,7 +97,7 @@ test("limits the entire page, ranks exact matches, current and favorite, and omi
   expect(second.nextCursor).toBeUndefined();
   const matches = (await search({ query: "OpUS" })).models;
   expect(matches.map((row) => row.modelId)).toEqual(["opus", "opus2"]);
-  expect(matches[1]).not.toHaveProperty("variants");
+  expect(matches[1]?.efforts).toEqual([]);
   expect((await search({ runtimeProfileId: "first", query: "none" })).problem).toBeUndefined();
   await expect(search({ cursor: first.nextCursor, query: "other" })).rejects.toThrow("Repeat");
   await expect(

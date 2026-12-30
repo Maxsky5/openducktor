@@ -286,7 +286,7 @@ describe("MCP host bridge of the runner", () => {
       clientRequestId: "once",
       prompt: "  /goal review @file  ",
       title: "Look",
-      model: { runtimeKind: "claude", providerId: "claude", modelId: "opus" },
+      model: { runtimeKind: "claude", providerId: "claude", modelId: "opus", effort: "high" },
     };
     const launches: unknown[] = [];
     const requests = serverRequests(active, {
@@ -297,6 +297,7 @@ describe("MCP host bridge of the runner", () => {
           runId: "first",
           subagentId: "worker",
           status: "starting",
+          next: "Continue other work.",
         });
       },
       odt_get_subagent: unexpected,

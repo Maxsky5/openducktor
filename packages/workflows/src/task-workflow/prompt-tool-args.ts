@@ -49,8 +49,8 @@ const formatToolArgType = (schema: JsonSchemaNode, context: string): string => {
   if (schema.type === "boolean") {
     return "boolean";
   }
-  if (schema.type === "string") {
-    return "string";
+  if (schema.type === "string" || schema.type === "null") {
+    return schema.type;
   }
   if (schema.type === "object") {
     return formatToolArgFields(schema, context);

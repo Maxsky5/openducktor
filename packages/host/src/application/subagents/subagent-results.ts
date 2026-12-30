@@ -5,6 +5,9 @@ import {
   isJsonObject,
   jsonValuesEqual,
   type SubagentStartReply,
+  SUBAGENT_RUNNING_NEXT,
+  SUBAGENT_TIMEOUT_NEXT,
+  subagentToolRun,
   fitsModelToolResponse,
   odtStructuredToolResult,
   SUBAGENT_RESULTS_HEADER,
@@ -12,7 +15,7 @@ import {
   type SubagentResult,
   type SubagentRunKey,
   type SubagentRun,
-  subagentStartReplySchema,
+  historicalSubagentReplySchema,
   toOpencodeExposedOdtToolIds,
   formatMessageContextText,
   delegatedModelObjects,
@@ -99,15 +102,44 @@ export function fitsLaunchFailure(view: SubagentRun) {
   };
   return fits({
     returned: "completed",
-    run,
+    run: subagentToolRun(run),
     result: resultNotice(run, { status: "failed", problem: compactProblem }),
   });
 }
 
+function withNext(input: SubagentStartReply): SubagentStartReply {
+  if (input.returned === "started" || input.returned === "completed") return input;
+  const { run } = input;
+  if (
+    input.returned === "uncertain" ||
+    run.status === "unconfirmed" ||
+    run.status === "delivery_unknown"
+  )
+    return { ...input, next: "Report the uncertain status to the user. Do not repeat the launch." };
+  if (run.pendingInput.length) {
+    const canAnswer = run.pendingInput.some((item) => item.parentCanAnswer);
+    return {
+      ...input,
+      next: canAnswer
+        ? run.questions.length
+          ? "Use odt_answer_subagent_question if the instructions give the answer. Otherwise let the user decide."
+          : inspectRun
+        : "Let the user handle the pending request. Do not poll.",
+    };
+  }
+  if (run.status === "succeeded" || run.status === "failed" || run.status === "cancelled")
+    return input;
+  return {
+    ...input,
+    next: input.returned === "timeout" ? SUBAGENT_TIMEOUT_NEXT : SUBAGENT_RUNNING_NEXT,
+  };
+}
+
 /** Inline answers have their own text budget. Keep the full status available for inspection. */
 export function launchReply(
-  input: SubagentStartReply,
+  launch: SubagentStartReply,
 ): Effect.Effect<SubagentStartReply, HostValidationError> {
+  const input = withNext(launch);
   if (input.returned === "started") return Effect.succeed(input);
   const inlineAnswer = input.returned === "completed" && input.result.outcome === "succeeded";
   if (!inlineAnswer && fits(input)) return Effect.succeed(input);
@@ -116,6 +148,7 @@ export function launchReply(
   if (inlineAnswer || fits(reply)) return Effect.succeed(reply);
   if (reply.returned !== "completed" && reply.run.questions.length) {
     reply.run.questions = [];
+    reply.next = inspectRun;
     if (fits(reply)) return Effect.succeed(reply);
   }
   const { deliveryProblem, problem } = reply.run;
@@ -230,7 +263,7 @@ function* openCodeWaitReceipts(part: AgentToolPart, lookup: SubagentRuns["lookup
       for (const item of Object.values(value)) pending.push(item);
       continue;
     }
-    const reply = subagentStartReplySchema.safeParse(value);
+    const reply = historicalSubagentReplySchema.safeParse(value);
     if (!reply.success || reply.data.returned !== "completed") continue;
     const run = lookup(reply.data.run);
     if (!run?.outcome || !requests.has(run.session.clientRequestId)) continue;

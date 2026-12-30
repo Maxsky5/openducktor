@@ -4,7 +4,8 @@ import {
   formatSessionId,
   isOdtSessionToolName,
   isOdtSubagentToolName,
-  ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS,
+  historicalModelPageSchema,
+  historicalSubagentStatusSchema,
   type OdtSubagentToolName,
   parseSessionLink,
   parseJsonWith,
@@ -163,7 +164,7 @@ function subagentToolSummary(tool: OdtSubagentToolName, meta: ToolMeta): string 
   const output = getToolLifecyclePhase(meta) === "completed" ? meta.output : undefined;
   switch (tool) {
     case "odt_list_subagent_models": {
-      const page = parseJsonWith(ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS[tool], output);
+      const page = parseJsonWith(historicalModelPageSchema, output);
       return [
         readInputString(meta.input, ["query"]),
         page && (page.models.length || !page.problem) ? plural(page.models.length, "model") : null,
@@ -174,7 +175,7 @@ function subagentToolSummary(tool: OdtSubagentToolName, meta: ToolMeta): string 
         .join(" · ");
     }
     case "odt_get_subagent": {
-      const run = parseJsonWith(ODT_SUBAGENT_TOOL_RESPONSE_SCHEMAS[tool], output);
+      const run = parseJsonWith(historicalSubagentStatusSchema, output);
       return run ? `${run.title} · ${runStatus(run)}` : "";
     }
     case "odt_start_subagent":

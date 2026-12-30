@@ -40,6 +40,7 @@ describe("formatOdtToolArgs", () => {
   );
 
   test("formats required, optional, enum, array, and literal argument types", () => {
+    expect(formatOdtToolArgs("odt_start_subagent")).toContain('"effort": string|null');
     expect(formatOdtToolArgs("odt_create_task")).toBe(
       'odt_create_task({"title": string, "issueType": "feature"|"bug"|"task", "priority": number, "description"?: string, "labels"?: string[]})',
     );

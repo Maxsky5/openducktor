@@ -45,7 +45,7 @@ test("partitions native models by exact pair and removes excluded defaults", () 
       modelId: "x",
       variant: "unsupported",
     }),
-  ).toContain("variant");
+  ).toContain("Set model.effort to null");
 });
 test("a profile with no enabled models directs the user to settings even for an old ID", () => {
   const catalog = { models: [], disabledEntries: [model("a", "x")], defaultModelsByProvider: {} };
@@ -136,10 +136,10 @@ test("a subagent launch names an effort when its model has efforts", () => {
     defaultModelsByProvider: {},
   };
   const target = { providerId: "a", modelId: "x" };
-  expect(missingEffortProblem(catalog, target)).toContain("Set variant to one of: low, high.");
+  expect(missingEffortProblem(catalog, target)).toContain("Set model.effort to one of: low, high.");
   expect(missingEffortProblem(catalog, { ...target, variant: "low" })).toBeNull();
   expect(missingEffortProblem(catalog, { ...target, modelId: "plain" })).toBeNull();
   expect(exactModelProblem({ name: "Team" }, catalog, { ...target, variant: "extreme" })).toContain(
-    "Set variant to one of: low, high.",
+    "Set model.effort to one of: low, high.",
   );
 });

@@ -25,7 +25,8 @@ import { promoteTypedGoalCommand } from "../../sessions/goals/goal-send-rules";
 import {
   type AgentChatSendDraftInput,
   createAgentChatSendAttachmentStager,
-  readSubmissionFiles,
+  prepareSubmissionDraft,
+  modelMentionScope,
   resolveAgentChatSendDraftParts,
 } from "../../sessions/send/agent-chat-send-draft";
 import { installStartupSessionRepair } from "../../sessions/startup/repair-startup-session";
@@ -153,10 +154,11 @@ export async function submitWorkspaceSessionDraft({
   if (!initial) return null;
   if (initial.runnerId !== checkout.runnerId || initial.workspaceId !== checkout.workspaceId)
     throw new Error("The checkout changed. Review the draft before sending it.");
-  const captured = await readSubmissionFiles(
+  const captured = await prepareSubmissionDraft(
     connection,
     checkout.runnerId,
     messageComposer ?? submittedComposer,
+    modelMentionScope(sessionMentionScope),
   );
   const draft = !sessionMentionScope?.directory
     ? captured

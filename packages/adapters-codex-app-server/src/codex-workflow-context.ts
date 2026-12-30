@@ -46,7 +46,7 @@ export const codexTurnContext = (
     context["openducktor-delegation"] = {
       kind: "application",
       value:
-        "When asked to consult a model, stay in OpenDucktor. Resolve unknown IDs with odt_list_subagent_models. Delegate with odt_start_subagent.",
+        "When asked to consult a model, stay in OpenDucktor. Use odt_list_subagent_models only for unknown identifiers or efforts. Delegate with odt_start_subagent.",
     };
   }
   // A continuation has no user input. Codex skips unchanged context, so each resume needs a new key.

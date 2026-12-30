@@ -85,6 +85,7 @@ test.each(["new_turn", "steer"] as const)(
         runtimeProfileId: "codex",
         providerId: "openai",
         modelId: "gpt",
+        effort: null,
       },
     });
     const parent = h.child(first.subagentId);
@@ -315,7 +316,7 @@ test("OpenCode can return multiple wait results in one execute call", async () =
   const h = await fixture();
   const first = await h.startAndFlush({
     ...request,
-    model: { runtimeKind: "opencode", providerId: "openai", modelId: "luna" },
+    model: { runtimeKind: "opencode", providerId: "openai", modelId: "luna", effort: null },
   });
   const parent = h.child(first.subagentId);
   const caller = h.childCaller(first.subagentId);
@@ -444,7 +445,10 @@ test.each(["before the turn ends", "after the user requests a resend"])(
 test("a timeout or caller disconnection leaves eventual delivery with the host", async () => {
   const h = await fixture();
   const result = await h.start({ ...request, mode: "wait", timeoutMs: 1 });
-  expect(result.returned).toBe("timeout");
+  expect(result).toMatchObject({
+    returned: "timeout",
+    next: expect.stringContaining("Do not poll"),
+  });
   await h.flush();
   const started = Deferred.makeUnsafe<void>();
   h.control.beforeStart = Deferred.succeed(started, undefined).pipe(Effect.asVoid);

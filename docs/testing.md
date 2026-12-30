@@ -158,3 +158,24 @@ The Claude catalog read depends on the MCP startup of the real Claude Code CLI. 
 ODT_LIVE_CLAUDE="/path/to/claude" \
   bun run --filter @openducktor/host test src/adapters/claude/claude-mcp-startup.live.test.ts
 ```
+
+## Subagent tool evaluations
+
+The [scenarios](../packages/mcp-server/src/evals/scenarios.ts) exercise [subagent tools](external-mcp.md#subagent-tools) with synthetic prompts, models, and sessions. The evaluator loads the delegation instructions and the managed MCP tool definitions from this checkout. It runs the MCP server in memory and simulates the host. It cannot start a real child or change a checkout.
+
+Inspect the input for one scenario without a model request. Omit `--case` to inspect all scenarios.
+
+```sh
+bun run eval:subagents --dry-run --case SUB-02
+```
+
+For a live evaluation, set `ODT_EVAL_URL` to the full Chat Completions URL of your provider. Set `ODT_EVAL_API_KEY` if it requires a bearer token. Set `MODEL` to the model ID. The provider can charge for these requests. Each sample allows up to six model turns. The evaluator sends only the simulated conversation, delegation instructions, and tool definitions to the endpoint.
+
+```sh
+bun run eval:subagents --model "$MODEL" --samples 3 > /tmp/subagents-before.json
+bun run eval:subagents --model "$MODEL" --samples 3 --baseline /tmp/subagents-before.json
+```
+
+The report lists each attempt, its arguments, failures, and token counts when available. `firstTryRate` counts samples with the correct launches on the first attempt among samples that require a launch. A failed call fails the sample even if the agent corrects it. The evaluator checks the tool order, requested model, effort, extra catalog reads, and polling. It checks parallel assignments in one model response. It checks English unavailability reports with a text pattern. A regression means that a case passed every baseline sample and now fails at least one sample. A failed sample sets exit code 1.
+
+Run `bun run --filter @openducktor/mcp-server test src/evals` for deterministic checks with simulated model responses.

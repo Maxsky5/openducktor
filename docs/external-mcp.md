@@ -189,7 +189,7 @@ The server keeps each `sendId` in memory. A server restart forgets it, and a wai
 
 ## Subagent tools
 
-The host advertises these five tools together to managed sessions when the runner supports `live.subagents.v1`. The client checks the advertisement in `odt_mcp_ready`. Stored roles do not list these tools. The server verifies the live caller and its saved owner for each call.
+The host advertises these five tools together to managed sessions when the runner supports `live.subagents.v2`. The client checks the advertisement in `odt_mcp_ready`. Stored roles do not list these tools. The server verifies the live caller and its saved owner for each call.
 
 | Tool | Use |
 |---|---|
@@ -199,11 +199,13 @@ The host advertises these five tools together to managed sessions when the runne
 | `odt_answer_subagent_question` | Send `answers` with the child, run, and current `requestId`. |
 | `odt_stop_subagent` | Stop a child and all its descendants. |
 
-Use the exact target in a selected `model:` reference directly. To search, use `query` and the optional filters `runtimeKind`, `runtimeProfileId`, and `providerId`. Each search word must occur in the model name or ID. Exact matches come first.
+Search only when the identifiers or efforts of a model are unknown. To search, use `query` and the optional filters `runtimeKind`, `runtimeProfileId`, and `providerId`. Each search word must occur in the model name or ID. Exact matches come first.
 
-To launch a search result, copy `runtimeKind`, `runtimeProfileId`, `providerId`, and `modelId` into `model`. Omit the display names `modelName` and `profileName`, and the list `variants`. The launch schema rejects extra model fields.
+For a mention or search result, copy `runtimeKind`, `runtimeProfileId`, `providerId`, and `modelId` into `model`. Omit the display names `modelName` and `profileName`, and the list `efforts`. The launch schema rejects extra model fields.
 
-The `variants` of a search result are the efforts of the model. Set `variant` to one of them. A model without `variants` has no effort. If a model has efforts and the launch omits `variant`, the tool rejects the launch before it creates a subagent. The error lists the efforts.
+Each mention and search result includes `efforts` for that model and profile. Set the required `model.effort` to one of these values. If the list is empty, set `model.effort` to `null`. If the user requests an unavailable effort, report the problem. Use `"default"` only when the list includes it.
+
+Launch and status replies use `run.model.effort` and `model.effort`, respectively. Update the server and runner together. History readers still accept previous calls with `variant`.
 
 The page has at most eight models and fits in 4,096 UTF-8 bytes. Pass `nextCursor` as `cursor` to request more. Repeat the search if the cursor is invalid. If a catalog fails, `problem` identifies the affected scope and `remaining` counts only known matches.
 
@@ -214,15 +216,16 @@ This example requests a separate review. Use the actual provider and model IDs o
   "clientRequestId": "review-1",
   "title": "Check the migration",
   "prompt": "Review the uncommitted migration for data loss. Report findings with file paths.",
-  "model": { "runtimeKind": "claude", "providerId": "claude", "modelId": "opus", "variant": "high" }
+  "model": { "runtimeKind": "claude", "providerId": "claude", "modelId": "opus", "effort": "high" }
 }
 ```
 
-- A model needs `providerId` and `modelId`, and `variant` when it has efforts. With the same or omitted harness, the child keeps the parent profile. A different harness uses its default profile. Specify `runtimeProfileId` only when you have the exact profile ID. Never derive it from `providerId`.
-- For a delegation request with `model:` references, call `odt_start_subagent` once for each selected target. Pass the JSON object after `model:` as `model`, plus `variant` for the effort. A native subagent tool cannot resolve an OpenDucktor selection.
+- A model needs `providerId`, `modelId`, and `effort`. With the same or omitted harness, the child keeps the parent profile. A different harness uses its default profile. Specify `runtimeProfileId` only when you have the exact profile ID. Never derive it from `providerId`.
+- For a delegation request with `model:` references, call `odt_start_subagent` once for each selected target. A native subagent tool cannot resolve an OpenDucktor selection.
 - Keep the scope, constraints and requested output in the plain text prompt. Include necessary summaries, paths or excerpts. OpenDucktor copies no parent messages or instructions.
 - The child shares the checkout. Ask for file changes only when the assignment requires them.
 - The default `mode` is `async`. Only `mode: "wait"` accepts `timeoutMs`, an integer from 1 to 30,000. The default wait is 30 seconds, including startup. Input, uncertainty, or timeout ends the wait early. The child can continue.
+- Follow `next` when the launch reply includes it. A timeout does not cancel the run. The host delivers the result automatically. Do not poll for it.
 - If the reply is lost, repeat the same request ID, title, prompt, and model. This reads the original launch. Use a new ID for new work. A retry or status read never acknowledges a result.
 - A replay or a wait without a successful answer can omit previews, long question text and error details to fit the 4,096-byte limit. If `pendingInput` shows a question you can answer but `questions` is empty, read the full request with `odt_get_subagent`. A wait sends the question reference separately in this case.
 - If the required fields exceed the limit, the tool gives the status, `subagentId`, and `runId` in an error. Use `odt_get_subagent` with these IDs to inspect the run.

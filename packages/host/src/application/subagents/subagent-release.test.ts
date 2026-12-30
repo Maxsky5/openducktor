@@ -12,7 +12,7 @@ async function delegate(
   from = h.caller,
   model:
     | typeof request.model
-    | { runtimeKind: "codex"; providerId: string; modelId: string } = request.model,
+    | { runtimeKind: "codex"; providerId: string; modelId: string; effort: null } = request.model,
 ) {
   const reply = await h.start({ ...request, clientRequestId: crypto.randomUUID(), model }, from);
   if (reply.returned !== "started") throw new Error("Missing admission");
@@ -236,6 +236,7 @@ test("a runtime that shares one process keeps its finished subagents attached", 
     runtimeKind: "codex",
     providerId: "openai",
     modelId: "gpt",
+    effort: null,
   });
   await h.end(child, "Result");
   await h.flush();

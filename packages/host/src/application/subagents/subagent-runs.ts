@@ -12,6 +12,7 @@ import {
   type SubagentRun,
   type SubagentRunKey,
   type SubagentStartReply,
+  subagentToolRun,
   type SubagentStatus,
   formatSessionLink,
 } from "@openducktor/contracts";
@@ -92,7 +93,7 @@ export function runForInput(session: Delegation | undefined): Run | undefined {
   return isTerminal(run.view) ? undefined : run;
 }
 export const statusOf = (run: Run): SubagentStatus => ({
-  ...run.view,
+  ...subagentToolRun(run.view),
   questions:
     run.historical || run.view.status === "unconfirmed" || run.session.stopping
       ? []
@@ -364,7 +365,7 @@ export function createSubagentRuns(deps: {
       if (returned === "completed" && run.outcome && run.view.delivery === "pending") {
         const reply = yield* launchReply({
           returned,
-          run: { ...run.view, delivery: "sending" },
+          run: { ...subagentToolRun(run.view), delivery: "sending" },
           result: resultNotice(run.view, run.outcome),
         });
         run.inline = "issued";

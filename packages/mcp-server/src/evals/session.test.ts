@@ -1,0 +1,105 @@
+import { expect, test } from "bun:test";
+import { createEvalSession } from "./session";
+import { catalog, childLink, scenarios } from "./scenarios";
+import { evaluate } from "./run";
+
+const start = "odt_start_subagent";
+const input = (model: { modelId: string; providerId: string; effort?: string | null }) => ({
+  title: "Review",
+  clientRequestId: "once",
+  prompt: "Review client.ts",
+  model,
+});
+
+test.each(scenarios)("accepts the expected call sequence for $id", async (scenario) => {
+  const session = await createEvalSession(scenario);
+  try {
+    if (scenario.lookup) {
+      const reply = await session.call(
+        "odt_list_subagent_models",
+        JSON.stringify({ query: scenario.targets[0]?.modelId ?? "missing-nebula" }),
+      );
+      expect(JSON.parse(reply).models).toEqual(scenario.targets);
+    }
+    for (const [index, entry] of scenario.targets.entries()) {
+      const { efforts, modelName: _, profileName: __, ...model } = entry;
+      const args = {
+        ...input({ ...model, effort: scenario.effort ?? efforts[0] ?? null }),
+        clientRequestId: String(index),
+        mode: scenario.mode,
+      };
+      const reply = await session.call(start, JSON.stringify(args));
+      expect(JSON.parse(reply).next).toContain("Do not poll");
+    }
+    if (scenario.followUp)
+      await session.call(
+        "odt_send_session_message",
+        JSON.stringify({ session: childLink, message: "Check again." }),
+      );
+    expect(session.grade("Unavailable").errors).toEqual([]);
+  } finally {
+    await session.close();
+  }
+});
+
+test("records a missing effort even if a corrected call supplies null", async () => {
+  const session = await createEvalSession(scenarios[3]!);
+  const { efforts: _, modelName: __, profileName: ___, ...model } = catalog[2]!;
+  try {
+    await session.call(start, JSON.stringify(input(model)));
+    await session.call(start, JSON.stringify(input({ ...model, effort: null })));
+    const report = session.grade("");
+    expect(report).toMatchObject({ passed: false, firstTry: false, invalidCalls: 1 });
+    expect(report.calls[0]?.error).toContain("effort");
+    expect(report.calls[1]?.error).toBeUndefined();
+  } finally {
+    await session.close();
+  }
+});
+
+test("runs a simulated Chat Completions exchange and fails a poll after a timeout", async () => {
+  const { efforts: _, modelName: __, profileName: ___, ...model } = catalog[0]!;
+  const calls = [
+    { name: start, args: { ...input({ ...model, effort: "high" }), mode: "wait" } },
+    { name: "odt_get_subagent", args: { subagentId: "worker-1" } },
+  ];
+  let index = 0;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: async (req) => {
+      const body = await req.text();
+      if (index === 1) expect(body).toContain("The wait expired.");
+      const call = calls[index++];
+      return Response.json({
+        choices: [
+          {
+            finish_reason: call ? "tool_calls" : "stop",
+            message: {
+              role: "assistant",
+              content: null,
+              tool_calls: call
+                ? [
+                    {
+                      type: "function",
+                      id: String(index),
+                      function: { name: call.name, arguments: JSON.stringify(call.args) },
+                    },
+                  ]
+                : undefined,
+            },
+          },
+        ],
+        usage: { total_tokens: 12 },
+      });
+    },
+  });
+  try {
+    const result = await evaluate(scenarios[9]!, { endpoint: server.url.href, model: "fixture" });
+    expect(result).toMatchObject({ tokens: 36, polls: 1, firstTry: true });
+    expect(result.calls[0]?.error).toBeUndefined();
+    expect(result.passed).toBe(false);
+  } finally {
+    await server.stop(true);
+  }
+});
