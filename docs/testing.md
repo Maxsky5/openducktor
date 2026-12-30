@@ -198,6 +198,8 @@ The report counts catalog calls for each sample and for the full run. Each call 
 
 The original `extraLookups` metric counts calls beyond the number that the scenario expects. It can differ from the sum of the three metrics. For example, a search with the wrong filter can require a second search to find the target. Neither search repeats a conclusive result.
 
+The evaluator uses the same catalog guidance as the MCP server. The simulated host also returns the automatic delivery note for a message to an existing subagent. When comparing with older reports that omitted this note, check the follow-up case `SUB-11` separately.
+
 The evaluator checks tool order and polling. It checks English unavailability reports with a text pattern. Native MCP requests do not identify the model turn. Only Chat Completions can check that all parallel assignments occur in one response. Native reports use `null` for the turn and token count. A regression means that a case passed every baseline sample and now fails at least one sample. Exit code 1 indicates a failed sample. Exit code 2 indicates a setup or runtime error.
 
 ### Other evaluation modes

@@ -201,6 +201,8 @@ The host advertises these five tools together to managed sessions when the runne
 
 Search only when the identifiers or efforts of a model are unknown. To search, use `query` and the optional filters `runtimeKind`, `runtimeProfileId`, and `providerId`. Each search word must occur in the model name or ID. Exact matches come first.
 
+For a complete search by name or ID, `next` can direct the agent to use the single exact match or report that the search found no model in that scope. The server omits this hint for partial matches without an exact match, ambiguous results, catalog problems, and paged results. It also omits the hint if it would exceed the page size limit.
+
 For a mention or search result, copy `runtimeKind`, `runtimeProfileId`, `providerId`, and `modelId` into `model`. Omit the display names `modelName` and `profileName`, and the list `efforts`. The launch schema rejects extra model fields.
 
 Each mention and search result includes `efforts` for that model and profile. Set the required `model.effort` to one of these values. If the list is empty, set `model.effort` to `null`. If the user requests an unavailable effort, report the problem. Use `"default"` only when the list includes it.
@@ -247,7 +249,7 @@ Keep tool descriptions short. Some runtimes send the full set of tool definition
 - Workflow prompts name the subagent and browser tools. The MCP schemas describe their inputs.
 - `annotations.readOnlyHint: true` marks tools that change no repository files, task fields, workflow status, or task artifacts. A client can run them without an approval. This includes `odt_publish_html`, which stores only the rendered preview for the calling session, and `odt_list_sessions`, `odt_read_session`, and `odt_wait_session_reply`.
 - A server that forbids `workspaceId` input hides `workspaceId` in the tool schemas. It sends no server instructions, because Codex repeats them in front of each tool description. Other servers send one sentence about `workspaceId`.
-- The listed input and output schemas omit the `$schema` URL, UUID patterns, and size limits. The server still checks each input with the full schema.
+- The listed input and output schemas omit the `$schema` URL, UUID patterns, and size limits. The listed output schemas describe ISO 8601 timestamps without the date patterns. The server still checks the full input and host response schemas.
 - `issueType` lists the fixed issue types. The `status` filter of `odt_search_tasks` lists the states other than `closed` in the host workflows, from the `odt_mcp_ready` reply. The host checks each value against the workflow of the task.
 
 ## Browser tools

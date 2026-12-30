@@ -12,9 +12,8 @@ import {
 } from "./managed-subagent-schemas";
 
 export const SUBAGENT_RUNNING_NEXT =
-  "Continue other work or end your turn. The result arrives automatically. Do not poll.";
-export const SUBAGENT_TIMEOUT_NEXT =
-  "The wait expired. The subagent is still running. " + SUBAGENT_RUNNING_NEXT;
+  "Result arrives automatically. Do not poll or resend. Continue other work or end your turn.";
+export const SUBAGENT_TIMEOUT_NEXT = "The wait expired. Still running. " + SUBAGENT_RUNNING_NEXT;
 export const SUBAGENT_MODEL_PAGE_LIMIT = 8;
 export const SUBAGENT_MODEL_PAGE_BYTES = 4096;
 const encoder = new TextEncoder();
@@ -35,24 +34,20 @@ const model = z
     {
       ...launchFields.shape,
       runtimeProfileId: launchFields.shape.runtimeProfileId.describe(
-        "Use the exact profile ID when known. Never infer it from providerId.",
+        "Copy exactly. Never infer from providerId.",
       ),
       providerId: id,
       modelId: id,
       effort: id
         .nullable()
         .describe(
-          "Choose one value from this model's efforts. Use null only for an empty list. If the requested effort is missing from the list, report it as unavailable instead of launching.",
+          "Choose one value from efforts, null for []. If the requested value is absent, report it as unavailable.",
         ),
-      speed: launchFields.shape.speed.describe(
-        "Only set this when the user requests a specific speed.",
-      ),
+      speed: launchFields.shape.speed.describe("Only if requested."),
     },
     "Pass the model identifiers and one effort. Omit display names, efforts and native presets.",
   )
-  .describe(
-    "Use the model mention directly. Copy its identifiers and replace efforts with a single effort. Resolve missing identifiers or a missing efforts list with odt_list_subagent_models.",
-  );
+  .describe("Copy IDs from the mention or search result. Replace efforts with effort here only.");
 const toolRunSchema = subagentRunSchema.extend({
   model: subagentRunSchema.shape.model.omit({ variant: true }).extend({ effort: id.nullable() }),
 });
@@ -85,6 +80,7 @@ const modelPageSchema = z.strictObject({
     .max(SUBAGENT_MODEL_PAGE_LIMIT),
   remaining: z.number().int().nonnegative(),
   nextCursor: id.optional(),
+  next: id.optional(),
   problem: subagentProblemSchema.optional(),
 });
 export type SubagentModelPage = z.infer<typeof modelPageSchema>;
@@ -93,32 +89,26 @@ const startSchema = z
   .strictObject(
     {
       workspaceId,
-      clientRequestId: id.describe(
-        "Use a fresh ID for each assignment. Reuse it only after a lost response.",
-      ),
-      title: id.describe("Short title for this assignment."),
+      clientRequestId: id.describe("Unique per assignment. Reuse only after a lost reply."),
+      title: id,
       prompt: z
         .string()
         .refine((value) => value.trim().length > 0, "Give the subagent a prompt.")
         .describe(
-          "Include the task, context, constraints and expected output. For answers from supplied text, include the text and restrict the answer to it.",
+          "Task, context, constraints and output. For source-only answers include the source and restrict to it.",
         ),
       model,
       mode: z
         .enum(["async", "wait"])
         .optional()
-        .describe(
-          "Default async. Use wait when the current turn needs the answer before continuing.",
-        ),
+        .describe("Default async. Use wait for immediate answers."),
       timeoutMs: z
         .number()
         .int()
         .min(1)
         .max(SESSION_WAIT_TIMEOUT_MS)
         .optional()
-        .describe(
-          `Only for wait. Defaults to ${SESSION_WAIT_TIMEOUT_MS} ms. A timeout does not stop the subagent.`,
-        ),
+        .describe(`wait only. Default ${SESSION_WAIT_TIMEOUT_MS} ms. No cancellation.`),
     },
     "Use only the listed subagent launch fields.",
   )

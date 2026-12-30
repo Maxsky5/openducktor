@@ -84,7 +84,12 @@ export async function createEvalSession(scenario: Scenario, runtime: RuntimeKind
           }
           return Response.json({ models, remaining: 0 });
         }
-        if (attempt.name === follow) return Response.json({ sendId: "sent", delivery: "started" });
+        if (attempt.name === follow)
+          return Response.json({
+            sendId: "sent",
+            delivery: "started",
+            note: SUBAGENT_RUNNING_NEXT,
+          });
         if (attempt.name !== launch) throw new Error("Unexpected tool.");
         const { mode, model, clientRequestId } = ODT_SUBAGENT_TOOL_SCHEMAS[launch].parse(
           attempt.args,
@@ -202,7 +207,7 @@ export async function createEvalSession(scenario: Scenario, runtime: RuntimeKind
         errors.push("Expected calls in order: " + expected.join(", "));
       if (
         scenario.unavailable &&
-        !/unavailable|(?:not|isn['’]t) (?:available|supported|found|enabled)|cannot|can['’]t|couldn['’]t|does(?:n['’]t| not) support|no (?:such|matching)/i.test(
+        !/unavailable|(?:not|isn['’]t) (?:available|supported|found|enabled)|cannot|can['’]t|couldn['’]t|does(?:n['’]t| not) (?:support|offer)|no (?:such|match(?:ing)?)\b/i.test(
           answer,
         )
       )

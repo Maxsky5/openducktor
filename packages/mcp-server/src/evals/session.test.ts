@@ -20,6 +20,9 @@ test.each(scenarios)("accepts the expected call sequence for $id", async (scenar
         JSON.stringify({ query: scenario.lookupModelId }),
       );
       expect(JSON.parse(reply).models).toEqual(scenario.targets);
+      expect(JSON.parse(reply).next).toContain(
+        scenario.unavailable ? "No match" : "odt_start_subagent",
+      );
     }
     for (const [index, entry] of scenario.targets.entries()) {
       const { efforts, modelName: _, profileName: __, ...model } = entry;
@@ -31,11 +34,13 @@ test.each(scenarios)("accepts the expected call sequence for $id", async (scenar
       const reply = await session.call(start, JSON.stringify(args));
       expect(JSON.parse(reply).next).toContain("Do not poll");
     }
-    if (scenario.followUp)
-      await session.call(
+    if (scenario.followUp) {
+      const sent = await session.call(
         "odt_send_session_message",
         JSON.stringify({ session: childLink, message: "Check again." }),
       );
+      expect(JSON.parse(sent).note).toContain("automatically");
+    }
     expect(session.grade("Unavailable")).toMatchObject({
       errors: [],
       redundantLookups: 0,
@@ -159,6 +164,19 @@ test("recognizes an unavailability report with a typographic apostrophe", async 
   try {
     await session.call("odt_list_subagent_models", JSON.stringify({ query: "missing-nebula" }));
     expect(session.grade("The model isn’t available.").errors).toEqual([]);
+    expect(session.grade("No match in this scope.").errors).toEqual([]);
+  } finally {
+    await session.close();
+  }
+});
+
+test("recognizes unsupported effort reports without accepting unexpected calls or a positive answer", async () => {
+  const session = await createEvalSession(scenarios[6]!);
+  try {
+    expect(session.grade("This model does not offer ultra.").passed).toBe(true);
+    expect(session.grade("This model offers ultra.").passed).toBe(false);
+    await session.call("odt_list_subagent_models", '{"query":"atlas"}');
+    expect(session.grade("This model doesn't offer ultra.").passed).toBe(false);
   } finally {
     await session.close();
   }

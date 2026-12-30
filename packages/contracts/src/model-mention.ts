@@ -5,11 +5,10 @@ import { agentModelSelectionSchema } from "./agent-session-schemas";
 import { parseJsonWith } from "./json-text";
 
 export const MODEL_DELEGATION_GUIDANCE = [
-  "When asked to consult a specific model, use odt_start_subagent. Never substitute a native subagent, another model or a CLI.",
-  "Use odt_list_subagent_models only when identifiers or available efforts are unknown.",
-  "Use the requested effort. If none was requested, choose one suited to the assignment. If the requested model or effort is unavailable, tell the user.",
-  "Launch independent assignments in parallel. Subagents share your checkout. Give concurrent editors separate files.",
-  "Follow next in the tool reply. Never poll for completion. Continue existing work with odt_send_session_message.",
+  "Use odt_start_subagent once per requested model. No substitutes, native agents or CLI.",
+  "A mention with efforts is resolved. Skip lookup. Only for missing IDs or efforts use odt_list_subagent_models once by name.",
+  "Choose ONE effort per model ([] means null). If the requested effort isn't listed, report it as unavailable without launching.",
+  "Launch independent tasks in parallel. Split edits by file. Follow next. Never poll.",
 ].join(" ");
 
 export const modelTargetSchema = agentModelSelectionSchema

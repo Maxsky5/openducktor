@@ -71,9 +71,19 @@ test("managed subagent schemas omit the workspace and exclude model display name
   }
   const search = listing.tools.find((tool) => tool.name === "odt_list_subagent_models");
   expect(search?.description).toContain("Never verify a complete model mention");
+  expect(search?.outputSchema?.properties?.next).toEqual({ type: "string" });
+  const status = listing.tools.find((tool) => tool.name === "odt_get_subagent");
+  for (const key of ["startedAt", "endedAt"]) {
+    expect(status?.outputSchema?.properties?.[key]).toEqual({
+      type: "string",
+      description: "ISO 8601 timestamp",
+    });
+  }
+  const launch = listing.tools.find((tool) => tool.name === "odt_start_subagent");
+  expect(launch?.inputSchema.additionalProperties).toBe(false);
   const { model } = readToolInputProperties(listing, "odt_start_subagent");
   expect(model).toMatchObject({
-    description: expect.stringContaining("replace efforts with a single effort"),
+    description: expect.stringContaining("Replace efforts with effort"),
     additionalProperties: false,
     required: ["providerId", "modelId", "effort"],
   });

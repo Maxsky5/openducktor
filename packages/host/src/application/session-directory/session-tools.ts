@@ -25,6 +25,7 @@ import {
   type SendSessionMessageResult,
   type SessionDirectoryEntry,
   SESSION_WAIT_TIMEOUT_MS,
+  SUBAGENT_RUNNING_NEXT,
   TASK_CLOSED_STATE,
   type WaitSessionReplyInput,
   type WaitSessionReplyResult,
@@ -410,9 +411,7 @@ export const createSessionTools = (
           const sent: SendSessionMessageResult = { sendId, delivery };
           const pause = queueOf(messageTargetRef)?.pause;
           if (pause) sent.queuePaused = pause.message;
-          else if (delegated && delivery !== "uncertain")
-            sent.note =
-              "The result arrives automatically. Skip odt_get_subagent and odt_wait_session_reply. End your turn or continue other work.";
+          else if (delegated && delivery !== "uncertain") sent.note = SUBAGENT_RUNNING_NEXT;
           return sent;
         }),
       );

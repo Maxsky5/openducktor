@@ -37,6 +37,7 @@ import {
   toTaskArtifactsToolResult,
   toToolError,
   toToolResult,
+  withModelSearchNext,
 } from "./tool-results";
 
 type RegisteredToolInputSchema = (typeof ODT_TOOL_SCHEMAS)[RegisteredToolName];
@@ -373,10 +374,10 @@ const SESSION_TOOL_DESCRIPTIONS = {
   odt_list_sessions:
     "List task sessions, chats and used side chats, newest activity first. Each side chat gives its parent in `sideChat.parentLink`. Page with `cursor`. Use `odt_list_workspaces` to find other workspaces and `link` to reach their sessions.",
   odt_read_session:
-    "Read a session and its messages. Newest page first; older: `beforePosition`; from the start: `afterPosition=-1`, then the `afterPosition` of each result. Cut text: `messageId` and `textOffset=nextTextOffset`. In your reply, name the session by its `link`, verbatim.",
+    "Newest page first. Page back with beforePosition or forward with afterPosition from -1. Resume cut text with messageId and textOffset=nextTextOffset. Cite link verbatim.",
   odt_send_session_message:
-    "Message another session only when the user or task asks. For a subagent send literal text to its full session link. Never pass subagentId. Ordinary sessions resolve a leading /command, $skill and @path or @\"path with spaces\" in their working directory when available. Mode 'default' starts a turn or queues. Use 'steer' to update a running turn without a command.",
-  odt_wait_session_reply: `Only for ordinary sessions. Never call for subagents. Wait up to ${SESSION_WAIT_TIMEOUT_MS / 1000}s with a sendId from odt_send_session_message, never a runId. Returns early on input, failure, stop or pause. Repeat only on still_working.`,
+    'Message only on request. Subagents take a full session link and literal text. Results arrive automatically. Ordinary sessions resolve a leading /command, $skill, @path or @"path with spaces". Default starts or queues. Use steer to update running work without commands.',
+  odt_wait_session_reply: `Ordinary sessions only. Never call for subagents. Wait up to ${SESSION_WAIT_TIMEOUT_MS / 1000}s per sendId. Repeat only on still_working.`,
 } satisfies Record<OdtSessionToolName, string>;
 
 const defineSessionTool = (name: OdtSessionToolName): OdtToolDefinition<OdtSessionToolName> =>
@@ -438,27 +439,31 @@ const ODT_TOOL_DEFINITIONS = [
     execute: (store) => store.listWorkspaces(),
   }),
   ...ODT_SESSION_TOOL_NAMES.map(defineSessionTool),
-  defineCallerTool("odt_list_subagent_models", {
+  defineOdtTool("odt_list_subagent_models", {
     description:
-      "Resolve missing model identifiers or available efforts by name or ID. Never verify a complete model mention here. A mention with identifiers and an empty efforts list is complete. Keep the same filters when paging.",
+      "Never verify a complete model mention. Search by model name or ID alone in query. Use only explicit filters. Keep them when paging.",
+    execute: async (store, input, meta) =>
+      withModelSearchNext(
+        input,
+        await store.callWithCaller("odt_list_subagent_models", input, meta),
+      ),
   }),
   defineCallerTool("odt_start_subagent", {
     description:
-      "Start one subagent in your current checkout. It receives only prompt as its assignment and cannot see your conversation history. Include all necessary context. Use odt_send_session_message to continue an existing subagent's work.",
+      "Start one child per model in the shared checkout. It sees only prompt. Continue existing work via odt_send_session_message.",
     // The MCP output schema must be an object. The bridge validates the tagged reply union.
     nativeResult: (payload) => toToolResult(mcpToolPayloadSchema.parse(payload)),
   }),
   defineCallerTool("odt_get_subagent", {
     description:
-      "Inspect a direct child only for questions, errors or user requests. Latest run by default. History via odt_read_session (messageId=promptMessageId).",
+      "Inspect a direct child only on request, question or error. Defaults to latest run.",
   }),
   defineCallerTool("odt_answer_subagent_question", {
     description:
-      "Answer only from task or user instructions. One array per question in order. Use option value, else label. Leave decisions, private input and approvals to users. Don't fetch results. They arrive automatically.",
+      "Answer only from task or user instructions. One array per question in order. Use option value, else label.",
   }),
   defineCallerTool("odt_stop_subagent", {
-    description:
-      "Cancel a direct child and descendants. No cleanup needed. Keeps results and edits.",
+    description: "Cancel child and descendants. Keeps results and edits.",
   }),
 ] satisfies readonly OdtToolDefinition[];
 

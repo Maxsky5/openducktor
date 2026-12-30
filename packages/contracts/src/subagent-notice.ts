@@ -4,7 +4,7 @@ import { parseMessageContextText } from "./message-context";
 export const SUBAGENT_RESEND_WARNING =
   "Inspect both conversations before resending. A resend can duplicate the result.";
 export const SUBAGENT_QUESTION_GUIDANCE =
-  "Don't repeat child questions. Answer only from task or user instructions. Leave decisions, private input and approvals to the user.";
+  "Don't repeat child questions. Answer only from instructions. Leave decisions, private input and approvals to the user.";
 export const SUBAGENT_QUESTION_HEADER =
   "A subagent has a question. Read the current request with odt_get_subagent. Answer only from the task or the user's instructions. Leave open decisions to the user.";
 export const SUBAGENT_RESULTS_HEADER = [

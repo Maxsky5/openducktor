@@ -169,7 +169,7 @@ export * from "./session-schemas";
 export * from "./session-todo-parsing";
 export * from "./skill-schemas";
 export * from "./slash-command-schemas";
-export { withMaxUtf16Length } from "./string-schemas";
+export { isoTimestampSchema, withMaxUtf16Length } from "./string-schemas";
 export * from "./workspace-identity-schemas";
 export * from "./subagent-schemas";
 export * from "./system-open-schemas";
