@@ -678,6 +678,7 @@ describe("createElectronHostCommandRouter", () => {
 
     await router.initialize();
     const failed = await statuses;
+    const runnerId = await embeddedRunnerId(router);
 
     for (const runtimeKind of kinds) {
       expect(failed.find((status) => status.kind === runtimeKind)).toMatchObject({
@@ -691,13 +692,14 @@ describe("createElectronHostCommandRouter", () => {
       });
       await expect(
         invokeHostCommand(router, "runtime_require", {
-          runnerId: await embeddedRunnerId(router),
+          runnerId,
           runtimeKind,
         }),
       ).rejects.toThrow();
     }
     expect(runtimeStarter.starts).toEqual([]);
-  });
+    // The test starts a full host with a fresh SQLite database and an embedded runner.
+  }, 5_000);
 
   test("serves a Git command from the injected Git port", async () => {
     const router = await createElectronHostCommandRouter({
