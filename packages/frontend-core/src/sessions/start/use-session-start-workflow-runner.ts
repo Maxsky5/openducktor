@@ -150,8 +150,15 @@ export function useSessionStartWorkflowRunner({
       } catch (cause) {
         const attempt = startupAttempts.getAttempt(id);
         if (!launchRequest) startupAttempts.rejectBeforeDispatch(id, errorMessage(cause));
-        else if (attempt && !startupPhaseEnded(attempt))
-          startupAttempts.fail(id, errorMessage(cause), false);
+        else if (
+          attempt &&
+          (!startupPhaseEnded(attempt) || (attempt.status.phase === "failed" && !attempt.error))
+        )
+          startupAttempts.fail(
+            id,
+            errorMessage(cause),
+            attempt.status.phase === "failed" && attempt.status.confirmation === "current",
+          );
         if (launchRequest)
           installWorkflowStartupRecovery({
             queryClient,

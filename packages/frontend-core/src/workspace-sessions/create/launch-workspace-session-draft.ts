@@ -334,7 +334,11 @@ export async function launchWorkspaceSessionDraft(
       result.failure?.message ??
       (result.status === "canceled" ? "Session start canceled." : "Could not start the session.");
     const latest = startupAttempts.getAttempt(startupAttemptId);
-    if (latest && !["failed", "canceled"].includes(latest.status.phase)) {
+    if (
+      latest &&
+      (!["failed", "canceled"].includes(latest.status.phase) ||
+        (latest.status.phase === "failed" && !latest.error))
+    ) {
       startupAttempts.fail(startupAttemptId, failureMessage, true);
     }
 
@@ -366,7 +370,10 @@ export async function launchWorkspaceSessionDraft(
       });
     }
     const latest = startupAttempts.getAttempt(startupAttemptId);
-    if (latest && !startupPhaseEnded(latest)) {
+    if (
+      latest &&
+      (!startupPhaseEnded(latest) || (latest.status.phase === "failed" && !latest.error))
+    ) {
       startupAttempts.fail(startupAttemptId, err.message, true);
     }
     const settled = startupAttempts.getAttempt(startupAttemptId);

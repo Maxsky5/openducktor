@@ -808,3 +808,78 @@ test.each([
     await connection.dispose();
   }
 });
+
+test("retains workflow launch failure message when startupProgress settled failed without a failed step", async () => {
+  const failureMessage =
+    "Target branch origin/ephemeral no longer exists on remote origin for repository repo on runner Laptop. Retry or select another target branch.";
+  const agentSessionWorkflowLaunch: HostClient["agentSessionWorkflowLaunch"] = mock(
+    async (request): Promise<WorkflowLaunchResult> => ({
+      workspaceId: request.workspaceId,
+      taskId: request.taskId,
+      role: "build",
+      status: "failed",
+      startMode: "fresh",
+      failure: { message: failureMessage, cleanupErrors: [] },
+      startupProgress: request.startup
+        ? {
+            hostInstanceId: "host-1",
+            revision: 1,
+            workspaceId: request.workspaceId,
+            context: request.startup,
+            scope: { kind: "task", taskId: request.taskId, role: request.role },
+            ownership: { state: "not_saved" },
+            phase: "failed",
+            steps: [
+              { id: "prepare", label: "Start session", state: "not_run", details: [] },
+              { id: "instruction", label: "Send first message", state: "not_run", details: [] },
+            ],
+          }
+        : undefined,
+    }),
+  );
+  const connection = createConnection({ agentSessionWorkflowLaunch });
+  const wrapper = createWrapper(connection);
+  const runnerView = renderHook(() => useSessionStartWorkflowRunner({ workspace }), { wrapper });
+  const startupAttemptId = connection.startupAttempts.begin({
+    origin: {
+      workspaceId: workspace.workspaceId,
+      runnerId: workspace.checkouts[0]!.runnerId,
+      scope: { kind: "task", taskId: "task", role: "build" },
+    },
+    label: "Start Builder session",
+    roleLabel: "Builder",
+    presentation: "dialog",
+    instructionRequired: true,
+  });
+  let caught: unknown;
+  try {
+    await act(async () => {
+      await runnerView.result
+        .current({
+          startupAttemptId,
+          task: createTaskCardFixture({ id: "task" }),
+          request: {
+            taskId: "task",
+            role: "build",
+            launchActionId: "build_implementation_start",
+            postStartAction: "none",
+          },
+          decision: {
+            startMode: "fresh",
+            selectedModel: { runtimeKind: "codex", providerId: "provider", modelId: "model" },
+          },
+        })
+        .catch((cause: unknown) => {
+          caught = cause;
+        });
+    });
+    expect(caught).toBeInstanceOf(Error);
+    expect(connection.startupAttempts.getAttempt(startupAttemptId)).toMatchObject({
+      status: { phase: "failed", confirmation: "current" },
+      error: failureMessage,
+    });
+  } finally {
+    runnerView.unmount();
+    await connection.dispose();
+  }
+});

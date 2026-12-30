@@ -371,23 +371,31 @@ export const createStartupAttemptStore = (
           cause instanceof HostInvokeError ? cause.failure?.startupProgress : undefined;
         if (progress) accept(progress);
         if (entries.get(id) !== entry || disposed) throw cause;
-        update(id, (attempt) =>
-          !progress && attempt.status.confirmation === "current" && startupPhaseEnded(attempt)
-            ? attempt
-            : {
-                ...attempt,
-                ...(!dispatched &&
-                  attempt.ownership.state !== "saved" && {
-                    ownership: { state: "not_saved" as const },
-                  }),
-                error: cause instanceof Error ? cause.message : String(cause),
-                status: {
-                  ...attempt.status,
-                  phase: progress?.phase === "canceled" ? "canceled" : "failed",
-                  confirmation: progress || !dispatched ? "current" : "unconfirmed",
-                },
-              },
-        );
+        update(id, (attempt) => {
+          if (
+            !progress &&
+            attempt.status.confirmation === "current" &&
+            startupPhaseEnded(attempt)
+          ) {
+            if (attempt.status.phase === "failed" && !attempt.error) {
+              return { ...attempt, error: cause instanceof Error ? cause.message : String(cause) };
+            }
+            return attempt;
+          }
+          return {
+            ...attempt,
+            ...(!dispatched &&
+              attempt.ownership.state !== "saved" && {
+                ownership: { state: "not_saved" as const },
+              }),
+            error: cause instanceof Error ? cause.message : String(cause),
+            status: {
+              ...attempt.status,
+              phase: progress?.phase === "canceled" ? "canceled" : "failed",
+              confirmation: progress || !dispatched ? "current" : "unconfirmed",
+            },
+          };
+        });
         throw cause;
       }
     },
