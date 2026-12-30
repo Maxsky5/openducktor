@@ -117,6 +117,7 @@ const useComposerDraft = (target: SessionTarget, taskChatFirst?: HandoffNativeSe
         drafts.chat,
         workspace.workspaceId,
         chatRecordId,
+        identity.runnerId,
       );
     }
     if (taskId) {

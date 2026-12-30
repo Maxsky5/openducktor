@@ -1,3 +1,4 @@
+import { stagedDraftFile } from "../platform/staged-draft-file";
 import type { RemoteFailure } from "@openducktor/contracts";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import { createClientConnection } from "@openducktor/frontend-core/connection/create-client-connection";
@@ -283,6 +284,10 @@ export const createHostSessionOwner = (deps: HostSessionDependencies): HostSessi
       feedback: deps.feedback,
       // Keep the device's stable ID for this server when pairing moves it to another address.
       deviceFiles: { store: deps.deviceFiles, serverId: async () => host.id },
+      readStaged: async (input, item) => {
+        const resource = await remote.remote.readStagedPreview(input, new AbortController().signal);
+        return stagedDraftFile(resource.bytes, item.name, item.mime ?? "");
+      },
       stageAttachment: deps.createAttachmentStager(remote.client),
       releaseHost: () => remote.remote.disconnect(),
     });

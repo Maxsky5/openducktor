@@ -1,3 +1,4 @@
+import { restored } from "./staged-draft-file";
 import { LOCAL_ATTACHMENT_BYTE_LIMIT } from "@openducktor/contracts";
 import type {
   DeviceFileStore,
@@ -11,7 +12,6 @@ const savedFile = async (key: string) =>
   (await digestStringAsync(CryptoDigestAlgorithm.SHA256, key)).toLowerCase();
 
 // A workspace switch releases the old draft file. Its in-memory reference must stay readable.
-const restored = new WeakMap<DeviceFileReference, string>();
 export async function attachmentBase64(file: DeviceFileReference) {
   const content = restored.get(file);
   if (content !== undefined) return content;

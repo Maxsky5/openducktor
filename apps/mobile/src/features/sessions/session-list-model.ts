@@ -329,6 +329,7 @@ export const sessionEntryDotColor = (
 export type SessionSnoozeMenuAction = `snooze:${number}` | "snooze:indefinite" | "snooze:custom";
 
 const SESSION_MENU_ACTIONS = [
+  "move",
   "toggle_read",
   "rename",
   "copy_working_directory",

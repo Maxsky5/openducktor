@@ -1,4 +1,10 @@
 import {
+  entryOwner,
+  transferLabel,
+  useTransferProgress,
+  phaseLabel,
+} from "@openducktor/frontend-core/queries/runner-transfer";
+import {
   sessionEntryRunnerId,
   type SessionNavigationEntry,
 } from "@openducktor/frontend-core/sessions/navigation/session-navigation-read-model";
@@ -335,10 +341,7 @@ export const SessionRow = memo(function SessionRow(
   } = props;
   const { content, error, surface, unread, rowStarting, runner, commandCount } =
     useSessionRowContent(props);
-  const items = useMemo(
-    () => sessionMenuItems(entry, unread, { snoozeSupported }),
-    [entry, snoozeSupported, unread],
-  );
+  const items = useSessionMenuItems(entry, unread, snoozeSupported);
   const menu = useRef<ActionMenuHandle>(null);
   const { open: connected } = useCommandGate();
   const accessibilityActions = useMemo(
@@ -553,3 +556,30 @@ const styles = StyleSheet.create((theme) => ({
   placeholderFill: { backgroundColor: theme.colors.fill },
   placeholderIcon: { width: 14, height: 14, borderRadius: 4, backgroundColor: theme.colors.fill },
 }));
+
+function useSessionMenuItems(
+  entry: SessionNavigationEntry,
+  unread: boolean,
+  snoozeSupported: boolean,
+) {
+  const owner = entryOwner(entry);
+  const { move, progress } = useTransferProgress(owner);
+  const canMove = !!move && !!owner;
+  return useMemo(
+    () => [
+      ...(canMove
+        ? [
+            {
+              id: "move" as const,
+              title: progress ? phaseLabel(progress) : transferLabel,
+              icon: "arrow-right-left" as const,
+              disabled: false,
+              submenu: undefined,
+            },
+          ]
+        : []),
+      ...sessionMenuItems(entry, unread, { snoozeSupported }),
+    ],
+    [canMove, progress, entry, snoozeSupported, unread],
+  );
+}

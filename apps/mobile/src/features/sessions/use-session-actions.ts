@@ -1,3 +1,4 @@
+import { entryOwner, useTransferAction } from "@openducktor/frontend-core/queries/runner-transfer";
 import { formatSessionLink } from "@openducktor/contracts";
 import { sessionEntryLocation } from "@openducktor/frontend-core/sessions/navigation/session-entry-presentation";
 import { sessionAddressOfNavigationTarget } from "@openducktor/frontend-core/sessions/navigation/session-navigation-target";
@@ -33,6 +34,7 @@ export const useSessionActions = ({
 }: {
   onCustomSnooze: (entry: SessionNavigationEntry) => void;
 }): RunSessionAction => {
+  const move = useTransferAction();
   const snooze = useSessionSnooze();
   const router = useRouter();
   const { copyText } = useClipboardCopy();
@@ -54,6 +56,11 @@ export const useSessionActions = ({
         return;
       }
       switch (action) {
+        case "move": {
+          const owner = entryOwner(entry);
+          if (owner) move?.(owner);
+          return;
+        }
         case "wake":
           if (entry.chat) void snooze.wake(entry.chat);
           return;
@@ -97,6 +104,6 @@ export const useSessionActions = ({
         }
       }
     },
-    [copy, discardDraft, onCustomSnooze, router, setUnread, snooze],
+    [move, copy, discardDraft, onCustomSnooze, router, setUnread, snooze],
   );
 };

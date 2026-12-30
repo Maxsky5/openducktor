@@ -1,3 +1,4 @@
+import { localImageRequest } from "@openducktor/frontend-core/queries/local-image-request";
 import type { RunnerId } from "@openducktor/contracts";
 import type { ClientConnection } from "@openducktor/frontend-core/connection/client-connection";
 import {
@@ -27,7 +28,7 @@ export const localImageResourceQueryOptions = (
     files,
     key,
     async (signal): Promise<Base64Resource> => {
-      const result = await host.client.localImageRead({ runnerId, path });
+      const result = await host.client.localImageRead(localImageRequest(host, runnerId, path));
       signal.throwIfAborted();
       if (result.width !== undefined && result.height !== undefined) {
         keepAspectRatio(recyclingKey, result.width / result.height);
