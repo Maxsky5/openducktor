@@ -11,6 +11,7 @@ import type { KeyboardEvent, ReactElement } from "react";
 import { AgentRuntimeIcon } from "@/components/features/agents/agent-runtime-icon";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { RUNTIMES_LIST_CLASS_NAME } from "./settings-runtimes-layout";
 import { sortRuntimeProfiles } from "@openducktor/frontend-core/lib/runtime-profile-labels";
 import { AntigravityPolicySettings } from "./settings-antigravity-policy";
 import { ClaudePolicySection } from "./settings-claude-policy-section";
@@ -147,7 +148,10 @@ export function RuntimeKindSidebar({
   return (
     <aside
       aria-label="Agent runtimes"
-      className="flex min-h-0 min-w-0 gap-2 border-b border-border bg-pane p-2 max-lg:items-start lg:h-full lg:flex-col lg:gap-3 lg:border-r lg:border-b-0 lg:p-3"
+      className={cn(
+        RUNTIMES_LIST_CLASS_NAME,
+        "flex min-h-0 min-w-0 gap-2 border-border p-2 max-lg:items-start max-lg:border-b max-lg:bg-pane lg:flex-col lg:gap-3 lg:p-3",
+      )}
     >
       <p className="hidden shrink-0 text-xs font-medium text-muted-foreground lg:block">Runtime</p>
 

@@ -87,9 +87,11 @@ export function useRunnerIdentity(
   if (!runnerId || (!data && !error)) return;
   const runner = data?.runners.find((row) => row.runnerId === runnerId);
   if (error || !runner) {
+    const label = `${runner?.displayName ?? "Runner"} unavailable`;
     return {
       status: undefined,
-      label: `${runner?.displayName ?? "Runner"} unavailable`,
+      label,
+      shortLabel: label,
       problem: error?.message ?? "Check the connection under Runners.",
     };
   }
@@ -101,16 +103,20 @@ function runnerIdentity(runner: RunnerSummary, only: boolean, task?: TaskPlaceme
   if (task?.pendingRunnerId && runner.status === "online") {
     if (!task.startUnconfirmed) return;
     const label = only ? "Start unconfirmed" : `Start unconfirmed on ${name}`;
-    return { status: runner.status, label, problem: pendingStartReason(task, runner) };
+    const problem = pendingStartReason(task, runner);
+    return { status: runner.status, label, shortLabel: label, problem };
   }
   if (only) return;
   if (task?.pendingRunnerId && runner.status === "offline") {
     const label = `Start pending on ${name}`;
-    return { status: runner.status, label, problem: `${label}. Reconnect to check the result.` };
+    const problem = `${label}. Reconnect to check the result.`;
+    return { status: runner.status, label, shortLabel: label, problem };
   }
   const problem = runnerUnavailable(runner);
   const label = problem ? runnerCaption(runner) : name;
-  return { status: runner.status, label, problem };
+  // For a view whose icon already shows that the runner is offline.
+  const shortLabel = runner.status === "offline" ? name : label;
+  return { status: runner.status, label, shortLabel, problem };
 }
 
 /** The name of a runner in a text. The only runner in use needs no name. */

@@ -1,9 +1,6 @@
 import { runnerUnavailable } from "@openducktor/frontend-core/connection/runner-selection";
-import {
-  RunnerPicker,
-  RunnerTabs,
-  RunnerStatus,
-} from "@/components/features/runners/runner-picker";
+import { RunnerPicker, RunnerStatus } from "@/components/features/runners/runner-picker";
+import { RunnerSelector } from "@/components/features/runners/runner-selector";
 import type { SettingsModalController } from "./use-settings-modal-controller";
 
 /** Chooses the runner whose runtimes the page edits. */
@@ -11,24 +8,14 @@ export function SettingsMachine({ controller }: { controller: SettingsModalContr
   const { machine, chooseMachine, machineDirty, isSaving, isCheckingRuntimeExecutables } =
     controller;
   if (!machine.showRunner) return null;
-  const locked = machineDirty ? "Save or cancel your changes to switch runners." : undefined;
   return (
-    <div className="min-w-0 shrink-0 border-b border-border p-3" title={locked}>
-      {machine.options.length > 1 ? (
-        <RunnerTabs
-          choice={machine}
-          compact
-          className="max-h-36 grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] overflow-y-auto"
-          onSelect={chooseMachine}
-          disabled={machineDirty || isSaving || isCheckingRuntimeExecutables}
-        />
-      ) : machine.runner ? (
-        <RunnerStatus runner={machine.runner} expanded />
-      ) : null}
-      <p role="status" className="sr-only">
-        {locked}
-      </p>
-    </div>
+    <RunnerSelector
+      compact
+      choice={machine}
+      onSelect={chooseMachine}
+      disabled={isSaving || isCheckingRuntimeExecutables}
+      lockedReason={machineDirty ? "Save or cancel your changes to switch runners." : undefined}
+    />
   );
 }
 

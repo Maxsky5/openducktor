@@ -3,7 +3,7 @@ import {
   type TaskCardStatusProps,
 } from "@openducktor/frontend-core/tasks/board/use-task-card-status";
 import { TriangleAlert } from "lucide-react";
-import { RunnerIcon, RunnerName } from "@/components/features/runners/runner-owner";
+import { RunnerIcon, RunnerLabel, RunnerName } from "@/components/features/runners/runner-owner";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 
@@ -27,7 +27,9 @@ export function TaskCardStatus(props: TaskCardStatusProps) {
           ) : (
             <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
           )}
-          <span className="truncate">{identity?.label ?? "Task issues"}</span>
+          <span className="truncate">
+            {identity ? <RunnerLabel identity={identity} /> : "Task issues"}
+          </span>
         </Button>
       </PopoverTrigger>
       <PopoverContent

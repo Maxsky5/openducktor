@@ -9,17 +9,13 @@ import { RunnerIcon } from "./runner-owner";
 import { useId } from "react";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { SelectFieldTrigger } from "@/components/ui/select-field-trigger";
-import { ToggleTabs, ToggleTabsItem } from "@/components/ui/toggle-tabs";
 import { cn } from "@/lib/utils";
 
+/** The runner icon shows if the runner is online or offline. Only the other states need a text. */
 export function RunnerAvailability({ runner }: { runner: RunnerSummary }) {
+  const shownByIcon = runner.status === "online" || runner.status === "offline";
   return (
-    <span
-      className={cn(
-        "shrink-0 text-xs font-medium",
-        runner.status === "online" ? "text-success-muted" : "text-warning-muted",
-      )}
-    >
+    <span className={shownByIcon ? "sr-only" : "shrink-0 text-xs font-medium text-warning-muted"}>
       {runnerStatusLabel(runner)}
     </span>
   );
@@ -48,7 +44,7 @@ export function RunnerStatus({
       <span className={expanded ? "line-clamp-2 whitespace-normal wrap-anywhere" : "truncate"}>
         {runner.displayName}
       </span>
-      {compact || runner.status === "online" ? (
+      {compact ? (
         <span className="sr-only">{runnerStatusLabel(runner)}</span>
       ) : (
         <RunnerAvailability runner={runner} />
@@ -67,44 +63,6 @@ type RunnerPickerProps = {
   /** Use the compact trigger in a toolbar. */
   triggerClassName?: string;
 };
-
-export function RunnerTabs({
-  choice,
-  onSelect,
-  disabled,
-  className,
-  compact = false,
-}: Pick<RunnerPickerProps, "choice" | "onSelect" | "disabled" | "className"> & {
-  compact?: boolean;
-}) {
-  return (
-    <ToggleTabs
-      aria-label="Runner"
-      value={choice.runnerId ?? ""}
-      onValueChange={onSelect ?? choice.select}
-      disabled={disabled}
-      className={cn(
-        "grid h-auto w-full grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-1",
-        className,
-      )}
-    >
-      {choice.options.map((option) => (
-        <ToggleTabsItem
-          key={option.runnerId}
-          value={option.runnerId}
-          className="min-w-0 justify-start px-2.5 py-2 text-left"
-        >
-          <RunnerStatus
-            runner={option}
-            expanded
-            compact={compact}
-            className="text-[13px] text-inherit"
-          />
-        </ToggleTabsItem>
-      ))}
-    </ToggleTabs>
-  );
-}
 
 function RunnerPickerValue({ choice }: { choice: RunnerChoice }) {
   if (choice.isPending) return <span role="status">Switching runner…</span>;

@@ -16,10 +16,15 @@ import { ThemeProvider } from "@/components/layout/theme-provider";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { repositoryGitProviderContextQueryKeys } from "@openducktor/frontend-core/queries/git-provider-context";
 import {
+  createHostRuntimeStatusContextValue,
   createRepoSettingsConfigFixture,
   createSettingsSnapshotFixture,
   createWorkspaceRecordFixture,
 } from "@/test-utils/shared-test-fixtures";
+import { RuntimeDefinitionsContext } from "@openducktor/frontend-core/app-state/app-state-contexts";
+import { HostRuntimeStatusContext } from "@openducktor/frontend-core/sessions/session-contexts";
+import { createRuntimeDefinitionsContextValue } from "@openducktor/frontend-core/test-support/runtime-hook-harness";
+import { runnerUnavailable } from "@openducktor/frontend-core/connection/runner-selection";
 import { SettingsMachine } from "./settings-machine";
 import { SettingsModalContent } from "./settings-modal-content";
 import { EMPTY_PROMPT_VALIDATION_STATE } from "./settings-modal-controller.types";
@@ -470,20 +475,74 @@ describe("settings modal content", () => {
     expect(html).toContain("Disabled");
   });
 
-  test("the runner tabs tell why an edit locks them", () => {
+  test("the runner picker tells why an edit locks it", () => {
     const machine = testRunnerChoice();
     const studio = { ...machine.options[0]!, runnerId: crypto.randomUUID(), displayName: "Studio" };
     const controller = {
       ...createMockController(createSettingsSnapshotFixture()),
       machine: { ...machine, showRunner: true, options: [...machine.options, studio] },
     };
-    const view = render(<SettingsMachine controller={{ ...controller, machineDirty: false }} />);
+    const connection = createTestClientConnection();
+    const page = (machineDirty: boolean) => (
+      <QueryProvider connection={connection}>
+        <RuntimeDefinitionsContext value={createRuntimeDefinitionsContextValue()}>
+          <HostRuntimeStatusContext value={createHostRuntimeStatusContextValue()}>
+            <SettingsMachine controller={{ ...controller, machineDirty }} />
+          </HostRuntimeStatusContext>
+        </RuntimeDefinitionsContext>
+      </QueryProvider>
+    );
+    const view = render(page(false));
     expect(screen.getByRole("status").textContent).toBe("");
-    view.rerender(<SettingsMachine controller={{ ...controller, machineDirty: true }} />);
+    view.rerender(page(true));
     expect(screen.getByRole("status").textContent).toBe(
       "Save or cancel your changes to switch runners.",
     );
     view.unmount();
+  });
+
+  test("the runner picker of Agent runtimes stays while its runner loads or is offline", () => {
+    const machine = testRunnerChoice();
+    const local = machine.options[0]!;
+    const studio = { ...local, runnerId: crypto.randomUUID(), displayName: "Studio" };
+    const choice = { ...machine, showRunner: true, options: [local, studio] };
+    const offline = { ...studio, status: "offline" as const };
+    const ready = {
+      ...createMockController(createSettingsSnapshotFixture()),
+      machine: choice,
+      runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR],
+    };
+    const connection = createTestClientConnection();
+    const page = (controller: Parameters<typeof SettingsModalContent>[0]["controller"]) => (
+      <QueryProvider connection={connection}>
+        <RuntimeDefinitionsContext value={createRuntimeDefinitionsContextValue()}>
+          <HostRuntimeStatusContext value={createHostRuntimeStatusContextValue()}>
+            <SettingsModalContent {...contentProps} section="runtimes" controller={controller} />
+          </HostRuntimeStatusContext>
+        </RuntimeDefinitionsContext>
+      </QueryProvider>
+    );
+    const view = render(page(ready));
+    try {
+      const picker = screen.getByRole("button", { name: "Runner" });
+      expect(screen.getByRole("tab", { name: /OpenCode/ })).toBeTruthy();
+
+      view.rerender(page({ ...ready, snapshotDraft: null }));
+      expect(screen.queryByRole("tab")).toBeNull();
+      expect(screen.getByRole("button", { name: "Runner" })).toBe(picker);
+
+      const reason = runnerUnavailable(offline);
+      view.rerender(
+        page({
+          ...ready,
+          machine: { ...choice, runner: offline, runnerId: offline.runnerId, ready: false, reason },
+        }),
+      );
+      expect(screen.getByRole("heading", { name: "Studio is offline" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Runner" })).toBe(picker);
+    } finally {
+      view.unmount();
+    }
   });
 
   test("renders kanban section when section is kanban", () => {

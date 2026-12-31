@@ -28,6 +28,8 @@ export type ComboboxOption = {
   accentColor?: string;
   icon?: ReactNode;
   secondaryLabel?: string;
+  /** Content at the end of the row that needs more than a plain secondary label. */
+  trailing?: ReactNode;
   ariaLabel?: string;
 };
 
@@ -178,6 +180,7 @@ function ComboboxOptionItem({
           {option.secondaryLabel}
         </span>
       ) : null}
+      {option.trailing}
       <Check
         className={cn(
           "ml-2 size-4 text-primary-emphasis transition-opacity",

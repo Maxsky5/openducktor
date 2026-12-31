@@ -32,7 +32,12 @@ export function WorkflowSourceTabs({ source }: { source: WorkflowSourceChoice })
             >
               <RunnerIcon status={runner.status} />
               <span className="truncate">
-                {problem ? `${runner.displayName} · ${problem}` : runner.displayName}
+                {runner.displayName}
+                {problem ? (
+                  <span className={runner.status === "offline" ? "sr-only" : undefined}>
+                    {` · ${problem}`}
+                  </span>
+                ) : null}
               </span>
             </ToggleTabsItem>
           ))}

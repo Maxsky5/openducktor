@@ -1,6 +1,6 @@
 import { afterModalDialogs } from "@/components/ui/open-dialogs";
 import { useRunnerSelection } from "@openducktor/frontend-core/queries/runners";
-import { RunnerTabs, RunnerStatus } from "@/components/features/runners/runner-picker";
+import { RunnerSelector } from "@/components/features/runners/runner-selector";
 import { ShortcutButton } from "@/features/shortcuts/shortcut-controls";
 import { RefreshCcw, ShieldCheck } from "lucide-react";
 import {
@@ -105,7 +105,7 @@ export function DiagnosticsPanelProvider({ children }: PropsWithChildren): React
       {children}
       <Sheet open={isOpen} onOpenChange={setOpen}>
         <SheetContent className="gap-0 p-0 sm:max-w-xl" aria-describedby={undefined}>
-          <SheetHeader className="border-b border-border px-6 pb-4 pt-5">
+          <SheetHeader className="space-y-4 border-b border-border px-6 pb-4 pt-5">
             <div className="flex items-center justify-between gap-3 pr-8">
               <SheetTitle className="flex items-center gap-2">
                 <ShieldCheck className="size-4 text-selected-accent" />
@@ -124,13 +124,9 @@ export function DiagnosticsPanelProvider({ children }: PropsWithChildren): React
                 {checks.isRefreshingChecks ? "Refreshing" : "Refresh"}
               </Button>
             </div>
+            <RunnerSelector choice={runner} />
           </SheetHeader>
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-            {runner.options.length > 1 ? (
-              <RunnerTabs choice={runner} className="mb-5" />
-            ) : runner.showRunner && runner.runner ? (
-              <RunnerStatus runner={runner.runner} expanded className="mb-5" />
-            ) : null}
             <DiagnosticsPanelSections model={model} />
           </div>
         </SheetContent>

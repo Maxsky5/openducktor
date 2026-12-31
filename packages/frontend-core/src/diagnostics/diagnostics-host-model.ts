@@ -74,7 +74,9 @@ export const collectHostState = (
 const runtimeStatusLoading = (input: BuildDiagnosticsPanelModelInput): boolean =>
   input.connectionLive && input.runtimeStatus.isLoading;
 
-const listKnownProfileEntries = (input: BuildDiagnosticsPanelModelInput): RuntimeProfileEntry[] => {
+type RuntimesInput = Pick<BuildDiagnosticsPanelModelInput, "runtimeDefinitions" | "runtimeStatus">;
+
+const listKnownProfileEntries = (input: RuntimesInput): RuntimeProfileEntry[] => {
   const definitions = knownRuntimeKindValues.map((kind) => ({
     kind,
     label: runtimeLabel(input.runtimeDefinitions, kind),
@@ -86,7 +88,7 @@ const listKnownProfileEntries = (input: BuildDiagnosticsPanelModelInput): Runtim
 };
 
 /** Each known runtime profile with its status and its label. */
-const listRuntimes = (input: BuildDiagnosticsPanelModelInput) => {
+export const listRuntimes = (input: RuntimesInput) => {
   const profiles = listKnownProfileEntries(input);
   return profiles.map((profile) => ({
     profile,
@@ -102,7 +104,7 @@ const listRuntimes = (input: BuildDiagnosticsPanelModelInput) => {
 
 const resolveProfileStatus = (
   profile: RuntimeProfileEntry,
-  input: BuildDiagnosticsPanelModelInput,
+  input: RuntimesInput,
 ): HostRuntimeStatus | undefined =>
   profile.status ?? readRuntimeProfileStatus(input.runtimeStatus, profile.runtimeKind, profile.id);
 

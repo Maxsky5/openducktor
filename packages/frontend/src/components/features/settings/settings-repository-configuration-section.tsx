@@ -8,6 +8,7 @@ import { memo, type ReactElement, type ReactNode, useId } from "react";
 import { useRunnerIdentity } from "@openducktor/frontend-core/queries/runners";
 import { DefaultTargetBranchField } from "@/components/features/repository/default-target-branch-field";
 import { Input } from "@/components/ui/input";
+import { RunnerIcon, RunnerLabel } from "@/components/features/runners/runner-owner";
 import { Label } from "@/components/ui/label";
 import { CopyIconButton } from "@/components/ui/copy-icon-button";
 import { useCopyToClipboard } from "@/lib/use-copy-to-clipboard";
@@ -98,7 +99,7 @@ function ConfigurationGroup({
   title,
   children,
 }: {
-  title: string;
+  title: ReactNode;
   children: ReactNode;
 }): ReactElement {
   const titleId = useId();
@@ -119,7 +120,20 @@ function ConfigurationGroup({
 function FoldersGroup(repositoryRunner: RepositoryRunner): ReactElement {
   const identity = useRunnerIdentity(repositoryRunner.runner.runnerId);
   return (
-    <ConfigurationGroup title={identity ? `Folders on ${identity.label}` : "Folders"}>
+    <ConfigurationGroup
+      title={
+        identity ? (
+          <>
+            Folders on <RunnerLabel identity={identity} />
+            {identity.status === "offline" ? (
+              <RunnerIcon status="offline" className="ml-2 align-[-0.125em]" />
+            ) : null}
+          </>
+        ) : (
+          "Folders"
+        )
+      }
+    >
       <RepositoryRunnerFolders {...repositoryRunner} />
     </ConfigurationGroup>
   );

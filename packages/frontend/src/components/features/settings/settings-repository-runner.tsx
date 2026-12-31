@@ -4,7 +4,7 @@ import type {
   RunnerSummary,
   WorkspaceRecord,
 } from "@openducktor/contracts";
-import { runnerCaption } from "@openducktor/frontend-core/connection/runner-selection";
+import { RunnerStatus } from "@/components/features/runners/runner-picker";
 import {
   type ListOverride,
   runnerActionsOf,
@@ -77,7 +77,7 @@ export function RepositoryRunnerOffline({
     runnerKeeps(review, { name: "beforeWorktreeRemoval" }) ||
     runnerKeeps(review, { name: "worktreeCopyPaths" });
   if (runner.status === "online" || !keepsValues) return null;
-  return <p className="text-sm text-muted-foreground">{runnerCaption(runner)}</p>;
+  return <RunnerStatus runner={runner} expanded className="text-sm" />;
 }
 
 /**
