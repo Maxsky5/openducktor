@@ -57,10 +57,6 @@ export const DRAFT_TEXT = {
   title: "New session",
   discard: "Discard",
   heading: "Start a new session",
-  /** The read-only reason of the composer while the session starts. */
-  starting: "Starting session…",
-  /** The state of the first message until the runtime has it. */
-  sending: "Sending…",
   autoBranch: "Auto branch",
   noRole: "No role",
   mcp: "MCP",

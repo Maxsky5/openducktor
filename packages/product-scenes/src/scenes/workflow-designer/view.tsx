@@ -13,7 +13,6 @@ import { SuccessToast } from "../../replicas/shell/Toast";
 import { ToastStack } from "../../replicas/shell/ToastStack";
 import { ChatColumn } from "../../replicas/studio/ChatColumn";
 import { Composer, ComposerDraft } from "../../replicas/studio/Composer";
-import { DRAFT_TEXT } from "../../replicas/studio/SessionDraft";
 import { StartupCard } from "../../replicas/studio/StartupCard";
 import { AgentText } from "../../replicas/transcript/AgentText";
 import { Thread } from "../../replicas/transcript/Thread";
@@ -118,7 +117,6 @@ function DesignerChat({ keys }: { keys: KeyLabels }): ReactElement {
           <DesignerIntro hidden />
         </div>
         <Composer session={SESSION} keys={keys}>
-          <span className="when-starting">{DRAFT_TEXT.starting}</span>
           <ComposerDraft />
         </Composer>
       </ChatColumn>

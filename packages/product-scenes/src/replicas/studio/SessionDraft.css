@@ -76,7 +76,7 @@
     }
     /* The page of the draft: the composer stage takes the place of the transcript, with
        pt-[clamp(5rem,30vh,22rem)] px-4 pb-16 and a max-w-3xl column. */
-    .sd-page[data-draft] :is(.st-transcript, .tpage-right, [data-right-handle]) {
+    .sd-page[data-draft] .st-transcript {
       display: none;
     }
     .sd-stage {

@@ -4,17 +4,16 @@ import { DRAFT_LABELS } from "./replicas/shell/nav";
 import { BRANCH_TEXT } from "./replicas/studio/DraftPopovers";
 import { ADD_ACTION_LABEL } from "./replicas/studio/RepoActions";
 import { DRAFT_TEXT, WORK_LOCATIONS } from "./replicas/studio/SessionDraft";
+import { SUBMITTING } from "./replicas/studio/startup-card";
 import { STARTUP_CARD_TITLES } from "./replicas/studio/StartupCard";
 import { STEP_STATE_LABELS } from "./replicas/studio/StartupProgress";
 import { REPOSITORY_PATH } from "./sample/workspace";
 import {
   BRANCH_PLACEHOLDER,
   BRANCH_PREFIX,
-  EMPTY_DIFF,
   ENTRY,
   ISSUE_IMPORT,
   STEPS,
-  TARGET,
 } from "./scenes/new-session/sample";
 import { importProduct, readProduct, readProductWords } from "./test-support/product-source";
 
@@ -84,17 +83,6 @@ const trace = await importProduct<{
 const { startupTitle } = await importProduct<{ startupTitle: (attempt: Attempt) => string }>(
   `${STARTUP}/startup-summary.ts`,
 );
-
-// SAFETY: empty-diff-copy.ts exports this function, and a missing export fails the test.
-const { emptyDiffCopy } = await importProduct<{
-  emptyDiffCopy: (input: {
-    targetBranch: string;
-    isLoading: boolean;
-    contextMode: "worktree";
-    diffScope: "target";
-    upstreamStatus: undefined;
-  }) => { title: string; description: string | null };
-}>("packages/frontend-core/src/git/model/empty-diff-copy.ts");
 
 const WORKSPACES = "packages/host/src/application/workspaces";
 
@@ -183,7 +171,6 @@ describe("the new session copied from the app", () => {
       `> ${DRAFT_TEXT.title} </h1>`,
       `<span>${DRAFT_TEXT.discard}</span>`,
       `<h2>${DRAFT_TEXT.heading}</h2>`,
-      `<span>${DRAFT_TEXT.sending}</span>`,
       `label: "${DRAFT_TEXT.autoBranch}"`,
       `label: "${DRAFT_TEXT.noRole}"`,
       `> ${BRANCH_TEXT.newBranch} </TabsTrigger>`,
@@ -201,10 +188,6 @@ describe("the new session copied from the app", () => {
     );
     expect(places.every((place) => place >= 0)).toBe(true);
     expect(places).toEqual(places.toSorted((a, b) => a - b));
-    const core = await readProduct(
-      "packages/frontend-core/src/workspace-sessions/create/use-workspace-session-draft-core.ts",
-    );
-    expect(core).toContain(`if (isStarting) return "${DRAFT_TEXT.starting}";`);
     const roleChoices = await readProduct(
       "packages/frontend-core/src/workspace-sessions/create/workspace-session-role-choices.ts",
     );
@@ -256,18 +239,6 @@ describe("the new session copied from the app", () => {
     );
   });
 
-  test("the Diffs panel of the new worktree has no changes against the target branch", () => {
-    expect(
-      emptyDiffCopy({
-        targetBranch: TARGET,
-        isLoading: false,
-        contextMode: "worktree",
-        diffScope: "target",
-        upstreamStatus: undefined,
-      }),
-    ).toEqual({ title: EMPTY_DIFF, description: null });
-  });
-
   test("the top bar of a session in a repository without actions offers Add action", async () => {
     const button = await readProduct(
       "packages/frontend/src/components/features/repository-actions/repo-actions-split-button.tsx",
@@ -288,6 +259,7 @@ describe("the new session copied from the app", () => {
 
   test("the startup card names the start and the ready session", async () => {
     const steps = await plannedSteps();
+    expect(await readProduct(`${STARTUP}/startup-summary.ts`)).toContain(`return "${SUBMITTING}";`);
     expect(startupTitle(attempt(steps, "running"))).toBe(STARTUP_CARD_TITLES.running);
     expect(startupTitle(attempt(steps, "ready", true))).toBe(STARTUP_CARD_TITLES.ready);
   });

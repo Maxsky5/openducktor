@@ -15,10 +15,8 @@ import type { KeyLabels } from "../../replicas/keys";
 import { CreateMenu } from "../../replicas/shell/CreateMenu";
 import { Composer, ComposerDraft } from "../../replicas/studio/Composer";
 import { BranchPopover, LocationMenu } from "../../replicas/studio/DraftPopovers";
-import { GitPanel } from "../../replicas/studio/GitPanel";
-import { PanelTabs } from "../../replicas/studio/PanelTabs";
 import { AddAction } from "../../replicas/studio/RepoActions";
-import { DRAFT_TEXT, DraftHeader, DraftStage } from "../../replicas/studio/SessionDraft";
+import { DraftHeader, DraftStage } from "../../replicas/studio/SessionDraft";
 import { SessionPane } from "../../replicas/studio/SessionPage";
 import { SessionWindow } from "../../replicas/studio/SessionWindow";
 import { StartupCard } from "../../replicas/studio/StartupCard";
@@ -30,7 +28,6 @@ import {
   BOARD,
   BRANCH_PLACEHOLDER,
   CALLS,
-  EMPTY_DIFF,
   ISSUE_IMPORT,
   LANES,
   MESSAGE,
@@ -60,31 +57,12 @@ function NewSessionStock({ keys }: { keys: KeyLabels }): ReactElement {
   );
 }
 
-/**
- * The right panel that the ready session opens: the Diffs tab of the new worktree, with no changes
- * against the target branch yet.
- */
-function RightPanel(): ReactElement {
-  return (
-    <div className="ns-right" data-right-content="">
-      <PanelTabs active="diffs" artifacts={false} />
-      <GitPanel
-        files={[]}
-        ahead={0}
-        branches={{ current: NAMED.branch, target: TARGET }}
-        detect={false}
-        empty={{ title: EMPTY_DIFF }}
-      />
-    </div>
-  );
-}
-
 export function NewSessionView(props: SceneViewProps): ReactElement {
   return (
     <SceneFrame
       {...props}
       name="new-session"
-      alt={`The Kanban board with the open sidebar. The visitor opens the arrow beside New task and selects New session. The draft page opens with the heading Start a new session in fieldnotes, and the sidebar shows the draft New session with the Draft badge at the top of Recent. Under the composer, the visitor opens the work location menu and selects New worktree. Auto branch shows next to it, with the target branch ${TARGET} and No role on the right. The visitor opens Auto branch: on the New branch tab, the Branch name is empty, and the hint says Leave empty to name from your first message. The visitor types the first message: ${MESSAGE} The draft in the sidebar takes the message as its title. The visitor sends the message. The composer moves to the bottom, and the transcript shows the startup card Starting session with four steps and the message with Sending… under it. The draft moves to Running with the Starting badge. The step Generate branch name and session title completes, and the visitor opens it: the naming model named the branch ${NAMED.branch}. Then Create workspace worktree completes, and the session takes the title ${NAMED.title} in the top bar and in the sidebar. Start session and Send first message complete, and the card folds to Session ready, 4/4. The actions of the top bar show. The message shows its time. The Diffs panel opens on the right with ${NAMED.branch} against ${TARGET} and ${EMPTY_DIFF}. The sidebar row loses its Starting badge. The agent runs two shell commands, and the context meter shows its use.`}
+      alt={`The Kanban board with the open sidebar. The visitor opens the arrow beside New task and selects New session. The draft page opens with the heading Start a new session in fieldnotes, and the sidebar shows the draft New session with the Draft badge at the top of Recent. Under the composer, the visitor opens the work location menu and selects New worktree. Auto branch shows next to it, with the target branch ${TARGET} and No role on the right. The visitor opens Auto branch: on the New branch tab, the Branch name is empty, and the hint says Leave empty to name from your first message. The visitor types the first message: ${MESSAGE} The draft in the sidebar takes the message as its title. The visitor sends the message. The composer moves to the bottom, and the transcript shows the message and the startup card Starting session, which names the running step. The draft moves to Running with the Starting badge. The visitor opens the card, which shows four steps. The step Generate branch name and session title completes, and the visitor opens it: the naming model named the branch ${NAMED.branch}. Then Create workspace worktree completes, and the session takes the title ${NAMED.title} in the top bar and in the sidebar. Start session and Send first message complete, and the card folds to Session ready, 4/4. The actions of the top bar show. The sidebar row loses its Starting badge. The agent runs two shell commands, and the context meter shows its use.`}
       stock={<NewSessionStock keys={props.keys} />}
     >
       <SessionWindow
@@ -124,11 +102,9 @@ export function NewSessionView(props: SceneViewProps): ReactElement {
               <ToolRun calls={CALLS} hidden />
             </>
           }
-          panel={<RightPanel />}
           composer={
             <DraftStage workspace={WORKSPACE} location="local_worktree" target={TARGET}>
               <Composer session={SESSION} keys={props.keys} filled meter={false}>
-                <span className="when-starting">{DRAFT_TEXT.starting}</span>
                 <ComposerDraft text={MESSAGE} />
               </Composer>
             </DraftStage>

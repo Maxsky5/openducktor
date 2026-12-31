@@ -21,8 +21,8 @@ const EDGE = 8;
 const DOCK_GLIDE = 0.24;
 /** session-header-reveal of inline-session-startup.css: 200 ms. */
 const HEADER_REVEAL = 0.2;
-/** session-smooth-reveal of inline-session-startup.css: 180 ms, from 4 pixels lower. */
-const SENT_REVEAL = { duration: 0.18, rise: 4 } as const;
+/** ENTRY_KEYFRAMES of agent-chat-transcript-slide-controller.ts: 200 ms, from 6 pixels lower. */
+const SENT_REVEAL = { duration: 0.2, rise: 6 } as const;
 
 /** The popover templates of the options bar. */
 type DraftPopovers = { menu: HTMLElement; branch: HTMLElement };
@@ -146,12 +146,11 @@ export function sessionDraft(
     });
 
   /**
-   * The sent message `row` comes in at `at` as DraftSubmittedMessageBubble, which is pending until
-   * the session is ready. Build time: the row hides and is pending.
+   * The sent message `row` comes in at `at`, as AgentChatPendingFirstMessage shows it. Build time:
+   * the row hides.
    */
   const showSent = (row: HTMLElement, at: number): void => {
     row.hidden = true;
-    row.toggleAttribute("data-pending", true);
     scene.at(at, () => {
       row.hidden = false;
       const rise = SENT_REVEAL.rise * designPixel(root);

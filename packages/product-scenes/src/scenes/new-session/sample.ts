@@ -33,12 +33,6 @@ export const BRANCH_PREFIX = "odt";
 /** The placeholder of the empty branch name of a new worktree with the default prefix. */
 export const BRANCH_PLACEHOLDER = `${BRANCH_PREFIX}/my-branch`;
 
-/**
- * The empty Branch changes of the new worktree, as emptyDiffCopy of empty-diff-copy.ts words it
- * against the target branch.
- */
-export const EMPTY_DIFF = `No changes against ${TARGET}`;
-
 /** The first message that the visitor sends. */
 export const MESSAGE = "Find why search is slow in large notebooks.";
 
@@ -70,7 +64,7 @@ export const STEPS: readonly StartupStep[] = [
  */
 export const CONTEXT_USED = 4.6;
 
-/** The time of the first message, which takes the place of Sending… when the runtime has it. */
+/** The time of the first message. */
 export const SENT_TIME = "10:31:08 AM";
 
 /** The first calls of the agent: it searches the code for searchNotes, then reads the note index. */
