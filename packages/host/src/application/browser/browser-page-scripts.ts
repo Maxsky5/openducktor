@@ -143,14 +143,18 @@ export const BROWSER_HOST_WORLD_SCRIPT = `(() => {
   let watching = false;
   let previousState = "";
   const textFields = "textarea,input:not([type]),input:is([type=text],[type=search],[type=email],[type=password],[type=url],[type=tel],[type=number])";
-  const focusedDocument = () => {
-    let doc = document;
-    // A cross-origin frame exposes no contentDocument.
-    while (doc?.activeElement?.localName === "iframe") doc = doc.activeElement.contentDocument;
-    return doc;
+  const focusedField = () => {
+    let field = document.activeElement;
+    while (field) {
+      // Only open shadow roots and same-origin documents expose their focused element.
+      if (field.localName === "iframe") field = field.contentDocument?.activeElement;
+      else if (field.shadowRoot?.activeElement) field = field.shadowRoot.activeElement;
+      else break;
+    }
+    return field;
   };
   globalThis.__odtEditable = () => {
-    const field = focusedDocument()?.activeElement;
+    const field = focusedField();
     return !!field && (field.isContentEditable ||
       (field.matches(textFields) && !field.disabled && !field.readOnly));
   };
@@ -279,25 +283,24 @@ export const BROWSER_HOST_WORLD_SCRIPT = `(() => {
     send({ type: "reveal_box",view, box: { x: rect.left, y: rect.top, width: rect.width, height: rect.height } });
   };
 
-  const selectedText = (doc) => {
-    const active = doc?.activeElement;
+  const selectedText = (active) => {
     if (active?.matches("input,textarea") && active.selectionStart !== null &&
         active.selectionStart !== active.selectionEnd) {
       return active.value.slice(active.selectionStart, active.selectionEnd);
     }
-    const text = String(doc?.getSelection() || "");
+    const text = String(active?.ownerDocument.getSelection() || "");
     return text.length > 0 ? text : null;
   };
-  globalThis.__odtSelectedText = () => selectedText(focusedDocument());
+  globalThis.__odtSelectedText = () => selectedText(focusedField());
 
   // Keep the selection identity in the isolated world. A navigation drops it.
   const cuts = new Map();
   globalThis.__odtPrepareCut = (view, requestId) => {
-    const doc = focusedDocument();
-    const text = selectedText(doc);
+    const field = focusedField();
+    const text = selectedText(field);
     cuts.delete(view);
     if (!text || text.length > ${BROWSER_TEXT_LIMIT}) return text;
-    const field = doc.activeElement;
+    const doc = field.ownerDocument;
     const selection = doc.getSelection();
     const input = field?.matches("input,textarea");
     const start = input ? field.selectionStart : selection?.anchorOffset;
@@ -305,7 +308,7 @@ export const BROWSER_HOST_WORLD_SCRIPT = `(() => {
     const anchor = selection?.anchorNode;
     const focus = selection?.focusNode;
     cuts.set(view, {requestId, remove() {
-      if (doc !== focusedDocument() || field !== doc.activeElement || selectedText(doc) !== text) return false;
+      if (field !== focusedField() || selectedText(field) !== text) return false;
       if (input) {
         if (field.readOnly || field.disabled || start !== field.selectionStart || end !== field.selectionEnd) return false;
       } else {

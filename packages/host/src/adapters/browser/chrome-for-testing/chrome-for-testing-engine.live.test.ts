@@ -223,7 +223,14 @@ describe.skipIf(configRoot === undefined)("Chrome for Testing engine conformance
           yield encodeBrowserViewFrame({ type: "picture_shown", pictureId: next.pictureId });
         }
         expect(pixels.some((width) => width <= 822)).toBe(true);
-        for (const [tapId, y] of [60, 100, 144, 164, 16].entries()) {
+        await evaluateInTab(
+          id,
+          `
+          const component = document.body.appendChild(document.createElement("div"));
+          component.style.cssText = "position:absolute;left:8px;top:260px";
+          component.attachShadow({mode:"open"}).innerHTML = "<input>"`,
+        );
+        for (const [tapId, y] of [60, 100, 144, 164, 270, 16].entries()) {
           yield encodeBrowserViewFrame({ ...pointer, y, action: "down" });
           yield encodeBrowserViewFrame({ ...pointer, y, action: "up", tapId });
           await waitUntil(() => taps.length === tapId + 1);
@@ -252,14 +259,15 @@ describe.skipIf(configRoot === undefined)("Chrome for Testing engine conformance
       try {
         await Promise.race([
           session,
-          waitUntil(() => titled("Pressed") && taps.length === 5, 10000),
+          waitUntil(() => titled("Pressed") && taps.length === 6, 10000),
         ]);
         expect(taps).toEqual([
           { tapId: 0, editable: true },
           { tapId: 1, editable: true },
           { tapId: 2, editable: true },
           { tapId: 3, editable: false },
-          { tapId: 4, editable: false },
+          { tapId: 4, editable: true },
+          { tapId: 5, editable: false },
         ]);
       } finally {
         end.resolve(null);
@@ -379,8 +387,9 @@ describe.skipIf(configRoot === undefined)("Chrome for Testing engine conformance
         await waitUntil(() => replies.length === 6);
         expect(replies[5]).toEqual({ type: "copied", requestId: 5, text: "" });
         await evaluate(`const frame = document.body.appendChild(document.createElement("iframe"));
-          frame.contentDocument.body.innerHTML = "<textarea>inside</textarea>";
-          window.innerField = frame.contentDocument.querySelector("textarea");
+          const root = frame.contentDocument.body.attachShadow({mode:"open"});
+          root.innerHTML = "<textarea>inside</textarea>";
+          window.innerField = root.querySelector("textarea");
           innerField.select()`);
         yield encodeBrowserViewFrame({ type: "copy", cut: false, requestId: 6 });
         await waitUntil(() => replies.length === 7);

@@ -1,6 +1,6 @@
 import type { RunnerAttachments } from "../../../application/attachments/local-attachment-service";
 import { createSerialGate } from "../../../effect/serial-gate";
-import { mkdtemp, rename, rm, lstat } from "node:fs/promises";
+import { constants, copyFile, mkdtemp, rm, lstat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { Effect } from "effect";
@@ -45,7 +45,8 @@ export function createBrowserTabFiles(
         const directory = await mkdtemp(join(tmpdir(), "odt-upload-"));
         created.push(directory);
         const file = join(directory, name);
-        await rename(path, file);
+        // The prompt discards the staged originals. Its directory can be on another volume.
+        await copyFile(path, file, constants.COPYFILE_EXCL);
         result.push(file);
       }
     } catch (cause) {

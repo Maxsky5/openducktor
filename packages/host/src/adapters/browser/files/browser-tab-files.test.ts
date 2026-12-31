@@ -8,6 +8,30 @@ import { createLocalAttachmentService } from "../../../application/attachments/l
 import { createBrowserPromptBook } from "../../../application/browser/browser-prompt-book";
 import { createBrowserTabFiles } from "./browser-tab-files";
 
+test("the prompt owns staged files until it discards them, including after upload preparation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "browser-stage-"));
+  const stageDirectory = () => root;
+  const { stageBytes } = createLocalAttachmentService({
+    ...createLocalAttachmentAdapter(),
+    stageDirectory,
+  });
+  const files = createBrowserTabFiles(stageDirectory, false, stageBytes);
+  const run = Effect.runPromise;
+  try {
+    const { path } = await run(
+      files.stage({ name: "example.txt", bytes: new TextEncoder().encode("sent") }),
+    );
+    const staged = new Set([path]);
+    const [upload] = await run(files.upload("tab", [path], staged));
+    expect(await readFile(path, "utf8")).toBe("sent");
+    await run(files.discard(staged));
+    expect(await readFile(upload!, "utf8")).toBe("sent");
+  } finally {
+    await run(files.close("tab"));
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
 test("the chooser removes unused uploads and keeps native files and unrelated attachments", async () => {
   const run = Effect.runPromise;
   const root = await mkdtemp(join(tmpdir(), "browser-chooser-"));
