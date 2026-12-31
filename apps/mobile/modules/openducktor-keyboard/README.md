@@ -19,6 +19,7 @@ Put one multiline `TextInput` inside it.
 - `navigationKeys` sets the keys that the view takes from the text input while `enabled` is `true`: `none` (the default), `escape`, or `all` for Escape, Up Arrow, Down Arrow, and Tab.
 - Use `escape` while a suggestion list shows without rows, so that Tab and the arrow keys keep their usual action.
 - `onHardwareNavigation` receives `{ nativeEvent: { key } }` for each of these keys, with `key` as `up`, `down`, `tab`, or `escape`.
+- `takesOverFocus` gives the text input the focus of the text input that left the window before it. It has an effect only on Android.
 - The view also accepts all `ViewProps`.
 
 ## Rules
@@ -48,3 +49,12 @@ For Shift+Enter, the view inserts the newline into the focused text input.
 While the input method has composing text, such as an unfinished Japanese conversion, the view passes Enter and Shift+Enter to it and sends no event.
 It handles `KEYCODE_ENTER` and `KEYCODE_NUMPAD_ENTER` from a physical keyboard only.
 It skips events from a virtual device and events with `FLAG_SOFT_KEYBOARD`.
+
+## Focus handover
+
+A screen that takes the place of another screen can have the same text input, such as the session that a new chat starts.
+React Native removes the old input before the new screen shows, and the system then closes the keyboard or changes its layout.
+`FieldHandover` prevents this in two steps.
+
+- When React removes the old input, a hidden copy in the window takes the focus, with the text and the caret. The Android view does this inside the removal, because a posted call can run after it. On iOS, the old field calls `holdFocus` before the removal, because UIKit resigns a field before its parent hears of the removal.
+- With `takesOverFocus`, the input of the new screen takes the focus, the caret, and the letters that only the copy has. Android does this before the first frame of the view. On iOS, set it after the transition of the screen, because UIKit takes the focus from each view in a transition.

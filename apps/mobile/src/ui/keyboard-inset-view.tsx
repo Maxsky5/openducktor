@@ -1,6 +1,6 @@
-import { type PropsWithChildren, type ReactElement, useMemo } from "react";
+import { type PropsWithChildren, type ReactElement, useMemo, useState } from "react";
 import { type StyleProp, useWindowDimensions, type ViewStyle } from "react-native";
-import { useKeyboardHandler } from "react-native-keyboard-controller";
+import { KeyboardController, useKeyboardHandler } from "react-native-keyboard-controller";
 import Animated, {
   measure,
   useAnimatedRef,
@@ -28,6 +28,11 @@ export type KeyboardInsetViewProps = PropsWithChildren<{
    * `useBottomEdgePadding`. The keyboard covers that padding when it opens.
    */
   barSafeArea?: boolean;
+  /**
+   * True when the screen opens with the keyboard of the screen before it. No keyboard event comes
+   * then, so the column starts above the open keyboard.
+   */
+  opensWithKeyboard?: boolean;
 }>;
 
 /**
@@ -58,6 +63,7 @@ export function KeyboardInsetView({
   followFrames = true,
   bottomSafeArea = false,
   barSafeArea = false,
+  opensWithKeyboard = false,
 }: KeyboardInsetViewProps): ReactElement {
   const ref = useAnimatedRef<Animated.View>();
   const { height: windowHeight } = useWindowDimensions();
@@ -68,8 +74,13 @@ export function KeyboardInsetView({
   // The distance from the bottom of this view to the bottom of the screen.
   const gap = useSharedValue(0);
   // How far the keyboard reaches into this view now, and the content inset of the layout.
-  const lift = useSharedValue(0);
-  const inset = useSharedValue(0);
+  const [openInset] = useState(() =>
+    opensWithKeyboard && KeyboardController.isVisible()
+      ? Math.max(0, KeyboardController.state().height - covered)
+      : 0,
+  );
+  const lift = useSharedValue(openInset);
+  const inset = useSharedValue(openInset);
 
   useKeyboardHandler(
     {

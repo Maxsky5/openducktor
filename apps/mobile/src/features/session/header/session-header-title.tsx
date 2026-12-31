@@ -73,7 +73,7 @@ export function SessionHeaderTitle({
 const TASK_SESSION_ACTIONS = 3;
 const CHAT_ACTIONS = 1;
 
-/** The session title that a route passed, before the session screen sets its header. */
+/** The title of a session before the session screen sets its header. */
 export function RouteSessionTitle({ title, task }: { title: string; task: boolean }): ReactElement {
   const { width } = useWindowDimensions();
   return (

@@ -13,6 +13,13 @@ final class HardwareKeyboardView: ExpoView {
   let onHardwareNavigation = EventDispatcher()
   var enabled = false
   var navigationKeys = "none"
+  /// The text view takes the focus that `FieldHandover` holds. Set it after the transition of the
+  /// screen, because UIKit takes the focus from each view in a transition.
+  var takesOverFocus = false {
+    didSet {
+      if takesOverFocus, !oldValue, let field = textView(in: self) { FieldHandover.takeOver(field) }
+    }
+  }
 
   private lazy var returnCommands = [
     keyCommand(input: "\r", modifiers: [], action: #selector(handleReturn(_:))),

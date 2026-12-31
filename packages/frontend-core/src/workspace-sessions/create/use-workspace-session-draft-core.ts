@@ -177,7 +177,8 @@ export type WorkspaceSessionDraftSubmitInput = {
   /** The submitted text with the pending items, such as diff comments. */
   messageComposer?: AgentChatComposerDraft;
   onSavedRecord?: (record: WorkspaceSession, startupAttemptId: string) => void;
-  onBoundRecord?: (record: WorkspaceSession, startupAttemptId: string) => void;
+  /** The start lasts until the returned promise resolves, so a view can open the session later. */
+  onBoundRecord?: (record: WorkspaceSession, startupAttemptId: string) => Promise<void>;
 };
 
 const projectExistingWorktreeChoices = (
@@ -614,6 +615,7 @@ export function useNewSessionDraftLaunch({
         firstMessage: submittedComposer,
         model: effectiveSelection,
       });
+      let opened: Promise<void> | undefined;
       try {
         const submitArgs: SubmitWorkspaceSessionDraftArgs = {
           connection,
@@ -634,12 +636,16 @@ export function useNewSessionDraftLaunch({
         if (isDraftAlive) submitArgs.isDraftAlive = isDraftAlive;
         if (decorateParts) submitArgs.decorateParts = decorateParts;
         if (onSavedRecord) submitArgs.onSavedRecord = onSavedRecord;
-        if (onBoundRecord) submitArgs.onBoundRecord = onBoundRecord;
+        if (onBoundRecord)
+          submitArgs.onBoundRecord = (record, attemptId) => {
+            opened = onBoundRecord(record, attemptId);
+          };
         const outcome = await submitWorkspaceSessionDraft(submitArgs);
         // The chat of the session took the model already, unless the user looks at another page.
         const started = outcome && startedSessionOf(connection, outcome);
         if (started)
           giveNextModelToSession(connection, startingDraftId, started, updateAgentSessionModel);
+        await opened;
         return outcome;
       } finally {
         endStart();

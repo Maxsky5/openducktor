@@ -1,3 +1,4 @@
+import { RouteSessionTitle } from "@/features/session/header/session-header-title";
 import { runnerPickerHint } from "@openducktor/frontend-core/connection/runner-selection";
 import type { WorkspaceRecord } from "@openducktor/contracts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
@@ -10,6 +11,7 @@ import {
   savedWorkspaceRecordOf,
   startupIsPending,
 } from "@openducktor/frontend-core/sessions/startup/startup-navigation";
+import { useChatStart } from "@openducktor/frontend-core/sessions/startup/use-chat-start";
 import {
   useStartupAttempt,
   useStartupAttemptsSelector,
@@ -156,10 +158,16 @@ export function NewChatDraftScreen({
     ),
   );
   const [savedUnbound, setSavedUnbound] = useState<SavedUnboundState | null>(null);
+  const isLaunching = useChatStart(draftId) !== null;
+  const [opensSession, setOpensSession] = useState(false);
+  const onOpenSession = useCallback(() => setOpensSession(true), []);
   // The save of the session removes the draft. Its view stays until the session takes its place.
   const [lastDraft, setLastDraft] = useState(draft);
   if (draft && draft !== lastDraft) setLastDraft(draft);
-  const isStarting = savedAttemptForDraft !== null && startupIsPending(savedAttemptForDraft);
+  const isStarting =
+    opensSession ||
+    isLaunching ||
+    (savedAttemptForDraft !== null && startupIsPending(savedAttemptForDraft));
   const shownDraft = draft ?? (isStarting ? lastDraft : null);
 
   if (savedUnbound) {
@@ -218,7 +226,13 @@ export function NewChatDraftScreen({
   }
 
   return (
-    <NewChatDraftView workspace={workspace} draft={shownDraft} onSavedUnbound={setSavedUnbound} />
+    <NewChatDraftView
+      workspace={workspace}
+      draft={shownDraft}
+      onSavedUnbound={setSavedUnbound}
+      opensSession={opensSession}
+      onOpenSession={onOpenSession}
+    />
   );
 }
 
@@ -345,12 +359,17 @@ function NewChatDraftView(props: NewChatDraftViewProps): ReactElement {
   const sendNotice = runnerPickerHint(composer.policy.sendBlockedReason);
   const choosingSuggestion = composer.trigger !== null && composer.suggestions.visible;
   const [availableHeight, setAvailableHeight] = useState(0);
-  const title = startup.showingTranscript
+  const sessionTitle = startup.showingTranscript
     ? workspaceSessionDraftTitle(props.draft, startup.submittedComposer)
-    : "New Session";
+    : null;
   const headerOptions = useMemo(
     (): NativeStackNavigationOptions => ({
-      title,
+      title: sessionTitle ?? "New Session",
+      // The title of the session, so it does not move when the session takes this screen.
+      headerTitle:
+        sessionTitle === null
+          ? "New Session"
+          : () => <RouteSessionTitle title={sessionTitle} task={false} />,
       headerRight: () => (
         <IconButton
           icon="trash-2"
@@ -361,7 +380,7 @@ function NewChatDraftView(props: NewChatDraftViewProps): ReactElement {
         />
       ),
     }),
-    [discard, isStarting, title],
+    [discard, isStarting, sessionTitle],
   );
 
   return (

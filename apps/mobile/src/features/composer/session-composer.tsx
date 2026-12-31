@@ -191,7 +191,7 @@ function SessionComposerView({
     inputDisabled: policy.isComposerInputDisabled,
   });
   const commandsOpen = gateOpen && composer.canInteract;
-  const takesFocus = useTakesComposerFocus(target.sessionKey);
+  const takesOverFocus = useTakesComposerFocus(target.sessionKey);
 
   return (
     <ComposerDock
@@ -240,7 +240,7 @@ function SessionComposerView({
           navigationKeys={interactions.navigationKeys}
           onHardwareNavigation={interactions.onHardwareNavigation}
           onFocusChange={interactions.onFocusChange}
-          autoFocus={takesFocus}
+          takesOverFocus={takesOverFocus}
           editor={editor}
           placeholder={composer.isWaitingInput ? "Waiting" : composer.fieldText.placeholder}
           placeholderKey={predictionKey}

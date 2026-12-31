@@ -1,3 +1,4 @@
+import { takesComposerFocus } from "@/features/composer/composer-focus-handover";
 import type { ResolvedTaskCard } from "@openducktor/workflows";
 import { useTaskSessionGroups } from "@/features/tasks/details/use-task-session-groups";
 import { composerBoundingHeight } from "@/features/composer/composer-presentation";
@@ -315,13 +316,14 @@ function SessionColumn({
   startupAttemptId: string | null;
 }): ReactElement {
   const {
-    target: { readOnly, sideChat },
+    target: { readOnly, sessionKey, sideChat },
     archive,
     closing,
     focusPendingInput,
   } = useSessionRoute();
   const { openSubagent } = useChildNavigation();
   const [latestSignal] = useState(createJumpToLatestSignal);
+  const [opensWithKeyboard] = useState(() => takesComposerFocus(sessionKey));
   // The Android keyboard animation can retain a list mounted with its container.
   // Measure on attach so the reply appears before the first frame. onLayout tracks resizes.
   const measureBeforeTranscript = Platform.OS === "android" && sideChat !== undefined;
@@ -347,7 +349,12 @@ function SessionColumn({
     />
   );
   return (
-    <KeyboardInsetView style={styles.column} bottomSafeArea={readOnly} barSafeArea={!readOnly}>
+    <KeyboardInsetView
+      style={styles.column}
+      bottomSafeArea={readOnly}
+      barSafeArea={!readOnly}
+      opensWithKeyboard={opensWithKeyboard}
+    >
       <View
         ref={measureBeforeTranscript ? measureColumn : undefined}
         style={styles.column}

@@ -53,14 +53,15 @@ export const buildPendingUserMessage = ({
   parts,
   model,
   isSteer,
+  timestamp = now(),
 }: {
   submissionId: string;
   parts: AgentUserMessagePart[];
   model: AgentModelSelection | null;
   isSteer: boolean;
+  timestamp?: string;
 }): AgentChatMessage & { role: "user" } => {
   const displayParts = stripWorkflowEditorContextFromParts(displayPartsOf(parts));
-  const timestamp = now();
   const messageId = `submission:${submissionId}`;
   const content = stripWorkflowEditorContext(serializeAgentUserMessagePartsToText(parts));
   const meta: UserMessageMeta = {

@@ -40,6 +40,7 @@ import { routes, SINGLE_SHEET, startedDraftSessionRoute } from "@/navigation/rou
 import { haptics } from "@/ui/haptics";
 import { blurFocusedField } from "@/ui/keyboard-dismiss";
 import { useCompactHeight, useFontScale } from "@/ui/window-metrics";
+import { whenTypingPauses } from "./typing-pause";
 import { resolveNewChatModelReadiness, toNewChatModel } from "./use-new-chat-model";
 import { useDiscardWorkspaceDraft } from "./use-open-workspace-chat";
 
@@ -53,12 +54,17 @@ export type NewChatDraftViewProps = {
   workspace: WorkspaceRecord;
   draft: WorkspaceSessionDraft;
   onSavedUnbound: (recovery: SavedUnboundState) => void;
+  /** The session takes the place of this screen now. The composer keeps the draft of the session. */
+  opensSession: boolean;
+  onOpenSession: () => void;
 };
 
 export function useNewChatDraftController({
   workspace,
   draft,
   onSavedUnbound,
+  opensSession,
+  onOpenSession,
 }: NewChatDraftViewProps) {
   const connection = useClientConnection();
   const draftStore = connection.drafts.newWorkspaceSessions;
@@ -93,7 +99,8 @@ export function useNewChatDraftController({
   const nextPersistence = useWorkspaceSessionChatDraftPersistence(workspace.workspaceId, draftId);
   const isSubmitting = useChatStart(draftId) !== null;
   const isAttemptPending = useDraftStartupPending(draftId);
-  const persistence = isSubmitting || isAttemptPending ? nextPersistence : composerPersistence;
+  const persistence =
+    isSubmitting || isAttemptPending || opensSession ? nextPersistence : composerPersistence;
   const draftScope = useMemo(() => ({ key: persistence.targetKey, persistence }), [persistence]);
   const draftState = useAgentChatComposerDraftState({
     scope: draftScope,
@@ -110,10 +117,19 @@ export function useNewChatDraftController({
 
   const sessionMentions = useSessionMentions(core.sessionMentionScope, draftState.draft);
   const fontScale = useFontScale();
+  const lastTypedAt = useRef<number | null>(null);
+  const { commitDraft } = draftState;
+  const typeDraft = useCallback(
+    (next: AgentChatComposerDraft) => {
+      lastTypedAt.current = Date.now();
+      commitDraft(next);
+    },
+    [commitDraft],
+  );
   const editor = useComposerDraftEditor({
     fontScale,
     draft: draftState.draft,
-    commitDraft: draftState.commitDraft,
+    commitDraft: typeDraft,
     sessionMentions,
   });
 
@@ -193,6 +209,7 @@ export function useNewChatDraftController({
     const submittedDraft = draftRef.current;
     if (!draftHasMeaningfulContent(submittedDraft)) return;
     haptics.light();
+    lastTypedAt.current = null;
     let saved: SavedUnboundState | null = null;
     try {
       await submitCore({
@@ -200,13 +217,15 @@ export function useNewChatDraftController({
         onSavedRecord: (record, attemptId) => {
           saved = { record, attemptId, submittedComposer: submittedDraft };
         },
-        onBoundRecord: (record, attemptId) => {
+        onBoundRecord: async (record, attemptId) => {
+          await whenTypingPauses(lastTypedAt);
           const boundRoute = startedDraftSessionRoute(workspaceId, record, attemptId);
           if (!boundRoute || isHandedOff() || !navigation.isFocused()) return;
           markHandedOff();
           const identity = workspaceSessionIdentity(record);
           if (identity && isFieldFocused())
             handOverComposerFocus(agentSessionIdentityKey(identity));
+          onOpenSession();
           router.replace(boundRoute);
           // The user still chooses the options of the next message, so the session goes on with them.
           if (identity && isModelSheetOpen.current)
@@ -235,6 +254,7 @@ export function useNewChatDraftController({
     isStarting,
     markHandedOff,
     navigation,
+    onOpenSession,
     onSavedUnbound,
     router,
     sendDisabled,
