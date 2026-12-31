@@ -894,6 +894,39 @@ describe("useAgentStudioPageModels", () => {
     await harness.unmount();
   });
 
+  test("keeps a transcript on screen while it reads a stale history again", async () => {
+    const loadedSession = createSession("external-refresh", {
+      messages: [
+        {
+          id: "assistant-shown",
+          role: "assistant",
+          content: "Shown transcript",
+          timestamp: "2026-02-22T08:00:05.000Z",
+        },
+      ],
+    });
+    const args = (transcriptState: SelectedSessionTestCore["transcriptState"]) =>
+      createHookArgs({
+        selectedSessionCore: {
+          loadedSession,
+          sessionsForTask: [toAgentSessionSummary(loadedSession)],
+          transcriptState,
+        },
+      });
+    const harness = createHookHarness(args({ kind: "visible" }));
+
+    await harness.mount();
+    await harness.update(args({ kind: "session_loading", reason: "refresh" }));
+
+    const { transcript } = harness.getLatest().agentChatModel.thread;
+    expect(transcript.notice).toBeNull();
+    expect(transcript.session ? sessionMessageAt(transcript.session, 0)?.content : null).toBe(
+      "Shown transcript",
+    );
+
+    await harness.unmount();
+  });
+
   test("shows runtime loading instead of kickoff while selected session state is loading", async () => {
     const selectedSummary = toAgentSessionSummary(createSession("session-pending"));
     const harness = createHookHarness(

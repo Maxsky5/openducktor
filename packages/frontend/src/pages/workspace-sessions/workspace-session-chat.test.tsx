@@ -1334,6 +1334,33 @@ test("workspace chat keeps its messages on screen while it reads a stale history
   }
 }, 5000);
 
+test("workspace chat offers Resume only after it read a stale history again", async () => {
+  const { Harness, session, store } = createPresentationScenario(
+    "opencode",
+    [buildMessage("user", "Inspect the task", { id: "user-1" })],
+    { session: { status: "running" } },
+  );
+  const resume = () => view.queryByRole("button", { name: "Resume" });
+  const setSession = (update: Partial<AgentSessionState>) =>
+    act(async () => {
+      store.updateSession(session, (current) => ({ ...current, ...update }));
+    });
+
+  const view = await act(async () => render(<Harness />));
+  try {
+    await view.findByText("Inspect the task", {}, { timeout: 2000 });
+    for (const historyLoadState of ["stale", "refreshing"] as const) {
+      await setSession({ status: "idle", historyLoadState });
+      expect(view.queryByText("Inspect the task")).not.toBeNull();
+      expect(resume()).toBeNull();
+    }
+    await setSession({ historyLoadState: "loaded" });
+    expect(resume()).not.toBeNull();
+  } finally {
+    view.unmount();
+  }
+}, 5000);
+
 test("workspace chat opens a stale transcript only with its current messages", async () => {
   const { Harness, session, store } = createPresentationScenario(
     "opencode",
