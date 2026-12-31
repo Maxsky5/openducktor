@@ -34,15 +34,12 @@ test("restores task delivery after disconnect during acknowledgement and after i
           { type: "result", id: request.id },
           JSON.stringify({ subscriptionId, replayBoundary: cursor }),
         );
-        // A socket delivers each frame in its own event, so the client has the lease first.
         if (creates < 3)
-          setTimeout(() =>
-            socket.send({
-              type: "task_frame",
-              subscriptionId,
-              frame: { type: "snapshot_required", cursor, reason: "buffer_gap" },
-            }),
-          );
+          socket.send({
+            type: "task_frame",
+            subscriptionId,
+            frame: { type: "snapshot_required", cursor, reason: "buffer_gap" },
+          });
         return "none";
       }
       if (request.method === "task_events.ack") {
