@@ -85,6 +85,7 @@ export const createNodeRunnerMachinePorts = ({
     browser: {
       engine: machine.browserEngine,
       automation: machine.browserAutomation,
+      video: machine.browserVideo,
       configRoot: configDir.root,
       lifecycleLogger,
     },

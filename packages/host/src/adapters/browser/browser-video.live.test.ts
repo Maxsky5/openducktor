@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { Effect } from "effect";
-import { createBrowserVideo } from "./browser-video";
+import { detectBrowserVideo } from "./browser-video";
 
 test.skipIf(process.env.ODT_TEST_BROWSER_VIDEO !== "1")(
   "VP8 switches to portrait when the capture catches up with the viewport",
@@ -27,7 +27,9 @@ test.skipIf(process.env.ODT_TEST_BROWSER_VIDEO !== "1")(
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
-          const encode = yield* createBrowserVideo();
+          const video = yield* detectBrowserVideo(process.env.PATH);
+          if (!video) throw new Error("Missing FFmpeg VP8 support.");
+          const encode = yield* video();
           const first = Buffer.from(yield* encode(landscape));
           expect(first.readUInt16LE(6) & 0x3fff).toBe(1280);
           expect(first.readUInt16LE(8) & 0x3fff).toBe(800);

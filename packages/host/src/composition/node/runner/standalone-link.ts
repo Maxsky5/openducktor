@@ -20,6 +20,7 @@ import type { NodeRunnerCore } from "./create-node-runner-core";
 /** The runner owns one journal and all machine services for the life of the process. */
 export const createStandaloneLink = ({
   connector,
+  browserVideo,
   registration,
   instanceId,
   appVersion,
@@ -28,6 +29,7 @@ export const createStandaloneLink = ({
   report,
 }: {
   connector: RunnerConnectorPort;
+  browserVideo: boolean;
   registration: { binding: RunnerBinding; credential: string; runnerId: string };
   instanceId: string;
   appVersion: string;
@@ -93,6 +95,7 @@ export const createStandaloneLink = ({
           Effect.gen(function* () {
             const closed = Promise.withResolvers<unknown>();
             const peer = {
+              browserVideo,
               runnerId,
               appVersion,
               instanceId,

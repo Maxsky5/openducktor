@@ -1,4 +1,3 @@
-import { videoCapabilities } from "../browser-video";
 import {
   hostCommandInputRecordSchema,
   MEDIA_PREVIEW_CAPABILITY,
@@ -292,6 +291,7 @@ export const acceptRunnerLink = ({
  * the runner. It rejects with the refusal of the server, such as `protocol_mismatch`.
  */
 export const connectRunnerLink = async ({
+  browserVideo = false,
   runnerId,
   appVersion,
   platform,
@@ -300,6 +300,7 @@ export const connectRunnerLink = async ({
   onJournalAck,
   ...link
 }: LinkEndInput & {
+  browserVideo?: boolean;
   runnerId: string;
   appVersion: string;
   platform?: string;
@@ -308,7 +309,10 @@ export const connectRunnerLink = async ({
   onJournalAck?: (cursor: number) => void;
 }): Promise<RunnerLinkEnd & { welcome: RunnerWelcome }> => {
   let welcome: RunnerWelcome | undefined;
-  const optionalCapabilities = [...RUNNER_CAPABILITIES, ...videoCapabilities()].filter(
+  const optionalCapabilities = [
+    ...RUNNER_CAPABILITIES,
+    ...(browserVideo ? [BROWSER_VIDEO_CAPABILITY] : []),
+  ].filter(
     (capability) =>
       (capability !== RUNNER_DURABLE_JOURNAL || onJournalAck !== undefined) &&
       (capability !== RUNNER_STREAMS || link.onStream !== undefined),

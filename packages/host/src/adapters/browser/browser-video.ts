@@ -1,16 +1,54 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { Effect } from "effect";
 import { readImageDimensions } from "../../application/attachments/image-dimensions";
 import { BROWSER_VIDEO_MAX_SIDE, type BrowserVideoPort } from "../../ports/browser-video-port";
-import { videoExecutable } from "../../infrastructure/browser-video";
+import { constants, accessSync } from "node:fs";
+import { delimiter, isAbsolute, join } from "node:path";
 
 const failed = () =>
   new Error(
     "Cannot encode browser video. Install FFmpeg with libvpx on the runner and reopen the tab.",
   );
 
-function start(executable: string, width: number, height: number) {
+function encoderArguments(width: number, height: number) {
   const bitrate = Math.min(8000, Math.max(2000, Math.round((width * height) / 200)));
+  return [
+    "-an",
+    "-filter_threads",
+    "1",
+    "-vf",
+    `scale=${width}:${height}`,
+    "-pix_fmt",
+    "yuv420p",
+    "-c:v",
+    "libvpx",
+    // Negative speeds keep VP8 at a fixed effort instead of retuning it as runner load changes.
+    "-speed",
+    "-6",
+    "-deadline",
+    "realtime",
+    "-lag-in-frames",
+    "0",
+    "-auto-alt-ref",
+    "0",
+    "-threads",
+    "4",
+    "-b:v",
+    bitrate + "k",
+    // Each viewer has its own reliable stream. Reconnects and resizes start with a key frame.
+    "-g",
+    "3600",
+    "-fps_mode",
+    "passthrough",
+    "-f",
+    "ivf",
+    "-flush_packets",
+    "1",
+    "pipe:1",
+  ];
+}
+
+function start(executable: string, width: number, height: number) {
   // Multipart lengths let FFmpeg emit even the final still without reading a second JPEG.
   const child = spawn(
     executable,
@@ -34,38 +72,7 @@ function start(executable: string, width: number, height: number) {
       "60",
       "-i",
       "pipe:0",
-      "-an",
-      "-filter_threads",
-      "1",
-      "-vf",
-      `scale=${width}:${height}`,
-      "-pix_fmt",
-      "yuv420p",
-      "-c:v",
-      "libvpx",
-      // Negative speeds keep VP8 at a fixed effort instead of retuning it as runner load changes.
-      "-speed",
-      "-6",
-      "-deadline",
-      "realtime",
-      "-lag-in-frames",
-      "0",
-      "-auto-alt-ref",
-      "0",
-      "-threads",
-      "4",
-      "-b:v",
-      bitrate + "k",
-      // Each viewer has its own reliable stream. Reconnects and resizes start with a key frame.
-      "-g",
-      "3600",
-      "-fps_mode",
-      "passthrough",
-      "-f",
-      "ivf",
-      "-flush_packets",
-      "1",
-      "pipe:1",
+      ...encoderArguments(width, height),
     ],
     { stdio: ["pipe", "pipe", "ignore"], windowsHide: true },
   );
@@ -114,29 +121,80 @@ function start(executable: string, width: number, height: number) {
   };
 }
 
-export const createBrowserVideo: BrowserVideoPort = () =>
-  Effect.gen(function* () {
-    const executable = videoExecutable();
-    if (!executable) return yield* Effect.fail(failed());
-    let encoder: ReturnType<typeof start> | undefined;
-    yield* Effect.addFinalizer(() => Effect.sync(() => encoder?.close()));
-    return (jpeg) =>
-      Effect.tryPromise({
-        try: () => {
-          // Chromium can send a landscape capture after the CSS viewport has
-          // switched to portrait. FFmpeg fixes the output size at the first frame.
-          const size = readImageDimensions(jpeg);
-          if (!size) throw failed();
-          // A frame from the previous screencast can exceed the requested cap.
-          const scale = Math.min(1, BROWSER_VIDEO_MAX_SIDE / Math.max(size.width, size.height));
-          const width = Math.max(2, 2 * Math.round((size.width * scale) / 2));
-          const height = Math.max(2, 2 * Math.round((size.height * scale) / 2));
-          if (!encoder || width !== encoder.width || height !== encoder.height) {
-            encoder?.close();
-            encoder = start(executable, width, height);
-          }
-          return encoder.encode(jpeg);
-        },
-        catch: failed,
-      });
+const createBrowserVideo =
+  (executable: string): BrowserVideoPort =>
+  () =>
+    Effect.gen(function* () {
+      let encoder: ReturnType<typeof start> | undefined;
+      yield* Effect.addFinalizer(() => Effect.sync(() => encoder?.close()));
+      return (jpeg) =>
+        Effect.tryPromise({
+          try: () => {
+            // Chromium can send a landscape capture after the CSS viewport has
+            // switched to portrait. FFmpeg fixes the output size at the first frame.
+            const size = readImageDimensions(jpeg);
+            if (!size) throw failed();
+            // A frame from the previous screencast can exceed the requested cap.
+            const scale = Math.min(1, BROWSER_VIDEO_MAX_SIDE / Math.max(size.width, size.height));
+            const width = Math.max(2, 2 * Math.round((size.width * scale) / 2));
+            const height = Math.max(2, 2 * Math.round((size.height * scale) / 2));
+            if (!encoder || width !== encoder.width || height !== encoder.height) {
+              encoder?.close();
+              encoder = start(executable, width, height);
+            }
+            return encoder.encode(jpeg);
+          },
+          catch: failed,
+        });
+    });
+
+// Exercise the same encoder and output options once, before the runner advertises VP8.
+function supportsVideo(executable: string) {
+  return new Promise<boolean>((resolve) => {
+    const child = execFile(
+      executable,
+      [
+        "-nostdin",
+        "-loglevel",
+        "error",
+        "-protocol_whitelist",
+        "pipe",
+        "-f",
+        "rawvideo",
+        "-pixel_format",
+        "yuv420p",
+        "-video_size",
+        "16x16",
+        "-i",
+        "pipe:0",
+        ...encoderArguments(16, 16),
+      ],
+      { encoding: "buffer", timeout: 3000, windowsHide: true },
+      (error, stdout) => {
+        resolve(!error && stdout.length > 44 && stdout.toString("ascii", 8, 12) === "VP80");
+      },
+    );
+    child.stdin?.on("error", () => resolve(false));
+    child.stdin?.end(Buffer.alloc((16 * 16 * 3) / 2));
   });
+}
+
+export function detectBrowserVideo(path: string | undefined) {
+  return Effect.promise(async () => {
+    for (const dir of path?.split(delimiter) ?? []) {
+      if (!isAbsolute(dir)) continue;
+      const file = join(dir, process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg");
+      try {
+        accessSync(file, constants.X_OK);
+      } catch {
+        continue;
+      }
+      if (await supportsVideo(file)) return createBrowserVideo(file);
+      console.warn(
+        "Browser video unavailable. Install FFmpeg with libvpx and -fps_mode support, then restart the runner.",
+      );
+      return undefined;
+    }
+    return undefined;
+  });
+}

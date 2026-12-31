@@ -1,3 +1,5 @@
+import { detectBrowserVideo } from "../../../adapters/browser/browser-video";
+import type { BrowserVideoPort } from "../../../ports/browser-video-port";
 import { homedir } from "node:os";
 import path from "node:path";
 import { createUsageIndexAdapter } from "../../../adapters/usage/usage-index-adapter";
@@ -70,6 +72,7 @@ export type NodeMachinePorts = {
   /** The processes of the shell around the host, such as the Electron helpers. */
   shellProcessIds: () => readonly number[];
   browserEngine: BrowserEnginePort;
+  browserVideo: BrowserVideoPort | undefined;
   browserAutomation: BrowserAutomationPort;
   worktreeFiles: MachineWorktreeFilePort;
   repositoryFiles: MachineRepositoryFilesPort;
@@ -122,7 +125,7 @@ export const createNodeMachinePorts = (
         const runtimeHealth =
           input.runtimeHealth ??
           createRuntimeHealthProbe(systemCommands, toolDiscovery, runtimeExecutableProbes);
-        const machine: Omit<NodeMachinePorts, "browserEngine"> = {
+        const machine: Omit<NodeMachinePorts, "browserEngine" | "browserVideo"> = {
           createUsageIndex: (onProgress: (progress: UsageIndexProgress) => void) =>
             createUsageIndexAdapter({
               indexPath: path.join(configDir.root, "usage-index.sqlite"),
@@ -171,5 +174,6 @@ export const createNodeMachinePorts = (
       catch: (cause) => cause,
     });
     const browserEngine = yield* input.browserEngine({ configRoot: configDir.root });
-    return { ...ports, browserEngine };
+    const browserVideo = yield* detectBrowserVideo(process.env.PATH);
+    return { ...ports, browserEngine, browserVideo };
   });

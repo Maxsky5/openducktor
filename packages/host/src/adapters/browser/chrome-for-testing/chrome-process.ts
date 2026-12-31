@@ -14,6 +14,7 @@ const STDERR_TAIL_BYTES = 16_384;
 
 export class ChromeLaunchError extends Data.TaggedError("ChromeLaunchError")<{
   readonly message: string;
+  readonly reason: "profile_in_use" | "missing_libraries" | "sandbox" | "launch";
   readonly missingLibraries: readonly string[];
   readonly cause?: unknown;
 }> {}
@@ -190,6 +191,7 @@ const launchFailure = (
   // Chrome refuses a profile that another live Chrome process holds.
   if (stderr.includes("Failed to create a ProcessSingleton")) {
     return new ChromeLaunchError({
+      reason: "profile_in_use",
       message: `Another browser process uses the browser profile of this workspace in ${profileDirectory}. Another OpenDucktor app that uses the same config folder can hold it. Close that app, then reload the tab.`,
       missingLibraries: [],
       cause,
@@ -198,6 +200,7 @@ const launchFailure = (
   const missingLibraries = parseMissingSharedLibraries(stderr);
   if (missingLibraries.length > 0) {
     return new ChromeLaunchError({
+      reason: "missing_libraries",
       message: missingSharedLibrariesMessage(missingLibraries),
       missingLibraries,
       cause,
@@ -209,6 +212,7 @@ const launchFailure = (
     )
   ) {
     return new ChromeLaunchError({
+      reason: "sandbox",
       message:
         "Chrome could not start its sandbox. Run the runner as a non-root user and check the user namespace policy.",
       missingLibraries: [],
@@ -217,6 +221,7 @@ const launchFailure = (
   }
   const output = stderr.trim();
   return new ChromeLaunchError({
+    reason: "launch",
     message: `Chrome for Testing did not start: ${detail}${output.length > 0 ? ` Chrome reported: ${output}` : ""}`,
     missingLibraries: [],
     cause,

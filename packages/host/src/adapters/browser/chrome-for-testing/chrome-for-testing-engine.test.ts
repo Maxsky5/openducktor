@@ -230,6 +230,7 @@ describe("makeChromeForTestingBrowserEngine", () => {
           launches += 1;
           return Effect.fail(
             new ChromeLaunchError({
+              reason: "missing_libraries",
               message: "Chrome for Testing cannot start because libnss3.so is missing.",
               missingLibraries: ["libnss3.so"],
             }),

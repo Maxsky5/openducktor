@@ -135,7 +135,7 @@ export async function setupBrowser(configRoot: string) {
       ),
     );
     if (result._tag === "Failure") {
-      if (process.platform === "linux" && result.failure.message.includes("sandbox"))
+      if (process.platform === "linux" && result.failure.reason === "sandbox")
         console.error(sandboxAdvice(executable));
       throw result.failure;
     }

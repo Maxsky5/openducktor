@@ -34,7 +34,7 @@ import type { BrowserPromptBook } from "./browser-prompt-book";
 import { BrowserServiceError } from "./browser-service-error";
 
 type ViewState = { cursor: string; editable: boolean };
-type PageViewer = {
+export type PageViewer = {
   anchors: readonly BrowserAnnotationAnchor[];
   state(value: ViewState): void;
   resized(): void;
@@ -79,13 +79,19 @@ export type BrowserHostTabSession = {
     viewId: string;
     requestId: number;
   }): Effect.Effect<string | null, BrowserServiceError>;
+  isEditable(): Effect.Effect<boolean, BrowserServiceError>;
+  finishCut(
+    viewId: string,
+    requestId: number | null,
+    written: boolean,
+  ): Effect.Effect<boolean, BrowserServiceError>;
   viewer(id: string, viewer: PageViewer | null): Effect.Effect<void, BrowserServiceError>;
   setAnchors(anchors: readonly BrowserAnnotationAnchor[]): Effect.Effect<void, BrowserServiceError>;
   /**
    * Scrolls the page to the first element of an anchor. The page reports its box with
    * `onRevealBox`. An unknown anchor does nothing.
    */
-  revealAnchor(annotationId: string): Effect.Effect<void, BrowserServiceError>;
+  revealAnchor(annotationId: string, viewId?: string): Effect.Effect<void, BrowserServiceError>;
   /** The last page size that the page reported, also from an earlier document of the tab. */
   pageSize(): BrowserPageSize | null;
   /**
@@ -404,6 +410,24 @@ export const startBrowserHostTabSession = (
         return result.result.value;
       });
 
+    const readPageResult = <T>(expression: string, schema: z.ZodType<T>, name: string) =>
+      evaluateInHostWorld(expression).pipe(
+        Effect.flatMap((value) => {
+          const parsed = schema.safeParse(value);
+          return parsed.success
+            ? Effect.succeed(parsed.data)
+            : Effect.fail(
+                new BrowserServiceError({
+                  code: "browser_action_failed",
+                  operation: "browser.page.evaluate",
+                  message: `The page script returned an invalid ${name}.`,
+                  tabId,
+                }),
+              );
+        }),
+      );
+    const booleanResult = z.boolean();
+
     return {
       session,
       console: consoleBuffer,
@@ -412,25 +436,21 @@ export const startBrowserHostTabSession = (
         lastNavigation = navigation;
       },
       evaluate: evaluateInHostWorld,
+      isEditable: () =>
+        readPageResult("globalThis.__odtEditable()", booleanResult, "editable state"),
+      finishCut: (viewId, requestId, written) =>
+        readPageResult(
+          `globalThis.__odtFinishCut(${JSON.stringify(viewId)},${requestId},${written})`,
+          booleanResult,
+          "cut result",
+        ),
       readSelectedText: (cut) =>
-        evaluateInHostWorld(
+        readPageResult(
           cut
             ? `globalThis.__odtPrepareCut(${JSON.stringify(cut.viewId)},${cut.requestId})`
             : "globalThis.__odtSelectedText()",
-        ).pipe(
-          Effect.flatMap((value) => {
-            const parsed = selectedTextSchema.safeParse(value);
-            return parsed.success
-              ? Effect.succeed(parsed.data)
-              : Effect.fail(
-                  new BrowserServiceError({
-                    code: "browser_action_failed",
-                    operation: "browser.page.evaluate",
-                    message: "The page script returned an invalid selection.",
-                    tabId,
-                  }),
-                );
-          }),
+          selectedTextSchema,
+          "selection",
         ),
       viewer: (id, viewer) =>
         Effect.suspend(() => {
@@ -445,10 +465,10 @@ export const startBrowserHostTabSession = (
         anchors = next;
         return evaluateInHostWorld(anchorsExpression()).pipe(Effect.asVoid);
       },
-      revealAnchor: (annotationId) =>
-        evaluateInHostWorld(`globalThis.__odtRevealAnchor(${JSON.stringify(annotationId)})`).pipe(
-          Effect.asVoid,
-        ),
+      revealAnchor: (annotationId, viewId = "") =>
+        evaluateInHostWorld(
+          `globalThis.__odtRevealAnchor(${JSON.stringify(annotationId)},${JSON.stringify(viewId)})`,
+        ).pipe(Effect.asVoid),
       pageSize: () => pageSize,
       awaitPageSizeAfter: (change, shouldWait, timeout) =>
         Effect.scoped(

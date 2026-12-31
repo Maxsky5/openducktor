@@ -27,7 +27,7 @@ import { createBrowserTabRegistry } from "./browser-tab-registry";
 import { createBrowserTabService } from "./browser-tab-service";
 
 export type CreateBrowserServiceInput = {
-  video?: BrowserVideoPort;
+  video?: BrowserVideoPort | undefined;
   /** The runner that shows the tabs. */
   runnerId: string;
   runnerName?: () => string | undefined;

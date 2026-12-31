@@ -22,6 +22,7 @@ import { toHostOperationError, type HostError } from "../../../effect/host-error
 export type EmbeddedRunnerLink = {
   /** What the server uses of the link. */
   serverEnd: RunnerLinkPort;
+  capabilities: readonly string[];
   startJournal(): Promise<void>;
   advanceCommitted(cursor: number): void;
   /** What the runner uses of the link. */
@@ -37,6 +38,7 @@ export type EmbeddedRunnerLink = {
  * them after the link opens.
  */
 export const openEmbeddedRunnerLink = async ({
+  browserVideo = false,
   runnerId,
   appVersion,
   runnerSide,
@@ -45,6 +47,7 @@ export const openEmbeddedRunnerLink = async ({
   reportFailure,
 }: {
   runnerId: string;
+  browserVideo?: boolean;
   recovery?: {
     admission: LinkAdmission;
     durable: RunnerSessionJournal;
@@ -69,7 +72,7 @@ export const openEmbeddedRunnerLink = async ({
     openServerLinkEnd(serverTransport, serverSide, reportFailure, recovery),
     openRunnerLinkEnd(
       runnerTransport,
-      { runnerId, appVersion, platform: process.platform },
+      { runnerId, appVersion, platform: process.platform, browserVideo },
       runnerSide,
       reportFailure,
       recovery
@@ -90,6 +93,7 @@ export const openEmbeddedRunnerLink = async ({
   advanceServer = server.advanceCommitted;
   return {
     serverEnd: serverLinkPort(server),
+    capabilities: runner.welcome.optionalCapabilities,
     runnerEnd: runnerLinkPort(runner),
     startJournal: runner.startJournal,
     advanceCommitted: server.advanceCommitted,

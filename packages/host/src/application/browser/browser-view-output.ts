@@ -60,3 +60,5 @@ export const createBrowserViewOutput = (stream: Pick<RunnerStream, "write">) =>
     );
     return { send, reply, writer };
   });
+
+export type BrowserViewOutput = Effect.Success<ReturnType<typeof createBrowserViewOutput>>;

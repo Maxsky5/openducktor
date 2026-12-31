@@ -1,4 +1,4 @@
-import { createBrowserVideo } from "../../../adapters/browser/browser-video";
+import type { BrowserVideoPort } from "../../../ports/browser-video-port";
 import { createBrowserTabFiles } from "../../../adapters/browser/files/browser-tab-files";
 import { Cause, Effect } from "effect";
 import { createBrowserScreenshotFileStore } from "../../../adapters/browser/files/browser-screenshot-file-store";
@@ -27,6 +27,7 @@ import { createNodeHtmlPreviewServices } from "./node-html-preview-services";
 /** The browser engine of the shell and the files of the browser and the HTML previews. */
 export type NodeRunnerBrowserPorts = {
   engine: BrowserEnginePort;
+  video: BrowserVideoPort | undefined;
   automation: BrowserAutomationPort;
   /** The config root of the runner. It holds the browser files and the HTML previews. */
   configRoot: string;
@@ -54,7 +55,7 @@ export const createBrowserRunnerServices = (
 ) => {
   const { engine, automation, configRoot, lifecycleLogger } = machine.browser;
   const browserService = createBrowserService({
-    video: createBrowserVideo,
+    video: machine.browser.video,
     runnerId,
     runnerName: () => link.displayName,
     engine,
