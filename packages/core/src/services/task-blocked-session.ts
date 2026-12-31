@@ -3,7 +3,12 @@ import { trimTrailingPathSeparators } from "@openducktor/path-support";
 
 type TaskSessionRecord = Pick<
   AgentSessionRecord,
-  "externalSessionId" | "runtimeKind" | "workingDirectory" | "startedAt" | "handoff"
+  | "externalSessionId"
+  | "runtimeKind"
+  | "workingDirectory"
+  | "startedAt"
+  | "lastActivityAt"
+  | "handoff"
 >;
 type NativeSession = Pick<
   AgentSessionRecord,
@@ -18,9 +23,15 @@ const nativeSessionKey = ({ externalSessionId, runtimeKind, workingDirectory }: 
   ]);
 
 const isNewer = (record: TaskSessionRecord, current: TaskSessionRecord): boolean => {
-  const difference = Date.parse(record.startedAt) - Date.parse(current.startedAt);
+  const recordStartedAt = Date.parse(record.startedAt);
+  const currentStartedAt = Date.parse(current.startedAt);
+  const activityDifference =
+    (record.lastActivityAt ?? recordStartedAt) - (current.lastActivityAt ?? currentStartedAt);
+  if (activityDifference !== 0) return activityDifference > 0;
+  const startDifference = recordStartedAt - currentStartedAt;
   return (
-    difference > 0 || (difference === 0 && nativeSessionKey(record) < nativeSessionKey(current))
+    startDifference > 0 ||
+    (startDifference === 0 && nativeSessionKey(record) < nativeSessionKey(current))
   );
 };
 
@@ -34,16 +45,19 @@ const currentTaskSessions = <Record extends TaskSessionRecord>(records: readonly
   return records.filter((record) => !replaced.has(nativeSessionKey(record)));
 };
 
-const latestStarted = <Record extends TaskSessionRecord>(records: readonly Record[]) => {
+const latestByActivity = <Record extends TaskSessionRecord>(records: readonly Record[]) => {
   let latest: Record | null = null;
   for (const record of records) if (!latest || isNewer(record, latest)) latest = record;
   return latest;
 };
 
-/** The current session of a task: the latest started session that no runtime handoff replaced. */
+/**
+ * The current session of a task: the most recently active session that no runtime handoff
+ * replaced. Activity is lastActivityAt, or startedAt for older records.
+ */
 export const currentTaskSession = <Record extends TaskSessionRecord>(
   records: readonly Record[],
-): Record | null => latestStarted(currentTaskSessions(records));
+): Record | null => latestByActivity(currentTaskSessions(records));
 
 /**
  * The saved session that a Blocked task marks: its current session, unless a session that no
@@ -55,5 +69,5 @@ export const blockedTaskSession = <Record extends TaskSessionRecord>(
   isActive: (record: Record) => boolean,
 ): Record | null => {
   const current = currentTaskSessions(records);
-  return current.some(isActive) ? null : latestStarted(current);
+  return current.some(isActive) ? null : latestByActivity(current);
 };

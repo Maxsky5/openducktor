@@ -179,6 +179,31 @@ describe("Task grouping", () => {
     },
   );
 
+  test("marks the most recently active role session of a blocked task", () => {
+    const input = sources({
+      tasks: [createTaskCardFixture({ id: "task-1", status: "blocked" })],
+      sessionsByTask: {
+        "task-1": ready([
+          record("builder", {
+            role: "build",
+            startedAt: "2026-09-29T08:00:00.000Z",
+            lastActivityAt: Date.parse("2026-09-30T12:00:00.000Z"),
+          }),
+          record("spec", {
+            role: "spec",
+            startedAt: "2026-09-30T10:00:00.000Z",
+            lastActivityAt: Date.parse("2026-09-30T09:00:00.000Z"),
+          }),
+        ]),
+      },
+    });
+    expect(groupsOf(buildSessionNavigationModel([input], "task"))).toEqual({
+      needs_you: [`task_session:alpha:${key("builder")}`],
+      running: [],
+      recent: [],
+    });
+  });
+
   test.each([
     { kind: "unknown" },
     {
