@@ -17,7 +17,7 @@
     },
     "apps/docs-website": {
       "name": "@openducktor/docs-website",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "dependencies": {
         "@fontsource-variable/space-grotesk": "^5.3.1",
         "@fontsource/ibm-plex-mono": "^5.3.2",
@@ -96,7 +96,7 @@
     },
     "apps/marketing-website": {
       "name": "@openducktor/marketing-website",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "devDependencies": {
         "@astrojs/check": "^0.9.12",
         "@fontsource-variable/space-grotesk": "^5.3.1",
@@ -200,7 +200,7 @@
     },
     "packages/adapters-codex-app-server": {
       "name": "@openducktor/adapters-codex-app-server",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "dependencies": {
         "@noble/hashes": "^2.5.1",
         "@openducktor/contracts": "workspace:*",
@@ -215,7 +215,7 @@
     },
     "packages/adapters-opencode-sdk": {
       "name": "@openducktor/adapters-opencode-sdk",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "dependencies": {
         "@opencode/client": "2.6.7",
         "@openducktor/contracts": "workspace:*",
@@ -229,21 +229,21 @@
     },
     "packages/build-tools": {
       "name": "@openducktor/build-tools",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "devDependencies": {
         "bun-types": "^1.5.0",
       },
     },
     "packages/contracts": {
       "name": "@openducktor/contracts",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "dependencies": {
         "zod": "^4.6.7",
       },
     },
     "packages/core": {
       "name": "@openducktor/core",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "dependencies": {
         "@openducktor/contracts": "workspace:*",
         "@openducktor/path-support": "workspace:*",
@@ -252,7 +252,7 @@
     },
     "packages/evals": {
       "name": "@openducktor/evals",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "dependencies": {
         "@modelcontextprotocol/sdk": "^1.32.3",
         "@openducktor/contracts": "workspace:*",
@@ -267,7 +267,7 @@
     },
     "packages/frontend": {
       "name": "@openducktor/frontend",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "dependencies": {
         "@dnd-kit/core": "^6.3.1",
         "@dnd-kit/modifiers": "^9.0.0",
@@ -359,7 +359,7 @@
     },
     "packages/frontend-core": {
       "name": "@openducktor/frontend-core",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "dependencies": {
         "@openducktor/contracts": "workspace:*",
         "@openducktor/core": "workspace:*",
@@ -392,7 +392,7 @@
     },
     "packages/host": {
       "name": "@openducktor/host",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "dependencies": {
         "@agentclientprotocol/sdk": "2.16.1",
         "@anthropic-ai/claude-agent-sdk": "0.3.358",
@@ -438,7 +438,7 @@
     },
     "packages/host-client": {
       "name": "@openducktor/host-client",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "dependencies": {
         "@openducktor/contracts": "workspace:*",
         "@openducktor/core": "workspace:*",
@@ -450,7 +450,7 @@
     },
     "packages/mcp-server": {
       "name": "@openducktor/mcp-server",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "dependencies": {
         "@modelcontextprotocol/sdk": "^1.32.3",
         "@openducktor/contracts": "workspace:*",
@@ -463,7 +463,7 @@
     },
     "packages/openducktor-mcp": {
       "name": "@openducktor/mcp",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "bin": {
         "openducktor-mcp": "dist/index.js",
       },
@@ -475,7 +475,7 @@
     },
     "packages/openducktor-web": {
       "name": "@openducktor/web",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "bin": {
         "openducktor": "dist/cli.js",
         "openducktor-web": "dist/cli.js",
@@ -519,14 +519,14 @@
     },
     "packages/path-support": {
       "name": "@openducktor/path-support",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "devDependencies": {
         "bun-types": "^1.5.0",
       },
     },
     "packages/process-native": {
       "name": "@openducktor/process-native",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "devDependencies": {
         "@types/node": "^26.6.12",
         "bun-types": "^1.5.0",
@@ -534,7 +534,7 @@
     },
     "packages/product-scenes": {
       "name": "@openducktor/product-scenes",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "dependencies": {
         "@openducktor/theme": "workspace:*",
         "gsap": "^3.15.1",
@@ -559,7 +559,7 @@
     },
     "packages/remote-host": {
       "name": "@openducktor/remote-host",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "dependencies": {
         "@openducktor/contracts": "workspace:*",
         "@openducktor/host": "workspace:*",
@@ -577,7 +577,7 @@
     },
     "packages/runtime-orchestration": {
       "name": "@openducktor/runtime-orchestration",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "dependencies": {
         "@openducktor/contracts": "workspace:*",
         "@openducktor/core": "workspace:*",
@@ -589,14 +589,14 @@
     },
     "packages/theme": {
       "name": "@openducktor/theme",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "devDependencies": {
         "bun-types": "^1.5.0",
       },
     },
     "packages/workflows": {
       "name": "@openducktor/workflows",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "dependencies": {
         "@openducktor/contracts": "workspace:*",
         "zod": "^4.6.7",
@@ -604,7 +604,7 @@
     },
     "tools/oxlint/anti-slop": {
       "name": "@openducktor/anti-slop-oxlint",
-      "version": "1.6.0-beta.1",
+      "version": "1.6.0-beta.2",
       "devDependencies": {
         "@oxlint/plugins": "1.99.0",
         "bun-types": "^1.5.0",

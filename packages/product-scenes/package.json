@@ -1,6 +1,6 @@
 {
   "name": "@openducktor/product-scenes",
-  "version": "1.6.0-beta.1",
+  "version": "1.6.0-beta.2",
   "type": "module",
   "exports": {
     "./react/tour": "./src/react/tour.ts",
