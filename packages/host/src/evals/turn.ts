@@ -33,9 +33,11 @@ export function observeTurn(profileId: string, redact: SecretRedactor) {
     if (children.has(event.externalSessionId)) return;
     if (event.type === "assistant_part") {
       const { part } = event;
-      if (part.kind === "subagent") launches.add(part.correlationKey);
+      // A launch that the runtime refused has no child session.
+      if (part.kind === "subagent" && part.externalSessionId) launches.add(part.externalSessionId);
       // Antigravity reports a native subagent as an ordinary tool call.
-      if (part.kind === "tool" && part.tool === "invoke_subagent") launches.add(part.callId);
+      if (part.kind === "tool" && part.tool === "invoke_subagent" && part.status === "completed")
+        launches.add(part.callId);
     }
     if (event.type === "assistant_message") answer = event.message;
     if (

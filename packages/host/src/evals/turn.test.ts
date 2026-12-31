@@ -94,13 +94,38 @@ test("a finished native subagent counts as a launch and does not end the parent 
     emit({
       ...base,
       type: "assistant_part",
-      part: { kind: "subagent", messageId: "s", partId: "s", correlationKey: "s", status },
+      part: {
+        kind: "subagent",
+        messageId: "s",
+        partId: "s",
+        correlationKey: "s",
+        externalSessionId: "child",
+        status,
+      },
     });
   emit({ ...child, type: "assistant_message", messageId: "report", message: "Child report" });
   emit({ ...child, type: "session_idle", turnOutcome: "completed" });
   emit({ ...base, type: "assistant_message", messageId: "answer", message: "Done" });
   emit({ ...base, type: "session_idle", turnOutcome: "completed" });
   expect(await turn.waitForAnswer()).toEqual({ answer: "Done", nativeSubagents: 1 });
+});
+
+test("a native subagent that did not start is not a launch", async () => {
+  const turn = observeTurn("codex", (text) => text);
+  const emit = (event: AgentSessionTranscriptEvent) =>
+    turn.eventBus.publish({
+      channel: "openducktor://agent-session-live-event",
+      payload: { type: "transcript_event", event },
+    });
+  const row = { messageId: "s", partId: "s" };
+  const call = { ...row, callId: "t", tool: "invoke_subagent", toolType: "generic" } as const;
+  for (const status of ["running", "error"] as const) {
+    const part = { kind: "subagent", ...row, correlationKey: "s", status } as const;
+    emit({ ...base, type: "assistant_part", part });
+    emit({ ...base, type: "assistant_part", part: { kind: "tool", ...call, status } });
+  }
+  emit({ ...base, type: "session_idle", turnOutcome: "completed" });
+  expect(await turn.waitForAnswer()).toEqual({ answer: "", nativeSubagents: 0 });
 });
 
 test("counts an Antigravity subagent once from its tool call", async () => {
