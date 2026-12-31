@@ -79,6 +79,13 @@ describe("NewWorkspaceSessionDraftStore", () => {
     expect(next.store.isModelValidationPending(id)).toBe(false);
     next.store.switchRunner(id, TEST_RUNNER_ID);
     expect(next.store.isModelValidationPending(id)).toBe(true);
+    next.store.updateOptions(id, {
+      selectedModel: { runtimeKind: "codex", providerId: "acme", modelId: "old", speed: "fast" },
+    });
+    expect(next.store.isModelValidationPending(id)).toBe(true);
+    next.store.updateOptions(id, {
+      selectedModel: { runtimeKind: "codex", providerId: "acme", modelId: "old" },
+    });
     next.store.confirmModelValidation(id);
     expect(next.store.isModelValidationPending(id)).toBe(false);
     await next.chatDrafts.saveAll();

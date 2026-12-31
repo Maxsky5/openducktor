@@ -92,6 +92,7 @@ import { useSessionGoalsAvailable } from "@openducktor/frontend-core/sessions/go
 
 type UseAgentStudioChatComposerArgs = {
   sideChats?: import("@openducktor/frontend-core/sessions/side-chats").SideChatScope | undefined;
+  activeWorkspaceId?: string | null | undefined;
   workspaceCheckout: WorkspaceCheckoutRef | null;
   selectedSession: AgentStudioSelectedSessionState;
   taskId: string;
@@ -278,6 +279,7 @@ function shouldValidateDraftOnRunner(
 
 export function useAgentStudioChatComposer({
   sideChats,
+  activeWorkspaceId,
   workspaceCheckout,
   selectedSession,
   taskId,
@@ -320,7 +322,7 @@ export function useAgentStudioChatComposer({
   );
   const { draftSelection, explicitDraftSelection, explicitDraftRunnerId, applyDraftSelection } =
     useNewChatModel({
-      contextKey: workspaceId,
+      contextKey: activeWorkspaceId ?? workspaceId,
       runnerId,
       defaultSelection,
       isDefaultSelectionReady: repoSettings !== null,
@@ -673,7 +675,10 @@ export function useAgentStudioChatComposer({
     runtimeKind: selectedTargetRuntimeKind,
     catalog: selectionCatalog,
     selection: selectedModelSelection,
-    disabled: !isRuntimeReady || (hasSessionTarget && loadedSession === null),
+    disabled:
+      !isRuntimeReady ||
+      draftRunnerValidation.isValidating ||
+      (hasSessionTarget && loadedSession === null),
     onSelect: handleSelectSpeed,
   });
   const speedBlockedReason = blockedSpeedReason(speed);

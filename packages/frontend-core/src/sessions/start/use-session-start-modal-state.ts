@@ -257,17 +257,17 @@ function resolveVisibleModalSelection({
   selectedStartMode,
   reuseSelection,
   resolvedSelection,
-  isValidating,
+  isPending,
   validatedSelection,
 }: {
   selectedStartMode: AgentSessionStartMode;
   reuseSelection: AgentModelSelection | null;
   resolvedSelection: AgentModelSelection | null;
-  isValidating: boolean;
+  isPending: boolean;
   validatedSelection: AgentModelSelection | null;
 }): AgentModelSelection | null {
   if (selectedStartMode === "reuse") return reuseSelection;
-  if (isValidating) return validatedSelection;
+  if (isPending) return validatedSelection;
   return resolvedSelection;
 }
 
@@ -566,7 +566,7 @@ export function useSessionStartModalState({
     selectedStartMode,
     reuseSelection,
     resolvedSelection,
-    isValidating: runnerValidation.isValidating,
+    isPending: runnerValidation.isPending,
     validatedSelection: runnerValidation.effectiveSelection,
   });
 

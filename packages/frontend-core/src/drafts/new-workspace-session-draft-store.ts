@@ -21,6 +21,7 @@ import { z } from "zod";
 import type { ClientStorage } from "../platform/client-storage";
 import type { AgentChatDraftPersistence } from "../sessions/send/agent-chat-draft-scope";
 import type { StartupAttemptStore } from "../sessions/startup/startup-attempt-store";
+import { isSameModelIdentity } from "../sessions/model-selection/runner-model-availability";
 import { firstMessageOutcome } from "../sessions/startup/first-message-outcome";
 import { findDraftStartupAttempt, startupIsPending } from "../sessions/startup/startup-navigation";
 import {
@@ -680,7 +681,10 @@ export const createNewWorkspaceSessionDraftStore = ({
           );
         }
       }
-      if (patch.selectedModel !== undefined) {
+      if (
+        patch.selectedModel !== undefined &&
+        !isSameModelIdentity(record.draft.options.selectedModel, patch.selectedModel)
+      ) {
         record.modelValidationPending = false;
       }
       changeDraft(record, { options: nextOptions, updatedAt: now().getTime() });

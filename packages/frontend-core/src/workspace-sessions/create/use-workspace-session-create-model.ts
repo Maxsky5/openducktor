@@ -258,7 +258,7 @@ export function useWorkspaceSessionCreateModel(
     runtimeKind,
     catalog,
     selection,
-    disabled: false,
+    disabled: runnerValidation.isValidating,
     onSelect: handleSelectSpeed,
   });
   const speedBlockedReason = blockedSpeedReason(speed);

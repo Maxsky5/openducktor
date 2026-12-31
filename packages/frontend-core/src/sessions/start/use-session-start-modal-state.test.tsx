@@ -2184,4 +2184,35 @@ describe("useSessionStartModalState runner switch", () => {
       await harness.unmount();
     }
   });
+
+  test("keeps preserved selection visible when the new runner reports a runtime-status error", async () => {
+    const localStatus = createHostRuntimeStatusContextValue();
+    const remoteErrorStatus = createHostRuntimeStatusContextValue({
+      isCurrent: false,
+      isLoading: false,
+      readError: "Failed to read runtime settings.",
+      profilesById: {},
+      statusByKind: {},
+    });
+    const baseProps = createBaseProps({
+      loadCatalog: mock(async (ref: RuntimeWorkingDirectoryRef) =>
+        runtimeCatalogFor(ref.runtimeKind === "codex" ? CODEX_CATALOG : CATALOG),
+      ),
+      runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
+    });
+    const harness = createHookHarness(baseProps, {
+      hostRuntimeStatusContext: createHostRuntimeStatusContextValue({
+        forRunner: (id) => (id === REMOTE_RUNNER_ID ? remoteErrorStatus : localStatus),
+      }),
+    });
+    try {
+      await harness.mount();
+      await openAndSelectCodexMini(harness, "req-runtime-error");
+      await harness.update({ ...baseProps, workspaceCheckout: REMOTE_CHECKOUT });
+      expect(harness.getLatest().isCatalogLoading).toBe(false);
+      expect(harness.getLatest().selection?.modelId).toBe("gpt-5.4-mini");
+    } finally {
+      await harness.unmount();
+    }
+  });
 });

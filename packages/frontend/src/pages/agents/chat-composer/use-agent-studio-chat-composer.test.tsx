@@ -1945,17 +1945,28 @@ describe("useAgentStudioChatComposer", () => {
         runnerId: remoteRunnerKeep,
         repoPath: "/remote-keep/repo",
       };
-      await harness.update(createBaseProps({ workspaceCheckout: keepCheckout }));
+      // Offline runner (null checkout) preserves the draft when activeWorkspaceId stays set.
+      await harness.update(
+        createBaseProps({ activeWorkspaceId: "workspace-1", workspaceCheckout: null }),
+      );
+      expect(harness.getLatest().selectedModelSelection?.modelId).toBe("claude-sonnet");
+
+      await harness.update(
+        createBaseProps({ activeWorkspaceId: "workspace-1", workspaceCheckout: keepCheckout }),
+      );
       expect(harness.getLatest().isSelectionCatalogLoading).toBe(true);
       expect(harness.getLatest().selectedModelSelection?.modelId).toBe("claude-sonnet");
 
       keepStatus = localStatus;
-      await harness.update(createBaseProps({ workspaceCheckout: keepCheckout }));
+      await harness.update(
+        createBaseProps({ activeWorkspaceId: "workspace-1", workspaceCheckout: keepCheckout }),
+      );
       await harness.waitFor((state) => !state.isSelectionCatalogLoading);
       expect(harness.getLatest().selectedModelSelection?.modelId).toBe("claude-sonnet");
 
       await harness.update(
         createBaseProps({
+          activeWorkspaceId: "workspace-1",
           workspaceCheckout: {
             workspaceId: "workspace-1",
             runnerId: remoteRunnerMissing,

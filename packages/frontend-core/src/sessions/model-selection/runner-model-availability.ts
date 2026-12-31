@@ -3,7 +3,6 @@ import {
   type AgentModelSelection,
   coerceVisibleSelectionToCatalog,
   isCatalogModelDisabled,
-  isSameSelection,
 } from "@openducktor/core";
 import { useCallback, useEffect, useState } from "react";
 import type { RuntimeAvailabilityContextValue } from "../../app-state/app-state-contexts";
@@ -30,6 +29,25 @@ type AvailabilityResult =
 const UNAVAILABLE: AvailabilityResult = { status: "unavailable" };
 const PENDING: AvailabilityResult = { status: "pending", blockedByError: false };
 const PENDING_ERROR: AvailabilityResult = { status: "pending", blockedByError: true };
+
+export function isSameModelIdentity(
+  left: AgentModelSelection | null | undefined,
+  right: AgentModelSelection | null | undefined,
+): boolean {
+  if (!left || !right) return false;
+  if (left.runtimeKind !== right.runtimeKind) return false;
+  const leftProfile = left.runtimeKind
+    ? resolveRuntimeProfileId(left.runtimeKind, left.runtimeProfileId)
+    : (left.runtimeProfileId ?? null);
+  const rightProfile = right.runtimeKind
+    ? resolveRuntimeProfileId(right.runtimeKind, right.runtimeProfileId)
+    : (right.runtimeProfileId ?? null);
+  return (
+    leftProfile === rightProfile &&
+    left.providerId === right.providerId &&
+    left.modelId === right.modelId
+  );
+}
 
 function evaluateSelectionOnRunner(
   selection: AgentModelSelection,
@@ -66,11 +84,16 @@ function evaluateSelectionOnRunner(
     targetProfileId,
   );
   if (!resource) return PENDING;
-  if (resource.unavailableReason) return UNAVAILABLE;
+  // An enabled profile with `unavailableReason` failed to start; keep the model so the error shows.
+  if (resource.unavailableReason) return PENDING_ERROR;
   if (resource.catalog) {
-    if (isCatalogModelDisabled(resource.catalog, selection)) return UNAVAILABLE;
-    const coerced = coerceVisibleSelectionToCatalog(resource.catalog, selection);
-    return coerced ? { status: "available", selection: coerced } : UNAVAILABLE;
+    const coerced = isCatalogModelDisabled(resource.catalog, selection)
+      ? null
+      : coerceVisibleSelectionToCatalog(resource.catalog, selection);
+    if (coerced) return { status: "available", selection: coerced };
+    if (resource.isRefreshing) return PENDING;
+    if (resource.error) return PENDING_ERROR;
+    return UNAVAILABLE;
   }
   return resource.error ? PENDING_ERROR : PENDING;
 }
@@ -114,9 +137,10 @@ export function useRunnerModelValidation({
   const isValidating =
     (result?.status === "pending" && isOnline && !result.blockedByError) ||
     status === "unavailable";
+  const isPending = status === "pending" || status === "unavailable";
   const effectiveSelection = status === "unavailable" ? null : (availableSelection ?? selection);
 
-  return { effectiveSelection, isValidating };
+  return { effectiveSelection, isValidating, isPending };
 }
 
 type SwitchValidationState = {
@@ -152,7 +176,7 @@ function nextSwitchValidationState(
   }
   if (
     state.pendingSelection !== null &&
-    (!enabled || !isSameSelection(state.pendingSelection, selection))
+    (!enabled || !isSameModelIdentity(state.pendingSelection, selection))
   ) {
     return { next: { ...state, pendingSelection: null }, switched: false };
   }
