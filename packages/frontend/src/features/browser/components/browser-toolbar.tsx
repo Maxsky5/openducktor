@@ -1,6 +1,7 @@
 import type { ShortcutActionId } from "@openducktor/contracts";
 import { ShortcutScope, ShortcutText } from "@/features/shortcuts/shortcut-controls";
 import {
+  BROWSER_BLANK_URL,
   type BrowserNavigation,
   type BrowserTabSummary,
   type BrowserViewport,
@@ -63,7 +64,7 @@ export type BrowserPageTools = {
 };
 
 export type BrowserToolbarProps = {
-  tab: BrowserTabSummary;
+  tab: BrowserTabSummary | null;
   /** When it changes to a value above zero, the address bar takes focus and selects its text. */
   addressFocusRequest: number;
   /** A rejected promise shows its message under the toolbar. */
@@ -91,28 +92,12 @@ const ICON_BUTTON_CLASS_NAME = "size-7 shrink-0 text-muted-foreground hover:text
 const PRESSED_CLASS_NAME =
   "aria-pressed:bg-info-hover aria-pressed:text-info-surface-foreground aria-pressed:hover:bg-info-surface-hover";
 
-/** The controls of a browser tab: navigation, address bar, annotations, sharing, and tools. */
-export function BrowserToolbar({
-  tab,
-  addressFocusRequest,
-  onNavigate,
-  onFocusPage,
-  onAddressLoad,
-  tools,
-}: BrowserToolbarProps): ReactElement {
-  const [storedError, setStoredError] = useState<ToolbarError | null>(null);
-  const errorId = useId();
-  const error = storedError?.url === tab.url ? storedError : null;
-
-  const showError = (cause: unknown): void => {
-    setStoredError({ message: errorMessage(cause), invalidAddress: false, url: tab.url });
-  };
-
-  const navigate = (navigation: BrowserNavigation): void => {
-    setStoredError(null);
-    void onNavigate(navigation).catch(showError);
-  };
-
+function useBrowserToolbarShortcuts(
+  tab: BrowserTabSummary | null,
+  tools: BrowserPageTools | null,
+  navigate: (navigation: BrowserNavigation) => void,
+  showError: (cause: unknown) => void,
+) {
   const root = useRef<HTMLDivElement>(null);
   const shortcutOwner = useLocalShortcuts(
     root,
@@ -120,18 +105,22 @@ export function BrowserToolbar({
       {
         id: "browser-back" as const,
         run: () => navigate({ kind: "back" }),
-        disabledReason: tab.canGoBack ? null : "No previous page.",
+        disabledReason: tab?.canGoBack ? null : "No previous page.",
       },
       {
         id: "browser-forward" as const,
         run: () => navigate({ kind: "forward" }),
-        disabledReason: tab.canGoForward ? null : "No next page.",
+        disabledReason: tab?.canGoForward ? null : "No next page.",
       },
-      { id: "browser-reload" as const, run: () => navigate({ kind: "reload" }) },
+      {
+        id: "browser-reload" as const,
+        disabledReason: tab ? null : "Open a page first.",
+        run: () => navigate({ kind: "reload" }),
+      },
       {
         id: "browser-stop" as const,
         run: () => navigate({ kind: "stop" }),
-        disabledReason: tab.loading ? null : "The page is not loading.",
+        disabledReason: tab?.loading ? null : "The page is not loading.",
       },
       {
         id: "browser-address" as const,
@@ -150,7 +139,7 @@ export function BrowserToolbar({
       {
         id: "browser-share" as const,
         run: () => {
-          void tools?.onSetShared(!tab.shared).catch(showError);
+          void tools?.onSetShared(!tab?.shared).catch(showError);
         },
         disabledReason: tools ? null : "Sharing is unavailable.",
       },
@@ -169,6 +158,33 @@ export function BrowserToolbar({
     ],
     '[data-testid="browser-tab-view"]',
   );
+  return { root, shortcutOwner };
+}
+
+/** The controls of a browser tab: navigation, address bar, annotations, sharing, and tools. */
+export function BrowserToolbar({
+  tab,
+  addressFocusRequest,
+  onNavigate,
+  onFocusPage,
+  onAddressLoad,
+  tools,
+}: BrowserToolbarProps): ReactElement {
+  const [storedError, setStoredError] = useState<ToolbarError | null>(null);
+  const errorId = useId();
+  const url = tab?.url ?? BROWSER_BLANK_URL;
+  const error = storedError?.url === url ? storedError : null;
+
+  const showError = (cause: unknown): void => {
+    setStoredError({ message: errorMessage(cause), invalidAddress: false, url });
+  };
+
+  const navigate = (navigation: BrowserNavigation): void => {
+    setStoredError(null);
+    void onNavigate(navigation).catch(showError);
+  };
+
+  const { root, shortcutOwner } = useBrowserToolbarShortcuts(tab, tools, navigate, showError);
 
   return (
     <ShortcutScope owners={[shortcutOwner]}>
@@ -187,17 +203,17 @@ export function BrowserToolbar({
               shortcutId="browser-back"
               icon={ArrowLeft}
               label="Back"
-              disabled={!tab.canGoBack}
+              disabled={!tab?.canGoBack}
               onClick={() => navigate({ kind: "back" })}
             />
             <ToolbarButton
               shortcutId="browser-forward"
               icon={ArrowRight}
               label="Forward"
-              disabled={!tab.canGoForward}
+              disabled={!tab?.canGoForward}
               onClick={() => navigate({ kind: "forward" })}
             />
-            {tab.loading ? (
+            {tab?.loading ? (
               <ToolbarButton
                 shortcutId="browser-stop"
                 icon={X}
@@ -209,6 +225,7 @@ export function BrowserToolbar({
                 shortcutId="browser-reload"
                 icon={RotateCw}
                 label="Reload"
+                disabled={!tab}
                 onClick={() => navigate({ kind: "reload" })}
               />
             )}
@@ -223,20 +240,20 @@ export function BrowserToolbar({
               </ToolbarPopoverButton>
             ) : null}
             <BrowserAddressBar
-              url={tab.url}
+              url={url}
               focusRequest={addressFocusRequest}
               onFocusPage={onFocusPage}
               errorId={error ? errorId : null}
               invalid={error?.invalidAddress ?? false}
               onError={(message) =>
-                setStoredError(message ? { message, invalidAddress: true, url: tab.url } : null)
+                setStoredError(message ? { message, invalidAddress: true, url } : null)
               }
               onSubmit={(url) => {
                 navigate({ kind: "address", address: url });
                 onAddressLoad();
               }}
             />
-            {tools ? (
+            {tools && tab ? (
               <PageTools
                 tab={tab}
                 tools={tools}

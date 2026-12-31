@@ -103,7 +103,7 @@ function RunnerTabCoordinator({
           layoutStore.update(browserTabPanelOwner(change.tab.owner), (layout) =>
             placeBrowserTab(layout, change.tab, roleIds),
           );
-          recentPages.record(change.tab, runtime.own);
+          recentPages.record(change.tab, runtime.surface !== "live");
           return;
         }
         if (change.kind === "tabs_not_saved") {

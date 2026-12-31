@@ -7,7 +7,7 @@ import { useBrowserDevToolsStore } from "./browser-devtools-store";
 import {
   type ElectronBrowserRuntime,
   type FrameBrowserRuntime,
-  useBrowserRuntime,
+  useOptionalBrowserRuntime,
   useBrowserTabs,
 } from "./browser-runtime";
 import type { BrowserSlot, BrowserSurfaceRegistry } from "./browser-surface-registry";
@@ -26,7 +26,8 @@ import { DevToolsWebviewSurface } from "./devtools-webview-surface";
  * web runner keeps the iframe of each user tab mounted.
  */
 export function BrowserLayer() {
-  const runtime = useBrowserRuntime();
+  const runtime = useOptionalBrowserRuntime();
+  if (!runtime || runtime.surface === "live") return null;
   return (
     <div className="pointer-events-none fixed inset-0 z-10" data-testid="browser-layer">
       {runtime.surface === "electron" ? (

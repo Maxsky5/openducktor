@@ -9,16 +9,12 @@ import { useRemoteSession } from "@/host-session/active-session-context";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
 import { KeyboardInsetView } from "@/ui/keyboard-inset-view";
-import { loopbackLink } from "@openducktor/frontend-core/browser/browser-links";
+
+import { useFeedbackStore } from "@/app-shell/app-services";
+import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { connectPreview } from "./preview-connection";
 
-type PreviewLocation = {
-  url: string;
-  title: string;
-  back: boolean;
-  forward: boolean;
-  loading: boolean;
-};
+import { usePreviewNavigation, type PreviewLocation } from "./use-preview-navigation";
 type Event<T> = (event: NativeSyntheticEvent<T>) => void;
 const Browser = requireNativeView<
   ViewProps & {
@@ -55,14 +51,10 @@ function openInWorkspace(url: string, open: Props["openRunner"]) {
   return address ? () => open(address) : undefined;
 }
 
-function aliasHost(url: string) {
-  return Platform.OS === "ios" && loopbackLink(url) ? new URL(url).hostname : undefined;
-}
-
 export function LocalPreview({
   runnerId,
   workspaceId,
-  url: initial,
+  url,
   reason,
   covered,
   pending,
@@ -77,8 +69,8 @@ export function LocalPreview({
   openRunner,
 }: Props) {
   const [pageWidth, setPageWidth] = useState<number | null>(null);
-  const page = usePreviewNavigation(initial, onVisit);
-  const { navigate, submit, location, failure, ready, restart } = page;
+  const page = usePreviewNavigation(url, !reason, Platform.OS === "ios");
+  const { navigate, location, failure, ready, restart } = page;
 
   const issue = reason ?? (failure || error);
   const opening = !ready && !issue;
@@ -95,7 +87,11 @@ export function LocalPreview({
         canGoBack={page.canGoBack}
         canGoForward={page.canGoForward}
         navigate={navigate}
-        submit={submit}
+        submit={(text) => {
+          const address = deviceAddress(text);
+          if (!address) return Alert.alert("Enter a web address without a username or password.");
+          page.submit(address);
+        }}
         runnerName={runnerName}
         showTabs={showTabs}
         newTab={newTab}
@@ -107,6 +103,7 @@ export function LocalPreview({
         {!reason && !failure && (
           <PreviewWebView
             key={page.attempt}
+            onVisit={onVisit}
             connect={connect}
             covered={covered}
             page={page}
@@ -128,90 +125,15 @@ export function LocalPreview({
   );
 }
 
-function usePreviewNavigation(initial: string, onVisit: Props["onVisit"]) {
-  const [url, setUrl] = useState(initial);
-  const webKitHost = aliasHost(url);
-  const [location, setLocation] = useState({
-    url,
-    title: "",
-    back: false,
-    forward: false,
-    loading: true,
-  });
-  const [failure, setFailure] = useState("");
-  const [command, send] = useState<{ action: string; id: number; url?: string }>({
-    action: "",
-    id: 0,
-  });
-  const [ready, setReady] = useState(false);
-  const [attempt, retry] = useState(0);
-  const restart = (address: string) => {
-    setReady(false);
-    setFailure("");
-    setUrl(address);
-    setLocation({ url: address, title: "", back: false, forward: false, loading: true });
-    send({ action: "", id: 0 });
-    retry((n) => n + 1);
-  };
-  const navigate = (
-    action: "address" | "back" | "forward" | "reload" | "stop",
-    address?: string,
-  ) => {
-    if (failure) return restart(location.url);
-    // Android can wait for response headers before onPageStarted.
-    if (action !== "stop")
-      setLocation({ ...location, url: address ?? location.url, loading: true });
-    send((prev) => ({ action, id: prev.id + 1, ...(address && { url: address }) }));
-  };
-  const submit = (text: string) => {
-    const address = deviceAddress(text);
-    if (!address) return Alert.alert("Enter a web address without a username or password.");
-    // The WebKit proxy binds its alias to one loopback host for the life of the view.
-    if (failure || aliasHost(address) !== webKitHost) return restart(address);
-    navigate("address", address);
-  };
-  const onLocation: Event<PreviewLocation> = ({ nativeEvent: next }) => {
-    if (!next.loading) {
-      setReady(true);
-      onVisit(next.url, next.title);
-    }
-    setLocation((prev) =>
-      prev.url === next.url &&
-      prev.title === next.title &&
-      prev.back === next.back &&
-      prev.forward === next.forward &&
-      prev.loading === next.loading
-        ? prev
-        : next,
-    );
-  };
-  return {
-    url,
-    webKitHost,
-    command,
-    navigate,
-    submit,
-    location,
-    loading: location.loading && !failure,
-    canGoBack: !failure && location.back,
-    canGoForward: !failure && location.forward,
-    failure,
-    setFailure,
-    ready,
-    restart,
-    attempt,
-    onLocation,
-  };
-}
-
 function PreviewWebView({
   runnerId,
   workspaceId,
   page,
   pageWidth,
+  onVisit,
   covered,
   connect,
-}: Pick<Props, "runnerId" | "workspaceId" | "covered" | "connect"> & {
+}: Pick<Props, "runnerId" | "workspaceId" | "covered" | "connect" | "onVisit"> & {
   pageWidth: number | null;
   page: ReturnType<typeof usePreviewNavigation>;
 }) {
@@ -233,7 +155,10 @@ function PreviewWebView({
             profile: JSON.stringify([server, runnerId, workspaceId]),
           }}
           command={command}
-          onLocation={onLocation}
+          onLocation={({ nativeEvent }) => {
+            onLocation(nativeEvent);
+            if (!nativeEvent.loading) onVisit(nativeEvent.url, nativeEvent.title);
+          }}
           onFailure={(event) => setFailure(event.nativeEvent.message)}
           onConnection={({ nativeEvent }) => connect(nativeEvent.id, webKitHost)}
         />
@@ -262,6 +187,7 @@ function previewLayout(
 // must outlive the tab that received its native socket event.
 export function usePreviewConnections(runnerId: string, enabled: boolean) {
   const host = useHostConnection();
+  const { feedback } = useFeedbackStore();
   const lifetime = useRef<AbortController | null>(null);
   useLayoutEffect(() => {
     if (!enabled) return;
@@ -277,6 +203,7 @@ export function usePreviewConnections(runnerId: string, enabled: boolean) {
       sockets.close(id);
       return;
     }
+    const { signal } = lifetime.current;
     void connectPreview(
       {
         async readExactly(length) {
@@ -290,9 +217,14 @@ export function usePreviewConnections(runnerId: string, enabled: boolean) {
       },
       host,
       runnerId,
-      lifetime.current.signal,
+      signal,
       webKitHost,
-    ).catch(() => sockets.close(id));
+    ).catch((cause) => {
+      if (!signal.aborted)
+        feedback.show("error", "Could not connect to the preview", {
+          description: errorMessage(cause),
+        });
+    });
   };
 }
 

@@ -1,6 +1,5 @@
 export type DeviceTab = {
   id: string;
-  initial: string;
   url: string;
   title: string;
   returnTo?: string | undefined;
@@ -24,7 +23,7 @@ type Change =
   | { type: "close"; kind: Selection["kind"]; id: string };
 
 export function deviceTab(url: string, returnTo?: string): DeviceTab {
-  return { id: crypto.randomUUID(), initial: url, url, title: "", returnTo };
+  return { id: crypto.randomUUID(), url, title: "", returnTo };
 }
 
 export function startTabs(url: string | null): TabSession {

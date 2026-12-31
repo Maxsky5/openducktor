@@ -50,12 +50,12 @@ export function BrowserTabContent(props: BrowserTabContentProps): ReactElement {
   // A new tab has no host summary for a moment. The placeholder keeps the toolbar in its place and
   // the page hidden, so the tab does not flash before its first page.
   if (tab === null) return <BrowserTabPlaceholder />;
-  if (tab.page === "host" && runtime.surface === "frame")
+  if (tab.page === "host" && runtime.surface !== "electron")
     return <LiveTabContent {...props} tab={tab} />;
   return runtime.surface === "electron" ? (
     <ElectronTabContent {...props} tab={tab} runtime={runtime} />
   ) : (
-    <FrameTabContent {...props} tab={tab} runtime={runtime} />
+    <FrameTabContent {...props} tab={tab} runtime={runtime.surface === "frame" ? runtime : null} />
   );
 }
 
@@ -196,12 +196,13 @@ function FrameTabContent({
   isShown,
   addressFocusRequest,
   runtime,
-}: ListedTabContentProps & { runtime: FrameBrowserRuntime }): ReactElement {
+}: ListedTabContentProps & { runtime: FrameBrowserRuntime | null }): ReactElement {
   const navigate = (navigation: BrowserNavigation) =>
-    navigateFrame(runtime.frameControls.get(tab.tabId), navigation);
+    navigateFrame(runtime?.frameControls.get(tab.tabId), navigation);
   const newTabPage = useNewTabPage(tab, navigate);
   const replacement =
-    frameReplacement(tab, runtime.bridge.frames, () => navigate({ kind: "reload" })) ?? newTabPage;
+    frameReplacement(tab, runtime?.bridge.frames ?? null, () => navigate({ kind: "reload" })) ??
+    newTabPage;
   const page = useBrowserTabPage({ tabId: tab.tabId, isShown, addressFocusRequest, replacement });
 
   return (

@@ -278,7 +278,7 @@ function BrowserTabs(scope: TabScope) {
         <LocalPreview
           key={item.id}
           covered={!showing || device !== item}
-          url={item.initial}
+          url={item.url}
           onVisit={(url, title) => pages.visit(item.id, url, title)}
           connect={connect}
           runnerId={scope.runnerId}
