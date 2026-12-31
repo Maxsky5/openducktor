@@ -11,7 +11,10 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { use, useCallback, useMemo, useState } from "react";
 import { useRemoteHostCapability } from "../../connection/use-host-capability";
-import { matchesAgentSessionIdentity } from "../../lib/agent-session-identity";
+import {
+  agentSessionIdentityKey,
+  matchesAgentSessionIdentity,
+} from "../../lib/agent-session-identity";
 import type { RuntimeReadinessState } from "../../lib/runtime-readiness";
 import { useStableAgentSessionScope } from "../../lib/use-stable-agent-session-scope";
 import { useRuntimeDefinitionsContext } from "../../app-state/app-state-contexts";
@@ -40,6 +43,7 @@ import type { AgentChatTranscriptSession } from "../transcript/agent-chat-transc
 import { toAgentChatTranscriptSession } from "../transcript/agent-chat-transcript-session";
 import type { AgentSessionTranscriptTarget } from "../transcript/agent-session-transcript-target";
 import { withClaudeSkillMentions } from "../transcript/claude-skill-mentions";
+import { useTranscriptStateOnScreen } from "../transcript/use-transcript-state-on-screen";
 import {
   createReadonlyTranscriptSession,
   mergeReadonlyRuntimeHistory,
@@ -237,7 +241,7 @@ export function useRuntimeTranscriptSessionHistory(
     stableTarget,
     usePagedHistory,
   ]);
-  const transcriptState = useMemo(
+  const currentTranscriptState = useMemo(
     () =>
       getTranscriptState({
         scopeResult,
@@ -257,6 +261,10 @@ export function useRuntimeTranscriptSessionHistory(
       scopeResult,
       storedSession,
     ],
+  );
+  const transcriptState = useTranscriptStateOnScreen(
+    stableTarget ? agentSessionIdentityKey(stableTarget) : null,
+    currentTranscriptState,
   );
   const retryHistory = useCallback(() => {
     if (storedSession !== null) {

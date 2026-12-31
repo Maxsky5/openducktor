@@ -17,7 +17,6 @@ export const useTranscriptStateOnScreen = (
   const keepsMessages =
     state.kind === "session_loading" &&
     state.reason === "refresh" &&
-    sessionKey !== null &&
     shownKeyRef.current === sessionKey;
   const shownState = keepsMessages ? VISIBLE : state;
   const shownKey = showsTranscriptSession(shownState) ? sessionKey : null;

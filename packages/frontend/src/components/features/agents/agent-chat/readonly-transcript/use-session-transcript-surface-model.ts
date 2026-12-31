@@ -16,7 +16,6 @@ import { useWorkspaceChatSettings } from "@openducktor/frontend-core/queries/use
 import { deriveAgentChatReadiness } from "@openducktor/frontend-core/sessions/send/agent-chat-readiness";
 import { resolveAgentChatRuntimePresentation } from "@openducktor/frontend-core/sessions/send/agent-chat-runtime-presentation";
 import { resolveAgentChatTranscriptPresentation } from "@openducktor/frontend-core/sessions/transcript/agent-chat-transcript-presentation";
-import { useTranscriptStateOnScreen } from "@openducktor/frontend-core/sessions/transcript/use-transcript-state-on-screen";
 import type { AgentSessionTranscriptTarget } from "@openducktor/frontend-core/sessions/transcript/agent-session-transcript-target";
 import { useAgentChatSurfaceModel } from "../use-agent-chat-surface-model";
 import { deriveRuntimeTranscriptSurfaceState } from "@openducktor/frontend-core/sessions/readonly-transcript/runtime-transcript-surface-state";
@@ -74,12 +73,11 @@ export function useSessionTranscriptSurfaceModel({
     sessionScope: target?.sessionScope ?? null,
   });
 
-  const sessionKey = target ? agentSessionIdentityKey(target) : null;
-  const transcriptState = useTranscriptStateOnScreen(sessionKey, sessionHistory.transcriptState);
   const transcriptSurfaceState = deriveRuntimeTranscriptSurfaceState({
-    transcriptState,
+    transcriptState: sessionHistory.transcriptState,
     chatSettingsError,
   });
+  const sessionKey = target ? agentSessionIdentityKey(target) : null;
   const runtimeRef =
     workspaceId && target
       ? {
@@ -99,7 +97,7 @@ export function useSessionTranscriptSurfaceModel({
   const chatReadiness = useMemo(
     () =>
       deriveAgentChatReadiness({
-        transcriptState,
+        transcriptState: sessionHistory.transcriptState,
         runtimeReadiness: {
           state: runtimeReadiness.state,
           message: runtimeReadiness.message,
@@ -114,7 +112,7 @@ export function useSessionTranscriptSurfaceModel({
       runtimeBlockedAction,
       runtimeReadiness.message,
       runtimeReadiness.state,
-      transcriptState,
+      sessionHistory.transcriptState,
     ],
   );
   const runtimePresentation = useMemo(
@@ -138,14 +136,14 @@ export function useSessionTranscriptSurfaceModel({
         sessionKey,
         session: transcriptSession,
         target,
-        state: transcriptState,
+        state: sessionHistory.transcriptState,
         notice: chatReadiness.transcriptNotice,
       }),
     [
       workspaceId,
       chatReadiness.transcriptNotice,
       transcriptSession,
-      transcriptState,
+      sessionHistory.transcriptState,
       sessionKey,
       target,
     ],

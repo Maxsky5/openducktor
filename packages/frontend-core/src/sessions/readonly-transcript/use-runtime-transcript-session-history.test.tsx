@@ -228,6 +228,27 @@ describe("useRuntimeTranscriptSessionHistory", () => {
     }
   });
 
+  test("keeps a registered transcript on screen while it reads a stale history again", async () => {
+    const scope = { kind: "repository", workspaceId: "workspace-1" } as const;
+    const live = session({ sessionAssociation: scope, historyLoadState: "loaded" });
+    const harness = createHarness(live, async () => [], scope);
+    try {
+      await harness.mount();
+      for (const historyLoadState of ["stale", "refreshing"] as const) {
+        await harness.update({
+          isOpen: true,
+          workspaceId: "workspace-1",
+          target: { ...live, sessionScope: scope },
+          runtimeReadinessState: "ready",
+          liveSession: { ...live, historyLoadState },
+        });
+        expect(harness.getLatest().transcriptState).toEqual({ kind: "visible" });
+      }
+    } finally {
+      await harness.unmount();
+    }
+  });
+
   test("rejects conflicting target and live workflow scopes", async () => {
     const readSessionHistory = mock(async () => []);
     const harness = createHarness(

@@ -10,7 +10,13 @@ const HISTORY: AgentSessionTranscriptState = { kind: "session_loading", reason: 
 const FAILED: AgentSessionTranscriptState = { kind: "failed", message: "History unavailable" };
 const WAITING: AgentSessionTranscriptState = { kind: "runtime_waiting" };
 
-test.each([
+type Step = [sessionKey: string, state: AgentSessionTranscriptState];
+
+const CASES: [
+  name: string,
+  steps: [Step, ...Step[]],
+  expected: AgentSessionTranscriptState["kind"],
+][] = [
   [
     "a transcript on screen",
     [
@@ -70,15 +76,12 @@ test.each([
     ],
     "session_loading",
   ],
-] satisfies [
-  string,
-  [string, AgentSessionTranscriptState][],
-  AgentSessionTranscriptState["kind"],
-][])("a refresh of %s", (_name, steps, expected) => {
+];
+
+test.each(CASES)("a refresh of %s", (_name, steps, expected) => {
   const [first, ...later] = steps;
-  if (!first) throw new Error("Expected a first state");
   const { result, rerender, unmount } = renderHook(
-    ([key, state]: [string, AgentSessionTranscriptState]) => useTranscriptStateOnScreen(key, state),
+    ([key, state]: Step) => useTranscriptStateOnScreen(key, state),
     { initialProps: first },
   );
   for (const step of later) rerender(step);

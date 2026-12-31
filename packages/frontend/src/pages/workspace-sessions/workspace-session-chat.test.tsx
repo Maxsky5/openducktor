@@ -43,7 +43,10 @@ import { toInlineCommentDraftStorageKey } from "@openducktor/frontend-core/draft
 import { toInlineCommentDraftOwnerKey } from "@openducktor/frontend-core/drafts/inline-comment-draft-store";
 import { browserAnnotationStoreOf } from "@/features/browser-annotations/browser-annotation-store";
 import { buildCapture } from "@/features/browser-annotations/browser-annotation-test-support";
-import { createSessionMessagesState } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
+import {
+  appendSessionMessage,
+  createSessionMessagesState,
+} from "@openducktor/frontend-core/sessions/agent-orchestrator/support/messages";
 import { loadSessionHistoryIntoStore } from "@openducktor/frontend-core/sessions/agent-orchestrator/history/session-history-loader";
 import { createSessionHistoryReadGeneration } from "@openducktor/frontend-core/sessions/agent-orchestrator/history/session-history-read-generation";
 import {
@@ -1319,13 +1322,9 @@ test("workspace chat keeps its messages on screen while it reads a stale history
     }
     await setHistory({
       historyLoadState: "loaded",
-      messages: createSessionMessagesState(
-        session.externalSessionId,
-        [
-          ...session.messages.items,
-          buildMessage("assistant", "Missed answer", { id: "assistant-2" }),
-        ],
-        session.messages.version + 1,
+      messages: appendSessionMessage(
+        session,
+        buildMessage("assistant", "Missed answer", { id: "assistant-2" }),
       ),
     });
     await view.findByText("Missed answer", {}, { timeout: 2000 });

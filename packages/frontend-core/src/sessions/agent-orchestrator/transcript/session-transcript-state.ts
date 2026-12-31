@@ -72,9 +72,8 @@ export const deriveLoadedAgentSessionTranscriptState = ({
   }
 
   const historyFailure = session.historyLoadFailure;
-  // A stale transcript misses messages, so it does not open on its old ones. A transcript that is
-  // on screen keeps them (see `useTranscriptStateOnScreen`), and a failed read shows them with the
-  // failure.
+  // A stale transcript misses messages, so it does not open on its old ones. After a failed read,
+  // the old messages show with the failure.
   const missesMessages =
     (session.historyLoadState === "stale" || session.historyLoadState === "refreshing") &&
     !historyFailure;
