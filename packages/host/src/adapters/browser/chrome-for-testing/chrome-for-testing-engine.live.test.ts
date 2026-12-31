@@ -1,3 +1,4 @@
+import { browserKeyEvent } from "../../../application/browser/browser-view-key";
 import { readImageDimensions } from "../../../application/attachments/image-dimensions";
 import {
   createBrowserViewReader,
@@ -22,6 +23,7 @@ import {
   type BrowserConformanceInput,
   type BrowserConformancePages,
   startBrowserConformancePages,
+  evaluateValue,
   withTab,
   withSession,
   waitForPage,
@@ -267,6 +269,48 @@ describe.skipIf(configRoot === undefined)("Chrome for Testing engine conformance
       await run(engine.deleteWorkspaceProfile(taskOwner.workspaceId));
     }
   });
+  test.skipIf(process.platform !== "darwin")(
+    "a live view can select, replace and undo text with Command",
+    async () => {
+      await withTab(input, "/form", (id) =>
+        withSession(input, id, async (session) => {
+          await waitForPage(session, "Form page");
+          await evaluateValue(
+            session,
+            'window.field = document.querySelector("input"); field.focus(); field.value = "original"',
+          );
+          const shortcut = async (code: string, key: string, shift = false) => {
+            for (const action of ["down", "up"] as const) {
+              await session.request(
+                "Input.dispatchKeyEvent",
+                browserKeyEvent({
+                  type: "key",
+                  action,
+                  code,
+                  key,
+                  text: null,
+                  repeat: false,
+                  modifiers: { meta: true, ctrl: false, alt: false, shift },
+                }),
+              );
+            }
+          };
+          await shortcut("ArrowLeft", "ArrowLeft");
+          expect(await evaluateValue(session, "field.selectionEnd")).toBe(0);
+          await shortcut("ArrowRight", "ArrowRight", true);
+          expect(await evaluateValue(session, "field.selectionEnd - field.selectionStart")).toBe(8);
+          await session.request("Input.insertText", { text: "new" });
+          await shortcut("KeyZ", "z");
+          expect(await evaluateValue(session, "field.value")).toBe("original");
+          await shortcut("KeyZ", "Z", true);
+          expect(await evaluateValue(session, "field.value")).toBe("new");
+          await shortcut("KeyA", "a");
+          expect(await evaluateValue(session, "field.selectionEnd - field.selectionStart")).toBe(3);
+        }),
+      );
+    },
+  );
+
   test("Cut requires a successful write and the same selection on a live page", async () => {
     const { service, events } = createBrowserServiceHarness({
       engine: { ...engine, dispose: () => Effect.void },

@@ -20,6 +20,7 @@ import { BrowserServiceError } from "./browser-service-error";
 import type { BrowserTabRegistry } from "./browser-tab-registry";
 import type { BrowserPicker } from "./browser-picker";
 import type { BrowserTabService } from "./browser-tab-service";
+import { browserKeyEvent, modifierMask } from "./browser-view-key";
 import { receiveBrowserViewInput } from "./browser-view-input";
 import { createBrowserViewOutput } from "./browser-view-output";
 import type { BrowserHostTabSession } from "./browser-host-tab-session";
@@ -36,32 +37,6 @@ const accepts = (tab: BrowserTabSummary) =>
   tab.live &&
   !tab.error &&
   !tab.prompts.some((p) => p.kind === "dialog" || p.kind === "certificate");
-const keys = new Map(
-  Object.entries({
-    Enter: 13,
-    Tab: 9,
-    Backspace: 8,
-    Delete: 46,
-    Escape: 27,
-    ArrowLeft: 37,
-    ArrowRight: 39,
-    ArrowUp: 38,
-    ArrowDown: 40,
-    Home: 36,
-    End: 35,
-    PageUp: 33,
-    PageDown: 34,
-    Space: 32,
-  }),
-);
-const mask = ({
-  alt,
-  ctrl,
-  meta,
-  shift,
-}: Extract<BrowserViewClientMessage, { type: "key" }>["modifiers"]) =>
-  Number(alt) + 2 * Number(ctrl) + 4 * Number(meta) + 8 * Number(shift);
-
 export const createBrowserView =
   ({
     engine,
@@ -292,7 +267,7 @@ export const createBrowserView =
                   y: message.y,
                   clickCount: message.clickCount,
                   button: message.button,
-                  modifiers: mask(message.modifiers),
+                  modifiers: modifierMask(message.modifiers),
                 });
                 // A shared focus event can precede the click or come from another viewer.
                 if (message.action === "up" && message.tapId !== undefined && available) {
@@ -314,22 +289,11 @@ export const createBrowserView =
                   y: message.y,
                   deltaX: message.deltaX,
                   deltaY: message.deltaY,
-                  modifiers: mask(message.modifiers),
+                  modifiers: modifierMask(message.modifiers),
                 });
                 break;
               case "key":
-                yield* session.send("Input.dispatchKeyEvent", {
-                  type:
-                    message.action === "down" ? (message.text ? "keyDown" : "rawKeyDown") : "keyUp",
-                  key: message.key,
-                  code: message.code,
-                  windowsVirtualKeyCode:
-                    keys.get(message.code) ??
-                    (message.key.length === 1 ? message.key.toUpperCase().charCodeAt(0) : 0),
-                  text: message.text ?? "",
-                  autoRepeat: message.repeat,
-                  modifiers: mask(message.modifiers),
-                });
+                yield* session.send("Input.dispatchKeyEvent", browserKeyEvent(message));
                 break;
               case "compose":
                 yield* session.send("Input.imeSetComposition", {
