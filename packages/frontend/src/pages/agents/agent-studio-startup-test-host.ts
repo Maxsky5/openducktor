@@ -117,6 +117,7 @@ export function createAgentStudioStartupTestHost(
   return {
     connection,
     Providers,
+    sessions,
     publishPrepared: live.publishPrepared,
     dispose: async () => {
       live.dispose();

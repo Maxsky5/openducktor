@@ -1,6 +1,7 @@
 import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { type ReactElement, useState } from "react";
 import { AgentChatPendingFirstMessage } from "@/components/features/agents/agent-chat/agent-chat-pending-first-message";
+import { usePendingMessageEntry } from "@/components/features/agents/agent-chat/pending-message-entry";
 import { MINIMAP_GUTTER_PX } from "@/components/features/agents/agent-chat/conversation-minimap/constants";
 import { useMinimapRailHeight } from "@/components/features/agents/agent-chat/conversation-minimap/use-minimap-rail-height";
 import { InlineStartup } from "./inline-session-startup";
@@ -16,6 +17,7 @@ export function DraftStartupTranscript({
   submittedComposer: AgentChatComposerDraft | null;
 }): ReactElement {
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
+  const messageRef = usePendingMessageEntry(submittedComposer);
   const hasMinimapGutter = useMinimapRailHeight(frame, 1) !== null;
   return (
     <div
@@ -25,7 +27,7 @@ export function DraftStartupTranscript({
     >
       <InlineStartup scope={{ kind: "workspace", workspaceId, draftId }} isExpected />
       {submittedComposer ? (
-        <div className="session-smooth-reveal">
+        <div ref={messageRef}>
           <AgentChatPendingFirstMessage composer={submittedComposer} />
         </div>
       ) : null}

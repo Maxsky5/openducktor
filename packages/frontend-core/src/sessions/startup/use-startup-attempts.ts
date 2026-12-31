@@ -112,11 +112,15 @@ export const useStartupAttempt = (id: string | null | undefined): StartupAttempt
   return useSyncExternalStore(startupAttempts.subscribe, readSnapshot, readSnapshot);
 };
 
-export const useDraftStartupAttempt = (draftId: string | null | undefined): StartupAttempt | null =>
+/** One field of the start of a draft. A start reports many steps that change no such field. */
+export const useDraftStartupField = <Selected>(
+  draftId: string | null | undefined,
+  select: (attempt: StartupAttempt | null) => Selected,
+): Selected =>
   useStartupAttemptsSelector(
     useCallback(
-      (attempts) => (draftId ? findDraftStartupAttempt(attempts, draftId) : null),
-      [draftId],
+      (attempts) => select(draftId ? findDraftStartupAttempt(attempts, draftId) : null),
+      [draftId, select],
     ),
   );
 
@@ -140,14 +144,8 @@ const selectIsPending = (attempt: StartupAttempt | null): boolean =>
   attempt !== null && startupIsPending(attempt);
 const selectLabel = (attempt: StartupAttempt | null): string | null => attempt?.label ?? null;
 
-/** Changes only when the start of the draft begins or ends, not for each step of it. */
 export const useDraftStartupPending = (draftId: string | null): boolean =>
-  useStartupAttemptsSelector(
-    useCallback(
-      (attempts) => draftId !== null && selectIsPending(findDraftStartupAttempt(attempts, draftId)),
-      [draftId],
-    ),
-  );
+  useDraftStartupField(draftId, selectIsPending);
 
 export const useWorkspaceSessionHasStartupAttempt = (
   workspaceId: string,

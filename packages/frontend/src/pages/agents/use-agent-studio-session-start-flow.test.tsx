@@ -1,4 +1,6 @@
 import { catalogModel } from "@openducktor/frontend-core/test-support/shared-test-fixtures";
+import { toAgentSessionIdentity } from "@openducktor/frontend-core/lib/agent-session-identity";
+import { createAgentSessionCollection } from "@openducktor/frontend-core/sessions/agent-session-collection";
 import { effectiveRepoConfigFixture } from "@openducktor/frontend-core/test-support/repo-config-fixture";
 import type { AgentStudioQueryUpdate } from "./query-sync/agent-studio-navigation";
 import type { AgentStudioSessionQuickActionOption } from "@openducktor/frontend-core/sessions/start/agent-studio-quick-actions";
@@ -37,6 +39,8 @@ import {
 
 type ProductionHookArgs = Parameters<typeof useSessionStartFlow>[0];
 type HookArgs = Omit<ProductionHookArgs, "runSessionStartWorkflow"> & {
+  /** The selected session, which the session store holds. */
+  loadedSession?: ReturnType<typeof createSession>;
   workflow: AgentStudioWorkflowFixture;
   config?: Parameters<typeof effectiveRepoConfigFixture>[0];
 };
@@ -124,7 +128,11 @@ const createModalCatalogForRuntime = (runtimeRef: RepoRuntimeRef): AgentRuntimeC
 
 const RUNTIMES = [OPENCODE_RUNTIME_DESCRIPTOR, CLAUDE_RUNTIME_DESCRIPTOR];
 
-const createHookHarness = (initialProps: HookArgs, holdPreparedPublication = false) => {
+const createHookHarness = (args: HookArgs, holdPreparedPublication = false) => {
+  const { loadedSession, ...withoutSession } = args;
+  const initialProps: HookArgs = loadedSession
+    ? { ...withoutSession, selectedSessionIdentity: toAgentSessionIdentity(loadedSession) }
+    : withoutSession;
   let currentWorkflow = initialProps.workflow;
   const startupHost = createAgentStudioStartupTestHost(
     () => currentWorkflow,
@@ -136,6 +144,8 @@ const createHookHarness = (initialProps: HookArgs, holdPreparedPublication = fal
     },
   );
   const { connection } = startupHost;
+  if (loadedSession)
+    startupHost.sessions.setSessionCollection(() => createAgentSessionCollection([loadedSession]));
   const checksStateContextValue = createChecksStateContextValue();
   const wrapper = ({ children }: PropsWithChildren): ReactElement =>
     createElement(
@@ -216,7 +226,6 @@ const createBaseArgs = (): HookArgs => ({
   role: "spec",
   launchActionId: "spec_initial",
   selectedSessionIdentity: null,
-  loadedSession: null,
   sessionsForTask: [],
   selectedTask: createTask(),
   canStartRole: () => true,
@@ -398,7 +407,6 @@ describe("useAgentStudioSessionStartFlow", () => {
 
     const harness = createHookHarness({
       ...createBaseArgs(),
-      selectedSessionIdentity: sessionIdentityFixture("session-active"),
       loadedSession,
       workflow: createWorkflowFixture({
         startAgentSession,
@@ -713,7 +721,6 @@ describe("useAgentStudioSessionStartFlow", () => {
         startAgentSession,
         sendAgentMessage,
       }),
-      loadedSession: null,
     });
 
     await harness.waitFor((state) => state.isStarting);

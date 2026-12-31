@@ -1,30 +1,16 @@
 import { type RefObject, useLayoutEffect, useRef } from "react";
 import { focusEditorEnd } from "@/components/features/agents/agent-chat/agent-chat-composer-selection";
 import { prefersReducedMotion } from "@/components/ui/motion";
+import { moveAnimation } from "@/lib/move-animation";
 
 const GLIDE_MS = 240;
 const GLIDE_EASING = "cubic-bezier(0.23, 1, 0.32, 1)";
 
-type Glide = { sessionId: string; startedAt: number; deltaY: number; insetX: number };
-
 /** The last glide. The session view replaces the draft view while it runs, and continues it. */
-let runningGlide: Glide | null = null;
+let runningGlide: { sessionId: string; animation: Animation } | null = null;
 
 /** The draft whose composer had the focus when its session view replaced it. */
 let focusedDraftId: string | null = null;
-
-const animateGlide = (node: HTMLElement, { startedAt, deltaY, insetX }: Glide): void => {
-  const elapsedMs = performance.now() - startedAt;
-  if (elapsedMs >= GLIDE_MS) return;
-  const animation = node.animate?.(
-    [
-      { transform: `translateY(${deltaY}px)`, marginInline: `${insetX}px` },
-      { transform: "none", marginInline: "0px" },
-    ],
-    { duration: GLIDE_MS, easing: GLIDE_EASING },
-  );
-  if (animation) animation.currentTime = elapsedMs;
-};
 
 /**
  * Glides the composer from the center of the draft to the bottom dock when the draft is sent. The
@@ -46,8 +32,14 @@ export function useComposerDockGlide(
     const deltaY = previous.top - rect.top;
     if (Math.abs(deltaY) <= 4) return;
     const insetX = Math.max(0, (rect.width - previous.width) / 2);
-    runningGlide = { sessionId, startedAt: performance.now(), deltaY, insetX };
-    animateGlide(node, runningGlide);
+    const animation = node.animate(
+      [
+        { transform: `translateY(${deltaY}px)`, marginInline: `${insetX}px` },
+        { transform: "none", marginInline: "0px" },
+      ],
+      { duration: GLIDE_MS, easing: GLIDE_EASING },
+    );
+    runningGlide = { sessionId, animation };
   }, [isDocked, sessionId]);
   useLayoutEffect(() => {
     const node = dockRef.current;
@@ -68,7 +60,7 @@ export function useContinuedDraftComposer(
 ): void {
   useLayoutEffect(() => {
     const node = composerRef?.current;
-    if (node && runningGlide?.sessionId === sessionId) animateGlide(node, runningGlide);
+    if (node && runningGlide?.sessionId === sessionId) moveAnimation(runningGlide.animation, node);
     runningGlide = null;
     const editor = node?.querySelector<HTMLElement>("[data-composer-editor]");
     if (editor && focusedDraftId === sessionId) focusEditorEnd(editor);

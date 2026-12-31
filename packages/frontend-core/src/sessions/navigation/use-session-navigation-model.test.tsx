@@ -16,7 +16,10 @@ import type { ReactNode } from "react";
 import { sideChatIdentity } from "../side-chat-model";
 import { agentSessionIdentityKey } from "../../lib/agent-session-identity";
 import { agentSessionQueryKeys } from "../../queries/agent-sessions";
-import { workspaceSessionQueryKeys } from "../../queries/workspace-sessions";
+import {
+  updateWorkspaceSessionQueries,
+  workspaceSessionQueryKeys,
+} from "../../queries/workspace-sessions";
 import type { SessionNavigationWorkspace } from "./session-navigation-read-model";
 import { WorkspaceActivityContext } from "../../workspace-activity/workspace-activity-context";
 import {
@@ -457,6 +460,19 @@ test("keeps every unchanged entry and the model of an equal rebuild", async () =
   expect(renamed).not.toBe(renamedBefore);
   expect(after.groups[0]).toBe(before.groups[0]);
   expect(after.taskBlocks).toBe(before.taskBlocks);
+
+  // A new chat moves every other record to another place in the list.
+  act(() =>
+    updateWorkspaceSessionQueries(
+      connection.queryClient,
+      "alpha",
+      chat("new", "/alpha", Date.parse("2026-09-30T09:00:00.000Z")),
+    ),
+  );
+  await waitFor(() => expect(result.current.entryCount).toBe(4));
+  expect(result.current.groups[2]?.entries.slice(1)).toEqual(after.groups[2]?.entries ?? []);
+  for (const [index, entry] of (after.groups[2]?.entries ?? []).entries())
+    expect(result.current.groups[2]?.entries[index + 1]).toBe(entry);
 });
 
 test("gives a running chat a new entry when it starts to wait on background tasks", async () => {

@@ -22,16 +22,14 @@ import { useSessionStartModalRunner } from "@openducktor/frontend-core/sessions/
 import { useWorkspaceSessionStartGate } from "@openducktor/frontend-core/sessions/start/use-workspace-session-start-gate";
 import type { AgentSessionSummary } from "@openducktor/frontend-core/sessions/agent-sessions-store";
 import { isWorkflowAgentSession } from "@openducktor/frontend-core/sessions/agent-orchestrator/support/workflow-session";
-import type {
-  AgentSessionIdentity,
-  AgentSessionState,
-} from "@openducktor/frontend-core/types/agent-orchestrator";
+import type { AgentSessionIdentity } from "@openducktor/frontend-core/types/agent-orchestrator";
 import type { AgentStudioSessionQuickActionOption } from "@openducktor/frontend-core/sessions/start/agent-studio-quick-actions";
 import {
   buildAgentStudioSelectionQueryUpdate,
   type AgentStudioQueryUpdate as QueryUpdate,
 } from "../query-sync/agent-studio-navigation";
 import { useAsyncActivityTracker } from "@openducktor/frontend-core/lib/use-async-activity-tracker";
+import { useAgentSessionsContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { buildAgentStudioSessionActivityKey } from "../agent-studio-session-activity-key";
 import { useAgentStudioHumanReviewFeedbackFlow } from "../use-agent-studio-human-review-feedback-flow";
@@ -43,7 +41,6 @@ type UseAgentStudioSessionStartFlowArgs = {
   role: AgentRole | null;
   launchActionId: SessionLaunchActionId | null;
   selectedSessionIdentity: AgentSessionIdentity | null;
-  loadedSession: AgentSessionState | null;
   sessionsForTask: AgentSessionSummary[];
   selectedTask: TaskCard | null;
   canStartRole: CanStartRole;
@@ -62,7 +59,6 @@ export function useAgentStudioSessionStartFlow({
   role,
   launchActionId,
   selectedSessionIdentity,
-  loadedSession,
   sessionsForTask,
   selectedTask,
   canStartRole,
@@ -73,6 +69,7 @@ export function useAgentStudioSessionStartFlow({
   scheduleQueryUpdate,
 }: UseAgentStudioSessionStartFlowArgs) {
   const { startupAttempts } = useClientConnection();
+  const sessions = useAgentSessionsContext();
   const contextKey = `${workspaceId}:${taskId}:${role}`;
   const isCurrentContext = useSessionStartContext(contextKey);
   const sessionStartGate =
@@ -105,6 +102,8 @@ export function useAgentStudioSessionStartFlow({
       ) => Promise<T | undefined>,
     ): Promise<T | undefined> => {
       const isSameTaskAndRole = request.taskId === taskId && request.role === role;
+      // Read here, because a new message must not change the actions that start a session.
+      const loadedSession = sessions.getSessionSnapshot(selectedSessionIdentity);
       return runInternalSessionStartRequest(
         buildSessionStartModalRequest({
           kickoff:
@@ -132,12 +131,12 @@ export function useAgentStudioSessionStartFlow({
     },
     [
       workspaceId,
-      loadedSession,
       role,
       runInternalSessionStartRequest,
       selectionForNewSession,
-      selectedSessionIdentity?.runtimeKind,
+      selectedSessionIdentity,
       selectedTask,
+      sessions,
       sessionsForTask,
       taskId,
     ],

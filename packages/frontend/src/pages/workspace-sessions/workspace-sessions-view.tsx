@@ -47,6 +47,8 @@ import {
   OnSessionViewHide,
   WhileSessionViewShown,
 } from "@/features/session-navigation/session-view-visibility";
+import { useSharedValue } from "@openducktor/frontend-core/lib/use-shared-value";
+import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/use-stable-agent-session-identity";
 import { workspaceSessionIdentity } from "@openducktor/frontend-core/sessions/agent-orchestrator/session-read-model/workspace-session-records";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import {
@@ -167,9 +169,8 @@ function useWorkspaceChatPanels(
         : { kind: "workspace_session", workspaceId: workspace.workspaceId, sessionId: selectedId },
     [selectedId, workspace.workspaceId],
   );
-  const childIdentity = useMemo(
-    () => (selected ? workspaceSessionIdentity(selected) : null),
-    [selected],
+  const childIdentity = useStableAgentSessionIdentity(
+    selected && workspaceSessionIdentity(selected),
   );
   const childTabs = useSessionChildTabs(
     childParent,
@@ -301,9 +302,12 @@ export const WorkspaceSessions = memo(function WorkspaceSessions({
   const { choice, target } = subjectRunner;
   const runner = useMemo<SubjectRunner>(() => ({ choice, target }), [choice, target]);
   const supportsDraftTools = useRunnerDraftTools(choice.runnerId);
-  const folder = useMemo(
-    () => subjectWorkFolder(subject, target?.repoPath ?? null, choice.reason),
-    [choice.reason, subject, target?.repoPath],
+  // A start saves its session some times, and the panels render again only for a new folder.
+  const folder = useSharedValue(
+    useMemo(
+      () => subjectWorkFolder(subject, target?.repoPath ?? null, choice.reason),
+      [choice.reason, subject, target?.repoPath],
+    ),
   );
   const { panels, panelOwner, childTabs, toolDetails } = useWorkspaceChatPanels(
     workspace,

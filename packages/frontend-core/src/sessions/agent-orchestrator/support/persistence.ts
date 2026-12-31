@@ -9,6 +9,7 @@ import {
   requireSessionWorkingDirectory,
   resolveAgentSessionAssociationTransition,
 } from "@openducktor/core";
+import { replaceEqualDeep } from "@tanstack/react-query";
 import type { AgentSessionIdentity, AgentSessionState } from "../../../types/agent-orchestrator";
 import { createSessionMessagesState } from "./messages";
 import { toRecordSelectedModel } from "./session-runtime-kind";
@@ -121,14 +122,16 @@ export const toPersistedSessionView = ({
     return { ...persisted, sessionAssociation: transition.association };
   }
 
+  // Each change of a task saves its records again. Equal values keep their object, so the readers of
+  // a session that did not change stay still.
   return {
     ...current,
-    sessionAssociation: transition.association,
+    sessionAssociation: replaceEqualDeep(current.sessionAssociation, transition.association),
     runtimeKind: persisted.runtimeKind,
     runtimeProfileId: persisted.runtimeProfileId,
     startedAt: persisted.startedAt,
     workingDirectory: persisted.workingDirectory,
-    selectedModel: persisted.selectedModel,
-    mcpServerOverrides: persisted.mcpServerOverrides,
+    selectedModel: replaceEqualDeep(current.selectedModel, persisted.selectedModel),
+    mcpServerOverrides: replaceEqualDeep(current.mcpServerOverrides, persisted.mcpServerOverrides),
   };
 };

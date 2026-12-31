@@ -9,7 +9,7 @@ import { useClientConnection } from "@openducktor/frontend-core/connection/clien
 import type { AgentChatComposerDraft } from "@openducktor/frontend-core/drafts/agent-chat-composer-draft";
 import { useWorkspaceSessionChatDraftPersistence } from "@openducktor/frontend-core/sessions/composer/workspace-session-chat-draft";
 import { useWorkspaceChatSettings } from "@openducktor/frontend-core/queries/use-workspace-chat-settings";
-import { updateWorkspaceSessionQueries } from "@openducktor/frontend-core/queries/workspace-sessions";
+import { applyLaunchedWorkspaceSession } from "@openducktor/frontend-core/queries/workspace-sessions";
 import type { WorkspaceCheckoutRef } from "@openducktor/frontend-core/workspaces/workspace-runner";
 import { useNewSessionDraftLaunch } from "@openducktor/frontend-core/workspace-sessions/create/use-workspace-session-draft-core";
 import { repoRootRoleDraftChoices } from "@openducktor/frontend-core/workspace-sessions/create/workspace-session-draft-validation";
@@ -71,7 +71,7 @@ export function useDesignerNewChat({
       const outcome = await submit({
         submittedComposer,
         onSavedRecord: (record: WorkspaceSession) => {
-          updateWorkspaceSessionQueries(connection.queryClient, workspaceId, record);
+          applyLaunchedWorkspaceSession(connection.queryClient, workspaceId, record);
           store.getState().openStartedSession(workspaceId, record.id);
         },
       });

@@ -54,13 +54,11 @@ import {
   useNextSessionModel,
 } from "../../sessions/startup/use-chat-start";
 import { repoDefaultModelSelectionFor } from "../../sessions/session-start-selection";
-import {
-  savedWorkspaceRecordOf,
-  startupIsPending,
-} from "../../sessions/startup/startup-navigation";
+import { savedWorkspaceRecordOf } from "../../sessions/startup/startup-navigation";
 import {
   type StartupAttempt,
-  useDraftStartupAttempt,
+  useDraftStartupField,
+  useDraftStartupPending,
 } from "../../sessions/startup/use-startup-attempts";
 import {
   type SubmitWorkspaceSessionDraftArgs,
@@ -166,7 +164,6 @@ type DraftOptionHandlers = Pick<
 >;
 
 export type WorkspaceSessionDraftStartupState = {
-  attempt: StartupAttempt | null;
   attemptId: string | null;
   isAttemptPending: boolean;
   isStarting: boolean;
@@ -322,26 +319,37 @@ type DraftModelReadinessResolver = (input: {
   repoConfig: UseQueryResult<RepoConfig>;
 }) => WorkspaceSessionDraftModelReadiness;
 
+const attemptIdOf = (attempt: StartupAttempt | null): string | null => attempt?.id ?? null;
+const submittedComposerOf = (attempt: StartupAttempt | null): AgentChatComposerDraft | null =>
+  attempt?.submittedComposer ?? null;
+
 function useDraftStartupState(draftId: string | null): WorkspaceSessionDraftStartupState {
   // The chat start has the first message while its files upload, before the start has an attempt.
   const launching = useChatStart(draftId)?.firstMessage ?? null;
-  const startupAttempt = useDraftStartupAttempt(draftId);
-  const hasAttempt = startupAttempt !== null;
-  const isAttemptPending = startupAttempt !== null && startupIsPending(startupAttempt);
+  const attemptId = useDraftStartupField(draftId, attemptIdOf);
+  const attemptComposer = useDraftStartupField(draftId, submittedComposerOf);
+  const isAttemptPending = useDraftStartupPending(draftId);
+  const hasAttempt = attemptId !== null;
   const isStarting = isAttemptPending || launching !== null;
   const showingTranscript = isStarting || hasAttempt;
   return useMemo(
     () => ({
-      attempt: startupAttempt,
-      attemptId: startupAttempt?.id ?? null,
-      hasAttempt,
+      attemptId,
       isAttemptPending,
       isStarting,
       showingTranscript,
       readOnlyReason: resolveDraftReadOnlyReason({ isStarting, hasActiveAttempt: hasAttempt }),
-      submittedComposer: startupAttempt?.submittedComposer ?? launching,
+      submittedComposer: attemptComposer ?? launching,
     }),
-    [hasAttempt, isAttemptPending, isStarting, launching, showingTranscript, startupAttempt],
+    [
+      attemptComposer,
+      attemptId,
+      hasAttempt,
+      isAttemptPending,
+      isStarting,
+      launching,
+      showingTranscript,
+    ],
   );
 }
 

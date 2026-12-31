@@ -32,6 +32,7 @@ export const sideChatInventoryOptions = (workspace: WorkspaceRef) =>
       inventoryKey(workspace),
       (client) => connectionHost(client).sideChatsList({ workspaceId: workspace.workspaceId }),
       applyChange,
+      ({ id }) => id,
     ),
     staleTime: Number.POSITIVE_INFINITY,
     retryOnMount: false,

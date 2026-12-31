@@ -60,6 +60,11 @@ export function useAgentStudioRebaseConflictResolution({
     startConflictResolutionSession,
   });
   const { view } = selection;
+  // The action reads the latest view, so a new message does not change the action.
+  const latestView = useRef(view);
+  useLayoutEffect(() => {
+    latestView.current = view;
+  }, [view]);
   const selectionKey = JSON.stringify([workspaceId, view.taskId, view.selectedSession.identity]);
   const current = useRef({ key: selectionKey, version: 0 });
   const opening = useRef<{ key: string; request: { version: number } } | null>(null);
@@ -79,6 +84,7 @@ export function useAgentStudioRebaseConflictResolution({
 
   const handleResolveRebaseConflict = useCallback(
     async (conflict: GitConflict, ownerGuard = () => {}) => {
+      const view = latestView.current;
       const request = { version: current.current.version };
       const assertCurrent = () => {
         ownerGuard();
@@ -127,7 +133,7 @@ export function useAgentStudioRebaseConflictResolution({
         assertCurrent,
       );
     },
-    [handleResolveGitConflict, scheduleQueryUpdate, view, assertSessionCanSend, workspaceId],
+    [handleResolveGitConflict, scheduleQueryUpdate, assertSessionCanSend, workspaceId],
   );
 
   return {

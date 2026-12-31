@@ -1,3 +1,4 @@
+import { replaceEqualDeep } from "@tanstack/react-query";
 import type { ClientFeedback } from "../../../platform/client-feedback";
 import {
   type AcceptedAgentInput,
@@ -72,7 +73,7 @@ const withSendScope = (
   }
   return {
     ...session,
-    sessionAssociation: transition.association,
+    sessionAssociation: replaceEqualDeep(session.sessionAssociation, transition.association),
   };
 };
 

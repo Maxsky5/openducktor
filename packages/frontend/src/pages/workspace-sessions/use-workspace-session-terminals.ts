@@ -7,6 +7,7 @@ import {
   sessionSubjectId,
   type SessionWorkFolder,
 } from "@openducktor/frontend-core/workspace-sessions/session-work-folder";
+import { useSharedValue } from "@openducktor/frontend-core/lib/use-shared-value";
 import {
   type TerminalScope,
   useTerminals,
@@ -49,5 +50,8 @@ export function useWorkspaceSessionTerminals({
       folder,
     });
   }, [folder, runnerId, subject, workspaceId]);
-  return useTerminals({ scope, isScopeLoading: false }, { terminalBridge: terminals });
+  return useTerminals(
+    { scope: useSharedValue(scope), isScopeLoading: false },
+    { terminalBridge: terminals },
+  );
 }

@@ -1,6 +1,7 @@
 import type { RepositoryGitProviderContext, RuntimeDescriptor } from "@openducktor/contracts";
 import { useWorkspaceStateContext } from "@/state/app-state-contexts";
 import { useMemo } from "react";
+import { useStableAgentSessionIdentity } from "@openducktor/frontend-core/lib/use-stable-agent-session-identity";
 import { useAgentSessionReadModelStateContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import { deriveSessionlessTaskTranscriptState } from "@openducktor/frontend-core/sessions/agent-orchestrator/transcript/session-transcript-state";
 import { resolvePullRequestReviewAvailability } from "@openducktor/frontend-core/review/pull-request-review-availability";
@@ -18,6 +19,7 @@ import { buildAgentStudioSelectedSessionContext } from "./selected-session/selec
 import type { SelectAgentStudioSelection } from "./shell/agent-studio-selection-state";
 import { useAgentStudioChatSettings } from "@openducktor/frontend-core/sessions/composer/use-agent-studio-chat-settings";
 import { useAgentStudioArtifacts } from "./use-agent-studio-artifacts";
+import { buildWorkflowModelContext } from "./use-agent-studio-page-model-builders";
 import { useAgentStudioPageModels } from "./use-agent-studio-page-models";
 import type { AgentStudioSelectionControllerResult } from "./use-agent-studio-selection-controller";
 import { useAgentStudioSessionActions } from "./use-agent-studio-session-actions";
@@ -179,6 +181,31 @@ export function useAgentStudioOrchestrationController({
     activeWorkspaceId ? { workspaceId: activeWorkspaceId } : null,
     view.selectedTask,
   );
+  const { role, selectedTask, sessionsForTask } = view;
+  const selectedSessionIdentity = useStableAgentSessionIdentity(selectedSession.identity);
+  const workflow = useMemo(
+    () =>
+      buildWorkflowModelContext({
+        selectedTask,
+        sessionsForTask,
+        selectedSessionIdentity,
+        role,
+        roleLabelByRole,
+        gitProviderContext,
+        gitProviderReadError,
+        mergedTarget,
+      }),
+    [
+      gitProviderContext,
+      gitProviderReadError,
+      mergedTarget,
+      role,
+      roleLabelByRole,
+      selectedSessionIdentity,
+      selectedTask,
+      sessionsForTask,
+    ],
+  );
   const selectedSessionContext = useMemo(
     () =>
       buildAgentStudioSelectedSessionContext({
@@ -194,16 +221,9 @@ export function useAgentStudioOrchestrationController({
           approvalReplyErrorByRequestId: sessionActions.approvalReplyErrorByRequestId,
           onReplyApproval: sessionActions.onReplyApproval,
         },
-        roleLabelByRole,
-        gitProviderContext,
-        gitProviderReadError,
-        mergedTarget,
+        workflow,
       }),
     [
-      gitProviderContext,
-      gitProviderReadError,
-      mergedTarget,
-      roleLabelByRole,
       selectedSession,
       sessionActions.approvalReplyErrorByRequestId,
       sessionActions.isSubmittingApprovalByRequestId,
@@ -211,6 +231,7 @@ export function useAgentStudioOrchestrationController({
       sessionActions.onReplyApproval,
       sessionActions.onSubmitQuestionAnswers,
       view,
+      workflow,
     ],
   );
 

@@ -634,7 +634,7 @@ const AgentChatTranscript = memo(function AgentChatTranscript({
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
   const showsPendingFirstMessage = pendingFirstMessage !== null && userMessageAnchors.length === 0;
   const pendingMessageRef = usePendingMessageGlide({
-    isPending: showsPendingFirstMessage,
+    pendingMessage: showsPendingFirstMessage ? pendingFirstMessage : null,
     userRowKey: userMessageAnchors[0]?.rowKey ?? null,
     turnsRef,
   });

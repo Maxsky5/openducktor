@@ -19,7 +19,7 @@ import {
   releaseSessionDraftTools,
   removeDraftComments,
 } from "../drafts/session-draft-tools";
-import { updateWorkspaceSessionQueries } from "../queries/workspace-sessions";
+import { applyLaunchedWorkspaceSession } from "../queries/workspace-sessions";
 import {
   createInlineCommentDraftStore,
   sessionCommentOwnerKey,
@@ -117,7 +117,7 @@ export const createClientConnection = ({
     isCurrent: (id, handoff) => isStartupPreparedHandoffCurrent(queryClient, id, handoff),
     release: (id) => releaseStartupPreparationAttempt(queryClient, id),
     onWorkspaceOwnershipSaved: ({ workspaceId, record }) => {
-      updateWorkspaceSessionQueries(queryClient, workspaceId, record);
+      applyLaunchedWorkspaceSession(queryClient, workspaceId, record);
     },
   });
   const chatDrafts = createAgentChatDraftStore({

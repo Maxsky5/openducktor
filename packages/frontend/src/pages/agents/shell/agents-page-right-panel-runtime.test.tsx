@@ -4,6 +4,8 @@ import { render } from "@testing-library/react";
 import { QueryProvider } from "@/test-utils/query-provider";
 import { filesystemQueryKeys } from "@openducktor/frontend-core/queries/filesystem";
 import { createTestClientConnection } from "@openducktor/frontend-core/test-support/test-client-connection";
+import { createAgentSessionsStore } from "@openducktor/frontend-core/sessions/agent-sessions-store";
+import { AgentSessionsContext } from "@openducktor/frontend-core/sessions/session-contexts";
 import * as refreshModule from "@/features/agent-studio-build-tools/use-agent-studio-build-worktree-refresh";
 import {
   AgentsPageBuildWorktreeRefreshRuntime,
@@ -31,11 +33,13 @@ test("forwards a builder refresh while the right panel is open", async () => {
   const refreshWorktree = mock<NonNullable<WorktreeRefreshRef["current"]>>(async () => {});
   const refreshWorktreeRef: WorktreeRefreshRef = { current: refreshWorktree };
   render(
-    <AgentsPageBuildWorktreeRefreshRuntime
-      isPanelOpen
-      selectedView={{ role: "build", loadedSession: null }}
-      refreshWorktreeRef={refreshWorktreeRef}
-    />,
+    <AgentSessionsContext value={createAgentSessionsStore("workspace-1")}>
+      <AgentsPageBuildWorktreeRefreshRuntime
+        isPanelOpen
+        selectedView={{ role: "build", sessionIdentity: null }}
+        refreshWorktreeRef={refreshWorktreeRef}
+      />
+    </AgentSessionsContext>,
   );
 
   const args = useBuildWorktreeRefreshMock.mock.calls[0]?.[0];
@@ -70,11 +74,13 @@ test("invalidates the visible file when the panel is hidden", async () => {
   queryClient.setQueryData(unrelatedFileQueryKey, { content: "other" });
   render(
     <QueryProvider connection={connection}>
-      <AgentsPageSelectedFileRefreshRuntime
-        runnerId={TEST_RUNNER_ID}
-        rootPaths={[selectedFile.rootPath]}
-        selectedView={{ role: "build", loadedSession: null }}
-      />
+      <AgentSessionsContext value={createAgentSessionsStore("workspace-1")}>
+        <AgentsPageSelectedFileRefreshRuntime
+          runnerId={TEST_RUNNER_ID}
+          rootPaths={[selectedFile.rootPath]}
+          selectedView={{ role: "build", sessionIdentity: null }}
+        />
+      </AgentSessionsContext>
     </QueryProvider>,
   );
 

@@ -1,4 +1,4 @@
-/* Smooth entry transitions for inline startup and draft handoff reveals. */
+/* Smooth entry transitions for inline startup. */
 .inline-startup-enter {
   opacity: 1;
   transform: translateY(0);
@@ -9,19 +9,6 @@
   @starting-style {
     opacity: 0;
     transform: translateY(-4px);
-  }
-}
-
-.session-smooth-reveal {
-  opacity: 1;
-  transform: translateY(0);
-  transition:
-    opacity 180ms cubic-bezier(0.23, 1, 0.32, 1),
-    transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
-
-  @starting-style {
-    opacity: 0;
-    transform: translateY(4px);
   }
 }
 
@@ -41,7 +28,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .inline-startup-enter,
-  .session-smooth-reveal,
   .session-header-reveal {
     transition: none;
   }

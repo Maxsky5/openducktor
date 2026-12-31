@@ -6,7 +6,9 @@ import {
   fromPersistedSessionRecord,
   toPersistedSessionIdentity,
   toPersistedSelectedModel,
+  toPersistedSessionView,
 } from "./persistence";
+import { createAgentSessionCollection, replaceAgentSession } from "../../agent-session-collection";
 import { TEST_RUNNER_ID } from "../../../test-support/runner-fixture";
 import { agentSessionRecordFixture } from "../../../test-support/agent-session-record-fixture";
 
@@ -34,6 +36,16 @@ describe("agent-orchestrator/support/persistence", () => {
     expect(loadedSession.pendingQuestions).toEqual([]);
     expect(sessionMessagesToArray(loadedSession)).toEqual([]);
     expect(loadedSession.selectedModel).toEqual(recordFixture.selectedModel);
+  });
+
+  test("a saved record that changes nothing keeps the session of the store", () => {
+    const view = (record: AgentSessionRecord, current?: AgentSessionState) =>
+      toPersistedSessionView({ workspaceId: "workspace-1", taskId: "task-1", record, current });
+    const current = view(recordFixture, view(recordFixture));
+    const collection = createAgentSessionCollection([current]);
+    // Each read gives new objects with the same values.
+    const again = view(structuredClone({ ...recordFixture, lastActivityAt: 5 }), current);
+    expect(replaceAgentSession(collection, again)).toBe(collection);
   });
 
   test("keeps the selected speed through load and persistence", () => {

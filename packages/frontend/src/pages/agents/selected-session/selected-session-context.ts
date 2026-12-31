@@ -1,7 +1,4 @@
-import type {
-  RepositoryGitProviderContext,
-  RuntimeApprovalReplyOutcome,
-} from "@openducktor/contracts";
+import type { RuntimeApprovalReplyOutcome } from "@openducktor/contracts";
 import {
   getAgentSessionWaitingInputPlaceholder,
   hasAgentSessionPendingApprovals,
@@ -16,10 +13,7 @@ import type {
   AgentApprovalRequest,
   AgentQuestionRequest,
 } from "@openducktor/frontend-core/types/agent-orchestrator";
-import {
-  buildWorkflowModelContext,
-  type WorkflowModelContext,
-} from "../use-agent-studio-page-model-builders";
+import type { WorkflowModelContext } from "../use-agent-studio-page-model-builders";
 import type { AgentStudioSelectedSessionState } from "./selected-session-state";
 import type {
   WorkflowRoleId as AgentRole,
@@ -60,11 +54,8 @@ export type AgentStudioSelectedSessionContextInput = {
     approvalReplyErrorByRequestId: Record<string, string>;
     onReplyApproval: (requestId: string, outcome: RuntimeApprovalReplyOutcome) => Promise<void>;
   };
-  roleLabelByRole: Record<AgentRole, string>;
-  gitProviderContext?: RepositoryGitProviderContext | undefined;
-  gitProviderReadError?: string | null;
-  /** The target that the task branch is merged into. */
-  mergedTarget?: string | null;
+  /** From `buildWorkflowModelContext`. A new message does not change it. */
+  workflow: WorkflowModelContext;
 };
 
 export const buildAgentStudioSelectedSessionContext = ({
@@ -74,22 +65,9 @@ export const buildAgentStudioSelectedSessionContext = ({
   sessionsForTask,
   selectedSession,
   sessionActions,
-  roleLabelByRole,
-  gitProviderContext,
-  gitProviderReadError = null,
-  mergedTarget = null,
+  workflow,
 }: AgentStudioSelectedSessionContextInput): AgentStudioSelectedSessionContext => {
-  const { identity: selectedSessionIdentity, loadedSession } = selectedSession;
-  const workflow = buildWorkflowModelContext({
-    selectedTask,
-    sessionsForTask,
-    selectedSessionIdentity,
-    role,
-    roleLabelByRole,
-    gitProviderContext,
-    gitProviderReadError,
-    mergedTarget,
-  });
+  const { loadedSession } = selectedSession;
   const pendingApprovalRequests =
     loadedSession?.pendingApprovals ?? EMPTY_PENDING_APPROVAL_REQUESTS;
   const pendingQuestionRequests =
