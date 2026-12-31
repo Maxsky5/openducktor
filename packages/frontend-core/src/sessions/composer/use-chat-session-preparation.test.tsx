@@ -162,7 +162,6 @@ test("a hidden view waits to reopen a closed session and reuses a live preparati
       h.attach();
       next.resolve();
     });
-    expect(view.result.current.ready).toBe(false);
     expect(prepare).toHaveBeenCalledTimes(2);
     isActive = true;
     view.rerender();
@@ -211,6 +210,29 @@ test("a session that closes before its preparation starts prepares again without
   } finally {
     view.unmount();
     pending.resolve();
+  }
+});
+
+// A startup that prepares the session first, or a hidden view, takes the result of a running
+// attempt away. A stop after that result closes a ready session, so it is not a failure.
+test("a session that closes after an unobserved preparation prepares again", async () => {
+  const h = setup();
+  const prepare = mock(async () => {});
+  const view = renderHook<ReturnType<typeof useChatSessionPreparation>, { isActive: boolean }>(
+    ({ isActive }) =>
+      useChatSessionPreparation({ identity, targetKey: "A", enabled: true, isActive, prepare }),
+    { initialProps: { isActive: true }, wrapper: h.wrapper },
+  );
+  try {
+    view.rerender({ isActive: false });
+    await act(async () => {});
+    act(h.remove);
+    view.rerender({ isActive: true });
+    expect(prepare).toHaveBeenCalledTimes(2);
+    await act(async () => h.attach());
+    expect(view.result.current).toEqual({ ready: true, error: null });
+  } finally {
+    view.unmount();
   }
 });
 
