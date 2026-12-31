@@ -1,3 +1,4 @@
+import { createTabDownloads } from "./chrome-downloads";
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import {
@@ -26,7 +27,7 @@ import {
   CHROME_FOR_TESTING_VERSION,
   selectChromeForTestingArchive,
 } from "./chrome-for-testing-pin";
-import { type ChromeLauncher, launchChromeProcess } from "./chrome-process";
+import { ChromeLaunchError, type ChromeLauncher, launchChromeProcess } from "./chrome-process";
 import {
   type ChromeWorkspaceBrowser,
   startChromeWorkspaceBrowser,
@@ -34,13 +35,16 @@ import {
 
 export type ChromeForTestingBrowserEngineOptions = {
   /** The OpenDucktor config root. The browser and the workspace profiles live in `browser/`. */
+  readonly defaultUserPage?: "host" | "frame";
   readonly configRoot: string;
   readonly platform: NodeJS.Platform;
   readonly arch: NodeJS.Architecture;
+  readonly noSandbox?: boolean;
 };
 
 /** The parts of the engine that touch the network, the archive tool, and Chrome. */
 export type ChromeForTestingEngineDependencies = {
+  readonly defaultUserPage?: "host" | "frame";
   readonly configRoot: string;
   readonly platform: NodeJS.Platform;
   /** The host platform name in the `unsupported_platform` state, for example `linux-arm64`. */
@@ -74,28 +78,43 @@ const READY_STATE: BrowserEngineState = {
 export const createChromeForTestingBrowserEngine = (
   options: ChromeForTestingBrowserEngineOptions,
 ): Effect.Effect<BrowserEnginePort, BrowserEngineError> => {
-  const archive = selectChromeForTestingArchive(options.platform, options.arch);
   return makeChromeForTestingBrowserEngine({
+    defaultUserPage: options.defaultUserPage ?? "frame",
     configRoot: options.configRoot,
     platform: options.platform,
     hostPlatformName: `${options.platform}-${options.arch}`,
-    installation:
-      archive === null
-        ? null
-        : createChromeForTestingInstallation({
-            configRoot: options.configRoot,
-            archive,
-            fetch: (url, init) => fetch(url, init),
-            extract: createSystemArchiveExtractor({
-              systemCommands: createSystemCommandRunner({ platform: options.platform }),
-              platform: options.platform,
-              systemRoot: process.env.SystemRoot,
-            }),
-          }),
-    launch: launchChromeProcess,
+    installation: chromeInstallation(options),
+    launch: (input) =>
+      launchChromeProcess({ ...input, noSandbox: options.noSandbox === true }).pipe(
+        Effect.mapError((error) =>
+          options.platform !== "linux"
+            ? error
+            : new ChromeLaunchError({
+                ...error,
+                message: `${error.message} Run openducktor browser setup --config-dir '${options.configRoot.replaceAll("'", "'\\''")}'.`,
+              }),
+        ),
+      ),
   });
 };
 
+export { CHROME_FOR_TESTING_DEBIAN_PACKAGES } from "./chrome-for-testing-pin";
+export { launchChromeProcess } from "./chrome-process";
+export const chromeInstallation = (options: ChromeForTestingBrowserEngineOptions) => {
+  const archive = selectChromeForTestingArchive(options.platform, options.arch);
+  return archive === null
+    ? null
+    : createChromeForTestingInstallation({
+        configRoot: options.configRoot,
+        archive,
+        fetch: (url, init) => fetch(url, init),
+        extract: createSystemArchiveExtractor({
+          systemCommands: createSystemCommandRunner({ platform: options.platform }),
+          platform: options.platform,
+          systemRoot: process.env.SystemRoot,
+        }),
+      });
+};
 /** Builds the engine from its dependencies. `createChromeForTestingBrowserEngine` supplies them. */
 export const makeChromeForTestingBrowserEngine = (
   deps: ChromeForTestingEngineDependencies,
@@ -129,6 +148,7 @@ export const makeChromeForTestingBrowserEngine = (
       emit({ type: "state_changed", state: next });
     };
 
+    const files = createTabDownloads();
     const workspaces = new Map<string, ChromeWorkspaceBrowser>();
     const gate = createSerialGate();
     let installRun: InstallRun | null = null;
@@ -219,6 +239,7 @@ export const makeChromeForTestingBrowserEngine = (
         const browser: ChromeWorkspaceBrowser = yield* startChromeWorkspaceBrowser({
           workspaceId,
           chrome,
+          files,
           emit,
           onUnexpectedExit: () => {
             if (workspaces.get(workspaceId) === browser) workspaces.delete(workspaceId);
@@ -329,7 +350,16 @@ export const makeChromeForTestingBrowserEngine = (
 
     const closeTab: BrowserEnginePort["closeTab"] = (tabId) =>
       Effect.gen(function* () {
-        const browser = yield* browserOfTab(tabId, "browser.closeTab");
+        const browser = findBrowserOfTab(tabId);
+        if (!browser) {
+          yield* files.close(tabId);
+          return yield* new BrowserEngineError({
+            code: "tab_not_found",
+            operation: "browser.closeTab",
+            tabId,
+            message: `Browser tab ${tabId} does not exist.`,
+          });
+        }
         yield* gate.run(
           browser.workspaceId,
           Effect.gen(function* () {
@@ -367,9 +397,9 @@ export const makeChromeForTestingBrowserEngine = (
       installer,
       windows: null,
       devTools: null,
-      // No user sees its pages, so nothing pans.
+      // Live clients pan the picture on their device.
       panels: null,
-      showsPagesToUser: false,
+      defaultUserPage: deps.defaultUserPage ?? "frame",
       state: () => state,
       createTab,
       closeTab,
@@ -414,6 +444,9 @@ export const makeChromeForTestingBrowserEngine = (
           yield* Effect.forEach(browsers, (browser) => browser.stop(), {
             concurrency: "unbounded",
           });
+          yield* files
+            .dispose()
+            .pipe(Effect.catch((cause) => Effect.sync(() => console.error(cause.message))));
         }),
     };
     return engine;

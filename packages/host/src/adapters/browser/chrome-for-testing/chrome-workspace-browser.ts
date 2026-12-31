@@ -1,3 +1,5 @@
+import { attachedToTargetSchema, createTargetResultSchema } from "./chrome-target-schemas";
+import { chromeDownloads, type createTabDownloads } from "./chrome-downloads";
 import { randomUUID } from "node:crypto";
 import {
   BROWSER_BLANK_URL,
@@ -9,7 +11,7 @@ import {
   sameBrowserPageSize,
 } from "@openducktor/contracts";
 import { Deferred, Effect, Exit, FiberSet, Scope } from "effect";
-import { z } from "zod";
+import type { z } from "zod";
 import {
   BrowserEngineError,
   type BrowserEngineEvent,
@@ -34,24 +36,12 @@ import type { ChromeProcess } from "./chrome-process";
 
 const TARGET_READY_TIMEOUT_MS = 10_000;
 
-const attachedToTargetSchema = z.object({
-  sessionId: z.string(),
-  targetInfo: z.object({
-    targetId: z.string(),
-    type: z.string(),
-    url: z.string(),
-    openerId: z.string().optional(),
-    canAccessOpener: z.boolean().optional(),
-  }),
-  waitingForDebugger: z.boolean(),
-});
-const createTargetResultSchema = z.object({ targetId: z.string() });
-
 type ChromeWorkspaceBrowserInput = {
   readonly workspaceId: string;
   readonly chrome: ChromeProcess;
+  readonly files: ReturnType<typeof createTabDownloads>;
   readonly emit: (event: BrowserEngineEvent) => void;
-  /** Called once when Chrome ends without `stop`, after the `tab_ended` events. */
+  /** Called once when Chrome ends without `stop`, after the `tab_detached` events. */
   readonly onUnexpectedExit: () => void;
 };
 
@@ -145,9 +135,11 @@ export const startChromeWorkspaceBrowser = (
         tabId: null,
         historyRestart: "none",
         mainDocumentUrl: null,
+        frames: new Set(),
         contexts: new Map(),
         permissionRequests: new Map(),
         viewport: null,
+        hasSharedWindow: false,
       };
       targets.set(target.targetId, target);
       sessions.set(target.sessionId, target);
@@ -156,8 +148,7 @@ export const startChromeWorkspaceBrowser = (
         yield* setUpChromePageTarget(connection, target.sessionId);
         if (targetInfo.openerId !== undefined) {
           const opener = targets.get(targetInfo.openerId);
-          const openerTabId = opener?.tabId ?? null;
-          if (openerTabId === null) {
+          if (!opener || opener.tabId === null) {
             // A popup belongs to the owner of its opener tab. The opener closed, so nobody owns it.
             forget(target);
             yield* cdpCommand(connection, "", "Target.closeTarget", {
@@ -167,13 +158,15 @@ export const startChromeWorkspaceBrowser = (
           }
           const tabId = randomUUID();
           // A popup tab starts with the page size of its opener, before its page runs.
-          target.viewport = opener?.viewport ?? null;
+          opener.hasSharedWindow = true;
+          target.hasSharedWindow = true;
+          target.viewport = opener.viewport;
           yield* applyChromeViewport(connection, target.sessionId, target.viewport);
           target.tabId = tabId;
           tabs.set(tabId, target);
           emit({
             type: "popup_opened",
-            openerTabId,
+            openerTabId: opener.tabId,
             tabId,
             url: targetInfo.url.length > 0 ? targetInfo.url : BROWSER_BLANK_URL,
             surface: "panel",
@@ -192,7 +185,22 @@ export const startChromeWorkspaceBrowser = (
       );
     };
 
+    const downloads = yield* chromeDownloads(
+      input.files,
+      emit,
+      connection,
+      (frame) =>
+        Array.from(tabs.values()).find((tab) => tab.targetId === frame || tab.frames.has(frame))
+          ?.tabId ?? null,
+    ).pipe(Effect.onError(() => chrome.stop()));
+    yield* Scope.addFinalizer(
+      scope,
+      downloads.dispose.pipe(
+        Effect.catch((cause) => Effect.sync(() => console.error(cause.message))),
+      ),
+    );
     const onRootEvent = (event: CdpEvent): void => {
+      downloads.handle(event);
       switch (event.method) {
         case "Target.attachedToTarget": {
           const params = attachedToTargetSchema.parse(event.params);
@@ -220,19 +228,20 @@ export const startChromeWorkspaceBrowser = (
     });
 
     /**
-     * Ends tab handling. A stop detaches each tab, so its saved state comes back after a restart. A
-     * Chrome exit ends each tab, because its page is gone and nothing can attach it again.
+     * Ends tab handling. A stop detaches each tab, so its saved state comes back after a restart. An
+     * unexpected exit leaves a retryable tab.
      */
-    const releaseTabs = (type: "tab_detached" | "tab_ended"): void => {
+    const releaseTabs = (error?: string): void => {
       stopping = true;
       unsubscribe();
-      for (const tabId of tabs.keys()) emit({ type, tabId });
+      for (const tabId of tabs.keys())
+        emit({ type: "tab_detached", tabId, ...(error && { error }) });
       tabs.clear();
     };
 
     const removeExitListener = chrome.onExit(() => {
       if (stopping) return;
-      releaseTabs("tab_ended");
+      releaseTabs("Chrome stopped unexpectedly. Retry to restart the page.");
       // Closing the scope only interrupts the background work of this browser. Nothing waits for it.
       Effect.runFork(Scope.close(scope, Exit.void));
       input.onUnexpectedExit();
@@ -242,7 +251,7 @@ export const startChromeWorkspaceBrowser = (
       Effect.gen(function* () {
         if (stopping) return;
         removeExitListener();
-        releaseTabs("tab_detached");
+        releaseTabs();
         yield* Scope.close(scope, Exit.void);
         yield* chrome.stop();
       });
@@ -254,8 +263,7 @@ export const startChromeWorkspaceBrowser = (
         flatten: true,
         filter: [{ type: "page" }],
       });
-      // Agent tabs of the web runner have no user who could take a downloaded file.
-      yield* cdpCommand(connection, "", "Browser.setDownloadBehavior", { behavior: "deny" });
+      yield* downloads.setup;
     });
     yield* rootSetUp.pipe(
       Effect.tapError(() => stop()),
@@ -347,6 +355,7 @@ export const startChromeWorkspaceBrowser = (
     const closeTab = (tabId: string) =>
       Effect.gen(function* () {
         const target = tabs.get(tabId);
+        yield* downloads.close(tabId);
         const ended = endedTabs.delete(tabId);
         if (!target && !ended) {
           return yield* new BrowserEngineError({
@@ -387,6 +396,13 @@ export const startChromeWorkspaceBrowser = (
       Effect.acquireRelease(
         Effect.gen(function* () {
           const target = yield* requireTab(tabId, "browser.openSession");
+          // Switching tabs can reset the capture surface to the window size while
+          // innerWidth and innerHeight still report the emulated viewport.
+          if (target.hasSharedWindow) {
+            yield* applyChromeViewport(connection, target.sessionId, target.viewport).pipe(
+              Effect.mapError(commandError("restore the page size", tabId)),
+            );
+          }
           return yield* Effect.tryPromise({
             try: () =>
               attachCdpTargetSession(connection, {

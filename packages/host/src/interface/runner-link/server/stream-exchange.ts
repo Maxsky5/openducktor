@@ -73,6 +73,10 @@ export const createStreamExchange = ({
         Effect.ensuring(Effect.sync(() => pending?.reset("The runner stream request ended."))),
       );
     });
-    return resource.purpose === "terminal" ? exchange : transfers.withPermit(exchange);
+    return resource.purpose === "terminal" ||
+      resource.purpose === "browser_view" ||
+      resource.purpose === "port"
+      ? exchange
+      : transfers.withPermit(exchange);
   };
 };

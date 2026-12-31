@@ -265,7 +265,7 @@ The `odt_browser_*` tools let an agent use the browser tabs of its task or Works
 
 The server lists a browser tool only when `ODT_ALLOWED_TOOLS` names it. A client without `ODT_ALLOWED_TOOLS` gets every other tool. Managed runtimes always set `ODT_ALLOWED_TOOLS`.
 
-The runner finds the task or Workspace Session of a call from the runtime session that made it, and the server reads its saved owner. Tool input never selects it. The MCP server reads the calling session from the runtime.
+The runner finds the task or Workspace Session of a call from the runtime session that made it. The server verifies its saved owner. During a temporary outage, the runner uses the [verified browser owner](mcp-runtime-security.md#browser-tool-callers) for existing tabs. Tool input never selects it. The MCP server reads the calling session from the runtime.
 
 The `mcpCaller` field of `RUNTIME_HOST_TRAITS_BY_KIND` names the source. The MCP server reads it for `ODT_RUNTIME_KIND` and needs no runtime-specific code.
 

@@ -3,7 +3,7 @@ import { createServer, request as httpRequest, type Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
 import { z } from "zod";
-import { createBrowserPreviewProxies } from "./browser-preview-proxy";
+import { createBrowserPreviewProxies } from "@openducktor/remote-host/browser-preview-proxy";
 
 const APP_ORIGIN = "http://localhost:5555";
 

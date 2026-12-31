@@ -1,3 +1,4 @@
+import { missingBrowserPackages } from "./browser-setup";
 import { expect, test } from "bun:test";
 import { randomUUID, randomBytes } from "node:crypto";
 import { parseServiceOptions } from "./service-options";
@@ -75,4 +76,29 @@ test("standalone profiles separate registration and reconnect and never echo a t
   ).toThrow("profile");
   expect(() => parseServiceOptions(["runner", "--token", token])).toThrow("--server");
   expect(() => parseServiceOptions(["runner", "--token", token])).not.toThrow(token);
+});
+
+test("browser setup uses the runner folder options and always checks the sandbox", () => {
+  expect(parseServiceOptions(["browser", "setup", "--profile", "team"])).toMatchObject({
+    mode: "browser",
+    profile: "team",
+  });
+  expect(() =>
+    parseServiceOptions(["browser", "setup", "--profile", "team", "--config-dir", "/config"]),
+  ).toThrow();
+  expect(() => parseServiceOptions(["browser", "setup", "--no-browser-sandbox"])).toThrow();
+  expect(parseServiceOptions(["runner", "--no-browser-sandbox"])).toMatchObject({
+    noSandbox: true,
+  });
+  expect(parseServiceOptions(["runner"])).not.toHaveProperty("noSandbox");
+});
+test("the Linux package list uses the distribution names and skips installed libraries", () => {
+  const missing = missingBrowserPackages(
+    new Set(["libglib2.0-0t64", "libgbm1"]),
+    new Set(["libcups2t64"]),
+  );
+  expect(missing).toContain("libcups2t64");
+  expect(missing).not.toContain("libcups2");
+  expect(missing).not.toContain("libglib2.0-0");
+  expect(missing).not.toContain("libgbm1");
 });

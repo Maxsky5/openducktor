@@ -35,7 +35,6 @@ describe("launchChromeProcess", () => {
       );
       expect(failure.missingLibraries).toEqual(["libgbm.so.1"]);
       expect(failure.message).toContain("libgbm.so.1");
-      expect(failure.message).toContain("sudo apt-get install -y");
     },
   );
 

@@ -120,6 +120,12 @@ export const createBrowserServiceHarness = (
   };
   let nextId = 0;
   const service = createBrowserService({
+    files: {
+      stage: () => Effect.die("Unexpected upload"),
+      discard: () => Effect.void,
+      upload: (_, paths) => Effect.succeed(paths),
+      close: () => Effect.void,
+    },
     runnerId: TEST_RUNNER_ID,
     engine: engineDouble.engine,
     automation: input.automation ?? unusedAutomation,

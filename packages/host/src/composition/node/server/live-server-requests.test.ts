@@ -386,6 +386,10 @@ describe("live server requests", () => {
       ]);
       expect(published).toEqual([
         {
+          channel: "openducktor://browser-event",
+          payload: { type: "tabs_not_saved", runnerId, message: "Remote browser" },
+        },
+        {
           channel: "openducktor://runtime-changed",
           payload: { type: "runtime_impact_changed", runtimeKinds: ["opencode"], runnerId },
         },

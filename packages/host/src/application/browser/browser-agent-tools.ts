@@ -40,10 +40,7 @@ const ACTION_TIMEOUT_MS = 10_000;
 type MarkedAction = "click" | "hover" | "type";
 
 export type BrowserAgentToolsInput = {
-  engine: Pick<
-    BrowserEnginePort,
-    "kind" | "state" | "installer" | "subscribe" | "showsPagesToUser" | "holdWake"
-  >;
+  engine: Pick<BrowserEnginePort, "kind" | "state" | "installer" | "subscribe" | "holdWake">;
   registry: BrowserTabRegistry;
   prompts: BrowserPromptBook;
   tabs: BrowserTabService;
@@ -73,7 +70,7 @@ export const createBrowserAgentTools = ({
       .map((record) => record.summary);
 
   const viewports = createBrowserAgentViewports({ engine, registry, tabs });
-  const { checkCertificate, checkDialog } = createBrowserAgentPageChecks({ engine, prompts });
+  const { checkCertificate, checkDialog } = createBrowserAgentPageChecks({ prompts });
 
   /** Waits until the tab loads or closes, or until the time limit. It follows registry events. */
   const waitForLoad = (tabId: string): Effect.Effect<void> =>

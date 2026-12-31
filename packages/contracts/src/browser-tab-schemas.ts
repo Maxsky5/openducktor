@@ -134,6 +134,12 @@ const browserDialogTypeSchema = z.enum(["alert", "confirm", "prompt", "beforeunl
 export type BrowserDialogType = z.infer<typeof browserDialogTypeSchema>;
 
 const promptIdSchema = nonBlankString;
+export const BROWSER_FILE_LIMIT = 20;
+export const browserUploadSchema = z.strictObject({
+  tabId: browserTabIdSchema,
+  promptId: promptIdSchema,
+});
+export type BrowserUpload = z.infer<typeof browserUploadSchema>;
 
 const browserPromptSchema = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -188,7 +194,7 @@ const browserPromptAnswerSchema = z.discriminatedUnion("kind", [
   /** Host file paths. An empty list cancels the chooser and leaves the input unchanged. */
   z.strictObject({
     kind: z.literal("file_chooser"),
-    paths: z.array(withMaxUtf16Length(z.string().min(1), 32_768)).max(20),
+    paths: z.array(withMaxUtf16Length(z.string().min(1), 32_768)).max(BROWSER_FILE_LIMIT),
   }),
   z.strictObject({ kind: z.literal("leave_page"), leave: z.boolean() }),
 ]);
@@ -199,6 +205,7 @@ export type BrowserDownloadState = z.infer<typeof browserDownloadStateSchema>;
 
 const browserDownloadSchema = z.strictObject({
   downloadId: nonBlankString,
+  file: z.strictObject({ rootPath: nonBlankString, relativePath: nonBlankString }).optional(),
   url: browserUrlSchema,
   fileName: nonBlankString,
   state: browserDownloadStateSchema,
@@ -320,6 +327,10 @@ export const browserTabSummarySchema = z.strictObject({
    * a client reads that as null.
    */
   viewport: browserViewportSchema.nullable().default(null),
+  fitSize: z
+    .strictObject({ width: z.int().positive(), height: z.int().positive() })
+    .nullable()
+    .optional(),
 });
 export type BrowserTabSummary = z.infer<typeof browserTabSummarySchema>;
 
@@ -336,16 +347,30 @@ const browserNoticeSchema = z.discriminatedUnion("kind", [
 export type BrowserNotice = z.infer<typeof browserNoticeSchema>;
 
 export const browserHostEventSchema = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("tab_upserted"), tab: browserTabSummarySchema }),
   z.strictObject({
+    runnerId: runnerIdSchema.optional(),
+    type: z.literal("tab_upserted"),
+    tab: browserTabSummarySchema,
+  }),
+  z.strictObject({
+    runnerId: runnerIdSchema.optional(),
     type: z.literal("tab_closed"),
     tabId: browserTabIdSchema,
     owner: browserTabOwnerSchema,
   }),
-  z.strictObject({ type: z.literal("engine_changed"), state: browserEngineStateSchema }),
-  /** The host could not save the tab list. The tabs work, but they do not come back after a restart. */
-  z.strictObject({ type: z.literal("tabs_not_saved"), message: nonBlankString }),
   z.strictObject({
+    runnerId: runnerIdSchema.optional(),
+    type: z.literal("engine_changed"),
+    state: browserEngineStateSchema,
+  }),
+  /** The host could not save the tab list. The tabs work, but they do not come back after a restart. */
+  z.strictObject({
+    runnerId: runnerIdSchema.optional(),
+    type: z.literal("tabs_not_saved"),
+    message: nonBlankString,
+  }),
+  z.strictObject({
+    runnerId: runnerIdSchema.optional(),
     type: z.literal("notice"),
     tabId: browserTabIdSchema,
     owner: browserTabOwnerSchema,
@@ -418,6 +443,7 @@ export const browserTabOpenRequestSchema = z
     tabId: browserTabIdSchema,
     /** Raw address bar text. `null` opens a blank tab. */
     address: withMaxUtf16Length(z.string(), BROWSER_URL_MAX_LENGTH).nullable(),
+    page: z.literal("host").optional(),
     draft: draftOwnerFlagSchema,
   })
   .refine(allowsDraftFlag, DRAFT_OWNER_ISSUE);

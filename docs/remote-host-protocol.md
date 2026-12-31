@@ -144,7 +144,7 @@ Forward `/api` and its child routes to the remote listener at `127.0.0.1:14327`.
 The proxy can retain the complete configured endpoint prefix or strip it to `/`.
 Forward the frontend origin to its frontend port.
 Do not forward the private local backend or its `/remote-access` and launcher routes.
-Preserve the query string of the channel upgrade. Forward WebSocket upgrades for `/channel`, `/terminal` and `/runner/link`. Preserve client subprotocols and runner `Authorization` headers. Allow streaming file responses. Exclude credentials from proxy logs. The server checks the request host and path. Forwarded addresses grant no authority.
+Preserve the query string of the channel upgrade. Forward WebSocket upgrades for `/channel`, `/terminal`, `/runner-stream` and `/runner/link`. Preserve client subprotocols and runner `Authorization` headers. Allow streaming file responses. Exclude credentials from proxy logs. The server checks the request host and path. Forwarded addresses grant no authority.
 Do not redirect work requests; configure clients with the final endpoint.
 Keep the configured browser origin and Host header in the allowlists.
 Native HTTP requests can omit Origin; browser headers do not identify a device.
@@ -205,6 +205,7 @@ Read [remote protocol versioning](remote-protocol-versioning.md) for the change 
 | `session.mentions.v1` | The host serves `session_directory_list` and runs the session tools. A `sessionIds` read returns `matches`, the entry of each requested ID, so a client reads all chips of a view in one request. A client without it shows no session rows in the `@` menu and keeps pasted session links as text. |
 | `session.directory_context.v1` | With `session.mentions.v1`, the host accepts the optional `context` field on `session_directory_list` to rank `@` session autocomplete for the active task or chat family and exclude the current session. A client without it omits `context` and filters the current session locally. |
 | `agent.assets.v1` | The host serves the agent asset commands: `agent_assets_list`, `agent_assets_mcp_connections`, `agent_asset_save`, `agent_asset_delete`, `agent_asset_set_enabled`, `agent_asset_mcp_sign_in`, and `agent_asset_mcp_sign_in_result`. A client without it hides the Agent assets page. |
+| `browser.remote.v1` | Live views, host pages, port streams and browser events from registered runners. A mobile client includes `tapId` on pointer release. Only that view receives the matching `tap_result` with the final focus state. A live view confirms a clipboard write with `cut_result` for Cut. File chooser uploads include `browserUpload` with `tabId` and `promptId` in `workspace_stage_local_attachment`. Check the server and runner separately. |
 | `browser.viewport.v1` | The host keeps a page size for each browser tab, reports it in `BrowserTabSummary.viewport`, and serves `browser_tab_set_viewport`. |
 | `git.pull_request_search.v1` | The host serves `repo_pull_requests_search`, the read of the `#` pull request picker of the composer. A client without it shows the picker with a notice to update the host. |
 | `workflows.designer.v1` | The host has the built-in `Workflow designer` role. It reads `expectedDraftUpdatedAtMs` and `expectedLatestVersion` in `workflow_draft_save`. |
@@ -260,6 +261,7 @@ The ID alone grants no access. Each live token belongs to its admission and reme
 | `POST R/connections` | Check compatibility and one authorization proof. |
 | `DELETE R/connections/current` | Release this live admission. |
 | `GET R/channel` | Upgrade to the [host channel](#host-channel). |
+| `GET R/runner-stream` | Upgrade to `openducktor-runner-stream.v1`. |
 | `GET R/terminal` | Upgrade to terminal protocol 3. |
 | `GET R/task-assets/{workspaceId}/{taskId}/{scope}/{assetId}` | Read a registered task asset. |
 | `GET R/media-preview/{streamId}` and `HEAD R/media-preview/{streamId}` | Read one authorized audio or video file or a byte range of it. |
@@ -275,6 +277,10 @@ Resource responses retain the host's access restrictions and private no-store he
 Shell functions `open_external_url`, `system_open_directory_in_tool`, and `system_open_file` are unavailable remotely.
 Remote `system_list_open_in_tools` calls return an empty list so clients do not offer host applications that they cannot launch.
 Launcher shutdown, installation, and updater controls have no remote routes.
+
+Each runner stream socket carries one stream. The client sends an `open` frame with `runnerId` and a `browser_view` or `port` resource. The server checks admission and registration, then relays the resource over the outbound runner link. Data frames carry at most 64 KiB. The server grants credit as the runner link accepts bytes. The socket ends on `end`, `failed`, disconnection or revocation. Each link has separate limits of 32 views and 128 ports. Pictures use bulk capacity. Input uses terminal priority.
+
+A runner with FFmpeg can advertise the optional `browser.video.vp8.v1` capability. A viewer can then send one `video` message with `codec: "vp8"` on its `browser_view` stream. Each subsequent encoded `picture` has `codec: "vp8"` and one raw VP8 frame in its body. The stream starts each video sequence with a key frame. The width and height in the message remain CSS dimensions. A picture without a codec is a JPEG. See [Live views](browser-tabs.md#live-views).
 
 Socket upgrades offer the route protocol, `openducktor-connection.<connectionId>`, and `openducktor-authorization.<connectionToken>`. The route protocol is `openducktor-channel.v1` for `R/channel` and `openducktor-terminal.v3` for `R/terminal`. The server verifies both tags and selects only the route protocol. HTTP connection and authorization fields, when present, must agree with the tags. Browser and native WebSockets use the live token in the tags. Saved credentials never enter subprotocols or URLs.
 Native upgrades can omit Origin or use the configured public endpoint origin.

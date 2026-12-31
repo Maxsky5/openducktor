@@ -1,3 +1,5 @@
+import { createBrowserVideo } from "../../../adapters/browser/browser-video";
+import { createBrowserTabFiles } from "../../../adapters/browser/files/browser-tab-files";
 import { Cause, Effect } from "effect";
 import { createBrowserScreenshotFileStore } from "../../../adapters/browser/files/browser-screenshot-file-store";
 import {
@@ -9,7 +11,7 @@ import {
   createServerWorkspaceSettingsReads,
   type RunnerLocalCheckouts,
 } from "../../../adapters/runner-link/runner-side/server-reads";
-import type { LocalAttachmentService } from "../../../application/attachments/local-attachment-service";
+import type { RunnerAttachments } from "../../../application/attachments/local-attachment-service";
 import { createBrowserService } from "../../../application/browser/browser-service";
 import { BrowserServiceError } from "../../../application/browser/browser-service-error";
 import { errorMessage } from "../../../effect/host-errors";
@@ -39,18 +41,28 @@ const failureText = (cause: unknown): string =>
  * workspace settings for them. Browser events go to the clients of the server as host events.
  */
 export const createBrowserRunnerServices = (
-  link: Pick<ServerLinkPort, "server" | "publishHostEvent">,
+  link: Pick<ServerLinkPort, "displayName" | "server" | "publishHostEvent">,
   machine: RunnerLocalCheckouts & {
     worktreeBases: WorktreeBasesPort;
+    workspaceTools: {
+      localAttachments: import("../../../ports/local-attachment-port").LocalAttachmentPort;
+    };
     browser: NodeRunnerBrowserPorts;
   },
   runnerId: string,
-  attachments: Pick<LocalAttachmentService, "stage">,
+  attachments: Pick<RunnerAttachments, "stage" | "stageBytes">,
 ) => {
   const { engine, automation, configRoot, lifecycleLogger } = machine.browser;
   const browserService = createBrowserService({
+    video: createBrowserVideo,
     runnerId,
+    runnerName: () => link.displayName,
     engine,
+    files: createBrowserTabFiles(
+      () => machine.workspaceTools.localAttachments.stageDirectory(),
+      engine.kind === "electron_webview",
+      attachments.stageBytes,
+    ),
     automation,
     sitePermissions: createBrowserSitePermissionFileStore({ configRoot }),
     screenshots: createBrowserScreenshotFileStore({ configRoot }),

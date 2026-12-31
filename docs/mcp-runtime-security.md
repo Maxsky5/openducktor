@@ -61,6 +61,7 @@ Managed sessions get the `odt_browser_*` tools. The MCP server sends the runtime
 
 - The bridge trusts this ID as it trusts `workspaceId`, because only a process with the bridge token can call the bridge.
 - The host resolves the ID only to a task or an active Workspace Session of the same workspace and runtime kind.
+- A standalone runner remembers the verified browser owner of each live caller chain in memory. During a temporary server outage, only that same unique live chain can use its existing tabs. The browser checks the owner and sharing state on each call. A session removal, loss of access, or a new connection ends this authorization.
 - Agent tools open no network endpoint and give no CDP access.
 
 ## Runner and server
@@ -114,7 +115,7 @@ The [session tools](external-mcp.md#session-tools) can use a session link to rea
 
 ## Electron DevTools endpoint
 
-The Electron app connects the bundled DevTools frontend of each browser tab through a WebSocket endpoint. It is the only network endpoint of the browser feature in Electron.
+The Electron app connects the bundled DevTools frontend of each browser tab through a WebSocket endpoint. This endpoint is separate from the live view socket.
 
 - It listens only on `127.0.0.1`, on an ephemeral port.
 - Its path requires a random secret that Electron main creates at each start. No agent, MCP server, or bridge client receives the secret. Only the DevTools frontend URL of a browser tab holds it.
@@ -156,3 +157,10 @@ Before you add a network transport:
 2. Review advisories for every transport dependency and code path.
 3. Add integration tests that prove spoofed client IP headers cannot bypass authentication.
 4. Update this file and [dependency hygiene](dependency-hygiene.md) in the same change.
+
+## Port forwards
+
+- An admitted client opens a single runner stream through `/runner-stream`. A view accepts the browser input protocol only. It gives no CDP endpoint to the client. A port stream accepts loopback destinations only. The runner resolves `.localhost` names itself.
+- The local shell holds the active server connection credentials in memory. It sends them to the work listener in WebSocket subprotocols. Keep credentials, typed text, pictures, clipboard data and forwarded content out of logs.
+- The shell listens on `127.0.0.1`. It checks the exact random `.localhost` name and port in `Host`. Each server, runner, workspace and dev server origin has a separate name. The proxy removes shell credentials and rejects redirects to other loopback origins. It accepts a self-signed HTTPS certificate inside the tunnel.
+- Leaving a server, revoking the runner or closing the shell removes the forward. A failed request never connects to a dev server on the client computer.

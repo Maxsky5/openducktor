@@ -8,6 +8,7 @@ import {
 import type { ServerOwnerCommand } from "@openducktor/host";
 
 type ServiceInvocation =
+  | { mode: "browser"; profile: string }
   | { mode: "server"; listen: RemoteAccessEnableInput; secretKeyFile?: string | undefined }
   | { mode: "owner"; command: ServerOwnerCommand; instance?: string | undefined }
   | {
@@ -15,6 +16,7 @@ type ServiceInvocation =
       profile: string;
       server?: string | undefined;
       token?: string | undefined;
+      noSandbox?: true;
       allowHttp: boolean;
       secretKeyFile?: string | undefined;
     };
@@ -26,7 +28,7 @@ const readFlags = (args: string[], allowed: string[]) => {
     const flag = args[i]!;
     if (!allowed.includes(flag) || flags.has(flag))
       throw new Error("Unrecognized or repeated option. See openducktor --help.");
-    if (flag === "--allow-http") {
+    if (flag === "--allow-http" || flag === "--no-browser-sandbox") {
       flags.set(flag, "true");
       continue;
     }
@@ -45,15 +47,23 @@ const id = (value: string | undefined, flag: string) => {
 };
 
 export const parseServiceOptions = ([mode, ...args]: string[]): ServiceOptions => {
-  if (mode === "runner") {
-    const flags = readFlags(args, [
-      "--server",
-      "--token",
-      "--config-dir",
-      "--profile",
-      "--secret-key-file",
-      "--allow-http",
-    ]);
+  if (mode === "runner" || mode === "browser") {
+    if (mode === "browser" && args.shift() !== "setup")
+      throw new Error("Use openducktor browser setup.");
+    const flags = readFlags(
+      args,
+      mode === "browser"
+        ? ["--profile", "--config-dir"]
+        : [
+            "--no-browser-sandbox",
+            "--server",
+            "--token",
+            "--config-dir",
+            "--profile",
+            "--secret-key-file",
+            "--allow-http",
+          ],
+    );
     const configDir = flags.get("--config-dir");
     const profile = flags.get("--profile") ?? "default";
     if (configDir && flags.has("--profile"))
@@ -62,6 +72,7 @@ export const parseServiceOptions = ([mode, ...args]: string[]): ServiceOptions =
       throw new Error(
         "Use a profile name with up to 64 letters, numbers, underscores or hyphens. Start with a letter or number.",
       );
+    if (mode === "browser") return { mode, configDir, profile };
     const server = flags.get("--server");
     const token = flags.get("--token");
     if (token !== undefined && (!server || !runnerSecretSchema.safeParse(token).success))
@@ -78,6 +89,7 @@ export const parseServiceOptions = ([mode, ...args]: string[]): ServiceOptions =
       token,
       secretKeyFile: flags.get("--secret-key-file"),
       allowHttp: flags.has("--allow-http"),
+      ...(flags.has("--no-browser-sandbox") && { noSandbox: true as const }),
     };
   }
   if (mode !== "server") throw new Error("Use openducktor server or openducktor runner.");

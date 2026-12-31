@@ -1,3 +1,4 @@
+import { createBrowserPageSessionTestDouble } from "../../test-support/browser-page-session-test-double";
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
 import { BROWSER_TAB_LIMIT, type BrowserTabOwner } from "@openducktor/contracts";
@@ -41,6 +42,72 @@ const upserted = (events: ReturnType<typeof createBrowserServiceHarness>["events
   events.flatMap((event) => (event.type === "tab_upserted" ? [event.tab] : []));
 
 describe("browser service tabs", () => {
+  test("Retry reconnects an existing page after attachment failed", async () => {
+    const { service, engine, events } = createBrowserServiceHarness();
+    const input = openInput(taskOwner, 1);
+    await run(service.openTab(input));
+    engine.emit({ type: "tab_attached", tabId: input.tabId });
+    await waitUntil(() => !!upserted(events).at(-1)?.error);
+    const { session } = createBrowserPageSessionTestDouble();
+    engine.engine.openSession = () => Effect.succeed(session);
+    const tab = await run(service.startTab({ tabId: input.tabId }));
+    expect(tab).toMatchObject({ live: true, error: null });
+    expect(engine.created).toEqual([input.tabId]);
+    await run(service.dispose());
+  });
+
+  test("a live user tab starts the install, survives a Chrome exit and stays out of the web frame file", async () => {
+    let installs = 0;
+    const { service, engine, tabFile, events } = createBrowserServiceHarness({
+      engine: {
+        defaultUserPage: "frame",
+        kind: "chrome_for_testing",
+        installer: {
+          start: () =>
+            Effect.sync(() => {
+              installs++;
+            }),
+          cancel: () => Effect.void,
+        },
+      },
+    });
+    engine.setState({ kind: "not_installed", downloadBytes: 100, version: "123" });
+    const input = openInput(taskOwner, 1);
+    const waiting = await run(service.openTab({ ...input, page: "host" }));
+    expect(waiting).toMatchObject({ page: "host", started: false });
+    await waitUntil(() => installs === 1);
+    expect(engine.created).toEqual([]);
+    engine.setState({ kind: "ready", engine: "chrome_for_testing" });
+    engine.emit({ type: "state_changed", state: engine.engine.state() });
+    await waitUntil(() => upserted(events).some((tab) => tab.started));
+    engine.emit({
+      type: "download_updated",
+      tabId: input.tabId,
+      download: {
+        downloadId: crypto.randomUUID(),
+        fileName: "report.txt",
+        url: "https://example.com/report.txt",
+        state: "in_progress",
+        receivedBytes: 1,
+        totalBytes: 2,
+        error: null,
+      },
+    });
+    await waitUntil(() => upserted(events).at(-1)?.downloads.length === 1);
+    engine.emit({ type: "tab_detached", tabId: input.tabId, error: "Chrome exited" });
+    await waitUntil(() =>
+      upserted(events).some((tab) => tab.error?.message === "Chrome exited" && !tab.started),
+    );
+    await run(service.startTab({ tabId: input.tabId }));
+    expect(upserted(events).at(-1)?.downloads[0]).toMatchObject({
+      state: "failed",
+      error: "Chrome exited",
+    });
+    expect(engine.created).toEqual([input.tabId, input.tabId]);
+    await run(service.openTab(openInput(taskOwner, 2)));
+    await run(service.dispose());
+    expect(tabFile.current.tabs.map((tab) => tab.tabId)).toEqual([tabId(2)]);
+  });
   test("opens a user tab and turns a local address into an http URL", async () => {
     const { service, engine, events } = createBrowserServiceHarness();
 
@@ -61,7 +128,7 @@ describe("browser service tabs", () => {
   test("opens a frame tab with no page and no installed browser, and saves the frame state", async () => {
     const { service, engine, tabFile } = createBrowserServiceHarness({
       engine: {
-        showsPagesToUser: false,
+        defaultUserPage: "frame",
         state: () => ({ kind: "not_installed", version: "1", downloadBytes: 10 }),
       },
     });
@@ -94,7 +161,7 @@ describe("browser service tabs", () => {
 
   test("a frame page cannot start a host page or be shared with agents", async () => {
     const { service, engine } = createBrowserServiceHarness({
-      engine: { showsPagesToUser: false },
+      engine: { defaultUserPage: "frame" },
     });
     const tab = await run(service.openTab(openInput(taskOwner, 1)));
 

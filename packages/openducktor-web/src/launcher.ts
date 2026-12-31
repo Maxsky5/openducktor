@@ -56,6 +56,7 @@ import {
 const READINESS_TIMEOUT_MS = 60_000;
 
 type CommonLauncherOptions = {
+  noSandbox?: boolean;
   packageRoot: string;
   frontendPort: number;
   backendPort: number;
@@ -687,6 +688,7 @@ export const runLauncherEffect = (
         yield* writeWebLogEffect(logger, "info", "Starting OpenDucktor TypeScript host...");
         const hostBackendExit = yield* Effect.exit(
           startWebLauncherHostBackendEffect({
+            noSandbox: options.noSandbox === true,
             port: networkBrowser ? 0 : options.backendPort,
             host: networkBrowser ? LOCALHOST : bindHost,
             ...(!networkBrowser &&

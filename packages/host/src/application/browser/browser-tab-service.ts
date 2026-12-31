@@ -1,3 +1,4 @@
+import { browserTabSummaries } from "./browser-tab-summaries";
 import {
   BROWSER_BLANK_URL,
   BROWSER_TAB_LIMIT,
@@ -5,15 +6,11 @@ import {
   type BrowserTabCreator,
   type BrowserTabOwner,
   browserTabOwnerKey,
-  type BrowserTabPage,
   type BrowserTabSummary,
-  type BrowserTabSurface,
-  type BrowserViewport,
 } from "@openducktor/contracts";
 import { Duration, Effect, Exit, Scope } from "effect";
 import { createSerialGate } from "../../effect/serial-gate";
 import type { BrowserEngineEvent, BrowserEnginePort } from "../../ports/browser-engine-port";
-import type { BrowserSavedTab } from "../../ports/browser-tab-store-port";
 import {
   type BrowserAnchorBoxes,
   type BrowserHostTabSession,
@@ -62,118 +59,83 @@ export const createBrowserTabService = ({
   const gate = createSerialGate();
   /** A tab is not in the registry while its owner check runs, so an owner cleanup waits here. */
   const ownerAdmissions = createSerialGate();
+  const waiting = new Map<string, true | undefined>();
   const liveTabs = new Map<string, LiveTab>();
 
-  /** The web runner shows user tabs in frames of its app. Other pages run on the host. */
-  const pageOf = (createdBy: BrowserTabCreator): BrowserTabPage =>
-    createdBy === "agent" || engine.showsPagesToUser ? "host" : "frame";
-
-  const newSummary = (input: {
-    tabId: string;
-    owner: BrowserTabOwner;
-    createdBy: BrowserTabCreator;
-    shared: boolean;
-    openerTabId: string | null;
-    surface: BrowserTabSurface;
-    url: string;
-    viewport: BrowserViewport | null;
-  }): BrowserTabSummary => {
-    const page = pageOf(input.createdBy);
-    return {
-      ...input,
-      runnerId,
-      revision: 1,
-      // Agents cannot reach a frame page, so only a user tab with a host page can be shared.
-      shared: input.createdBy === "user" && page === "host" && input.shared,
-      page,
-      started: page === "host",
-      live: false,
-      title: null,
-      favicon: null,
-      loading: false,
-      canGoBack: false,
-      canGoForward: false,
-      error: null,
-      prompts: [],
-      downloads: [],
-      agentActive: false,
-    };
-  };
-
+  const { pageOf, newSummary, popupSummary, addSaved } = browserTabSummaries(
+    runnerId,
+    engine.defaultUserPage,
+    registry,
+  );
   const closeLive = (tabId: string): Effect.Effect<void> =>
     Effect.suspend(() => {
       const live = liveTabs.get(tabId);
-      if (!live) {
-        return Effect.void;
-      }
+      if (!live) return Effect.void;
       liveTabs.delete(tabId);
       prompts.clearTab(tabId);
       registry.update(tabId, (summary) => ({ ...summary, live: false, loading: false }));
       return Scope.close(live.scope, Exit.void);
     });
 
-  const attach = (tabId: string): Effect.Effect<void> =>
-    gate.run(
-      tabId,
-      Effect.gen(function* () {
-        yield* closeLive(tabId);
-        const record = registry.get(tabId);
-        if (!record) {
-          return;
-        }
-        const scope = yield* Scope.make();
-        const started = yield* Effect.exit(
-          engine.openSession(tabId).pipe(
-            Scope.provide(scope),
-            Effect.flatMap((session) =>
-              startBrowserHostTabSession({
-                tabId,
-                session,
-                update: (change) => registry.update(tabId, change),
-                prompts,
-                isAgentActing: () => registry.get(tabId)?.summary.agentActive ?? false,
-                runJob,
-                onAnchorBoxes: (boxes) => onAnchorBoxes(tabId, boxes),
-                onRevealBox: (box) => onRevealBox(tabId, box),
-                onNavigated: (failedUrl) => {
-                  prompts.removeKind(tabId, "permission");
-                  // Another navigation replaces the refused load of a certificate warning. Only
-                  // the error page of that refused URL keeps the warning.
-                  const warning = prompts.find(tabId, "certificate");
-                  if (warning && failedUrl !== warning.url) {
-                    prompts.remove(tabId, warning.promptId);
-                  }
-                },
-              }),
-            ),
-            // A page that loops can stop answering CDP. The tab lock must not wait for it.
-            Effect.timeout(ATTACH_TIMEOUT),
+  const attachSession = (tabId: string): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      yield* closeLive(tabId);
+      const record = registry.get(tabId);
+      if (!record) {
+        return;
+      }
+      const scope = yield* Scope.make();
+      const started = yield* Effect.exit(
+        engine.openSession(tabId).pipe(
+          Scope.provide(scope),
+          Effect.flatMap((session) =>
+            startBrowserHostTabSession({
+              tabId,
+              session,
+              update: (change) => registry.update(tabId, change),
+              prompts,
+              isAgentActing: () => registry.get(tabId)?.summary.agentActive ?? false,
+              runJob,
+              onAnchorBoxes: (boxes) => onAnchorBoxes(tabId, boxes),
+              onRevealBox: (box) => onRevealBox(tabId, box),
+              onNavigated: (failedUrl) => {
+                prompts.removeKind(tabId, "permission");
+                prompts.removeKind(tabId, "file_chooser");
+                // Another navigation replaces the refused load of a certificate warning. Only
+                // the error page of that refused URL keeps the warning.
+                const warning = prompts.find(tabId, "certificate");
+                if (warning && failedUrl !== warning.url) {
+                  prompts.remove(tabId, warning.promptId);
+                }
+              },
+            }),
           ),
-        );
-        if (Exit.isFailure(started)) {
-          yield* Scope.close(scope, Exit.void);
-          registry.update(tabId, (summary) => ({
-            ...summary,
-            live: false,
-            error: {
-              kind: "load_failed",
-              url: summary.url,
-              message:
-                "OpenDucktor could not connect to this page. Close the tab and open it again.",
-            },
-          }));
-          return;
-        }
-        const host = started.value;
-        yield* Scope.addFinalizer(scope, Effect.sync(host.close));
-        if (!registry.get(tabId)) {
-          yield* Scope.close(scope, Exit.void);
-          return;
-        }
-        liveTabs.set(tabId, { scope, host });
-        registry.update(tabId, (summary) => ({ ...summary, live: true }));
-      }),
-    );
+          // A page that loops can stop answering CDP. The tab lock must not wait for it.
+          Effect.timeout(ATTACH_TIMEOUT),
+        ),
+      );
+      if (Exit.isFailure(started)) {
+        yield* Scope.close(scope, Exit.void);
+        registry.update(tabId, (summary) => ({
+          ...summary,
+          live: false,
+          error: {
+            kind: "load_failed",
+            url: summary.url,
+            message: "OpenDucktor could not connect to this page. Retry to connect again.",
+          },
+        }));
+        return;
+      }
+      const host = started.value;
+      yield* Scope.addFinalizer(scope, Effect.sync(host.close));
+      if (!registry.get(tabId)) {
+        yield* Scope.close(scope, Exit.void);
+        return;
+      }
+      liveTabs.set(tabId, { scope, host });
+      registry.update(tabId, (summary) => ({ ...summary, live: true }));
+    });
 
   const requireLive = (tabId: string, operation: string) =>
     Effect.suspend(() => {
@@ -200,7 +162,7 @@ export const createBrowserTabService = ({
         tabId: summary.tabId,
         workspaceId: summary.owner.workspaceId,
         url: summary.url,
-        viewport: summary.viewport,
+        viewport: summary.fitSize ?? summary.viewport,
       })
       .pipe(
         Effect.mapError(
@@ -225,6 +187,7 @@ export const createBrowserTabService = ({
     owner: BrowserTabOwner;
     address: string | null;
     createdBy: BrowserTabCreator;
+    page?: "host" | undefined;
     draft?: true | undefined;
   }): Effect.Effect<BrowserTabSummary, BrowserServiceError> =>
     gate.run(
@@ -243,8 +206,12 @@ export const createBrowserTabService = ({
           input.address === null
             ? BROWSER_BLANK_URL
             : yield* resolveBrowserAddress(input.address, operation);
-        const page = pageOf(input.createdBy);
-        if (page === "host") {
+        const page = input.page ?? pageOf(input.createdBy);
+        const liveUser =
+          page === "host" &&
+          input.createdBy === "user" &&
+          (input.page === "host" || engine.kind === "chrome_for_testing");
+        if (page === "host" && !liveUser) {
           yield* requireBrowserEngineReady(engine.state(), operation);
         }
         const { owner } = input;
@@ -264,6 +231,7 @@ export const createBrowserTabService = ({
             }
             return registry.add({
               ...newSummary({
+                page,
                 tabId: input.tabId,
                 owner,
                 createdBy: input.createdBy,
@@ -274,12 +242,17 @@ export const createBrowserTabService = ({
                 viewport: browserStartingViewport(input.createdBy),
               }),
               // An agent opens a tab inside an agent action, which ends the activity mark.
+              started: page === "host" && !liveUser,
               agentActive: input.createdBy === "agent",
             });
           }),
         );
         // A frame page gets its page in the client, so the engine has nothing to open.
         if (page === "frame") return record.summary;
+        if (liveUser) {
+          runJob(startTab(input.tabId, operation, input.draft).pipe(Effect.ignore));
+          return record.summary;
+        }
         yield* createEngineTab(record.summary, operation).pipe(
           Effect.onError(() => Effect.sync(() => registry.remove(input.tabId))),
         );
@@ -287,31 +260,7 @@ export const createBrowserTabService = ({
       }),
     );
 
-  /** Adds the saved tabs of the last run. They get a page with `startTab`. */
-  const addSaved = (saved: readonly BrowserSavedTab[]): void => {
-    for (const tab of saved) {
-      registry.add({
-        ...newSummary({
-          tabId: tab.tabId,
-          owner: tab.owner,
-          createdBy: tab.createdBy,
-          shared: tab.shared,
-          openerTabId: null,
-          surface: "panel",
-          url: tab.url === "" ? BROWSER_BLANK_URL : tab.url,
-          // The page size is live state, so a tab of an earlier run starts again by its creator.
-          viewport: browserStartingViewport(tab.createdBy),
-        }),
-        title: tab.title,
-        started: false,
-      });
-    }
-  };
-
-  /**
-   * Gives a saved tab its page at its saved URL. A tab that started stays as it is. A failure
-   * shows in the tab, so the user can read it and try again.
-   */
+  /** Start a saved page or reconnect its existing engine tab after an attachment failure. */
   const startTab = (
     tabId: string,
     operation: string,
@@ -330,21 +279,46 @@ export const createBrowserTabService = ({
             tabId,
           });
         }
-        if (started) return record.summary;
+        if (started) {
+          if (!record.summary.live && record.summary.error) {
+            registry.update(tabId, (summary) => ({ ...summary, error: null }));
+            yield* attachSession(tabId);
+          }
+          return record.summary;
+        }
+        const onFailure = ({ message }: { message: string }) =>
+          Effect.sync(() => {
+            waiting.delete(tabId);
+            registry.update(tabId, (summary) => ({
+              ...summary,
+              error: { kind: "load_failed", url: summary.url, message },
+            }));
+          });
+        const state = engine.state();
+        if (state.kind !== "ready" && state.kind !== "unsupported_platform") {
+          waiting.set(tabId, draft);
+          registry.update(tabId, (summary) => ({ ...summary, error: null }));
+          if (engine.installer)
+            yield* engine.installer.start().pipe(
+              Effect.tapError(onFailure),
+              Effect.mapError(
+                (cause) =>
+                  new BrowserServiceError({
+                    code: "browser_install_failed",
+                    operation,
+                    tabId,
+                    message: cause.message,
+                  }),
+              ),
+            );
+          return record.summary;
+        }
+        waiting.delete(tabId);
         yield* Effect.gen(function* () {
           yield* requireBrowserEngineReady(engine.state(), operation);
           yield* ownerAccess.requireOwner(owner, operation, draft);
           yield* createEngineTab(record.summary, operation);
-        }).pipe(
-          Effect.tapError((failure) =>
-            Effect.sync(() =>
-              registry.update(tabId, (summary) => ({
-                ...summary,
-                error: { kind: "load_failed", url: summary.url, message: failure.message },
-              })),
-            ),
-          ),
-        );
+        }).pipe(Effect.tapError(onFailure));
         registry.update(tabId, (summary) => ({ ...summary, started: true, error: null }));
         return registry.get(tabId)?.summary ?? record.summary;
       }),
@@ -356,6 +330,7 @@ export const createBrowserTabService = ({
   const removeTab = (tabId: string): Effect.Effect<void> =>
     Effect.gen(function* () {
       yield* closeLive(tabId);
+      waiting.delete(tabId);
       registry.remove(tabId);
     });
 
@@ -455,20 +430,8 @@ export const createBrowserTabService = ({
       Effect.sync((): BrowserPopupResult => {
         const opener = registry.get(event.openerTabId);
         if (!opener) return "no_opener";
-        const { owner, createdBy, shared } = opener.summary;
-        if (ownerIsFull(owner)) return "limit";
-        registry.add(
-          newSummary({
-            tabId: event.tabId,
-            owner,
-            createdBy,
-            shared,
-            openerTabId: event.keepsOpener ? opener.tabId : null,
-            surface: event.surface,
-            url: event.url,
-            viewport: event.viewport,
-          }),
-        );
+        if (ownerIsFull(opener.summary.owner)) return "limit";
+        registry.add(popupSummary(opener.summary, event));
         return "added";
       }),
     );
@@ -476,8 +439,33 @@ export const createBrowserTabService = ({
   return {
     live: (tabId: string) => liveTabs.get(tabId)?.host ?? null,
     requireLive,
-    attach,
-    detach: (tabId: string) => gate.run(tabId, closeLive(tabId)),
+    attach: (tabId: string) => gate.run(tabId, attachSession(tabId)),
+    detach: (tabId: string, error?: string) =>
+      gate.run(
+        tabId,
+        closeLive(tabId).pipe(
+          Effect.andThen(() =>
+            Effect.sync(() => {
+              if (error)
+                registry.update(tabId, (summary) => ({
+                  ...summary,
+                  started: false,
+                  downloads: summary.downloads.map((download) =>
+                    download.state === "in_progress"
+                      ? { ...download, state: "failed" as const, error }
+                      : download,
+                  ),
+                  error: { kind: "crashed", url: summary.url, message: error },
+                }));
+            }),
+          ),
+        ),
+      ),
+    startWaiting: () => {
+      for (const [id, draft] of waiting)
+        runJob(startTab(id, "browser.tab.start", draft).pipe(Effect.ignore));
+      waiting.clear();
+    },
     endTab,
     openTab,
     awaitOpenings: (owner: BrowserTabOwner) =>
@@ -488,7 +476,7 @@ export const createBrowserTabService = ({
     closeTab,
     navigate: navigation.navigate,
     setShared,
-    setViewport: viewports.setViewport,
+    ...viewports,
     addPopup,
     heldNavigation: navigation.heldNavigation,
     leaveHeldPage: navigation.leaveHeldPage,

@@ -11,6 +11,7 @@ import {
   RUNNER_TRANSFER_CAPABILITY,
   GIT_FILE_PATCH_CAPABILITY,
   MEDIA_PREVIEW_CAPABILITY,
+  REMOTE_BROWSER_CAPABILITY,
   USAGE_SOURCES_CAPABILITY,
   REMOTE_MAX_REPLY_BYTES,
   isHostReadCommand,
@@ -49,6 +50,8 @@ const requiredCapabilities = (command: string, args: HostCommandInputRecord): re
   switch (command) {
     case "git_get_file_patch":
       return [GIT_FILE_PATCH_CAPABILITY];
+    case "browser_tab_open":
+      return args.page === "host" ? [REMOTE_BROWSER_CAPABILITY] : [];
     case "filesystem_read_text_file":
       return args.mediaPreview === true ? [MEDIA_PREVIEW_CAPABILITY] : [];
     case "worktreeStart.inspectTask":

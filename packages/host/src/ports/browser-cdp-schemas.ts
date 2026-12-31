@@ -69,7 +69,7 @@ export const frameRequestedNavigationSchema = z.object({
 });
 
 export const frameTreeResultSchema = z.object({
-  frameTree: z.object({ frame: z.object({ id: z.string(), url: z.string() }) }),
+  frameTree: frameNavigatedSchema,
 });
 
 export const navigationHistoryResultSchema = z.object({

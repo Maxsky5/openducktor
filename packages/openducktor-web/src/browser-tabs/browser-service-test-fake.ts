@@ -8,6 +8,8 @@ const unexpected = (operation: string) => () =>
 
 /** A browser service for web tests. An operation that changes or reads a tab fails the test. */
 export const createBrowserServiceFake = (): BrowserService => ({
+  stageUpload: unexpected("stageUpload"),
+  view: unexpected("view"),
   state: () => ({ kind: "ready", engine: "chrome_for_testing" }),
   listTabs: unexpected("listTabs"),
   openTab: unexpected("openTab"),

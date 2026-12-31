@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createTestWebView, serveFixturePage } from "../browser-fixture-page.test-support";
-import { browserPreviewFrameScript } from "./browser-preview-frame-script";
+import { browserPreviewFrameScript } from "@openducktor/remote-host/browser-preview-frame-script";
 
 let view: Bun.WebView;
 

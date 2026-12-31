@@ -9,7 +9,12 @@
  */
 export const CHROME_FOR_TESTING_VERSION = "155.0.8059.39";
 
-export type ChromeForTestingPlatform = "linux64" | "mac-arm64" | "mac-x64" | "win64";
+export type ChromeForTestingPlatform =
+  | "linux64"
+  | "linux-arm64"
+  | "mac-arm64"
+  | "mac-x64"
+  | "win64";
 
 export type ChromeForTestingArchive = {
   readonly platform: ChromeForTestingPlatform;
@@ -32,6 +37,13 @@ const macExecutable = (platform: "mac-arm64" | "mac-x64"): readonly string[] => 
 ];
 
 export const CHROME_FOR_TESTING_ARCHIVES = [
+  {
+    platform: "linux-arm64",
+    url: archiveUrl("linux-arm64"),
+    sizeBytes: 198_202_003,
+    sha256: "b9d44e5d183260ca941a4c4d8d21c8a437d81ef778a489047ef98968b0475dc5",
+    executable: ["chrome-linux-arm64", "chrome"],
+  },
   {
     platform: "linux64",
     url: archiveUrl("linux64"),
@@ -107,12 +119,14 @@ export const selectChromeForTestingArchive = (
   const name =
     platform === "linux" && arch === "x64"
       ? "linux64"
-      : platform === "darwin" && arch === "arm64"
-        ? "mac-arm64"
-        : platform === "darwin" && arch === "x64"
-          ? "mac-x64"
-          : platform === "win32" && arch === "x64"
-            ? "win64"
-            : null;
+      : platform === "linux" && arch === "arm64"
+        ? "linux-arm64"
+        : platform === "darwin" && arch === "arm64"
+          ? "mac-arm64"
+          : platform === "darwin" && arch === "x64"
+            ? "mac-x64"
+            : platform === "win32" && arch === "x64"
+              ? "win64"
+              : null;
   return CHROME_FOR_TESTING_ARCHIVES.find((archive) => archive.platform === name) ?? null;
 };

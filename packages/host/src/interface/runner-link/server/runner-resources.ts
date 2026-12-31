@@ -2,6 +2,8 @@ import { currentRunnerResult } from "../../../application/runners/observe-online
 import { runnerFailure } from "../../../application/runners/runner-failure";
 import {
   LOCAL_ATTACHMENT_BYTE_LIMIT,
+  REMOTE_BROWSER_CAPABILITY,
+  type ClientStreamResource,
   MEDIA_PREVIEW_CAPABILITY,
   localAttachmentStageInputSchema,
   stagedLocalAttachmentSchema,
@@ -20,6 +22,22 @@ const asHostError = keepOrWrap(HOST_ERRORS);
 const previewSchema = z.object({ name: z.string().min(1) });
 
 export const createRunnerResources = (registry: RunnerRegistryPort) => ({
+  streamRunner: (
+    runnerId: string,
+    resource: ClientStreamResource,
+    transfer: (
+      stream: import("../../../ports/runner-stream-port").RunnerStream,
+      signal: AbortSignal,
+    ) => Promise<void>,
+  ) =>
+    Effect.gen(function* () {
+      const connection = yield* registry.resolve({ runnerId }, REMOTE_BROWSER_CAPABILITY);
+      yield* registry.check(connection);
+      yield* connection.link.exchange(resource, transfer).pipe(
+        currentRunnerResult(registry, connection, "read"),
+        Effect.mapError((error) => asHostError("runner.stream", error)),
+      );
+    }),
   stage: (args: HostCommandArgs) =>
     Effect.gen(function* () {
       const input = yield* decodeCommandInput(
@@ -30,11 +48,19 @@ export const createRunnerResources = (registry: RunnerRegistryPort) => ({
       const connection = yield* selectedRunner;
       if (connection.authority.runnerId !== input.runnerId)
         return yield* runnerFailure(input.runnerId, "runner_mismatch");
+      if (input.browserUpload && !connection.capabilities.includes(REMOTE_BROWSER_CAPABILITY))
+        return yield* runnerFailure(input.runnerId, "function_unavailable");
       const { name, bytes } = yield* decodeStageInput(input);
       yield* registry.check(connection);
       const { result } = yield* connection.link
-        .exchange({ purpose: "attachment", name, size: bytes.length }, (stream) =>
-          stream.write(bytes),
+        .exchange(
+          {
+            purpose: "attachment",
+            name,
+            size: bytes.length,
+            ...(input.browserUpload && { browserUpload: input.browserUpload }),
+          },
+          (stream) => stream.write(bytes),
         )
         .pipe(
           currentRunnerResult(registry, connection, "write"),

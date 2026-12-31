@@ -6,8 +6,8 @@ import {
 import { Effect } from "effect";
 import { z } from "zod";
 import { errorMessage, WebHostRequestError } from "@openducktor/remote-host/effect/web-errors";
-import type { BrowserPreviewProxies } from "./browser-preview-proxy";
-import { isPreviewAppHostname } from "./browser-preview-hosts";
+import type { BrowserPreviewProxies } from "@openducktor/remote-host/browser-preview-proxy";
+import { isPreviewAppHostname } from "@openducktor/remote-host/browser-preview-hosts";
 import { BROWSER_FRAME_SOURCE_PATH } from "./browser-route-paths";
 
 const frameSourceRequestSchema = z.strictObject({ target: z.string().min(1).max(8_192) });

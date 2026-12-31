@@ -1,4 +1,8 @@
-import { encodeHostChannelBytesFrame, encodeHostChannelFrame } from "@openducktor/contracts";
+import {
+  STREAM_CHUNK_BYTES as CHUNK,
+  encodeHostChannelBytesFrame,
+  encodeHostChannelFrame,
+} from "@openducktor/contracts";
 import {
   RUNNER_STREAM_LIMIT,
   type RunnerStreamHeader,
@@ -7,8 +11,6 @@ import {
 import type { RunnerStream } from "../../ports/runner-stream-port";
 import type { LinkTransportEnd } from "../../ports/link-transport-port";
 
-/** The largest body of one data frame, and the receive window of a terminal stream. */
-const CHUNK = 64 * 1024;
 /**
  * The file transfers of a link share this receive window, so a transfer continues while its next
  * credit is on the way. A slow link queues up to one window in front of terminal and session data.
@@ -35,10 +37,15 @@ type State = {
   failure: Error | null;
 };
 
+const streamClass = (purpose: Open["purpose"]) =>
+  purpose === "port" || purpose === "browser_view" || purpose === "terminal" ? purpose : "transfer";
 const isTerminal = ({ open }: State) => open.purpose === "terminal";
 
 /** The link holds at most one window of unread data per stream. Writes wait on the producer. */
-export const createRunnerStreams = (transport: LinkTransportEnd) => {
+export const createRunnerStreams = (
+  transport: LinkTransportEnd,
+  side: "server" | "runner" = "runner",
+) => {
   const streams = new Map<string, State>();
   const writers = new Set<State>();
   let scheduled = false;
@@ -66,7 +73,10 @@ export const createRunnerStreams = (transport: LinkTransportEnd) => {
   const canSend = (state: State) =>
     state.writer !== null &&
     state.writeCredit > 0 &&
-    transport.bufferedAmount() < (isTerminal(state) ? INTERACTIVE_LIMIT : BULK_LIMIT);
+    transport.bufferedAmount() <
+      (isTerminal(state) || (side === "server" && state.open.purpose === "browser_view")
+        ? INTERACTIVE_LIMIT
+        : BULK_LIMIT);
   const drain = () => {
     scheduled = false;
     // One chunk per ready writer per turn. Leave room for terminal traffic above the bulk limit.
@@ -99,13 +109,15 @@ export const createRunnerStreams = (transport: LinkTransportEnd) => {
     scheduled = true;
     queueMicrotask(drain);
   };
-  const streamsLike = (terminal: boolean) =>
-    [...streams.values()].filter((state) => isTerminal(state) === terminal).length;
+  const streamsLike = (kind: ReturnType<typeof streamClass>) =>
+    [...streams.values()].filter((state) => streamClass(state.open.purpose) === kind).length;
   /** Tops up the credit of a stream for each chunk that its reader took. */
   const grant = (state: State) => {
     if (state.remoteEnd) return;
     // Each transfer gets the same share of the window, in whole chunks and at least one.
-    const share = isTerminal(state) ? 1 : Math.floor(BULK_WINDOW / CHUNK / streamsLike(false));
+    const share = isTerminal(state)
+      ? 1
+      : Math.floor(BULK_WINDOW / CHUNK / streamsLike(streamClass(state.open.purpose)));
     const window = Math.max(1, share) * CHUNK;
     const bytes = window - state.readCredit - state.buffered;
     if (bytes < (state.reader ? 1 : CHUNK)) return;
@@ -119,7 +131,10 @@ export const createRunnerStreams = (transport: LinkTransportEnd) => {
   ) => {
     if (transport.isClosed()) throw new Error("The runner link is closed.");
     if (streams.has(streamId)) throw new Error("Duplicate runner stream ID.");
-    if (streamsLike(resource.purpose === "terminal") >= RUNNER_STREAM_LIMIT)
+    if (
+      streamsLike(streamClass(resource.purpose)) >=
+      (resource.purpose === "port" ? 128 : RUNNER_STREAM_LIMIT)
+    )
       throw new Error("Too many active runner streams. Close an unused stream and try again.");
     const state: State = {
       open: { type: "open", streamId, requestId, purpose: resource.purpose },
@@ -226,7 +241,7 @@ export const createRunnerStreams = (transport: LinkTransportEnd) => {
         finish(state);
         return;
       }
-      if (!body?.length || body.length > state.readCredit) return invalid();
+      if (!body?.length || body.length > CHUNK || body.length > state.readCredit) return invalid();
       state.readCredit -= body.length;
       if (state.reader) {
         state.reader.resolve(body);

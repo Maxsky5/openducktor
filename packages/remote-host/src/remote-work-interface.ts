@@ -35,6 +35,7 @@ import {
   REMOTE_SESSION_DIRECTORY_CONTEXT_CAPABILITY,
   REMOTE_SESSION_MENTIONS_CAPABILITY,
   REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY,
+  REMOTE_BROWSER_CAPABILITY,
   REMOTE_SUBAGENTS_CAPABILITY,
   REMOTE_MODEL_SELECTION_CAPABILITY,
   REMOTE_SIDE_CHATS_CAPABILITY,
@@ -91,6 +92,7 @@ export type RemoteHostServices = Pick<
   | "taskAssetReadService"
   | "previewAttachment"
   | "streamMedia"
+  | "streamRunner"
   | "runnerNetwork"
 > & {
   eventBus: BufferedHostEventBus;
@@ -140,6 +142,7 @@ const HOST_CAPABILITIES: readonly string[] = [
   REMOTE_SUBAGENTS_CAPABILITY,
   REMOTE_MODEL_SELECTION_CAPABILITY,
   REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY,
+  REMOTE_BROWSER_CAPABILITY,
   REMOTE_COMPACT_TASK_LIST_CAPABILITY,
   REMOTE_HISTORY_TOOL_DETAILS_CAPABILITY,
   REMOTE_COMPACT_HISTORY_PAGES_CAPABILITY,
@@ -640,42 +643,57 @@ export const createRemoteWorkInterface = (
               cors,
             );
         }
+        if (route === "/runner-stream" && !connection.capabilities.has(REMOTE_BROWSER_CAPABILITY))
+          return remoteFailureResponse(
+            remoteFailure(
+              "capability_missing",
+              "Browser streaming was not negotiated.",
+              "Update the client and reconnect.",
+            ),
+            cors,
+          );
         ownStream(id, connection, signal);
         const upgraded = server.upgrade({
           data:
-            route === "/channel"
-              ? createHostChannelSocketData({
-                  media: {
-                    previews: mediaPreviews,
-                    origin: connection.nativeClient ? "" : (origin ?? ""),
-                  },
-                  initialEvents,
-                  hostEvents: services.eventBus.stream(),
-                  notifications: services.notificationStream,
-                  leases: connection.leases,
-                  maxLeases: MAX_LEASES_PER_CONNECTION,
-                  probeEnabled: connection.capabilities.has(REMOTE_HOST_CHANNEL_PROBE_CAPABILITY),
-                  invoke: (command, args, signal) =>
-                    invoke(command, args, signal, connection.capabilities),
-                  maxReplyBytes: REMOTE_MAX_REPLY_BYTES,
-                  refusal: () =>
-                    closed || connection.abort.signal.aborted
-                      ? remoteFailure(
-                          "remote_disabled",
-                          "Remote admission ended before this request was accepted.",
-                          "Reconnect to an enabled host and retry this refused request.",
-                        )
-                      : null,
-                  signal: connection.abort.signal,
-                  reportFailure: options.reportFailure,
-                })
-              : createSocketData({
-                  connectionId: crypto.randomUUID(),
-                  openTerminalSession: services.openTerminalSession,
-                  logger: options.logger,
-                  onBackgroundFailure: options.reportFailure,
-                  remoteSignal: connection.abort.signal,
-                }),
+            route === "/runner-stream"
+              ? {
+                  kind: "client_stream",
+                  streamRunner: services.streamRunner,
+                  admission: connection.abort.signal,
+                }
+              : route === "/channel"
+                ? createHostChannelSocketData({
+                    media: {
+                      previews: mediaPreviews,
+                      origin: connection.nativeClient ? "" : (origin ?? ""),
+                    },
+                    initialEvents,
+                    hostEvents: services.eventBus.stream(),
+                    notifications: services.notificationStream,
+                    leases: connection.leases,
+                    maxLeases: MAX_LEASES_PER_CONNECTION,
+                    probeEnabled: connection.capabilities.has(REMOTE_HOST_CHANNEL_PROBE_CAPABILITY),
+                    invoke: (command, args, signal) =>
+                      invoke(command, args, signal, connection.capabilities),
+                    maxReplyBytes: REMOTE_MAX_REPLY_BYTES,
+                    refusal: () =>
+                      closed || connection.abort.signal.aborted
+                        ? remoteFailure(
+                            "remote_disabled",
+                            "Remote admission ended before this request was accepted.",
+                            "Reconnect to an enabled host and retry this refused request.",
+                          )
+                        : null,
+                    signal: connection.abort.signal,
+                    reportFailure: options.reportFailure,
+                  })
+                : createSocketData({
+                    connectionId: crypto.randomUUID(),
+                    openTerminalSession: services.openTerminalSession,
+                    logger: options.logger,
+                    onBackgroundFailure: options.reportFailure,
+                    remoteSignal: connection.abort.signal,
+                  }),
         });
         return upgraded
           ? undefined

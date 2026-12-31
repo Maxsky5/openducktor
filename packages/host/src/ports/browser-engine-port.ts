@@ -97,11 +97,8 @@ export type BrowserEngineEvent =
   /** The page of the tab exists and accepts sessions. */
   | { readonly type: "tab_attached"; readonly tabId: string }
   /** The page ended without a close from the host, for example after an Electron renderer reload. */
-  | { readonly type: "tab_detached"; readonly tabId: string }
-  /**
-   * The page closed by itself, for example with `window.close()`, or its browser stopped. The
-   * engine forgot the tab, so it cannot come back.
-   */
+  | { readonly type: "tab_detached"; readonly tabId: string; readonly error?: string }
+  /** The page closed by itself, for example with `window.close()`. The engine forgot the tab. */
   | { readonly type: "tab_ended"; readonly tabId: string }
   /** The engine created a tab for a popup. The host closes it when the owner is at its limit. */
   | {
@@ -200,12 +197,7 @@ export type BrowserEnginePort = {
   readonly devTools: BrowserEngineDevTools | null;
   /** Electron only. */
   readonly panels: BrowserEnginePanels | null;
-  /**
-   * True when the panels show the pages of this engine, so the user can answer their prompts, such
-   * as a certificate warning: Electron. The web runner shows user tabs in iframes of its app, so
-   * its engine has only agent pages, which the user does not see.
-   */
-  readonly showsPagesToUser: boolean;
+  readonly defaultUserPage: "host" | "frame";
   state(): BrowserEngineState;
   createTab(spec: BrowserEngineTabSpec): Effect.Effect<void, BrowserEngineError>;
   /**

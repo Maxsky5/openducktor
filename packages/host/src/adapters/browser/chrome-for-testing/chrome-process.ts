@@ -5,7 +5,6 @@ import { Data, Effect } from "effect";
 import { errorMessage } from "../../../effect/host-errors";
 import type { CdpConnection } from "../cdp/cdp-target-session";
 import { type ChromePipeConnection, createChromePipeConnection } from "./chrome-pipe-connection";
-import { CHROME_FOR_TESTING_DEBIAN_PACKAGES } from "./chrome-for-testing-pin";
 import { trackManagedProcess } from "../../../infrastructure/process/managed-processes";
 import { waitForObservedState } from "../../../infrastructure/process/process-tree";
 
@@ -31,6 +30,7 @@ export type ChromeProcess = {
 };
 
 type ChromeLaunchInput = {
+  readonly noSandbox?: boolean;
   readonly executable: string;
   readonly profileDirectory: string;
   readonly platform: NodeJS.Platform;
@@ -45,6 +45,10 @@ export const launchChromeProcess: ChromeLauncher = (input) =>
   Effect.callback<ChromeProcess, ChromeLaunchError>((resume) => {
     let child: ChildProcess;
     try {
+      if (input.noSandbox)
+        console.warn(
+          "Browser sandbox disabled. A harmful web page can get the access of the runner account.",
+        );
       child = spawn(input.executable, chromeLaunchArguments(input), {
         stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"],
         windowsHide: true,
@@ -143,6 +147,7 @@ export const launchChromeProcess: ChromeLauncher = (input) =>
  */
 const chromeLaunchArguments = (input: ChromeLaunchInput): string[] => [
   "--headless",
+  ...(input.noSandbox ? ["--no-sandbox"] : []),
   "--remote-debugging-pipe",
   `--user-data-dir=${input.profileDirectory}`,
   "--no-startup-window",
@@ -174,7 +179,7 @@ const parseMissingSharedLibraries = (stderr: string): string[] => {
 };
 
 const missingSharedLibrariesMessage = (libraries: readonly string[]): string =>
-  `Chrome for Testing cannot start because these system libraries are missing: ${libraries.join(", ")}. Install the libraries that Chrome needs, then retry. On Debian or Ubuntu, run: sudo apt-get install -y ${CHROME_FOR_TESTING_DEBIAN_PACKAGES.join(" ")}`;
+  `Chrome for Testing cannot start because these system libraries are missing: ${libraries.join(", ")}. Install the libraries that Chrome needs, then retry.`;
 
 const launchFailure = (
   profileDirectory: string,
@@ -195,6 +200,18 @@ const launchFailure = (
     return new ChromeLaunchError({
       message: missingSharedLibrariesMessage(missingLibraries),
       missingLibraries,
+      cause,
+    });
+  }
+  if (
+    /no usable sandbox|running as root|failed to move to new namespace|zygote_host_impl_linux|namespace sandbox/i.test(
+      stderr,
+    )
+  ) {
+    return new ChromeLaunchError({
+      message:
+        "Chrome could not start its sandbox. Run the runner as a non-root user and check the user namespace policy.",
+      missingLibraries: [],
       cause,
     });
   }

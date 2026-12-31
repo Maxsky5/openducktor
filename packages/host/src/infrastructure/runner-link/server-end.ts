@@ -29,7 +29,7 @@ export const openServerLinkEnd = async (
   let session:
     | { hello: LinkHello; welcome: RunnerWelcome; journal: ServerSessionJournal }
     | undefined;
-  const streams = createRunnerStreams(transport);
+  const streams = createRunnerStreams(transport, "server");
   const accepted = acceptRunnerLink({
     onStream: streams.receive,
     onDrain: streams.drain,

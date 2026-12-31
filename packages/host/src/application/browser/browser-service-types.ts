@@ -1,4 +1,5 @@
 import type {
+  BrowserUpload,
   BrowserAnnotationCapture,
   BrowserAnnotationCaptureRequest,
   BrowserClientMessage,
@@ -48,6 +49,15 @@ export type BrowserDevToolsPeer = {
 };
 
 export type BrowserService = {
+  stageUpload(
+    ref: BrowserUpload,
+    file: { name: string; bytes: Uint8Array },
+  ): Effect.Effect<{ path: string }, BrowserServiceError>;
+  view(
+    tabId: string,
+    clientId: string,
+    stream: import("../../ports/runner-stream-port").RunnerStream,
+  ): Effect.Effect<void, BrowserServiceError>;
   state(): BrowserEngineState;
   listTabs(): Effect.Effect<BrowserTabSummary[], BrowserServiceError>;
   openTab(request: BrowserTabOpenRequest): Effect.Effect<BrowserTabSummary, BrowserServiceError>;

@@ -19,6 +19,7 @@ import {
   bindingCalledSchema,
   executionContextCreatedSchema,
   executionContextDestroyedSchema,
+  frameIdEventSchema,
   frameNavigatedSchema,
   requestWillBeSentSchema,
 } from "../../../ports/browser-cdp-schemas";
@@ -45,10 +46,14 @@ export type ChromePageTarget = {
   historyRestart: "none" | "after_commit" | "after_content";
   /** The URL of the last main-frame document request. A certificate error of another URL is a subresource. */
   mainDocumentUrl: string | null;
+  /** Frames of the page, for download events that name a subframe. */
+  readonly frames: Set<string>;
   /** Execution contexts of the page. `isDefault` marks the main world of a frame. */
   readonly contexts: Map<number, { origin: string; frameId: string | null; isDefault: boolean }>;
   /** The ends of the permission requests that wait, by the execution context that asked. */
   readonly permissionRequests: Map<number, Set<() => void>>;
+  /** Chrome can reset the drawing surface when a popup shares this window. */
+  hasSharedWindow: boolean;
   /** The page size of the tab. Null: the default page size. */
   viewport: BrowserViewport | null;
 };
@@ -137,6 +142,9 @@ export const handleChromePageTargetEvent = (
     case "Page.frameStartedNavigating":
       onFrameStartedNavigating(context, target, frameStartedNavigatingSchema.parse(event.params));
       return;
+    case "Page.frameAttached":
+      target.frames.add(frameIdEventSchema.parse(event.params).frameId);
+      return;
     case "Page.frameNavigated": {
       const { frame } = frameNavigatedSchema.parse(event.params);
       if (
@@ -159,6 +167,12 @@ export const handleChromePageTargetEvent = (
         );
       }
       return;
+    case "Page.frameDetached": {
+      const detached = frameDetachedSchema.parse(event.params);
+      // A `swap` moves the frame to another process. The frame stays in the page.
+      if (detached.reason !== "swap") target.frames.delete(detached.frameId);
+      return;
+    }
   }
 };
 
@@ -232,6 +246,7 @@ const certificateErrorSchema = z.object({
   requestURL: z.string(),
 });
 const frameStartedNavigatingSchema = z.object({ frameId: z.string(), url: z.string() });
+const frameDetachedSchema = z.object({ frameId: z.string(), reason: z.string().optional() });
 
 const hostName = (url: string): string => {
   try {

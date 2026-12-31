@@ -28,6 +28,7 @@ export const REMOTE_SESSION_PULL_REQUESTS_CAPABILITY = "session.pull_requests.v1
  * `workspace_session_first_message_comments`.
  */
 export const REMOTE_SESSION_DRAFT_TOOLS_CAPABILITY = "session.draft_tools.v1";
+export const REMOTE_BROWSER_CAPABILITY = "browser.remote.v1";
 
 export const RUNNER_TRANSFER_CAPABILITY = "runner.transfer.v1";
 export const REMOTE_PROTOCOL_VERSION = 25;
@@ -507,6 +508,8 @@ export const runnerCommandCapability = (
       return RUNNER_TRANSFER_CAPABILITY;
     case "git_get_file_patch":
       return GIT_FILE_PATCH_CAPABILITY;
+    case "browser_tab_open":
+      return args.page === "host" ? REMOTE_BROWSER_CAPABILITY : undefined;
     case "get_theme":
       return REMOTE_THEME_READ_CAPABILITY;
     case "azure_organization_connection_discard":
@@ -553,6 +556,7 @@ export const runnerCommandCapability = (
     case "workspace_processes_list":
       return REMOTE_PROCESSES_CAPABILITY;
     case "workspace_stage_local_attachment":
+      return args.browserUpload ? REMOTE_BROWSER_CAPABILITY : REMOTE_STREAMS_CAPABILITY;
     case "session_html_preview_read":
       return REMOTE_STREAMS_CAPABILITY;
     case "usage_report_read":

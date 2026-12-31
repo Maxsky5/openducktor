@@ -126,6 +126,7 @@ describe("browser agent actions", () => {
     registry.add(tabSummary({ shared: true }));
     const resolveNode = Promise.withResolvers<CdpPayload>();
     const jobs: Promise<void>[] = [];
+    const unused = () => Effect.die(new Error("Unexpected file transfer."));
     const pagePrompts = createBrowserPagePrompts({
       tabId: tabId(1),
       session: fakeSession((method) => {
@@ -135,7 +136,12 @@ describe("browser agent actions", () => {
         }
         return null;
       }),
-      prompts: createBrowserPromptBook(registry, () => "prompt-1"),
+      prompts: createBrowserPromptBook(
+        registry,
+        () => "prompt-1",
+        { stage: unused, discard: unused, upload: unused },
+        (job) => void jobs.push(Effect.runPromise(job)),
+      ),
       isAgentActing: () => true,
       runJob: (job) => void jobs.push(Effect.runPromise(job)),
     });

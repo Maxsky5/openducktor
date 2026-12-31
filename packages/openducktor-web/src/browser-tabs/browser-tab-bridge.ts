@@ -17,7 +17,7 @@ import {
 } from "@openducktor/remote-host/effect/web-errors";
 import { readLocalHostErrorPayloadEffect } from "../local-host-errors";
 import { APP_TOKEN_HEADER, ensureLocalHostSessionDedupedEffect } from "../local-host-transport";
-import { isPreviewAppHostname } from "./browser-preview-hosts";
+import { isPreviewAppHostname } from "@openducktor/remote-host/browser-preview-hosts";
 import { BROWSER_FRAME_SOURCE_PATH } from "./browser-route-paths";
 
 const frameSourceEffect = (target: string): Effect.Effect<BrowserFrameSource, WebError> =>
@@ -52,7 +52,7 @@ const frameSourceEffect = (target: string): Effect.Effect<BrowserFrameSource, We
   });
 
 /**
- * Browser tabs exist only when this app runs on the host machine at a host name that previews
+ * Frame previews work only when this app runs on the host machine at a host name that previews
  * serve, because the previews of host pages listen only on loopback addresses. They need plain
  * HTTP, because an HTTPS app cannot frame them.
  */

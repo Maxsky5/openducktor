@@ -1,6 +1,11 @@
 import { TEST_RUNNER_ID } from "../../test-support/runner-id";
 import { describe, expect, test } from "bun:test";
-import type { BrowserBox, BrowserViewport } from "@openducktor/contracts";
+import {
+  browserTabSummarySchema,
+  encodeBrowserViewFrame,
+  type BrowserBox,
+  type BrowserViewport,
+} from "@openducktor/contracts";
 import { Duration, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { BrowserEngineError } from "../../ports/browser-engine-port";
@@ -47,6 +52,94 @@ const summaryOf = async (harness: ReturnType<typeof createBrowserServiceHarness>
   (await run(harness.service.listTabs())).find((tab) => tab.tabId === id);
 
 describe("browser tab viewport", () => {
+  test("Fit panel follows one view and resumes only on a new view of its client", async () => {
+    const page = createBrowserPageSessionTestDouble();
+    const harness = createBrowserServiceHarness({
+      engine: { openSession: () => Effect.succeed(page.session) },
+    });
+    const id = tabId(1);
+    await run(harness.service.openTab(openInput(taskOwner, 1)));
+    harness.engine.emit({ type: "tab_attached", tabId: id });
+    await waitUntil(() =>
+      harness.events.some((event) => event.type === "tab_upserted" && event.tab.live),
+    );
+    reportFromPage(page, { type: "page_size", width: 800, height: 600 });
+
+    function open(clientId: string) {
+      let input = Promise.withResolvers<Uint8Array | null>();
+      let ready = Promise.withResolvers<void>();
+      const done = run(
+        harness.service.view(id, clientId, {
+          read() {
+            ready.resolve();
+            return input.promise;
+          },
+          async write() {},
+          end() {},
+          reset() {},
+        }),
+      );
+      return {
+        async resize(width: number, claim = false, height = 600) {
+          await ready.promise;
+          ready = Promise.withResolvers<void>();
+          input.resolve(encodeBrowserViewFrame({ type: "page_area", width, height, claim }));
+          input = Promise.withResolvers<Uint8Array | null>();
+          await ready.promise;
+          return harness.engine.viewports.get(id)?.width;
+        },
+        close() {
+          input.resolve(null);
+          return done;
+        },
+      };
+    }
+    const first = open("local");
+    const watcher = open("local");
+    try {
+      const fitSize = { width: 700, height: 174 };
+      await first.resize(fitSize.width, true, fitSize.height);
+      harness.engine.emit({
+        type: "popup_opened",
+        openerTabId: id,
+        tabId: tabId(2),
+        url: "https://docs.example/",
+        surface: "panel",
+        keepsOpener: false,
+        viewport: fitSize,
+      });
+      await waitUntil(() =>
+        harness.events.some(
+          (event) => event.type === "tab_upserted" && event.tab.tabId === tabId(2),
+        ),
+      );
+      const popup = browserTabSummarySchema.parse(await summaryOf(harness, tabId(2)));
+      expect(popup).toMatchObject({ viewport: null, fitSize });
+      expect(await first.resize(1200, true)).toBe(1200);
+      expect(await watcher.resize(640)).toBe(1200);
+      expect(await watcher.resize(1200, true)).toBe(1200);
+      expect(await first.resize(900)).toBe(1200);
+      expect(await watcher.resize(740)).toBe(740);
+      await watcher.close();
+      expect(await first.resize(800)).toBe(740);
+      const other = open("phone");
+      const reloaded = open("local");
+      try {
+        expect(await other.resize(390)).toBe(740);
+        expect(await reloaded.resize(950)).toBe(950);
+        await run(
+          harness.service.setViewport({ runnerId: TEST_RUNNER_ID, tabId: id, viewport: DESKTOP }),
+        );
+        expect(await reloaded.resize(800)).toBe(1280);
+      } finally {
+        await Promise.all([other.close(), reloaded.close()]);
+      }
+    } finally {
+      await Promise.all([first.close(), watcher.close()]);
+      await run(harness.service.dispose());
+    }
+  });
+
   test("an agent tab starts 1280 wide, and a user tab fits its panel", async () => {
     const page = createBrowserPageSessionTestDouble("http://localhost:3000/");
     const harness = createBrowserServiceHarness({

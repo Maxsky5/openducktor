@@ -21,16 +21,16 @@ export const createBrowserEngineTestDouble = (
   const viewports = new Map<string, BrowserViewport | null>();
   let state: BrowserEngineState = overrides.initialState ?? {
     kind: "ready",
-    engine: "chrome_for_testing",
+    engine: "electron_webview",
   };
   const engine: BrowserEnginePort = {
-    kind: "chrome_for_testing",
+    kind: "electron_webview",
     installer: null,
     windows: null,
     devTools: null,
     panels: null,
-    // Most tests open host pages. A web runner test sets false, so user tabs become frames.
-    showsPagesToUser: true,
+    // Most tests open host pages. A web runner test sets the default to frame, so user tabs become frames.
+    defaultUserPage: "host",
     state: () => state,
     createTab: (spec) =>
       Effect.sync(() => {

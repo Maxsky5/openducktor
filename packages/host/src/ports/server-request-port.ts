@@ -40,6 +40,9 @@ export type SessionFactJournalPort = {
 
 /** What a runner uses of its runner link. */
 export type ServerLinkPort = {
+  /** A standalone runner gets a new identity on each authenticated connection. */
+  readonly connection?: { readonly online: boolean } | undefined;
+  readonly displayName?: string | undefined;
   /** The runner calls server requests through this port. */
   readonly server: ServerRequestPort;
   /** The runner sends one host event to the server. */

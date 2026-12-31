@@ -1,5 +1,5 @@
 import { browserScreenshotFolder } from "../browser/files/browser-screenshot-file-store";
-import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, realpath, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Effect } from "effect";
@@ -57,7 +57,15 @@ export const createLocalAttachmentAdapter = (
   },
   writeFile(inputPath, bytes) {
     return Effect.tryPromise({
-      try: () => writeFile(inputPath, bytes, { flag: "wx", mode: 0o600 }),
+      try: async () => {
+        const file = await open(inputPath, "wx", 0o600);
+        try {
+          await file.writeFile(bytes).finally(() => file.close());
+        } catch (cause) {
+          await rm(inputPath, { force: true });
+          throw cause;
+        }
+      },
       catch: (cause) =>
         toHostOperationError(cause, "localAttachment.writeFile", {
           path: inputPath,

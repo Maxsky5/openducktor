@@ -1,5 +1,6 @@
 import { existsInRoot } from "./shared/service-directories";
 import { acquireForStartup } from "./shared/startup-resource";
+import { videoCapabilities } from "../../infrastructure/browser-video";
 import { RUNNER_CAPABILITIES } from "@openducktor/contracts/runner-link";
 import type { RunnerConnection } from "../../ports/runner-registry-port";
 import type { RunnerLinkServerSide } from "../../ports/runner-link-channel-port";
@@ -138,7 +139,7 @@ export const createNodeEffectHostCommandRouter = (input: CreateNodeHostCommandRo
       const embedded: RunnerConnection = {
         authority: { runnerId, kind: "embedded" },
         instanceId: storage.hostInstanceId,
-        capabilities: RUNNER_CAPABILITIES,
+        capabilities: [...RUNNER_CAPABILITIES, ...videoCapabilities()],
         link: link.serverEnd,
         close: link.close,
         advanceCommitted: link.advanceCommitted,

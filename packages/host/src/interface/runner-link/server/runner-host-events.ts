@@ -111,7 +111,7 @@ export const createRunnerHostEventForwarder = ({
             publish({ ...envelope, payload: qualifyUsageProgress(runnerId, envelope.payload) });
           else if (envelope.channel === "openducktor://runtime-changed")
             publish({ ...envelope, payload: { ...envelope.payload, runnerId } });
-          else if (kind === "embedded") publish(envelope);
+          else publish({ ...envelope, payload: { ...envelope.payload, runnerId } });
           return;
         default:
           return yield* new HostValidationError({
