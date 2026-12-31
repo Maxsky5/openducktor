@@ -88,4 +88,32 @@ describe("useDraftModelSelectionState", () => {
 
     await harness.unmount();
   });
+
+  test("tracks explicitDraftRunnerId and reverts to defaultSelection on applyDraftSelection(null)", async () => {
+    const defaultModel = createSelection("default-model");
+    const pickedModel = createSelection("picked-model");
+    const harness = createHookHarness(
+      createBaseProps({
+        runnerId: "runner-a",
+        defaultSelection: defaultModel,
+        isDefaultSelectionReady: true,
+      }),
+    );
+
+    await harness.mount();
+    expect(harness.getLatest().explicitDraftRunnerId).toBeNull();
+    expect(harness.getLatest().draftSelection).toEqual(defaultModel);
+
+    await harness.run((state) => state.applyDraftSelection(pickedModel));
+    expect(harness.getLatest().explicitDraftSelection).toEqual(pickedModel);
+    expect(harness.getLatest().explicitDraftRunnerId).toBe("runner-a");
+    expect(harness.getLatest().draftSelection).toEqual(pickedModel);
+
+    await harness.run((state) => state.applyDraftSelection(null));
+    expect(harness.getLatest().explicitDraftSelection).toBeNull();
+    expect(harness.getLatest().explicitDraftRunnerId).toBeNull();
+    expect(harness.getLatest().draftSelection).toEqual(defaultModel);
+
+    await harness.unmount();
+  });
 });

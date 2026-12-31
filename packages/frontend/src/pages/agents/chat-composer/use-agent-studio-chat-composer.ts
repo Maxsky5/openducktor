@@ -39,6 +39,7 @@ import {
   resolveChatComposerModelSelections,
   resolveChatComposerSelectedRuntimeKind,
 } from "@openducktor/frontend-core/sessions/model-selection/model-selection-preferences";
+import { useRunnerModelValidation } from "@openducktor/frontend-core/sessions/model-selection/runner-model-availability";
 import { useDraftModelSelectionState } from "@openducktor/frontend-core/sessions/model-selection/use-draft-model-selection";
 import { useModelSelectionActions } from "@openducktor/frontend-core/sessions/model-selection/use-model-selection-actions";
 import { useSpeedControl } from "@openducktor/frontend-core/sessions/model-selection/use-speed-control";
@@ -225,13 +226,14 @@ function useNewChatModel({
   ...draft
 }: Parameters<typeof useDraftModelSelectionState>[0] & { chatKey: string }) {
   const connection = useClientConnection();
-  const { draftSelection, explicitDraftSelection, applyDraftSelection } =
+  const { draftSelection, explicitDraftSelection, explicitDraftRunnerId, applyDraftSelection } =
     useDraftModelSelectionState(draft);
   // The connection keeps the choice during a start, so it stays when the user leaves the page.
   const startModel = useNextSessionModel(chatKey);
   return {
     draftSelection: startModel ?? draftSelection,
     explicitDraftSelection: startModel ?? explicitDraftSelection,
+    explicitDraftRunnerId: startModel ? null : explicitDraftRunnerId,
     applyDraftSelection: useCallback(
       (selection: AgentModelSelection | null): void => {
         const startsSession = connection.chatStarts.get(chatKey) !== null;
@@ -242,6 +244,36 @@ function useNewChatModel({
       [applyDraftSelection, chatKey, connection],
     ),
   };
+}
+
+function resolveSelectedComposerProfileId(
+  selectedRuntimeKind: RuntimeKind | null,
+  explicitDraftSelection: AgentModelSelection | null,
+  defaultSelection: AgentModelSelection | null,
+): RuntimeProfileId | null {
+  if (!selectedRuntimeKind) return null;
+  let requested: RuntimeProfileId | undefined;
+  if (explicitDraftSelection?.runtimeKind === selectedRuntimeKind) {
+    requested = explicitDraftSelection.runtimeProfileId;
+  } else if (defaultSelection?.runtimeKind === selectedRuntimeKind) {
+    requested = defaultSelection.runtimeProfileId;
+  }
+  return resolveRuntimeProfileId(selectedRuntimeKind, requested);
+}
+
+function shouldValidateDraftOnRunner(
+  hasSessionTarget: boolean,
+  explicitDraftSelection: AgentModelSelection | null,
+  explicitDraftRunnerId: string | null,
+  runnerId: string | undefined,
+): boolean {
+  return (
+    !hasSessionTarget &&
+    explicitDraftSelection !== null &&
+    explicitDraftRunnerId !== null &&
+    runnerId !== undefined &&
+    explicitDraftRunnerId !== runnerId
+  );
 }
 
 export function useAgentStudioChatComposer({
@@ -286,13 +318,15 @@ export function useAgentStudioChatComposer({
         : null,
     [availableRuntimeDefinitions, repoSettings, role],
   );
-  const { draftSelection, explicitDraftSelection, applyDraftSelection } = useNewChatModel({
-    contextKey,
-    defaultSelection,
-    isDefaultSelectionReady: repoSettings !== null,
-    selectionKey: JSON.stringify(role),
-    chatKey: newTaskChatKey(workspaceId, taskId, role),
-  });
+  const { draftSelection, explicitDraftSelection, explicitDraftRunnerId, applyDraftSelection } =
+    useNewChatModel({
+      contextKey: workspaceId,
+      runnerId,
+      defaultSelection,
+      isDefaultSelectionReady: repoSettings !== null,
+      selectionKey: JSON.stringify(role),
+      chatKey: newTaskChatKey(workspaceId, taskId, role),
+    });
   const selectedRuntimeKind = role
     ? resolveChatComposerSelectedRuntimeKind({
         selectedSessionModel,
@@ -304,12 +338,11 @@ export function useAgentStudioChatComposer({
   const sessionRuntimeKind = selectedSessionIdentity?.runtimeKind;
   const selectedTargetRuntimeKind = sessionRuntimeKind ?? selectedRuntimeKind;
   const selectedSessionProfileId = selectedSession.runtimeProfileId;
-  const selectedComposerProfileId = selectedRuntimeKind
-    ? resolveRuntimeProfileId(
-        selectedRuntimeKind,
-        explicitDraftSelection?.runtimeProfileId ?? defaultSelection?.runtimeProfileId,
-      )
-    : null;
+  const selectedComposerProfileId = resolveSelectedComposerProfileId(
+    selectedRuntimeKind,
+    explicitDraftSelection,
+    defaultSelection,
+  );
   const selectedTargetProfileId = hasSessionTarget
     ? selectedSessionProfileId
     : selectedComposerProfileId;
@@ -446,6 +479,28 @@ export function useAgentStudioChatComposer({
     repoModelPickerResources,
     isSessionModelCatalogLoading,
   );
+  const needsDraftRunnerValidation = shouldValidateDraftOnRunner(
+    hasSessionTarget,
+    explicitDraftSelection,
+    explicitDraftRunnerId,
+    runnerId,
+  );
+  const clearDraftSelection = useCallback(() => {
+    applyDraftSelection(null);
+  }, [applyDraftSelection]);
+  const draftRunnerValidation = useRunnerModelValidation({
+    active: needsDraftRunnerValidation,
+    selection: explicitDraftSelection,
+    isOnline: workspaceCheckout !== null,
+    runtime: runtimes,
+    runtimeProfiles: modelPickerProfiles,
+    catalogResources: repoModelPickerResources,
+    onAvailable: applyDraftSelection,
+    onUnavailable: clearDraftSelection,
+  });
+  const effectiveExplicitDraftSelection = draftRunnerValidation.effectiveSelection;
+  const effectiveSelectionCatalogLoading =
+    isSelectionCatalogLoading || draftRunnerValidation.isValidating;
   const {
     supportsSlashCommands,
     slashCommands,
@@ -484,13 +539,13 @@ export function useAgentStudioChatComposer({
           : {
               kind: "new_session",
               composerCatalog,
-              draftSelection: explicitDraftSelection,
+              draftSelection: effectiveExplicitDraftSelection,
             },
         defaultSelection,
       }),
     [
       composerCatalog,
-      explicitDraftSelection,
+      effectiveExplicitDraftSelection,
       defaultSelection,
       selectedSessionIdentity,
       selectedSessionModel,
@@ -502,7 +557,7 @@ export function useAgentStudioChatComposer({
   const notifiedUnsupportedDefaultKey = useRef<string | null>(null);
   const unsupportedDefaultSpeedKey = resolveAgentStudioUnsupportedDefaultSpeedKey({
     hasSessionTarget,
-    explicitDraftSelection,
+    explicitDraftSelection: effectiveExplicitDraftSelection,
     composerCatalog,
     defaultSelection,
     selectedModelSelection,
@@ -630,7 +685,7 @@ export function useAgentStudioChatComposer({
     selectionForNewSession,
     selectedModelSelection,
     selectedModelDescriptor: selectedModelEntry,
-    isSelectionCatalogLoading,
+    isSelectionCatalogLoading: effectiveSelectionCatalogLoading,
     supportsAttachments,
     supportsSlashCommands,
     supportsFileSearch,

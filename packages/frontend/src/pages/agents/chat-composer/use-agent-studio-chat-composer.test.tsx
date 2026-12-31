@@ -1900,4 +1900,72 @@ describe("useAgentStudioChatComposer", () => {
       await harness.unmount();
     }
   });
+
+  test("keeps the draft model while a new runner loads and when available, then resets when missing", async () => {
+    const remoteRunnerKeep = "22222222-2222-4222-8222-222222222222";
+    const remoteRunnerMissing = "33333333-3333-4333-8333-333333333333";
+    const localStatus = createHostRuntimeStatusContextValue();
+    let keepStatus = createHostRuntimeStatusContextValue({
+      isCurrent: false,
+      isLoading: true,
+      profilesById: {},
+      statusByKind: {},
+    });
+    const catalogWithoutSonnet: AgentModelCatalog = {
+      ...CATALOG,
+      models: CATALOG.models.filter((entry) => entry.modelId !== "claude-sonnet"),
+    };
+    const harness = createHookHarness(createBaseProps(), {
+      loadCatalog: mock(
+        async ({ runnerId }: RuntimeWorkingDirectoryRef): Promise<AgentRuntimeCatalog> =>
+          runtimeCatalog({
+            models: runnerId === remoteRunnerMissing ? catalogWithoutSonnet : CATALOG,
+          }),
+      ),
+      runtimeStatus: createHostRuntimeStatusContextValue({
+        forRunner: (id) => (id === remoteRunnerKeep ? keepStatus : localStatus),
+      }),
+    });
+
+    try {
+      await harness.mount();
+      await harness.waitFor((state) => !state.isSelectionCatalogLoading);
+
+      await harness.run(() => {
+        harness.getLatest().modelPicker.onValueChange({
+          runtimeKind: "opencode",
+          providerId: "anthropic",
+          modelId: "claude-sonnet",
+        });
+      });
+      await harness.waitFor((state) => state.selectedModelSelection?.modelId === "claude-sonnet");
+
+      const keepCheckout = {
+        workspaceId: "workspace-1",
+        runnerId: remoteRunnerKeep,
+        repoPath: "/remote-keep/repo",
+      };
+      await harness.update(createBaseProps({ workspaceCheckout: keepCheckout }));
+      expect(harness.getLatest().isSelectionCatalogLoading).toBe(true);
+      expect(harness.getLatest().selectedModelSelection?.modelId).toBe("claude-sonnet");
+
+      keepStatus = localStatus;
+      await harness.update(createBaseProps({ workspaceCheckout: keepCheckout }));
+      await harness.waitFor((state) => !state.isSelectionCatalogLoading);
+      expect(harness.getLatest().selectedModelSelection?.modelId).toBe("claude-sonnet");
+
+      await harness.update(
+        createBaseProps({
+          workspaceCheckout: {
+            workspaceId: "workspace-1",
+            runnerId: remoteRunnerMissing,
+            repoPath: "/remote-missing/repo",
+          },
+        }),
+      );
+      await harness.waitFor((state) => state.selectedModelSelection?.modelId === "gpt-5");
+    } finally {
+      await harness.unmount();
+    }
+  });
 });

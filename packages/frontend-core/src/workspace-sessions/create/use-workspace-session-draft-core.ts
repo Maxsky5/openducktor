@@ -15,7 +15,14 @@ import {
 } from "@openducktor/contracts";
 import type { AgentModelSelection, AgentUserMessagePart } from "@openducktor/core";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { ClientConnection } from "../../connection/client-connection";
 import { useClientConnection } from "../../connection/client-connection-react";
 import type { AgentSessionIdentity } from "../../types/agent-orchestrator";
@@ -435,6 +442,8 @@ export function useNewSessionDraftLaunch({
   choices,
   selectedModel,
   onSelectModel,
+  isModelValidationPending = false,
+  onConfirmModelValidation,
   isHostConnected = true,
   resolveModelReadiness,
   isDraftAlive,
@@ -454,6 +463,8 @@ export function useNewSessionDraftLaunch({
   /** The model that the user chose. Null uses the default model of the workspace. */
   selectedModel: AgentSessionModelSelection | null;
   onSelectModel: (selection: AgentSessionModelSelection | null) => void;
+  isModelValidationPending?: boolean;
+  onConfirmModelValidation?: () => void;
   isHostConnected?: boolean;
   resolveModelReadiness?: DraftModelReadinessResolver | undefined;
   /** Whether the draft still exists. A draft that the user can discard during its launch gives it. */
@@ -511,8 +522,17 @@ export function useNewSessionDraftLaunch({
     () => ({
       selection: (isStarting ? nextModel : null) ?? selectedModel,
       onSelectionChange: handleModelSelectionChange,
+      pendingValidation: !isStarting && isModelValidationPending,
+      onConfirmValidation: onConfirmModelValidation,
     }),
-    [handleModelSelectionChange, isStarting, nextModel, selectedModel],
+    [
+      handleModelSelectionChange,
+      isModelValidationPending,
+      isStarting,
+      nextModel,
+      onConfirmModelValidation,
+      selectedModel,
+    ],
   );
   const model = useWorkspaceSessionCreateModel(target, defaultModelSelection, modelControl);
   const modelReadiness: WorkspaceSessionDraftModelReadiness = resolveModelReadiness
@@ -790,6 +810,14 @@ export function useWorkspaceSessionDraftCore({
     },
     [draftId, draftStore],
   );
+  const isModelValidationPending = useSyncExternalStore(
+    draftStore.subscribe,
+    () => draftStore.isModelValidationPending(draftId),
+    () => false,
+  );
+  const handleConfirmModelValidation = useCallback(() => {
+    draftStore.confirmModelValidation(draftId);
+  }, [draftId, draftStore]);
   const launchDraftId = useCallback(() => draftId, [draftId]);
   const isDraftAlive = useCallback(
     () => draftStore.getDraft(draftId) !== null,
@@ -805,6 +833,8 @@ export function useWorkspaceSessionDraftCore({
     choices,
     selectedModel: options.selectedModel,
     onSelectModel: handleSelectModel,
+    isModelValidationPending,
+    onConfirmModelValidation: handleConfirmModelValidation,
     isHostConnected,
     resolveModelReadiness,
     isDraftAlive,

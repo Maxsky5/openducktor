@@ -227,30 +227,38 @@ const catalogKeyFor = (runtimeKind: RuntimeKind) =>
 
 const createHookHarness = (
   initialProps: HookHarnessArgs,
-  options?: Parameters<typeof createSharedHookHarness>[2],
+  options?: Parameters<typeof createSharedHookHarness>[2] & {
+    onRender?: (state: ReturnType<typeof useStartState>) => void;
+  },
 ) => {
   const {
     runtimeDefinitions,
     loadCatalog: loadRepoRuntimeCatalog = async () => runtimeCatalogFor(CATALOG),
     ...hookProps
   } = initialProps;
-  const runtimeDefinitionsContextRef = options?.runtimeDefinitionsContextRef ?? {
+  const { onRender, ...harnessOptions } = options ?? {};
+  const runtimeDefinitionsContextRef = harnessOptions.runtimeDefinitionsContextRef ?? {
     current:
-      options?.runtimeDefinitionsContext ??
+      harnessOptions.runtimeDefinitionsContext ??
       createRuntimeDefinitionsContextValue({
         runtimeDefinitions,
         availableRuntimeDefinitions: runtimeDefinitions,
         loadRepoRuntimeCatalog,
       }),
   };
-  const queryClient = options?.queryClient ?? new QueryClient();
+  const queryClient = harnessOptions.queryClient ?? new QueryClient();
   const hostRuntimeStatusContext =
-    options?.hostRuntimeStatusContext ??
+    harnessOptions.hostRuntimeStatusContext ??
     createHostRuntimeStatusContextValue({
       statusByKind: createReadyRuntimeHealthMap(runtimeDefinitions),
     });
-  const harness = createSharedHookHarness(useStartState, hookProps, {
-    ...options,
+  const useObservedStartState = (props: HookArgs) => {
+    const state = useStartState(props);
+    onRender?.(state);
+    return state;
+  };
+  const harness = createSharedHookHarness(useObservedStartState, hookProps, {
+    ...harnessOptions,
     queryClient,
     runtimeDefinitionsContextRef,
     hostRuntimeStatusContext,
@@ -1969,3 +1977,211 @@ test.each([
     }
   },
 );
+
+describe("useSessionStartModalState runner switch", () => {
+  const REMOTE_RUNNER_ID = "22222222-2222-4222-8222-222222222222";
+  const REMOTE_CHECKOUT = {
+    workspaceId: "workspace-1",
+    runnerId: REMOTE_RUNNER_ID,
+    repoPath: "/remote/repo",
+  };
+  const REMOTE_CODEX_OTHER: AgentModelCatalog = {
+    runtime: CODEX_RUNTIME_DESCRIPTOR,
+    models: [
+      catalogModel("codex", "Codex", "gpt-5.4-other", "GPT-5.4 Other", { variants: ["low"] }),
+    ],
+    defaultModelsByProvider: { codex: "gpt-5.4-other" },
+  };
+  const openAndSelectCodexMini = async (
+    harness: ReturnType<typeof createHookHarness>,
+    requestId: string,
+    extraIntent: Partial<SessionStartModalIntent> = {},
+  ) => {
+    await openModal(harness, "build", "build_implementation_start", { requestId, ...extraIntent });
+    await harness.waitFor(
+      (state) =>
+        !state.isCatalogLoading &&
+        state.modelPickerRuntimes.length === 2 &&
+        state.modelPickerRuntimes.every((runtime) => runtime.resource.status === "ready"),
+    );
+    await harness.run(() => {
+      harness.getLatest().handleSelectModelPair({
+        runtimeKind: "codex",
+        providerId: "codex",
+        modelId: "gpt-5.4-mini",
+      });
+    });
+  };
+
+  test("keeps the chosen model when available on the new runner while resetting branch and directory", async () => {
+    const remoteCatalogDeferred = Promise.withResolvers<AgentRuntimeCatalog>();
+    const baseProps = createBaseProps({
+      loadCatalog: mock(async (ref: RuntimeWorkingDirectoryRef) => {
+        if (ref.runnerId === TEST_RUNNER_ID) {
+          return runtimeCatalogFor(ref.runtimeKind === "codex" ? CODEX_CATALOG : CATALOG);
+        }
+        return ref.runtimeKind === "codex"
+          ? remoteCatalogDeferred.promise
+          : runtimeCatalogFor(CATALOG);
+      }),
+      runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
+    });
+    const harness = createHookHarness(baseProps);
+    try {
+      await harness.mount();
+      await openAndSelectCodexMini(harness, "req-keep", {
+        targetWorkingDirectory: "/local/worktree",
+      });
+      await harness.run(() => harness.getLatest().handleSelectTargetBranch("origin/feature"));
+
+      await harness.update({ ...baseProps, workspaceCheckout: REMOTE_CHECKOUT });
+      expect(harness.getLatest().selectedTargetBranch).toBe("refs/remotes/origin/main");
+      expect(harness.getLatest().intent?.targetWorkingDirectory).toBeUndefined();
+      expect(harness.getLatest().selection?.modelId).toBe("gpt-5.4-mini");
+
+      await harness.run(() => remoteCatalogDeferred.resolve(runtimeCatalogFor(CODEX_CATALOG)));
+      await harness.waitFor((state) => !state.isCatalogLoading);
+      expect(harness.getLatest().selection?.modelId).toBe("gpt-5.4-mini");
+    } finally {
+      remoteCatalogDeferred.resolve(runtimeCatalogFor(CODEX_CATALOG));
+      await harness.unmount();
+    }
+  });
+
+  test.each([
+    { name: "model missing from catalog", disableRemoteCodex: false },
+    { name: "runtime disabled on new runner", disableRemoteCodex: true },
+  ])("resets without flashing a fallback model when $name", async ({ disableRemoteCodex }) => {
+    const observedModels: (string | null)[] = [];
+    let recordObserved = false;
+    const localStatus = createHostRuntimeStatusContextValue();
+    const remoteStatus = disableRemoteCodex
+      ? createHostRuntimeStatusContextValue({
+          statusByKind: {
+            opencode: createHostRuntimeStatusFixture({ kind: "opencode" }),
+            codex: createHostRuntimeStatusFixture({
+              kind: "codex",
+              enabled: false,
+              state: "disabled",
+            }),
+          },
+        })
+      : localStatus;
+    const baseProps = createBaseProps({
+      loadCatalog: mock(async (ref: RuntimeWorkingDirectoryRef) => {
+        if (ref.runtimeKind === "codex") {
+          return runtimeCatalogFor(
+            ref.runnerId === TEST_RUNNER_ID || disableRemoteCodex
+              ? CODEX_CATALOG
+              : REMOTE_CODEX_OTHER,
+          );
+        }
+        return runtimeCatalogFor(CATALOG);
+      }),
+      runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
+    });
+    const harness = createHookHarness(baseProps, {
+      hostRuntimeStatusContext: createHostRuntimeStatusContextValue({
+        forRunner: (id) => (id === REMOTE_RUNNER_ID ? remoteStatus : localStatus),
+      }),
+      onRender: (state) => {
+        if (recordObserved) observedModels.push(state.selection?.modelId ?? null);
+      },
+    });
+    try {
+      await harness.mount();
+      await openAndSelectCodexMini(harness, `req-${disableRemoteCodex ? "disabled" : "missing"}`);
+      recordObserved = true;
+      await harness.update({ ...baseProps, workspaceCheckout: REMOTE_CHECKOUT });
+      await harness.waitFor(
+        (state) =>
+          !state.isCatalogLoading &&
+          state.selectedRuntimeKind === "opencode" &&
+          state.selection?.modelId === "claude-sonnet",
+      );
+      expect(observedModels).not.toContain("gpt-5.4-other");
+    } finally {
+      await harness.unmount();
+    }
+  });
+
+  test("adopts the new runner default when untouched, but keeps an explicit intent model", async () => {
+    const localProps = createBaseProps({
+      loadCatalog: mock(async (ref: RuntimeWorkingDirectoryRef) =>
+        runtimeCatalogFor(ref.runtimeKind === "codex" ? CODEX_CATALOG : CATALOG),
+      ),
+      runtimeDefinitions: [OPENCODE_RUNTIME_DESCRIPTOR, CODEX_RUNTIME_DESCRIPTOR],
+    });
+    const remoteRepoSettings = createRepoSettings({
+      build: {
+        runtimeKind: "codex",
+        providerId: "codex",
+        modelId: "gpt-5.4-mini",
+        variant: "medium",
+        profileId: "",
+      },
+    });
+    const harness = createHookHarness(localProps);
+    try {
+      await harness.mount();
+      await openModal(harness, "build", "build_implementation_start", {
+        requestId: "req-untouched",
+      });
+      await harness.waitFor((state) => !state.isCatalogLoading);
+      await harness.update({
+        ...localProps,
+        repoSettings: remoteRepoSettings,
+        workspaceCheckout: REMOTE_CHECKOUT,
+      });
+      await harness.waitFor(
+        (state) => !state.isCatalogLoading && state.selection?.modelId === "gpt-5.4-mini",
+      );
+
+      await harness.run(() => harness.getLatest().closeStartModal());
+      await harness.update(localProps);
+      await openModal(harness, "build", "build_implementation_start", {
+        requestId: "req-explicit-intent",
+        selectedModel: {
+          runtimeKind: "opencode",
+          providerId: "openai",
+          modelId: "gpt-5",
+          variant: "high",
+        },
+      });
+      await harness.waitFor((state) => !state.isCatalogLoading);
+      await harness.update({
+        ...localProps,
+        repoSettings: remoteRepoSettings,
+        workspaceCheckout: REMOTE_CHECKOUT,
+      });
+      await harness.waitFor((state) => !state.isCatalogLoading);
+      expect(harness.getLatest().selection?.modelId).toBe("gpt-5");
+
+      // Editing effort after opening with repoSettings=null locks the runtime across runner switch.
+      await harness.run(() => harness.getLatest().closeStartModal());
+      await harness.update({ ...localProps, repoSettings: null });
+      await openModal(harness, "build", "build_implementation_start", {
+        requestId: "req-effort-edited",
+      });
+      await harness.update(localProps);
+      await harness.waitFor(
+        (state) => !state.isCatalogLoading && state.selection?.modelId === "claude-sonnet",
+      );
+      await harness.run(() => harness.getLatest().handleSelectVariant("default"));
+      await harness.update({
+        ...localProps,
+        repoSettings: remoteRepoSettings,
+        workspaceCheckout: REMOTE_CHECKOUT,
+      });
+      await harness.waitFor((state) => !state.isCatalogLoading);
+      expect(harness.getLatest().selectedRuntimeKind).toBe("opencode");
+      expect(harness.getLatest().selection).toMatchObject({
+        runtimeKind: "opencode",
+        modelId: "claude-sonnet",
+        variant: "default",
+      });
+    } finally {
+      await harness.unmount();
+    }
+  });
+});
