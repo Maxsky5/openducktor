@@ -21,6 +21,7 @@ import { TaskServerPortsMenu } from "./task-server-links";
 import {
   TEST_RUNNER_ID,
   testRunnersList,
+  testTwoRunnerWorkspace,
   testWorkspaceRecordCheckouts,
 } from "@openducktor/frontend-core/test-support/runner-fixture";
 
@@ -104,11 +105,14 @@ const processes = (): WorkspaceProcessList => ({
 const mount = (
   input: {
     route?: string;
+    assigned?: string;
+    active?: typeof workspace;
     list?: () => Promise<WorkspaceProcessList>;
     stop?: () => Promise<WorkspaceProcessStopResult>;
     runners?: () => Promise<RunnersListResult>;
   } = {},
 ) => {
+  const active = input.active ?? workspace;
   const workspaceProcessesList = mock(input.list ?? (async () => processes()));
   const stopOne = input.stop ?? (async () => ({ kind: "stopped" as const }));
   // The host gives each process of the request the same result.
@@ -141,14 +145,14 @@ const mount = (
           connection={undefined}
         >
           <WorkspaceScopeContext.Provider
-            value={{ workspaces: [workspace, otherWorkspace], activeWorkspace: workspace }}
+            value={{ workspaces: [active, otherWorkspace], activeWorkspace: active }}
           >
             <FloatingWindowLayer>
               <ProcessesProvider>
                 <AppToaster />
                 <ProcessesRailButton />
                 <header aria-label="Session of a task with a port">
-                  <TaskServerPortsMenu taskId="task-1" />
+                  <TaskServerPortsMenu taskId="task-1" runnerId={input.assigned} />
                 </header>
                 <header aria-label="Session of a task without a port">
                   <TaskServerPortsMenu taskId="task-2" />
@@ -197,6 +201,31 @@ test("counts the running commands on the rail and lists them in a flyout", async
   expect(within(group).getByRole("button", { name: COMMAND })).toBeTruthy();
   // A checkout without processes does not show.
   expect(within(flyout).queryByRole("region", { name: "Fix logout" })).toBeNull();
+});
+
+test("the task and the Processes view keep the online checkout when the selected runner goes offline", async () => {
+  const { list, checkouts, remote } = testTwoRunnerWorkspace();
+  list.runners[0]!.status = "offline";
+  const { view, openFlyout, workspaceProcessesList } = mount({
+    active: { ...workspace, checkouts },
+    assigned: remote.runnerId,
+    runners: async () => list,
+  });
+  expect(await view.findByRole("button", { name: "1 port running" })).toBeTruthy();
+  const flyout = await openFlyout();
+  expect(within(flyout).getByRole("button", { name: COMMAND })).toBeTruthy();
+  expect(workspaceProcessesList).toHaveBeenCalledWith(remote.runnerId, expect.anything());
+});
+
+test("shows both runner lists even when their checkout paths and ports match", async () => {
+  const { list, checkouts } = testTwoRunnerWorkspace();
+  const { view, openFlyout } = mount({
+    active: { ...workspace, checkouts },
+    runners: async () => list,
+  });
+  expect(await view.findByRole("button", { name: "2 ports running" })).toBeTruthy();
+  const flyout = await openFlyout();
+  expect(within(flyout).getAllByRole("button", { name: COMMAND })).toHaveLength(2);
 });
 
 test("the rail shows its button before the runner loads, and an early press opens the view", async () => {

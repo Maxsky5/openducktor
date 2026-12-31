@@ -5,7 +5,7 @@ import { preloadVisualEditor } from "@/components/features/task-description-edit
 import { IssueTypeGrid } from "@/components/features/task-composer/issue-type-grid";
 import { TaskComposerStepper } from "@/components/features/task-composer/task-composer-stepper";
 import { TaskDetailsForm } from "@/components/features/task-composer/task-details-form";
-import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
+import { TaskContentRunner } from "@/lib/content-runner";
 import { TaskDocumentEditor } from "@/components/features/task-composer/task-document-editor";
 import { TaskEditSectionSwitcher } from "@/components/features/task-composer/task-edit-section-switcher";
 import { TaskCreateDiscardDialog } from "@/components/features/task-create/task-create-discard-dialog";
@@ -367,9 +367,12 @@ export function TaskCreateModal({ task = null, ...options }: TaskCreateModalProp
                 )}
               >
                 <TaskCreateModalSectionNavigation controller={controller} />
-                <LocalImageRunnerContext value={task?.runnerId ?? null}>
+                <TaskContentRunner
+                  workspaceId={controller.workspaceId}
+                  runnerId={task?.runnerId ?? null}
+                >
                   <TaskCreateModalSectionContent controller={controller} task={task} />
-                </LocalImageRunnerContext>
+                </TaskContentRunner>
               </div>
             </DialogBody>
           </fieldset>

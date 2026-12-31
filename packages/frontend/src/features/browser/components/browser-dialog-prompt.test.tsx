@@ -42,6 +42,34 @@ const buttonNames = (): string[] =>
   screen.getAllByRole("button").map((button) => button.textContent ?? "");
 
 describe("BrowserDialogPrompt", () => {
+  test("keeps chat input separate from a dialog in another viewer", () => {
+    render(
+      <>
+        <textarea aria-label="Chat" />
+        <textarea aria-label="Page" />
+      </>,
+    );
+    const chat = screen.getByLabelText("Chat");
+    const keyboard = { current: screen.getByLabelText<HTMLTextAreaElement>("Page") };
+    const show = () =>
+      render(
+        <BrowserDialogPrompt
+          keyboard={keyboard}
+          prompt={dialogPrompt("prompt")}
+          pageUrl="https://example.com"
+          onAnswer={async () => {}}
+          returnFocus={() => {}}
+        />,
+      );
+    chat.focus();
+    const first = show();
+    expect(document.activeElement).toBe(chat);
+    first.unmount();
+    keyboard.current.focus();
+    show();
+    expect(document.activeElement).toBe(screen.getByLabelText("Answer"));
+  });
+
   test("gives the focus back to the page when it closes with the focus inside", () => {
     const { returnFocus, view } = renderDialog(dialogPrompt("alert"));
     expect(document.activeElement?.textContent).toBe("OK");
@@ -59,8 +87,9 @@ describe("BrowserDialogPrompt", () => {
     expect(returnFocus).not.toHaveBeenCalled();
   });
 
-  test("leaves the focus where it is for a dialog that an agent action opened", () => {
+  test("never interrupts a focused composer", () => {
     for (const prompt of [
+      dialogPrompt("confirm"),
       dialogPrompt("confirm", { startedByAgent: true }),
       { promptId: "leave-2", kind: "leave_page" as const, url: null, startedByAgent: true },
     ]) {

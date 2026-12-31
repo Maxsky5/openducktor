@@ -1,3 +1,4 @@
+import { loopbackLink } from "@openducktor/frontend-core/browser/browser-links";
 import {
   BROWSER_TITLE_MAX_LENGTH,
   type BrowserTabSummary,
@@ -34,13 +35,13 @@ const EMPTY: readonly BrowserRecentPage[] = [];
 /** The recent pages of each workspace of one host, newest first. */
 export type BrowserRecentPages = {
   /** The recent pages of a workspace. The first read loads the saved list. */
-  read(workspaceId: string): readonly BrowserRecentPage[];
+  read(workspaceId: string, remoteRunnerId?: string): readonly BrowserRecentPage[];
   subscribe(listener: () => void): () => void;
   /**
    * Puts the page of a user tab first in the recent pages of its workspace, after the page loads.
    * The same URL keeps one entry with its newest title and icon.
    */
-  record(tab: BrowserTabSummary): void;
+  record(tab: BrowserTabSummary, own?: boolean): void;
   /** Forgets the recent pages of the workspaces that no longer exist. */
   prune(workspaceIds: ReadonlySet<string>): void;
 };
@@ -58,6 +59,7 @@ const storageKey = (workspaceId: string): string =>
 
 const createBrowserRecentPages = (storage: ClientStorage): BrowserRecentPages => {
   const pagesByWorkspace = new Map<string, readonly BrowserRecentPage[]>();
+  const remotePages = new Map<string, Map<string, readonly BrowserRecentPage[]>>();
   const listeners = createListeners();
   let readErrorShown = false;
   let writeErrorShown = false;
@@ -78,13 +80,24 @@ const createBrowserRecentPages = (storage: ClientStorage): BrowserRecentPages =>
     }
   };
 
-  const read = (workspaceId: string): readonly BrowserRecentPage[] => {
+  const read = (workspaceId: string, remoteRunnerId?: string): readonly BrowserRecentPage[] => {
     let pages = pagesByWorkspace.get(workspaceId);
     if (pages === undefined) {
       pages = load(workspaceId);
       pagesByWorkspace.set(workspaceId, pages);
     }
-    return pages;
+    if (!remoteRunnerId) return pages;
+    let runners = remotePages.get(workspaceId);
+    if (!runners) {
+      runners = new Map();
+      remotePages.set(workspaceId, runners);
+    }
+    let recent = runners.get(remoteRunnerId);
+    if (!recent) {
+      recent = pages.filter(({ url }) => !loopbackLink(url));
+      runners.set(remoteRunnerId, recent);
+    }
+    return recent;
   };
 
   const save = (workspaceId: string, pages: readonly BrowserRecentPage[]): void => {
@@ -106,7 +119,7 @@ const createBrowserRecentPages = (storage: ClientStorage): BrowserRecentPages =>
   return {
     read,
     subscribe: listeners.subscribe,
-    record: (tab) => {
+    record: (tab, own = true) => {
       if (tab.createdBy !== "user" || tab.loading || tab.error !== null) return;
       if (!isBrowserNavigableUrl(tab.url)) return;
       const { workspaceId } = tab.owner;
@@ -116,13 +129,28 @@ const createBrowserRecentPages = (storage: ClientStorage): BrowserRecentPages =>
         favicon:
           tab.favicon !== null && tab.favicon.length <= FAVICON_MAX_LENGTH ? tab.favicon : null,
       };
-      const current = read(workspaceId);
+      const local = loopbackLink(tab.url) !== null;
+      const remote = !own && local;
+      const current = read(workspaceId, remote ? tab.runnerId : undefined);
       const first = current[0];
       if (first?.url === page.url && first.title === page.title && first.favicon === page.favicon) {
         return;
       }
-      const others = current.filter((candidate) => candidate.url !== page.url);
-      save(workspaceId, [page, ...others].slice(0, BROWSER_RECENT_PAGES_LIMIT));
+      const updated = (pages: readonly BrowserRecentPage[]) =>
+        [page, ...pages.filter((candidate) => candidate.url !== page.url)].slice(
+          0,
+          BROWSER_RECENT_PAGES_LIMIT,
+        );
+      const runners = remotePages.get(workspaceId);
+      if (remote) {
+        runners?.set(tab.runnerId, updated(current));
+        listeners.notify();
+        return;
+      }
+      if (!local && runners) {
+        for (const [id, pages] of runners) runners.set(id, updated(pages));
+      }
+      save(workspaceId, updated(current));
     },
     prune: (workspaceIds) => {
       try {
@@ -144,6 +172,7 @@ const createBrowserRecentPages = (storage: ClientStorage): BrowserRecentPages =>
       for (const workspaceId of pagesByWorkspace.keys()) {
         if (workspaceIds.has(workspaceId)) continue;
         pagesByWorkspace.delete(workspaceId);
+        remotePages.delete(workspaceId);
         removed = true;
       }
       if (removed) listeners.notify();

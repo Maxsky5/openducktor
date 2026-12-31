@@ -9,9 +9,11 @@ import { useOpenExternalUrl } from "@/lib/open-external-url";
 import {
   closeLinkMenu,
   inAppLinkBlockedReason,
+  systemLink,
   inAppLinkTarget,
   type ViewportBox,
   type LinkOpenChoice,
+  type LinkMenuRequest,
   linkMenuRequest,
   linkModifierLabel,
   openLink,
@@ -27,6 +29,7 @@ export function LinkOpenMenu(): ReactElement | null {
   const target = useSyncExternalStore(subscribeLinkOpen, inAppLinkTarget);
   const choicesRef = useRef<HTMLDivElement>(null);
   if (request === null) return null;
+  const system = systemLink(request.url, request.source);
   return (
     <Popover
       open
@@ -48,22 +51,30 @@ export function LinkOpenMenu(): ReactElement | null {
         }}
       >
         <LinkHeader url={request.url} />
+        {request.source?.forward && !system.blockedReason ? (
+          <p className="px-3 py-2 text-xs text-muted-foreground">
+            System browser forwards one port. For pages that call other localhost ports, use the
+            OpenDucktor browser.
+          </p>
+        ) : null}
         <div ref={choicesRef} className="flex flex-col p-1" role="group" aria-label="Open in">
           <ChoiceButton
             url={request.url}
+            source={request.source}
             choice="system"
             icon={ExternalLink}
             label="System browser"
             keys={[linkModifierLabel()]}
-            disabledReason={null}
+            disabledReason={system.blockedReason}
           />
           <ChoiceButton
             url={request.url}
+            source={request.source}
             choice="app"
             icon={Globe}
             label="OpenDucktor browser"
             keys={["⇧", linkModifierLabel()]}
-            disabledReason={inAppLinkBlockedReason(request.url, target)}
+            disabledReason={inAppLinkBlockedReason(request.url, target, request.source)}
           />
         </div>
       </PopoverContent>
@@ -114,6 +125,7 @@ function LinkHeader({ url }: { url: string }): ReactElement {
 function ChoiceButton({
   url,
   choice,
+  source,
   icon: Icon,
   label,
   keys,
@@ -121,6 +133,7 @@ function ChoiceButton({
 }: {
   url: string;
   choice: LinkOpenChoice;
+  source: LinkMenuRequest["source"];
   icon: LucideIcon;
   label: string;
   keys: string[];
@@ -133,7 +146,7 @@ function ChoiceButton({
       disabled={disabledReason !== null}
       className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm text-foreground outline-none hover:bg-accent focus-visible:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
       onClick={() =>
-        void openLink(url, choice, openExternalUrl).catch((cause: unknown) =>
+        void openLink(url, choice, openExternalUrl, source).catch((cause: unknown) =>
           toast.error("Could not open the link", { description: errorMessage(cause) }),
         )
       }

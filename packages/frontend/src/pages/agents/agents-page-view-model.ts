@@ -41,6 +41,7 @@ export const buildAgentStudioHeaderModel = (args: {
   canMove: !!args.selectedTask?.runnerId && args.selectedTask.status !== "closed",
   taskTitle: args.selectedTask?.title ?? null,
   taskId: args.selectedTask?.id ?? null,
+  taskRunnerId: args.selectedTask?.runnerId,
   taskWorkflowId: args.selectedTask?.taskWorkflow.definition.id,
   pullRequest: args.selectedTask?.pullRequest ?? null,
   onOpenTaskDetails: args.selectedTask ? args.onOpenTaskDetails : null,

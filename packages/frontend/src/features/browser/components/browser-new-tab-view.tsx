@@ -1,3 +1,4 @@
+import { SegmentedControlItem, SegmentedControlRoot } from "@/components/ui/segmented-control";
 import { Globe } from "lucide-react";
 import { type ReactElement, useId } from "react";
 import { browserShortAddress, browserSiteLabel } from "./browser-format";
@@ -14,11 +15,17 @@ export type BrowserNewTabViewProps = {
   recent: readonly BrowserNewTabPage[];
   /** The pages that other tabs of the workspace show now. */
   open: readonly BrowserNewTabPage[];
+  choice?: { onDevice: boolean; setOnDevice(value: boolean): void } | undefined;
   onOpen: (url: string) => void;
 };
 
 /** The page of a tab with no address: recent pages and the pages of other tabs. */
-export function BrowserNewTabView({ recent, open, onOpen }: BrowserNewTabViewProps): ReactElement {
+export function BrowserNewTabView({
+  recent,
+  open,
+  onOpen,
+  choice,
+}: BrowserNewTabViewProps): ReactElement {
   const titleId = useId();
   return (
     <section aria-labelledby={titleId} className="h-full w-full overflow-y-auto bg-card">
@@ -31,6 +38,33 @@ export function BrowserNewTabView({ recent, open, onOpen }: BrowserNewTabViewPro
             Type a web address above, such as <span className="font-mono">localhost:3000</span>
             {recent.length > 0 || open.length > 0 ? ", or choose a page below." : "."}
           </p>
+          {choice && (
+            <div className="mt-3 flex flex-col items-start gap-2">
+              <SegmentedControlRoot size="sm" aria-label="Open dev servers on">
+                <SegmentedControlItem
+                  grow="hug"
+                  size="sm"
+                  active={choice.onDevice}
+                  onClick={() => choice.setOnDevice(true)}
+                >
+                  This device
+                </SegmentedControlItem>
+                <SegmentedControlItem
+                  grow="hug"
+                  size="sm"
+                  active={!choice.onDevice}
+                  onClick={() => choice.setOnDevice(false)}
+                >
+                  Runner
+                </SegmentedControlItem>
+              </SegmentedControlRoot>
+              <p className="text-xs text-muted-foreground">
+                {choice.onDevice
+                  ? "Dev servers open in a separate window on this device. Other sites open on the runner."
+                  : "All addresses open in this tab on the runner."}
+              </p>
+            </div>
+          )}
         </header>
         {recent.length > 0 ? <PageGroup title="Recent" pages={recent} onOpen={onOpen} /> : null}
         {open.length > 0 ? (

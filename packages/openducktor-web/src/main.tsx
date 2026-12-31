@@ -23,6 +23,7 @@ async function startClient(): Promise<void> {
         const version = getAppVersion();
         if (!version) throw new Error("The client app version is missing. Rebuild the web client.");
         return createRemoteShellBridge({
+          portForwards: _local?.portForwards,
           endpoint,
           version,
           transport: createBrowserRemoteTransport(),

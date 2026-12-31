@@ -1,14 +1,7 @@
-import type {
-  WorkspaceProcessIssue,
-  WorkspaceProcessList,
-  WorkspaceProcessRow,
-} from "@openducktor/contracts";
+import type { WorkspaceProcessIssue } from "@openducktor/contracts";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
-import {
-  workspaceProcessQueryKeys,
-  workspaceProcessesQueryOptions,
-} from "@openducktor/frontend-core/queries/workspace-processes";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { workspaceProcessesQueryOptions } from "@openducktor/frontend-core/queries/workspace-processes";
+import { useQueries } from "@tanstack/react-query";
 import { Cpu, Search, SearchX, TriangleAlert, X } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -16,7 +9,6 @@ import {
   type ReactNode,
   type RefObject,
   memo,
-  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -25,13 +17,13 @@ import {
 } from "react";
 import { RunnerStatus } from "@/components/features/runners/runner-picker";
 import { Button } from "@/components/ui/button";
-import { CssPresenceList } from "@/components/ui/css-presence";
+import { RunnerGroups } from "./runner-groups";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useWorkspaceScope } from "@/state/app-state-provider";
-import { ProcessGroupSection } from "./process-group-section";
+
 import {
   LIVE_REFRESH_MS,
   PROCESSES_SURFACE,
@@ -43,11 +35,11 @@ import { countLabel } from "./processes-labels";
 import {
   buildGroupViews,
   contextRank,
-  firstServerUrl,
+  firstServer,
   type ProcessGroupView,
   processTotals,
 } from "./processes-view";
-import { useProcessStops } from "./use-process-stops";
+
 import "./processes.css";
 
 const COMMAND_SELECTOR = "[data-process-command]";
@@ -70,7 +62,7 @@ type ProcessesPanelProps = {
  */
 export const ProcessesPanel = memo(function ProcessesPanel(props: ProcessesPanelProps) {
   const actions = useProcessesActions();
-  return actions ? <RunnerProcesses key={actions.runnerId} {...props} actions={actions} /> : null;
+  return actions ? <RunnerProcesses {...props} actions={actions} /> : null;
 });
 
 const RunnerProcesses = memo(function RunnerProcesses({
@@ -82,7 +74,7 @@ const RunnerProcesses = memo(function RunnerProcesses({
   className,
   listClassName,
 }: ProcessesPanelProps & { actions: ProcessesActions }): ReactElement {
-  const { runnerId, activeWorkspaceId, runner, openUrl } = actions;
+  const { runners, activeWorkspaceId, openUrl } = actions;
   const { focus } = useProcessesViewState();
   const titleId = useId();
   const { workspaces } = useWorkspaceScope();
@@ -99,41 +91,31 @@ const RunnerProcesses = memo(function RunnerProcesses({
     setSettling(true);
     onFilterChange(value);
   };
-  const queryClient = useQueryClient();
-  // The view reads the list when it mounts, so it does not wait for the next timed read.
-  const query = useQuery(workspaceProcessesQueryOptions(runnerId));
-  const stops = useProcessStops(runnerId);
-  const list = query.data;
+  const queries = useQueries({
+    queries: runners.map(({ runnerId }) => workspaceProcessesQueryOptions(runnerId)),
+  });
+  const filtering = filter.trim() !== "";
+  const rankOf = (entry: ProcessGroupView) => contextRank(entry.group, focus, activeWorkspaceId);
   const openWorkspaceIds = useMemo(
     () => new Set(workspaces.map((workspace) => workspace.workspaceId)),
     [workspaces],
   );
-  // A closed workspace leaves the list at once, before the next read.
-  const openGroups = useMemo(
-    () => list?.groups.filter((group) => openWorkspaceIds.has(group.workspaceId)) ?? [],
-    [list, openWorkspaceIds],
-  );
-  const rankOf = useCallback(
-    (entry: ProcessGroupView) => contextRank(entry.group, focus, activeWorkspaceId),
-    [focus, activeWorkspaceId],
-  );
-  const allViews = useMemo(() => buildGroupViews(openGroups, ""), [openGroups]);
-  const views = useMemo(
-    () =>
-      (filter.trim().length === 0 ? [...allViews] : buildGroupViews(openGroups, filter)).sort(
-        (left, right) => rankOf(left) - rankOf(right),
-      ),
-    [allViews, openGroups, filter, rankOf],
-  );
-  const failedRead = query.isError;
-  // The cache can be older than the view. The view waits for its own first read before it shows
-  // that the list is empty.
-  const waiting = !failedRead && !query.isFetchedAfterMount;
-  const isRowOutdated = (row: WorkspaceProcessRow) => failedRead || stops.isOutdated(row);
-  const retry = () =>
-    void queryClient.refetchQueries({ queryKey: workspaceProcessQueryKeys.list(runnerId) });
-  const filtering = filter.trim() !== "";
-  const enterUrl = filtering ? firstServerUrl(views) : null;
+  const sections = runners.map((runner, index) => {
+    const query = queries[index]!;
+    const groups =
+      query.data?.groups.filter((group) => openWorkspaceIds.has(group.workspaceId)) ?? [];
+    const all = buildGroupViews(groups, "");
+    const views = (filtering ? buildGroupViews(groups, filter) : [...all]).sort(
+      (a, b) => rankOf(a) - rankOf(b),
+    );
+    return { runner, query, all, views };
+  });
+  const allViews = sections.flatMap((section) => section.all);
+  const views = sections.flatMap((section) => section.views);
+  const issues = sections.flatMap((section) => section.query.data?.issues ?? []);
+  const failedRead = queries.some((q) => q.isError);
+  const waiting = queries.some((q) => !q.isError && !q.isFetchedAfterMount);
+  const first = filtering ? firstServer(sections) : null;
 
   // ArrowDown and ArrowUp move between the commands. ArrowUp on the first one returns to the filter.
   const onListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -148,9 +130,9 @@ const RunnerProcesses = memo(function RunnerProcesses({
   };
   const onFilterKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     // Enter opens the first server that the filter shows. ArrowDown moves into the list.
-    if (event.key === "Enter" && enterUrl && openUrl) {
+    if (event.key === "Enter" && first) {
       event.preventDefault();
-      openUrl(enterUrl);
+      openUrl(first.runner, first.url, first.workspaceId);
     }
     if (event.key === "ArrowDown") {
       const first = listRef.current?.querySelector<HTMLElement>(COMMAND_SELECTOR);
@@ -192,7 +174,9 @@ const RunnerProcesses = memo(function RunnerProcesses({
           className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/70"
           onChange={(event) => changeFilter(event.target.value)}
         />
-        {runner && <RunnerStatus runner={runner} compact className="max-w-40" />}
+        {actions.showRunner && runners.length === 1 && runners[0] && (
+          <RunnerStatus runner={runners[0]} compact className="max-w-40" />
+        )}
         {filter ? (
           <Button
             type="button"
@@ -212,7 +196,7 @@ const RunnerProcesses = memo(function RunnerProcesses({
           <LiveStatus failed={failedRead} />
           <ProcessSummary views={allViews} matches={filtering ? views : null} />
         </span>
-        {list && list.issues.length > 0 ? <ReadIssues issues={list.issues} /> : null}
+        {issues.length > 0 ? <ReadIssues issues={issues} /> : null}
         {toolbarActions}
       </div>
 
@@ -224,34 +208,37 @@ const RunnerProcesses = memo(function RunnerProcesses({
         )}
       >
         <div ref={listRef} onKeyDown={onListKeyDown} className="flex flex-col">
-          {failedRead ? (
-            <ReadFailure error={query.error} hasList={list !== undefined} onRetry={retry} />
-          ) : null}
           {waiting && allViews.length === 0 ? <ListSkeleton /> : null}
-          {/* Search results change with each key, so they show at once. A refresh still animates. */}
-          <CssPresenceList instant={filtering || settling}>
-            {views.map((entry) => (
-              <ProcessGroupSection
-                key={entry.group.checkoutPath}
-                view={entry}
+          {sections.map(({ runner, query, views: matches }) => (
+            <div key={runner.runnerId}>
+              {actions.showRunner && runners.length > 1 && (
+                <div className="px-3 py-1">
+                  <RunnerStatus runner={runner} compact />
+                </div>
+              )}
+              {query.isError && (
+                <ReadFailure
+                  error={query.error}
+                  hasList={!!query.data}
+                  onRetry={() => void query.refetch()}
+                />
+              )}
+              <RunnerGroups
+                runnerId={runner.runnerId}
+                views={matches}
+                rankOf={rankOf}
                 filter={filter}
-                enterUrl={enterUrl}
-                focused={rankOf(entry) === 0}
-                // Other workspaces start folded. A filter opens every checkout.
-                initiallyOpen={rankOf(entry) < 2}
-                stoppingRefs={stops.stoppingRefs}
-                isRowOutdated={isRowOutdated}
-                onOpenUrl={openUrl}
-                onStop={(group, rows, label) => {
-                  // The command folds away when it stops, so the filter takes the focus.
-                  filterRef.current?.focus();
-                  void stops.stop(group, rows, label);
-                }}
+                failedRead={query.isError}
+                instant={filtering || settling}
+                enterUrl={first?.runner === runner ? first.url : null}
+                filterRef={filterRef}
+                openUrl={(url, workspaceId) => openUrl(runner, url, workspaceId)}
               />
-            ))}
-          </CssPresenceList>
+            </div>
+          ))}
           <EmptyStates
-            list={waiting ? undefined : list}
+            issues={issues}
+            ready={!waiting && queries.some((q) => !!q.data)}
             filter={filter}
             hasProcesses={allViews.length > 0}
             hasMatches={views.length > 0}
@@ -408,19 +395,21 @@ function ReadIssues({ issues }: { issues: readonly WorkspaceProcessIssue[] }): R
 
 /** A filter without matches, and an empty list. */
 function EmptyStates({
-  list,
+  issues,
+  ready,
   filter,
   hasProcesses,
   hasMatches,
   onClearFilter,
 }: {
-  list: WorkspaceProcessList | undefined;
+  issues: WorkspaceProcessIssue[];
+  ready: boolean;
   filter: string;
   hasProcesses: boolean;
   hasMatches: boolean;
   onClearFilter: () => void;
 }): ReactElement | null {
-  if (!list) return null;
+  if (!ready) return null;
   if (hasProcesses && !hasMatches)
     return (
       <EmptyState
@@ -434,7 +423,7 @@ function EmptyStates({
       </EmptyState>
     );
   if (hasProcesses) return null;
-  if (list.issues.length > 0)
+  if (issues.length > 0)
     return (
       <EmptyState
         icon={<TriangleAlert className="size-4" aria-hidden="true" />}

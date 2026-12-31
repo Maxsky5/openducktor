@@ -15,29 +15,29 @@ export type PortItem = {
   title: string;
 };
 
-type PortsPopoverProps = {
-  items: readonly PortItem[];
+type PortsPopoverProps<T extends PortItem> = {
+  items: readonly T[];
   /** The name of the list, such as the task or the command of the ports. */
   listLabel: string;
   disabled?: boolean;
   /** Shows only the number, for a line with little space. */
   compact?: boolean;
   className?: string | undefined;
-  onOpenUrl: ((url: string) => void) | null;
+  onOpenUrl: ((url: string, item: T) => void) | null;
 };
 
 /**
  * Ports as one small button with their count. The button opens a list of the ports, and each web
  * port opens its URL. ArrowUp and ArrowDown move between the ports.
  */
-export function PortsPopover({
+export function PortsPopover<T extends PortItem>({
   items,
   listLabel,
   disabled = false,
   compact = false,
   className,
   onOpenUrl,
-}: PortsPopoverProps): ReactElement | null {
+}: PortsPopoverProps<T>): ReactElement | null {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   if (items.length === 0) return null;
@@ -81,7 +81,7 @@ export function PortsPopover({
                   url={item.url}
                   onOpen={(url) => {
                     setOpen(false);
-                    onOpenUrl(url);
+                    onOpenUrl(url, item);
                   }}
                 />
               ) : (

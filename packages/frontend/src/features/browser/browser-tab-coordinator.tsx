@@ -12,15 +12,46 @@ import {
 import { useWorkspacePresence, useWorkspaceState } from "@/state/app-state-provider";
 import { useBrowserDevToolsStore } from "./browser-devtools-store";
 import { useBrowserRecentPages } from "./browser-recent-pages";
-import { useBrowserRuntime } from "./browser-runtime";
+import { useBrowserRunners, type BrowserRuntime } from "./browser-runtime";
 import { browserTabPanelOwner, placeBrowserTab } from "./browser-tab-placement";
 import { browserNoticeText } from "./components/browser-notice-text";
 
 /** Runs the browser tab coordinator for the app shell. Renders nothing. */
 export function BrowserTabCoordinator() {
-  useBrowserTabCoordinator();
   useRecentPagesPruning();
-  return null;
+  const runtimes = useBrowserRunners();
+  const layoutStore = useSessionPanelLayoutStore();
+  const annotationStore = useBrowserAnnotationStore();
+  useEffect(
+    () =>
+      // The host closes the tabs of a deleted task or an archived chat. Annotations are client data.
+      layoutStore.subscribePrunes((owners) => {
+        for (const owner of owners) {
+          annotationStore.getState().removeOwner(annotationOwner(owner));
+        }
+      }),
+    [annotationStore, layoutStore],
+  );
+
+  const catalog = useQuery(workflowCatalogQueryOptions());
+  const roleIds = useMemo(
+    () => [
+      ...new Set(
+        [...(catalog.data?.workflows.values() ?? [])].flatMap(({ definition }) =>
+          definition.roles.map(({ id }) => id),
+        ),
+      ),
+    ],
+    [catalog.data],
+  );
+
+  return (
+    <>
+      {Array.from(runtimes.values(), (runtime) => (
+        <RunnerTabCoordinator key={runtime.runnerId} runtime={runtime} roleIds={roleIds} />
+      ))}
+    </>
+  );
 }
 
 /** Forgets the recent pages of removed workspaces, once the workspace lists are current. */
@@ -46,22 +77,15 @@ const useRecentPagesPruning = (): void => {
  * the end of the right panel, and pruned owners lose their pending annotations. It
  * also records the recent pages and shows tab notices and save failures.
  */
-const useBrowserTabCoordinator = (): void => {
-  const catalog = useQuery(workflowCatalogQueryOptions());
-  const roleIds = useMemo(
-    () => [
-      ...new Set(
-        [...(catalog.data?.workflows.values() ?? [])].flatMap(({ definition }) =>
-          definition.roles.map(({ id }) => id),
-        ),
-      ),
-    ],
-    [catalog.data],
-  );
-  const runtime = useBrowserRuntime();
+function RunnerTabCoordinator({
+  runtime,
+  roleIds,
+}: {
+  runtime: BrowserRuntime;
+  roleIds: readonly string[];
+}) {
   const layoutStore = useSessionPanelLayoutStore();
   const recentPages = useBrowserRecentPages();
-  const annotationStore = useBrowserAnnotationStore();
 
   useEffect(
     () =>
@@ -70,14 +94,16 @@ const useBrowserTabCoordinator = (): void => {
           layoutStore.update(browserTabPanelOwner(change.owner), (layout) =>
             removePanelEntry(layout, browserEntryId(change.tabId)),
           );
-          useBrowserDevToolsStore.getState().forget(change.tabId);
+          if (runtime.surface === "electron")
+            useBrowserDevToolsStore.getState().forget(change.tabId);
+          runtime.claimFit.delete(change.tabId);
           return;
         }
         if (change.kind === "tab_added" || change.kind === "tab_updated") {
           layoutStore.update(browserTabPanelOwner(change.tab.owner), (layout) =>
             placeBrowserTab(layout, change.tab, roleIds),
           );
-          recentPages.record(change.tab);
+          recentPages.record(change.tab, runtime.own);
           return;
         }
         if (change.kind === "tabs_not_saved") {
@@ -94,17 +120,6 @@ const useBrowserTabCoordinator = (): void => {
     [layoutStore, recentPages, runtime, roleIds],
   );
 
-  useEffect(
-    () =>
-      // The host closes the tabs of a deleted task or an archived chat. Annotations are client data.
-      layoutStore.subscribePrunes((owners) => {
-        for (const owner of owners) {
-          annotationStore.getState().removeOwner(annotationOwner(owner));
-        }
-      }),
-    [annotationStore, layoutStore],
-  );
-
   useEffect(() => {
     if (runtime.surface !== "electron") return;
     return runtime.channel.subscribe((message) => {
@@ -113,7 +128,8 @@ const useBrowserTabCoordinator = (): void => {
       }
     });
   }, [runtime]);
-};
+  return null;
+}
 
 /** The annotation owner of the session panel layout that OpenDucktor pruned. */
 const annotationOwner = (owner: SessionPanelOwner) =>

@@ -42,6 +42,7 @@ export const createRemoteShellBridge = ({
   transport,
   notifications,
   queryClient,
+  portForwards,
   clientKind = "browser",
 }: {
   endpoint: string;
@@ -49,6 +50,7 @@ export const createRemoteShellBridge = ({
   transport: RemoteTransport;
   notifications: ShellBridge["notifications"];
   queryClient: QueryClient;
+  portForwards?: ShellBridge["portForwards"];
   clientKind?: RemoteClientKind;
 }): ShellBridge => {
   const connection = createRemoteHostConnection({
@@ -60,12 +62,29 @@ export const createRemoteShellBridge = ({
     clientKind,
   });
   const { remote, waitForAdmission, subscribeRecovery: _subscribeRecovery, ...host } = connection;
+  const detach = remote.subscribeState((state) => {
+    if (!portForwards) return;
+    if (state.status === "connected" || state.status === "failed") {
+      void portForwards
+        .setServerAccess(endpoint, state.status === "connected" ? remote.forwardAccess() : null)
+        .catch(() => console.error("The shell could not update access to forwarded ports."));
+    }
+  });
   return {
     ...host,
+    portForwards,
+    forwardServer: endpoint,
     getArtifactPreviewEnvironment: async () =>
       browserArtifactPreviewEnvironment(window.location.origin),
     remoteConnection: remote,
-    dispose: () => remote.disconnect(),
+    dispose: async () => {
+      detach();
+      try {
+        await portForwards?.setServerAccess(endpoint, null);
+      } finally {
+        await remote.disconnect();
+      }
+    },
     setActive: (active) => remote.setActive(active),
     capabilities: { canOpenExternalUrls: true, canPreviewLocalAttachments: true },
     notifications,
@@ -91,7 +110,7 @@ export const createRemoteShellBridge = ({
         blob: resourceBlob(await remote.readStagedPreview(input, signal)),
       };
     },
-    // The pages of browser tabs load on the host machine, so a remote client cannot show them.
+    // The remote shell shows live views and has no local frame service.
     browser: { surface: "frame", frames: null },
     terminals: createRemoteTerminalBridge(connection),
   };

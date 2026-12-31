@@ -1,3 +1,4 @@
+import { useTerminalLinks } from "@/lib/content-runner";
 import "@xterm/xterm/css/xterm.css";
 import type { AppPlatform, RunnerId, TerminalLifecycle } from "@openducktor/contracts";
 import { MessageSquarePlus } from "lucide-react";
@@ -22,6 +23,7 @@ import { useClientConnection } from "@openducktor/frontend-core/connection/clien
 type TerminalViewportProps = {
   /** The runner that runs the terminal. */
   runnerId: RunnerId;
+  workspaceId?: string | undefined;
   terminalId: string;
   terminalName: string;
   controller: TerminalTransportController;
@@ -38,6 +40,7 @@ type TerminalViewportProps = {
 
 export function TerminalViewport({
   runnerId,
+  workspaceId,
   terminalId,
   terminalName,
   controller,
@@ -52,6 +55,7 @@ export function TerminalViewport({
   onTitleChange,
 }: TerminalViewportProps): ReactElement {
   const { host, stagedFiles } = useClientConnection();
+  const links = useTerminalLinks(runnerId, workspaceId);
   const openExternalUrl = useOpenExternalUrl();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<TerminalViewportMount | null>(null);
@@ -95,6 +99,7 @@ export function TerminalViewport({
         isShown,
         getPlatform,
         openExternalUrl,
+        links,
         stageFile: (file) => stagedFiles.stage(file, runnerId),
         preparePathInput: async (paths) => {
           const response = await host.client.terminalPreparePathInput({
@@ -125,7 +130,7 @@ export function TerminalViewport({
       mountRef.current = null;
       if (interactionToastShown) toast.dismiss(interactionToastId);
     };
-  }, [controller, host, openExternalUrl, runnerId, stagedFiles, terminalId]);
+  }, [links, controller, host, openExternalUrl, runnerId, stagedFiles, terminalId]);
 
   useLayoutEffect(() => {
     mountRef.current?.setShown(shown);

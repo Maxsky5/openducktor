@@ -5,10 +5,13 @@ import {
   linkMenuRequest,
   linkOpenChoiceForClick,
   openClickedLink,
+  openLink,
+  showLinkMenu,
   registerInAppLinkTarget,
+  systemLink,
 } from "./link-open";
 
-const URL_TO_OPEN = "http://localhost:3000/docs";
+const URL_TO_OPEN = "https://example.com/docs";
 const ANCHOR = { x: 10, y: 20, width: 30, height: 12 };
 const PLAIN = { metaKey: false, ctrlKey: false, shiftKey: false, altKey: false };
 const originalPlatform = Object.getOwnPropertyDescriptor(globalThis.navigator, "platform");
@@ -48,6 +51,71 @@ afterEach(() => {
 });
 
 describe("link open", () => {
+  test("a system link never opens a loopback address without an available runner", async () => {
+    const url = "http://localhost:3000/";
+    await expect(systemLink(url).open(openExternalUrl)).rejects.toThrow("runner");
+    const offline = systemLink(url, {
+      runnerId: "vps",
+      workspaceId: "repo",
+      systemReason: "Runner offline",
+      forward: true,
+      openSystem: openExternalUrl,
+    });
+    expect(offline.blockedReason).toBe("Runner offline");
+    await expect(offline.open(openExternalUrl)).rejects.toThrow("Runner offline");
+    expect(systemOpened).toEqual([]);
+  });
+
+  test("a detected LAN port keeps its runner even when loopback forwarding cannot reach it", async () => {
+    const url = "http://192.168.1.40:3000/";
+    const source = {
+      processPort: true as const,
+      runnerId: "A",
+      workspaceId: "repo",
+      systemReason: null,
+      forward: true,
+      openSystem: openExternalUrl,
+    };
+    const panel = target();
+    cleanups.push(
+      registerInAppLinkTarget({ ...panel.value, source: { ...source, runnerId: "B" } }),
+    );
+    showLinkMenu(url, ANCHOR, source);
+    const port = linkMenuRequest()?.source;
+    expect(port).toBe(source);
+    await expect(openLink(url, "app", openExternalUrl, port)).rejects.toThrow("same workspace");
+    await expect(openLink(url, "system", openExternalUrl, port)).rejects.toThrow("loopback");
+    expect(systemOpened).toEqual([]);
+    expect(panel.opened).toEqual([]);
+    cleanups.push(registerInAppLinkTarget({ ...panel.value, source }));
+    await openLink(url, "app", openExternalUrl, port);
+    expect(panel.opened).toEqual([url]);
+    await openLink(url, "system", openExternalUrl);
+    expect(systemOpened).toEqual([url]);
+  });
+
+  test("a loopback shortcut uses the content runner even without a panel or with another panel selected", async () => {
+    const url = "http://localhost:3000/";
+    const source = {
+      runnerId: "vps",
+      workspaceId: "repo",
+      systemReason: null,
+      forward: true,
+      openSystem: async () => openExternalUrl("http://forward.localhost/"),
+    };
+    const click = { ...PLAIN, metaKey: true };
+    await openClickedLink(url, click, ANCHOR, openExternalUrl, source);
+    const panel = target();
+    cleanups.push(
+      registerInAppLinkTarget({ ...panel.value, source: { ...source, runnerId: "local" } }),
+    );
+    await openClickedLink(url, { ...click, shiftKey: true }, ANCHOR, openExternalUrl, source);
+    expect(linkMenuRequest()?.source).toBe(source);
+    expect(panel.opened).toEqual([]);
+    await expect(openClickedLink(url, click, ANCHOR, openExternalUrl)).rejects.toThrow("runner");
+    expect(systemOpened).toEqual(["http://forward.localhost/"]);
+  });
+
   test("Cmd+Click opens the system browser and Shift+Cmd+Click a browser tab on macOS", () => {
     expect(linkOpenChoiceForClick({ ...PLAIN, metaKey: true })).toBe("system");
     expect(linkOpenChoiceForClick({ ...PLAIN, metaKey: true, shiftKey: true })).toBe("app");
@@ -73,12 +141,15 @@ describe("link open", () => {
   });
 
   test("a plain click opens the system browser on a page without browser tabs or for mail links", async () => {
-    await openClickedLink(URL_TO_OPEN, PLAIN, ANCHOR, openExternalUrl);
+    await expect(
+      openClickedLink("http://localhost:3000", PLAIN, ANCHOR, openExternalUrl),
+    ).rejects.toThrow("runner");
+    await openClickedLink("https://example.org", PLAIN, ANCHOR, openExternalUrl);
     const { value } = target();
     cleanups.push(registerInAppLinkTarget(value));
     await openClickedLink("mailto:team@example.com", PLAIN, ANCHOR, openExternalUrl);
 
-    expect(systemOpened).toEqual([URL_TO_OPEN, "mailto:team@example.com"]);
+    expect(systemOpened).toEqual(["https://example.org", "mailto:team@example.com"]);
     expect(linkMenuRequest()).toBeNull();
   });
 
@@ -98,4 +169,31 @@ describe("link open", () => {
     expect(first.opened).toEqual([URL_TO_OPEN]);
     expect(second.opened).toEqual([]);
   });
+});
+
+test("a local preview keeps the content runner and never opens a live tab after tunnel failure", async () => {
+  const panel = target("Tab limit reached");
+  const calls: string[] = [];
+  const source = {
+    runnerId: "A",
+    workspaceId: "repo",
+    forward: true,
+    systemReason: null,
+    openSystem: openExternalUrl,
+    preview: async (url: string) => {
+      calls.push(url);
+      throw new Error("Runner unavailable");
+    },
+  };
+  cleanups.push(registerInAppLinkTarget({ ...panel.value, source }));
+  const address = "http://localhost:3000/";
+  await expect(
+    openLink(address, "app", openExternalUrl, { ...source, runnerId: "B" }),
+  ).rejects.toThrow("same workspace");
+  await expect(openLink(address, "app", openExternalUrl, source)).rejects.toThrow(
+    "Runner unavailable",
+  );
+  expect(calls).toEqual([address]);
+  expect(panel.opened).toEqual([]);
+  expect(systemOpened).toEqual([]);
 });

@@ -58,6 +58,7 @@ type MountTerminalViewportInput = {
   isShown: () => boolean;
   getPlatform: () => AppPlatform | undefined;
   openExternalUrl: ExternalUrlOpener;
+  links?: import("./shared-terminal-binding").TerminalLinkSource;
   stageFile: (file: File) => Promise<string>;
   preparePathInput: (paths: readonly string[]) => Promise<string>;
   writeClipboard: (text: string) => Promise<void>;
@@ -80,6 +81,7 @@ export const mountTerminalViewport = ({
   isShown,
   getPlatform,
   openExternalUrl,
+  links,
   stageFile,
   preparePathInput,
   writeClipboard,
@@ -109,6 +111,7 @@ export const mountTerminalViewport = ({
     createTerminalOptions(container, { cursorBlink: true }),
     (cause) => reportFailure("Terminal renderer failed", cause),
     openExternalUrl,
+    links,
   );
   const { fitAddon, terminal } = binding;
   // An exited terminal keeps its output for reading, but its process can no longer take input.

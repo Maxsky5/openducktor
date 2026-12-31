@@ -35,7 +35,12 @@ export function BrowserPageRegion({
   const { pans } = runtime;
   const zoomFactor = pans.zoomFactor();
   const pan = useBrowserPagePan(pans, tab.tabId);
-  const { strips, area, page } = browserPageLayout(tab.viewport, zoomFactor, size, showsPage);
+  const { strips, area, page } = browserPageLayout(
+    tab.fitSize ?? tab.viewport,
+    zoomFactor,
+    size,
+    showsPage,
+  );
   const panTo = (next: BrowserPagePan): void => pans.panTo(tab.tabId, next);
 
   return (

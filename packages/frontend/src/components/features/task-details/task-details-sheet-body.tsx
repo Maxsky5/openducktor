@@ -1,5 +1,5 @@
 import { TASK_DOCUMENT_SECTION_COPY } from "@openducktor/frontend-core/tasks/details/task-details-sheet-model";
-import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
+import { TaskContentRunner } from "@/lib/content-runner";
 import { CircleHelp } from "lucide-react";
 import type { ReactElement } from "react";
 import { TaskArtifactsSection } from "@/components/features/task-artifacts/task-artifacts";
@@ -20,7 +20,7 @@ export function TaskDetailsSheetBody({
   return (
     <div className="space-y-2 px-5 py-4">
       <TaskWorkflowSection task={task} workspace={workspaceId ? { workspaceId } : null} />
-      <LocalImageRunnerContext value={task.runnerId}>
+      <TaskContentRunner workspaceId={workspaceId} runnerId={task.runnerId}>
         <TaskDetailsDocumentSection
           key={`${task.id}:description`}
           icon={DESCRIPTION_ICON}
@@ -48,7 +48,7 @@ export function TaskDetailsSheetBody({
               }
             : {})}
         />
-      </LocalImageRunnerContext>
+      </TaskContentRunner>
       {workspaceId ? (
         <TaskArtifactsSection
           task={task}

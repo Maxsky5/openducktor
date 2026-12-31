@@ -1,3 +1,4 @@
+import type { BrowserLinkSource } from "@openducktor/frontend-core/browser/browser-links";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { type ITerminalOptions, Terminal } from "@xterm/xterm";
@@ -8,6 +9,7 @@ import type { ExternalUrlOpener } from "@/lib/open-external-url";
 import { type LinkController, createLinkController } from "./terminal-link-controller";
 import { createTerminalTheme } from "./terminal-xterm-options";
 
+export type TerminalLinkSource = { readonly current: BrowserLinkSource | undefined };
 export type TerminalBinding = {
   terminal: Terminal;
   fitAddon: Pick<FitAddon, "fit">;
@@ -83,6 +85,7 @@ const createTerminalResources = (
   container: HTMLElement,
   options: ITerminalOptions,
   openExternalUrl: ExternalUrlOpener,
+  source?: TerminalLinkSource,
 ): TerminalResources => {
   const links = createLinkController({
     container,
@@ -92,6 +95,7 @@ const createTerminalResources = (
         click,
         { x: click.clientX, y: click.clientY, width: 0, height: 0 },
         openExternalUrl,
+        source?.current,
       ),
     reportOpenError,
   });
@@ -115,8 +119,9 @@ export const createTerminalBinding = (
   options: ITerminalOptions,
   reportRendererFailure: (cause: Error) => void,
   openExternalUrl: ExternalUrlOpener,
+  source?: TerminalLinkSource,
 ): TerminalBinding => {
-  let resources = createTerminalResources(container, options, openExternalUrl);
+  let resources = createTerminalResources(container, options, openExternalUrl, source);
   let disposeRenderer: (() => void) | undefined;
   let webglActive = false;
   let disposed = false;
@@ -133,7 +138,7 @@ export const createTerminalBinding = (
     // Failed GPU initialization can leave listeners in this emulator's services.
     // No output has entered the binding yet, so replace it with a clean standard terminal.
     resources.terminal.dispose();
-    resources = createTerminalResources(container, options, openExternalUrl);
+    resources = createTerminalResources(container, options, openExternalUrl, source);
     reportRendererFailure(
       new Error(
         `Terminal graphics acceleration is unavailable: ${errorMessage(cause)} Output remains available with the standard renderer. Check graphics acceleration in your browser or restart OpenDucktor.`,

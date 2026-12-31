@@ -31,6 +31,7 @@ bootstrapOpenDucktorShell({
       if (!version || !local) throw new Error("The desktop shell is not ready.");
       return withElectronDesktopShell(
         createRemoteShellBridge({
+          portForwards: local?.portForwards,
           clientKind: "desktop",
           endpoint,
           version,

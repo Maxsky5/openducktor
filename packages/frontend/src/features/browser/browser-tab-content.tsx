@@ -1,22 +1,15 @@
-import {
-  BROWSER_BLANK_URL,
-  type BrowserNavigation,
-  type BrowserTabSummary,
-} from "@openducktor/contracts";
-import { type ReactElement, type ReactNode, useId } from "react";
+import { LiveTabContent } from "./live-tab-content";
+import { type BrowserNavigation, type BrowserTabSummary } from "@openducktor/contracts";
+import { type ReactElement, useId } from "react";
 import { createPortal } from "react-dom";
-import {
-  type BrowserAnnotation,
-  BrowserAnnotationList,
-  useBrowserAnnotationStore,
-  useBrowserAnnotations,
-} from "@/features/browser-annotations";
+import { useBrowserAnnotations } from "@/features/browser-annotations";
 import { useHostClient } from "@openducktor/frontend-core/connection/client-connection-react";
 import type { BrowserChannel } from "./browser-channel";
 import { BrowserPageArea, useDevToolsSize } from "./browser-devtools-dock";
 import { useBrowserDevToolsStore } from "./browser-devtools-store";
 import type { BrowserFrameControls } from "./browser-frame-display";
-import { BrowserNewTab } from "./browser-new-tab";
+import { AnnotationListContent } from "./browser-tab-annotations";
+import { useNewTabPage } from "./browser-new-tab";
 import { BrowserPageRegion } from "./browser-page-region";
 import { BrowserPickerLayer } from "./browser-picker-layer";
 import {
@@ -37,7 +30,7 @@ import { browserSurfaceKey } from "./browser-surface-registry";
 import { BrowserTabPromptBars, BrowserTabPromptOverlays } from "./browser-tab-prompts";
 import { BrowserDownloadsMenu } from "./components/browser-downloads-menu";
 import { BrowserToolbar, BrowserToolbarPlaceholder } from "./components/browser-toolbar";
-import { type BrowserAnchors, useBrowserAnchors } from "./use-browser-anchors";
+import { useBrowserAnchors } from "./use-browser-anchors";
 import { useBrowserPicker } from "./use-browser-picker";
 import { useBrowserTabPage } from "./use-browser-tab-page";
 
@@ -57,6 +50,8 @@ export function BrowserTabContent(props: BrowserTabContentProps): ReactElement {
   // A new tab has no host summary for a moment. The placeholder keeps the toolbar in its place and
   // the page hidden, so the tab does not flash before its first page.
   if (tab === null) return <BrowserTabPlaceholder />;
+  if (tab.page === "host" && runtime.surface === "frame")
+    return <LiveTabContent {...props} tab={tab} />;
   return runtime.surface === "electron" ? (
     <ElectronTabContent {...props} tab={tab} runtime={runtime} />
   ) : (
@@ -98,7 +93,7 @@ function ElectronTabContent({
     hostClient.browserTabNavigate({ runnerId: tab.runnerId, tabId: tab.tabId, navigation });
   // A saved tab that failed to start tries the start again.
   const reload = () =>
-    !tab.started ? runtime.requests.start(tab.tabId) : navigate({ kind: "reload" });
+    !tab.live ? runtime.requests.start(tab.tabId) : navigate({ kind: "reload" });
   const newTabPage = useNewTabPage(tab, navigate);
   const replacement = pageReplacement(hostClient, tab, engine, reload) ?? newTabPage;
   const page = useBrowserTabPage({ tabId: tab.tabId, isShown, addressFocusRequest, replacement });
@@ -219,34 +214,6 @@ function FrameTabContent({
   );
 }
 
-/** True for a tab with no address, which shows the new tab page in place of a blank page. */
-const showsBrowserNewTab = (tab: BrowserTabSummary): boolean =>
-  tab.url === BROWSER_BLANK_URL && !tab.loading && tab.error === null;
-
-/**
- * The new tab page of a tab with no address, or null. A chosen page loads in the tab and takes the
- * keyboard focus, as after Enter in the address bar.
- */
-const useNewTabPage = (
-  tab: BrowserTabSummary,
-  navigate: (navigation: BrowserNavigation) => Promise<void>,
-): ReactNode => {
-  const { focus } = useBrowserRuntime();
-  if (!showsBrowserNewTab(tab)) return null;
-  const { tabId } = tab;
-  return (
-    <BrowserNewTab
-      tab={tab}
-      onOpen={(url) =>
-        void navigate({ kind: "address", address: url }).then(
-          () => focus.focusPage(tabId, { fromKeyboard: false }),
-          reportBrowserFailure("Could not open the page"),
-        )
-      }
-    />
-  );
-};
-
 /** Sends a toolbar navigation to the iframe of a web runner tab. */
 const navigateFrame = async (
   controls: BrowserFrameControls | undefined,
@@ -271,27 +238,6 @@ function ChannelFailure({ channel }: { channel: BrowserChannel }): ReactElement 
     <p role="alert" className="shrink-0 bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
       The page connection failed: {failure} OpenDucktor tries again.
     </p>
-  );
-}
-
-function AnnotationListContent({
-  ownerKey,
-  annotations,
-  anchors,
-}: {
-  ownerKey: string;
-  annotations: readonly BrowserAnnotation[];
-  anchors: BrowserAnchors;
-}): ReactElement {
-  const store = useBrowserAnnotationStore().getState();
-  return (
-    <BrowserAnnotationList
-      annotations={annotations}
-      offPageIds={anchors.offPageIds}
-      onSelect={(annotation) => anchors.reveal(annotation.id)}
-      onUpdate={(annotation, changes) => store.updateAnnotation(ownerKey, annotation.id, changes)}
-      onRemove={(annotation) => store.removeAnnotation(ownerKey, annotation.id)}
-    />
   );
 }
 

@@ -12,8 +12,10 @@ import {
   Bot,
   CodeXml,
   Download,
+  ExternalLink,
   type LucideIcon,
   MessageSquareText,
+  Monitor,
   Proportions,
   RotateCw,
   SlidersHorizontal,
@@ -39,6 +41,8 @@ import { BrowserPageSizeMenu } from "./browser-page-size-menu";
 /** The tools of an Electron tab: site settings, annotations, sharing, DevTools, and downloads. */
 export type BrowserPageTools = {
   supportsDevTools: boolean;
+  preview?: (() => void) | undefined;
+  openExternal?: (() => void) | undefined;
   pickerActive: boolean;
   /** The pending annotations of the tab owner. */
   annotationCount: number;
@@ -208,7 +212,7 @@ export function BrowserToolbar({
                 onClick={() => navigate({ kind: "reload" })}
               />
             )}
-            {tools ? (
+            {tools?.siteMenuContent ? (
               <ToolbarPopoverButton
                 shortcutId="browser-permissions"
                 icon={SlidersHorizontal}
@@ -351,6 +355,16 @@ function PageTools({
         {tools.annotationsContent}
       </ToolbarPopoverButton>
       <SharingControl tab={tab} isSharing={isSharing} onToggle={() => void toggleShared()} />
+      {tools.preview && (
+        <ToolbarButton icon={Monitor} label="Open local preview" onClick={tools.preview} />
+      )}
+      {tools.openExternal ? (
+        <ToolbarButton
+          icon={ExternalLink}
+          label="Open in system browser"
+          onClick={tools.openExternal}
+        />
+      ) : null}
       {tools.supportsDevTools ? (
         <ToolbarButton
           shortcutId="browser-devtools"
@@ -454,7 +468,7 @@ function ToolbarButton({
   disabled,
   onClick,
 }: {
-  shortcutId: ShortcutActionId;
+  shortcutId?: ShortcutActionId;
   icon: LucideIcon;
   /** The accessible name. The tooltip shows it unless `tooltip` is set. */
   label: string;
@@ -481,9 +495,13 @@ function ToolbarButton({
         </Button>
       </TooltipTrigger>
       <TooltipContent side={TOOLBAR_TOOLTIP_SIDE}>
-        <ShortcutText id={shortcutId} available={!disabled}>
-          {tooltip ?? label}
-        </ShortcutText>
+        {shortcutId ? (
+          <ShortcutText id={shortcutId} available={!disabled}>
+            {tooltip ?? label}
+          </ShortcutText>
+        ) : (
+          (tooltip ?? label)
+        )}
       </TooltipContent>
     </Tooltip>
   );

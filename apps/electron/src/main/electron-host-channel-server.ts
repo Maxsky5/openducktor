@@ -1,8 +1,10 @@
+import { createPortForwards } from "@openducktor/remote-host/port-forwards";
 import { createMediaPreviews } from "@openducktor/remote-host/media-preview";
 import type { EffectNodeHostCommandRouter } from "@openducktor/host";
 import {
   MEDIA_PREVIEW_PATH,
   HOST_CHANNEL_SUBPROTOCOL,
+  RUNNER_STREAM_PROTOCOL,
   REMOTE_SOCKET_AUTHORIZATION_PREFIX,
 } from "@openducktor/contracts";
 import {
@@ -24,6 +26,7 @@ const LOOPBACK_HOST = "127.0.0.1";
 const desktopWebSocketHandler = { ...hostWebSocketHandler, perMessageDeflate: false };
 
 export type ElectronHostChannelServer = {
+  forwards: ReturnType<typeof createPortForwards>;
   readonly endpoint: ElectronHostChannelEndpoint;
   stop(): Promise<void>;
 };
@@ -36,14 +39,17 @@ export type ElectronHostChannelServer = {
 export const startElectronHostChannelServer = async ({
   rendererOrigins,
   streamMedia,
+  streamRunner,
   channel,
   onError,
 }: {
   rendererOrigins: ReadonlySet<string>;
+  streamRunner: EffectNodeHostCommandRouter["streamRunner"];
   streamMedia: EffectNodeHostCommandRouter["streamMedia"];
   channel: HostChannelOptions;
   onError(cause: unknown): void;
 }): Promise<ElectronHostChannelServer> => {
+  const forwards = createPortForwards(streamRunner);
   const mediaPreviews = createMediaPreviews(streamMedia);
   const token = randomBytes(32).toString("base64url");
   const authorization = `${REMOTE_SOCKET_AUTHORIZATION_PREFIX}${token}`;
@@ -59,7 +65,8 @@ export const startElectronHostChannelServer = async ({
         return new Response("Request host is not allowed.", { status: 403 });
       if (url.pathname.startsWith(MEDIA_PREVIEW_PATH))
         return mediaPreviews.serve(request, url.pathname);
-      if (url.pathname !== "/channel" || request.method !== "GET")
+      const isStream = url.pathname === "/runner-stream";
+      if ((!isStream && url.pathname !== "/channel") || request.method !== "GET")
         return new Response("Not found.", { status: 404 });
       const origin = request.headers.get("origin") ?? "";
       if (!rendererOrigins.has(origin))
@@ -67,23 +74,27 @@ export const startElectronHostChannelServer = async ({
       const offered = offeredSubprotocols(request);
       if (
         offered.length !== 2 ||
-        offered[0] !== HOST_CHANNEL_SUBPROTOCOL ||
+        offered[0] !== (isStream ? RUNNER_STREAM_PROTOCOL : HOST_CHANNEL_SUBPROTOCOL) ||
         !tokensMatch(offered[1], authorization)
       )
         return new Response("Socket authorization is missing or invalid.", { status: 401 });
       return requestServer.upgrade({
-        data: createHostChannelSocketData({
-          ...channel,
-          media: { previews: mediaPreviews, origin },
-        }),
+        data: isStream
+          ? { kind: "client_stream", streamRunner }
+          : createHostChannelSocketData({
+              ...channel,
+              media: { previews: mediaPreviews, origin },
+            }),
       })
         ? undefined
         : new Response("WebSocket upgrade failed.", { status: 500 });
     },
   });
   return {
+    forwards,
     endpoint: { url: `ws://${LOOPBACK_HOST}:${server.port}/channel`, token },
     stop: () => {
+      forwards.close();
       channel.leases.dispose();
       return server.stop(true);
     },

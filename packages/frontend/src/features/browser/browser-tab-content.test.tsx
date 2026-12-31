@@ -1,4 +1,7 @@
-import { TEST_RUNNER_ID } from "@openducktor/frontend-core/test-support/runner-fixture";
+import {
+  TEST_RUNNER_ID,
+  seedTestRunner,
+} from "@openducktor/frontend-core/test-support/runner-fixture";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import {
   type BrowserAnnotationCapture,
@@ -144,6 +147,7 @@ const renderTab = (
     runtime = useBrowserRuntime();
     return null;
   }
+  seedTestRunner(connection.queryClient);
   render(
     withShellPlatform(
       <QueryProvider connection={connection}>
@@ -407,9 +411,12 @@ describe("BrowserTabContent", () => {
 });
 
 describe("BrowserTabContent page size", () => {
-  test("maps picker points of a panned page to the page, and draws its boxes in the area", async () => {
+  test.each([
+    { viewport: { width: 1280, height: null } },
+    { viewport: null, fitSize: { width: 1280, height: 900 } },
+  ])("maps picker points and boxes on a panned page with size %j", async (size) => {
     const { electronRuntime, channel, pan } = renderTab(
-      createBrowserTabSummaryFixture({ tabId: TAB_ID, viewport: { width: 1280, height: null } }),
+      createBrowserTabSummaryFixture({ tabId: TAB_ID, ...size }),
     );
     await waitFor(() => expect(electronRuntime().channel.status()).toBe("connected"));
     const overlayHost = document.createElement("div");
@@ -534,7 +541,12 @@ describe("BrowserTabContent in the web runner", () => {
 
   test("keeps the toolbar in place and the page hidden until the host lists a new tab", async () => {
     const { runtime } = renderTab(
-      createBrowserTabSummaryFixture({ tabId: TAB_ID, started: false, url: "about:blank" }),
+      createBrowserTabSummaryFixture({
+        page: "frame",
+        tabId: TAB_ID,
+        started: false,
+        url: "about:blank",
+      }),
       { frames, withLayer: true, listed: false },
     );
 
@@ -545,9 +557,29 @@ describe("BrowserTabContent in the web runner", () => {
     expect(runtime().slots.get(browserSurfaceKey(TAB_ID))).toBeUndefined();
   });
 
+  test("a live tab keeps navigation unavailable until the page attaches", async () => {
+    renderTab(
+      createBrowserTabSummaryFixture({
+        tabId: TAB_ID,
+        page: "host",
+        live: false,
+        started: false,
+        url: "about:blank",
+      }),
+      { frames },
+    );
+    expect((await screen.findByLabelText("Address")).closest("[inert]")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "DevTools" })).toBeNull();
+  });
+
   test("shows the new tab page in place of a blank iframe", async () => {
     const { runtime } = renderTab(
-      createBrowserTabSummaryFixture({ tabId: TAB_ID, started: false, url: "about:blank" }),
+      createBrowserTabSummaryFixture({
+        page: "frame",
+        tabId: TAB_ID,
+        started: false,
+        url: "about:blank",
+      }),
       { frames },
     );
 

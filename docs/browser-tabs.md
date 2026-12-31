@@ -9,14 +9,15 @@ One host feature layer owns the tabs, their owners, the tab limit, and all page 
 | Engine | Shell | Pages |
 |---|---|---|
 | `electron_webview` | Electron | All tabs, each in its own native page view |
-| `chrome_for_testing` | Web runner | Agent tabs only, in a headless Chrome for Testing on the host |
+| `chrome_for_testing` | Web and standalone runners | Agent tabs and live user tabs |
 
-The web runner shows each user tab in an iframe of the browser of the user, so user tabs there have no engine page. The web runner does not show agent tabs. Agents read their pages with snapshots, screenshots, and console output.
+The runner of the work owns its browser. The desktop app uses native views for its own runner. The local web app shows its own user tabs in frames. Other pages use live views.
 
 This diagram shows the parts and how they connect.
 
 ```mermaid
 flowchart TD
+  UI --> STREAM["Runner stream through the server"] --> TS
   UI["Frontend browser feature"] --> CMD["Host commands and browser events"]
   UI --> CH["Electron browser channel"]
   MCP["odt_browser_* tools"] --> BR["Host MCP bridge"]
@@ -69,13 +70,13 @@ A browser tab belongs to one task or one Workspace Session, like a terminal. All
 | User tab, shared | Full use | Full use, cannot close | Cannot see it |
 | Agent tab | Full use and close | Full use and close | Cannot see it |
 
-- Sharing decides which tabs an agent can see and use. It does not keep logins apart. In Electron, all tabs of a workspace use one partition. An agent tab that opens a site therefore uses the cookies of the user tabs of that workspace. The web runner keeps agent tabs in their own Chrome for Testing profile.
+- Sharing decides which tabs an agent can see and use. It does not keep logins apart. Each runner keeps a separate browser profile for each workspace. An agent tab that opens a site therefore uses the cookies of the user tabs of that workspace. The web runner keeps agent tabs in their own Chrome for Testing profile.
 - A popup gets the owner, creator, and sharing state of its opener.
 - An owner has at most 8 browser tabs. Panel tabs and Electron popup windows count. DevTools do not count.
 - `page` tells where the page of a tab runs: `host` in the engine, or `frame` in an iframe of the web runner app. A frame page cannot be shared, because agents cannot reach it.
 - After a restart, each saved tab with a host page comes back with `started: false`. It counts toward the tab limit, but it has no page. A client that shows the panels of the owner starts it with `browser_tab_start`. An agent call starts it before it uses it.
 - Close ends the page at once. The page cannot delay it with `beforeunload`. Closing a tab also closes its Electron popup windows and its DevTools.
-- When a page closes itself, for example with `window.close()`, or Chrome for Testing stops by itself, the engine sends `tab_ended`, and the host closes the tab.
+- When a page closes itself with `window.close()`, the engine sends `tab_ended` and the host closes the tab. If Chrome stops unexpectedly, the engine sends `tab_detached` with an error. The host keeps the tab so the user can select Retry.
 - After the user stops sharing a tab, its queued agent actions fail with `browser_not_shared`. The running action finishes first.
 
 A new session draft uses the Workspace Session owner before its record exists, because the draft ID is the ID of its future session. The client sends `draft: true` with `browser_tab_open` and `browser_tab_start`, and the host then needs no session record. The pages stay open when the session starts.
@@ -116,7 +117,7 @@ The tab coordinator applies each host tab change to the layout of its owner, als
 
 ### New tab page
 
-A tab without an address shows the new tab page. It offers the recent pages of the workspace and the pages that other tabs of the workspace show. A page goes to the recent pages when a user tab loads it without an error.
+A tab without an address shows the new tab page. It offers the recent pages of the workspace and the pages that other tabs of the workspace show. A page goes to the recent pages when a user tab loads it without an error. Each runner shows only its own loopback pages. The client keeps loopback visits to other runners in memory.
 
 ### DevTools
 
@@ -141,10 +142,10 @@ Each tab of a host page can have a viewport: a page size that does not follow th
 |---|---|
 | A tab that an agent opens | Width 1280, height `null` |
 | A tab that the user opens | None |
-| A panel popup | A copy of the viewport of its opener |
+| A panel popup | The fixed viewport or fitted page size of its opener |
 | An Electron popup window | None. Its page follows its window. |
 
-A tab that comes back after a restart starts again by its creator. Web runner user tabs show in frames, so they have no viewport.
+A restored tab starts at the default size for its creator. Frame tabs have no viewport.
 
 ### Placement and panning
 
@@ -164,7 +165,7 @@ In Electron, the native page view size is the page size. The engine sets the vie
 - The slot is the page area, so the overlay host and the surface placement use it with no change. The occlusion check uses the part of the slot that the page covers: a host overlay over the empty part beside a narrow page leaves the live page in place.
 - With a page zoom other than 100%, `innerWidth` is the viewport width divided by the zoom, as in Chrome.
 
-The web runner engine sets the size with `Emulation.setDeviceMetricsOverride` on its own session of the page target. Every page gets an override, also a page without a viewport, which gets 1280 × 800: the window size includes the window frame, so a page without an override is shorter. The override stays across navigations while that session lives, which is as long as the page. No user sees these pages, so nothing pans.
+The web runner engine sets the size with `Emulation.setDeviceMetricsOverride` on its own session of the page target. Every page gets an override, also a page without a viewport, which gets 1280 × 800: the window size includes the window frame, so a page without an override is shorter. The override stays across navigations while that session lives, which is as long as the page. Live views show these pages. Users can pan a page that is larger than the available area.
 
 ## Engines
 
@@ -186,17 +187,57 @@ The web runner engine sets the size with `Emulation.setDeviceMetricsOverride` on
 
 ### Chrome for Testing
 
-- Only agent tabs use this engine. The host downloads the pinned Chrome for Testing when an agent tool first needs a page. It checks the SHA-256 and installs the browser once for each host machine under `<config-root>/browser/chrome-for-testing/<version>/`.
+- The first live tab or agent browser call starts the download. The installer checks the SHA-256 and installs Chrome under `<config-root>/browser/chrome-for-testing/<version>/`. See [Browser setup](web-runner.md#browser-setup).
 - An agent call waits up to 20 seconds for the install. A longer install fails the call with the download progress, and the agent calls the tool again. After a failed download, the next agent call starts a new download.
 - The engine runs one headless Chrome process for each workspace with `--remote-debugging-pipe`. It never opens a remote debugging port.
 - If Chrome cannot start, for example because Linux system libraries are missing, the engine state is `failed`. The next agent call checks the install and starts Chrome again.
-- No user sees an agent tab. Nobody answers its permission prompts, agents cannot pass its certificate warnings, and the engine denies its downloads.
+- The engine denies permission requests. The user can answer dialogs, select files, and save downloads. Agents cannot upload files or pass certificate warnings.
 - Popups open as tabs that keep their opener link.
 - `chrome-for-testing-pin.ts` holds the pinned version and its checksums. See [the release process](release-process.md#chrome-for-testing-pin).
 
+## Local previews
+
+A loopback link or dev port opens a local preview on mobile and in the desktop app for another runner. The browser on the device renders the page. A preview is separate from the shared tabs. Its page has no app bridge.
+
+- Mobile opens a typed web address on the device by default. Only loopback requests go to the runner. Select **Open on runner** to create a live tab. The browser lists the dev pages of the current work separately from runner tabs. Select **On device** in a live dev tab to visit its address independently. The app closes the live view stream until you return to that tab.
+- An empty user tab on a remote runner in Electron offers **This device** and **Runner**. The first choice opens loopback addresses in a separate local window. The choice applies to typed addresses and suggested pages. An agent tab, a shared tab or a page already on the runner continues to navigate on the runner.
+- The preview opens a SOCKS5 listener on a temporary port on `127.0.0.1`. Only applications on the device can reach it. Use a trusted device. Other local applications can use the listener while it is open.
+- Each browser connection to a loopback port opens one `port` stream through the server. The proxy checks the address before it opens the stream. An unavailable runner gives a connection error.
+- Electron uses a separate sandboxed window with an in-memory session. Android uses a WebView profile for each server, runner and workspace. Only one Android preview can use the process proxy at a time.
+- WebKit requires iOS 17 for a proxy. The page uses a temporary data store and a reserved host because iPhones bypass the proxy for loopback. Use a live tab for sites that require the exact host name.
+- Closing the preview ends the listener and active connections. A preview does not save a tab.
+
+## Live views
+
+Each visible live view opens a `browser_view` stream for its runner and tab. The runner opens a separate CDP session, keeps the page awake, and emulates focus. Chromium sets the capture rate. A moving page can send 60 frames per second or more if the runner, connection and viewer support this rate.
+
+After one second of motion, [Chromium can select a single animated region](https://chromium.googlesource.com/chromium/src/+/155.0.8059.39/media/capture/content/animated_content_sampler.cc). It can then skip updates when another region changes. During continuous motion, the runner renews the screencast on the next picture after 850 ms. The CDP session, input and picture numbers stay the same. A still page does not trigger a renewal.
+
+The runner pauses capture at six outstanding JPEG pictures or eight outstanding VP8 frames per viewer. At 60 frames per second, this gives the video encoder and decoder two extra refresh intervals. A `picture_shown` message releases that picture and all earlier ones. Closing a view stops its screencast and encoder and leaves the page running.
+
+For video on Android, install FFmpeg with support for `-fps_mode` and the `libvpx` encoder on the runner. Put its directory on the runner's `PATH` and restart the runner. Check that `ffmpeg -encoders` lists `libvpx`. The client requests VP8 when the runner advertises `browser.video.vp8.v1`. The server relays the same authenticated stream. No extra network port is necessary.
+
+The runner sends Chromium JPEG captures to FFmpeg through a pipe. Each view keeps only its latest waiting capture. The encoder uses the pixel dimensions of each capture to set the target bitrate. It starts a new sequence when these dimensions change. The CSS viewport can change before the first capture at the new size arrives. The client decodes each VP8 frame in order because a frame can depend on previous frames. Android sends the decoder output to a native surface and confirms submission to that surface. The isolated page handles input and zoom. An encoding or decoding error stops the view and shows an error.
+
+Other viewers and runners without FFmpeg use JPEG. The viewer decodes one picture and keeps only the newest waiting picture. It confirms each picture when it transfers the bitmap to the canvas. During motion the runner limits the JPEG to the CSS size of the page. After motion it restores device resolution.
+
+- The user and agents can act at the same time. Each view sends input in order outside the agent action gate. Keyboard focus inside the page is shared. The mobile keyboard sends text when the input method commits it.
+- A tap on a text field opens the keyboard on that device. A tap on a second text field keeps it open. A tap outside closes it. Shared focus events do not control the device keyboard.
+- If the system stops the WebView while the app is in the background, the app replaces it. If the WebView stops in the foreground, select Retry. The app waits for the new WebView to be ready before it reconnects to the same runner tab.
+- Copy, Cut and Paste use the device clipboard. A view accepts one reply to its latest Copy or Cut request. Each transfer can contain up to 65,536 UTF-16 code units. Cut deletes the selection only after the device confirms the write and the runner checks that the same text is still selected in the same place.
+- A dialog blocks page input. The element picker keeps its state until the user turns it off or the view closes.
+- A fixed viewport applies to all clients. With Fit panel, only the view that opened the tab or last selected Fit panel sets `fitSize`. Other views can pan the picture or zoom on mobile. When the fit owner closes its view, the page keeps its size. The next view that the same client opens resumes Fit panel.
+- In JPEG mode, Android passes each JPEG as an array buffer to the isolated page. The mobile view requests a display refresh while it decodes the JPEG. It transfers the bitmap to a canvas when both are ready. The canvas fits the picture to the screen. The decoder uses the JPEG dimensions because the runner can send fewer pixels than the page width in CSS pixels.
+- On mobile, a quick swipe continues to scroll after release. Touch the screen to stop it. A long press starts a drag. A pinch changes the local zoom.
+- While Chrome processes a wheel event, the runner combines consecutive waiting wheel events with the same modifiers. It sums the distances and uses the latest pointer position. Picture acknowledgements can pass while Chrome processes the input.
+- Desktop and web viewers draw their own annotation markers. The page hides native annotation markers while a live view is open. The native annotation list stays available.
+- The client checks the selection before it uploads up to 20 files of 1 byte to 32 MiB each. The runner tracks these files by tab and file chooser. It restores the original names of accepted files in temporary folders and removes unused files when the chooser closes.
+- Save uses the file download service after the download completes. If Chrome stops, the runner keeps completed files and marks interrupted transfers as failed. Closing the tab removes its temporary files. Native desktop downloads stay in Downloads.
+- A disconnected view keeps its last picture and discards input. On reconnect the client reads the tab list again. A Chrome exit keeps the tabs and shows Retry. A desktop runner needs an open app window.
+
 ## Web runner tabs
 
-The web runner shows each user tab in an iframe of the browser of the user. The page scrolls and responds as in a normal browser.
+The local web app uses an iframe for a user tab on its own runner. An agent tab on that runner uses a live view.
 
 This diagram shows how a web runner tab reaches a page.
 
@@ -210,8 +251,8 @@ flowchart TD
   APP --> HOST["Host tab state"]
 ```
 
-- Only an app at `http://localhost`, `http://127.0.0.1`, or `http://[::1]` shows pages, because previews accept only these host names. In any other app, the Browser card is not available and the tabs say why.
-- A client of a [remote host](remote-host-protocol.md) never shows pages, because the pages load on the host machine.
+- The local app at `http://localhost`, `http://127.0.0.1`, or `http://[::1]` can use frame previews.
+- Other clients hide frame tabs. A user tab that they open on this runner uses `page: "host"`. The service omits that tab from the saved file because this runner restores user tabs as frames.
 - Before each page, the app asks `POST /browser/frame-source` how to show it.
 - A page of the host loads from a preview proxy. The host starts one proxy for each dev server origin, on a loopback port.
 - A page of another site loads at its own URL. The host reads the `frame-ancestors` or `X-Frame-Options` rules of the site. A site that refuses frames shows `This site cannot show in a tab` with Open in browser.
@@ -220,14 +261,14 @@ flowchart TD
 - A page of the host without the frame script also reports nothing. Examples are JSON, images, and pages whose Content Security Policy blocks `'self'` scripts. The address bar shows the address that the previous page opened, and the toolbar moves through the history of the tab. Links in such a page do not change the address bar.
 - The proxy forwards WebSocket upgrades, so the hot reload of a dev server works.
 - A tab loads its page when the panels of its owner first show the tab. The page stays loaded until the tab closes.
-- The browser of the user shows the dialogs, permissions, file chooser, downloads, and DevTools of the page. Web runner tabs have no picker, no annotations, no site settings, and no agent sharing.
+- The browser of the user shows the dialogs, permissions, file chooser, downloads, and DevTools of a frame. Frame tabs have no picker, annotations, site settings, or agent sharing.
 
 ## Links
 
 A plain click on a link in a chat message, a document, or a terminal opens a menu with System browser and OpenDucktor browser. Mod+Click opens the system browser, and Shift+Mod+Click opens a new browser tab. Mod is Cmd on macOS and Ctrl on other systems.
 
 - `packages/frontend/src/lib/link-open.ts` decides where a link opens. The page that shows browser tabs registers itself as the in-app target, and a new tab opens at the end of its right panel.
-- On a page without browser tabs, or for a link that is not an `http` or `https` page, the system browser opens at once.
+- A loopback link needs the runner of its content. A client without a local shell can open it only in a live tab. See [Browser links](processes.md#browser-links).
 - When the page cannot open a tab, for example at the tab limit, the menu says why.
 - While a terminal program reads the mouse, only Mod+Click opens links.
 
@@ -279,7 +320,7 @@ Every CDP client except the host session of a tab goes through the proxy. Each c
 | `certificate` | Engine `certificate_error` of the main frame | An exception for the host in the workspace until the host stops |
 | `file_chooser` | `Page.fileChooserOpened` | `DOM.setFileInputFiles` with host paths |
 
-Electron shows these prompts in the tab. In the web runner, the browser of the user shows them.
+The tab summary carries prompts to all viewers. The first answer closes the prompt. The browser of the user handles prompts in frame tabs.
 
 - A permission prompt names the origin of the frame that asks.
 - A permission request belongs to its document. When the document ends, for example after a navigation, the request gets a denial and its prompt goes away.
@@ -329,6 +370,7 @@ The tab view sends the anchors of the annotations of the current page, with the 
 
 ## Tests
 
+- Run `ODT_TEST_BROWSER_VIDEO=1 bun test packages/host/src/adapters/browser/browser-video.live.test.ts` with FFmpeg and libvpx on the runner. This test checks the coded size limit and the first key frame after a viewport change.
 - The [web runner tab test](testing.md#browser-validation) checks the iframe in a real browser with `Bun.WebView`. It uses an installed browser on Linux and Windows.
 - `packages/host/src/testing/browser-engine-conformance.ts` holds the engine conformance checks. They run against the Chrome for Testing engine and a real browser.
 - One check drives a tab with Playwright through an `agent` proxy client while a `devtools` proxy client uses the same tab. Both clients must keep working.

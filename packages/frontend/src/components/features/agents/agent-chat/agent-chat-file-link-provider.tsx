@@ -7,7 +7,7 @@ import {
   refreshLinkedFilePreview,
   resolvedPathQueryOptions,
 } from "@openducktor/frontend-core/queries/filesystem";
-import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
+import { ContentRunner } from "@/lib/content-runner";
 import { ChatFileLinkContext, type ChatFileLinkOwner } from "./agent-chat-file-link-context";
 import { canonicalPathQueryOptions } from "@openducktor/frontend-core/queries/git";
 import {
@@ -209,7 +209,9 @@ export function ChatFileLinkProvider({
   }
   return (
     <ChatFileLinkContext value={links}>
-      <LocalImageRunnerContext value={runnerId}>{children}</LocalImageRunnerContext>
+      <ContentRunner workspaceId={workspaceId} runnerId={runnerId}>
+        {children}
+      </ContentRunner>
       {menu}
     </ChatFileLinkContext>
   );

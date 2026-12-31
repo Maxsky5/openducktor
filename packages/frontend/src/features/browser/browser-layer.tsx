@@ -63,7 +63,7 @@ function ElectronSurfaces({ runtime }: { runtime: ElectronBrowserRuntime }) {
                 placement={placement}
                 pans={pans}
                 tabId={tab.tabId}
-                viewport={tab.viewport}
+                viewport={tab.fitSize ?? tab.viewport}
               />
             )}
           </SurfaceFrame>
@@ -130,7 +130,7 @@ function FrameSurfaces({ runtime }: { runtime: FrameBrowserRuntime }) {
   if (frames === null) return null;
   return Array.from(tabs.values()).map((tab) => {
     const key = browserSurfaceKey(tab.tabId);
-    if (!placed.has(key)) return null;
+    if (tab.page !== "frame" || !placed.has(key)) return null;
     return (
       <SurfaceFrame key={key} slots={runtime.slots} overlaps={null} surfaceKey={key}>
         {() => (

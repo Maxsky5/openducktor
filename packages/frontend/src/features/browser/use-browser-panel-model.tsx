@@ -1,3 +1,6 @@
+import { useBrowserLinkSource } from "@/lib/use-browser-link-source";
+import { useClientConnection } from "@openducktor/frontend-core/connection/client-connection-react";
+import { browserUnavailable } from "@openducktor/frontend-core/browser/browser-view";
 import { embeddedRunner } from "@openducktor/frontend-core/connection/runner-selection";
 import { useRunners } from "@openducktor/frontend-core/queries/runners";
 import {
@@ -16,8 +19,8 @@ import {
 } from "@/features/session-panels";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import type { BrowserBridge } from "@/lib/shell-bridge";
-import { BROWSER_TABS_NEED_LOCAL_APP } from "./browser-frame-display";
-import { useBrowserRuntime, useBrowserTabs } from "./browser-runtime";
+
+import { BrowserRuntimeContext, useBrowserRunners, useBrowserRuntime } from "./browser-runtime";
 import { BrowserTabContent } from "./browser-tab-content";
 import { browserTabPanelOwner } from "./browser-tab-placement";
 import type { BrowserTabsSnapshot } from "@openducktor/frontend-core/browser/browser-tabs-store";
@@ -27,10 +30,21 @@ export const useBrowserPanelModel = (
   owner: BrowserTabOwner | null,
   runnerId?: string | null,
 ): SessionPanelBrowserModel | null => {
-  const runtime = useBrowserRuntime();
-  const local = embeddedRunner(useRunners().data)?.runnerId;
-  const onMachine = runnerId === undefined || (!!runnerId && runnerId === local);
-  const snapshot = useBrowserTabs();
+  const local = useBrowserRuntime();
+  const { data } = useRunners();
+  const { host } = useClientConnection();
+  const runner =
+    runnerId === undefined
+      ? embeddedRunner(data)
+      : data?.runners.find((r) => r.runnerId === runnerId);
+  const runtime = useBrowserRunners().get(runner?.runnerId ?? "") ?? local;
+  const source = useBrowserLinkSource(runner?.runnerId, owner?.workspaceId);
+  const blocked = !runner
+    ? "Select a runner for this work."
+    : runtime.own
+      ? null
+      : browserUnavailable(host, runner);
+  const snapshot = useSyncExternalStore(runtime.store.subscribe, runtime.store.getSnapshot);
   const ownerKey = owner === null ? null : browserTabOwnerKey(owner);
   const closingTabIds = useSyncExternalStore(
     runtime.closingTabs.subscribe,
@@ -72,12 +86,12 @@ export const useBrowserPanelModel = (
 
   const tabs = useMemo(
     () =>
-      ownerKey === null
+      !runner || ownerKey === null
         ? []
         : Array.from(snapshot.tabs.values()).filter(
             (tab) => browserTabOwnerKey(tab.owner) === ownerKey,
           ),
-    [snapshot.tabs, ownerKey],
+    [snapshot.tabs, ownerKey, runner],
   );
 
   return useMemo(() => {
@@ -85,13 +99,17 @@ export const useBrowserPanelModel = (
     const panelOwner = browserTabPanelOwner(owner);
     const engine = snapshot.engine;
     return {
+      source,
       scopeKey: sessionPanelOwnerKey(panelOwner),
-      tabView: renderBrowserPanelTab,
+      tabView: (props) => (
+        <BrowserRuntimeContext.Provider value={runtime}>
+          {renderBrowserPanelTab(props)}
+        </BrowserRuntimeContext.Provider>
+      ),
       tabs,
-      isSynced: snapshot.status === "ready" && engine !== null,
-      startBlockedReason: onMachine
-        ? browserStartBlockedReason(snapshot, tabs.length, runtime.bridge)
-        : "Browser tabs need a repository folder on the host computer.",
+      isSynced: !!runner && snapshot.status === "ready" && engine !== null,
+      startBlockedReason:
+        blocked ?? browserStartBlockedReason(snapshot, tabs.length, runtime.bridge),
       openingTabIds,
       closingTabIds,
       openTab: (tabId, address) => openTab(tabId, address, owner),
@@ -104,7 +122,19 @@ export const useBrowserPanelModel = (
       },
       closeTab,
     } satisfies SessionPanelBrowserModel;
-  }, [onMachine, closeTab, closingTabIds, openTab, openingTabIds, owner, runtime, snapshot, tabs]);
+  }, [
+    source,
+    runner,
+    blocked,
+    closeTab,
+    closingTabIds,
+    openTab,
+    openingTabIds,
+    owner,
+    runtime,
+    snapshot,
+    tabs,
+  ]);
 };
 
 const NO_TAB_IDS: ReadonlySet<string> = new Set();
@@ -119,9 +149,7 @@ const browserStartBlockedReason = (
   bridge: BrowserBridge,
 ): string | null => {
   const { engine } = snapshot;
-  if (bridge.surface === "frame" && bridge.frames === null) {
-    return BROWSER_TABS_NEED_LOCAL_APP;
-  }
+
   if (snapshot.status === "error") {
     return `Browser tabs are not available: ${snapshot.error ?? "the host did not answer."}`;
   }

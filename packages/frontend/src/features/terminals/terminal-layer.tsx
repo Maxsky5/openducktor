@@ -273,6 +273,11 @@ const TerminalViewport = memo(function TerminalViewport({
         >
           <LazyTerminalViewport
             runnerId={runnerId}
+            workspaceId={
+              tab.summary && "workspaceId" in tab.summary.context
+                ? tab.summary.context.workspaceId
+                : undefined
+            }
             terminalId={tab.terminalId}
             terminalName={terminalTabLabel(tab)}
             controller={controller}

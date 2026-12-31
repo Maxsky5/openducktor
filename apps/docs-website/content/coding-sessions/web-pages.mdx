@@ -38,7 +38,7 @@ In a tab that it can use, an agent can read the page, click, type, select, scrol
 
 An agent never sees the permission requests or the certificate warnings of a page. When a page asks for one, you answer it. See [Site permissions](#site-settings).
 
-In the desktop app, all the tabs of a workspace use the same cookies. Sign in to your app once in your own tab, and the agent tabs are signed in too.
+All engine tabs of a workspace on one runner share cookies. Other runners have separate sign-ins. Sign in to your app once in your own tab, and the agent tabs are signed in too.
 
 <Callout type="warn" title="Agent tabs use your sign-ins">
 The agent tabs use the sign-ins of all the tabs of the workspace, and an agent can open any address. Do not sign in to a site that the agents must not use.
@@ -94,18 +94,31 @@ To change a choice, select <Action>Site settings</Action> at the left of the add
 |---|---|
 | **This site cannot show in a tab** | The site does not let other apps show it. Select <Action>Open in browser</Action> to use your system browser. |
 | **This connection is not private** | The certificate of the site is not valid, for example a self-signed certificate of your dev server. If you trust the site, select <Action>Proceed to this site</Action>. OpenDucktor accepts it until you restart the app. |
-| **This app cannot show pages** | The browser runner shows pages only when you open it at `localhost`, `127.0.0.1`, or `[::1]`. See [In the browser runner](#apps). |
+| **Runner offline** | Start the named runner. The last picture stays on the screen. Input resumes when the page reconnects. |
 
-## In the browser runner [#apps]
+## Live tabs and local frames [#apps]
 
-Everything above is for the desktop app. The [browser runner](/install-and-update/#browser-runner) works in another way, because the page shows in your own browser:
+A live tab runs on the computer that runs the session. Open the same tab on desktop, web or mobile to watch or use the page. A desktop runner needs an open OpenDucktor window. A headless runner downloads Chrome for Testing on first use.
 
-- **Your tabs show only on this computer.** A tab shows the page in a frame of the browser runner. This works only when you open the browser runner at `localhost`, `127.0.0.1`, or `[::1]`. At another address, for example from another computer, the tab shows **This app cannot show pages**.
-- **The agents cannot use your tabs.** Your browser shows the page, so the agents cannot reach it. Share with agents, annotations, and site permissions are not available. Your browser shows the permission requests and the developer tools of the page.
-- **Agent tabs are hidden.** The agents still use the browser: they open their pages in a Chrome that runs on the host, without a window. You see their actions only as **Browser** cards in the transcript. Their first use downloads this Chrome, about 200 MB.
-- **Agent tabs do not use your logins.** Their Chrome has its own cookies, so an agent is not signed in to the sites of your tabs.
+You and the agents can act at the same time. A click in another client can change which field receives your next keystroke. Press <kbd>F6</kbd> to leave the page on desktop or web. The first answer to a prompt applies everywhere.
 
-A client of a [remote host](/remote-control/) and the [mobile app](/mobile/) show no web pages.
+- Select **Fit panel** to let your panel set the shared page size. Opening an existing tab to watch it keeps the size.
+- Select files of 32 MiB or less each to upload. Select **Save** before you close the tab to keep a download. The desktop app saves native downloads automatically.
+- Desktop and web clients can annotate live pages. Only you see your pending markers. A live tab has no DevTools or Site settings. A headless runner denies permission requests.
+- In the local browser runner, your own local tabs use frames and the sign-ins of your browser. Other devices and agents cannot see these frames. Agent tabs use live views. A live user tab that another device opens on this web runner ends when the runner restarts.
+
+## Open a remote dev server [#forward]
+
+Open a loopback link or a port of the task. On desktop, select **OpenDucktor browser**. For a remote runner this opens a local preview in a separate window. On mobile, select a dev page or type an address and select **Open on this device**. Your device draws the page and connects to the dev server through OpenDucktor.
+
+- In a new remote desktop tab, select **This device** or **Runner** before you enter a dev address. **This device** opens loopback addresses in a local window. Other addresses open on the runner.
+- A preview has its own sign-ins and navigation. Android keeps site data separate for each server, runner and workspace. Desktop and iOS discard preview site data when you close the preview.
+- To work with an agent, use a live tab. On mobile, select **Open on runner**. To visit a dev address independently, select **On device** above the mobile tab or **Open local preview** on the desktop toolbar.
+- A local preview requires a recent Android System WebView or iOS 17 or later. Use a live tab for sites that need the original loopback hostname on iOS. The web client opens a live tab for a remote runner.
+
+On the desktop app or a local browser runner, select **System browser** to forward one loopback port to a private address on this computer. For a port bound to a specific network address, use the OpenDucktor browser on the same runner. Use the OpenDucktor browser if the page calls a second local port. A system browser sends that call to your own computer.
+
+A forward ends when you leave the server, revoke the runner or quit the app. If the dev server stops, start it again and reload the same address. If Safari cannot resolve the address, use Chrome, Firefox or the OpenDucktor browser.
 
 ## Next [#next]
 

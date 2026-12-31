@@ -1,3 +1,7 @@
+import {
+  loopbackLink,
+  type BrowserLinkSource,
+} from "@openducktor/frontend-core/browser/browser-links";
 import { isBrowserNavigableUrl } from "@openducktor/contracts";
 import { createListeners } from "@openducktor/frontend-core/lib/listeners";
 import type { ExternalUrlOpener } from "./open-external-url";
@@ -9,6 +13,7 @@ export type LinkOpenChoice = "system" | "app";
 
 /** The browser tabs of the page that shows, which can open a link in a new tab. */
 export type InAppLinkTarget = {
+  source?: BrowserLinkSource | undefined;
   /** Why no tab can open now, such as the tab limit, or null when one can. */
   blockedReason: string | null;
   open(url: string): Promise<void>;
@@ -17,7 +22,13 @@ export type InAppLinkTarget = {
 /** The element or point that a menu shows next to, in viewport pixels. */
 export type ViewportBox = { x: number; y: number; width: number; height: number };
 
-export type LinkMenuRequest = { url: string; anchor: ViewportBox };
+type LinkSource = BrowserLinkSource & { processPort?: true };
+
+export type LinkMenuRequest = {
+  source?: LinkSource | undefined;
+  url: string;
+  anchor: ViewportBox;
+};
 
 export type LinkClick = Pick<MouseEvent, "metaKey" | "ctrlKey" | "shiftKey" | "altKey">;
 
@@ -58,60 +69,89 @@ export const closeLinkMenu = (): void => {
   listeners.notify();
 };
 
-/** Opens a link in the chosen browser. A browser tab fails with the reason when none can open. */
+export function systemLink(url: string, source?: LinkSource) {
+  const local = loopbackLink(url);
+  let blockedReason: string | null = null;
+  if (local) blockedReason = source ? source.systemReason : "Select the runner of this link first.";
+  else if (source?.processPort)
+    blockedReason =
+      "Only loopback ports can be forwarded. Open this port in the OpenDucktor browser.";
+  return {
+    blockedReason,
+    async open(openExternalUrl: ExternalUrlOpener) {
+      if (blockedReason) throw new Error(blockedReason);
+      if (local && source) return source.openSystem(local, openExternalUrl);
+      return openExternalUrl(url);
+    },
+  };
+}
+
+export const inAppLinkBlockedReason = (
+  url: string,
+  target: InAppLinkTarget | null,
+  source?: LinkSource,
+): string | null => {
+  if (!isBrowserNavigableUrl(url)) return "This link is not a web page.";
+  if (!target) return "Open a task or session page to open links in a browser tab.";
+  if (
+    (source?.processPort || loopbackLink(url)) &&
+    (!source ||
+      source.runnerId !== target.source?.runnerId ||
+      source.workspaceId !== target.source.workspaceId)
+  )
+    return "Open a task or session on this runner in the same workspace.";
+  if (source?.preview && loopbackLink(url)) return null;
+  return target.blockedReason;
+};
+
 export const openLink = async (
   url: string,
   choice: LinkOpenChoice,
   openExternalUrl: ExternalUrlOpener,
+  source?: LinkSource,
 ): Promise<void> => {
   closeLinkMenu();
-  if (choice === "system") {
-    await openExternalUrl(url);
-    return;
-  }
+  if (choice === "system") return systemLink(url, source).open(openExternalUrl);
   const target = inAppLinkTarget();
-  if (target === null) {
-    throw new Error("Open a task or session page to open links in a browser tab.");
-  }
-  if (target.blockedReason !== null) throw new Error(target.blockedReason);
-  await target.open(url);
+  const reason = inAppLinkBlockedReason(url, target, source);
+  if (!target || reason)
+    throw new Error(reason ?? "Open a task or session page to open links in a browser tab.");
+  const loopback = loopbackLink(url);
+  if (loopback && source?.preview) return source.preview(loopback);
+  await target.open(loopback ?? url);
 };
 
 /** Shows the link menu, such as for a right-click. The menu says why a choice cannot run. */
-export const showLinkMenu = (url: string, anchor: ViewportBox): void => {
-  menu = { url, anchor };
+export const showLinkMenu = (url: string, anchor: ViewportBox, source?: LinkSource): void => {
+  menu = { url, anchor, ...(source && (source.processPort || loopbackLink(url)) && { source }) };
   listeners.notify();
 };
 
-/** Why the link cannot open in a browser tab of OpenDucktor now, or null when it can. */
-export const inAppLinkBlockedReason = (
-  url: string,
-  target: InAppLinkTarget | null,
-): string | null => {
-  if (!isBrowserNavigableUrl(url)) return "This link is not a web page.";
-  if (target === null) return "Open a task or session page to open links in a browser tab.";
-  return target.blockedReason;
-};
-
-/**
- * Opens a clicked link. A modifier click chooses the browser at once. A plain click shows the link
- * menu, or opens the system browser when no page can open browser tabs or the link is not a web
- * page, such as a `mailto:` link.
- */
+/** A shortcut uses the same content runner and availability checks as the menu. */
 export const openClickedLink = async (
   url: string,
   click: LinkClick,
   anchor: ViewportBox,
   openExternalUrl: ExternalUrlOpener,
+  source?: LinkSource,
 ): Promise<void> => {
   const choice = linkOpenChoiceForClick(click);
-  if (choice !== null) {
-    await openLink(url, choice, openExternalUrl);
+  const target = inAppLinkTarget();
+  if (source?.processPort || loopbackLink(url)) {
+    if (!source) throw new Error("Select the runner of this link first.");
+    if (
+      !choice ||
+      (choice === "system"
+        ? systemLink(url, source).blockedReason
+        : inAppLinkBlockedReason(url, target, source))
+    ) {
+      showLinkMenu(url, anchor, source);
+      return;
+    }
+  }
+  if (choice || !target || !isBrowserNavigableUrl(url)) {
+    await openLink(url, choice ?? "system", openExternalUrl, source);
     return;
   }
-  if (inAppLinkTarget() === null || !isBrowserNavigableUrl(url)) {
-    await openLink(url, "system", openExternalUrl);
-    return;
-  }
-  showLinkMenu(url, anchor);
+  showLinkMenu(url, anchor, source);
 };

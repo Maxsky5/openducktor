@@ -1,3 +1,5 @@
+import { useContentLinks } from "@/lib/content-runner";
+import { loopbackLink } from "@openducktor/frontend-core/browser/browser-links";
 /**
  * The link events of a Markdown view. Words writes plain anchors, so the view opens each link
  * itself: a local link with the caller action, an in-page link in place, and a web link through the
@@ -7,7 +9,12 @@ import type { KeyboardEvent, MouseEvent } from "react";
 import { toast } from "sonner";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { isContextMenuKey } from "@/lib/context-menu-key";
-import { openClickedLink, showLinkMenu, type ViewportBox } from "@/lib/link-open";
+import {
+  openLink as openWebLink,
+  openClickedLink,
+  showLinkMenu,
+  type ViewportBox,
+} from "@/lib/link-open";
 import { useOpenExternalUrl } from "@/lib/open-external-url";
 import { revealElement } from "@/lib/reveal-element";
 import { LOCAL_LINK_ATTRIBUTE, type MarkdownLinks } from "./markdown-html";
@@ -41,6 +48,7 @@ const scrollToFragment = (href: string): void => {
 };
 
 export const useMarkdownLinkEvents = (links: MarkdownLinks | undefined): MarkdownLinkEvents => {
+  const source = useContentLinks();
   const openExternalUrl = useOpenExternalUrl();
   const localLinks = links !== "text" ? (links?.local ?? null) : null;
   // A caller can open web links itself, such as the review links of a comment.
@@ -60,12 +68,12 @@ export const useMarkdownLinkEvents = (links: MarkdownLinks | undefined): Markdow
       scrollToFragment(href);
       return;
     }
-    if (callerOpen) {
+    if (callerOpen && !loopbackLink(href)) {
       callerOpen(href);
       return;
     }
     const { x, y, width, height } = anchor.getBoundingClientRect();
-    void openClickedLink(href, event, { x, y, width, height }, openExternalUrl).catch(
+    void openClickedLink(href, event, { x, y, width, height }, openExternalUrl, source).catch(
       showOpenFailure,
     );
   };
@@ -78,8 +86,8 @@ export const useMarkdownLinkEvents = (links: MarkdownLinks | undefined): Markdow
       return;
     }
     const href = anchor.getAttribute("href");
-    if (!href || href.startsWith("#") || callerOpen) return;
-    showLinkMenu(href, at);
+    if (!href || href.startsWith("#") || (callerOpen && !loopbackLink(href))) return;
+    showLinkMenu(href, at, source);
   };
 
   return {
@@ -110,8 +118,10 @@ export const useMarkdownLinkEvents = (links: MarkdownLinks | undefined): Markdow
       event.preventDefault();
       const href = anchor.getAttribute("href");
       if (event.button !== 1 || !href || href.startsWith("#")) return;
-      if (callerOpen) callerOpen(href);
-      else void openExternalUrl(href).catch(showOpenFailure);
+      if (callerOpen && !loopbackLink(href)) callerOpen(href);
+      else if (loopbackLink(href) && source?.systemReason)
+        showLinkMenu(href, anchor.getBoundingClientRect(), source);
+      else void openWebLink(href, "system", openExternalUrl, source).catch(showOpenFailure);
     },
     // A right-click on a link opens the menu of the link, never the browser menu.
     onContextMenu: (event) => {

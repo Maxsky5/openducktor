@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
+import { testTwoRunnerWorkspace } from "@openducktor/frontend-core/test-support/runner-fixture";
 import type { WorkspaceProcessGroup, WorkspaceProcessRow } from "@openducktor/contracts";
 import {
   buildGroupViews,
   commandLabel,
   commandTitle,
   contextRank,
-  firstServerUrl,
+  firstServer,
   processTotals,
   readableCommand,
   taskServerLinks,
@@ -164,8 +165,14 @@ test("names a wrapped agent command by the program that its shell runs", () => {
 });
 
 test("opens the first web port that a filter shows", () => {
-  expect(firstServerUrl(buildGroupViews([app], "web"))).toBe("http://127.0.0.1:5173/");
-  expect(firstServerUrl(buildGroupViews([quiet], ""))).toBeNull();
+  const { list, remote } = testTwoRunnerWorkspace();
+  const local = { runner: list.runners[0]!, views: buildGroupViews([quiet], "") };
+  expect(firstServer([local])).toBeNull();
+  expect(firstServer([local, { runner: remote, views: buildGroupViews([app], "web") }])).toEqual({
+    runner: remote,
+    workspaceId: app.workspaceId,
+    url: "http://127.0.0.1:5173/",
+  });
 });
 
 test("finds the worktree of a task that another workspace also opens", () => {

@@ -27,10 +27,11 @@ type PickerPoint = { x: number; y: number };
  * page animations while the picker is on. The picker turns off when the page ends or the view goes.
  */
 export const useBrowserPicker = (
-  channel: BrowserChannel,
+  channel: Pick<BrowserChannel, "subscribe" | "send" | "onStatus" | "status">,
   runnerId: RunnerId,
   tabId: string,
   live: boolean,
+  livePicker?: (enabled: boolean) => void,
 ) => {
   const hostClient = useHostClient();
   const [state, setState] = useState<BrowserPickerState>(IDLE);
@@ -56,6 +57,7 @@ export const useBrowserPicker = (
     lastTarget.current = null;
     pendingPick.current = null;
     setState(enabled ? { ...IDLE, active: true } : IDLE);
+    if (livePicker) return livePicker(enabled);
     hostClient.browserPickerSet({ runnerId, tabId, enabled }).catch((cause: unknown) => {
       if (enabled) setState(IDLE);
       reportPickerFailure(cause);
@@ -81,10 +83,11 @@ export const useBrowserPicker = (
   useEffect(
     () => () => {
       if (activeRef.current) {
+        if (livePicker) return livePicker(false);
         hostClient.browserPickerSet({ runnerId, tabId, enabled: false }).catch(reportPickerFailure);
       }
     },
-    [hostClient, runnerId, tabId],
+    [hostClient, runnerId, tabId, livePicker],
   );
 
   return {

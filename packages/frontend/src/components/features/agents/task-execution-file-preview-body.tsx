@@ -5,7 +5,7 @@ import type { RunnerId, WorkspaceTextFileReadResult } from "@openducktor/contrac
 import type { EditorFocus } from "@/types/editor-focus";
 import { type ReactElement, type RefObject, useCallback, useMemo, useState } from "react";
 import TaskDescriptionEditor from "../task-description-editor/task-description-editor";
-import { LocalImageRunnerContext } from "@openducktor/frontend-core/queries/local-image-runner";
+import { ContentRunner } from "@/lib/content-runner";
 import type { MarkdownImageSource } from "@/components/ui/markdown-host-image-kind";
 import { isChatLocalDestination } from "@openducktor/frontend-core/sessions/messages/chat-file-link";
 import { MarkdownFileImage } from "./markdown-file-image";
@@ -179,7 +179,7 @@ function MarkdownFileEditor({
   );
   return (
     <div className="h-full overflow-auto p-4">
-      <LocalImageRunnerContext value={runnerId}>
+      <ContentRunner runnerId={runnerId}>
         <TaskDescriptionEditor
           markdown={contents}
           disabled={disabled}
@@ -191,7 +191,7 @@ function MarkdownFileEditor({
           onChange={onChange}
           editorRef={setEditor}
         />
-      </LocalImageRunnerContext>
+      </ContentRunner>
     </div>
   );
 }

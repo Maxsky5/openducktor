@@ -13,7 +13,7 @@ import { useBrowserChannelStatus } from "./browser-runtime";
  * scrolls, resizes, or changes, and a box is null while its element is not on the page.
  */
 export const useBrowserAnchors = (
-  channel: BrowserChannel,
+  channel: Pick<BrowserChannel, "subscribe" | "send" | "onStatus" | "status">,
   tabId: string,
   live: boolean,
   url: string,
@@ -47,6 +47,7 @@ export const useBrowserAnchors = (
   const onPage = useMemo(() => new Set(anchors.map((anchor) => anchor.annotationId)), [anchors]);
   return {
     /** Annotations whose elements are not on the current page. */
+    boxes,
     offPageIds: new Set(
       annotations
         .filter((annotation) => !onPage.has(annotation.id) || !boxes.get(annotation.id))

@@ -1,3 +1,6 @@
+import { portForwardBridge } from "@openducktor/contracts";
+import { getBrowserAuthTokenEffect } from "./browser-config";
+import { APP_TOKEN_HEADER } from "./local-host-transport";
 import { MEDIA_PREVIEW_PATH } from "@openducktor/contracts";
 import { createBrowserRemoteAccessBridge } from "./browser-remote-access-bridge";
 import { browserArtifactPreviewEnvironment } from "@openducktor/frontend/lib/artifact-preview-environment";
@@ -84,5 +87,19 @@ export const createBrowserShellBridge = (): ShellBridge => {
       ),
     terminals: createBrowserTerminalBridge(),
     browser: createBrowserTabBridge(),
+    portForwards: portForwardBridge(async (command) => {
+      const base = await runWebBoundary(getBrowserBackendUrlEffect());
+      const token = await runWebBoundary(getBrowserAuthTokenEffect());
+      const response = await fetch(base.replace(/\/$/, "") + "/browser/forward", {
+        method: "POST",
+        headers: { [APP_TOKEN_HEADER]: token, "content-type": "application/json" },
+        body: JSON.stringify(command),
+        redirect: "error",
+        keepalive: command.type === "access" && !command.access,
+      });
+      if (!response.ok)
+        throw new Error("Cannot configure the port forward. Check the local web runner.");
+      return response.json();
+    }),
   };
 };

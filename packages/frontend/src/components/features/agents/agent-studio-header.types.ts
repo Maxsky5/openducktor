@@ -43,6 +43,7 @@ export type AgentSessionCreateOption = {
 
 export type AgentStudioHeaderModel = {
   canMove?: boolean;
+  taskRunnerId?: string | null | undefined;
   taskWorkflowId?: string | undefined;
   taskTitle: string | null;
   taskId: string | null;

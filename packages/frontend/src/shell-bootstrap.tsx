@@ -86,6 +86,7 @@ export async function bootstrapOpenDucktorShell(
   const move = async (next: HostTarget) => {
     // A local draft that cannot be saved keeps this page, so the user sees why and keeps the draft.
     await saveDrafts();
+    if (target.kind === "local") await local?.portForwards?.setServerAccess("local", null);
     saveHostTarget(next, location.protocol);
     const url = hostLocation(location, next);
     // The release unmounts the app first. A release failure leaves no view to keep, so the reload

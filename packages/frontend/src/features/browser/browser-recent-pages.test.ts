@@ -39,6 +39,21 @@ describe("browser recent pages", () => {
     expect(JSON.parse(storage.getItem(STORAGE_KEY) ?? "null")?.pages).toHaveLength(2);
   });
 
+  test("keeps remote loopback visits in memory on their own runner", () => {
+    const { storage, recent } = setup();
+    const url = "http://localhost:3000/";
+    recent.record(page(url, { title: "VPS", runnerId: "vps" }), false);
+    recent.record(page(url, { title: "Local" }));
+    recent.record(page("https://example.com/"), false);
+    expect(recent.read(WORKSPACE, "vps").map((p) => p.title)).toEqual([
+      "Title of https://example.com/",
+      "VPS",
+    ]);
+    expect(recent.read(WORKSPACE, "other").map((p) => p.url)).toEqual(["https://example.com/"]);
+    expect(recent.read(WORKSPACE)[1]?.title).toBe("Local");
+    expect(storage.getItem(STORAGE_KEY)).not.toContain("VPS");
+  });
+
   test("skips agent tabs, pages that load or failed, and blank tabs", () => {
     const { recent } = setup();
     recent.record(page("https://agent.example/", { createdBy: "agent" }));
