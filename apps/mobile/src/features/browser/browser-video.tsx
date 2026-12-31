@@ -1,6 +1,9 @@
+import Animated, { useAnimatedStyle, type SharedValue } from "react-native-reanimated";
 import { requireNativeView } from "expo";
 import { Platform, type NativeSyntheticEvent, type ViewProps } from "react-native";
 import type { PageEvent } from "@/rich-content/isolated-page/browser-messages";
+
+export type VideoLayout = Extract<PageEvent, { type: "layout" }>;
 
 const Video =
   Platform.OS === "android"
@@ -19,25 +22,30 @@ export function BrowserVideo({
   onPicture,
   onFailure,
 }: {
-  layout: Extract<PageEvent, { type: "layout" }> | null;
+  layout: SharedValue<VideoLayout | null>;
   onSurface: (tag: number) => void;
   onPicture: (id: number) => void;
   onFailure: (message: string) => void;
 }) {
+  const position = useAnimatedStyle(() => {
+    const rect = layout.get();
+    return {
+      position: "absolute",
+      left: rect?.left ?? 0,
+      top: rect?.top ?? 0,
+      width: rect?.width ?? "100%",
+      height: rect?.height ?? "100%",
+    };
+  });
   if (!Video) return null;
   return (
-    <Video
-      pointerEvents="none"
-      style={{
-        position: "absolute",
-        left: layout?.left ?? 0,
-        top: layout?.top ?? 0,
-        width: layout?.width ?? "100%",
-        height: layout?.height ?? "100%",
-      }}
-      onSurface={({ nativeEvent }) => onSurface(nativeEvent.tag)}
-      onPicture={({ nativeEvent }) => onPicture(nativeEvent.id)}
-      onFailure={({ nativeEvent }) => onFailure(nativeEvent.message)}
-    />
+    <Animated.View pointerEvents="none" style={position}>
+      <Video
+        style={{ flex: 1 }}
+        onSurface={({ nativeEvent }) => onSurface(nativeEvent.tag)}
+        onPicture={({ nativeEvent }) => onPicture(nativeEvent.id)}
+        onFailure={({ nativeEvent }) => onFailure(nativeEvent.message)}
+      />
+    </Animated.View>
   );
 }

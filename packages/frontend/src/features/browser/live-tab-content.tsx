@@ -313,7 +313,7 @@ function useLiveCanvas(
         case "tap_result":
           break;
         case "copied":
-          void writeClipboard(message, send);
+          if (message.text) void writeClipboard(message, send);
           break;
         case "reveal":
           area.current?.scrollTo({ left: message.box.x, top: message.box.y });

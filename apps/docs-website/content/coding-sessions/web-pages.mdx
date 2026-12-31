@@ -102,18 +102,23 @@ A live tab runs on the computer that runs the session. Open the same tab on desk
 
 You and the agents can act at the same time. A click in another client can change which field receives your next keystroke. Press <kbd>F6</kbd> to leave the page on desktop or web. The first answer to a prompt applies everywhere.
 
-- Select **Fit panel** to let your panel set the shared page size. Opening an existing tab to watch it keeps the size.
+- Select **Fit panel** on desktop or web, or **Fit screen** on mobile, to let your device set the shared page size. Opening an existing tab to watch it keeps the size.
+- On mobile, open the page menu and select **Page size** to test a different width. In **This device**, the change applies only to your device.
+- To copy text from a workspace tab on mobile, touch and hold the text. Drag to select it. Open the page menu and select **Copy selection**.
 - Select files of 32 MiB or less each to upload. Select **Save** before you close the tab to keep a download. The desktop app saves native downloads automatically.
 - Desktop and web clients can annotate live pages. Only you see your pending markers. A live tab has no DevTools or Site settings. A headless runner denies permission requests.
 - In the local browser runner, your own local tabs use frames and the sign-ins of your browser. Other devices and agents cannot see these frames. Agent tabs use live views. A live user tab that another device opens on this web runner ends when the runner restarts.
 
 ## Open a remote dev server [#forward]
 
-Open a loopback link or a port of the task. On desktop, select **OpenDucktor browser**. For a remote runner this opens a local preview in a separate window. On mobile, select a dev page or type an address and select **Open on this device**. Your device draws the page and connects to the dev server through OpenDucktor.
+Open a loopback link or a port of the task. On desktop, select **OpenDucktor browser**. For a remote runner this opens a local preview in a separate window. On mobile, open **Browser**. Select a dev page under **Open on this device**, or tap the plus button, select **This device** and enter an address. Your device draws the page and connects to the dev server through OpenDucktor.
 
 - In a new remote desktop tab, select **This device** or **Runner** before you enter a dev address. **This device** opens loopback addresses in a local window. Other addresses open on the runner.
+- On mobile, the chevron beside the address returns to the list of open tabs. Use the arrows below the page to go back and forward in that tab. The plus button opens **New tab**.
+- Select the cross beside a tab to close it. The cross at the top of the list closes the browser and its device tabs. Workspace tabs stay open.
+- To open a separate workspace tab from a device tab, select **This device**, then **Open in workspace**.
 - A preview has its own sign-ins and navigation. Android keeps site data separate for each server, runner and workspace. Desktop and iOS discard preview site data when you close the preview.
-- To work with an agent, use a live tab. On mobile, select **Open on runner**. To visit a dev address independently, select **On device** above the mobile tab or **Open local preview** on the desktop toolbar.
+- To work with an agent, use a live tab. On mobile, select **Workspace** before you enter the address. To visit a dev address independently, select **Workspace** in the bottom bar, then **Open on this device**. To return to the same tab, select **This device**, then **Back to workspace**. On desktop, select **Open local preview** on the toolbar.
 - A local preview requires a recent Android System WebView or iOS 17 or later. Use a live tab for sites that need the original loopback hostname on iOS. The web client opens a live tab for a remote runner.
 
 On the desktop app or a local browser runner, select **System browser** to forward one loopback port to a private address on this computer. For a port bound to a specific network address, use the OpenDucktor browser on the same runner. Use the OpenDucktor browser if the page calls a second local port. A system browser sends that call to your own computer.

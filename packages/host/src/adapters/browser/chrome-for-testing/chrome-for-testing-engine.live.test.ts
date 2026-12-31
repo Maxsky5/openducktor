@@ -328,6 +328,9 @@ describe.skipIf(configRoot === undefined)("Chrome for Testing engine conformance
         yield cut(4);
         await waitUntil(() => replies.length === 5);
         yield ack(4, true);
+        yield encodeBrowserViewFrame({ type: "copy", cut: false, requestId: 5 });
+        await waitUntil(() => replies.length === 6);
+        expect(replies[5]).toEqual({ type: "copied", requestId: 5, text: "" });
       }
       const frames = inputFrames();
       await run(

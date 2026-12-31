@@ -32,7 +32,13 @@ export function useLiveView({
   screen: boolean;
   copy: (text: string) => void;
   notify: (message: string) => void;
-  video?: { ready: boolean; decode(id: number, bytes: Uint8Array): Promise<void> } | undefined;
+  video?:
+    | {
+        ready: boolean;
+        layout(value: Extract<PageEvent, { type: "layout" }>): void;
+        decode(id: number, bytes: Uint8Array): Promise<void>;
+      }
+    | undefined;
 }) {
   const { runnerId, tabId } = tab;
   const client = host.client;
@@ -40,6 +46,7 @@ export function useLiveView({
   const [pageKey, setPageKey] = useState(0);
   const [readyKey, setReadyKey] = useState<number | null>(null);
   const [pageFailure, setPageFailure] = useState<string | null>(null);
+  const [hasPicture, setHasPicture] = useState(false);
   const [typing, setTyping] = useState(false);
   const initialFit = useRef(claim);
   const handle = useRef<IsolatedPageHandle<PageCommand>>(null);
@@ -47,7 +54,6 @@ export function useLiveView({
   const nextPictureId = useRef(0);
   const pictures = useRef(new Map<number, () => void>());
   const videoSize = useRef<{ width: number; height: number } | null>(null);
-  const [layout, setLayout] = useState<Extract<PageEvent, { type: "layout" }> | null>(null);
   const nextTapId = useRef(0);
   const pendingTap = useRef<number | null>(null);
   const { session, accepts, issue, retry, setBounds, setViewport } = useBrowserView({
@@ -99,7 +105,10 @@ export function useLiveView({
       } else view?.post({ ...message, pictureId, jpeg: encodeBase64(bytes) });
     },
     onMessage(message) {
-      if (message.type === "copied") copy(message.text);
+      if (message.type === "copied") {
+        if (message.text) copy(message.text);
+        else notify("Touch and hold a word, then drag across the text you want to copy.");
+      }
       if (message.type === "protocol_error") notify(message.failure.message);
       if (message.type === "page_state" && !message.acceptsInput) pendingTap.current = null;
       if (message.type === "tap_result" && message.tapId === pendingTap.current)
@@ -114,6 +123,7 @@ export function useLiveView({
   }
   const endPage = (message: string | null) => {
     session.current?.close();
+    setHasPicture(false);
     setTyping(false);
     setReadyKey(null);
     setPageFailure(message);
@@ -124,14 +134,15 @@ export function useLiveView({
   const requested = useRef(false);
   useEffect(() => {
     if (tab.started) requested.current = false;
-    if (!tab.started && !tab.error && !requested.current && !reason) {
+    if (screen && !tab.started && !tab.error && !requested.current && !reason) {
       requested.current = true;
       void client.browserTabStart({ runnerId, tabId }).catch(report);
     }
-  }, [client, reason, runnerId, tabId, tab.started, tab.error]);
+  }, [client, reason, runnerId, screen, tabId, tab.started, tab.error]);
   function onPicture(id: number) {
     const shown = pictures.current.get(id);
     if (!shown) return;
+    if (!hasPicture) setHasPicture(true);
     for (const key of pictures.current.keys()) if (key <= id) pictures.current.delete(key);
     shown();
   }
@@ -143,7 +154,7 @@ export function useLiveView({
     }
     if (message.type === "picture_shown") return onPicture(message.pictureId);
     if (message.type === "layout") {
-      setLayout(message);
+      video?.layout(message);
       return;
     }
     if (message.type === "focus") {
@@ -192,7 +203,6 @@ export function useLiveView({
     view.send({ ...pointer, action: "up", tapId });
   };
   return {
-    layout,
     onPicture,
     failure: issue ?? failure,
     pageKey,
@@ -209,6 +219,7 @@ export function useLiveView({
     keyboard,
     handle,
     accepts,
+    hasPicture,
     setBounds,
     setViewport,
   };

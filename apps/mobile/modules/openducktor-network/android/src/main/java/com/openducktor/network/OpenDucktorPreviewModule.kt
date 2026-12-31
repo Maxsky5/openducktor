@@ -28,6 +28,7 @@ class OpenDucktorPreviewModule : Module() {
 
     View(PreviewView::class) {
       Events("onConnection", "onLocation", "onFailure")
+      Prop("active") { view: PreviewView, active: Boolean -> view.active = active }
       Prop("source") { view: PreviewView, source: Map<String, String> -> view.load(source) }
       Prop("command") { view: PreviewView, command: Map<String, Any> -> view.navigate(command) }
     }

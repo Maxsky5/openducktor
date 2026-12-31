@@ -11,6 +11,8 @@ import { useLiveView } from "./use-live-view";
 function mountView(video?: Parameters<typeof useLiveView>[0]["video"]) {
   const { connectRunnerStream, streams, input } = createBrowserViewStreams();
   const commands: PageCommand[] = [];
+  const clipboard: string[] = [];
+  const notices: string[] = [];
   const tab = createBrowserTabSummaryFixture();
   const host = createTestHostConnection({
     connectRunnerStream,
@@ -20,15 +22,18 @@ function mountView(video?: Parameters<typeof useLiveView>[0]["video"]) {
     host,
     tab,
     video,
-    screen: true,
     reason: null,
     claim: true,
-    copy() {},
-    notify() {},
+    copy(text: string) {
+      clipboard.push(text);
+    },
+    notify(message: string) {
+      notices.push(message);
+    },
   };
   const { result, unmount, rerender } = renderHook(
-    (instanceId: string) => useLiveView({ ...options, instanceId }),
-    { initialProps: "first" },
+    (props: { instanceId: string; screen: boolean }) => useLiveView({ ...options, ...props }),
+    { initialProps: { instanceId: "first", screen: true } },
   );
   const send = (message: BrowserViewServerMessage) => streams.at(-1)!.send(message);
   const state = (editable: boolean) =>
@@ -67,13 +72,34 @@ function mountView(video?: Parameters<typeof useLiveView>[0]["video"]) {
     streams,
     input,
     commands,
+    clipboard,
+    notices,
     state,
     send,
     tap,
-    rerender,
+    rerender: (instanceId: string, screen = true) => rerender({ instanceId, screen }),
     unmount,
   };
 }
+
+test("covering the tab pauses its stream but keeps the painted page for the return", async () => {
+  const { result, ready, rerender, streams, unmount } = mountView();
+  try {
+    await ready();
+    const key = result.current.pageKey;
+    rerender("first", false);
+    expect(result.current.session.current).toBeNull();
+    rerender("first");
+    expect(streams).toHaveLength(2);
+    expect(result.current.pageKey).toBe(key);
+    expect(result.current.hasPicture).toBe(true);
+    expect(result.current.accepts).toBe(false);
+    act(() => result.current.onRestart());
+    expect(result.current.hasPicture).toBe(false);
+  } finally {
+    unmount();
+  }
+});
 
 test("Fit panel waits for layout and only claims again on request after a stream failure", async () => {
   const { result, ready, streams, input, unmount } = mountView();
@@ -227,8 +253,12 @@ test("a slow display draws only the newest waiting picture and confirms it", asy
 
 test("deliver dependent video frames in order and ignore late native callbacks after reconnect", async () => {
   const ids: number[] = [];
+  const offsets: number[] = [];
   const { result, streams, state, input, commands, rerender, unmount } = mountView({
     ready: true,
+    layout(rect) {
+      offsets.push(rect.left);
+    },
     async decode(id) {
       ids.push(id);
     },
@@ -255,6 +285,13 @@ test("deliver dependent video frames in order and ignore late native callbacks a
     await act(async () => start());
     expect(input[0]).toEqual({ type: "video", codec: "vp8" });
     expect(ids).toEqual([1, 2, 3]);
+    const beforePan = result.current;
+    act(() => {
+      for (const left of [-10, -20, -30])
+        result.current.onMessage({ type: "layout", left, top: 0, width: 824, height: 1200 });
+    });
+    expect(offsets).toEqual([-10, -20, -30]);
+    expect(result.current).toBe(beforePan);
     expect(commands).toEqual([{ type: "video", width: 412, height: 600 }]);
     await act(async () => result.current.onPicture(2));
     expect(input.at(-1)).toEqual({ type: "picture_shown", pictureId: 2 });
@@ -265,6 +302,24 @@ test("deliver dependent video frames in order and ignore late native callbacks a
     await act(async () => result.current.onPicture(6));
     expect(result.current.accepts).toBe(true);
     expect(input.at(-1)).toEqual({ type: "picture_shown", pictureId: 3 });
+  } finally {
+    unmount();
+  }
+});
+
+test("Copy preserves the clipboard on an empty selection and ignores stale replies", async () => {
+  const { result, ready, send, clipboard, notices, unmount } = mountView();
+  try {
+    await ready();
+    const copy = () => result.current.session.current!.send({ type: "copy", cut: false });
+    copy();
+    send({ type: "copied", requestId: 1, text: "Overview" });
+    copy();
+    send({ type: "copied", requestId: 1, text: "stale" });
+    send({ type: "copied", requestId: 2, text: "" });
+    expect(clipboard).toEqual(["Overview"]);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toContain("drag");
   } finally {
     unmount();
   }

@@ -1,28 +1,29 @@
-import { ActionMenu, type ActionMenuItem } from "@/ui/action-menu";
-import { IconButton } from "@/ui/icon-button";
+import type { ActionMenuItem } from "@/ui/action-menu";
+import { BrowserFrame, PageOpening, type BrowserControls } from "./browser-frame";
+import { useShownAfter } from "@/ui/use-shown-after";
 import { Callout } from "@/ui/callout";
 import { KeyboardInsetView } from "@/ui/keyboard-inset-view";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { StyleSheet } from "react-native-unistyles";
 import { useClipboardCopy } from "@/platform/use-clipboard-copy";
 import { Prompt, Download } from "./browser-prompts";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { FlatList, ScrollView, View, Alert, Platform } from "react-native";
 import { requireNativeModule } from "expo";
-import { BrowserVideo } from "./browser-video";
+import { useSharedValue, type SharedValue } from "react-native-reanimated";
+import { BrowserVideo, type VideoLayout } from "./browser-video";
 import * as Clipboard from "expo-clipboard";
 import type {
   BrowserEngineState,
   BrowserDownload,
   BrowserTabSummary,
-  BrowserNavigation,
   RunnerSummary,
 } from "@openducktor/contracts";
 import { useHostConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { livePageStatus } from "@openducktor/frontend-core/browser/browser-view";
 import { useLiveView } from "./use-live-view";
 import { useScreenInView } from "@/navigation/use-screen-in-view";
-import { Text } from "@/ui/text";
-import { TextField } from "@/ui/fields";
+
 import { Button } from "@/ui/button";
 import { IsolatedPageView } from "@/rich-content/isolated-page/isolated-page-view";
 import { defineIsolatedPage } from "@/rich-content/isolated-page/page-asset";
@@ -34,10 +35,11 @@ const decoder =
         decode(tag: number, id: number, bytes: Uint8Array): Promise<void>;
       }>("OpenDucktorVideo")
     : null;
-function browserVideoDecoder(surface: number) {
+function browserVideoDecoder(surface: number, layout: SharedValue<VideoLayout | null>) {
   if (!decoder) return undefined;
   return {
     ready: surface !== 0,
+    layout: (rect: VideoLayout) => layout.set(rect),
     decode: (id: number, bytes: Uint8Array) => decoder.decode(surface, id, bytes),
   };
 }
@@ -47,19 +49,23 @@ const notify = (message: string) => Alert.alert(message);
 export function LivePage({
   tab,
   claim,
-  back,
+  showTabs,
+  newTab,
+  close,
+  switchMode,
+  returning,
+  covered,
   reason,
   engine,
   runnerName,
   instanceId,
   video,
-}: {
+}: BrowserControls & {
   tab: BrowserTabSummary;
   claim: boolean;
-  back: () => void;
+  covered: boolean;
   reason: string | null;
   engine: BrowserEngineState | null;
-  runnerName: string;
   video: boolean;
   instanceId: RunnerSummary["instanceId"] | undefined;
 }) {
@@ -68,24 +74,21 @@ export function LivePage({
   const host = useHostConnection();
   const client = host.client;
   const screen = useScreenInView();
-  const { bottom } = useSafeAreaInsets();
+
   const { copyText } = useClipboardCopy();
   const [surface, setSurface] = useState(0);
+  const layout = useSharedValue<VideoLayout | null>(null);
   const { handle, session, ...live } = useLiveView({
     host,
-    video: video ? browserVideoDecoder(surface) : undefined,
+    video: video ? browserVideoDecoder(surface, layout) : undefined,
     tab,
     instanceId,
     reason,
     claim,
-    screen,
+    screen: screen && !covered,
     copy: (text) => void copyText(text, { copied: "Text copied", failed: "Could not copy text" }),
     notify,
   });
-  const renderDownload = useCallback(
-    ({ item }: { item: BrowserDownload }) => <Download runnerId={runnerId} download={item} />,
-    [runnerId],
-  );
   const run = (action: Promise<unknown>) => {
     live.setFailure("");
     void action.catch(live.report);
@@ -95,7 +98,7 @@ export function LivePage({
     engine,
     reason,
     live.pageFailure ?? live.failure,
-    !live.accepts,
+    !live.hasPicture,
     runnerName,
   );
   const retry = () => {
@@ -104,41 +107,50 @@ export function LivePage({
       run(client.browserTabNavigate({ ...ref, navigation: { kind: "reload" } }));
     else live.retry();
   };
+  const actions = pageActions(tab, live.accepts, live.typing, !!reason);
+  const selectAction = (id: string) => {
+    const view = session.current;
+    switch (id) {
+      case "copy":
+        return view?.send({ type: "copy", cut: false });
+      case "paste":
+        return run(
+          Clipboard.getStringAsync().then((text) => view?.send({ type: "insert_text", text })),
+        );
+      case "share":
+        return run(client.browserTabSetShared({ ...ref, shared: !tab.shared }));
+      case "keyboard":
+        return live.keyboard(!live.typing);
+    }
+  };
   return (
-    <View style={{ flex: 1, paddingBottom: bottom }}>
-      <PageToolbar
-        tab={tab}
-        back={back}
-        reason={reason}
-        run={run}
-        keyboard={live.keyboard}
-        typing={live.typing}
-        setViewport={live.setViewport}
-        session={session}
-      />
-      {tab.agentActive && (
-        <Text style={{ paddingHorizontal: 12 }} variant="footnote" tone="tint">
-          Agent active
-        </Text>
-      )}
-      {tab.prompts.map((prompt) => (
-        <Prompt
-          key={prompt.promptId}
-          prompt={prompt}
-          tabId={tabId}
-          runnerId={runnerId}
-          report={live.report}
-        />
-      ))}
-      {tab.downloads.length > 0 && (
-        <FlatList
-          style={{ flexGrow: 0, maxHeight: "25%" }}
-          data={tab.downloads}
-          keyboardShouldPersistTaps="handled"
-          keyExtractor={(item) => item.downloadId}
-          renderItem={renderDownload}
-        />
-      )}
+    <BrowserFrame
+      mode="runner"
+      url={tab.url}
+      title={tab.title}
+      agentActive={tab.agentActive}
+      keyboardOpen={live.typing}
+      runnerName={runnerName}
+      disabled={!!reason}
+      loading={tab.loading}
+      canGoBack={tab.canGoBack}
+      canGoForward={tab.canGoForward}
+      navigate={(kind) => run(client.browserTabNavigate({ ...ref, navigation: { kind } }))}
+      submit={(address) =>
+        run(client.browserTabNavigate({ ...ref, navigation: { kind: "address", address } }))
+      }
+      pageWidth={tab.viewport?.width ?? null}
+      setPageWidth={(width) =>
+        run(live.setViewport(width === null ? null : { width, height: null }))
+      }
+      actions={actions}
+      selectAction={selectAction}
+      close={() => run(client.browserTabClose(ref).then(close))}
+      showTabs={showTabs}
+      newTab={newTab}
+      switchMode={switchMode}
+      returning={returning}
+    >
       <View
         style={{ flex: 1, overflow: "hidden" }}
         onLayout={(event) => live.setBounds(event.nativeEvent.layout)}
@@ -146,7 +158,7 @@ export function LivePage({
         <KeyboardInsetView style={{ flex: 1 }} followFrames={false}>
           {video && live.pageFailure === null && (
             <BrowserVideo
-              layout={live.layout}
+              layout={layout}
               onSurface={setSurface}
               onPicture={live.onPicture}
               onFailure={live.onFailure}
@@ -167,150 +179,119 @@ export function LivePage({
             />
           )}
         </KeyboardInsetView>
-        {/* Keep the page area stable while the first picture replaces the opening message. */}
-        {status && (
-          <ScrollView
-            style={{ position: "absolute", top: 0, left: 0, right: 0, maxHeight: "100%" }}
-            contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 8 }}
-            keyboardShouldPersistTaps="handled"
-          >
-            <Callout
-              size="sm"
-              tone={status.retry || reason ? "warning" : "info"}
-              message={status.message}
-              action={
-                status.retry ? (
-                  <Button label="Retry" size="sm" variant="outline" onPress={retry} />
-                ) : undefined
-              }
-            />
-          </ScrollView>
-        )}
+        <PageNotices tab={tab} report={live.report} />
+        <PageStatus status={status} reason={reason} live={tab.live} engine={engine} retry={retry} />
       </View>
-    </View>
+    </BrowserFrame>
   );
 }
 
-function PageToolbar({
-  tab,
-  reason,
-  back,
-  run,
-  keyboard,
-  typing,
-  setViewport,
-  session,
-}: {
-  tab: BrowserTabSummary;
-  reason: string | null;
-  back: () => void;
-  run: (operation: Promise<unknown>) => void;
-  typing: boolean;
-} & Pick<ReturnType<typeof useLiveView>, "keyboard" | "session" | "setViewport">) {
-  const ref = { runnerId: tab.runnerId, tabId: tab.tabId };
-  const client = useHostConnection().client;
-  const [address, setAddress] = useState(tab.url);
-  useEffect(() => setAddress(tab.url), [tab.url]);
-  const navigate = (navigation: BrowserNavigation) =>
-    run(client.browserTabNavigate({ ...ref, navigation }));
+const styles = StyleSheet.create((theme) => ({
+  notices: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    maxHeight: "70%",
+    paddingTop: 12,
+    backgroundColor: theme.colors.surface,
+    borderBottomWidth: 1,
+    borderColor: theme.colors.border,
+  },
+}));
+
+function pageActions(tab: BrowserTabSummary, accepts: boolean, typing: boolean, disabled: boolean) {
   const actions: ActionMenuItem[] = [
-    { id: "copy", title: "Copy", icon: "copy" },
-    { id: "paste", title: "Paste", icon: "clipboard-paste" },
+    {
+      id: "copy",
+      title: "Copy selection",
+      detail: "Hold and drag to select",
+      icon: "copy",
+      disabled: !accepts,
+    },
+    { id: "paste", title: "Paste", icon: "clipboard-paste", disabled: !accepts },
   ];
   if (tab.createdBy === "user")
     actions.push({
       id: "share",
       title: tab.shared ? "Stop sharing" : "Share with agents",
       icon: "bot",
-      disabled: !!reason,
+      disabled,
     });
   actions.push({
-    id: "close",
-    title: "Close tab",
-    icon: "x",
-    destructive: true,
-    disabled: !!reason,
+    id: "keyboard",
+    title: typing ? "Hide keyboard" : "Show keyboard",
+    icon: typing ? "keyboard-off" : "keyboard",
+    disabled: !accepts,
   });
-  const selectAction = (id: string) => {
-    const view = session.current;
-    switch (id) {
-      case "copy":
-        return view?.send({ type: "copy", cut: false });
-      case "paste":
-        return run(
-          Clipboard.getStringAsync().then((text) => view?.send({ type: "insert_text", text })),
-        );
-      case "share":
-        return run(client.browserTabSetShared({ ...ref, shared: !tab.shared }));
-      case "close":
-        return run(client.browserTabClose(ref).then(back));
-    }
-  };
+  return actions;
+}
+
+function PageNotices({ tab, report }: { tab: BrowserTabSummary; report: (error: Error) => void }) {
+  const { runnerId, tabId } = tab;
+  const renderDownload = useCallback(
+    ({ item }: { item: BrowserDownload }) => <Download runnerId={runnerId} download={item} />,
+    [runnerId],
+  );
+  if (!tab.prompts.length && !tab.downloads.length) return null;
   return (
-    <View style={{ paddingHorizontal: 12 }}>
-      <TextField
-        label="Address"
-        editable={tab.live && !reason}
-        mono
-        keyboardType="url"
-        returnKeyType="go"
-        value={address}
-        onChangeText={setAddress}
-        onSubmitEditing={({ nativeEvent }) =>
-          navigate({ kind: "address", address: nativeEvent.text })
+    <View style={styles.notices}>
+      {tab.prompts.map((prompt) => (
+        <Prompt
+          key={prompt.promptId}
+          prompt={prompt}
+          tabId={tabId}
+          runnerId={runnerId}
+          report={report}
+        />
+      ))}
+      {tab.downloads.length > 0 && (
+        <FlatList
+          style={{ flexGrow: 0 }}
+          data={tab.downloads}
+          keyboardShouldPersistTaps="handled"
+          keyExtractor={(item) => item.downloadId}
+          renderItem={renderDownload}
+        />
+      )}
+    </View>
+  );
+}
+
+function PageStatus({
+  status,
+  reason,
+  live,
+  engine,
+  retry,
+}: {
+  status: ReturnType<typeof livePageStatus>;
+  reason: string | null;
+  live: boolean;
+  engine: BrowserEngineState | null;
+  retry: () => void;
+}) {
+  const opening =
+    !!status && !status.retry && !reason && (live || !engine || engine.kind === "ready");
+  const spin = useShownAfter(opening, 180);
+  if (opening) return <PageOpening spin={spin} />;
+  if (!status) return null;
+  return (
+    <ScrollView
+      style={{ position: "absolute", top: 0, left: 0, right: 0, maxHeight: "100%" }}
+      contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 8 }}
+      keyboardShouldPersistTaps="handled"
+    >
+      <Callout
+        size="sm"
+        tone={status.retry || reason ? "warning" : "info"}
+        message={status.message}
+        action={
+          status.retry ? (
+            <Button label="Retry" size="sm" variant="outline" onPress={retry} />
+          ) : undefined
         }
       />
-      <View style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 4 }}>
-        <IconButton icon="layers" accessibilityLabel="Tabs" onPress={back} />
-        <IconButton
-          icon="arrow-left"
-          accessibilityLabel="Back"
-          disabled={!tab.canGoBack || !!reason}
-          onPress={() => navigate({ kind: "back" })}
-        />
-        <IconButton
-          icon="arrow-right"
-          accessibilityLabel="Forward"
-          disabled={!tab.canGoForward || !!reason}
-          onPress={() => navigate({ kind: "forward" })}
-        />
-        <IconButton
-          icon={tab.loading ? "x" : "rotate-cw"}
-          accessibilityLabel={tab.loading ? "Stop" : "Reload"}
-          disabled={!!reason}
-          onPress={() => navigate(tab.loading ? { kind: "stop" } : { kind: "reload" })}
-        />
-        <ActionMenu
-          title="Page size"
-          items={[
-            { id: "fit", title: "Fit panel", checked: tab.viewport === null },
-            ...[390, 768, 1280].map((width) => ({
-              id: String(width),
-              title: `${width} px`,
-              checked: tab.viewport?.width === width && tab.viewport.height === null,
-            })),
-          ]}
-          onSelect={(id) =>
-            run(setViewport(id === "fit" ? null : { width: Number(id), height: null }))
-          }
-        >
-          <IconButton
-            icon="monitor"
-            accessibilityLabel="Page size"
-            disabled={!!reason}
-            onPress={() => {}}
-          />
-        </ActionMenu>
-        <IconButton
-          icon={typing ? "keyboard-off" : "keyboard"}
-          accessibilityLabel={typing ? "Hide keyboard" : "Show keyboard"}
-          disabled={!!reason}
-          onPress={() => keyboard(!typing)}
-        />
-        <ActionMenu title="Tab actions" items={actions} onSelect={selectAction}>
-          <IconButton icon="more" accessibilityLabel="Tab actions" onPress={() => {}} />
-        </ActionMenu>
-      </View>
-    </View>
+    </ScrollView>
   );
 }

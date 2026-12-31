@@ -346,7 +346,10 @@ export const createBrowserView =
                 const text = yield* host.readSelectedText(
                   cut ? { viewId: id, requestId } : undefined,
                 );
-                if (!text) break;
+                if (!text) {
+                  if (!cut) yield* reply({ type: "copied", requestId, text: "" });
+                  break;
+                }
                 if (text.length > BROWSER_TEXT_LIMIT) {
                   yield* reportFailure("message_too_large", BROWSER_TEXT_LIMIT_MESSAGE);
                   break;

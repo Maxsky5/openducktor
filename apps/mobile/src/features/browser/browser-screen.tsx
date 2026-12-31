@@ -1,25 +1,22 @@
-import { deviceAddress, deviceDevPage, deviceDevPages } from "./device-pages";
-import { LocalPreview } from "./local-preview";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { blurFocusedField } from "@/ui/keyboard-dismiss";
 import { useIsDemo } from "@/host-session/active-session-context";
-import { LivePage } from "./live-page";
 import {
-  startTransition,
-  useActionState,
   useCallback,
+  useReducer,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
-import { FlatList, Platform, View } from "react-native";
-import { Stack, useLocalSearchParams } from "expo-router";
-import { useQuery } from "@tanstack/react-query";
+import { BackHandler, Platform, View } from "react-native";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
 import {
   BROWSER_VIDEO_CAPABILITY,
   browserTabOwnerKey,
   type BrowserTabOwner,
-  type BrowserTabSummary,
 } from "@openducktor/contracts";
 import { useHostConnection } from "@openducktor/frontend-core/connection/client-connection-react";
 import { useHostConnectionState } from "@openducktor/frontend-core/connection/use-host-connection-state";
@@ -29,8 +26,7 @@ import {
 } from "@openducktor/frontend-core/browser/browser-view";
 import { errorMessage } from "@openducktor/frontend-core/lib/errors";
 import { useRunnerSelection, useRunners } from "@openducktor/frontend-core/queries/runners";
-import { workspaceProcessesQueryOptions } from "@openducktor/frontend-core/queries/workspace-processes";
-import { Screen, useScreenEndSpace } from "@/ui/screen";
+import { Screen, ScreenTopChrome } from "@/ui/screen";
 import { useWorkOwnerRef } from "@/features/work-owner/use-work-owner-ref";
 import type { WorkOwnerRef } from "@/features/work-owner/work-owner-params";
 import { useChatOwnerResolution } from "@/features/work-owner/work-owner-context";
@@ -38,23 +34,34 @@ import { useTaskOwnerResolution } from "@/features/work-owner/use-task-owner-res
 import type { PendingOwnerResolution } from "@/features/work-owner/work-owner-model";
 import { ErrorState, LoadingState } from "@/ui/states";
 import { Text } from "@/ui/text";
-import { TextField } from "@/ui/fields";
-import { Button } from "@/ui/button";
-import { ListRow, ListSection, SectionHeader, SectionFooter } from "@/ui/surfaces";
-import { Callout } from "@/ui/callout";
+
+import { BrowserHome } from "./browser-home";
+import { BrowserLayer, CloseBrowser } from "./browser-frame";
+import { LivePage } from "./live-page";
+import { changeTabs, deviceTab, startTabs } from "./tab-session";
+import { LocalPreview, usePreviewConnections } from "./local-preview";
+import { deviceDevPage } from "./device-pages";
 
 export function BrowserScreen() {
   const owner = useWorkOwnerRef();
+  const { top, bottom } = useSafeAreaInsets();
   return (
-    <Screen>
-      <Stack.Screen options={{ title: "Browser" }} />
-      {!owner ? (
-        <Text>Open the browser from a task or session.</Text>
-      ) : owner.kind === "task" ? (
-        <TaskTabs owner={owner} />
-      ) : (
-        <ChatTabs owner={owner} />
-      )}
+    <Screen inlineHeader>
+      <View style={{ flex: 1, paddingTop: top, paddingBottom: bottom }}>
+        <ScreenTopChrome />
+        <View style={{ flex: 1 }}>
+          {!owner ? (
+            <>
+              <CloseBrowser />
+              <Text>Open the browser from a task or session.</Text>
+            </>
+          ) : owner.kind === "task" ? (
+            <TaskTabs owner={owner} />
+          ) : (
+            <ChatTabs owner={owner} />
+          )}
+        </View>
+      </View>
     </Screen>
   );
 }
@@ -78,75 +85,127 @@ function TaskTabs({ owner }: { owner: Extract<WorkOwnerRef, { kind: "task" }> })
     workspace,
     resolution.status === "ready" ? resolution.owner.task : null,
   );
-  if (resolution.status !== "ready") return <OwnerProblem state={resolution} retry={retry} />;
-  if (!choice.runnerId) return <Text>{choice.reason ?? "Select a runner for this task."}</Text>;
-  return <BrowserTabs key={choice.runnerId} runnerId={choice.runnerId} work={owner} />;
+  if (resolution.status !== "ready")
+    return (
+      <>
+        <CloseBrowser />
+        <OwnerProblem state={resolution} retry={retry} />
+      </>
+    );
+  if (!choice.runnerId)
+    return (
+      <>
+        <CloseBrowser />
+        <Text>{choice.reason ?? "Select a runner for this task."}</Text>
+      </>
+    );
+  return (
+    <BrowserTabs
+      key={choice.runnerId + browserTabOwnerKey(owner)}
+      runnerId={choice.runnerId}
+      work={owner}
+    />
+  );
 }
 
 function ChatTabs({ owner }: { owner: Extract<WorkOwnerRef, { kind: "chat" }> }) {
   const { resolution, retry } = useChatOwnerResolution(owner);
-  if (resolution.status !== "ready") return <OwnerProblem state={resolution} retry={retry} />;
-  return <BrowserTabs runnerId={owner.runnerId} work={resolution.owner.commentOwner} />;
+  if (resolution.status !== "ready")
+    return (
+      <>
+        <CloseBrowser />
+        <OwnerProblem state={resolution} retry={retry} />
+      </>
+    );
+  return (
+    <BrowserTabs
+      key={owner.runnerId + browserTabOwnerKey(resolution.owner.commentOwner)}
+      runnerId={owner.runnerId}
+      work={resolution.owner.commentOwner}
+    />
+  );
 }
 
-function useTabOpening(runnerId: string, work: BrowserTabOwner, reason: string | null) {
+type TabScope = { runnerId: string; work: BrowserTabOwner };
+function useBrowserPages({ runnerId, work }: TabScope, reason: string | null) {
   const host = useHostConnection();
   const demo = useIsDemo();
   const { address } = useLocalSearchParams<{ address?: string }>();
+  const initial = useMemo(
+    () => (!demo && address ? deviceDevPage(address) : null),
+    [address, demo],
+  );
+  const [state, dispatch] = useReducer(changeTabs, initial, startTabs);
+  const [error, setError] = useState<string | null>(() =>
+    !demo && address && !initial ? "Open a loopback link without a username or password." : null,
+  );
+  const [pending, setPending] = useState(false);
+  const opening = useRef(false);
+  const move = (change: Parameters<typeof changeTabs>[1]) => {
+    blurFocusedField();
+    setError(null);
+    dispatch(change);
+  };
+  const select = (id: string) =>
+    move({ type: "select", selection: { kind: "runner", id, claim: false } });
+  const preview = (url: string, returnTo?: string) =>
+    move({ type: "open", tab: deviceTab(url, returnTo) });
+  const close = (kind: "runner" | "device", id: string) => move({ type: "close", kind, id });
+  const closeWorkspaceTab = async (id: string) => {
+    try {
+      await host.client.browserTabClose({ runnerId, tabId: id });
+      close("runner", id);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
+  };
+  const open = async (value: string, fromDevice?: string) => {
+    if (opening.current || reason) return;
+    opening.current = true;
+    setPending(true);
+    setError(null);
+    try {
+      const { tabId } = await host.client.browserTabOpen({
+        runnerId,
+        owner: work,
+        tabId: crypto.randomUUID(),
+        address: value || null,
+        page: "host",
+      });
+      move({ type: "workspaceOpened", id: tabId, fromDevice });
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
+    opening.current = false;
+    setPending(false);
+  };
+  const openDemoLink = useEffectEvent(open);
   const opened = useRef(false);
-  const initialPage = !demo && address ? deviceDevPage(address) : null;
-  const [preview, setPreview] = useState(initialPage);
-
-  const [selected, select] = useState<{ tabId: string; claim: boolean } | null>(null);
-  const [openError, dispatch, pending] = useActionState(
-    async (_: string | null, address: string) => {
-      try {
-        const { tabId } = await host.client.browserTabOpen({
-          runnerId,
-          owner: work,
-          tabId: crypto.randomUUID(),
-          address: address || null,
-          page: "host",
-        });
-        select({ tabId, claim: true });
-        return null;
-      } catch (cause) {
-        return errorMessage(cause);
-      }
-    },
-    null,
-  );
-  const openLive = useCallback(
-    (address: string) => startTransition(() => dispatch(address)),
-    [dispatch],
-  );
   useEffect(() => {
     if (!demo || !address || opened.current || reason) return;
     opened.current = true;
-    openLive(address);
-  }, [address, demo, openLive, reason]);
-  const linkError =
-    !demo && address && !initialPage
-      ? "Open a loopback link without a username or password."
-      : null;
-  const showTabs = () => {
-    setPreview(null);
-    select(null);
-  };
+    void openDemoLink(address);
+  }, [address, demo, reason]);
+
   return {
-    openLive,
-    selected,
-    select,
+    ...state,
+    error,
     pending,
-    openError: openError ?? linkError,
     demo,
+    select,
     preview,
-    setPreview,
-    showTabs,
+    open,
+    close,
+    closeWorkspaceTab,
+    showTabs: () => move({ type: "list" }),
+    newTab: () => move({ type: "new" }),
+    cancel: () => move({ type: "cancel" }),
+    selectDevice: (id: string) => move({ type: "select", selection: { kind: "device", id } }),
+    visit: (id: string, url: string, title: string) => dispatch({ type: "visit", id, url, title }),
   };
 }
 
-function useRunnerTabs(runnerId: string, work: BrowserTabOwner) {
+function useRunnerBrowser({ runnerId, work }: TabScope) {
   const host = useHostConnection();
   const runner = useRunners().data?.runners.find((r) => r.runnerId === runnerId);
   const connected = useHostConnectionState() === "connected";
@@ -155,250 +214,146 @@ function useRunnerTabs(runnerId: string, work: BrowserTabOwner) {
     : runner
       ? browserUnavailable(host, runner)
       : "Waiting for the runner.";
+  const runnerName = runner?.displayName ?? "the runner";
   const store = useMemo(() => runnerBrowserTabs(host, runnerId, false, false), [host, runnerId]);
-  const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   useEffect(() => {
     if (reason) return;
     void store.start();
     return () => store.stop();
   }, [reason, store, runner?.instanceId]);
-  const key = browserTabOwnerKey(work);
-  const tabs = [...snapshot.tabs.values()].filter((tab) => browserTabOwnerKey(tab.owner) === key);
-  return { runner, reason, key, tabs, snapshot };
+  const ownerKey = browserTabOwnerKey(work);
+  const pages = useBrowserPages({ runnerId, work }, reason);
+  const { selected, devices } = pages;
+  const device = devices.find((item) => item.id === selected?.id && selected.kind === "device");
+  const id = selected?.kind === "runner" ? selected.id : device?.returnTo;
+  const tab = useSyncExternalStore(store.subscribe, () => {
+    const current = id && store.getSnapshot().tabs.get(id);
+    return current && browserTabOwnerKey(current.owner) === ownerKey ? current : null;
+  });
+  const engine = useSyncExternalStore(store.subscribe, () =>
+    selected?.kind === "runner" && !tab?.live ? store.getSnapshot().engine : null,
+  );
+  const video =
+    Platform.OS === "android" && !!runner?.capabilities.includes(BROWSER_VIDEO_CAPABILITY);
+  return {
+    pages,
+    device,
+    tab,
+    engine,
+    runnerName,
+    ownerKey,
+    reason,
+    store,
+    video,
+    instanceId: runner?.instanceId,
+  };
 }
 
-function BrowserTabs({ runnerId, work }: { runnerId: string; work: BrowserTabOwner }) {
-  const { runner, reason, key, tabs, snapshot } = useRunnerTabs(runnerId, work);
-  const { openLive, selected, select, pending, openError, demo, preview, setPreview, showTabs } =
-    useTabOpening(runnerId, work, reason);
-  const tab = tabs.find((t) => t.tabId === selected?.tabId);
-  const local = !demo && tab && deviceDevPage(tab.url);
-  if (preview)
-    return (
-      <>
-        <Stack.Screen
-          options={{
-            title: "On this device",
-            headerRight: () =>
-              tab ? (
-                <Button
-                  size="sm"
-                  variant="plain"
-                  label="Runner tab"
-                  accessibilityLabel="Return to the runner tab"
-                  onPress={() => setPreview(null)}
-                />
-              ) : null,
-          }}
-        />
-        {reason ? (
-          <View style={{ padding: 16, gap: 12 }}>
-            <Callout tone="warning" message={reason} />
-            <Button label="Tabs" onPress={showTabs} />
-          </View>
-        ) : (
-          <LocalPreview
-            key={runnerId}
-            runnerId={runnerId}
-            workspaceId={work.workspaceId}
-            url={preview}
-            runnerName={runner?.displayName ?? "Runner"}
-            back={showTabs}
-          />
-        )}
-      </>
-    );
+function useBrowserBack(back: (() => void) | undefined) {
+  useFocusEffect(
+    useCallback(() => {
+      if (!back) return;
+      const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+        back();
+        return true;
+      });
+      return () => subscription.remove();
+    }, [back]),
+  );
+}
+
+function BrowserTabs(scope: TabScope) {
+  const browser = useRunnerBrowser(scope);
+  const { pages, tab, device, reason } = browser;
+  const { selected, screen, creating, devices } = pages;
+  const reading = screen === "page" && (!!device || !!tab);
+  const showing = reading && !creating;
+  useBrowserBack(creating ? pages.cancel : reading ? pages.showTabs : undefined);
+  const connect = usePreviewConnections(scope.runnerId, devices.length > 0 && !reason);
   return (
     <>
-      <Stack.Screen
-        options={{
-          title: tab?.title || "Browser",
-          headerRight: () =>
-            local ? (
-              <Button
-                size="sm"
-                variant="plain"
-                label="On device"
-                accessibilityLabel="Open on this device"
-                disabled={!!reason}
-                onPress={() => {
-                  select({ tabId: tab.tabId, claim: false });
-                  setPreview(local);
-                }}
-              />
-            ) : null,
-        }}
-      />
-
-      {tab ? (
-        <LivePage
-          key={tab.tabId}
-          tab={tab}
-          claim={!!selected?.claim}
-          instanceId={runner?.instanceId}
-          video={
-            Platform.OS === "android" && !!runner?.capabilities.includes(BROWSER_VIDEO_CAPABILITY)
-          }
-          back={showTabs}
+      {tab && <WorkspacePage browser={browser} covered={!showing || !!device} />}
+      {devices.map((item) => (
+        <LocalPreview
+          key={item.id}
+          covered={!showing || device !== item}
+          url={item.initial}
+          onVisit={(url, title) => pages.visit(item.id, url, title)}
+          connect={connect}
+          runnerId={scope.runnerId}
+          workspaceId={scope.work.workspaceId}
           reason={reason}
-          runnerName={runner?.displayName ?? "Runner"}
-          engine={snapshot.engine}
+          runnerName={browser.runnerName}
+          showTabs={pages.showTabs}
+          newTab={pages.newTab}
+          close={() => pages.close("device", item.id)}
+          returnToTab={device === item && tab ? () => pages.select(tab.tabId) : undefined}
+          openRunner={(address) => pages.open(address, item.id)}
+          pending={pages.pending}
+          error={device === item ? pages.error : null}
         />
-      ) : (
-        <BrowserList
-          runnerId={runnerId}
-          ownerKey={key}
-          tabs={tabs}
-          preview={demo ? undefined : setPreview}
-          openLive={openLive}
-          choose={(tabId) => select({ tabId, claim: false })}
-          failure={reason ?? snapshot.error ?? openError}
-          disabled={!!reason || pending}
-          runnerName={runner?.displayName ?? "the runner"}
+      ))}
+      {!showing && (
+        <BrowserHome
+          store={browser.store}
+          selected={selected}
+          devices={devices}
+          runnerId={scope.runnerId}
+          ownerKey={browser.ownerKey}
+          preview={pages.demo ? undefined : pages.preview}
+          open={pages.open}
+          choose={pages.select}
+          chooseDevice={pages.selectDevice}
+          closeDevice={(id) => pages.close("device", id)}
+          closeRunner={pages.closeWorkspaceTab}
+          failure={reason ?? pages.error}
+          pending={pages.pending}
+          disabled={!!reason}
+          creating={creating}
+          newTab={pages.newTab}
+          cancel={pages.cancel}
         />
       )}
     </>
   );
 }
 
-function BrowserList({
-  runnerId,
-  ownerKey,
-  tabs,
-  preview,
-  openLive,
-  choose,
-  failure,
-  disabled,
-  runnerName,
+function WorkspacePage({
+  browser,
+  covered,
 }: {
-  runnerId: string;
-  ownerKey: string;
-  tabs: BrowserTabSummary[];
-  preview: ((url: string) => void) | undefined;
-  openLive: (address: string) => void;
-  choose: (id: string) => void;
-  failure: string | null;
-  disabled: boolean;
-  runnerName: string;
+  browser: ReturnType<typeof useRunnerBrowser>;
+  covered: boolean;
 }) {
-  const bottom = useScreenEndSpace(16);
-  const [url, setUrl] = useState("");
-  const [invalid, setInvalid] = useState(false);
-  const submit = (text: string) => {
-    if (disabled) return;
-    if (!preview) return openLive(text);
-    const address = deviceAddress(text);
-    if (!address) return setInvalid(true);
-    preview(address);
-  };
-  const processes = useQuery({ ...workspaceProcessesQueryOptions(runnerId), enabled: !disabled });
-  const data = useMemo(() => {
-    const ports: string[] = [];
-    for (const group of processes.data?.groups ?? []) {
-      if (!group.owners.some((item) => browserTabOwnerKey(item) === ownerKey)) continue;
-      for (const row of group.processes)
-        for (const listener of row.listeners)
-          if (listener.browser.kind === "link") ports.push(listener.browser.url);
-    }
-    return deviceDevPages(preview ? tabs : [], ports);
-  }, [processes.data, ownerKey, preview, tabs]);
-  const renderPort = useCallback(
-    ({ item }: { item: string }) => (
-      <Button
-        style={{ marginHorizontal: 16, alignSelf: "stretch" }}
-        variant="outline"
-        icon="globe"
-        label={item}
-        disabled={disabled}
-        onPress={() => (preview ?? openLive)(item)}
-      />
-    ),
-    [disabled, preview, openLive],
+  const { pages, tab, reason, engine, runnerName, video, instanceId } = browser;
+  if (!tab) return null;
+  const local = !pages.demo && deviceDevPage(tab.url);
+  const existing = pages.devices.find(
+    (d) => d.returnTo === tab.tabId && d.url === (local || tab.url),
   );
+  const preview = existing
+    ? () => pages.selectDevice(existing.id)
+    : local
+      ? () => pages.preview(local, tab.tabId)
+      : undefined;
   return (
-    <FlatList
-      contentContainerStyle={{
-        paddingTop: 12,
-        gap: 12,
-      }}
-      contentInsetAdjustmentBehavior="automatic"
-      keyboardShouldPersistTaps="handled"
-      data={data}
-      keyExtractor={(port) => port}
-      renderItem={renderPort}
-      ListHeaderComponent={
-        <View style={{ gap: 12 }}>
-          <View style={{ paddingHorizontal: 16, gap: 12 }}>
-            {failure && <Callout tone="warning" message={failure} />}
-            <TextField
-              label="Address"
-              mono
-              value={url}
-              onChangeText={(text) => {
-                setUrl(text);
-                setInvalid(false);
-              }}
-              onSubmitEditing={({ nativeEvent }) => submit(nativeEvent.text)}
-              keyboardType="url"
-              returnKeyType="go"
-              placeholder="http://localhost:3000"
-            />
-            {invalid && (
-              <Callout
-                tone="warning"
-                message="Enter a web address without a username or password."
-              />
-            )}
-            {preview && (
-              <Button
-                label="Open on this device"
-                fill
-                disabled={disabled || !url.trim()}
-                onPress={() => submit(url)}
-              />
-            )}
-            <Button
-              label={url.trim() ? "Open on runner" : "New runner tab"}
-              icon="plus"
-              variant={preview ? "outline" : "filled"}
-              fill
-              disabled={disabled}
-              onPress={() => openLive(url.trim())}
-            />
-          </View>
-          {processes.error && <Callout tone="warning" message={errorMessage(processes.error)} />}
-          {data.length > 0 && (
-            <SectionHeader title={preview ? "Dev pages on this device" : "Web ports"} first />
-          )}
-        </View>
-      }
-      ListFooterComponentStyle={{ paddingBottom: bottom }}
-      ListFooterComponent={
-        <View style={{ gap: 12 }}>
-          {tabs.length ? (
-            <ListSection title="Runner tabs" first>
-              {tabs.map((item) => (
-                <ListRow
-                  key={item.tabId}
-                  title={item.title || item.url || "Blank page"}
-                  subtitle={item.title && item.url !== "about:blank" ? item.url : null}
-                  icon={item.createdBy === "agent" ? "bot" : "globe"}
-                  accessory="chevron"
-                  onPress={() => choose(item.tabId)}
-                />
-              ))}
-            </ListSection>
-          ) : (
-            !failure && <SectionFooter text="No open tabs on the runner." />
-          )}
-          {preview && (
-            <SectionFooter
-              text={`Device pages have their own sign-ins. Runner tabs show the live browser on ${runnerName}.`}
-            />
-          )}
-        </View>
-      }
-    />
+    <BrowserLayer covered={covered}>
+      <LivePage
+        key={tab.tabId}
+        tab={tab}
+        claim={pages.selected?.kind === "runner" && pages.selected.claim}
+        instanceId={instanceId}
+        video={video}
+        showTabs={pages.showTabs}
+        newTab={pages.newTab}
+        covered={covered}
+        close={() => pages.close("runner", tab.tabId)}
+        returning={!!existing}
+        switchMode={preview}
+        reason={reason}
+        runnerName={runnerName}
+        engine={engine}
+      />
+    </BrowserLayer>
   );
 }

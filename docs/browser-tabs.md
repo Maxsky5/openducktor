@@ -199,13 +199,16 @@ The web runner engine sets the size with `Emulation.setDeviceMetricsOverride` on
 
 A loopback link or dev port opens a local preview on mobile and in the desktop app for another runner. The browser on the device renders the page. A preview is separate from the shared tabs. Its page has no app bridge.
 
-- Mobile opens a typed web address on the device by default. Only loopback requests go to the runner. Select **Open on runner** to create a live tab. The browser lists the dev pages of the current work separately from runner tabs. Select **On device** in a live dev tab to visit its address independently. The app closes the live view stream until you return to that tab.
+- On mobile, **Browser** groups open tabs by **This device** and **Workspace**. It lists dev addresses separately. The plus button in the list or on a page opens **New tab**. **This device** uses the device profile. Only loopback requests go to the runner. **Workspace** opens a live tab.
+- The chevron beside the address returns to the list. The arrows below the page move through the history of the tab. Each device tab keeps its own WebView until you close the tab or leave the browser. The app does not save these tabs.
+- In a workspace tab for a dev page, select **Workspace**, then **Open on this device**. This opens a separate visit. The live stream stops until you select **This device**, then **Back to workspace**.
+- **Page size** changes the shared viewport of a workspace tab. On **This device**, it changes only the width of the WebView. The app scales a wide page to fit the screen.
 - An empty user tab on a remote runner in Electron offers **This device** and **Runner**. The first choice opens loopback addresses in a separate local window. The choice applies to typed addresses and suggested pages. An agent tab, a shared tab or a page already on the runner continues to navigate on the runner.
 - The preview opens a SOCKS5 listener on a temporary port on `127.0.0.1`. Only applications on the device can reach it. Use a trusted device. Other local applications can use the listener while it is open.
 - Each browser connection to a loopback port opens one `port` stream through the server. The proxy checks the address before it opens the stream. An unavailable runner gives a connection error.
-- Electron uses a separate sandboxed window with an in-memory session. Android uses a WebView profile for each server, runner and workspace. Only one Android preview can use the process proxy at a time.
+- Electron uses a separate sandboxed window with an in-memory session. Android uses a WebView profile for each server, runner and workspace. Android tabs in the same profile share one proxy listener. The proxy rejects a different profile while it has open tabs.
 - WebKit requires iOS 17 for a proxy. The page uses a temporary data store and a reserved host because iPhones bypass the proxy for loopback. Use a live tab for sites that require the exact host name.
-- Closing the preview ends the listener and active connections. A preview does not save a tab.
+- Closing the last preview on a listener ends that listener and its active connections.
 
 ## Live views
 
@@ -227,7 +230,7 @@ Other viewers and runners without FFmpeg use JPEG. The viewer decodes one pictur
 - The mobile view tracks each finger by pointer ID. It uses `pointerrawupdate` when the WebView supports it and `pointermove` on other WebViews. A swipe at the original scale scrolls the shared page. Pinch zoom and pan affect only that device.
 - A tap on a text field opens the keyboard on that device. A tap on a second text field keeps it open. A tap outside closes it. Shared focus events do not control the device keyboard.
 - If the system stops the WebView while the app is in the background, the app replaces it. If the WebView stops in the foreground, select Retry. The app waits for the new WebView to be ready before it reconnects to the same runner tab.
-- Copy, Cut and Paste use the device clipboard. A view accepts one reply to its latest Copy or Cut request. Each transfer can contain up to 65,536 UTF-16 code units. Cut deletes the selection only after the device confirms the write and the runner checks that the same text is still selected in the same place.
+- Copy, Cut and Paste use the device clipboard. A view accepts one reply to its latest Copy or Cut request. If Copy has no selection, the runner replies with an empty string. The client keeps the clipboard intact. Each transfer can contain up to 65,536 UTF-16 code units. Cut deletes the selection only after the device confirms the write and the runner checks that the same text is still selected in the same place.
 - A dialog blocks page input. The element picker keeps its state until the user turns it off or the view closes.
 - A fixed viewport applies to all clients. With Fit panel, only the view that opened the tab or last selected Fit panel sets `fitSize`. Other views can pan the picture or zoom on mobile. When the fit owner closes its view, the page keeps its size. The next view that the same client opens resumes Fit panel.
 - In JPEG mode, Android passes each JPEG as an array buffer to the isolated page. The mobile view requests a display refresh while it decodes the JPEG. It transfers the bitmap to a canvas when both are ready. The canvas fits the picture to the screen. The decoder uses the JPEG dimensions because the runner can send fewer pixels than the page width in CSS pixels.

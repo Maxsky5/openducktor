@@ -9,6 +9,7 @@ public final class OpenDucktorPreviewModule: Module {
     Name("OpenDucktorPreview")
     View(PreviewView.self) {
       Events("onLocation", "onConnection", "onFailure")
+      Prop("active") { (view: PreviewView, active: Bool) in view.setActive(active) }
       Prop("source") { (view: PreviewView, source: [String: String]) in
         if let address = source["url"] { view.load(address, loopback: source["loopback"]) }
       }
@@ -49,6 +50,13 @@ final class PreviewView: ExpoView, WKNavigationDelegate {
   private var listener: NWListener?
   private var active = Set<String>()
   private var lastCommand = 0
+  private var visibleTab = true
+
+  func setActive(_ active: Bool) {
+    visibleTab = active
+    page?.isHidden = !active
+  }
+
   private var url: URL?
   private var usesAlias = false
   private let alias = "odtp.test"
@@ -72,6 +80,14 @@ final class PreviewView: ExpoView, WKNavigationDelegate {
     case "back": page?.goBack()
     case "forward": page?.goForward()
     case "reload": page?.reload()
+    case "stop":
+      page?.stopLoading()
+      if let page { location(page, loading: false) }
+    case "address":
+      guard let address = command["url"] as? String, var components = URLComponents(string: address) else { return fail() }
+      if usesAlias { components.host = alias }
+      guard let target = components.url else { return fail() }
+      page?.load(URLRequest(url: target))
     default: break
     }
   }
@@ -154,6 +170,7 @@ final class PreviewView: ExpoView, WKNavigationDelegate {
       configuration.userContentController.add(list)
       let view = WKWebView(frame:bounds,configuration:configuration)
       page = view
+      view.isHidden = !visibleTab
       view.navigationDelegate = self
       view.allowsBackForwardNavigationGestures = true
       addSubview(view)
@@ -170,17 +187,27 @@ final class PreviewView: ExpoView, WKNavigationDelegate {
     decisionHandler(.allow)
   }
 
+  func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+    location(webView, loading: true)
+  }
+
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    location(webView, loading: false)
+  }
+
+  private func location(_ webView: WKWebView, loading: Bool) {
     guard let current = webView.url, var components = URLComponents(url:current, resolvingAgainstBaseURL:false) else { return }
     if usesAlias && components.host == alias { components.host = url?.host }
     let shown = components.string
-    onLocation(["url":shown ?? "", "back":webView.canGoBack, "forward":webView.canGoForward] as [String:Any])
+    onLocation(["url":shown ?? "", "title":webView.title ?? "", "back":webView.canGoBack, "forward":webView.canGoForward, "loading":loading] as [String:Any])
   }
 
   func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
     if (error as NSError).code != NSURLErrorCancelled { fail() }
   }
 
-  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fail() }
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    if (error as NSError).code != NSURLErrorCancelled { fail() }
+  }
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { fail() }
 }

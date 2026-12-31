@@ -197,7 +197,6 @@ export function openBrowserView(
         if (pendingCopy?.requestId !== message.requestId || pendingCopy.cut !== !!message.cut)
           return;
         pendingCopy = null;
-        if (!message.text) return;
       }
       listener.onMessage(message, send);
       return;
