@@ -43,8 +43,9 @@ function start(executable: string, width: number, height: number) {
       "yuv420p",
       "-c:v",
       "libvpx",
+      // Negative speeds keep VP8 at a fixed effort instead of retuning it as runner load changes.
       "-speed",
-      "8",
+      "-6",
       "-deadline",
       "realtime",
       "-lag-in-frames",
@@ -55,8 +56,9 @@ function start(executable: string, width: number, height: number) {
       "4",
       "-b:v",
       bitrate + "k",
+      // Each viewer has its own reliable stream. Reconnects and resizes start with a key frame.
       "-g",
-      "120",
+      "3600",
       "-fps_mode",
       "passthrough",
       "-f",
@@ -70,7 +72,7 @@ function start(executable: string, width: number, height: number) {
   // The writer submits one capture at a time. IVF has a 32-byte file header and a
   // 12-byte prefix per frame. Only the VP8 payload travels over the relay.
   let offset = 32;
-  let data = Buffer.alloc(0);
+  let data: Buffer | undefined;
   let current: PromiseWithResolvers<Uint8Array> | undefined;
   let closed = false;
   function close() {
@@ -84,7 +86,7 @@ function start(executable: string, width: number, height: number) {
   child.stdin.on("error", close);
   child.stdout.on("error", close);
   child.stdout.on("data", (chunk: Buffer) => {
-    data = Buffer.concat([data, chunk]);
+    data = data ? Buffer.concat([data, chunk]) : chunk;
     if (data.length < offset + 12) return;
     const length = data.readUInt32LE(offset);
     if (!current || length === 0 || length > 16 * 1024 * 1024 || data.length > offset + 12 + length)
@@ -92,7 +94,7 @@ function start(executable: string, width: number, height: number) {
     if (data.length !== offset + 12 + length) return;
     current.resolve(data.subarray(offset + 12));
     current = undefined;
-    data = Buffer.alloc(0);
+    data = undefined;
     offset = 0;
   });
   child.stdin.write("--frame\r\n");

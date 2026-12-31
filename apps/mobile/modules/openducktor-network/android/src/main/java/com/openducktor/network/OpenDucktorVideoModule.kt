@@ -127,11 +127,12 @@ class BrowserVideoView(context: Context, appContext: AppContext) :
     override fun onOutputBufferAvailable(source: MediaCodec, index: Int, info: MediaCodec.BufferInfo) {
       if (source !== codec) return
       guarded {
-        // Give the compositor one refresh to latch the frame. Absorb up to one
-        // extra interval of jitter without letting a slow link build a backlog.
         val now = System.nanoTime()
         val interval = 1_000_000_000L / 60
-        presentationNs = (presentationNs + interval).coerceIn(now + interval, now + 2 * interval)
+        // After idle or a stall, show the first response at the earliest vsync.
+        // Only buffer jitter while frames arrive continuously.
+        presentationNs = if (now > presentationNs + 2 * interval) now
+          else (presentationNs + interval).coerceIn(now + interval, now + 2 * interval)
         source.releaseOutputBuffer(index, presentationNs)
         val id = info.presentationTimeUs.toInt()
         post { if (decoder === this) onPicture(mapOf("id" to id)) }
@@ -161,6 +162,7 @@ class BrowserVideoView(context: Context, appContext: AppContext) :
     private fun release() {
       codec?.release()
       codec = null
+      presentationNs = 0L
       size = 0 to 0
       pending.clear()
       available.clear()

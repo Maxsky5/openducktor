@@ -104,14 +104,22 @@ observePageSize(root, () => {
   pan(focusY);
   focusY = undefined;
 });
-for (const name of ["touchstart", "touchmove", "touchend", "touchcancel"] as const) {
+
+// Keep the pinch anchor on the first finger even when the second finger moves.
+const contacts = new Map<number, { clientX: number; clientY: number }>();
+const moveEvent = "onpointerrawupdate" in globalThis ? "pointerrawupdate" : "pointermove";
+for (const name of ["pointerdown", moveEvent, "pointerup", "pointercancel"] as const) {
   root.addEventListener(
     name,
     (event) => {
-      event.preventDefault();
-      const a = event.touches[0] ?? event.changedTouches[0];
-      if (!a || !width || !area.width) return;
-      const b = event.touches[1];
+      if (name === "pointerdown") {
+        event.preventDefault();
+        if (!width || !area.width || contacts.size === 2) return;
+      } else if (!contacts.has(event.pointerId)) return;
+      if (name === "pointerup" || name === "pointercancel") contacts.delete(event.pointerId);
+      else contacts.set(event.pointerId, event);
+      const [a = event, b] = contacts.values();
+      if (!width || !area.width) return;
       const x = a.clientX,
         y = a.clientY;
       const scale = width / (area.width * zoom);
@@ -121,7 +129,7 @@ for (const name of ["touchstart", "touchmove", "touchend", "touchcancel"] as con
         clearTimeout(timer);
         moving = true;
         const distance = Math.hypot(x - b.clientX, y - b.clientY);
-        if (name === "touchstart") {
+        if (name === "pointerdown") {
           startDistance = distance;
           startZoom = zoom;
           last = { x, y };
@@ -132,13 +140,13 @@ for (const name of ["touchstart", "touchmove", "touchend", "touchcancel"] as con
         top = y - ((last.y - top) * next) / zoom;
         zoom = next;
         pan();
-      } else if (name === "touchstart") {
+      } else if (name === "pointerdown") {
         moving = scroll.begin(event.timeStamp);
         timer = setTimeout(() => {
           drag = true;
           post({ type: "touch", action: "down", ...xy });
         }, 350);
-      } else if (name === "touchmove") {
+      } else if (name === moveEvent) {
         const dx = last.x - x,
           dy = last.y - y;
         if (!moving && Math.hypot(dx, dy) < 4) return;
@@ -155,13 +163,12 @@ for (const name of ["touchstart", "touchmove", "touchend", "touchcancel"] as con
       } else {
         clearTimeout(timer);
         if (drag) post({ type: "touch", action: "up", ...xy });
-        else if (!moving && name === "touchend") post({ type: "touch", action: "tap", ...xy });
-        else if (name === "touchend" && !event.touches.length)
-          scroll.release(xy, scale, event.timeStamp);
+        else if (!moving && name === "pointerup") post({ type: "touch", action: "tap", ...xy });
+        else if (name === "pointerup" && !contacts.size) scroll.release(xy, scale, event.timeStamp);
         drag = false;
       }
       last = { x, y };
     },
-    { capture: true, passive: false },
+    { capture: true, passive: name !== "pointerdown" },
   );
 }

@@ -2,6 +2,22 @@ import { test, expect } from "bun:test";
 import { createBrowserViewReader, encodeBrowserViewFrame } from "./browser-view-frame";
 import { clientStreamResourceSchema, loopbackTarget } from "./runner-stream";
 
+test("the view reader shares complete payloads and reassembles a split neighbor", () => {
+  const picture = encodeBrowserViewFrame(
+    { type: "picture", pictureId: 1, width: 400, height: 300, codec: "vp8" },
+    Uint8Array.of(10, 0, 255),
+  );
+  const chunk = new Uint8Array([...picture, ...picture, ...picture.subarray(0, 6)]);
+  const read = createBrowserViewReader(1024);
+  const frames = [...read(chunk.subarray(0, 2)), ...read(chunk.subarray(2))];
+  expect(frames).toHaveLength(2);
+  for (const { body } of frames) {
+    expect(body).toEqual(Uint8Array.of(10, 0, 255));
+    expect(body?.buffer).toBe(chunk.buffer);
+  }
+  expect([...read(picture.subarray(6))]).toEqual([frames[0]]);
+});
+
 test("the view reader keeps split headers and picture bytes separate from the next message", () => {
   const first = encodeBrowserViewFrame(
     { type: "picture", pictureId: 1, width: 400, height: 300 },

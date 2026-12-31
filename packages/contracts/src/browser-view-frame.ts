@@ -18,7 +18,7 @@ export function encodeBrowserViewFrame(
   return frame;
 }
 
-/** A link chunk can split the length prefix or contain several messages. */
+/** Keep complete messages in the incoming chunk. Only split messages need a new buffer. */
 export function createBrowserViewReader(maxBytes: number) {
   const prefix = new Uint8Array(4);
   let buffer = prefix;
@@ -34,7 +34,12 @@ export function createBrowserViewReader(maxBytes: number) {
       if (buffer === prefix) {
         const length = new DataView(prefix.buffer).getUint32(0);
         if (length === 0 || length > maxBytes) throw new Error("Invalid browser view frame size.");
-        buffer = new Uint8Array(length);
+        if (chunk.length >= length) {
+          yield splitHostChannelFrame(chunk.subarray(0, length));
+          chunk = chunk.subarray(length);
+        } else {
+          buffer = new Uint8Array(length);
+        }
       } else {
         const frame = splitHostChannelFrame(buffer);
         buffer = prefix;

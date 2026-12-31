@@ -31,6 +31,8 @@ test.skipIf(process.env.ODT_TEST_BROWSER_VIDEO !== "1")(
           const first = Buffer.from(yield* encode(landscape));
           expect(first.readUInt16LE(6) & 0x3fff).toBe(1280);
           expect(first.readUInt16LE(8) & 0x3fff).toBe(800);
+          const delta = yield* encode(landscape);
+          expect(delta[0]! & 1).toBe(1);
           const next = Buffer.from(yield* encode(portrait));
           expect(next[0]! & 1).toBe(0);
           expect(next.readUInt16LE(6) & 0x3fff).toBe(822);
