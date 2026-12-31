@@ -52,7 +52,7 @@ export function previousTaskDraft(
   readStaged?: ReadStagedDraft,
 ) {
   const keys = new Set(memory.keys());
-  for (let i = 0; i < storage.length; i++) {
+  for (let i = 0, count = storage.length; i < count; i++) {
     const key = storage.key(i);
     if (key) keys.add(key);
   }

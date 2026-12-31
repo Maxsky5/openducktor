@@ -10,16 +10,18 @@ export type ClientStorage = {
 /** Storage that lives only as long as its connection. Remote hosts use it for drafts. */
 export const createMemoryClientStorage = (): ClientStorage => {
   const values = new Map<string, string>();
+  let keys: string[] | undefined;
   return {
     get length() {
       return values.size;
     },
     getItem: (key) => values.get(key) ?? null,
-    key: (index) => [...values.keys()][index] ?? null,
+    key: (index) => (keys ??= [...values.keys()])[index] ?? null,
     removeItem: (key) => {
-      values.delete(key);
+      if (values.delete(key)) keys = undefined;
     },
     setItem: (key, value) => {
+      if (!values.has(key)) keys = undefined;
       values.set(key, value);
     },
   };

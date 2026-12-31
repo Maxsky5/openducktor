@@ -509,7 +509,7 @@ function TransferBody({ owner }: { owner: TransferOwner }) {
               Review again
             </Button>
           )}
-          {(!error || pending) && footer.map(actionButton)}
+          {footer.map(actionButton)}
         </DialogFooter>
       )}
     </DialogContent>

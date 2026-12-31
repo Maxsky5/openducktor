@@ -6,6 +6,7 @@ import { gitQueryKeys } from "./git";
 import { runnerForgetWarning, runnerRegistration } from "./runner-management";
 import { connectionReconnectedEvent } from "../recovery/connection-control-events";
 import { useRunnerTransfer } from "./runner-transfer";
+import { taskQueryKeys } from "./tasks";
 import { agentSessionQueryKeys } from "./agent-sessions";
 import { sideChatQueryKeys } from "./side-chats";
 import { subagentQueryKeys } from "./subagents";
@@ -15,6 +16,7 @@ import { expect, mock, onTestFinished, test } from "bun:test";
 import type {
   AgentSessionRecord,
   RunnersListResult,
+  TransferMove,
   TransferOwner,
   TransferReview,
   TransferReviewInput,
@@ -123,6 +125,7 @@ async function mountMove(
   list: RunnersListResult,
   review: (input: TransferReviewInput) => Promise<Partial<TransferReview>>,
   owner: TransferOwner = taskOwner,
+  start?: () => Promise<TransferMove>,
 ) {
   const subscription = Promise.withResolvers<RunnerChangeListener>();
   const host = createTestHostConnection({
@@ -133,6 +136,7 @@ async function mountMove(
     client: {
       runnersList: async () => list,
       runnerTransfersRead: async () => ({ workspaceId: owner.workspaceId, revision: 0, moves: [] }),
+      ...(start && { runnerTransferStart: start }),
       runnerTransferReview: async (input) => ({
         owner: taskOwner,
         title: "Checkout",
@@ -159,6 +163,61 @@ async function mountMove(
   await harness.mount();
   return { harness, subscription: subscription.promise };
 }
+
+test("a rejected move requires review again even after a successful automatic refresh", async () => {
+  const { list } = setup();
+  list.runners[1]!.status = "online";
+  const { harness } = await mountMove(
+    list,
+    async ({ targetRunnerId }) => ({
+      reviewKey: targetRunnerId ? "ready" : null,
+    }),
+    taskOwner,
+    async () => {
+      throw new Error("Move rejected");
+    },
+  );
+  await harness.waitFor(({ actions }) => actions[0]?.disabled === false);
+  await harness.run(({ act, actions }) => act(actions[0]!));
+  await harness.waitFor(({ error, checking }) => error === "Move rejected" && !checking);
+  expect(harness.getLatest().actions).toEqual([]);
+  await harness.run(({ retry }) => retry());
+  await harness.waitFor(({ actions }) => actions[0]?.disabled === false);
+});
+
+test("commit refreshes the moved task without matching unrelated task IDs", async () => {
+  const connection = createTestClientConnection();
+  onTestFinished(() => connection.dispose());
+  const { queryClient, runnerChanges } = connection;
+  const { workspaceId, taskId } = taskOwner;
+  const board = taskQueryKeys.repoData(taskOwner);
+  const sessions = agentSessionQueryKeys.list(taskOwner, taskId);
+  const unrelated = agentSessionQueryKeys.list({ workspaceId: "other" }, workspaceId);
+  const sibling = agentSessionQueryKeys.list(taskOwner, "sibling");
+  for (const key of [board, sessions, unrelated, sibling]) queryClient.setQueryData(key, []);
+  runnerChanges.transfers.apply({
+    workspaceId,
+    revision: 1,
+    moves: [
+      {
+        ...taskOwner,
+        moveId: crypto.randomUUID(),
+        sourceRunnerId: TEST_RUNNER_ID,
+        targetRunnerId: second,
+        decision: "committed",
+        phase: "moving",
+        cleanup: [],
+        held: [],
+        active: [],
+        problem: null,
+      },
+    ],
+  });
+  expect(queryClient.getQueryState(board)?.isInvalidated).toBe(true);
+  expect(queryClient.getQueryState(sessions)?.isInvalidated).toBe(true);
+  expect(queryClient.getQueryState(unrelated)?.isInvalidated).toBe(false);
+  expect(queryClient.getQueryState(sibling)?.isInvalidated).toBe(false);
+});
 
 test("a side chat shows its offline task owner as a warning and runtime blockers as errors", async () => {
   const { list } = setup();

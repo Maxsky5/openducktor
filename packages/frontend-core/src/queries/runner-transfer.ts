@@ -95,6 +95,7 @@ function cleanupFailed(move: TransferMove) {
 export function phaseLabel(move: TransferMove) {
   if (move.decision && move.cleanup.length)
     return cleanupFailed(move) ? "Cleanup incomplete" : "Cleaning up";
+  if (move.decision === "committed" && move.problem) return move.problem.subject;
   return phaseLabels[move.decision ?? move.phase];
 }
 
@@ -502,7 +503,7 @@ export function useRunnerTransfer(owner: TransferOwner) {
         transferRuntime(displayReview, item, isEditable, summary.to?.name ?? "the destination"),
       ) ?? [],
     pending: !!pending,
-    actions: transferActions(state, choice.targetRunnerId),
+    actions: error && !pending ? [] : transferActions(state, choice.targetRunnerId),
     summary,
     move,
     error: error?.message,
